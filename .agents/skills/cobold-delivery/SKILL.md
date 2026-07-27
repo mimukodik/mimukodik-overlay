@@ -1,0 +1,32 @@
+---
+name: cobold-delivery
+description: Work on the Cobold vs Hero workshop repo through the controlled delivery loop: orient, change, verify, and open a PR.
+---
+
+# Cobold Delivery
+
+Use this skill when a Slack request asks you to modify, test, explain, or open a
+PR for `mimukodik/cobold-vs-hero`.
+
+## Workflow
+
+1. Confirm you are in the writable workspace for `mimukodik/cobold-vs-hero`.
+2. Read `docs/onboarding/README.md`, `ai-runbook/README.md`, and the closest
+   component README before editing.
+3. Identify the narrowest relevant checks from `mise tasks`.
+4. Make the smallest coherent change that satisfies the request.
+5. Run the relevant checks and capture exact command outcomes.
+6. Create a branch, commit intentional files, push, and open a PR with `gh pr create`.
+
+## Verification Defaults
+
+- Docs or prompt changes: `mise run contracts:check`
+- Backend changes: `mise run be:test`
+- BFF changes: `mise run bff:build`
+- Frontend changes: `mise run fe:build`
+- Cross-component changes: `mise run verify`
+- API behavior with running services: `mise run api:smoke`
+- UI behavior with running services: `mise run ui:smoke`
+
+Do not claim deployment success from local checks. The GitHub preview workflow is
+the deployment evidence for PRs.
