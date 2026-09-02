@@ -21,5 +21,6 @@
 
 [PR workflow]
 |Before opening a PR, inspect `git status --short`, commit only intentional files, push the branch, and create a GitHub PR with `gh pr create`.
+|Pushes to `main`, `master`, `deploy`, or `upstream`, to tags, or to the remote `upstream` are refused by the sandbox's pre-push hook; a `BLOCKED by the pre-push hook` refusal is final: stop, keep the work on the PR branch, report it, never retry, never add `--no-verify`, and never write refs or file contents through the GitHub API. Merge a PR only when the task explicitly asks for it.
 |Include the required `Prompted by:` line from the Slack requester context in the PR body.
 |Summarize verification honestly. If a check could not run, say exactly why.
