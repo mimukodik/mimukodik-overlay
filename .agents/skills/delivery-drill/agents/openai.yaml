@@ -1,0 +1,4 @@
+interface:
+  display_name: "Delivery Drill"
+  short_description: "Ship Linear-linked PRs with review evidence"
+  default_prompt: "Use $delivery-drill to ship this Linear issue as a PR."

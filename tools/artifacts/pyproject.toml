@@ -1,0 +1,23 @@
+[project]
+name = "berek-artifacts"
+description = "Publish sandbox-generated review artifacts through brokered credentials"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27.0"]
+
+[project.scripts]
+artifacts = "artifact_tool:main"
+
+[tool.hatch.build.targets.wheel]
+include = ["artifact_tool.py"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.centaur]
+module = "artifact_tool.py"
+hosts = ["artifacts.mimukodik.hu"]
+secrets = [
+  {type = "http", name = "ARTIFACTS_TOKEN", mode = "inject", inject_header = "Authorization", inject_formatter = "Bearer {{ .Value }}", hosts = ["artifacts.mimukodik.hu"]},
+]

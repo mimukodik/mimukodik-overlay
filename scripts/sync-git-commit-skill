@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+target="$repo_root/.agents/skills/git-commit/SKILL.md"
+source_repo="mimukodik/muhely"
+source_path="packages/shared/.agents/skills/git-commit/SKILL.md"
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+
+gh api "repos/$source_repo/contents/$source_path?ref=main" --jq .content \
+  | base64 --decode >"$tmp"
+
+if cmp -s "$tmp" "$target"; then
+  echo "git-commit skill is in sync with $source_repo:$source_path"
+  exit 0
+fi
+
+if [[ "${1:-}" == "--write" ]]; then
+  cp "$tmp" "$target"
+  echo "updated $target from $source_repo:$source_path"
+  exit 0
+fi
+
+echo "git-commit skill drifted from $source_repo:$source_path" >&2
+diff -u "$target" "$tmp" || true
+echo "run scripts/sync-git-commit-skill --write" >&2
+exit 1

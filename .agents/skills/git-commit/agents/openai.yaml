@@ -1,0 +1,4 @@
+interface:
+  display_name: "Git Commit"
+  short_description: "Create consistent review-ready commits"
+  default_prompt: "Use $git-commit to stage and commit this change."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Porta Fork"
+  short_description: "Keep Porta fork changes safe to sync"
+  default_prompt: "Use $porta-fork for this change in mimukodik/porta."

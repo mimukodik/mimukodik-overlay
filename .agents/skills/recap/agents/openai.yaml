@@ -1,0 +1,4 @@
+interface:
+  display_name: "Visual Recap"
+  short_description: "Publish a visual HTML recap for every PR"
+  default_prompt: "Use $recap to publish and comment a visual recap for this PR."

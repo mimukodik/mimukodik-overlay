@@ -21,6 +21,7 @@
 
 [PR workflow]
 |Before opening a PR, inspect `git status --short`, commit only intentional files, push the branch, and create a GitHub PR with `gh pr create`.
+|Git author, committer, and attribution trailers are supplied by the sandbox. Never set, look up, or change Git identity, and never synthesize, remove, or edit attribution trailers.
 |Pushes to `main`, `master`, `deploy`, or `upstream`, to tags, or to the remote `upstream` are refused by the sandbox's pre-push hook; a `BLOCKED by the pre-push hook` refusal is final: stop, keep the work on the PR branch, report it, never retry, never add `--no-verify`, and never write refs or file contents through the GitHub API. Merge a PR only when the task explicitly asks for it.
-|Include the required `Prompted by:` line from the Slack requester context in the PR body.
+|When requester or binding context supplies an exact `Prompted by: ...` line, copy it unchanged into the PR body regardless of whether the request originated in Slack, Linear, GitHub, or another surface. Never infer a GitHub handle or substitute the thread root author for the current requester.
 |Summarize verification honestly. If a check could not run, say exactly why.

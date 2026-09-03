@@ -7,6 +7,12 @@ prompt plus workspace skills, in the conventional centaur overlay layout.
   prompt via `CENTAUR_OVERLAY_DIR`.
 - `.agents/skills/` — copied into every sandbox workspace by the tool-shim
   installer.
+- `tools/` — installed as sandbox CLIs; credential declarations are resolved by
+  iron-proxy and never expose the worker credential to the sandbox.
+
+The delivery pack contains `git-commit`, `delivery-drill`, `recap`, and
+`porta-fork`. `scripts/sync-git-commit-skill` checks the vendored git guidance
+against its canonical Műhely copy and accepts `--write` to refresh it.
 
 Deployed by the repo-cache: this repo is a `visibility: public` overlays
 source in `berek/apps/berek/values.yaml`, which places its clone under
