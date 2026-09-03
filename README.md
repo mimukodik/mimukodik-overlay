@@ -8,6 +8,12 @@ prompt plus workspace skills, in the conventional centaur overlay layout.
 - `.agents/skills/` — copied into every sandbox workspace by the tool-shim
   installer.
 
+Delivery skills include the Cobold workshop loop, focused git commits, the
+Linear-linked PR drill, Porta fork conventions, and `mi-recap`. The recap skill
+publishes standalone HTML through the artifact host using an Iron-proxy
+placeholder; no artifact worker credential is stored in this repository or in
+the sandbox.
+
 Deployed by the repo-cache: this repo is a `visibility: public` overlays
 source in `berek/apps/berek/values.yaml`, which places its clone under
 `repos/public` so **every** sandbox principal — including the public-access

@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  echo "usage: publish-artifact <html-file> <slug>" >&2
+  exit 2
+}
+
+[[ $# -eq 2 ]] || usage
+
+source_file="$1"
+slug="$2"
+base_url="${ARTIFACTS_BASE_URL:-}"
+token="${ARTIFACTS_TOKEN:-}"
+
+[[ -f "$source_file" ]] || {
+  echo "artifact file not found: $source_file" >&2
+  exit 2
+}
+[[ "$slug" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || {
+  echo "invalid artifact slug: $slug" >&2
+  exit 2
+}
+[[ -n "$base_url" ]] || {
+  echo "ARTIFACTS_BASE_URL is not configured" >&2
+  exit 1
+}
+[[ -n "$token" ]] || {
+  echo "ARTIFACTS_TOKEN placeholder is unavailable; check the Iron grant" >&2
+  exit 1
+}
+
+base_url="${base_url%/}"
+response_file="$(mktemp)"
+trap 'rm -f "$response_file"' EXIT
+
+curl --fail-with-body --silent --show-error \
+  --request PUT \
+  --header "authorization: Bearer $token" \
+  --header "content-type: text/html; charset=utf-8" \
+  --data-binary "@$source_file" \
+  --output "$response_file" \
+  "$base_url/$slug/index.html"
+
+if command -v jq >/dev/null 2>&1; then
+  published_url="$(jq -er '.url | select(type == "string" and length > 0)' "$response_file")"
+else
+  published_url="$base_url/$slug/"
+fi
+
+case "$published_url" in
+  "$base_url"/*) printf '%s\n' "$published_url" ;;
+  *)
+    echo "artifact service returned an unexpected URL" >&2
+    exit 1
+    ;;
+esac
