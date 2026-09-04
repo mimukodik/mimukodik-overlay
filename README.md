@@ -1,4 +1,4 @@
-# centaur-overlay
+# mimukodik-overlay
 
 The pixi delivery-agent overlay for the berek centaur plane: persona system
 prompt plus workspace skills, in the conventional centaur overlay layout.
