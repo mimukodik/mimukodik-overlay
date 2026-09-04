@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Open one pull request for one repository, the berek way.
+
+The body is composed here, deterministically, so a session cannot forget the
+issue line or write a scratch file into the tree:
+
+    Part of PX-NNN            (or "Fixes PX-NNN" with --fixes)
+
+    ## Why
+    <--why-file>
+
+    ## Verification
+    <--verification-file, or a plain statement that nothing ran>
+
+    Prompted by: <--requester>   (only when given)
+
+Refuses when the head branch does not carry the issue identifier, because
+Linear links the PR by it. Writes the body to a temporary file outside any
+repository and runs `gh pr create --repo --base --head --title --body-file`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+ISSUE_RE = re.compile(r"^PX-\d+$")
+
+# Repositories whose default branch is not main. Anything else defaults to main.
+DEFAULT_BASE = {"mimukodik/porta": "deploy"}
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="pr-open", description=__doc__.split("\n")[0])
+    parser.add_argument("--repo", required=True, help="owner/name, e.g. mimukodik/porta")
+    parser.add_argument("--issue", required=True, help="Linear identifier, e.g. PX-653")
+    parser.add_argument("--title", required=True, help="PR title in the git-commit shape")
+    parser.add_argument("--why-file", required=True, help="file with the Why section text")
+    parser.add_argument("--verification-file", help="file with the commands run and their last lines")
+    parser.add_argument("--requester", help="requester line, e.g. 'Greg, delegating PX-653 from Linear'")
+    parser.add_argument("--base", help="base branch; default: deploy for porta, main otherwise")
+    parser.add_argument("--head", help="head branch; default: the current branch")
+    parser.add_argument("--fixes", action="store_true", help="write 'Fixes' instead of 'Part of' (merge is the proof)")
+    parser.add_argument("--draft", action="store_true", help="open as a draft")
+    parser.add_argument("--dry-run", action="store_true", help="print the command and the body, create nothing")
+    return parser.parse_args(argv)
+
+
+def default_base(repo: str) -> str:
+    return DEFAULT_BASE.get(repo, "main")
+
+
+def current_branch() -> str:
+    out = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"], check=True, capture_output=True, text=True
+    )
+    return out.stdout.strip()
+
+
+def branch_carries_issue(branch: str, issue: str) -> bool:
+    return issue.lower() in branch.lower()
+
+
+def read_text(path: str | None) -> str:
+    if not path:
+        return ""
+    with open(path, encoding="utf-8") as handle:
+        return handle.read().strip()
+
+
+def compose_body(*, issue: str, why: str, verification: str, requester: str | None, fixes: bool) -> str:
+    lead = "Fixes" if fixes else "Part of"
+    parts = [f"{lead} {issue}", "", "## Why", why.strip() or "(not stated)", "", "## Verification"]
+    parts.append(verification.strip() or "No checks were run.")
+    if requester:
+        parts += ["", f"Prompted by: {requester.strip()}"]
+    return "\n".join(parts) + "\n"
+
+
+def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool) -> list[str]:
+    cmd = [
+        "gh", "pr", "create",
+        "--repo", repo,
+        "--base", base,
+        "--head", head,
+        "--title", title,
+        "--body-file", body_file,
+    ]
+    if draft:
+        cmd.append("--draft")
+    return cmd
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    if not ISSUE_RE.match(args.issue):
+        print(f"pr-open: --issue must look like PX-123, got {args.issue!r}", file=sys.stderr)
+        return 2
+    head = args.head or current_branch()
+    if not branch_carries_issue(head, args.issue):
+        print(
+            f"pr-open: branch {head!r} does not carry {args.issue}; Linear would not link the PR. "
+            "Create the branch with git-branch mimukodik/<repo> px-NNN-<slug>.",
+            file=sys.stderr,
+        )
+        return 2
+    base = args.base or default_base(args.repo)
+    body = compose_body(
+        issue=args.issue,
+        why=read_text(args.why_file),
+        verification=read_text(args.verification_file),
+        requester=args.requester,
+        fixes=args.fixes,
+    )
+    tmp_dir = tempfile.mkdtemp(prefix="pr-open-")
+    body_file = os.path.join(tmp_dir, "body.md")
+    with open(body_file, "w", encoding="utf-8") as handle:
+        handle.write(body)
+    cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
+    if args.dry_run:
+        print(" ".join(cmd))
+        print("---")
+        print(body, end="")
+        return 0
+    return subprocess.run(cmd, check=False).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

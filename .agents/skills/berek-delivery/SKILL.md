@@ -1,0 +1,102 @@
+---
+name: berek-delivery
+description: >-
+  Deliver a change to any mimukodik repository from a berek sandbox: clone it
+  with git-branch, read the repository's own guide, run its checks, make one
+  conventional commit, open one PR per repository with pr-open, report in the
+  thread. Use whenever a task asks to change porta, muhely, berek, compass,
+  sites, legroom or mimukodik-overlay. Cobold workshop requests keep the
+  cobold-delivery skill.
+---
+
+# Berek delivery
+
+The drill for delegated work on the mimukodik repositories. Everything that
+can be a script is one; this text says when and why.
+
+## Before you start
+
+- The task text and the repository names come from the prompt. If either is
+  missing (a follow-up that arrived without the issue, a request that names
+  no repository), ask in the thread and stop. Never fall back to the
+  repository that happens to be open.
+- An issue usually touches several repositories. Each one gets its own
+  clone, its own commit and its own PR.
+- Your git identity is provided. Never set, look up or change `user.name` or
+  `user.email`.
+
+## Per repository
+
+1. Clone: `git-branch mimukodik/<repo> px-NNN-<slug>` prints a writable path
+   under `~/branches/mimukodik/<repo>` with branch `pixi/px-NNN-<slug>-<ts>`
+   checked out at the remote default head (porta: `deploy`; all others:
+   `main`). The slug must start with the issue identifier; Linear links the
+   PR by it.
+2. If it says "already exists — reusing", run `git status` first: an
+   interrupted earlier turn can leave that clone on a detached HEAD.
+3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing. berek has
+   neither; read its `README.md`.
+4. Make the smallest coherent change that satisfies the request.
+5. Verify with that repository's own checks: `references/checks.md` lists
+   them per repository, with what is known not to run in a sandbox. Keep
+   each command and its last lines for the PR body. Report failures as they
+   are; never disable a check to get green.
+6. Commit: one conventional commit per unit, the `git-commit` skill's shape
+   (`<type>: <subject> (PX-NNN)`, why-first body). Commit only intentional
+   files; never commit a scratch PR body.
+7. Push the branch. A `BLOCKED by the pre-push hook` refusal is final.
+8. Open the PR with `scripts/pr-open` (below). Never `gh stack submit`: it
+   writes a placeholder body and Linear keeps the body it saw at creation.
+
+## Opening the PR
+
+```
+scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
+  --title "<type>: <subject>" \
+  --why-file /tmp/why.md --verification-file /tmp/verify.md \
+  --requester "<requester>, delegating PX-NNN from Linear"
+```
+
+It refuses a branch whose name lacks the identifier, writes the body to a
+temporary file outside the repository, and runs `gh pr create` against the
+repository's default branch. The body it produces:
+
+```
+Part of PX-NNN
+
+## Why
+<your why>
+
+## Verification
+<each command with its last lines>
+
+Prompted by: <requester>
+```
+
+Use `--fixes` only when the merge itself is the proof (docs, tooling,
+verify-only changes). `--dry-run` prints the command and the body without
+creating anything.
+
+## After the PR
+
+- Reply in the thread with the PR links and the verification summary. That
+  reply is the report.
+- Do not request a review and do not merge unless the task asks for it.
+- Do not try to read or update Linear from the sandbox: the tool has no
+  credential today and answers 401. A human closes the issue after the
+  merge is proven.
+- No recap comment yet; it returns when the Plan rework lands.
+- Nothing in the sandbox can verify against the cluster. Say so instead of
+  guessing.
+
+## Repository facts that save a round
+
+- porta is the platform repository; its default branch is `deploy` and a
+  merge there is a release (see the `[Porta rollout]` rule in the persona).
+  Changes that cannot roll out as one set declare a `Rollout` heading in
+  the PR body and wait for a human merge.
+- muhely: `pnpm lint` is red on `main` today; report it as-is and do not
+  fix unrelated lint.
+- The sandbox has no docker daemon and no test database: porta's api-rs and
+  console tests, and muhely's root `pnpm build`, cannot run here. Say which
+  checks were skipped for that reason.
