@@ -30,5 +30,6 @@
 |Every porta change must therefore run against both the schema before it and the schema after it. Migrations that run at service start are additive only: new tables, new nullable columns, new indexes. Destructive steps (drop, rename, tighten a constraint, a backfill the previous code cannot tolerate) ship in a later change, once nothing deployed still reads the old shape.
 |New behaviour ships behind a flag that is off by default and is switched on in berek after the images are live; code never assumes the new state at boot.
 |Facts that make this matter: api-rs migrates its database when its pod starts and the reconciler reads that database directly; Console migrates its own database at start; api-rs runs as a single instance and restarts with Recreate; a new sandbox image reaches new sandboxes only.
+|The chart and the images from one merge do not land at the same instant: the chart is read from `deploy` directly while the images are still building, and hand-pinned images can trail the chart. A chart change must therefore tolerate the previous images, and an image must tolerate the previous chart.
 |A change that cannot meet this rule says so in its PR body under a `Rollout` heading, with the order it needs, and waits for a human to merge it. Never merge such a change yourself.
 |Rollback is a revert on `deploy` that rolls forward the same way.
