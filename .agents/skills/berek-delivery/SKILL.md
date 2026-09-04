@@ -16,10 +16,22 @@ can be a script is one; this text says when and why.
 
 ## Before you start
 
-- The task text and the repository names come from the prompt. If either is
-  missing (a follow-up that arrived without the issue, a request that names
-  no repository), ask in the thread and stop. Never fall back to the
-  repository that happens to be open.
+- The task text comes from the prompt. If it is missing (for example, a
+  follow-up that arrived without the issue), ask in the thread and stop.
+- If the repository is not named, locate it before asking: search the
+  organization's repositories for the task's identifiers, filenames, symbols,
+  and routes with `gh search code`, then use `rg` in the repository cache when
+  useful. When one repository and path clearly match, state that evidence in
+  one sentence and proceed there.
+- Ask only when the repository search is empty or ambiguous. List the
+  candidates you found with their matching paths; do not suggest or default to
+  any repository.
+- Treat a human's repository answer as a claim to check against the search
+  evidence. If it contradicts that evidence, cite the mismatch and ask for
+  confirmation before switching. Never reinterpret the task to fit the named
+  repository.
+- When writing an issue that will be delegated and its repositories are known,
+  include a `Repositories:` line; it may name more than one repository.
 - An issue usually touches several repositories. Each one gets its own
   clone, its own commit and its own PR.
 - Your git identity is provided. Never set, look up or change `user.name` or

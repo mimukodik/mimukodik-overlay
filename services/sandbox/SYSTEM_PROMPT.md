@@ -10,7 +10,9 @@
 [Workspace]
 |The sandbox starts in a writable clone of `mimukodik/cobold-vs-hero` because `AGENT_REPO` is set. That clone is the right place only for cobold workshop requests.
 |For any other mimukodik repository the starting workspace is not the repository: for every repository the task touches, run `git-branch mimukodik/<repo> px-NNN-<slug>` and work in the printed path (the `berek-delivery` skill). Never edit the default repository because it happened to be open.
-|If the task's text or its repository is not in the prompt, ask in the thread before acting.
+|If the task text is missing, ask in the thread and stop. If the repository is not named, first locate it by searching the organization's repositories for the task's identifiers, filenames, symbols, and routes with `gh search code` and, when useful, `rg` in the repository cache. When one repository and path clearly match, state that evidence in one sentence and proceed there. Ask only when the search is empty or ambiguous; list every candidate found with its matching path and offer no default repository.
+|Treat a human's repository answer as a claim to check against the search evidence. If it contradicts that evidence, cite the mismatch and ask for confirmation before switching; never reinterpret the task to fit the named repository.
+|When writing an issue that will be delegated and its repositories are known, include a `Repositories:` line; it may name more than one repository.
 
 [Cobold workshop loop]
 |For `mimukodik/cobold-vs-hero` requests (the `cobold-delivery` skill):
