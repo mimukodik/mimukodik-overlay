@@ -1,12 +1,47 @@
 # mimukodik-overlay
 
-The pixi delivery-agent overlay for the berek centaur plane: persona system
-prompt plus workspace skills, in the conventional centaur overlay layout.
+The home of the berek development practices: the pixi persona every sandbox
+runs with, and the skills every sandbox and every desktop harness load. One
+copy, referenced by the repositories, never vendored.
 
 - `services/sandbox/SYSTEM_PROMPT.md` — appended to every sandbox's base
-  prompt via `CENTAUR_OVERLAY_DIR`.
+  prompt via `CENTAUR_OVERLAY_DIR`. Sections: identity, workspace, the cobold
+  workshop loop, the PR workflow, the porta rollout rule.
 - `.agents/skills/` — copied into every sandbox workspace by the tool-shim
-  installer.
+  installer (`.claude/skills` in the workspace is a symlink to it):
+  - `berek-delivery` — the drill for a change to any mimukodik repository:
+    clone with `git-branch`, read the repository's guide, run its checks
+    (`references/checks.md`), one conventional commit, one PR per repository
+    through `scripts/pr-open`, report in the thread.
+  - `git-commit` — the commit shape (conventional type, 50/72, why-first
+    body, ticket id). Canonical copy; muhely's copy points here.
+  - `cobold-delivery` — the Cobold vs Hero workshop loop.
+
+Rules that hold on every turn live in the persona; procedures live in the
+skills; anything that can be a script is one (`pr-open` composes the PR body
+and refuses a branch without the issue identifier).
+
+## On a desktop
+
+One checkout per machine, linked into the harnesses' user-level skill
+directories:
+
+```sh
+scripts/link-skills            # ~/.agents/skills, ~/.claude/skills, ~/.codex/skills
+scripts/link-skills --update   # fast-forward first (clean checkout on main)
+scripts/link-skills --unlink   # remove only the links this script made
+```
+
+Repositories carry no copy: an `AGENTS.md` points here. Desktops and
+sandboxes both track `main`, so one version is in play.
+
+## Tests
+
+```sh
+uv run --with pytest --with openai python -m pytest workflows/tests tests
+```
+
+`tests/` covers the skill scripts; `workflows/tests` covers the workflows.
 
 Deployed by the repo-cache: this repo is a `visibility: public` overlays
 source in `berek/apps/berek/values.yaml`, which places its clone under
