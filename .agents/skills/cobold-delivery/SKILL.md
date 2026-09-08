@@ -1,12 +1,19 @@
 ---
 name: cobold-delivery
-description: Work on the Cobold vs Hero workshop repo through the controlled delivery loop: orient, change, verify, and open a PR.
+description: >-
+  Work on the Cobold vs Hero workshop repo through the controlled delivery
+  loop: orient, change, verify, and open a PR.
 ---
 
 # Cobold Delivery
 
-Use this skill when a Slack request asks you to modify, test, explain, or open a
-PR for `mimukodik/cobold-vs-hero`.
+Use this skill for requests to modify, test, explain, or open a PR for
+`mimukodik/cobold-vs-hero`, in a sandbox or local checkout. Keep explanation
+and review requests read-only unless changes are also requested.
+
+For implementation, use the shared [implementation preflight](../berek-delivery/SKILL.md#implementation-preflight)
+before substantial edits, then follow this workshop's workflow and checks.
+For preparing a delegation brief, use `issue-to-records`.
 
 ## Workflow
 

@@ -18,8 +18,9 @@ copy, referenced by the repositories, never vendored.
   - `cobold-delivery` — the Cobold vs Hero workshop loop.
   - `docmost-authoring` — issue-linked Work plans and design discussions;
     reciprocal links, safe updates and a direct handoff to the requester.
-  - `issue-to-records` — executable issue refinement and selective curation
-    of high-signal, lasting knowledge; no automatic ADR or architecture edit.
+  - `issue-to-records` — delegation readiness, executable issue refinement
+    and selective curation of high-signal, lasting knowledge; no automatic
+    ADR or architecture edit.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
@@ -43,8 +44,17 @@ scripts/link-skills --update   # fast-forward first (clean checkout on main)
 scripts/link-skills --unlink   # remove only the links this script made
 ```
 
-Repositories carry no copy: an `AGENTS.md` points here. Desktops and
-sandboxes both track `main`, so one version is in play.
+Repositories carry no copy: an `AGENTS.md` points here. Both local Codex and
+Claude use these linked skills; Pixi sandboxes receive the same skill files.
+`issue-to-records` prepares the handoff; the delivery skills check it against
+the checkout before implementation. The sandbox persona routes to those
+procedures, so their details are not duplicated in local agent prompts.
+
+After merge, refresh the desktop checkout with `scripts/link-skills --update`
+and verify repo-cache uptake for new sandboxes. Both track `main`, but an
+existing session may retain already-loaded instructions; matching source
+files alone does not prove that session reloaded them. Use a fresh session
+when verifying changed guidance.
 
 ## Tests
 
