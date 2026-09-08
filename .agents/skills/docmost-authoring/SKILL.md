@@ -25,23 +25,69 @@ and reuse a matching page instead of creating a duplicate after a retry.
 Read [Work / Start here](https://docs.mimukodik.hu/s/work/p/FXKiJaLEqD)
 when authoring. Work's space ID is `01a07daa-2c94-7e73-b3f0-8b7be0af00f3`.
 Resolve a slug to the returned UUID before mutations or comment operations.
+Use [Authoring examples](https://docs.mimukodik.hu/s/work/p/t2CwI0cQMC)
+for visual examples and detailed recipes; keep Start here a short entrypoint.
 
 ## Author only what the task needs
 
 You may create a plan without an explicit page request when substantial
 design needs discussion. Routine changes can stay entirely in the issue.
-Use one issue root, `PX-NNN · <title>`, with a child plan titled
-`PX-NNN · <title> · plan — YYYY-MM-DD`; design notes may use `note`.
-Reuse existing linked flat pages as-is; do not restructure them just to
-enforce a new convention. A shared plan links all issues it serves, and
-each issue links directly to the plan, not merely its root.
+Default to one page per issue, `PX-NNN · <title>`, containing the plan itself.
+Add child pages only when multiple substantial documents need their own scope
+or discussion; give each child a distinct subject. Do not create an empty
+issue wrapper around a single plan. Reuse existing pages and preserve their
+links; changing this default does not require reorganizing older plans.
+A shared plan links all issues it serves, and each issue links directly to it.
 
-Use Markdown with Docmost's stock paragraphs, headings, lists, tables,
-task lists and fenced code. Mermaid is optional when it clarifies a design;
-no diagram, custom block, recap template or demo layout is mandatory.
-Use HTML only when ordinary content requires it; escape literal `<`, `>`
-and `&` in HTML code text (`&lt;`, `&gt;`, `&amp;`). Read back rendered
-content before claiming the format worked.
+## Compose for the reader
+
+Lead with the outcome and a short explanation that stands alone. Choose blocks
+by what the reader needs to understand, rather than turning every section into
+prose or decorating a fixed template:
+
+- Settled decision and rationale: a concise decision callout beside the relevant
+  section. Label a recommendation as proposed until it is accepted.
+- Material risk, assumption or constraint: a short labelled callout near the
+  affected approach, rather than a distant wall of warnings.
+- Alternatives or before/after: a table for shared comparison criteria; two
+  labelled native columns when each side needs prose, code or a visual. Keep
+  wide diagrams and code full-width if columns make them hard to read.
+- Supporting rationale, long examples or secondary alternatives: a labelled
+  collapsible section. Keep the recommendation, material risks, acceptance
+  criteria and open questions visible without expanding anything.
+- Ordered work: a numbered list. Checkable acceptance: a task list; execution
+  status and verification receipts still belong in Linear.
+- A concrete API, data shape or command: a short fenced code example with an
+  explanation of what matters.
+- Relationships, behavior or quantitative evidence: a nearby Mermaid diagram
+  when it makes the problem easier to understand. Choose the diagram type for
+  the question: sequence for interactions, state for lifecycles, ER for data
+  relationships, and other types where their notation fits. Do not turn every
+  problem into a flowchart. Use the hand-drawn look where supported, preserving
+  Docmost's light/dark theme; clarity and the right notation take priority.
+  Read [Mermaid in Docmost](references/mermaid.md) when adding a diagram for
+  type selection, authoring syntax and installation-specific limits.
+- Unresolved choices: one distinct Open Questions section with the recommended
+  option and tradeoff where useful; do not repeat the questions elsewhere.
+
+Use Docmost's stock blocks through the available tool format. Read
+[native block recipes](references/native-blocks.md) when authoring callouts,
+columns or collapsible sections: it contains the supported HTML shapes and
+fallbacks for Plan's custom viewers. Docmost has native columns, but Plan's
+component syntax, interactive forms, tabs and custom styling do not transfer.
+Use a labelled options table and comments for choices; code with brief adjacent
+notes for annotated examples; ER plus field tables for data models. Link an
+existing viewer when useful. Keep routine plans inside Docmost with native
+blocks and Mermaid; creating or hosting a prototype is separate work, only
+when explicitly requested.
+
+Keep variety proportional to the content: a short plan may need only prose
+and a checklist. There is no block quota, mandatory diagram or demo layout.
+Do not duplicate the same explanation in prose, a table and a visual. Avoid
+hero art, decorative cards, excessive callouts and custom HTML for styling.
+Use HTML only when the content requires it; escape literal `<`, `>` and `&`
+in HTML code text. Read back saved content; distinguish structural readback
+from browser verification of appearance when reporting the result.
 
 An example, not a mandatory section list:
 
@@ -100,9 +146,9 @@ Archiving is part of task closure, not a separate cleanup to request. When
 you are authorized to close a task, or handling a task a human has closed,
 read its final state and linked Work documents. Merge alone is not closure.
 
-- Reuse Work's root `Archive`, creating it if missing. Move the issue's root
-  and its children there with `move_page`; for existing flat pages, move
-  those pages individually. Keep page IDs, content, comments and links.
+- Reuse Work's root `Archive`, creating it if missing. Move a finished single
+  page directly there with `move_page`. For a multi-page scope, move its root
+  and children together. Keep page IDs, content, comments and links.
 - Add a short closed/archived status with the date and issue link to the
   affected documents. Point unresolved work to its continuing issue/plan
   or state that it was dropped; do not leave historical proposals looking
