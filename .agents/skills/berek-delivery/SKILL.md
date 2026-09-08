@@ -128,6 +128,11 @@ creating anything.
 - Curate Records only when this work yields information useful beyond the
   issue. Use `issue-to-records`; ordinary changes need no architecture edit
   or numbered decision. Reviews and recaps remain in Linear and the PR.
+- When authorized to close a task, or handling its human-confirmed closure,
+  also close its Work documents using `docmost-authoring`: mark the final
+  disposition, archive the finished scope under Work / Archive and verify
+  the existing issue/PR links. Keep a shared plan needed by another open
+  task active. Merge alone does not close a task or authorize archiving it.
 
 ## Repository facts that save a round
 
