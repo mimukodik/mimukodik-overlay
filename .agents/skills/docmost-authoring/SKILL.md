@@ -76,14 +76,10 @@ columns or collapsible sections: it contains the supported HTML shapes and
 fallbacks for Plan's custom viewers. Docmost has native columns, but Plan's
 component syntax, interactive forms, tabs and custom styling do not transfer.
 Use a labelled options table and comments for choices; code with brief adjacent
-notes for annotated examples; ER plus field tables for data models. Reuse a
-linked viewer when it already explains the question. For interaction or realistic
-UI behavior, create a small HTML/CSS/JS prototype within the task's scope, host
-it through the available authorized workflow and embed its URL with Docmost's
-native iframe block. Use restrained sketch styling for exploratory wireframes;
-use the actual design when fidelity is the question. See the native block
-recipes for embedding and styling. Do not build new tools merely to decorate
-a plan.
+notes for annotated examples; ER plus field tables for data models. Link an
+existing viewer when useful. Keep routine plans inside Docmost with native
+blocks and Mermaid; creating or hosting a prototype is separate work, only
+when explicitly requested.
 
 Keep variety proportional to the content: a short plan may need only prose
 and a checklist. There is no block quota, mandatory diagram or demo layout.
