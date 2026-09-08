@@ -1,8 +1,8 @@
 ---
 name: issue-to-records
 description: >-
-  Refine an issue into executable work or curate lasting knowledge from it
-  into Docmost Records. Use for issue review/refinement, requested record
+  Prepare or refine an issue for delegation, or curate lasting knowledge
+  from it into Docmost Records. Use for issue review/refinement, requested record
   migration, or a consequential durable finding; ordinary implementation
   choices and PR reviews do not require Records edits or an ADR.
 ---
@@ -28,6 +28,41 @@ Do not invent blockers, split into more issues, reassign or reprioritize
 merely because you reviewed it. Reuse related work and add blocking relations
 only for actual prerequisites. Complete authorized work without repeated
 confirmation; ask when a material unresolved choice blocks dependent work.
+
+## Prepare a delegation that can succeed
+
+When asked to make work ready for an agent, check the handoff, not just the
+plausibility of its proposed fix. Scale detail to the task: a small change
+may need a few sentences, not a compulsory template or design document.
+
+- Verify the premise against current source and relevant configuration. For
+  an integration or fork, check the upstream implementation and supported
+  configuration before prescribing custom code. Distinguish a missing
+  feature from existing behavior that is not wired into this deployment.
+  Name the evidence/revision; mark assumptions rather than assigning a
+  readiness rating from the issue text alone.
+- Identify the owning repositories and useful entry points, intended
+  behavior, constraints and exclusions. State an accepted approach when one
+  exists; do not disguise an unresolved design choice as an implementation
+  instruction. Leave routine choices to the implementer.
+- Give the agent a feasible way to prove success: relevant checks, their
+  prerequisites and an observable result that would catch the failure.
+  Fixtures or isolated tests can unblock implementation without production
+  access; their results must not be presented as live acceptance.
+- Separate prerequisites for implementation, verification and rollout.
+  Turn source-resolvable unknowns into concrete first steps. Ask the owner
+  only for a material decision or access that blocks dependent work; continue
+  independent work. Do not send a sandbox to retrieve desktop-only secrets.
+- Define the requested finish: investigation, patch, PR, or approved rollout,
+  with its evidence and remaining handoff. Preparing an issue does not itself
+  delegate it or authorize production changes. Model choice is secondary to
+  a bounded task and available checks.
+
+Keep this execution brief in Linear. Put substantial alternatives/design in
+one linked Work plan. On a demonstrated delegation failure, record the
+specific cause in the issue; when process improvement is authorized, correct
+the relevant skill or test setup narrowly. Do not create a permanent rule,
+new ticket or ADR for every isolated incident.
 
 ## Apply the lasting-value threshold
 

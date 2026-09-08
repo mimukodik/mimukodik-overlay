@@ -1,8 +1,8 @@
 ---
 name: berek-delivery
 description: >-
-  Deliver a change to any mimukodik repository from a berek sandbox: clone it
-  with git-branch, read the repository's own guide, run its checks, make one
+  Deliver a change to any mimukodik repository from a berek sandbox or local
+  checkout: verify the task and setup, read the repository's guide, make one
   conventional commit, open one PR per repository with pr-open, report in the
   thread. Use whenever a task asks to change porta, muhely, berek, compass,
   sites, legroom or mimukodik-overlay. Cobold workshop requests keep the
@@ -11,8 +11,9 @@ description: >-
 
 # Berek delivery
 
-The drill for delegated work on the mimukodik repositories. Everything that
-can be a script is one; this text says when and why.
+The drill for work on the mimukodik repositories, shared by Pixi sandboxes
+and local Codex/Claude agents. Use the tools available in the current
+environment; local agents need not acquire sandbox-only tools.
 
 ## Before you start
 
@@ -47,6 +48,7 @@ can be a script is one; this text says when and why.
   repository.
 - When writing an issue that will be delegated and its repositories are known,
   include a `Repositories:` line; it may name more than one repository.
+  Use `issue-to-records` to check delegation readiness before handing it off.
 - Before expanding implementation beyond the named repositories, say which
   repository is needed and why in the thread. Prefer the smallest coherent
   fix; avoid an extra dependency when a compatible fallback meets the request.
@@ -54,17 +56,37 @@ can be a script is one; this text says when and why.
 - Your git identity is provided. Never set, look up or change `user.name` or
   `user.email`.
 
+## Implementation preflight
+
+After reading the task and repository guide, before substantial edits:
+
+- Check that the brief's premise, named paths and intended surface match the
+  current checkout. For an integration/fork gap, inspect relevant upstream
+  behavior and configuration if the brief has not already established them.
+  Reuse verified findings; do not repeat a broad investigation without cause.
+- Identify the narrowest useful checks and inspect their setup/skip gates.
+  Run a cheap baseline when it materially distinguishes an existing failure;
+  do not require a full suite before every edit. Confirm the needed tools and
+  fixtures exist, and separate missing local prerequisites from rollout access.
+- Surface a material contradiction or unavailable check early, with the
+  evidence and a recommended next step. Resolve routine setup and proceed
+  within scope; pause only work that depends on an unresolved owner decision.
+  Do not blindly implement a stale prescription or turn preflight into an
+  approval ceremony. Confirm the requested deliverable and its proof boundary.
+
 ## Per repository
 
-1. Clone: `git-branch mimukodik/<repo> px-NNN-<slug>` prints a writable path
+1. In a sandbox, `git-branch mimukodik/<repo> px-NNN-<slug>` prints a writable path
    under `~/branches/mimukodik/<repo>` with branch `pixi/px-NNN-<slug>-<ts>`
    checked out at the remote default head (porta: `deploy`; all others:
    `main`). The slug must start with the issue identifier; Linear links the
-   PR by it.
+   PR by it. Locally, use the intended checkout or an isolated worktree;
+   verify its branch/base and preserve unrelated changes. Use an issue-named
+   branch when delivering a PR. Do not clone just to imitate the sandbox.
 2. If it says "already exists — reusing", run `git status` first: an
    interrupted earlier turn can leave that clone on a detached HEAD.
 3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing. berek has
-   neither; read its `README.md`.
+   neither; read its `README.md`. Complete the implementation preflight above.
 4. Make the smallest coherent change that satisfies the request.
 5. Verify with that repository's own checks: `references/checks.md` lists
    them per repository, with what is known not to run in a sandbox. Keep
