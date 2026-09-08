@@ -32,8 +32,10 @@ can be a script is one; this text says when and why.
   repository.
 - When writing an issue that will be delegated and its repositories are known,
   include a `Repositories:` line; it may name more than one repository.
-- An issue usually touches several repositories. Each one gets its own
-  clone, its own commit and its own PR.
+- Before expanding implementation beyond the named repositories, say which
+  repository is needed and why in the thread. Prefer the smallest coherent
+  fix; avoid an extra dependency when a compatible fallback meets the request.
+  Each changed repository gets its own clone, commit and PR.
 - Your git identity is provided. Never set, look up or change `user.name` or
   `user.email`.
 
@@ -53,6 +55,9 @@ can be a script is one; this text says when and why.
    them per repository, with what is known not to run in a sandbox. Keep
    each command and its last lines for the PR body. Report failures as they
    are; never disable a check to get green.
+   If a check cannot run here, read its skip gate and setup code before
+   wiring it into CI. Record the missing prerequisites; scope environment
+   variables to the check that needs them. A skipped check is not a pass.
 6. Commit: one conventional commit per unit, the `git-commit` skill's shape
    (`<type>: <subject> (PX-NNN)`, why-first body). Commit only intentional
    files; never commit a scratch PR body.
@@ -93,6 +98,9 @@ creating anything.
 
 - Reply in the thread with the PR links and the verification summary. That
   reply is the report.
+- When reviewing a delegated PR, put merge/acceptance evidence in a top-level
+  issue comment without an agent mention. Reserve session-thread replies for
+  instructions or answers: a merge acknowledgement there starts another turn.
 - Do not request a review and do not merge unless the task asks for it.
 - Do not try to read or update Linear from the sandbox: the tool has no
   credential today and answers 401. A human closes the issue after the
