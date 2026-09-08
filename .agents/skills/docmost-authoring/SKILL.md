@@ -2,7 +2,8 @@
 name: docmost-authoring
 description: >-
   Create and update issue-linked plans and design notes in Docmost Work when
-  a task needs separate design or the user asks for a plan. Keep documents
+  a task needs separate design or the user asks for a plan; archive its Work
+  documents when the task closes. Keep documents
   and Linear issues linked both ways. Reviews and recaps stay in Linear/PRs;
   use issue-to-records for durable knowledge.
 ---
@@ -93,6 +94,31 @@ material choices that block implementation.
   missing, report the particular missing tool/grant; do not create a second
   local knowledge base or use a personal key as a fallback.
 
-Closed work is historical. Archive it under Work only as part of an
-authorized cleanup, preserving links; do not delete or continually rewrite
-old plans. Use `issue-to-records` only if lasting knowledge merits curation.
+## Close the work documents with the task
+
+Archiving is part of task closure, not a separate cleanup to request. When
+you are authorized to close a task, or handling a task a human has closed,
+read its final state and linked Work documents. Merge alone is not closure.
+
+- Reuse Work's root `Archive`, creating it if missing. Move the issue's root
+  and its children there with `move_page`; for existing flat pages, move
+  those pages individually. Keep page IDs, content, comments and links.
+- Add a short closed/archived status with the date and issue link to the
+  affected documents. Point unresolved work to its continuing issue/plan
+  or state that it was dropped; do not leave historical proposals looking
+  like current instructions. Do not duplicate the delivery recap into Docs.
+- Check whether a page or descendant is still the current plan for another
+  open task. Keep that shared content active and note which task closed;
+  archive only the finished scope. A link to an open umbrella alone does
+  not make a completed child plan active. Do not move an active umbrella's
+  outline when closing one child.
+- Keep reciprocal issue/PR links. Read back the issue state, every moved
+  page's parent and status, and the existing URLs. If a move fails, report
+  document cleanup as incomplete on the issue; retry by ID, not by copying.
+- For canceled or duplicate tasks, include the disposition and successor
+  link when there is one. If a task reopens, restore its archived scope when
+  it is again the working plan and verify the links.
+
+Prefer archive over deletion; delete only when explicitly requested. Use
+`issue-to-records` only if lasting knowledge merits curation, not as an
+automatic prerequisite for closing every task.
