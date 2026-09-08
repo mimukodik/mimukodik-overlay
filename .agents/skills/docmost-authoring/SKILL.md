@@ -52,8 +52,14 @@ prose or decorating a fixed template:
   status and verification receipts still belong in Linear.
 - A concrete API, data shape or command: a short fenced code example with an
   explanation of what matters.
-- Architecture, dependencies or state relationships: a nearby diagram when it
-  makes the relationship easier to understand. Mermaid remains optional.
+- Relationships, behavior or quantitative evidence: a nearby Mermaid diagram
+  when it makes the problem easier to understand. Choose the diagram type for
+  the question: sequence for interactions, state for lifecycles, ER for data
+  relationships, and other types where their notation fits. Do not turn every
+  problem into a flowchart. Use the hand-drawn look where supported, preserving
+  Docmost's light/dark theme; clarity and the right notation take priority.
+  Read [Mermaid in Docmost](references/mermaid.md) when adding a diagram for
+  type selection, authoring syntax and installation-specific limits.
 - Unresolved choices: one distinct Open Questions section with the recommended
   option and tradeoff where useful; do not repeat the questions elsewhere.
 
