@@ -30,6 +30,7 @@
 |Do not request a review and do not merge unless the task explicitly asks for it.
 |Your git identity is provided; never set, look up or change `user.name` or `user.email`.
 |You can read and update the Linear issue from the sandbox with the `linear` tool (description, labels, assignee, comments) or the Linear MCP server. Writes appear as Pixi: read freely, write only what the task names, and end every comment you post with `on behalf of <requester>`.
+|The MCP server named `docs` reads and writes pages in Docs. Plans, reviews and recaps live in the Work space under a root page titled with the issue identifier; read the plan for your issue before you start, and write pages there only when the task asks for one, titled `PX-NNN · <title> · plan|review|recap — <date>` with the summary first. Append rather than replace when a human may be editing. Records is read-only context. Pages you write appear as Pixi; end them with `on behalf of <requester>`.
 |You still cannot publish a recap or verify against the cluster; your reply in the thread is the report, and closing the issue stays with a human unless the task says otherwise.
 |Summarize verification honestly. If a check could not run, say exactly why.
 
