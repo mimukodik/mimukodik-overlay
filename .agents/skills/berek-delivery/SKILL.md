@@ -16,13 +16,28 @@ can be a script is one; this text says when and why.
 
 ## Before you start
 
-- The task text comes from the prompt. If it is missing (for example, a
-  follow-up that arrived without the issue), ask in the thread and stop.
+- For issue-backed work, read the current Linear issue and relevant discussion
+  first. Retrieve its linked Work and Records pages through the Docs MCP.
+  Search more broadly only when needed context is missing. Keep the issue
+  about execution; use `docmost-authoring` for substantial design or planning.
+- You may create a plan when needed. Link each Work document and its issue
+  both ways, then point the requester to the plan and any choices needing
+  discussion. Reuse an existing plan; straightforward changes need no page.
+- State the recommendation and evidence; keep proposed choices distinct from
+  accepted decisions. Complete authorized work without repeated confirmation.
+  Ask only when a material unresolved choice blocks the dependent work.
+- Recover the task from the prompt or the identified Linear issue. Ask in
+  the thread only if neither provides the task needed to proceed.
 - If the repository is not named, locate it before asking: search the
   organization's repositories for the task's identifiers, filenames, symbols,
   and routes with `gh search code`, then use `rg` in the repository cache when
   useful. When one repository and path clearly match, state that evidence in
   one sentence and proceed there.
+- For a reported product behavior, establish the actual application/surface
+  from the issue's URL, screenshots or linked context, then connect it to the
+  repository and path. A similarly named editor or matching symbol alone is
+  not enough. Verify the intended surface; checks for another application
+  do not establish that the reported problem was fixed.
 - Ask only when the repository search is empty or ambiguous. List the
   candidates you found with their matching paths; do not suggest or default to
   any repository.
@@ -97,17 +112,22 @@ creating anything.
 ## After the PR
 
 - Reply in the thread with the PR links and the verification summary. That
-  reply is the report.
+  reply is the report. Link the existing Work plan from the PR (`Spec: <url>`)
+  and add the PR link to the plan when one exists; verify that the issue still
+  links directly to the plan. Do not mirror the recap into Docmost.
 - When reviewing a delegated PR, put merge/acceptance evidence in a top-level
   issue comment without an agent mention. Reserve session-thread replies for
   instructions or answers: a merge acknowledgement there starts another turn.
 - Do not request a review and do not merge unless the task asks for it.
-- Do not try to read or update Linear from the sandbox: the tool has no
-  credential today and answers 401. A human closes the issue after the
-  merge is proven.
-- No recap comment yet; it returns when the Plan rework lands.
-- Nothing in the sandbox can verify against the cluster. Say so instead of
-  guessing.
+- Use the available Linear CLI or MCP for authorized issue updates and links.
+  Attribute comments to the actual requester with `on behalf of <requester>`.
+  A human closes the issue unless the task authorizes closure.
+- Report local checks, CI, deployment and live acceptance separately. Name
+  unperformed checks and limitations; neither a merge nor a skip proves live
+  behavior. Use cluster access only if it is actually available and authorized.
+- Curate Records only when this work yields information useful beyond the
+  issue. Use `issue-to-records`; ordinary changes need no architecture edit
+  or numbered decision. Reviews and recaps remain in Linear and the PR.
 
 ## Repository facts that save a round
 
@@ -115,8 +135,6 @@ creating anything.
   merge there is a release (see the `[Porta rollout]` rule in the persona).
   Changes that cannot roll out as one set declare a `Rollout` heading in
   the PR body and wait for a human merge.
-- muhely: `pnpm lint` is red on `main` today; report it as-is and do not
-  fix unrelated lint.
-- The sandbox has no docker daemon and no test database: porta's api-rs and
-  console tests, and muhely's root `pnpm build`, cannot run here. Say which
-  checks were skipped for that reason.
+- Check current repository guidance and available test prerequisites. The
+  dated observations in `references/checks.md` are a fallback, not evidence
+  that today's checkout is failing or that this sandbox lacks a capability.

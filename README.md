@@ -16,10 +16,21 @@ copy, referenced by the repositories, never vendored.
   - `git-commit` — the commit shape (conventional type, 50/72, why-first
     body, ticket id). Canonical copy; muhely's copy points here.
   - `cobold-delivery` — the Cobold vs Hero workshop loop.
+  - `docmost-authoring` — issue-linked Work plans and design discussions;
+    reciprocal links, safe updates and a direct handoff to the requester.
+  - `issue-to-records` — executable issue refinement and selective curation
+    of high-signal, lasting knowledge; no automatic ADR or architecture edit.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
 and refuses a branch without the issue identifier).
+
+Linear is the entrypoint for execution, reviews, recaps and proof. Agents
+follow its document links through Docs MCP. Work holds plans and substantial
+design discussion, linked back to the issue; Records holds curated durable
+knowledge. Plans may be created when needed and are surfaced for discussion.
+The [Work guide](https://docs.mimukodik.hu/s/work/p/FXKiJaLEqD) describes the
+human-facing convention; skills contain the agent procedures.
 
 ## On a desktop
 

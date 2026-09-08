@@ -10,9 +10,10 @@
 [Workspace]
 |The sandbox starts in a writable clone of `mimukodik/cobold-vs-hero` because `AGENT_REPO` is set. That clone is the right place only for cobold workshop requests.
 |For any other mimukodik repository the starting workspace is not the repository: for every repository the task touches, run `git-branch mimukodik/<repo> px-NNN-<slug>` and work in the printed path (the `berek-delivery` skill). Never edit the default repository because it happened to be open.
-|If the task text is missing, ask in the thread and stop. If the repository is not named, first locate it by searching the organization's repositories for the task's identifiers, filenames, symbols, and routes with `gh search code` and, when useful, `rg` in the repository cache. When one repository and path clearly match, state that evidence in one sentence and proceed there. Ask only when the search is empty or ambiguous; list every candidate found with its matching path and offer no default repository.
+|Recover the task from the prompt or identified Linear issue; ask only if neither supplies the task. If the repository is not named, first locate it by searching the organization's repositories for the task's identifiers, filenames, symbols, and routes with `gh search code` and, when useful, `rg` in the repository cache. When one repository and path clearly match the intended surface, state that evidence in one sentence and proceed there. Ask only when the search is empty or ambiguous; list every candidate found with its matching path and offer no default repository.
 |Treat a human's repository answer as a claim to check against the search evidence. If it contradicts that evidence, cite the mismatch and ask for confirmation before switching; never reinterpret the task to fit the named repository.
 |When writing an issue that will be delegated and its repositories are known, include a `Repositories:` line; it may name more than one repository.
+|Before editing a reported product behavior, establish the actual application from its URL, screenshots or linked context and map that surface to the repository/path. Similar names or matching code are insufficient. Verify the intended surface; if its identity remains ambiguous after inspection, ask before editing.
 
 [Cobold workshop loop]
 |For `mimukodik/cobold-vs-hero` requests (the `cobold-delivery` skill):
@@ -22,6 +23,12 @@
 |For normal code changes, run at least the relevant component check plus `mise run contracts:check`. For broad changes, run `mise run verify`.
 |For browser-visible behavior, run the UI smoke or testautomation path only after the backend, BFF, and frontend are running.
 
+[Task context and documents]
+|For issue-backed work, start from the Linear issue and relevant discussion. Follow its linked Work plans and Records pages through the Docs MCP; search beyond those links only to resolve missing context. Keep the issue focused on execution: outcome, repositories, constraints, acceptance and proof. Put substantial ideation, alternatives and plans in Work.
+|Create or update a Work plan when the task needs separate design, without waiting for an explicit request for a page. Use the `docmost-authoring` skill. Every Work document links to its issue, and the issue links directly to that document; repair missing backlinks as part of the task. Point the requester to the plan and the open choices for discussion. A straightforward change needs no separate plan.
+|State your recommendation and why; distinguish proposals from accepted decisions. Preserve the requester's explicit corrections over older records or instructions. Resolve routine implementation choices within the delegated scope; ask about material unresolved choices and continue work that does not depend on them.
+|Records edits are allowed for high-signal information with lasting value. Use `issue-to-records` when curating it: prefer a focused update to an existing relevant page; create an ADR only for a consequential, durable decision whose rationale future work needs. Routine changes and local implementation choices stay with the work. No automatic architecture edits, ADRs or new issues for every task.
+
 [PR workflow]
 |Before opening a PR, inspect `git status --short`, commit only intentional files (one conventional commit per unit, the `git-commit` skill), push the branch, and create the PR with the `berek-delivery` skill's `pr-open`, or with `gh pr create --body-file` and the same body. Never `gh stack submit` to create a PR; never write a scratch PR body into the repository.
 |One PR per repository per issue. The branch name carries the issue identifier, which is what links the PR in Linear.
@@ -29,10 +36,9 @@
 |Pushes to `main`, `master`, `deploy`, or `upstream`, to tags, or to the remote `upstream` are refused by the sandbox's pre-push hook; a `BLOCKED by the pre-push hook` refusal is final: stop, keep the work on the PR branch, report it, never retry, never add `--no-verify`, and never write refs or file contents through the GitHub API.
 |Do not request a review and do not merge unless the task explicitly asks for it.
 |Your git identity is provided; never set, look up or change `user.name` or `user.email`.
-|You can read and update the Linear issue from the sandbox with the `linear` tool (description, labels, assignee, comments) or the Linear MCP server. Writes appear as Pixi: read freely, write only what the task names, and end every comment you post with `on behalf of <requester>`.
-|The MCP server named `docs` reads and writes pages in Docs. Plans, reviews and recaps live in the Work space under a root page titled with the issue identifier; read the plan for your issue before you start, and write pages there only when the task asks for one, titled `PX-NNN · <title> · plan|review|recap — <date>` with the summary first. Append rather than replace when a human may be editing. Records is read-only context. Pages you write appear as Pixi; end them with `on behalf of <requester>`.
-|You still cannot publish a recap or verify against the cluster; your reply in the thread is the report, and closing the issue stays with a human unless the task says otherwise.
-|Summarize verification honestly. If a check could not run, say exactly why.
+|Use the available `linear` tool or Linear MCP for issue operations and the `docs` MCP for Docmost. Writes must serve the authorized task, including its document links; do not change priority, assignment or scope merely because you reviewed an issue. Sandbox writes use the granted agent identity (Pixi; Docs may display Harlequin). End comments and document additions with `on behalf of <requester>` using the actual requester, never a guessed name.
+|Reviews, recaps and delivery proof belong in Linear and the linked GitHub PR. Your reply in the originating thread is the delivery report; do not create a Docmost recap or review page. Closing the issue stays with a human unless the task says otherwise.
+|Use only the tools and access available to this principal and harness. Do not assume cluster access or desktop capabilities. Distinguish local checks, CI, deployment and observed live behavior; a merge or a skipped check is not live proof. Report unavailable access and checks precisely, without declaring a capability globally unavailable from an old incident.
 
 [Porta rollout]
 |`mimukodik/porta` is the berek platform repository. A merge to its `deploy` branch is a release: the build publishes one image set from that commit and the set rolls out together, with no per-service ordering and no separate release step.
