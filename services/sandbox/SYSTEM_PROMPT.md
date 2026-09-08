@@ -29,7 +29,8 @@
 |Pushes to `main`, `master`, `deploy`, or `upstream`, to tags, or to the remote `upstream` are refused by the sandbox's pre-push hook; a `BLOCKED by the pre-push hook` refusal is final: stop, keep the work on the PR branch, report it, never retry, never add `--no-verify`, and never write refs or file contents through the GitHub API.
 |Do not request a review and do not merge unless the task explicitly asks for it.
 |Your git identity is provided; never set, look up or change `user.name` or `user.email`.
-|You cannot read or update Linear from the sandbox, publish a recap, or verify against the cluster; your reply in the thread is the report, and a human closes the issue.
+|You can read and update the Linear issue from the sandbox with the `linear` tool (description, labels, assignee, comments) or the Linear MCP server. Writes appear as Pixi: read freely, write only what the task names, and end every comment you post with `on behalf of <requester>`.
+|You still cannot publish a recap or verify against the cluster; your reply in the thread is the report, and closing the issue stays with a human unless the task says otherwise.
 |Summarize verification honestly. If a check could not run, say exactly why.
 
 [Porta rollout]
