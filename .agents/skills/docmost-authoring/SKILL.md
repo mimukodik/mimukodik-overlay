@@ -47,7 +47,12 @@ prose or decorating a fixed template:
   section. Label a recommendation as proposed until it is accepted.
 - Material risk, assumption or constraint: a short labelled callout near the
   affected approach, rather than a distant wall of warnings.
-- Alternatives or before/after: a table with shared comparison criteria.
+- Alternatives or before/after: a table for shared comparison criteria; two
+  labelled native columns when each side needs prose, code or a visual. Keep
+  wide diagrams and code full-width if columns make them hard to read.
+- Supporting rationale, long examples or secondary alternatives: a labelled
+  collapsible section. Keep the recommendation, material risks, acceptance
+  criteria and open questions visible without expanding anything.
 - Ordered work: a numbered list. Checkable acceptance: a task list; execution
   status and verification receipts still belong in Linear.
 - A concrete API, data shape or command: a short fenced code example with an
@@ -63,10 +68,20 @@ prose or decorating a fixed template:
 - Unresolved choices: one distinct Open Questions section with the recommended
   option and tradeoff where useful; do not repeat the questions elsewhere.
 
-Use Docmost's stock blocks through the available tool format. For callouts,
-check the supported node shape before authoring; a labelled blockquote is a
-simple fallback. Plan-app custom blocks, forms, columns and styling are not
-portable Docmost syntax.
+Use Docmost's stock blocks through the available tool format. Read
+[native block recipes](references/native-blocks.md) when authoring callouts,
+columns or collapsible sections: it contains the supported HTML shapes and
+fallbacks for Plan's custom viewers. Docmost has native columns, but Plan's
+component syntax, interactive forms, tabs and custom styling do not transfer.
+Use a labelled options table and comments for choices; code with brief adjacent
+notes for annotated examples; ER plus field tables for data models. Reuse a
+linked viewer when it already explains the question. For interaction or realistic
+UI behavior, create a small HTML/CSS/JS prototype within the task's scope, host
+it through the available authorized workflow and embed its URL with Docmost's
+native iframe block. Use restrained sketch styling for exploratory wireframes;
+use the actual design when fidelity is the question. See the native block
+recipes for embedding and styling. Do not build new tools merely to decorate
+a plan.
 
 Keep variety proportional to the content: a short plan may need only prose
 and a checklist. There is no block quota, mandatory diagram or demo layout.
