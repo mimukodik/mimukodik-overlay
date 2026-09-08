@@ -25,6 +25,8 @@ and reuse a matching page instead of creating a duplicate after a retry.
 Read [Work / Start here](https://docs.mimukodik.hu/s/work/p/FXKiJaLEqD)
 when authoring. Work's space ID is `01a07daa-2c94-7e73-b3f0-8b7be0af00f3`.
 Resolve a slug to the returned UUID before mutations or comment operations.
+Use [Authoring examples](https://docs.mimukodik.hu/s/work/p/t2CwI0cQMC)
+for visual examples and detailed recipes; keep Start here a short entrypoint.
 
 ## Author only what the task needs
 

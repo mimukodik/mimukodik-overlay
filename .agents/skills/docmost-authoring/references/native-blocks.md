@@ -2,7 +2,8 @@
 
 Use these when the content benefits from them; they are not a page template.
 Docmost 0.95.0 supports the following HTML shapes in its client and server
-schemas. The Work guide contains native examples whose saved structure was
+schemas. [Authoring examples](https://docs.mimukodik.hu/s/work/p/t2CwI0cQMC)
+contains native examples whose saved structure was
 read back through MCP. Browser appearance requires a separate check.
 
 ## Author through the available tool
@@ -75,6 +76,13 @@ collapsed content. Use descriptive labels; repeated toggles are not a tab UI.
   use available authorized browser/API capabilities or state that limitation.
 
 ## Embed an interactive HTML prototype
+
+The [HTML prototype example](https://docs.mimukodik.hu/s/work/p/AieASjl66C)
+includes the complete source. Reuse
+[task-review-prototype.html](../assets/task-review-prototype.html) for a small
+dependency-free example with filtering, empty states and expandable details.
+It runs locally without a build. Host through the task's authorized workflow
+before embedding; the reference page states whether a live preview is available.
 
 Docmost's native `embed` block accepts arbitrary HTTP(S) URLs through its iframe
 provider. The iframe permits scripts and forms; the prototype is a separately
