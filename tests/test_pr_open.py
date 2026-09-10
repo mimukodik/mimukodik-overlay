@@ -91,3 +91,45 @@ def test_refuses_malformed_issue(tmp_path):
         capture_output=True, text=True,
     )
     assert result.returncode == 2
+
+
+def test_visual_body_preserves_order_and_markdown():
+    preview = "[HU](https://preview.example/) · [EN](https://preview.example/en/)"
+    visual = "![Desktop](https://preview.example/story.png)\n\n[Mobile](https://preview.example/mobile.png)"
+    body = pr_open.compose_body(
+        issue="PX-807", why="Explain the workflow.", verification="Browser checks passed.",
+        requester="Greg", fixes=False, preview=preview, visual_recap=visual,
+    )
+    assert body == (
+        f"Part of PX-807\n\n{preview}\n\n## Why\nExplain the workflow.\n\n"
+        f"### Visual recap\n\n{visual}\n\n## Verification\nBrowser checks passed.\n\n"
+        "Prompted by: Greg\n"
+    )
+
+
+def test_blank_visual_inputs_keep_nonvisual_body_unchanged():
+    args = dict(issue="PX-807", why="Fix delivery.", verification="Checks passed.", requester=None, fixes=False)
+    assert pr_open.compose_body(**args, preview=" \n", visual_recap="\n") == pr_open.compose_body(**args)
+
+
+def test_dry_run_reads_optional_visual_files(tmp_path):
+    content = {
+        "why": "A concrete reason.",
+        "preview": "[Preview](https://preview.example/)",
+        "visual-recap": "![Result](https://preview.example/result.png)\n\n[Mobile](https://preview.example/mobile.png)",
+    }
+    files = []
+    for name, text in content.items():
+        path = tmp_path / f"{name}.md"
+        path.write_text(text + "\n", encoding="utf-8")
+        files.extend([f"--{name}-file", str(path)])
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--repo", "mimukodik/sites", "--issue", "PX-807",
+         "--title", "feat: explain work", "--head", "greg/px-807-story", "--dry-run", *files],
+        capture_output=True, text=True, check=True,
+    )
+    _, _, body = result.stdout.partition("---\n")
+    assert body.index(content["preview"]) < body.index("## Why")
+    assert body.count("### Visual recap") == 1
+    assert content["visual-recap"] in body
+    assert body.index(content["visual-recap"]) < body.index("## Verification")

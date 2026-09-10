@@ -6,8 +6,13 @@ issue line or write a scratch file into the tree:
 
     Part of PX-NNN            (or "Fixes PX-NNN" with --fixes)
 
+    <--preview-file>          (optional)
+
     ## Why
     <--why-file>
+
+    ### Visual recap         (when --visual-recap-file is given)
+    <--visual-recap-file>
 
     ## Verification
     <--verification-file, or a plain statement that nothing ran>
@@ -40,6 +45,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--issue", required=True, help="Linear identifier, e.g. PX-653")
     parser.add_argument("--title", required=True, help="PR title in the git-commit shape")
     parser.add_argument("--why-file", required=True, help="file with the Why section text")
+    parser.add_argument("--preview-file", help="Markdown preview links placed after the issue line")
+    parser.add_argument("--visual-recap-file", help="Markdown images and links under Visual recap; omit the heading")
     parser.add_argument("--verification-file", help="file with the commands run and their last lines")
     parser.add_argument("--requester", help="requester line, e.g. 'Greg, delegating PX-653 from Linear'")
     parser.add_argument("--base", help="base branch; default: deploy for porta, main otherwise")
@@ -72,9 +79,18 @@ def read_text(path: str | None) -> str:
         return handle.read().strip()
 
 
-def compose_body(*, issue: str, why: str, verification: str, requester: str | None, fixes: bool) -> str:
+def compose_body(
+    *, issue: str, why: str, verification: str, requester: str | None,
+    fixes: bool, preview: str = "", visual_recap: str = "",
+) -> str:
     lead = "Fixes" if fixes else "Part of"
-    parts = [f"{lead} {issue}", "", "## Why", why.strip() or "(not stated)", "", "## Verification"]
+    parts = [f"{lead} {issue}"]
+    if preview.strip():
+        parts += ["", preview.strip()]
+    parts += ["", "## Why", why.strip() or "(not stated)"]
+    if visual_recap.strip():
+        parts += ["", "### Visual recap", "", visual_recap.strip()]
+    parts += ["", "## Verification"]
     parts.append(verification.strip() or "No checks were run.")
     if requester:
         parts += ["", f"Prompted by: {requester.strip()}"]
@@ -113,6 +129,8 @@ def main(argv: list[str]) -> int:
         issue=args.issue,
         why=read_text(args.why_file),
         verification=read_text(args.verification_file),
+        preview=read_text(args.preview_file),
+        visual_recap=read_text(args.visual_recap_file),
         requester=args.requester,
         fixes=args.fixes,
     )

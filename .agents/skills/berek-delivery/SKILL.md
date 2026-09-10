@@ -131,8 +131,19 @@ Use `--fixes` only when the merge itself is the proof (docs, tooling,
 verify-only changes). `--dry-run` prints the command and the body without
 creating anything.
 
+For UI changes, preserve the visual PR format in
+[references/visual-recap.md](references/visual-recap.md): issue line,
+preview links, concise Why, Visual recap, Verification, requester.
+Read it when preparing or repairing screenshots, previews, or visual recaps.
+`--preview-file` adds Markdown links after the issue line;
+`--visual-recap-file` adds the Visual recap subsection inside Why.
+Both are optional; the existing nonvisual PR format stays unchanged.
+
 ## After the PR
 
+- For UI changes, add or update a top-level visual recap comment using the
+  same verified artifacts as the PR body. Check the rendered embeds in both
+  places; local screenshots and successful uploads alone are insufficient.
 - Reply in the thread with the PR links and the verification summary. That
   reply is the report. Link the existing Work plan from the PR (`Spec: <url>`)
   and add the PR link to the plan when one exists; verify that the issue still
