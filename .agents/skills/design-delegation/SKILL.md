@@ -16,15 +16,24 @@ report the missing setup instead of claiming delegation happened.
 
 ## Brief the partner
 
-Read the target repository's instructions, product/design context and relevant
-page first. In the resolved directory of this skill, read
-[the design guide](references/design.md). If Impeccable is available, use its
-relevant design guidance too; it is not a required desktop dependency.
+Read the target repository's instructions and relevant page first. Use the
+bundled [Impeccable skill](../impeccable/SKILL.md) as the design procedure;
+read [the Pixi integration](references/impeccable.md) for setup ownership,
+absolute paths and the one-active-child adaptation. Impeccable is required
+for this flow. If its files are missing, report the incomplete installation.
+Our [project priorities](references/design.md) supplement it, not replace it.
+
+The parent runs Impeccable's context setup once for the actual target, reads
+the brand or product register and the relevant command reference, and handles
+any necessary initialization or user questions. Then delegate a bounded
+assessment using those same files. Do not send the whole command's orchestration
+to a child that cannot edit, contact the user or spawn more agents.
 
 Prepare a self-contained brief with:
 
 - Customer outcome, audience, target page and the precise decision needed.
-- Absolute repository, source, product/design and design-guide paths.
+- Absolute repository, source, product/design and Impeccable paths: SKILL.md,
+  selected register and command reference, plus completed setup context.
 - Screenshots with absolute paths, viewport/state and what the user noticed.
 - Constraints, known product facts, requested output and excluded work.
 
@@ -58,6 +67,10 @@ existing authorization boundary and keep unrelated work intact.
 
 ## Finish on the rendered result
 
+Apply the relevant Impeccable implementation/refinement guidance in the parent
+(for example `clarify`, `polish` or `animate`). Use `audit` when a technical
+audit is part of the task. Read the actual command reference before using it;
+do not turn every small edit into every available command.
 Run the page locally and inspect the changed behavior on desktop and mobile.
 Check keyboard behavior, reduced motion, layout overflow and readability as
 relevant to the change. Use the rendered result to decide whether the design
@@ -71,8 +84,9 @@ child's turn metadata. Separate local proof from deployed acceptance.
 
 ## Prompt examples
 
-“Improve the Berek page within the existing style. Use design_partner for a
-bounded critique of clarity and visual hierarchy, then implement the useful
+“Improve the Berek page within the existing style. Use Impeccable and
+design_partner for a bounded assessment of clarity and visual hierarchy,
+then implement the useful
 changes and verify desktop/mobile behavior.”
 
 “Use design_partner with gpt-5.6-sol at high for this focused spacing review.”

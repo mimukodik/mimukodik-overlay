@@ -19,7 +19,8 @@
 #
 # Why
 #   The overlay is the one home for the practices (PX-653). Repositories
-#   reference it; nothing is vendored, no submodules. Desktops and sandboxes
+#   reference it; third-party snapshots live here, not in each project.
+#   There are no submodules. Desktops and sandboxes
 #   both track main, so one version is in play.
 
 set -euo pipefail

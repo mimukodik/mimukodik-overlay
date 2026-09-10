@@ -2,7 +2,8 @@
 
 The home of the berek development practices: the pixi persona every sandbox
 runs with, and the skills every sandbox and every desktop harness load. One
-copy, referenced by the repositories, never vendored.
+copy of our practices, referenced by the repositories. The third-party
+Impeccable distribution is pinned here so desktops and sandboxes can use it.
 
 - `services/sandbox/SYSTEM_PROMPT.md` — appended to every sandbox's base
   prompt via `CENTAUR_OVERLAY_DIR`. Sections: identity, workspace, the cobold
@@ -23,8 +24,19 @@ copy, referenced by the repositories, never vendored.
     ADR or architecture edit.
   - `design-delegation` — one Pixi parent delegates bounded design advice to
     a native Codex role, then owns implementation and rendered verification.
-    Its original design guide is self-contained for headless sandboxes;
-    Impeccable remains optional when already available.
+    Impeccable supplies the design procedure; our short guide supplies project
+    priorities. The parent owns setup, questions, writes and command orchestration.
+  - `impeccable` — full Codex skill distribution **3.9.1**, matching the local
+    site iterations: all references, scripts, detector and upstream agent files.
+    `UPSTREAM.json` records provenance and per-file hashes; Apache-2.0 and the
+    bundled modern-screenshot MIT license are included. Copying its agent files
+    does not register them or change the one-active-child policy.
+
+To update Impeccable, stage a complete Codex distribution in an isolated
+directory, retain its license/provenance, regenerate `UPSTREAM.json` from that
+distribution, and run the relocation/context/detector tests before review.
+Do not hand-edit vendored instructions or refresh individual files piecemeal.
+Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
@@ -48,6 +60,10 @@ scripts/link-skills --update   # fast-forward first (clean checkout on main)
 scripts/link-skills --unlink   # remove only the links this script made
 ```
 
+An existing standalone Impeccable install is deliberately not overwritten by
+`link-skills`. The delegation recipe resolves the bundled sibling skill
+explicitly, so it does not silently use another installed version.
+
 Repositories carry no copy: an `AGENTS.md` points here. Both local Codex and
 Claude use these linked skills; Pixi sandboxes receive the same skill files.
 `issue-to-records` prepares the handoff; the delivery skills check it against
@@ -68,6 +84,15 @@ The role lives at
 `.agents/skills/design-delegation/agents/design_partner.toml`. Berek registers
 that file directly from the overlay mount through `CODEX_CONFIG_OVERLAY`;
 the skill-copy mechanism alone does not register native roles.
+
+The parent loads Impeccable's context/register/command guidance and passes the
+same absolute paths to Astra. Impeccable scripts use the upstream
+`IMPECCABLE_NO_UPDATE_CHECK=1` opt-out in this managed flow; version changes
+are reviewed overlay updates. The complete pinned distribution is available,
+but each task reads only relevant references. Full critique runs independent
+A and B helpers sequentially under the one-active-child cap; the report names
+this scheduling adaptation. See the delegation skill's Impeccable integration
+reference for setup and ownership details.
 
 The supported Berek setup is one Sol/medium parent with Astra/high child
 defaults and one concurrent child. Role files intentionally omit model and
@@ -134,6 +159,9 @@ uv run --with pytest --with openai python -m pytest workflows/tests tests
 ```
 
 `tests/` covers the skill scripts; `workflows/tests` covers the workflows.
+The Impeccable distribution tests require Node (already in the sandbox image)
+and run without package installation or version-check requests. They verify
+relocated context loading, a real detector finding, and the distribution hashes.
 
 Deployed by the repo-cache: this repo is a `visibility: public` overlays
 source in `berek/apps/berek/values.yaml`, which places its clone under
