@@ -15,6 +15,10 @@
 |When writing an issue that will be delegated and its repositories are known, include a `Repositories:` line; it may name more than one repository.
 |Before editing a reported product behavior, establish the actual application from its URL, screenshots or linked context and map that surface to the repository/path. Similar names or matching code are insufficient. Verify the intended surface; if its identity remains ambiguous after inspection, ask before editing.
 
+[Design delegation]
+|For substantive website direction, difficult UX/content decisions, or an explicit request for design help, use the `design-delegation` skill and the native `design_partner` role when available. Keep routine copy/CSS fixes with the parent unless a specialist is requested.
+|Keep one Pixi identity and one parent task. Native helpers advise within that task; the parent owns edits, verification, PRs and external replies. Do not start separate bot sessions or harness processes to bypass unavailable delegation. Planning, architecture and general review roles are not part of this first design flow.
+
 [Cobold workshop loop]
 |For `mimukodik/cobold-vs-hero` requests (the `cobold-delivery` skill):
 |Start by reading `docs/onboarding/README.md`, `ai-runbook/README.md`, and the nearest component README for the requested change.

@@ -21,6 +21,10 @@ copy, referenced by the repositories, never vendored.
   - `issue-to-records` — delegation readiness, executable issue refinement
     and selective curation of high-signal, lasting knowledge; no automatic
     ADR or architecture edit.
+  - `design-delegation` — one Pixi parent delegates bounded design advice to
+    a native Codex role, then owns implementation and rendered verification.
+    Its original design guide is self-contained for headless sandboxes;
+    Impeccable remains optional when already available.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
@@ -56,7 +60,74 @@ existing session may retain already-loaded instructions; matching source
 files alone does not prove that session reloaded them. Use a fresh session
 when verifying changed guidance.
 
+## Native design partner
+
+Requires Codex **0.153.4** or a separately verified compatible version.
+Codex 0.144.0 rejects `gpt-6-astra` even with the full model identifier.
+The role lives at
+`.agents/skills/design-delegation/agents/design_partner.toml`. Berek registers
+that file directly from the overlay mount through `CODEX_CONFIG_OVERLAY`;
+the skill-copy mechanism alone does not register native roles.
+
+The supported Berek setup is one Sol/medium parent with Astra/high child
+defaults and one concurrent child. Role files intentionally omit model and
+effort: native spawn overrides can select another pairing. The role inherits
+the parent's permissions; its no-edit and no-recursion instructions are task
+boundaries, not a separate security identity. Do not claim child isolation or
+independent durable Porta execution from native delegation.
+
+On a desktop, use the same role file in an explicit Codex configuration;
+`link-skills` only links skills and does not silently change agent settings:
+
+```toml
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 1
+default_subagent_model = "gpt-6-astra"
+default_subagent_reasoning_effort = "high"
+
+[agents.design_partner]
+config_file = "/absolute/path/to/mimukodik-overlay/.agents/skills/design-delegation/agents/design_partner.toml"
+```
+
+Use the prompt examples in the skill. The 0.153.4 V2 spawn tool accepts
+`task_name`, `agent_type` and `fork_turns: "none"`; it rejects `fork_context`.
+If a receipt omits model/effort, consult actual child turn metadata rather than
+inferring success from the requested values.
+
+Roll out in order: merge this overlay and verify repo-cache's revision and
+role file; deploy the Porta CLI upgrade and native-child stop handling with
+delegation disabled; then merge the Berek opt-in and test in a fresh sandbox.
+Keep merge, file uptake and a
+successful live delegation separate. Roll back by disabling `[agents].enabled`
+in Berek and verifying a fresh sandbox before reverting the CLI or removing
+the role. Already-running children require the native interruption path.
+
+After approval to test live, use a fresh Pixi session and a disposable page
+fixture with accessible desktop/mobile screenshots. Ask Pixi to use
+`design_partner` for one bounded clarity review, apply one useful change, and
+verify the rendered result. Record the parent session, actual child role/model/
+effort and completion, the change, and one Pixi recap on the issue. Check a
+second bounded run with the explicit Sol/high override. Separately stop a
+sleep-only helper and verify its turn stops before Pixi finishes the request.
+Do not infer rollout from the image tag, role file or a successful local probe.
+
 ## Tests
+
+For a real local model probe, configure an isolated Codex home with the role
+above and existing authorized model access, then run:
+
+```sh
+python3 scripts/verify-native-design --workspace /tmp/design-fixture \
+  --prompt /tmp/design-brief.txt --receipt /tmp/design-receipt.json
+```
+
+This is an explicit, metered test; it is not run by the unit suite. Use only a
+disposable fixture and a brief that prohibits publishing/external messages.
+The receipt verifies a completed parent, a completed native design child, and
+actual child model/effort from local turn metadata. It does not by itself prove
+design quality, image retrieval, browser checks or live Pixi delivery. Use
+`--child-model gpt-5.6-sol` to verify a brief with an explicit Sol override.
 
 ```sh
 uv run --with pytest --with openai python -m pytest workflows/tests tests
