@@ -97,13 +97,21 @@ For an authorized replacement, verify the new PR's head/base, actor and links
 before closing the old PR; preserve discussion links and old CI evidence.
 Replacement CI and preview acceptance must be checked for the replacement.
 
-The desired commit attribution is human delegator as author and Pixi as
-co-author/committer. PX-641 owns runtime attribution; PX-774 owns requester
-credential/audit behavior. Until implemented, preserve supplied identities
-and record the actual requester in the PR body. Do not fabricate model or
-execution trailers, rewrite published commits, or claim desired attribution
-is already active. Personal credentials for PR creation would prevent that
-same person from approving the PR; keep that actor distinct from commit credit.
+Commit attribution must credit the actual human delegator as author and Pixi
+as co-author and committer. Resolve the delegator's verified GitHub name and
+email from authenticated context; never substitute the issue owner. Use
+commit-scoped author/committer variables rather than changing shared git
+configuration. Add `Co-authored-by: Pixi <pixi@mimukodik.hu>` and verify the
+stored commit and GitHub account mapping before reporting the PR ready.
+If requester identity cannot be verified, report the gap instead of guessing.
+
+PX-641 owns automatic runtime enforcement; PX-774 owns requester credential
+and audit behavior. Until those hooks exist, perform the explicit attribution
+check above. Do not fabricate model or execution trailers. Correct published
+commits only when the user authorizes it; preserve the old heads, verify
+unchanged trees for metadata-only corrections, and push with explicit leases.
+Personal credentials for PR creation would prevent that same person from
+approving the PR; keep the PR actor distinct from commit credit.
 
 ## Progress and completion
 
