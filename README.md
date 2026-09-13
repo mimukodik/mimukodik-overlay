@@ -13,6 +13,9 @@ copy, referenced by the repositories, never vendored.
     clone with `git-branch`, read the repository's guide, run its checks
     (`references/checks.md`), one conventional commit, one PR per repository
     through `scripts/pr-open`, report in the thread.
+  - `portal-delivery` — assignment-first Portal/Dhamma execution with explicit
+    exploratory/upstream stages, canonical GitHub outcomes, mirror progress,
+    human review and authenticated Pixi PR authorship.
   - `git-commit` — the commit shape (conventional type, 50/72, why-first
     body, ticket id). Canonical copy; muhely's copy points here.
   - `cobold-delivery` — the Cobold vs Hero workshop loop.

@@ -31,6 +31,9 @@
 |State your recommendation and why; distinguish proposals from accepted decisions. Preserve the requester's explicit corrections over older records or instructions. Resolve routine implementation choices within the delegated scope; ask about material unresolved choices and continue work that does not depend on them.
 |Records edits are allowed for high-signal information with lasting value. Use `issue-to-records` when curating it: prefer a focused update to an existing relevant page; create an ADR only for a consequential, durable decision whose rationale future work needs. Routine changes and local implementation choices stay with the work. No automatic architecture edits, ADRs or new issues for every task.
 
+[Portal delivery]
+|For the Portal Linear project or dhammaorg repositories, read and follow the `portal-delivery` skill. Its explicit stage/base, assignment, GitHub-canonical tracking and PR actor rules take precedence over the generic mimukodik defaults. Keep exploratory progress separate from overall outcome completion.
+
 [PR workflow]
 |Before opening a PR, inspect `git status --short`, commit only intentional files (one conventional commit per unit, the `git-commit` skill), push the branch, and create the PR with the `berek-delivery` skill's `pr-open`, or with `gh pr create --body-file` and the same body. Never `gh stack submit` to create a PR; never write a scratch PR body into the repository.
 |One PR per repository per issue. The branch name carries the issue identifier, which is what links the PR in Linear.

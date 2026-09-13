@@ -133,3 +133,74 @@ def test_dry_run_reads_optional_visual_files(tmp_path):
     assert body.count("### Visual recap") == 1
     assert content["visual-recap"] in body
     assert body.index(content["visual-recap"]) < body.index("## Verification")
+
+
+def portal_args(tmp_path):
+    why = tmp_path / 'portal-why.md'
+    why.write_text('Expose the agreed mobile contract.\n')
+    return [
+        '--repo', 'dhammaorg/portal-v2', '--issue', 'PORTAL-95',
+        '--title', 'feat: expose home centre', '--head', 'pixi/portal-95-home-centre',
+        '--why-file', str(why), '--stage', 'exploratory', '--base', 'vis',
+        '--github-issue', 'https://github.com/dhammaorg/portal-v2-issues/issues/145',
+        '--requester', 'Brian, delegating PORTAL-95 from Linear',
+    ]
+
+
+def test_portal_dry_run_preserves_stage_requester_and_nonclosing_links(tmp_path):
+    result = subprocess.run([sys.executable, str(SCRIPT), *portal_args(tmp_path), '--dry-run'], capture_output=True, text=True)
+    assert result.returncode == 0
+    assert '--base vis' in result.stdout
+    assert 'Part of PORTAL-95' in result.stdout
+    assert 'Related GitHub outcome: https://github.com/dhammaorg/portal-v2-issues/issues/145' in result.stdout
+    assert 'Execution stage: exploratory' in result.stdout
+    assert 'Prompted by: Brian, delegating PORTAL-95 from Linear' in result.stdout
+
+
+@pytest.mark.parametrize('flag', ['--stage', '--base', '--github-issue', '--requester'])
+def test_portal_refuses_incomplete_execution_contract(tmp_path, flag):
+    args = portal_args(tmp_path)
+    at = args.index(flag)
+    del args[at:at + 2]
+    result = subprocess.run([sys.executable, str(SCRIPT), *args, '--dry-run'], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert 'Dhamma PRs require' in result.stderr
+
+
+@pytest.mark.parametrize('extra', [
+    ['--fixes'], ['--base', 'main'], ['--stage', 'upstreaming'],
+    ['--title', 'Fixes PORTAL-95'],
+])
+def test_portal_refuses_early_closure_or_wrong_stage_target(tmp_path, extra):
+    result = subprocess.run([sys.executable, str(SCRIPT), *portal_args(tmp_path), *extra, '--dry-run'], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert not result.stdout
+
+
+def test_exploratory_closing_ref_in_input_body_is_rejected(tmp_path):
+    args = portal_args(tmp_path)
+    Path(args[args.index('--why-file') + 1]).write_text('Closes dhammaorg/portal-v2-issues#145')
+    assert pr_open.main([*args, '--dry-run']) == 2
+
+
+def test_upstream_stack_base_is_explicitly_allowed(tmp_path, capsys):
+    assert pr_open.main([*portal_args(tmp_path), '--stage', 'upstreaming', '--base', 'pixi/account-foundation', '--dry-run']) == 0
+    assert '--base pixi/account-foundation' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('login,expected', [('greg0x', 2), ('pixi-mimukodik', 0)])
+def test_actor_gate_prevents_human_authored_portal_pr(tmp_path, monkeypatch, login, expected):
+    calls = []
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:3] == ['gh', 'api', 'user']:
+            return subprocess.CompletedProcess(cmd, 0, stdout=login + '\n')
+        return subprocess.CompletedProcess(cmd, 0)
+    monkeypatch.setattr(pr_open.subprocess, 'run', fake_run)
+    assert pr_open.main(portal_args(tmp_path)) == expected
+    creates = [c for c in calls if c[:3] == ['gh', 'pr', 'create']]
+    assert len(creates) == (1 if expected == 0 else 0)
+
+
+def test_issue_identifier_does_not_match_numeric_prefix():
+    assert not pr_open.branch_carries_issue('pixi/portal-950-home', 'PORTAL-95')

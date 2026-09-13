@@ -15,6 +15,9 @@ The drill for work on the mimukodik repositories, shared by Pixi sandboxes
 and local Codex/Claude agents. Use the tools available in the current
 environment; local agents need not acquire sandbox-only tools.
 
+For Portal / Dhamma work, first read `portal-delivery`; its execution-stage,
+repository target, tracking and actor rules override the mimukodik defaults.
+
 ## Before you start
 
 - For issue-backed work, read the current Linear issue and relevant discussion
@@ -113,7 +116,9 @@ scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
 
 It refuses a branch whose name lacks the identifier, writes the body to a
 temporary file outside the repository, and runs `gh pr create` against the
-repository's default branch. The body it produces:
+repository's default branch unless `--base` is supplied. Dhamma PRs require
+`--stage`, `--base`, `--github-issue` and `--requester`; see `portal-delivery`.
+The helper accepts `PX-*` and `PORTAL-*` identifiers. The body it produces:
 
 ```
 Part of PX-NNN
