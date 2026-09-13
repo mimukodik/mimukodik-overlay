@@ -59,6 +59,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--preview-file", help="Markdown preview links placed after the issue line")
     parser.add_argument("--visual-recap-file", help="Markdown images and links under Visual recap; omit the heading")
     parser.add_argument("--verification-file", help="file with the commands run and their last lines")
+    parser.add_argument("--agent", help="execution agent credited in the PR, e.g. Pixi")
+    parser.add_argument("--fallback-reason", help="why PR creation uses Pixi instead of a human delegator")
     parser.add_argument("--requester", help="requester line, e.g. 'Greg, delegating PX-653 from Linear'")
     parser.add_argument("--base", help="base branch; default: deploy for porta, main otherwise")
     parser.add_argument("--stage", choices=["exploratory", "upstreaming"], help="Portal execution stage")
@@ -97,6 +99,7 @@ def compose_body(
     *, issue: str, why: str, verification: str, requester: str | None,
     fixes: bool, preview: str = "", visual_recap: str = "",
     stage: str | None = None, base: str | None = None, github_issue: str | None = None,
+    agent: str | None = None, fallback_reason: str | None = None,
 ) -> str:
     lead = "Fixes" if fixes else "Part of"
     parts = [f"{lead} {issue}"]
@@ -113,6 +116,10 @@ def compose_body(
         parts += ["", "### Visual recap", "", visual_recap.strip()]
     parts += ["", "## Verification"]
     parts.append(verification.strip() or "No checks were run.")
+    if agent:
+        parts += ["", f"Execution agent: {agent.strip()}"]
+    if fallback_reason:
+        parts += ["", f"PR actor fallback: {fallback_reason.strip()}"]
     if requester:
         parts += ["", f"Prompted by: {requester.strip()}"]
     return "\n".join(parts) + "\n"
@@ -162,6 +169,19 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
+    delegated_repo = portal_repo or args.repo.startswith("mimukodik/")
+    if delegated_repo and not all([args.expected_actor, args.requester]):
+        print("pr-open: delegated PRs require --expected-actor and --requester; resolve the actual delegator or select the explicit Pixi fallback.", file=sys.stderr)
+        return 2
+    if args.fallback_reason is not None and not args.fallback_reason.strip():
+        print("pr-open: provide a nonempty fallback reason.", file=sys.stderr)
+        return 2
+    if args.expected_actor == "pixi-mimukodik" and not args.fallback_reason:
+        print("pr-open: Pixi fallback requires --fallback-reason; do not silently substitute the PR author.", file=sys.stderr)
+        return 2
+    if args.fallback_reason and args.expected_actor != "pixi-mimukodik":
+        print("pr-open: --fallback-reason requires the explicit Pixi actor.", file=sys.stderr)
+        return 2
     base = args.base or default_base(args.repo)
     body = compose_body(
         issue=args.issue,
@@ -172,6 +192,7 @@ def main(argv: list[str]) -> int:
         requester=args.requester,
         fixes=args.fixes,
         stage=args.stage, base=base, github_issue=args.github_issue,
+        agent=args.agent, fallback_reason=args.fallback_reason,
     )
     if args.stage == "exploratory" and CLOSING_REF.search(args.title + "\n" + body):
         print("pr-open: remove closing issue references from exploratory PR text.", file=sys.stderr)
@@ -186,7 +207,7 @@ def main(argv: list[str]) -> int:
         print("---")
         print(body, end="")
         return 0
-    expected_actor = args.expected_actor or ("pixi-mimukodik" if portal_repo else None)
+    expected_actor = args.expected_actor
     if expected_actor:
         actor = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True)
         if actor.returncode or actor.stdout.strip() != expected_actor:

@@ -111,7 +111,8 @@ After reading the task and repository guide, before substantial edits:
 scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
   --title "<type>: <subject>" \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
-  --requester "<requester>, delegating PX-NNN from Linear"
+  --requester "<actual delegator>, delegating PX-NNN from Linear" \
+  --expected-actor "<verified GitHub login>" --agent Pixi
 ```
 
 It refuses a branch whose name lacks the identifier, writes the body to a
@@ -143,6 +144,41 @@ Read it when preparing or repairing screenshots, previews, or visual recaps.
 `--preview-file` adds Markdown links after the issue line;
 `--visual-recap-file` adds the Visual recap subsection inside Why.
 Both are optional; the existing nonvisual PR format stays unchanged.
+
+## Delegator and Pixi attribution
+
+For human-delegated work, prefer the actual delegator as both PR author and
+commit author. This is per person, never a shared founder account. Use their
+verified GitHub identity and authorized requester credential; pass their
+login with `--expected-actor`. The helper checks the authenticated account.
+Credit Pixi in the PR with `--agent Pixi`, and retain Pixi as commit
+committer/co-author under PX-641. Preserve actual execution receipts.
+
+Resolve the person from authenticated GitHub ingress or a verified mapping
+for the current execution requester. Slack/Linear display names, email
+similarity, issue ownership and previous commit authors are not mappings.
+PX-641's identity map does not itself grant GitHub API access.
+
+Pixi is an allowed fallback when the delegator cannot be mapped or their
+credential is unavailable for the repository, or automation has no human
+requester. Use an authorized Pixi credential, `--expected-actor pixi-mimukodik` and `--fallback-reason '<specific reason>'`. Record the gap in
+the PR and originating thread. Never borrow another person's identity or
+credential, expand access, or change bindings to make publication succeed.
+If neither intended account is authorized, retain the prepared branch/body
+and report the blocker. Never retry account mismatches silently.
+
+PR fallback does not erase verified human commit credit: when the delegator
+is known, keep them as commit author even if Pixi opens the PR. If their
+commit identity is unknown, PX-641 uses Pixi there too; do not invent human
+credit. Do not automatically request delegator review in either mode.
+Request reviewers only when the task explicitly asks. A human PR author can
+inspect/comment but cannot approve their own PR.
+
+A GitHub App user access token can attribute a PR to the human with an app
+badge. A human PAT can attribute the PR to that human but does not supply an
+app badge. The `Execution agent: Pixi` line and commit trailers are explicit
+agent credit, not proof of GitHub App integration. PX-774 owns hosted
+requester credential routing and its deployed acceptance.
 
 ## After the PR
 
