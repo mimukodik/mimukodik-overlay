@@ -97,17 +97,19 @@ For an authorized replacement, verify the new PR's head/base, actor and links
 before closing the old PR; preserve discussion links and old CI evidence.
 Replacement CI and preview acceptance must be checked for the replacement.
 
-Commit attribution must credit the actual human delegator as author and Pixi
-as co-author and committer. Resolve the delegator's verified GitHub name and
-email from authenticated context; never substitute the issue owner. Use
-commit-scoped author/committer variables rather than changing shared git
-configuration. Add `Co-authored-by: Pixi <pixi@mimukodik.hu>` and verify the
-stored commit and GitHub account mapping before reporting the PR ready.
-If requester identity cannot be verified, report the gap instead of guessing.
+On a PX-641-enabled sandbox, the runtime supplies the actual delegator's
+verified GitHub identity as author and Pixi as committer; the commit hook adds
+Pixi co-author credit and the execution ID. Leave those defaults and trailers
+to the runtime. Never substitute the issue owner or override author variables.
+Verify the stored commit and GitHub account mapping before reporting readiness.
+Unknown requesters and automation fall back to Pixi; report an unexpected
+fallback so the operator can add the verified identity mapping.
 
-PX-641 owns automatic runtime enforcement; PX-774 owns requester credential
-and audit behavior. Until those hooks exist, perform the explicit attribution
-check above. Do not fabricate model or execution trailers. Correct published
+On older sandboxes or desktop runs without runtime attribution, use the
+verified actual delegator and commit-scoped variables as authorized by the
+request; never change shared git configuration or guess an email. PX-774 owns
+requester credentials and audit behavior. Do not fabricate model or execution
+trailers. Correct published
 commits only when the user authorizes it; preserve the old heads, verify
 unchanged trees for metadata-only corrections, and push with explicit leases.
 Personal credentials for PR creation would prevent that same person from
