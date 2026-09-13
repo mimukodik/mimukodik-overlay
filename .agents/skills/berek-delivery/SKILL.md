@@ -111,8 +111,8 @@ After reading the task and repository guide, before substantial edits:
 scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
   --title "<type>: <subject>" \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
-  --requester "<requester>, delegating PX-NNN from Linear" \
-  --reviewer "<verified GitHub login of that requester>"
+  --requester "<actual delegator>, delegating PX-NNN from Linear" \
+  --expected-actor "<verified GitHub login>" --agent Pixi
 ```
 
 It refuses a branch whose name lacks the identifier, writes the body to a
@@ -137,33 +137,6 @@ Use `--fixes` only when the merge itself is the proof (docs, tooling,
 verify-only changes). `--dry-run` prints the command and the body without
 creating anything.
 
-For every PR opened as Pixi, request review from the actual human delegator
-using `--reviewer`. This is standing authorization; no separate permission
-is needed. Reviewers are separate from PR assignees and commit authors.
-An app opening a PR with a human's user token makes that human the PR author;
-they can comment, but cannot approve their own PR. Human commit authorship
-does not transfer a Pixi-opened PR's authorship or PR-opening contribution.
-Resolve the login from authenticated GitHub ingress or an operator-verified
-mapping of the current execution requester. On PX-641-enabled sandboxes,
-the current runtime attribution file's human GitHub noreply author identity
-can supply that mapped login; an agent fallback identity cannot.
-
-Slack/Linear display names and email similarities are not identity mappings.
-Never substitute the issue author, assignee, repository owner or a previous
-commit's author. If no verified mapping exists, use `--reviewer-unresolved`
-with the reason, publish the PR with that gap recorded, and ask the actual
-requester in the originating thread for their GitHub login. For automation,
-record that there is no human delegator; use a reviewer only if explicitly
-designated by the task. Do not change account bindings or credentials.
-
-After creation, verify the GitHub review request exists. If GitHub rejects
-the reviewer (for example, missing repository access), retain the PR and
-report the routing gap. Check whether a PR was created before retrying a
-failed command; repair the review request on that PR instead of recreating
-it. Drafts record the intended reviewer; request review when marking ready.
-After a person has reviewed, do not automatically re-request on every push;
-follow their feedback or an explicit request for another review.
-
 For UI changes, preserve the visual PR format in
 [references/visual-recap.md](references/visual-recap.md): issue line,
 preview links, concise Why, Visual recap, Verification, requester.
@@ -171,6 +144,41 @@ Read it when preparing or repairing screenshots, previews, or visual recaps.
 `--preview-file` adds Markdown links after the issue line;
 `--visual-recap-file` adds the Visual recap subsection inside Why.
 Both are optional; the existing nonvisual PR format stays unchanged.
+
+## Delegator and Pixi attribution
+
+For human-delegated work, prefer the actual delegator as both PR author and
+commit author. This is per person, never a shared founder account. Use their
+verified GitHub identity and authorized requester credential; pass their
+login with `--expected-actor`. The helper checks the authenticated account.
+Credit Pixi in the PR with `--agent Pixi`, and retain Pixi as commit
+committer/co-author under PX-641. Preserve actual execution receipts.
+
+Resolve the person from authenticated GitHub ingress or a verified mapping
+for the current execution requester. Slack/Linear display names, email
+similarity, issue ownership and previous commit authors are not mappings.
+PX-641's identity map does not itself grant GitHub API access.
+
+Pixi is an allowed fallback when the delegator cannot be mapped or their
+credential is unavailable for the repository, or automation has no human
+requester. Use an authorized Pixi credential, `--expected-actor pixi-mimukodik` and `--fallback-reason '<specific reason>'`. Record the gap in
+the PR and originating thread. Never borrow another person's identity or
+credential, expand access, or change bindings to make publication succeed.
+If neither intended account is authorized, retain the prepared branch/body
+and report the blocker. Never retry account mismatches silently.
+
+PR fallback does not erase verified human commit credit: when the delegator
+is known, keep them as commit author even if Pixi opens the PR. If their
+commit identity is unknown, PX-641 uses Pixi there too; do not invent human
+credit. Do not automatically request delegator review in either mode.
+Request reviewers only when the task explicitly asks. A human PR author can
+inspect/comment but cannot approve their own PR.
+
+A GitHub App user access token can attribute a PR to the human with an app
+badge. A human PAT can attribute the PR to that human but does not supply an
+app badge. The `Execution agent: Pixi` line and commit trailers are explicit
+agent credit, not proof of GitHub App integration. PX-774 owns hosted
+requester credential routing and its deployed acceptance.
 
 ## After the PR
 
@@ -184,8 +192,7 @@ Both are optional; the existing nonvisual PR format stays unchanged.
 - When reviewing a delegated PR, put merge/acceptance evidence in a top-level
   issue comment without an agent mention. Reserve session-thread replies for
   instructions or answers: a merge acknowledgement there starts another turn.
-- For Pixi PRs, apply the delegator review rule above. Do not merge unless
-  the task asks for it.
+- Do not request a review and do not merge unless the task asks for it.
 - Use the available Linear CLI or MCP for authorized issue updates and links.
   Attribute comments to the actual requester with `on behalf of <requester>`.
   A human closes the issue unless the task authorizes closure.

@@ -79,7 +79,7 @@ Use the shared helper with an explicit stage and base:
   --title 'feat: expose home centre' \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
   --requester '<actual delegator>, delegating PORTAL-95 from Linear' \
-  --reviewer '<verified GitHub login of that delegator>'
+  --expected-actor '<verified GitHub login>' --agent Pixi
 ```
 
 Exploratory PRs use `Part of PORTAL-N` and a non-closing GitHub reference.
@@ -89,16 +89,15 @@ explicitly authorized and the merge satisfies all remaining acceptance.
 Stacked PRs may need several PRs per repository; follow the batch's units.
 The umbrella exploratory PR is a reading window, not the merge vehicle.
 
-Dhamma PR creation must authenticate as `pixi-mimukodik`; the shared helper
-checks the actor. If access is missing or belongs to the delegator, keep the
-prepared work and report the credential gap. Never silently fall back to the
-human account, change git identity to impersonate the actor, or borrow an
-ungranted credential. An invitation alone does not establish token access.
-Always request review from the actual delegator, following `berek-delivery`'s
-review routing rule. When Slack/Linear identity cannot be mapped to GitHub,
-use `--reviewer-unresolved '<reason>'`, report the gap and ask the requester;
-never guess or silently choose the issue assignee. Verify the review request
-on GitHub; PR assignment and commit authorship do not substitute for it.
+Prefer PR creation as the actual human delegator, following `berek-delivery`'s
+attribution rule. Verify the account with `--expected-actor`; never hard-code
+Greg for a team. If requester mapping or credentials are unavailable, Pixi
+may open the PR using its authorized credential with `--expected-actor
+pixi-mimukodik --fallback-reason '<specific reason>'`. Report this fallback
+in the PR and originating thread. Never borrow another person's credential
+or substitute the issue assignee. If neither account has authorized access,
+retain the prepared work. Credit Pixi with `--agent Pixi` and commit metadata.
+Do not automatically request the delegator as reviewer in either mode.
 For an authorized replacement, verify the new PR's head/base, actor and links
 before closing the old PR; preserve discussion links and old CI evidence.
 Replacement CI and preview acceptance must be checked for the replacement.
@@ -118,8 +117,8 @@ requester credentials and audit behavior. Do not fabricate model or execution
 trailers. Correct published
 commits only when the user authorizes it; preserve the old heads, verify
 unchanged trees for metadata-only corrections, and push with explicit leases.
-Personal credentials for PR creation would prevent that same person from
-approving the PR; keep the PR actor distinct from commit credit.
+Human PR authors cannot approve their own PR; this tradeoff is accepted.
+Pixi PR fallback does not change known human commit authorship.
 
 ## Progress and completion
 
