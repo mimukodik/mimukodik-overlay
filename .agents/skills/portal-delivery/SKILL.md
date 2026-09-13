@@ -78,7 +78,8 @@ Use the shared helper with an explicit stage and base:
   --github-issue https://github.com/dhammaorg/portal-v2-issues/issues/145 \
   --title 'feat: expose home centre' \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
-  --requester '<actual delegator>, delegating PORTAL-95 from Linear'
+  --requester '<actual delegator>, delegating PORTAL-95 from Linear' \
+  --reviewer '<verified GitHub login of that delegator>'
 ```
 
 Exploratory PRs use `Part of PORTAL-N` and a non-closing GitHub reference.
@@ -93,6 +94,11 @@ checks the actor. If access is missing or belongs to the delegator, keep the
 prepared work and report the credential gap. Never silently fall back to the
 human account, change git identity to impersonate the actor, or borrow an
 ungranted credential. An invitation alone does not establish token access.
+Always request review from the actual delegator, following `berek-delivery`'s
+review routing rule. When Slack/Linear identity cannot be mapped to GitHub,
+use `--reviewer-unresolved '<reason>'`, report the gap and ask the requester;
+never guess or silently choose the issue assignee. Verify the review request
+on GitHub; PR assignment and commit authorship do not substitute for it.
 For an authorized replacement, verify the new PR's head/base, actor and links
 before closing the old PR; preserve discussion links and old CI evidence.
 Replacement CI and preview acceptance must be checked for the replacement.

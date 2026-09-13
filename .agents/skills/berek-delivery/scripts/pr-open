@@ -60,6 +60,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--visual-recap-file", help="Markdown images and links under Visual recap; omit the heading")
     parser.add_argument("--verification-file", help="file with the commands run and their last lines")
     parser.add_argument("--requester", help="requester line, e.g. 'Greg, delegating PX-653 from Linear'")
+    review = parser.add_mutually_exclusive_group()
+    review.add_argument("--reviewer", help="verified GitHub login of the human delegator (not a display name)")
+    review.add_argument("--reviewer-unresolved", help="why the delegator cannot yet be routed to a GitHub reviewer")
     parser.add_argument("--base", help="base branch; default: deploy for porta, main otherwise")
     parser.add_argument("--stage", choices=["exploratory", "upstreaming"], help="Portal execution stage")
     parser.add_argument("--github-issue", help="canonical GitHub outcome URL or owner/repo#number")
@@ -97,6 +100,7 @@ def compose_body(
     *, issue: str, why: str, verification: str, requester: str | None,
     fixes: bool, preview: str = "", visual_recap: str = "",
     stage: str | None = None, base: str | None = None, github_issue: str | None = None,
+    reviewer: str | None = None, reviewer_unresolved: str | None = None,
 ) -> str:
     lead = "Fixes" if fixes else "Part of"
     parts = [f"{lead} {issue}"]
@@ -114,11 +118,15 @@ def compose_body(
     parts += ["", "## Verification"]
     parts.append(verification.strip() or "No checks were run.")
     if requester:
+        if reviewer:
+            parts += ["", f"Intended reviewer: @{reviewer}"]
+        elif reviewer_unresolved:
+            parts += ["", f"Reviewer unresolved: {reviewer_unresolved}"]
         parts += ["", f"Prompted by: {requester.strip()}"]
     return "\n".join(parts) + "\n"
 
 
-def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool) -> list[str]:
+def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool, reviewer: str | None = None) -> list[str]:
     cmd = [
         "gh", "pr", "create",
         "--repo", repo,
@@ -129,6 +137,8 @@ def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, d
     ]
     if draft:
         cmd.append("--draft")
+    elif reviewer:
+        cmd += ["--reviewer", reviewer]
     return cmd
 
 
@@ -138,6 +148,13 @@ def main(argv: list[str]) -> int:
         print(f"pr-open: --issue must look like PX-123 or PORTAL-123, got {args.issue!r}", file=sys.stderr)
         return 2
     portal_repo = args.repo.startswith("dhammaorg/")
+    expected_actor = args.expected_actor or ("pixi-mimukodik" if portal_repo else None)
+    if args.reviewer and not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", args.reviewer):
+        print("pr-open: --reviewer must be one verified GitHub user login.", file=sys.stderr)
+        return 2
+    if args.reviewer_unresolved is not None and not args.reviewer_unresolved.strip():
+        print("pr-open: give a reason for the unresolved reviewer.", file=sys.stderr)
+        return 2
     if portal_repo and not all([args.stage, args.base, args.github_issue, args.requester]):
         print("pr-open: Dhamma PRs require --stage, --base, --github-issue and --requester; read the execution brief.", file=sys.stderr)
         return 2
@@ -163,6 +180,22 @@ def main(argv: list[str]) -> int:
         )
         return 2
     base = args.base or default_base(args.repo)
+    actor_login = expected_actor
+    if not args.dry_run:
+        actor = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True)
+        actor_login = actor.stdout.strip()
+        if actor.returncode or not actor_login or (expected_actor and actor_login != expected_actor):
+            print(f"pr-open: cannot verify authenticated GitHub actor {expected_actor or '(current account)'!r}; no PR created. Fix the credential, not commit metadata.", file=sys.stderr)
+            return 2
+    if actor_login == "pixi-mimukodik" and not (args.reviewer or args.reviewer_unresolved):
+        print("pr-open: Pixi PRs require --reviewer or an explicit --reviewer-unresolved reason; never guess the delegator's GitHub identity.", file=sys.stderr)
+        return 2
+    if (args.reviewer or args.reviewer_unresolved) and not args.requester:
+        print("pr-open: review routing requires --requester naming the actual delegator.", file=sys.stderr)
+        return 2
+    if args.reviewer and actor_login and args.reviewer.lower() == actor_login.lower():
+        print("pr-open: the PR opener cannot be its reviewer; resolve the human delegator.", file=sys.stderr)
+        return 2
     body = compose_body(
         issue=args.issue,
         why=read_text(args.why_file),
@@ -172,6 +205,7 @@ def main(argv: list[str]) -> int:
         requester=args.requester,
         fixes=args.fixes,
         stage=args.stage, base=base, github_issue=args.github_issue,
+        reviewer=args.reviewer, reviewer_unresolved=args.reviewer_unresolved,
     )
     if args.stage == "exploratory" and CLOSING_REF.search(args.title + "\n" + body):
         print("pr-open: remove closing issue references from exploratory PR text.", file=sys.stderr)
@@ -180,19 +214,18 @@ def main(argv: list[str]) -> int:
     body_file = os.path.join(tmp_dir, "body.md")
     with open(body_file, "w", encoding="utf-8") as handle:
         handle.write(body)
-    cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
+    cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft, reviewer=args.reviewer)
+    if args.draft and args.reviewer:
+        print(f"pr-open: draft PR records @{args.reviewer}; request their review when marking it ready.", file=sys.stderr)
     if args.dry_run:
         print(" ".join(cmd))
         print("---")
         print(body, end="")
         return 0
-    expected_actor = args.expected_actor or ("pixi-mimukodik" if portal_repo else None)
-    if expected_actor:
-        actor = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True)
-        if actor.returncode or actor.stdout.strip() != expected_actor:
-            print(f"pr-open: authenticated GitHub actor is not {expected_actor!r}; no PR created. Fix the credential, not commit metadata.", file=sys.stderr)
-            return 2
-    return subprocess.run(cmd, check=False).returncode
+    result = subprocess.run(cmd, check=False).returncode
+    if result:
+        print("pr-open: check for an existing PR on this branch before retrying. If only the review request failed, retry it on that PR; do not create a replacement.", file=sys.stderr)
+    return result
 
 
 if __name__ == "__main__":

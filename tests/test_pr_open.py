@@ -144,6 +144,7 @@ def portal_args(tmp_path):
         '--why-file', str(why), '--stage', 'exploratory', '--base', 'vis',
         '--github-issue', 'https://github.com/dhammaorg/portal-v2-issues/issues/145',
         '--requester', 'Brian, delegating PORTAL-95 from Linear',
+        '--reviewer', 'briantreat',
     ]
 
 
@@ -204,3 +205,61 @@ def test_actor_gate_prevents_human_authored_portal_pr(tmp_path, monkeypatch, log
 
 def test_issue_identifier_does_not_match_numeric_prefix():
     assert not pr_open.branch_carries_issue('pixi/portal-950-home', 'PORTAL-95')
+
+
+def test_pixi_requires_explicit_review_routing_before_creation(tmp_path, monkeypatch):
+    args = portal_args(tmp_path)
+    del args[-2:]
+    calls = []
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout='pixi-mimukodik\n')
+    monkeypatch.setattr(pr_open.subprocess, 'run', fake_run)
+    assert pr_open.main(args) == 2
+    assert all(cmd[:3] != ['gh', 'pr', 'create'] for cmd in calls)
+
+
+def test_verified_reviewer_is_requested_on_created_pr(tmp_path, monkeypatch):
+    calls = []
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout='pixi-mimukodik\n')
+    monkeypatch.setattr(pr_open.subprocess, 'run', fake_run)
+    assert pr_open.main(portal_args(tmp_path)) == 0
+    create = next(cmd for cmd in calls if cmd[:3] == ['gh', 'pr', 'create'])
+    assert create[create.index('--reviewer') + 1] == 'briantreat'
+
+
+def test_unknown_slack_identity_records_gap_without_guessing(tmp_path, capsys):
+    args = portal_args(tmp_path)[:-2]
+    assert pr_open.main([*args, '--reviewer-unresolved', 'Slack requester has no verified GitHub mapping', '--dry-run']) == 0
+    out = capsys.readouterr().out
+    assert '--reviewer ' not in out.partition('---\n')[0]
+    assert 'Reviewer unresolved: Slack requester has no verified GitHub mapping' in out
+
+
+@pytest.mark.parametrize('reviewer', ['pixi-mimukodik', 'Brian Treat', 'team/reviewers', '--admin'])
+def test_rejects_self_review_and_non_user_handles(tmp_path, reviewer):
+    args = portal_args(tmp_path)[:-2]
+    assert pr_open.main([*args, '--reviewer=' + reviewer, '--dry-run']) == 2
+
+
+def test_draft_records_reviewer_but_defers_request(tmp_path, capsys):
+    assert pr_open.main([*portal_args(tmp_path), '--draft', '--dry-run']) == 0
+    out = capsys.readouterr()
+    assert '--reviewer ' not in out.out.partition('---\n')[0]
+    assert 'Intended reviewer: @briantreat' in out.out
+    assert 'when marking it ready' in out.err
+
+
+def test_review_failure_does_not_retry_or_recreate_pr(tmp_path, monkeypatch, capsys):
+    calls = []
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:3] == ['gh', 'api', 'user']:
+            return subprocess.CompletedProcess(cmd, 0, stdout='pixi-mimukodik\n')
+        return subprocess.CompletedProcess(cmd, 1)
+    monkeypatch.setattr(pr_open.subprocess, 'run', fake_run)
+    assert pr_open.main(portal_args(tmp_path)) == 1
+    assert sum(cmd[:3] == ['gh', 'pr', 'create'] for cmd in calls) == 1
+    assert 'check for an existing PR' in capsys.readouterr().err
