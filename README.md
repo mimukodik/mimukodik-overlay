@@ -154,6 +154,22 @@ actual child model/effort from local turn metadata. It does not by itself prove
 design quality, image retrieval, browser checks or live Pixi delivery. Use
 `--child-model gpt-5.6-sol` to verify a brief with an explicit Sol override.
 
+The probe validates the configured role against the bundled file and records
+its SHA-256 before starting a metered run. Custom role contents require a
+separately reviewed probe; changing only the child model/effort is supported.
+Metadata must belong to the requested thread and turn. This probe creates
+fresh threads and requires one ordinary JSONL rollout per thread; missing,
+ambiguous, reverted or compressed rollouts fail explicitly. It does not pick
+an arbitrary newest file or claim support for resumed/reverted histories.
+
+`--timeout` bounds the whole protocol run, including readback. On failure,
+the receipt contains the last stage, observed metadata and a non-success
+status; it must not be used as successful acceptance evidence. The CLI exits
+nonzero with a stage-specific error. App-server shutdown has a separate
+bounded terminate/kill fallback. This standalone probe does not guarantee
+cleanup of detached tool processes; use a disposable container when testing
+uncooperative tools. Live sandbox cleanup is verified through Porta's harness.
+
 ```sh
 uv run --with pytest --with openai python -m pytest workflows/tests tests
 ```

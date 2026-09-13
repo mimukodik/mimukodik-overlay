@@ -45,6 +45,11 @@ from a visual review. Never claim to have seen an image from its filename.
 
 ## Delegate and integrate
 
+Use existing explicit delegation authorization, including an established
+Sol-to-Astra design workflow. Do not repeat permission questions for work
+already authorized. For a full critique without that authorization, apply
+the consent gate in the Impeccable integration reference before spawning.
+
 Use the native spawn tool with `agent_type: "design_partner"`, a descriptive
 `task_name`, and `fork_turns: "none"`. Send the brief in `message`, with image
 paths the partner can inspect. Use the tool schema exposed by the running
@@ -64,6 +69,8 @@ not silently relabel a fallback as Astra or repeatedly spawn replacement runs.
 The parent owns all repository edits, checks, commits, PRs and user-facing
 messages. A partner's agreement is advice, not human approval. Preserve the
 existing authorization boundary and keep unrelated work intact.
+The child inherits the parent's permissions. Its no-edit/no-recursion rules
+are task instructions, not an independently enforced security boundary.
 
 ## Finish on the rendered result
 

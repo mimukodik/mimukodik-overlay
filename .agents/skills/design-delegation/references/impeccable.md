@@ -8,15 +8,19 @@ hashes; licenses travel with the skill. Nothing is downloaded at task time.
 
 ## Parent-owned setup
 
-Resolve the bundled skill to an absolute path. Run its context script with
-the concrete app directory as the working directory, and `--target` pointing
-to the app/page. A repository containing several apps may lack the workspace
-markers Impeccable uses; do not run from the overlay checkout:
+Resolve the bundled skill to an absolute path. Resolve and validate the app
+directory once, then use that same target for the working directory and
+`--target`. The explicit target handles repositories whose workspace markers
+Impeccable does not recognize; do not run from the overlay checkout:
 
 ```sh
-cd /resolved/app
-IMPECCABLE_NO_UPDATE_CHECK=1 node /resolved/impeccable/scripts/context.mjs --target /resolved/app
+DESIGN_TARGET="$(cd /resolved/app && pwd -P)" || exit 1
+cd "$DESIGN_TARGET" || exit 1
+IMPECCABLE_NO_UPDATE_CHECK=1 node /resolved/impeccable/scripts/context.mjs --target "$DESIGN_TARGET"
 ```
+
+`--target` takes precedence over the working directory. Keeping one resolved
+value prevents a stale second path from silently selecting another app.
 
 Use this environment flag on Impeccable scripts in this managed workflow.
 Updates belong in an overlay PR; do not run `npx impeccable update` inside
@@ -46,10 +50,21 @@ Neither child delegates. The parent supplies the preview/server setup needed
 by B, which runs the bundled detector and browser checks allowed by its brief.
 
 This is an explicit scheduling adaptation of upstream's parallel procedure:
-state `two independent agents, sequential due to the configured child limit`
-in the report. Preserve both assessments and their evidence requirements.
-If an assessment cannot run, report the limitation using the command's failure
-accounting; do not present a one-helper review as a completed full critique.
+the report's first line remains
+`Method: dual-agent (A: <agent-id> · B: <agent-id>)`.
+Place `two independent agents, sequential due to the configured child limit`
+directly below it. Preserve both assessments and their evidence requirements.
+If an assessment cannot run, use the first-line banner
+`⚠️ DEGRADED: single-context (<reason>)` and upstream's failure accounting;
+do not present a one-helper review as a completed full critique.
+
+Apply the Codex consent gate using the existing task authorization. Explicit
+authorization for Pixi's Sol-to-Astra design delegation covers these bounded
+assessments; do not ask again on each run. A generic design request alone is
+not that authorization. If delegation has not already been authorized, ask
+once using upstream's consent question and wait for the answer. The parent
+checks this gate before spawning; children do not ask or delegate further.
+
 Use the runtime's V2 `fork_turns` schema instead of upstream's older
 `fork_context` examples. Do not register additional upstream agent profiles
 or enable recursive delegation as a side effect of copying the skill.
