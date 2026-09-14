@@ -5,6 +5,7 @@ The body is composed here, deterministically, so a session cannot forget the
 issue line or write a scratch file into the tree:
 
     Part of PX-NNN            (or "Fixes PX-NNN" with --fixes)
+    Related to PX-NNN         (with --partial, plus a partial-outcome notice)
 
     <--preview-file>          (optional)
 
@@ -33,7 +34,7 @@ import subprocess
 import sys
 import tempfile
 
-ISSUE_RE = re.compile(r"^(?:PX|PORTAL)-\d+$")
+ISSUE_RE = re.compile(r"^(?:PX|PORTAL|BER)-\d+$")
 EXPLORATORY_BASES = {
     "dhammaorg/portal-v2": "vis",
     "dhammaorg/identity-server": "berek-hosting",
@@ -41,8 +42,9 @@ EXPLORATORY_BASES = {
     "dhammaorg/DO-Resources": "vis-integration-explore",
 }
 CLOSING_REF = re.compile(
-    r"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?|complete[sd]?|implement(?:s|ed)?)\s*:?\s+"
-    r"(?:\[)?(?:https?://(?:github\.com|linear\.app)/|(?:[\w.-]+/[\w.-]+)?#\d+|(?:PX|PORTAL)-\d+)",
+    r"\b(?:clos(?:e[sd]?|ing)|fix(?:es|ed|ing)?|resolv(?:e[sd]?|ing)|"
+    r"complet(?:e[sd]?|ing)|implement(?:s|ed|ing)?)\s*:?\s+"
+    r"(?:\[)?(?:https?://(?:github\.com|linear\.app)/|(?:[\w.-]+/[\w.-]+)?#\d+|(?:PX|PORTAL|BER)-\d+)",
     re.IGNORECASE,
 )
 
@@ -67,7 +69,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--github-issue", help="canonical GitHub outcome URL or owner/repo#number")
     parser.add_argument("--expected-actor", help="require this authenticated GitHub login before creating the PR")
     parser.add_argument("--head", help="head branch; default: the current branch")
-    parser.add_argument("--fixes", action="store_true", help="write 'Fixes' instead of 'Part of' (merge is the proof)")
+    relationship = parser.add_mutually_exclusive_group()
+    relationship.add_argument("--fixes", action="store_true", help="write 'Fixes' instead of 'Part of' (merge is the proof)")
+    relationship.add_argument("--partial", action="store_true", help="write 'Related to' and mark the PR as a partial outcome")
     parser.add_argument("--draft", action="store_true", help="open as a draft")
     parser.add_argument("--dry-run", action="store_true", help="print the command and the body, create nothing")
     return parser.parse_args(argv)
@@ -97,12 +101,14 @@ def read_text(path: str | None) -> str:
 
 def compose_body(
     *, issue: str, why: str, verification: str, requester: str | None,
-    fixes: bool, preview: str = "", visual_recap: str = "",
+    fixes: bool, partial: bool = False, preview: str = "", visual_recap: str = "",
     stage: str | None = None, base: str | None = None, github_issue: str | None = None,
     agent: str | None = None, fallback_reason: str | None = None,
 ) -> str:
-    lead = "Fixes" if fixes else "Part of"
+    lead = "Fixes" if fixes else "Related to" if partial else "Part of"
     parts = [f"{lead} {issue}"]
+    if partial:
+        parts += ["", "Partial outcome: this PR does not complete the issue; reconcile remaining acceptance before closure."]
     if github_issue:
         parts += ["", f"Related GitHub outcome: {github_issue}"]
     if stage:
@@ -142,7 +148,7 @@ def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, d
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     if not ISSUE_RE.match(args.issue):
-        print(f"pr-open: --issue must look like PX-123 or PORTAL-123, got {args.issue!r}", file=sys.stderr)
+        print(f"pr-open: --issue must look like PX-123, PORTAL-123 or BER-123, got {args.issue!r}", file=sys.stderr)
         return 2
     portal_repo = args.repo.startswith("dhammaorg/")
     if portal_repo and not all([args.stage, args.base, args.github_issue, args.requester]):
@@ -191,11 +197,13 @@ def main(argv: list[str]) -> int:
         visual_recap=read_text(args.visual_recap_file),
         requester=args.requester,
         fixes=args.fixes,
+        partial=args.partial,
         stage=args.stage, base=base, github_issue=args.github_issue,
         agent=args.agent, fallback_reason=args.fallback_reason,
     )
-    if args.stage == "exploratory" and CLOSING_REF.search(args.title + "\n" + body):
-        print("pr-open: remove closing issue references from exploratory PR text.", file=sys.stderr)
+    if (args.stage == "exploratory" or args.partial) and CLOSING_REF.search(args.title + "\n" + body):
+        mode = "exploratory" if args.stage == "exploratory" else "partial"
+        print(f"pr-open: remove closing issue references from {mode} PR text.", file=sys.stderr)
         return 2
     tmp_dir = tempfile.mkdtemp(prefix="pr-open-")
     body_file = os.path.join(tmp_dir, "body.md")

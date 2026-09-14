@@ -58,11 +58,14 @@ may need a few sentences, not a compulsory template or design document.
   delegate it or authorize production changes. Model choice is secondary to
   a bounded task and available checks.
 
-Keep this execution brief in Linear. Put substantial alternatives/design in
-one linked Work plan. On a demonstrated delegation failure, record the
+Keep a technical execution brief with commands and source references as a
+versioned repository document when the work needs that detail. Linear keeps a
+short outcome, current step, closure summary and link to the brief. Put
+substantial alternatives/design in one linked Work plan rather than duplicating
+it in the execution brief. On a demonstrated delegation failure, record the
 specific cause in the issue; when process improvement is authorized, correct
-the relevant skill or test setup narrowly. Do not create a permanent rule,
-new ticket or ADR for every isolated incident.
+the relevant skill or test setup narrowly. Do not automatically create a new
+issue, permanent rule or ADR for every isolated incident.
 
 ## Apply the lasting-value threshold
 

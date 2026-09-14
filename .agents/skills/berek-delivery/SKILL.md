@@ -126,7 +126,7 @@ It refuses a branch whose name lacks the identifier, writes the body to a
 temporary file outside the repository, and runs `gh pr create` against the
 repository's default branch unless `--base` is supplied. Dhamma PRs require
 `--stage`, `--base`, `--github-issue` and `--requester`; see `portal-delivery`.
-The helper accepts `PX-*` and `PORTAL-*` identifiers. The body it produces:
+The helper accepts `PX-*`, `PORTAL-*` and `BER-*` identifiers. The body it produces:
 
 ```
 Part of PX-NNN
@@ -143,6 +143,15 @@ Prompted by: <requester>
 Use `--fixes` only when the merge itself is the proof (docs, tooling,
 verify-only changes). `--dry-run` prints the command and the body without
 creating anything.
+
+Use `--partial` for a PR that delivers one bounded slice while acceptance
+remains. It writes `Related to PX-NNN` plus an explicit partial-outcome line;
+it cannot be combined with `--fixes`. Wording alone does not guarantee Linear
+behavior. After creating and merging the PR, verify its actual Linear
+relationship and issue status. If automation closed an incomplete issue and
+issue status updates are within the task's authority, restore its prior active
+status and record why. Do not change team settings or rename a published branch
+as an automatic repair, and do not describe the whole outcome as complete.
 
 For UI changes, preserve the visual PR format in
 [references/visual-recap.md](references/visual-recap.md): issue line,

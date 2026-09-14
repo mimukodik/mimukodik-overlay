@@ -44,6 +44,53 @@ def test_branch_must_carry_the_identifier():
     assert not pr_open.branch_carries_issue("pixi/document-surfaces-1788000000", "PX-653")
 
 
+def test_ber_identifier_is_supported_in_validation_and_branches():
+    assert pr_open.ISSUE_RE.fullmatch("BER-142")
+    assert pr_open.branch_carries_issue("greg/ber-142-safeguards", "BER-142")
+
+
+def partial_args(tmp_path):
+    why = tmp_path / "why.md"
+    why.write_text("One bounded slice.\n", encoding="utf-8")
+    return ["--repo", "mimukodik/berek", "--issue", "BER-142",
+        "--title", "docs: safeguard completion", "--why-file", str(why),
+        "--requester", "Greg", "--expected-actor", "greg0x",
+        "--head", "greg/ber-142-safeguards", "--partial"]
+
+
+def test_partial_ber_dry_run_marks_related_incomplete_outcome(tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), *partial_args(tmp_path), "--dry-run"],
+        capture_output=True, text=True, check=True,
+    )
+    _, _, body = result.stdout.partition("---\n")
+    assert body.startswith("Related to BER-142\n\nPartial outcome:")
+    assert "does not complete the issue" in body
+
+
+def test_partial_and_fixes_are_mutually_exclusive(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        pr_open.parse_args([*partial_args(tmp_path), "--fixes"])
+    assert exc.value.code == 2
+    assert "not allowed with argument --partial" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("field,text", [("title", "Closing BER-142"), ("title", "Fixing BER-142"),
+    ("title", "Resolving BER-142"), ("title", "Completing BER-142"), ("why", "Implementing BER-142.")])
+def test_partial_refuses_closing_reference_in_title_or_body(tmp_path, field, text):
+    args = partial_args(tmp_path)
+    if field == "title":
+        args[args.index("--title") + 1] = text
+    else:
+        Path(args[args.index("--why-file") + 1]).write_text(text)
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), *args, "--dry-run"],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 2
+    assert "remove closing issue references from partial PR text" in result.stderr
+
+
 def test_default_base_is_deploy_for_porta_only():
     assert pr_open.default_base("mimukodik/porta") == "deploy"
     assert pr_open.default_base("mimukodik/muhely") == "main"
