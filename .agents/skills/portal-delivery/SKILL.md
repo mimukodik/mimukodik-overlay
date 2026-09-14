@@ -15,6 +15,10 @@ Linear Upstreaming batches are separate assignments for extracting focused
 PRs into maintained branches. Keep mirrors in their functional milestones.
 One batch can deliver several outcomes; one outcome can require several PRs.
 
+Read the shared [efficient execution defaults](../berek-delivery/references/efficient-execution.md)
+once when starting or resuming work; retain this skill's acceptance and
+permission boundaries.
+
 ## Resolve the assignment
 
 Read the Linear issue and current delegation instructions, then its canonical

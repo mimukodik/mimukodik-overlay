@@ -18,6 +18,13 @@ environment; local agents need not acquire sandbox-only tools.
 For Portal / Dhamma work, first read `portal-delivery`; its execution-stage,
 repository target, tracking and actor rules override the mimukodik defaults.
 
+## Efficient execution defaults
+
+Read [references/efficient-execution.md](references/efficient-execution.md)
+once when starting or resuming delivery. It governs model selection,
+delegation and evidence reuse; task-specific acceptance and permissions remain
+in force. Other delivery skills use the same policy.
+
 ## Before you start
 
 - For issue-backed work, read the current Linear issue and relevant discussion
