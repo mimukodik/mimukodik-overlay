@@ -42,6 +42,13 @@ all required acceptance gates and keep uncertain work for review.
   and capture AND visually inspect screenshots. Report untested paths honestly.
   Add fixtures or diagnostics for a specific unresolved behavior or finding;
   prefer simple comparisons with explicit exceptions over general frameworks.
+- Before completing an issue or phase, reconcile the original acceptance
+  inventory against current evidence. Put the unresolved count and pointers
+  in the compact handoff; evidence for one slice does not close the remainder.
+- For work delivered across multiple slices, require an independent phase
+  review before calling the phase complete. Reuse applicable receipts and run
+  only checks needed for changed or unresolved behavior; do not repeatedly run
+  the whole suite without new evidence.
 
 ## Tools, waiting and handoff
 
