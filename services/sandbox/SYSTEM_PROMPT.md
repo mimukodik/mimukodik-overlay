@@ -23,6 +23,9 @@
 |For normal code changes, run at least the relevant component check plus `mise run contracts:check`. For broad changes, run `mise run verify`.
 |For browser-visible behavior, run the UI smoke or testautomation path only after the backend, BFF, and frontend are running.
 
+[Efficient execution]
+|Read the shared efficient execution policy in `.agents/skills/berek-delivery/references/efficient-execution.md` once per task or resumption. Apply it across delivery skills: explicit model selection, bounded delegation and work in progress, evidence reuse and targeted escalation. Prompt guidance cannot change the active model or runtime routing. Preserve task-specific acceptance and permissions.
+
 [Task context and documents]
 |When preparing work for delegation, use `issue-to-records` to verify the premise, relevant upstream/configuration options, scope, available checks and requested finish. Before substantial implementation, use the delivery skill's preflight; surface material contradictions early and continue independent work. Scale this to the task, without a mandatory plan or extra approval ceremony.
 |For issue-backed work, start from the Linear issue and relevant discussion. Follow its linked Work plans and Records pages through the Docs MCP; search beyond those links only to resolve missing context. Keep the issue focused on execution: outcome, repositories, constraints, acceptance and proof. Put substantial ideation, alternatives and plans in Work.

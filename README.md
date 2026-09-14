@@ -59,6 +59,25 @@ existing session may retain already-loaded instructions; matching source
 files alone does not prove that session reloaded them. Use a fresh session
 when verifying changed guidance.
 
+## Execution defaults
+
+The shared [efficient execution policy](.agents/skills/berek-delivery/references/efficient-execution.md)
+uses Sol / medium for normal coordination, implementation and independent
+review, with targeted escalation for difficult or consequential work. All
+three delivery skills and the sandbox persona route to that one policy.
+This is agent guidance, not a change to harness or deployed model settings.
+Select Sol / medium when starting the desktop continuation; verify the actual
+model rather than relying on prompt wording. Apply the normal post-merge
+refresh above; existing sessions may retain older guidance.
+
+A continuation needs only the task and current checkpoint, for example:
+
+```text
+Resume <task> from <checkpoint path>. Read current delivery guidance and
+verify the recorded refs and state. Next outcome: <one concrete outcome>.
+Preserve the recorded acceptance gates and authorization boundaries.
+```
+
 ## Tests
 
 ```sh
