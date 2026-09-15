@@ -22,6 +22,13 @@ plans go in Work (`docmost-authoring`); link the issue and each Work page
 both ways and point the requester to the plan for discussion. Do not replace
 an executable description with only a link.
 
+Keep the requested whole outcome and current acceptance inventory in its
+owning issue. When accepted scope changes, update that description and any
+index that summarizes it. Move residual work discovered in a PR or review into
+the owning issue before treating the slice as finished; a PR note or handoff is
+not ownership. Child issues are optional and useful only when a slice can be
+owned and accepted independently; closing one does not close its parent.
+
 For a review request, give the judgment; for an authorized refinement,
 update the issue. Resolve routine implementation choices within scope.
 Do not invent blockers, split into more issues, reassign or reprioritize
@@ -44,7 +51,13 @@ may need a few sentences, not a compulsory template or design document.
 - Identify the owning repositories and useful entry points, intended
   behavior, constraints and exclusions. State an accepted approach when one
   exists; do not disguise an unresolved design choice as an implementation
-  instruction. Leave routine choices to the implementer.
+  instruction or accept a material product-scope change on the requester's
+  behalf. Leave routine choices to the implementer.
+- Before wholesale deferral or removal, trace dependencies and distinguish
+  today's callers from behavior the retained product is intended to support.
+  Include source changes needed for a coherent migration when they fit the
+  outcome; keep deployment expansion separate. Ask only for a concrete product
+  or scope choice that cannot be resolved from accepted context.
 - Give the agent a feasible way to prove success: relevant checks, their
   prerequisites and an observable result that would catch the failure.
   Fixtures or isolated tests can unblock implementation without production
@@ -54,9 +67,11 @@ may need a few sentences, not a compulsory template or design document.
   only for a material decision or access that blocks dependent work; continue
   independent work. Do not send a sandbox to retrieve desktop-only secrets.
 - Define the requested finish: investigation, patch, PR, or approved rollout,
-  with its evidence and remaining handoff. Preparing an issue does not itself
-  delegate it or authorize production changes. Model choice is secondary to
-  a bounded task and available checks.
+  with its evidence and remaining handoff. Also distinguish a slice's finish
+  from closure of the owning outcome, which requires the original acceptance
+  inventory as amended by the requester. Preparing an issue does not itself
+  delegate it or authorize production changes. Model choice is secondary to a
+  bounded task and available checks.
 
 Keep a technical execution brief with commands and source references as a
 versioned repository document when the work needs that detail. Linear keeps a
