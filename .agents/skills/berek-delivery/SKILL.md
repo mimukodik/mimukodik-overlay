@@ -168,9 +168,14 @@ For human-delegated work, prefer the actual delegator as both PR author and
 commit author. This is per person, never a shared founder account. Use their
 verified GitHub identity and authorized requester credential; pass their
 login with `--expected-actor`. The helper checks the authenticated account.
-Credit the actual execution agent in the PR with `--agent`; local agents do
-not claim Pixi. In a Pixi sandbox, use `--agent Pixi` and retain Pixi as
-commit committer/co-author under PX-641. Preserve actual execution receipts.
+For mimukodik work, use `--agent Pixi` regardless of execution location.
+The agent attribution is simply Pixi; no local/remote suffix is needed.
+Record runtime model or location in technical receipts only when relevant
+to reproducing the result. The persona and shared instructions do not grant
+a GitHub credential identity:
+the PR author is the actual authenticated actor verified by `--expected-actor`.
+In PX-641-enabled Pixi runtimes, retain Pixi as commit committer/co-author.
+Preserve actual execution receipts.
 
 Resolve the person from authenticated GitHub ingress or a verified mapping
 for the current execution requester. Slack/Linear display names, email
