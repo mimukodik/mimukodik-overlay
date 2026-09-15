@@ -215,6 +215,9 @@ requester credential routing and its deployed acceptance.
 - Report local checks, CI, deployment and live acceptance separately. Name
   unperformed checks and limitations; neither a merge nor a skip proves live
   behavior. Use cluster access only if it is actually available and authorized.
+- Report authorization and action separately. Name the human who authorized a
+  review or merge and the authenticated actor that performed it; an agent using
+  an authorized human account is not a human review of the final head.
 - Curate Records only when this work yields information useful beyond the
   issue. Use `issue-to-records`; ordinary changes need no architecture edit
   or numbered decision. Reviews and recaps remain in Linear and the PR.

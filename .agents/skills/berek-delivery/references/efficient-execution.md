@@ -27,28 +27,45 @@ all required acceptance gates and keep uncertain work for review.
 
 ## Finish and verify
 
+- Keep the requested whole outcome as the parent goal when delivery is split.
+  Give each slice its own finish condition; finishing a child task or first-wave
+  pilot does not finish the parent goal. After a slice merges, reconcile the
+  parent acceptance inventory and continue with the next eligible work.
 - Prefer finishing a reviewable change through its authorized delivery gates
   before opening more slices. When CI blocks acceptance, bound additional
   work in progress and address the shared blocker instead of accumulating
   branches that cannot land. Continue useful authorized work without routine
   permission requests.
 - Keep required independent review. Review changed behavior and affected
-  callers; the coordinator checks findings and integration without repeating
-  the whole investigation. Reuse evidence only while source, dependencies,
-  configuration and environment assumptions remain applicable. Hashes prove
-  unchanged bytes, not unchanged runtime behavior.
+  dependency closure: trace production callers, routes, exports, registration,
+  configuration and schema where applicable, and remove or adapt obsolete
+  dependencies within scope. The coordinator checks findings and integration
+  without repeating the whole investigation. Reuse evidence only while source,
+  dependencies, configuration and environment assumptions remain applicable.
+  Hashes prove unchanged bytes, not unchanged runtime behavior.
 - Keep required final checks, explicit negative controls and reproducible
-  findings. For applicable browser verification, inspect console/page errors
-  and capture AND visually inspect screenshots. Report untested paths honestly.
-  Add fixtures or diagnostics for a specific unresolved behavior or finding;
-  prefer simple comparisons with explicit exceptions over general frameworks.
+  findings. Scale proof to the change: focused tests can suffice for pure or
+  local logic; changed persistence, authority, shared or application behavior
+  needs the closest practical real boundary, such as a real SQL operation,
+  request or application flow. For applicable UI work, inspect console/page
+  errors and capture AND visually inspect screenshots. Report evidence limits
+  and untested paths honestly. Add fixtures or diagnostics for a specific
+  unresolved behavior or finding; prefer simple comparisons with explicit
+  exceptions over general frameworks or exhaustive unrelated sweeps.
 - Before completing an issue or phase, reconcile the original acceptance
-  inventory against current evidence. Put the unresolved count and pointers
-  in the compact handoff; evidence for one slice does not close the remainder.
+  inventory against current evidence. Closure requires evidence for that
+  original outcome, including accepted changes recorded in the owning issue,
+  rather than a finished pilot. Put the unresolved count and pointers in the
+  compact handoff; evidence for one slice does not close the remainder.
 - For work delivered across multiple slices, require an independent phase
   review before calling the phase complete. Reuse applicable receipts and run
   only checks needed for changed or unresolved behavior; do not repeatedly run
   the whole suite without new evidence.
+- Before deferring or removing a whole group of work, resolve its dependency
+  chain and distinguish existing callers from behavior the intended retained
+  product must support. Include source adaptation needed for a coherent
+  migration when it fits the requested outcome; this does not expand authority
+  to deploy. Escalate only a concrete, unavoidable product or scope choice.
 
 ## Tools, waiting and handoff
 
@@ -67,3 +84,7 @@ all required acceptance gates and keep uncertain work for review.
   shorter replies with low cost, invent subscription savings, or claim equal
   model quality from a green test suite. Adjust routing from observed misses
   and rework; do not build an analytics project as a prerequisite to delivery.
+- Label usage with its source and scope: distinguish a goal counter from the
+  full session, include elapsed time, and separate cached from uncached tokens
+  when available. State when remote or child-agent usage is unavailable rather
+  than presenting a partial counter as total cost.
