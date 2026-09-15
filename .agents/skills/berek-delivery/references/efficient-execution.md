@@ -9,8 +9,11 @@ all required acceptance gates and keep uncertain work for review.
   separate independent reviewer. For explicitly mechanical work, use tools
   directly; use Luna / low only when interpretation warrants a model.
 - Select the model and effort explicitly when the harness exposes them; do
-  not accidentally inherit an expensive parent. Use supported runtime IDs
-  (for example `gpt-5.6-sol`, `gpt-5.6-luna`, `gpt-6-astra` in Codex).
+  not accidentally inherit an expensive parent. Verify that required models
+  and tools are actually available before planning work around them; prompt
+  text, documentation or an interface label is not runtime capability. Use
+  supported runtime IDs (for example `gpt-5.6-sol`, `gpt-5.6-luna`,
+  `gpt-6-astra` in Codex).
   Prompt text does not switch the active model or configure deployed routing.
   If the requested model is unavailable or the parent cannot switch, report
   that once and state the actual model or uncertainty; never claim a switch.
@@ -18,12 +21,19 @@ all required acceptance gates and keep uncertain work for review.
   questions, or debugging that remains unresolved after a bounded attempt.
   State the concrete reason and give it only the necessary context. Ordinary
   reviews do not automatically need Astra. Do not repeat failed approaches
-  indefinitely on a cheaper model.
-- Delegate only an independently useful task. Normally keep at most two
-  workers active, excluding the coordinator; add more only when independent
-  work and integration capacity justify it. Simple tasks need no subagents.
-  Give each worker an outcome, owned paths, acceptance checks, relevant
-  evidence paths and stopping conditions. Avoid full-history forks.
+  indefinitely on a cheaper model. During unattended work, escalate a
+  technical impasse to Astra and continue other eligible work. Stop only when
+  the next dependent action requires a concrete decision from the user.
+- Default to one implementation worker followed by one independent reviewer.
+  Add a second implementation worker only when work divides across clear
+  contracts or files, independent review remains available, and the
+  coordinator and machine can integrate both results. Simple tasks need no
+  subagents.
+- Delegate only an independently useful task. Give each worker a compact,
+  fresh-context packet with its outcome, owned paths, acceptance checks,
+  relevant evidence paths and stopping conditions. Give the independent
+  reviewer the accepted contract, final diff and evidence, without priming it
+  with the implementer's reasoning or conclusions. Avoid full-history forks.
 
 ## Finish and verify
 
@@ -76,9 +86,11 @@ all required acceptance gates and keep uncertain work for review.
   evidence. If only waiting remains, preserve a checkpoint and use supported
   continuation facilities or clearly hand back pending work.
 - Keep one concise current checkpoint with next action, refs, evidence paths,
-  blockers and active operations. Link detailed receipts instead of copying
-  them into every handoff or tracker update. A continuation prompt supplies
-  task state and scope, not another copy of this policy.
+  blockers and active operations. Before compaction or handoff, record active
+  worker IDs and the exact commands needed to inspect or resume them. Link
+  detailed receipts instead of copying them into every handoff or tracker
+  update. A continuation prompt supplies task state and scope, not another
+  copy of this policy.
 - After a representative completed change, compare elapsed time, retries,
   model choices and available usage against accepted output. Do not equate
   shorter replies with low cost, invent subscription savings, or claim equal
