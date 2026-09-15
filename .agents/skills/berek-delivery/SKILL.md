@@ -119,7 +119,8 @@ scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
   --title "<type>: <subject>" \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
   --requester "<actual delegator>, delegating PX-NNN from Linear" \
-  --expected-actor "<verified GitHub login>" --agent Pixi
+  --expected-actor "<verified GitHub login>" \
+  --agent "<actual execution agent>"
 ```
 
 It refuses a branch whose name lacks the identifier, writes the body to a
@@ -161,14 +162,15 @@ Read it when preparing or repairing screenshots, previews, or visual recaps.
 `--visual-recap-file` adds the Visual recap subsection inside Why.
 Both are optional; the existing nonvisual PR format stays unchanged.
 
-## Delegator and Pixi attribution
+## Delegator and execution attribution
 
 For human-delegated work, prefer the actual delegator as both PR author and
 commit author. This is per person, never a shared founder account. Use their
 verified GitHub identity and authorized requester credential; pass their
 login with `--expected-actor`. The helper checks the authenticated account.
-Credit Pixi in the PR with `--agent Pixi`, and retain Pixi as commit
-committer/co-author under PX-641. Preserve actual execution receipts.
+Credit the actual execution agent in the PR with `--agent`; local agents do
+not claim Pixi. In a Pixi sandbox, use `--agent Pixi` and retain Pixi as
+commit committer/co-author under PX-641. Preserve actual execution receipts.
 
 Resolve the person from authenticated GitHub ingress or a verified mapping
 for the current execution requester. Slack/Linear display names, email
