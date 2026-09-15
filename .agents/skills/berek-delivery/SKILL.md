@@ -218,9 +218,6 @@ requester credential routing and its deployed acceptance.
 - Report authorization and action separately. Name the human who authorized a
   review or merge and the authenticated actor that performed it; an agent using
   an authorized human account is not a human review of the final head.
-- When reporting usage, name the counter's source and scope, elapsed time, and
-  cached versus uncached tokens when available. State unknown remote or child
-  usage explicitly; do not present a goal counter as full-session cost.
 - Curate Records only when this work yields information useful beyond the
   issue. Use `issue-to-records`; ordinary changes need no architecture edit
   or numbered decision. Reviews and recaps remain in Linear and the PR.

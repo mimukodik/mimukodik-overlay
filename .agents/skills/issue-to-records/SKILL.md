@@ -54,7 +54,7 @@ may need a few sentences, not a compulsory template or design document.
   instruction or accept a material product-scope change on the requester's
   behalf. Leave routine choices to the implementer.
 - Before wholesale deferral or removal, trace dependencies and distinguish
-  today's callers from behavior the retained product is intended to support.
+  existing callers from behavior the intended retained product must support.
   Include source changes needed for a coherent migration when they fit the
   outcome; keep deployment expansion separate. Ask only for a concrete product
   or scope choice that cannot be resolved from accepted context.

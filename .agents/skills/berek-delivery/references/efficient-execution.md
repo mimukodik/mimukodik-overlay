@@ -44,13 +44,14 @@ all required acceptance gates and keep uncertain work for review.
   dependencies, configuration and environment assumptions remain applicable.
   Hashes prove unchanged bytes, not unchanged runtime behavior.
 - Keep required final checks, explicit negative controls and reproducible
-  findings. Prove behavior at the closest practical real boundary, such as a
-  real SQL operation, request or application flow, rather than relying on mocks
-  alone. For applicable UI work, inspect console/page errors and capture AND
-  visually inspect screenshots. Report evidence limits and untested paths
-  honestly. Add fixtures or diagnostics for a specific unresolved behavior or
-  finding; prefer simple comparisons with explicit exceptions over general
-  frameworks or exhaustive unrelated sweeps.
+  findings. Scale proof to the change: focused tests can suffice for pure or
+  local logic; changed persistence, authority, shared or application behavior
+  needs the closest practical real boundary, such as a real SQL operation,
+  request or application flow. For applicable UI work, inspect console/page
+  errors and capture AND visually inspect screenshots. Report evidence limits
+  and untested paths honestly. Add fixtures or diagnostics for a specific
+  unresolved behavior or finding; prefer simple comparisons with explicit
+  exceptions over general frameworks or exhaustive unrelated sweeps.
 - Before completing an issue or phase, reconcile the original acceptance
   inventory against current evidence. Closure requires evidence for that
   original outcome, including accepted changes recorded in the owning issue,
@@ -61,11 +62,10 @@ all required acceptance gates and keep uncertain work for review.
   only checks needed for changed or unresolved behavior; do not repeatedly run
   the whole suite without new evidence.
 - Before deferring or removing a whole group of work, resolve its dependency
-  chain and distinguish absent current callers from behavior the retained
-  product still intends to support. Include source adaptation needed for a
-  coherent migration when it fits the requested outcome; this does not expand
-  authority to deploy. Escalate only a concrete, unavoidable product or scope
-  choice.
+  chain and distinguish existing callers from behavior the intended retained
+  product must support. Include source adaptation needed for a coherent
+  migration when it fits the requested outcome; this does not expand authority
+  to deploy. Escalate only a concrete, unavoidable product or scope choice.
 
 ## Tools, waiting and handoff
 
