@@ -74,7 +74,11 @@ Select Sol / medium when starting the desktop continuation; verify the actual
 model rather than relying on prompt wording. Apply the normal post-merge
 refresh above; existing sessions may retain older guidance.
 
-A continuation needs only the task and current checkpoint, for example:
+A kickoff names the issue and plan links, the workspace, scope in and out
+and the requested finish; it does not restate this policy or assign models
+or an orchestration layout, because the session that receives it
+coordinates. A continuation needs only the task and current checkpoint, for
+example:
 
 ```text
 Resume <task> from <checkpoint path>. Read current delivery guidance and

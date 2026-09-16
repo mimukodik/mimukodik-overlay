@@ -11,6 +11,10 @@ all required acceptance gates and keep uncertain work for review.
   helps. Keep consequential scope, acceptance and integration decisions with
   the lead. Judge delegation by expected rework and coordination as well as
   model price; a small direct task needs no worker.
+- The session that receives the task is the coordinator. Do not spawn a
+  second coordinator or an orchestrator that only relays progress; spawn
+  workers for bounded work and wait for them with the harness's blocking
+  wait (`wait_agent` in Codex), not a sleep loop.
 - Select the model and effort explicitly when the harness exposes them; do
   not accidentally inherit an expensive parent. Verify that required models
   and tools are actually available before planning work around them; prompt

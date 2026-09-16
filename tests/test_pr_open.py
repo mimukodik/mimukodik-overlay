@@ -301,3 +301,17 @@ def test_expected_identity_is_required_for_delegated_creation(tmp_path):
     at = args.index("--expected-actor")
     del args[at:at+2]
     assert pr_open.main([*args, "--dry-run"]) == 2
+
+
+def test_mimukodik_prs_credit_pixi_by_default(tmp_path):
+    result = subprocess.run([sys.executable, str(SCRIPT), *partial_args(tmp_path), "--dry-run"], capture_output=True, text=True)
+    assert result.returncode == 0
+    assert "Execution agent: Pixi" in result.stdout
+
+
+def test_mimukodik_prs_refuse_another_agent_label(tmp_path):
+    args = [*partial_args(tmp_path), "--agent", "Codex local (Sol orchestrator)", "--dry-run"]
+    result = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
+    assert result.returncode == 2
+    assert "Pixi" in result.stderr
+    assert "Execution agent" not in result.stdout
