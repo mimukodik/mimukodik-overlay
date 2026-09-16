@@ -266,3 +266,8 @@ requester credential routing and its deployed acceptance.
 - Check current repository guidance and available test prerequisites. The
   dated observations in `references/checks.md` are a fallback, not evidence
   that today's checkout is failing or that this sandbox lacks a capability.
+- agent-native and muhely: `CLAUDE.md` is a symlink to `AGENTS.md`; edit
+  `AGENTS.md` only, or the same file changes twice. porta ignores `.claude/`.
+- legroom: the commit-msg hook refuses conventional prefixes (plain
+  imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
+  fresh worktree needs `mise trust` before any hook runs.

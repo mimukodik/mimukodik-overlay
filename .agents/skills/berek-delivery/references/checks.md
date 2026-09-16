@@ -61,7 +61,8 @@ entry point (Node 22, pnpm 10).
 
 ## legroom
 
-- `mise install`, then the steps in its `ci.yml` (unmeasured)
+- `mise trust` in a fresh worktree, then `mise install` and the steps in its
+  `ci.yml` (unmeasured); the git hooks run taplo, cargo fmt and typos
 
 ## cobold-vs-hero
 
