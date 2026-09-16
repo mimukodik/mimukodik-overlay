@@ -61,7 +61,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--preview-file", help="Markdown preview links placed after the issue line")
     parser.add_argument("--visual-recap-file", help="Markdown images and links under Visual recap; omit the heading")
     parser.add_argument("--verification-file", help="file with the commands run and their last lines")
-    parser.add_argument("--agent", help="execution agent credited in the PR, e.g. Pixi")
+    parser.add_argument("--agent", help="execution agent credited in the PR; mimukodik repositories always credit Pixi")
     parser.add_argument("--fallback-reason", help="why PR creation uses Pixi instead of a human delegator")
     parser.add_argument("--requester", help="requester line, e.g. 'Greg, delegating PX-653 from Linear'")
     parser.add_argument("--base", help="base branch; default: deploy for porta, main otherwise")
@@ -179,6 +179,12 @@ def main(argv: list[str]) -> int:
     if delegated_repo and not all([args.expected_actor, args.requester]):
         print("pr-open: delegated PRs require --expected-actor and --requester; resolve the actual delegator or select the explicit Pixi fallback.", file=sys.stderr)
         return 2
+    if args.repo.startswith("mimukodik/"):
+        if args.agent is None:
+            args.agent = "Pixi"
+        elif args.agent.strip() != "Pixi":
+            print("pr-open: mimukodik PRs credit the execution agent as Pixi; record the runtime model or location in the Verification section when it matters.", file=sys.stderr)
+            return 2
     if args.fallback_reason is not None and not args.fallback_reason.strip():
         print("pr-open: provide a nonempty fallback reason.", file=sys.stderr)
         return 2

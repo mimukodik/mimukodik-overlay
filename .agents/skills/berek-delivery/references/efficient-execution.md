@@ -5,28 +5,44 @@ all required acceptance gates and keep uncertain work for review.
 
 ## Models and delegation
 
-- Prefer Sol / medium for the coordinator, ordinary implementation and a
-  separate independent reviewer. For explicitly mechanical work, use tools
-  directly; use Luna for bounded lookup, extraction or drafting when a model
-  helps. Keep consequential scope, acceptance and integration decisions with
-  the lead. Judge delegation by expected rework and coordination as well as
-  model price; a small direct task needs no worker.
-- Select the model and effort explicitly when the harness exposes them; do
-  not accidentally inherit an expensive parent. Verify that required models
-  and tools are actually available before planning work around them; prompt
-  text, documentation or an interface label is not runtime capability. Use
-  supported runtime IDs (for example `gpt-5.6-sol`, `gpt-5.6-luna`,
-  `gpt-6-astra` in Codex).
-  Prompt text does not switch the active model or configure deployed routing.
+The same roles hold in Codex and Claude Code; only the runtime names differ.
+Select the model explicitly wherever the harness exposes it.
+
+| Role | Codex | Claude Code |
+| --- | --- | --- |
+| Coordinator | the session that received the task, Sol / medium | the session that received the task, Sonnet |
+| Implementation worker | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: sonnet`, fresh context; `opus` for a judgment-heavy slice |
+| Bounded lookup, log triage | `spawn_agent` Luna | `Agent` Explore with `model: haiku`; Explore inherits the session model unless told otherwise |
+| Independent reviewer | `spawn_agent` Sol, fresh context | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
+| Escalation | Astra, one bounded task | Fable, one fresh `Agent` call with compact context |
+| Rework round | `followup_task` to the same worker | `SendMessage` to the same agent |
+| Waiting | `wait_agent` | completion notifications; `Monitor` for external state |
+
+- Runtime IDs: `gpt-5.6-sol`, `gpt-5.6-luna`, `gpt-6-astra` in Codex;
+  `sonnet`, `opus`, `haiku`, `fable` in Claude Code. In Claude Code the
+  `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` setting is the floor for a worker
+  spawned without a model; pass `haiku` or `opus` explicitly. Verify that
+  the required models and tools are actually available before planning work
+  around them; prompt text, documentation or an interface label is not
+  runtime capability. Prompt text does not switch the active model or
+  configure deployed routing: in berek the coordinator harness and model
+  come from the sandbox values and the bot flags (`--sonnet`, `--opus`,
+  `--haiku`, `--fable` select Claude Code for a turn; the default is Codex).
   If the requested model is unavailable or the parent cannot switch, report
   that once and state the actual model or uncertainty; never claim a switch.
-- Reserve Astra for consequential authorization/security or architecture
-  questions, or debugging that remains unresolved after a bounded attempt.
-  State the concrete reason and give it only the necessary context. Ordinary
-  reviews do not automatically need Astra. Do not repeat failed approaches
-  indefinitely on a cheaper model. During unattended work, escalate a
-  technical impasse to Astra and continue other eligible work. Stop only when
-  the next dependent action requires a concrete decision from the user.
+- The session that receives the task is the coordinator. Do not spawn a
+  second coordinator or an orchestrator that only relays progress; spawn
+  workers for bounded work and wait for them with the harness's blocking
+  wait or completion notification, never a sleep loop. Judge delegation by
+  expected rework and coordination as well as model price; a small direct
+  task needs no worker, and explicitly mechanical work uses tools directly.
+- Reserve the escalation model for consequential authorization/security or
+  architecture questions, or debugging that remains unresolved after a
+  bounded attempt. State the concrete reason and give it only the necessary
+  context. Ordinary reviews do not automatically need it. Do not repeat
+  failed approaches indefinitely on a cheaper model. During unattended work,
+  escalate a technical impasse and continue other eligible work. Stop only
+  when the next dependent action requires a concrete decision from the user.
 - Default to one implementation worker followed by one independent reviewer.
   Add a second implementation worker only when work divides across clear
   contracts or files, independent review remains available, and the
@@ -36,7 +52,8 @@ all required acceptance gates and keep uncertain work for review.
   fresh-context packet with its outcome, owned paths, acceptance checks,
   relevant evidence paths and stopping conditions. Give the independent
   reviewer the accepted contract, final diff and evidence, without priming it
-  with the implementer's reasoning or conclusions. Avoid full-history forks.
+  with the implementer's reasoning or conclusions. Avoid full-history forks;
+  the coordinator's own reading of its diff is not the independent review.
 
 ## Finish and verify
 

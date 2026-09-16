@@ -4,9 +4,9 @@ description: >-
   Deliver a change to any mimukodik repository from a berek sandbox or local
   checkout: verify the task and setup, read the repository's guide, make one
   conventional commit, open one PR per repository with pr-open, report in the
-  thread. Use whenever a task asks to change porta, muhely, berek, compass,
-  sites, legroom or mimukodik-overlay. Cobold workshop requests keep the
-  cobold-delivery skill.
+  thread. Use whenever a task asks to change porta, muhely, agent-native,
+  berek, compass, sites, legroom or mimukodik-overlay. Cobold workshop
+  requests keep the cobold-delivery skill.
 ---
 
 # Berek delivery
@@ -95,13 +95,19 @@ After reading the task and repository guide, before substantial edits:
    branch when delivering a PR. Do not clone just to imitate the sandbox.
 2. If it says "already exists — reusing", run `git status` first: an
    interrupted earlier turn can leave that clone on a detached HEAD.
-3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing. berek has
-   neither; read its `README.md`. Complete the implementation preflight above.
+3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing; berek's
+   and compass's point at their `README.md`. Complete the implementation
+   preflight above.
 4. Make the smallest coherent change that satisfies the request.
 5. Verify with that repository's own checks: `references/checks.md` lists
    them per repository, with what is known not to run in a sandbox. Keep
    each command and its last lines for the PR body. Report failures as they
    are; never disable a check to get green.
+   Before the first push, run the whole-tree lint and format entry point
+   that CI runs and the repository's guard set; a narrow config over the
+   new files is not the gate. Before opening the PR, obtain the independent
+   review the execution policy requires: a fresh-context reviewer given the
+   contract, diff and evidence. Your own reading of the diff is not it.
    If a check cannot run here, read its skip gate and setup code before
    wiring it into CI. Record the missing prerequisites; scope environment
    variables to the check that needs them. A skipped check is not a pass.
@@ -120,7 +126,7 @@ scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
   --requester "<actual delegator>, delegating PX-NNN from Linear" \
   --expected-actor "<verified GitHub login>" \
-  --agent "<actual execution agent>"
+  --agent Pixi
 ```
 
 It refuses a branch whose name lacks the identifier, writes the body to a
@@ -170,6 +176,8 @@ verified GitHub identity and authorized requester credential; pass their
 login with `--expected-actor`. The helper checks the authenticated account.
 For mimukodik work, use `--agent Pixi` regardless of execution location.
 The agent attribution is simply Pixi; no local/remote suffix is needed.
+`pr-open` defaults to Pixi for mimukodik repositories and refuses any
+other label there.
 Record runtime model or location in technical receipts only when relevant
 to reproducing the result. The persona and shared instructions do not grant
 a GitHub credential identity:
@@ -217,6 +225,9 @@ requester credential routing and its deployed acceptance.
   reply is the report. Link the existing Work plan from the PR (`Spec: <url>`)
   and add the PR link to the plan when one exists; verify that the issue still
   links directly to the plan. Do not mirror the recap into Docmost.
+- With no originating thread (a local run), the report and any next-slice
+  handoff go on the issue as one top-level comment without an agent mention,
+  with the PR link. A receipt file in the tree is not the handoff.
 - When reviewing a delegated PR, put merge/acceptance evidence in a top-level
   issue comment without an agent mention. Reserve session-thread replies for
   instructions or answers: a merge acknowledgement there starts another turn.
@@ -255,3 +266,8 @@ requester credential routing and its deployed acceptance.
 - Check current repository guidance and available test prerequisites. The
   dated observations in `references/checks.md` are a fallback, not evidence
   that today's checkout is failing or that this sandbox lacks a capability.
+- agent-native and muhely: `CLAUDE.md` is a symlink to `AGENTS.md`; edit
+  `AGENTS.md` only, or the same file changes twice. porta ignores `.claude/`.
+- legroom: the commit-msg hook refuses conventional prefixes (plain
+  imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
+  fresh worktree needs `mise trust` before any hook runs.

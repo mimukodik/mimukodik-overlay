@@ -51,8 +51,10 @@ scripts/link-skills --update   # fast-forward first (clean checkout on main)
 scripts/link-skills --unlink   # remove only the links this script made
 ```
 
-Repositories carry no copy: an `AGENTS.md` points here. Both local Codex and
-Claude use these linked skills; Pixi sandboxes receive the same skill files.
+Repositories carry no copy: one pointer line in each repository's
+`AGENTS.md` (read by Codex) and `CLAUDE.md` (read by Claude Code) names the
+`berek-delivery` skill as the drill for changes. Both local Codex and Claude
+use these linked skills; Pixi sandboxes receive the same skill files.
 `issue-to-records` prepares the handoff; the delivery skills check it against
 the checkout before implementation. The sandbox persona routes to those
 procedures, so their details are not duplicated in local agent prompts.
@@ -66,15 +68,23 @@ when verifying changed guidance.
 ## Execution defaults
 
 The shared [efficient execution policy](.agents/skills/berek-delivery/references/efficient-execution.md)
-uses Sol / medium for normal coordination, implementation and independent
-review, with targeted escalation for difficult or consequential work. All
-three delivery skills and the sandbox persona route to that one policy.
-This is agent guidance, not a change to harness or deployed model settings.
-Select Sol / medium when starting the desktop continuation; verify the actual
-model rather than relying on prompt wording. Apply the normal post-merge
+is dual-mode: the same roles in Codex (Sol / medium coordination,
+implementation and review, Luna lookups, Astra escalation) and in Claude
+Code (Sonnet, Haiku lookups, Opus review, Fable escalation), with the
+harness primitives named per column. All three delivery skills and the
+sandbox persona route to that one policy. This is agent guidance, not a
+change to harness or deployed model settings: berek sets the sandbox
+default (Codex, medium) and the Claude subagent floor
+(`CLAUDE_CODE_SUBAGENT_MODEL`); on a desktop the person launching sets the
+coordinator model. Verify the actual model rather than relying on prompt
+wording. Apply the normal post-merge
 refresh above; existing sessions may retain older guidance.
 
-A continuation needs only the task and current checkpoint, for example:
+A kickoff names the issue and plan links, the workspace, scope in and out
+and the requested finish; it does not restate this policy or assign models
+or an orchestration layout, because the session that receives it
+coordinates. A continuation needs only the task and current checkpoint, for
+example:
 
 ```text
 Resume <task> from <checkpoint path>. Read current delivery guidance and

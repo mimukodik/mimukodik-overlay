@@ -24,6 +24,25 @@ not a replacement.
 - root `pnpm build` needs docker: cannot run here
 - `pnpm lint` is red on `main` today (a YAML file); report, do not fix
 
+## agent-native
+
+Measured on 2026-09-16 on a desktop checkout (BER-153, agent-native PR #67).
+Prefix every command with `bash scripts/with-node.sh`, the checked runtime
+entry point (Node 22, pnpm 10).
+
+- `pnpm install --frozen-lockfile`
+- `pnpm lint` before the first push: `pnpm fmt:check`, `pnpm oxlint` over the
+  whole tree, then `pnpm typecheck`. CI's "Lint & format" job checks the full
+  tree; a narrow oxlint config over the new files is not the gate (the first
+  BER-153 CI run failed on five unused symbols a scripts-only lint had passed).
+- `pnpm guards`: the security guards CI runs
+- `pnpm test:fast` for the fast lanes, `pnpm test` for the full suites,
+  `pnpm build` for the workspace build
+- PostgreSQL-backed suites (authority, the shared resource model) need a
+  disposable database you own on a free port; set that suite's
+  `*_TEST_DATABASE_URL` on the command only and stop the database after.
+  Nothing here reaches the live installation.
+
 ## berek
 
 - from the repository root: `./ansible/scripts/run.sh -i inventory.yml site.yml --syntax-check`
@@ -42,7 +61,8 @@ not a replacement.
 
 ## legroom
 
-- `mise install`, then the steps in its `ci.yml` (unmeasured)
+- `mise trust` in a fresh worktree, then `mise install` and the steps in its
+  `ci.yml` (unmeasured); the git hooks run taplo, cargo fmt and typos
 
 ## cobold-vs-hero
 
