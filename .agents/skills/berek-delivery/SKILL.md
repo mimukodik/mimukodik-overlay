@@ -95,15 +95,19 @@ After reading the task and repository guide, before substantial edits:
    branch when delivering a PR. Do not clone just to imitate the sandbox.
 2. If it says "already exists — reusing", run `git status` first: an
    interrupted earlier turn can leave that clone on a detached HEAD.
-3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing. berek has
-   neither; read its `README.md`. Complete the implementation preflight above.
+3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing; berek's
+   and compass's point at their `README.md`. Complete the implementation
+   preflight above.
 4. Make the smallest coherent change that satisfies the request.
 5. Verify with that repository's own checks: `references/checks.md` lists
    them per repository, with what is known not to run in a sandbox. Keep
    each command and its last lines for the PR body. Report failures as they
    are; never disable a check to get green.
    Before the first push, run the whole-tree lint and format entry point
-   that CI runs; a narrow config over the new files is not the gate.
+   that CI runs and the repository's guard set; a narrow config over the
+   new files is not the gate. Before opening the PR, obtain the independent
+   review the execution policy requires: a fresh-context reviewer given the
+   contract, diff and evidence. Your own reading of the diff is not it.
    If a check cannot run here, read its skip gate and setup code before
    wiring it into CI. Record the missing prerequisites; scope environment
    variables to the check that needs them. A skipped check is not a pass.
