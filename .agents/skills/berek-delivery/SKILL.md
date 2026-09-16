@@ -177,6 +177,11 @@ the PR author is the actual authenticated actor verified by `--expected-actor`.
 In PX-641-enabled Pixi runtimes, retain Pixi as commit committer/co-author.
 Preserve actual execution receipts.
 
+Attribution is not dispatch authorization. Do not set an issue's agent delegate,
+mention an agent or reply in its session merely to credit completed local work:
+those operations may launch execution. Use the existing attribution fields in
+the PR/receipt; dispatch only when execution is requested and authorized.
+
 Resolve the person from authenticated GitHub ingress or a verified mapping
 for the current execution requester. Slack/Linear display names, email
 similarity, issue ownership and previous commit authors are not mappings.
@@ -228,6 +233,13 @@ requester credential routing and its deployed acceptance.
 - Curate Records only when this work yields information useful beyond the
   issue. Use `issue-to-records`; ordinary changes need no architecture edit
   or numbered decision. Reviews and recaps remain in Linear and the PR.
+- When authorized to close a task, or handling its human-confirmed closure,
+  reconcile its current description with the final disposition and acceptance
+  receipt. Include the full unresolved discovery inventory, including inherited
+  follow-ups, with each item's owner or issue link. Preserve dated historical
+  receipts, but do not leave prelaunch instructions as the current task summary.
+  Read back the resulting state and links; closure must leave a usable next
+  starting point.
 - When authorized to close a task, or handling its human-confirmed closure,
   also close its Work documents using `docmost-authoring`: mark the final
   disposition, archive the finished scope under Work / Archive and verify

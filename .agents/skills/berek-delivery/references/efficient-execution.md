@@ -7,7 +7,10 @@ all required acceptance gates and keep uncertain work for review.
 
 - Prefer Sol / medium for the coordinator, ordinary implementation and a
   separate independent reviewer. For explicitly mechanical work, use tools
-  directly; use Luna / low only when interpretation warrants a model.
+  directly; use Luna for bounded lookup, extraction or drafting when a model
+  helps. Keep consequential scope, acceptance and integration decisions with
+  the lead. Judge delegation by expected rework and coordination as well as
+  model price; a small direct task needs no worker.
 - Select the model and effort explicitly when the harness exposes them; do
   not accidentally inherit an expensive parent. Verify that required models
   and tools are actually available before planning work around them; prompt
@@ -53,6 +56,12 @@ all required acceptance gates and keep uncertain work for review.
   without repeating the whole investigation. Reuse evidence only while source,
   dependencies, configuration and environment assumptions remain applicable.
   Hashes prove unchanged bytes, not unchanged runtime behavior.
+- Before handing evidence to a reviewer, apply the scoped
+  [receipt preflight](receipt-preflight.md). Use the repository's checked
+  runtime entry point for proof commands and their lifecycle subprocesses.
+  Exercise fragile proof mechanics early; final integrated acceptance still
+  belongs to the final candidate. After a repair, identify which evidence was
+  invalidated and recheck that scope plus required final-head checks.
 - Keep required final checks, explicit negative controls and reproducible
   findings. Scale proof to the change: focused tests can suffice for pure or
   local logic; changed persistence, authority, shared or application behavior
@@ -71,6 +80,11 @@ all required acceptance gates and keep uncertain work for review.
   review before calling the phase complete. Reuse applicable receipts and run
   only checks needed for changed or unresolved behavior; do not repeatedly run
   the whole suite without new evidence.
+- Reconcile acceptance ownership at accepted boundaries. Generate mechanical
+  accounting with existing tools; batch its publication when recoverability
+  and traceability permit. A reconciliation does not inherently need another
+  PR. Keep provenance checks and independent acceptance; narrower CI needs a
+  tested path classifier, conservative fallback and an explicit full-check path.
 - Before deferring or removing a whole group of work, resolve its dependency
   chain and distinguish existing callers from behavior the intended retained
   product must support. Include source adaptation needed for a coherent
@@ -81,10 +95,14 @@ all required acceptance gates and keep uncertain work for review.
 
 - Batch independent reads, filter structured output, and keep full logs in
   files. Read failure excerpts and relevant source rather than whole logs.
-- Use CI completion signals or a bounded tool wait when available. Avoid
-  repeated model turns for unchanged status; do not restart CI without new
-  evidence. If only waiting remains, preserve a checkpoint and use supported
-  continuation facilities or clearly hand back pending work.
+- Record each active operation's ID, completion signal and inspection deadline.
+  Use completion notifications or supported blocking waits. Poll only where
+  signals are unavailable, with an interval appropriate to the operation and
+  harness limits. Inspect on completion, failure or deadline; unchanged status
+  alone does not justify another inventory, investigation or restart. If only
+  waiting remains, preserve a checkpoint and use supported continuation
+  facilities or clearly hand back pending work. Progress updates can use known
+  state without querying every operation again.
 - Keep one concise current checkpoint with next action, refs, evidence paths,
   blockers and active operations. Before compaction or handoff, record active
   worker IDs and the exact commands needed to inspect or resume them. Link

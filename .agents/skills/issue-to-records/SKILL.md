@@ -62,6 +62,13 @@ may need a few sentences, not a compulsory template or design document.
   prerequisites and an observable result that would catch the failure.
   Fixtures or isolated tests can unblock implementation without production
   access; their results must not be presented as live acceptance.
+  For substantial work, connect each material claim to the artifact or boundary
+  that can prove it. Separate inherited evidence from new proof and the slice's
+  acceptance from final integration. Identify fragile build, packaging or
+  browser proof mechanics to exercise early; do not postpone discovering that
+  a command cannot produce the required artifact until final review. Link the
+  repository's runtime entry point instead of copying machine-specific setup
+  into every issue. Small changes need no evidence matrix.
 - Separate prerequisites for implementation, verification and rollout.
   Turn source-resolvable unknowns into concrete first steps. Ask the owner
   only for a material decision or access that blocks dependent work; continue
