@@ -7,7 +7,7 @@ behavior, dependency closure and whether the evidence supports acceptance.
 For each material claim, identify its artifact, producing command, candidate
 and reference inputs, observed result and limitation. Before handoff:
 
-- Pin the product revision/tree separately from a later evidence-only commit.
+- Pin the product revision/tree separately from a later receipt-only commit.
   Record relevant source, lockfile and artifact hashes; resolve them against
   the actual committed inputs. A matching hash alone does not prove behavior.
 - Make commands executable from the stated cwd. Use the repository's checked
@@ -24,8 +24,12 @@ and reference inputs, observed result and limitation. Before handoff:
   mocked or untested boundaries. Keep outputs outside compared inputs when
   the proof requires immutable inputs.
 - Run the repository's applicable formatter and artifact-integrity checks
-  before review. Preserve immutable artifact bytes; use an explicit narrow
-  formatter exclusion when necessary, not a broad exemption for source files.
+  before review. Preserve immutable artifact bytes outside the tree: raw
+  logs and outputs go to the CI run's artifacts, a PR attachment or the
+  repository's ignored scratch directory. Commit only the short receipt
+  with revisions, commands, results, limits and hashes, never the log
+  bytes. Use an explicit narrow formatter exclusion when necessary, not a
+  broad exemption for source files.
 
 Prefer existing commands for mechanical checks. Do not build a generic receipt
 framework to validate prose or rerun expensive proof merely to fill a template.
