@@ -24,6 +24,10 @@ copy, referenced by the repositories, never vendored.
   - `issue-to-records` — delegation readiness, executable issue refinement
     and selective curation of high-signal, lasting knowledge; no automatic
     ADR or architecture edit.
+  - `execution-retro` — evidence-backed review of a defined execution cohort,
+    separating inherited work, substantive findings and avoidable rework.
+  - `bounded-research` — decision-focused investigation with bounded sources,
+    delegation, primary-source verification and stopping conditions.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
