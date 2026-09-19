@@ -38,3 +38,8 @@ Prefer existing commands for mechanical checks. Do not build a generic receipt
 framework to validate prose or rerun expensive proof merely to fill a template.
 An early proof-mechanics check establishes that the method can run, not that
 the unfinished product has passed final acceptance.
+
+A command handed to a human that touches a credential or cannot be undone is
+dry-run first against a throwaway or a no-secret probe; state what the dry
+run showed. An unverified payload shape can fail loudly (a wrong envelope) or
+consume a single-use credential before anyone notices (BER-150).
