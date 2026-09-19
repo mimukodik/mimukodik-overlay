@@ -266,6 +266,19 @@ requester credential routing and its deployed acceptance.
   disposition, archive the finished scope under Work / Archive and verify
   the existing issue/PR links. Keep a shared plan needed by another open
   task active. Merge alone does not close a task or authorize archiving it.
+- On a local Codex/Claude session, once your PR has merged, copy out any
+  receipts or saved state you still need, then remove the worktree you
+  created for it and delete its local branch: `git worktree remove <path>`,
+  then `git branch -d <branch>` (if `-d` refuses because the local default
+  branch is stale, confirm with `git merge-base --is-ancestor <branch>
+  origin/<default>` before forcing). A worktree is disposable; nothing that
+  must outlive the PR may live only inside one. Only remove a worktree or
+  branch you created yourself; never touch the shared checkout's branch or
+  a worktree another session is using. A sandbox's `~/branches/...` clone
+  goes away with the sandbox and needs none of this (BER-150: six worktrees
+  left on merged branches filled the disk to under 1 GiB and paused the
+  run, and a verify harness's saved sessions were lost in the cleanup
+  because they lived only inside a worktree).
 
 ## Repository facts that save a round
 
