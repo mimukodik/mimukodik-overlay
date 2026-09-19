@@ -83,6 +83,13 @@ After reading the task and repository guide, before substantial edits:
   within scope; pause only work that depends on an unresolved owner decision.
   Do not blindly implement a stale prescription or turn preflight into an
   approval ceremony. Confirm the requested deliverable and its proof boundary.
+- When an exit criterion asserts that an existing path keeps working — a port,
+  a cutover, a migration — run that path once on the source system before
+  accepting the criterion, and report what you saw. If it cannot run there,
+  say so and get the criterion changed rather than unblocking it a third time
+  (BER-150: the criterion was "an agent write through the app's MCP"; a
+  read-only query showed 0 of the donor's 15 documents were agent-written —
+  the path had never worked there).
 
 ## Per repository
 
@@ -234,7 +241,10 @@ requester credential routing and its deployed acceptance.
 - Do not request a review and do not merge unless the task asks for it.
 - Use the available Linear CLI or MCP for authorized issue updates and links.
   Attribute comments to the actual requester with `on behalf of <requester>`.
-  A human closes the issue unless the task authorizes closure.
+  A human closes the issue unless the task authorizes closure. Take every
+  timestamp you write into Linear or a receipt from `date -u` in the same
+  shell call, never from memory (BER-150: four wrong UTC times in one
+  session).
 - Report local checks, CI, deployment and live acceptance separately. Name
   unperformed checks and limitations; neither a merge nor a skip proves live
   behavior. Use cluster access only if it is actually available and authorized.

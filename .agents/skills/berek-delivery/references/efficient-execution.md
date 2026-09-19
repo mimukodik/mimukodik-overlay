@@ -54,6 +54,13 @@ Select the model explicitly wherever the harness exposes it.
   reviewer the accepted contract, final diff and evidence, without priming it
   with the implementer's reasoning or conclusions. Avoid full-history forks;
   the coordinator's own reading of its diff is not the independent review.
+- Verify a worker's "pre-existing failure" claim on a clean install of the
+  base branch before accepting it; a dirty worktree (missing `node_modules`,
+  stale cache) produces the same symptom as a real regression (BER-150). Ask
+  the independent reviewer to probe — check out the pushed head and run the
+  changed path against the inputs the change claims to handle or reject —
+  and to quote the tail of its output; at BER-150 reading alone passed two
+  defects that the first probe caught.
 
 ## Finish and verify
 
@@ -88,6 +95,16 @@ Select the model explicitly wherever the harness exposes it.
   and untested paths honestly. Add fixtures or diagnostics for a specific
   unresolved behavior or finding; prefer simple comparisons with explicit
   exceptions over general frameworks or exhaustive unrelated sweeps.
+- After a rollout that changes what the browser loads or where it loads it
+  from — client code, origin, mount path or routing — load each affected
+  app's main page in a real browser when browser access is available:
+  HTTP-only proofs (harness smoke checks, container health) are blind to
+  client-side breakage. Check that no framework request carries an
+  unexpected path prefix or leaves the origin, the session check answers,
+  and a signed-out visit lands on sign-in. With no browser here, name it as
+  an unperformed check; do not report the rollout verified (BER-150:
+  Factory's main page stayed broken in production for a day and a half
+  after an origin cutover while every HTTP-only check stayed green).
 - Before completing an issue or phase, reconcile the original acceptance
   inventory against current evidence. Closure requires evidence for that
   original outcome, including accepted changes recorded in the owning issue,

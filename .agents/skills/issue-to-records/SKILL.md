@@ -28,6 +28,14 @@ index that summarizes it. Move residual work discovered in a PR or review into
 the owning issue before treating the slice as finished; a PR note or handoff is
 not ownership. Child issues are optional and useful only when a slice can be
 owned and accepted independently; closing one does not close its parent.
+Overflow found during a timeboxed issue is the one exception: file it as a
+temporary sub-issue of the box while work continues, not flat from the start
+— one place to see what still needs triage. When the box's exit is met, run
+one triage pass: show the owner the proposed placements, then detach each
+sub-issue into the project or
+milestone it actually belongs to (product work to the product project,
+platform work to the platform milestones), keeping a relation back to the
+box, so the box closes with no open children.
 
 For a review request, give the judgment; for an authorized refinement,
 update the issue. Resolve routine implementation choices within scope.
@@ -46,8 +54,12 @@ may need a few sentences, not a compulsory template or design document.
   an integration or fork, check the upstream implementation and supported
   configuration before prescribing custom code. Distinguish a missing
   feature from existing behavior that is not wired into this deployment.
-  Name the evidence/revision; mark assumptions rather than assigning a
-  readiness rating from the issue text alone.
+  Name the evidence/revision; mark every narrowing assumption the brief
+  introduces "assumption, not decided", separate from accepted decisions,
+  rather than assigning a readiness rating from the issue text alone — it
+  cannot harden into architecture unreviewed (BER-150: an unstated scoping
+  assumption from a brief's fact-finding pass later collided with product
+  intent).
 - Identify the owning repositories and useful entry points, intended
   behavior, constraints and exclusions. State an accepted approach when one
   exists; do not disguise an unresolved design choice as an implementation
