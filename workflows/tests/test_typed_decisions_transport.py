@@ -65,10 +65,16 @@ def _fake_transport(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TYPESAFE_API_KEY", "not-a-real-key")
 
 
+def backend(**kwargs: Any) -> td.TypeSafeBackend:
+    """A backend that does not pace, so a test can assert on retry sleeps alone."""
+    kwargs.setdefault("min_request_interval_s", 0)
+    return td.TypeSafeBackend(**kwargs)
+
+
 def test_sends_the_documented_request() -> None:
     FakeConnection.script = [FakeResponse(200, BODY)]
 
-    payload, attempts = td.TypeSafeBackend().run({"message": "hi"}, QUESTIONS)
+    payload, attempts = backend().run({"message": "hi"}, QUESTIONS)
 
     assert attempts == 1
     assert payload["model"] == "jev-1.13.0"
@@ -100,7 +106,7 @@ def test_retries_a_429_and_honours_retry_after(monkeypatch: pytest.MonkeyPatch) 
         FakeResponse(200, BODY),
     ]
 
-    _payload, attempts = td.TypeSafeBackend().run({"n": 1}, QUESTIONS)
+    _payload, attempts = backend().run({"n": 1}, QUESTIONS)
 
     assert attempts == 2
     assert slept == [2.0]
@@ -110,7 +116,7 @@ def test_gives_up_after_the_attempt_limit() -> None:
     FakeConnection.script = [FakeResponse(503, b"down") for _ in range(td.MAX_ATTEMPTS)]
 
     with pytest.raises(td.DecisionUnavailable, match="503"):
-        td.TypeSafeBackend().run({"n": 1}, QUESTIONS)
+        backend().run({"n": 1}, QUESTIONS)
 
     assert len(FakeConnection.instances[0].requests) == td.MAX_ATTEMPTS
 
@@ -119,7 +125,7 @@ def test_does_not_retry_a_client_error() -> None:
     FakeConnection.script = [FakeResponse(401, b"bad key"), FakeResponse(200, BODY)]
 
     with pytest.raises(td.DecisionUnavailable, match="401"):
-        td.TypeSafeBackend().run({"n": 1}, QUESTIONS)
+        backend().run({"n": 1}, QUESTIONS)
 
     assert len(FakeConnection.instances[0].requests) == 1
 
@@ -127,7 +133,7 @@ def test_does_not_retry_a_client_error() -> None:
 def test_redials_after_the_far_end_drops_a_pooled_connection() -> None:
     FakeConnection.script = [ConnectionResetError("connection reset"), FakeResponse(200, BODY)]
 
-    _payload, attempts = td.TypeSafeBackend().run({"n": 1}, QUESTIONS)
+    _payload, attempts = backend().run({"n": 1}, QUESTIONS)
 
     assert attempts == 2
     assert len(FakeConnection.instances) == 2
@@ -138,12 +144,12 @@ def test_a_non_json_body_is_malformed_not_a_retry() -> None:
     FakeConnection.script = [FakeResponse(200, b"<html>maintenance</html>")]
 
     with pytest.raises(td.DecisionMalformed):
-        td.TypeSafeBackend().run({"n": 1}, QUESTIONS)
+        backend().run({"n": 1}, QUESTIONS)
 
 
 def test_an_oversized_state_is_refused_before_it_is_sent() -> None:
     with pytest.raises(td.StateTooLarge):
-        td.TypeSafeBackend().run({"diff": "x" * (td.MAX_STATE_CHARS + 1)}, QUESTIONS)
+        backend().run({"diff": "x" * (td.MAX_STATE_CHARS + 1)}, QUESTIONS)
 
     assert FakeConnection.instances == []
 
@@ -159,7 +165,7 @@ def test_a_failure_reports_the_attempts_it_actually_spent() -> None:
     FakeConnection.script = [FakeResponse(401, b"bad key")]
 
     with pytest.raises(td.DecisionUnavailable) as caught:
-        td.TypeSafeBackend().run({"n": 1}, QUESTIONS)
+        backend().run({"n": 1}, QUESTIONS)
 
     # Not MAX_ATTEMPTS: a 401 is never retried, and a record that claimed three
     # attempts would misread as "we tried hard and it still failed".
@@ -170,6 +176,99 @@ def test_an_exhausted_retry_reports_the_limit() -> None:
     FakeConnection.script = [FakeResponse(503, b"down") for _ in range(td.MAX_ATTEMPTS)]
 
     with pytest.raises(td.DecisionUnavailable) as caught:
-        td.TypeSafeBackend().run({"n": 1}, QUESTIONS)
+        backend().run({"n": 1}, QUESTIONS)
 
     assert caught.value.attempts == td.MAX_ATTEMPTS
+
+
+def test_paces_requests_so_the_rate_is_bounded_not_just_the_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(td.time, "sleep", slept.append)
+    FakeConnection.script = [FakeResponse(200, BODY), FakeResponse(200, BODY)]
+    paced = td.TypeSafeBackend(min_request_interval_s=0.25)
+
+    paced.run({"n": 1}, QUESTIONS)
+    paced.run({"n": 2}, QUESTIONS)
+
+    # Bounding threads does not bound the rate: a warm call returns in ~300 ms,
+    # so four workers would issue ~13 requests a second.
+    assert slept and slept[-1] > 0
+
+
+def test_gives_up_when_the_server_asks_for_longer_than_we_wait() -> None:
+    FakeConnection.script = [
+        FakeResponse(429, b"slow down", {"retry-after": str(int(td.MAX_RETRY_AFTER_S) + 60)}),
+        FakeResponse(200, BODY),
+    ]
+
+    with pytest.raises(td.DecisionUnavailable, match="429"):
+        backend().run({"n": 1}, QUESTIONS)
+
+    # Retrying earlier than the server asked spends an attempt on a refusal.
+    assert len(FakeConnection.instances[0].requests) == 1
+
+
+def test_understands_an_http_date_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(td.time, "sleep", slept.append)
+    soon = td.email.utils.format_datetime(td.datetime.fromtimestamp(td.time.time() + 5, td.UTC))
+    FakeConnection.script = [
+        FakeResponse(429, b"slow down", {"retry-after": soon}),
+        FakeResponse(200, BODY),
+    ]
+
+    _payload, attempts = backend().run({"n": 1}, QUESTIONS)
+
+    assert attempts == 2
+    assert 0 < slept[0] <= 6
+
+
+def test_close_closes_connections_opened_on_other_threads() -> None:
+    FakeConnection.script = [FakeResponse(200, BODY) for _ in range(6)]
+    shared = backend()
+    qs = td.QuestionSet(name="q", version="1", questions=QUESTIONS)
+
+    td.ask_many(qs, shared, [(f"r{n}", {"n": n}) for n in range(4)], workers=2)
+    opened = len(FakeConnection.instances)
+    shared.close()
+
+    assert opened >= 2
+    assert all(c.closed for c in FakeConnection.instances)
+
+
+def _batches(*, executor: object | None, batches: int = 3, workers: int = 2) -> int:
+    FakeConnection.instances = []
+    FakeConnection.script = [FakeResponse(200, BODY) for _ in range(batches * 4)]
+    shared = backend()
+    qs = td.QuestionSet(name="q", version="1", questions=QUESTIONS)
+    for b in range(batches):
+        td.ask_many(
+            qs,
+            shared,
+            [(f"{b}-{n}", {"n": n}) for n in range(2)],
+            workers=workers,
+            executor=executor,  # type: ignore[arg-type]
+        )
+    return len(FakeConnection.instances)
+
+
+def test_one_executor_keeps_connections_warm_across_batches() -> None:
+    with td.ThreadPoolExecutor(max_workers=2) as pool:
+        shared_pool = _batches(executor=pool)
+    fresh_pools = _batches(executor=None)
+
+    # Connections are per thread, so a shared pool never exceeds its worker
+    # count however many batches run through it.
+    assert shared_pool <= 2
+    # A fresh pool per batch means fresh threads, so each batch re-pays the
+    # handshake the module exists to avoid.
+    assert fresh_pools > shared_pool
+
+
+def test_a_state_that_is_not_json_is_refused_before_it_is_sent() -> None:
+    with pytest.raises(td.StateNotSerializable):
+        backend().run({"when": {1, 2, 3}}, QUESTIONS)
+
+    assert FakeConnection.instances == []

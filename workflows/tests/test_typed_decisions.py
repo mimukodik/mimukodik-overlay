@@ -166,20 +166,6 @@ def test_a_body_without_answers_is_malformed() -> None:
         QUESTIONS.ask(ReplayBackend({"model": "jev-1.13.0"}), FIXTURE_STATE)
 
 
-def test_a_fallback_is_recorded_as_neither_answer_nor_failure(tmp_path: Any) -> None:
-    log = td.DecisionLog(tmp_path / "decisions.jsonl")
-    log.record_fallback(
-        question_set=QUESTIONS,
-        state=FIXTURE_STATE,
-        source_ref="pr/3#hunk1",
-        reason="confidence floor not met; deterministic rule decided",
-    )
-
-    (record,) = log.read()
-    assert record["source"] == "fallback"
-    assert record["backend"] == "fallback"
-    assert record["answers"] == {}
-
 
 def test_ask_many_returns_failures_in_place(tmp_path: Any) -> None:
     log = td.DecisionLog(tmp_path / "decisions.jsonl")
@@ -208,14 +194,7 @@ def test_ask_many_returns_failures_in_place(tmp_path: Any) -> None:
     assert sorted(r["source"] for r in log.read()) == ["error", "model", "model"]
 
 
-def test_a_choice_needs_at_least_two_options() -> None:
-    with pytest.raises(ValueError, match="two options"):
-        td.Choice(instructions="?", criteria={"only": "one"}).payload()
 
-
-def test_a_score_needs_at_least_two_levels() -> None:
-    with pytest.raises(ValueError, match="two levels"):
-        td.Score(instructions="?", criteria=["only"]).payload()
 
 
 def test_an_error_record_carries_the_real_attempt_count(tmp_path: Any) -> None:
@@ -238,3 +217,217 @@ def test_an_error_before_any_request_records_unknown_attempts(tmp_path: Any) -> 
 
     (record,) = log.read()
     assert record["attempts"] is None
+
+
+# --- values, not just shapes: a probability outside 0..1, a choice that was
+# --- never offered, or a distribution that does not sum to one is a degraded
+# --- answer, and recording it as `source: "model"` would read as a clean one.
+
+
+def _with_answer(name: str, answer: Any) -> dict[str, Any]:
+    return {**RECORDED, "answers": {**RECORDED["answers"], name: answer}}
+
+
+@pytest.mark.parametrize(
+    "answer, expected",
+    [
+        ({"type": "noul", "noul": 1.7}, "outside"),
+        ({"type": "noul", "noul": -0.2}, "outside"),
+        ({"type": "noul", "noul": True}, "not a number"),
+        ({"type": "noul", "noul": "0.05"}, "not a number"),
+        ({"type": "noul"}, "no noul"),
+    ],
+)
+def test_a_noul_outside_the_unit_interval_is_malformed(answer: Any, expected: str) -> None:
+    with pytest.raises(td.DecisionMalformed, match=expected):
+        QUESTIONS.ask(ReplayBackend(_with_answer("weakens_tests", answer)), FIXTURE_STATE)
+
+
+def test_a_choice_that_was_never_offered_is_malformed() -> None:
+    answer = {
+        "type": "choice",
+        "choice": "sabotage",
+        "confidence": 0.9,
+        "probabilities": {"bugfix": 0.5, "feature": 0.5},
+    }
+
+    with pytest.raises(td.DecisionMalformed, match="not offered"):
+        QUESTIONS.ask(ReplayBackend(_with_answer("kind", answer)), FIXTURE_STATE)
+
+
+def test_a_confidence_above_one_is_malformed() -> None:
+    answer = {**RECORDED["answers"]["kind"], "confidence": 1.7}
+
+    with pytest.raises(td.DecisionMalformed, match="outside"):
+        QUESTIONS.ask(ReplayBackend(_with_answer("kind", answer)), FIXTURE_STATE)
+
+
+def test_a_probability_map_missing_an_option_is_malformed() -> None:
+    answer = {**RECORDED["answers"]["kind"], "probabilities": {"bugfix": 1.0}}
+
+    with pytest.raises(td.DecisionMalformed, match="missing feature"):
+        QUESTIONS.ask(ReplayBackend(_with_answer("kind", answer)), FIXTURE_STATE)
+
+
+def test_a_probability_map_that_does_not_sum_to_one_is_malformed() -> None:
+    answer = {**RECORDED["answers"]["kind"], "probabilities": {"bugfix": 0.4, "feature": 0.2}}
+
+    with pytest.raises(td.DecisionMalformed, match="sums to"):
+        QUESTIONS.ask(ReplayBackend(_with_answer("kind", answer)), FIXTURE_STATE)
+
+
+def test_a_score_beyond_its_last_level_is_malformed() -> None:
+    answer = {**RECORDED["answers"]["blast_radius"], "score": 7.0}
+
+    with pytest.raises(td.DecisionMalformed, match="outside"):
+        QUESTIONS.ask(ReplayBackend(_with_answer("blast_radius", answer)), FIXTURE_STATE)
+
+
+# --- no failure escapes untyped or unrecorded
+
+
+def test_a_json_body_that_is_not_an_object_is_recorded_not_crashed(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+
+    with pytest.raises(td.DecisionMalformed):
+        QUESTIONS.ask(ReplayBackend("maintenance in progress"), FIXTURE_STATE, log=log)
+
+    assert [r["source"] for r in log.read()] == ["error"]
+
+
+def test_a_usage_field_that_is_not_an_object_is_recorded_not_crashed(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+
+    with pytest.raises(td.DecisionMalformed, match="usage"):
+        QUESTIONS.ask(ReplayBackend({**RECORDED, "usage": "none"}), FIXTURE_STATE, log=log)
+
+    # The model answered and the answers parsed; losing the call here would
+    # drop a paid, successful request from the log entirely.
+    assert [r["source"] for r in log.read()] == ["error"]
+
+
+def test_an_unexpected_backend_exception_is_typed_and_recorded(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+
+    with pytest.raises(td.DecisionMalformed, match="ZeroDivisionError"):
+        QUESTIONS.ask(ReplayBackend(error=ZeroDivisionError("boom")), FIXTURE_STATE, log=log)
+
+    assert [r["source"] for r in log.read()] == ["error"]
+
+
+def test_a_log_that_cannot_be_written_does_not_replace_the_decision_error(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "no-such-directory" / "decisions.jsonl")
+    backend = ReplayBackend(error=td.DecisionUnavailable("HTTP 503", attempts=3))
+
+    with pytest.raises(td.DecisionUnavailable):
+        QUESTIONS.ask(backend, FIXTURE_STATE, log=log)
+
+
+def test_ask_many_survives_an_unexpected_failure(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+
+    class ExplodingBackend:
+        name = "exploding"
+
+        def run(self, state: Any, questions: Any) -> tuple[dict[str, Any], int]:
+            if state["n"] == 2:
+                raise ZeroDivisionError("boom")
+            return RECORDED, 1
+
+    results = dict(
+        td.ask_many(QUESTIONS, ExplodingBackend(), [(f"h{n}", {"n": n}) for n in (1, 2, 3)], log=log)
+    )
+
+    # The batch keeps the two results it already paid for.
+    assert isinstance(results["h1"], td.Decision)
+    assert isinstance(results["h2"], td.DecisionMalformed)
+    assert isinstance(results["h3"], td.Decision)
+
+
+# --- the log can be joined to a later human outcome, and says what it means
+
+
+def test_records_carry_a_record_id_and_a_shared_run_id(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+    first = QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log, run_id=log.run_id)
+    second = QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log, run_id=log.run_id)
+
+    rows = log.read()
+    assert first.record_id != second.record_id
+    assert {r["record_id"] for r in rows} == {first.record_id, second.record_id}
+    assert {r["run_id"] for r in rows} == {log.run_id}
+
+
+def test_records_pin_the_wording_that_produced_them(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+    log.describe(QUESTIONS)
+    QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log)
+
+    (record,) = log.read()
+    sidecar = json.loads((tmp_path / "decisions.jsonl.questions.json").read_text())
+    assert record["questions_sha256"] == QUESTIONS.digest()
+    described = sidecar[QUESTIONS.digest()]
+    assert described["questions"]["blast_radius"]["criteria"][2] == "Data loss or outage"
+
+
+def test_rewording_a_question_changes_its_digest() -> None:
+    reworded = td.QuestionSet(
+        name=QUESTIONS.name,
+        version=QUESTIONS.version,
+        questions={**QUESTIONS.questions, "weakens_tests": td.Noul(instructions="Different?")},
+    )
+
+    assert reworded.digest() != QUESTIONS.digest()
+
+
+def test_a_noul_records_a_null_confidence_rather_than_omitting_it(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+    QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log)
+
+    (record,) = log.read()
+    assert record["answers"]["weakens_tests"]["confidence"] is None
+
+
+def test_a_service_that_names_no_model_records_null_not_empty(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+    body = {k: v for k, v in RECORDED.items() if k != "model"}
+
+    decision = QUESTIONS.ask(ReplayBackend(body), FIXTURE_STATE, log=log)
+
+    assert decision.model is None
+    assert log.read()[0]["model"] is None
+
+
+def test_a_fallback_records_a_reason_and_no_measurements(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+    log.record_fallback(
+        question_set=QUESTIONS,
+        state=FIXTURE_STATE,
+        source_ref="pr/3#hunk1",
+        reason="confidence floor not met; deterministic rule decided",
+    )
+
+    (record,) = log.read()
+    assert record["source"] == "fallback"
+    assert record["reason"].startswith("confidence floor")
+    # An `error IS NOT NULL` filter must not count fallbacks as failures, and
+    # a zero latency would read as a measurement of a call never made.
+    assert record["error"] is None
+    assert record["latency_ms"] is None
+    assert record["attempts"] is None
+
+
+def test_reading_a_log_that_does_not_exist_is_not_an_empty_log(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "never-written.jsonl")
+
+    with pytest.raises(FileNotFoundError):
+        log.read()
+
+    assert log.read(missing_ok=True) == []
+
+
+def test_a_malformed_question_is_refused_at_construction() -> None:
+    with pytest.raises(ValueError, match="two options"):
+        td.Choice(instructions="?", criteria={"only": "one"})
+    with pytest.raises(ValueError, match="two levels"):
+        td.Score(instructions="?", criteria=["only"])
