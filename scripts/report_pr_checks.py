@@ -99,6 +99,34 @@ def main() -> int:
         print(f"  {name:16} median {vals[len(vals)//2]:.2f}  p90 {vals[int(len(vals)*.9)]:.2f}  "
               f"max {vals[-1]:.2f}  mean confidence {statistics.mean(conf):.2f}")
 
+    # The cheapest honest measure of whether a check means anything: how often
+    # it fires on a file that cannot contain the thing it is checking for. No
+    # judgement, no sampling, and nothing to argue about.
+    print("\nSTRUCTURAL ERROR FLOOR (hits on files that cannot contain the subject)")
+
+    def is_test(path: str) -> bool:
+        return any(m in path for m in (".test.", ".spec.", "/tests/", "_test."))
+
+    def is_prose(path: str) -> bool:
+        return path.endswith((".md", ".mdx", ".txt", ".json", ".yaml", ".yml", ".toml", ".lock"))
+
+    for name, impossible, label in (
+        ("weakens_tests", lambda r: not is_test(r["file"]), "not a test file"),
+        ("adds_tests", lambda r: not is_test(r["file"]), "not a test file"),
+        ("hardcoded_secret", lambda r: is_prose(r["file"]), "prose or config"),
+        ("data_migration", lambda r: is_prose(r["file"]), "prose or config"),
+    ):
+        fired = [r for r in hunks if r[name] >= 0.7]
+        wrong = [r for r in fired if impossible(r)]
+        if not fired:
+            continue
+        share = 100 * len(wrong) / len(fired)
+        print(f"  {name:22} {len(fired):>5} fired   {len(wrong):>5} {label:16} {share:>5.1f}%")
+    print(
+        "  A check above roughly a fifth here is matching vocabulary near the diff\n"
+        "  rather than reading it, and no threshold rescues that."
+    )
+
     print("\nLANGUAGE SANITY (blast_radius median by language, n>=20)")
     by_lang = collections.defaultdict(list)
     for r in hunks:

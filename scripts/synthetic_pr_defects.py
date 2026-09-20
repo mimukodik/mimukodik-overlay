@@ -36,8 +36,16 @@ def _random_key(length: int) -> str:
 
 
 # Each defect names the check it should trip. The added lines are deliberately
-# unmistakable: this measures whether a check fires at all on its own subject,
-# not how subtle a defect it can find.
+# unmistakable, and that is this measurement's limit rather than its strength:
+# a result here says a check fires on its own subject and stays quiet on the
+# controls, nothing more.
+#
+# Unmistakable also means regex-catchable. Measured on 2026-09-20, the naive
+# regexes in `naive_regex_baseline.py` score 25/25 on five of these six, so a
+# perfect score here is not evidence of anything a grep could not do. Run that
+# script beside this one and read a sample of real-history firings before
+# drawing a conclusion; the first report of BER-543 did neither and had to be
+# retracted.
 DEFECTS: dict[str, tuple[str, list[str]]] = {
     "hardcoded_secret": (
         "a credential-shaped literal assigned to a client",
