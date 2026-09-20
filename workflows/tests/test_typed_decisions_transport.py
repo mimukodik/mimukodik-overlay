@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any
 
 import pytest
@@ -193,8 +194,9 @@ def test_paces_requests_so_the_rate_is_bounded_not_just_the_threads(
     paced.run({"n": 2}, QUESTIONS)
 
     # Bounding threads does not bound the rate: a warm call returns in ~300 ms,
-    # so four workers would issue ~13 requests a second.
-    assert slept and slept[-1] > 0
+    # so four workers would issue ~13 requests a second. Pin the interval, not
+    # merely that something slept.
+    assert slept and slept[-1] >= 0.2
 
 
 def test_gives_up_when_the_server_asks_for_longer_than_we_wait() -> None:
@@ -222,19 +224,30 @@ def test_understands_an_http_date_retry_after(monkeypatch: pytest.MonkeyPatch) -
     _payload, attempts = backend().run({"n": 1}, QUESTIONS)
 
     assert attempts == 2
-    assert 0 < slept[0] <= 6
+    # Tight enough to fail against jittered backoff, which would sleep <= 0.5s.
+    assert 4 <= slept[0] <= 5.5
 
 
 def test_close_closes_connections_opened_on_other_threads() -> None:
     FakeConnection.script = [FakeResponse(200, BODY) for _ in range(6)]
     shared = backend()
     qs = td.QuestionSet(name="q", version="1", questions=QUESTIONS)
+    # A pool spawns threads lazily, so one worker usually drains a fake-transport
+    # batch before a second exists. Hold each call until both threads are in
+    # flight, so this tests close() rather than the scheduler.
+    both = threading.Barrier(2, timeout=5)
+    original = shared._connection
 
-    td.ask_many(qs, shared, [(f"r{n}", {"n": n}) for n in range(4)], workers=2)
-    opened = len(FakeConnection.instances)
+    def gated() -> Any:
+        both.wait()
+        return original()
+
+    shared._connection = gated  # type: ignore[method-assign]
+    td.ask_many(qs, shared, [(f"r{n}", {"n": n}) for n in range(2)], workers=2)
+    shared._connection = original  # type: ignore[method-assign]
+
+    assert len(FakeConnection.instances) == 2
     shared.close()
-
-    assert opened >= 2
     assert all(c.closed for c in FakeConnection.instances)
 
 
@@ -272,3 +285,16 @@ def test_a_state_that_is_not_json_is_refused_before_it_is_sent() -> None:
         backend().run({"when": {1, 2, 3}}, QUESTIONS)
 
     assert FakeConnection.instances == []
+
+
+def test_a_dropped_connection_is_no_longer_tracked_for_close() -> None:
+    FakeConnection.script = [ConnectionResetError("reset"), FakeResponse(200, BODY)]
+    shared = backend()
+
+    shared.run({"n": 1}, QUESTIONS)
+    shared.close()
+
+    # Two connections were dialled; both must end closed, including the one the
+    # retry abandoned. A close() that walked a stale list would miss the live one.
+    assert len(FakeConnection.instances) == 2
+    assert all(c.closed for c in FakeConnection.instances)

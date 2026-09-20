@@ -99,6 +99,14 @@ class DecisionMalformed(DecisionError):
     """The service answered, but not in a shape or range we can trust."""
 
 
+class DecisionInternalError(DecisionError):
+    """A defect on our side, not a bad answer from the service.
+
+    Counted separately on purpose: relabelling our own parser bugs as
+    ``DecisionMalformed`` would inflate the service's apparent failure rate.
+    """
+
+
 class StateTooLarge(DecisionError):
     """The caller's state exceeds the model's context window."""
 
@@ -407,7 +415,10 @@ class TypeSafeBackend:
                 )
                 if attempt + 1 >= MAX_ATTEMPTS:
                     raise last from error
-                time.sleep(_retry_delay(attempt, None) or 0.0)
+                delay = _retry_delay(attempt, None)
+                if delay is None:
+                    raise last from error
+                time.sleep(delay)
         raise AssertionError("unreachable")
 
 
@@ -430,13 +441,47 @@ def _probabilities(raw: Any, *, field: str, keys: Sequence[str]) -> dict[str, fl
     unknown = [str(k) for k in raw if str(k) not in set(keys)]
     if unknown:
         raise DecisionMalformed(f"{field} carries unoffered {', '.join(sorted(unknown))}")
-    values = {str(k): _number(v, field=f"{field}[{k}]", low=0.0, high=1.0) for k, v in raw.items()}
-    total = sum(values.values())
+    # Sum over the wire's own entries, not over the map: `1` and `"1"` are two
+    # entries that a str-keyed comprehension would silently fold into one, and
+    # the fold would hide the excess mass.
+    total = 0.0
+    values: dict[str, float] = {}
+    for key, value in raw.items():
+        number = _number(value, field=f"{field}[{key}]", low=0.0, high=1.0)
+        total += number
+        if str(key) in values:
+            raise DecisionMalformed(f"{field} repeats {key!r}")
+        values[str(key)] = number
     # A distribution that does not sum to one is not a distribution, and every
     # threshold a caller sets would be reading a different scale than it thinks.
-    if abs(total - 1.0) > 0.02:
+    # The tolerance scales with the option count: if the service rounds each
+    # probability to two decimals, a fixed bound rejects a legitimate answer
+    # once there are enough options to accumulate the rounding.
+    tolerance = max(0.02, 0.005 * len(keys))
+    if abs(total - 1.0) > tolerance:
         raise DecisionMalformed(f"{field} sums to {total:.3f}, not 1")
     return values
+
+
+def _usage(raw: Any) -> dict[str, int | None]:
+    """Token counts, with anything unreadable recorded as unknown rather than zero."""
+    counts: dict[str, int | None] = {"input_tokens": None, "output_tokens": None}
+    if not isinstance(raw, Mapping):
+        return counts
+    for field in counts:
+        value = raw.get(field)
+        if isinstance(value, bool) or not isinstance(value, int):
+            continue
+        counts[field] = value
+    return counts
+
+
+def _legend(raw: Any, *, field: str) -> dict[str, str]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise DecisionMalformed(f"{field} was {type(raw).__name__}, not an object")
+    return {str(k): str(v) for k, v in raw.items()}
 
 
 def _parse_answers(payload: Mapping[str, Any], questions: Mapping[str, Question]) -> dict[str, Answer]:
@@ -482,7 +527,7 @@ def _parse_answers(payload: Mapping[str, Any], questions: Mapping[str, Question]
                 confidence=_number(
                     item.get("confidence"), field=f"{name}.confidence", low=0.0, high=1.0
                 ),
-                legend={str(k): str(v) for k, v in (item.get("legend") or {}).items()},
+                legend=_legend(item.get("legend"), field=f"{name}.legend"),
                 probabilities=_probabilities(
                     item.get("probabilities"), field=f"{name}.probabilities", keys=levels
                 ),
@@ -491,7 +536,12 @@ def _parse_answers(payload: Mapping[str, Any], questions: Mapping[str, Question]
 
 
 def state_digest(state: Any) -> str:
-    """Stable hash of a state, so a record can identify it without storing it."""
+    """Hash of a state, so a record can identify it without storing it.
+
+    Stable for JSON-native states. A state holding a set, a datetime or a
+    custom object falls back to ``str``, whose output can differ between
+    processes, so those digests group within a run but not across runs.
+    """
     encoded = json.dumps(state, sort_keys=True, default=str).encode()
     return hashlib.sha256(encoded).hexdigest()
 
@@ -531,6 +581,7 @@ def build_record(
     usage: Mapping[str, Any],
     attempts: int | None,
     error: str | None,
+    error_type: str | None = None,
     reason: str | None = None,
 ) -> dict[str, Any]:
     """One decision record. Module-level so the log can build one too."""
@@ -552,9 +603,12 @@ def build_record(
         "attempts": attempts,
         "source": source,
         "error": error,
+        "error_type": error_type,
         "reason": reason,
-        # Filled in later, joined on record_id, when a person accepts, corrects
-        # or overrides the decision. Absent is not "nobody disagreed".
+        # Reserved and always null on a decision row. A person's verdict
+        # arrives as its own `source: "outcome"` row pointing back through
+        # `decides`, because an append-only log cannot edit this one. Absent is
+        # not "nobody disagreed".
         "human_outcome": None,
         "created_at": datetime.now(UTC).isoformat(),
     }
@@ -594,18 +648,20 @@ class QuestionSet:
         source_ref: str | None = None,
         run_id: str | None = None,
     ) -> Decision:
+        # Default from the log, or a caller using the obvious `ask(..., log=log)`
+        # writes null run_ids that cannot be joined to the fallback rows beside
+        # them in the same file.
+        if run_id is None and log is not None:
+            run_id = log.run_id
         started = time.perf_counter()
         attempts: int | None = None
         try:
             payload, attempts = backend.run(state, self.questions)
             answers = _parse_answers(payload, self.questions)
-            usage = payload.get("usage")
-            if usage is None:
-                usage = {}
-            elif not isinstance(usage, Mapping):
-                raise DecisionMalformed(
-                    f"usage was {type(usage).__name__}, not an object", attempts=attempts
-                )
+            # An unreadable token count is not a failed call. The answers are
+            # already parsed and the request is already paid for; recording
+            # unknown usage keeps both, where raising would throw them away.
+            usage = _usage(payload.get("usage"))
             model = payload.get("model")
             model = str(model) if isinstance(model, str) and model.strip() else None
         except Exception as error:
@@ -616,7 +672,9 @@ class QuestionSet:
             failure = (
                 error
                 if isinstance(error, DecisionError)
-                else DecisionMalformed(f"{error.__class__.__name__}: {error}", attempts=attempts)
+                else DecisionInternalError(
+                    f"{error.__class__.__name__}: {error}", attempts=attempts
+                )
             )
             if log is not None:
                 record = build_record(
@@ -631,15 +689,20 @@ class QuestionSet:
                     latency_ms=(time.perf_counter() - started) * 1000,
                     usage={},
                     attempts=failure.attempts if failure.attempts is not None else attempts,
-                    error=f"{failure.__class__.__name__}: {failure}",
+                    error=str(failure),
+                    error_type=failure.__class__.__name__,
                 )
                 # A log that cannot be written must not replace the decision
                 # failure the caller is waiting for.
                 try:
                     log.append(record)
-                except OSError:
+                except Exception:  # noqa: BLE001 - never replaces the decision failure
                     pass
-            raise failure from (None if failure is error else error)
+            if failure is error:
+                # A bare re-raise: `raise x from None` would clear the cause
+                # the transport deliberately attached.
+                raise
+            raise failure from error
         latency_ms = (time.perf_counter() - started) * 1000
         record = build_record(
             question_set=self,
@@ -656,7 +719,12 @@ class QuestionSet:
             error=None,
         )
         if log is not None:
-            log.append(record)
+            # A log that cannot be written must not destroy an answer the
+            # caller has already paid for; the failure is reported, not raised.
+            try:
+                log.append(record)
+            except Exception as error:  # noqa: BLE001 - reported, never raised
+                print(f"[typed_decisions] decision {record['record_id']} not logged: {error}")
         return Decision(
             answers=answers,
             model=model,
@@ -703,13 +771,25 @@ class DecisionLog:
         does not have the code revision that asked it.
         """
         path = f"{self._path}.questions.json"
-        known: dict[str, Any] = {}
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as handle:
-                known = json.load(handle)
-        known[question_set.digest()] = question_set.describe()
-        with self._lock, open(path, "w", encoding="utf-8") as handle:
-            json.dump(known, handle, indent=2, sort_keys=True)
+        # Read, modify and write under one lock: this is a truncating rewrite,
+        # so two threads describing two question sets otherwise keep whichever
+        # finished last, and a record's digest then points at wording nobody
+        # can recover.
+        with self._lock:
+            known: dict[str, Any] = {}
+            if os.path.exists(path):
+                try:
+                    with open(path, encoding="utf-8") as handle:
+                        loaded = json.load(handle)
+                    if isinstance(loaded, dict):
+                        known = loaded
+                except (json.JSONDecodeError, OSError):
+                    # A damaged sidecar is recoverable by rewriting it; raising
+                    # out of a logging helper is not.
+                    known = {}
+            known[question_set.digest()] = question_set.describe()
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(known, handle, indent=2, sort_keys=True)
 
     def record_fallback(
         self,
@@ -718,27 +798,51 @@ class DecisionLog:
         state: Any,
         source_ref: str | None,
         reason: str,
-    ) -> None:
-        """Log that a caller's deterministic path answered instead of the model."""
-        self.append(
-            build_record(
-                question_set=question_set,
-                source="fallback",
-                source_ref=source_ref,
-                run_id=self.run_id,
-                state=state,
-                answers={},
-                model=None,
-                backend="fallback",
-                # No call was made, so there is no latency and no attempt to
-                # report. Zero would read as a measurement.
-                latency_ms=None,
-                usage={},
-                attempts=None,
-                error=None,
-                reason=reason,
-            )
+    ) -> str:
+        """Log that a caller's deterministic path answered instead of the model.
+
+        Returns the record id, so a fallback can be joined to a human outcome
+        exactly like a decision.
+        """
+        record = build_record(
+            question_set=question_set,
+            source="fallback",
+            source_ref=source_ref,
+            run_id=self.run_id,
+            state=state,
+            answers={},
+            model=None,
+            backend="fallback",
+            # No call was made, so there is no latency and no attempt to
+            # report. Zero would read as a measurement.
+            latency_ms=None,
+            usage={},
+            attempts=None,
+            error=None,
+            reason=reason,
         )
+        self.append(record)
+        return record["record_id"]
+
+    def record_outcome(self, *, record_id: str, outcome: str, note: str | None = None) -> str:
+        """Append what a person decided about an earlier record.
+
+        The log is append-only, so an outcome is its own row joined on
+        ``decides``, not an edit of the decision it judges. The reserved
+        ``human_outcome`` field on a decision row stays null; a reader joins.
+        """
+        row = {
+            "contract_version": CONTRACT_VERSION,
+            "record_id": str(uuid.uuid4()),
+            "run_id": self.run_id,
+            "source": "outcome",
+            "decides": record_id,
+            "human_outcome": outcome,
+            "reason": note,
+            "created_at": datetime.now(UTC).isoformat(),
+        }
+        self.append(row)
+        return row["record_id"]
 
     def read(self, *, missing_ok: bool = False) -> list[dict[str, Any]]:
         if not os.path.exists(self._path):
@@ -785,10 +889,24 @@ def ask_many(
             # results the rest of the batch already paid for.
             return ref, error
 
+    def drain(pool: ThreadPoolExecutor) -> list[tuple[str, Decision | Exception]]:
+        futures = [pool.submit(one, pair) for pair in pairs]
+        done: list[tuple[str, Decision | Exception]] = []
+        try:
+            for future in futures:
+                done.append(future.result())
+        except BaseException:
+            # Ctrl-C is how a person stops a long backtest. Returning what
+            # finished is the difference between a partial run and a lost one.
+            for future in futures:
+                future.cancel()
+            return done
+        return done
+
     if executor is not None:
-        return list(executor.map(one, pairs))
+        return drain(executor)
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        return list(pool.map(one, pairs))
+        return drain(pool)
 
 
 ACCEPTANCE_QUESTIONS = QuestionSet(
@@ -841,6 +959,11 @@ def _acceptance(log_path: str) -> int:
     Run it with ``TYPESAFE_API_KEY=... python workflows/typed_decisions.py``.
     Needs the network, so it is not part of the test suite.
     """
+    # A fresh file: `append` plus a whole-file read would otherwise make the
+    # second run of the same command report four extra records and fail.
+    for stale in (log_path, f"{log_path}.questions.json"):
+        if os.path.exists(stale):
+            os.remove(stale)
     log = DecisionLog(log_path)
     log.describe(ACCEPTANCE_QUESTIONS)
     with TypeSafeBackend() as backend:

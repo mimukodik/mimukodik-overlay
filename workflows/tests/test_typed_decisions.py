@@ -286,30 +286,38 @@ def test_a_score_beyond_its_last_level_is_malformed() -> None:
 # --- no failure escapes untyped or unrecorded
 
 
-def test_a_json_body_that_is_not_an_object_is_recorded_not_crashed(tmp_path: Any) -> None:
+def test_a_backend_returning_a_non_object_is_recorded_not_crashed(tmp_path: Any) -> None:
     log = td.DecisionLog(tmp_path / "decisions.jsonl")
 
-    with pytest.raises(td.DecisionMalformed):
+    with pytest.raises(td.DecisionInternalError):
         QUESTIONS.ask(ReplayBackend("maintenance in progress"), FIXTURE_STATE, log=log)
 
-    assert [r["source"] for r in log.read()] == ["error"]
+    (record,) = log.read()
+    assert record["source"] == "error"
+    # Our own defect, not the service answering badly: counting `source ==
+    # "error"` as service failures would otherwise inflate its failure rate.
+    assert record["error_type"] == "DecisionInternalError"
 
 
-def test_a_usage_field_that_is_not_an_object_is_recorded_not_crashed(tmp_path: Any) -> None:
+@pytest.mark.parametrize("usage", ["none", {"input_tokens": "lots"}, {"input_tokens": True}, None])
+def test_unreadable_token_counts_do_not_discard_the_answer(tmp_path: Any, usage: Any) -> None:
     log = td.DecisionLog(tmp_path / "decisions.jsonl")
 
-    with pytest.raises(td.DecisionMalformed, match="usage"):
-        QUESTIONS.ask(ReplayBackend({**RECORDED, "usage": "none"}), FIXTURE_STATE, log=log)
+    decision = QUESTIONS.ask(ReplayBackend({**RECORDED, "usage": usage}), FIXTURE_STATE, log=log)
 
-    # The model answered and the answers parsed; losing the call here would
-    # drop a paid, successful request from the log entirely.
-    assert [r["source"] for r in log.read()] == ["error"]
+    # The answers parsed and the request is already paid for. Unknown usage is
+    # recorded as unknown; raising would throw a good answer away.
+    assert decision["kind"].choice == "bugfix"
+    assert decision.input_tokens is None
+    (record,) = log.read()
+    assert record["source"] == "model"
+    assert record["input_tokens"] is None
 
 
 def test_an_unexpected_backend_exception_is_typed_and_recorded(tmp_path: Any) -> None:
     log = td.DecisionLog(tmp_path / "decisions.jsonl")
 
-    with pytest.raises(td.DecisionMalformed, match="ZeroDivisionError"):
+    with pytest.raises(td.DecisionInternalError, match="ZeroDivisionError"):
         QUESTIONS.ask(ReplayBackend(error=ZeroDivisionError("boom")), FIXTURE_STATE, log=log)
 
     assert [r["source"] for r in log.read()] == ["error"]
@@ -340,7 +348,7 @@ def test_ask_many_survives_an_unexpected_failure(tmp_path: Any) -> None:
 
     # The batch keeps the two results it already paid for.
     assert isinstance(results["h1"], td.Decision)
-    assert isinstance(results["h2"], td.DecisionMalformed)
+    assert isinstance(results["h2"], td.DecisionInternalError)
     assert isinstance(results["h3"], td.Decision)
 
 
@@ -349,13 +357,19 @@ def test_ask_many_survives_an_unexpected_failure(tmp_path: Any) -> None:
 
 def test_records_carry_a_record_id_and_a_shared_run_id(tmp_path: Any) -> None:
     log = td.DecisionLog(tmp_path / "decisions.jsonl")
-    first = QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log, run_id=log.run_id)
-    second = QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log, run_id=log.run_id)
+    # Deliberately not passing run_id: the obvious call must still produce rows
+    # that join to each other and to a fallback written into the same log.
+    first = QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log)
+    second = QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log)
 
     rows = log.read()
     assert first.record_id != second.record_id
     assert {r["record_id"] for r in rows} == {first.record_id, second.record_id}
     assert {r["run_id"] for r in rows} == {log.run_id}
+    log.record_fallback(
+        question_set=QUESTIONS, state=FIXTURE_STATE, source_ref=None, reason="floor not met"
+    )
+    assert {r["run_id"] for r in log.read()} == {log.run_id}
 
 
 def test_records_pin_the_wording_that_produced_them(tmp_path: Any) -> None:
@@ -431,3 +445,129 @@ def test_a_malformed_question_is_refused_at_construction() -> None:
         td.Choice(instructions="?", criteria={"only": "one"})
     with pytest.raises(ValueError, match="two levels"):
         td.Score(instructions="?", criteria=["only"])
+
+
+def test_a_probability_map_carrying_an_unoffered_option_is_malformed() -> None:
+    answer = {
+        **RECORDED["answers"]["kind"],
+        "probabilities": {"bugfix": 0.5, "feature": 0.3, "sabotage": 0.2},
+    }
+
+    with pytest.raises(td.DecisionMalformed, match="unoffered sabotage"):
+        QUESTIONS.ask(ReplayBackend(_with_answer("kind", answer)), FIXTURE_STATE)
+
+
+def test_duplicate_probability_keys_cannot_hide_excess_mass() -> None:
+    # `1` and `"1"` are two entries on the wire that a str-keyed comprehension
+    # would fold into one, hiding a distribution that sums to 1.7.
+    raw = {"type": "score", "score": 1.0, "confidence": 0.5, "legend": {}}
+    raw["probabilities"] = {"0": 0.2, 1: 0.7, "1": 0.7, "2": 0.1}
+
+    with pytest.raises(td.DecisionMalformed):
+        QUESTIONS.ask(ReplayBackend(_with_answer("blast_radius", raw)), FIXTURE_STATE)
+
+
+def test_the_sum_tolerance_scales_with_the_option_count() -> None:
+    # Five options rounded to two decimals can legitimately sum to 1.025.
+    five = td.QuestionSet(
+        name="five",
+        version="1",
+        questions={
+            "kind": td.Choice(
+                instructions="?",
+                criteria={k: k for k in ("a", "b", "c", "d", "e")},
+            )
+        },
+    )
+    body = {
+        "model": "jev-1.13.0",
+        "answers": {
+            "kind": {
+                "type": "choice",
+                "choice": "a",
+                "confidence": 0.9,
+                "probabilities": {"a": 0.605, "b": 0.105, "c": 0.105, "d": 0.105, "e": 0.105},
+            }
+        },
+    }
+
+    assert five.ask(ReplayBackend(body), FIXTURE_STATE)["kind"].choice == "a"
+
+
+def test_a_legend_that_is_not_an_object_is_malformed() -> None:
+    answer = {**RECORDED["answers"]["blast_radius"], "legend": ["a", "b", "c"]}
+
+    with pytest.raises(td.DecisionMalformed, match="legend"):
+        QUESTIONS.ask(ReplayBackend(_with_answer("blast_radius", answer)), FIXTURE_STATE)
+
+
+def test_a_failure_keeps_the_cause_that_produced_it() -> None:
+    cause = td.DecisionUnavailable("HTTP 503", attempts=3)
+
+    with pytest.raises(td.DecisionUnavailable) as caught:
+        QUESTIONS.ask(ReplayBackend(error=cause), FIXTURE_STATE)
+
+    # `raise x from None` on the identity case would clear the chain the
+    # transport deliberately attached.
+    assert caught.value is cause
+
+
+def test_a_fallback_returns_a_joinable_record_id(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+
+    record_id = log.record_fallback(
+        question_set=QUESTIONS, state=FIXTURE_STATE, source_ref=None, reason="floor not met"
+    )
+
+    assert log.read()[0]["record_id"] == record_id
+
+
+def test_a_human_outcome_is_its_own_row_joined_to_the_decision(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+    decision = QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log)
+
+    log.record_outcome(record_id=decision.record_id, outcome="agreed", note="matched review")
+
+    rows = {r["source"]: r for r in log.read()}
+    # The decision row stays untouched; an append-only log cannot edit it.
+    assert rows["model"]["human_outcome"] is None
+    assert rows["outcome"]["decides"] == decision.record_id
+    assert rows["outcome"]["human_outcome"] == "agreed"
+
+
+def test_a_log_that_cannot_be_written_does_not_destroy_a_good_answer(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "no-such-directory" / "decisions.jsonl")
+
+    # The model answered and the call is paid for; a failing disk must not turn
+    # that into a failed decision.
+    decision = QUESTIONS.ask(ReplayBackend(RECORDED), FIXTURE_STATE, log=log)
+
+    assert decision["kind"].choice == "bugfix"
+
+
+def test_describe_keeps_every_question_set_under_concurrency(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+    sets = [
+        td.QuestionSet(
+            name=f"q{n}", version="1", questions={"a": td.Noul(instructions=f"question {n}?")}
+        )
+        for n in range(24)
+    ]
+
+    with td.ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(log.describe, sets))
+
+    sidecar = json.loads((tmp_path / "decisions.jsonl.questions.json").read_text())
+    # A truncating read-modify-write outside the lock kept whichever finished
+    # last, and every lost entry is a record whose wording nobody can recover.
+    assert len(sidecar) == 24
+
+
+def test_describe_survives_a_damaged_sidecar(tmp_path: Any) -> None:
+    log = td.DecisionLog(tmp_path / "decisions.jsonl")
+    (tmp_path / "decisions.jsonl.questions.json").write_text("{ not json")
+
+    log.describe(QUESTIONS)
+
+    sidecar = json.loads((tmp_path / "decisions.jsonl.questions.json").read_text())
+    assert QUESTIONS.digest() in sidecar
