@@ -43,6 +43,17 @@ Select the model explicitly wherever the harness exposes it.
   failed approaches indefinitely on a cheaper model. During unattended work,
   escalate a technical impasse and continue other eligible work. Stop only
   when the next dependent action requires a concrete decision from the user.
+- Route by unresolved decisions, not issue size or repository count. Keep the
+  default coordinator when the contract is settled, even for substantial
+  implementation. Schedule escalation before implementation when defining
+  authorization boundaries, durable ordering/retry/cancellation semantics, or
+  migration and rollback behavior under concurrent writes; do not wait for
+  failed implementation attempts to review those decisions.
+- Prefer a bounded design review when the consequential decision can be
+  isolated. Recommend an escalation-tier coordinator at task launch only when
+  several consequential, coupled decisions must be resolved throughout the
+  work. Once contracts are stable, delegate implementation and verification to
+  the default tier. This recommendation does not switch the active model.
 - Default to one implementation worker followed by one independent reviewer.
   Add a second implementation worker only when work divides across clear
   contracts or files, independent review remains available, and the
