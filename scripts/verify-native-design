@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Opt-in local Codex app-server probe. Runs a real, metered model turn.
+
+Use a disposable fixture directory and an already configured CODEX_HOME.
+Only selected task/model metadata is written; failure receipts are partial.
+Fresh, uncompressed, unreverted threads only. No credentials are created.
+"""
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tomllib
+
+
+ROLE = Path(__file__).resolve().parents[1] / ".agents/skills/design-delegation/agents/design_partner.toml"
+CLEANUP_TIMEOUT = 2
+
+
+class ProbeError(RuntimeError):
+    """An operator-facing error containing no provider response content."""
+
+
+def verify_setup(home):
+    config = tomllib.loads((home / "config.toml").read_text())
+    agents = config.get("agents", {})
+    if agents.get("enabled") is not True:
+        raise ProbeError("native agents must be explicitly enabled in CODEX_HOME/config.toml")
+    path = Path(agents.get("design_partner", {}).get("config_file", ""))
+    if not path.is_absolute() or not path.is_file():
+        raise ProbeError("design_partner.config_file must name an existing absolute role path")
+    material = path.read_bytes()
+    try:
+        role = tomllib.loads(material.decode())
+    except (UnicodeError, tomllib.TOMLDecodeError):
+        raise ProbeError("design_partner role is not valid TOML") from None
+    if role.get("name") != "design_partner" or material != ROLE.read_bytes():
+        raise ProbeError("configured role must match the bundled design_partner file")
+    return hashlib.sha256(material).hexdigest()
+
+
+def turn_metadata(home, thread, turn=None):
+    # Reject glob/path metacharacters from server-supplied thread identifiers.
+    if not re.fullmatch(r"[A-Za-z0-9-]+", thread):
+        raise ProbeError("unsupported thread identifier")
+    pattern = re.compile(
+        rf"^rollout-\d{{4}}-\d{{2}}-\d{{2}}T\d{{2}}-\d{{2}}-\d{{2}}-"
+        rf"{re.escape(thread)}(?:_[^/]+)?\.jsonl(?:\.zst)?$"
+    )
+    paths = [p for p in (home / "sessions").rglob(f"*{thread}*")
+             if p.is_file() and p.name.startswith("rollout-") and pattern.search(p.name)]
+    if len(paths) != 1 or not paths[0].name.endswith(f"-{thread}.jsonl"):
+        raise ProbeError("metadata requires one fresh, uncompressed, unreverted rollout")
+    metadata = {}
+    session_seen = False
+    with paths[0].open() as records:
+        for line in records:
+            record = json.loads(line)
+            payload = record.get("payload", {})
+            if record.get("type") == "session_meta":
+                if payload.get("id") != thread:
+                    raise ProbeError("rollout session identity does not match the requested thread")
+                session_seen = True
+                metadata["role"] = payload.get("agent_role")
+            if record.get("type") == "turn_context" and (turn is None or payload.get("turn_id") == turn):
+                metadata.update(model=payload.get("model"), effort=payload.get("effort"))
+    if not session_seen or "model" not in metadata:
+        raise ProbeError("rollout lacks metadata for the requested thread and turn")
+    return metadata
+
+
+def validate_receipt(receipt, args):
+    if receipt["parent_status"] != "completed" or not receipt["children"]:
+        raise ProbeError("parent did not complete a native delegation")
+    parent = receipt["parent_metadata"]
+    if parent.get("model") != "gpt-5.6-sol" or parent.get("effort") != "medium":
+        raise ProbeError("actual parent model or effort did not match Sol/medium")
+    # Every discovered helper must match; one good child cannot hide a failed one.
+    if not all(child.get("model") == args.child_model and child.get("effort") == args.child_effort
+               and child.get("role") == "design_partner" and child.get("status") == "completed"
+               for child in receipt["children"]):
+        raise ProbeError("actual child status, model, effort or role did not match")
+
+
+async def stop_process(process):
+    if process.returncode is not None:
+        return "exited"
+    for signal, result in [(process.terminate, "terminated"), (process.kill, "killed")]:
+        try:
+            signal()
+        except ProcessLookupError:
+            pass
+        try:
+            await asyncio.wait_for(process.wait(), CLEANUP_TIMEOUT)
+            return result
+        except TimeoutError:
+            continue
+    return "failed"
+
+
+async def run(args):
+    receipt = {"status": "running", "stage": "setup", "parent": None,
+               "parent_status": "unverified", "parent_metadata": {}, "children": []}
+    process = None
+    counter = 0
+    parent_terminals = {}
+    children = {}
+
+    async def send(value):
+        process.stdin.write((json.dumps(value) + "\n").encode())
+        await process.stdin.drain()
+
+    async def receive():
+        line = await process.stdout.readline()
+        if not line:
+            raise ProbeError("Codex app-server exited before completing the probe")
+        value = json.loads(line)
+        method = value.get("method")
+        if method and "id" in value:
+            # This probe cannot satisfy server requests such as tool approvals.
+            await send({"id": value["id"], "error": {"code": -32601, "message": "unsupported by probe"}})
+            raise ProbeError("Codex requested an unsupported client operation")
+        params = value.get("params", {})
+        # Reduce notifications immediately, including those preceding RPC replies.
+        # Do not retain raw thread objects, messages, commands or provider errors.
+        if receipt["parent"] is not None and params.get("threadId") == receipt["parent"]:
+            if method == "turn/completed":
+                turn = params.get("turn", {})
+                parent_terminals[turn.get("id")] = turn.get("status")
+            if method == "item/completed":
+                item = params.get("item", {})
+                if item.get("type") == "subAgentActivity" and item.get("kind") == "started":
+                    child = item.get("agentThreadId")
+                    if isinstance(child, str) and child != receipt["parent"]:
+                        children.setdefault(child, {"thread": child, "status": "unverified"})
+                        receipt["children"] = list(children.values())
+        return value
+
+    async def call(method, params):
+        nonlocal counter
+        counter += 1
+        await send(dict(id=counter, method=method, params=params))
+        while True:
+            value = await receive()
+            if value.get("id") == counter:
+                if "error" in value:
+                    raise ProbeError(f"{method} request failed")
+                return value["result"]
+
+    try:
+        # Check the output destination before starting a metered process. This
+        # also replaces an old success receipt if this run fails during setup.
+        args.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
+        async with asyncio.timeout(args.timeout):
+            workspace = args.workspace.resolve()
+            if not workspace.is_dir():
+                raise ProbeError("workspace must be an existing disposable fixture directory")
+            home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
+            receipt["role_sha256"] = verify_setup(home)
+            prompt = args.prompt.read_text()
+            receipt["stage"] = "initialize"
+            process = await asyncio.create_subprocess_exec(
+                args.codex, "app-server", "--stdio", cwd=workspace,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                # Full thread/read responses exceed asyncio's 64 KiB default.
+                limit=8 * 1024 * 1024,
+            )
+            await call("initialize", {"clientInfo": {"name": "native-design-proof", "version": "1"},
+                                      "capabilities": {"experimentalApi": True}})
+            await send({"method": "initialized"})
+            receipt["stage"] = "thread/start"
+            thread = await call("thread/start", {"cwd": str(workspace), "model": "gpt-5.6-sol",
+                                                "approvalPolicy": "never",
+                                                "config": {"model_reasoning_effort": "medium"}})
+            receipt["parent"] = thread["thread"]["id"]
+            receipt["stage"] = "turn/start"
+            started = await call("turn/start", {"threadId": receipt["parent"],
+                                                "input": [{"type": "text", "text": prompt}]})
+            parent_turn = started["turn"]["id"]
+            receipt["stage"] = "parent completion"
+            while parent_turn not in parent_terminals:
+                await receive()
+            receipt["parent_status"] = parent_terminals[parent_turn]
+            receipt["stage"] = "parent metadata"
+            receipt["parent_metadata"] = turn_metadata(home, receipt["parent"], parent_turn)
+            for child, metadata in list(children.items()):
+                receipt["stage"] = "child readback"
+                readback = await call("thread/read", {"threadId": child, "includeTurns": True})
+                if readback["thread"].get("id") != child:
+                    raise ProbeError("child readback identity does not match the requested thread")
+                turns = readback["thread"].get("turns", [])
+                if turns:
+                    metadata["status"] = turns[-1]["status"]
+                    receipt["stage"] = "child metadata"
+                    metadata.update(turn_metadata(home, child, turns[-1]["id"]))
+            receipt["stage"] = "validation"
+            validate_receipt(receipt, args)
+            receipt.update(status="completed", stage="verified")
+    except TimeoutError:
+        receipt.update(status="timeout", error="probe deadline exceeded")
+        raise ProbeError(f"probe timed out during {receipt['stage']}; inspect the partial receipt") from None
+    except asyncio.CancelledError:
+        receipt.update(status="cancelled", error="probe cancelled")
+        raise
+    except Exception as error:
+        message = str(error) if isinstance(error, ProbeError) else f"probe failed ({type(error).__name__})"
+        receipt.update(status="failed", error=message)
+        raise ProbeError(f"{message} during {receipt['stage']}") from None
+    finally:
+        if process is not None:
+            receipt["cleanup"] = await stop_process(process)
+            if receipt["cleanup"] == "failed":
+                receipt.update(status="failed", error="app-server cleanup did not finish")
+        args.receipt.write_text(json.dumps(receipt, indent=2) + "\n")
+        print(json.dumps(receipt, indent=2))
+        if receipt.get("cleanup") == "failed":
+            raise ProbeError("app-server cleanup did not finish; inspect the partial receipt")
+    return receipt
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--codex", default="codex")
+    parser.add_argument("--workspace", required=True, type=Path)
+    parser.add_argument("--prompt", required=True, type=Path)
+    parser.add_argument("--receipt", required=True, type=Path)
+    parser.add_argument("--child-model", default="gpt-6-astra")
+    parser.add_argument("--child-effort", default="high")
+    parser.add_argument("--timeout", type=float, default=300)
+    args = parser.parse_args()
+    if not 0 < args.timeout < float("inf"):
+        parser.error("--timeout must be a finite positive number")
+    try:
+        asyncio.run(run(args))
+    except (ProbeError, OSError) as error:
+        message = str(error) if isinstance(error, ProbeError) else "cannot read or write probe files"
+        print(message, file=sys.stderr)
+        raise SystemExit(1) from None
+
+
+if __name__ == "__main__":
+    main()
