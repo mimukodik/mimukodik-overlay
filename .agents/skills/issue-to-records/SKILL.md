@@ -22,6 +22,21 @@ plans go in Work (`docmost-authoring`); link the issue and each Work page
 both ways and point the requester to the plan for discussion. Do not replace
 an executable description with only a link.
 
+Keep the requested whole outcome and current acceptance inventory in its
+owning issue. When accepted scope changes, update that description and any
+index that summarizes it. Move residual work discovered in a PR or review into
+the owning issue before treating the slice as finished; a PR note or handoff is
+not ownership. Child issues are optional and useful only when a slice can be
+owned and accepted independently; closing one does not close its parent.
+Overflow found during a timeboxed issue is the one exception: file it as a
+temporary sub-issue of the box while work continues, not flat from the start
+— one place to see what still needs triage. When the box's exit is met, run
+one triage pass: show the owner the proposed placements, then detach each
+sub-issue into the project or
+milestone it actually belongs to (product work to the product project,
+platform work to the platform milestones), keeping a relation back to the
+box, so the box closes with no open children.
+
 For a review request, give the judgment; for an authorized refinement,
 update the issue. Resolve routine implementation choices within scope.
 Do not invent blockers, split into more issues, reassign or reprioritize
@@ -39,30 +54,52 @@ may need a few sentences, not a compulsory template or design document.
   an integration or fork, check the upstream implementation and supported
   configuration before prescribing custom code. Distinguish a missing
   feature from existing behavior that is not wired into this deployment.
-  Name the evidence/revision; mark assumptions rather than assigning a
-  readiness rating from the issue text alone.
+  Name the evidence/revision; mark every narrowing assumption the brief
+  introduces "assumption, not decided", separate from accepted decisions,
+  rather than assigning a readiness rating from the issue text alone — it
+  cannot harden into architecture unreviewed (BER-150: an unstated scoping
+  assumption from a brief's fact-finding pass later collided with product
+  intent).
 - Identify the owning repositories and useful entry points, intended
   behavior, constraints and exclusions. State an accepted approach when one
   exists; do not disguise an unresolved design choice as an implementation
-  instruction. Leave routine choices to the implementer.
+  instruction or accept a material product-scope change on the requester's
+  behalf. Leave routine choices to the implementer.
+- Before wholesale deferral or removal, trace dependencies and distinguish
+  existing callers from behavior the intended retained product must support.
+  Include source changes needed for a coherent migration when they fit the
+  outcome; keep deployment expansion separate. Ask only for a concrete product
+  or scope choice that cannot be resolved from accepted context.
 - Give the agent a feasible way to prove success: relevant checks, their
   prerequisites and an observable result that would catch the failure.
   Fixtures or isolated tests can unblock implementation without production
   access; their results must not be presented as live acceptance.
+  For substantial work, connect each material claim to the artifact or boundary
+  that can prove it. Separate inherited evidence from new proof and the slice's
+  acceptance from final integration. Identify fragile build, packaging or
+  browser proof mechanics to exercise early; do not postpone discovering that
+  a command cannot produce the required artifact until final review. Link the
+  repository's runtime entry point instead of copying machine-specific setup
+  into every issue. Small changes need no evidence matrix.
 - Separate prerequisites for implementation, verification and rollout.
   Turn source-resolvable unknowns into concrete first steps. Ask the owner
   only for a material decision or access that blocks dependent work; continue
   independent work. Do not send a sandbox to retrieve desktop-only secrets.
 - Define the requested finish: investigation, patch, PR, or approved rollout,
-  with its evidence and remaining handoff. Preparing an issue does not itself
-  delegate it or authorize production changes. Model choice is secondary to
-  a bounded task and available checks.
+  with its evidence and remaining handoff. Also distinguish a slice's finish
+  from closure of the owning outcome, which requires the original acceptance
+  inventory as amended by the requester. Preparing an issue does not itself
+  delegate it or authorize production changes. Model choice is secondary to a
+  bounded task and available checks.
 
-Keep this execution brief in Linear. Put substantial alternatives/design in
-one linked Work plan. On a demonstrated delegation failure, record the
+Keep a technical execution brief with commands and source references as a
+versioned repository document when the work needs that detail. Linear keeps a
+short outcome, current step, closure summary and link to the brief. Put
+substantial alternatives/design in one linked Work plan rather than duplicating
+it in the execution brief. On a demonstrated delegation failure, record the
 specific cause in the issue; when process improvement is authorized, correct
-the relevant skill or test setup narrowly. Do not create a permanent rule,
-new ticket or ADR for every isolated incident.
+the relevant skill or test setup narrowly. Do not automatically create a new
+issue, permanent rule or ADR for every isolated incident.
 
 ## Apply the lasting-value threshold
 

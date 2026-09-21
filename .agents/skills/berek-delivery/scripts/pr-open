@@ -5,6 +5,7 @@ The body is composed here, deterministically, so a session cannot forget the
 issue line or write a scratch file into the tree:
 
     Part of PX-NNN            (or "Fixes PX-NNN" with --fixes)
+    Related to PX-NNN         (with --partial, plus a partial-outcome notice)
 
     <--preview-file>          (optional)
 
@@ -33,7 +34,19 @@ import subprocess
 import sys
 import tempfile
 
-ISSUE_RE = re.compile(r"^PX-\d+$")
+ISSUE_RE = re.compile(r"^(?:PX|PORTAL|BER)-\d+$")
+EXPLORATORY_BASES = {
+    "dhammaorg/portal-v2": "vis",
+    "dhammaorg/identity-server": "berek-hosting",
+    "dhammaorg/DO-Portal-Legacy": "berek-hosting",
+    "dhammaorg/DO-Resources": "vis-integration-explore",
+}
+CLOSING_REF = re.compile(
+    r"\b(?:clos(?:e[sd]?|ing)|fix(?:es|ed|ing)?|resolv(?:e[sd]?|ing)|"
+    r"complet(?:e[sd]?|ing)|implement(?:s|ed|ing)?)\s*:?\s+"
+    r"(?:\[)?(?:https?://(?:github\.com|linear\.app)/|(?:[\w.-]+/[\w.-]+)?#\d+|(?:PX|PORTAL|BER)-\d+)",
+    re.IGNORECASE,
+)
 
 # Repositories whose default branch is not main. Anything else defaults to main.
 DEFAULT_BASE = {"mimukodik/porta": "deploy"}
@@ -48,10 +61,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--preview-file", help="Markdown preview links placed after the issue line")
     parser.add_argument("--visual-recap-file", help="Markdown images and links under Visual recap; omit the heading")
     parser.add_argument("--verification-file", help="file with the commands run and their last lines")
+    parser.add_argument("--agent", help="execution agent credited in the PR; mimukodik repositories always credit Pixi")
+    parser.add_argument("--fallback-reason", help="why PR creation uses Pixi instead of a human delegator")
     parser.add_argument("--requester", help="requester line, e.g. 'Greg, delegating PX-653 from Linear'")
     parser.add_argument("--base", help="base branch; default: deploy for porta, main otherwise")
+    parser.add_argument("--stage", choices=["exploratory", "upstreaming"], help="Portal execution stage")
+    parser.add_argument("--github-issue", help="canonical GitHub outcome URL or owner/repo#number")
+    parser.add_argument("--expected-actor", help="require this authenticated GitHub login before creating the PR")
     parser.add_argument("--head", help="head branch; default: the current branch")
-    parser.add_argument("--fixes", action="store_true", help="write 'Fixes' instead of 'Part of' (merge is the proof)")
+    relationship = parser.add_mutually_exclusive_group()
+    relationship.add_argument("--fixes", action="store_true", help="write 'Fixes' instead of 'Part of' (merge is the proof)")
+    relationship.add_argument("--partial", action="store_true", help="write 'Related to' and mark the PR as a partial outcome")
     parser.add_argument("--draft", action="store_true", help="open as a draft")
     parser.add_argument("--dry-run", action="store_true", help="print the command and the body, create nothing")
     return parser.parse_args(argv)
@@ -69,7 +89,7 @@ def current_branch() -> str:
 
 
 def branch_carries_issue(branch: str, issue: str) -> bool:
-    return issue.lower() in branch.lower()
+    return re.search(r"(?<![a-z0-9])" + re.escape(issue) + r"(?![a-z0-9])", branch, re.IGNORECASE) is not None
 
 
 def read_text(path: str | None) -> str:
@@ -81,10 +101,20 @@ def read_text(path: str | None) -> str:
 
 def compose_body(
     *, issue: str, why: str, verification: str, requester: str | None,
-    fixes: bool, preview: str = "", visual_recap: str = "",
+    fixes: bool, partial: bool = False, preview: str = "", visual_recap: str = "",
+    stage: str | None = None, base: str | None = None, github_issue: str | None = None,
+    agent: str | None = None, fallback_reason: str | None = None,
 ) -> str:
-    lead = "Fixes" if fixes else "Part of"
+    lead = "Fixes" if fixes else "Related to" if partial else "Part of"
     parts = [f"{lead} {issue}"]
+    if partial:
+        parts += ["", "Partial outcome: this PR does not complete the issue; reconcile remaining acceptance before closure."]
+    if github_issue:
+        parts += ["", f"Related GitHub outcome: {github_issue}"]
+    if stage:
+        parts += ["", f"Execution stage: {stage}", f"PR target: `{base}`"]
+        if stage == "exploratory":
+            parts += ["Outcome closure: leave the GitHub outcome and Linear mirror open; upstream delivery remains."]
     if preview.strip():
         parts += ["", preview.strip()]
     parts += ["", "## Why", why.strip() or "(not stated)"]
@@ -92,6 +122,10 @@ def compose_body(
         parts += ["", "### Visual recap", "", visual_recap.strip()]
     parts += ["", "## Verification"]
     parts.append(verification.strip() or "No checks were run.")
+    if agent:
+        parts += ["", f"Execution agent: {agent.strip()}"]
+    if fallback_reason:
+        parts += ["", f"PR actor fallback: {fallback_reason.strip()}"]
     if requester:
         parts += ["", f"Prompted by: {requester.strip()}"]
     return "\n".join(parts) + "\n"
@@ -114,7 +148,24 @@ def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, d
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     if not ISSUE_RE.match(args.issue):
-        print(f"pr-open: --issue must look like PX-123, got {args.issue!r}", file=sys.stderr)
+        print(f"pr-open: --issue must look like PX-123, PORTAL-123 or BER-123, got {args.issue!r}", file=sys.stderr)
+        return 2
+    portal_repo = args.repo.startswith("dhammaorg/")
+    if portal_repo and not all([args.stage, args.base, args.github_issue, args.requester]):
+        print("pr-open: Dhamma PRs require --stage, --base, --github-issue and --requester; read the execution brief.", file=sys.stderr)
+        return 2
+    if args.stage and not args.base:
+        print("pr-open: --stage requires an explicit --base.", file=sys.stderr)
+        return 2
+    exploratory_base = EXPLORATORY_BASES.get(args.repo)
+    if args.stage == "exploratory" and exploratory_base and args.base != exploratory_base:
+        print(f"pr-open: exploratory target for {args.repo} is {exploratory_base!r}; resolve the brief before proceeding.", file=sys.stderr)
+        return 2
+    if args.stage == "upstreaming" and exploratory_base and args.base == exploratory_base:
+        print("pr-open: upstreaming cannot target the exploratory deployment branch.", file=sys.stderr)
+        return 2
+    if args.stage == "exploratory" and args.fixes:
+        print("pr-open: exploratory PRs cannot use --fixes; their merge does not deliver the outcome.", file=sys.stderr)
         return 2
     head = args.head or current_branch()
     if not branch_carries_issue(head, args.issue):
@@ -123,6 +174,25 @@ def main(argv: list[str]) -> int:
             "Create the branch with git-branch mimukodik/<repo> px-NNN-<slug>.",
             file=sys.stderr,
         )
+        return 2
+    delegated_repo = portal_repo or args.repo.startswith("mimukodik/")
+    if delegated_repo and not all([args.expected_actor, args.requester]):
+        print("pr-open: delegated PRs require --expected-actor and --requester; resolve the actual delegator or select the explicit Pixi fallback.", file=sys.stderr)
+        return 2
+    if args.repo.startswith("mimukodik/"):
+        if args.agent is None:
+            args.agent = "Pixi"
+        elif args.agent.strip() != "Pixi":
+            print("pr-open: mimukodik PRs credit the execution agent as Pixi; record the runtime model or location in the Verification section when it matters.", file=sys.stderr)
+            return 2
+    if args.fallback_reason is not None and not args.fallback_reason.strip():
+        print("pr-open: provide a nonempty fallback reason.", file=sys.stderr)
+        return 2
+    if args.expected_actor == "pixi-mimukodik" and not args.fallback_reason:
+        print("pr-open: Pixi fallback requires --fallback-reason; do not silently substitute the PR author.", file=sys.stderr)
+        return 2
+    if args.fallback_reason and args.expected_actor != "pixi-mimukodik":
+        print("pr-open: --fallback-reason requires the explicit Pixi actor.", file=sys.stderr)
         return 2
     base = args.base or default_base(args.repo)
     body = compose_body(
@@ -133,7 +203,14 @@ def main(argv: list[str]) -> int:
         visual_recap=read_text(args.visual_recap_file),
         requester=args.requester,
         fixes=args.fixes,
+        partial=args.partial,
+        stage=args.stage, base=base, github_issue=args.github_issue,
+        agent=args.agent, fallback_reason=args.fallback_reason,
     )
+    if (args.stage == "exploratory" or args.partial) and CLOSING_REF.search(args.title + "\n" + body):
+        mode = "exploratory" if args.stage == "exploratory" else "partial"
+        print(f"pr-open: remove closing issue references from {mode} PR text.", file=sys.stderr)
+        return 2
     tmp_dir = tempfile.mkdtemp(prefix="pr-open-")
     body_file = os.path.join(tmp_dir, "body.md")
     with open(body_file, "w", encoding="utf-8") as handle:
@@ -144,6 +221,12 @@ def main(argv: list[str]) -> int:
         print("---")
         print(body, end="")
         return 0
+    expected_actor = args.expected_actor
+    if expected_actor:
+        actor = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True)
+        if actor.returncode or actor.stdout.strip() != expected_actor:
+            print(f"pr-open: authenticated GitHub actor is not {expected_actor!r}; no PR created. Fix the credential, not commit metadata.", file=sys.stderr)
+            return 2
     return subprocess.run(cmd, check=False).returncode
 
 

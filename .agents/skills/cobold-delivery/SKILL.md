@@ -15,6 +15,10 @@ For implementation, use the shared [implementation preflight](../berek-delivery/
 before substantial edits, then follow this workshop's workflow and checks.
 For preparing a delegation brief, use `issue-to-records`.
 
+Read the shared [efficient execution defaults](../berek-delivery/references/efficient-execution.md)
+once when starting or resuming work; retain this skill's acceptance and
+permission boundaries.
+
 ## Workflow
 
 1. Confirm you are in the writable workspace for `mimukodik/cobold-vs-hero`.

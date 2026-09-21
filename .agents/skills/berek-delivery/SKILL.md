@@ -4,9 +4,9 @@ description: >-
   Deliver a change to any mimukodik repository from a berek sandbox or local
   checkout: verify the task and setup, read the repository's guide, make one
   conventional commit, open one PR per repository with pr-open, report in the
-  thread. Use whenever a task asks to change porta, muhely, berek, compass,
-  sites, legroom or mimukodik-overlay. Cobold workshop requests keep the
-  cobold-delivery skill.
+  thread. Use whenever a task asks to change porta, muhely, agent-native,
+  berek, compass, sites, legroom or mimukodik-overlay. Cobold workshop
+  requests keep the cobold-delivery skill.
 ---
 
 # Berek delivery
@@ -14,6 +14,16 @@ description: >-
 The drill for work on the mimukodik repositories, shared by Pixi sandboxes
 and local Codex/Claude agents. Use the tools available in the current
 environment; local agents need not acquire sandbox-only tools.
+
+For Portal / Dhamma work, first read `portal-delivery`; its execution-stage,
+repository target, tracking and actor rules override the mimukodik defaults.
+
+## Efficient execution defaults
+
+Read [references/efficient-execution.md](references/efficient-execution.md)
+once when starting or resuming delivery. It governs model selection,
+delegation and evidence reuse; task-specific acceptance and permissions remain
+in force. Other delivery skills use the same policy.
 
 ## Before you start
 
@@ -73,6 +83,13 @@ After reading the task and repository guide, before substantial edits:
   within scope; pause only work that depends on an unresolved owner decision.
   Do not blindly implement a stale prescription or turn preflight into an
   approval ceremony. Confirm the requested deliverable and its proof boundary.
+- When an exit criterion asserts that an existing path keeps working — a port,
+  a cutover, a migration — run that path once on the source system before
+  accepting the criterion, and report what you saw. If it cannot run there,
+  say so and get the criterion changed rather than unblocking it a third time
+  (BER-150: the criterion was "an agent write through the app's MCP"; a
+  read-only query showed 0 of the donor's 15 documents were agent-written —
+  the path had never worked there).
 
 ## Per repository
 
@@ -85,13 +102,19 @@ After reading the task and repository guide, before substantial edits:
    branch when delivering a PR. Do not clone just to imitate the sandbox.
 2. If it says "already exists — reusing", run `git status` first: an
    interrupted earlier turn can leave that clone on a detached HEAD.
-3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing. berek has
-   neither; read its `README.md`. Complete the implementation preflight above.
+3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing; berek's
+   and compass's point at their `README.md`. Complete the implementation
+   preflight above.
 4. Make the smallest coherent change that satisfies the request.
 5. Verify with that repository's own checks: `references/checks.md` lists
    them per repository, with what is known not to run in a sandbox. Keep
    each command and its last lines for the PR body. Report failures as they
    are; never disable a check to get green.
+   Before the first push, run the whole-tree lint and format entry point
+   that CI runs and the repository's guard set; a narrow config over the
+   new files is not the gate. Before opening the PR, obtain the independent
+   review the execution policy requires: a fresh-context reviewer given the
+   contract, diff and evidence. Your own reading of the diff is not it.
    If a check cannot run here, read its skip gate and setup code before
    wiring it into CI. Record the missing prerequisites; scope environment
    variables to the check that needs them. A skipped check is not a pass.
@@ -108,12 +131,16 @@ After reading the task and repository guide, before substantial edits:
 scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
   --title "<type>: <subject>" \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
-  --requester "<requester>, delegating PX-NNN from Linear"
+  --requester "<actual delegator>, delegating PX-NNN from Linear" \
+  --expected-actor "<verified GitHub login>" \
+  --agent Pixi
 ```
 
 It refuses a branch whose name lacks the identifier, writes the body to a
 temporary file outside the repository, and runs `gh pr create` against the
-repository's default branch. The body it produces:
+repository's default branch unless `--base` is supplied. Dhamma PRs require
+`--stage`, `--base`, `--github-issue` and `--requester`; see `portal-delivery`.
+The helper accepts `PX-*`, `PORTAL-*` and `BER-*` identifiers. The body it produces:
 
 ```
 Part of PX-NNN
@@ -131,6 +158,15 @@ Use `--fixes` only when the merge itself is the proof (docs, tooling,
 verify-only changes). `--dry-run` prints the command and the body without
 creating anything.
 
+Use `--partial` for a PR that delivers one bounded slice while acceptance
+remains. It writes `Related to PX-NNN` plus an explicit partial-outcome line;
+it cannot be combined with `--fixes`. Wording alone does not guarantee Linear
+behavior. After creating and merging the PR, verify its actual Linear
+relationship and issue status. If automation closed an incomplete issue and
+issue status updates are within the task's authority, restore its prior active
+status and record why. Do not change team settings or rename a published branch
+as an automatic repair, and do not describe the whole outcome as complete.
+
 For UI changes, preserve the visual PR format in
 [references/visual-recap.md](references/visual-recap.md): issue line,
 preview links, concise Why, Visual recap, Verification, requester.
@@ -138,6 +174,54 @@ Read it when preparing or repairing screenshots, previews, or visual recaps.
 `--preview-file` adds Markdown links after the issue line;
 `--visual-recap-file` adds the Visual recap subsection inside Why.
 Both are optional; the existing nonvisual PR format stays unchanged.
+
+## Delegator and execution attribution
+
+For human-delegated work, prefer the actual delegator as both PR author and
+commit author. This is per person, never a shared founder account. Use their
+verified GitHub identity and authorized requester credential; pass their
+login with `--expected-actor`. The helper checks the authenticated account.
+For mimukodik work, use `--agent Pixi` regardless of execution location.
+The agent attribution is simply Pixi; no local/remote suffix is needed.
+`pr-open` defaults to Pixi for mimukodik repositories and refuses any
+other label there.
+Record runtime model or location in technical receipts only when relevant
+to reproducing the result. The persona and shared instructions do not grant
+a GitHub credential identity:
+the PR author is the actual authenticated actor verified by `--expected-actor`.
+In PX-641-enabled Pixi runtimes, retain Pixi as commit committer/co-author.
+Preserve actual execution receipts.
+
+Attribution is not dispatch authorization. Do not set an issue's agent delegate,
+mention an agent or reply in its session merely to credit completed local work:
+those operations may launch execution. Use the existing attribution fields in
+the PR/receipt; dispatch only when execution is requested and authorized.
+
+Resolve the person from authenticated GitHub ingress or a verified mapping
+for the current execution requester. Slack/Linear display names, email
+similarity, issue ownership and previous commit authors are not mappings.
+PX-641's identity map does not itself grant GitHub API access.
+
+Pixi is an allowed fallback when the delegator cannot be mapped or their
+credential is unavailable for the repository, or automation has no human
+requester. Use an authorized Pixi credential, `--expected-actor pixi-mimukodik` and `--fallback-reason '<specific reason>'`. Record the gap in
+the PR and originating thread. Never borrow another person's identity or
+credential, expand access, or change bindings to make publication succeed.
+If neither intended account is authorized, retain the prepared branch/body
+and report the blocker. Never retry account mismatches silently.
+
+PR fallback does not erase verified human commit credit: when the delegator
+is known, keep them as commit author even if Pixi opens the PR. If their
+commit identity is unknown, PX-641 uses Pixi there too; do not invent human
+credit. Do not automatically request delegator review in either mode.
+Request reviewers only when the task explicitly asks. A human PR author can
+inspect/comment but cannot approve their own PR.
+
+A GitHub App user access token can attribute a PR to the human with an app
+badge. A human PAT can attribute the PR to that human but does not supply an
+app badge. The `Execution agent: Pixi` line and commit trailers are explicit
+agent credit, not proof of GitHub App integration. PX-774 owns hosted
+requester credential routing and its deployed acceptance.
 
 ## After the PR
 
@@ -148,24 +232,53 @@ Both are optional; the existing nonvisual PR format stays unchanged.
   reply is the report. Link the existing Work plan from the PR (`Spec: <url>`)
   and add the PR link to the plan when one exists; verify that the issue still
   links directly to the plan. Do not mirror the recap into Docmost.
+- With no originating thread (a local run), the report and any next-slice
+  handoff go on the issue as one top-level comment without an agent mention,
+  with the PR link. A receipt file in the tree is not the handoff.
 - When reviewing a delegated PR, put merge/acceptance evidence in a top-level
   issue comment without an agent mention. Reserve session-thread replies for
   instructions or answers: a merge acknowledgement there starts another turn.
 - Do not request a review and do not merge unless the task asks for it.
 - Use the available Linear CLI or MCP for authorized issue updates and links.
   Attribute comments to the actual requester with `on behalf of <requester>`.
-  A human closes the issue unless the task authorizes closure.
+  A human closes the issue unless the task authorizes closure. Take every
+  timestamp you write into Linear or a receipt from `date -u` in the same
+  shell call, never from memory (BER-150: four wrong UTC times in one
+  session).
 - Report local checks, CI, deployment and live acceptance separately. Name
   unperformed checks and limitations; neither a merge nor a skip proves live
   behavior. Use cluster access only if it is actually available and authorized.
+- Report authorization and action separately. Name the human who authorized a
+  review or merge and the authenticated actor that performed it; an agent using
+  an authorized human account is not a human review of the final head.
 - Curate Records only when this work yields information useful beyond the
   issue. Use `issue-to-records`; ordinary changes need no architecture edit
   or numbered decision. Reviews and recaps remain in Linear and the PR.
+- When authorized to close a task, or handling its human-confirmed closure,
+  reconcile its current description with the final disposition and acceptance
+  receipt. Include the full unresolved discovery inventory, including inherited
+  follow-ups, with each item's owner or issue link. Preserve dated historical
+  receipts, but do not leave prelaunch instructions as the current task summary.
+  Read back the resulting state and links; closure must leave a usable next
+  starting point.
 - When authorized to close a task, or handling its human-confirmed closure,
   also close its Work documents using `docmost-authoring`: mark the final
   disposition, archive the finished scope under Work / Archive and verify
   the existing issue/PR links. Keep a shared plan needed by another open
   task active. Merge alone does not close a task or authorize archiving it.
+- On a local Codex/Claude session, once your PR has merged, copy out any
+  receipts or saved state you still need, then remove the worktree you
+  created for it and delete its local branch: `git worktree remove <path>`,
+  then `git branch -d <branch>` (if `-d` refuses because the local default
+  branch is stale, confirm with `git merge-base --is-ancestor <branch>
+  origin/<default>` before forcing). A worktree is disposable; nothing that
+  must outlive the PR may live only inside one. Only remove a worktree or
+  branch you created yourself; never touch the shared checkout's branch or
+  a worktree another session is using. A sandbox's `~/branches/...` clone
+  goes away with the sandbox and needs none of this (BER-150: six worktrees
+  left on merged branches filled the disk to under 1 GiB and paused the
+  run, and a verify harness's saved sessions were lost in the cleanup
+  because they lived only inside a worktree).
 
 ## Repository facts that save a round
 
@@ -176,3 +289,8 @@ Both are optional; the existing nonvisual PR format stays unchanged.
 - Check current repository guidance and available test prerequisites. The
   dated observations in `references/checks.md` are a fallback, not evidence
   that today's checkout is failing or that this sandbox lacks a capability.
+- agent-native and muhely: `CLAUDE.md` is a symlink to `AGENTS.md`; edit
+  `AGENTS.md` only, or the same file changes twice. porta ignores `.claude/`.
+- legroom: the commit-msg hook refuses conventional prefixes (plain
+  imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
+  fresh worktree needs `mise trust` before any hook runs.

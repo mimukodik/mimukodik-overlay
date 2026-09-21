@@ -14,6 +14,9 @@ Impeccable distribution is pinned here so desktops and sandboxes can use it.
     clone with `git-branch`, read the repository's guide, run its checks
     (`references/checks.md`), one conventional commit, one PR per repository
     through `scripts/pr-open`, report in the thread.
+  - `portal-delivery` — assignment-first Portal/Dhamma execution with explicit
+    exploratory/upstream stages, canonical GitHub outcomes, mirror progress,
+    human review and authenticated Pixi PR authorship.
   - `git-commit` — the commit shape (conventional type, 50/72, why-first
     body, ticket id). Canonical copy; muhely's copy points here.
   - `cobold-delivery` — the Cobold vs Hero workshop loop.
@@ -37,6 +40,10 @@ directory, retain its license/provenance, regenerate `UPSTREAM.json` from that
 distribution, and run the relocation/context/detector tests before review.
 Do not hand-edit vendored instructions or refresh individual files piecemeal.
 Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`.
+  - `execution-retro` — evidence-backed review of a defined execution cohort,
+    separating inherited work, substantive findings and avoidable rework.
+  - `bounded-research` — decision-focused investigation with bounded sources,
+    delegation, primary-source verification and stopping conditions.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
@@ -64,8 +71,10 @@ An existing standalone Impeccable install is deliberately not overwritten by
 `link-skills`. The delegation recipe resolves the bundled sibling skill
 explicitly, so it does not silently use another installed version.
 
-Repositories carry no copy: an `AGENTS.md` points here. Both local Codex and
-Claude use these linked skills; Pixi sandboxes receive the same skill files.
+Repositories carry no copy: one pointer line in each repository's
+`AGENTS.md` (read by Codex) and `CLAUDE.md` (read by Claude Code) names the
+`berek-delivery` skill as the drill for changes. Both local Codex and Claude
+use these linked skills; Pixi sandboxes receive the same skill files.
 `issue-to-records` prepares the handoff; the delivery skills check it against
 the checkout before implementation. The sandbox persona routes to those
 procedures, so their details are not duplicated in local agent prompts.
@@ -75,6 +84,33 @@ and verify repo-cache uptake for new sandboxes. Both track `main`, but an
 existing session may retain already-loaded instructions; matching source
 files alone does not prove that session reloaded them. Use a fresh session
 when verifying changed guidance.
+
+## Execution defaults
+
+The shared [efficient execution policy](.agents/skills/berek-delivery/references/efficient-execution.md)
+is dual-mode: the same roles in Codex (Sol / medium coordination,
+implementation and review, Luna lookups, Astra escalation) and in Claude
+Code (Sonnet, Haiku lookups, Opus review, Fable escalation), with the
+harness primitives named per column. All three delivery skills and the
+sandbox persona route to that one policy. This is agent guidance, not a
+change to harness or deployed model settings: berek sets the sandbox
+default (Codex, medium) and the Claude subagent floor
+(`CLAUDE_CODE_SUBAGENT_MODEL`); on a desktop the person launching sets the
+coordinator model. Verify the actual model rather than relying on prompt
+wording. Apply the normal post-merge
+refresh above; existing sessions may retain older guidance.
+
+A kickoff names the issue and plan links, the workspace, scope in and out
+and the requested finish; it does not restate this policy or assign models
+or an orchestration layout, because the session that receives it
+coordinates. A continuation needs only the task and current checkpoint, for
+example:
+
+```text
+Resume <task> from <checkpoint path>. Read current delivery guidance and
+verify the recorded refs and state. Next outcome: <one concrete outcome>.
+Preserve the recorded acceptance gates and authorization boundaries.
+```
 
 ## Native design partner
 
@@ -123,10 +159,10 @@ inferring success from the requested values.
 Roll out in order: merge this overlay and verify repo-cache's revision and
 role file; deploy the Porta CLI upgrade and native-child stop handling with
 delegation disabled; then merge the Berek opt-in and test in a fresh sandbox.
-Keep merge, file uptake and a
-successful live delegation separate. Roll back by disabling `[agents].enabled`
-in Berek and verifying a fresh sandbox before reverting the CLI or removing
-the role. Already-running children require the native interruption path.
+Keep merge, file uptake and a successful live delegation separate. Roll back
+by disabling `[agents].enabled` in Berek and verifying a fresh sandbox before
+reverting the CLI or removing the role. Already-running children require the
+native interruption path.
 
 After approval to test live, use a fresh Pixi session and a disposable page
 fixture with accessible desktop/mobile screenshots. Ask Pixi to use
