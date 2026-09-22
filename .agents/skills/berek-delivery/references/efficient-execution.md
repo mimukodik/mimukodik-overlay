@@ -13,7 +13,7 @@ Select the model explicitly wherever the harness exposes it.
 | Coordinator | the session that received the task, Sol / medium | the session that received the task, Sonnet |
 | Implementation worker | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: sonnet`, fresh context; `opus` for a judgment-heavy slice |
 | Bounded lookup, log triage | `spawn_agent` Luna | `Agent` Explore with `model: haiku`; Explore inherits the session model unless told otherwise |
-| Independent reviewer | `spawn_agent` Sol, fresh context | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
+| Independent reviewer | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
 | Escalation | Astra, one bounded task | Fable, one fresh `Agent` call with compact context |
 | Rework round | `followup_task` to the same worker | `SendMessage` to the same agent |
 | Waiting | `wait_agent` | completion notifications; `Monitor` for external state |
@@ -39,16 +39,21 @@ Select the model explicitly wherever the harness exposes it.
 - Reserve the escalation model for consequential authorization/security or
   architecture questions, or debugging that remains unresolved after a
   bounded attempt. State the concrete reason and give it only the necessary
-  context. Ordinary reviews do not automatically need it. Do not repeat
+  context. Before an escalation spawn, name the unresolved decision or failed
+  bounded attempt in the parent trace; if neither exists, use the default
+  tier. Ordinary reviews do not automatically need escalation. Do not repeat
   failed approaches indefinitely on a cheaper model. During unattended work,
   escalate a technical impasse and continue other eligible work. Stop only
   when the next dependent action requires a concrete decision from the user.
 - Route by unresolved decisions, not issue size or repository count. Keep the
   default coordinator when the contract is settled, even for substantial
-  implementation. Schedule escalation before implementation when defining
-  authorization boundaries, durable ordering/retry/cancellation semantics, or
-  migration and rollback behavior under concurrent writes; do not wait for
-  failed implementation attempts to review those decisions.
+  implementation. Schedule escalation before implementation only when the task
+  must define or change an unresolved authorization boundary, durable
+  ordering/retry/cancellation contract, or migration and rollback behavior
+  under concurrent writes; do not wait for failed implementation attempts to
+  review those decisions. A bug fix that implements settled acceptance stays
+  on the default tier even when it touches those topics. Do not escalate from
+  issue keywords alone.
 - Prefer a bounded design review when the consequential decision can be
   isolated. Recommend an escalation-tier coordinator at task launch only when
   several consequential, coupled decisions must be resolved throughout the
