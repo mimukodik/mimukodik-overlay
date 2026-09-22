@@ -21,13 +21,16 @@ permission boundaries.
 
 ## Workflow
 
-1. Confirm you are in the writable workspace for `mimukodik/cobold-vs-hero`.
+1. Run `git-branch mimukodik/cobold-vs-hero <issue>-<slug>` and work in the
+   printed writable path. If an issue-named writable clone already exists,
+   confirm its branch and status before reusing it.
 2. Read `docs/onboarding/README.md`, `ai-runbook/README.md`, and the closest
    component README before editing.
 3. Identify the narrowest relevant checks from `mise tasks`.
 4. Make the smallest coherent change that satisfies the request.
 5. Run the relevant checks and capture exact command outcomes.
-6. Create a branch, commit intentional files, push, and open a PR with `gh pr create`.
+6. Commit intentional files on the issue-named branch, push, and open a PR
+   with `gh pr create`.
 
 ## Verification Defaults
 
