@@ -85,6 +85,43 @@ existing session may retain already-loaded instructions; matching source
 files alone does not prove that session reloaded them. Use a fresh session
 when verifying changed guidance.
 
+### Local Plan MCP
+
+`link-skills` installs skills, not MCP registrations. For desktop Codex,
+use Python 3.11+ from this checkout:
+
+```sh
+python3 scripts/setup-plan-mcp --dry-run
+python3 scripts/setup-plan-mcp
+python3 scripts/setup-plan-mcp --check
+codex mcp login plan --scopes openid,profile,email,offline_access
+```
+
+Alternatively, `python3 scripts/setup-plan-mcp --login` configures and then
+starts interactive login. Start a new Codex session afterwards and verify
+`/mcp` shows `plan` connected. Configuration checks alone do not prove login
+or permission to create plans; writes may still require client approval.
+Do not disable approval controls to make a write test pass.
+
+The public registration lives in `config/plan-mcp.codex.toml`. The installer
+adds it to `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`), preserving
+unrelated settings and comments. An already matching registration is left
+byte-for-byte unchanged. Conflicting settings, malformed TOML and symlinked
+config files are refused instead of overwritten. `--config PATH` selects an
+explicit regular config file for setup or inspection, not for `--login`;
+login uses the active `CODEX_HOME`. The complete user
+config is never replaced with a symlink to this repository.
+
+Gábor and other users use the same public client ID, `plan-local-codex`, but
+each signs in with their own account and grants consent. No client secret or
+shared token is needed, and this installer never reads or copies credentials.
+Account/team membership determines access; knowing a plan link does not grant
+access. This uses Codex's [OAuth MCP configuration](https://developers.openai.com/codex/mcp).
+
+This is a desktop helper, not a sandbox bootstrap step. Remote sandboxes keep
+their existing execution-scoped Porta credentials; do not install a person's
+desktop OAuth configuration or tokens into them.
+
 ## Execution defaults
 
 The shared [efficient execution policy](.agents/skills/berek-delivery/references/efficient-execution.md)
