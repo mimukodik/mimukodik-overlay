@@ -1,0 +1,6 @@
+[mcp_servers.plan]
+url = "https://plan.mimukodik.hu/mcp"
+
+[mcp_servers.plan.oauth]
+client_id = "plan-local-codex"
+callback_url = "http://127.0.0.1/callback"

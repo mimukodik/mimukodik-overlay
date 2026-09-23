@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Install the public Plan MCP registration in a local Codex config."""
+
+import argparse
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+
+FRAGMENT = Path(__file__).resolve().parents[1] / "config" / "plan-mcp.codex.toml"
+LOGIN = ["codex", "mcp", "login", "plan", "--scopes", "openid,profile,email,offline_access"]
+
+
+class ConfigError(Exception):
+    pass
+
+
+def config_path(override: Path | None) -> Path:
+    if override is not None:
+        return override.expanduser()
+    codex_home = os.environ.get("CODEX_HOME")
+    return Path(codex_home).expanduser() / "config.toml" if codex_home else Path.home() / ".codex" / "config.toml"
+
+
+def parse_config(data: bytes) -> dict:
+    try:
+        return tomllib.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ConfigError("Codex config is not valid UTF-8 TOML; no changes made") from exc
+
+
+def plan_state(config: dict, expected: dict) -> str:
+    servers = config.get("mcp_servers", {})
+    if not isinstance(servers, dict):
+        raise ConfigError("mcp_servers has an incompatible shape; no changes made")
+    if "plan" not in servers:
+        return "missing"
+    plan = servers["plan"]
+    wanted = expected["mcp_servers"]["plan"]
+    if not isinstance(plan, dict) or plan.get("enabled", True) is not True:
+        raise ConfigError("Plan MCP is disabled or incompatible; no changes made")
+    if {key: value for key, value in plan.items() if key != "enabled"} != wanted:
+        raise ConfigError("Plan MCP already has different settings; no changes made")
+    return "matching"
+
+
+def read_destination(path: Path) -> tuple[bytes | None, int | None, os.stat_result | None]:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None, None, None
+    if stat.S_ISLNK(info.st_mode):
+        raise ConfigError("Codex config is a symlink; choose a regular config file with --config")
+    if not stat.S_ISREG(info.st_mode):
+        raise ConfigError("Codex config is not a regular file; no changes made")
+    return path.read_bytes(), stat.S_IMODE(info.st_mode), info
+
+
+def unchanged(path: Path, original: bytes | None, info: os.stat_result | None) -> bool:
+    try:
+        current = path.lstat()
+    except FileNotFoundError:
+        return original is None
+    if original is None or info is None or not stat.S_ISREG(current.st_mode):
+        return False
+    if (current.st_dev, current.st_ino, current.st_mtime_ns, current.st_size) != (
+        info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size
+    ):
+        return False
+    return path.read_bytes() == original
+
+
+def install(path: Path, original: bytes | None, mode: int | None, info: os.stat_result | None, result: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".config.toml.", delete=False) as output:
+            temporary = Path(output.name)
+            if original is not None:
+                inode = os.fstat(output.fileno()).st_ino
+                try:
+                    subprocess.run(
+                        ["/bin/cp", "-p", str(path), str(temporary)],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=True,
+                    )
+                except subprocess.CalledProcessError as exc:
+                    raise ConfigError("Could not preserve Codex config metadata; no changes made") from exc
+                copied = os.fstat(output.fileno())
+                if copied.st_ino != inode or stat.S_IMODE(copied.st_mode) != mode:
+                    raise ConfigError("Could not preserve Codex config metadata; no changes made")
+                output.seek(0)
+                output.truncate()
+            else:
+                os.fchmod(output.fileno(), 0o600)
+            output.write(result)
+            output.flush()
+            os.fsync(output.fileno())
+        if not unchanged(path, original, info):
+            raise ConfigError("Codex config changed during setup; no changes made")
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, help="Codex config.toml path (default: CODEX_HOME/config.toml)")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--check", action="store_true", help="check registration without changing files")
+    modes.add_argument("--dry-run", action="store_true", help="show the intended change without changing files")
+    parser.add_argument("--login", action="store_true", help="run interactive Codex OAuth login after setup")
+    args = parser.parse_args()
+    if args.login and (args.check or args.dry_run):
+        parser.error("--login cannot be combined with --check or --dry-run")
+    if args.login and args.config is not None:
+        parser.error("--login uses the active CODEX_HOME; do not combine it with --config")
+
+    path = config_path(args.config)
+    try:
+        fragment = FRAGMENT.read_bytes()
+        expected = parse_config(fragment)
+        original, mode, info = read_destination(path)
+        current = parse_config(original) if original is not None else {}
+        state = plan_state(current, expected)
+        if args.check:
+            if state == "missing":
+                raise ConfigError("Plan MCP registration is missing")
+            print("Plan MCP registration matches")
+            return 0
+        if state == "missing":
+            separator = b"" if not original or original.endswith(b"\n\n") else (b"\n" if original.endswith(b"\n") else b"\n\n")
+            result = (original or b"") + separator + fragment
+            if plan_state(parse_config(result), expected) != "matching":
+                raise ConfigError("Generated Codex config is invalid; no changes made")
+            if args.dry_run:
+                print(f"Would add Plan MCP registration to {path}")
+            else:
+                install(path, original, mode, info, result)
+                print(f"Added Plan MCP registration to {path}")
+        else:
+            print("Plan MCP registration already matches; config left unchanged")
+        if args.login:
+            subprocess.run(LOGIN, check=True)
+        else:
+            print("Next: codex mcp login plan --scopes openid,profile,email,offline_access")
+        print("Then start a new Codex session and verify Plan MCP is available.")
+        return 0
+    except (ConfigError, OSError, subprocess.CalledProcessError) as exc:
+        if isinstance(exc, ConfigError):
+            print(f"Error: {exc}", file=sys.stderr)
+        elif isinstance(exc, subprocess.CalledProcessError):
+            print("Error: Codex Plan login failed", file=sys.stderr)
+        else:
+            print("Error: could not access or update Codex config", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
