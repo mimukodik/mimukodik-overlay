@@ -1,172 +1,166 @@
 ---
 name: portal-delivery
 description: >-
-  Execute Portal Linear assignments and Dhamma GitHub work with explicit
-  exploratory or upstreaming stages, human PR review, and aligned outcome
-  tracking. Use for the Portal project and its Dhamma repositories; other
-  mimukodik work uses berek-delivery.
+  Deliver dhamma.org work (VIS, Portal V2, Legacy, DO-Resources, mobile)
+  through its exploratory and upstreaming stages, with the portal-vis plans
+  as the source of truth, GitHub issues as outcomes, a coordinator that
+  delegates to builder and independent reviewer subagents, and human review
+  of maintained-line PRs. Use for the dhamma.org repositories; mimukodik
+  repositories use berek-delivery.
 ---
 
 # Portal delivery
 
-GitHub owns team outcomes, decisions and acceptance. A Linear mirror tracks
-that same outcome internally; it is not an independently closable copy.
-Linear Upstreaming batches are separate assignments for extracting focused
-PRs into maintained branches. Keep mirrors in their functional milestones.
-One batch can deliver several outcomes; one outcome can require several PRs.
+## Where the work is defined
 
-Read the shared [efficient execution defaults](../berek-delivery/references/efficient-execution.md)
-once when starting or resuming work; retain this skill's acceptance and
-permission boundaries.
+- **The plans:** `portal-vis/docs/v2-user-accounts/`. Read Plan 20 first:
+  direction, work board, sequence. Each plan owns its detail; Plan 01 owns
+  decisions; the upstream ledgers are in `reference/`; the journal is
+  `in-progress/worklog-post-c.md`.
+- **Outcomes** are GitHub issues in `dhammaorg/portal-v2-issues`, on project
+  31 (VIS rollout) and project 26 (V2 product). Technical review happens on
+  each repository's PRs.
+- **Retired 2026-09-27:** the Linear Portal project and Pixi delegation. Do
+  not create Linear mirrors or expect execution blocks.
+- **Verify the brief first,** against the spec and against the running system
+  (portal-vis `CLAUDE.md`, guideline 0). The spec wins over the brief; report
+  a contradiction instead of building around it.
 
-## Resolve the assignment
+## Stages and branches
 
-Read the Linear issue and current delegation instructions, then its canonical
-GitHub issue and relevant discussion. Follow linked plans available to this
-principal. Dhamma repositories are not in the public repository cache: use
-the session's authorized repository access, never broaden cache credentials.
+**Exploratory** work is proven together on Berek, the synthetic-only sandbox.
 
-Assignment to Pixi is sufficient when the issue contains this execution block:
-
-```text
-Execution stage: exploratory
-Repositories: dhammaorg/portal-v2
-PR target: vis
-Requested finish: tested PR ready for human review
-GitHub outcome: https://github.com/dhammaorg/portal-v2-issues/issues/145
-Upstream destination: <linked batch or explicitly awaiting batch planning>
-Outcome closure: keep GitHub outcome and Linear mirror open
-```
-
-A specific instruction in the current delegation overrides an older block
-for that assignment. Resolve stage, repository, target and requested finish
-before editing. Inspect linked context first; ask only about material
-remaining ambiguity. Never infer stage from status, milestone, a missing file
-on main, or successful exploratory work. State the resolved stage, base and
-finish in the first progress update. The authenticated requester is the
-actual delegator; do not substitute the issue owner or hard-code Greg.
-
-A normal feature-mirror assignment executes its exploratory brief. Later,
-the human delegates its linked Upstreaming batch, whose brief names the
-maintained target and required units. Do not automatically start upstreaming,
-reset the feature's stage, or reassign ownership after exploratory completion.
-The human remains accountable; Pixi is the delegate. An assignment requests
-work, not permission to merge, deploy or close the overall outcome.
-
-## Branch and PR contract
-
-Known exploratory deployment branches (verify refs against the current brief):
-
-| Repository | Exploratory target |
+| Repository | Exploratory branch |
 | --- | --- |
-| dhammaorg/portal-v2 | vis |
-| dhammaorg/identity-server | berek-hosting |
-| dhammaorg/DO-Portal-Legacy | berek-hosting |
-| dhammaorg/DO-Resources | vis-integration-explore |
+| dhammaorg/identity-server (VIS) | `vis-integration-explore` (from the 2026-09-27 rebuild; `berek-hosting` before it) |
+| dhammaorg/portal-v2 | `vis` |
+| dhammaorg/DO-Portal-Legacy | `berek-hosting` |
+| dhammaorg/DO-Resources | `vis-integration-explore` |
+| dhammaorg/DO-Dhamma-UX-Flutter | `vis-integration-explore` |
 
-Use the issue's explicit target for other repositories. Maintained targets
-and stacked-PR bases must be named in upstream batch briefs; do not guess.
+**Working mode on exploratory branches (Greg, 2026-09-27).** Every change is a
+feature branch and a PR into the exploratory branch. The coordinator merges it
+itself once the independent review has nothing open and the checks are green.
+Berek then deploys it: images auto-advance, and chart or pin changes are PRs
+into berek's `main` for the dhamma apps, which the coordinator also merges.
+Never force-push. To bring a maintained line in, merge it into the exploratory
+branch; do not rebase it.
 
-Use `berek-delivery` for implementation preflight, checks, commits and PR
-publication, with this Portal-specific repository/stage contract taking
-precedence. Create an issue-named working branch from the intended base;
-check what `git-branch` actually checked out before editing. Preserve others'
-changes; never reset an existing dirty branch to fix its base.
+**Upstream** work goes to the maintained line through capability-shaped PRs:
+identity-server `master`, portal-v2 `main`, Legacy `production`, DO-Resources
+`main`, and the mobile team's integration branch.
 
-Use the shared helper with an explicit stage and base:
+- One PR per independently deployable unit, stacked with gh-stack.
+- VIS conventions: `reference/vis-maintainer-conventions.md`.
+- A unit that goes upstream next anyway may be built upstream-first on the
+  maintained line, then merged into the exploratory branch.
+- These PRs are opened as drafts. The maintainers and Greg review and merge
+  them; never merge into a maintained line.
 
-```sh
-.agents/skills/berek-delivery/scripts/pr-open \
-  --repo dhammaorg/portal-v2 --issue PORTAL-95 \
-  --stage exploratory --base vis \
-  --github-issue https://github.com/dhammaorg/portal-v2-issues/issues/145 \
-  --title 'feat: expose home centre' \
-  --why-file /tmp/why.md --verification-file /tmp/verify.md \
-  --requester '<actual delegator>, delegating PORTAL-95 from Linear' \
-  --expected-actor '<verified GitHub login>' --agent Pixi
-```
+**Rules for both stages.**
 
-Exploratory PRs use `Part of PORTAL-N` and a non-closing GitHub reference.
-Never put closing references to outcomes in their titles, bodies or commits.
-Upstream PRs default to non-closing references too; use closure only when
-explicitly authorized and the merge satisfies all remaining acceptance.
-Stacked PRs may need several PRs per repository; follow the batch's units.
-The umbrella exploratory PR is a reading window, not the merge vehicle.
+- Never upstream what exists only to deploy onto Berek: charts, images, Jobs,
+  personas, the client reconciler, config seams.
+- Never infer the stage from an issue's status or from what is on `main`.
+  State the stage, base and finish in the first update.
+- An umbrella exploratory PR is a reading window, never the merge vehicle.
 
-Prefer PR creation as the actual human delegator, following `berek-delivery`'s
-attribution rule. Verify the account with `--expected-actor`; never hard-code
-Greg for a team. If requester mapping or credentials are unavailable, Pixi
-may open the PR using its authorized credential with `--expected-actor
-pixi-mimukodik --fallback-reason '<specific reason>'`. Report this fallback
-in the PR and originating thread. Never borrow another person's credential
-or substitute the issue assignee. If neither account has authorized access,
-retain the prepared work. Credit Pixi with `--agent Pixi` and commit metadata.
-Do not automatically request the delegator as reviewer in either mode.
-For an authorized replacement, verify the new PR's head/base, actor and links
-before closing the old PR; preserve discussion links and old CI evidence.
-Replacement CI and preview acceptance must be checked for the replacement.
+## Execution: coordinator and subagents
 
-On a PX-641-enabled sandbox, the runtime supplies the actual delegator's
-verified GitHub identity as author and Pixi as committer; the commit hook adds
-Pixi co-author credit and the execution ID. Leave those defaults and trailers
-to the runtime. Never substitute the issue owner or override author variables.
-Verify the stored commit and GitHub account mapping before reporting readiness.
-Unknown requesters and automation fall back to Pixi; report an unexpected
-fallback so the operator can add the verified identity mapping.
+Read berek-delivery's
+[efficient execution defaults](../berek-delivery/references/efficient-execution.md)
+once when starting. For dhamma.org work the model column below overrides
+that table's.
 
-On older sandboxes or desktop runs without runtime attribution, use the
-verified actual delegator and commit-scoped variables as authorized by the
-request; never change shared git configuration or guess an email. PX-774 owns
-requester credentials and audit behavior. Do not fabricate model or execution
-trailers. Correct published
-commits only when the user authorizes it; preserve the old heads, verify
-unchanged trees for metadata-only corrections, and push with explicit leases.
-Human PR authors cannot approve their own PR; this tradeoff is accepted.
-Pixi PR fallback does not change known human commit authorship.
+| Role | Claude Code (Claude 5 family) |
+| --- | --- |
+| Coordinator | The session that received the task: Opus 5.5 at the session's effort |
+| Builder | The `builder` agent (Opus 5.5, effort `medium`). For a judgement-heavy unit, `general-purpose` with `model: opus`, which runs at the session's effort |
+| Lookup, log triage | `Explore` with `model: haiku` |
+| Independent reviewer | The `reviewer` agent (Opus 5.5, effort `high`, no edit tools), fresh context |
+| Escalation | `model: fable`, one bounded decision with compact context |
 
-## Progress and completion
+The agents are defined in `~/dev/dhamma.org/.claude/agents/`.
 
-GitHub project 31 has an `Exploratory` field. Linear mirrors use one child of
-the `Exploratory` label group, with identical names:
+**Why this routing.** Anthropic's Opus 5.5 guidance (2026-09-22):
 
-- `Not started`: execution has not begun.
-- `In progress`: exploratory implementation is underway.
-- `In review`: the exploratory PR is open for human review.
-- `Merged`: all required exploratory changes merged; Berek acceptance pending.
-- `Verified on Berek`: deployed revisions and the issue's live checks recorded.
-- `Not applicable`: explicitly no exploratory stage, such as direct upstream work.
+- at `medium` it matches Opus 5 at `high` on coding, with fewer tokens;
+- reserve `xhigh` and `max` for measured gains;
+- it is stronger at long runs with parallel subagents, and at code review.
 
-Blank means not yet assessed, never assume it means verified or not started.
-Overall statuses map GitHub `Ready` to Linear `Todo`, `In progress` to
-`In Progress`, `In review` to `In Review`, and `Backlog`/`Done` to like names.
-Exploratory PR-open and merge keep the outcome `In progress` / `In Progress`.
-Use overall `In review` for final outcome/upstream acceptance. A review-only
-or Berek-only issue follows its explicit scope; do not add upstream work.
-Canceled/duplicate outcomes need their explicit disposition preserved.
+Effort is the cost lever: adjust it from observed rework, not by switching
+models.
 
-After an authorized work update, read both trackers, preserve unrelated
-content and labels, update the canonical GitHub issue/project first, then its
-Linear mirror. Remove only the previous Exploratory child label. Keep team
-conversation and acceptance on GitHub, with a concise linked Linear summary.
-Do not rely on automatic GitHub issue synchronization unless verified enabled.
-If one write fails, report the drift and repair by ID; never duplicate issues
-or declare both synchronized. Technical review stays on the PR.
+**Coordinator**
 
-Record PR URLs, merged SHAs, deployed revisions, live checks and limitations
-separately. Tests, CI, a preview and a merge are different evidence. Updating
-an issue does not authorize production interaction. Evidence comments go in
-top-level issue comments without a Pixi mention; replies to agent sessions
-are instructions that can start another turn.
+- Keep your own context small: delegate reading-heavy work and building.
+- Read every builder's full diff yourself; the summary is not the diff.
+- Commit it yourself.
 
-Exploratory completion leaves the outcome open with its linked upstream
-batch and remaining acceptance. Update the lane ledger at batch boundaries,
-including fixes added after the initial split and intentional sandbox-only
-exclusions. Close the outcome and mirror only after maintained-code delivery
-and stated acceptance, with human closure unless explicitly delegated.
-Production rollout remains separate unless included in that outcome.
+**Builder briefs**
 
-Check PR attachment and Linear Reviews visibility separately. Posting a URL
-is not proof of native review integration. Review access needs the repository
-GitHub integration and code access; if unavailable, report the GitHub review
-URL. On exploratory targets, PR merge automation must not mark outcomes Done;
-prefer no-action branch rules and retain non-closing references.
+- A brief states the outcome, the worktree and branch, the owned paths, the
+  design, the exact test cells, the acceptance checks and the stop conditions.
+- Exploratory SHAs are inspiration only.
+- Builders never run git writes. Coordinate migration version stamps across
+  parallel builders before they start.
+- Use `SendMessage` to the same builder for fix rounds. A messaged agent owns
+  its worktree until it replies.
+
+**Independent review**
+
+- Give the reviewer the contract, the final diff and the evidence, never the
+  builder's reasoning.
+- It probes: it runs the changed path against the inputs the change claims to
+  handle or reject, and quotes the output tail.
+- Your own reading is not the independent review.
+- A phase delivered across several units gets its own phase review.
+
+**Machine limits** (Greg's laptop)
+
+- One Docker rig and one test suite at a time. Never run RuboCop beside a
+  suite.
+- State the cost in one line before a suite run.
+- If Docker or OrbStack stops mid-run, stop everything and ask. Do not
+  restart it.
+
+**Unattended runs**
+
+- Keep going. Put status notes in the same message as the next tool call.
+- Never end a turn by announcing the next step instead of taking it.
+- Stop only when nothing can move without Greg, or when the next action is
+  protected: a force-push, a merge into a maintained line, a production-facing
+  step, or a destructive database step beyond the brief.
+
+## Git, commits and PRs
+
+- **Pushes.** Push feature and PR branches freely. The git shim blocks pushes
+  to `main`/`master`/`deploy`/`upstream`, tags and force-pushes; a block is
+  final. Never route around it.
+- **Commits.** Descriptive titles without conventional prefixes, a why-first
+  body, and no AI attribution (Greg's global `CLAUDE.md`). The body repeats
+  the why, because it survives a squash.
+- **Messages generally.** Why, what is easy to miss, what is risky. Keep them
+  proportional and skimmable, and never restate the diff.
+- **PR bodies** add staging checks and the blast radius.
+- **`pr-open`** requires a Linear identifier, so for dhamma.org use
+  `gh pr create` with the same body shape.
+- **References.** Exploratory PRs use non-closing references to outcome
+  issues. Upstream PRs use `Closes` only when the merge satisfies the issue.
+- **Maintainers' repositories.** Request no reviewers unless asked. Comments
+  on the maintainers' issues and PRs are drafted for Greg unless he said to
+  post.
+
+## Tracking and completion
+
+- At the end of every working session, update Plan 20's board, the affected
+  ledger and the worklog, together, in one portal-vis commit.
+- Evidence on outcome issues goes in top-level comments.
+- Project 31's `Exploratory` field takes one of: `Not started`,
+  `In progress`, `In review`, `Merged`, `Verified on Berek`,
+  `Not applicable`. Blank means not assessed.
+- Record PR URLs, merged SHAs, deployed revisions, live checks and limitations
+  separately. Tests, CI, a preview and a merge are different evidence.
+- Close an outcome only after maintained-code delivery and its stated
+  acceptance, with human closure unless it was delegated. Production rollout
+  is separate.
