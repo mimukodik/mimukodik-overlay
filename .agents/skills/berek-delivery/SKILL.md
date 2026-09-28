@@ -148,7 +148,8 @@ It refuses a branch whose name lacks the identifier, writes the body to a
 temporary file outside the repository, and runs `gh pr create` against the
 repository's default branch unless `--base` is supplied. Dhamma PRs require
 `--stage`, `--base`, `--github-issue` and `--requester`; see `portal-delivery`.
-The helper accepts `PX-*`, `PORTAL-*` and `BER-*` identifiers. The body it produces:
+The helper accepts any Linear issue identifier (`PX-*`, `BER-*`, `MIM-*`,
+`BOLT-*`, `PORTAL-*`, ...). The body it produces:
 
 ```
 Part of PX-NNN

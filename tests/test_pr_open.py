@@ -49,6 +49,16 @@ def test_ber_identifier_is_supported_in_validation_and_branches():
     assert pr_open.branch_carries_issue("greg/ber-142-safeguards", "BER-142")
 
 
+@pytest.mark.parametrize("issue", ["MIM-409", "BOLT-3", "PORTAL-96", "PX-1"])
+def test_any_linear_team_key_is_accepted(issue):
+    assert pr_open.ISSUE_RE.fullmatch(issue)
+
+
+@pytest.mark.parametrize("issue", ["mim-409", "MIM409", "MIM-", "-409", "M-1x", "https://linear.app/x/MIM-409"])
+def test_malformed_identifiers_are_refused(issue):
+    assert not pr_open.ISSUE_RE.fullmatch(issue)
+
+
 def partial_args(tmp_path):
     why = tmp_path / "why.md"
     why.write_text("One bounded slice.\n", encoding="utf-8")
