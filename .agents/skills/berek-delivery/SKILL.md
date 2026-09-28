@@ -16,7 +16,8 @@ and local Codex/Claude agents. Use the tools available in the current
 environment; local agents need not acquire sandbox-only tools.
 
 For Portal / Dhamma work, first read `portal-delivery`; its execution-stage,
-repository target, tracking and actor rules override the mimukodik defaults.
+repository target, tracking, plan location and actor rules override the
+mimukodik defaults.
 
 ## Efficient execution defaults
 
@@ -28,12 +29,15 @@ in force. Other delivery skills use the same policy.
 ## Before you start
 
 - For issue-backed work, read the current Linear issue and relevant discussion
-  first. Retrieve its linked Work and Records pages through the Docs MCP.
-  Search more broadly only when needed context is missing. Keep the issue
-  about execution; use `docmost-authoring` for substantial design or planning.
-- You may create a plan when needed. Link each Work document and its issue
+  first. Retrieve its linked plans through the Plan MCP and any linked
+  Docmost pages through the Docs MCP. Search more broadly only when needed
+  context is missing. Keep the issue about execution; put substantial design
+  or planning in a plan in the Plan app, never in Docmost. An existing Docmost
+  Work plan is history: continue in a Plan-app plan that links it.
+- You may create a plan in the Plan app when needed (`create-visual-plan`;
+  edit an existing one with `update-visual-plan`). Link the plan and its issue
   both ways, then point the requester to the plan and any choices needing
-  discussion. Reuse an existing plan; straightforward changes need no page.
+  discussion. Reuse an existing plan; straightforward changes need no plan.
 - State the recommendation and evidence; keep proposed choices distinct from
   accepted decisions. Complete authorized work without repeated confirmation.
   Ask only when a material unresolved choice blocks the dependent work.
@@ -102,9 +106,13 @@ After reading the task and repository guide, before substantial edits:
    branch when delivering a PR. Do not clone just to imitate the sandbox.
 2. If it says "already exists — reusing", run `git status` first: an
    interrupted earlier turn can leave that clone on a detached HEAD.
-3. Read the repository's `AGENTS.md` or `CLAUDE.md` before editing; berek's
-   and compass's point at their `README.md`. Complete the implementation
-   preflight above.
+3. Read the repository's `AGENTS.md` or `CLAUDE.md` before planning or
+   editing; berek's and compass's point at their `README.md`. A sandbox does
+   not load a cloned repository's own skills: list the `.agents/skills` and
+   `.claude/skills` nearest the paths you change and read the SKILL.md files
+   whose description matches the task. The repository guide's skill routing,
+   this drill and the persona take precedence; skip skills the guide says not
+   to follow. Complete the implementation preflight above.
 4. Make the smallest coherent change that satisfies the request.
 5. Verify with that repository's own checks: `references/checks.md` lists
    them per repository, with what is known not to run in a sandbox. Keep
@@ -140,7 +148,8 @@ It refuses a branch whose name lacks the identifier, writes the body to a
 temporary file outside the repository, and runs `gh pr create` against the
 repository's default branch unless `--base` is supplied. Dhamma PRs require
 `--stage`, `--base`, `--github-issue` and `--requester`; see `portal-delivery`.
-The helper accepts `PX-*`, `PORTAL-*` and `BER-*` identifiers. The body it produces:
+The helper accepts any Linear issue identifier (`PX-*`, `BER-*`, `MIM-*`,
+`BOLT-*`, `PORTAL-*`, ...). The body it produces:
 
 ```
 Part of PX-NNN
@@ -228,10 +237,13 @@ requester credential routing and its deployed acceptance.
 - For UI changes, add or update a top-level visual recap comment using the
   same verified artifacts as the PR body. Check the rendered embeds in both
   places; local screenshots and successful uploads alone are insufficient.
+  When a recap document is made (for a UI change, or on request), create it
+  in the Plan app with `create-visual-recap` and link it from the PR; the PR
+  body's Visual recap section and this comment stay as they are.
 - Reply in the thread with the PR links and the verification summary. That
-  reply is the report. Link the existing Work plan from the PR (`Spec: <url>`)
+  reply is the report. Link the existing plan from the PR (`Spec: <url>`)
   and add the PR link to the plan when one exists; verify that the issue still
-  links directly to the plan. Do not mirror the recap into Docmost.
+  links directly to the plan. Recaps live in the Plan app, never in Docmost.
 - With no originating thread (a local run), the report and any next-slice
   handoff go on the issue as one top-level comment without an agent mention,
   with the PR link. A receipt file in the tree is not the handoff.
@@ -253,7 +265,8 @@ requester credential routing and its deployed acceptance.
   an authorized human account is not a human review of the final head.
 - Curate Records only when this work yields information useful beyond the
   issue. Use `issue-to-records`; ordinary changes need no architecture edit
-  or numbered decision. Reviews and recaps remain in Linear and the PR.
+  or numbered decision. Reviews remain in Linear and the PR; recaps live in
+  the Plan app, linked from the PR.
 - When authorized to close a task, or handling its human-confirmed closure,
   reconcile its current description with the final disposition and acceptance
   receipt. Include the full unresolved discovery inventory, including inherited
@@ -262,10 +275,10 @@ requester credential routing and its deployed acceptance.
   Read back the resulting state and links; closure must leave a usable next
   starting point.
 - When authorized to close a task, or handling its human-confirmed closure,
-  also close its Work documents using `docmost-authoring`: mark the final
-  disposition, archive the finished scope under Work / Archive and verify
-  the existing issue/PR links. Keep a shared plan needed by another open
-  task active. Merge alone does not close a task or authorize archiving it.
+  also close its plan in the Plan app: mark a delivered plan complete and
+  verify the existing issue/PR links. Keep a shared plan
+  needed by another open task active. Merge alone does not close a task or
+  authorize archiving it.
 - On a local Codex/Claude session, once your PR has merged, copy out any
   receipts or saved state you still need, then remove the worktree you
   created for it and delete its local branch: `git worktree remove <path>`,

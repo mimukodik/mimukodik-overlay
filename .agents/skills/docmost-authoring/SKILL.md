@@ -1,18 +1,20 @@
 ---
 name: docmost-authoring
 description: >-
-  Create and update issue-linked plans and design notes in Docmost Work when
-  a task needs separate design or the user asks for a plan; archive its Work
-  documents when the task closes. Keep documents
-  and Linear issues linked both ways. Reviews and recaps stay in Linear/PRs;
-  use issue-to-records for durable knowledge.
+  Create and update wiki-like Docmost pages: research, marketing and other
+  documents not tied to a code change, and maintain existing Work pages. Never
+  use it for code-related plans, HLDs or recaps: those live in the Plan app
+  (Plan MCP), and a request from the Plan app's side panel is a Plan request.
 ---
 
-# Docmost plans
+# Docmost pages
 
-Linear is the entrypoint and execution record. Work holds the plan, design
-discussion and alternatives; Records holds curated durable knowledge. The
-Plan application is not the current plan-authoring surface.
+Code-related plans, HLDs and recaps live in the Plan app, created and edited
+with the Plan MCP; this skill does not apply to them. Docmost holds wiki-like
+documents: research, marketing and other material not tied to a code change,
+Records (through `issue-to-records`) and the existing Work pages, until a
+Plan-based solution replaces it. This skill describes how to write and
+maintain those pages.
 
 ## Find the context
 
@@ -30,14 +32,13 @@ for visual examples and detailed recipes; keep Start here a short entrypoint.
 
 ## Author only what the task needs
 
-You may create a plan without an explicit page request when substantial
-design needs discussion. Routine changes can stay entirely in the issue.
-Default to one page per issue, `PX-NNN · <title>`, containing the plan itself.
-Add child pages only when multiple substantial documents need their own scope
-or discussion; give each child a distinct subject. Do not create an empty
-issue wrapper around a single plan. Reuse existing pages and preserve their
-links; changing this default does not require reorganizing older plans.
-A shared plan links all issues it serves, and each issue links directly to it.
+Write a Docmost page when the task calls for a wiki-like document (research,
+marketing, other material not tied to a code change), for Records curation
+under `issue-to-records`, or for link and status upkeep on an existing page.
+Never create a code-related plan, HLD or recap here: they go to the Plan app.
+When an issue's existing plan is a Docmost Work page, treat it as history:
+continue in a Plan-app plan that links it, and add a one-line pointer to the
+new plan on the old page. Reuse existing pages and preserve their links.
 
 ## Compose for the reader
 
@@ -77,9 +78,9 @@ fallbacks for Plan's custom viewers. Docmost has native columns, but Plan's
 component syntax, interactive forms, tabs and custom styling do not transfer.
 Use a labelled options table and comments for choices; code with brief adjacent
 notes for annotated examples; ER plus field tables for data models. Link an
-existing viewer when useful. Keep routine plans inside Docmost with native
-blocks and Mermaid; creating or hosting a prototype is separate work, only
-when explicitly requested.
+existing viewer when useful. Keep a requested Docmost page to native blocks
+and Mermaid; creating or hosting a prototype is separate work, only when
+explicitly requested.
 
 Keep variety proportional to the content: a short plan may need only prose
 and a checklist. There is no block quota, mandatory diagram or demo layout.
@@ -89,7 +90,7 @@ Use HTML only when the content requires it; escape literal `<`, `>` and `&`
 in HTML code text. Read back saved content; distinguish structural readback
 from browser verification of appearance when reporting the result.
 
-An example, not a mandatory section list:
+An example of a requested page, not a mandatory section list:
 
 ```markdown
 **Summary.** The outcome and the design question this plan addresses.
@@ -109,8 +110,8 @@ The approach and observable success criteria. Linear tracks execution.
 on behalf of <actual requester>
 ```
 
-Point the requester to the plan in the originating thread, identifying the
-choices to discuss. Creating a plan does not make its proposal accepted.
+Point the requester to the page in the originating thread, identifying the
+choices to discuss. Writing a page does not make its proposal accepted.
 Continue independent work; resolve routine choices yourself and ask about
 material choices that block implementation.
 
@@ -127,9 +128,9 @@ material choices that block implementation.
   the same task, using the available Linear API. Preserve unrelated links;
   do not replace the attachment collection with only the new link. An
   execution description may also link the plan, but do not copy its body.
-- When a PR exists, link it from the plan and use `Spec: <plan URL>` in the
-  PR body. Keep review findings, recaps and verification receipts in
-  Linear/the PR; do not create parallel Docs review or recap pages.
+- A PR's `Spec: <url>` points to the Plan-app plan, not to a Docmost page.
+  Keep review findings and verification receipts in Linear/the PR; recaps
+  live in the Plan app. Never create Docs review or recap pages.
 - Read back both the page and issue. Check destination, content and links
   in both directions. Repair a missing backlink on an existing page.
   If one write fails, retain the successful page and report the missing

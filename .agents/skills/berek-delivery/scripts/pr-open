@@ -34,7 +34,9 @@ import subprocess
 import sys
 import tempfile
 
-ISSUE_RE = re.compile(r"^(?:PX|PORTAL|BER)-\d+$")
+# Any Linear team key (PX, BER, MIM, BOLT, PORTAL, ...): the key is what links
+# the branch and the PR to the issue, whichever team owns it.
+ISSUE_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d+$")
 EXPLORATORY_BASES = {
     "dhammaorg/portal-v2": "vis",
     "dhammaorg/identity-server": "berek-hosting",
@@ -148,7 +150,7 @@ def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, d
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     if not ISSUE_RE.match(args.issue):
-        print(f"pr-open: --issue must look like PX-123, PORTAL-123 or BER-123, got {args.issue!r}", file=sys.stderr)
+        print(f"pr-open: --issue must be a Linear identifier like MIM-123 or BER-123, got {args.issue!r}", file=sys.stderr)
         return 2
     portal_repo = args.repo.startswith("dhammaorg/")
     if portal_repo and not all([args.stage, args.base, args.github_issue, args.requester]):
