@@ -1,5 +1,7 @@
 # mimukodik-overlay
 
+<!-- BER-664 credential and ownership smoke test. -->
+
 The home of the berek development practices: the pixi persona every sandbox
 runs with, and the skills every sandbox and every desktop harness load. One
 copy of our practices, referenced by the repositories. The third-party
