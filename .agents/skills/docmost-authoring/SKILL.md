@@ -1,21 +1,20 @@
 ---
 name: docmost-authoring
 description: >-
-  Create or update a Docmost wiki page only when the requester explicitly asks
-  for a Docmost page, and maintain existing Work pages. Never use it for task
-  plans, HLDs or recaps: those always live in the Plan app (Plan MCP), and a
-  request from the Plan app's side panel is always a Plan edit. Docmost is
-  being retired.
+  Create and update wiki-like Docmost pages: research, marketing and other
+  documents not tied to a code change, and maintain existing Work pages. Never
+  use it for code-related plans, HLDs or recaps: those live in the Plan app
+  (Plan MCP), and a request from the Plan app's side panel is a Plan request.
 ---
 
 # Docmost pages
 
-Plans, HLDs and recaps live in the Plan app, created and edited with the Plan
-MCP; this skill does not apply to them. Docmost stays for wiki-like pages
-(Records, existing Work pages) until it is retired. Write a Docmost page only
-when the requester explicitly asks for one, or under the exceptions below;
-the rest of this skill describes how to do that and how to maintain the
-existing Work pages.
+Code-related plans, HLDs and recaps live in the Plan app, created and edited
+with the Plan MCP; this skill does not apply to them. Docmost holds wiki-like
+documents: research, marketing and other material not tied to a code change,
+Records (through `issue-to-records`) and the existing Work pages, until a
+Plan-based solution replaces it. This skill describes how to write and
+maintain those pages.
 
 ## Find the context
 
@@ -31,11 +30,12 @@ Resolve a slug to the returned UUID before mutations or comment operations.
 Use [Authoring examples](https://docs.mimukodik.hu/s/work/p/t2CwI0cQMC)
 for visual examples and detailed recipes; keep Start here a short entrypoint.
 
-## Author only what was asked
+## Author only what the task needs
 
-Write a Docmost page only when the requester explicitly asks for one, for
-Records curation under `issue-to-records`, or for link and status upkeep on an
-existing page. Never create a plan, HLD or recap here: they go to the Plan app.
+Write a Docmost page when the task calls for a wiki-like document (research,
+marketing, other material not tied to a code change), for Records curation
+under `issue-to-records`, or for link and status upkeep on an existing page.
+Never create a code-related plan, HLD or recap here: they go to the Plan app.
 When an issue's existing plan is a Docmost Work page, treat it as history:
 continue in a Plan-app plan that links it, and add a one-line pointer to the
 new plan on the old page. Reuse existing pages and preserve their links.
