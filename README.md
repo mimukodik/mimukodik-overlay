@@ -20,8 +20,8 @@ Impeccable distribution is pinned here so desktops and sandboxes can use it.
   - `git-commit` — the commit shape (conventional type, 50/72, why-first
     body, ticket id). Canonical copy; muhely's copy points here.
   - `cobold-delivery` — the Cobold vs Hero workshop loop.
-  - `docmost-authoring` — issue-linked Work plans and design discussions;
-    reciprocal links, safe updates and a direct handoff to the requester.
+  - `docmost-authoring` — Docmost wiki pages on explicit request only; task
+    plans, HLDs and recaps live in the Plan app, and Docmost is being retired.
   - `issue-to-records` — delegation readiness, executable issue refinement
     and selective curation of high-signal, lasting knowledge; no automatic
     ADR or architecture edit.
@@ -49,12 +49,12 @@ Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
 and refuses a branch without the issue identifier).
 
-Linear is the entrypoint for execution, reviews, recaps and proof. Agents
-follow its document links through Docs MCP. Work holds plans and substantial
-design discussion, linked back to the issue; Records holds curated durable
-knowledge. Plans may be created when needed and are surfaced for discussion.
-The [Work guide](https://docs.mimukodik.hu/s/work/p/FXKiJaLEqD) describes the
-human-facing convention; skills contain the agent procedures.
+Linear is the entrypoint for execution, reviews and proof. Plans, HLDs and
+recaps live in the Plan app, linked both ways with the issue; agents create
+and edit them through the Plan MCP. Docmost is kept for wiki-like pages
+(Records curates durable knowledge) until it is retired; an older Work plan is
+history and work continues in a Plan-app plan that links it. Skills contain
+the agent procedures.
 
 ## On a desktop
 

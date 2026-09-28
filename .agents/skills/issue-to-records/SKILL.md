@@ -9,8 +9,8 @@ description: >-
 
 # Issues and durable records
 
-Start from the current Linear issue, relevant discussion and linked Docs
-pages, retrieving Docs through MCP. State your recommendation and evidence;
+Start from the current Linear issue, relevant discussion, its linked plans
+(Plan MCP) and linked Docs pages (Docs MCP). State your recommendation and evidence;
 distinguish accepted decisions, proposals and material open choices without
 forcing response labels. Respect explicit user corrections to older records.
 
@@ -18,7 +18,7 @@ forcing response labels. Respect explicit user corrections to older records.
 
 The issue holds the outcome, repositories, concrete work, constraints,
 dependencies, acceptance and proof. Substantial ideation, alternatives and
-plans go in Work (`docmost-authoring`); link the issue and each Work page
+plans go in a plan in the Plan app (Plan MCP); link the issue and the plan
 both ways and point the requester to the plan for discussion. Do not replace
 an executable description with only a link.
 
@@ -95,7 +95,7 @@ may need a few sentences, not a compulsory template or design document.
 Keep a technical execution brief with commands and source references as a
 versioned repository document when the work needs that detail. Linear keeps a
 short outcome, current step, closure summary and link to the brief. Put
-substantial alternatives/design in one linked Work plan rather than duplicating
+substantial alternatives/design in one linked plan rather than duplicating
 it in the execution brief. On a demonstrated delegation failure, record the
 specific cause in the issue; when process improvement is authorized, correct
 the relevant skill or test setup narrowly. Do not automatically create a new
@@ -108,7 +108,7 @@ long-term value. Ask: will a future maintainer need this after the issue
 closes, and does it change their understanding or decisions?
 
 - A typo fix, small UI change, local parameter choice or routine implementation
-  detail normally needs only the issue/PR or Work plan. No Records update.
+  detail normally needs only the issue/PR or its plan. No Records update.
 - A material change to the current system model can justify a focused edit
   to the existing relevant architecture page. Keep planned and deployed
   behavior distinct. No new page or diagram merely because a PR exists.
@@ -134,7 +134,7 @@ closes, and does it change their understanding or decisions?
    preserve block IDs, and reconcile changes instead of overwriting them.
 4. Read back the destination before shortening the source. Leave the issue
    executable, replace long historical/design narrative with direct links,
-   and link the record back to its source issue or Work plan. Retain material
+   and link the record back to its source issue or plan. Retain material
    rationale, evidence and limitations in the destination.
 5. Read back the issue and record, including reciprocal links, placement,
    status and preservation of unrelated metadata. After a partial failure,
