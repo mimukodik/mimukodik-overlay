@@ -1,13 +1,13 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "539455a848213a732cafd1056fd69d8de085bbcc",
+  "commit": "1095c3448dd543f26bcbd532c0cd469b2d220456",
   "path": ".agents/skills/mibolt-admin-frontend",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "75203be4e25c28c81f9a30ac8c48f53a159e8527e95c48489ec03cc5ff7c0ed7",
+    "SKILL.md": "58ee5c4844cb2078e64b77b2f7b6c47d9d10ab89840a719130535033d04dea5f",
     "agents/openai.yaml": "b38ce87904375219680dfc15c38693ccf2c5161f42e7acdb8c5a707605576b1a",
-    "references/admin-architecture.md": "ad35f6c9643f9a8f86991a7ca780735a93e9a9f4c4fe61cd1c0b5c9bdcb654fd",
+    "references/admin-architecture.md": "e885f0d317cee17a8f8a6553450fc1e96bb066be068c1f7bd2dac55f46ef0fea",
     "references/admin-mocks.md": "5bc43c1b89b40300903eb2470e161d0f9d380449722f8d2433700cb2e735802a",
     "references/product-form.md": "94d23ae5308f01f8c79f769816f4405d6314789bb917f12d21ee4b12fbd66159"
   }

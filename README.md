@@ -47,6 +47,10 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
   - `app-plan-design` — writes plans and code-review recaps in the Plan app.
     Pinned copy of mi-skill-app-plan-design **0.2.1**, MIT; `UPSTREAM.json`
     records provenance and per-file hashes.
+  - `project-mibolt` — the overlay-owned entry point for MiBolt work: selects
+    `mimukodik/mi-bolt`, the relevant area skills, tool prerequisites and
+    verification. It uses `berek-delivery` and `app-plan-design` for their
+    existing procedures, and prefers skills from the actual MiBolt checkout.
   - `mibolt-admin-frontend`, `mibolt-backend-code-standards`,
     `mibolt-commerce-backend`, `mibolt-cross-package-changes`,
     `mibolt-frontend-code-standards`, `mibolt-project-map`,
@@ -60,6 +64,18 @@ directory, regenerate its `UPSTREAM.json` and run
 `tests/test_app_plan_design_distribution.py` and
 `tests/test_mibolt_skills_distribution.py`; the commit pinned in the test
 changes with the update. Do not hand-edit vendored files.
+
+Project coordination lives in the small `project-*` skills, discovered through
+the same skill catalog as the other overlay skills. Keep repository-specific
+code rules in their source repositories. `project-mibolt` is maintained here;
+the nine `mibolt-*` directories are unchanged source snapshots. Adding this
+entry point does not register MCP servers or load checkout configuration into
+the harness: the guide explicitly selects files and verifies available tools.
+
+The whole overlay is distributed to every sandbox receiving its public cache
+source. A project skill's name is routing, not team isolation; keep only
+installation-wide material here. Private repositories still use the session's
+authorized checkout path and do not become additional shared cache sources.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
