@@ -1,0 +1,27 @@
+{
+  "version": "0.2.1",
+  "source": "https://github.com/mimukodik/mi-skill-app-plan-design",
+  "tag": "v0.2.1",
+  "commit": "ed16a9e5b3d025cb0ecc85e61aee60c558350d71",
+  "path": "skills/app-plan-design",
+  "distribution": "Skill directory of the tagged mi-skill-app-plan-design release plus its repository-root MIT LICENSE. Files copied unchanged.",
+  "license": "MIT",
+  "sha256": {
+    "SKILL.md": "de0524a4a0564f3a954997e6ab4e45cb3ed3ed9739b7b5eafa1bc3e4d752d973",
+    "agents/openai.yaml": "ec60f1bcbb2028d1b958a88f0966b69a3c392a24224516d189258a85381fca05",
+    "references/blocks-more.md": "8ac17c65a6717ec99e20c8cf057b1dfeca4fb684b88d7419c474bfb5f009cc72",
+    "references/blocks.md": "c4c429f092581e59b55c80865b5313a427ae2d48c57ad31849e0eaaebcbd53f1",
+    "references/design.md": "28d721d6fd4bd9ac6b7983ebffecbe1302e1e94d462c5dc1ff54f6ffa313e2fb",
+    "references/example-recipes.md": "c35f8cbddf746574bce1424c8799eb826fc8f1ab1ea0fb0ec1e58bc63ad458b8",
+    "references/frame.hu.md": "199b7c894c80d840c8a87d98aba3fde52f3b1e4fc04b3793fd1bfc0160d792a7",
+    "references/round-trip.md": "8b1bea320761687fe05f4bc15bd38bb88d9b3e231fca2855c0e5f918db7c04e7",
+    "references/skeleton-plan.hu.md": "c6a7382cdd4990eda7619e9cfe4fab52e770f6c546d999ff05533055135cd9d8",
+    "references/skeleton-plan.md": "dd94caba6607f520d80e61c964052d0bf61d3bc83e0d3ed50ac4e02239b1e289",
+    "references/skeleton-recap.hu.md": "71dd546a28eef05d9b6f9176f58fcf6edfa0dcc8db1db02c65a0966216db435a",
+    "references/skeleton-recap.md": "c045b9cbf2875e35d7b461e310ce4bff5fb1f6f5478ce4169e5b3459760e5259",
+    "references/skeleton-register.hu.md": "15bb60a4cb67f13fd2a1ec751600b3239b3c9220a21b627be551506ebcc5779b",
+    "references/skeleton-register.md": "9d9359e795dc1b51419091c367bde205877799f0a7dc2d56142c0378e2c7eb59",
+    "references/skeleton-runbook.hu.md": "edeb3872c6fb7d66f495ee65b7cadf23c04b69c425636d07b8239f06de50d557",
+    "references/skeleton-runbook.md": "74cccce2e6d3104758ba84d6a2b9719ca32169cd4087c5fa187595101bbfb35f"
+  }
+}
