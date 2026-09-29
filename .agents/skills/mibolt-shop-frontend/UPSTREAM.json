@@ -1,0 +1,15 @@
+{
+  "source": "https://github.com/mimukodik/mi-bolt",
+  "commit": "539455a848213a732cafd1056fd69d8de085bbcc",
+  "path": ".agents/skills/mibolt-shop-frontend",
+  "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
+  "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
+  "sha256": {
+    "SKILL.md": "109c8736c7716094518e06a8ff1a322954dbeb36ff58b3c67d049dd3258bf28c",
+    "agents/openai.yaml": "6800776543639836688d702abe129138c2ccad26eefd29869c4d53324c35e5f2",
+    "references/change-chains.md": "6292cb42ad5f217ab4020822b55629306c2dc5bfee01bfd77927826e9eb4cda7",
+    "references/demo-payment.md": "2cc88b5690d51178ae8a959bbd212c1576cb7f1fc81d5255679f63fdaff01c8e",
+    "references/shop-mocks.md": "286aa59957c9a3d5e0d430b4d0830d9d95874aca22a0809026564ffc024ada06",
+    "references/storefront-architecture.md": "a60256996101370463a30fc68caae73edca556571dab04346066898a73cce608"
+  }
+}
