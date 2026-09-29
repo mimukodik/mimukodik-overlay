@@ -183,9 +183,10 @@ A and B helpers sequentially under the one-active-child cap; the report names
 this scheduling adaptation. See the delegation skill's Impeccable integration
 reference for setup and ownership details.
 
-The supported Berek setup is one Sol/medium parent with Astra/high child
-defaults and one concurrent child. Role files intentionally omit model and
-effort: native spawn overrides can select another pairing. The role inherits
+The supported Berek setup is one 6.1 Sol/medium parent (`gpt-6.1-sol`) with
+6.1 Sol/medium child defaults and one concurrent child. The design_partner
+role pins Astra/high in its role file. Codex applies role files after spawn
+arguments, so a pinned role cannot be overridden at spawn time. The role inherits
 the parent's permissions; its no-edit and no-recursion instructions are task
 boundaries, not a separate security identity. Do not claim child isolation or
 independent durable Porta execution from native delegation.
@@ -197,8 +198,8 @@ On a desktop, use the same role file in an explicit Codex configuration;
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 1
-default_subagent_model = "gpt-6-astra"
-default_subagent_reasoning_effort = "high"
+default_subagent_model = "gpt-6.1-sol"
+default_subagent_reasoning_effort = "medium"
 
 [agents.design_partner]
 config_file = "/absolute/path/to/mimukodik-overlay/.agents/skills/design-delegation/agents/design_partner.toml"
@@ -240,8 +241,7 @@ This is an explicit, metered test; it is not run by the unit suite. Use only a
 disposable fixture and a brief that prohibits publishing/external messages.
 The receipt verifies a completed parent, a completed native design child, and
 actual child model/effort from local turn metadata. It does not by itself prove
-design quality, image retrieval, browser checks or live Pixi delivery. Use
-`--child-model gpt-5.6-sol` to verify a brief with an explicit Sol override.
+design quality, image retrieval, browser checks or live Pixi delivery.
 
 The probe validates the configured role against the bundled file and records
 its SHA-256 before starting a metered run. Custom role contents require a
