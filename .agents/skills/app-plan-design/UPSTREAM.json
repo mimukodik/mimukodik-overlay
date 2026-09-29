@@ -7,6 +7,7 @@
   "distribution": "Skill directory of the tagged mi-skill-app-plan-design release plus its repository-root MIT LICENSE. Files copied unchanged.",
   "license": "MIT",
   "sha256": {
+    "LICENSE": "e3f189f28f9c69857efce1280d9057dea46e3894e1624778350d254a64ce3f49",
     "SKILL.md": "de0524a4a0564f3a954997e6ab4e45cb3ed3ed9739b7b5eafa1bc3e4d752d973",
     "agents/openai.yaml": "ec60f1bcbb2028d1b958a88f0966b69a3c392a24224516d189258a85381fca05",
     "references/blocks-more.md": "8ac17c65a6717ec99e20c8cf057b1dfeca4fb684b88d7419c474bfb5f009cc72",

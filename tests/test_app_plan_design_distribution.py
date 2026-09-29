@@ -1,7 +1,6 @@
 import hashlib
 import json
 from pathlib import Path
-import re
 
 
 SKILL = Path(__file__).resolve().parents[1] / ".agents/skills/app-plan-design"
@@ -20,7 +19,7 @@ def test_no_file_added_or_removed_by_hand():
         file.relative_to(SKILL).as_posix()
         for file in SKILL.rglob("*")
         if file.is_file() or file.is_symlink()
-    } - {"UPSTREAM.json", "LICENSE"}
+    } - {"UPSTREAM.json"}
     assert on_disk == set(MANIFEST["sha256"])
 
 
@@ -28,5 +27,5 @@ def test_manifest_pins_the_release_and_license_is_present():
     assert MANIFEST["tag"] == "v0.2.1"
     assert MANIFEST["version"] == "0.2.1"
     assert MANIFEST["source"] == "https://github.com/mimukodik/mi-skill-app-plan-design"
-    assert re.fullmatch(r"[0-9a-f]{40}", MANIFEST["commit"])
+    assert MANIFEST["commit"] == "ed16a9e5b3d025cb0ecc85e61aee60c558350d71"
     assert (SKILL / "LICENSE").is_file()

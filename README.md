@@ -56,8 +56,10 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
 
 To update `app-plan-design` or a `mibolt-*` skill, export the source unchanged
 at a new tag or commit into an isolated directory, replace the whole skill
-directory, regenerate its `UPSTREAM.json` and run the tests. Do not hand-edit
-vendored files.
+directory, regenerate its `UPSTREAM.json` and run
+`tests/test_app_plan_design_distribution.py` and
+`tests/test_mibolt_skills_distribution.py`; the commit pinned in the test
+changes with the update. Do not hand-edit vendored files.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body

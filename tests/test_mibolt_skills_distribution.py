@@ -1,12 +1,12 @@
 import hashlib
 import json
 from pathlib import Path
-import re
 
 import pytest
 
 
 SKILLS = Path(__file__).resolve().parents[1] / ".agents/skills"
+MIBOLT_COMMIT = "539455a848213a732cafd1056fd69d8de085bbcc"
 DIRECTORIES = sorted(p.name for p in SKILLS.glob("mibolt-*") if p.is_dir())
 EXPECTED = [
     "mibolt-admin-frontend",
@@ -41,5 +41,5 @@ def test_pinned_distribution_is_complete_and_unchanged(name):
     } - {"UPSTREAM.json"}
     assert on_disk == set(manifest["sha256"])
     assert manifest["source"] == "https://github.com/mimukodik/mi-bolt"
-    assert re.fullmatch(r"[0-9a-f]{40}", manifest["commit"])
+    assert manifest["commit"] == MIBOLT_COMMIT
     assert manifest["path"] == f".agents/skills/{name}"
