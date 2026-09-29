@@ -1,0 +1,90 @@
+# Writing, changing and reading back, and the MDX folder
+
+`SKILL.md` ("Writing through the Plan MCP", "Reading back") sets the rules for every write; this file gives the calls, the MDX folder that replaces them without the Plan MCP, and its hand-over. Where a tool's own schema gives a field differently from this file, the schema wins.
+
+Contents: Writing a plan · Changing a document · Writing a recap · Reading back · The MDX folder · Handing the folder over
+
+## Writing a plan
+
+- **`get-plan-blocks`** takes `format`: `reference`, the default, returns the block table, the authoring rules and an MDX example of most blocks; `schema` adds each block's JSON schema. Read `reference` before every write, and `schema` when a block's nested fields are in doubt.
+- **`list-visual-plans`** takes `view` (`personal`, `team`, `shared` or `all`), `contextId` for a team's view, `status`, `limit`, and `deleted` (`active`, `deleted` or `all`).
+- **`create-visual-plan`** takes:
+  - `context`: `{ "type": "user" }`, or `{ "type": "team", "id": "<team id>" }` when the user names a team. The person creating it stays the author either way, and a missing or unauthorised context fails the call.
+  - `title` and `brief`, as the frame sets them (`SKILL.md`), and `status` (`draft`, `review` by default, `approved`, `in_progress`, `complete`, `archived`) when the request sets one.
+  - `content`: `version` and `blocks`, at most 2000 blocks, each `{ "id", "type", "data" }` with an `id` unique in the plan and at most 120 characters long. A `rich-text` block's `data` is `{ "markdown": "…" }`:
+
+```json
+{
+  "version": 2,
+  "blocks": [
+    { "id": "s1-heading", "type": "rich-text", "data": { "markdown": "---\n\n## 🔍 1. What does the retry send?" } },
+    { "id": "s1-choice", "type": "callout", "data": { "tone": "decision", "body": "🧭 **Keep the order id as the key**: it stays the same on every retry." } }
+  ]
+}
+```
+
+- **A line break inside `markdown` is `\n` in the JSON string**, which arrives as a real line break. Written as `\\n`, it arrives as a backslash and an `n`, and a one-line value written with `\\n` is rejected, because it would render as one long heading (`get-plan-blocks`, "Payload integrity").
+- **Keep the `planId` the call returns**: every later change and read names it.
+
+## Changing a document
+
+- **Read the document with `get-visual-plan` (`id`) before a patch**: its blocks carry the stable ids a patch names.
+- **`update-visual-plan` takes `planId` and `contentPatches`**, at most 80 per call, each one targeted edit. It changes a plan and a recap alike. The ops this design uses:
+
+| Op | Does | Takes |
+| --- | --- | --- |
+| `set-metadata` | Changes the title or the brief | `title`, `brief` |
+| `append-block` | Adds a block after `afterBlockId`, or at the end without it | `block`, `afterBlockId` |
+| `update-rich-text` | Replaces a `rich-text` block's markdown | `blockId`, `markdown` |
+| `update-block` | Changes a block's data | `blockId`, `patch.data` |
+| `remove-block` | Removes a block | `blockId` |
+| `patch-diagram-html` | Edits a diagram's HTML by find and replace | as the tool's schema gives |
+| `patch-wireframe-html` | Edits a wireframe's HTML by find and replace | as the tool's schema gives |
+
+- **Neither `update-block` nor `update-rich-text` is given a `title`**, though both accept one, because no block carries a title (`SKILL.md`, "The frame").
+- **`status`, `title` and `brief` can also be set on the call itself**, and `note` labels the change in the version history. `patchKey` makes a retry idempotent: send the same key again when a call's answer did not arrive.
+- **A full replacement is `update-visual-plan` with a whole `content`**, only for a rebuild the user asked for. Read `get-visual-plan` immediately before and pass its `plan.updatedAt` exactly as `expectedUpdatedAt`; carry forward every block that stays, because `content` replaces the whole document rather than merging into it; and set `allowDestructive: true` only when the rebuild removes block ids.
+- **With view-only access a change fails**, since only comment calls succeed then. Report that to the user rather than creating a second document.
+
+## Writing a recap
+
+- **`create-visual-recap` takes the recap as MDX**: `mdx` holding `plan.mdx` in the form "The MDX folder" gives, and `context` as for a plan. Its `title` and `brief` come from the `plan.mdx` frontmatter, or from the call's `title` and `brief`, which win over it. `kind` and `localOnly` belong to a folder only: the tool makes the document a recap itself.
+- **The call's `source…` fields name the change the recap covers**, as the tool's schema lists them, and the recap's content is read from that change (`SKILL.md`, "Content and look are separate questions").
+- **A recap the user asks to have rebuilt is `create-visual-recap` again with its `planId`**, which replaces it in place, instead of the full replacement `SKILL.md` gives for a plan; every other change is an `update-visual-plan` patch.
+- **`visibility` (`private`, `team`, `org` or `public`) is set only to the audience the user names**: left out, the recap is visible to the signed-in members of the organisation it is published from (`org`) and never public, and one created for a team keeps that team's audience, so the message that gives the user its link says which audience it has. When the call is refused because the Plan connection belongs to no organisation (its message says an org-visible recap requires an active organization; read in Plan's source), ask the user, as `SKILL.md` ("Writing through the Plan MCP") says, whether to publish it `private`, and never switch to `private` unasked.
+- **A block the schema rejects does not stop a recap**: the recap is published with that block replaced by a `warning` callout whose body holds `__unknown_block__:` and the block's type (read in Plan's source), which "Reading back" checks for.
+- **A `wireframe` in a recap shows real product content**: a recap with an empty one is rejected whole (read in Plan's source).
+
+## Reading back
+
+- **`get-visual-plan` takes `id`** and returns the stored document: `plan.updatedAt`, the content with its block ids, and, with `include.mdx: true` or `include.html: true`, its MDX or its exported HTML.
+- **Compare it with what was sent**: the number, order and types of the blocks; each `rich-text` block's headings; each callout's `tone`; each table's `columns`; each code block's `language`; that no block has a `title`; for a recap, that no body holds `__unknown_block__:`; for a patch, that the blocks it did not name are unchanged.
+- **Fix what differs with a patch on the same `planId`**, never with a second create.
+
+## The MDX folder
+
+When the Plan MCP is missing, the document goes to a folder (`SKILL.md` says when and where). `create-visual-recap` takes the same `plan.mdx`.
+
+- **The folder holds `plan.mdx`.** It may also hold `canvas.mdx`, `prototype.mdx`, `.plan-state.json` and `assets/`, which a document without a canvas or prototype does not need. Each document gets a folder of its own, its name a short hyphenated form of the title.
+- **`plan.mdx` opens with frontmatter**, and a recap's folder adds the last two lines, which Plan's folder format sets for a recap (read in Plan's source):
+
+```mdx
+---
+title: "<topic glyph> <subject>"
+brief: "<one sentence on what the document is for>"
+kind: "recap"
+localOnly: true
+---
+```
+
+- **A folder has no `status` field**: `plan.mdx`'s frontmatter holds none (read in Plan's source), so a status the request asks for goes on the opening callout's 📌 line as a state label, a status Plan has itself included (`SKILL.md`, "The frame").
+- **The body is the blocks in order, with no `#` title**: prose is plain markdown, each run of it between two components one `rich-text` block (read in Plan's source), and every other block is its MDX component (`<Callout>`, `<Table>`, `<Diff>` and the rest) in the form its catalogue entry gives (`blocks.md`, `blocks-more.md`). So a document drafted as `plan.mdx`, as the skeletons are, goes into a plan's `content.blocks` in the same order, each component as its block's JSON form and each run of prose as one `rich-text` block.
+- **Every component tag is self-closing (`<Table … />`) or closed around its children (`<Callout …>` … `</Callout>`)**: a bare opening tag fails the import.
+- **No `<…>` placeholder is left outside inline code, a code block or a quoted value**: MDX reads it as a component tag, and the import fails (read in Plan's source). A placeholder the reader fills in, such as `<file>` in a command, stays inside the code.
+- **The code in `<Code>`, `<AnnotatedCode>` and `<Diff>` is a JSON string attribute**, such as `code={"line one\n  line two"}`, because those blocks keep whitespace exactly; a static template literal works too while it holds no `${…}`.
+- **Every block `id` is unique in the file.**
+- **Without the MCP, the catalogue in `blocks.md` and `blocks-more.md` stands in for `get-plan-blocks`**, and nothing tests the folder before it is handed over, so each form in it is as sure as its mark in the catalogue and no surer.
+
+## Handing the folder over
+
+The hand-over is the two absolute paths `SKILL.md` names, the folder's and its `plan.mdx`'s, and no command with them: nothing checks or opens the folder, because no Plan app is installed where this skill is used.

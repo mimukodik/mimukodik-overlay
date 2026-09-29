@@ -1,0 +1,103 @@
+# Other Plan blocks
+
+Every block and surface Plan has beyond the ones in `blocks.md`: when each is right, when it is not, how to write it, and where it sits in the design. The marks stored, catalogue, lint and unverified, and the notation under **Fields**, mean what `blocks.md` ("Verification marks") says.
+
+Contents: Custom HTML · Image · Implementation map · Legacy wireframe · Visual questions · Prototype · Other markdown in rich text · Comments
+
+## Custom HTML
+
+- **Use it for** an HTML fragment shown as it renders when that rendering is itself the content, such as an email template the request is about. Not for a screen, which is a `wireframe` or the canvas, not for a structure, which is a `diagram`, and not for a badge, a folding section or columns, which the design replaces (`design.md`, "No raw HTML").
+- **Fields:** `html` (required, 100000), `css` (50000), `caption` (400, plain text), and no other field. The fragment holds no `<html>`, `<head>`, `<body>`, `<script>`, `<style>`, `<iframe>` or `<form>` tag and no `on…=` handler attribute (unverified; read in Plan's source); styles go in `css`. Plan draws it in a sandboxed frame.
+- **JSON form** (unverified):
+
+```json
+{ "id": "s2-email", "type": "custom-html", "data": { "html": "<article class=\"mail\"><h2>Your order is placed</h2><p>We charged your card once.</p></article>", "css": ".mail { padding: 24px; }" } }
+```
+
+- **MDX form** (lint), self-closing, with `html` and `css` as JSON string attributes:
+
+```mdx
+<HtmlBlock id="s2-email" html={"<article class=\"mail\"><h2>Your order is placed</h2><p>We charged your card once.</p></article>"} css={".mail { padding: 24px; }"} />
+```
+
+- **In the design**, the `###` heading above names what the fragment is, and a `code` block after it gives the source when the reader copies it.
+
+## Image
+
+- **Use it for** a picture that is itself the content: a screenshot of what the reader will see, a chart that is the result. Not for decoration, and not for a diagram, which is a `diagram` or `mermaid` block written as text.
+- **`get-plan-blocks` lists no `image` block**; the `create-visual-plan` type list has one ("asset/URL image"), and its fields are read in Plan's source (unverified).
+- **Fields:** `alt` (required, 1–400), `url` (2000), `assetId` (1–200), `caption` (400, plain text), `fit` (`contain`, `cover`); `url` or `assetId` is required.
+- **Through `create-visual-plan` and `update-visual-plan`, `url` is an address the reader's browser can open**, because neither tool takes a file. `create-visual-recap` also takes image files, base64-encoded and keyed by file name, under `mdx["assets/"]`, and the image's `url` is then `assets/<file>` (unverified; read in Plan's source). In a folder, the file goes in `assets/` and `url` is `assets/<file>` (unverified). `assetId` names a file already stored in Plan and is not written, because each of these routes names the image through `url`.
+- **JSON form** (unverified):
+
+```json
+{ "id": "s1-shot", "type": "image", "data": { "url": "<image URL>", "alt": "The checkout page after a retry, with one charge listed" } }
+```
+
+- **MDX form** (lint):
+
+```mdx
+<Image id="s1-shot" url="assets/checkout-after-retry.png" alt="The checkout page after a retry, with one charge listed" />
+```
+
+- **In the design**, a glyph-led line above it says what to look at, and `alt` says what the image shows.
+
+## Implementation map
+
+- **Write none**: a new file list is a `file-tree` (`blocks.md`, "File tree"). `get-plan-blocks` lists no `implementation-map`; `create-visual-plan` can make one when it splits `planText` or `markdown` into sections, which `SKILL.md` ("Writing through the Plan MCP") rules out, and Plan draws it as a `file-tree` of its files (unverified; read in Plan's source).
+- **Fields**, for reading one an older plan holds (unverified; read in Plan's source): `files` (required, 1–80 items), each `path` (required, 1–500), `note` (required, 1–2000), `title` (180), `language` (40), `snippet` (50000).
+
+## Legacy wireframe
+
+- **Write none**: `legacy-wireframe` is the region-based wireframe older plans hold, and the `create-visual-plan` type list says not to author it new. A screen is a `wireframe` with `html` (`blocks.md`, "Wireframe").
+- **Fields**, for reading one an older plan holds (unverified; read in Plan's source): `regions` (80 items), each a positioned box with `id`, `kind`, `label`, `x`, `y`, `width` and `height`; `viewport` (`desktop`, `tablet`, `phone`), `template`, `caption` (400).
+
+## Visual questions
+
+- **Write none**: `visual-questions` (tag `<VisualQuestions>`) is deprecated, and `get-plan-blocks` says to prefer `question-form`, which takes the same questions and options. Every open question goes in the one `question-form` (`blocks.md`, "Question form").
+
+## Prototype
+
+- **Use it for** a sequence of screens the reader must click through, when the request asks for a prototype or a flow the reader has to feel: Plan shows it above the document beside the canvas, whose artboards stay (unverified). Not for screens the reader only looks at, which are the canvas (`blocks.md`, "Canvas").
+- **It is not a block**: it is `content.prototype`, or a folder's `prototype.mdx`, and `get-plan-blocks` gives no schema for it, so the fields below are read in Plan's source (unverified).
+- **Fields:** `screens` (required, 1–16 items), each `id` (required, 1–120), `html` (required, 40000), `css` (20000), `title` (180), `summary` (500), `surface` (as for a wireframe), `renderMode`, `state` (24 items of `label` and `value`); `transitions` (80 items), each `from` and `to` (required: screen ids), `label` (120), `trigger` (240); `initialScreenId` (a screen id); `title` (180), `brief` (800), `surface`.
+- **A control that moves to another screen carries `data-goto="<screen id>"`** in its HTML (`get-plan-blocks`, "Wireframes"), and a screen that is also on the canvas keeps the same HTML and CSS in both (`get-plan-blocks`, "Payload integrity"). The HTML follows `blocks.md` ("Wireframe").
+- **The value of `content.prototype`** (unverified):
+
+```json
+{
+  "initialScreenId": "cart",
+  "screens": [
+    { "id": "cart", "title": "🛒 Cart", "surface": "browser", "html": "<main class=\"page\"><h1>Your cart</h1><button data-goto=\"paid\">Pay</button></main>", "css": ".page { padding: 32px; }" },
+    { "id": "paid", "title": "🧾 Order placed", "surface": "browser", "html": "<main class=\"page\"><h1>Order placed</h1><p>We charged your card once.</p></main>", "css": ".page { padding: 32px; }" }
+  ],
+  "transitions": [{ "from": "cart", "to": "paid", "label": "Pays", "trigger": "Clicks Pay" }]
+}
+```
+
+- **`prototype.mdx`** (lint):
+
+```mdx
+<Prototype initialScreenId="cart">
+  <PrototypeScreen id="cart" title="🛒 Cart" surface="browser" html={"<main class=\"page\"><h1>Your cart</h1><button data-goto=\"paid\">Pay</button></main>"} css={".page { padding: 32px; }"} />
+
+  <PrototypeScreen id="paid" title="🧾 Order placed" surface="browser" html={"<main class=\"page\"><h1>Order placed</h1><p>We charged your card once.</p></main>"} css={".page { padding: 32px; }"} />
+
+  <PrototypeTransition from="cart" to="paid" label="Pays" trigger="Clicks Pay" />
+</Prototype>
+```
+
+- **In the design**, each screen's `title` opens with its glyph and names the state, as a canvas artboard's `label` does.
+
+## Other markdown in rich text
+
+Plan renders these inside a `rich-text` block, and the design uses them rarely or never (`design.md`, "No raw HTML", gives what HTML becomes).
+
+- **Quote**: `> ` before each line (unverified), for someone's exact words that the document needs verbatim and that run longer than a line, such as a decision in the user's words: `> 💬 **<name>:** "<words>"`. Never a warning, a note or an aside, which are callouts (`design.md`, "Callouts"), and never a short quote, which stays inside the sentence in quotation marks.
+- **Task list**: `- [ ] ` renders tick boxes the reader cannot tick (unverified), so items the reader ticks off are a `checklist` block (`blocks.md`, "Checklist").
+- **Pipe table**: renders, but a table is a `table` block (`blocks.md`, "Table"), because a pipe table stays text inside a rich-text block, where reading back finds no `columns` to compare (`round-trip.md`, "Reading back").
+- **Footnotes**: `[^1]` in the text and `[^1]: <text>` at the end of the block (unverified), only for a precise citation tied to one word of prose, in a document whose request asks for sources, where a source column does not fit.
+
+## Comments
+
+- **Comments are for people reviewing a document in Plan**; a write never adds one, so `create-visual-plan`'s `comments` stays unset, because what the document says belongs in its blocks, where every reader sees it.
