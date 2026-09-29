@@ -5,9 +5,10 @@ runs with, and the skills every sandbox and every desktop harness load. One
 copy of our practices, referenced by the repositories. The third-party
 Impeccable distribution is pinned here so desktops and sandboxes can use it.
 
-- `services/sandbox/SYSTEM_PROMPT.md` — appended to every sandbox's base
-  prompt via `CENTAUR_OVERLAY_DIR`. Sections: identity, workspace, the cobold
-  workshop loop, the PR workflow, the porta rollout rule.
+- `services/sandbox/SYSTEM_PROMPT.md` — the company router selected by berek
+  through `CENTAUR_SYSTEM_PROMPT_PATHS`, before optional persona and runtime
+  restrictions. It carries stable identity, workspace, artifact-authority and
+  delivery invariants; repository procedures stay in skills.
 - `.agents/skills/` — copied into every sandbox workspace by the tool-shim
   installer (`.claude/skills` in the workspace is a symlink to it):
   - `berek-delivery` — the drill for a change to any mimukodik repository:
@@ -19,7 +20,6 @@ Impeccable distribution is pinned here so desktops and sandboxes can use it.
     human review and authenticated Pixi PR authorship.
   - `git-commit` — the commit shape (conventional type, 50/72, why-first
     body, ticket id). Canonical copy; muhely's copy points here.
-  - `cobold-delivery` — the Cobold vs Hero workshop loop.
   - `docmost-authoring` — wiki-like Docmost pages (research, marketing, Records);
     code-related plans, HLDs and recaps live in the Plan app.
   - `issue-to-records` — delegation readiness, executable issue refinement
@@ -45,8 +45,9 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
   - `bounded-research` — decision-focused investigation with bounded sources,
     delegation, primary-source verification and stopping conditions.
   - `app-plan-design` — writes plans and code-review recaps in the Plan app.
-    Pinned copy of mi-skill-app-plan-design **0.2.1**, MIT; `UPSTREAM.json`
-    records provenance and per-file hashes.
+    Based on mi-skill-app-plan-design **0.2.1**, MIT, with the overlay's Plan
+    availability and artifact-authority policy applied at the owning skill;
+    `UPSTREAM.json` records provenance, the adaptation and per-file hashes.
   - `project-mibolt` — the overlay-owned entry point for MiBolt work: selects
     `mimukodik/mi-bolt`, the relevant area skills, tool prerequisites and
     verification. It uses `berek-delivery` and `app-plan-design` for their
@@ -58,12 +59,15 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     MiBolt project skills, pinned copy from `mimukodik/mi-bolt`
     `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
 
-To update `app-plan-design` or a `mibolt-*` skill, export the source unchanged
-at a new tag or commit into an isolated directory, replace the whole skill
-directory, regenerate its `UPSTREAM.json` and run
-`tests/test_app_plan_design_distribution.py` and
-`tests/test_mibolt_skills_distribution.py`; the commit pinned in the test
-changes with the update. Do not hand-edit vendored files.
+To update a `mibolt-*` skill, export the source unchanged at a new tag or commit
+into an isolated directory, replace the whole skill directory, regenerate its
+`UPSTREAM.json` and run `tests/test_mibolt_skills_distribution.py`; the commit
+pinned in the test changes with the update. Do not hand-edit vendored files.
+
+To update `app-plan-design`, refresh from its upstream release, then reapply
+the overlay-owned Plan-only execution and explicit-target rules documented in
+its `UPSTREAM.json`. Regenerate the hashes and run
+`tests/test_app_plan_design_distribution.py`.
 
 Project coordination lives in the small `project-*` skills, discovered through
 the same skill catalog as the other overlay skills. Keep repository-specific
@@ -83,7 +87,8 @@ and refuses a branch without the issue identifier).
 
 Linear is the entrypoint for execution, reviews and proof. Code-related
 plans, HLDs and recaps live in the Plan app, linked both ways with the issue;
-agents create and edit them through the Plan MCP. Docmost holds wiki-like
+agents create them, or edit an explicitly targeted artifact, through the Plan
+MCP. Docmost holds wiki-like
 documents (research, marketing, Records) until a Plan-based solution replaces
 it; an older Work plan is history and work continues in a Plan-app plan that
 links it. Skills contain the agent procedures.
@@ -160,8 +165,8 @@ The shared [efficient execution policy](.agents/skills/berek-delivery/references
 is dual-mode: the same roles in Codex (Sol / medium coordination,
 implementation and review, Luna lookups, Astra escalation) and in Claude
 Code (Sonnet, Haiku lookups, Opus review, Fable escalation), with the
-harness primitives named per column. All three delivery skills and the
-sandbox persona route to that one policy. This is agent guidance, not a
+harness primitives named per column. The delivery skills and sandbox persona
+route to that one policy. This is agent guidance, not a
 change to harness or deployed model settings: berek sets the sandbox
 default (Codex, medium) and the Claude subagent floor
 (`CLAUDE_CODE_SUBAGENT_MODEL`); on a desktop the person launching sets the

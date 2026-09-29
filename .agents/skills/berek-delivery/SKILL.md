@@ -4,9 +4,7 @@ description: >-
   Deliver a change to any mimukodik repository from a berek sandbox or local
   checkout: verify the task and setup, read the repository's guide, make one
   conventional commit, open one PR per repository with pr-open, report in the
-  thread. Use whenever a task asks to change porta, muhely, agent-native,
-  berek, compass, sites, legroom or mimukodik-overlay. Cobold workshop
-  requests keep the cobold-delivery skill.
+  thread. Use whenever a task asks to change any mimukodik repository.
 ---
 
 # Berek delivery
@@ -37,10 +35,14 @@ in force. Other delivery skills use the same policy.
   context is missing. Keep the issue about execution; put substantial design
   or planning in a plan in the Plan app, never in Docmost. An existing Docmost
   Work plan is history: continue in a Plan-app plan that links it.
-- You may create a plan in the Plan app when needed (`create-visual-plan`;
-  edit an existing one with `update-visual-plan`). Link the plan and its issue
-  both ways, then point the requester to the plan and any choices needing
-  discussion. Reuse an existing plan; straightforward changes need no plan.
+- Before declaring Plan unavailable, discover deferred Plan tools through the
+  harness's tool search and check the relevant connection. Create a new plan
+  when the requester asks for one. Update an existing plan only when the
+  requester explicitly targets it for update; a selected Plan side-panel
+  document can supply that target for an update request, while a request for a
+  new plan still creates a new artifact. Link an authorized plan write and its
+  issue both ways, then point the requester to the plan and any choices needing
+  discussion. Straightforward changes need no plan.
 - State the recommendation and evidence; keep proposed choices distinct from
   accepted decisions. Complete authorized work without repeated confirmation.
   Ask only when a material unresolved choice blocks the dependent work.
@@ -277,11 +279,10 @@ requester credential routing and its deployed acceptance.
   receipts, but do not leave prelaunch instructions as the current task summary.
   Read back the resulting state and links; closure must leave a usable next
   starting point.
-- When authorized to close a task, or handling its human-confirmed closure,
-  also close its plan in the Plan app: mark a delivered plan complete and
-  verify the existing issue/PR links. Keep a shared plan
-  needed by another open task active. Merge alone does not close a task or
-  authorize archiving it.
+- Update a plan's completion status only when the task explicitly authorizes
+  that status change. Verify existing issue and PR links for any authorized
+  plan update. Never infer acceptance or task closure from completed code or a
+  merged PR.
 - On a local Codex/Claude session, once your PR has merged, copy out any
   receipts or saved state you still need, then remove the worktree you
   created for it and delete its local branch: `git worktree remove <path>`,
@@ -299,9 +300,8 @@ requester credential routing and its deployed acceptance.
 ## Repository facts that save a round
 
 - porta is the platform repository; its default branch is `deploy` and a
-  merge there is a release (see the `[Porta rollout]` rule in the persona).
-  Changes that cannot roll out as one set declare a `Rollout` heading in
-  the PR body and wait for a human merge.
+  merge there is a release. Read its current repository guide for rollout
+  constraints; do not carry a dated deployment topology in this skill.
 - Check current repository guidance and available test prerequisites. The
   dated observations in `references/checks.md` are a fallback, not evidence
   that today's checkout is failing or that this sandbox lacks a capability.

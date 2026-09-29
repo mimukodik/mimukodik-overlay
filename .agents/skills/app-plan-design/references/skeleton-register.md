@@ -2,7 +2,7 @@
 
 Contents: Title · Skeleton · What is particular to a register
 
-A register collects the facts a plan or a decision rests on, each with its sources and how well it is verified; here the sources are the requested content, not filler. **The sections are content**: keep the ones the request fills, in this order, and reletter them. **The shaping inside each section is design** and stays, whatever is cut. Its Hungarian twin is `skeleton-register.hu.md` (`SKILL.md`, step 2). The skeleton is written as `plan.mdx`, and `round-trip.md` ("The MDX folder") says how a plan written through the Plan MCP carries it into `content.blocks`.
+A register collects the facts a plan or a decision rests on, each with its sources and how well it is verified; here the sources are the requested content, not filler. **The sections are content**: keep the ones the request fills, in this order, and reletter them. **The shaping inside each section is design** and stays, whatever is cut. Its Hungarian twin is `skeleton-register.hu.md` (`SKILL.md`, step 2). The skeleton is written as `plan.mdx`, and `round-trip.md` ("The MDX document shape") says how a plan written through the Plan MCP carries it into `content.blocks`.
 
 ## Title
 
