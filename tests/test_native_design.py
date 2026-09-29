@@ -184,7 +184,8 @@ def test_one_good_child_cannot_hide_an_invalid_child(configured, monkeypatch):
         run(configured)
 
 
-def test_explicit_child_override_uses_actual_metadata(configured):
+def test_expected_child_pairing_flags_check_actual_metadata(configured):
+    # The bundled role pins Astra/high; these flags only set what the probe expects.
     configured.child_model = "gpt-5.6-sol"
     configured.child_effort = "medium"
     rollout(configured.workspace, "child", model="gpt-5.6-sol", effort="medium")
@@ -252,7 +253,7 @@ def test_cli_timeout_has_stage_and_receipt_without_traceback(configured, monkeyp
     assert json.loads(configured.receipt.read_text())["status"] == "timeout"
 
 
-def test_cli_child_override_is_applied(configured):
+def test_cli_expected_child_pairing_flags_are_applied(configured):
     rollout(configured.workspace, "child", model="gpt-5.6-sol", effort="medium")
     result = subprocess.run([sys.executable, str(ROOT / "scripts/verify-native-design"),
         "--codex", configured.codex, "--workspace", str(configured.workspace),

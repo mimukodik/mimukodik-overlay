@@ -222,8 +222,8 @@ After approval to test live, use a fresh Pixi session and a disposable page
 fixture with accessible desktop/mobile screenshots. Ask Pixi to use
 `design_partner` for one bounded clarity review, apply one useful change, and
 verify the rendered result. Record the parent session, actual child role/model/
-effort and completion, the change, and one Pixi recap on the issue. Check a
-second bounded run with the explicit Sol/high override. Separately stop a
+effort and completion, the change, and one Pixi recap on the issue. The child
+must report Astra/high whatever the spawn asked for. Separately stop a
 sleep-only helper and verify its turn stops before Pixi finishes the request.
 Do not infer rollout from the image tag, role file or a successful local probe.
 
@@ -245,7 +245,8 @@ design quality, image retrieval, browser checks or live Pixi delivery.
 
 The probe validates the configured role against the bundled file and records
 its SHA-256 before starting a metered run. Custom role contents require a
-separately reviewed probe; changing only the child model/effort is supported.
+separately reviewed probe. The bundled role pins Astra/high, so `--child-model`
+and `--child-effort` only change what the probe expects, not what Codex runs.
 Metadata must belong to the requested thread and turn. This probe creates
 fresh threads and requires one ordinary JSONL rollout per thread; missing,
 ambiguous, reverted or compressed rollouts fail explicitly. It does not pick
