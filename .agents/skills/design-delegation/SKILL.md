@@ -54,9 +54,10 @@ Use the native spawn tool with `agent_type: "design_partner"`, a descriptive
 `task_name`, and `fork_turns: "none"`. Send the brief in `message`, with image
 paths the partner can inspect. Use the tool schema exposed by the running
 Codex version; 0.153.4's V2 tool rejects the older `fork_context` argument.
-The Berek default is Astra/high; the parent remains Sol/medium. The role itself
-does not pin a model, so an explicit spawn `model` and `reasoning_effort` can
-override these defaults. Use full IDs such as `gpt-6-astra`, not `astra`.
+The role pins Astra/high (`gpt-6-astra`); the parent and other helpers use
+Berek's 6.1 Sol/medium default. Codex applies the role file after spawn
+arguments, so do not pass `model` or `reasoning_effort` for this role and do
+not promise another pairing; the child runs Astra/high regardless.
 
 Keep one child active. The partner inspects and advises; it does not edit code,
 publish, contact users, or delegate again. Wait for its result, examine its
@@ -96,7 +97,6 @@ design_partner for a bounded assessment of clarity and visual hierarchy,
 then implement the useful
 changes and verify desktop/mobile behavior.”
 
-“Use design_partner with gpt-5.6-sol at high for this focused spacing review.”
-The corresponding native spawn request explicitly supplies
-`model: "gpt-5.6-sol"` and `reasoning_effort: "high"`; keep `fork_turns: "none"`.
-These are child settings, not Linear parent-message flags.
+A request for design_partner on another model, such as “use design_partner
+with gpt-5.6-sol”, cannot be honoured: the role file pins Astra/high. Say so,
+run the partner on Astra/high, and record the actual model in the issue.

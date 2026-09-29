@@ -18,7 +18,7 @@ Select the model explicitly wherever the harness exposes it.
 | Rework round | `followup_task` to the same worker | `SendMessage` to the same agent |
 | Waiting | `wait_agent` | completion notifications; `Monitor` for external state |
 
-- Runtime IDs: `gpt-5.6-sol`, `gpt-5.6-luna`, `gpt-6-astra` in Codex;
+- Runtime IDs: `gpt-6.1-sol`, `gpt-5.6-luna`, `gpt-6-astra` in Codex;
   `sonnet`, `opus`, `haiku`, `fable` in Claude Code. In Claude Code the
   `CLAUDE_CODE_SUBAGENT_MODEL=sonnet` setting is the floor for a worker
   spawned without a model; pass `haiku` or `opus` explicitly. Verify that
