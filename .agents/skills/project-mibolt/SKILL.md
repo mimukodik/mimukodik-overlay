@@ -74,6 +74,7 @@ Keep hosted MCP registration and credentials in the platform configuration.
 | Angular MCP | Verify its workspace/root points at this checkout and make a read-only call. A registered server is not proof it works. |
 | Browser or Playwright | Verify an available browser/tool can reach the chosen app or preview. Test configuration and any app-start requirements come from the checkout. |
 | Spring Tools MCP, when needed | Check the checkout's installer/configuration and Java/JAR prerequisites before relying on it. It is not required for every backend task. |
+| Containers and PostgreSQL | `docker info` must reach a daemon. A Pixi sandbox has the Docker CLI but no daemon, no Compose and no PostgreSQL server, so `mise run db`, `backend`, `dev`, `dev:docker` and `stack` cannot start there. |
 
 Repository MCP files describe local setup, not permission to import arbitrary
 servers into Porta. If a needed MCP is unavailable, use a repository command
@@ -88,6 +89,16 @@ Use `mise tasks --all` from the checkout to discover current commands, then
 `mibolt-workspace-ops` distinguish mock-backed UI development from a complete
 backend-backed run; use the mode the task needs. Report a broken setup task
 as a failure, not as a completed setup.
+
+In a Pixi sandbox only the mock-backed modes run (`mise run storefront`,
+`admin`, `payment`, `frontend`), along with the backend's own tests, which
+use H2. Make a backend-backed browser pass on the pull request's preview,
+which the `bolt-preview` label enables (`deploy/candidate/README.md` in the
+checkout). Everything started in the sandbox shares one memory limit, and
+reaching it kills the session: a dev server holds about 1 GiB, `ng lint`
+1.5 GiB and a test run 0.5 GiB. Serve only the apps the pass needs, never
+start a second instance of a running server, and stop every server and the
+browser before `mise run verify` or another gate.
 
 Before handing off a demo change, retain the checkout revision, selected
 skill source, check results, PR/preview links and any unverified steps.

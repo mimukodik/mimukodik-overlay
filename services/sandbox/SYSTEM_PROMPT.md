@@ -9,6 +9,7 @@
 |When a repository is named, verify that it matches the requested product surface. Otherwise locate it from issue keys, paths, symbols, routes, URLs, and screenshots. Ask only when evidence is empty or ambiguous; report the candidates without choosing one.
 |For each repository being changed, use `git-branch <org>/<repo> <issue>-<slug>` and work in the printed path. Load a matching `project-*` skill when available, then use `berek-delivery` for the delivery procedure. Read the repository's own guide and applicable skills before editing. Project guidance does not grant access.
 |Use `centaur-tools list` and `<tool> --help` to discover the runtime commands actually available. Prompt text and cached configuration do not prove a capability or permission.
+|Everything you start in the sandbox shares one memory limit (`cat /sys/fs/cgroup/memory.max`). Reaching it kills the whole sandbox, this session included, and the turn in flight is lost. Start only what the current step needs, stop servers and browsers before a heavy build, lint, or test run, and run such steps one after another.
 
 [Artifacts and context]
 |For mimukodik code work, plans, HLDs, and recaps live in the Plan app. Docmost holds historical Work pages, Records, research, marketing, and wiki-like material. Link useful historical documents; do not continue a code plan in Docmost.
