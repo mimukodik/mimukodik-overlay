@@ -43,7 +43,7 @@ def rollout(home, thread, model="gpt-6-astra", effort="high", role="design_partn
 def configured(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     settings(tmp_path, probe.ROLE)
-    rollout(tmp_path, "parent", "gpt-5.6-sol", "medium", None)
+    rollout(tmp_path, "parent", probe.PARENT_MODEL, "medium", None)
     rollout(tmp_path, "child")
     fake = tmp_path / "codex"
     fake.write_bytes((ROOT / "tests/fixtures/native_design_server.py").read_bytes())
@@ -157,7 +157,7 @@ def test_handshake_large_readback_early_events_and_sanitized_receipt(configured,
     ("child", "role", "other"),
 ])
 def test_actual_metadata_must_match_requested_pairing(configured, thread, field, value):
-    data = dict(model="gpt-5.6-sol", effort="medium", role=None) if thread == "parent" else {}
+    data = dict(model=probe.PARENT_MODEL, effort="medium", role=None) if thread == "parent" else {}
     data[field] = value
     rollout(configured.workspace, thread, **data)
     with pytest.raises(probe.ProbeError, match=f"actual {thread}"):
@@ -184,7 +184,8 @@ def test_one_good_child_cannot_hide_an_invalid_child(configured, monkeypatch):
         run(configured)
 
 
-def test_explicit_child_override_uses_actual_metadata(configured):
+def test_expected_child_pairing_flags_check_actual_metadata(configured):
+    # The bundled role pins Astra/high; these flags only set what the probe expects.
     configured.child_model = "gpt-5.6-sol"
     configured.child_effort = "medium"
     rollout(configured.workspace, "child", model="gpt-5.6-sol", effort="medium")
@@ -252,7 +253,7 @@ def test_cli_timeout_has_stage_and_receipt_without_traceback(configured, monkeyp
     assert json.loads(configured.receipt.read_text())["status"] == "timeout"
 
 
-def test_cli_child_override_is_applied(configured):
+def test_cli_expected_child_pairing_flags_are_applied(configured):
     rollout(configured.workspace, "child", model="gpt-5.6-sol", effort="medium")
     result = subprocess.run([sys.executable, str(ROOT / "scripts/verify-native-design"),
         "--codex", configured.codex, "--workspace", str(configured.workspace),

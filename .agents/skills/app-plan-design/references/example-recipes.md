@@ -1,6 +1,6 @@
 # Worked example: a short document of recipes
 
-A document of a kind no skeleton covers, with little content, built from the frame in `SKILL.md` and the rules in `design.md`, and written as `plan.mdx` like the skeletons (`round-trip.md`, "The MDX document shape"). Its request is in English and names no language, so the document is English and prints the English labels (`design.md`, "Labels").
+A document of a kind no skeleton covers, with little content, built from the frame in `SKILL.md` and the rules in `design.md`, and written as `plan.mdx` like the skeletons (`round-trip.md`, "The MDX folder"). Its request is in English and names no language, so the document is English and prints the English labels (`design.md`, "Labels").
 
 ## The request
 

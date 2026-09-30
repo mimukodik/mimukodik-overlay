@@ -45,9 +45,14 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
   - `bounded-research` — decision-focused investigation with bounded sources,
     delegation, primary-source verification and stopping conditions.
   - `app-plan-design` — writes plans and code-review recaps in the Plan app.
-    Based on mi-skill-app-plan-design **0.2.1**, MIT, with the overlay's Plan
-    availability and artifact-authority policy applied at the owning skill;
-    `UPSTREAM.json` records provenance, the adaptation and per-file hashes.
+    Pinned copy of mi-skill-app-plan-design **0.3.0**, MIT, with one overlay
+    change in `SKILL.md`: create or update is chosen from the request, and the
+    Plan context comes from the task. `UPSTREAM.json` records provenance, the
+    change and per-file hashes.
+  - `docmost-design` — the designed look of a Docmost page (callouts,
+    glyph-led lines, numbered sections, tables, badges, diagrams). Pinned copy
+    of mi-skill-docmost-design **0.5.0**, MIT; `UPSTREAM.json` records
+    provenance and per-file hashes.
   - `project-mibolt` — the overlay-owned entry point for MiBolt work: selects
     `mimukodik/mi-bolt`, the relevant area skills, tool prerequisites and
     verification. It uses `berek-delivery` and `app-plan-design` for their
@@ -59,15 +64,17 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     MiBolt project skills, pinned copy from `mimukodik/mi-bolt`
     `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
 
-To update a `mibolt-*` skill, export the source unchanged at a new tag or commit
-into an isolated directory, replace the whole skill directory, regenerate its
-`UPSTREAM.json` and run `tests/test_mibolt_skills_distribution.py`; the commit
-pinned in the test changes with the update. Do not hand-edit vendored files.
+To update `app-plan-design`, `docmost-design` or a `mibolt-*` skill, export
+the source unchanged at a new tag or commit into an isolated directory,
+replace the whole skill directory, regenerate its `UPSTREAM.json` and run its
+distribution test (`tests/test_app_plan_design_distribution.py`,
+`tests/test_docmost_design_distribution.py`,
+`tests/test_mibolt_skills_distribution.py`); the commit pinned in the test
+changes with the update. Do not hand-edit vendored files.
 
-To update `app-plan-design`, refresh from its upstream release, then reapply
-the overlay-owned Plan-only execution and explicit-target rules documented in
-its `UPSTREAM.json`. Regenerate the hashes and run
-`tests/test_app_plan_design_distribution.py`.
+`app-plan-design` is the one exception until its upstream carries the rule:
+after a refresh, reapply the change its `UPSTREAM.json` describes, then
+regenerate the hashes.
 
 Project coordination lives in the small `project-*` skills, discovered through
 the same skill catalog as the other overlay skills. Keep repository-specific
@@ -204,9 +211,10 @@ A and B helpers sequentially under the one-active-child cap; the report names
 this scheduling adaptation. See the delegation skill's Impeccable integration
 reference for setup and ownership details.
 
-The supported Berek setup is one Sol/medium parent with Astra/high child
-defaults and one concurrent child. Role files intentionally omit model and
-effort: native spawn overrides can select another pairing. The role inherits
+The supported Berek setup is one 6.1 Sol/medium parent (`gpt-6.1-sol`) with
+6.1 Sol/medium child defaults and one concurrent child. The design_partner
+role pins Astra/high in its role file. Codex applies role files after spawn
+arguments, so a pinned role cannot be overridden at spawn time. The role inherits
 the parent's permissions; its no-edit and no-recursion instructions are task
 boundaries, not a separate security identity. Do not claim child isolation or
 independent durable Porta execution from native delegation.
@@ -218,8 +226,8 @@ On a desktop, use the same role file in an explicit Codex configuration;
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 1
-default_subagent_model = "gpt-6-astra"
-default_subagent_reasoning_effort = "high"
+default_subagent_model = "gpt-6.1-sol"
+default_subagent_reasoning_effort = "medium"
 
 [agents.design_partner]
 config_file = "/absolute/path/to/mimukodik-overlay/.agents/skills/design-delegation/agents/design_partner.toml"
@@ -242,8 +250,8 @@ After approval to test live, use a fresh Pixi session and a disposable page
 fixture with accessible desktop/mobile screenshots. Ask Pixi to use
 `design_partner` for one bounded clarity review, apply one useful change, and
 verify the rendered result. Record the parent session, actual child role/model/
-effort and completion, the change, and one Pixi recap on the issue. Check a
-second bounded run with the explicit Sol/high override. Separately stop a
+effort and completion, the change, and one Pixi recap on the issue. The child
+must report Astra/high whatever the spawn asked for. Separately stop a
 sleep-only helper and verify its turn stops before Pixi finishes the request.
 Do not infer rollout from the image tag, role file or a successful local probe.
 
@@ -261,12 +269,12 @@ This is an explicit, metered test; it is not run by the unit suite. Use only a
 disposable fixture and a brief that prohibits publishing/external messages.
 The receipt verifies a completed parent, a completed native design child, and
 actual child model/effort from local turn metadata. It does not by itself prove
-design quality, image retrieval, browser checks or live Pixi delivery. Use
-`--child-model gpt-5.6-sol` to verify a brief with an explicit Sol override.
+design quality, image retrieval, browser checks or live Pixi delivery.
 
 The probe validates the configured role against the bundled file and records
 its SHA-256 before starting a metered run. Custom role contents require a
-separately reviewed probe; changing only the child model/effort is supported.
+separately reviewed probe. The bundled role pins Astra/high, so `--child-model`
+and `--child-effort` only change what the probe expects, not what Codex runs.
 Metadata must belong to the requested thread and turn. This probe creates
 fresh threads and requires one ordinary JSONL rollout per thread; missing,
 ambiguous, reverted or compressed rollouts fail explicitly. It does not pick

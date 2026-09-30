@@ -2,11 +2,11 @@
 
 Contents: Title · Skeleton · What is particular to a runbook
 
-A runbook answers one practical question, often for an issue: how something is done now, which ways exist, and the exact steps. **The sections are content**: keep the ones the request fills, in this order, and renumber them. **The shaping inside each section is design** and stays, whatever is cut. Its Hungarian twin is `skeleton-runbook.hu.md` (`SKILL.md`, step 2). The skeleton is written as `plan.mdx`, and `round-trip.md` ("The MDX document shape") says how a plan written through the Plan MCP carries it into `content.blocks`. Its opening callout keeps only the lines `SKILL.md` ("The frame") allows, and is cut when none applies.
+A runbook answers one practical question, often for an issue: how something is done now, which ways exist, and the exact steps. **The sections are content**: keep the ones the request fills, in this order, and renumber them. **The shaping inside each section is design** and stays, whatever is cut. Its Hungarian twin is `skeleton-runbook.hu.md` (`SKILL.md`, step 2). The skeleton is written as `plan.mdx`, and `round-trip.md` ("The MDX folder") says how a plan written through the Plan MCP carries it into `content.blocks`. Its opening callout keeps only the lines `SKILL.md` ("The frame") allows, and is cut when none applies.
 
 ## Title
 
-`<topic glyph> <ISSUE-KEY> · <subject>: <the question the document answers>`
+`<topic glyph> <subject>: <the question the document answers>`, or with `<prefix> · ` before the subject where `SKILL.md` ("The frame") allows a prefix.
 
 ## Skeleton
 
@@ -26,7 +26,7 @@ brief: "<The question it answers, in one sentence.>"
 
 <Callout id="in-short" tone="success">
 
-- <topic glyph> **<A claim that stands alone.>** <One or two sentences.>
+- <topic glyph> **<A claim that stands alone.>** <One or two sentences> (<the ID of the row it rests on, if any>).
 
 </Callout>
 

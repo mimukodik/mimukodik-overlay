@@ -169,7 +169,7 @@ This recap is informational; reviewers still inspect the diff.
 
 - **Use it for** every command, configuration, snippet and output, and anything else the reader copies whole, such as a prompt or a template (`design.md`, "Diagrams and code"). Several whole files are one `code-tabs` block, a file whose lines need notes is `annotated-code`, and a change is a `diff`; code inside a procedure's step is a fenced block in the step (`design.md`, "Steps").
 - **Fields:** `code` (required, 100000), `language` (40), `filename` (400), `caption` (400, plain text), `maxLines` (integer, 0–2000).
-- **The code keeps its whitespace exactly**, so in MDX it is a JSON string attribute (`round-trip.md`, "The MDX document shape").
+- **The code keeps its whitespace exactly**, so in MDX it is a JSON string attribute (`round-trip.md`, "The MDX folder").
 - **JSON form** (unverified):
 
 ```json
