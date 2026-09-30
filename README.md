@@ -47,10 +47,6 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
   - `app-plan-design` — writes plans and code-review recaps in the Plan app.
     Pinned copy of mi-skill-app-plan-design **0.3.0**, MIT; `UPSTREAM.json`
     records provenance and per-file hashes.
-  - `planning-checks` — four checks every plan, brief or issue passes before
-    anyone sees it, and when its review stops. Pinned copy of
-    mi-skill-planning-checks **0.2.0**, MIT; `UPSTREAM.json` records
-    provenance and per-file hashes.
   - `docmost-design` — the designed look of a Docmost page (callouts,
     glyph-led lines, numbered sections, tables, badges, diagrams). Pinned copy
     of mi-skill-docmost-design **0.5.0**, MIT; `UPSTREAM.json` records
@@ -62,12 +58,10 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     MiBolt project skills, pinned copy from `mimukodik/mi-bolt`
     `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
 
-To update `app-plan-design`, `planning-checks`, `docmost-design` or a
-`mibolt-*` skill, export the source unchanged at a new tag or commit into an
-isolated directory, replace the whole skill directory, regenerate its
-`UPSTREAM.json` and run its distribution test
-(`tests/test_app_plan_design_distribution.py`,
-`tests/test_planning_checks_distribution.py`,
+To update `app-plan-design`, `docmost-design` or a `mibolt-*` skill, export
+the source unchanged at a new tag or commit into an isolated directory,
+replace the whole skill directory, regenerate its `UPSTREAM.json` and run its
+distribution test (`tests/test_app_plan_design_distribution.py`,
 `tests/test_docmost_design_distribution.py`,
 `tests/test_mibolt_skills_distribution.py`); the commit pinned in the test
 changes with the update. Do not hand-edit vendored files.
