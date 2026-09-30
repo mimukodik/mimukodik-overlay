@@ -6,7 +6,7 @@ A register collects the facts a plan or a decision rests on, each with its sourc
 
 ## Title
 
-`📒 <subject>`
+`📒 <subject>`, or `📒 <prefix> · <subject>` where `SKILL.md` ("The frame") allows a prefix.
 
 ## Skeleton
 

@@ -18,7 +18,7 @@ brief: "<Egy mondat arról, mire való a terv.>"
 
 <Callout id="in-short" tone="success">
 
-- <témaglyph> **<Önmagában megálló állítás.>** <Egy-két mondat.>
+- <témaglyph> **<Önmagában megálló állítás.>** <Egy-két mondat> (<a sor azonosítója, amelyre épül, ha van>).
 
 </Callout>
 
@@ -43,7 +43,7 @@ brief: "<Egy mondat arról, mire való a terv.>"
 ## 🧭 2. Döntésnapló
 
 <Table id="s2-decisions" columns={["#", "Döntés", "Ki döntött"]} rows={[
-  ["D1", "<A felhasználó döntése, az ő szavaival, ahol azok számítanak>", "🟢 FELHASZNÁLÓ"],
+  ["D1", "<Döntés, amelyet a terv nyitva tartott, amíg a felhasználó meg nem hozta, az ő szavaival, ahol azok számítanak>", "🟢 FELHASZNÁLÓ"],
   ["G1", "<Amit a kérés rögzít, az általa kimondott választást is beleértve: egy korlát, egy határidő, egy felelős, egy megközelítés>", "🟢 ADOTT"],
   ["P1", "<A döntésekből és az adottságokból levont javaslat>", "🔵 JAVASLAT <az azonosítók, amelyekből következik>"],
 ]} />
@@ -94,8 +94,8 @@ brief: "<Egy mondat arról, mire való a terv.>"
 
 </Diagram>
 
-<Table id="s5-measurements" columns={["#", "Mit mérünk", "Miért", "Állapot"]} rows={[
-  ["S1", "<Mit mérünk, és hogyan>", "<A döntés vagy szakasz, amelyet eldönt>", "🔴 MÉRENDŐ"],
+<Table id="s5-measurements" columns={["#", "Mit mérünk", "Miért", "Eredmény", "Állapot"]} rows={[
+  ["S1", "<Mit mérünk, és hogyan, ahol a kérés megmondja>", "<A döntés vagy szakasz, amelyet eldönt>", "–", "🔴 MÉRENDŐ"],
 ]} />
 
 ---

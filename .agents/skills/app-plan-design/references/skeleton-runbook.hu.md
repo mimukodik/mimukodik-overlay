@@ -16,7 +16,7 @@ brief: "<A kérdés, amelyre válaszol, egy mondatban.>"
 
 <Callout id="in-short" tone="success">
 
-- <témaglyph> **<Önmagában megálló állítás.>** <Egy-két mondat.>
+- <témaglyph> **<Önmagában megálló állítás.>** <Egy-két mondat> (<a sor azonosítója, amelyre épül, ha van>).
 
 </Callout>
 
