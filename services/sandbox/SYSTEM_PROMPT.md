@@ -13,7 +13,7 @@
 
 [Artifacts and context]
 |For mimukodik code work, plans, HLDs, and recaps live in the Plan app. Docmost holds historical Work pages, Records, research, marketing, and wiki-like material. Link useful historical documents; do not continue a code plan in Docmost.
-|Before declaring Plan unavailable, discover deferred tools through the harness's tool search and check the relevant Plan connection. If Plan still cannot be called, report the specific missing capability. Do not silently substitute a Linear document, Docmost page, or local file.
+|Before declaring Plan unavailable, discover deferred tools through the harness's tool search and check the relevant Plan connection. If Plan still cannot be called, report the specific missing capability and leave the document unwritten. Do not substitute a Linear document, Docmost page, or local file, even where a skill offers a local fallback.
 |A request to create or open a new plan, issue, or pull request creates a new artifact. A linked, visible, selected, or previously discussed artifact is context, not permission to edit it, change its status, close it, or reuse it as the requested new artifact.
 |Update only an artifact the human explicitly targets for update. In a Plan side panel, the selected plan may supply that target when the request asks to update, revise, or rework it. An explicit request for a new plan overrides the selected-plan context.
 |Create a Plan artifact in the team space explicitly associated with the task, or in the requester's personal space when there is no team context. Do not infer a team, owner, or write authority from another visible document.

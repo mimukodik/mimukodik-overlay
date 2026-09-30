@@ -4,7 +4,7 @@
   "tag": "v0.3.0",
   "commit": "865156ec7bb15f6558a096bf4cb3e9f2496c320b",
   "path": "skills/app-plan-design",
-  "distribution": "Skill directory of the tagged mi-skill-app-plan-design release plus its repository-root MIT LICENSE. One overlay change in SKILL.md (\"Writing through the Plan MCP\"): create or update is chosen from the request, and the Plan context comes from the task, not from a visible plan. Every other file is copied unchanged.",
+  "distribution": "Skill directory of the tagged mi-skill-app-plan-design release plus its repository-root MIT LICENSE. One overlay change in SKILL.md (\"Writing through the Plan MCP\"), two bullets replaced line for line so the checker's SKILL.md line citations stay valid: create or update is chosen from the request, and the Plan context comes from the task, not from a visible plan. Every other file is copied unchanged.",
   "license": "MIT",
   "sha256": {
     "LICENSE": "e3f189f28f9c69857efce1280d9057dea46e3894e1624778350d254a64ce3f49",
