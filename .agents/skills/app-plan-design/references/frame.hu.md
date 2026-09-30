@@ -26,7 +26,7 @@ brief: "<Egy mondat arról, mire való a dokumentum.>"
 
 <Callout id="in-short" tone="success">
 
-- <témaglyph> **<Önmagában megálló állítás.>** <Egy-két mondat.>
+- <témaglyph> **<Önmagában megálló állítás.>** <Egy-két mondat> (<a sor azonosítója, amelyre épül, ha van>).
 
 </Callout>
 
@@ -69,4 +69,4 @@ brief: "<Egy mondat arról, mire való a dokumentum.>"
 ### ❓ Nyitott kérdések
 ````
 
-Állapotcímkék: 🔵 TERV · 🔵 JAVASLAT · 🟢 FELHASZNÁLÓ · 🟢 ADOTT · 🟢 IGAZOLT · 🟡 RÉSZBEN · 🔴 MÉRENDŐ
+Állapotcímkék: 🔵 TERV · 🔵 JAVASLAT · 🟢 FELHASZNÁLÓ · 🟢 ADOTT · 🟢 IGAZOLT · 🟡 RÉSZBEN · 🔴 MÉRENDŐ · 🔴 CÁFOLT

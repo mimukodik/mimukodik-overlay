@@ -6,7 +6,7 @@ A runbook answers one practical question, often for an issue: how something is d
 
 ## Title
 
-`<topic glyph> <ISSUE-KEY> · <subject>: <the question the document answers>`
+`<topic glyph> <subject>: <the question the document answers>`, or with `<prefix> · ` before the subject where `SKILL.md` ("The frame") allows a prefix.
 
 ## Skeleton
 
@@ -26,7 +26,7 @@ brief: "<The question it answers, in one sentence.>"
 
 <Callout id="in-short" tone="success">
 
-- <topic glyph> **<A claim that stands alone.>** <One or two sentences.>
+- <topic glyph> **<A claim that stands alone.>** <One or two sentences> (<the ID of the row it rests on, if any>).
 
 </Callout>
 

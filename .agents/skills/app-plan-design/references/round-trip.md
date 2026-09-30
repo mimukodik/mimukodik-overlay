@@ -57,7 +57,7 @@ Contents: Writing a plan · Changing a document · Writing a recap · Reading ba
 
 ## Reading back
 
-- **`get-visual-plan` takes `id`** and returns the stored document: `plan.updatedAt`, the content with its block ids, and, with `include.mdx: true` or `include.html: true`, its MDX or its exported HTML.
+- **`get-visual-plan` takes `id`** and returns the stored document: `plan.updatedAt`, the content with its block ids, its `comments`, and, with `include.mdx: true` or `include.html: true`, its MDX or its exported HTML.
 - **Compare it with what was sent**: the number, order and types of the blocks; each `rich-text` block's headings; each callout's `tone`; each table's `columns`; each code block's `language`; that no block has a `title`; for a recap, that no body holds `__unknown_block__:`; for a patch, that the blocks it did not name are unchanged.
 - **Fix what differs with a patch on the same `planId`**, never with a second create.
 
@@ -83,8 +83,8 @@ localOnly: true
 - **No `<…>` placeholder is left outside inline code, a code block or a quoted value**: MDX reads it as a component tag, and the import fails (read in Plan's source). A placeholder the reader fills in, such as `<file>` in a command, stays inside the code.
 - **The code in `<Code>`, `<AnnotatedCode>` and `<Diff>` is a JSON string attribute**, such as `code={"line one\n  line two"}`, because those blocks keep whitespace exactly; a static template literal works too while it holds no `${…}`.
 - **Every block `id` is unique in the file.**
-- **Without the MCP, the catalogue in `blocks.md` and `blocks-more.md` stands in for `get-plan-blocks`**, and nothing tests the folder before it is handed over, so each form in it is as sure as its mark in the catalogue and no surer.
+- **Without the MCP, the catalogue in `blocks.md` and `blocks-more.md` stands in for `get-plan-blocks`**, and the page checker (`checker.md`), where it is run, tests the folder's form and the rules of this skill that a script can decide, never whether Plan accepts a block's fields, so each form in the folder is as sure as its mark in the catalogue and no surer.
 
 ## Handing the folder over
 
-The hand-over is the two absolute paths `SKILL.md` names, the folder's and its `plan.mdx`'s, and no command with them: nothing checks or opens the folder, because no Plan app is installed where this skill is used.
+The hand-over is the two absolute paths `SKILL.md` names, the folder's and its `plan.mdx`'s, beside anything a rule sends in the same message, and no command with them: nothing after the hand-over checks or opens the folder, because no Plan app is installed where this skill is used.
