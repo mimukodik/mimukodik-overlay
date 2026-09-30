@@ -99,9 +99,9 @@ reaching it kills the session: a dev server holds about 1 GiB, `ng lint`
 1.5 GiB, a test run with its workers more than 1 GiB and a browser 0.5 GiB.
 Serve only the apps the pass needs, never start a second instance of a
 running server or browser, and stop every server and the browser before a
-gate. Run gates one after another, and `mise run verify` as
-`MISE_JOBS=1 mise run verify`, because mise otherwise runs up to eight of
-its checks at once.
+gate. Run gates one after another. `mise run verify` does so by itself
+once the checkout has mi-bolt #406; on an older checkout, where it starts
+up to eight checks at once, run it as `MISE_JOBS=1 mise run verify`.
 
 Before handing off a demo change, retain the checkout revision, selected
 skill source, check results, PR/preview links and any unverified steps.
