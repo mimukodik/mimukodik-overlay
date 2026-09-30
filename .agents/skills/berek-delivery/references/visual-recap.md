@@ -46,6 +46,27 @@ both the description and the existing recap comment. Regenerate captures
 whose content changed; remove stale claims and links. Avoid duplicate recap
 comments for each iteration.
 
+## Captures
+
+- Capture at device scale factor 2 and keep the PNG the browser wrote. A
+  1× capture is soft on current laptop and phone screens, and small text
+  is the first thing lost.
+- Never shrink, convert or recompress a capture so that it fits somewhere
+  it was not meant to go (BER-745: full-page captures were squeezed to
+  about 23 KB of lossy WebP to fit inside a Plan wireframe's HTML, and the
+  text in them broke up). When a destination's file limit is the problem,
+  capture less, not worse: the viewport or the region that changed instead
+  of the whole page.
+- Give each destination the original file. Upload the PNG itself to GitHub
+  and to Linear; do not download an image back out of Plan, a PR or a
+  preview and reuse those bytes.
+- In the Plan app an image is a file sent with the write and referenced by
+  name, never a `data:` URL. `create-visual-recap` takes files under
+  `mdx["assets/"]`, 2 MB each, and shows one through an `Image` block whose
+  `url` is `assets/<file>`. Where `get-plan-blocks` says more about images,
+  follow it. A capture's base64 is far too long to write into a tool call
+  by hand: build the request from the file with a script.
+
 ## Attachments that render for reviewers
 
 - Prefer a GitHub-managed attachment when an upload capability is available.
