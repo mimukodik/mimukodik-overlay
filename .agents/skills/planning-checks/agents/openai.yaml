@@ -1,0 +1,4 @@
+interface:
+  display_name: "Planning Checks"
+  short_description: "Check every plan before anyone sees it"
+  default_prompt: "Use $planning-checks to write an implementation plan and check it before showing it."

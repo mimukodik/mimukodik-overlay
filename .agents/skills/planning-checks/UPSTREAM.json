@@ -1,0 +1,14 @@
+{
+  "version": "0.2.0",
+  "source": "https://github.com/mimukodik/mi-skill-planning-checks",
+  "tag": "v0.2.0",
+  "commit": "16455eaf0be2646b44493e2e9829913693558739",
+  "path": "skills/planning-checks",
+  "distribution": "Skill directory of the tagged mi-skill-planning-checks release plus its repository-root MIT LICENSE. Files copied unchanged.",
+  "license": "MIT",
+  "sha256": {
+    "LICENSE": "e3f189f28f9c69857efce1280d9057dea46e3894e1624778350d254a64ce3f49",
+    "SKILL.md": "abbe612202e7044339ccecccb74b981369eb14b765075401c7a42dee622e2bfa",
+    "agents/openai.yaml": "f0c2563692ef63fb1e47c51a1eb45d07df7148f04f0e81201907a8ed3bf492d6"
+  }
+}
