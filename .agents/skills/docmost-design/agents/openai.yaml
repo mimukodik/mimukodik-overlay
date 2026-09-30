@@ -1,0 +1,4 @@
+interface:
+  display_name: "Docmost Design"
+  short_description: "Write Docmost pages with a designed look"
+  default_prompt: "Use $docmost-design to turn these notes into a well-designed Docmost page."
