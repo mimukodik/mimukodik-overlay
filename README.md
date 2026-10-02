@@ -57,6 +57,11 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     `mibolt-shop-frontend`, `mibolt-verification`, `mibolt-workspace-ops` —
     MiBolt project skills, pinned copy from `mimukodik/mi-bolt`
     `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
+  - `bolt-demo-reset` — returns mi-bolt and the stable Bolt demo to the
+    demo's starting state after a run merged its feature: revert, empty the
+    stable database once the revert is live, retire the run's leftovers.
+    Ours, not a MiBolt copy: it encodes the berek environment, which mi-bolt
+    stays independent of. Needs the `berek` kubectl context.
 
 To update `app-plan-design`, `docmost-design` or a `mibolt-*` skill, export
 the source unchanged at a new tag or commit into an isolated directory,
