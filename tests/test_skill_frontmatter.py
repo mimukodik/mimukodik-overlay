@@ -6,7 +6,10 @@ from pathlib import Path
 
 import pytest
 
-SKILLS = sorted((Path(__file__).resolve().parents[1] / ".agents" / "skills").glob("*/SKILL.md"))
+ROOT = Path(__file__).resolve().parents[1]
+SANDBOX_SKILLS = sorted((ROOT / ".agents" / "skills").glob("*/SKILL.md"))
+LOCAL_SKILLS = sorted((ROOT / "local-skills").glob("*/SKILL.md"))
+SKILLS = SANDBOX_SKILLS + LOCAL_SKILLS
 
 
 def frontmatter(path: Path) -> dict[str, str]:
@@ -31,6 +34,14 @@ def test_skill_frontmatter_is_routable(path: Path) -> None:
     description = fields.get("description", "")
     assert description, f"{path} has no description"
     assert len(description) <= 1024
+
+
+def test_local_skills_do_not_shadow_sandbox_skills() -> None:
+    # link-skills links both directories under one name space, and skips a
+    # name that is already linked elsewhere.
+    sandbox = {p.parent.name for p in SANDBOX_SKILLS}
+    assert LOCAL_SKILLS, "local-skills/ has no skills"
+    assert not sandbox & {p.parent.name for p in LOCAL_SKILLS}
 
 
 def test_docmost_authoring_does_not_claim_plans() -> None:
