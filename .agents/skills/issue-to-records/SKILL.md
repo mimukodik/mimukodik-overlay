@@ -81,20 +81,10 @@ may need a few sentences, not a compulsory template or design document.
   a command cannot produce the required artifact until final review. Link the
   repository's runtime entry point instead of copying machine-specific setup
   into every issue. Small changes need no evidence matrix.
-- When another repository or service consumes the result (a workflow run,
-  receipt, artifact, deployment or API), find the consumer and the check it
-  applies (the contract). Make the consumer's end state the acceptance and
-  name the file that checks it: a producer-side signal can pass while the
-  consumer rejects the work. Verify each design hint in the work or
-  acceptance list against that contract, or leave it out; an implementer
-  follows a hint as an instruction (MIM-450: the acceptance asked for a green
-  GitHub Deployment and pointed at `pull_request_target`; berek's
-  coordinator trusts smoke runs only from three other triggers on `main`, so
-  the first fix met the acceptance while the coordinator ignored its run).
-  The contract belongs in the issue. A project repository stays independent
-  of the environment that runs it: its code, tests and docs do not restate or
-  enforce the environment's internal checks, such as which triggers it
-  trusts. Usage notes for running the project there can stay.
+- Keep a project repository independent of the environment that runs it:
+  put the environment's internal checks, such as what it trusts before
+  accepting a run, in the issue, not in the project's code, tests or docs.
+  Usage notes for running the project there can stay.
 - Separate prerequisites for implementation, verification and rollout.
   Turn source-resolvable unknowns into concrete first steps. Ask the owner
   only for a material decision or access that blocks dependent work; continue
@@ -106,8 +96,8 @@ may need a few sentences, not a compulsory template or design document.
   delegate it or authorize production changes. Delegate only once the issue
   is ready: the agent reads it when its run starts and does not pick up later
   edits on its own, so record a correction in the issue and also send it as
-  a reply in its session.
-  Model choice is secondary to a bounded task and available checks.
+  a reply in its session. Model choice is secondary to a bounded task and
+  available checks.
 
 Keep a technical execution brief with commands and source references as a
 versioned repository document when the work needs that detail. Linear keeps a
