@@ -36,12 +36,12 @@ result is `success` or `skipped` (`.github/workflows/ci.yml:61-81`).
 | `frontend` | `.github/components.yml:3-9` | `.github/workflows/frontend.yml` |
 | `backend` | `.github/components.yml:10-16` | `.github/workflows/backend.yml` |
 | `contracts` | `.github/components.yml:17-18` | `.github/workflows/contracts.yml` |
-| `tools` | `.github/components.yml:19-23` | `.github/workflows/tools.yml` |
-| `smoke` | `.github/components.yml:24-31` | `.github/workflows/smoke.yml` |
+| `tools` | `.github/components.yml:19-22` | `.github/workflows/tools.yml` |
+| `smoke` | `.github/components.yml:23-30` | `.github/workflows/smoke.yml` |
 
-`docs/monorepo.md:55-74` transcribes the same table for readers; a change that
+`docs/monorepo.md:50-69` transcribes the same table for readers; a change that
 matches no component runs only `changes` and `ci-ok`, which is green
-(`docs/monorepo.md:73-74`).
+(`docs/monorepo.md:68-69`).
 
 ## The reusable workflows
 
@@ -94,21 +94,17 @@ promoted; this is only the wiring.
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `.github/workflows/candidate.yml` ("Candidate Build") | pull request, push to `main` | installs uv and Helm v4.2.2, computes the image input hashes (`deploy/candidate/inputs.py`), runs the six `deploy/tests/*.py` checks, builds both images with `docker buildx bake -f compose.yaml`, keeps a `candidate-build` artifact for 7 days (`.github/workflows/candidate.yml:25-71`) |
+| `.github/workflows/candidate.yml` ("Candidate Build") | pull request, push to `main` | installs uv and Helm v4.2.2, computes the image input hashes (`deploy/candidate/inputs.py`), runs the four `deploy/tests/*.py` checks, builds both images with `docker buildx bake -f compose.yaml`, keeps a `candidate-build` artifact for 7 days (`.github/workflows/candidate.yml:25-69`) |
 | `.github/workflows/publish-candidate.yml` ("Publish Candidate") | `workflow_run` of `CI` and `Candidate Build`, completed | checks out the default branch as `trusted`, runs `deploy/candidate/publish.py` from there against the tested source, pushes images and the chart to GHCR, uploads `candidate-receipt` or `stable-release-receipt` (`.github/workflows/publish-candidate.yml:3-87`) |
-| `.github/workflows/preview-smoke.yml` ("Preview Smoke") | `workflow_run` of `Publish Candidate`, a daily `schedule`, `workflow_dispatch` | waits for the deployed preview and runs `npm run e2e:smoke` against it, then reports the deployment to GitHub (`.github/workflows/preview-smoke.yml:1-123`) |
-| `.github/workflows/stable-smoke.yml` ("Stable Smoke") | `workflow_run` of `Publish Candidate`, `workflow_dispatch` | the same against the stable demo (`.github/workflows/stable-smoke.yml:1-90`) |
-| `.github/workflows/close-bolt-preview.yml` ("Deactivate Bolt Preview Deployment") | `pull_request_target`, `closed` or `unlabeled` | for a same-repository pull request that closed or lost the `bolt-preview` label, marks its preview deployment inactive (`.github/workflows/close-bolt-preview.yml:3-31`) |
+| `.github/workflows/stable-smoke.yml` ("Stable Smoke") | `workflow_run` of `Publish Candidate`, `workflow_dispatch` | waits for the stable demo and runs both purchase flows against it (`.github/workflows/stable-smoke.yml:1-90`) |
 
 **Everything after `.github/workflows/candidate.yml` runs the default branch's
 copy.** A `workflow_run` workflow triggers only when its file exists on the
-default branch and runs in that branch's context; `pull_request_target` runs in
-the context of the base repository's default branch; a `schedule` runs on its
-latest commit
+default branch and runs in that branch's context
 (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows).
 These workflows also check out `ref: ${{ github.sha }}` for the code they run
 (`.github/workflows/publish-candidate.yml:25-30`,
-`.github/workflows/preview-smoke.yml:30-35`). An edit to any of them, or to the
+`.github/workflows/stable-smoke.yml:23-28`). An edit to any of them, or to the
 `deploy/candidate/*.py` scripts they call, takes effect only once it is on
 `main`.
 
@@ -129,14 +125,14 @@ change:
 2. `deploy/candidate/inputs.py:15-20` and
    `deploy/tests/test-candidate.py:34-40` when the `frontend` or `backend` list
    changed;
-3. the component table at `docs/monorepo.md:62-68`;
+3. the component table at `docs/monorepo.md:57-63`;
 4. `frontend/README.md:89`, which spells out the `frontend` list in prose.
 
 **A new component also needs** its list in `.github/components.yml`, an output
 in the `changes` job (`.github/workflows/ci.yml:23-28`), a job calling its
 workflow (`.github/workflows/ci.yml:36-59` shows the shape), that job's name in
 `ci-ok`'s `needs` (`.github/workflows/ci.yml:63`), the new workflow file with
-`on: workflow_call`, and a row in `docs/monorepo.md:62-68`.
+`on: workflow_call`, and a row in `docs/monorepo.md:57-63`.
 
 ## Adding a job or a step
 
@@ -167,7 +163,7 @@ workflow (`.github/workflows/ci.yml:36-59` shows the shape), that job's name in
 (`.github/workflows/ci.yml:32`, `.github/workflows/contracts.yml:18`); every
 other action is pinned by a version tag. `.gitattributes:2-3` keeps every
 `*.yml` and `*.yaml` file on LF line endings. No mise task lints workflow
-files; `deploy/candidate/README.md:91-97` runs `actionlint` by hand, and no
+files; `deploy/candidate/README.md:97-103` runs `actionlint` by hand, and no
 `mise.toml` pins it.
 
 ## Current state worth knowing
@@ -190,13 +186,13 @@ files; `deploy/candidate/README.md:91-97` runs `actionlint` by hand, and no
 
 | Symptom | Cause | Where |
 |---|---|---|
-| only `changes` and `ci-ok` ran | the change matched no component | `.github/components.yml`, `docs/monorepo.md:73-74` |
+| only `changes` and `ci-ok` ran | the change matched no component | `.github/components.yml`, `docs/monorepo.md:68-69` |
 | a component's workflow was skipped on a pull request touching it | the path is missing from that component's list | `.github/components.yml` |
 | `Candidate Build` failed at "Compute tracked build inputs" | `.github/components.yml` and `deploy/candidate/inputs.py` disagree | "Changing a path filter" above |
 | an edited `workflow_run`, `schedule` or `pull_request_target` workflow behaves as before | the default branch's copy ran | "The candidate and deployment chain" above |
-| `Publish Candidate` is green but published nothing | an eligibility check did not match, which is a deliberate no-op; the receipt artifact is the evidence of publication | `deploy/candidate/README.md:120-123` |
-| no preview deployment for a pull request | the pull request lacks the `bolt-preview` label, or comes from a fork | `deploy/candidate/README.md:108-118`, `deploy/candidate/README.md:24-25` |
+| `Publish Candidate` is green but published nothing | an eligibility check did not match, which is a deliberate no-op; the receipt artifact is the evidence of publication | `deploy/candidate/README.md:126-129` |
+| no preview deployment for a pull request | the pull request lacks the `bolt-preview` label, or comes from a fork | `deploy/candidate/README.md:115-124`, `deploy/candidate/README.md:24-25` |
 
-Re-running the preview smoke by hand dispatches a workflow on GitHub
-(`deploy/candidate/README.md:129-135`): that is an action outside this
-repository, and the user decides on it.
+PR previews are available at `https://bolt-pr-<PR-number>.mimukodik.hu` once
+the `bolt-preview` label is on and the published candidate is ready. Optional
+manual purchase checks and their retry command are in `deploy/candidate/README.md`.

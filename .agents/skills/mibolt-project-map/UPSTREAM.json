@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "539455a848213a732cafd1056fd69d8de085bbcc",
+  "commit": "daaf6ca35ad0dea204b792b30a988be5cabd0194",
   "path": ".agents/skills/mibolt-project-map",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
@@ -8,8 +8,8 @@
     "SKILL.md": "9eebb575ca5d306b2c7f3180f6ae44dd04a644824fb369d04c4c226ec2b8eacb",
     "agents/openai.yaml": "30bd43f1240dfe601fa36a132373d20acf9c03c6b30e19f8c88ed445cbc5088a",
     "references/citation-check.md": "d2a53f6830670bcfef3e3534e919b22c3f71af364ce8f65d3ebc5c16a837e847",
-    "references/coverage-register.md": "9ad7a28f8204abcf598585be4a6188acef029502446a64941e00e862bbef118e",
-    "references/docs-index.md": "b6a410d4d237a5cb1dbd8f3cf565fc29fe0cd11ba3b58498e18a8bf297be4c94",
+    "references/coverage-register.md": "126360bcd1f7a11a2d69942212784b31a574d0299510098ed81c4a238429151b",
+    "references/docs-index.md": "2ceafccf5b9d54a7413a773b6823d3cc882191a72faa1d6b2952ac25481aa7cf",
     "scripts/check-skill-references.mjs": "c7f666b9580e472353f125124643ac2694812c3450a074cdb2f546473550db92"
   }
 }

@@ -62,7 +62,7 @@ runs in `backend/services/commerce/`. The local report paths below are inside
 |---|---|---|
 | `contracts.yml` `check` | `mise run contracts:check` | The same task. CI installs the tools pinned in `contracts/mise.toml` first (`.github/workflows/contracts.yml:22-23`). |
 | `tools.yml` `check` | `mise run //tools:lint`, then `mise run //tools:test` | The same two scripts in `tools/`. |
-| `smoke.yml` `smoke` | no single command | CI builds the whole stack from the commit under a compose project and volume of its own, checks readiness through the web container, runs `npm run e2e:smoke` against `E2E_BASE_URL=http://localhost:4200`, and removes everything with `down -v` (`.github/workflows/smoke.yml:19-28`, `.github/workflows/smoke.yml:40-67`, `.github/workflows/smoke.yml:100-103`). Locally: `mise run stack`, then `E2E_BASE_URL=http://localhost:4200 npm --prefix frontend run e2e:smoke`, then `mise run stop`, which keeps the database volume (`mise.toml:58-60`). |
+| `smoke.yml` `smoke` | no single command | CI builds the whole stack from the commit under a compose project and volume of its own, checks readiness through the web container, runs `npm run e2e:smoke` against `E2E_BASE_URL=http://localhost:4200`, and removes everything with `down -v` (`.github/workflows/smoke.yml:19-28`, `.github/workflows/smoke.yml:40-67`, `.github/workflows/smoke.yml:100-103`). Locally: `mise run stack`, then `E2E_BASE_URL=http://localhost:4200 npm --prefix frontend run e2e:smoke`, then `mise run stop`, which keeps the database volume (`mise.toml:65-67`). |
 
 ## Workflows outside ci.yml
 
@@ -71,18 +71,18 @@ The changed-paths script does not list these.
 - **Candidate Build** (`.github/workflows/candidate.yml`) runs on every pull
   request and every push to `main`, with no path filter. It runs the Python
   tests under `deploy/tests/` and the chart check
-  (`.github/workflows/candidate.yml:32-40`), then builds both images. Locally
+  (`.github/workflows/candidate.yml:32-38`), then builds both images. Locally
   `mise run deploy:check` runs the chart check alone and needs `helm`, which
   CI installs (`.github/workflows/candidate.yml:29-31`) and no `mise.toml`
   does. The other test lines, and everything else about this workflow, belong
   to `mibolt-workspace-ops`.
-- **Publish Candidate, Preview Smoke, Stable Smoke and Deactivate Bolt Preview
-  Deployment** (`.github/workflows/publish-candidate.yml`,
-  `.github/workflows/preview-smoke.yml`, `.github/workflows/stable-smoke.yml`,
-  `.github/workflows/close-bolt-preview.yml`) run after other workflows, on a
-  schedule, by hand (`workflow_dispatch`) or on pull-request events. None has
+- **Publish Candidate and Stable Smoke**
+  (`.github/workflows/publish-candidate.yml`, `.github/workflows/stable-smoke.yml`)
+  run after other workflows or by hand (`workflow_dispatch`). Neither has
   a local mirror;
-  `mibolt-workspace-ops` owns them.
+  `mibolt-workspace-ops` owns them. PR previews become available at
+  `https://bolt-pr-<PR-number>.mimukodik.hu` when the `bolt-preview` label is on
+  and the published candidate is ready; optional browser checks run manually.
 
 ## Checks CI never runs
 

@@ -126,7 +126,7 @@ Canonical examples; copy the pattern of the closest one:
   `frontend/projects/admin/src/app/features/products/list/product-list.store.ts`,
   `frontend/projects/admin/src/app/features/products/list/product-list.query.ts`,
   `frontend/projects/admin/src/app/features/products/list/product-list.data-source.ts`.
-- A create and edit form over a store that keeps the `ETag`:
+- A create and edit form over a store that saves under `If-Match: "<version>"`:
   `frontend/projects/admin/src/app/features/products/edit/product-edit-page.ts`,
   `frontend/projects/admin/src/app/features/products/edit/product-edit.store.ts`,
   `frontend/projects/admin/src/app/features/products/edit/product-form.schema.ts`,
@@ -305,7 +305,7 @@ before a commit"); the admin adds its own build checks, below.
   `--coverage=false`.
 - **The full unit suite**, `npm --prefix frontend run test`, runs every project with coverage on.
   It writes the admin's report to `coverage/admin/` in `frontend/`
-  (`frontend/projects/admin/vitest.config.ts:6`) and holds the admin to the floor in
+  (`frontend/projects/admin/vitest.config.ts:9`) and holds the admin to the floor in
   `frontend/angular.json:374-380`, which `mibolt-verification` ("Tests and coverage") explains.
 - **Build checks.** The gate's `npm --prefix frontend run build` builds the storefront alone
   (`frontend/package.json:12`), so every admin change also runs the admin's own, as

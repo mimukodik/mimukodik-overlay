@@ -1,17 +1,17 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "539455a848213a732cafd1056fd69d8de085bbcc",
+  "commit": "daaf6ca35ad0dea204b792b30a988be5cabd0194",
   "path": ".agents/skills/mibolt-commerce-backend",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "76dbe8cf5f8798372790ef2702982120ce564df388915066c91d29a036574c1a",
+    "SKILL.md": "fcb148eac95231656d0b0a541e4a37f735ec9310ba7d96c8ae966c39b51da55a",
     "agents/openai.yaml": "9f8fa55c0cd05a6b87419ef1a20b26d84ed54efdd3d6edf9373d1cbbcfdb5073",
-    "references/data-and-migrations.md": "ea60a9540e99e546b4cb227e90545184af3a618cae0d58d6f7517ffcd1b8a2bc",
-    "references/error-model.md": "731d90fe1a74de2d57de44ea8f9812151f096fa95c24cf78613b57d483dac5a3",
-    "references/invariants-index.md": "f1c2e9ec5398d7cb51147e865ed54cd249adca874429b40b1507f066e5b68dd4",
-    "references/security-and-sessions.md": "0f029912ce9beaae840b11e0ebd0225d18b19e32441f4d29966b1d76df475dd9",
-    "references/testing.md": "3ab8176a7895d28f0d27a295733d5aa6312f8a43bbf669e3d40f8e221546bc15",
+    "references/data-and-migrations.md": "fbad0297702a964f5d059ca40e6b312e9643d291bd1f07c3947b3e0d1f911e9e",
+    "references/error-model.md": "ee204a6805a96082ad2f3be63a3333db4d369e691f27874b1378538b8b096704",
+    "references/invariants-index.md": "c1d05e9a500038b5680594eb0a764fd612aca9625f0f757d0e4b1c69c8debe23",
+    "references/security-and-sessions.md": "ed0cb086eb2fb0e22a715292fe9c26914e7d0d446cc68f9df78d7ace928aedbe",
+    "references/testing.md": "78d2cbca603e39c37d75144a6602128c12c0d47aae906bddee9887a688314449",
     "scripts/check-liquibase-changelog.py": "0020f4d4f3fb2bc5432af32401267601327f6ea9f5648c2f467415dc2abe0efa"
   }
 }

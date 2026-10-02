@@ -1,14 +1,14 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "539455a848213a732cafd1056fd69d8de085bbcc",
+  "commit": "daaf6ca35ad0dea204b792b30a988be5cabd0194",
   "path": ".agents/skills/mibolt-cross-package-changes",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "fda8652ca79727e5d077ca0913058785150f5de54121f2d6b9700ca9dc69761c",
+    "SKILL.md": "1e5f01062d6e502e7c6c130e8c1099cc016f47c1e61ba9f01e82878a102889fc",
     "agents/openai.yaml": "5f515b350b09d62880d3c679cddb70d391f2d6c98486e8d90e47ddeaf8b18e14",
-    "references/catalog-data.md": "9081f4414146962bbc020a374c9821858aad91087e30d97041b8470a1b746d5b",
-    "references/codegen.md": "d3c8b5548680d527a48ec9a0491fe6dc4811b113e39dac7458b153216be6e409",
+    "references/catalog-data.md": "0a47d8c66b4d6050f64e1f877c3016a598dad1651883a84951764827533acb1d",
+    "references/codegen.md": "b70fb2a51d7b40bc0db823ea38aff570b803cab077f48c4a648cdaed563096c7",
     "references/contract-change-chain.md": "283d4336403ad14e4d354ddc0ffd4b02f07c7be4f65539ea31ab6a0db0fdaa31",
     "scripts/find-contract-consumers.mjs": "42044bf34000c2eb9070257f398ecd2c18faaa374f187ec3b15504c30da169ec"
   }
