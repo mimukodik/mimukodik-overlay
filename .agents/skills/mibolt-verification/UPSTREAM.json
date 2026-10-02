@@ -1,15 +1,15 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "1095c3448dd543f26bcbd532c0cd469b2d220456",
+  "commit": "d00a3434987275537ee9f3524555e15bdc8343c8",
   "path": ".agents/skills/mibolt-verification",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "3d843a2baee43bb5f96b9cd5fa54006f13bf002647ca5be1570c0b5e1e42a436",
+    "SKILL.md": "1a6f352eed68e424ba91ff616492c1e59bf724c607d46d7cc3e3f71347506658",
     "agents/openai.yaml": "7c7e96137e1103345adedc21ae6fe806d80c847f2853af134a66ca64747917cb",
-    "references/ci-mirror.md": "87e7e14b999dba7c6a3c85a41b89f5e1e71c8f7dc3166429011f982807ad43f5",
-    "references/command-matrix.md": "98eddca1afa03f258305f21f3f9e27d9dc337ea9c40e1315387423ec52046c6e",
-    "references/commands.md": "a7d4fbf6fad48bef96f73638ea288721e2f7eb800e2fd1adc9042695471f722b",
+    "references/ci-mirror.md": "ce1bdd8c20a1a623b53e73083b706a790dd900981fba965a8c2eeac0f5a95b71",
+    "references/command-matrix.md": "f290e56c6607a9fa5898f7069615c8c19aa1b0bde7ee44ce698e7fe2401bf9e7",
+    "references/commands.md": "4bd3aebd0c307a8316ae71fd4e3775a1671539006566510c3ea1f3b159d03284",
     "scripts/checks-for-changed-paths.py": "ccdba27b235eb3bad4b067fe1a2361592947f1fec9b92f30e6664651ea277652",
     "scripts/fixtures/backend-build-green.txt": "e7beb1c6dc26f2f43ab21c504f010323e54b1cdcbc07f9dfec0c4eebeb2b59d2",
     "scripts/fixtures/backend-build-red-compile.txt": "b66d07603a168f1785a8e20c8e2adbd44c2254f4499b595773742035300ab23d",
@@ -30,7 +30,7 @@
     "scripts/fixtures/frontend-test-unhandled.txt": "52ab99104d39275b65f1227257960a06e0ac28253a71a01f8fde5fdfa31aa0a3",
     "scripts/fixtures/junit-red-nested.xml": "3a021f70bb18c4d16aa40e1216414acc312daa7921b22f2122aae9bcd2f24b84",
     "scripts/fixtures/junit-red.xml": "0f73c87efbe05614b9aea43f8ab706bba57b8d4a1b58c8715ec1bd672845a5b8",
-    "scripts/summarize-gate-output.mjs": "781343ec40c5370a1d4e8bb1a141df8ee52ceb8ca5892b3d0e1c16980134ec12",
+    "scripts/summarize-gate-output.mjs": "460661faa0abe194c86f786631cec2d45c829b8af165f5a5438ca9896663ba42",
     "scripts/summarize-gate-output.test.mjs": "1d070c248a915c13e52ef662710f3e99e6a3a7480f14b7d88701257283e6ab8c"
   }
 }

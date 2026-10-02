@@ -1,15 +1,15 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "1095c3448dd543f26bcbd532c0cd469b2d220456",
+  "commit": "d00a3434987275537ee9f3524555e15bdc8343c8",
   "path": ".agents/skills/mibolt-shop-frontend",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "109c8736c7716094518e06a8ff1a322954dbeb36ff58b3c67d049dd3258bf28c",
+    "SKILL.md": "a82cf90cb85688a9578e2280de3bb2409a7a5f4922e3db5d7c38370a16490655",
     "agents/openai.yaml": "6800776543639836688d702abe129138c2ccad26eefd29869c4d53324c35e5f2",
-    "references/change-chains.md": "6292cb42ad5f217ab4020822b55629306c2dc5bfee01bfd77927826e9eb4cda7",
-    "references/demo-payment.md": "2cc88b5690d51178ae8a959bbd212c1576cb7f1fc81d5255679f63fdaff01c8e",
-    "references/shop-mocks.md": "286aa59957c9a3d5e0d430b4d0830d9d95874aca22a0809026564ffc024ada06",
-    "references/storefront-architecture.md": "a60256996101370463a30fc68caae73edca556571dab04346066898a73cce608"
+    "references/change-chains.md": "cbacf7fe581d16696e77d0e6547ccb262bad54089587a8a4f9bbd3f6d8d56fb9",
+    "references/demo-payment.md": "c8859e53d0be6095b03ed90777e1029bd5c62ae98ca3f8129c1901ff28a0db28",
+    "references/shop-mocks.md": "46d87f533a6a4e6951dd498c47031aaefcdf18b4e3653b03e05be179b97758bb",
+    "references/storefront-architecture.md": "015207aa5d8dacf39b52d142e2efd489267541a8959f67983f702b32ca2fe21e"
   }
 }
