@@ -1,8 +1,9 @@
 # mimukodik-overlay
 
 The home of the berek development practices: the pixi persona every sandbox
-runs with, and the skills every sandbox and every desktop harness load. One
-copy of our practices, referenced by the repositories. The third-party
+runs with, the skills every sandbox and every desktop harness load, and a few
+developer-only skills that stay on desktops. One copy of our practices,
+referenced by the repositories. The third-party
 Impeccable distribution is pinned here so desktops and sandboxes can use it.
 
 - `services/sandbox/SYSTEM_PROMPT.md` — the company router selected by berek
@@ -63,6 +64,15 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     `mibolt-shop-frontend`, `mibolt-verification`, `mibolt-workspace-ops` —
     MiBolt project skills, pinned copy from `mimukodik/mi-bolt`
     `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
+- `local-skills/` — developer-only skills. `scripts/link-skills` links them on
+  desktops next to the shared ones; sandboxes never receive them, because the
+  tool-shim installer copies only `.agents/skills/`.
+  - `bolt-demo-reset` — returns mi-bolt and the stable Bolt demo to the
+    demo's starting state after a run merged its feature: revert, wipe the
+    stable database once the revert is live, retire the run's leftovers. Run
+    by a developer (Greg or Gábor) with the `berek` kubectl context; Pixi
+    does not do it. Ours, not a MiBolt copy: it encodes the berek
+    environment, which mi-bolt stays independent of.
 
 To update `app-plan-design`, `docmost-design` or a `mibolt-*` skill, export
 the source unchanged at a new tag or commit into an isolated directory,
@@ -118,7 +128,8 @@ explicitly, so it does not silently use another installed version.
 Repositories carry no copy: one pointer line in each repository's
 `AGENTS.md` (read by Codex) and `CLAUDE.md` (read by Claude Code) names the
 `berek-delivery` skill as the drill for changes. Both local Codex and Claude
-use these linked skills; Pixi sandboxes receive the same skill files.
+use these linked skills; Pixi sandboxes receive the same `.agents/skills`
+files, and never `local-skills/`.
 `issue-to-records` prepares the handoff; the delivery skills check it against
 the checkout before implementation. The sandbox persona routes to those
 procedures, so their details are not duplicated in local agent prompts.

@@ -81,6 +81,10 @@ may need a few sentences, not a compulsory template or design document.
   a command cannot produce the required artifact until final review. Link the
   repository's runtime entry point instead of copying machine-specific setup
   into every issue. Small changes need no evidence matrix.
+- Keep a project repository independent of the environment that runs it:
+  put the environment's internal checks, such as what it trusts before
+  accepting a run, in the issue, not in the project's code, tests or docs.
+  Usage notes for running the project there can stay.
 - Separate prerequisites for implementation, verification and rollout.
   Turn source-resolvable unknowns into concrete first steps. Ask the owner
   only for a material decision or access that blocks dependent work; continue
@@ -89,8 +93,11 @@ may need a few sentences, not a compulsory template or design document.
   with its evidence and remaining handoff. Also distinguish a slice's finish
   from closure of the owning outcome, which requires the original acceptance
   inventory as amended by the requester. Preparing an issue does not itself
-  delegate it or authorize production changes. Model choice is secondary to a
-  bounded task and available checks.
+  delegate it or authorize production changes. Delegate only once the issue
+  is ready: the agent reads it when its run starts and does not pick up later
+  edits on its own, so record a correction in the issue and also send it as
+  a reply in its session. Model choice is secondary to a bounded task and
+  available checks.
 
 Keep a technical execution brief with commands and source references as a
 versioned repository document when the work needs that detail. Linear keeps a
