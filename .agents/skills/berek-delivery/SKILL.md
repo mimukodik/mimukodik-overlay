@@ -141,7 +141,7 @@ scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
   --requester "<actual delegator>, delegating PX-NNN from Linear" \
   --expected-actor "<verified GitHub login>" \
-  --agent Pixi
+  --agent Pixi --draft
 ```
 
 It refuses a branch whose name lacks the identifier, writes the body to a
@@ -162,6 +162,13 @@ Part of PX-NNN
 
 Prompted by: <requester>
 ```
+
+Open PRs as drafts with `pr-open --draft`; the issue stays In Progress.
+When `gh pr checks` shows green CI on the current head and the internal
+independent review has passed, run `gh pr ready`, then move the issue to
+In Review. If CI cannot be read, report it and leave the PR as a draft.
+For work with no PR, move to In Review when the result is posted. Never set
+Done; human acceptance owns it.
 
 Use `--fixes` only when the merge itself is the proof (docs, tooling,
 verify-only changes). `--dry-run` prints the command and the body without
