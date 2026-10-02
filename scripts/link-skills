@@ -44,6 +44,10 @@ done
 if [[ "$update" == "yes" ]]; then
   if [[ -z "$(git -C "$here" status --porcelain)" && "$(git -C "$here" branch --show-current)" == "main" ]]; then
     git -C "$here" pull --ff-only --quiet && echo "updated: $(git -C "$here" rev-parse --short HEAD)"
+    # Bash keeps executing the pre-pull copy of this file; link with the new one.
+    rerun=()
+    [[ "$mode" == "unlink" ]] && rerun+=(--unlink)
+    exec bash "$here/scripts/link-skills" "${rerun[@]+"${rerun[@]}"}"
   else
     echo "not updated: checkout is dirty or not on main" >&2
   fi
@@ -74,10 +78,10 @@ for dir in "$skills"/*/ "$here/local-skills"/*/; do
   if [[ "$mode" == "link" ]]; then
     link_one "$abs" "$HOME/.agents/skills/$name"
     link_one "$rel" "$HOME/.claude/skills/$name"
-    [[ -d "$HOME/.codex/skills" ]] && link_one "$abs" "$HOME/.codex/skills/$name"
+    if [[ -d "$HOME/.codex/skills" ]]; then link_one "$abs" "$HOME/.codex/skills/$name"; fi
   else
     unlink_one "$HOME/.agents/skills/$name" "$abs"
     unlink_one "$HOME/.claude/skills/$name" "$rel"
-    [[ -d "$HOME/.codex/skills" ]] && unlink_one "$HOME/.codex/skills/$name" "$abs"
+    if [[ -d "$HOME/.codex/skills" ]]; then unlink_one "$HOME/.codex/skills/$name" "$abs"; fi
   fi
 done

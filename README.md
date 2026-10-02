@@ -1,8 +1,9 @@
 # mimukodik-overlay
 
 The home of the berek development practices: the pixi persona every sandbox
-runs with, and the skills every sandbox and every desktop harness load. One
-copy of our practices, referenced by the repositories. The third-party
+runs with, the skills every sandbox and every desktop harness load, and a few
+developer-only skills that stay on desktops. One copy of our practices,
+referenced by the repositories. The third-party
 Impeccable distribution is pinned here so desktops and sandboxes can use it.
 
 - `services/sandbox/SYSTEM_PROMPT.md` — appended to every sandbox's base
@@ -104,7 +105,8 @@ explicitly, so it does not silently use another installed version.
 Repositories carry no copy: one pointer line in each repository's
 `AGENTS.md` (read by Codex) and `CLAUDE.md` (read by Claude Code) names the
 `berek-delivery` skill as the drill for changes. Both local Codex and Claude
-use these linked skills; Pixi sandboxes receive the same skill files.
+use these linked skills; Pixi sandboxes receive the same `.agents/skills`
+files, and never `local-skills/`.
 `issue-to-records` prepares the handoff; the delivery skills check it against
 the checkout before implementation. The sandbox persona routes to those
 procedures, so their details are not duplicated in local agent prompts.

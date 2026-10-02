@@ -44,7 +44,11 @@ hand on stable is gone.
    commit. On a conflict, stop and report. Commit and title it
    `chore: revert <the PR's subject, without its BOLT id> (MIM-74)`, so Linear
    does not tie it to the run's issue, and deliver it with berek-delivery
-   (`pr-open --issue MIM-74`, its review and ready rules).
+   (`pr-open --issue MIM-74`, its review and ready rules) under the
+   developer's own login: their GitHub login as `--expected-actor`, the
+   developer as `--requester`. berek-delivery's Pixi-credential fallback does
+   not apply; without the developer's access, stop. The `Execution agent:
+   Pixi` line `pr-open` writes is the house's fixed agent credit, not the bot.
    `check-liquibase-changelog.py --base origin/main` fails on it by design,
    because it deletes an applied changeset; say so in the PR.
 2. **Wait until stable runs the revert.** After the merge, Publish Candidate
