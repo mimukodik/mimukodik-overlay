@@ -4,8 +4,8 @@ description: >-
   Reset the Bolt demo to its starting state after a demo run merged its
   feature into mi-bolt: revert PR, wait for stable, empty the stable database,
   restart commerce, retire the run's leftovers, check. Use when asked to reset,
-  roll back or undo a Bolt demo run (MIM-74 step 8). Needs the `berek` kubectl
-  context.
+  roll back or undo a Bolt demo run (MIM-74 step 8). Developers only (Greg or
+  Gábor), in their own local session; Pixi never runs it.
 ---
 
 # Bolt demo reset
@@ -13,6 +13,10 @@ description: >-
 Puts `mimukodik/mi-bolt` and the stable demo (`bolt.mimukodik.hu`) back to
 where a demo run starts (MIM-74 step 0) after a run merged its feature.
 Owner issue: MIM-468.
+
+This is a developer's operation: Greg or Gábor runs it from their own local
+session, and it lives in the overlay's `local-skills/`, which sandboxes do not
+receive. Pixi does not do any part of it, the revert PR included.
 
 A revert alone is not enough. Liquibase only applies changesets forward: the
 revert removes the feature's changeset file, but the stable database keeps its
@@ -25,18 +29,17 @@ hand on stable is gone.
 
 ## Needs
 
-- `gh` with write access to `mimukodik/mi-bolt`, `jq`, and `kubectl` with the
-  `berek` context. Without that context (a Pixi sandbox), do step 1 only, on a
-  branch from `git-branch mimukodik/mi-bolt mim-74-reset-pr-<N>`, and hand the
-  rest to Greg with the PR link.
-- Greg merges the revert, and says go before step 3: it deletes the stable
-  data.
+- The developer's own `gh` login with write access to `mimukodik/mi-bolt`,
+  `jq`, and `kubectl` with the `berek` context. Without the context, stop and
+  say so; do not borrow anyone else's access.
+- The developer merges the revert, and says go in the session before step 3:
+  it deletes the stable data. The agent never merges.
 
 ## Steps
 
 1. **Revert PR.** Take the run's PR from its BOLT issue and read
    `gh pr view <N> -R mimukodik/mi-bolt --json mergeCommit,headRefName,title`.
-   On a branch from `main` (`greg/mim-74-reset-pr-<N>` locally), run
+   On a branch from `main` named `<developer>/mim-74-reset-pr-<N>`, run
    `git revert --no-commit -m 1 <merge commit>`; drop `-m 1` for a squash
    commit. On a conflict, stop and report. Commit and title it
    `chore: revert <the PR's subject, without its BOLT id> (MIM-74)`, so Linear
@@ -68,14 +71,14 @@ hand on stable is gone.
    changeset. One exception: if the reverted build cannot start against the
    feature's schema (a dropped, renamed or retyped column or table), its
    release fails and never becomes ready. Then step 3 is the fix, still only
-   on Greg's go; it stops every commerce pod first, the feature build's
-   included, and afterwards
+   on the developer's go; it stops every commerce pod first, the feature
+   build's included, and afterwards
    `flux reconcile helmrelease mi-bolt -n bolt --context berek --force` clears
    the failed release.
-3. **Wipe the stable database** (after Greg's go). Stable data is demo data
-   and is not kept: the image rebuilds it. Save the block as a file and run it
-   with `bash <file>`; its guards rely on bash and do not hold in zsh or when
-   pasted line by line. Commerce is stopped while the database is wiped, and
+3. **Wipe the stable database** (after the developer's go). Stable data is
+   demo data and is not kept: the image rebuilds it. Save the block as a file
+   and run it with `bash <file>`; its guards rely on bash and do not hold in
+   zsh or when pasted line by line. Commerce is stopped while the database is wiped, and
    the trap starts it again whatever happens:
 
    ```bash
@@ -110,11 +113,11 @@ hand on stable is gone.
    - Delete the run's head branch and the revert's branch with
      `git push origin --delete <branch>`; the repository keeps merged
      branches. If the git shim refuses, report it.
-   - List any other open `bolt-preview` PR of the run for Greg; closing one
-     frees its preview slot.
-   - List the run's BOLT issue, HLD and recap for Greg to cancel or archive.
-     An open issue or plan for the same story invites the next run to edit
-     it instead of creating a new one (BER-716).
+   - List any other open `bolt-preview` PR of the run for the developer;
+     closing one frees its preview slot.
+   - List the run's BOLT issue, HLD and recap for the developer to cancel or
+     archive. An open issue or plan for the same story invites the next run
+     to edit it instead of creating a new one (BER-716).
 5. **Check the starting state.**
 
    ```sh

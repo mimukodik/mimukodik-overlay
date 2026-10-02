@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # link-skills: make this overlay's skills available to the harnesses on a
-# desktop, the same skills every berek sandbox already receives.
+# desktop: the skills every berek sandbox already receives, plus the
+# desktop-only ones.
 #
 # What it does
-#   For each .agents/skills/<name> in this checkout:
-#     ~/.agents/skills/<name>  -> <checkout>/.agents/skills/<name>   (absolute)
+#   For each .agents/skills/<name> and local-skills/<name> in this checkout:
+#     ~/.agents/skills/<name>  -> <checkout>/<dir>/<name>             (absolute)
 #     ~/.claude/skills/<name>  -> ../../.agents/skills/<name>        (relative,
 #                                 the layout ~/.claude/skills already uses)
-#     ~/.codex/skills/<name>   -> <checkout>/.agents/skills/<name>   (only when
+#     ~/.codex/skills/<name>   -> <checkout>/<dir>/<name>             (only when
 #                                 ~/.codex/skills exists)
+#   local-skills/ holds skills for developers' desktops only. Sandboxes copy
+#   only .agents/skills/, so Pixi never loads them.
 #   Idempotent: an existing link that already points here is left alone; a
 #   real directory or a link pointing elsewhere is reported and skipped, never
 #   overwritten.
@@ -33,7 +36,7 @@ for arg in "$@"; do
   case "$arg" in
     --unlink) mode="unlink" ;;
     --update) update="yes" ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
     *) echo "link-skills: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -63,9 +66,10 @@ unlink_one() { # link expected-target
 }
 
 mkdir -p "$HOME/.agents/skills" "$HOME/.claude/skills"
-for dir in "$skills"/*/; do
+shopt -s nullglob
+for dir in "$skills"/*/ "$here/local-skills"/*/; do
   name="$(basename "$dir")"
-  abs="$skills/$name"
+  abs="${dir%/}"
   rel="../../.agents/skills/$name"
   if [[ "$mode" == "link" ]]; then
     link_one "$abs" "$HOME/.agents/skills/$name"
