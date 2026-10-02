@@ -25,7 +25,7 @@ build it. `docker build` takes them as `--build-context name=path` as well
 (https://docs.docker.com/reference/cli/docker/buildx/build/), which is how
 `backend/docs/06-uzembe-helyezes.md:49-56`, in Hungarian, builds the backend
 image by hand; the candidate pipeline builds only from `deploy/compose.yaml`
-(`.github/workflows/candidate.yml:51-60`).
+(`.github/workflows/candidate.yml:49-58`).
 
 - **`mi-bolt-web`**, `frontend/Dockerfile`. The build stage runs `npm ci`,
   copies the `catalog` context's `catalog.json` to where the admin mock seed
@@ -86,7 +86,7 @@ turns gzip off, and `frontend/tests/web-image/nginx-robots.spec.ts` asserts the
 robots file, its place in `frontend/Dockerfile`, the snippet's `X-Robots-Tag`,
 and that every location outside `/api/` includes the snippet.
 `npm --prefix frontend run test:contract` runs them, because its config
-collects `tests/**/*.spec.ts` (`frontend/vitest.contract.config.ts:18`). Change
+collects `tests/**/*.spec.ts` (`frontend/vitest.contract.config.ts:21`). Change
 a template rule and its spec in the same change.
 
 ## What pins the Compose build definition
@@ -99,7 +99,7 @@ The candidate pipeline treats the build definition as a contract. A change to a
   set. `Publish Candidate` runs the default branch's copy of that file, so a
   pull request that changes a build context is not published until the matching
   `publish.py` change is on `main`.
-- `.github/workflows/candidate.yml:51-60` builds with `docker buildx bake` and
+- `.github/workflows/candidate.yml:49-58` builds with `docker buildx bake` and
   grants each context directory with `--allow fs.read=…`; a new context
   directory needs its own grant there.
 - `deploy/tests/test-candidate.py` builds a sandbox from the real
@@ -136,20 +136,19 @@ Ingress that sends every path, `/api/v1` included, to `web`.
 
 ## The deploy checks
 
-`deploy/tests/` holds six Python checks. CI runs all six, and its commands are
-at `.github/workflows/candidate.yml:32-40`; `check-chart.py`,
+`deploy/tests/` holds four Python checks. CI runs all four, and its commands are
+at `.github/workflows/candidate.yml:32-38`; `check-chart.py`,
 `test-candidate.py` and `test-stack.py` also state theirs in their docstring.
 
 - `check-chart.py` is the only one with a mise task: `mise run deploy:check`
-  (`mise.toml:100-102`). It runs `helm lint` and `helm template` with synthetic
+  (`mise.toml:103-105`). It runs `helm lint` and `helm template` with synthetic
   values, then asserts the exact resource set, the commerce `envFrom` and `env`
   entries, the web `BACKEND_ORIGIN`, the probe paths, the Ingress and TLS shape
   (`deploy/tests/check-chart.py:50-110`), published-version labels, and six
   rejection cases (`deploy/tests/check-chart.py:138-149`). It writes only to a
   temporary directory.
-- `test-candidate.py`, `test-stable-release.py`, `test-preview-smoke.py` and
-  `test-github-deployment.py` import `inputs.py`, `publish.py`,
-  `stable_smoke.py`, `preview_smoke.py` and `github_deployment.py` from
+- `test-candidate.py` and `test-stable-release.py` import `inputs.py`,
+  `publish.py` and `stable_smoke.py` from
   `deploy/candidate/`; `deploy/candidate/build_metadata.py` has no test.
 - `test-stack.py` covers `deploy/stack.sh` in a throwaway git repository with a
   fake Compose wrapper, and never runs Docker
@@ -160,8 +159,8 @@ at `.github/workflows/candidate.yml:32-40`; `check-chart.py`,
 calls `helm` as a subprocess (`deploy/tests/check-chart.py:33-42`). CI installs
 Helm v4.2.2 and uv with setup actions (`.github/workflows/candidate.yml:25`,
 `.github/workflows/candidate.yml:29-31`). The root task
-`mise run deploy:check` is in neither command table, `README.md:352-372` nor
-`docs/monorepo.md:30-50`.
+`mise run deploy:check` is in neither command table, `README.md:352-369` nor
+`docs/monorepo.md:28-45`.
 
 `docs/monorepo.md:17` describes `deploy/` as the Compose file and its wrapper;
 the chart, the candidate scripts, the checks above and `deploy/stack.sh` sit
