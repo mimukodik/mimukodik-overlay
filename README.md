@@ -15,9 +15,10 @@ Impeccable distribution is pinned here so desktops and sandboxes can use it.
     clone with `git-branch`, read the repository's guide, run its checks
     (`references/checks.md`), one conventional commit, one PR per repository
     through `scripts/pr-open`, report in the thread.
-  - `portal-delivery` — assignment-first Portal/Dhamma execution with explicit
-    exploratory/upstream stages, canonical GitHub outcomes, mirror progress,
-    human review and authenticated Pixi PR authorship.
+  - `portal-delivery` — dhamma.org execution: the portal-vis plans as the
+    source of truth, GitHub outcomes, exploratory PRs merged by the
+    coordinator after independent review, draft PRs to maintained lines, and
+    Claude 5-family routing to the `builder`/`reviewer` agents.
   - `git-commit` — the commit shape (conventional type, 50/72, why-first
     body, ticket id). Canonical copy; muhely's copy points here.
   - `cobold-delivery` — the Cobold vs Hero workshop loop.
