@@ -46,6 +46,28 @@ into berek's `main` for the dhamma apps, which the coordinator also merges.
 Never force-push. To bring a maintained line in, merge it into the exploratory
 branch; do not rebase it.
 
+**Keep the exploratory branch legible (Greg, 2026-10-03).** It receives only
+three kinds of change:
+
+1. merges of the maintained line;
+2. merges of unit branches;
+3. commits labelled `Berek:` (deploy-only work that never goes upstream).
+
+Each unit is born as its own branch off the maintained line, in upstream
+shape. Merge it into the exploratory branch to prove it on Berek with
+everything else; once proven, that same branch is the upstream PR, so nothing
+is ever extracted later. When an upstream PR gets review follow-ups, merge its
+branch again straight away, so its squash into the maintained line later
+lands as a no-op. `git log --first-parent <maintained>..<exploratory>` then
+lists exactly the units and the Berek block. If the branch knots anyway,
+rebuild it on the maintained line and land the result with `git merge -s ours`
+of the old tip: a fast-forward, with no force-push.
+
+**Scratch probes** that merge or reset start with `set -euo pipefail`, create
+their directory first, and check that they are inside the scratch worktree
+before the first git command that changes state. Never put a destructive git
+step after a `;`: a failed setup step does not stop it.
+
 **Upstream** work goes to the maintained line through capability-shaped PRs:
 identity-server `master`, portal-v2 `main`, Legacy `production`, DO-Resources
 `main`, and the mobile team's integration branch.
