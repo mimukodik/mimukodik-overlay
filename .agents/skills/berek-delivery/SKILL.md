@@ -301,8 +301,9 @@ requester credential routing and its deployed acceptance.
 ## Repository facts that save a round
 
 - porta is the platform repository; its default branch is `deploy` and a
-  merge there is a release. Read its current repository guide for rollout
-  constraints; do not carry a dated deployment topology in this skill.
+  merge there is a release (see the `[Porta rollout]` rule in the persona).
+  Changes that cannot roll out as one set declare a `Rollout` heading in
+  the PR body and wait for a human merge.
 - Check current repository guidance and available test prerequisites. The
   dated observations in `references/checks.md` are a fallback, not evidence
   that today's checkout is failing or that this sandbox lacks a capability.
