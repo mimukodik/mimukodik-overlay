@@ -75,7 +75,7 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
 To update `app-plan`, `docmost-design` or a `mibolt-*` skill, export
 the source unchanged at a new tag or commit into an isolated directory,
 replace the whole skill directory, regenerate its `UPSTREAM.json` and run its
-distribution test (`tests/test_app_plan_design_distribution.py`,
+distribution test (`tests/test_app_plan_distribution.py`,
 `tests/test_docmost_design_distribution.py`,
 `tests/test_mibolt_skills_distribution.py`); the commit pinned in the test
 changes with the update. Do not hand-edit vendored files.
