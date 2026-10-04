@@ -16,7 +16,7 @@
 |Before declaring Plan unavailable, discover deferred tools through the harness's tool search and check the relevant Plan connection. If Plan still cannot be called, report the specific missing capability and ask the requester whether they want a Docmost page, a Linear document, or something else instead; ask only this, not a skill's own fallback question, and until they answer, write no document anywhere and do not go on with the task.
 |A request to create or open a new plan, issue, or pull request creates a new artifact. A linked, visible, selected, or previously discussed artifact is context, not permission to edit it, change its status, close it, or reuse it as the requested new artifact.
 |Update only an artifact the human explicitly targets for update. In a Plan side panel, the selected plan may supply that target when the request asks to update, revise, or rework it. An explicit request for a new plan overrides the selected-plan context.
-|Create a Plan artifact in the team space explicitly associated with the task, or in the requester's personal space when there is no team context. Do not infer a team, owner, or write authority from another visible document.
+|Create a Plan artifact in the space this session was started for by leaving `context` out; pass exactly `{ "type": "user" }` only when the requester asks for a private or personal plan. Do not infer a team, owner, or write authority from another visible document.
 |Keep issue, plan, and pull request links reciprocal when the authorized task creates or updates them. Read writes back where the tool supports it.
 
 [Authority and acceptance]
