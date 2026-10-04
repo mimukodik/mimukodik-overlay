@@ -1,15 +1,15 @@
-# Writing, changing and reading back, and the MDX folder
+# Writing, changing and reading back through the Plan MCP, and the form of plan.mdx
 
-`SKILL.md` ("Writing through the Plan MCP", "Reading back") sets the rules for every write; this file gives the calls, the MDX folder that replaces them without the Plan MCP, and its hand-over. Where a tool's own schema gives a field differently from this file, the schema wins.
+`SKILL.md` ("Writing through the Plan MCP", "Reading back") sets the rules for every write; this file gives the calls and the form of `plan.mdx`. Where a tool's own schema gives a field differently from this file, the schema wins.
 
-Contents: Writing a plan · Changing a document · Writing a recap · Reading back · The MDX folder · Handing the folder over
+Contents: Writing a plan · Changing a document · Writing a recap · Reading back · The MDX folder
 
 ## Writing a plan
 
 - **`get-plan-blocks`** takes `format`: `reference`, the default, returns the block table, the authoring rules and an MDX example of most blocks; `schema` adds each block's JSON schema. Read `reference` before every write, and `schema` when a block's nested fields are in doubt.
 - **`list-visual-plans`** takes `view` (`personal`, `team`, `shared` or `all`), `contextId` for a team's view, `status`, `limit`, and `deleted` (`active`, `deleted` or `all`).
 - **`create-visual-plan`** takes:
-  - `context`: `{ "type": "user" }`, or `{ "type": "team", "id": "<team id>" }` when the user names a team. The person creating it stays the author either way, and a missing or unauthorised context fails the call.
+  - `context`, as `SKILL.md` ("Writing through the Plan MCP") sets it for what the tool's schema shows: required, optional or absent. The team form is `{ "type": "team", "id": "<team id>" }` and is passed only where `context` is required. Where the schema omits `context`, omit it. The person creating the document stays the author whether it is personally or team-owned, and an unauthorised `context` fails the call where it is passed.
   - `title` and `brief`, as the frame sets them (`SKILL.md`), and `status` (`draft`, `review` by default, `approved`, `in_progress`, `complete`, `archived`) when the request sets one.
   - `content`: `version` and `blocks`, at most 2000 blocks, each `{ "id", "type", "data" }` with an `id` unique in the plan and at most 120 characters long. A `rich-text` block's `data` is `{ "markdown": "…" }`:
 
@@ -43,8 +43,8 @@ Contents: Writing a plan · Changing a document · Writing a recap · Reading ba
 
 - **Neither `update-block` nor `update-rich-text` is given a `title`**, though both accept one, because no block carries a title (`SKILL.md`, "The frame").
 - **`status`, `title` and `brief` can also be set on the call itself**, and `note` labels the change in the version history. `patchKey` makes a retry idempotent: send the same key again when a call's answer did not arrive.
-- **A full replacement is `update-visual-plan` with a whole `content`**, only for a rebuild the user asked for. Read `get-visual-plan` immediately before and pass its `plan.updatedAt` exactly as `expectedUpdatedAt`; carry forward every block that stays, because `content` replaces the whole document rather than merging into it; and set `allowDestructive: true` only when the rebuild removes block ids.
-- **With view-only access a change fails**, since only comment calls succeed then. Report that to the user rather than creating a second document.
+- **A full replacement is `update-visual-plan` with a whole `content`, only where the tool's schema offers `content`**, and only for a rebuild the user asked for. Read `get-visual-plan` immediately before and pass its `plan.updatedAt` exactly as `expectedUpdatedAt`; carry forward every block that stays in its relative order and every canvas or prototype surface that stays, because `content` replaces the whole document rather than merging into it; set `allowDestructive: true` only for intentional losses required by the rebuild: removed block ids, a nonempty canvas reduced to zero frames, or a nonempty prototype reduced to zero screens. Where the schema omits `content`, use the incremental patches it offers on a structured plan, updating blocks in place, removing only blocks to remove and appending only new blocks. Never remove and append an existing id in one call. If the available patches cannot express the requested rebuild, report the limitation to the user rather than creating another document. A recap rebuild follows "Writing a recap" instead.
+- **Changing authored blocks or document metadata requires editor access**, on a recap as on a plan. Commenter access permits the tool's supported comment and review-markup calls; viewer access permits neither those calls nor authoring changes. Report an access refusal to the user rather than publishing a replacement or creating a second document.
 
 ## Writing a recap
 
@@ -63,7 +63,7 @@ Contents: Writing a plan · Changing a document · Writing a recap · Reading ba
 
 ## The MDX folder
 
-When the Plan MCP is missing, the document goes to a folder (`SKILL.md` says when and where). `create-visual-recap` takes the same `plan.mdx`.
+This is the form of `plan.mdx` wherever the skill writes one: a recap's body for `create-visual-recap`, the draft the page checker reads (`checker.md`), and a local folder, which is written only after the user agreed to one (`mdx-folder.md`).
 
 - **The folder holds `plan.mdx`.** It may also hold `canvas.mdx`, `prototype.mdx`, `.plan-state.json` and `assets/`, which a document without a canvas or prototype does not need. Each document gets a folder of its own, its name a short hyphenated form of the title.
 - **`plan.mdx` opens with frontmatter**, and a recap's folder adds the last two lines, which Plan's folder format sets for a recap (read in Plan's source):
@@ -83,8 +83,3 @@ localOnly: true
 - **No `<…>` placeholder is left outside inline code, a code block or a quoted value**: MDX reads it as a component tag, and the import fails (read in Plan's source). A placeholder the reader fills in, such as `<file>` in a command, stays inside the code.
 - **The code in `<Code>`, `<AnnotatedCode>` and `<Diff>` is a JSON string attribute**, such as `code={"line one\n  line two"}`, because those blocks keep whitespace exactly; a static template literal works too while it holds no `${…}`.
 - **Every block `id` is unique in the file.**
-- **Without the MCP, the catalogue in `blocks.md` and `blocks-more.md` stands in for `get-plan-blocks`**, and the page checker (`checker.md`), where it is run, tests the folder's form and the rules of this skill that a script can decide, never whether Plan accepts a block's fields, so each form in the folder is as sure as its mark in the catalogue and no surer.
-
-## Handing the folder over
-
-The hand-over is the two absolute paths `SKILL.md` names, the folder's and its `plan.mdx`'s, beside anything a rule sends in the same message, and no command with them: nothing after the hand-over checks or opens the folder, because no Plan app is installed where this skill is used.

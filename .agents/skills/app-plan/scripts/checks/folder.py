@@ -1,7 +1,7 @@
 """R198, R214-R222, R353, R355-R358, R360, R361, R364: the folder and the
 component syntax of a `plan.mdx`.
 
-The MDX folder form (round-trip.md:64-90) and the MDX rules of the block
+The MDX folder form (round-trip.md:64-85) and the MDX rules of the block
 catalogue (blocks.md:20-42, 66-67): what the folder holds and how it is
 named, the frontmatter, the body's blocks and tags, the placeholders, the
 code attributes, the block ids and their number, the blank lines around

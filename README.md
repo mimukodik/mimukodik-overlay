@@ -45,11 +45,9 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     separating inherited work, substantive findings and avoidable rework.
   - `bounded-research` — decision-focused investigation with bounded sources,
     delegation, primary-source verification and stopping conditions.
-  - `app-plan-design` — writes plans and code-review recaps in the Plan app.
-    Pinned copy of mi-skill-app-plan-design **0.3.0**, MIT, with one overlay
-    change in `SKILL.md`: create or update is chosen from the request, and the
-    Plan context comes from the task. `UPSTREAM.json` records provenance, the
-    change and per-file hashes.
+  - `app-plan` — writes plans and code-review recaps in the Plan app.
+    Pinned copy of mi-skill-app-plan **0.4.2**, MIT, every file unchanged;
+    `UPSTREAM.json` records provenance and per-file hashes.
   - `docmost-design` — the designed look of a Docmost page (callouts,
     glyph-led lines, numbered sections, tables, badges, diagrams). Pinned copy
     of mi-skill-docmost-design **0.5.0**, MIT; `UPSTREAM.json` records
@@ -74,17 +72,13 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     does not do it. Ours, not a MiBolt copy: it encodes the berek
     environment, which mi-bolt stays independent of.
 
-To update `app-plan-design`, `docmost-design` or a `mibolt-*` skill, export
+To update `app-plan`, `docmost-design` or a `mibolt-*` skill, export
 the source unchanged at a new tag or commit into an isolated directory,
 replace the whole skill directory, regenerate its `UPSTREAM.json` and run its
 distribution test (`tests/test_app_plan_design_distribution.py`,
 `tests/test_docmost_design_distribution.py`,
 `tests/test_mibolt_skills_distribution.py`); the commit pinned in the test
 changes with the update. Do not hand-edit vendored files.
-
-`app-plan-design` is the one exception until its upstream carries the rule:
-after a refresh, reapply the change its `UPSTREAM.json` describes, then
-regenerate the hashes.
 
 Project coordination lives in the small `project-*` skills, discovered through
 the same skill catalog as the other overlay skills. Keep repository-specific
