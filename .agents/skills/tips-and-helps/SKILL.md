@@ -15,8 +15,11 @@ Never use wording such as “per the guideline”. Resolve and pass internal ass
 paths only in private agent briefs; do not put them in a user-facing artifact.
 
 Reproduce exactly one design: read [the specification](references/design.md)
-and [the decoration CSS](references/assets/decorations.css), then the assets
-linked from the specification. Use only purple and orange palette B. Do not
+and [the motion specification](references/motion.md), then the SVG, CSS and JS
+assets linked from them. Preserve every Halloween decoration, colour and
+animation: loops, promo pop/light wave, 18-bat swarm, soft decoration reveal
+and real hover/highlight states at real-time pace; set `--bd-t: 1100ms`.
+Use only purple and orange palette B. Do not
 invent alternatives or A/B/C variants unless the user explicitly asks; then
 recommend this design and label every other option secondary.
 
@@ -27,6 +30,12 @@ with decorative wrappers `aria-hidden="true"`, `pointer-events: none` and
 absolute positioning. Keep real text and controls accessible. Add no external
 images, fonts or CDNs. Enable motion only if the user has not asked for reduced
 motion; `prefers-reduced-motion: reduce` always turns it off.
+
+Keep an existing notice bar unchanged; otherwise use the exact notice in
+`references/design.md`. Keep all other page content immediately visible.
+Add no loading bar, staggered section/card entrances, automatic scrolling,
+scripted pointer, playback controls or animated catalogue swaps. The filtered
+list is a static state with its chip, actual count and decorated sale cards.
 
 ## Concurrency: Pixi and every child
 
@@ -69,8 +78,12 @@ Follow this block yourself throughout this work:
 2. **Plan when asked.** Use `app-plan` for the requested Plan artifact. Show
    desktop and phone visuals of the promo bar, sale card and filtered list,
    plus the hero, header spider and cart decorations. Include the full contrast
-   table from `references/design.md`, the motion/static states and phone
-   clearance rules. Recommend the purple/orange night scene for its visible
+   table from `references/design.md`, the phone clearance rules, and the
+   promo pop/light wave, 18-bat burst, decoration reveal, hover/highlight states
+   and loops from `references/motion.md`. Show the notice bar and static
+   filtered list. Describe the Halloween effects' exact delays, durations
+   and easing alongside the reduced-motion state.
+   Recommend the purple/orange night scene for its visible
    Halloween character, readable prices, measured contrasts and unchanged
    layout. A plan request alone does not authorize shop implementation.
 3. **When using children, lay out numbered steps first.** Name every child,
@@ -80,7 +93,7 @@ Follow this block yourself throughout this work:
    mapping, fidelity, measurement or review; use default only for mechanical
    work. Pass the complete
    concurrency block and absolute paths to this `SKILL.md`, `references/design.md`,
-   `references/assets/decorations.css` and every relevant SVG/HTML asset.
+   `references/motion.md` and every relevant SVG/HTML/CSS/JS asset.
    Instruct each child to read them and reproduce this exact design; no
    improvisation, publishing, public source attribution or recursive spawning.
    Use `design-delegation` and its references for a `design_partner` assessment;
@@ -94,13 +107,18 @@ Follow this block yourself throughout this work:
 4. **Implement when asked.** Follow `mibolt-shop-frontend` and
    `mibolt-frontend-code-standards`. Map the supplied CSS to the real components;
    reuse SVG markup verbatim and existing fonts/tokens. Use the bundled assembled
-   fragments to preserve counts, coordinates, DOM order and artwork. Apply the
+   fragments and motion routines to preserve counts, coordinates, DOM order,
+   artwork, flight paths and timings. Bind interactions to real pointer and
+   keyboard actions; run the Halloween load effects once on initial page load.
+   Render filtering directly into its final state. Apply the
    palette only to promotional elements; keep unrelated commerce behavior.
 5. **Verify and report.** Use `mibolt-verification`. Build before a browser step,
    then inspect desktop and phone home, sale card and filtered-list states.
    Compare content bounds with decorations enabled/disabled: target 0 px
    difference. Check text/price/control clearance, overflow, keyboard behavior,
-   accessible names, and motion disabled by both user choice and system
+   accessible names, notice preservation, promo/reveal milestones, 18-bat
+   timing/cleanup, hover/focus states and static filter updates. Check motion
+   disabled by both user choice and system
    preference. Stop the step's servers/browsers before any next heavy job.
    Report the design, actual evidence, useful child findings and remaining
    uncertainty using ordinary product language, with no source attribution.

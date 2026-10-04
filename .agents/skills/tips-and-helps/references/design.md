@@ -88,17 +88,53 @@ Empty trailing spaces in SVG class attributes are intentional extraction output.
 | [bar-decorations.html](assets/bar-decorations.html) | Exact bar ornament assembly, including desktop and phone visibility classes |
 | [card-decorations.html](assets/card-decorations.html) | Exact sale-card image ornament assembly |
 | [hero-decorations.html](assets/hero-decorations.html) | Exact complete `.bd.bd-layer` assembly; do not also insert its separate stars/mist/hill pieces |
-| [decorations.css](assets/decorations.css) | Promotional styles, shared `.sm-*` ornaments, `.bd-*` scenery and all their keyframes |
+| [decorations.css](assets/decorations.css) | Promotional styles, shared `.sm-*` ornaments, `.bd-*` scenery, `.bd-wait` pre-states, `.sm-batfx` and all their keyframes |
+| [notice.html](assets/notice.html) | `.sm-notice`: exact notice markup/text when the shop has no existing notice |
+| [notice.css](assets/notice.css) | `.sm-notice`, `__badge`, `__text`: notice fallback paint and desktop/phone geometry |
+| [page-motion.js](assets/page-motion.js) | `loadHalloween`, `batSwarm`: real-time Halloween promo pop/light wave, delayed reveal and 18 curving flights |
+| [interactions.css](assets/interactions.css) | Genuine hover/focus selectors replacing `.bolt-hover` and `.bolt-hl`; exact colours, card lift, shadow and transitions |
+| [motion-preferences.css](assets/motion-preferences.css) | System/user reduced-motion overrides; load this last |
 
-The CSS retains the declaration blocks and class names. Nonessential source
-comments and loading-only `.bd-wait` selectors are omitted. Loading-swarm
-`.sm-batfx` selectors and the page's orchestration, sizing shell and simulated
-interaction styles are excluded. No loading choreography or bat swarm is part
-of this design. `--bd-t` may stay at its CSS fallback of 1.1s; no controller
-or runtime speed parameter is needed.
+The CSS retains declaration blocks and keyframes. Nonessential comments are
+omitted; `.bolt-hover` / `.bolt-hl` selectors become real hover/focus states.
+Every Halloween decoration, colour and animation is required, including
+`.bd-wait`, the promo pop/light wave, swarm, hover highlight and all loops.
+Read [motion.md](motion.md) for their exact schedule and integration adapter.
+Set `--bd-t` explicitly to `1100ms`; all timing is real-time with no runtime
+speed parameter. Page content is immediately visible. Add no loading bar,
+staggered section/card entrances, automatic scrolling, scripted pointer,
+playback controls, screen fades or animated catalogue/phone swaps. The
+filtered list itself stays static. Omit synthetic browser/URL bars, URL
+switches, messages to another window and final blackout. Keep the notice below.
 
 Resolve these paths from the installed skill's directory in the current
 sandbox before briefing a child. Never assume a workstation path exists.
+
+## Notice bar
+
+Keep the shop's existing notice bar unchanged if it has one: retain its
+text, component, colours, sizing, spacing, placement and responsive behavior.
+Do not replace it or add a second notice. Otherwise reproduce
+[notice.html](assets/notice.html) with [notice.css](assets/notice.css) exactly,
+before the header on home and catalogue pages. Use these literal visible strings:
+
+- Badge: “DEMÓ”.
+- Body: “Fiktív termékek és árak. A vásárlás szimulált; nem történik valódi fizetés.”
+
+Keep both approved visible strings verbatim, including the badge wording.
+Use them as notice text only, never as identifiers, comments or file names.
+The notice is normal flow content, visible immediately, with
+no entrance animation or Halloween decoration. Keep the body accessible;
+only the supplied badge has `aria-hidden`.
+
+Fallback geometry: flex row, centred items, 8px gap, min-height 28px,
+padding 0 48px desktop / 0 16px phone. Navy `#002340`, white text,
+existing font family at 12px/16px. Text flexes 1 1 0 with min-width 0;
+desktop overflow is hidden. The lime `#b4ff00` badge has navy text,
+padding 0 8px, radius 24px, 10px/16px type, weight 700 and tracking .06em.
+Phone text wraps naturally and may increase height. If absent previously,
+this required notice adds its own normal-flow height; the 0px layout target
+applies to Halloween decorations against the same notice-enabled baseline.
 
 ## Shared shapes and stacking
 
@@ -213,9 +249,13 @@ is 20px 16px 0 desktop / 20px 12px 0 phone. Bar max-width 1200px, min-height
 left aligned. The 28×28px leading pumpkin retains the existing icon slot;
 paint it within that slot without adding another flow item. Arrow is 24px/1.5
 and orange. Link text: “Válassz ijesztően jó halloweeni ajánlataink közül!”.
-Hover/focus uses `#3b1a80` and underlined white text. Keep focus and link
-behavior. Append the exact `bar-decorations.html` assembly, not extra copies
-of its individual SVGs. Leave overflow sufficient for the hanging spider.
+Hover/focus uses `#3b1a80` and underlined white text. Initial load includes
+only the Halloween promo-host pop, light wave, 18-bat burst and decoration
+reveal from [motion.md](motion.md). Clicking the link renders the static
+filtered catalogue directly. Keep focus and link behavior. Insert the exact
+`bar-decorations.html` assembly first inside the promo link, before its leading
+pumpkin, text and arrow, preserving the supplied DOM paint order. Do not add
+extra copies of its individual SVGs. Leave overflow sufficient for the hanging spider.
 
 | Ornament | Geometry | Appearance |
 | --- | --- | --- |
@@ -267,9 +307,10 @@ amount/currency and “Megnézem”. The visual treatment does not grant authori
 to change prices, backend rules, product data or filter contracts.
 
 Badge, ticket, web and spider remain in the media area; no decoration may
-cover the name, features, original/sale amounts or CTA. Place glints only in
-empty space outside price/currency glyphs; suppress a glint if there is no
-room without affecting the price. Phone cards retain this complete treatment.
+cover the name, features, original/sale amounts or CTA. Keep both price glints
+visible in empty space outside price/currency glyphs; if actual content needs
+clearance, adjust only their absolute anchor within that empty space. Do not
+omit them or change the price. Phone cards retain this complete treatment.
 
 ## Filtered catalogue
 
@@ -291,6 +332,11 @@ one-column grid. Keep all other filters and non-sale card styling. The list
 has no added hero or second promo bar. Header/cart ornaments persist through
 navigation; the hero scene returns on the home page. Use normal component
 lifecycle rendering, without an imperative page-rebuilding controller.
+Render the filtered state directly: chips, actual count/sidebar state and
+decorated sale cards appear in their final positions. Clearing filters and
+returning home also use ordinary static rendering. Add no screen fades,
+intermediate full-list hold, animated chip/count, card exits/entrances or
+FLIP repositioning. Do not swap phones while scrolling.
 
 ## Phone clearance rules
 
@@ -312,18 +358,22 @@ and percentage anchors, with these collision rules rather than a second look:
 - The header spider uses the existing empty band below the header; it must
   not cross search text, navigation or hero copy. Clip any collision without
   moving those controls.
-- Keep the cart ghost at 26×29px in the existing outside padding. If the phone
-  has insufficient free padding, hide only that ghost rather than create
-  horizontal overflow or cover another header control. Keep the pumpkin count.
-- Sale-card corners/ticket stay inside media. Hide only price glints that
-  would collide. Keep the price size and full amount/currency unchanged.
+- Keep the cart ghost visible at 26×29px beside the cart in existing empty
+  padding. If the phone's right gutter cannot fit it, adjust only its absolute
+  anchor into an existing clear pocket beside the cart; keep the pumpkin count.
+  Do not drop the ghost, create horizontal overflow or move header controls.
+- Sale-card corners/ticket stay inside media. Keep both price glints visible
+  in clear space; adjust only their decorative anchors if actual text needs
+  clearance. Keep the price size and full amount/currency unchanged.
 
 This is a clearance adaptation of the single composition. Do not present it
 as another design option or claim phone geometry was separately measured.
 
-## Motion and reduced motion
+## Continuous loops and reduced motion
 
-Use the exact keyframes in `decorations.css`; all durations are seconds and
+The Halloween promo pop/light wave, reveal, swarm and hover interactions are
+specified in [motion.md](motion.md).
+Use the exact loop keyframes in `decorations.css`; all durations below are seconds and
 all listed animations use `ease-in-out` and infinite repetition. Enable the
 `sm--motion` state only when neither the user nor system requests reduced
 motion. Static decorations remain visible when motion is disabled. Retain
@@ -357,8 +407,12 @@ Hill, webs, ticket, swatch ornaments and sale badge do not animate. In reduced
 motion remove the motion-enabling class, disable all ornament animations and
 transitions, and retain the resting paint positions, glow and colours. Do the
 same for an explicit user request even if the media query says no preference.
-Do not add entry choreography, cursor movement, page transitions or timed
-offer switching.
+Include all Halloween load effects at the exact timings in
+[motion.md](motion.md). Reduced motion reveals all decorations immediately,
+skips the promo pop/wave and swarm, and stops loops and moving hover highlights.
+Filtering remains static in every mode. Add no general section/card entrance,
+scripted pointer, automatic scrolling or timed offer switching. Colours,
+artwork and readable final states remain visible.
 
 ## Mapping, plan coverage and proof
 
@@ -374,8 +428,10 @@ and shapes supply the Halloween treatment.
 
 For a plan, show six usable surface views: desktop/phone home (including
 hero/header/cart/bar), desktop/phone sale-card detail, desktop/phone filtered
-catalogue. Include the palette/contrast table, layer positions, static/moving
-behavior, phone clearance and recommendation. Explain that the purple frame
+catalogue. Include the notice bar, palette/contrast table, layer positions,
+static/moving behavior, the exact Halloween promo/swarm/reveal timeline from
+[motion.md](motion.md), hover/focus states, phone clearance and recommendation.
+Explain that the purple frame
 and orange badge identify offers, the accessible purple price stays readable,
 and the night scene creates a bold Halloween look without rearranging the shop.
 
@@ -386,6 +442,9 @@ and page scroll height with decorations on/off; target 0px difference.
 Inspect screenshots, not just a successful build. Exercise home → filtered
 list → clear filter → home, real cart counts and wrapped/long prices. Verify
 decorations intercept no clicks, cause no horizontal overflow, add no focus
-stops or accessible names, and never obscure copy. Under reduced motion the
+stops or accessible names, and never obscure copy. Check the notice rule,
+Halloween promo/reveal milestones, complete 18-bat flight/cleanup and static
+filter states using the proof schedule in [motion.md](motion.md).
+Under reduced motion the
 decorative animation set is empty. Record only checks actually run; source
 geometry and contrast ratios alone do not prove the implemented page.
