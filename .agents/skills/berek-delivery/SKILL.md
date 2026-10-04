@@ -13,10 +13,6 @@ The drill for work on the mimukodik repositories, shared by Pixi sandboxes
 and local Codex/Claude agents. Use the tools available in the current
 environment; local agents need not acquire sandbox-only tools.
 
-For Portal / Dhamma work, first read `portal-delivery`; its execution-stage,
-repository target, tracking, plan location and actor rules override the
-mimukodik defaults.
-
 ## Efficient execution defaults
 
 Read [references/efficient-execution.md](references/efficient-execution.md)
