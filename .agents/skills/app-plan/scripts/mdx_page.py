@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""mdx_page.py -- the MDX front-end of the app-plan-design page checker.
+"""mdx_page.py -- the MDX front-end of the app-plan page checker.
 
 ``parse_mdx(text)`` reads the text of a ``plan.mdx`` (the folder form
 described in references/round-trip.md, "The MDX folder") into an ``MdxDoc``:

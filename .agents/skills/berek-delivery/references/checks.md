@@ -63,8 +63,3 @@ entry point (Node 22, pnpm 10).
 
 - `mise trust` in a fresh worktree, then `mise install` and the steps in its
   `ci.yml` (unmeasured); the git hooks run taplo, cargo fmt and typos
-
-## cobold-vs-hero
-
-- `mise run ci`, `mise run verify`, `mise run contracts:check`; the
-  cobold-delivery skill owns the rest

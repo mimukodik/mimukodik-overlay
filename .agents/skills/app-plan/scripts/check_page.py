@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""check_page.py -- deterministic checker for an app-plan-design page.
+"""check_page.py -- deterministic checker for an app-plan page.
 
-Entry point of the app-plan-design quality checker. Reads a page (the MDX
+Entry point of the app-plan quality checker. Reads a page (the MDX
 folder form described in references/round-trip.md, "The MDX folder": a
 ``plan.mdx`` with frontmatter, components and markdown runs) through the
 MDX front-end in ``mdx_page.py``, builds the view the rule modules read (a

@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 
-SKILL = Path(__file__).resolve().parents[1] / ".agents/skills/app-plan-design"
+SKILL = Path(__file__).resolve().parents[1] / ".agents/skills/app-plan"
 MANIFEST = json.loads((SKILL / "UPSTREAM.json").read_text())
 
 
@@ -24,8 +24,8 @@ def test_no_file_added_or_removed_by_hand():
 
 
 def test_manifest_pins_the_release_and_license_is_present():
-    assert MANIFEST["tag"] == "v0.3.0"
-    assert MANIFEST["version"] == "0.3.0"
-    assert MANIFEST["source"] == "https://github.com/mimukodik/mi-skill-app-plan-design"
-    assert MANIFEST["commit"] == "865156ec7bb15f6558a096bf4cb3e9f2496c320b"
+    assert MANIFEST["tag"] == "v0.4.2"
+    assert MANIFEST["version"] == "0.4.2"
+    assert MANIFEST["source"] == "https://github.com/mimukodik/mi-skill-app-plan"
+    assert MANIFEST["commit"] == "c0658fa8ee66351d3db556572cd86f61919c299a"
     assert (SKILL / "LICENSE").is_file()

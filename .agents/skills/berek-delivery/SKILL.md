@@ -4,9 +4,7 @@ description: >-
   Deliver a change to any mimukodik repository from a berek sandbox or local
   checkout: verify the task and setup, read the repository's guide, make one
   conventional commit, open one PR per repository with pr-open, report in the
-  thread. Use whenever a task asks to change porta, muhely, agent-native,
-  berek, compass, sites, legroom or mimukodik-overlay. Cobold workshop
-  requests keep the cobold-delivery skill.
+  thread. Use whenever a task asks to change any mimukodik repository.
 ---
 
 # Berek delivery
@@ -14,10 +12,6 @@ description: >-
 The drill for work on the mimukodik repositories, shared by Pixi sandboxes
 and local Codex/Claude agents. Use the tools available in the current
 environment; local agents need not acquire sandbox-only tools.
-
-For Portal / Dhamma work, first read `portal-delivery`; its execution-stage,
-repository target, tracking, plan location and actor rules override the
-mimukodik defaults.
 
 ## Efficient execution defaults
 
@@ -34,10 +28,14 @@ in force. Other delivery skills use the same policy.
   context is missing. Keep the issue about execution; put substantial design
   or planning in a plan in the Plan app, never in Docmost. An existing Docmost
   Work plan is history: continue in a Plan-app plan that links it.
-- You may create a plan in the Plan app when needed (`create-visual-plan`;
-  edit an existing one with `update-visual-plan`). Link the plan and its issue
-  both ways, then point the requester to the plan and any choices needing
-  discussion. Reuse an existing plan; straightforward changes need no plan.
+- Before declaring Plan unavailable, discover deferred Plan tools through the
+  harness's tool search and check the relevant connection. Create a new plan
+  when the requester asks for one. Update an existing plan only when the
+  requester explicitly targets it for update; a selected Plan side-panel
+  document can supply that target for an update request, while a request for a
+  new plan still creates a new artifact. Link an authorized plan write and its
+  issue both ways, then point the requester to the plan and any choices needing
+  discussion. Straightforward changes need no plan.
 - State the recommendation and evidence; keep proposed choices distinct from
   accepted decisions. Complete authorized work without repeated confirmation.
   Ask only when a material unresolved choice blocks the dependent work.
@@ -248,9 +246,11 @@ requester credential routing and its deployed acceptance.
   in the Plan app with `create-visual-recap` and link it from the PR; the PR
   body's Visual recap section and this comment stay as they are.
 - Reply in the thread with the PR links and the verification summary. That
-  reply is the report. Link the existing plan from the PR (`Spec: <url>`)
-  and add the PR link to the plan when one exists; verify that the issue still
-  links directly to the plan. Recaps live in the Plan app, never in Docmost.
+  reply is the report. When the issue has a plan, link it from the PR
+  (`Spec: <url>`) and verify that the issue still links directly to it. Add
+  the PR link to the plan only when the task authorizes changing that plan or
+  created it; otherwise name the missing backlink in the report. Recaps live
+  in the Plan app.
 - With no originating thread (a local run), the report and any next-slice
   handoff go on the issue as one top-level comment without an agent mention,
   with the PR link. A receipt file in the tree is not the handoff.
@@ -272,8 +272,7 @@ requester credential routing and its deployed acceptance.
   an authorized human account is not a human review of the final head.
 - Curate Records only when this work yields information useful beyond the
   issue. Use `issue-to-records`; ordinary changes need no architecture edit
-  or numbered decision. Reviews remain in Linear and the PR; recaps live in
-  the Plan app, linked from the PR.
+  or numbered decision. Reviews remain in the issue and the PR.
 - When authorized to close a task, or handling its human-confirmed closure,
   reconcile its current description with the final disposition and acceptance
   receipt. Include the full unresolved discovery inventory, including inherited
@@ -281,11 +280,10 @@ requester credential routing and its deployed acceptance.
   receipts, but do not leave prelaunch instructions as the current task summary.
   Read back the resulting state and links; closure must leave a usable next
   starting point.
-- When authorized to close a task, or handling its human-confirmed closure,
-  also close its plan in the Plan app: mark a delivered plan complete and
-  verify the existing issue/PR links. Keep a shared plan
-  needed by another open task active. Merge alone does not close a task or
-  authorize archiving it.
+- Update a plan's completion status only when the task explicitly authorizes
+  that status change. Verify existing issue and PR links for any authorized
+  plan update. Never infer acceptance or task closure from completed code or a
+  merged PR.
 - On a local Codex/Claude session, once your PR has merged, copy out any
   receipts or saved state you still need, then remove the worktree you
   created for it and delete its local branch: `git worktree remove <path>`,

@@ -1,13 +1,13 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "daaf6ca35ad0dea204b792b30a988be5cabd0194",
+  "commit": "d00a3434987275537ee9f3524555e15bdc8343c8",
   "path": ".agents/skills/mibolt-frontend-code-standards",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "bbda5ee60def01b4c587e55c195b7a6131d8b46ea4f5ff9415f486d318ce8b52",
+    "SKILL.md": "33684bbd71048104d834f781b34a2e18e795d695870350d6d8b5bb5681463cf4",
     "agents/openai.yaml": "d850c594af122a1686543c46fa3b1bfee3ac2d5f83e43129cfb0b205d6c51fe4",
-    "references/conflict-register.md": "896aa334d1be5d6bfa74981c0c9b17127a4abeeb686d6d8ffc2759c16d81ffd4",
-    "references/frontend-lint-policy.md": "e15ac0c9622e003dcd7f0efda6901b70c3d8692339be483139c79fb4edff99f3"
+    "references/conflict-register.md": "d65cd8d086eab83e1b7c42530bc1cc1ccd570eb721bc6e1fb00e4bde2089d51a",
+    "references/frontend-lint-policy.md": "c42e205ba70fd04a510379132f7161104957b6d2f17abaf14eb35db77e9da6e8"
   }
 }

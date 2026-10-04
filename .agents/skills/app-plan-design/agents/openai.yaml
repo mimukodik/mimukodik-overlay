@@ -1,4 +1,0 @@
-interface:
-  display_name: "App Plan Design"
-  short_description: "Write Plan app plans and recaps with a designed look"
-  default_prompt: "Use $app-plan-design to turn these notes into a well-designed plan in the Plan app."
