@@ -26,9 +26,6 @@ in force. Other delivery skills use the same policy.
 
 ## Before you start
 
-- Load a matching `project-*` skill when one is available. It supplies the
-  repository, area-skill hand-offs and tool/check prerequisites; this skill
-  remains the delivery procedure. Project guidance does not grant access.
 - For issue-backed work, read the current Linear issue and relevant discussion
   first. Retrieve its linked plans through the Plan MCP and any linked
   Docmost pages through the Docs MCP. Search more broadly only when needed
