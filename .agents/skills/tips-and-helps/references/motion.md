@@ -14,11 +14,16 @@ The filtered catalogue renders directly into its static final state.
 ## Halloween effects on initial load
 
 Assets: [page-motion.js](assets/page-motion.js),
-[decorations.css](assets/decorations.css). Time 0 is the initial home DOM
-mount. The retained Halloween sequence starts there: the removed generic
+[decorations.css](assets/decorations.css). Apply this on every storefront
+route where the corresponding hosts exist. Time 0 is their initial DOM
+mount on that page. The retained Halloween sequence starts there: the removed generic
 loading phases add no offset. Mount `.bd-wait` on the page root before the
 first visible paint. Start the normal decorative loops at mount, including
 behind the hidden ornaments, so they keep their phases through reveal.
+Skip pop/wave/swarm if no promo bar exists; the header/cart and any hero
+still receive the reveal and loops. Do not create a promo bar to run motion.
+Persistent header/cart hosts keep their visible state through route changes;
+scope a newly mounted page's reveal to its new decoration hosts.
 
 | Time from load | Required action |
 | --- | --- |
@@ -127,13 +132,16 @@ ajánlatok”, its removal control and clear action, the actual result count,
 sort/page-size controls, sidebar state, phone “Szűrők (1)” label and every
 sale card with its complete decorations. Clearing filters restores the
 ordinary full list directly. Header/cart ornaments persist through
-navigation; home returns with its hero scenery and loops.
+all storefront navigation; each existing hero keeps its scenery and loops.
 
 Add no screen fade, intermediate full-list hold, chip/count pop, exiting
 or entering phone cards, FLIP repositioning or phone swaps while scrolling.
 Do not attach `is-new` to chips/counts or animate this filter transition.
-The initial load's promo pop, light wave and swarm run once; clicking the
-bar or returning home does not replay them.
+Run a promo's pop, light wave and swarm once per newly mounted promo instance,
+including direct loads of subpages where it exists. Pointer actions, filter
+updates and rerenders of the same instance do not replay them. Navigation
+that creates a new promo host uses that host's load sequence; persistent hosts
+keep their current state.
 
 ## Integration and reduced motion
 
@@ -145,8 +153,10 @@ under `mibolt-shop-frontend` / `mibolt-frontend-code-standards`:
   `ctl.screen` is the existing section container and `ctl.q('bar')` returns
   the actual bar. `bat()` returns the supplied inline SVG. Map the
   `.sm-bar-host` lookup to the real promo host if component nesting differs.
-- Invoke `loadHalloween()` once immediately after initial home content
-  mounts, before its first visible paint. Root wrappers/selectors may be
+- Invoke `loadHalloween()` once after the relevant storefront hosts mount on
+  any page, before their first visible paint; scope each adapter to its actual
+  promo and newly mounted decoration hosts. Never reset a persistent shell's
+  reveal merely for a route change. Root wrappers/selectors may be
   mapped; Halloween keyframes, ordering, numbers, colours and easing may not.
   Keep the 1000/650ms waits, 620ms pop, 900ms wave and exact swarm body.
 - Fixed pace replaces controller timing access; the `bat` callback supplies
@@ -166,6 +176,13 @@ decoration reveal, loop or moving card highlight. Keep static hover/focus
 colour/shadow states and actual counts. Filtering is static in every mode.
 Missing WAAPI support must also leave all content and artwork visible.
 
+Map root selectors in every CSS asset to the actual storefront shell and
+nested page hosts, including the final `#shop.bolt-motion-off` hover/focus
+guards. A motion-off flag on either the shell or a nested route host must
+override that host's corresponding card lift; disabling transitions alone
+does not suppress the hover transform. Keep declaration values unchanged
+and the overrides last; never widen these selectors into admin.
+
 If motion preference changes or the page is disposed while effects run,
 the integrating component must cancel its WAAPI effects and scheduled waits,
 remove its swarm layer and wait class, and reveal the final state. Prevent
@@ -174,15 +191,19 @@ application's teardown mechanism without changing normal-mode timing.
 
 ## Verification milestones
 
-Capture initial home at 0, 640, 1000, 1260, 1650, 2100 and 2550ms, then
+Capture each storefront page's applicable load effects at 0, 640, 1000,
+1260, 1650, 2100 and 2550ms, then
 after the actual swarm removal deadline. Check immediately visible notice,
 header/content/cards/footer, with only the retained promo pop and ornaments
 in their scheduled states. Check 18 wrappers, six offsets per flight, .2s
 wing loops and whole-layer cleanup. Compare all real hover/focus states.
 
-Exercise home → static filtered list → clear filter → home. Verify the
+Exercise home → static filtered list → product → cart → all checkout steps,
+plus clear-filter, home-return and every other customer-facing route. Verify the
 chip/count/sale cards directly reach their final state, with no filter-driven
-card or screen animation and no replay of load effects. Repeat desktop and
+card or screen animation and no replay on persistent hosts. Check new hosts
+use their own retained load sequence and absent hosts introduce no effects.
+Repeat every storefront page on desktop and
 phone with explicit user motion-off and system reduced motion: no JS motion,
 swarm or decorative loops, and immediately readable content and artwork.
 

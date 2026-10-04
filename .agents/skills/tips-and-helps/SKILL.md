@@ -23,7 +23,12 @@ Use only purple and orange palette B. Do not
 invent alternatives or A/B/C variants unless the user explicitly asks; then
 recommend this design and label every other option secondary.
 
-Keep the existing shop layout, fonts, spacing and sizes. Decorations must be
+Carry this look through every existing storefront page: home, catalogue and
+filtered list, product page, cart, every checkout step and any other
+customer-facing page. The admin interface stays exactly as it is. Use only
+these design pieces where their elements exist; follow the page-to-piece
+mapping in `references/design.md`, including sale products outside cards.
+Keep the layout, fonts, spacing and sizes of every page. Decorations must be
 bold and clearly visible, never reduced to tiny icons; never cover prices,
 text or controls, including on phones. Use only the supplied inline SVG/CSS,
 with decorative wrappers `aria-hidden="true"`, `pointer-events: none` and
@@ -31,8 +36,12 @@ absolute positioning. Keep real text and controls accessible. Add no external
 images, fonts or CDNs. Enable motion only if the user has not asked for reduced
 motion; `prefers-reduced-motion: reduce` always turns it off.
 
+Keep header decorations and the notice on every storefront page: spider by
+the logo, ghost by the cart and pumpkin count badge on their existing hosts.
 Keep an existing notice bar unchanged; otherwise use the exact notice in
-`references/design.md`. Keep all other page content immediately visible.
+`references/design.md`. Decorate each existing promo bar and hero, and each
+sale product's existing card/media, badge and sale price, including product
+details, cart lines and checkout summaries. Keep other content immediately visible.
 Add no loading bar, staggered section/card entrances, automatic scrolling,
 scripted pointer, playback controls or animated catalogue swaps. The filtered
 list is a static state with its chip, actual count and decorated sale cards.
@@ -72,12 +81,16 @@ Follow this block yourself throughout this work:
 
 1. **Read and map.** Resolve this skill directory and every file under its
    `references/` to absolute paths in the current sandbox; verify they exist.
-   Read the shop instructions and existing components. Match every area in
-   `references/design.md` to the actual shop; preserve layout and commerce
+   Read the shop instructions, inventory every customer-facing route/layout
+   and its shared components, and match every area in `references/design.md`
+   across that inventory. Scope assets, palette and motion to the storefront;
+   prevent shared-component changes from reaching admin. Preserve layout and commerce
    behavior. Do not expose the internal paths or mapping's source in public.
 2. **Plan when asked.** Use `app-plan` for the requested Plan artifact. Show
-   desktop and phone visuals of the promo bar, sale card and filtered list,
-   plus the hero, header spider and cart decorations. Include the full contrast
+   desktop and phone visuals for every storefront page in that inventory:
+   home, catalogue/filtered list, product, cart, each checkout step and all
+   other customer-facing pages. Show each page's applicable promo bar, sale
+   products, hero, header/cart decorations and notice. Include the full contrast
    table from `references/design.md`, the phone clearance rules, and the
    promo pop/light wave, 18-bat burst, decoration reveal, hover/highlight states
    and loops from `references/motion.md`. Show the notice bar and static
@@ -109,11 +122,17 @@ Follow this block yourself throughout this work:
    reuse SVG markup verbatim and existing fonts/tokens. Use the bundled assembled
    fragments and motion routines to preserve counts, coordinates, DOM order,
    artwork, flight paths and timings. Bind interactions to real pointer and
-   keyboard actions; run the Halloween load effects once on initial page load.
+   keyboard actions; run the retained load effects for their existing hosts
+   on any storefront route as `references/motion.md` specifies. Map sale
+   treatments to detail blocks, cart lines and checkout summaries as well as
+   cards, preserving their geometry. Keep admin assets, styles and behavior unchanged.
    Render filtering directly into its final state. Apply the
    palette only to promotional elements; keep unrelated commerce behavior.
 5. **Verify and report.** Use `mibolt-verification`. Build before a browser step,
-   then inspect desktop and phone home, sale card and filtered-list states.
+   then inspect every inventoried storefront page and checkout step on desktop
+   and phone, including direct loads and navigation between pages. Confirm
+   applicable decorations and sale treatments on each; compare admin against
+   its unchanged baseline and check no theme imports or shared styles reach it.
    Compare content bounds with decorations enabled/disabled: target 0 px
    difference. Check text/price/control clearance, overflow, keyboard behavior,
    accessible names, notice preservation, promo/reveal milestones, 18-bat

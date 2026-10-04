@@ -4,6 +4,44 @@ Read this whole specification before planning or implementing. The entrypoint's
 silence and concurrency rules apply here too. Reproduce this one design, with
 the existing shop's layout, typography, content and interactions intact.
 
+## Every storefront page; admin unchanged
+
+Apply this single look throughout every existing customer-facing storefront
+page: home, catalogue and its filtered state, product detail, cart, every
+checkout step/summary and all other shop pages. Inventory actual routes and
+layouts first, including any existing sign-in, confirmation, information,
+payment/status and error/empty states. This is complete storefront coverage;
+do not stop at the home page or catalogue. The admin interface keeps its
+exact existing appearance, layout and behavior.
+
+Use only the supplied pieces, wherever their corresponding elements exist:
+
+| Surface / element | Treatment to carry through |
+| --- | --- |
+| Header and notice on every storefront page | Spider at the logo, ghost beside the cart, pumpkin cart-count badge on the existing header hosts; preserve or reproduce the notice as specified below |
+| Each existing promo bar, on any page | Complete purple/orange bar, exact ornaments and phone rules, all loops, promo pop/light wave and load swarm |
+| Each existing hero, on any page | Complete night-sky scenery, moon, stars, mist, bats, hill/pumpkins and their loops/reveal behind unchanged content |
+| Every sale product card | Complete frame/glow, badge, media ornaments, ticket, existing swatch treatment and glowing sale price |
+| Sale product detail | Same sale badge and price treatment; matching frame/media/swatch pieces on their existing card, gallery or panel hosts |
+| Sale cart line and checkout-summary item | Same sale badge and glowing item price; matching card/media pieces wherever those hosts exist, with original quantity, variant and controls intact |
+| Any other customer-facing page | Header/notice and every applicable hero, promo or sale-product piece above |
+
+Treatments follow elements, not a particular route or component class name.
+Map the exact SVGs, palette, frame/glow, badge, price/glints and keyframes to
+their real equivalents. Apply full card artwork wherever a product card is
+used. For detail panels and compact cart/checkout rows, map existing card,
+media, badge, swatch and price elements separately; never turn a row into a
+new card or add absent hero/promo/media sections to fit decorations. Keep
+each page's fonts, line heights, dimensions, total insets and spacing. Use
+the same absolute decoration/clearance rules on desktop and phone: every
+price, currency, name, message, form and control remains unobscured. Preserve
+real offer membership, discounts, quantities, totals and commerce behavior.
+
+Scope theme tokens, styles, SVGs and animation hooks to storefront-owned
+components/imports. If a component is shared with admin, apply the treatment
+only at its storefront caller or within an explicit storefront scope. Do not
+alter admin files, its theme or its rendered output through a shared dependency.
+
 ## Palette B: purple and orange
 
 The main purple is `#8b5cf6`; the orange accent is `#ff7a1a`. Orange is an
@@ -116,7 +154,7 @@ Keep the shop's existing notice bar unchanged if it has one: retain its
 text, component, colours, sizing, spacing, placement and responsive behavior.
 Do not replace it or add a second notice. Otherwise reproduce
 [notice.html](assets/notice.html) with [notice.css](assets/notice.css) exactly,
-before the header on home and catalogue pages. Use these literal visible strings:
+before the existing header on every storefront page. Use these literal visible strings:
 
 - Badge: “DEMÓ”.
 - Body: “Fiktív termékek és árak. A vásárlás szimulált; nem történik valódi fizetés.”
@@ -160,6 +198,10 @@ star background at −1. The sale badge is at 2. Cart badge pseudo-elements are
 at −1 within the count's isolated stacking context.
 
 ## Hero: navy Halloween night
+
+Apply this scenery wherever a storefront hero exists, using that hero's
+unchanged geometry. The home dimensions below describe the supplied home
+hero; they do not replace another page's existing hero sizes or spacing.
 
 Keep the navy hero, existing copy, lime accent/CTA, fonts and padding. The
 supplied dimensions are 80px 48px desktop padding and 52px/1.15 title;
@@ -222,11 +264,19 @@ origin. Keep the deliberate gap between 8.4% and 43% under the desktop copy.
 
 ## Header, cart and cart-count pumpkin
 
+Use these decorations on the existing header hosts across every storefront
+page and layout, including product, cart and checkout. Shared header/cart
+decorations persist during navigation; the admin header receives no treatment.
+
 Keep the existing header, logo, navigation, search, cart layout and fonts.
 The header remains lime. Do not recolour the whole shop purple. Keep header
 overflow visible so the spider thread can extend into the hero's empty top
-band. Header dimensions stay 72px desktop / 64px phone, with the existing
-68px phone search row where present.
+band. Where no hero exists, use existing clear space beside the logo or
+below the header; adjust only the spider's absolute anchor if needed to
+avoid page text and controls, retaining its artwork, size and motion.
+The supplied common header is 72px desktop / 64px phone with a 68px phone
+search row where present. Each existing layout keeps its own actual header,
+cart and count-badge geometry if those dimensions differ.
 
 | Piece | Host-relative geometry | Styling and stacking |
 | --- | --- | --- |
@@ -241,6 +291,10 @@ add a face that covers that number. Preserve normal zero/nonzero count
 visibility and the cart's existing accessible name.
 
 ## Promo bar: desktop and phone
+
+Apply the complete bar treatment and its retained load effects to every
+existing storefront promo-bar instance, whichever page owns it. Do not add
+a bar to a page that has none. Its load lifecycle follows [motion.md](motion.md).
 
 Use the existing promo-bar component with a white host. Supplied host padding
 is 20px 16px 0 desktop / 20px 12px 0 phone. Bar max-width 1200px, min-height
@@ -277,6 +331,11 @@ leading pumpkin, readable text and arrow. Do not cram desktop ornaments
 around wrapped phone text.
 
 ## Sale card, sale badge and price
+
+Carry these pieces to every sale-product appearance, including product
+details, cart lines and checkout summaries, using the element mapping above.
+Card-specific geometry below applies to existing cards; other hosts keep
+their own geometry while reusing the exact matching artwork, palette and loops.
 
 Preserve the card's 8px radius, 4:3 media, text, swatch sizes, spacing and CTA.
 The 3px purple frame pairs with 15px padding instead of the normal 2px/16px:
@@ -329,8 +388,9 @@ Show the actual filtered result count, sort/page-size controls and sale cards.
 Desktop keeps its existing filter sidebar (280px in the supplied layout) and
 three-column grid; phone keeps its existing filter button, active count and
 one-column grid. Keep all other filters and non-sale card styling. The list
-has no added hero or second promo bar. Header/cart ornaments persist through
-navigation; the hero scene returns on the home page. Use normal component
+has no added hero or second promo bar. Decorate any hero/promo already present
+without adding new sections. Header/cart ornaments persist through all
+storefront navigation; the hero scene accompanies each existing hero. Use normal component
 lifecycle rendering, without an imperative page-rebuilding controller.
 Render the filtered state directly: chips, actual count/sidebar state and
 decorated sale cards appear in their final positions. Clearing filters and
@@ -421,14 +481,20 @@ Follow `mibolt-shop-frontend` for component ownership and
 at `frontend/projects/storefront/src/app/features/catalog/product-card.ts`,
 prices at `frontend/projects/storefront/src/app/shared/ui/price-block/price-block.ts`,
 and catalogue state at `frontend/projects/storefront/src/app/features/catalog/catalog-query.ts`.
-Locate current header/home/promo templates from `app.routes.ts` and their
-components instead of inventing file paths. Retain the shop's design authority
+Follow `app.routes.ts`, feature routes, all storefront layouts and their
+components to enumerate the actual pages and header/hero/promo/product/cart/
+checkout-summary hosts instead of inventing file paths. Reuse the supplied
+pieces at those hosts; keep imports and styles scoped away from admin.
+Retain the shop's design authority
 for existing typography, sizes, radii and spacing; these promotional colours
 and shapes supply the Halloween treatment.
 
-For a plan, show six usable surface views: desktop/phone home (including
-hero/header/cart/bar), desktop/phone sale-card detail, desktop/phone filtered
-catalogue. Include the notice bar, palette/contrast table, layer positions,
+For a plan, show desktop and phone visuals for every inventoried storefront
+page: home, catalogue and filtered list, product detail, cart, every checkout
+step/summary and all other existing customer-facing pages. Each view shows
+its header/notice and every applicable hero, promo and sale-product treatment.
+Include sale and non-sale states so the promotion's boundary is clear.
+State that admin is unchanged. Include the palette/contrast table, layer positions,
 static/moving behavior, the exact Halloween promo/swarm/reveal timeline from
 [motion.md](motion.md), hover/focus states, phone clearance and recommendation.
 Explain that the purple frame
@@ -436,15 +502,24 @@ and orange badge identify offers, the accessible purple price stays readable,
 and the night scene creates a bold Halloween look without rearranging the shop.
 
 For implementation proof, use `mibolt-verification` to choose the actual
-checks. Compare rectangles of header, logo/nav/search/cart/count, hero copy
+checks. Visit every inventoried storefront page and checkout step on desktop
+and phone, both through direct loads and normal navigation. Check each page's
+applicable pieces, including sale-product detail, cart-line and checkout-summary
+prices/badges. Compare rectangles of header, logo/nav/search/cart/count, hero copy
 and CTAs, shortcuts, bar, card/media/name/price/CTA, catalogue controls, footer
 and page scroll height with decorations on/off; target 0px difference.
 Inspect screenshots, not just a successful build. Exercise home → filtered
-list → clear filter → home, real cart counts and wrapped/long prices. Verify
+list → product → cart → each checkout step and summary, plus clear-filter and
+home-return paths, real cart counts and wrapped/long prices. Inspect every
+remaining storefront route and its applicable states. Verify
 decorations intercept no clicks, cause no horizontal overflow, add no focus
 stops or accessible names, and never obscure copy. Check the notice rule,
 Halloween promo/reveal milestones, complete 18-bat flight/cleanup and static
 filter states using the proof schedule in [motion.md](motion.md).
 Under reduced motion the
-decorative animation set is empty. Record only checks actually run; source
+decorative animation set is empty. Confirm admin remains unchanged using the
+diff/import/style scopes and before/after rendered evidence for its existing
+pages; no storefront decoration or token may reach it. Record coverage and
+evidence per storefront page/viewport and the admin comparison. Record only
+checks actually run; source
 geometry and contrast ratios alone do not prove the implemented page.
