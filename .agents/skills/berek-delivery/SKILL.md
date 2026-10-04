@@ -246,9 +246,11 @@ requester credential routing and its deployed acceptance.
   in the Plan app with `create-visual-recap` and link it from the PR; the PR
   body's Visual recap section and this comment stay as they are.
 - Reply in the thread with the PR links and the verification summary. That
-  reply is the report. Link the existing plan from the PR (`Spec: <url>`)
-  and add the PR link to the plan when one exists; verify that the issue still
-  links directly to the plan. Recaps live in the Plan app, never in Docmost.
+  reply is the report. When the issue has a plan, link it from the PR
+  (`Spec: <url>`) and verify that the issue still links directly to it. Add
+  the PR link to the plan only when the task authorizes changing that plan or
+  created it; otherwise name the missing backlink in the report. Recaps live
+  in the Plan app.
 - With no originating thread (a local run), the report and any next-slice
   handoff go on the issue as one top-level comment without an agent mention,
   with the PR link. A receipt file in the tree is not the handoff.
@@ -270,8 +272,7 @@ requester credential routing and its deployed acceptance.
   an authorized human account is not a human review of the final head.
 - Curate Records only when this work yields information useful beyond the
   issue. Use `issue-to-records`; ordinary changes need no architecture edit
-  or numbered decision. Reviews remain in Linear and the PR; recaps live in
-  the Plan app, linked from the PR.
+  or numbered decision. Reviews remain in the issue and the PR.
 - When authorized to close a task, or handling its human-confirmed closure,
   reconcile its current description with the final disposition and acceptance
   receipt. Include the full unresolved discovery inventory, including inherited
