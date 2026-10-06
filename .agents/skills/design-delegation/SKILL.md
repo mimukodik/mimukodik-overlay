@@ -82,7 +82,12 @@ do not turn every small edit into every available command.
 Run the page locally and inspect the changed behavior on desktop and mobile.
 Check keyboard behavior, reduced motion, layout overflow and readability as
 relevant to the change. Use the rendered result to decide whether the design
-works; a successful build or a screenshot file existing is insufficient.
+works; a successful build or a screenshot file existing is insufficient. The
+same holds of a picture made for a plan, a brief or a recap rather than of the
+page: it is opened and looked at before the hand-over, and where it is a
+capture of a rendered page its size is checked against the viewport and the
+scale factor it was requested at; a right size does not show that the page
+fitted it, which only the look shows.
 
 Use `berek-delivery` for the PR and its visual-recap reference for preview/image
 delivery. Record actual parent/child model, effort, useful findings, changes and
