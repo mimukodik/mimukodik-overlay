@@ -1,0 +1,10 @@
+[
+  { "intro": { "mode": "problem", "issue": "TODO issue key, e.g. MIM-123", "title": "TODO short title", "problem": "TODO what is wrong, one sentence" } },
+  { "caption": "TODO what triggers the bug", "ms": 2600, "style": "pill" },
+  { "click": "TODO selector that reproduces the bug" },
+  { "wait": 700 },
+  { "circle": "TODO selector showing the bug", "label": "TODO what went wrong", "labelAt": "right" },
+  { "wait": 1800 },
+  { "clear": "circles" },
+  { "end": { "text": "TODO closing caption" } }
+]

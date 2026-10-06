@@ -1,0 +1,332 @@
+{
+  "schema_version": 1,
+  "elements": [
+    {
+      "id": "opening.full",
+      "name": "Probléma és megoldás nyitókártya",
+      "category": "Nyitó",
+      "variant": "full",
+      "status": "available",
+      "description": "Lebegő kártya: piros probléma gépelése, áthúzás, majd zöld megoldás. Alapértelmezett mód; dőlés nélkül.",
+      "content_fields": [
+        "title",
+        "problem",
+        "solution"
+      ],
+      "call": "{\"intro\":{\"mode\":\"full\",\"issue\":\"DEMO\",\"title\":\"Cím\",\"problem\":\"Probléma\",\"solution\":\"Megoldás\"}}",
+      "sources": [
+        "scripts/intro.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "opening.problem",
+      "name": "Probléma-nyitókártya",
+      "category": "Nyitó",
+      "variant": "problem",
+      "status": "available",
+      "description": "Lebegő piros problémasor; nincs áthúzás vagy megoldássor. Az elem neve, a fejléc címe és a problémaszöveg külön adat.",
+      "content_fields": [
+        "title",
+        "problem"
+      ],
+      "call": "{\"intro\":{\"mode\":\"problem\",\"issue\":\"DEMO\",\"title\":\"Hiba bemutatása\",\"problem\":\"A konkrét hiba rövid leírása\"}}",
+      "sources": [
+        "scripts/intro.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "opening.solution",
+      "name": "Megoldás-nyitókártya",
+      "category": "Nyitó",
+      "variant": "solution",
+      "status": "available",
+      "description": "Lebegő zöld megoldássor, piros problémasor nélkül.",
+      "content_fields": [
+        "title",
+        "solution"
+      ],
+      "call": "{\"intro\":{\"mode\":\"solution\",\"issue\":\"DEMO\",\"title\":\"Cím\",\"solution\":\"Megoldás\"}}",
+      "sources": [
+        "scripts/intro.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "ending.default",
+      "name": "Piros zárókártya",
+      "category": "Záró",
+      "variant": "default",
+      "status": "available",
+      "description": "Az egyetlen jelenlegi zárókártya lebeg; a kész videóban legalább 3 másodpercig látszódjon. Storyboardból az endWait kezeli a várakozást.",
+      "content_fields": [
+        "text"
+      ],
+      "call": "{\"end\":{\"text\":\"A videó vége\"}}",
+      "sources": [
+        "scripts/intro.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "cursor.mac",
+      "name": "Mac-kurzor",
+      "category": "Kurzor",
+      "variant": "mac",
+      "status": "available",
+      "description": "Alapértelmezett fekete nyíl fehér körvonallal. Friss telepítéskor és navigáció utáni újratelepítéskor Mac.",
+      "content_fields": [],
+      "call": "window.__demoCursor.setStyle(\"mac\")",
+      "sources": [
+        "scripts/overlay.js"
+      ]
+    },
+    {
+      "id": "cursor.current",
+      "name": "Korábbi fehér kurzor",
+      "category": "Kurzor",
+      "variant": "current",
+      "status": "available",
+      "description": "A választható korábbi fehér nyílgrafika; ugyanaz a kurzorhegy és mozgás.",
+      "content_fields": [],
+      "call": "window.__demoCursor.setStyle(\"current\")",
+      "sources": [
+        "scripts/overlay.js"
+      ]
+    },
+    {
+      "id": "click.ripple",
+      "name": "Kattintási hullám",
+      "category": "Művelet",
+      "variant": "click",
+      "status": "available",
+      "description": "A kattintás helyét jelző hullám. A storyboard click szintetikus; azt elutasító apphoz előkészített valódi MCP-click kell.",
+      "content_fields": [],
+      "call": "{\"click\":\"#target\"}",
+      "sources": [
+        "scripts/overlay.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "keyboard.keycaps",
+      "name": "3D billentyűjelzés",
+      "category": "Művelet",
+      "variant": "key",
+      "status": "available",
+      "description": "Billentyű vagy shortcut látható kupakjai és lenyomása. A storyboard key önmagában vizuális; valódi művelethez press_key vagy előkészített app-művelet kell.",
+      "content_fields": [],
+      "call": "{\"key\":\"Enter\"}",
+      "sources": [
+        "scripts/overlay.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "caption.pill",
+      "name": "Világos kapszulafelirat",
+      "category": "Felirat",
+      "variant": "pill",
+      "status": "available",
+      "description": "Világos alapértelmezett műveletmagyarázó felirat; a style opció választja ki.",
+      "content_fields": [
+        "caption"
+      ],
+      "call": "{\"caption\":\"Mi történik\",\"style\":\"pill\"}",
+      "sources": [
+        "scripts/overlay.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "caption.dark",
+      "name": "Sötét felirat",
+      "category": "Felirat",
+      "variant": "dark",
+      "status": "available",
+      "description": "A kézzel kérhető sötét megjelenés; a háttér alapján automatikus választás jelenleg nincs.",
+      "content_fields": [
+        "caption"
+      ],
+      "call": "{\"caption\":\"Mi történik\",\"style\":\"dark\"}",
+      "sources": [
+        "scripts/overlay.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "caption.karaoke",
+      "name": "Szavankénti feliratkiemelés",
+      "category": "Felirat",
+      "variant": "karaoke",
+      "status": "available",
+      "description": "A karaoke opció a pill és dark stílussal is használható; a szavakat sorban színezi, a stílusválasztástól külön.",
+      "content_fields": [
+        "caption"
+      ],
+      "call": "{\"caption\":\"Első második\",\"style\":\"pill\",\"karaoke\":true}",
+      "sources": [
+        "scripts/overlay.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "highlight.selection",
+      "name": "Szövegkijelölés",
+      "category": "Kiemelés",
+      "variant": "select",
+      "status": "available",
+      "description": "Pontos szöveg natív kijelölése a megadott elemen belül.",
+      "content_fields": [
+        "text"
+      ],
+      "call": "{\"select\":\"p\",\"text\":\"pontos szöveg\"}",
+      "sources": [
+        "scripts/overlay.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "highlight.marker",
+      "name": "Markerkiemelés",
+      "category": "Kiemelés",
+      "variant": "highlight",
+      "status": "available",
+      "description": "A szöveg mögött rajzolódó marker; a sortörést, görgetést és méretváltozást követi.",
+      "content_fields": [
+        "text"
+      ],
+      "call": "{\"highlight\":\"p\",\"text\":\"pontos szöveg\"}",
+      "sources": [
+        "scripts/overlay.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "callout.circle",
+      "name": "Kézzel rajzolt karika",
+      "category": "Kiemelés",
+      "variant": "circle",
+      "status": "available",
+      "description": "Cél körüli követett, kézzel rajzolt karika; opcionális címke és összekötő, enyhe boil mozgás.",
+      "content_fields": [
+        "label"
+      ],
+      "call": "{\"circle\":\"#target\",\"label\":\"Itt\"}",
+      "sources": [
+        "scripts/overlay.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "panel.network",
+      "name": "Network panel",
+      "category": "Panel",
+      "variant": "network",
+      "status": "available",
+      "description": "A telepítés utáni fetch/XHR kérések láthatók. A show/hide a Console panellel együtt vezérli; korábbi kéréseket nem tölt vissza.",
+      "content_fields": [],
+      "call": "{\"panels\":\"show\"}",
+      "sources": [
+        "scripts/panels.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "panel.console",
+      "name": "Console panel",
+      "category": "Panel",
+      "variant": "console",
+      "status": "available",
+      "description": "A telepítés utáni console-üzenetek és hibák láthatók. A show/hide a Network panellel együtt vezérli; korábbi üzeneteket nem tölt vissza.",
+      "content_fields": [],
+      "call": "{\"panels\":\"show\"}",
+      "sources": [
+        "scripts/panels.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "sound.click",
+      "name": "Kattintási hang",
+      "category": "Hang",
+      "variant": "click",
+      "status": "available",
+      "description": "A naplózott kattintás hangja; a befejezés a látható hullámhoz igazítja. Nem kézzel számolt időből készül.",
+      "content_fields": [],
+      "call": "python3 scripts/trim.py make raw.mp4 --events events.json --out out/",
+      "sources": [
+        "scripts/trim.py",
+        "scripts/overlay.js",
+        "scripts/intro.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "sound.typing",
+      "name": "Gépelési hang",
+      "category": "Hang",
+      "variant": "key voices",
+      "status": "available",
+      "description": "Az intro és a scriptelt type naplózott key eseményeiből; problem/solution hangszínnel. Más módon kitöltött appmező nem kap automatikus gépelési hangot.",
+      "content_fields": [],
+      "call": "{\"type\":\"input\",\"text\":\"beírt szöveg\",\"sound\":true}",
+      "sources": [
+        "scripts/trim.py",
+        "scripts/overlay.js",
+        "scripts/intro.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "sound.keypress",
+      "name": "Billentyűművelet hangja",
+      "category": "Hang",
+      "variant": "key",
+      "status": "available",
+      "description": "A vizuális key és a valódi press_key naplózott key eseményéből készül. A billentyűjelzés hangja nem bizonyít tényleges app-műveletet.",
+      "content_fields": [],
+      "call": "{\"key\":\"Enter\"}",
+      "sources": [
+        "scripts/trim.py",
+        "scripts/overlay.js",
+        "scripts/intro.js",
+        "scripts/storyboard.js"
+      ]
+    },
+    {
+      "id": "pointer.circle",
+      "name": "Szöveg nélküli animált körmutató",
+      "category": "Kiemelés",
+      "variant": "yt-circle-pointer",
+      "status": "planned",
+      "description": "Kért core kör-/ellipsziskiemelés külön szöveges címke nélkül. A konkrét API és a countdown szerepe még tisztázandó.",
+      "content_fields": [],
+      "call": null,
+      "sources": []
+    },
+    {
+      "id": "transition.fade",
+      "name": "Egyszerű fade átvezetés",
+      "category": "Átvezetés",
+      "variant": "fade",
+      "status": "planned",
+      "description": "Kért alapértelmezett átvezetés két külön felvétel között; az effekt az élő oldalon készülne. A többtake-es működés még tervezett.",
+      "content_fields": [],
+      "call": null,
+      "sources": []
+    },
+    {
+      "id": "caption.auto",
+      "name": "Automatikus feliratváltozat",
+      "category": "Felirat",
+      "variant": "auto",
+      "status": "planned",
+      "description": "Kért új feliratgrafika és háttérhez képest ellentétes világos/sötét változat, explicit userválasztás elsőbbségével. Megvalósíthatóság és API még tisztázandó.",
+      "content_fields": [],
+      "call": null,
+      "sources": []
+    }
+  ]
+}

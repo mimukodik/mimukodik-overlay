@@ -1,0 +1,4 @@
+interface:
+  display_name: "Chrome DevTools Screencast"
+  short_description: "Record product demo videos of live web apps"
+  default_prompt: "Use $chrome-devtools-screencast to record a short demo video of this web app with a visible cursor and captions."

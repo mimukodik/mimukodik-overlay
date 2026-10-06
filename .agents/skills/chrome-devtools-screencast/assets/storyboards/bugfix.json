@@ -1,0 +1,15 @@
+[
+  { "intro": { "issue": "TODO issue key, e.g. MIM-123", "title": "TODO short title", "problem": "TODO what was wrong, one sentence", "solution": "TODO what the fix does, one sentence", "highlight": "TODO the key phrase of the solution, verbatim" } },
+  { "panels": "show" },
+  { "caption": "TODO what the viewer is about to see", "ms": 2600, "style": "pill" },
+  { "click": "TODO selector of the control" },
+  { "waitFor": "TODO selector of the input" },
+  { "type": "TODO selector of the input", "text": "TODO text to type" },
+  { "key": "Enter", "ms": 1200 },
+  { "wait": 1200 },
+  { "circle": "TODO selector of the result", "label": "TODO short label", "labelAt": "right" },
+  { "wait": 1500 },
+  { "clear": "all" },
+  { "panels": "hide" },
+  { "end": {} }
+]
