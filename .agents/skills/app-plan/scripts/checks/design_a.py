@@ -1,6 +1,6 @@
 """R075, R079, R081, R082, R087, R095, R101, R104, R106, R107, R108, R110,
 R111, R114, R115, R117, R118, R119, R120, R121, R122, R123, R124, R125,
-R127, R128, R130, R132, R133: the first design rules (design.md:13-125).
+R127, R128, R130, R132, R133: the first design rules (design.md:13-134).
 
 They read what the design asks of the shape of a page: which block a piece
 of content takes ("From content to block"), the blocks that sit side by side
@@ -32,30 +32,30 @@ SOURCES = {
     "R081": "design.md:24",
     "R082": "design.md:25",
     "R087": "design.md:30",
-    "R095": "design.md:38",
-    "R101": "design.md:44",
-    "R104": "design.md:47",
-    "R106": "design.md:53",
-    "R107": "design.md:54",
-    "R108": "design.md:55",
-    "R110": "design.md:60, design.md:62-72",
-    "R111": "design.md:74",
-    "R114": "design.md:77",
-    "R115": "design.md:78",
-    "R117": "design.md:80",
-    "R118": "design.md:84",
-    "R119": "design.md:84",
-    "R120": "design.md:85",
-    "R121": "design.md:86",
-    "R122": "design.md:87",
-    "R123": "design.md:88-112",
-    "R124": "design.md:114",
-    "R125": "design.md:114",
-    "R127": "design.md:116",
-    "R128": "design.md:120",
-    "R130": "design.md:122",
-    "R132": "design.md:124",
-    "R133": "design.md:125",
+    "R095": "design.md:39",
+    "R101": "design.md:45",
+    "R104": "design.md:48",
+    "R106": "design.md:62",
+    "R107": "design.md:63",
+    "R108": "design.md:64",
+    "R110": "design.md:69, design.md:71-81",
+    "R111": "design.md:83",
+    "R114": "design.md:86",
+    "R115": "design.md:87",
+    "R117": "design.md:89",
+    "R118": "design.md:93",
+    "R119": "design.md:93",
+    "R120": "design.md:94",
+    "R121": "design.md:95",
+    "R122": "design.md:96",
+    "R123": "design.md:97-121",
+    "R124": "design.md:123",
+    "R125": "design.md:123",
+    "R127": "design.md:125",
+    "R128": "design.md:129",
+    "R130": "design.md:131",
+    "R132": "design.md:133",
+    "R133": "design.md:134",
 }
 
 NOT_CHECKED = [
@@ -67,13 +67,13 @@ NOT_CHECKED = [
     (
         "R075",
         "a comparison is recognized only by colour-square header cells, at least two of them "
-        "(design.md:132 puts the subjects in the header cells, each with its square); a comparison "
+        "(design.md:141 puts the subjects in the header cells, each with its square); a comparison "
         "written without them is judgement, and a register is not read because its template "
         "puts the comparison with no decision callout after it (skeleton-register.md:88)",
     ),
     (
         "R103",
-        "the name-or-role alternative is judgement (design.md:46): a name or a role is not "
+        "the name-or-role alternative is judgement (design.md:47): a name or a role is not "
         "told from other words by the page alone",
     ),
     (
@@ -106,7 +106,7 @@ NOT_CHECKED = [
     (
         "R118",
         "whether a ### subject has its own icon, and so whether its heading takes a glyph, is "
-        "judgement (design.md:84)",
+        "judgement (design.md:93)",
     ),
     (
         "R120",
@@ -130,7 +130,7 @@ NOT_CHECKED = [
     ),
     (
         "R131",
-        "which heading names a component is judgement (design.md:123); the title= part is R042",
+        "which heading names a component is judgement (design.md:132); the title= part is R042",
     ),
 ]
 
@@ -138,28 +138,28 @@ NOT_CHECKED = [
 # Glyphs, each quoted from the skill line named beside it
 # ---------------------------------------------------------------------------
 
-LIGHTNING = "\u26a1"  # design.md:96, the In-short marker
-BOOKS = "\U0001F4DA"  # design.md:112, sources
-QUESTION = "\u2753"  # design.md:107, unknown; the open questions
-PIN = "\U0001F4CC"  # design.md:92, what an item is for; the status line
-LINK = "\U0001F517"  # design.md:94, the issue, pull request, branch or plan
-GOAL = "\U0001F3AF"  # design.md:93, a goal or the request
-LEFT_OUT = "\u270b"  # design.md:97, deliberately left out
-ASIDE = "\U0001F4AC"  # design.md:98, an aside, a comment, a quoted concern
-RECOMMEND = "\U0001F9ED"  # design.md:96, a recommendation, a decision
-TRAP = "\u2757"  # design.md:110, must be read before acting
-CAVEAT = "\u26a0"  # design.md:109, a caveat, a risk, a limit
-ARROW = "\u27a1"  # design.md:101, a consequence
-FILE = "\U0001F4C4"  # design.md:104, a file or a document
-CODE = "\U0001F527"  # design.md:103, a mechanism, a code location
-DOCS = "\U0001F4D8"  # design.md:105, official documentation
+LIGHTNING = "\u26a1"  # design.md:105, the In-short marker
+BOOKS = "\U0001F4DA"  # design.md:121, sources
+QUESTION = "\u2753"  # design.md:116, unknown; the open questions
+PIN = "\U0001F4CC"  # design.md:101, what an item is for; the status line
+LINK = "\U0001F517"  # design.md:103, the issue, pull request, branch or plan
+GOAL = "\U0001F3AF"  # design.md:102, a goal or the request
+LEFT_OUT = "\u270b"  # design.md:106, deliberately left out
+ASIDE = "\U0001F4AC"  # design.md:107, an aside, a comment, a quoted concern
+RECOMMEND = "\U0001F9ED"  # design.md:105, a recommendation, a decision
+TRAP = "\u2757"  # design.md:119, must be read before acting
+CAVEAT = "\u26a0"  # design.md:118, a caveat, a risk, a limit
+ARROW = "\u27a1"  # design.md:110, a consequence
+FILE = "\U0001F4C4"  # design.md:113, a file or a document
+CODE = "\U0001F527"  # design.md:112, a mechanism, a code location
+DOCS = "\U0001F4D8"  # design.md:114, official documentation
 
-# design.md:114: the colour squares, one per compared subject
+# design.md:123: the colour squares, one per compared subject
 SQUARES = ("\U0001F7E7", "\U0001F7E9", "\U0001F7E6", "\U0001F7EA")
-# design.md:139: the colour circles, which are state labels
+# design.md:148: the colour circles, which are state labels
 CIRCLES = ("\U0001F7E2", "\U0001F7E1", "\U0001F534", "\U0001F535", "\u26aa", "\U0001F7E3")
 
-# design.md:62-72: the glyphs that lead a callout of each tone
+# design.md:71-81: the glyphs that lead a callout of each tone
 TONE_GLYPHS = {
     "info": (LINK, GOAL, LEFT_OUT, ASIDE),
     "decision": (RECOMMEND,),
@@ -168,7 +168,7 @@ TONE_GLYPHS = {
     "risk": (TRAP,),
 }
 
-# design.md:47: one glyph per kind of source
+# design.md:48: one glyph per kind of source
 SOURCE_GLYPHS = (FILE, CODE, DOCS)
 
 # ---------------------------------------------------------------------------

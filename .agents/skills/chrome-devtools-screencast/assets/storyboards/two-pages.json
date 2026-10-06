@@ -1,0 +1,12 @@
+[
+  { "intro": { "issue": "TODO issue key, e.g. MIM-123", "title": "TODO short title", "problem": "TODO what was wrong, one sentence", "solution": "TODO what the fix does, one sentence", "highlight": "TODO the key phrase of the solution, verbatim" } },
+  { "caption": "TODO what happens on the first page", "ms": 2600, "style": "pill" },
+  { "click": "TODO selector on the first page" },
+  { "wait": 600 },
+  { "navigate": "TODO URL of the second page" },
+  { "caption": "TODO what happens on the second page", "ms": 2600, "style": "pill" },
+  { "circle": "TODO selector of the result", "label": "TODO short label" },
+  { "wait": 1500 },
+  { "clear": "all" },
+  { "end": {} }
+]

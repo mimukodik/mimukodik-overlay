@@ -47,11 +47,15 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
   - `bounded-research` — decision-focused investigation with bounded sources,
     delegation, primary-source verification and stopping conditions.
   - `app-plan` — writes plans and code-review recaps in the Plan app.
-    Pinned copy of mi-skill-app-plan **0.4.2**, MIT, every file unchanged;
+    Pinned copy of mi-skill-app-plan **0.4.3**, MIT, every file unchanged;
     `UPSTREAM.json` records provenance and per-file hashes.
   - `docmost-design` — the designed look of a Docmost page (callouts,
     glyph-led lines, numbered sections, tables, badges, diagrams). Pinned copy
-    of mi-skill-docmost-design **0.5.0**, MIT; `UPSTREAM.json` records
+    of mi-skill-docmost-design **0.5.1**, MIT; `UPSTREAM.json` records
+    provenance and per-file hashes.
+  - `chrome-devtools-screencast` — records a screencast of a browser session
+    from a storyboard (intro, overlay, panels, trim). Pinned copy of
+    mi-skill-chrome-devtools-screencast **0.8.0**, MIT; `UPSTREAM.json` records
     provenance and per-file hashes.
   - `mibolt-admin-frontend`, `mibolt-backend-code-standards`,
     `mibolt-commerce-backend`, `mibolt-cross-package-changes`,
@@ -69,11 +73,13 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     does not do it. Ours, not a MiBolt copy: it encodes the berek
     environment, which mi-bolt stays independent of.
 
-To update `app-plan`, `docmost-design` or a `mibolt-*` skill, export
+To update `app-plan`, `docmost-design`, `chrome-devtools-screencast` or a
+`mibolt-*` skill, export
 the source unchanged at a new tag or commit into an isolated directory,
 replace the whole skill directory, regenerate its `UPSTREAM.json` and run its
 distribution test (`tests/test_app_plan_distribution.py`,
 `tests/test_docmost_design_distribution.py`,
+`tests/test_chrome_devtools_screencast_distribution.py`,
 `tests/test_mibolt_skills_distribution.py`); the commit pinned in the test
 changes with the update. Do not hand-edit vendored files.
 

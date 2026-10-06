@@ -1,0 +1,10 @@
+[
+  { "intro": { "mode": "solution", "issue": "TODO issue key, e.g. MIM-123", "title": "TODO short title", "solution": "TODO what the change does, one sentence" } },
+  { "caption": "TODO what to demonstrate", "ms": 2600, "style": "pill" },
+  { "click": "TODO selector that demonstrates the change" },
+  { "wait": 700 },
+  { "circle": "TODO selector showing the result", "label": "TODO what improved", "labelAt": "right" },
+  { "wait": 1800 },
+  { "clear": "circles" },
+  { "end": { "text": "TODO closing caption" } }
+]

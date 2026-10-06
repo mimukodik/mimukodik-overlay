@@ -74,15 +74,15 @@ SOURCES = {
     "R436": "blocks-more.md:10",
     "R437": "blocks-more.md:23",
     "R439": "blocks-more.md:29-30",
-    "R440": "blocks-more.md:43",
-    "R441": "blocks-more.md:47",
-    "R442": "blocks-more.md:52",
-    "R443": "blocks-more.md:57",
-    "R445": "blocks-more.md:63-64",
-    "R446": "blocks-more.md:90",
-    "R447": "blocks-more.md:96",
-    "R448": "blocks-more.md:97",
-    "R449": "blocks-more.md:98",
+    "R440": "blocks-more.md:44",
+    "R441": "blocks-more.md:48",
+    "R442": "blocks-more.md:53",
+    "R443": "blocks-more.md:58",
+    "R445": "blocks-more.md:64-65",
+    "R446": "blocks-more.md:91",
+    "R447": "blocks-more.md:97",
+    "R448": "blocks-more.md:98",
+    "R449": "blocks-more.md:99",
 }
 
 NOT_CHECKED = [
@@ -110,7 +110,7 @@ NOT_CHECKED = [
 
 # blocks.md:342, :375, :448: the values of `change`
 CHANGE_WORDS = ("added", "modified", "removed", "renamed")
-# blocks.md:555: the surfaces of a screen (blocks.md:641 and blocks-more.md:63 read them alike)
+# blocks.md:555: the surfaces of a screen (blocks.md:641 and blocks-more.md:64 read them alike)
 SURFACES = ("desktop", "mobile", "popover", "panel", "browser")
 # blocks.md:557: the page-like surfaces
 PAGE_LIKE_SURFACES = ("browser", "desktop")
@@ -204,7 +204,7 @@ IMAGE_URL_CHARS = 2000
 IMAGE_CAPTION_CHARS = 400
 IMAGE_FITS = ("contain", "cover")
 IMAGE_FOLDER = "assets/"
-# blocks-more.md:63
+# blocks-more.md:64
 PROTOTYPE_SCREENS = 16
 PROTOTYPE_SCREEN_ID_CHARS = 120
 PROTOTYPE_HTML_CHARS = 40000
@@ -224,12 +224,12 @@ CANVAS_TAGS = ("DesignBoard", "Artboard", "Annotation", "Connector")
 
 def _tag_of(block_type):
     """The component tag of a block type the skill names: `visual-questions`
-    is `<VisualQuestions>` (blocks-more.md:57), so `implementation-map` is
+    is `<VisualQuestions>` (blocks-more.md:58), so `implementation-map` is
     `<ImplementationMap>` and `legacy-wireframe` `<LegacyWireframe>`."""
     return "".join(word.capitalize() for word in block_type.split("-"))
 
 
-# blocks-more.md:47, :52, :57: the blocks to write none of
+# blocks-more.md:48, :53, :58: the blocks to write none of
 IMPLEMENTATION_MAP_TAG = _tag_of("implementation-map")
 LEGACY_WIREFRAME_TAG = _tag_of("legacy-wireframe")
 VISUAL_QUESTIONS_TAG = _tag_of("visual-questions")

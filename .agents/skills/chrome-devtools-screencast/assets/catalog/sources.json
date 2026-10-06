@@ -1,0 +1,60 @@
+[
+  {
+    "id": "hyperframes",
+    "name": "HyperFrames official registry",
+    "repository": "heygen-com/hyperframes",
+    "manifest": "registry/registry.json",
+    "license_path": "LICENSE",
+    "adapter": "hyperframes",
+    "aliases": [
+      "https://hyperframes.heygen.com",
+      "https://www.hyperframes.dev"
+    ],
+    "scope": "native-hyperframes",
+    "compatibility_note": "Blocks/examples need composition ownership; components need a live DOM/CSS/WAAPI adaptation. Runtime, media and font licenses need per-item inspection. No item has been compatibility-tested by cataloging it.",
+    "license": {
+      "id": "Apache-2.0",
+      "access": "permissive",
+      "check": "Apache License",
+      "notice": "Retain license and applicable notices; mark adaptations. Check separately licensed runtime/media/fonts before integration."
+    }
+  },
+  {
+    "id": "animate-css",
+    "name": "Animate.css",
+    "repository": "animate-css/animate.css",
+    "manifest": "source/animate.css",
+    "license_path": "LICENSE",
+    "adapter": "animate-css",
+    "aliases": [
+      "https://animate.style"
+    ],
+    "scope": "related-css",
+    "compatibility_note": "CSS keyframe candidates, not HyperFrames registry entries. Isolate names/classes, preserve reduced-motion behavior and animate only plugin-owned page elements.",
+    "license": {
+      "id": "Hippocratic-2.1",
+      "access": "conditional",
+      "check": "Hippocratic License Version Number: 2.1",
+      "notice": "Conditional use subject to Human Rights Principles/Laws and other license terms; retain notice and license, mark modifications. Requires license review before copying."
+    }
+  },
+  {
+    "id": "motion-primitives",
+    "name": "Motion Primitives",
+    "repository": "ibelick/motion-primitives",
+    "manifest": "public/c/registry.json",
+    "license_path": "LICENCE.md",
+    "adapter": "motion-primitives",
+    "aliases": [
+      "https://motion-primitives.com"
+    ],
+    "scope": "related-react",
+    "compatibility_note": "React/Motion/Tailwind source, not pasteable into the one-call page installer. Adapt a selected visual idea to owned DOM/CSS/WAAPI; inspect dependencies separately.",
+    "license": {
+      "id": "MIT",
+      "access": "permissive",
+      "check": "MIT License",
+      "notice": "Retain copyright and license in copied or substantial adapted portions; inspect separate dependency licenses."
+    }
+  }
+]

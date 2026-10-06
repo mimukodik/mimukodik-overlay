@@ -2,7 +2,7 @@
 
 The visual system every plan and recap gets, whatever its content. `SKILL.md` ("The frame") sets the document's outer shape; this file shapes everything inside it. How each block is written is in `blocks.md` and `blocks-more.md`.
 
-Contents: From content to block · Side by side · Callouts · Glyphs and lead-ins · Headings and rules · Tables · State labels · Long content · Diagrams and code · Steps · Prose · Short documents · No raw HTML · Labels
+Contents: From content to block · Design format · Side by side · Callouts · Glyphs and lead-ins · Headings and rules · Tables · State labels · Long content · Diagrams and code · Steps · Prose · Short documents · No raw HTML · Labels
 
 ## From content to block
 
@@ -30,8 +30,9 @@ Take the requested content piece by piece and give each piece the shape its row 
 | One HTTP endpoint; a contract before and after | One `api-endpoint` block per endpoint, a changed one as two blocks under their own `###` headings ("Side by side") |
 | A whole API | An `openapi-spec` block |
 | A JSON payload to browse | A `json-explorer` block |
-| One screen or UI state inside a section, such as a recap's before and after, when the request does not itself ask for a wireframe or a mockup | A `wireframe` block, one per state under its own `###` heading ("Diagrams and code") |
-| A canvas, storyboard, wireframe, mockup, UI, screen or product flow, or visual comparison the request asks for | Plan's canvas above the document, in the form `blocks.md` ("Canvas") gives, with `get-plan-blocks` ("Canvas storyboards") the live source where the Plan MCP can be called; the document below it keeps this design |
+| One screen or UI state inside a section, such as a recap's before and after, when the request does not ask for a UX design | A `wireframe` block, one per state under its own `###` heading ("Diagrams and code") |
+| A UX design the request asks for: screens to design, such as a mockup, wireframe or UI | The format "Design format" sets, one screen per block under its own `###` heading, or on the canvas where the request asks for a canvas or a flow of screens |
+| A canvas, storyboard, UI, screen or product flow, or visual comparison the request asks for | Plan's canvas above the document, in the form `blocks.md` ("Canvas") gives, with `get-plan-blocks` ("Canvas storyboards") the live source where the Plan MCP can be called; the document below it keeps this design; a UX design on it keeps the format "Design format" sets |
 | Two parallel artefacts, such as two configurations or before and after | Consecutive blocks, each under its own `###` heading, then its caveats ("Side by side") |
 | One item's properties; how a mechanism works | Glyph-led bullets with bold lead-ins |
 | A recommendation; the way chosen; a decision made | A `decision` callout led by 🧭 |
@@ -48,11 +49,19 @@ Take the requested content piece by piece and give each piece the shape its row 
 
 A kind of content with no row here takes the block whose entry in `blocks.md` or `blocks-more.md` says it is right for that content.
 
+## Design format
+
+- **A UX design the request asks for takes the format the request names, and nothing else changes it.** Where the request names no format, every screen is an `image`, a rendered picture (`blocks-more.md`, "Image"). Where it names HTML, every screen is a `wireframe` block, or a canvas artboard where the request asks for a canvas or a flow of screens (`blocks.md`, "Wireframe", "Canvas"); a request for screen code that does not say HTML is asked about before writing. Where it asks for something clickable, a prototype or screens to click through, it is `content.prototype`, whose controls move between screens (`blocks-more.md`, "Prototype"); opening an image or panning a canvas is not clickable. "Wireframe", "mockup", "storyboard", "canvas" and "flow" name no format on their own. A request for two formats gets both, neither replacing the other.
+- **The rule covers a screen the request asks to be designed**: a design, a mockup, a look, a layout, or a screen of the product. A screen the document shows because the change it covers is about that screen, such as a recap's before and after, is not a design ask and stays a `wireframe` ("From content to block").
+- **A picture shows the screen as the design has it.** A screen shown as it runs now, because the design leaves it unchanged, it is the before of a change, or the request asks for the current state, is captured from the running screen under its own heading; a screen the design changes or adds is drawn and delivered as a picture, and HTML may draw it, because the reader gets the picture, not what drew it. Examine what the environment offers for turning a screen into an image file before drawing; where nothing can, ask the user before writing anything. A picture made either way is checked before it goes into the document (`blocks-more.md`, "Image").
+- **On the canvas a picture is `<img src="assets/<file>" alt="…">` alone in the artboard's `html`**, the file sent as `blocks-more.md` ("Image") says, never a screen drawn in HTML and CSS standing in for it (unverified).
+- **No obstacle changes a format.** A picture is never redrawn as HTML or a placeholder, and requested HTML or a requested prototype is never delivered as a picture: not for a file that did not store, a field limit or a missing tool. A file not stored is sent again as a smaller capture (`blocks-more.md`, "Image"); one still missing is left out, and the reply that gives the document's link names it and asks the user whether to change the format.
+
 ## Side by side
 
 - **Plan has no side-by-side container, neither a `columns` nor a `tabs` block**, so two parallel artefacts are consecutive top-level blocks. Each goes under its own `###` heading that names it (`### 2.1 🟧 Before`, `### 2.2 🟩 After`), then its caveats as glyph-led bullets under it; the heading is the label, never text inside the block.
 - **Two versions of code are one `diff` block**, which holds both sides itself; `mode: "split"` shows them next to each other at the full document width. Several changed files are one `diff` each, with its `filename`, under its own `###` heading.
-- **Two UI states are one `wireframe` block each**, under their own `###` headings.
+- **Two UI states are one block each**, under their own `###` headings, a `wireframe` unless they belong to a UX design the request asks for ("Design format").
 - **A contract compared field by field is a `table`** whose `columns` name the two states.
 
 ## Callouts

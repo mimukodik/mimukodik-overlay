@@ -1,6 +1,6 @@
 """R135-R137, R140, R143-R146, R148-R150, R153, R154, R156, R160-R166,
 R168, R170, R173-R175 and R177: the second half of the design rules
-(design.md:130-186): tables, state labels, diagrams and code, steps, and the
+(design.md:139-195): tables, state labels, diagrams and code, steps, and the
 HTML that Plan prints as text.
 
 The tables the rules recognise are the skill's own templates, read through
@@ -27,40 +27,40 @@ from check_page import LINK_RE, Finding, Rule, split_leading_glyph
 from checks import labels
 
 SOURCES = {
-    "R135": "design.md:130",
-    "R136": "design.md:131",
-    "R137": "design.md:131",
-    "R140": "design.md:131",
-    "R143": "design.md:131",
-    "R144": "design.md:131",
-    "R145": "design.md:132",
-    "R146": "design.md:133",
-    "R148": "design.md:138",
-    "R149": "design.md:139",
-    "R150": "design.md:139",
-    "R153": "design.md:140",
-    "R154": "design.md:141",
-    "R156": "design.md:143",
-    "R160": "design.md:153",
-    "R161": "design.md:154",
-    "R162": "design.md:155",
-    "R163": "design.md:156",
-    "R164": "design.md:157",
-    "R165": "design.md:158",
-    "R166": "design.md:159",
-    "R168": "design.md:164",
-    "R170": "design.md:166",
-    "R173": "design.md:178",
-    "R174": "design.md:182",
-    "R175": "design.md:183",
-    "R177": "design.md:185-186",
+    "R135": "design.md:139",
+    "R136": "design.md:140",
+    "R137": "design.md:140",
+    "R140": "design.md:140",
+    "R143": "design.md:140",
+    "R144": "design.md:140",
+    "R145": "design.md:141",
+    "R146": "design.md:142",
+    "R148": "design.md:147",
+    "R149": "design.md:148",
+    "R150": "design.md:148",
+    "R153": "design.md:149",
+    "R154": "design.md:150",
+    "R156": "design.md:152",
+    "R160": "design.md:162",
+    "R161": "design.md:163",
+    "R162": "design.md:164",
+    "R163": "design.md:165",
+    "R164": "design.md:166",
+    "R165": "design.md:167",
+    "R166": "design.md:168",
+    "R168": "design.md:173",
+    "R170": "design.md:175",
+    "R173": "design.md:187",
+    "R174": "design.md:191",
+    "R175": "design.md:192",
+    "R177": "design.md:194-195",
 }
 
 NOT_CHECKED = [
     (
         "R135",
         "whether a column that holds a verdict or a state is named for it is "
-        "judgement (design.md:130 gives no word list for such a name); only an "
+        "judgement (design.md:139 gives no word list for such a name); only an "
         "empty column name is checked",
     ),
     (
@@ -85,7 +85,7 @@ NOT_CHECKED = [
     ),
     (
         "R145",
-        "OQ-11: design.md:132 gives no number for 'a few words', so the length "
+        "OQ-11: design.md:141 gives no number for 'a few words', so the length "
         "of a verdict cell is not gated",
     ),
     (
@@ -157,23 +157,23 @@ NOT_CHECKED = [
 # Skill constants, each quoted from the line named beside it
 # ---------------------------------------------------------------------------
 
-_GLYPH_STATUS = "\U0001F4CC"  # the status line's marker (design.md:92)
-_GLYPH_CHECK = "\u2705"  # the check glyph of a step (design.md:163, :105)
-_PURPLE = "\U0001F7E3"  # the circle with no fixed meaning (design.md:140)
+_GLYPH_STATUS = "\U0001F4CC"  # the status line's marker (design.md:101)
+_GLYPH_CHECK = "\u2705"  # the check glyph of a step (design.md:172, :114)
+_PURPLE = "\U0001F7E3"  # the circle with no fixed meaning (design.md:149)
 
-# The colour circles of the state labels (design.md:138, :140).
+# The colour circles of the state labels (design.md:147, :149).
 _CIRCLE_RE = re.compile("[\U0001F7E2\U0001F7E1\U0001F534\U0001F535\u26aa\U0001F7E3]\ufe0f?")
 
-# The colour squares of a compared subject (design.md:114, :132).
+# The colour squares of a compared subject (design.md:123, :141).
 _SQUARES = ("\U0001F7E7", "\U0001F7E9", "\U0001F7E6", "\U0001F7EA")
 
-# The verdict glyphs of a comparison cell (design.md:132), without U+FE0F.
+# The verdict glyphs of a comparison cell (design.md:141), without U+FE0F.
 _VERDICTS = ("\u2705", "\u274c", "\u26a0", "\u26d4", "\u2753")
 
-# One to three words in capitals (design.md:138).
+# One to three words in capitals (design.md:147).
 _MAX_LABEL_WORDS = 3
 
-# The letter of each row kind, and the letters that list uses (design.md:131).
+# The letter of each row kind, and the letters that list uses (design.md:140).
 _ROW_LETTERS = (
     ("decisions", ("D", "G", "P")),
     ("facts", ("F",)),
@@ -185,10 +185,10 @@ _ROW_LETTERS = (
 )
 _LISTED_LETTERS = ("D", "G", "P", "F", "US", "S", "K", "H")
 
-# The surfaces of a wireframe screen (design.md:156).
+# The surfaces of a wireframe screen (design.md:165).
 _SURFACES = ("desktop", "mobile", "popover", "panel", "browser")
 
-# The classes and the token prefix of a diagram (design.md:155).
+# The classes and the token prefix of a diagram (design.md:164).
 _CLASS_NODE = "diagram-node"
 _CLASS_MUTED = "diagram-muted"
 _TOKEN_PREFIX = "--wf-"
@@ -289,7 +289,7 @@ def _id_cell(row):
 
 def _plain(text):
     """`text` with every inline code span hidden: what sits in code is a
-    mention (design.md:115), not a state label or a badge in use."""
+    mention (design.md:124), not a state label or a badge in use."""
     return _INLINE_CODE_RE.sub(lambda m: _MASK * len(m.group(0)), text)
 
 
@@ -527,7 +527,7 @@ def check_r144(page, ctx):
 
 
 def _is_comparison(table):
-    # The subjects are in the header cells (design.md:132): two subjects at
+    # The subjects are in the header cells (design.md:141): two subjects at
     # least, beside the column of the points compared.
     if len(table.header) < 3:
         return False
@@ -1161,7 +1161,7 @@ def check_r168(page, ctx):
         count = 0
         previous = None
         for item in items:
-            # design.md:164 counts one procedure across a fence; a heading starts a new procedure.
+            # design.md:173 counts one procedure across a fence; a heading starts a new procedure.
             if previous is not None and any(previous < line < item.line for line in headings):
                 start = item.num
                 count = 0
