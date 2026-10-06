@@ -1,18 +1,17 @@
 # Halloween shop design
 
-Read this whole specification before planning or implementing. The entrypoint's
-silence and concurrency rules apply here too. Reproduce this one design, with
-the existing shop's layout, typography, content and interactions intact.
+The entrypoint's silence rule applies here too. Reproduce this one design,
+with the existing shop's layout, typography, content and interactions intact.
 
 ## Every storefront page; admin unchanged
 
 Apply this single look throughout every existing customer-facing storefront
 page: home, catalogue and its filtered state, product detail, cart, every
-checkout step/summary and all other shop pages. Inventory actual routes and
-layouts first, including any existing sign-in, confirmation, information,
-payment/status and error/empty states. This is complete storefront coverage;
-do not stop at the home page or catalogue. The admin interface keeps its
-exact existing appearance, layout and behavior.
+checkout step/summary and all other shop pages, including any existing
+sign-in, confirmation, information, payment/status and error/empty states.
+This is complete storefront coverage; do not stop at the home page or
+catalogue. The admin interface keeps its exact existing appearance, layout
+and behavior.
 
 Use only the supplied pieces, wherever their corresponding elements exist:
 
@@ -27,12 +26,13 @@ Use only the supplied pieces, wherever their corresponding elements exist:
 | Any other customer-facing page | Header/notice and every applicable hero, promo or sale-product piece above |
 
 Treatments follow elements, not a particular route or component class name.
-Map the exact SVGs, palette, frame/glow, badge, price/glints and keyframes to
-their real equivalents. Apply full card artwork wherever a product card is
-used. For detail panels and compact cart/checkout rows, map existing card,
-media, badge, swatch and price elements separately; never turn a row into a
-new card or add absent hero/promo/media sections to fit decorations. Keep
-each page's fonts, line heights, dimensions, total insets and spacing. Use
+Apply full card artwork wherever a product card is used. In detail panels and
+compact cart/checkout rows, the existing card, media, badge, swatch and price
+elements carry their pieces separately; never turn a row into a new card or
+add absent hero/promo/media sections to fit decorations. Keep each page's
+fonts, line heights, dimensions, total insets and spacing. The shop keeps its
+design authority for existing typography, sizes, radii and spacing; the
+promotional colours and shapes supply the Halloween treatment. Use
 the same absolute decoration/clearance rules on desktop and phone: every
 price, currency, name, message, form and control remains unobscured. Preserve
 real offer membership, discounts, quantities, totals and commerce behavior.
@@ -47,6 +47,9 @@ alter admin files, its theme or its rendered output through a shared dependency.
 The main purple is `#8b5cf6`; the orange accent is `#ff7a1a`. Orange is an
 accent, not the price-text colour. The promotion has no green decoration.
 The existing lime header, brand marks and CTA accents remain unchanged.
+The purple frame and orange badge identify offers, the accessible purple price
+stays readable, and the night scene creates a bold Halloween look without
+rearranging the shop.
 
 | Purpose | CSS token | Value |
 | --- | --- | --- |
@@ -73,9 +76,9 @@ do not introduce font files or font-face declarations.
 
 ### Contrast table
 
-These are the B-column values, rounded to two decimals. Include all ten rows
-in a plan; distinguish normal-text AA's 4.5:1 threshold from the 3:1 threshold
-for graphical boundaries/icons. These pairs pass their stated thresholds.
+These are the B-column values, rounded to two decimals. The table distinguishes
+normal-text AA's 4.5:1 threshold from the 3:1 threshold for graphical
+boundaries/icons. These pairs pass their stated thresholds.
 
 | Check | Foreground / background | Threshold | Ratio |
 | --- | --- | --- | --- |
@@ -91,21 +94,19 @@ for graphical boundaries/icons. These pairs pass their stated thresholds.
 | Ticket text | `#2e1065` / `#ff7a1a` | 4.5:1 | 5.84:1 |
 
 Hover/focus text `#ffffff` on `#3b1a80` has a calculated contrast of 12.76:1
-(normal-text AA threshold 4.5:1). Include this additional state in the plan.
-Use 12.76:1 rather than 9.68:1, which does not follow these hex values; the
-ten B-column values above remain exact.
+(normal-text AA threshold 4.5:1). Use 12.76:1 rather than 9.68:1, which does
+not follow these hex values; the ten B-column values above remain exact.
 
-Do not claim this table establishes whole-page AA: existing muted original
-prices remain `#80919f`, whose white-background ratio is 3.25:1. Preserve their
+This table does not establish whole-page AA: existing muted original prices
+remain `#80919f`, whose white-background ratio is 3.25:1. Preserve their
 existing styling. The cart number uses the same purple/orange nominal pair;
-its pumpkin background also has a gradient. Check actual rendered readability.
+its pumpkin background also has a gradient.
 
 ## Assets and class mapping
 
-All SVG geometry is supplied as exact inline markup. Paste it into templates;
-do not load it through external image URLs, redraw paths, replace it with an
-icon library or add an SVG title that would expose a decorative accessible name.
-Empty trailing spaces in SVG class attributes are intentional extraction output.
+All SVG geometry is supplied as exact inline markup. It stays inline: no
+external image URLs, redrawn paths, icon library or SVG title that would expose
+a decorative accessible name.
 
 | File under `assets/` | Original class / use |
 | --- | --- |
@@ -133,20 +134,15 @@ Empty trailing spaces in SVG class attributes are intentional extraction output.
 | [interactions.css](assets/interactions.css) | Genuine hover/focus selectors replacing `.bolt-hover` and `.bolt-hl`; exact colours, card lift, shadow and transitions |
 | [motion-preferences.css](assets/motion-preferences.css) | System/user reduced-motion overrides; load this last |
 
-The CSS retains declaration blocks and keyframes. Nonessential comments are
-omitted; `.bolt-hover` / `.bolt-hl` selectors become real hover/focus states.
 Every Halloween decoration, colour and animation is required, including
 `.bd-wait`, the promo pop/light wave, swarm, hover highlight and all loops.
-Read [motion.md](motion.md) for their exact schedule and integration adapter.
+Read [motion.md](motion.md) for their exact schedule.
 Set `--bd-t` explicitly to `1100ms`; all timing is real-time with no runtime
 speed parameter. Page content is immediately visible. Add no loading bar,
 staggered section/card entrances, automatic scrolling, scripted pointer,
 playback controls, screen fades or animated catalogue/phone swaps. The
 filtered list itself stays static. Omit synthetic browser/URL bars, URL
 switches, messages to another window and final blackout. Keep the notice below.
-
-Resolve these paths from the installed skill's directory in the current
-sandbox before briefing a child. Never assume a workstation path exists.
 
 ## Notice bar
 
@@ -160,7 +156,6 @@ before the existing header on every storefront page. Use these literal visible s
 - Body: “Fiktív termékek és árak. A vásárlás szimulált; nem történik valódi fizetés.”
 
 Keep both approved visible strings verbatim, including the badge wording.
-Use them as notice text only, never as identifiers, comments or file names.
 The notice is normal flow content, visible immediately, with
 no entrance animation or Halloween decoration. Keep the body accessible;
 only the supplied badge has `aria-hidden`.
@@ -181,6 +176,13 @@ Free-standing ornament wrappers use `position:absolute`, `pointer-events:none`,
 keep `focusable="false"` where supplied. CSS pseudo-elements are decorative.
 The promo link, card links, cart control, count and readable sale badge text
 retain their actual semantics and accessible names. Do not hide their parents.
+Decorations cause no horizontal page overflow.
+
+With decorations on or off, the rectangles of the header,
+logo/nav/search/cart/count, hero copy and CTAs, shortcuts, bar,
+card/media/name/price/CTA, catalogue controls, footer and page scroll height
+are identical once transient promo/hover transforms finish: the 0px layout
+target.
 
 Default bat: near-black `#0d0420`, pale outline
 `rgba(221,210,255,.9)` at 0.7px and orange `#ff7a1a` eyes. Default spider:
@@ -207,7 +209,7 @@ Keep the navy hero, existing copy, lime accent/CTA, fonts and padding. The
 supplied dimensions are 80px 48px desktop padding and 52px/1.15 title;
 48px 16px phone padding and 34px/1.15 title. Content remains a column with
 24px gaps and a wrapping CTA row with 12px gaps. These describe existing
-geometry to preserve, not a reason to rewrite a matching component.
+geometry to preserve.
 
 Make the hero a relative, overflow-hidden host. Insert
 `hero-decorations.html` as its first child. Make the existing inner content
@@ -374,13 +376,7 @@ omit them or change the price. Phone cards retain this complete treatment.
 ## Filtered catalogue
 
 The intended promo-link destination is the catalogue filtered to Halloween
-offers. First inspect the actual catalogue's supported promotion state; this
-specification does not establish that such a filter already exists. If it
-exists, keep its URL codec and filter semantics. If it is absent, describe
-that missing mapping as an implementation dependency in the plan, show the
-intended filtered visual state, and resolve the real supported offer data and
-filter contract before wiring the link. Do not invent a query parameter or
-new pricing rule as part of a visual change. Use
+offers, in the filtered state described below. Use
 “Halloween ajánlatok” as the visible active-filter chip label. The chip keeps
 the shop's normal grey border, removal control and “Összes szűrő törlése”.
 
@@ -390,8 +386,7 @@ three-column grid; phone keeps its existing filter button, active count and
 one-column grid. Keep all other filters and non-sale card styling. The list
 has no added hero or second promo bar. Decorate any hero/promo already present
 without adding new sections. Header/cart ornaments persist through all
-storefront navigation; the hero scene accompanies each existing hero. Use normal component
-lifecycle rendering, without an imperative page-rebuilding controller.
+storefront navigation; the hero scene accompanies each existing hero.
 Render the filtered state directly: chips, actual count/sidebar state and
 decorated sale cards appear in their final positions. Clearing filters and
 returning home also use ordinary static rendering. Add no screen fades,
@@ -400,10 +395,10 @@ FLIP repositioning. Do not swap phones while scrolling.
 
 ## Phone clearance rules
 
-Use the shop's actual responsive breakpoint, not a device query parameter.
-Verify at 390×844 and at its smallest supported phone width; desktop at
-1720×1267. The promo bar's explicit phone substitutions above are fixed.
-The supplied hero/header/cart geometry has no separate phone breakpoint.
+The phone look applies at the shop's own responsive breakpoint.
+The design holds at 390×844, at the smallest supported phone width and, on
+desktop, at 1720×1267. The promo bar's explicit phone substitutions above are
+fixed. The supplied hero/header/cart geometry has no separate phone breakpoint.
 For those areas retain the same artwork, palette, layer order, source sizes
 and percentage anchors, with these collision rules rather than a second look:
 
@@ -414,7 +409,7 @@ and percentage anchors, with these collision rules rather than a second look:
   bounds from stars. Where moon, bats or pumpkin silhouettes would sit beneath
   readable copy or controls, clip those affected decorative portions out of
   the protected bounds. Keep the large moon, night sky, mist and pumpkin hill
-  visibly present in remaining free areas. Recheck when text wraps.
+  visibly present in remaining free areas.
 - The header spider uses the existing empty band below the header; it must
   not cross search text, navigation or hero copy. Clip any collision without
   moving those controls.
@@ -427,7 +422,7 @@ and percentage anchors, with these collision rules rather than a second look:
   clearance. Keep the price size and full amount/currency unchanged.
 
 This is a clearance adaptation of the single composition. Do not present it
-as another design option or claim phone geometry was separately measured.
+as another design option.
 
 ## Continuous loops and reduced motion
 
@@ -473,53 +468,3 @@ skips the promo pop/wave and swarm, and stops loops and moving hover highlights.
 Filtering remains static in every mode. Add no general section/card entrance,
 scripted pointer, automatic scrolling or timed offer switching. Colours,
 artwork and readable final states remain visible.
-
-## Mapping, plan coverage and proof
-
-Follow `mibolt-shop-frontend` for component ownership and
-`mibolt-frontend-code-standards` for templates/styles. Start the card mapping
-at `frontend/projects/storefront/src/app/features/catalog/product-card.ts`,
-prices at `frontend/projects/storefront/src/app/shared/ui/price-block/price-block.ts`,
-and catalogue state at `frontend/projects/storefront/src/app/features/catalog/catalog-query.ts`.
-Follow `app.routes.ts`, feature routes, all storefront layouts and their
-components to enumerate the actual pages and header/hero/promo/product/cart/
-checkout-summary hosts instead of inventing file paths. Reuse the supplied
-pieces at those hosts; keep imports and styles scoped away from admin.
-Retain the shop's design authority
-for existing typography, sizes, radii and spacing; these promotional colours
-and shapes supply the Halloween treatment.
-
-For a plan, show desktop and phone visuals for every inventoried storefront
-page: home, catalogue and filtered list, product detail, cart, every checkout
-step/summary and all other existing customer-facing pages. Each view shows
-its header/notice and every applicable hero, promo and sale-product treatment.
-Include sale and non-sale states so the promotion's boundary is clear.
-State that admin is unchanged. Include the palette/contrast table, layer positions,
-static/moving behavior, the exact Halloween promo/swarm/reveal timeline from
-[motion.md](motion.md), hover/focus states, phone clearance and recommendation.
-Explain that the purple frame
-and orange badge identify offers, the accessible purple price stays readable,
-and the night scene creates a bold Halloween look without rearranging the shop.
-
-For implementation proof, use `mibolt-verification` to choose the actual
-checks. Visit every inventoried storefront page and checkout step on desktop
-and phone, both through direct loads and normal navigation. Check each page's
-applicable pieces, including sale-product detail, cart-line and checkout-summary
-prices/badges. Compare rectangles of header, logo/nav/search/cart/count, hero copy
-and CTAs, shortcuts, bar, card/media/name/price/CTA, catalogue controls, footer
-and page scroll height with decorations on/off; target 0px difference.
-Inspect screenshots, not just a successful build. Exercise home → filtered
-list → product → cart → each checkout step and summary, plus clear-filter and
-home-return paths, real cart counts and wrapped/long prices. Inspect every
-remaining storefront route and its applicable states. Verify
-decorations intercept no clicks, cause no horizontal overflow, add no focus
-stops or accessible names, and never obscure copy. Check the notice rule,
-Halloween promo/reveal milestones, complete 18-bat flight/cleanup and static
-filter states using the proof schedule in [motion.md](motion.md).
-Under reduced motion the
-decorative animation set is empty. Confirm admin remains unchanged using the
-diff/import/style scopes and before/after rendered evidence for its existing
-pages; no storefront decoration or token may reach it. Record coverage and
-evidence per storefront page/viewport and the admin comparison. Record only
-checks actually run; source
-geometry and contrast ratios alone do not prove the implemented page.
