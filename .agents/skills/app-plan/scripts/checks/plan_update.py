@@ -120,9 +120,11 @@ NOT_CHECKED = [
         "the Q part is read (for an update whose only returned results are "
         "disproved or partly, the K row naming the measurement, every Draft "
         "callout and the `0. In short` bullets equal the base, and no D/P row is "
-        "new); which text only claims the measurement is still to be done is "
-        "not checked, because it is judgement, and the message that hands the "
-        "update over is not on the page",
+        "new, except a new P row citing no measurement and a new `0. In short` "
+        "bullet ending only in the IDs of such rows); which text only claims the "
+        "measurement is still to be done is not checked, because it is "
+        "judgement, and the message that hands the update over is not on the "
+        "page",
     ),
 ]
 
@@ -1357,6 +1359,8 @@ def check_r289(page, ctx):
         return out.items
     returned = sorted(upd.returned)
     table_line = upd.meas[returned[0]][1].table.header_line
+    # a new P row that cites no measurement is no claim about a returned result
+    exempt = {r.id for r in upd.new_dp if r.id.startswith("P") and not _measure_ids(" ".join(r.cells[1:]))}
 
     for kid, base_row in upd.base_k.items():
         if not any(s in returned for s in _measure_ids(base_row.cell(RISK_PROPOSAL_COLUMN))):
@@ -1394,14 +1398,22 @@ def check_r289(page, ctx):
             out.add(_title_line(page), "the `0. In short` section of the base is gone: its bullets stay as they were.")
         else:
             bullets = short[2]
+            kept = set(t for _n, t in bullets)
+            lost_base = any(t not in kept for t in base_bullets)
             for line, text in bullets:
                 if text not in base_bullets:
+                    ids = _bullet_ids(text)
+                    # a rewritten base bullet is no new bullet
+                    if ids and ids <= exempt and not lost_base:
+                        continue
                     out.add(line, "`0. In short` gains no bullet and rewrites none when a measurement is disproved or partly.")
             if [t for _n, t in bullets] != base_bullets and not any(t not in base_bullets for _n, t in bullets):
                 line = short[1].start_line if short[1] is not None else short[0].start_line
                 out.add(line, "the bullets of `0. In short` stay as the base had them, in the same order.")
 
     for row in upd.new_dp:
+        if row.id in exempt:
+            continue
         out.add(
             row.line,
             "a measurement that did not come back verified settles nothing by itself: remove the new row %s." % row.id,

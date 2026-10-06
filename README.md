@@ -47,7 +47,7 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
   - `bounded-research` — decision-focused investigation with bounded sources,
     delegation, primary-source verification and stopping conditions.
   - `app-plan` — writes plans and code-review recaps in the Plan app.
-    Pinned copy of mi-skill-app-plan **0.4.3**, MIT, every file unchanged;
+    Pinned copy of mi-skill-app-plan **0.5.0**, MIT, every file unchanged;
     `UPSTREAM.json` records provenance and per-file hashes.
   - `docmost-design` — the designed look of a Docmost page (callouts,
     glyph-led lines, numbered sections, tables, badges, diagrams). Pinned copy
