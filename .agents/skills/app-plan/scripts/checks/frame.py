@@ -75,7 +75,7 @@ NOT_CHECKED = [
     ),
     (
         "R030",
-        "the Method callout (design.md:200) directly after the opening "
+        "the Method callout (design.md:209) directly after the opening "
         "callout is exempt from this rule (G-2): it stands before the first "
         "heading and carries none of the three lines, so the inventory's "
         "spec would flag it; whether the request names an issue, a goal or "

@@ -1,5 +1,5 @@
 """R138, R243, R246, R258, R260, R262, R263, R265-R269, R272-R276, R278,
-R285, R286 and R289: the plan-update rules (design.md:131,
+R285, R286 and R289: the plan-update rules (design.md:140,
 skeleton-plan.md:131-142), each read against `--base`.
 
 Every rule returns nothing when the check context holds no base page
@@ -41,7 +41,7 @@ draft is compared with the base alone):
 Sections come from `checks.plan`'s public helpers (glyph and label first,
 never a number); every label, heading, column and state label comes from
 `checks.labels`. Ids and glyphs are the skeleton's own (skeleton-plan.md:
-27-142, design.md:131).
+27-142, design.md:140).
 """
 
 import difflib
@@ -74,7 +74,7 @@ from check_page import LINK_RE, Finding, Rule, split_leading_glyph
 # ---------------------------------------------------------------------------
 
 SOURCES = {
-    "R138": "design.md:131",
+    "R138": "design.md:140",
     "R243": "skeleton-plan.md:131",
     "R246": "skeleton-plan.md:132",
     "R258": "skeleton-plan.md:135",
@@ -149,7 +149,7 @@ SCOPE_WHERE_COLUMN = 1
 RISK_PROPOSAL_COLUMN = PROPOSAL_COLUMN
 
 # The ID letters of the rows an update writes: `D` decision, `P` proposal
-# (skeleton-plan.md:135-136, design.md:131).
+# (skeleton-plan.md:135-136, design.md:140).
 NEW_ROW_LETTERS = "DP"
 BULLET_MARKER = "- "  # a `0. In short` bullet (skeleton-plan.md:27-35)
 

@@ -24,8 +24,8 @@ def test_no_file_added_or_removed_by_hand():
 
 
 def test_manifest_pins_the_release_and_license_is_present():
-    assert MANIFEST["tag"] == "v0.5.0"
-    assert MANIFEST["version"] == "0.5.0"
+    assert MANIFEST["tag"] == "v0.5.1"
+    assert MANIFEST["version"] == "0.5.1"
     assert MANIFEST["source"] == "https://github.com/mimukodik/mi-skill-docmost-design"
-    assert MANIFEST["commit"] == "9d418ace219b97571e4a0923e15dc16a08839103"
+    assert MANIFEST["commit"] == "67b23dd115b0099db93e9479d135ae57113d4a7d"
     assert (SKILL / "LICENSE").is_file()

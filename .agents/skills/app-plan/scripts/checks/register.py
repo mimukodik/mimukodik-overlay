@@ -28,7 +28,7 @@ from check_page import BOLD_RE, LINK_RE, Finding, Rule, split_leading_glyph
 from checks.labels import columns, heading, state_labels
 
 SOURCES = {
-    "R139": "design.md:131",
+    "R139": "design.md:140",
     "R314": "skeleton-register.md:5",
     "R315": "skeleton-register.md:9",
     "R316": "skeleton-register.md:19-25",
@@ -78,8 +78,8 @@ _WARN = "⚠"  # skeleton-register.md:46, :73
 _ARROW = "➡"  # skeleton-register.md:34
 _FLASK = "\U0001F9EA"  # skeleton-register.md:32
 _METHOD = "\U0001F4AC"  # skeleton-register.md:89
-_GREEN = "\U0001F7E2"  # the 🟢 states of design.md:209
-_YELLOW = "\U0001F7E1"  # the 🟡 state of design.md:209
+_GREEN = "\U0001F7E2"  # the 🟢 states of design.md:218
+_YELLOW = "\U0001F7E1"  # the 🟡 state of design.md:218
 _DASH = "–"  # the empty Confirmation cell, skeleton-register.md:33
 _OPEN_QUOTE = "„"  # the Hungarian quote pair, skeleton-register.hu.md:22
 _CLOSE_QUOTE = "”"
@@ -97,7 +97,7 @@ _BOLD_LEAD_RE = re.compile(r"^\*\*[^*]+\*\*")
 _QUOTE_RE = re.compile(
     r'^\s*\(\s*(?:"[^"]*"|%s[^%s]*%s)\s*\)' % (_OPEN_QUOTE, _CLOSE_QUOTE, _CLOSE_QUOTE)
 )
-_IN_SHORT_RE = re.compile(r"^0\.(?:\s|$)")  # design.md:120, "0. In short"
+_IN_SHORT_RE = re.compile(r"^0\.(?:\s|$)")  # design.md:129, "0. In short"
 
 
 def _same(glyph, wanted):

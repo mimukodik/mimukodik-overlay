@@ -58,7 +58,7 @@ Contents: Writing a plan · Changing a document · Writing a recap · Reading ba
 ## Reading back
 
 - **`get-visual-plan` takes `id`** and returns the stored document: `plan.updatedAt`, the content with its block ids, its `comments`, and, with `include.mdx: true` or `include.html: true`, its MDX or its exported HTML.
-- **Compare it with what was sent**: the number, order and types of the blocks; each `rich-text` block's headings; each callout's `tone`; each table's `columns`; each code block's `language`; that no block has a `title`; for a recap, that no body holds `__unknown_block__:`; for a patch, that the blocks it did not name are unchanged.
+- **Compare it with what was sent**: the number, order and types of the blocks; each `rich-text` block's headings; each callout's `tone`; each table's `columns`; each code block's `language`; that no block has a `title`; for a recap, that no body holds `__unknown_block__:`; for a patch, that the blocks it did not name are unchanged; that every image the write sent is in the document, its file stored and its address read back (`blocks-more.md`, "Image").
 - **Fix what differs with a patch on the same `planId`**, never with a second create.
 
 ## The MDX folder
