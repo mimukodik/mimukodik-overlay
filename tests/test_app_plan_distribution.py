@@ -24,8 +24,8 @@ def test_no_file_added_or_removed_by_hand():
 
 
 def test_manifest_pins_the_release_and_license_is_present():
-    assert MANIFEST["tag"] == "v0.5.0"
-    assert MANIFEST["version"] == "0.5.0"
+    assert MANIFEST["tag"] == "v0.5.1"
+    assert MANIFEST["version"] == "0.5.1"
     assert MANIFEST["source"] == "https://github.com/mimukodik/mi-skill-app-plan"
-    assert MANIFEST["commit"] == "bd97ec8fa73d5aa026f5cb445659442e8a4d33ae"
+    assert MANIFEST["commit"] == "a45d0296b0bb5e854d8fdb177bbad22a7afe99dc"
     assert (SKILL / "LICENSE").is_file()
