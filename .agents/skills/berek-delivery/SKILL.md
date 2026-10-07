@@ -162,16 +162,38 @@ Prompted by: <requester>
 ```
 
 Open PRs as drafts with `pr-open --draft`; the issue stays In Progress.
-When `gh pr checks` shows green CI on the current head and the internal
-independent review has passed, run `gh pr ready`, then move the issue to
-In Review. If CI cannot be read, report it and leave the PR as a draft.
+Then wait for CI on each PR's head in the same turn, one bounded watch per
+PR (side by side when the task has several), never a fixed sleep or
+repeated polling:
+
+```
+timeout 1800 gh pr checks <N> --repo mimukodik/<repo> --watch --fail-fast \
+  --interval 30 >/tmp/ci-<N>.log 2>&1; echo "exit=$?"; tail -n 40 /tmp/ci-<N>.log
+```
+
+30 minutes covers porta's slowest CI run; on macOS `timeout` comes from
+Homebrew coreutils. Wait for the command to exit before ending the turn,
+even when the harness moves it to the background. Exit 0 is green, 124 is
+the timeout, and 1 is a failed check, or CI that has not started yet when
+the log says `no checks reported`: run the watch once more. When CI is green
+on the current head and the internal independent review has passed, run
+`gh pr ready <N> --repo mimukodik/<repo>`, then move the issue to In Review.
+On red, read the failed job's log: its id is the last number in the
+check's URL, and `gh run view --log-failed` refuses while the rest of that
+run is still going, so use
+`gh api --allow-escape-sequences repos/mimukodik/<repo>/actions/jobs/<job-id>/logs | tail -n 100`.
+Fix it, push and watch again, or report it and keep the draft. End the
+turn with CI still running only when the watch times out, and say in the
+report that the PR stays a draft until someone marks it ready after CI
+passes. If CI cannot be read, report it and leave the PR as a draft.
 For work with no PR, move to In Review when the result is posted. Never set
 Done; human acceptance owns it.
 
 A task that needs the deployed app, such as a demo recording, a browser
 check on the preview or screenshots for a recap, deploys the PR's preview
-itself as soon as the PR exists, the way the repository documents it, and
-waits with the repository's wait command; never wait a fixed time. Report
+itself as soon as the PR exists, before the CI watch above, the way the
+repository documents it, and waits with the repository's wait command;
+never wait a fixed time. Report
 the URL the command returns, or its failure line. mi-bolt's commands are
 under "Repository facts" below.
 
