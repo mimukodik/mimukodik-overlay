@@ -6,7 +6,7 @@ import pytest
 
 
 SKILLS = Path(__file__).resolve().parents[1] / ".agents/skills"
-MIBOLT_COMMIT = "0e299d50e13a18be1c0e19962f3f1a279165c451"
+MIBOLT_COMMIT = "bb6df21eaf3a7b636e6f2eddba357aaec8f9c601"
 DIRECTORIES = sorted(p.name for p in SKILLS.glob("mibolt-*") if p.is_dir())
 EXPECTED = [
     "mibolt-admin-frontend",
