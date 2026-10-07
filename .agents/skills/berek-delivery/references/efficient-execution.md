@@ -103,7 +103,9 @@ Select the model explicitly wherever the harness exposes it.
   belongs to the final candidate. After a repair, identify which evidence was
   invalidated and recheck that scope plus required final-head checks.
 - Keep required final checks, explicit negative controls and reproducible
-  findings. Scale proof to the change: focused tests can suffice for pure or
+  findings. For a guard a test claims to cover, break the guard once in a
+  scratch copy and see that test fail; a test that stays green there proves
+  nothing. Scale proof to the change: focused tests can suffice for pure or
   local logic; changed persistence, authority, shared or application behavior
   needs the closest practical real boundary, such as a real SQL operation,
   request or application flow. For applicable UI work, inspect console/page
