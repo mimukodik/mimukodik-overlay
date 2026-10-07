@@ -57,25 +57,6 @@ comments for each iteration.
   text in them broke up). When a destination's file limit is the problem,
   capture less, not worse: the viewport or the region that changed instead
   of the whole page.
-- Check each capture on the file itself before it is attached, each one.
-  Open the final image and look at it at full size, never as a thumbnail or
-  a byte size, a tall one in sections and every one at its right and bottom
-  edges: nothing is cut off, nothing overflows or overlaps, the copy is the
-  current copy, prices and figures are legible, and no data that must not be
-  published is in the frame. Where the capture is of a rendered page, its
-  pixel size equals what was requested, times the scale factor it was
-  requested at: a viewport capture the viewport's width and height, a
-  full-page capture the viewport's width and at least the viewport's height,
-  as tall as the page, a region capture the region's width and height; where
-  the environment reports the page's layout width, it equals the viewport
-  width just before and just after the capture. A right size
-  does not show that the page fitted it: a layout that widens while the
-  capture runs cuts content off at the edge, which only the look shows. A
-  capture that fails is taken again once its cause is fixed, never shrunk
-  or recompressed, and every capture the fix changes, a smaller new capture
-  included, is checked again. Where the environment offers no
-  way to look at an image or to read its size, the recap says which captures
-  were not looked at and never calls them checked.
 - Give each destination the original file. Upload the PNG itself to GitHub
   and to Linear; do not download an image back out of Plan, a PR or a
   preview and reuse those bytes.

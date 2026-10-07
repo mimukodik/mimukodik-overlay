@@ -1,5 +1,5 @@
 """R014, R017, R019-R022, R027, R028, R030, R034-R036, R038-R040, R042, R043,
-R053, R061: the frame of SKILL.md (lines 17-33, 40 and 53).
+R053, R061: the frame of SKILL.md (lines 18-34, 41 and 54).
 
 The frame is the shape every plan and recap has: the title and the `brief`
 in the frontmatter, the opening callout, `## 0. In short`, the numbered
@@ -31,25 +31,25 @@ from check_page import (
 from checks import labels
 
 SOURCES = {
-    "R014": "SKILL.md:17",
-    "R017": "SKILL.md:24",
-    "R019": "SKILL.md:24",
-    "R020": "SKILL.md:24",
-    "R021": "SKILL.md:25",
-    "R022": "SKILL.md:25",
-    "R027": "SKILL.md:27",
-    "R028": "SKILL.md:27",
-    "R030": "SKILL.md:27",
-    "R034": "SKILL.md:33",
-    "R035": "SKILL.md:29",
-    "R036": "SKILL.md:29",
-    "R038": "SKILL.md:29",
-    "R039": "SKILL.md:29",
-    "R040": "SKILL.md:30",
-    "R042": "SKILL.md:31",
-    "R043": "SKILL.md:32",
-    "R053": "SKILL.md:40",
-    "R061": "SKILL.md:53",
+    "R014": "SKILL.md:18",
+    "R017": "SKILL.md:25",
+    "R019": "SKILL.md:25",
+    "R020": "SKILL.md:25",
+    "R021": "SKILL.md:26",
+    "R022": "SKILL.md:26",
+    "R027": "SKILL.md:28",
+    "R028": "SKILL.md:28",
+    "R030": "SKILL.md:28",
+    "R034": "SKILL.md:34",
+    "R035": "SKILL.md:30",
+    "R036": "SKILL.md:30",
+    "R038": "SKILL.md:30",
+    "R039": "SKILL.md:30",
+    "R040": "SKILL.md:31",
+    "R042": "SKILL.md:32",
+    "R043": "SKILL.md:33",
+    "R053": "SKILL.md:41",
+    "R061": "SKILL.md:54",
 }
 
 NOT_CHECKED = [
@@ -75,7 +75,7 @@ NOT_CHECKED = [
     ),
     (
         "R030",
-        "the Method callout (design.md:209) directly after the opening "
+        "the Method callout (design.md:200) directly after the opening "
         "callout is exempt from this rule (G-2): it stands before the first "
         "heading and carries none of the three lines, so the inventory's "
         "spec would flag it; whether the request names an issue, a goal or "
@@ -121,7 +121,7 @@ _KIND_PHRASES = sorted(
     reverse=True,
 )
 
-# SKILL.md:24: an issue key stays in a title, so it is never a kind word.
+# SKILL.md:25: an issue key stays in a title, so it is never a kind word.
 _ISSUE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]*-\d+$")
 
 # the separators of a title's word groups (plan 07, "Notes for this unit")

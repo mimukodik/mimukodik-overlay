@@ -1,7 +1,7 @@
 """R178-R184, R186, R187, R190, R191: the fixed labels of the frame.
 
-A page prints the fixed labels of its own language verbatim (design.md:201-202,
-the "Labels" table at design.md:204-218, `frame.hu.md` and the label lines of
+A page prints the fixed labels of its own language verbatim (design.md:192-193,
+the "Labels" table at design.md:195-209, `frame.hu.md` and the label lines of
 the skeletons), and the frame's own lines carry the labels the table gives
 them: the opening callout's status, fact base and goal lines, the method
 callout, the first section, the left-out callout, the check line after a
@@ -34,17 +34,17 @@ import mdx_page
 from check_page import LINK_RE, Finding, Rule, split_leading_glyph
 
 SOURCES = {
-    "R178": "design.md:201",
-    "R179": "design.md:202",
-    "R180": "design.md:206",
-    "R181": "design.md:207",
-    "R182": "design.md:208",
-    "R183": "design.md:209",
-    "R184": "design.md:210",
-    "R186": "design.md:212",
-    "R187": "design.md:213",
-    "R190": "design.md:216",
-    "R191": "design.md:217",
+    "R178": "design.md:192",
+    "R179": "design.md:193",
+    "R180": "design.md:197",
+    "R181": "design.md:198",
+    "R182": "design.md:199",
+    "R183": "design.md:200",
+    "R184": "design.md:201",
+    "R186": "design.md:203",
+    "R187": "design.md:204",
+    "R190": "design.md:207",
+    "R191": "design.md:208",
 }
 
 NOT_CHECKED = [
@@ -584,7 +584,7 @@ def check_r180(page, ctx):
             out.append(Finding("R180", ln, "open the status line with **%s**, then a state label." % want, SOURCES["R180"]))
         elif not _STATE_RE.match(rest):
             out.append(
-                Finding("R180", ln, "follow **%s** with a state label (design.md:218)." % want, SOURCES["R180"])
+                Finding("R180", ln, "follow **%s** with a state label (design.md:209)." % want, SOURCES["R180"])
             )
     return out
 

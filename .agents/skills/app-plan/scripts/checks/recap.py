@@ -46,7 +46,7 @@ from check_page import LINK_RE, Finding, Rule, split_leading_glyph
 from checks import labels
 
 SOURCES = {
-    "R011": "SKILL.md:16",
+    "R011": "SKILL.md:17",
     "R211": "round-trip.md:55",
     "R212": "round-trip.md:56",
     "R292": "skeleton-recap.md:5",

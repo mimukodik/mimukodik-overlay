@@ -25,7 +25,7 @@ and `components_in_section`.
 
 Every label, heading, column and state label comes from `checks.labels`; the
 glyphs and the ID letters are the skeleton's own (skeleton-plan.md:27-142,
-design.md:109-140).
+design.md:100-131).
 """
 
 import re
@@ -86,7 +86,7 @@ NOT_CHECKED = [
 
 # ---------------------------------------------------------------------------
 # The skeleton's glyphs (skeleton-plan.md:19-142) and ID letters
-# (design.md:140)
+# (design.md:131)
 # ---------------------------------------------------------------------------
 
 SHORT_GLYPH = "\U000026A1"  # in short, skeleton-plan.md:27
@@ -95,7 +95,7 @@ DECISION_LOG_GLYPH = "\U0001F9ED"  # decision log, skeleton-plan.md:53
 FACTS_GLYPH = "\U0001F52C"  # facts, skeleton-plan.md:63
 ORDER_GLYPH = "\U0001F6E3"  # order of the work, skeleton-plan.md:93
 RISKS_GLYPH = "\U000026A0"  # risks and open decisions, skeleton-plan.md:113
-SOURCES_GLYPH = "\U0001F4DA"  # sources, the last numbered section (design.md:216)
+SOURCES_GLYPH = "\U0001F4DA"  # sources, the last numbered section (design.md:207)
 STATUS_GLYPH = "\U0001F4CC"  # skeleton-plan.md:21
 LINK_GLYPH = "\U0001F517"  # skeleton-plan.md:23
 REGISTER_GLYPH = "\U0001F4D2"  # skeleton-plan.md:23
@@ -105,7 +105,7 @@ ARROW_GLYPH = "\U000027A1"  # skeleton-plan.md:70
 DRAFT_GLYPH = "\U00002757"  # skeleton-plan.md:81
 CAUTION_GLYPH = "\U000026A0"  # skeleton-plan.md:134
 QUESTION_GLYPH = "\U00002753"  # skeleton-plan.md:119
-PURPLE_GLYPH = "\U0001F7E3"  # skeleton-plan.md:142, design.md:149
+PURPLE_GLYPH = "\U0001F7E3"  # skeleton-plan.md:142, design.md:140
 
 # Column positions of the template tables (skeleton-plan.md:39, :69, :87,
 # :107, :115).
@@ -118,7 +118,7 @@ TOPIC_COLUMN = 1  # risks table: the topic
 PROPOSAL_COLUMN = 2  # risks table: the proposal
 FIRST_STORY = 1  # the story ids count up from US1 (skeleton-plan.md:85)
 
-EMPTY_VALUE = "\U00002013"  # the empty value of a cell (design.md:142)
+EMPTY_VALUE = "\U00002013"  # the empty value of a cell (design.md:133)
 RANGE_DASH = "\U00002013"  # `US1-US<n>` (skeleton-plan.md:85)
 
 # The state-label words the plan's cells use (skeleton-plan.md:56-58, :108);
@@ -637,7 +637,7 @@ def check_r225(page, ctx):
         role = section_role(page, sec)
         if role == "sources":
             # the sources section is the last numbered section when the
-            # request asks for sources (design.md:216); the template's order
+            # request asks for sources (design.md:207); the template's order
             # does not place it, so it is neither ordered nor an area
             continue
         if previous is not None and _ROLE_RANK[role] < _ROLE_RANK[previous]:
