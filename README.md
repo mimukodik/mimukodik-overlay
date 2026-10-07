@@ -51,7 +51,7 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     `UPSTREAM.json` records provenance and per-file hashes.
   - `docmost-design` — the designed look of a Docmost page (callouts,
     glyph-led lines, numbered sections, tables, badges, diagrams). Pinned copy
-    of mi-skill-docmost-design **0.5.1**, MIT; `UPSTREAM.json` records
+    of mi-skill-docmost-design **0.5.2**, MIT; `UPSTREAM.json` records
     provenance and per-file hashes.
   - `chrome-devtools-screencast` — records a screencast of a browser session
     from a storyboard (intro, overlay, panels, trim). Pinned copy of
