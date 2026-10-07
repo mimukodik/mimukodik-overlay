@@ -347,11 +347,10 @@ requester credential routing and its deployed acceptance.
   closed, a fork or unlabelled, 3 after 45 minutes with the likely cause,
   and 4 when GitHub cannot be read. Each push deploys a new preview on an
   empty database, so run it again after one. The label is the only
-  switch: after 48 hours with no push and no fresh label it is removed,
-  which retires the preview, and adding it again brings it back. Three run
-  at a time, so remove the label when one is no longer needed. A recording
-  of what main already does needs no PR: the stable demo,
-  `https://bolt.mimukodik.hu`, runs main.
+  switch: on means a preview, off means none, and merging or closing the
+  PR removes it. Nothing expires; eight run at a time, so remove the label
+  when one is no longer needed. A recording of what main already does
+  needs no PR: the stable demo, `https://bolt.mimukodik.hu`, runs main.
 - legroom: the commit-msg hook refuses conventional prefixes (plain
   imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
   fresh worktree needs `mise trust` before any hook runs.
