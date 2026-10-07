@@ -124,24 +124,39 @@ Ingress that sends every path, `/api/v1` included, to `web`.
   a malformed origin or host, and a commerce replica count other than one. Helm
   validates the schema on `install`, `upgrade`, `lint` and `template`
   (https://helm.sh/docs/topics/charts/, "Schema Files").
-- **Commerce** runs one replica with the `Recreate` strategy, because admin
-  sessions live in its process and two revisions must not overlap during a
-  migration (`deploy/helm/mi-bolt/README.md`, "strategy prevents old and new commerce processes from overlapping";
-  `deploy/helm/mi-bolt/templates/deployments.yaml`, "type: Recreate"). It takes its runtime
+- **Commerce** runs one steady-state replica with `RollingUpdate`,
+  `maxUnavailable: 0` and `maxSurge: 1`: the old pod serves until the new
+  pod is ready after migrations and catalogue loading
+  (`deploy/helm/mi-bolt/README.md`, "pod keeps serving while the new pod migrates";
+  `deploy/helm/mi-bolt/templates/deployments.yaml`, "type: RollingUpdate").
+  Migrations must be additive and compatible with the old code; destructive
+  changes need expand/contract across releases (`backend/docs/04-adatbazis.md`,
+  "Gördülő kiadás"). Admin sessions remain process-local: after a release,
+  wait for the old pod to disappear and log in again for demo step 7.
+  It takes its runtime
   variables from the existing Secret named by `commerce.existingSecret` (the
   keys are listed at `deploy/helm/mi-bolt/README.md` ("That Secret must contain")) and gets the two
   payment URL prefixes derived from `publicOrigin`
-  (`deploy/helm/mi-bolt/templates/deployments.yaml`, ".Values.publicOrigin").
+  (`deploy/helm/mi-bolt/templates/deployments.yaml`, ".Values.publicOrigin"), and
+  `MIBOLT_PUBLISHER_RUN_ID`, which it reports at `/api/v1/actuator/info` so a
+  release check can tell which revision answers during the overlap
+  (`deploy/helm/mi-bolt/templates/deployments.yaml`, "name: MIBOLT_PUBLISHER_RUN_ID").
 - **Web** gets `BACKEND_ORIGIN` pointed at the commerce Service
   (`deploy/helm/mi-bolt/templates/deployments.yaml`, "name: BACKEND_ORIGIN") and probes
   `/robots.txt`.
+- **Stopping.** Commerce and web both sleep 5 s in a `preStop` hook
+  (`deploy/helm/mi-bolt/templates/deployments.yaml`, "preStop:") before their
+  process stops, which normally covers the endpoint removal reaching
+  kube-proxy and Traefik.
 
 ## The deploy checks
 
-`deploy/tests/` holds four Python checks. CI runs all four, and its commands are
-at `.github/workflows/candidate.yml` ("Check candidate provenance and app chart") and
-`.github/workflows/candidate.yml` ("Test the worktree stack script"); `check-chart.py`,
-`test-candidate.py` and `test-stack.py` also state theirs in their docstring.
+`deploy/tests/` holds five Python checks. CI runs all five, and its commands are
+at `.github/workflows/candidate.yml` ("Check candidate provenance and app chart"),
+`.github/workflows/candidate.yml` ("Test the worktree stack script") and
+`.github/workflows/candidate.yml` ("Test the preview wait command"); `check-chart.py`,
+`test-candidate.py`, `test-stack.py` and `test-preview-wait.py` also state theirs
+in their docstring.
 
 - `check-chart.py` is the only one with a mise task: `mise run deploy:check`
   (`mise.toml`, "Lint and inspect the MiBolt Helm app chart"). It runs `helm lint` and `helm template` with synthetic
@@ -153,6 +168,8 @@ at `.github/workflows/candidate.yml` ("Check candidate provenance and app chart"
 - `test-candidate.py` and `test-stable-release.py` import `inputs.py`,
   `publish.py` and `stable_smoke.py` from
   `deploy/candidate/`; `deploy/candidate/build_metadata.py` has no test.
+- `test-preview-wait.py` drives `deploy/candidate/preview_wait.py` against
+  scripted GitHub and preview answers, and makes no network call.
 - `test-stack.py` covers `deploy/stack.sh` in a throwaway git repository with a
   fake Compose wrapper, and never runs Docker
   (`deploy/tests/test-stack.py`, "Focused checks for deploy/stack.sh").
