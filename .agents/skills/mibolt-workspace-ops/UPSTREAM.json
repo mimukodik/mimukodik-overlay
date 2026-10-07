@@ -1,13 +1,13 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "0e299d50e13a18be1c0e19962f3f1a279165c451",
+  "commit": "bb6df21eaf3a7b636e6f2eddba357aaec8f9c601",
   "path": ".agents/skills/mibolt-workspace-ops",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
     "SKILL.md": "8f36d00c502f60971c024fdf609ec0715adecdf8ced56d6b9351e01b016b65c4",
     "agents/openai.yaml": "38688e4661a0419e28452171b3552788a4e04d65517e552a3d57baa3874a0ab2",
-    "references/ci-cd.md": "76b2c70be2f2afb48bc9853bc7260920a113d38b5c1a7cabc3e6aa71d17da1c3",
+    "references/ci-cd.md": "4c605cf463ef59b089b39ee52943fd15a0682034dcba259dd1ba76f63bbaab58",
     "references/deploy.md": "b96e4cea0425bcc163bfa0df44ace9d0f847d876b10faca788ec80167472fd16",
     "references/run-modes.md": "e45179b68f15f401f432d261ba72127270a1db494ed2ee7140a9789811fae3b8"
   }

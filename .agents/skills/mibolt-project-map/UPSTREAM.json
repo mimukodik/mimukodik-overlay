@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "0e299d50e13a18be1c0e19962f3f1a279165c451",
+  "commit": "bb6df21eaf3a7b636e6f2eddba357aaec8f9c601",
   "path": ".agents/skills/mibolt-project-map",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
