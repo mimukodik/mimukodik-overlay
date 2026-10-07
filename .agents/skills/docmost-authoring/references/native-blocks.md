@@ -70,13 +70,8 @@ collapsed content. Use descriptive labels; repeated toggles are not a tab UI.
 - Question forms: one Open Questions section with labelled options and a
   recommendation. Collect answers through comments or the agent conversation;
   avoid fake submit buttons or checkboxes that imply an approval workflow.
-- UI sketches: a requested UX design is a rendered picture of the screen, an
-  image in the page or a link to an existing visual, never a diagram; a small
-  Mermaid block diagram stays for rough screen regions when no design is asked
-  for. Prototype development is a separate task. A picture made for the page
-  is opened and looked at before the page is handed over, and where the
-  environment offers no way to look at an image or to read its size, report
-  that boundary rather than claiming the picture was checked.
+- UI sketches: use a small Mermaid block diagram for rough screen regions,
+  or link an existing visual. Prototype development is a separate task.
 
 After saving, read JSON and check `callout` and its `type` attribute,
 `columns` with `column` children, and `details` containing `detailsSummary`
