@@ -273,9 +273,14 @@ decorations persist during navigation; the admin header receives no treatment.
 Keep the existing header, logo, navigation, search, cart layout and fonts.
 The header remains lime. Do not recolour the whole shop purple. Keep header
 overflow visible so the spider thread can extend into the hero's empty top
-band. Where no hero exists, use existing clear space beside the logo or
-below the header; adjust only the spider's absolute anchor if needed to
-avoid page text and controls, retaining its artwork, size and motion.
+band. The supplied anchor below hangs the spider into whatever follows the
+header. Keep that anchor, in each of the phone and desktop looks, only
+where the spider and its swing stay clear of page text and controls across
+that look's whole width range. Otherwise, as on the phone look when the
+promo bar follows the header, adjust only the spider's absolute anchor into
+existing clear space beside the logo, within the header's own height,
+retaining its artwork, size and motion. Never clip part of the spider away
+to clear text.
 The supplied common header is 72px desktop / 64px phone with a 68px phone
 search row where present. Each existing layout keeps its own actual header,
 cart and count-badge geometry if those dimensions differ.
@@ -415,9 +420,10 @@ and percentage anchors, with these collision rules rather than a second look:
   readable copy or controls, clip those affected decorative portions out of
   the protected bounds. Keep the large moon, night sky, mist and pumpkin hill
   visibly present in remaining free areas.
-- The header spider uses the band below the header; it must not cross
-  search text, navigation, hero copy or the promo bar's link text. Clip any
-  collision without moving those controls.
+- The header spider must not cross search text, navigation, hero copy or
+  the promo bar's link text at any phone-look width. Where its supplied
+  anchor would, adjust only that anchor as "Header, cart and cart-count
+  pumpkin" sets; do not clip the spider or move those controls.
 - Keep the cart ghost visible at 26×29px beside the cart in existing empty
   padding. If the phone's right gutter cannot fit it, adjust only its absolute
   anchor into an existing clear pocket beside the cart; keep the pumpkin count.
