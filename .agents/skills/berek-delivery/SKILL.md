@@ -168,6 +168,13 @@ In Review. If CI cannot be read, report it and leave the PR as a draft.
 For work with no PR, move to In Review when the result is posted. Never set
 Done; human acceptance owns it.
 
+A task that needs the deployed app, such as a demo recording, a browser
+check on the preview or screenshots for a recap, deploys the PR's preview
+itself as soon as the PR exists, the way the repository documents it, and
+waits with the repository's wait command; never wait a fixed time. Report
+the URL the command returns, or its failure line. mi-bolt's commands are
+under "Repository facts" below.
+
 Use `--fixes` only when the merge itself is the proof (docs, tooling,
 verify-only changes). `--dry-run` prints the command and the body without
 creating anything.
@@ -309,6 +316,18 @@ requester credential routing and its deployed acceptance.
   that today's checkout is failing or that this sandbox lacks a capability.
 - agent-native and muhely: `CLAUDE.md` is a symlink to `AGENTS.md`; edit
   `AGENTS.md` only, or the same file changes twice. porta ignores `.claude/`.
+- mi-bolt: adding the `bolt-preview` label deploys the PR's preview:
+  `gh pr edit <N> -R mimukodik/mi-bolt --add-label bolt-preview`. Then,
+  from the clone, `python3 deploy/candidate/preview_wait.py <N>` follows
+  the head's CI and the rollout. It exits 0 and prints
+  `https://bolt-pr-<N>.mimukodik.hu` once that host serves the head, 1
+  naming the failed jobs when the head's CI is red, 2 when the PR is
+  closed, a fork or unlabelled, 3 after 45 minutes with the likely cause,
+  and 4 when GitHub cannot be read. Each push deploys a new preview on an
+  empty database, so run it again after one. A preview expires 48 hours
+  after admission and only a new push brings it back; three run at a time,
+  so remove the label when one is no longer needed. A recording of what main already does needs no PR:
+  the stable demo, `https://bolt.mimukodik.hu`, runs main.
 - legroom: the commit-msg hook refuses conventional prefixes (plain
   imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
   fresh worktree needs `mise trust` before any hook runs.
