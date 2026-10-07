@@ -325,8 +325,8 @@ requester credential routing and its deployed acceptance.
   closed, a fork or unlabelled, 3 after 45 minutes with the likely cause,
   and 4 when GitHub cannot be read. Each push deploys a new preview on an
   empty database, so run it again after one. A preview expires 48 hours
-  after admission; three run at a time, so remove the label when one is
-  no longer needed. A recording of what main already does needs no PR:
+  after admission and only a new push brings it back; three run at a time,
+  so remove the label when one is no longer needed. A recording of what main already does needs no PR:
   the stable demo, `https://bolt.mimukodik.hu`, runs main.
 - legroom: the commit-msg hook refuses conventional prefixes (plain
   imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
