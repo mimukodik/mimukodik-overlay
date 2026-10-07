@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "d00a3434987275537ee9f3524555e15bdc8343c8",
+  "commit": "0e299d50e13a18be1c0e19962f3f1a279165c451",
   "path": ".agents/skills/mibolt-frontend-code-standards",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",

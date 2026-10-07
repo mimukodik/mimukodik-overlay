@@ -1,13 +1,13 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "d00a3434987275537ee9f3524555e15bdc8343c8",
+  "commit": "0e299d50e13a18be1c0e19962f3f1a279165c451",
   "path": ".agents/skills/mibolt-verification",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "1a6f352eed68e424ba91ff616492c1e59bf724c607d46d7cc3e3f71347506658",
+    "SKILL.md": "18d3a1c68251508f11d7b0f592f89aa9f3d3c7afa74efaa2cf9fdc55aa1415b6",
     "agents/openai.yaml": "7c7e96137e1103345adedc21ae6fe806d80c847f2853af134a66ca64747917cb",
-    "references/ci-mirror.md": "ce1bdd8c20a1a623b53e73083b706a790dd900981fba965a8c2eeac0f5a95b71",
+    "references/ci-mirror.md": "7fe6da477d2a7007eb4928e40f232f613130496a05f8df9357f588ebc175f989",
     "references/command-matrix.md": "f290e56c6607a9fa5898f7069615c8c19aa1b0bde7ee44ce698e7fe2401bf9e7",
     "references/commands.md": "4bd3aebd0c307a8316ae71fd4e3775a1671539006566510c3ea1f3b159d03284",
     "scripts/checks-for-changed-paths.py": "ccdba27b235eb3bad4b067fe1a2361592947f1fec9b92f30e6664651ea277652",

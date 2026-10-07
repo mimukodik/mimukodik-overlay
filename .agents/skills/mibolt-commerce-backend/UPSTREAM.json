@@ -1,13 +1,13 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "d00a3434987275537ee9f3524555e15bdc8343c8",
+  "commit": "0e299d50e13a18be1c0e19962f3f1a279165c451",
   "path": ".agents/skills/mibolt-commerce-backend",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
-    "SKILL.md": "c49acea8c8fca56e7c57d899d9164cec8058a9d0f1ca5be12b9d8e38624c8051",
+    "SKILL.md": "aabc7f62b81ed07212237a06878a6d69c9af34a243400bf899c01128fcd8bba6",
     "agents/openai.yaml": "9f8fa55c0cd05a6b87419ef1a20b26d84ed54efdd3d6edf9373d1cbbcfdb5073",
-    "references/data-and-migrations.md": "54a77ced9e59a2a75bd5d9763f0ff78858356caf11a9dc206de3bcd42380006a",
+    "references/data-and-migrations.md": "dfa31ff0369c6ba4c5100661481a37f850253b3e80b85340ccfb816d4dd5d2b5",
     "references/error-model.md": "2b3b5eedbd9df486d558eca98fc168364f47631255ff6d08908600c1ec019a72",
     "references/invariants-index.md": "5368d14d62a80558be285d2c8ff871debf5f92ce7f590f782c3ab8bc37920721",
     "references/security-and-sessions.md": "3f85fa456b14fcf837c398bf0bb52e82a469732a08d552d3617302ee3896ffac",
