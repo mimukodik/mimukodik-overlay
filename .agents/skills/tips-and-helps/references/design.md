@@ -273,9 +273,14 @@ decorations persist during navigation; the admin header receives no treatment.
 Keep the existing header, logo, navigation, search, cart layout and fonts.
 The header remains lime. Do not recolour the whole shop purple. Keep header
 overflow visible so the spider thread can extend into the hero's empty top
-band. Where no hero exists, use existing clear space beside the logo or
-below the header; adjust only the spider's absolute anchor if needed to
-avoid page text and controls, retaining its artwork, size and motion.
+band. The supplied anchor below hangs the spider into whatever follows the
+header. Keep that anchor, in each of the phone and desktop looks, only
+where the spider and its swing stay clear of page text and controls across
+that look's whole width range. Otherwise, as on the phone look when the
+promo bar follows the header, adjust only the spider's absolute anchor into
+existing clear space beside the logo, within the header's own height,
+retaining its artwork, size and motion. Never clip part of the spider away
+to clear text.
 The supplied common header is 72px desktop / 64px phone with a 68px phone
 search row where present. Each existing layout keeps its own actual header,
 cart and count-badge geometry if those dimensions differ.
@@ -298,9 +303,14 @@ Apply the complete bar treatment and its retained load effects to every
 existing storefront promo-bar instance, whichever page owns it. Do not add
 a bar to a page that has none. Its load lifecycle follows [motion.md](motion.md).
 
-Use the existing promo-bar component with a white host. Supplied host padding
-is 20px 16px 0 desktop / 20px 12px 0 phone. Bar max-width 1200px, min-height
-64px, border 2px, radius 8px, gap 12px. Desktop: padding 12px 20px,
+Use the existing promo-bar component with a white host. The bar is a
+full-width band at every width: the host has no padding, and the bar has no
+max-width and no margins, so it touches both page edges. Where the bar
+follows the header, its top border meets the header's bottom edge with no
+white gap. Square corners (radius 0), min-height 64px, gap 12px; its 2px
+border runs along the top and bottom edges only. Desktop: padding
+`12px max(20px, calc((100% - 1200px) / 2))`, so the leading pumpkin, link
+text and arrow stay together in a centred column at most 1200px wide;
 20px/1.5 bold-family text, centred. Phone: padding 12px, 16px/1.5 text,
 left aligned. The 28×28px leading pumpkin retains the existing icon slot;
 paint it within that slot without adding another flow item. Arrow is 24px/1.5
@@ -315,8 +325,8 @@ extra copies of its individual SVGs. Leave overflow sufficient for the hanging s
 
 | Ornament | Geometry | Appearance |
 | --- | --- | --- |
-| `.sm-deco--stars` | Inset 0, radius 6px, z-index −1 | Eight stars at 5%/32%, 9%/78%, 14%/20%, 22%/66%, 78%/24%, 83%/80%, 90%/42%, 96%/18%; radii 1–1.4px; purple-left/orange-right linear glow with clear central 26–74% |
-| `.sm-deco--web-l` | Left/top 0, 62×62px, clipped at top-left radius 6px | White alpha .5 cobweb |
+| `.sm-deco--stars` | Inset 0, square corners, z-index −1 | Eight stars at 5%/32%, 9%/78%, 14%/20%, 22%/66%, 78%/24%, 83%/80%, 90%/42%, 96%/18%; radii 1–1.4px; purple-left/orange-right linear glow with clear central 26–74% |
+| `.sm-deco--web-l` | Left/top 0, 62×62px, clipped to its square box | White alpha .5 cobweb |
 | `.sm-deco--bats` | Left 10%, top 0, width 126px, full height | Three absolute bats: A left 0/top 8px 36×18px; B left 50px/top 33px 26×13px; C left 92px/top 9px 32×16px |
 | `.sm-deco--spider` | Left 27%, top 100%, margin-top −1px, 22×54px | Shared purple/dark-purple spider, top-centre origin |
 | `.sm-deco--moon` | Right 3%, top 50%, margin-top −19px, 38×38px | Shared cream crescent |
@@ -324,7 +334,7 @@ extra copies of its individual SVGs. Leave overflow sufficient for the hanging s
 | `.sm-deco--ghost` | Right 9%, top 50%, margin-top −14px, 26×29px | Shared pale ghost |
 | `.sm-deco--pk1` | Right 13.6%, bottom 2px, 34×34px | Orange pumpkin, dark-purple cut-outs, lavender stem, 4px orange glow alpha .5 |
 | `.sm-deco--pk2` | Right 19.4%, bottom 2px, 24×24px | Same |
-| `.sm-deco--perch` | Right 52px, top −14px, 26×13px | One small bat; phone only |
+| `.sm-deco--perch` | Right 52px, top 4px, 26×13px | One small bat; phone only |
 
 Desktop hides the perch. Phone hides every `--wide` element (web, three-bat
 cluster, hanging spider, moon/glints, ghost, two ornamental pumpkins); it
@@ -410,9 +420,10 @@ and percentage anchors, with these collision rules rather than a second look:
   readable copy or controls, clip those affected decorative portions out of
   the protected bounds. Keep the large moon, night sky, mist and pumpkin hill
   visibly present in remaining free areas.
-- The header spider uses the existing empty band below the header; it must
-  not cross search text, navigation or hero copy. Clip any collision without
-  moving those controls.
+- The header spider must not cross search text, navigation, hero copy or
+  the promo bar's link text at any phone-look width. Where its supplied
+  anchor would, adjust only that anchor as "Header, cart and cart-count
+  pumpkin" sets; do not clip the spider or move those controls.
 - Keep the cart ghost visible at 26×29px beside the cart in existing empty
   padding. If the phone's right gutter cannot fit it, adjust only its absolute
   anchor into an existing clear pocket beside the cart; keep the pumpkin count.

@@ -1,14 +1,13 @@
-.sm-bar-host { padding: 20px 12px 0; background: var(--sm-surface); }
+.sm-bar-host { padding: 0; background: var(--sm-surface); }
 .sm .sm-bar {
-  display: flex; align-items: center; justify-content: flex-start; gap: 12px; max-width: 1200px; min-height: 64px; margin: 0 auto; padding: 12px;
-  border: 2px solid var(--pm-bar-border); border-radius: 8px; background: var(--pm-bar-bg); color: var(--pm-bar-fg);
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px; max-width: none; min-height: 64px; margin: 0; padding: 12px;
+  border-style: solid; border-width: 2px 0; border-color: var(--pm-bar-border); border-radius: 0; background: var(--pm-bar-bg); color: var(--pm-bar-fg);
   font-family: var(--sm-font-bold); font-size: 16px; line-height: 1.5; text-align: left; transition: background-color .16s ease, transform .12s ease;
 }
 .sm .sm-bar:hover, .sm .sm-bar:focus-visible { background: var(--pm-bar-hover); color: var(--pm-bar-fg); text-decoration: underline; }
 .sm-bar__icon { flex: none; width: 28px; height: 28px; color: var(--pm-bar-icon); }
 .sm-bar__arrow { flex: none; font-size: 24px; line-height: 1.5; }
-.sm--desktop .sm-bar-host { padding: 20px 16px 0; }
-.sm.sm--desktop .sm-bar { justify-content: center; padding: 12px 20px; font-size: 20px; text-align: center; }
+.sm.sm--desktop .sm-bar { justify-content: center; padding: 12px max(20px, calc((100% - 1200px) / 2)); font-size: 20px; text-align: center; }
 .sm-pumpkin__face { fill: var(--pm-bar-face); }
 .sm-pumpkin__body { fill: currentColor; }
 .sm-pumpkin__stem { fill: var(--pm-bar-stem); }
@@ -44,7 +43,7 @@
 
 .sm--deco .sm-bar { position: relative; isolation: isolate; }
 .sm--deco .sm-bar__arrow { color: var(--pm-accent); }
-.sm-deco--stars { inset: 0; z-index: -1; border-radius: 6px;
+.sm-deco--stars { inset: 0; z-index: -1;
   background-image:
     radial-gradient(1.3px 1.3px at 5% 32%, #fff 55%, transparent 60%), radial-gradient(1px 1px at 9% 78%, rgba(255, 255, 255, .8) 55%, transparent 60%),
     radial-gradient(1.1px 1.1px at 14% 20%, rgba(255, 255, 255, .85) 55%, transparent 60%), radial-gradient(1px 1px at 22% 66%, rgba(255, 255, 255, .7) 55%, transparent 60%),
@@ -54,7 +53,7 @@
 .sm--mobile .sm-deco--stars { opacity: .55; }
 .sm--mobile .sm-deco--wide { display: none; }
 .sm--desktop .sm-deco--perch { display: none; }
-.sm-deco--web-l { left: 0; top: 0; width: 62px; height: 62px; color: rgba(255, 255, 255, .5); border-top-left-radius: 6px; overflow: hidden; }
+.sm-deco--web-l { left: 0; top: 0; width: 62px; height: 62px; color: rgba(255, 255, 255, .5); overflow: hidden; }
 .sm-deco--bats { left: 10%; top: 0; width: 126px; height: 100%; }
 .sm-deco--bats .sm-bat { position: absolute; }
 .sm-bat--a { left: 0; top: 8px; width: 36px; height: 18px; }
@@ -69,7 +68,7 @@
 .sm-deco--pk .sm-pumpkin { width: 100%; height: 100%; }
 .sm-deco--pk1 { right: 13.6%; bottom: 2px; width: 34px; height: 34px; }
 .sm-deco--pk2 { right: 19.4%; bottom: 2px; width: 24px; height: 24px; }
-.sm-deco--perch { right: 52px; top: -14px; width: 26px; height: 13px; }
+.sm-deco--perch { right: 52px; top: 4px; width: 26px; height: 13px; }
 
 
 .sm--deco .sm-card--promo { overflow: hidden; }
