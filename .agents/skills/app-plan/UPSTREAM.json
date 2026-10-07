@@ -2,7 +2,7 @@
   "version": "0.5.2",
   "source": "https://github.com/mimukodik/mi-skill-app-plan",
   "tag": "v0.5.2",
-  "commit": "d6b92f70e62784728485322ea6eb22174fe93897",
+  "commit": "ba368522c29302e4642cbfae05cb8cdf4d426e07",
   "path": "skills/app-plan",
   "distribution": "Skill directory of the tagged mi-skill-app-plan release plus its repository-root MIT LICENSE, every file copied unchanged.",
   "license": "MIT",
