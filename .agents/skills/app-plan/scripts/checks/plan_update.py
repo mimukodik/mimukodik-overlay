@@ -1,5 +1,5 @@
 """R138, R243, R246, R258, R260, R262, R263, R265-R269, R272-R276, R278,
-R285, R286 and R289: the plan-update rules (design.md:140,
+R285, R286 and R289: the plan-update rules (design.md:131,
 skeleton-plan.md:131-142), each read against `--base`.
 
 Every rule returns nothing when the check context holds no base page
@@ -41,7 +41,7 @@ draft is compared with the base alone):
 Sections come from `checks.plan`'s public helpers (glyph and label first,
 never a number); every label, heading, column and state label comes from
 `checks.labels`. Ids and glyphs are the skeleton's own (skeleton-plan.md:
-27-142, design.md:140).
+27-142, design.md:131).
 """
 
 import difflib
@@ -74,7 +74,7 @@ from check_page import LINK_RE, Finding, Rule, split_leading_glyph
 # ---------------------------------------------------------------------------
 
 SOURCES = {
-    "R138": "design.md:140",
+    "R138": "design.md:131",
     "R243": "skeleton-plan.md:131",
     "R246": "skeleton-plan.md:132",
     "R258": "skeleton-plan.md:135",
@@ -120,11 +120,9 @@ NOT_CHECKED = [
         "the Q part is read (for an update whose only returned results are "
         "disproved or partly, the K row naming the measurement, every Draft "
         "callout and the `0. In short` bullets equal the base, and no D/P row is "
-        "new, except a new P row citing no measurement and a new `0. In short` "
-        "bullet ending only in the IDs of such rows); which text only claims the "
-        "measurement is still to be done is not checked, because it is "
-        "judgement, and the message that hands the update over is not on the "
-        "page",
+        "new); which text only claims the measurement is still to be done is "
+        "not checked, because it is judgement, and the message that hands the "
+        "update over is not on the page",
     ),
 ]
 
@@ -151,7 +149,7 @@ SCOPE_WHERE_COLUMN = 1
 RISK_PROPOSAL_COLUMN = PROPOSAL_COLUMN
 
 # The ID letters of the rows an update writes: `D` decision, `P` proposal
-# (skeleton-plan.md:135-136, design.md:140).
+# (skeleton-plan.md:135-136, design.md:131).
 NEW_ROW_LETTERS = "DP"
 BULLET_MARKER = "- "  # a `0. In short` bullet (skeleton-plan.md:27-35)
 
@@ -1359,8 +1357,6 @@ def check_r289(page, ctx):
         return out.items
     returned = sorted(upd.returned)
     table_line = upd.meas[returned[0]][1].table.header_line
-    # a new P row that cites no measurement is no claim about a returned result
-    exempt = {r.id for r in upd.new_dp if r.id.startswith("P") and not _measure_ids(" ".join(r.cells[1:]))}
 
     for kid, base_row in upd.base_k.items():
         if not any(s in returned for s in _measure_ids(base_row.cell(RISK_PROPOSAL_COLUMN))):
@@ -1398,22 +1394,14 @@ def check_r289(page, ctx):
             out.add(_title_line(page), "the `0. In short` section of the base is gone: its bullets stay as they were.")
         else:
             bullets = short[2]
-            kept = set(t for _n, t in bullets)
-            lost_base = any(t not in kept for t in base_bullets)
             for line, text in bullets:
                 if text not in base_bullets:
-                    ids = _bullet_ids(text)
-                    # a rewritten base bullet is no new bullet
-                    if ids and ids <= exempt and not lost_base:
-                        continue
                     out.add(line, "`0. In short` gains no bullet and rewrites none when a measurement is disproved or partly.")
             if [t for _n, t in bullets] != base_bullets and not any(t not in base_bullets for _n, t in bullets):
                 line = short[1].start_line if short[1] is not None else short[0].start_line
                 out.add(line, "the bullets of `0. In short` stay as the base had them, in the same order.")
 
     for row in upd.new_dp:
-        if row.id in exempt:
-            continue
         out.add(
             row.line,
             "a measurement that did not come back verified settles nothing by itself: remove the new row %s." % row.id,
