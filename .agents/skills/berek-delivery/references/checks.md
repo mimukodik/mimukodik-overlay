@@ -28,9 +28,10 @@ not a replacement.
 ## agent-native
 
 Prefix every command with `bash scripts/with-node.sh`, the checked runtime
-entry point (Node 22, pnpm 10). Run them one at a time, in this order. The
-times and peak memory are from a 4-CPU sandbox-shaped pod replaying a Plan
-change (BER-906, 2026-10-10).
+entry point (Node 22, pnpm 10). Run them in this order. The times and peak
+memory are from a 4-CPU sandbox-shaped pod replaying a Plan change (BER-906,
+2026-10-10); in a sandbox each heavy command takes a memory lease sized from
+these peaks (BER-907).
 
 - `pnpm install --frozen-lockfile`: 75 s, 4.3 GiB (its postinstall runs tsc)
 - the gate before the first push:
@@ -47,8 +48,8 @@ change (BER-906, 2026-10-10).
     passed.
 - the suites of the packages you touched, or `pnpm test:fast`. Plan's whole
   suite takes about 9 minutes at 2.2 GiB.
-- a dev server for browser checks: Plan's reaches 4.2 GiB. Stop it and the
-  browser before the next check.
+- a dev server for browser checks: Plan's reaches 4.2 GiB. It holds its lease
+  while it runs; stop it and the browser when you are done.
 - `pnpm test` for the full suites, `pnpm build` for the workspace build
 - PostgreSQL-backed suites (authority, the shared resource model) need a
   disposable database you own on a free port; set that suite's

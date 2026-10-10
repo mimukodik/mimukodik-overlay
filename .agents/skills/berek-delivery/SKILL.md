@@ -115,9 +115,9 @@ After reading the task and repository guide, before substantial edits:
 5. Verify with that repository's own checks: `references/checks.md` lists
    them per repository, with what is known not to run in a sandbox. Keep
    each command and its last lines for the PR body. Report failures as they
-   are; never disable a check to get green. In a sandbox, run the checks
-   one at a time, each in the foreground until it exits (the persona's
-   `[Sandbox resources]`).
+   are; never disable a check to get green. In a sandbox, a heavy check may
+   wait for a memory lease before it starts (the persona's
+   `[Sandbox resources]`); run each in the foreground until it exits.
    Before the first push, run the gate the repository's guide names: its
    lint, format and guard checks as CI selects them. A narrow config over
    the new files is not the gate. Before opening the
