@@ -97,8 +97,13 @@ On a desktop, `agent-browser` with its own `--session`, with any shared
 browser-profile variable unset so it does not reuse a signed-in profile.
 Headless Chrome may lack emoji and some fonts: glyphs drawn as "?" boxes are
 an environment artefact until a normal browser shows them too. On macOS, if
-every screenshot hangs while scripts still run, the display is asleep;
-`caffeinate -u -t 4` before the capture wakes it.
+every screenshot hangs while scripts still run, the display is asleep: the
+browser draws no frames (`requestAnimationFrame` never fires), so layout-shift
+scores, frame timing and screenshots all come back empty. `caffeinate -u -t 4`
+before the capture wakes it where the session may assert user activity; where
+it cannot ("Failed to create UserIsActive assertion"), Playwright's headless
+shell (`chromium.launch({ headless: true })`) still draws frames and takes
+screenshots, so run the measurements as a Playwright script instead.
 
 ## Triage, fix, re-check
 
