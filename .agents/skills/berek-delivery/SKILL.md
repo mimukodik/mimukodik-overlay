@@ -197,6 +197,11 @@ never wait a fixed time. Report
 the URL the command returns, or its failure line. mi-bolt's commands are
 under "Repository facts" below.
 
+For a UI change, run `ux-verification` against the running app (the preview,
+or a local server) before `gh pr ready` and before asking a person to test it:
+fresh-context reviewers use the app in a browser, and you reproduce, fix and
+re-check what they report.
+
 Use `--fixes` only when the merge itself is the proof (docs, tooling,
 verify-only changes). `--dry-run` prints the command and the body without
 creating anything.
