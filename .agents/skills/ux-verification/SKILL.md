@@ -70,6 +70,13 @@ Give each reviewer:
   control on the changed surface, each state switch both at the top and deep
   in a long page, hover, keyboard focus, a 390 px wide window, back and
   forward;
+- every locale the product ships, phone width included: on BER-833 the
+  English-only reviewers saw a toolbar overlap at 320 px, while in Hungarian,
+  whose labels are longer, it overlapped at every phone width;
+- that controls revealed on hover are reached as a user reaches them, by
+  moving the pointer over their owner first: a click at a hidden control's
+  place hits what lies under it, and on BER-833 that was reported as the
+  control being covered;
 - the limits: what it must not click (delete, share, send, publish), no
   typing into content unless input is the subject, its own browser session,
   a scratch directory for evidence, no code or content changes;
