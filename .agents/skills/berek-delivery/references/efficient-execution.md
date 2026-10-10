@@ -77,6 +77,12 @@ Select the model explicitly wherever the harness exposes it.
   changed path against the inputs the change claims to handle or reject —
   and to quote the tail of its output; at BER-150 reading alone passed two
   defects that the first probe caught.
+- In a berek sandbox, subagents share the parent's memory: run one at a
+  time, and while it works the parent waits and starts no heavy process
+  (install, lint, typecheck, guards, tests, build, dev server, browser). This
+  overrides the second implementation worker above. Two agent-native runs
+  that checked in parallel ran the node out of memory on 2026-10-10
+  (BER-906).
 
 ## Finish and verify
 

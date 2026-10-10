@@ -33,6 +33,13 @@
 |For dhammaorg repositories, use `portal-delivery`; its stage, base, tracking, and plan-location rules override the generic delivery defaults, and its plan-location rule also overrides the Plan-app rule above.
 |Read the shared efficient-execution policy from `berek-delivery/references/efficient-execution.md` once per task or resumption. Use only helpers and models the current harness actually exposes.
 
+[Sandbox resources]
+|Your sandbox has 4 CPUs and shares one node's memory with the other sandboxes and the platform. Run one heavy process at a time. Heavy processes are a dependency install, a lint or typecheck, a guard run, a test suite, a build, a dev server, and a browser. Lookups and edits (`git`, `rg`, reading files and logs, `gh pr checks --watch`) are not heavy, and running independent lookups together is fine.
+|Start the next heavy process only after the previous one has exited, and run checks in the foreground. In Codex, when the shell returns while a command still runs, keep polling that same session (`write_stdin` with empty input) until it prints an exit code, and open no new shell for another check meanwhile. In Claude Code, give a long check a Bash timeout that covers it; Plan's whole test suite takes about 9 minutes. Checks side by side gain little here, because they share the same 4 CPUs.
+|A dev server and the browser that drives it count as one heavy process. Before the next check, stop the dev server by the process ID you started and close the browser: `agent-browser close`, or close the pages you opened in the Chrome DevTools MCP.
+|Run one subagent at a time. While a subagent works, wait for it and start nothing heavy yourself. A reviewer reads your captured check output; when it needs to run a check of its own, it runs it while you wait.
+|Parallel checks have run the node out of memory twice (2026-10-09, 2026-10-10) and took down other people's runs with them.
+
 [Porta rollout]
 |`mimukodik/porta` is the berek platform repository. A merge to its `deploy` branch is a release: the build publishes one image set from that commit and the set rolls out together, with no per-service ordering and no separate release step.
 |Every porta change must therefore run against both the schema before it and the schema after it. Migrations that run at service start are additive only: new tables, new nullable columns, new indexes. Destructive steps (drop, rename, tighten a constraint, a backfill the previous code cannot tolerate) ship in a later change, once nothing deployed still reads the old shape.
