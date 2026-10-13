@@ -1,7 +1,8 @@
 # Checks per repository
 
 What each repository can prove from a sandbox without a cluster or docker.
-Measured on 2026-09-04 in a sandbox with 4 CPU / 8Gi (PX-655). Run the
+Measured on 2026-09-04 in a sandbox with 4 CPU / 8Gi (PX-655), unless a
+section says otherwise. Run the
 repository's own guide first if it says otherwise; this list is the fallback,
 not a replacement.
 
@@ -26,18 +27,30 @@ not a replacement.
 
 ## agent-native
 
-Measured on 2026-09-16 on a desktop checkout (BER-153, agent-native PR #67).
 Prefix every command with `bash scripts/with-node.sh`, the checked runtime
-entry point (Node 22, pnpm 10).
+entry point (Node 22, pnpm 10). Run them in this order. The times and peak
+memory are from a 4-CPU sandbox-shaped pod replaying a Plan change (BER-906,
+2026-10-10); in a sandbox each heavy command takes a memory lease sized from
+these peaks (BER-907).
 
-- `pnpm install --frozen-lockfile`
-- `pnpm lint` before the first push: `pnpm fmt:check`, `pnpm oxlint` over the
-  whole tree, then `pnpm typecheck`. CI's "Lint & format" job checks the full
-  tree; a narrow oxlint config over the new files is not the gate (the first
-  BER-153 CI run failed on five unused symbols a scripts-only lint had passed).
-- `pnpm guards`: the security guards CI runs
-- `pnpm test:fast` for the fast lanes, `pnpm test` for the full suites,
-  `pnpm build` for the workspace build
+- `pnpm install --frozen-lockfile`: 75 s, 4.3 GiB (its postinstall runs tsc)
+- the gate before the first push:
+  - `pnpm check:changed`, where the checkout has it. It runs the lint,
+    typecheck and guards CI selects for the branch, one at a time, through
+    CI's own classifier. For a Plan change its typecheck takes 17 s and
+    2.1 GiB.
+  - Otherwise `pnpm lint` (81 s, 4.4 GiB; tsgolint alone reaches 3.6 GB),
+    then `pnpm guards` (47 s, 2.6 GiB). Prefix `pnpm lint` with
+    `TYPECHECK_WORKSPACE_CONCURRENCY=2` until the checkout's
+    `scripts/workspace-run.ts` sizes concurrency by memory.
+  - A narrow oxlint config over the new files is not the gate: the first
+    BER-153 CI run failed on five unused symbols a scripts-only lint had
+    passed.
+- the suites of the packages you touched, or `pnpm test:fast`. Plan's whole
+  suite takes about 9 minutes at 2.2 GiB.
+- a dev server for browser checks: Plan's reaches 4.2 GiB. It holds its lease
+  while it runs; stop it and the browser when you are done.
+- `pnpm test` for the full suites, `pnpm build` for the workspace build
 - PostgreSQL-backed suites (authority, the shared resource model) need a
   disposable database you own on a free port; set that suite's
   `*_TEST_DATABASE_URL` on the command only and stop the database after.

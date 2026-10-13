@@ -115,12 +115,16 @@ After reading the task and repository guide, before substantial edits:
 5. Verify with that repository's own checks: `references/checks.md` lists
    them per repository, with what is known not to run in a sandbox. Keep
    each command and its last lines for the PR body. Report failures as they
-   are; never disable a check to get green.
-   Before the first push, run the whole-tree lint and format entry point
-   that CI runs and the repository's guard set; a narrow config over the
-   new files is not the gate. Before opening the PR, obtain the independent
-   review the execution policy requires: a fresh-context reviewer given the
-   contract, diff and evidence. Your own reading of the diff is not it.
+   are; never disable a check to get green. In a sandbox, a heavy check may
+   wait for a memory lease before it starts (the persona's
+   `[Sandbox resources]`); run each in the foreground until it exits.
+   Before the first push, run the gate the repository's guide names: its
+   lint, format and guard checks as CI selects them. A narrow config over
+   the new files is not the gate. Before opening the
+   PR, obtain the independent review the execution policy requires: a
+   fresh-context reviewer given the contract, diff and evidence. Start it
+   after your own checks have exited. Your own reading of the diff is not
+   it.
    If a check cannot run here, read its skip gate and setup code before
    wiring it into CI. Record the missing prerequisites; scope environment
    variables to the check that needs them. A skipped check is not a pass.
