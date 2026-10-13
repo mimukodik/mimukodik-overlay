@@ -46,6 +46,10 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     separating inherited work, substantive findings and avoidable rework.
   - `bounded-research` — decision-focused investigation with bounded sources,
     delegation, primary-source verification and stopping conditions.
+  - `ux-verification` — before a UI change reaches a person, fresh-context
+    agents use the running app in a browser and report with evidence; the
+    reviewer choice is calibrated (Sonnet by default, Opus with Sonnet when
+    the UX is the deliverable, Haiku for re-checks only).
   - `app-plan` — writes plans and code-review recaps in the Plan app.
     Pinned copy of mi-skill-app-plan **0.5.5**, MIT, every file unchanged;
     `UPSTREAM.json` records provenance and per-file hashes.
