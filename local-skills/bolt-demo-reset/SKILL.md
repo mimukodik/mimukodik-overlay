@@ -117,8 +117,8 @@ hand on stable is gone.
    - Delete the run's head branch and the revert's branch with
      `git push origin --delete <branch>`; the repository keeps merged
      branches. If the git shim refuses, report it.
-   - List any other open `bolt-preview` PR of the run for the developer;
-     closing one frees its preview slot.
+   - List the run's other open PRs carrying the `preview` label for the
+     developer; closing one frees its preview slot.
    - List the run's BOLT issue, HLD and recap for the developer to cancel or
      archive. An open issue or plan for the same story invites the next run
      to edit it instead of creating a new one (BER-716).
@@ -136,7 +136,7 @@ hand on stable is gone.
      -c "select p.slug, sum(v.stock) from product p join product_variant v on v.product_id = p.id where p.featured and p.archived_at is null group by p.slug order by 1" \
      -c "select (select count(*) from product), (select count(*) from admin_user), (select count(*) from demo_user)" \
      -c "select nspacl from pg_namespace where nspname = 'public'"
-   gh pr list -R mimukodik/mi-bolt --label bolt-preview
+   gh pr list -R mimukodik/mi-bolt --label preview
    ```
 
    Expect:
@@ -148,7 +148,7 @@ hand on stable is gone.
    - There are as many products as the catalogue holds plus the smoke
      canary, one admin user and one demo user.
    - The ACL is `{mibolt=UC/mibolt,=U/mibolt}`.
-   - No `bolt-preview` PR is left from the run.
+   - No PR with the `preview` label is left from the run.
 
    Then open `bolt.mimukodik.hu` in a browser with the demo password from
    MIM-74 step 0: the featured phones show, none sold out.
