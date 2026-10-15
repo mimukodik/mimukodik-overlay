@@ -1,14 +1,14 @@
 {
-  "version": "0.6.0",
+  "version": "0.6.1",
   "source": "https://github.com/mimukodik/mi-skill-app-plan",
-  "tag": "v0.6.0",
-  "commit": "6bbdcb5c3ac30fe156e772d2b99ca9ada8806608",
+  "tag": "v0.6.1",
+  "commit": "35d31e322357a4901643cbbc6f798d485371d2a1",
   "path": "skills/app-plan",
   "distribution": "Skill directory of the tagged mi-skill-app-plan release plus its repository-root MIT LICENSE, every file copied unchanged.",
   "license": "MIT",
   "sha256": {
     "LICENSE": "e3f189f28f9c69857efce1280d9057dea46e3894e1624778350d254a64ce3f49",
-    "SKILL.md": "59460ff5f8d3101c6ea84de39a3f60ffbca0275331af81f47d8ccbfccb3423e8",
+    "SKILL.md": "a0aa31af7e768dfd03597a69fd1188645918f79cec812619c9c5cccaaf07891b",
     "agents/openai.yaml": "d31dc7f22aee06c523a61b231a2bdca2fbf5f6180740e3330540ea11837b4ec3",
     "references/blocks-more.md": "4afa2e7cf2fa1e6af52f824646d7b4f919249587ccd6f82456c0f9daf1507b66",
     "references/blocks.md": "f177d8a96f4482f7e75833903bad330436318c2fc98faa2b49e9075a33a7d6cc",
