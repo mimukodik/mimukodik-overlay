@@ -44,24 +44,24 @@ Contents: Custom HTML · Image · Implementation map · Legacy wireframe · Visu
 
 ## Implementation map
 
-- **Write none**: a new file list is a `file-tree` (`blocks.md`, "File tree"). `get-plan-blocks` lists no `implementation-map`; `create-visual-plan` can make one when it splits `planText` or `markdown` into sections, which `SKILL.md` ("Writing through the Plan MCP") rules out, and Plan draws it as a `file-tree` of its files (unverified; read in Plan's source).
+- **Write none**: a new file list is a `file-tree` (`blocks/file-tree.md`). `get-plan-blocks` lists no `implementation-map`; `create-visual-plan` can make one when it splits `planText` or `markdown` into sections, which `SKILL.md` ("Writing through the Plan MCP") rules out, and Plan draws it as a `file-tree` of its files (unverified; read in Plan's source).
 - **Fields**, for reading one an older plan holds (unverified; read in Plan's source): `files` (required, 1–80 items), each `path` (required, 1–500), `note` (required, 1–2000), `title` (180), `language` (40), `snippet` (50000).
 
 ## Legacy wireframe
 
-- **Write none**: `legacy-wireframe` is the region-based wireframe older plans hold, and the `create-visual-plan` type list says not to author it new. A screen is a `wireframe` with `html` (`blocks.md`, "Wireframe").
+- **Write none**: `legacy-wireframe` is the region-based wireframe older plans hold, and the `create-visual-plan` type list says not to author it new. A screen is a `wireframe` with `html` (`blocks/wireframe.md`).
 - **Fields**, for reading one an older plan holds (unverified; read in Plan's source): `regions` (80 items), each a positioned box with `id`, `kind`, `label`, `x`, `y`, `width` and `height`; `viewport` (`desktop`, `tablet`, `phone`), `template`, `caption` (400).
 
 ## Visual questions
 
-- **Write none**: `visual-questions` (tag `<VisualQuestions>`) is deprecated, and `get-plan-blocks` says to prefer `question-form`, which takes the same questions and options. Every open question goes in the one `question-form` (`blocks.md`, "Question form").
+- **Write none**: `visual-questions` (tag `<VisualQuestions>`) is deprecated, and `get-plan-blocks` says to prefer `question-form`, which takes the same questions and options. Every open question goes in the one `question-form` (`blocks/question-form.md`).
 
 ## Prototype
 
-- **Use it for** a sequence of screens the reader must click through, when the request asks for a prototype or a flow the reader has to feel: Plan shows it above the document beside the canvas, whose artboards stay (unverified). Not for screens the reader only looks at, which are the canvas (`blocks.md`, "Canvas").
+- **Use it for** a sequence of screens the reader must click through, when the request asks for a prototype or a flow the reader has to feel: Plan shows it above the document beside the canvas, whose artboards stay (unverified). Not for screens the reader only looks at, which are the canvas (`blocks/canvas.md`).
 - **It is not a block**: it is `content.prototype`, or a folder's `prototype.mdx`, and `get-plan-blocks` gives no schema for it, so the fields below are read in Plan's source (unverified).
 - **Fields:** `screens` (required, 1–16 items), each `id` (required, 1–120), `html` (required, 40000), `css` (20000), `title` (180), `summary` (500), `surface` (as for a wireframe), `renderMode`, `state` (24 items of `label` and `value`); `transitions` (80 items), each `from` and `to` (required: screen ids), `label` (120), `trigger` (240); `initialScreenId` (a screen id); `title` (180), `brief` (800), `surface`.
-- **A control that moves to another screen carries `data-goto="<screen id>"`** in its HTML (`get-plan-blocks`, "Wireframes"), and a screen that is also on the canvas keeps the same HTML and CSS in both (`get-plan-blocks`, "Payload integrity"). The HTML follows `blocks.md` ("Wireframe").
+- **A control that moves to another screen carries `data-goto="<screen id>"`** in its HTML (`get-plan-blocks`, "Wireframes"), and a screen that is also on the canvas keeps the same HTML and CSS in both (`get-plan-blocks`, "Payload integrity"). The HTML follows `blocks/wireframe.md`.
 - **The value of `content.prototype`** (unverified):
 
 ```json
@@ -94,8 +94,8 @@ Contents: Custom HTML · Image · Implementation map · Legacy wireframe · Visu
 Plan renders these inside a `rich-text` block, and the design uses them rarely or never (`design.md`, "No raw HTML", gives what HTML becomes).
 
 - **Quote**: `> ` before each line (unverified), for someone's exact words that the document needs verbatim and that run longer than a line, such as a decision in the user's words: `> 💬 **<name>:** "<words>"`. Never a warning, a note or an aside, which are callouts (`design.md`, "Callouts"), and never a short quote, which stays inside the sentence in quotation marks.
-- **Task list**: `- [ ] ` renders tick boxes the reader cannot tick (unverified), so items the reader ticks off are a `checklist` block (`blocks.md`, "Checklist").
-- **Pipe table**: renders, but a table is a `table` block (`blocks.md`, "Table"), because a pipe table stays text inside a rich-text block, where reading back finds no `columns` to compare (`round-trip.md`, "Reading back").
+- **Task list**: `- [ ] ` renders tick boxes the reader cannot tick (unverified), so items the reader ticks off are a `checklist` block (`blocks/checklist.md`).
+- **Pipe table**: renders, but a table is a `table` block (`blocks/table.md`), because a pipe table stays text inside a rich-text block, where reading back finds no `columns` to compare (`round-trip.md`, "Reading back").
 - **Footnotes**: `[^1]` in the text and `[^1]: <text>` at the end of the block (unverified), only for a precise citation tied to one word of prose, in a document whose request asks for sources, where a source column does not fit.
 
 ## Comments

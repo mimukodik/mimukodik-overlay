@@ -1,6 +1,6 @@
 """R399-R403, R405, R406, R408, R409, R411-R413, R416, R418-R424, R426, R427,
 R429-R431, R433, R434, R436, R437, R439-R443, R445-R449: the second half of
-the block catalogue (references/blocks.md:313-677 and references/blocks-more.md).
+the block catalogue (references/blocks/diagram.md:28 to references/blocks/canvas.md:41 and references/blocks-more.md).
 
 Mermaid (R399-R403), file tree (R405, R406), data model (R408, R409), API
 endpoint (R411, R412), OpenAPI spec (R413), JSON explorer (R416), wireframe
@@ -44,33 +44,33 @@ from check_page import Finding, Rule, split_leading_glyph
 from checks import labels
 
 SOURCES = {
-    "R399": "blocks.md:318, blocks.md:325",
-    "R400": "blocks.md:332",
-    "R401": "blocks.md:333-335",
-    "R402": "blocks.md:336",
-    "R403": "blocks.md:337",
-    "R405": "blocks.md:342",
-    "R406": "blocks.md:370",
-    "R408": "blocks.md:375",
-    "R409": "blocks.md:443",
-    "R411": "blocks.md:448",
-    "R412": "blocks.md:503",
-    "R413": "blocks.md:507-508",
-    "R416": "blocks.md:532",
-    "R418": "blocks.md:555",
-    "R419": "blocks.md:556",
-    "R420": "blocks.md:557",
-    "R421": "blocks.md:558",
-    "R422": "blocks.md:559",
-    "R423": "blocks.md:566",
-    "R424": "blocks.md:574",
-    "R426": "blocks.md:579",
-    "R427": "blocks.md:635",
-    "R429": "blocks.md:640",
-    "R430": "blocks.md:641",
-    "R431": "blocks.md:642",
-    "R433": "blocks.md:644",
-    "R434": "blocks.md:677",
+    "R399": "blocks/mermaid.md:4, blocks/mermaid.md:11",
+    "R400": "blocks/mermaid.md:18",
+    "R401": "blocks/mermaid.md:19-21",
+    "R402": "blocks/mermaid.md:22",
+    "R403": "blocks/mermaid.md:23",
+    "R405": "blocks/file-tree.md:4",
+    "R406": "blocks/file-tree.md:32",
+    "R408": "blocks/data-model.md:4",
+    "R409": "blocks/data-model.md:72",
+    "R411": "blocks/api-endpoint.md:4",
+    "R412": "blocks/api-endpoint.md:59",
+    "R413": "blocks/openapi-spec.md:3-4",
+    "R416": "blocks/json-explorer.md:4",
+    "R418": "blocks/wireframe.md:4",
+    "R419": "blocks/wireframe.md:5",
+    "R420": "blocks/wireframe.md:6",
+    "R421": "blocks/wireframe.md:7",
+    "R422": "blocks/wireframe.md:8",
+    "R423": "blocks/wireframe.md:15",
+    "R424": "blocks/wireframe.md:23",
+    "R426": "blocks/question-form.md:4",
+    "R427": "blocks/question-form.md:60",
+    "R429": "blocks/canvas.md:4",
+    "R430": "blocks/canvas.md:5",
+    "R431": "blocks/canvas.md:6",
+    "R433": "blocks/canvas.md:8",
+    "R434": "blocks/canvas.md:41",
     "R436": "blocks-more.md:10",
     "R437": "blocks-more.md:23",
     "R439": "blocks-more.md:29-30",
@@ -94,7 +94,7 @@ NOT_CHECKED = [
     ),
     (
         "R420",
-        "the 720px of the wrapper is not required: blocks.md:557 gives it as an "
+        "the 720px of the wrapper is not required: blocks/wireframe.md:6 gives it as an "
         "example (`a wrapper such as`), so any centred max-width passes",
     ),
     (
@@ -108,30 +108,30 @@ NOT_CHECKED = [
 # Limits and enums, each as the cited line quotes it
 # ---------------------------------------------------------------------------
 
-# blocks.md:342, :375, :448: the values of `change`
+# blocks/file-tree.md:4, blocks/data-model.md:4, blocks/api-endpoint.md:4: the values of `change`
 CHANGE_WORDS = ("added", "modified", "removed", "renamed")
-# blocks.md:555: the surfaces of a screen (blocks.md:641 and blocks-more.md:63 read them alike)
+# blocks/wireframe.md:4: the surfaces of a screen (blocks/canvas.md:5 and blocks-more.md:63 read them alike)
 SURFACES = ("desktop", "mobile", "popover", "panel", "browser")
-# blocks.md:557: the page-like surfaces
+# blocks/wireframe.md:6: the page-like surfaces
 PAGE_LIKE_SURFACES = ("browser", "desktop")
-# blocks.md:555
+# blocks/wireframe.md:4
 FRAMES = ("auto", "show", "hide")
 RENDER_MODES = ("wireframe", "design")
 SCREEN_KIT_ITEMS = 200
 WIREFRAME_HTML_CHARS = 40000
 WIREFRAME_CSS_CHARS = 20000
 WIREFRAME_CAPTION_CHARS = 400
-# blocks.md:318
+# blocks/mermaid.md:4
 MERMAID_SOURCE_CHARS = 50000
 MERMAID_CAPTION_CHARS = 400
-# blocks.md:342
+# blocks/file-tree.md:4
 FILE_ENTRIES = 200
 FILE_PATH_CHARS = 500
 FILE_NOTE_CHARS = 2000
 FILE_SNIPPET_CHARS = 50000
 FILE_LANGUAGE_CHARS = 40
 FILE_TITLE_CHARS = 180
-# blocks.md:375
+# blocks/data-model.md:4
 MODEL_ENTITIES = 60
 MODEL_ID_CHARS = 120
 MODEL_NAME_CHARS = 160
@@ -144,7 +144,7 @@ MODEL_WAS_CHARS = 400
 MODEL_RELATIONS = 200
 MODEL_RELATION_KINDS = ("1-1", "1-n", "n-n")
 MODEL_RELATION_LABEL_CHARS = 160
-# blocks.md:448
+# blocks/api-endpoint.md:4
 ENDPOINT_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
 ENDPOINT_PATH_CHARS = 500
 ENDPOINT_SUMMARY_CHARS = 400
@@ -161,15 +161,15 @@ REQUEST_TYPE_CHARS = 160
 EXAMPLE_CHARS = 20000
 RESPONSE_STATUS_CHARS = 40
 RESPONSE_DESCRIPTION_CHARS = 1000
-# blocks.md:508
+# blocks/openapi-spec.md:4
 OPENAPI_SPEC_CHARS = 400000
 OPENAPI_TITLE_CHARS = 200
-# blocks.md:532
+# blocks/json-explorer.md:4
 JSON_CHARS = 200000
 JSON_DEPTH_MIN = 0
 JSON_DEPTH_MAX = 20
 JSON_TITLE_CHARS = 200
-# blocks.md:579
+# blocks/question-form.md:4
 QUESTIONS = 40
 QUESTION_ID_CHARS = 120
 QUESTION_TITLE_CHARS = 260
@@ -181,7 +181,7 @@ OPTION_ID_CHARS = 120
 OPTION_LABEL_CHARS = 220
 OPTION_DETAIL_CHARS = 800
 SUBMIT_LABEL_CHARS = 80
-# blocks.md:641
+# blocks/canvas.md:5
 ARTBOARDS = 40
 ARTBOARD_ID_CHARS = 120
 ARTBOARD_LABEL_CHARS = 180
@@ -218,7 +218,7 @@ TRANSITION_TRIGGER_CHARS = 240
 PROTOTYPE_TITLE_CHARS = 180
 PROTOTYPE_BRIEF_CHARS = 800
 
-# blocks.md:640, :662-673: the components of canvas.mdx
+# blocks/canvas.md:4, :26-37: the components of canvas.mdx
 CANVAS_TAGS = ("DesignBoard", "Artboard", "Annotation", "Connector")
 
 
@@ -474,7 +474,7 @@ _NUMBER_PREFIX_RE = re.compile(r"^\d+(?:\.\d+)*\.?\s+")
 
 def _heading_has_glyph(heading):
     """A heading opens with its glyph, before or after its number
-    (`### 2.2 <glyph> After`, blocks.md:574)."""
+    (`### 2.2 <glyph> After`, blocks/wireframe.md:23)."""
     if heading.glyph is not None:
         return True
     rest = _NUMBER_PREFIX_RE.sub("", heading.raw, count=1)
@@ -1134,7 +1134,7 @@ def check_r418(page, ctx):
     return out
 
 
-# blocks.md:556: the tags a fragment holds none of, and the kit tree that is not written
+# blocks/wireframe.md:5: the tags a fragment holds none of, and the kit tree that is not written
 _FORBIDDEN_TAG_RE = re.compile(r"<\s*(html|head|body|script|style)\b", re.I)
 _STYLE_ATTR_RE = re.compile(r"""\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')""", re.I)
 _DECLARATION_RE = re.compile(r"(?<![A-Za-z-])([A-Za-z-]+)\s*:\s*([^;{}]*)")
@@ -1145,7 +1145,7 @@ _VARIABLE_RE = re.compile(r"var\(\s*--([A-Za-z0-9_-]+)")
 
 def _colour_in(css):
     """The first colour written other than through a `--wf-*` token in the
-    declarations of `css`, or None (blocks.md:556)."""
+    declarations of `css`, or None (blocks/wireframe.md:5)."""
     for _prop, value in _DECLARATION_RE.findall(css):
         hexed = _HEX_COLOUR_RE.search(value)
         if hexed:
@@ -1160,7 +1160,7 @@ def _colour_in(css):
 
 
 def _screen_defects(comp):
-    """`(line, message)` of what a screen holds against blocks.md:556: a kit
+    """`(line, message)` of what a screen holds against blocks/wireframe.md:5: a kit
     tree, no `html`, a forbidden tag or colour, kit components inside."""
     found = []
     kit = comp.attrs.get("screen")
@@ -1214,7 +1214,7 @@ def _auto_margin(prop, value):
 
 
 def _page_like_problems(css):
-    """What a page-like screen's css lacks (blocks.md:557): padding, and a
+    """What a page-like screen's css lacks (blocks/wireframe.md:6): padding, and a
     wrapper with a max-width that centres."""
     problems = []
     if not any(prop == "padding" or prop.startswith("padding-") for prop, _value in _declarations(css)):

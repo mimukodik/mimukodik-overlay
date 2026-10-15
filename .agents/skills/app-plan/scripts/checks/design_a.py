@@ -110,7 +110,7 @@ NOT_CHECKED = [
     ),
     (
         "R120",
-        "a glyph in link text is not a second glyph (OQ-04: the link form of blocks.md:82 puts "
+        "a glyph in link text is not a second glyph (OQ-04: the link form of blocks/rich-text.md:53 puts "
         "one there), and table cells are left to the table rules",
     ),
     (

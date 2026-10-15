@@ -31,7 +31,7 @@ Take the requested content piece by piece and give each piece the shape its row 
 | A whole API | An `openapi-spec` block |
 | A JSON payload to browse | A `json-explorer` block |
 | One screen or UI state inside a section, such as a recap's before and after, when the request does not itself ask for a wireframe or a mockup | A `wireframe` block, one per state under its own `###` heading ("Diagrams and code") |
-| A canvas, storyboard, wireframe, mockup, UI, screen or product flow, or visual comparison the request asks for | Plan's canvas above the document, in the form `blocks.md` ("Canvas") gives, with `get-plan-blocks` ("Canvas storyboards") the live source where the Plan MCP can be called; the document below it keeps this design |
+| A canvas, storyboard, wireframe, mockup, UI, screen or product flow, or visual comparison the request asks for | Plan's canvas above the document, in the form `blocks/canvas.md` gives, with `get-plan-blocks` ("Canvas storyboards") the live source where the Plan MCP can be called; the document below it keeps this design |
 | Two parallel artefacts, such as two configurations or before and after | Consecutive blocks, each under its own `###` heading, then its caveats ("Side by side") |
 | One item's properties; how a mechanism works | Glyph-led bullets with bold lead-ins |
 | A recommendation; the way chosen; a decision made | A `decision` callout led by 🧭 |
@@ -46,7 +46,7 @@ Take the requested content piece by piece and give each piece the shape its row 
 | A gap another person or issue owns | A row or bullet led by 🧷 that names the owner |
 | Sources, when the request asks for them | The last numbered section, `📚 <n>. Sources`, one glyph per kind: 📄 file, 🔧 code, 📘 documentation |
 
-A kind of content with no row here takes the block whose entry in `blocks.md` or `blocks-more.md` says it is right for that content.
+A kind of content with no row here takes the block whose file under `blocks/` or entry in `blocks-more.md` says it is right for that content.
 
 ## Side by side
 
@@ -84,7 +84,7 @@ A callout's colour tells the reader what kind of message it holds before they re
 - **The frame's glyph rule reaches every `##` heading, diagram node and `file-tree` note too**; a `###` heading takes a glyph only when its subject has its own icon ("Headings and rules"). A bold lead-in is either a label ending in a colon (`**Release:**`) or in a question mark (`**Already pushed?**`), or a whole claim ending in a full stop (`**The key is the user id.**`). A reader running down the left edge learns each line's kind from the glyph and the document's gist from the bold.
 - **One glyph per line, at its start**, never two in a row and never inside a sentence: at the start it classifies the line, inside a sentence it is noise. The one other glyph a line may carry is a state label after its bold label ("State labels").
 - **Glyphs are Unicode characters**: Plan prints a `:shortcode:` such as `:warning:` as typed.
-- **A field Plan prints as plain text takes no markdown**, such as the `title`, the `brief`, a `checklist` item's label and note, a `question-form`'s questions and options, and a `file-tree` entry's note. That list is not complete: each block's entry in `blocks.md` and `blocks-more.md` marks its plain-text fields under **Fields**. Bold or backticks there print as typed, so where the design gives such a line a glyph, the glyph alone leads it.
+- **A field Plan prints as plain text takes no markdown**, such as the `title`, the `brief`, a `checklist` item's label and note, a `question-form`'s questions and options, and a `file-tree` entry's note. That list is not complete: each block's file under `blocks/` or entry in `blocks-more.md` marks its plain-text fields under **Fields**. Bold or backticks there print as typed, so where the design gives such a line a glyph, the glyph alone leads it.
 - **A fixed marker means the same thing in every document**, so the reader learns the vocabulary once:
 
 | Glyph | Marks |

@@ -1,13 +1,13 @@
 """R366, R369, R371, R372, R374, R377, R378, R380, R383, R384, R386, R387,
 R388, R389, R390, R392, R394, R395, R396: the first half of the block
-catalogue (references/blocks.md:72-297).
+catalogue (references/blocks/rich-text.md:43 to references/blocks/diagram.md:12).
 
 Bulleted lists and links (R366, R369), the table (R371, R372), the callout
 (R374), the checklist (R377, R378), code (R380), code tabs (R383, R384,
 R386), annotated code (R387, R388, R389), the diff (R390, R392) and the
 diagram (R394, R395, R396).
 
-Every limit is the one the cited line of blocks.md quotes; the constants
+Every limit is the one the cited line of the block's file quotes; the constants
 below name the line each comes from. A rule reads the components of the
 page (`page.components_named`) and their attributes as `mdx_page` read them;
 an attribute that is not a literal (`attr.ok` false) is left alone, since
@@ -28,25 +28,25 @@ from checks import labels
 from check_page import LEADING_EMOJI_RE, Finding, Rule
 
 SOURCES = {
-    "R366": "blocks.md:72",
-    "R369": "blocks.md:82",
-    "R371": "blocks.md:91",
-    "R372": "blocks.md:92",
-    "R374": "blocks.md:117",
-    "R377": "blocks.md:139",
-    "R378": "blocks.md:166",
-    "R380": "blocks.md:171",
-    "R383": "blocks.md:195",
-    "R384": "blocks.md:196",
-    "R386": "blocks.md:210",
-    "R387": "blocks.md:214",
-    "R388": "blocks.md:215",
-    "R389": "blocks.md:247",
-    "R390": "blocks.md:252",
-    "R392": "blocks.md:284",
-    "R394": "blocks.md:289",
-    "R395": "blocks.md:290",
-    "R396": "blocks.md:297",
+    "R366": "blocks/rich-text.md:43",
+    "R369": "blocks/rich-text.md:53",
+    "R371": "blocks/table.md:3",
+    "R372": "blocks/table.md:4",
+    "R374": "blocks/callout.md:4",
+    "R377": "blocks/checklist.md:4",
+    "R378": "blocks/checklist.md:31",
+    "R380": "blocks/code.md:4",
+    "R383": "blocks/code-tabs.md:3",
+    "R384": "blocks/code-tabs.md:4",
+    "R386": "blocks/code-tabs.md:18",
+    "R387": "blocks/annotated-code.md:3",
+    "R388": "blocks/annotated-code.md:4",
+    "R389": "blocks/annotated-code.md:36",
+    "R390": "blocks/diff.md:4",
+    "R392": "blocks/diff.md:36",
+    "R394": "blocks/diagram.md:4",
+    "R395": "blocks/diagram.md:5",
+    "R396": "blocks/diagram.md:12",
 }
 
 NOT_CHECKED = [
@@ -66,40 +66,40 @@ NOT_CHECKED = [
 ]
 
 # ---------------------------------------------------------------------------
-# Limits, each as the cited line of blocks.md quotes it
+# Limits, each as the cited line of the block's file quotes it
 # ---------------------------------------------------------------------------
 
-# blocks.md:92
+# blocks/table.md:4
 TABLE_COLUMNS = 12
 TABLE_HEADER_CHARS = 120
 TABLE_ROWS = 100
 TABLE_ROW_CELLS = 12
 TABLE_CELL_CHARS = 2000
-# blocks.md:117
+# blocks/callout.md:4
 CALLOUT_TONES = ("info", "decision", "risk", "warning", "success")
 CALLOUT_BODY_CHARS = 10000
-# blocks.md:139
+# blocks/checklist.md:4
 CHECKLIST_ITEMS = 200
 CHECKLIST_ID_CHARS = 120
 CHECKLIST_LABEL_CHARS = 400
 CHECKLIST_NOTE_CHARS = 800
-# blocks.md:171
+# blocks/code.md:4
 CODE_CHARS = 100000
 LANGUAGE_CHARS = 40
 FILENAME_CHARS = 400
 CAPTION_CHARS = 400
 MAX_LINES_TOP = 2000
-# blocks.md:196
+# blocks/code-tabs.md:4
 TABS_TOP = 12
 TAB_ID_CHARS = 120
 TAB_LABEL_CHARS = 120
-# blocks.md:215 and blocks.md:252
+# blocks/annotated-code.md:4 and blocks/diff.md:4
 ANNOTATIONS_TOP = 80
 ANNOTATION_LABEL_CHARS = 160
 ANNOTATION_NOTE_CHARS = 4000
 DIFF_MODES = ("unified", "split")
 DIFF_SIDES = ("before", "after")
-# blocks.md:289
+# blocks/diagram.md:4
 DIAGRAM_HTML_CHARS = 100000
 DIAGRAM_CSS_CHARS = 50000
 DIAGRAM_CAPTION_CHARS = 600

@@ -2,7 +2,7 @@
 component syntax of a `plan.mdx`.
 
 The MDX folder form (round-trip.md:64-85) and the MDX rules of the block
-catalogue (blocks.md:20-42, 66-67): what the folder holds and how it is
+catalogue (blocks.md:20-29, blocks/rich-text.md:1-13, blocks/rich-text.md:37-38): what the folder holds and how it is
 named, the frontmatter, the body's blocks and tags, the placeholders, the
 code attributes, the block ids and their number, the blank lines around
 markdown children, the attributes the design leaves unset or renames, the
@@ -40,9 +40,9 @@ SOURCES = {
     "R356": "blocks.md:26",
     "R357": "blocks.md:27",
     "R358": "blocks.md:28",
-    "R360": "blocks.md:34",
-    "R361": "blocks.md:42",
-    "R364": "blocks.md:66-67",
+    "R360": "blocks/rich-text.md:5",
+    "R361": "blocks/rich-text.md:13",
+    "R364": "blocks/rich-text.md:37-38",
 }
 
 NOT_CHECKED = [
