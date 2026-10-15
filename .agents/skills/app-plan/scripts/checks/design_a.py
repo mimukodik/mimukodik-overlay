@@ -998,7 +998,7 @@ def check_r121(page, ctx):
 # R122: a field Plan prints as plain text takes no markdown
 # ---------------------------------------------------------------------------
 
-# blocks.md and blocks-more.md, "Fields": (component, list attribute, plain
+# blocks/<block>.md and blocks-more.md, "Fields": (component, list attribute, plain
 # fields of each item, (nested list, its plain fields) or None)
 _PLAIN_ITEM_FIELDS = (
     ("Checklist", "items", ("label", "note"), None),
@@ -1012,7 +1012,7 @@ _PLAIN_ITEM_FIELDS = (
     ("Endpoint", "responses", ("description",), None),
     ("QuestionForm", "questions", ("title", "subtitle", "placeholder"), ("options", ("label", "detail"))),
 )
-# blocks.md and blocks-more.md: string attributes; every component's `caption`
+# blocks/<block>.md and blocks-more.md: string attributes; every component's `caption`
 _PLAIN_STRING_ATTRS = (("Endpoint", "dataSummary"), ("QuestionForm", "submitLabel"))
 
 

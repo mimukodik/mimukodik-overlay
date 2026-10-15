@@ -6,7 +6,7 @@ Contents: Writing a plan · Changing a document · Writing a recap · Reading ba
 
 ## Writing a plan
 
-- **`get-plan-blocks`** takes `format`: `reference`, the default, returns the block table, the authoring rules and an MDX example of most blocks; `schema` adds each block's JSON schema. Read `reference` before every write, and `schema` when a block's nested fields are in doubt.
+- **`get-plan-blocks`** takes `format`: `reference`, the default, returns the block table, the authoring rules and an MDX example of most blocks; `schema` adds each block's JSON schema. Read `reference` once per request, before its first write (`SKILL.md`, "Writing through the Plan MCP", says when to read it again), and `schema` when a block's nested fields are in doubt.
 - **`list-visual-plans`** takes `view` (`personal`, `team`, `shared` or `all`), `contextId` for a team's view, `status`, `limit`, `deleted` (`active`, `deleted` or `all`), `query` (words that must all occur in a plan's title, brief or current focus), and `searchBody` (with `query`, also searches the plan body).
 - **`create-visual-plan`** takes:
   - `context`, as `SKILL.md` ("Writing through the Plan MCP") sets it for what the tool's schema shows: required, optional or absent. The team form is `{ "type": "team", "id": "<team id>" }` and is passed only where `context` is required. Where the schema omits `context`, omit it. The person creating the document stays the author whether it is personally or team-owned, and an unauthorised `context` fails the call where it is passed.

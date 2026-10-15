@@ -29,23 +29,23 @@ What an entry says about how Plan renders a field, as markdown or as plain text 
 
 ## The blocks
 
-Each block has its own file under `blocks/`. Read the file of every block the draft uses; `design.md` ("From content to block") says which block fits which content.
+Each block has its own file under `blocks/`, and its line below says what it is for. Read the file of each block the draft uses, and only those; `design.md` ("From content to block") says which block fits which content.
 
-- **Rich text**: `blocks/rich-text.md`
-- **Table**: `blocks/table.md`
-- **Callout**: `blocks/callout.md`
-- **Checklist**: `blocks/checklist.md`
-- **Code**: `blocks/code.md`
-- **Code tabs**: `blocks/code-tabs.md`
-- **Annotated code**: `blocks/annotated-code.md`
-- **Diff**: `blocks/diff.md`
-- **Diagram**: `blocks/diagram.md`
-- **Mermaid**: `blocks/mermaid.md`
-- **File tree**: `blocks/file-tree.md`
-- **Data model**: `blocks/data-model.md`
-- **API endpoint**: `blocks/api-endpoint.md`
-- **OpenAPI spec**: `blocks/openapi-spec.md`
-- **JSON explorer**: `blocks/json-explorer.md`
-- **Wireframe**: `blocks/wireframe.md`
-- **Question form**: `blocks/question-form.md`
-- **Canvas**: `blocks/canvas.md`
+- **Rich text** (`blocks/rich-text.md`): every heading, rule, paragraph, list and procedure.
+- **Table** (`blocks/table.md`): three or more items with shared attributes, options compared on the same points, a mapping.
+- **Callout** (`blocks/callout.md`): one message in one tone: a decision, a trap, a risk, a goal, what the document rests on.
+- **Checklist** (`blocks/checklist.md`): items a reader ticks off, such as acceptance criteria.
+- **Code** (`blocks/code.md`): a command, configuration, snippet or output, and anything the reader copies whole.
+- **Code tabs** (`blocks/code-tabs.md`): several files shown whole, with nothing to note on their lines.
+- **Annotated code** (`blocks/annotated-code.md`): a file whose key lines each need a note; a map of the files a change turns on.
+- **Diff** (`blocks/diff.md`): a change to a file's code.
+- **Diagram** (`blocks/diagram.md`): how parts connect, layers, a structure before and after.
+- **Mermaid** (`blocks/mermaid.md`): calls between parties in order; a decision or a process with branches.
+- **File tree** (`blocks/file-tree.md`): a directory layout; the files a change touches.
+- **Data model** (`blocks/data-model.md`): entities, their fields and their relations.
+- **API endpoint** (`blocks/api-endpoint.md`): one HTTP endpoint.
+- **OpenAPI spec** (`blocks/openapi-spec.md`): a whole API.
+- **JSON explorer** (`blocks/json-explorer.md`): a JSON payload to browse.
+- **Wireframe** (`blocks/wireframe.md`): one screen or UI state inside a section.
+- **Question form** (`blocks/question-form.md`): the questions the reader should answer, in one form at the end.
+- **Canvas** (`blocks/canvas.md`): a storyboard, mockup or screen flow the request asks for, drawn above the document.
