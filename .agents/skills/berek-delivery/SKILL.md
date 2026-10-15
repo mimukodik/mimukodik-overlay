@@ -347,8 +347,8 @@ requester credential routing and its deployed acceptance.
   that today's checkout is failing or that this sandbox lacks a capability.
 - agent-native and muhely: `CLAUDE.md` is a symlink to `AGENTS.md`; edit
   `AGENTS.md` only, or the same file changes twice. porta ignores `.claude/`.
-- mi-bolt: adding the `bolt-preview` label deploys the PR's preview:
-  `gh pr edit <N> -R mimukodik/mi-bolt --add-label bolt-preview`. Then,
+- mi-bolt: adding the `preview` label deploys the PR's preview:
+  `gh pr edit <N> -R mimukodik/mi-bolt --add-label preview`. Then,
   from the clone, `python3 deploy/candidate/preview_wait.py <N>` follows
   the head's CI and the rollout. It exits 0 and prints
   `https://bolt-pr-<N>.mimukodik.hu` once that host serves the head, 1
