@@ -67,7 +67,7 @@ FRONTMATTER_KEYS = ("title", "brief")
 RECAP_KEYS = ("kind", "localOnly")
 RECAP_KIND = "recap"
 
-# The block catalogue of plan.mdx (blocks.md and blocks-more.md).
+# The block catalogue of plan.mdx (blocks/<block>.md and blocks-more.md).
 CATALOGUE = (
     "RichText",
     "Table",
