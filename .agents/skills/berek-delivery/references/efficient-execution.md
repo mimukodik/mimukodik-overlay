@@ -145,8 +145,8 @@ Select the model explicitly wherever the harness exposes it.
 
 ## Tools, waiting and handoff
 
-- Batch independent reads, filter structured output, and keep full logs in
-  files. Read failure excerpts and relevant source rather than whole logs.
+- Filter structured output and keep full logs in files. Read failure excerpts
+  and relevant source rather than whole logs.
 - Record each active operation's ID, completion signal and inspection deadline.
   Use completion notifications or supported blocking waits. Poll only where
   signals are unavailable, with an interval appropriate to the operation and
