@@ -1,12 +1,12 @@
 {
   "source": "https://github.com/mimukodik/mi-bolt",
-  "commit": "bb6df21eaf3a7b636e6f2eddba357aaec8f9c601",
+  "commit": "b658f66156b09666efbbbf62f256261d59918863",
   "path": ".agents/skills/mibolt-backend-code-standards",
   "distribution": "MiBolt project skill copied from the mi-bolt main branch at the recorded commit. Files copied unchanged.",
   "license": "Proprietary; mimukodik/mi-bolt carries no LICENSE file",
   "sha256": {
     "SKILL.md": "7f2ce9e42f9bc64f06a008c256b37594730f5cc11b3ef186d18bb0b8cfdb6247",
     "agents/openai.yaml": "7e9ed5fd192daf43bc6fa12889fe5dbcba03e67b4af6efe82df7749ab2ab0af0",
-    "references/rule-evidence.md": "9ef854f3a70d95abc7fab702836f3faccdc7c86590fd10353a4fd78fb8a129f6"
+    "references/rule-evidence.md": "d260b28744743af191769c558cb55f9cacc6c1b8d5871c369a746f275cfd1d47"
   }
 }

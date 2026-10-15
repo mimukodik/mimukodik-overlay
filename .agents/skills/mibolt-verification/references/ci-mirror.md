@@ -39,7 +39,7 @@ reference.
 | `unit-tests` | `mise run //frontend:test` | The same two scripts; locally `--watch=false` is passed explicitly. The five coverage-summary steps (`.github/workflows/frontend.yml`, "Coverage summary") only print tables into the run summary; locally the `text` coverage reporter prints the same figures (`frontend/angular.json`, "coverageReporters"). CI keeps the reports as the `coverage-unit` artifact. |
 | `build` | `mise run //frontend:build` | The same eight scripts in the same order (`frontend/mise.toml`, "[tasks.build]"; `.github/workflows/frontend.yml`, "npm run build:check"). |
 | `api-drift` | `mise run api:drift` | The same script. A local failure leaves the regenerated files in the tree. |
-| `e2e` | no exact mirror | CI runs three full-HD cells: Chromium with the `seed` project and the coverage gate, Firefox and WebKit ungated (`.github/workflows/frontend.yml`, "only the desktop (fullhd) cell of each browser runs"), each against development builds. `npm --prefix frontend run e2e` runs a different set: `seed`, `integration-chromium-fullhd` and `integration-chromium-mobile`, gated (`frontend/package.json`, "E2E_COVERAGE_GATE=1 playwright test"). CI keeps traces and coverage as `playwright-e2e-<project>`. |
+| `e2e` | no exact mirror | CI runs one cell, `integration-chromium-fullhd`, with the `seed` project and the coverage gate (`.github/workflows/frontend.yml`, "only the Chromium desktop (fullhd) cell runs"), against development builds. `npm --prefix frontend run e2e` runs a different set: `seed`, `integration-chromium-fullhd` and `integration-chromium-mobile`, gated (`frontend/package.json`, "E2E_COVERAGE_GATE=1 playwright test"). CI keeps traces and coverage as `playwright-e2e-<project>`. |
 | `e2e-report` | none | Merges the cells' blob reports into the `playwright-e2e-report` artifact. |
 
 ## Backend
@@ -77,12 +77,13 @@ The changed-paths script does not list these.
   CI installs (`.github/workflows/candidate.yml`, "azure/setup-helm") and no `mise.toml`
   does. The other test lines, and everything else about this workflow, belong
   to `mibolt-workspace-ops`.
-- **Publish Candidate, Stable Smoke and Preview Label**
+- **Publish Candidate, Stable Smoke, Preview Label and Preview Deployment**
   (`.github/workflows/publish-candidate.yml`, `.github/workflows/stable-smoke.yml`,
-  `.github/workflows/preview-label.yml`) run after other workflows, when a
-  pull request closes, or by hand (`workflow_dispatch`). None has a local mirror;
+  `.github/workflows/preview-label.yml`, `.github/workflows/preview-deployment.yml`)
+  run after other workflows, on a pull request's label, push or close, or by
+  hand (`workflow_dispatch`). None has a local mirror;
   `mibolt-workspace-ops` owns them. PR previews become available at
-  `https://bolt-pr-<PR-number>.mimukodik.hu` when the `bolt-preview` label is on
+  `https://bolt-pr-<PR-number>.mimukodik.hu` when the `preview` label is on
   and the published candidate is ready;
   `python3 deploy/candidate/preview_wait.py <PR-number>` waits for that
   (`SKILL.md`, "A running preview"). Optional browser checks run manually.
