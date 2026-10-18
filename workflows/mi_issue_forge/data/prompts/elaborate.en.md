@@ -28,7 +28,7 @@ Elaborate this issue: rewrite its description so the work can be implemented fro
 6. Save. Re-read the issue first. If the pixi-elaborating label is no longer on it, the pixi-skip label is, or the issue is no longer in Triage, someone else has taken it over: save nothing, and reply "Needs human: Taken over while I worked; nothing saved." Otherwise:
    - Description complete: save the new description, then link the related issues.
    - You can't complete the description, because a section can't be filled even with an assumption or an open question (for example, you can't open the repository), or because the request contradicts itself in a way no assumption bridges: leave the description and the links as they are.
-   Then read the issue back; if your save didn't apply, repeat it once. If it still didn't apply, reply "Needs human: <what didn't save>".
+   Then read the issue back; if your save didn't apply (Linear may add a blank line before a code block; that alone is not a failed save), repeat it once. If it still didn't apply, reply "Needs human: <what didn't save>".
 
 7. Reply in exactly one of these formats, and end the reply with the format's last line, without a Linear-Status line: the program reads the format to move the issue on. Post no other comment: Linear posts your reply as a comment on the issue.
 
@@ -41,7 +41,7 @@ Elaborate this issue: rewrite its description so the work can be implemented fro
 
    If this issue is a duplicate, reply:
 
-   Duplicate of: <original issue ID>
+   Duplicate of: <the original issue's identifier, such as BER-123, and nothing else>
 
    In every other case, reply:
 

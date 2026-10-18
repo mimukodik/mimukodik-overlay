@@ -28,7 +28,7 @@ Dolgozd ki ezt az issue-t: írd át a leírását úgy, hogy pusztán ebből meg
 6. Ments. Előbb olvasd el újra az issue-t. Ha már nincs rajta a pixi-elaborating címke, rajta van a pixi-skip, vagy már nincs Triage-ben, valaki más átvette: ne ments semmit, és ezt válaszold: „Needs human: Menet közben átvették; semmit nem mentettem.” Különben:
    - Kész a leírás: mentsd az új leírást, utána kösd össze a kapcsolódó issue-kat ezzel.
    - Nem tudod befejezni a leírást, mert egy szakaszt feltételezéssel vagy nyitott kérdéssel sem lehet kitölteni (például nem tudod megnyitni a repót), vagy mert a kérés olyan ellentmondást tartalmaz, amit semmilyen feltételezés nem hidal át: a leírást és a kapcsolatokat hagyd úgy, ahogy vannak.
-   Utána olvasd vissza az issue-t; ha a mentésed nem ment át, ismételd meg egyszer. Ha másodszorra sem ment át, ezt válaszold: „Needs human: <mi nem ment át>”.
+   Utána olvasd vissza az issue-t; ha a mentésed nem ment át (a Linear egy üres sort tehet a kódblokk elé; ez magában nem sikertelen mentés), ismételd meg egyszer. Ha másodszorra sem ment át, ezt válaszold: „Needs human: <mi nem ment át>”.
 
 7. Pontosan az egyik alábbi formátumban válaszolj, és a válaszod a formátum utolsó sorával érjen véget, Linear-Status sor nélkül: a program ebből a formátumból viszi tovább az issue-t, ezért a kulcsszavak angolul maradnak. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
@@ -41,7 +41,7 @@ Dolgozd ki ezt az issue-t: írd át a leírását úgy, hogy pusztán ebből meg
 
    Ha ez az issue duplikátum, ezt válaszold:
 
-   Duplicate of: <az eredeti issue azonosítója>
+   Duplicate of: <az eredeti issue azonosítója, például BER-123, más nélkül>
 
    Minden más esetben ezt válaszold:
 
