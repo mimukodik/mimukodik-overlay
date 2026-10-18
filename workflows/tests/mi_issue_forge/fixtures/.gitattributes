@@ -1,0 +1,2 @@
+# The golden prompts pin the posted bytes. No checkout may rewrite line endings.
+golden/** -text

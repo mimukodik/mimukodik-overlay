@@ -22,9 +22,9 @@ from _mi_issue_forge_fakes import (
 )
 from _support import FakeContext
 
-import mi_issue_forge
-import mi_issue_forge_http as http
-import mi_issue_forge_run as run_module
+import mi_issue_forge.workflow as entry
+import mi_issue_forge.clients as http
+import mi_issue_forge.run as run_module
 
 EL, NH = LABELS.elaborating, LABELS.needs_human
 SKIP = LABELS.skip
@@ -197,7 +197,7 @@ def test_disabled_does_nothing(monkeypatch) -> None:
     issue, _ = running_issue(store)
     porta = FakePorta()
     monkeypatch.setattr(run_module, "_make_clients", lambda cfg: pytest.fail("no clients while disabled"))
-    assert mi_issue_forge.ENABLED is False
+    assert entry.ENABLED is False
     assert run_webhook_body(FakeContext(), body_for(issue)) == {"version": 1, "skipped": "disabled"}
     assert porta.calls == [] and store.reads == []
 
@@ -235,7 +235,7 @@ def test_never_writes_linear(monkeypatch) -> None:
     webhook(monkeypatch, store, body_for(issue))
     webhook(monkeypatch, store, body_for(issue, actor={"id": PROGRAM_ID}))
     assert store.calls == []
-    assert BER_TEAM_ID in mi_issue_forge.TEAM_IDS.values()
+    assert BER_TEAM_ID in entry.TEAM_IDS.values()
 
 
 def test_a_missing_credential_is_returned_not_raised(monkeypatch) -> None:

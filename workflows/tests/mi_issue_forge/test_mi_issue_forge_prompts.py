@@ -6,7 +6,7 @@ import re
 import pytest
 from _mi_issue_forge_fakes import FIXTURES, make_cfg, texts
 
-import mi_issue_forge_prompts as prompts
+import mi_issue_forge.prompts as prompts
 
 GOLDEN_CASES = [
     ("elaborate", "en", None),

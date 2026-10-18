@@ -3,7 +3,7 @@
 The leading underscore keeps this module out of host discovery and out of pytest
 collection. ``FakeLinear`` mirrors the method names of ``LinearClient`` over one
 shared in-memory ``Store`` whose label ids, state ids and shapes come from the
-real probe payloads in ``fixtures/mi_issue_forge``. ``Store`` models these
+real probe payloads in ``fixtures/``. ``Store`` models these
 measured Linear behaviours:
 
 - probe 9: adding a second label of the exclusive ``pixi-flow`` group is
@@ -30,11 +30,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import mi_issue_forge
-import mi_issue_forge_run
-from mi_issue_forge_config import Config, config_from_module
-from mi_issue_forge_http import CredentialMissing, InterruptResult, LinearInputError
-from mi_issue_forge_logic import (
+import mi_issue_forge.workflow as entry
+import mi_issue_forge.run as run_module
+from mi_issue_forge.config import Config, config_from_module
+from mi_issue_forge.clients import CredentialMissing, InterruptResult, LinearInputError
+from mi_issue_forge.logic import (
     Comment,
     CreatedComment,
     DupTarget,
@@ -47,9 +47,9 @@ from mi_issue_forge_logic import (
     Session,
     TeamInfo,
 )
-from mi_issue_forge_prompts import load_texts, prompt_body, prompt_heads
+from mi_issue_forge.prompts import load_texts, prompt_body, prompt_heads
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "mi_issue_forge"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 PROGRAM_ID = "32f95a43-1384-48a8-979a-d3de092daa1c"
 KEY_OWNER_ID = "c04af407-c5ca-4338-9606-db67fbf0f1dc"
@@ -78,7 +78,7 @@ def at(seconds: float) -> datetime:
 
 
 def make_cfg(**overrides: Any) -> Config:
-    cfg = config_from_module(mi_issue_forge.__dict__)
+    cfg = config_from_module(entry.__dict__)
     return dataclasses.replace(cfg, enabled=True, **overrides)
 
 
@@ -578,8 +578,8 @@ class FakePorta:
         return InterruptResult(self.status, ok and self.interrupted, "exe_1" if ok else None)
 
 
-def make_clients(store: Store, porta: FakePorta | None = None) -> mi_issue_forge_run.Clients:
-    return mi_issue_forge_run.Clients(
+def make_clients(store: Store, porta: FakePorta | None = None) -> run_module.Clients:
+    return run_module.Clients(
         app=FakeLinear(store, "app"),
         user=FakeLinear(store, "user"),
         porta=porta or FakePorta(),
@@ -619,13 +619,13 @@ def install(
     store: Store,
     porta: FakePorta | None = None,
     **overrides: Any,
-) -> mi_issue_forge_run.Clients:
+) -> run_module.Clients:
     """Switch the workflow on and route its clients to the fakes."""
     clients = make_clients(store, porta)
-    monkeypatch.setattr(mi_issue_forge, "ENABLED", True)
+    monkeypatch.setattr(entry, "ENABLED", True)
     for name, value in overrides.items():
-        monkeypatch.setattr(mi_issue_forge, name, value)
-    monkeypatch.setattr(mi_issue_forge_run, "_make_clients", lambda cfg: clients)
+        monkeypatch.setattr(entry, name, value)
+    monkeypatch.setattr(run_module, "_make_clients", lambda cfg: clients)
     return clients
 
 
@@ -634,8 +634,8 @@ def schedule_input() -> dict[str, Any]:
 
 
 def run_schedule(ctx: Any) -> dict[str, Any]:
-    return asyncio.run(mi_issue_forge.handler(schedule_input(), ctx))
+    return asyncio.run(entry.handler(schedule_input(), ctx))
 
 
 def run_webhook_body(ctx: Any, body: dict[str, Any]) -> dict[str, Any]:
-    return asyncio.run(mi_issue_forge.handler({"webhook": {"body": body, "headers": {}}}, ctx))
+    return asyncio.run(entry.handler({"webhook": {"body": body, "headers": {}}}, ctx))

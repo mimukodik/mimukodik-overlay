@@ -23,8 +23,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from mi_issue_forge_config import Config
-from mi_issue_forge_logic import (
+from mi_issue_forge.config import Config
+from mi_issue_forge.logic import (
     Comment,
     CreatedComment,
     DupTarget,

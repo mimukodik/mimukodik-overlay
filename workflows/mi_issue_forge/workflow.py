@@ -12,7 +12,8 @@ The workflow ships switched off: ``ENABLED = False`` makes the handler return
 at once, and ``SCHEDULE["enabled"] = False`` stops the platform ticking. The
 webhook registers as soon as this file syncs, so the handler must check
 ``ENABLED`` itself. Prompts and templates are byte copies of the spec package
-in ``mi_issue_forge_data/`` and are read at run time.
+in ``data/`` next to this file and are read at run time. Every file of the
+workflow lives in this folder; the helpers are imported as ``mi_issue_forge.<name>``.
 
 The module is import-safe: no I/O and no environment reads at import time.
 """
@@ -98,7 +99,7 @@ WEBHOOKS = [
 
 
 async def handler(inp: Any, ctx: Any) -> dict[str, Any]:
-    from mi_issue_forge_config import config_from_module
-    from mi_issue_forge_run import run
+    from mi_issue_forge.config import config_from_module
+    from mi_issue_forge.run import run
 
     return await run(inp, ctx, config_from_module(globals()))

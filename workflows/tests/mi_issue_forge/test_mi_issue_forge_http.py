@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from _mi_issue_forge_fakes import FakeTransport, load_fixture, make_cfg
 
-import mi_issue_forge_http as http
+import mi_issue_forge.clients as http
 
 CFG = make_cfg()
 

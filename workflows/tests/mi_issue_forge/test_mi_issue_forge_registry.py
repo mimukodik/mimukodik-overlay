@@ -14,11 +14,12 @@ from pathlib import Path
 import pytest
 from _mi_issue_forge_fakes import BER_TEAM_ID, FIXTURES, make_cfg
 
-import mi_issue_forge
-from mi_issue_forge_config import config_from_module
+import mi_issue_forge.workflow as entry
+from mi_issue_forge.config import config_from_module
 
-WORKFLOWS_DIR = Path(__file__).resolve().parents[1]
-REPO_ROOT = WORKFLOWS_DIR.parent
+PACKAGE_DIR = Path(__file__).resolve().parents[2] / "mi_issue_forge"
+WORKFLOWS_DIR = PACKAGE_DIR.parent
+FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 
 # --- a Python mirror of the api-rs validation -----------------------------------------------------
 # centaur-workflows/src/lib.rs:1229-1353 (webhooks), 1362-1473 (filters), 1490-1500 (slug),
@@ -86,42 +87,42 @@ def validate_schedule(schedule) -> None:
 
 
 def test_switches_and_names() -> None:
-    assert mi_issue_forge.ENABLED is False
-    assert mi_issue_forge.SCHEDULE["enabled"] is False
-    assert mi_issue_forge.TEAMS == ["BER"]
-    assert mi_issue_forge.LANGUAGE == "en"
-    assert mi_issue_forge.WORKFLOW_NAME == "mi_issue_forge"
-    assert mi_issue_forge.WORKFLOW_PRINCIPAL is True
-    assert mi_issue_forge.DRY_RUN is False
-    assert mi_issue_forge.SCHEDULE["interval_seconds"] == 600
-    assert mi_issue_forge.TEAM_IDS["BER"] == BER_TEAM_ID
-    assert callable(mi_issue_forge.handler)
+    assert entry.ENABLED is False
+    assert entry.SCHEDULE["enabled"] is False
+    assert entry.TEAMS == ["BER"]
+    assert entry.LANGUAGE == "en"
+    assert entry.WORKFLOW_NAME == "mi_issue_forge"
+    assert entry.WORKFLOW_PRINCIPAL is True
+    assert entry.DRY_RUN is False
+    assert entry.SCHEDULE["interval_seconds"] == 600
+    assert entry.TEAM_IDS["BER"] == BER_TEAM_ID
+    assert callable(entry.handler)
 
 
 def test_limits_and_identities() -> None:
-    assert (mi_issue_forge.MAX_RUNNING, mi_issue_forge.MAX_REVIEW_ROUNDS, mi_issue_forge.MAX_RUNS_PER_STEP) == (2, 5, 3)
-    assert mi_issue_forge.KEY_OWNER_USER_ID in mi_issue_forge.PROMPT_AUTHOR_IDS
-    assert mi_issue_forge.PROGRAM_ACTOR_IDS <= mi_issue_forge.PROMPT_AUTHOR_IDS
-    assert mi_issue_forge.PROGRAM_ACTOR_IDS.isdisjoint(mi_issue_forge.PIXI_USER_IDS)
-    assert mi_issue_forge.INTERRUPT_REASON == "Stopped on request."
-    assert mi_issue_forge.WEBHOOK_MAX_AGE_SECONDS == 600
+    assert (entry.MAX_RUNNING, entry.MAX_REVIEW_ROUNDS, entry.MAX_RUNS_PER_STEP) == (2, 5, 3)
+    assert entry.KEY_OWNER_USER_ID in entry.PROMPT_AUTHOR_IDS
+    assert entry.PROGRAM_ACTOR_IDS <= entry.PROMPT_AUTHOR_IDS
+    assert entry.PROGRAM_ACTOR_IDS.isdisjoint(entry.PIXI_USER_IDS)
+    assert entry.INTERRUPT_REASON == "Stopped on request."
+    assert entry.WEBHOOK_MAX_AGE_SECONDS == 600
 
 
 def test_config_is_read_at_call_time(monkeypatch) -> None:
-    assert config_from_module(mi_issue_forge).enabled is False
-    monkeypatch.setattr(mi_issue_forge, "ENABLED", True)
-    monkeypatch.setattr(mi_issue_forge, "MAX_RUNNING", 7)
-    cfg = config_from_module(mi_issue_forge)
+    assert config_from_module(entry).enabled is False
+    monkeypatch.setattr(entry, "ENABLED", True)
+    monkeypatch.setattr(entry, "MAX_RUNNING", 7)
+    cfg = config_from_module(entry)
     assert cfg.enabled is True and cfg.max_running == 7
-    assert config_from_module(vars(mi_issue_forge)).max_running == 7  # the handler passes globals()
-    assert cfg.data_dir == WORKFLOWS_DIR / "mi_issue_forge_data"
+    assert config_from_module(vars(entry)).max_running == 7  # the handler passes globals()
+    assert cfg.data_dir == PACKAGE_DIR / "data"
     assert cfg.webhook_max_age_seconds == 600.0
-    monkeypatch.setattr(mi_issue_forge, "WEBHOOK_MAX_AGE_SECONDS", 90)
-    assert config_from_module(mi_issue_forge).webhook_max_age_seconds == 90.0
+    monkeypatch.setattr(entry, "WEBHOOK_MAX_AGE_SECONDS", 90)
+    assert config_from_module(entry).webhook_max_age_seconds == 90.0
 
 
 def test_every_decision_default_carries_a_decision_comment() -> None:
-    lines = Path(mi_issue_forge.__file__).read_text(encoding="utf-8").splitlines()
+    lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
     required = {
         "DRY_RUN": "Q11", "PIXI_USER_IDS": "Q1", "PIXI_BOT_ACTOR_IDS": "Q1", "LINEAR_APP_AUTH": "Q2",
         "PORTA_API_BASE_URL": "Q3", "INTERRUPT_ENABLED": "Q3", "INTERRUPT_FENCE": "Q4",
@@ -138,10 +139,10 @@ def test_every_decision_default_carries_a_decision_comment() -> None:
 
 
 def test_webhooks_pass_the_api_rs_validation() -> None:
-    assert isinstance(mi_issue_forge.WEBHOOKS, list) and len(mi_issue_forge.WEBHOOKS) == 1
-    for webhook in mi_issue_forge.WEBHOOKS:
+    assert isinstance(entry.WEBHOOKS, list) and len(entry.WEBHOOKS) == 1
+    for webhook in entry.WEBHOOKS:
         validate_webhook(webhook)
-    webhook = mi_issue_forge.WEBHOOKS[0]
+    webhook = entry.WEBHOOKS[0]
     assert webhook["slug"] == "mi-issue-forge"
     assert webhook["auth"]["signature_header"] == "Linear-Signature"
     assert webhook["trigger_key"] == {"type": "header", "header": "Linear-Delivery"}
@@ -150,12 +151,12 @@ def test_webhooks_pass_the_api_rs_validation() -> None:
 
 
 def test_schedule_passes_the_api_rs_validation() -> None:
-    validate_schedule(mi_issue_forge.SCHEDULE)
-    assert mi_issue_forge.SCHEDULE == {"interval_seconds": 600, "input": {}, "enabled": False}
+    validate_schedule(entry.SCHEDULE)
+    assert entry.SCHEDULE == {"interval_seconds": 600, "input": {}, "enabled": False}
 
 
 def test_the_validator_rejects_what_api_rs_rejects() -> None:
-    good = mi_issue_forge.WEBHOOKS[0]
+    good = entry.WEBHOOKS[0]
 
     def broken(mutate):
         webhook = copy.deepcopy(good)
@@ -209,15 +210,15 @@ def declared_name(path: Path) -> str | None:
 
 def test_slug_unique_across_workflows() -> None:
     slugs: dict[str, str] = {}
-    for path in sorted(WORKFLOWS_DIR.glob("*.py")):
-        if declared_name(path) is None:
+    for path in sorted(WORKFLOWS_DIR.rglob("*.py")):  # the host's walk
+        if path.name == "__init__.py" or path.name.startswith("_") or declared_name(path) is None:
             continue
         module = load_module_from(path, f"_registry_probe.{path.stem}")
         webhooks = getattr(module, "WEBHOOKS", None) or []
         for webhook in [webhooks] if isinstance(webhooks, dict) else webhooks:
-            assert webhook["slug"] not in slugs, f"{webhook['slug']} in {path.name} and {slugs[webhook['slug']]}"
-            slugs[webhook["slug"]] = path.name
-    assert slugs == {"mi-issue-forge": "mi_issue_forge.py"}
+            assert webhook["slug"] not in slugs, f"{webhook['slug']} in {path} and {slugs[webhook['slug']]}"
+            slugs[webhook["slug"]] = str(path.relative_to(WORKFLOWS_DIR))
+    assert slugs == {"mi-issue-forge": "mi_issue_forge/workflow.py"}
 
 
 # --- discovery safety -------------------------------------------------------------------------------------
@@ -235,16 +236,16 @@ def test_only_the_five_runnable_modules_declare_a_workflow_name() -> None:
         "muhely_recording_title.py": "muhely_recording_title",
         "muhely_thread_title.py": "muhely_thread_title",
         "muhely_transcript_cleanup.py": "muhely_transcript_cleanup",
-        "mi_issue_forge.py": "mi_issue_forge",
+        "mi_issue_forge/workflow.py": "mi_issue_forge",
     }
-    for path in WORKFLOWS_DIR.glob("mi_issue_forge_*.py"):
-        assert declared_name(path) is None, path.name
+    for path in PACKAGE_DIR.glob("*.py"):
+        assert (declared_name(path) is not None) == (path.name == "workflow.py"), path.name
 
 
 def test_data_folder_holds_no_python_and_no_namespace_clash() -> None:
-    data = WORKFLOWS_DIR / "mi_issue_forge_data"
+    data = PACKAGE_DIR / "data"
     assert data.is_dir() and not list(data.rglob("*.py"))
-    assert not (WORKFLOWS_DIR / "mi_issue_forge").exists()  # same stem as the module: would be importable
+    assert (PACKAGE_DIR / "__init__.py").is_file()  # helpers import as ``mi_issue_forge.<name>``
 
 
 def test_import_is_side_effect_free(monkeypatch) -> None:
@@ -256,12 +257,12 @@ def test_import_is_side_effect_free(monkeypatch) -> None:
     monkeypatch.setattr(Path, "read_bytes", forbidden)
     monkeypatch.setattr(Path, "read_text", forbidden)
     monkeypatch.setattr(Path, "iterdir", forbidden)
-    module = load_module_from(WORKFLOWS_DIR / "mi_issue_forge.py", "_side_effect_probe")
+    module = load_module_from(PACKAGE_DIR / "workflow.py", "_side_effect_probe")
     assert module.ENABLED is False
 
 
 def test_import_does_not_read_the_environment() -> None:
-    tree = ast.parse((WORKFLOWS_DIR / "mi_issue_forge.py").read_text(encoding="utf-8"))
+    tree = ast.parse((PACKAGE_DIR / "workflow.py").read_text(encoding="utf-8"))
     module_level = [n for n in tree.body if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
     text = "\n".join(ast.unparse(n) for n in module_level)
     for banned in ("os.environ", "getenv", "open(", "print(", "read_text", "read_bytes", "urllib", "socket"):
@@ -270,16 +271,17 @@ def test_import_does_not_read_the_environment() -> None:
 
 def test_no_module_prints() -> None:
     """Stdout is the host's NDJSON protocol channel; a stray print breaks the run."""
-    for path in WORKFLOWS_DIR.glob("mi_issue_forge*.py"):
+    for path in PACKAGE_DIR.glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
                 assert node.func.id != "print", path.name
 
 
 def test_gitattributes_keep_data_files_byte_exact() -> None:
-    lines = (REPO_ROOT / ".gitattributes").read_text(encoding="utf-8").splitlines()
-    assert "workflows/mi_issue_forge_data/** -text" in lines
-    assert "workflows/tests/fixtures/mi_issue_forge/golden/** -text" in lines
+    data_rules = (PACKAGE_DIR / "data" / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert "* -text" in data_rules
+    golden_rules = (FIXTURES_DIR / ".gitattributes").read_text(encoding="utf-8").splitlines()
+    assert "golden/** -text" in golden_rules
 
 
 def test_fixtures_readme_lists_every_fixture() -> None:

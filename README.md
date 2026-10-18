@@ -326,9 +326,11 @@ with `_` and files without a top-level string `WORKFLOW_NAME`. That makes
 `workflows/tests` safe under the recursive scan: support files start with `_`,
 and test modules do not declare workflow names. The four Műhely workflows
 are on-demand; none declares a webhook or schedule. `mi_issue_forge` is the
-exception: it declares both (see below). Its helper modules
-(`mi_issue_forge_*.py`) have no `WORKFLOW_NAME` either, so discovery ignores
-them too.
+exception: it declares both (see below). It keeps every one of its files in
+the folder `workflows/mi_issue_forge/`: the entry `workflow.py` declares the
+name, and the helper modules next to it have no `WORKFLOW_NAME`, so discovery
+ignores them. The host puts `workflows/` on `sys.path`, so the entry imports
+the helpers as `mi_issue_forge.<name>`.
 
 The available workflow names are:
 
@@ -397,9 +399,9 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   module constants marked `# DECISION Qn:` on their line. `DRY_RUN = True` makes
   a round read and decide but write nothing.
 - Prompts and templates are byte copies of the spec package in
-  `workflows/mi_issue_forge_data/` (no `.py` file in it, and a different name
-  from the module on purpose). They are read at run time, and the round logs a
-  sha256 per file. `.gitattributes` keeps them byte-exact.
+  `workflows/mi_issue_forge/data/` (no `.py` file in it). They are read at run
+  time, and the round logs a sha256 per file. `data/.gitattributes` keeps them
+  byte-exact.
 - Credentials are never in code. The program writes labels and its own comments
   with the Linear OAuth app, and posts the prompts with a personal key
   (`MI_ISSUE_FORGE_LINEAR_USER_KEY`, a replace-mode placeholder sent bare).
@@ -407,11 +409,12 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   placeholder.
 - The module never raises: an error comes back as `{"error": ...}` so the
   platform does not retry the run five times at once. The next round is the retry.
-- Helpers: `mi_issue_forge_config.py`, `_prompts.py` (assembly, reply parser,
-  comment texts), `_http.py` (Linear and Porta clients over a `Transport`
-  protocol), `_logic.py` (pure decisions) and `_run.py` (rounds and webhook).
-  Tests use the fakes in `workflows/tests/_mi_issue_forge_fakes.py` and the
-  probe payloads in `workflows/tests/fixtures/mi_issue_forge/`.
+- Layout: the entry is `workflows/mi_issue_forge/workflow.py` (constants,
+  `SCHEDULE`, `WEBHOOKS`, `handler`). Next to it are `config.py`, `prompts.py`
+  (assembly, reply parser, comment texts), `clients.py` (Linear and Porta clients
+  over a `Transport` protocol), `logic.py` (pure decisions) and `run.py` (rounds
+  and webhook). Tests are in `workflows/tests/mi_issue_forge/`, with the fakes
+  in `_mi_issue_forge_fakes.py` and the probe payloads in `fixtures/`.
 
 Run the network-free workflow tests with:
 

@@ -18,14 +18,14 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from mi_issue_forge_config import Config
-from mi_issue_forge_http import (
+from mi_issue_forge.config import Config
+from mi_issue_forge.clients import (
     LinearClient,
     LinearInputError,
     PortaClient,
     UrllibTransport,
 )
-from mi_issue_forge_logic import (
+from mi_issue_forge.logic import (
     MISSING,
     Decision,
     IssueRef,
@@ -46,7 +46,7 @@ from mi_issue_forge_logic import (
     webhook_stale_reason,
     with_session,
 )
-from mi_issue_forge_prompts import (
+from mi_issue_forge.prompts import (
     PromptFilesError,
     Texts,
     load_texts,

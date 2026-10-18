@@ -24,8 +24,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
 
-from mi_issue_forge_config import Config
-from mi_issue_forge_prompts import ISSUE_TYPES, parse_reply, prompt_kind
+from mi_issue_forge.config import Config
+from mi_issue_forge.prompts import ISSUE_TYPES, parse_reply, prompt_kind
 
 UNFINISHED_STATUSES = frozenset({"pending", "active", "stale"})
 STOPPED_TEXT = "Stopped on request."
@@ -192,7 +192,7 @@ class Decision:
     remove: frozenset[str] = frozenset()
     set_state_id: str | None = None  # row 2 only
     post_prompt: tuple[str, str | None] | None = None  # (kind, type)
-    program_comment: str | None = None  # key of mi_issue_forge_prompts.TEXTS
+    program_comment: str | None = None  # key of mi_issue_forge.prompts.TEXTS
     comment_params: Mapping[str, str] = field(default_factory=dict)
     relation_to: str | None = None  # row 2: the original issue id
 

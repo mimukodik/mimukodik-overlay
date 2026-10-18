@@ -1,8 +1,9 @@
 """Frozen configuration for mi-issue-forge, read from the entry module's globals.
 
 ``config_from_module`` reads the values at call time, so a test changes the
-behaviour with ``monkeypatch.setattr(mi_issue_forge, "ENABLED", True)``. This
-module has no ``WORKFLOW_NAME``, so workflow discovery ignores it.
+behaviour with ``monkeypatch.setattr(workflow, "ENABLED", True)`` on
+``mi_issue_forge.workflow``. This module has no ``WORKFLOW_NAME``, so workflow
+discovery ignores it.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ TYPE_LABEL_NAMES = {
     "Improvement": "pixi-improvement",
     "Research": "pixi-research",
 }
-DATA_DIR_NAME = "mi_issue_forge_data"
+DATA_DIR = Path(__file__).resolve().parent / "data"  # prompts and templates, next to this file
 
 
 @dataclass(frozen=True)
@@ -115,5 +116,5 @@ def config_from_module(mod: Any) -> Config:
         row1_blocking_sessions=get("ROW1_BLOCKING_SESSIONS"),
         chain_after_label_only=bool(get("CHAIN_AFTER_LABEL_ONLY")),
         reply_ignore_code_fences=bool(get("REPLY_IGNORE_CODE_FENCES")),
-        data_dir=Path(get("__file__")).resolve().parent / DATA_DIR_NAME,
+        data_dir=DATA_DIR,
     )

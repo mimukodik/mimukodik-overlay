@@ -28,9 +28,9 @@ from _mi_issue_forge_fakes import (
     snap,
 )
 
-import mi_issue_forge_logic as logic
-from mi_issue_forge_http import LinearClient
-from mi_issue_forge_logic import MISSING, Decision, DupTarget
+import mi_issue_forge.logic as logic
+from mi_issue_forge.clients import LinearClient
+from mi_issue_forge.logic import MISSING, Decision, DupTarget
 
 CFG = make_cfg()
 EL, PR, NH, AW, SKIP = (

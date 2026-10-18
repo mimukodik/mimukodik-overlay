@@ -15,10 +15,11 @@ from _mi_issue_forge_fakes import (
 )
 from _support import FakeContext
 
-import mi_issue_forge
-import mi_issue_forge_http as http
-import mi_issue_forge_prompts as prompts
-import mi_issue_forge_run as run_module
+import mi_issue_forge.config as config_module
+import mi_issue_forge.workflow as entry
+import mi_issue_forge.clients as http
+import mi_issue_forge.prompts as prompts
+import mi_issue_forge.run as run_module
 
 EL, PR, NH, AW = LABELS.elaborating, LABELS.plan_review, LABELS.needs_human, LABELS.awaiting
 BUG, FEATURE = LABELS.types["Bug"], LABELS.types["Feature"]
@@ -59,7 +60,7 @@ def test_disabled_does_no_io(monkeypatch) -> None:
 
     monkeypatch.setattr(run_module, "_make_clients", forbidden)
     ctx = FakeContext()
-    assert mi_issue_forge.ENABLED is False
+    assert entry.ENABLED is False
     assert run_schedule(ctx) == {"version": 1, "skipped": "disabled"}
     assert fakes.run_webhook_body(ctx, {"type": "Issue"}) == {"version": 1, "skipped": "disabled"}
     assert ctx.steps == [] and ctx.logs == []
@@ -328,7 +329,7 @@ def test_missing_user_key_writes_nothing(monkeypatch) -> None:
 def test_prompt_files_unreadable_writes_nothing(monkeypatch, tmp_path) -> None:
     store = Store()
     store.add_issue("BER-1")
-    monkeypatch.setattr(mi_issue_forge, "__file__", str(tmp_path / "mi_issue_forge.py"))
+    monkeypatch.setattr(config_module, "DATA_DIR", tmp_path / "no-data")
     result, ctx = run(monkeypatch, store)
     assert result["error"] == "prompt_files_unreadable"
     assert store.calls == [] and store.reads == []

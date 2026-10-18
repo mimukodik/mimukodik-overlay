@@ -30,9 +30,18 @@ def _load(path: Path):
     return module
 
 
+def _host_walk() -> list[Path]:
+    """The host's walk: ``rglob("*.py")`` minus ``__init__.py`` and ``_``-prefixed files."""
+    return [
+        path
+        for path in sorted(WORKFLOWS_DIR.rglob("*.py"))
+        if path.name != "__init__.py" and not path.name.startswith("_")
+    ]
+
+
 def test_host_style_discovery_finds_the_workflows() -> None:
     discovered = {}
-    for path in sorted(WORKFLOWS_DIR.glob("*.py")):
+    for path in _host_walk():
         workflow_name = _declared_workflow_name(path)
         if workflow_name is None:
             continue
@@ -40,14 +49,14 @@ def test_host_style_discovery_finds_the_workflows() -> None:
         assert getattr(module, "WORKFLOW_NAME", None) == workflow_name
         assert callable(getattr(module, "handler", None))
         assert getattr(module, "WORKFLOW_PRINCIPAL", None) is True
-        discovered[workflow_name] = path.name
+        discovered[workflow_name] = str(path.relative_to(WORKFLOWS_DIR))
 
     assert discovered == {
         "muhely_recording_summary": "muhely_recording_summary.py",
         "muhely_recording_title": "muhely_recording_title.py",
         "muhely_thread_title": "muhely_thread_title.py",
         "muhely_transcript_cleanup": "muhely_transcript_cleanup.py",
-        "mi_issue_forge": "mi_issue_forge.py",
+        "mi_issue_forge": "mi_issue_forge/workflow.py",
     }
 
 
@@ -57,12 +66,17 @@ def test_shared_helper_is_ignored_by_discovery() -> None:
 
 
 def test_mi_issue_forge_helpers_are_ignored_by_discovery() -> None:
-    helpers = sorted(WORKFLOWS_DIR.glob("mi_issue_forge_*.py"))
+    package = WORKFLOWS_DIR / "mi_issue_forge"
+    helpers = sorted(path for path in package.glob("*.py") if path.name != "workflow.py")
     assert [path.name for path in helpers] == [
-        "mi_issue_forge_config.py",
-        "mi_issue_forge_http.py",
-        "mi_issue_forge_logic.py",
-        "mi_issue_forge_prompts.py",
-        "mi_issue_forge_run.py",
+        "__init__.py",
+        "clients.py",
+        "config.py",
+        "logic.py",
+        "prompts.py",
+        "run.py",
     ]
     assert all(_declared_workflow_name(path) is None for path in helpers)
+    walked = [path for path in _host_walk() if package in path.parents]
+    assert walked == [package / "clients.py", package / "config.py", package / "logic.py",
+                      package / "prompts.py", package / "run.py", package / "workflow.py"]
