@@ -476,6 +476,13 @@ async def _check_identity(app: Any, cfg: Config) -> None:
         raise RoundError("identity_mismatch", f"credential acts as {viewer}, not the program's app")
 
 
+def _allowed(cfg: Config, refs: list[IssueRef]) -> list[IssueRef]:
+    """The issue refs the probe allowlist lets through (all of them when it is None)."""
+    if cfg.only_issue_ids is None:
+        return refs
+    return [r for r in refs if r.id in cfg.only_issue_ids]
+
+
 async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
     started = _monotonic()
     now = _round_now()
@@ -496,6 +503,7 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         task_id=getattr(ctx, "task_id", None),
         files=dict(texts.sha256),
         dry_run=cfg.dry_run,
+        only_issues=None if cfg.only_issue_ids is None else len(cfg.only_issue_ids),
     )
 
     running = 0
@@ -508,8 +516,10 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
             rs.errors.append({"team": key, "error": "team_mismatch"})
             continue
 
-        in_progress = await app.list_in_progress(team.id, sorted(labels.flow))
-        new = [r for r in await app.list_new(team.id) if not (r.label_ids & labels.flow)]
+        # Probe allowlist: both lists the round acts on are cut before any snapshot, decision,
+        # chaining or MAX_RUNNING / MAX_COMMENTS accounting, so other issues cost nothing.
+        in_progress = _allowed(cfg, await app.list_in_progress(team.id, sorted(labels.flow)))
+        new = [r for r in _allowed(cfg, await app.list_new(team.id)) if not (r.label_ids & labels.flow)]
 
         snaps: list[IssueSnapshot] = []
         for ref in in_progress:
@@ -546,6 +556,7 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         "version": VERSION,
         "mode": "schedule",
         "dry_run": cfg.dry_run,
+        "only_issues": None if cfg.only_issue_ids is None else sorted(cfg.only_issue_ids),
         "running": running,
         "issues": rs.issues,
         "errors": rs.errors,
@@ -585,6 +596,8 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     data = body.get("data") if isinstance(body.get("data"), dict) else {}
     if data.get("teamId") not in cfg.team_ids.values():
         return _skipped("other_team")
+    if cfg.only_issue_ids is not None and data.get("id") not in cfg.only_issue_ids:
+        return _skipped("issue_not_allowed")  # probe allowlist, before any Linear read or Porta call
     if not cfg.interrupt_enabled:
         return _skipped("interrupt_disabled")
 

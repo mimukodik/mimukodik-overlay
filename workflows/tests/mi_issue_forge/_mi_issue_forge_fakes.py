@@ -83,7 +83,8 @@ def at(seconds: float) -> datetime:
 
 def make_cfg(**overrides: Any) -> Config:
     cfg = config_from_module(entry.__dict__)
-    return dataclasses.replace(cfg, enabled=True, **overrides)
+    # The shipped probe allowlist is off here, so a test keeps its meaning unless it sets one.
+    return dataclasses.replace(cfg, **{"enabled": True, "only_issue_ids": None, **overrides})
 
 
 @lru_cache(maxsize=1)
@@ -640,6 +641,7 @@ def install(
     """Switch the workflow on and route its clients to the fakes."""
     clients = make_clients(store, porta)
     monkeypatch.setattr(entry, "ENABLED", True)
+    monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", None)  # the shipped probe allowlist; a test sets its own
     for name, value in overrides.items():
         monkeypatch.setattr(entry, name, value)
     monkeypatch.setattr(run_module, "_make_clients", lambda cfg: clients)

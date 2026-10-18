@@ -99,6 +99,21 @@ def test_switches_and_names() -> None:
     assert callable(entry.handler)
 
 
+def test_probe_allowlist_is_the_test_issue_only() -> None:
+    assert entry.ONLY_ISSUE_IDS == frozenset({"b357193d-3bbf-4938-bf9d-c11f8fd6ead2"})  # BER-963
+    assert config_from_module(entry).only_issue_ids == entry.ONLY_ISSUE_IDS
+
+
+def test_allowlist_config_keeps_none_and_makes_a_frozenset(monkeypatch) -> None:
+    monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", None)
+    assert config_from_module(entry).only_issue_ids is None
+    monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", ["a", "b"])
+    assert config_from_module(entry).only_issue_ids == frozenset({"a", "b"})
+    monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", "abc")
+    with pytest.raises(TypeError):
+        config_from_module(entry)
+
+
 def test_limits_and_identities() -> None:
     assert (entry.MAX_RUNNING, entry.MAX_REVIEW_ROUNDS, entry.MAX_RUNS_PER_STEP) == (2, 5, 3)
     assert not hasattr(entry, "KEY_OWNER_USER_ID") and not hasattr(entry, "PROMPT_AUTHOR_IDS")
