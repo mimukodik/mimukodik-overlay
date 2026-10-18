@@ -22,8 +22,8 @@ issue over, and only for a fresh event that happened after the program's latest 
 The workflow shipped switched off: ``ENABLED = False`` makes the handler return
 at once, and ``SCHEDULE["enabled"] = False`` stops the platform ticking. The
 webhook registers as soon as this file syncs, so the handler must check
-``ENABLED`` itself. For the prototype probes it is on with ``DRY_RUN = True``
-and ``ONLY_ISSUE_IDS`` limited to the test issue. Prompts and templates are byte copies of the spec package
+``ENABLED`` itself. For the prototype probes it is on and writing, with
+``ONLY_ISSUE_IDS`` limited to the test issue. Prompts and templates are byte copies of the spec package
 in ``data/`` next to this file and are read at run time. Every file of the
 workflow lives in this folder; the helpers are imported as ``mi_issue_forge.<name>``.
 
@@ -36,15 +36,15 @@ from typing import Any
 
 WORKFLOW_NAME = "mi_issue_forge"
 WORKFLOW_PRINCIPAL = True  # derived principal workflow-mi-issue-forge; carries the secrets
-# Probing (user 2026-10-19): on, with DRY_RUN and ONLY_ISSUE_IDS limited to BER-963.
+# Probing (user 2026-10-19): on and writing, with ONLY_ISSUE_IDS limited to BER-964.
 ENABLED = True  # module convention only; the handler returns at once when False
-DRY_RUN = True  # DECISION Q11: True = read and decide, log intended writes, write nothing
+DRY_RUN = False  # DECISION Q11: True = read and decide, log intended writes, write nothing
 TEAMS = ["BER"]
 TEAM_IDS = {"BER": "c1e2ba2b-2dee-41a8-9229-b9f9680006a6"}  # the webhook filter needs literal ids
 # DECISION (user 2026-10-19): while probing, the program reads, writes, chains and interrupts only
-# these Linear issue ids (BER-963, the test issue). None = every issue of TEAMS; set it to None
-# for the real launch.
-ONLY_ISSUE_IDS: frozenset[str] | None = frozenset({"b357193d-3bbf-4938-bf9d-c11f8fd6ead2"})
+# these Linear issue ids (BER-964, the live-probe test issue the user asked for). None = every
+# issue of TEAMS; set it to None for the real launch.
+ONLY_ISSUE_IDS: frozenset[str] | None = frozenset({"3dd8a7e1-2588-4008-b5d5-647524d40ad1"})
 LANGUAGE = "en"
 WORKSPACE_URL_KEY = "3px"
 
