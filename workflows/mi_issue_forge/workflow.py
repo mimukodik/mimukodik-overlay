@@ -72,15 +72,15 @@ PORTA_KEY_PLACEHOLDER = "MI_ISSUE_FORGE_PORTA_KEY"  # replace mode, sent as "Bea
 # Interrupt
 INTERRUPT_ENABLED = True  # DECISION Q3: False = no stop at all
 INTERRUPT_REASON = "Stopped on request."
-INTERRUPT_FENCE = "idempotency_key"  # DECISION Q4: "idempotency_key" | "none"
+INTERRUPT_FENCE = "idempotency_key"  # DECISION Q4: DECIDED "idempotency_key" (stop only our run); alt "none"
 # Linear's webhookTimestamp is signed in the body; 600 s leaves room for the queued workflow
 # pod start, and the event-after-prompt rule covers the rest.
 WEBHOOK_MAX_AGE_SECONDS = 600
 
 # Behaviour choices
 TAKEOVER_SAME_LABEL = "repost"  # DECISION Q5: DECIDED "repost" (re-run the step); alt "needs_human"
-ROW1_BLOCKING_SESSIONS = "any"  # DECISION Q7: "any" unfinished session on the issue | "program"
-CHAIN_AFTER_LABEL_ONLY = True  # DECISION Q9: re-evaluate once in the same round after row 3
+ROW1_BLOCKING_SESSIONS = "any"  # DECISION Q7: DECIDED by spec row 1, "any" unfinished session; alt "program"
+CHAIN_AFTER_LABEL_ONLY = True  # DECISION Q9: DECIDED True, review prompt in the same round as row 3; alt False
 REPLY_IGNORE_CODE_FENCES = True  # DECISION Q10: DECIDED strict, watch the first live runs; keyword lines inside code fences are ignored
 # DECISION (audit F1): a program prompt whose comment has no agent session this long after it
 # was written is a technical error (Linearbot did not open the session). It counts in

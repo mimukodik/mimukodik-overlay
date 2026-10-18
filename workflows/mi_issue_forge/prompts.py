@@ -231,13 +231,13 @@ def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Repl
 # Top-level comments written with the app credential. They never contain the
 # mention of Pixi (a test checks every text), and the first line names the program.
 TEXTS: dict[str, dict[str, str]] = {
-    "en": {  # DECISION Q6: default texts, awaiting the user's wording
+    "en": {  # DECISION Q6: DECIDED, user-approved 2026-10-18
         "R8_ROUNDS": (
             "mi-issue-forge: the description was still not clean after {rounds} review rounds, "
             "so I stopped. A person decides next."
         ),
         "R11_THIRD_ERROR": (
-            "mi-issue-forge: Pixi's run ended with an error {runs} times in this step, "
+            "mi-issue-forge: Pixi's run failed or did not start {runs} times in this step, "
             "so I stopped. A person decides next."
         ),
         "R11_RUN_LIMIT": (
@@ -273,13 +273,13 @@ TEXTS: dict[str, dict[str, str]] = {
             "pixi-improvement, pixi-research on the issue; found {n}."
         ),
     },
-    "hu": {  # DECISION Q6: placeholder Hungarian texts, awaiting the user's wording
+    "hu": {  # DECISION Q6: placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
         "R8_ROUNDS": (
             "mi-issue-forge: {rounds} ellenőrzési kör után sem lett tiszta a leírás, "
             "ezért leálltam. Ember dönt a folytatásról."
         ),
         "R11_THIRD_ERROR": (
-            "mi-issue-forge: Pixi futása ebben a lépésben {runs}. alkalommal hibával ért véget, "
+            "mi-issue-forge: Pixi futása ebben a lépésben {runs}. alkalommal hibával ért véget vagy el sem indult, "
             "ezért leálltam. Ember dönt a folytatásról."
         ),
         "R11_RUN_LIMIT": (
