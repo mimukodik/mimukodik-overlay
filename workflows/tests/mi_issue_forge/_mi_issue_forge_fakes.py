@@ -52,11 +52,12 @@ from mi_issue_forge.prompts import load_texts, prompt_body, prompt_heads
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 PROGRAM_ID = "32f95a43-1384-48a8-979a-d3de092daa1c"
-KEY_OWNER_ID = "c04af407-c5ca-4338-9606-db67fbf0f1dc"
+FORMER_KEY_OWNER_ID = "c04af407-c5ca-4338-9606-db67fbf0f1dc"  # the old personal-key owner: a plain human now
 PIXI_ID = "f6b9b9e6-3c59-4f37-9874-f1605c06e58d"
 OTHER_HUMAN_ID = "11111111-2222-4333-8444-555555555555"
 BER_TEAM_ID = "c1e2ba2b-2dee-41a8-9229-b9f9680006a6"
 TEAM_BUG_LABEL_ID = "99999999-0000-4000-8000-000000000001"  # the team's own Bug label (synthetic)
+PORTA_BASE = "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"  # PORTA_API_BASE_URL (Q3)
 BASE_TIME = datetime(2026, 10, 18, 10, 0, 0, tzinfo=timezone.utc)
 
 RUN_LIMIT_BODY = (
@@ -167,7 +168,7 @@ def prompt_comment(
     when: float,
     sess: Session | None,
     type_: str | None = None,
-    user_id: str | None = KEY_OWNER_ID,
+    user_id: str | None = PROGRAM_ID,
     lang: str = "en",
 ) -> Comment:
     body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None)
@@ -271,13 +272,13 @@ class Store:
     def __init__(self, coalesce: bool = False) -> None:
         self.coalesce = coalesce
         self.relation_sets_state = True
-        self.user_key_present = True
-        self.user_comment_author: str | None = KEY_OWNER_ID
+        self.credential_present = True
+        self.comment_author: str | None = PROGRAM_ID  # who a new comment is attributed to
         self.auto_session_status: str | None = "active"
         self.next_session: Any = DEFAULT_SESSION
         self.issues: dict[str, IssueRec] = {}
-        self.calls: list[tuple[str, str, dict[str, Any]]] = []
-        self.reads: list[tuple[str, str]] = []
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.reads: list[str] = []
         self.hooks: dict[str, Callable[["Store", dict[str, Any]], None]] = {}
         self._clock = 0
         self._counter = 0
@@ -337,7 +338,7 @@ class Store:
         status: str | None = "active",
         terminal_kind: str | None = None,
         terminal_body: str | None = None,
-        user_id: str | None = KEY_OWNER_ID,
+        user_id: str | None = PROGRAM_ID,
         lang: str = "en",
     ) -> _CommentRec:
         body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None)
@@ -406,8 +407,8 @@ class Store:
     def pixi_change(self, issue: IssueRec, actor: str = PIXI_ID, **kwargs: Any) -> None:
         self.human_change(issue, actor=actor, **kwargs)
 
-    def mutations(self) -> list[tuple[str, str]]:
-        return [(op, cred) for op, cred, _ in self.calls]
+    def mutations(self) -> list[str]:
+        return [op for op, _ in self.calls]
 
     def _hook(self, op: str, args: dict[str, Any]) -> None:
         hook = self.hooks.get(op)
@@ -418,16 +419,15 @@ class Store:
 class FakeLinear:
     """Same method names as ``LinearClient``, over a shared ``Store``."""
 
-    def __init__(self, store: Store, cred: str) -> None:
+    def __init__(self, store: Store) -> None:
         self.store = store
-        self.cred = cred
 
     def ensure_credential(self) -> None:
-        if self.cred == "user" and not self.store.user_key_present:
-            raise CredentialMissing("MI_ISSUE_FORGE_LINEAR_USER_KEY")
+        if not self.store.credential_present:
+            raise CredentialMissing("MI_ISSUE_FORGE_LINEAR_APP_TOKEN")
 
     def _read(self, op: str, **args: Any) -> None:
-        self.store.reads.append((op, self.cred))
+        self.store.reads.append(op)
         self.store._hook(op, args)
 
     def _issue(self, issue_id: str) -> IssueRec:
@@ -513,7 +513,7 @@ class FakeLinear:
     # writes
     def _write(self, op: str, **args: Any) -> None:
         self.store._hook(op, args)
-        self.store.calls.append((op, self.cred, args))
+        self.store.calls.append((op, args))
 
     async def update_labels(self, issue_id: str, add: list[str], remove: list[str]) -> list[str]:
         issue = self._issue(issue_id)
@@ -550,18 +550,19 @@ class FakeLinear:
         if self.store.relation_sets_state:
             self._move(issue, STATE_ID_BY_TYPE["duplicate"])
 
-    async def create_comment(self, issue_id: str, body: str) -> CreatedComment:
-        op = "CreatePromptComment" if self.cred == "user" else "CreateComment"
+    async def create_comment(self, issue_id: str, body: str, prompt: bool = False) -> CreatedComment:
+        op = "CreatePromptComment" if prompt else "CreateComment"
         self.ensure_credential()
         issue = self._issue(issue_id)
         self._write(op, id=issue_id, body=body)
-        author = self.store.user_comment_author if self.cred == "user" else PROGRAM_ID
+        author = self.store.comment_author
         rec = self.store.add_comment(issue, author, body)
-        if self.cred == "user":
+        if prompt:
+            # Linearbot opens Pixi's agent session on the app's prompt comment.
             if self.store.next_session is not DEFAULT_SESSION:
                 rec.session = self.store.next_session
                 self.store.next_session = DEFAULT_SESSION
-            elif author == KEY_OWNER_ID and self.store.auto_session_status is not None:
+            elif author == PROGRAM_ID and self.store.auto_session_status is not None:
                 rec.session = Session(f"session-{rec.id}", self.store.auto_session_status)
         return CreatedComment(rec.id, rec.created_at, rec.user_id)
 
@@ -580,8 +581,7 @@ class FakePorta:
 
 def make_clients(store: Store, porta: FakePorta | None = None) -> run_module.Clients:
     return run_module.Clients(
-        app=FakeLinear(store, "app"),
-        user=FakeLinear(store, "user"),
+        app=FakeLinear(store),
         porta=porta or FakePorta(),
     )
 
@@ -626,6 +626,8 @@ def install(
     for name, value in overrides.items():
         monkeypatch.setattr(entry, name, value)
     monkeypatch.setattr(run_module, "_make_clients", lambda cfg: clients)
+    # The round's clock is the store's fake clock (BASE_TIME + seconds), read when a round starts.
+    monkeypatch.setattr(run_module, "_now", lambda: at(store._clock).timestamp())
     return clients
 
 

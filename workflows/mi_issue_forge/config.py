@@ -47,15 +47,12 @@ class Config:
     http_timeout_seconds: float
 
     program_actor_ids: frozenset[str]
-    key_owner_user_id: str
-    prompt_author_ids: frozenset[str]
     pixi_user_ids: frozenset[str]
     pixi_bot_actor_ids: frozenset[str]
 
     linear_api_url: str
     linear_app_auth: str
     linear_app_token_placeholder: str
-    linear_user_key_placeholder: str
     porta_api_base_url: str | None
     porta_key_placeholder: str
 
@@ -63,6 +60,7 @@ class Config:
     interrupt_reason: str
     interrupt_fence: str
     webhook_max_age_seconds: float
+    no_session_error_after_seconds: float
 
     takeover_same_label: str
     row1_blocking_sessions: str
@@ -98,20 +96,18 @@ def config_from_module(mod: Any) -> Config:
         round_budget_seconds=float(get("ROUND_BUDGET_SECONDS")),
         http_timeout_seconds=float(get("HTTP_TIMEOUT_SECONDS")),
         program_actor_ids=frozenset(get("PROGRAM_ACTOR_IDS")),
-        key_owner_user_id=get("KEY_OWNER_USER_ID"),
-        prompt_author_ids=frozenset(get("PROMPT_AUTHOR_IDS")),
         pixi_user_ids=frozenset(get("PIXI_USER_IDS")),
         pixi_bot_actor_ids=frozenset(get("PIXI_BOT_ACTOR_IDS")),
         linear_api_url=get("LINEAR_API_URL"),
         linear_app_auth=get("LINEAR_APP_AUTH"),
         linear_app_token_placeholder=get("LINEAR_APP_TOKEN_PLACEHOLDER"),
-        linear_user_key_placeholder=get("LINEAR_USER_KEY_PLACEHOLDER"),
         porta_api_base_url=get("PORTA_API_BASE_URL"),
         porta_key_placeholder=get("PORTA_KEY_PLACEHOLDER"),
         interrupt_enabled=bool(get("INTERRUPT_ENABLED")),
         interrupt_reason=get("INTERRUPT_REASON"),
         interrupt_fence=get("INTERRUPT_FENCE"),
         webhook_max_age_seconds=float(get("WEBHOOK_MAX_AGE_SECONDS")),
+        no_session_error_after_seconds=float(get("NO_SESSION_ERROR_AFTER_SECONDS")),
         takeover_same_label=get("TAKEOVER_SAME_LABEL"),
         row1_blocking_sessions=get("ROW1_BLOCKING_SESSIONS"),
         chain_after_label_only=bool(get("CHAIN_AFTER_LABEL_ONLY")),

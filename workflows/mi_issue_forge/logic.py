@@ -1,4 +1,4 @@
-"""Pure model and decisions for mi-issue-forge. No I/O, no clock.
+"""Pure model and decisions for mi-issue-forge. No I/O, no clock (the round passes its "now").
 
 ``decide_new`` implements transition row 1 and ``decide_in_progress`` rows
 2-14 plus the main-page case 13 of the state machine (spec 02, normative).
@@ -13,6 +13,10 @@ single entry, even minutes apart (probe 6). An entry's time is therefore its
 - a same-actor add-then-remove nets to nothing and is missed.
 The program never infers its own step times from history; it uses the
 ``createdAt`` of its own prompt comments.
+
+Session timeout (audit F1): the program's app writes the prompt comment and Linearbot opens
+Pixi's agent session on it. A prompt with no session 15 minutes after it was written
+(``NO_SESSION_ERROR_AFTER_SECONDS``) is read as an error session; a younger one waits.
 """
 
 from __future__ import annotations
@@ -108,6 +112,11 @@ class Session:
     status: str  # pending | active | stale | awaitingInput | complete | error | other
     terminal_kind: str | None = None  # response | error | elicitation
     terminal_body: str | None = None
+
+
+# The stand-in for "Linearbot never opened a session on the prompt": an error session without
+# a terminal activity, so it is never a run limit (``is_run_limit``).
+NO_SESSION_ERROR = Session("no-session", "error")
 
 
 @dataclass(frozen=True)
@@ -227,26 +236,44 @@ def classify_actor(actor_id: str | None, bot_actor_id: str | None, cfg: Config) 
 
 
 def prompts_from_comments(
-    comments: Iterable[Comment], heads: Mapping[tuple[str, str], str], cfg: Config
+    comments: Iterable[Comment],
+    heads: Mapping[tuple[str, str], str],
+    cfg: Config,
+    now: datetime | None = None,
 ) -> list[Prompt]:
-    """The program's own prompts: top level, authored by us, recognised text."""
+    """The program's own prompts: top level, authored by the program's app, recognised text.
+
+    With ``now`` (the round's clock) a prompt that still has no agent session
+    ``cfg.no_session_error_after_seconds`` after it was written gets the
+    ``NO_SESSION_ERROR`` session, so ``session_state`` reads it as an error.
+    """
     out: list[Prompt] = []
     for comment in comments:
         if comment.parent_id is not None:
             continue
-        if comment.user_id is None or comment.user_id not in cfg.prompt_author_ids:
+        if comment.user_id is None or comment.user_id not in cfg.program_actor_ids:
             continue
         kind = prompt_kind(comment.body, heads)
         if kind is not None:
+            if now is not None and comment.session is None and no_session_expired(comment, now, cfg):
+                comment = replace(comment, session=NO_SESSION_ERROR)
             out.append(Prompt(comment, kind))
     out.sort(key=lambda p: p.created_at)
     return out
 
 
+def no_session_expired(comment: Comment, now: datetime, cfg: Config) -> bool:
+    """A prompt comment without an agent session, old enough to be a technical error."""
+    return (now - comment.created_at).total_seconds() >= cfg.no_session_error_after_seconds
+
+
 def prompts_of(
-    snap: IssueSnapshot, heads: Mapping[tuple[str, str], str], cfg: Config
+    snap: IssueSnapshot,
+    heads: Mapping[tuple[str, str], str],
+    cfg: Config,
+    now: datetime | None = None,
 ) -> list[Prompt]:
-    return prompts_from_comments(snap.comments, heads, cfg)
+    return prompts_from_comments(snap.comments, heads, cfg, now)
 
 
 def session_state(s: Session | None) -> str:
@@ -586,7 +613,8 @@ def decide_in_progress(
 
     p = prompts[-1] if prompts else None
 
-    # C2: wait for the latest prompt's session, whatever the labels say. No timeout.
+    # C2: wait for the latest prompt's session, whatever the labels say. A running session has no
+    # timeout; a prompt with no session after NO_SESSION_ERROR_AFTER_SECONDS is already an error here.
     if p is not None and session_state(p.session) == "unfinished":
         return Decision(row="wait", reason="C2_UNFINISHED")
 

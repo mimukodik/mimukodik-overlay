@@ -101,8 +101,15 @@ def test_switches_and_names() -> None:
 
 def test_limits_and_identities() -> None:
     assert (entry.MAX_RUNNING, entry.MAX_REVIEW_ROUNDS, entry.MAX_RUNS_PER_STEP) == (2, 5, 3)
-    assert entry.KEY_OWNER_USER_ID in entry.PROMPT_AUTHOR_IDS
-    assert entry.PROGRAM_ACTOR_IDS <= entry.PROMPT_AUTHOR_IDS
+    assert not hasattr(entry, "KEY_OWNER_USER_ID") and not hasattr(entry, "PROMPT_AUTHOR_IDS")
+    assert not hasattr(entry, "LINEAR_USER_KEY_PLACEHOLDER")  # option C: no personal Linear key
+    assert entry.PROGRAM_ACTOR_IDS == {"32f95a43-1384-48a8-979a-d3de092daa1c"}
+    assert "c04af407-c5ca-4338-9606-db67fbf0f1dc" not in entry.PROGRAM_ACTOR_IDS | entry.PIXI_USER_IDS
+    assert entry.PIXI_USER_IDS == {"f6b9b9e6-3c59-4f37-9874-f1605c06e58d"} and entry.PIXI_BOT_ACTOR_IDS == frozenset()
+    assert entry.NO_SESSION_ERROR_AFTER_SECONDS == 900
+    assert entry.PORTA_API_BASE_URL == "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"
+    assert entry.LINEAR_APP_AUTH == "inject" and entry.INTERRUPT_ENABLED is True
+    assert entry.TAKEOVER_SAME_LABEL == "repost" and entry.REPLY_IGNORE_CODE_FENCES is True
     assert entry.PROGRAM_ACTOR_IDS.isdisjoint(entry.PIXI_USER_IDS)
     assert entry.INTERRUPT_REASON == "Stopped on request."
     assert entry.WEBHOOK_MAX_AGE_SECONDS == 600

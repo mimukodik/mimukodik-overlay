@@ -10,6 +10,7 @@ from _mi_issue_forge_fakes import (
     BER_TEAM_ID,
     LABELS,
     PIXI_ID,
+    PORTA_BASE,
     PROGRAM_ID,
     TEAM_BUG_LABEL_ID,
     FakePorta,
@@ -84,10 +85,9 @@ def test_interrupts_on_human_flow_change_with_exact_wire_shape(monkeypatch) -> N
     transport = FakeTransport()
     transport.script(
         "POST",
-        "http://api:8000/api/session/",
+        f"{PORTA_BASE}/api/session/",
         (200, {"ok": True, "interrupted": True, "execution_id": "exe_1", "thread_key": "x"}),
     )
-    monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000")
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "MI_ISSUE_FORGE_PORTA_KEY")
     porta = http.PortaClient(transport, make_cfg())
     result, _ = webhook(monkeypatch, store, body_for(issue), porta=porta)
@@ -95,7 +95,7 @@ def test_interrupts_on_human_flow_change_with_exact_wire_shape(monkeypatch) -> N
     (request,) = transport.requests
     assert request["method"] == "POST"
     assert request["url"] == (
-        f"http://api:8000/api/session/linear%3A{issue.id}%3Ac%3A{prompt.id}/interrupt"
+        f"{PORTA_BASE}/api/session/linear%3A{issue.id}%3Ac%3A{prompt.id}/interrupt"
     )
     assert request["json"] == {
         "reason": "Stopped on request.",
@@ -217,8 +217,7 @@ def test_fence_none_omits_key(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
     transport = FakeTransport()
-    transport.script("POST", "http://api:8000/", (200, {"ok": True, "interrupted": True}))
-    monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000")
+    transport.script("POST", f"{PORTA_BASE}/", (200, {"ok": True, "interrupted": True}))
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "MI_ISSUE_FORGE_PORTA_KEY")
     porta = http.PortaClient(transport, make_cfg(interrupt_fence="none"))
     webhook(monkeypatch, store, body_for(issue), porta=porta, INTERRUPT_FENCE="none")
@@ -246,7 +245,6 @@ def test_a_missing_credential_is_returned_not_raised(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
     monkeypatch.delenv("MI_ISSUE_FORGE_PORTA_KEY", raising=False)
-    monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000")
     porta = http.PortaClient(FakeTransport(), make_cfg())
     result, _ = webhook(monkeypatch, store, body_for(issue), porta=porta)
     assert result["error"] == "CredentialMissing"

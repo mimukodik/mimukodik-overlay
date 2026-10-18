@@ -7,7 +7,7 @@ import dataclasses
 
 import pytest
 from _mi_issue_forge_fakes import (
-    KEY_OWNER_ID,
+    FORMER_KEY_OWNER_ID,
     LABELS,
     OTHER_HUMAN_ID,
     PIXI_ID,
@@ -44,13 +44,13 @@ BUG, FEATURE = LABELS.types["Bug"], LABELS.types["Feature"]
 ELAB_DONE = session("complete", body="Summary: done\nType: Bug")
 
 
-def decide(s, cfg=CFG, dup=MISSING):
-    prompts = logic.prompts_of(s, heads(), cfg)
+def decide(s, cfg=CFG, dup=MISSING, now=None):
+    prompts = logic.prompts_of(s, heads(), cfg, now)
     return logic.decide_in_progress(s, LABELS, TEAM, prompts, cfg, dup)
 
 
-def decide_new(s, running=0, cfg=CFG):
-    prompts = logic.prompts_of(s, heads(), cfg)
+def decide_new(s, running=0, cfg=CFG, now=None):
+    prompts = logic.prompts_of(s, heads(), cfg, now)
     return logic.decide_new(s, LABELS, cfg, running, prompts)
 
 
@@ -307,7 +307,7 @@ def test_row05_waits_when_latest_unfinished_even_if_label_changed() -> None:
     assert decide(s) == Decision(row="wait", reason="C2_UNFINISHED")
 
 
-def test_wait_has_no_timeout_and_an_unknown_status_waits() -> None:
+def test_wait_has_no_timeout_for_a_session_and_an_unknown_status_waits() -> None:
     for sess in (session("pending"), session("stale"), None, session("somethingnew")):
         s = snap([EL], history=[program_label(EL, 0)], comments=[elab("p1", 1, sess)])
         assert decide(s).row == "wait"
@@ -456,6 +456,101 @@ def test_row10_error_streak_reset_by_other_kind_and_by_ok() -> None:
     prompts = logic.prompts_of(by_floor, heads(), CFG)
     assert [q.kind for q in prompts] == ["elaborate", "elaborate", "review", "elaborate"]
     assert logic.step_errors(prompts, prompts[-1]) == 1
+
+
+# --- no agent session: a technical error after 15 minutes (audit F1) ---------------------------------
+
+NO_SESSION_AFTER = 900  # NO_SESSION_ERROR_AFTER_SECONDS
+
+
+def lonely(cid: str, when: float, kind: str = "elaborate"):
+    """A prompt comment on which Linearbot never opened a session."""
+    return elab(cid, when, None) if kind == "elaborate" else review(cid, when, None)
+
+
+def test_no_session_constant_is_fifteen_minutes() -> None:
+    assert CFG.no_session_error_after_seconds == NO_SESSION_AFTER
+
+
+def test_no_session_at_14_minutes_still_waits() -> None:
+    s = snap([EL], history=[program_label(EL, 0)], comments=[lonely("p1", 1)])
+    now = at(1 + NO_SESSION_AFTER - 60)
+    assert decide(s, now=now) == Decision(row="wait", reason="C2_UNFINISHED")
+    assert logic.session_state(logic.prompts_of(s, heads(), CFG, now)[0].session) == "unfinished"
+
+
+def test_no_session_at_15_minutes_reposts_row10() -> None:
+    s = snap([EL], history=[program_label(EL, 0)], comments=[lonely("p1", 1)])
+    d = decide(s, now=at(1 + NO_SESSION_AFTER))  # exactly 900 s counts
+    assert (d.row, d.reason, d.post_prompt) == ("10", "R10_RETRY", ("elaborate", None))
+    assert d.add == d.remove == frozenset() and d.program_comment is None
+    review_s = snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), program_label(PR, 5)],
+        comments=[elab("p1", 1, replied("Type: Bug")), lonely("p2", 6, "review")],
+    )
+    d = decide(review_s, now=at(6 + NO_SESSION_AFTER + 1))
+    assert (d.row, d.reason, d.post_prompt) == ("10", "R10_RETRY", ("review", "Bug"))
+
+
+def test_no_session_error_counts_in_step_errors() -> None:
+    s = snap([EL], history=[program_label(EL, 0)], comments=[errored("p1", 1), lonely("p2", 2)])
+    prompts = logic.prompts_of(s, heads(), CFG, at(2 + NO_SESSION_AFTER))
+    assert logic.session_state(prompts[-1].session) == "error"
+    assert logic.step_errors(prompts, prompts[-1]) == 2
+    young = logic.prompts_of(s, heads(), CFG, at(2 + NO_SESSION_AFTER - 1))
+    assert logic.session_state(young[-1].session) == "unfinished"  # a younger one is not an error yet
+
+
+def test_third_no_session_error_goes_to_row11() -> None:
+    now = at(3 + NO_SESSION_AFTER)
+    all_lonely = snap(
+        [EL], history=[program_label(EL, 0)], comments=[lonely("p1", 1), lonely("p2", 2), lonely("p3", 3)]
+    )
+    assert decide(all_lonely, now=now) == row11("R11_THIRD_ERROR", runs="3")
+    mixed = snap(
+        [EL], history=[program_label(EL, 0)], comments=[errored("p1", 1), errored("p2", 2), lonely("p3", 3)]
+    )
+    assert decide(mixed, now=now) == row11("R11_THIRD_ERROR", runs="3")
+    second = snap([EL], history=[program_label(EL, 0)], comments=[errored("p1", 1), lonely("p2", 2)])
+    assert decide(second, now=at(2 + NO_SESSION_AFTER)).reason == "R10_RETRY"
+
+
+def test_a_session_that_appears_later_behaves_as_before() -> None:
+    late = at(1 + 10 * NO_SESSION_AFTER)  # far past the limit, but the session exists
+    for status, expected in (("active", "wait"), ("pending", "wait"), ("stale", "wait")):
+        s = snap([EL], history=[program_label(EL, 0)], comments=[elab("p1", 1, session(status))])
+        assert decide(s, now=late).row == expected
+    assert decide(elaborated([EL], "Type: Bug"), now=late) == decide(elaborated([EL], "Type: Bug"))
+    erroring = snap([EL], history=[program_label(EL, 0)], comments=[errored("p1", 1)])
+    assert decide(erroring, now=late) == decide(erroring)
+
+
+def test_no_session_error_is_not_a_run_limit() -> None:
+    assert not logic.is_run_limit(logic.NO_SESSION_ERROR)
+    s = snap([EL], history=[program_label(EL, 0)], comments=[errored("p1", 1, body=RUN_LIMIT_BODY)])
+    assert decide(s, now=at(1 + 100 * NO_SESSION_AFTER)) == row11("R11_RUN_LIMIT")
+    # A real run-limit error is detected through the terminal activity, unaffected by an older gap.
+    lim = snap(
+        [EL],
+        history=[program_label(EL, 0)],
+        comments=[lonely("p1", 1), errored("p2", 2, body=RUN_LIMIT_BODY)],
+    )
+    assert decide(lim, now=at(2 + NO_SESSION_AFTER)) == row11("R11_RUN_LIMIT")
+
+
+def test_row01_unlabelled_prompt_without_session_blocks_only_while_young() -> None:
+    s = snap(comments=[lonely("p1", 1)])
+    assert decide_new(s, now=at(1 + NO_SESSION_AFTER - 1)).reason == "R1_UNFINISHED_PROMPT"
+    assert decide_new(s, now=at(1 + NO_SESSION_AFTER)).row == "1"
+
+
+def test_running_count_does_not_count_an_expired_prompt() -> None:
+    s = snap([], comments=[lonely("p1", 1)])
+    young = [(s, logic.prompts_of(s, heads(), CFG, at(60)))]
+    old = [(s, logic.prompts_of(s, heads(), CFG, at(1 + NO_SESSION_AFTER)))]
+    assert logic.running_count(young, LABELS) == 1
+    assert logic.running_count(old, LABELS) == 0
 
 
 # --- row 11 -----------------------------------------------------------------------------
@@ -630,12 +725,12 @@ def test_row13_a_human_removing_and_readding_the_label_after_the_prompt_is_row_5
     assert decide(s).row == "5"
 
 
-def test_row13_key_owner_change_is_human_on_path2() -> None:
-    # Q1: on path 2 Pixi's own writes carry the key owner's id, so they look like a person's.
-    assert logic.classify_actor(KEY_OWNER_ID, None, CFG) == "human"
-    description_side_effects = elaborated([EL, BUG], "Type: Bug", extra_history=[hist(5, KEY_OWNER_ID, add=[BUG])])
+def test_row13_former_key_owner_change_is_a_plain_human_change() -> None:
+    # Option C: the personal key is gone, so c04af407-... is an ordinary person.
+    assert logic.classify_actor(FORMER_KEY_OWNER_ID, None, CFG) == "human"
+    description_side_effects = elaborated([EL, BUG], "Type: Bug", extra_history=[hist(5, FORMER_KEY_OWNER_ID, add=[BUG])])
     assert decide(description_side_effects).row == "3"  # a type label is not a watched label
-    moved = elaborated([EL], "Type: Bug", extra_history=[hist(5, KEY_OWNER_ID, to_state="started")])
+    moved = elaborated([EL], "Type: Bug", extra_history=[hist(5, FORMER_KEY_OWNER_ID, to_state="started")])
     assert decide(moved).row == "5r"  # a status change is a takeover
 
 
@@ -696,7 +791,7 @@ def test_history_uses_updated_at_for_coalesced_entries() -> None:
     fixture = load_fixture("p6_coalesced_history.json")["history"]
     transport = FakeTransport()
     transport.script("POST", CFG.linear_api_url, (200, fixture))
-    client = LinearClient(transport, CFG, "app")
+    client = LinearClient(transport, CFG)
     entries, truncated = asyncio.run(client.issue_history("issue-1"))
     assert truncated is False
     by_id = {e.id[:8]: e for e in entries}
@@ -750,7 +845,7 @@ def terminal_of(fixture_name: str, reverse: bool = False):
         fixture["data"]["agentSession"]["activities"]["nodes"] = list(reversed(nodes))
     transport = FakeTransport()
     transport.script("POST", CFG.linear_api_url, (200, fixture))
-    return asyncio.run(LinearClient(transport, CFG, "app").session_terminal("s1"))
+    return asyncio.run(LinearClient(transport, CFG).session_terminal("s1"))
 
 
 def test_terminal_activity_sorted_by_created_at() -> None:
@@ -788,9 +883,12 @@ def test_prompts_of_requires_author_top_level_and_text() -> None:
     app_authored = prompt_comment("p2", "elaborate", 2, None, user_id=PROGRAM_ID)
     stranger = prompt_comment("p3", "elaborate", 3, None, user_id=OTHER_HUMAN_ID)
     reply = dataclasses.replace(elab("p4", 4, None), parent_id="p1")
-    plain = comment("c5", at(5), KEY_OWNER_ID, "@pixi -rsn=low\n\nOK 4")
-    s = snap([EL], comments=[mine, app_authored, stranger, reply, plain])
+    plain = comment("c5", at(5), FORMER_KEY_OWNER_ID, "@pixi -rsn=low\n\nOK 4")
+    # A person's own "@pixi ..." comment, even with the exact prompt text, is not a program prompt.
+    own_mention = prompt_comment("p6", "elaborate", 6, None, user_id=FORMER_KEY_OWNER_ID)
+    s = snap([EL], comments=[mine, app_authored, stranger, reply, plain, own_mention])
     assert [p.comment.id for p in logic.prompts_of(s, heads(), CFG)] == ["p1", "p2"]
+    assert logic.prompts_of(s, heads(), CFG) == logic.prompts_of(s, heads(), CFG, at(6))  # sessions exist or are young
 
 
 def test_state_ids_in_the_fixture_match_the_triage_and_duplicate_types() -> None:

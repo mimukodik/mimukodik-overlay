@@ -16,6 +16,7 @@ from __future__ import annotations
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
 from typing import Any
 
 from mi_issue_forge.config import Config
@@ -66,14 +67,18 @@ def _monotonic() -> float:
 
 
 def _now() -> float:
-    """Epoch seconds. A seam for tests: the webhook freshness check compares it to the signed timestamp."""
+    """Epoch seconds. A seam for tests: the webhook freshness check compares it to the signed
+    timestamp, and a schedule round takes its "now" from it once, at the start."""
     return time.time()
+
+
+def _round_now() -> datetime:
+    return datetime.fromtimestamp(_now(), timezone.utc)
 
 
 @dataclass
 class Clients:
-    app: Any  # LinearClient with the OAuth app credential
-    user: Any  # LinearClient with the personal key (prompts only)
+    app: Any  # LinearClient: the program's own Linear app writes everything, prompts included
     porta: Any
 
 
@@ -81,8 +86,7 @@ def _make_clients(cfg: Config) -> Clients:
     """Module-level factory so tests can replace it with fakes."""
     transport = UrllibTransport()
     return Clients(
-        app=LinearClient(transport, cfg, "app"),
-        user=LinearClient(transport, cfg, "user"),
+        app=LinearClient(transport, cfg),
         porta=PortaClient(transport, cfg),
     )
 
@@ -108,6 +112,7 @@ class _Round:
     texts: Texts
     heads: Mapping[tuple[str, str], str]
     labels: Labels
+    now: datetime = field(default_factory=_round_now)  # the round's clock, fixed at its start
     comments_written: int = 0
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
@@ -237,8 +242,8 @@ def _comment_count(d: Decision) -> int:
     return int(d.post_prompt is not None) + int(d.program_comment is not None)
 
 
-async def _create_comment_json(client: Any, issue_id: str, body: str) -> dict[str, Any]:
-    created = await client.create_comment(issue_id, body)
+async def _create_comment_json(client: Any, issue_id: str, body: str, prompt: bool = False) -> dict[str, Any]:
+    created = await client.create_comment(issue_id, body, prompt)
     return {"id": created.id, "created_at": created.created_at.isoformat(), "user_id": created.user_id}
 
 
@@ -280,7 +285,7 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
             rs.errors.append({"issue": snap.identifier, "error": "prompt_assembly", "detail": str(exc)[:200]})
             _log_issue(rs, snap, d, False, "prompt_assembly")
             return False
-        clients.user.ensure_credential()  # a missing key must not leave a label without its prompt
+        app.ensure_credential()  # a missing credential must not leave a label without its prompt
     comment_text: str | None = None
     if d.program_comment is not None:
         comment_text = program_text(d.program_comment, cfg.language, **dict(d.comment_params))
@@ -337,7 +342,7 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
             ctx.log("mi_issue_forge_duplicate_input_error", issue=snap.identifier, detail=exc.message[:200])
             rs.errors.append({"issue": snap.identifier, "error": "duplicate_input_error"})
 
-    # 5. Prompt, with the user credential, under the guard against an overlapping round.
+    # 5. Prompt, as the app, under the guard against an overlapping round.
     if d.post_prompt is not None and body is not None:
         fresh_comments, cut = await app.issue_comments(snap.id)
         if cut:
@@ -350,12 +355,12 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
         kind, type_ = d.post_prompt
         created = await ctx.step(
             f"prompt:{snap.identifier}:{kind}:{type_}:{len(prompts)}",
-            lambda: _create_comment_json(clients.user, snap.id, body),
+            lambda: _create_comment_json(app, snap.id, body, True),
         )
         rs.comments_written += 1
-        if created.get("user_id") != cfg.key_owner_user_id:
-            # Kept: it still counts as a prompt (PROMPT_AUTHOR_IDS) and waits as unfinished,
-            # so there is no repost loop. It opens no session, so a person must look.
+        if created.get("user_id") not in cfg.program_actor_ids:
+            # Written by someone other than the program's app (a wrong credential): the next round
+            # does not see it as a prompt (PROGRAM_ACTOR_IDS), so a person must look.
             ctx.log("mi_issue_forge_error", error="prompt_author_mismatch", issue=snap.identifier)
             rs.errors.append({"issue": snap.identifier, "error": "prompt_author_mismatch"})
 
@@ -398,7 +403,7 @@ async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -
     """Decide and apply, chaining once after row 3. Returns the change in running issues."""
     delta = 0
     for attempt in range(2):
-        prompts = prompts_of(snap, rs.heads, rs.cfg)
+        prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
         d = await _decide_in_progress(rs, snap, team, prompts)
         applied = await apply_decision(rs, snap, prompts, d)
         if applied:
@@ -414,7 +419,7 @@ async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -
 async def _handle_new(rs: _Round, ref: IssueRef, running: int) -> int:
     """Decide row 1 for one Triage issue. Returns the new number of running issues."""
     snap = await _snapshot(rs, ref.id)
-    prompts = prompts_of(snap, rs.heads, rs.cfg)
+    prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
     d = decide_new(snap, rs.labels, rs.cfg, running, prompts)
     applied = await apply_decision(rs, snap, prompts, d)
     # An unlabelled issue with an unfinished prompt occupies a slot as well.
@@ -461,7 +466,7 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
             if snap is not None:
                 snaps.append(snap)
         running += running_count(
-            ((s, prompts_of(s, rs.heads, cfg)) for s in snaps), labels
+            ((s, prompts_of(s, rs.heads, cfg, rs.now)) for s in snaps), labels
         )
 
         for snap in snaps:

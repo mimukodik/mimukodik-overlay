@@ -9,7 +9,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from _mi_issue_forge_fakes import FakeTransport, load_fixture, make_cfg
+from _mi_issue_forge_fakes import PORTA_BASE, FakeTransport, load_fixture, make_cfg
 
 import mi_issue_forge.clients as http
 
@@ -24,9 +24,9 @@ def ok(data):
     return 200, {"data": data}
 
 
-def linear(cred="app", cfg=CFG, transport=None):
+def linear(cfg=CFG, transport=None):
     transport = transport or FakeTransport()
-    return LinearHolder(transport, http.LinearClient(transport, cfg, cred))
+    return LinearHolder(transport, http.LinearClient(transport, cfg))
 
 
 class LinearHolder:
@@ -39,7 +39,7 @@ class LinearHolder:
 
 
 def test_app_inject_sends_no_authorization_header() -> None:
-    h = linear("app")
+    h = linear()
     h.transport.script("POST", CFG.linear_api_url, ok({"teams": {"nodes": []}}))
     call(h.client.teams(["BER"]))
     headers = h.transport.requests[0]["headers"]
@@ -49,36 +49,62 @@ def test_app_inject_sends_no_authorization_header() -> None:
 def test_app_bearer_placeholder_sends_bearer_name(monkeypatch) -> None:
     cfg = make_cfg(linear_app_auth="bearer_placeholder")
     monkeypatch.setenv(cfg.linear_app_token_placeholder, cfg.linear_app_token_placeholder)
-    h = linear("app", cfg)
+    h = linear(cfg)
     h.transport.script("POST", CFG.linear_api_url, ok({"teams": {"nodes": []}}))
     call(h.client.teams(["BER"]))
     assert h.transport.requests[0]["headers"]["Authorization"] == "Bearer MI_ISSUE_FORGE_LINEAR_APP_TOKEN"
 
 
-def test_user_key_is_sent_bare(monkeypatch) -> None:
-    monkeypatch.setenv("MI_ISSUE_FORGE_LINEAR_USER_KEY", "MI_ISSUE_FORGE_LINEAR_USER_KEY")
-    h = linear("user")
+def test_prompt_comment_is_written_as_the_app_without_a_personal_key(monkeypatch) -> None:
+    monkeypatch.delenv("MI_ISSUE_FORGE_LINEAR_USER_KEY", raising=False)
+    h = linear()
     h.transport.script(
         "POST",
         CFG.linear_api_url,
         ok({"commentCreate": {"success": True, "comment": {"id": "c1", "createdAt": "2026-10-18T16:18:35.139Z", "user": {"id": "u1"}}}}),
     )
-    created = call(h.client.create_comment("issue-1", "@pixi hi\n"))
+    created = call(h.client.create_comment("issue-1", "@pixi hi\n", prompt=True))
     sent = h.transport.requests[0]
-    assert sent["headers"]["Authorization"] == "MI_ISSUE_FORGE_LINEAR_USER_KEY"
+    assert "Authorization" not in sent["headers"]  # the Console injects the app credential
     assert sent["json"]["operationName"] == "CreatePromptComment"
     assert sent["json"]["variables"] == {"issueId": "issue-1", "body": "@pixi hi\n"}
     assert (created.id, created.user_id) == ("c1", "u1")
 
 
+def test_program_comment_uses_the_plain_operation() -> None:
+    h = linear()
+    h.transport.script(
+        "POST",
+        CFG.linear_api_url,
+        ok({"commentCreate": {"success": True, "comment": {"id": "c2", "createdAt": "2026-10-18T16:18:35.139Z", "user": {"id": "u1"}}}}),
+    )
+    call(h.client.create_comment("issue-1", "text"))
+    assert h.transport.requests[0]["json"]["operationName"] == "CreateComment"
+
+
 def test_porta_sends_bearer_name(monkeypatch) -> None:
-    monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000/")
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "MI_ISSUE_FORGE_PORTA_KEY")
     transport = FakeTransport()
-    transport.script("POST", "http://api:8000/api/session/", (200, {"ok": True, "interrupted": False}))
+    transport.script("POST", f"{PORTA_BASE}/api/session/", (200, {"ok": True, "interrupted": False}))
     result = call(http.PortaClient(transport, CFG).interrupt("linear:i:c:c", "s1"))
+    assert transport.requests[0]["url"] == f"{PORTA_BASE}/api/session/linear%3Ai%3Ac%3Ac/interrupt"
     assert transport.requests[0]["headers"]["Authorization"] == "Bearer MI_ISSUE_FORGE_PORTA_KEY"
     assert result == http.InterruptResult(200, False, None)
+
+
+def test_porta_base_url_is_the_full_dns_name() -> None:
+    # The principal-JWT inject rule matches only the host berek-centaur-api-rs, and iron-proxy
+    # matches hosts exactly, so the full name keeps the replace-mode key (Q3).
+    assert CFG.porta_api_base_url == "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"
+
+
+def test_porta_base_url_falls_back_to_the_environment_when_unset(monkeypatch) -> None:
+    monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000/")
+    monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
+    transport = FakeTransport()
+    transport.script("POST", "http://api:8000/api/session/", (200, {"ok": True, "interrupted": False}))
+    call(http.PortaClient(transport, make_cfg(porta_api_base_url=None)).interrupt("linear:i:c:c", "s1"))
+    assert transport.requests[0]["url"] == "http://api:8000/api/session/linear%3Ai%3Ac%3Ac/interrupt"
 
 
 def test_porta_base_url_constant_wins_over_the_environment(monkeypatch) -> None:
@@ -91,24 +117,19 @@ def test_porta_base_url_constant_wins_over_the_environment(monkeypatch) -> None:
 
 
 def test_credential_missing_is_raised_before_sending(monkeypatch) -> None:
-    monkeypatch.delenv("MI_ISSUE_FORGE_LINEAR_USER_KEY", raising=False)
     monkeypatch.delenv("MI_ISSUE_FORGE_PORTA_KEY", raising=False)
     monkeypatch.delenv("MI_ISSUE_FORGE_LINEAR_APP_TOKEN", raising=False)
     monkeypatch.delenv("CENTAUR_API_URL", raising=False)
-    user = linear("user")
-    with pytest.raises(http.CredentialMissing, match="MI_ISSUE_FORGE_LINEAR_USER_KEY"):
-        user.client.ensure_credential()
-    with pytest.raises(http.CredentialMissing):
-        call(user.client.create_comment("i", "b"))
-    assert user.transport.requests == []
-    bearer = linear("app", make_cfg(linear_app_auth="bearer_placeholder"))
+    bearer = linear(make_cfg(linear_app_auth="bearer_placeholder"))
     with pytest.raises(http.CredentialMissing, match="MI_ISSUE_FORGE_LINEAR_APP_TOKEN"):
-        call(bearer.client.teams(["BER"]))
-    app = linear("app")
+        bearer.client.ensure_credential()
+    with pytest.raises(http.CredentialMissing, match="MI_ISSUE_FORGE_LINEAR_APP_TOKEN"):
+        call(bearer.client.create_comment("i", "b", prompt=True))
+    assert bearer.transport.requests == []
+    app = linear()
     app.client.ensure_credential()  # inject mode needs no environment variable
     with pytest.raises(http.CredentialMissing, match="CENTAUR_API_URL"):
-        call(http.PortaClient(FakeTransport(), CFG).interrupt("linear:i:c:c", "s"))
-    monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000")
+        call(http.PortaClient(FakeTransport(), make_cfg(porta_api_base_url=None)).interrupt("linear:i:c:c", "s"))
     with pytest.raises(http.CredentialMissing, match="MI_ISSUE_FORGE_PORTA_KEY"):
         call(http.PortaClient(FakeTransport(), CFG).interrupt("linear:i:c:c", "s"))
 
@@ -225,20 +246,18 @@ def test_comments_parse_the_probe_shape_and_keep_only_top_level() -> None:
 
 
 def test_thread_key_is_url_encoded_with_empty_safe_set(monkeypatch) -> None:
-    monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000")
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
     transport = FakeTransport()
-    transport.script("POST", "http://api:8000/", (200, {"ok": True, "interrupted": True, "execution_id": "e"}))
+    transport.script("POST", f"{PORTA_BASE}/", (200, {"ok": True, "interrupted": True, "execution_id": "e"}))
     call(http.PortaClient(transport, CFG).interrupt("linear:abc/def:c:ghi", "s1"))
-    assert transport.requests[0]["url"] == "http://api:8000/api/session/linear%3Aabc%2Fdef%3Ac%3Aghi/interrupt"
+    assert transport.requests[0]["url"] == f"{PORTA_BASE}/api/session/linear%3Aabc%2Fdef%3Ac%3Aghi/interrupt"
 
 
 @pytest.mark.parametrize("status", [403, 404, 500])
 def test_porta_errors_do_not_raise(monkeypatch, status) -> None:
-    monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000")
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
     transport = FakeTransport()
-    transport.script("POST", "http://api:8000/", (status, {"error": "caller is not authorized for this route"}))
+    transport.script("POST", f"{PORTA_BASE}/", (status, {"error": "caller is not authorized for this route"}))
     result = call(http.PortaClient(transport, CFG).interrupt("linear:i:c:c", "s"))
     assert result == http.InterruptResult(status, False, None)
 

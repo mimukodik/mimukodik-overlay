@@ -4,7 +4,16 @@ A schedule round (every 10 minutes) reads the BER team's issues and moves each
 one along the state machine in the spec package (docs/02-allapotgep.md,
 transitions 1-14 and main-page case 13): it sets the single ``pixi-flow``
 label, posts Pixi's prompts and reads Pixi's replies from the Linear agent
-sessions. Only the schedule round writes. A Linear webhook run only stops a
+sessions. Only the schedule round writes.
+
+One identity writes everything: the program's own Linear app (app user
+``PROGRAM_ACTOR_IDS``; its credential is the Console oauth_token inject on
+api.linear.app). Labels, prompts and program comments all go out as the app; the
+user's personal Linear key is not used anywhere. Linearbot opens Pixi's agent session
+on the app's prompt comment by itself. A prompt whose comment still has no agent session
+after ``NO_SESSION_ERROR_AFTER_SECONDS`` (15 minutes) counts as a technical error: the
+program reposts it, and after ``MAX_RUNS_PER_STEP`` errors it hands the step to a person
+(row 11). A younger prompt without a session waits; a running session has no timeout. A Linear webhook run only stops a
 running Pixi session (Porta interrupt) when a person takes the issue over, and
 only for a fresh event that happened after the program's latest prompt.
 
@@ -39,19 +48,23 @@ ROUND_BUDGET_SECONDS = 300  # stop starting new issues after this (overlap guard
 HTTP_TIMEOUT_SECONDS = 30
 
 # Identities (Linear user ids)
+# DECISION (option C): the program writes as its own Linear app and nothing else. The app user
+# is the only author of program prompts, so a person's own "@pixi ..." comment is never taken
+# for one. The former personal-key owner (c04af407-...) is now an ordinary human.
 PROGRAM_ACTOR_IDS = frozenset({"32f95a43-1384-48a8-979a-d3de092daa1c"})  # the app user (probes 1, 3, 6)
-KEY_OWNER_USER_ID = "c04af407-c5ca-4338-9606-db67fbf0f1dc"  # personal key owner (probe 4)
-# App-authored prompts still count as prompts, so a misconfigured credential cannot cause a repost loop.
-PROMPT_AUTHOR_IDS = frozenset({KEY_OWNER_USER_ID, *PROGRAM_ACTOR_IDS})
+# Under C Pixi saves with its own team token, so its edits carry Pixi's user id. Probe 3 is
+# re-run after the team-token fix (U6); until then botActor stays unused.
 PIXI_USER_IDS = frozenset({"f6b9b9e6-3c59-4f37-9874-f1605c06e58d"})  # DECISION Q1: Pixi user only
 PIXI_BOT_ACTOR_IDS: frozenset[str] = frozenset()  # DECISION Q1: probe 3 shows botActor null
 
 # Credentials
 LINEAR_API_URL = "https://api.linear.app/graphql"
-LINEAR_APP_AUTH = "inject"  # DECISION Q2: "inject" | "bearer_placeholder"
+LINEAR_APP_AUTH = "inject"  # DECISION Q2: DECIDED "inject" (one credential on api.linear.app); alt "bearer_placeholder"
 LINEAR_APP_TOKEN_PLACEHOLDER = "MI_ISSUE_FORGE_LINEAR_APP_TOKEN"  # only for "bearer_placeholder"
-LINEAR_USER_KEY_PLACEHOLDER = "MI_ISSUE_FORGE_LINEAR_USER_KEY"  # replace mode, sent bare
-PORTA_API_BASE_URL = None  # DECISION Q3: None -> CENTAUR_API_URL at call time; an alias host goes here
+# The Porta API by its full DNS name. The Console's principal-JWT inject rule
+# matches only the host ``berek-centaur-api-rs`` and iron-proxy matches hosts exactly, so on
+# the full name the replace-mode ingress key (PORTA_KEY_PLACEHOLDER) survives.
+PORTA_API_BASE_URL = "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"  # DECISION Q3: DECIDED full DNS name; alt None -> CENTAUR_API_URL
 PORTA_KEY_PLACEHOLDER = "MI_ISSUE_FORGE_PORTA_KEY"  # replace mode, sent as "Bearer <placeholder>"
 
 # Interrupt
@@ -63,10 +76,15 @@ INTERRUPT_FENCE = "idempotency_key"  # DECISION Q4: "idempotency_key" | "none"
 WEBHOOK_MAX_AGE_SECONDS = 600
 
 # Behaviour choices
-TAKEOVER_SAME_LABEL = "repost"  # DECISION Q5: "repost" | "needs_human"
+TAKEOVER_SAME_LABEL = "repost"  # DECISION Q5: DECIDED "repost" (re-run the step); alt "needs_human"
 ROW1_BLOCKING_SESSIONS = "any"  # DECISION Q7: "any" unfinished session on the issue | "program"
 CHAIN_AFTER_LABEL_ONLY = True  # DECISION Q9: re-evaluate once in the same round after row 3
-REPLY_IGNORE_CODE_FENCES = True  # DECISION Q10: keyword lines inside code fences are ignored
+REPLY_IGNORE_CODE_FENCES = True  # DECISION Q10: DECIDED strict, watch the first live runs; keyword lines inside code fences are ignored
+# DECISION (audit F1): a program prompt whose comment has no agent session this long after it
+# was written is a technical error (Linearbot did not open the session). It counts in
+# step_errors: row 10 reposts, MAX_RUNS_PER_STEP errors lead to row 11. Younger prompts wait.
+# A running session has no timeout.
+NO_SESSION_ERROR_AFTER_SECONDS = 900
 # Row 2 always creates the duplicate relation, then sets the Duplicate state if Linear did not
 # (probe 12: the relation alone moves the issue; the state alone is rejected).
 

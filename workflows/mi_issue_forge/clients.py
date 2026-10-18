@@ -190,23 +190,17 @@ def _node_ids(container: Any) -> frozenset[str]:
 
 
 class LinearClient:
-    """Typed Linear calls. ``cred`` is "app" (OAuth app) or "user" (personal key)."""
+    """Typed Linear calls, all made as the program's own Linear app."""
 
-    def __init__(self, transport: Transport, cfg: Config, cred: str) -> None:
-        if cred not in ("app", "user"):
-            raise ValueError(f"unknown credential {cred!r}")
+    def __init__(self, transport: Transport, cfg: Config) -> None:
         self.transport = transport
         self.cfg = cfg
-        self.cred = cred
 
     def headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
-        if self.cred == "user":
-            # The personal key goes bare, without "Bearer" (spec 04, section 5.4).
-            headers["Authorization"] = env(self.cfg.linear_user_key_placeholder)
-        elif self.cfg.linear_app_auth == "bearer_placeholder":
+        if self.cfg.linear_app_auth == "bearer_placeholder":
             headers["Authorization"] = "Bearer " + env(self.cfg.linear_app_token_placeholder)
-        return headers
+        return headers  # "inject": the proxy adds the credential, no header needed
 
     def ensure_credential(self) -> None:
         """Raise ``CredentialMissing`` before any write if the credential is not granted."""
@@ -415,10 +409,12 @@ class LinearClient:
         if not data["issueRelationCreate"].get("success"):
             raise LinearError(200, "relation was not created")
 
-    async def create_comment(self, issue_id: str, body: str) -> CreatedComment:
+    async def create_comment(self, issue_id: str, body: str, prompt: bool = False) -> CreatedComment:
+        """Write a comment as the app. ``prompt`` only changes the GraphQL operation name,
+        so a prompt can be told apart from a program comment in logs and tests."""
         name, query = (
             ("CreatePromptComment", CREATE_PROMPT_COMMENT)
-            if self.cred == "user"
+            if prompt
             else ("CreateComment", CREATE_COMMENT)
         )
         data = await self.gql(name, query, {"issueId": issue_id, "body": body})

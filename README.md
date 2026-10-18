@@ -405,11 +405,18 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   `workflows/mi_issue_forge/data/` (no `.py` file in it). They are read at run
   time, and the round logs a sha256 per file. `data/.gitattributes` keeps them
   byte-exact.
-- Credentials are never in code. The program writes labels and its own comments
-  with the Linear OAuth app, and posts the prompts with a personal key
-  (`MI_ISSUE_FORGE_LINEAR_USER_KEY`, a replace-mode placeholder sent bare).
-  Porta's interrupt route takes `MI_ISSUE_FORGE_PORTA_KEY` as a bearer
-  placeholder.
+- Credentials are never in code. The program writes everything as its own Linear
+  app (labels, prompts and its own comments), with the Console's oauth_token
+  inject on `api.linear.app`; Linearbot then opens Pixi's agent session on the
+  app's prompt comment. No personal Linear key is used. The app user
+  (`PROGRAM_ACTOR_IDS`) is the only author of program prompts. Porta's interrupt
+  route is called by its full DNS name (`PORTA_API_BASE_URL`) and takes
+  `MI_ISSUE_FORGE_PORTA_KEY` as a bearer placeholder.
+- A prompt whose comment still has no agent session 15 minutes after it was
+  written (`NO_SESSION_ERROR_AFTER_SECONDS = 900`) is a technical error: the
+  program reposts it, and after `MAX_RUNS_PER_STEP` errors it hands the step to
+  a person. A younger prompt without a session waits; a running session has no
+  timeout.
 - The module never raises: an error comes back as `{"error": ...}` so the
   platform does not retry the run five times at once. The next round is the retry.
 - Layout: the entry is `workflows/mi_issue_forge/workflow.py` (constants,

@@ -6,9 +6,10 @@ import pytest
 import _mi_issue_forge_fakes as fakes
 from _mi_issue_forge_fakes import (
     FIXTURES,
-    KEY_OWNER_ID,
+    OTHER_HUMAN_ID,
     LABELS,
     PROGRAM_ID,
+    RUN_LIMIT_BODY,
     Store,
     install,
     run_schedule,
@@ -48,7 +49,7 @@ def run(monkeypatch, store, ctx=None, porta=None, **overrides):
 
 
 def ops(store: Store) -> list[str]:
-    return [op for op, _cred, _args in store.calls]
+    return [op for op, _args in store.calls]
 
 
 # --- the switch and the credentials -------------------------------------------------------
@@ -70,24 +71,25 @@ def test_label_before_comment_order(monkeypatch) -> None:
     store = Store()
     store.add_issue("BER-1")
     run(monkeypatch, store)
-    assert store.mutations() == [("UpdateLabels", "app"), ("CreatePromptComment", "user")]
+    assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
     # A row 11: the label first, then the program comment with the app credential.
     store = Store()
     start(store, "BER-2", "no keyword at all")
     run(monkeypatch, store)
-    assert store.mutations() == [("UpdateLabels", "app"), ("CreateComment", "app")]
+    assert store.mutations() == ["UpdateLabels", "CreateComment"]
 
 
-def test_only_prompt_uses_user_credential(monkeypatch) -> None:
+def test_everything_is_written_as_the_app(monkeypatch) -> None:
     store = Store(coalesce=True)
     start(store, "BER-1", "Type: Bug")
     start(store, "BER-2", "no keyword", age=7200)
     store.add_issue("BER-3", age_seconds=100)
     run(monkeypatch, store)
     seen = store.mutations()
-    assert ("CreatePromptComment", "user") in seen
-    for op, cred in seen:
-        assert cred == ("user" if op == "CreatePromptComment" else "app"), (op, cred)
+    assert "CreatePromptComment" in seen and "CreateComment" in seen
+    assert not hasattr(fakes.make_clients(store), "user")  # no second, personal credential
+    authors = {c.user_id for i in store.issues.values() for c in i.comments}
+    assert authors == {PROGRAM_ID}  # every prompt and program comment is the app's
 
 
 def test_every_step_name_is_unique_and_semantic(monkeypatch) -> None:
@@ -138,7 +140,7 @@ def test_posted_prompt_bytes_equal_golden(monkeypatch, scenario, kind, type_, la
     store = Store()
     scenario(store)
     run(monkeypatch, store, LANGUAGE=lang)
-    posted = [a["body"] for op, cred, a in store.calls if op == "CreatePromptComment"]
+    posted = [a["body"] for op, a in store.calls if op == "CreatePromptComment"]
     assert len(posted) == 1
     assert posted[0].encode("utf-8") == golden(kind, lang, type_)
 
@@ -234,7 +236,7 @@ def test_new_issues_start_oldest_first_up_to_the_limit(monkeypatch) -> None:
     store.add_issue("BER-1", age_seconds=5000)
     store.add_issue("BER-2", age_seconds=900)
     result, _ = run(monkeypatch, store)
-    started = [a["id"] for op, _c, a in store.calls if op == "UpdateLabels"]
+    started = [a["id"] for op, a in store.calls if op == "UpdateLabels"]
     assert started == ["issue-BER-1", "issue-BER-2"]
     assert result["running"] == 2
 
@@ -258,7 +260,7 @@ def test_limit_lowered_does_not_stop_running(monkeypatch) -> None:
     start(store, "BER-2", "Type: Feature", age=8000)
     store.add_issue("BER-3", age_seconds=100)
     result, _ = run(monkeypatch, store, MAX_RUNNING=1)
-    labelled = [a["id"] for op, _c, a in store.calls if op == "UpdateLabels"]
+    labelled = [a["id"] for op, a in store.calls if op == "UpdateLabels"]
     assert labelled == ["issue-BER-1", "issue-BER-2"]  # both running issues move on
     assert "issue-BER-3" not in labelled  # nothing new starts above the limit
     assert result["running"] == 2
@@ -282,7 +284,7 @@ def test_time_budget_stops_starting_new_issues(monkeypatch) -> None:
     readings = [0.0, 0.0]  # round start, first check; every later reading is past the budget
     monkeypatch.setattr(run_module, "_monotonic", lambda: readings.pop(0) if readings else 1000.0)
     _result, ctx = run(monkeypatch, store, MAX_RUNNING=10)
-    started = [a["id"] for op, _c, a in store.calls if op == "UpdateLabels"]
+    started = [a["id"] for op, a in store.calls if op == "UpdateLabels"]
     assert started == ["issue-BER-1"]
     assert any(event == "mi_issue_forge_budget_exhausted" for event, _ in ctx.logs)
 
@@ -294,9 +296,9 @@ def test_chain_row3_then_row5_same_round(monkeypatch) -> None:
     store = Store()
     start(store, "BER-1", "Summary: s\nType: Feature")
     result, _ = run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=True)
-    assert store.mutations() == [("UpdateLabels", "app"), ("CreatePromptComment", "user")]
+    assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
     assert [i["row"] for i in result["issues"]] == ["3", "5"]
-    body = [a["body"] for op, _c, a in store.calls if op == "CreatePromptComment"][0]
+    body = [a["body"] for op, a in store.calls if op == "CreatePromptComment"][0]
     assert body.encode() == golden("review", "en", "Feature")
 
 
@@ -304,11 +306,11 @@ def test_chain_off_waits_for_the_next_round(monkeypatch) -> None:
     store = Store()
     issue, _ = start(store, "BER-1", "Type: Feature")
     result, _ = run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
-    assert store.mutations() == [("UpdateLabels", "app")]
+    assert store.mutations() == ["UpdateLabels"]
     assert [i["row"] for i in result["issues"]] == ["3"]
     store.advance(600)
     result, _ = run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
-    assert store.mutations() == [("UpdateLabels", "app"), ("CreatePromptComment", "user")]
+    assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
     assert [i["row"] for i in result["issues"]] == ["5"]
     assert issue.label_ids == {PR, FEATURE}
 
@@ -316,9 +318,9 @@ def test_chain_off_waits_for_the_next_round(monkeypatch) -> None:
 # --- failures ----------------------------------------------------------------------------------------
 
 
-def test_missing_user_key_writes_nothing(monkeypatch) -> None:
+def test_missing_app_credential_writes_nothing(monkeypatch) -> None:
     store = Store()
-    store.user_key_present = False
+    store.credential_present = False
     store.add_issue("BER-1")
     result, _ = run(monkeypatch, store)
     assert store.calls == []  # not even the label
@@ -380,22 +382,91 @@ def test_one_failing_issue_does_not_stop_the_others(monkeypatch) -> None:
     store.hooks["IssueHistory"] = boom
     result, _ = run(monkeypatch, store)
     assert [e["issue"] for e in result["errors"]] == ["BER-1"]
-    started = [a["id"] for op, _c, a in store.calls if op == "UpdateLabels"]
+    started = [a["id"] for op, a in store.calls if op == "UpdateLabels"]
     assert started == ["issue-BER-2"]
 
 
-def test_app_authored_prompt_counts_as_prompt_no_repost_loop(monkeypatch) -> None:
+def test_prompt_written_by_someone_else_is_reported(monkeypatch) -> None:
     store = Store()
     issue = store.add_issue("BER-1")
-    store.user_comment_author = PROGRAM_ID  # a misconfigured credential: the prompt opens no session
+    store.comment_author = OTHER_HUMAN_ID  # a wrong credential: not the program's app user
     first, _ = run(monkeypatch, store)
     assert first["errors"] == [{"issue": "BER-1", "error": "prompt_author_mismatch"}]
-    for _ in range(3):
-        store.advance(600)
-        again, _ = run(monkeypatch, store)
-        assert [i["row"] for i in again["issues"]] == ["wait"]
-    assert len(issue.comments) == 1
+    assert len(issue.comments) == 1 and issue.comments[0].session is None
     assert ops(store) == ["UpdateLabels", "CreatePromptComment"]
+
+
+# --- no agent session: wait 14 minutes, error at 15 (audit F1) -----------------------------------------
+
+
+def start_without_session(store: Store, ident: str):
+    """A Triage issue the program started whose prompt comment never got a session."""
+    issue = store.add_issue(ident, age_seconds=3600)
+    store.human_change(issue, add=[EL], actor=PROGRAM_ID)
+    prompt = store.add_prompt(issue, "elaborate", status=None)
+    return issue, prompt
+
+
+def test_no_session_at_14_minutes_waits(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = start_without_session(store, "BER-1")
+    store.advance(14 * 60)
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["wait"]
+    assert store.calls == [] and len(issue.comments) == 1
+
+
+def test_no_session_at_15_minutes_reposts_the_prompt(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = start_without_session(store, "BER-1")
+    store.advance(15 * 60)
+    result, _ = run(monkeypatch, store)
+    assert [(i["row"], i["reason"]) for i in result["issues"]] == [("10", "R10_RETRY")]
+    assert ops(store) == ["CreatePromptComment"]  # row 10 changes no label
+    assert len(issue.comments) == 2 and issue.comments[1].user_id == PROGRAM_ID
+    # The repost got a session (Linearbot opens it), so the next round waits.
+    store.advance(600)
+    again, _ = run(monkeypatch, store)
+    assert [i["row"] for i in again["issues"]] == ["wait"]
+
+
+def test_third_missing_session_goes_to_needs_human_with_the_third_error_text(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start_without_session(store, "BER-1")
+    store.auto_session_status = None  # Linearbot never opens a session
+    for _round in range(2):
+        store.advance(15 * 60)
+        result, _ = run(monkeypatch, store)
+        assert [i["row"] for i in result["issues"]] == ["10"]
+    assert len(issue.comments) == 3
+    store.advance(15 * 60)
+    result, _ = run(monkeypatch, store)
+    assert [(i["row"], i["reason"]) for i in result["issues"]] == [("11", "R11_THIRD_ERROR")]
+    assert issue.label_ids == {NH}
+    assert ops(store)[-2:] == ["UpdateLabels", "CreateComment"]
+    assert issue.comments[-1].body == prompts.program_text("R11_THIRD_ERROR", "en", runs="3")
+
+
+def test_a_session_that_appears_later_is_used(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = start_without_session(store, "BER-1")
+    store.advance(20 * 60)
+    prompt.session = fakes.Session("session-late", "complete", "response", "Summary: s\nType: Bug")
+    result, _ = run(monkeypatch, store)
+    # The reply is read as usual (row 3, chained to the row 5 review prompt), not reposted as row 10.
+    assert [i["row"] for i in result["issues"]] == ["3", "5"]
+    assert issue.label_ids == {PR, BUG}
+
+
+def test_run_limit_detection_is_unaffected_by_the_no_session_rule(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", RUN_LIMIT_BODY)
+    store.comment(issue.comments[-1].id).session = fakes.Session(
+        "session-limit", "error", "error", RUN_LIMIT_BODY
+    )
+    store.advance(3 * 3600)
+    result, _ = run(monkeypatch, store)
+    assert [(i["row"], i["reason"]) for i in result["issues"]] == [("11", "R11_RUN_LIMIT")]
 
 
 # --- dry run and no-ops ---------------------------------------------------------------------------------
@@ -464,7 +535,7 @@ def test_row2_sets_the_state_when_the_relation_did_not(monkeypatch) -> None:
 def test_fake_rejects_duplicate_state_without_relation() -> None:
     store = Store()
     issue = store.add_issue("BER-1")
-    client = fakes.FakeLinear(store, "app")
+    client = fakes.FakeLinear(store)
     import asyncio
 
     with pytest.raises(http.LinearInputError, match="duplicate issue relation"):
@@ -553,4 +624,4 @@ def test_full_happy_path(monkeypatch) -> None:
         "CreatePromptComment",                  # round 3, row 7
         "UpdateLabels",                         # round 4, row 6
     ]
-    assert all(c.user_id == KEY_OWNER_ID for c in issue.comments)
+    assert all(c.user_id == PROGRAM_ID for c in issue.comments)
