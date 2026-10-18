@@ -416,7 +416,20 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   written (`NO_SESSION_ERROR_AFTER_SECONDS = 900`) is a technical error: the
   program reposts it, and after `MAX_RUNS_PER_STEP` errors it hands the step to
   a person. A younger prompt without a session waits; a running session has no
-  timeout.
+  timeout. If the real session appears between the snapshot and the write, the
+  repost (and the third-error hand-over) is skipped as `late_session_skip`, and
+  the next round waits for that session.
+- Every schedule round first reads `viewer { id }` through the injected app
+  credential, before any write (dry runs included). If the id is not in
+  `PROGRAM_ACTOR_IDS`, or the query fails, the round writes nothing and returns
+  `{"error": "identity_mismatch"}`. The result is never cached. If a prompt still
+  comes out under another author (`prompt_author_mismatch`), the round halts:
+  every further write in it is refused (`round_halted`) and a person must look.
+- At row 3 (Pixi answered `Type: ...`) the program also removes the team's
+  conflicting type labels (`Bug`, `Feature`, `Improvement`; Research removes all
+  three) in the same label update as its own labels. They are matched by exact
+  name, the workspace and the team label alike, and the program never adds one.
+  These removals are not read as a human takeover.
 - The module never raises: an error comes back as `{"error": ...}` so the
   platform does not retry the run five times at once. The next round is the retry.
 - Layout: the entry is `workflows/mi_issue_forge/workflow.py` (constants,

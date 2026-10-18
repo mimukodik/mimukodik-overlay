@@ -715,6 +715,8 @@ def test_author_mismatch_stops_every_further_write_in_the_round(monkeypatch) -> 
     assert result["errors"] == [{"issue": "BER-1", "error": "prompt_author_mismatch"}]
     assert first.label_ids == {EL} and second.label_ids == set() and second.comments == []
     assert any(event == "mi_issue_forge_round_halted" for event, _ in ctx.logs)
+    notes = [fields.get("note") for event, fields in ctx.logs if event == "mi_issue_forge_issue" and fields.get("issue") == "BER-1"]
+    assert notes == ["prompt_author_mismatch"]  # logged once: step 6 is not reached
 
 
 def test_author_mismatch_halts_the_in_progress_issues_after_it(monkeypatch) -> None:
@@ -751,6 +753,58 @@ def test_session_that_appears_before_the_repost_skips_it(monkeypatch) -> None:
     assert "CreatePromptComment" not in ops(store) and len(issue.comments) == 1
     assert [(i["row"], i["applied"]) for i in result["issues"]] == [("10", False)]
     assert any(event == "mi_issue_forge_late_session_skip" for event, _ in ctx.logs)
+
+
+def test_session_that_appears_before_the_third_error_comment_skips_it(monkeypatch) -> None:
+    store = Store()
+    issue, _first = start_without_session(store, "BER-1")
+    store.auto_session_status = None
+    for _round in range(2):
+        store.advance(15 * 60)
+        run(monkeypatch, store)
+    last = issue.comments[-1]  # the second repost, still without a session
+    assert len(issue.comments) == 3 and last.session is None
+    store.advance(15 * 60)
+    calls_before = len(store.calls)
+    base = len([r for r in store.reads if r == "IssueComments"])
+
+    def hook(s, args):  # Linearbot opens the session between our snapshot and the decision write
+        if not getattr(hook, "done", False) and len([r for r in s.reads if r == "IssueComments"]) == base + 2:
+            hook.done = True
+            last.session = fakes.Session("session-late", "active")
+
+    store.hooks["IssueComments"] = hook
+    result, ctx = run(monkeypatch, store)
+    assert hook.done
+    assert len(store.calls) == calls_before and issue.label_ids == {EL}
+    assert [(i["row"], i["reason"], i["applied"]) for i in result["issues"]] == [("11", "R11_THIRD_ERROR", False)]
+    assert any(event == "mi_issue_forge_late_session_skip" for event, _ in ctx.logs)
+    # The next round sees the real session and waits.
+    again, _ = run(monkeypatch, store)
+    assert [i["row"] for i in again["issues"]] == ["wait"]
+
+
+def test_late_session_skip_is_only_for_the_repost_and_the_third_error(monkeypatch) -> None:
+    # Row 5: the stand-in prompt is older than the label, so a session on it is irrelevant and the
+    # new step's prompt is still posted.
+    store = Store()
+    issue = store.add_issue("BER-1", age_seconds=3600)
+    old = store.add_prompt(issue, "elaborate", status=None)
+    store.advance(10)
+    store.human_change(issue, add=[EL], actor=PROGRAM_ID)
+    store.advance(15 * 60)
+
+    def hook(s, args):
+        if not getattr(hook, "done", False) and len([r for r in s.reads if r == "IssueComments"]) == 2:
+            hook.done = True
+            old.session = fakes.Session("session-late", "active")
+
+    store.hooks["IssueComments"] = hook
+    result, ctx = run(monkeypatch, store)
+    assert hook.done
+    assert [(i["row"], i["reason"], i["applied"]) for i in result["issues"]] == [("5", "R5_NO_PROMPT_SINCE_LABEL", True)]
+    assert "CreatePromptComment" in ops(store)
+    assert not any(event == "mi_issue_forge_late_session_skip" for event, _ in ctx.logs)
 
 
 def test_row10_without_a_late_session_still_reposts(monkeypatch) -> None:
@@ -839,6 +893,7 @@ def test_the_team_label_removal_is_not_a_takeover_and_a_later_re_add_is_left_alo
     assert [i["row"] for i in result["issues"]] == ["3", "5"]
     assert issue.label_ids == {PR, FEATURE}
     calls_before = len(store.calls)
+    base = len([r for r in store.reads if r == "IssueComments"])
     # A person adds the label back: the program does not remove it again, and it is no takeover.
     store.advance(60)
     store.human_change(issue, add=[TEAM_BUG_LABEL_ID], actor=OTHER_HUMAN_ID)

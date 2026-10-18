@@ -303,6 +303,20 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
         _log_issue(rs, snap, d, True, "dry_run")
         return True
 
+    # 1b. A third error that is only the 15-minute no-session stand-in: Linearbot may have opened
+    # the real session since, and needs-human would then be written while Pixi is running. The same
+    # fresh read as step 5; the next round sees the real session and waits.
+    if d.reason == "R11_THIRD_ERROR" and prompts and prompts[-1].session is NO_SESSION_ERROR:
+        fresh_comments, cut = await app.issue_comments(snap.id)
+        if cut:
+            raise SnapshotIncomplete(snap.identifier)
+        fresh_prompts = prompts_of(replace(snap, comments=tuple(fresh_comments)), rs.heads, cfg)
+        latest_id = prompts[-1].comment.id
+        if any(p.comment.id == latest_id and p.session is not None for p in fresh_prompts):
+            ctx.log("mi_issue_forge_late_session_skip", issue=snap.identifier, row=d.row)
+            _log_issue(rs, snap, d, False, "late_session_skip")
+            return False
+
     # 2. Re-read: write only if the labels and the status did not change since the snapshot.
     if d.add or d.remove or d.set_state_id is not None:
         fresh = await app.issue_core(snap.id)

@@ -279,8 +279,8 @@ TEXTS: dict[str, dict[str, str]] = {
             "ezért leálltam. Ember dönt a folytatásról."
         ),
         "R11_THIRD_ERROR": (
-            "mi-issue-forge: Pixi futása ebben a lépésben {runs}. alkalommal hibával ért véget vagy el sem indult, "
-            "ezért leálltam. Ember dönt a folytatásról."
+            "mi-issue-forge: Pixi futása ebben a lépésben {runs}. alkalommal hibával ért véget "
+            "vagy el sem indult, ezért leálltam. Ember dönt a folytatásról."
         ),
         "R11_RUN_LIMIT": (
             "mi-issue-forge: Pixi futása elérte a Porta futási korlátját, ezért nem próbáltam újra. "
