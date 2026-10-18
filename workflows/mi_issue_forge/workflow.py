@@ -19,10 +19,11 @@ A younger prompt without a session waits; a running session has no timeout. A Li
 webhook run only stops a running Pixi session (Porta interrupt) when a person takes the
 issue over, and only for a fresh event that happened after the program's latest prompt.
 
-The workflow ships switched off: ``ENABLED = False`` makes the handler return
+The workflow shipped switched off: ``ENABLED = False`` makes the handler return
 at once, and ``SCHEDULE["enabled"] = False`` stops the platform ticking. The
 webhook registers as soon as this file syncs, so the handler must check
-``ENABLED`` itself. Prompts and templates are byte copies of the spec package
+``ENABLED`` itself. For the prototype probes it is on with ``DRY_RUN = True``
+and ``ONLY_ISSUE_IDS`` limited to the test issue. Prompts and templates are byte copies of the spec package
 in ``data/`` next to this file and are read at run time. Every file of the
 workflow lives in this folder; the helpers are imported as ``mi_issue_forge.<name>``.
 
@@ -35,8 +36,9 @@ from typing import Any
 
 WORKFLOW_NAME = "mi_issue_forge"
 WORKFLOW_PRINCIPAL = True  # derived principal workflow-mi-issue-forge; carries the secrets
-ENABLED = False  # module convention only; the handler returns at once when False
-DRY_RUN = False  # DECISION Q11: True = read and decide, log intended writes, write nothing
+# Probing (user 2026-10-19): on, with DRY_RUN and ONLY_ISSUE_IDS limited to BER-963.
+ENABLED = True  # module convention only; the handler returns at once when False
+DRY_RUN = True  # DECISION Q11: True = read and decide, log intended writes, write nothing
 TEAMS = ["BER"]
 TEAM_IDS = {"BER": "c1e2ba2b-2dee-41a8-9229-b9f9680006a6"}  # the webhook filter needs literal ids
 # DECISION (user 2026-10-19): while probing, the program reads, writes, chains and interrupts only
@@ -102,7 +104,7 @@ TEAM_TYPE_LABELS = {"Bug": "Bug", "Feature": "Feature", "Improvement": "Improvem
 # (probe 12: the relation alone moves the issue; the state alone is rejected).
 
 SCHEDULE: dict[str, Any] = {"interval_seconds": 600, "input": {}}
-SCHEDULE["enabled"] = False
+SCHEDULE["enabled"] = True
 WEBHOOKS = [
     {
         "slug": "mi-issue-forge",

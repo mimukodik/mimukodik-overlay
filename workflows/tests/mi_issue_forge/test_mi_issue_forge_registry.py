@@ -87,13 +87,14 @@ def validate_schedule(schedule) -> None:
 
 
 def test_switches_and_names() -> None:
-    assert entry.ENABLED is False
-    assert entry.SCHEDULE["enabled"] is False
+    # Probing (user 2026-10-19): on, read-only, test issue only.
+    assert entry.ENABLED is True
+    assert entry.SCHEDULE["enabled"] is True
     assert entry.TEAMS == ["BER"]
     assert entry.LANGUAGE == "en"
     assert entry.WORKFLOW_NAME == "mi_issue_forge"
     assert entry.WORKFLOW_PRINCIPAL is True
-    assert entry.DRY_RUN is False
+    assert entry.DRY_RUN is True
     assert entry.SCHEDULE["interval_seconds"] == 600
     assert entry.TEAM_IDS["BER"] == BER_TEAM_ID
     assert callable(entry.handler)
@@ -131,6 +132,7 @@ def test_limits_and_identities() -> None:
 
 
 def test_config_is_read_at_call_time(monkeypatch) -> None:
+    monkeypatch.setattr(entry, "ENABLED", False)
     assert config_from_module(entry).enabled is False
     monkeypatch.setattr(entry, "ENABLED", True)
     monkeypatch.setattr(entry, "MAX_RUNNING", 7)
@@ -174,7 +176,7 @@ def test_webhooks_pass_the_api_rs_validation() -> None:
 
 def test_schedule_passes_the_api_rs_validation() -> None:
     validate_schedule(entry.SCHEDULE)
-    assert entry.SCHEDULE == {"interval_seconds": 600, "input": {}, "enabled": False}
+    assert entry.SCHEDULE == {"interval_seconds": 600, "input": {}, "enabled": True}
 
 
 def test_the_validator_rejects_what_api_rs_rejects() -> None:
@@ -280,7 +282,7 @@ def test_import_is_side_effect_free(monkeypatch) -> None:
     monkeypatch.setattr(Path, "read_text", forbidden)
     monkeypatch.setattr(Path, "iterdir", forbidden)
     module = load_module_from(PACKAGE_DIR / "workflow.py", "_side_effect_probe")
-    assert module.ENABLED is False
+    assert module.WORKFLOW_NAME == "mi_issue_forge"
 
 
 def test_import_does_not_read_the_environment() -> None:

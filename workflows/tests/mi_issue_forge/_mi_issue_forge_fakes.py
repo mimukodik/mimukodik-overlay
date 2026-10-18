@@ -83,8 +83,9 @@ def at(seconds: float) -> datetime:
 
 def make_cfg(**overrides: Any) -> Config:
     cfg = config_from_module(entry.__dict__)
-    # The shipped probe allowlist is off here, so a test keeps its meaning unless it sets one.
-    return dataclasses.replace(cfg, **{"enabled": True, "only_issue_ids": None, **overrides})
+    # The shipped probe settings (allowlist, DRY_RUN) are off here, so a test keeps its meaning
+    # unless it sets one.
+    return dataclasses.replace(cfg, **{"enabled": True, "only_issue_ids": None, "dry_run": False, **overrides})
 
 
 @lru_cache(maxsize=1)
@@ -642,6 +643,7 @@ def install(
     clients = make_clients(store, porta)
     monkeypatch.setattr(entry, "ENABLED", True)
     monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", None)  # the shipped probe allowlist; a test sets its own
+    monkeypatch.setattr(entry, "DRY_RUN", False)  # the shipped probe DRY_RUN; a test sets its own
     for name, value in overrides.items():
         monkeypatch.setattr(entry, name, value)
     monkeypatch.setattr(run_module, "_make_clients", lambda cfg: clients)
