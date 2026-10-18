@@ -84,6 +84,7 @@ class IssueCore:
     creator_id: str | None
     creator_bot_actor_id: str | None
     delegate_id: str | None
+    label_names: Mapping[str, str] = field(default_factory=dict)  # label id -> name, as read
 
 
 @dataclass(frozen=True)
@@ -157,6 +158,7 @@ class IssueSnapshot:
     delegate_id: str | None
     history: tuple[HistoryEntry, ...]  # oldest -> newest by ``at``
     comments: tuple[Comment, ...]  # top level only, oldest -> newest
+    label_names: Mapping[str, str] = field(default_factory=dict)  # label id -> name, as read
 
 
 @dataclass(frozen=True)
@@ -327,6 +329,13 @@ def pick_terminal(
     pool = [a for a in items if a[1] == preferred] or items
     _, kind, body = pool[-1]
     return kind, body
+
+
+def conflicting_team_type_labels(snap: IssueSnapshot, issue_type: str, cfg: Config) -> frozenset[str]:
+    """Ids of the issue's own team type labels (Bug, Feature, Improvement) that differ from
+    ``issue_type``, matched by name: a workspace and a team label of that name both count."""
+    stale = {name for type_, name in cfg.team_type_labels.items() if type_ != issue_type}
+    return frozenset(i for i in snap.label_ids if snap.label_names.get(i) in stale)
 
 
 def label_set_at(snap: IssueSnapshot, label_id: str) -> datetime | None:
@@ -677,11 +686,13 @@ def decide_in_progress(
             assert reply.value is not None
             wanted = labels.types[reply.value]
             others = (snap.label_ids & labels.type_ids) - {wanted}
+            # DECISION (audit F4): the team's own type labels that disagree go in the same update.
+            team_others = conflicting_team_type_labels(snap, reply.value, cfg)
             return Decision(
                 row="3",
                 reason="R3_TYPE",
                 add=frozenset({labels.plan_review, wanted}),
-                remove=frozenset({labels.elaborating}) | others,
+                remove=frozenset({labels.elaborating}) | others | team_others,
             )
         if reply.keyword == "Needs human":
             return _to_needs_human("4", "R4_NEEDS_HUMAN", current, labels, None)

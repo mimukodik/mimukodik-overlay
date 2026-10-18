@@ -61,6 +61,7 @@ class Config:
     interrupt_fence: str
     webhook_max_age_seconds: float
     no_session_error_after_seconds: float
+    team_type_labels: Mapping[str, str]
 
     takeover_same_label: str
     row1_blocking_sessions: str
@@ -108,6 +109,7 @@ def config_from_module(mod: Any) -> Config:
         interrupt_fence=get("INTERRUPT_FENCE"),
         webhook_max_age_seconds=float(get("WEBHOOK_MAX_AGE_SECONDS")),
         no_session_error_after_seconds=float(get("NO_SESSION_ERROR_AFTER_SECONDS")),
+        team_type_labels=dict(get("TEAM_TYPE_LABELS")),
         takeover_same_label=get("TAKEOVER_SAME_LABEL"),
         row1_blocking_sessions=get("ROW1_BLOCKING_SESSIONS"),
         chain_after_label_only=bool(get("CHAIN_AFTER_LABEL_ONLY")),

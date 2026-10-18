@@ -201,6 +201,7 @@ async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
         creator_id=core.creator_id,
         creator_bot_actor_id=core.creator_bot_actor_id,
         delegate_id=core.delegate_id,
+        label_names=core.label_names,
         history=tuple(sorted(history, key=lambda e: e.at)),
         comments=tuple(sorted(comments, key=lambda c: c.created_at)),
     )

@@ -16,6 +16,9 @@ from _mi_issue_forge_fakes import (
     STATE_ID_BY_TYPE,
     TEAM,
     TEAM_BUG_LABEL_ID,
+    TEAM_FEATURE_LABEL_ID,
+    TEAM_IMPROVEMENT_LABEL_ID,
+    WORKSPACE_BUG_LABEL_ID,
     FakeTransport,
     at,
     comment,
@@ -208,15 +211,70 @@ def test_row02_needs_no_lookup_for_other_replies() -> None:
 # --- rows 3-4 ---------------------------------------------------------------------------
 
 
-def test_row03_type_sets_plan_review_and_only_pixi_type_labels() -> None:
+def test_row03_type_sets_plan_review_and_swaps_the_conflicting_type_labels() -> None:
     s = elaborated([EL, TEAM_BUG_LABEL_ID, LABELS.types["Improvement"]], "Summary: x\nType: Feature")
     assert decide(s) == Decision(
         row="3",
         reason="R3_TYPE",
         add=frozenset({PR, FEATURE}),
-        remove=frozenset({EL, LABELS.types["Improvement"]}),
+        # the pixi-improvement label and (audit F4) the team's own Bug label, in one update
+        remove=frozenset({EL, LABELS.types["Improvement"], TEAM_BUG_LABEL_ID}),
     )
-    assert TEAM_BUG_LABEL_ID not in decide(s).remove | decide(s).add
+
+
+def test_row03_removes_a_team_type_label_that_differs() -> None:
+    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID], "Summary: x\nType: Feature"))
+    assert d.remove == frozenset({EL, TEAM_BUG_LABEL_ID})
+    assert d.add == frozenset({PR, FEATURE})
+
+
+def test_row03_removes_a_workspace_and_a_team_label_of_the_same_name() -> None:
+    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID, WORKSPACE_BUG_LABEL_ID], "Type: Improvement"))
+    assert d.remove == frozenset({EL, TEAM_BUG_LABEL_ID, WORKSPACE_BUG_LABEL_ID})
+
+
+def test_row03_keeps_the_team_label_that_matches_the_type() -> None:
+    d = decide(elaborated([EL, TEAM_FEATURE_LABEL_ID], "Summary: x\nType: Feature"))
+    assert d.remove == frozenset({EL})
+    assert d.add == frozenset({PR, FEATURE})  # the program never adds a team label
+
+
+def test_row03_research_removes_all_three_team_type_labels() -> None:
+    team = [TEAM_BUG_LABEL_ID, TEAM_FEATURE_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID]
+    d = decide(elaborated([EL, *team], "Summary: x\nType: Research"))
+    assert d.remove == frozenset({EL, *team})
+    assert d.add == frozenset({PR, LABELS.types["Research"]})
+    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID], "Type: Research"))
+    assert d.remove == frozenset({EL, TEAM_BUG_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID})
+
+
+def test_row03_without_a_team_type_label_removes_nothing_extra() -> None:
+    d = decide(elaborated([EL], "Type: Bug"))
+    assert d.remove == frozenset({EL})
+
+
+def test_only_row_3_touches_the_team_type_labels() -> None:
+    # Later rows (here row 5, the review prompt) never remove a team label, nor does row 6.
+    s = snap(
+        [PR, BUG, TEAM_FEATURE_LABEL_ID],
+        history=[program_label(PR, 10)],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    d = decide(s)
+    assert d.post_prompt == ("review", "Bug") and d.remove == frozenset()
+
+
+def test_removing_a_team_type_label_is_not_a_human_takeover() -> None:
+    # takeover_after watches the flow and skip labels and the status only.
+    s = snap(
+        [EL],
+        history=[
+            program_label(EL, 0),
+            hist(20, OTHER_HUMAN_ID, remove=[TEAM_BUG_LABEL_ID]),
+            hist(21, OTHER_HUMAN_ID, add=[TEAM_FEATURE_LABEL_ID]),
+        ],
+    )
+    assert logic.takeover_after(s, at(10), LABELS, CFG) is False
 
 
 @pytest.mark.parametrize("name", ["Bug", "Feature", "Improvement", "Research"])

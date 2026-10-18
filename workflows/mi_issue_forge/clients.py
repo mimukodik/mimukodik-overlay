@@ -137,7 +137,7 @@ LIST_IN_PROGRESS = (
 )
 ISSUE_CORE = (
     "query IssueCore($id:String!){issue(id:$id){id identifier createdAt team{id} state{id type name} "
-    "labels{nodes{id}} creator{id} botActor{id} delegate{id}}}"
+    "labels{nodes{id name}} creator{id} botActor{id} delegate{id}}}"
 )
 ISSUE_HISTORY = (
     "query IssueHistory($id:String!,$after:String){issue(id:$id){history(first:50, after:$after)"
@@ -183,6 +183,11 @@ _TERMINAL_KINDS = {
 
 def _ids(raw: Any) -> frozenset[str]:
     return frozenset(raw or ())
+
+
+def _node_names(container: Any) -> dict[str, str]:
+    nodes = (container or {}).get("nodes") or []
+    return {n["id"]: n["name"] for n in nodes if "id" in n and isinstance(n.get("name"), str)}
 
 
 def _node_ids(container: Any) -> frozenset[str]:
@@ -320,6 +325,7 @@ class LinearClient:
             state_id=i["state"]["id"],
             state_type=i["state"]["type"],
             label_ids=_node_ids(i.get("labels")),
+            label_names=_node_names(i.get("labels")),
             creator_id=(i.get("creator") or {}).get("id"),
             creator_bot_actor_id=(i.get("botActor") or {}).get("id"),
             delegate_id=(i.get("delegate") or {}).get("id"),

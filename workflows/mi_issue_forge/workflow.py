@@ -87,6 +87,13 @@ REPLY_IGNORE_CODE_FENCES = True  # DECISION Q10: DECIDED strict, watch the first
 # step_errors: row 10 reposts, MAX_RUNS_PER_STEP errors lead to row 11. Younger prompts wait.
 # A running session has no timeout.
 NO_SESSION_ERROR_AFTER_SECONDS = 900
+# DECISION (audit F4, user 2026-10-18): when the program sets the pixi type label at row 3 (from
+# Pixi's "Type:" line) it also removes the team's own type labels on the issue whose type differs,
+# in the same label update. Keyed by type, the value is the team label's name. A label of the
+# same type stays, Research has no team label so all three go, and the program never adds one.
+# Names are matched on the issue's own labels, so a workspace and a team label of that name count.
+# Only row 3 does this; a person who adds the label back later is left alone.
+TEAM_TYPE_LABELS = {"Bug": "Bug", "Feature": "Feature", "Improvement": "Improvement"}
 # Row 2 always creates the duplicate relation, then sets the Duplicate state if Linear did not
 # (probe 12: the relation alone moves the issue; the state alone is rejected).
 

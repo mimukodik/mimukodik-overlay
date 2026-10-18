@@ -57,6 +57,9 @@ PIXI_ID = "f6b9b9e6-3c59-4f37-9874-f1605c06e58d"
 OTHER_HUMAN_ID = "11111111-2222-4333-8444-555555555555"
 BER_TEAM_ID = "c1e2ba2b-2dee-41a8-9229-b9f9680006a6"
 TEAM_BUG_LABEL_ID = "99999999-0000-4000-8000-000000000001"  # the team's own Bug label (synthetic)
+TEAM_FEATURE_LABEL_ID = "99999999-0000-4000-8000-000000000002"  # the team's own Feature label (synthetic)
+TEAM_IMPROVEMENT_LABEL_ID = "99999999-0000-4000-8000-000000000003"  # the team's Improvement label
+WORKSPACE_BUG_LABEL_ID = "99999999-0000-4000-8000-000000000011"  # a workspace label also named Bug
 PORTA_BASE = "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"  # PORTA_API_BASE_URL (Q3)
 BASE_TIME = datetime(2026, 10, 18, 10, 0, 0, tzinfo=timezone.utc)
 
@@ -129,6 +132,13 @@ def labels() -> Labels:
 
 
 LABELS = labels()
+# Names of the labels an issue can carry, as ``issue { labels { nodes { id name } } }`` returns them.
+LABEL_NAME_BY_ID = {i.id: i.name for i in LABEL_INFOS} | {
+    TEAM_BUG_LABEL_ID: "Bug",
+    TEAM_FEATURE_LABEL_ID: "Feature",
+    TEAM_IMPROVEMENT_LABEL_ID: "Improvement",
+    WORKSPACE_BUG_LABEL_ID: "Bug",
+}
 STATES = load_fixture("baseline_team.json")["data"]["team"]["states"]["nodes"]
 STATE_ID_BY_TYPE = {s["type"]: s["id"] for s in reversed(STATES)}
 STATE_TYPE_BY_ID = {s["id"]: s["type"] for s in STATES}
@@ -220,6 +230,7 @@ def snap(
         delegate_id=delegate,
         history=tuple(sorted(history, key=lambda e: e.at)),
         comments=tuple(sorted(comments, key=lambda c: c.created_at)),
+        label_names={i: LABEL_NAME_BY_ID[i] for i in labels_ if i in LABEL_NAME_BY_ID},
     )
 
 
@@ -468,6 +479,7 @@ class FakeLinear:
         return IssueCore(
             i.id, i.identifier, i.team_id, i.created_at, i.state_id, i.state_type,
             frozenset(i.label_ids), i.creator_id, None, i.delegate_id,
+            {x: LABEL_NAME_BY_ID[x] for x in i.label_ids if x in LABEL_NAME_BY_ID},
         )
 
     async def issue_history(self, issue_id: str) -> tuple[list[HistoryEntry], bool]:

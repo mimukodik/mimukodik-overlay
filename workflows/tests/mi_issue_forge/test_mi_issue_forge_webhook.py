@@ -148,6 +148,24 @@ def test_no_interrupt_for_program_or_pixi_actor(monkeypatch, actor, reason) -> N
     assert porta.calls == []
 
 
+def test_the_programs_team_type_label_removal_does_not_interrupt(monkeypatch) -> None:
+    # Row 3 of the program: pixi-elaborating -> plan-review + pixi-feature, and the team's Bug off.
+    store = Store()
+    issue, _ = running_issue(store)
+    pr, feature = LABELS.plan_review, LABELS.types["Feature"]
+    body = body_for(issue, actor={"id": PROGRAM_ID, "type": "application"})
+    body["data"]["labelIds"] = [pr, feature]
+    body["updatedFrom"] = {"labelIds": [EL, TEAM_BUG_LABEL_ID]}
+    result, porta = webhook(monkeypatch, store, body)
+    assert result["skipped"] == "program_actor" and porta.calls == []
+    # Even from a person, the removal of a team type label alone is not a takeover.
+    body = body_for(issue)
+    body["data"]["labelIds"] = [EL]
+    body["updatedFrom"] = {"labelIds": [EL, TEAM_BUG_LABEL_ID]}
+    result, porta = webhook(monkeypatch, store, body)
+    assert result["skipped"] == "irrelevant" and porta.calls == []
+
+
 def test_no_interrupt_without_a_session(monkeypatch) -> None:
     store = Store()
     issue = store.add_issue("BER-1", labels_=[EL])

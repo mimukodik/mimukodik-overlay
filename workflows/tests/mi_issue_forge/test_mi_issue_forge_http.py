@@ -137,6 +137,20 @@ def test_credential_missing_is_raised_before_sending(monkeypatch) -> None:
 # --- GraphQL ---------------------------------------------------------------------------------------
 
 
+def test_issue_core_reads_label_names_for_the_team_type_label_match() -> None:
+    h = linear()
+    issue = {
+        "id": "i1", "identifier": "BER-1", "createdAt": "2026-10-18T10:00:00.000Z",
+        "team": {"id": "t"}, "state": {"id": "s", "type": "triage", "name": "Triage"},
+        "labels": {"nodes": [{"id": "l1", "name": "Bug"}, {"id": "l2"}]},
+        "creator": None, "botActor": None, "delegate": None,
+    }
+    h.transport.script("POST", CFG.linear_api_url, ok({"issue": issue}))
+    core = call(h.client.issue_core("BER-1"))
+    assert core.label_ids == {"l1", "l2"} and core.label_names == {"l1": "Bug"}
+    assert "labels{nodes{id name}}" in http.ISSUE_CORE
+
+
 def test_operation_name_and_variables_are_sent() -> None:
     h = linear()
     h.transport.script("POST", CFG.linear_api_url, ok({"issue": None}))

@@ -6,6 +6,10 @@ import pytest
 import _mi_issue_forge_fakes as fakes
 from _mi_issue_forge_fakes import (
     FIXTURES,
+    TEAM_BUG_LABEL_ID,
+    TEAM_FEATURE_LABEL_ID,
+    TEAM_IMPROVEMENT_LABEL_ID,
+    WORKSPACE_BUG_LABEL_ID,
     OTHER_HUMAN_ID,
     LABELS,
     PROGRAM_ID,
@@ -786,3 +790,66 @@ def test_expired_prompt_on_a_gate_issue_does_not_count_toward_the_limit(monkeypa
     started = [a["id"] for op, a in store.calls if op == "UpdateLabels"]
     assert started == ["issue-BER-3"]
     assert result["running"] == 1
+
+
+# --- the team's conflicting type labels go at row 3 (audit F4) ------------------------------------------------------
+
+
+def start_with_team_labels(store: Store, reply: str, team_labels):
+    issue, prompt = start(store, "BER-1", reply)
+    store.human_change(issue, add=list(team_labels), actor=OTHER_HUMAN_ID)
+    store.advance(1)
+    return issue, prompt
+
+
+def test_row3_removes_the_conflicting_team_label_in_the_same_update(monkeypatch) -> None:
+    store = Store(coalesce=True)
+    issue, _ = start_with_team_labels(
+        store, "Summary: s\nType: Feature", [TEAM_BUG_LABEL_ID, TEAM_FEATURE_LABEL_ID]
+    )
+    run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
+    updates = [a for op, a in store.calls if op == "UpdateLabels"]
+    assert len(updates) == 1  # one label write: pixi labels and the team label together
+    assert TEAM_BUG_LABEL_ID in updates[0]["remove"] and TEAM_FEATURE_LABEL_ID not in updates[0]["remove"]
+    assert TEAM_FEATURE_LABEL_ID not in updates[0]["add"]  # the program never adds a team label
+    assert issue.label_ids == {PR, FEATURE, TEAM_FEATURE_LABEL_ID}
+
+
+def test_row3_research_clears_every_team_type_label(monkeypatch) -> None:
+    store = Store(coalesce=True)
+    issue, _ = start_with_team_labels(
+        store, "Summary: s\nType: Research", [TEAM_BUG_LABEL_ID, WORKSPACE_BUG_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID]
+    )
+    run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
+    assert issue.label_ids == {PR, LABELS.types["Research"]}
+
+
+def test_row3_without_a_team_label_removes_nothing_extra(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Summary: s\nType: Bug")
+    run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
+    (update,) = [a for op, a in store.calls if op == "UpdateLabels"]
+    assert update["remove"] == [EL]
+
+
+def test_the_team_label_removal_is_not_a_takeover_and_a_later_re_add_is_left_alone(monkeypatch) -> None:
+    store = Store(coalesce=True)
+    issue, _ = start_with_team_labels(store, "Summary: s\nType: Feature", [TEAM_BUG_LABEL_ID])
+    result, _ = run(monkeypatch, store)  # row 3, chained to the row 5 review prompt
+    assert [i["row"] for i in result["issues"]] == ["3", "5"]
+    assert issue.label_ids == {PR, FEATURE}
+    calls_before = len(store.calls)
+    # A person adds the label back: the program does not remove it again, and it is no takeover.
+    store.advance(60)
+    store.human_change(issue, add=[TEAM_BUG_LABEL_ID], actor=OTHER_HUMAN_ID)
+    store.advance(60)
+    again, _ = run(monkeypatch, store)
+    assert [i["row"] for i in again["issues"]] == ["wait"]
+    assert len(store.calls) == calls_before and TEAM_BUG_LABEL_ID in issue.label_ids
+    # The review finishes; the next round reads it (row 6) and still leaves the label alone.
+    comment = [c for c in issue.comments if c.session is not None][-1]
+    store.finish_session(comment.id, "complete", "response", "Verdict: Ready")
+    store.advance(60)
+    last, _ = run(monkeypatch, store)
+    assert [i["row"] for i in last["issues"]] == ["6"]
+    assert TEAM_BUG_LABEL_ID in issue.label_ids
