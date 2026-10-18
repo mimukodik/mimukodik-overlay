@@ -4,7 +4,7 @@
   "type": "Issue",
   "createdAt": "2026-10-18T12:30:00.000Z",
   "organizationId": "00000000-0000-4000-8000-000000000000",
-  "webhookTimestamp": 1760790600000,
+  "webhookTimestamp": 1792326600000,
   "webhookId": "00000000-0000-4000-8000-000000000001",
   "actor": {
     "id": "11111111-2222-4333-8444-555555555555",
@@ -15,6 +15,7 @@
     "id": "issue-BER-1",
     "identifier": "BER-1",
     "teamId": "c1e2ba2b-2dee-41a8-9229-b9f9680006a6",
+    "updatedAt": "2026-10-18T12:30:00.000Z",
     "stateId": "fb49557c-182a-4406-ad08-6ac163eb1e6b",
     "labelIds": [
       "8e22688f-9d82-43bf-8b0f-e3fa52f6d985"

@@ -796,3 +796,45 @@ def test_prompts_of_requires_author_top_level_and_text() -> None:
 def test_state_ids_in_the_fixture_match_the_triage_and_duplicate_types() -> None:
     assert TEAM.triage_id == STATE_ID_BY_TYPE["triage"]
     assert TEAM.duplicate_id == "fb787392-d876-4945-9246-ed0e9d4dc1c1"
+
+
+# --- webhook freshness (pure helpers) -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("timestamp_ms", "now_s", "expected"),
+    [
+        (1_000_000, 1_000.0, None),  # delivered at once
+        (1_000_000, 1_600.0, None),  # exactly the window
+        (1_000_000, 1_600.001, "stale_webhook"),
+        (1_000_000, 940.0, None),  # exactly the tolerated skew ahead
+        (1_000_000, 939.9, "stale_webhook"),
+        (1_000_000.5, 1_000.0, None),  # a float is a number too
+        (None, 1_000.0, "no_webhook_timestamp"),
+        ("1000000", 1_000.0, "no_webhook_timestamp"),
+        (True, 1_000.0, "no_webhook_timestamp"),
+        (float("nan"), 1_000.0, "no_webhook_timestamp"),
+        (float("inf"), 1_000.0, "no_webhook_timestamp"),
+    ],
+)
+def test_webhook_stale_reason(timestamp_ms, now_s, expected) -> None:
+    assert logic.webhook_stale_reason(timestamp_ms, now_s, 600) == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"createdAt": "2026-10-18T12:30:00.000Z"}, at(9000)),
+        ({"createdAt": "2026-10-18T12:30:00+00:00"}, at(9000)),
+        ({"createdAt": "2026-10-18T14:30:00+02:00"}, at(9000)),
+        ({"data": {"updatedAt": "2026-10-18T12:30:00.000Z"}}, at(9000)),
+        ({"createdAt": "2026-10-18T12:30:00Z", "data": {"updatedAt": "2026-10-18T13:00:00Z"}}, at(9000)),
+        ({"createdAt": "2026-10-18T12:30:00"}, None),  # no offset: cannot be compared
+        ({"createdAt": "nonsense", "data": {"updatedAt": "2026-10-18T12:30:00Z"}}, None),
+        ({"createdAt": 1792326600}, None),
+        ({"data": "x"}, None),
+        ({}, None),
+    ],
+)
+def test_webhook_event_time(body, expected) -> None:
+    assert logic.webhook_event_time(body) == expected

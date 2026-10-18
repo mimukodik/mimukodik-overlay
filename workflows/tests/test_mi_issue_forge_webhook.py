@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from _mi_issue_forge_fakes import (
@@ -28,6 +29,12 @@ import mi_issue_forge_run as run_module
 EL, NH = LABELS.elaborating, LABELS.needs_human
 SKIP = LABELS.skip
 
+# The synthetic fixture's event time. The store's prompts are created at 10:00, so the event is
+# after them; ``webhook`` runs at a fake "now" five seconds after the event unless told otherwise.
+EVENT_TIME = datetime(2026, 10, 18, 12, 30, 0, tzinfo=timezone.utc)
+EVENT_S = EVENT_TIME.timestamp()
+NOW_S = EVENT_S + 5
+
 
 def body_for(issue, **patch):
     body = copy.deepcopy(load_fixture("synthetic_webhook_issue_update.json"))
@@ -46,10 +53,25 @@ def running_issue(store, status="active"):
     return issue, prompt
 
 
-def webhook(monkeypatch, store, body, porta=None, **overrides):
+def webhook(monkeypatch, store, body, porta=None, now=NOW_S, **overrides):
     porta = porta or FakePorta()
     install(monkeypatch, store, porta, **overrides)
+    monkeypatch.setattr(run_module, "_now", lambda: now)
     return run_webhook_body(FakeContext(), body), porta
+
+
+def body_at(issue, event_time, **patch):
+    """A body whose action took place at ``event_time`` and was delivered at once."""
+    body = body_for(issue, **patch)
+    body["createdAt"] = event_time.isoformat().replace("+00:00", "Z")
+    body["data"]["updatedAt"] = body["createdAt"]
+    body["webhookTimestamp"] = int(event_time.timestamp() * 1000)
+    return body
+
+
+def untouched(store, porta):
+    """Nothing was asked of Linear or Porta."""
+    assert porta.calls == [] and store.reads == [] and store.calls == []
 
 
 def test_interrupts_on_human_flow_change_with_exact_wire_shape(monkeypatch) -> None:
@@ -225,3 +247,157 @@ def test_a_missing_credential_is_returned_not_raised(monkeypatch) -> None:
     result, _ = webhook(monkeypatch, store, body_for(issue), porta=porta)
     assert result["error"] == "CredentialMissing"
     assert result["detail"] == "MI_ISSUE_FORGE_PORTA_KEY"
+
+
+# --- replay guard: freshness and event-after-prompt ----------------------------------------------
+
+
+def test_the_synthetic_fixture_carries_the_event_time() -> None:
+    body = load_fixture("synthetic_webhook_issue_update.json")
+    assert "_synthetic" in body
+    assert body["webhookTimestamp"] == int(EVENT_S * 1000)
+    assert body["createdAt"] == "2026-10-18T12:30:00.000Z" == body["data"]["updatedAt"]
+
+
+def test_a_replayed_event_older_than_the_window_is_skipped_without_any_call(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S + 601)
+    assert result == {"version": 1, "mode": "webhook", "skipped": "stale_webhook"}
+    untouched(store, porta)
+
+
+def test_an_event_exactly_at_the_window_edge_still_interrupts(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S + 600)
+    assert result["interrupted"] is True and len(porta.calls) == 1
+
+
+def test_the_window_comes_from_the_module_constant(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S + 120, WEBHOOK_MAX_AGE_SECONDS=60)
+    assert result["skipped"] == "stale_webhook"
+    untouched(store, porta)
+    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S + 120, WEBHOOK_MAX_AGE_SECONDS=300)
+    assert result["interrupted"] is True and len(porta.calls) == 1
+
+
+@pytest.mark.parametrize("value", [None, "1792326600000", True, [1792326600000], float("nan"), float("inf")])
+def test_a_missing_or_non_numeric_webhook_timestamp_is_skipped(monkeypatch, value) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    result, porta = webhook(monkeypatch, store, body_for(issue, webhookTimestamp=value))
+    assert result == {"version": 1, "mode": "webhook", "skipped": "no_webhook_timestamp"}
+    untouched(store, porta)
+
+
+def test_a_body_without_the_webhook_timestamp_key_is_skipped(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    body = body_for(issue)
+    del body["webhookTimestamp"]
+    result, porta = webhook(monkeypatch, store, body)
+    assert result["skipped"] == "no_webhook_timestamp"
+    untouched(store, porta)
+
+
+def test_a_timestamp_from_the_future_beyond_sixty_seconds_is_skipped(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S - 61)
+    assert result["skipped"] == "stale_webhook"
+    untouched(store, porta)
+    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S - 60)  # clock skew is tolerated
+    assert result["interrupted"] is True and len(porta.calls) == 1
+
+
+def test_a_float_millisecond_timestamp_is_accepted(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    result, porta = webhook(monkeypatch, store, body_for(issue, webhookTimestamp=EVENT_S * 1000 + 0.5))
+    assert result["interrupted"] is True and len(porta.calls) == 1
+
+
+def test_an_event_before_the_latest_prompt_is_skipped_without_a_porta_call(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = running_issue(store)
+    prompt_time = store.comment(prompt.id).created_at
+    body = body_at(issue, prompt_time - timedelta(seconds=30))  # an old takeover, fresh delivery
+    result, porta = webhook(monkeypatch, store, body, now=body["webhookTimestamp"] / 1000 + 5)
+    assert result == {"version": 1, "mode": "webhook", "skipped": "event_before_prompt"}
+    assert porta.calls == [] and store.calls == []
+
+
+def test_an_event_at_the_same_instant_as_the_prompt_is_not_after_it(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = running_issue(store)
+    prompt_time = store.comment(prompt.id).created_at
+    body = body_at(issue, prompt_time)
+    result, porta = webhook(monkeypatch, store, body, now=prompt_time.timestamp() + 5)
+    assert result["skipped"] == "event_before_prompt" and porta.calls == []
+    body = body_at(issue, prompt_time + timedelta(seconds=1))
+    result, porta = webhook(monkeypatch, store, body, now=prompt_time.timestamp() + 5)
+    assert result["interrupted"] is True and len(porta.calls) == 1
+
+
+def test_a_takeover_before_a_newer_prompt_does_not_stop_the_newer_session(monkeypatch) -> None:
+    store = Store()
+    issue, old = running_issue(store, status="complete")
+    takeover_time = store.comment(old.id).created_at + timedelta(milliseconds=500)  # after the old prompt
+    newer = store.add_prompt(issue, "review", "Bug", status="active")
+    assert store.comment(newer.id).created_at > takeover_time
+    body = body_at(issue, takeover_time)
+    result, porta = webhook(monkeypatch, store, body, now=takeover_time.timestamp() + 5)
+    assert result["skipped"] == "event_before_prompt" and porta.calls == []
+
+
+def test_the_no_active_session_skip_still_comes_first(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store, status="complete")
+    result, porta = webhook(monkeypatch, store, body_for(issue))
+    assert result["skipped"] == "no_active_session" and porta.calls == []
+
+
+@pytest.mark.parametrize("value", ["not a date", "2026-10-18T12:30:00", 1792326600, ""])
+def test_a_bad_event_time_is_skipped_before_any_linear_call(monkeypatch, value) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    body = body_for(issue, createdAt=value)  # present but unusable: no fallback to data.updatedAt
+    result, porta = webhook(monkeypatch, store, body)
+    assert result == {"version": 1, "mode": "webhook", "skipped": "no_event_time"}
+    untouched(store, porta)
+
+
+def test_no_event_time_when_both_fields_are_missing(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    body = body_for(issue)
+    del body["createdAt"], body["data"]["updatedAt"]
+    result, porta = webhook(monkeypatch, store, body)
+    assert result["skipped"] == "no_event_time"
+    untouched(store, porta)
+
+
+def test_the_event_time_falls_back_to_data_updated_at(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = running_issue(store)
+    body = body_for(issue)
+    del body["createdAt"]
+    result, porta = webhook(monkeypatch, store, body)
+    assert result["interrupted"] is True and len(porta.calls) == 1
+    prompt_time = store.comment(prompt.id).created_at
+    body["data"]["updatedAt"] = (prompt_time - timedelta(seconds=1)).isoformat()  # +00:00 form
+    result, porta = webhook(monkeypatch, store, body)
+    assert result["skipped"] == "event_before_prompt" and porta.calls == []
+
+
+def test_the_top_level_created_at_wins_over_data_updated_at(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = running_issue(store)
+    prompt_time = store.comment(prompt.id).created_at
+    body = body_for(issue)
+    body["data"]["updatedAt"] = (prompt_time - timedelta(hours=1)).isoformat()
+    result, porta = webhook(monkeypatch, store, body)
+    assert result["interrupted"] is True and len(porta.calls) == 1

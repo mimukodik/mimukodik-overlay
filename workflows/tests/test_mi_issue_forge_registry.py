@@ -104,6 +104,7 @@ def test_limits_and_identities() -> None:
     assert mi_issue_forge.PROGRAM_ACTOR_IDS <= mi_issue_forge.PROMPT_AUTHOR_IDS
     assert mi_issue_forge.PROGRAM_ACTOR_IDS.isdisjoint(mi_issue_forge.PIXI_USER_IDS)
     assert mi_issue_forge.INTERRUPT_REASON == "Stopped on request."
+    assert mi_issue_forge.WEBHOOK_MAX_AGE_SECONDS == 600
 
 
 def test_config_is_read_at_call_time(monkeypatch) -> None:
@@ -114,6 +115,9 @@ def test_config_is_read_at_call_time(monkeypatch) -> None:
     assert cfg.enabled is True and cfg.max_running == 7
     assert config_from_module(vars(mi_issue_forge)).max_running == 7  # the handler passes globals()
     assert cfg.data_dir == WORKFLOWS_DIR / "mi_issue_forge_data"
+    assert cfg.webhook_max_age_seconds == 600.0
+    monkeypatch.setattr(mi_issue_forge, "WEBHOOK_MAX_AGE_SECONDS", 90)
+    assert config_from_module(mi_issue_forge).webhook_max_age_seconds == 90.0
 
 
 def test_every_decision_default_carries_a_decision_comment() -> None:

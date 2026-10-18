@@ -5,7 +5,8 @@ one along the state machine in the spec package (docs/02-allapotgep.md,
 transitions 1-14 and main-page case 13): it sets the single ``pixi-flow``
 label, posts Pixi's prompts and reads Pixi's replies from the Linear agent
 sessions. Only the schedule round writes. A Linear webhook run only stops a
-running Pixi session (Porta interrupt) when a person takes the issue over.
+running Pixi session (Porta interrupt) when a person takes the issue over, and
+only for a fresh event that happened after the program's latest prompt.
 
 The workflow ships switched off: ``ENABLED = False`` makes the handler return
 at once, and ``SCHEDULE["enabled"] = False`` stops the platform ticking. The
@@ -56,6 +57,9 @@ PORTA_KEY_PLACEHOLDER = "MI_ISSUE_FORGE_PORTA_KEY"  # replace mode, sent as "Bea
 INTERRUPT_ENABLED = True  # DECISION Q3: False = no stop at all
 INTERRUPT_REASON = "Stopped on request."
 INTERRUPT_FENCE = "idempotency_key"  # DECISION Q4: "idempotency_key" | "none"
+# Linear's webhookTimestamp is signed in the body; 600 s leaves room for the queued workflow
+# pod start, and the event-after-prompt rule covers the rest.
+WEBHOOK_MAX_AGE_SECONDS = 600
 
 # Behaviour choices
 TAKEOVER_SAME_LABEL = "repost"  # DECISION Q5: "repost" | "needs_human"

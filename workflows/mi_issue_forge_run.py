@@ -42,6 +42,8 @@ from mi_issue_forge_logic import (
     prompts_from_comments,
     prompts_of,
     running_count,
+    webhook_event_time,
+    webhook_stale_reason,
     with_session,
 )
 from mi_issue_forge_prompts import (
@@ -60,6 +62,11 @@ _FINISHED_STATUSES = ("complete", "error", "awaitingInput")
 
 def _monotonic() -> float:
     return time.monotonic()
+
+
+def _now() -> float:
+    """Epoch seconds. A seam for tests: the webhook freshness check compares it to the signed timestamp."""
+    return time.time()
 
 
 @dataclass
@@ -493,7 +500,11 @@ def _skipped(reason: str) -> dict[str, Any]:
 
 
 async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
-    """Takeover detection. Writes nothing to Linear; may ask Porta to interrupt."""
+    """Takeover detection. Writes nothing to Linear; may ask Porta to interrupt.
+
+    Only a fresh event (``webhookTimestamp`` within ``cfg.webhook_max_age_seconds``) that
+    happened strictly after the latest prompt comment can interrupt.
+    """
     body = wh.get("body") if isinstance(wh, Mapping) else None
     if not isinstance(body, dict) or body.get("type") != "Issue" or body.get("action") != "update":
         return _skipped("not_issue_update")
@@ -502,6 +513,16 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
         return _skipped("other_team")
     if not cfg.interrupt_enabled:
         return _skipped("interrupt_disabled")
+
+    # Replay guard, before any other work: a signed takeover event replayed later must not stop a
+    # newer Pixi session. The signed webhookTimestamp bounds the age; the event time is compared
+    # with the latest prompt once that is known.
+    stale = webhook_stale_reason(body.get("webhookTimestamp"), _now(), cfg.webhook_max_age_seconds)
+    if stale is not None:
+        return _skipped(stale)
+    event_time = webhook_event_time(body)
+    if event_time is None:
+        return _skipped("no_event_time")
 
     updated_from = body.get("updatedFrom") if isinstance(body.get("updatedFrom"), dict) else {}
     old_ids = updated_from.get("labelIds")
@@ -539,6 +560,8 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     latest = prompts[-1] if prompts else None
     if latest is None or latest.session is None or latest.session.status not in ("pending", "active", "stale"):
         return _skipped("no_active_session")
+    if event_time <= latest.created_at:  # spec 04, "Issue-történet": a takeover is after the prompt
+        return _skipped("event_before_prompt")
 
     thread_key = f"linear:{issue_id}:c:{latest.comment.id}"
     session_id = latest.session.id

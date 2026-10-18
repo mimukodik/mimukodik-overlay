@@ -61,6 +61,7 @@ class Config:
     interrupt_enabled: bool
     interrupt_reason: str
     interrupt_fence: str
+    webhook_max_age_seconds: float
 
     takeover_same_label: str
     row1_blocking_sessions: str
@@ -109,6 +110,7 @@ def config_from_module(mod: Any) -> Config:
         interrupt_enabled=bool(get("INTERRUPT_ENABLED")),
         interrupt_reason=get("INTERRUPT_REASON"),
         interrupt_fence=get("INTERRUPT_FENCE"),
+        webhook_max_age_seconds=float(get("WEBHOOK_MAX_AGE_SECONDS")),
         takeover_same_label=get("TAKEOVER_SAME_LABEL"),
         row1_blocking_sessions=get("ROW1_BLOCKING_SESSIONS"),
         chain_after_label_only=bool(get("CHAIN_AFTER_LABEL_ONLY")),

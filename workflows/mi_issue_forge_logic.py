@@ -17,6 +17,7 @@ The program never infers its own step times from history; it uses the
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -31,6 +32,7 @@ STOPPED_TEXT = "Stopped on request."
 DONE_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})
 _RUN_LIMIT_RE = re.compile(r"run limit", re.IGNORECASE)
 _MIN_TIME = datetime.min.replace(tzinfo=timezone.utc)
+WEBHOOK_FUTURE_SKEW_SECONDS = 60  # tolerated clock difference for a webhookTimestamp ahead of now
 
 
 def parse_time(value: str) -> datetime:
@@ -382,6 +384,44 @@ def running_count(
         elif prompts and session_state(prompts[-1].session) == "unfinished":
             count += 1
     return count
+
+
+# --- webhook freshness -------------------------------------------------------
+
+
+def webhook_stale_reason(timestamp_ms: Any, now_s: float, max_age_s: float) -> str | None:
+    """Why a webhook body's ``webhookTimestamp`` (epoch milliseconds) is unusable, or None.
+
+    ``no_webhook_timestamp`` when it is missing or not a finite number;
+    ``stale_webhook`` when it is older than ``max_age_s`` or more than
+    ``WEBHOOK_FUTURE_SKEW_SECONDS`` ahead of ``now_s`` (epoch seconds).
+    """
+    if isinstance(timestamp_ms, bool) or not isinstance(timestamp_ms, (int, float)):
+        return "no_webhook_timestamp"
+    if not math.isfinite(timestamp_ms):
+        return "no_webhook_timestamp"
+    age = now_s - timestamp_ms / 1000
+    if age > max_age_s or age < -WEBHOOK_FUTURE_SKEW_SECONDS:
+        return "stale_webhook"
+    return None
+
+
+def webhook_event_time(body: Mapping[str, Any]) -> datetime | None:
+    """When the action took place: the top-level ``createdAt``, else ``data.updatedAt``.
+
+    None when that field is missing, not a string, not ISO 8601 or without a UTC offset.
+    """
+    raw = body.get("createdAt")
+    if raw is None:
+        data = body.get("data")
+        raw = data.get("updatedAt") if isinstance(data, Mapping) else None
+    if not isinstance(raw, str):
+        return None
+    try:
+        t = parse_time(raw)
+    except ValueError:
+        return None
+    return t if t.tzinfo is not None else None
 
 
 # --- decisions ---------------------------------------------------------------

@@ -388,7 +388,9 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
 - It declares `SCHEDULE` (every 600 seconds) and one Linear `WEBHOOKS` entry
   (slug `mi-issue-forge`, HMAC secret `MI_ISSUE_FORGE_LINEAR_WEBHOOK_SECRET`).
   Only the schedule round writes. The webhook run only stops a running Pixi
-  session through Porta's interrupt route when a person takes the issue over.
+  session through Porta's interrupt route when a person takes the issue over,
+  and it skips a webhook older than `WEBHOOK_MAX_AGE_SECONDS` (600) or dated
+  before the program's latest prompt, so a replayed event cannot stop a newer session.
 - It ships **off**: `ENABLED = False` (the handler returns at once; the platform
   has no such switch, and a webhook registers as soon as the file syncs) and
   `SCHEDULE["enabled"] = False`. The values that depend on open decisions are
