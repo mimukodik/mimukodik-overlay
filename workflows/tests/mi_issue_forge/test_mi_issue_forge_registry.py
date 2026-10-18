@@ -87,21 +87,21 @@ def validate_schedule(schedule) -> None:
 
 
 def test_switches_and_names() -> None:
-    # Probing (user 2026-10-19): on, read-only, test issue only.
+    # Probing (user 2026-10-19): on and writing, test issue only.
     assert entry.ENABLED is True
     assert entry.SCHEDULE["enabled"] is True
     assert entry.TEAMS == ["BER"]
     assert entry.LANGUAGE == "en"
     assert entry.WORKFLOW_NAME == "mi_issue_forge"
     assert entry.WORKFLOW_PRINCIPAL is True
-    assert entry.DRY_RUN is True
+    assert entry.DRY_RUN is False
     assert entry.SCHEDULE["interval_seconds"] == 600
     assert entry.TEAM_IDS["BER"] == BER_TEAM_ID
     assert callable(entry.handler)
 
 
 def test_probe_allowlist_is_the_test_issue_only() -> None:
-    assert entry.ONLY_ISSUE_IDS == frozenset({"b357193d-3bbf-4938-bf9d-c11f8fd6ead2"})  # BER-963
+    assert entry.ONLY_ISSUE_IDS == frozenset({"3dd8a7e1-2588-4008-b5d5-647524d40ad1"})  # BER-964
     assert config_from_module(entry).only_issue_ids == entry.ONLY_ISSUE_IDS
 
 
