@@ -808,17 +808,34 @@ def test_state_ids_in_the_fixture_match_the_triage_and_duplicate_types() -> None
         (1_000_000, 1_600.0, None),  # exactly the window
         (1_000_000, 1_600.001, "stale_webhook"),
         (1_000_000, 940.0, None),  # exactly the tolerated skew ahead
-        (1_000_000, 939.9, "stale_webhook"),
+        (1_000_000, 939.9, "future_webhook"),
         (1_000_000.5, 1_000.0, None),  # a float is a number too
         (None, 1_000.0, "no_webhook_timestamp"),
         ("1000000", 1_000.0, "no_webhook_timestamp"),
         (True, 1_000.0, "no_webhook_timestamp"),
         (float("nan"), 1_000.0, "no_webhook_timestamp"),
         (float("inf"), 1_000.0, "no_webhook_timestamp"),
+        (10**400, 1_000.0, "no_webhook_timestamp"),  # too large for a float: OverflowError
+        (-(10**400), 1_000.0, "no_webhook_timestamp"),
     ],
 )
 def test_webhook_stale_reason(timestamp_ms, now_s, expected) -> None:
     assert logic.webhook_stale_reason(timestamp_ms, now_s, 600) == expected
+
+
+@pytest.mark.parametrize(
+    ("timestamp_ms", "now_s", "expected"),
+    [
+        (1_000_000, 1_005.0, 5.0),
+        (1_000_000, 990.0, -10.0),  # ahead of now
+        (None, 1_000.0, None),
+        (True, 1_000.0, None),
+        (float("nan"), 1_000.0, None),
+        (10**400, 1_000.0, None),
+    ],
+)
+def test_webhook_age_seconds(timestamp_ms, now_s, expected) -> None:
+    assert logic.webhook_age_seconds(timestamp_ms, now_s) == expected
 
 
 @pytest.mark.parametrize(

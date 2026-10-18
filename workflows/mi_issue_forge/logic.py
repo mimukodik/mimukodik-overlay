@@ -389,20 +389,33 @@ def running_count(
 # --- webhook freshness -------------------------------------------------------
 
 
+def webhook_age_seconds(timestamp_ms: Any, now_s: float) -> float | None:
+    """Seconds since a webhook body's ``webhookTimestamp`` (epoch milliseconds), negative when it
+    is ahead of ``now_s`` (epoch seconds). None when it is missing or not a finite number."""
+    if isinstance(timestamp_ms, bool) or not isinstance(timestamp_ms, (int, float)):
+        return None
+    try:  # an int beyond the float range raises OverflowError in the conversion
+        if not math.isfinite(timestamp_ms):
+            return None
+        return now_s - timestamp_ms / 1000
+    except OverflowError:
+        return None
+
+
 def webhook_stale_reason(timestamp_ms: Any, now_s: float, max_age_s: float) -> str | None:
     """Why a webhook body's ``webhookTimestamp`` (epoch milliseconds) is unusable, or None.
 
     ``no_webhook_timestamp`` when it is missing or not a finite number;
-    ``stale_webhook`` when it is older than ``max_age_s`` or more than
-    ``WEBHOOK_FUTURE_SKEW_SECONDS`` ahead of ``now_s`` (epoch seconds).
+    ``stale_webhook`` when it is older than ``max_age_s``; ``future_webhook`` when it is more
+    than ``WEBHOOK_FUTURE_SKEW_SECONDS`` ahead of ``now_s`` (epoch seconds).
     """
-    if isinstance(timestamp_ms, bool) or not isinstance(timestamp_ms, (int, float)):
+    age = webhook_age_seconds(timestamp_ms, now_s)
+    if age is None:
         return "no_webhook_timestamp"
-    if not math.isfinite(timestamp_ms):
-        return "no_webhook_timestamp"
-    age = now_s - timestamp_ms / 1000
-    if age > max_age_s or age < -WEBHOOK_FUTURE_SKEW_SECONDS:
+    if age > max_age_s:
         return "stale_webhook"
+    if age < -WEBHOOK_FUTURE_SKEW_SECONDS:
+        return "future_webhook"
     return None
 
 

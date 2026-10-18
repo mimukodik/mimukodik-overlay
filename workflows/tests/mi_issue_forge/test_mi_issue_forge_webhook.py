@@ -53,11 +53,15 @@ def running_issue(store, status="active"):
     return issue, prompt
 
 
-def webhook(monkeypatch, store, body, porta=None, now=NOW_S, **overrides):
+def webhook(monkeypatch, store, body, porta=None, now=NOW_S, ctx=None, **overrides):
     porta = porta or FakePorta()
     install(monkeypatch, store, porta, **overrides)
     monkeypatch.setattr(run_module, "_now", lambda: now)
-    return run_webhook_body(FakeContext(), body), porta
+    return run_webhook_body(ctx or FakeContext(), body), porta
+
+
+def skip_logs(ctx):
+    return [fields for event, fields in ctx.logs if event == "mi_issue_forge_webhook_skipped"]
 
 
 def body_at(issue, event_time, **patch):
@@ -262,9 +266,11 @@ def test_the_synthetic_fixture_carries_the_event_time() -> None:
 def test_a_replayed_event_older_than_the_window_is_skipped_without_any_call(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
-    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S + 601)
+    ctx = FakeContext()
+    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S + 601, ctx=ctx)
     assert result == {"version": 1, "mode": "webhook", "skipped": "stale_webhook"}
     untouched(store, porta)
+    assert skip_logs(ctx) == [{"reason": "stale_webhook", "age_s": 601.0}]
 
 
 def test_an_event_exactly_at_the_window_edge_still_interrupts(monkeypatch) -> None:
@@ -288,7 +294,17 @@ def test_the_window_comes_from_the_module_constant(monkeypatch) -> None:
 def test_a_missing_or_non_numeric_webhook_timestamp_is_skipped(monkeypatch, value) -> None:
     store = Store()
     issue, _ = running_issue(store)
-    result, porta = webhook(monkeypatch, store, body_for(issue, webhookTimestamp=value))
+    ctx = FakeContext()
+    result, porta = webhook(monkeypatch, store, body_for(issue, webhookTimestamp=value), ctx=ctx)
+    assert result == {"version": 1, "mode": "webhook", "skipped": "no_webhook_timestamp"}
+    untouched(store, porta)
+    assert skip_logs(ctx) == [{"reason": "no_webhook_timestamp"}]  # no age to report
+
+
+def test_a_webhook_timestamp_too_large_for_a_float_is_skipped_not_raised(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    result, porta = webhook(monkeypatch, store, body_for(issue, webhookTimestamp=10**400))
     assert result == {"version": 1, "mode": "webhook", "skipped": "no_webhook_timestamp"}
     untouched(store, porta)
 
@@ -306,9 +322,11 @@ def test_a_body_without_the_webhook_timestamp_key_is_skipped(monkeypatch) -> Non
 def test_a_timestamp_from_the_future_beyond_sixty_seconds_is_skipped(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
-    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S - 61)
-    assert result["skipped"] == "stale_webhook"
+    ctx = FakeContext()
+    result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S - 61, ctx=ctx)
+    assert result["skipped"] == "future_webhook"  # not "stale": the sender's clock is ahead
     untouched(store, porta)
+    assert skip_logs(ctx) == [{"reason": "future_webhook", "age_s": -61.0}]
     result, porta = webhook(monkeypatch, store, body_for(issue), now=EVENT_S - 60)  # clock skew is tolerated
     assert result["interrupted"] is True and len(porta.calls) == 1
 
@@ -325,9 +343,24 @@ def test_an_event_before_the_latest_prompt_is_skipped_without_a_porta_call(monke
     issue, prompt = running_issue(store)
     prompt_time = store.comment(prompt.id).created_at
     body = body_at(issue, prompt_time - timedelta(seconds=30))  # an old takeover, fresh delivery
-    result, porta = webhook(monkeypatch, store, body, now=body["webhookTimestamp"] / 1000 + 5)
+    ctx = FakeContext()
+    result, porta = webhook(monkeypatch, store, body, now=body["webhookTimestamp"] / 1000 + 5, ctx=ctx)
     assert result == {"version": 1, "mode": "webhook", "skipped": "event_before_prompt"}
     assert porta.calls == [] and store.calls == []
+    assert skip_logs(ctx) == [{"reason": "event_before_prompt", "age_s": 5.0}]
+
+
+def test_a_linear_retry_of_an_old_event_after_the_prompt_still_interrupts(monkeypatch) -> None:
+    """Linear retries a failed delivery with a fresh webhookTimestamp but the original createdAt."""
+    store = Store()
+    issue, prompt = running_issue(store)
+    prompt_time = store.comment(prompt.id).created_at
+    event_time = prompt_time + timedelta(seconds=30)  # after the prompt
+    body = body_at(issue, event_time)
+    now_s = event_time.timestamp() + 2 * 3600  # createdAt is two hours old ...
+    body["webhookTimestamp"] = int((now_s - 5) * 1000)  # ... but this delivery is five seconds old
+    result, porta = webhook(monkeypatch, store, body, now=now_s)
+    assert result["interrupted"] is True and len(porta.calls) == 1
 
 
 def test_an_event_at_the_same_instant_as_the_prompt_is_not_after_it(monkeypatch) -> None:
@@ -365,9 +398,11 @@ def test_a_bad_event_time_is_skipped_before_any_linear_call(monkeypatch, value) 
     store = Store()
     issue, _ = running_issue(store)
     body = body_for(issue, createdAt=value)  # present but unusable: no fallback to data.updatedAt
-    result, porta = webhook(monkeypatch, store, body)
+    ctx = FakeContext()
+    result, porta = webhook(monkeypatch, store, body, ctx=ctx)
     assert result == {"version": 1, "mode": "webhook", "skipped": "no_event_time"}
     untouched(store, porta)
+    assert skip_logs(ctx) == [{"reason": "no_event_time", "age_s": 5.0}]
 
 
 def test_no_event_time_when_both_fields_are_missing(monkeypatch) -> None:

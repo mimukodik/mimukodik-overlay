@@ -393,6 +393,9 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   session through Porta's interrupt route when a person takes the issue over,
   and it skips a webhook older than `WEBHOOK_MAX_AGE_SECONDS` (600) or dated
   before the program's latest prompt, so a replayed event cannot stop a newer session.
+  Every skipped replay-guard case is logged as `mi_issue_forge_webhook_skipped`
+  with its reason (`stale_webhook`, `future_webhook`, `no_webhook_timestamp`,
+  `no_event_time`, `event_before_prompt`) and, where known, `age_s`.
 - It ships **off**: `ENABLED = False` (the handler returns at once; the platform
   has no such switch, and a webhook registers as soon as the file syncs) and
   `SCHEDULE["enabled"] = False`. The values that depend on open decisions are
