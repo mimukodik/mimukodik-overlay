@@ -103,7 +103,9 @@ TEAM_TYPE_LABELS = {"Bug": "Bug", "Feature": "Feature", "Improvement": "Improvem
 # Row 2 always creates the duplicate relation, then sets the Duplicate state if Linear did not
 # (probe 12: the relation alone moves the issue; the state alone is rejected).
 
-SCHEDULE: dict[str, Any] = {"interval_seconds": 600, "input": {}}
+# Probing (user 2026-10-19): a round every 3 minutes instead of 10, for the probes only.
+# Set it back to 600 for the launch.
+SCHEDULE: dict[str, Any] = {"interval_seconds": 180, "input": {}}
 SCHEDULE["enabled"] = True
 WEBHOOKS = [
     {

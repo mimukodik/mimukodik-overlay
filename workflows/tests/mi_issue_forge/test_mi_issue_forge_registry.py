@@ -20,6 +20,8 @@ from mi_issue_forge.config import config_from_module
 PACKAGE_DIR = Path(__file__).resolve().parents[2] / "mi_issue_forge"
 WORKFLOWS_DIR = PACKAGE_DIR.parent
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
+# The round interval the workflow ships with: 180 s while probing (user 2026-10-19), 600 s for the launch.
+INTERVAL_SECONDS = 180
 
 # --- a Python mirror of the api-rs validation -----------------------------------------------------
 # centaur-workflows/src/lib.rs:1229-1353 (webhooks), 1362-1473 (filters), 1490-1500 (slug),
@@ -95,7 +97,7 @@ def test_switches_and_names() -> None:
     assert entry.WORKFLOW_NAME == "mi_issue_forge"
     assert entry.WORKFLOW_PRINCIPAL is True
     assert entry.DRY_RUN is False
-    assert entry.SCHEDULE["interval_seconds"] == 600
+    assert entry.SCHEDULE["interval_seconds"] == INTERVAL_SECONDS
     assert entry.TEAM_IDS["BER"] == BER_TEAM_ID
     assert callable(entry.handler)
 
@@ -176,7 +178,7 @@ def test_webhooks_pass_the_api_rs_validation() -> None:
 
 def test_schedule_passes_the_api_rs_validation() -> None:
     validate_schedule(entry.SCHEDULE)
-    assert entry.SCHEDULE == {"interval_seconds": 600, "input": {}, "enabled": True}
+    assert entry.SCHEDULE == {"interval_seconds": INTERVAL_SECONDS, "input": {}, "enabled": True}
 
 
 def test_the_validator_rejects_what_api_rs_rejects() -> None:
