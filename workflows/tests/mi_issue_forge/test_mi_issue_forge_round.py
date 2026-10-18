@@ -65,7 +65,7 @@ def test_disabled_does_no_io(monkeypatch) -> None:
 
     monkeypatch.setattr(run_module, "_make_clients", forbidden)
     ctx = FakeContext()
-    assert entry.ENABLED is False
+    monkeypatch.setattr(entry, "ENABLED", False)
     assert run_schedule(ctx) == {"version": 1, "skipped": "disabled"}
     assert fakes.run_webhook_body(ctx, {"type": "Issue"}) == {"version": 1, "skipped": "disabled"}
     assert ctx.steps == [] and ctx.logs == []

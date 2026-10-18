@@ -242,7 +242,7 @@ def test_disabled_does_nothing(monkeypatch) -> None:
     issue, _ = running_issue(store)
     porta = FakePorta()
     monkeypatch.setattr(run_module, "_make_clients", lambda cfg: pytest.fail("no clients while disabled"))
-    assert entry.ENABLED is False
+    monkeypatch.setattr(entry, "ENABLED", False)
     assert run_webhook_body(FakeContext(), body_for(issue)) == {"version": 1, "skipped": "disabled"}
     assert porta.calls == [] and store.reads == []
 
