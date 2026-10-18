@@ -1,0 +1,18 @@
+{
+ "data": {
+  "commentCreate": {
+   "success": true,
+   "comment": {
+    "id": "bfb999f4-94bd-40ea-85d7-271633b834aa",
+    "createdAt": "2026-10-18T15:16:01.959Z",
+    "body": "@pixi -rsn=low\n\nBER-961 prototype check 1. Reply with the single word OK. Do not edit this issue, its description, labels or status.",
+    "bodyData": "{\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"suggestion_userMentions\",\"attrs\":{\"id\":\"f6b9b9e6-3c59-4f37-9874-f1605c06e58d\",\"label\":\"pixi\"}},{\"type\":\"text\",\"text\":\" -rsn=low\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"BER-961 prototype check 1. Reply with the single word OK. Do not edit this issue, its description, labels or status.\"}]}]}",
+    "user": {
+     "id": "32f95a43-1384-48a8-979a-d3de092daa1c",
+     "name": "mi-issue-forge"
+    },
+    "botActor": null
+   }
+  }
+ }
+}

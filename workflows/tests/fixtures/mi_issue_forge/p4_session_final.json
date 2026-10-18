@@ -1,0 +1,41 @@
+{
+ "data": {
+  "agentSession": {
+   "id": "864273ff-0558-4ae6-be34-6e5e882a2ccf",
+   "status": "complete",
+   "startedAt": "2026-10-18T16:18:36.131Z",
+   "endedAt": "2026-10-18T16:19:47.891Z",
+   "creator": {
+    "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+    "name": "Key Owner"
+   },
+   "comment": {
+    "id": "4ae3bfd7-f343-4a28-91c7-5520e62e9b97"
+   },
+   "activities": {
+    "nodes": [
+     {
+      "id": "542fd911-82b2-4e19-9cb7-ee0f511646c3",
+      "createdAt": "2026-10-18T16:19:47.776Z",
+      "sourceComment": {
+       "id": "d79f5041-6268-4772-b164-9103965e882e"
+      },
+      "content": {
+       "__typename": "AgentActivityResponseContent",
+       "body": "OK 4"
+      }
+     },
+     {
+      "id": "2bd54c79-1f5f-48e8-97bf-c762405f1024",
+      "createdAt": "2026-10-18T16:18:36.113Z",
+      "sourceComment": null,
+      "content": {
+       "__typename": "AgentActivityThoughtContent",
+       "body": "Looking into it…"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

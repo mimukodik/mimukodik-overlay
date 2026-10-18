@@ -1,0 +1,798 @@
+"""Transition rows 1-14 and main-page case 13, against the pure ``decide_*`` functions."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+
+import pytest
+from _mi_issue_forge_fakes import (
+    KEY_OWNER_ID,
+    LABELS,
+    OTHER_HUMAN_ID,
+    PIXI_ID,
+    PROGRAM_ID,
+    RUN_LIMIT_BODY,
+    STATE_ID_BY_TYPE,
+    TEAM,
+    TEAM_BUG_LABEL_ID,
+    FakeTransport,
+    at,
+    comment,
+    heads,
+    hist,
+    load_fixture,
+    make_cfg,
+    prompt_comment,
+    session,
+    snap,
+)
+
+import mi_issue_forge_logic as logic
+from mi_issue_forge_http import LinearClient
+from mi_issue_forge_logic import MISSING, Decision, DupTarget
+
+CFG = make_cfg()
+EL, PR, NH, AW, SKIP = (
+    LABELS.elaborating,
+    LABELS.plan_review,
+    LABELS.needs_human,
+    LABELS.awaiting,
+    LABELS.skip,
+)
+BUG, FEATURE = LABELS.types["Bug"], LABELS.types["Feature"]
+ELAB_DONE = session("complete", body="Summary: done\nType: Bug")
+
+
+def decide(s, cfg=CFG, dup=MISSING):
+    prompts = logic.prompts_of(s, heads(), cfg)
+    return logic.decide_in_progress(s, LABELS, TEAM, prompts, cfg, dup)
+
+
+def decide_new(s, running=0, cfg=CFG):
+    prompts = logic.prompts_of(s, heads(), cfg)
+    return logic.decide_new(s, LABELS, cfg, running, prompts)
+
+
+def program_label(label_id: str, when: float):
+    return hist(when, PROGRAM_ID, add=[label_id])
+
+
+def elab(cid: str, when: float, sess):
+    return prompt_comment(cid, "elaborate", when, sess)
+
+
+def review(cid: str, when: float, sess, type_: str = "Bug"):
+    return prompt_comment(cid, "review", when, sess, type_)
+
+
+def replied(body: str):
+    return session("complete", body=body)
+
+
+def elaborated(label_ids, body: str, extra_history=()):
+    """Triage issue labelled pixi-elaborating whose latest prompt got ``body`` as reply."""
+    return snap(
+        label_ids,
+        history=[program_label(EL, 0), *extra_history],
+        comments=[elab("p1", 1, replied(body))],
+    )
+
+
+def in_review(body: str, type_label: str = BUG, extra_history=(), extra_comments=(), extra_labels=()):
+    return snap(
+        [PR, type_label, *extra_labels],
+        history=[program_label(EL, 0), program_label(PR, 5), *extra_history],
+        comments=[
+            elab("p1", 1, replied("Type: Bug")),
+            review("p2", 6, replied(body)),
+            *extra_comments,
+        ],
+    )
+
+
+def with_cfg(**overrides):
+    return dataclasses.replace(CFG, **overrides)
+
+
+# --- row 1 ------------------------------------------------------------------------------
+
+
+def test_row01_starts() -> None:
+    assert decide_new(snap()) == Decision(
+        row="1", reason="R1_START", add=frozenset({EL}), post_prompt=("elaborate", None)
+    )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "reason"),
+    [
+        ({"labels_": [SKIP]}, "R1_SKIP"),
+        ({"creator": PIXI_ID}, "R1_PIXI_CREATOR"),
+        ({"delegate": PIXI_ID}, "R1_PIXI_DELEGATE"),
+        ({"state": "backlog"}, "R1_NOT_TRIAGE"),
+        ({"labels_": [NH]}, "R1_HAS_FLOW_LABEL"),
+    ],
+)
+def test_row01_negatives(kwargs, reason) -> None:
+    d = decide_new(snap(**kwargs))
+    assert (d.row, d.reason, d.post_prompt) == ("noop", reason, None)
+
+
+def test_row01_a_delegate_that_is_not_pixi_does_not_block() -> None:
+    assert decide_new(snap(delegate=OTHER_HUMAN_ID)).row == "1"
+
+
+def test_row01_limit_reached() -> None:
+    assert decide_new(snap(), running=CFG.max_running).reason == "R1_LIMIT"
+    assert decide_new(snap(), running=CFG.max_running - 1).row == "1"
+
+
+def test_row01_unfinished_any_session_depends_on_q7() -> None:
+    other = comment("c9", at(0), OTHER_HUMAN_ID, "ask pixi", sess=session("active", sid="s9"))
+    s = snap(comments=[other])
+    assert decide_new(s, cfg=with_cfg(row1_blocking_sessions="any")).reason == "R1_UNFINISHED_SESSION"
+    assert decide_new(s, cfg=with_cfg(row1_blocking_sessions="program")).row == "1"
+    finished = snap(comments=[comment("c9", at(0), OTHER_HUMAN_ID, "x", sess=session("complete"))])
+    assert decide_new(finished, cfg=with_cfg(row1_blocking_sessions="any")).row == "1"
+
+
+@pytest.mark.parametrize("mode", ["any", "program"])
+def test_row01_an_unfinished_program_prompt_blocks_in_both_modes(mode) -> None:
+    cfg = with_cfg(row1_blocking_sessions=mode)
+    for sess in (session("pending"), session("active"), session("stale"), None):
+        d = decide_new(snap(comments=[elab("p1", 1, sess)]), cfg=cfg)
+        assert d.reason == "R1_UNFINISHED_PROMPT"
+
+
+# --- row 2 ------------------------------------------------------------------------------
+
+
+def dup_snap():
+    return elaborated([EL], "Duplicate of: BER-5")
+
+
+def target(**kwargs):
+    base = dict(id="issue-BER-5", identifier="BER-5", created_at=at(-7200), state_type="backlog")
+    return DupTarget(**{**base, **kwargs})
+
+
+def test_row02_duplicate_valid() -> None:
+    s = dup_snap()
+    prompts = logic.prompts_of(s, heads(), CFG)
+    assert logic.needs_duplicate_lookup(s, LABELS, TEAM, prompts, CFG) == "BER-5"
+    assert decide(s, dup=target()) == Decision(
+        row="2",
+        reason="R2_DUPLICATE",
+        add=frozenset({NH}),
+        remove=frozenset({EL}),
+        set_state_id=TEAM.duplicate_id,
+        relation_to="issue-BER-5",
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        pytest.param(target(created_at=at(-60)), id="newer"),
+        pytest.param(target(state_type="completed"), id="done"),
+        pytest.param(target(state_type="canceled"), id="canceled"),
+        pytest.param(target(state_type="duplicate"), id="duplicate_type"),
+        pytest.param(target(id="id-BER-1"), id="self"),
+        pytest.param(None, id="missing"),
+    ],
+)
+def test_row02_invalid_target_goes_to_needs_human(bad) -> None:
+    d = decide(dup_snap(), dup=bad)
+    assert (d.row, d.reason, d.program_comment) == ("11", "R11_BAD_DUPLICATE", "R11_BAD_DUPLICATE")
+    assert d.comment_params == {"target": "BER-5"}
+    assert (d.add, d.remove, d.set_state_id, d.relation_to) == (
+        frozenset({NH}),
+        frozenset({EL}),
+        None,
+        None,
+    )
+
+
+def test_row02_always_sets_the_duplicate_relation() -> None:
+    # Probe 12: the relation moves the issue to Duplicate; the state alone is rejected.
+    assert decide(dup_snap(), dup=target()).relation_to == "issue-BER-5"
+
+
+def test_row02_needs_no_lookup_for_other_replies() -> None:
+    s = elaborated([EL], "Type: Bug")
+    prompts = logic.prompts_of(s, heads(), CFG)
+    assert logic.needs_duplicate_lookup(s, LABELS, TEAM, prompts, CFG) is None
+
+
+# --- rows 3-4 ---------------------------------------------------------------------------
+
+
+def test_row03_type_sets_plan_review_and_only_pixi_type_labels() -> None:
+    s = elaborated([EL, TEAM_BUG_LABEL_ID, LABELS.types["Improvement"]], "Summary: x\nType: Feature")
+    assert decide(s) == Decision(
+        row="3",
+        reason="R3_TYPE",
+        add=frozenset({PR, FEATURE}),
+        remove=frozenset({EL, LABELS.types["Improvement"]}),
+    )
+    assert TEAM_BUG_LABEL_ID not in decide(s).remove | decide(s).add
+
+
+@pytest.mark.parametrize("name", ["Bug", "Feature", "Improvement", "Research"])
+def test_row03_every_type_maps_to_its_label(name) -> None:
+    d = decide(elaborated([EL], f"Type: {name}"))
+    assert d.row == "3" and LABELS.types[name] in d.add
+
+
+def test_row04_needs_human() -> None:
+    d = decide(elaborated([EL], "Needs human: the goal is unclear"))
+    assert d == Decision(row="4", reason="R4_NEEDS_HUMAN", add=frozenset({NH}), remove=frozenset({EL}))
+
+
+# --- row 5 ------------------------------------------------------------------------------
+
+
+def test_row05_no_prompt_at_all_posts_the_elaborate_prompt() -> None:
+    s = snap([EL], history=[program_label(EL, 0)])
+    assert decide(s) == Decision(
+        row="5", reason="R5_NO_PROMPT_SINCE_LABEL", post_prompt=("elaborate", None)
+    )
+
+
+def test_row05_no_prompt_since_label_after_the_post_failed() -> None:
+    s = snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), program_label(PR, 10)],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    d = decide(s)
+    assert (d.row, d.reason, d.post_prompt) == ("5", "R5_NO_PROMPT_SINCE_LABEL", ("review", "Bug"))
+    assert d.add == d.remove == frozenset()
+
+
+def test_row05_review_after_program_set_plan_review() -> None:
+    # The chained case: row 3 wrote plan-review and the type label, the review prompt follows.
+    s = snap(
+        [PR, FEATURE],
+        history=[hist(10, PROGRAM_ID, add=[PR, FEATURE], remove=[EL])],
+        comments=[elab("p1", 1, replied("Type: Feature"))],
+    )
+    assert decide(s).post_prompt == ("review", "Feature")
+
+
+def test_row05_human_set_label_after_finished_prompt() -> None:
+    # Row 13 followed by row 5: the label was set after the prompt, so a prompt for it follows.
+    s = snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), hist(20, OTHER_HUMAN_ID, add=[PR], remove=[EL])],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    d = decide(s)
+    assert (d.row, d.post_prompt) == ("5", ("review", "Bug"))
+
+
+@pytest.mark.parametrize("types", [[], [BUG, FEATURE]])
+def test_row05_type_label_count_0_and_2_gives_needs_human_comment(types) -> None:
+    s = snap(
+        [PR, *types],
+        history=[program_label(EL, 0), program_label(PR, 10)],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    assert decide(s) == Decision(
+        row="5",
+        reason="R_TYPE_LABEL",
+        add=frozenset({NH}),
+        remove=frozenset({PR}),
+        program_comment="R_TYPE_LABEL",
+        comment_params={"n": str(len(types))},
+    )
+
+
+def test_row05_team_labels_do_not_count_as_type_labels() -> None:
+    s = snap(
+        [PR, BUG, TEAM_BUG_LABEL_ID],
+        history=[program_label(PR, 10)],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    assert decide(s).post_prompt == ("review", "Bug")
+
+
+def test_row05_waits_when_latest_unfinished_even_if_label_changed() -> None:
+    s = snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), hist(20, OTHER_HUMAN_ID, add=[PR], remove=[EL])],
+        comments=[elab("p1", 1, session("active"))],
+    )
+    assert decide(s) == Decision(row="wait", reason="C2_UNFINISHED")
+
+
+def test_wait_has_no_timeout_and_an_unknown_status_waits() -> None:
+    for sess in (session("pending"), session("stale"), None, session("somethingnew")):
+        s = snap([EL], history=[program_label(EL, 0)], comments=[elab("p1", 1, sess)])
+        assert decide(s).row == "wait"
+
+
+# --- rows 6-9 ---------------------------------------------------------------------------
+
+
+def test_row06_ready() -> None:
+    d = decide(in_review("Verdict: Ready"))
+    assert d == Decision(row="6", reason="R6_READY", add=frozenset({AW}), remove=frozenset({PR}))
+
+
+def test_row07_fixed_rounds_below_5() -> None:
+    d = decide(in_review("Verdict: Fixed"))
+    assert (d.row, d.reason, d.post_prompt) == ("7", "R7_FIXED", ("review", "Bug"))
+    assert d.add == d.remove == frozenset()
+    four = in_review(
+        "Verdict: Fixed",
+        extra_comments=[review(f"r{i}", 10 + 2 * i, replied("Verdict: Fixed")) for i in range(3)],
+    )
+    # The newest round is the 4th: still row 7.
+    assert decide(four).row == "7"
+
+
+def five_reviews(newest_body: str, extra_history=()):
+    comments = [elab("p1", 1, replied("Type: Bug"))]
+    comments += [review(f"r{i}", 6 + 2 * i, replied("Verdict: Fixed")) for i in range(4)]
+    comments.append(review("r4", 6 + 2 * 4, replied(newest_body)))
+    return snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), program_label(PR, 5), *extra_history],
+        comments=comments,
+    )
+
+
+def test_row08_fifth_fixed() -> None:
+    d = decide(five_reviews("Verdict: Fixed"))
+    assert d == Decision(
+        row="8",
+        reason="R8_ROUNDS",
+        add=frozenset({NH}),
+        remove=frozenset({PR}),
+        program_comment="R8_ROUNDS",
+        comment_params={"rounds": "5"},
+    )
+
+
+def test_row08_the_fifth_round_may_still_be_ready() -> None:
+    assert decide(five_reviews("Verdict: Ready")).row == "6"
+
+
+def test_row08_rounds_reset_after_new_elaborating_add() -> None:
+    s = snap(
+        [PR, BUG],
+        history=[
+            program_label(EL, 0),
+            program_label(PR, 1),
+            hist(7, OTHER_HUMAN_ID, add=[EL], remove=[PR]),
+            program_label(PR, 8),
+        ],
+        comments=[
+            elab("p1", 0.5, replied("Type: Bug")),
+            review("r0", 2, replied("Verdict: Fixed")),
+            review("r1", 3, replied("Verdict: Fixed")),
+            review("r2", 4, replied("Verdict: Fixed")),
+            review("r3", 9, replied("Verdict: Fixed")),
+            review("r4", 11, replied("Verdict: Fixed")),
+        ],
+    )
+    # Five review prompts exist, only two are newer than the last pixi-elaborating add.
+    assert decide(s).row == "7"
+
+
+def test_row08_stopped_review_not_counted() -> None:
+    stopped = session("complete", "response", "Stopped on request.")
+    prompts = [
+        logic.Prompt(review("a", 2, stopped), "review"),
+        logic.Prompt(review("b", 4, session("error", "error", "boom")), "review"),
+        logic.Prompt(review("c", 6, replied("Verdict: Fixed")), "review"),
+    ]
+    assert logic.review_rounds(prompts, None) == 1
+    assert logic.review_rounds(prompts, at(5)) == 1
+    assert logic.review_rounds(prompts, at(6)) == 0
+
+
+def test_row09_verdict_needs_human() -> None:
+    d = decide(in_review("Verdict: Needs human"))
+    assert d == Decision(row="9", reason="R9_NEEDS_HUMAN", add=frozenset({NH}), remove=frozenset({PR}))
+
+
+# --- row 10 -----------------------------------------------------------------------------
+
+
+def errored(cid: str, when: float, kind: str = "elaborate", body: str = "something broke"):
+    sess = session("error", "error", body)
+    return elab(cid, when, sess) if kind == "elaborate" else review(cid, when, sess)
+
+
+def test_row10_first_and_second_error_repost_same_kind() -> None:
+    first = snap([EL], history=[program_label(EL, 0)], comments=[errored("p1", 1)])
+    second = snap([EL], history=[program_label(EL, 0)], comments=[errored("p1", 1), errored("p2", 2)])
+    for s in (first, second):
+        d = decide(s)
+        assert (d.row, d.reason, d.post_prompt) == ("10", "R10_RETRY", ("elaborate", None))
+        assert d.add == d.remove == frozenset() and d.program_comment is None
+    review_error = snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), program_label(PR, 5)],
+        comments=[elab("p1", 1, replied("Type: Bug")), errored("p2", 6, "review")],
+    )
+    assert decide(review_error).post_prompt == ("review", "Bug")
+
+
+def test_row10_error_streak_reset_by_other_kind_and_by_ok() -> None:
+    by_other = snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), program_label(PR, 5)],
+        comments=[errored("p1", 1), errored("p2", 2), review("p3", 6, replied("Verdict: Fixed")), errored("p4", 8, "review")],
+    )
+    assert decide(by_other).row == "10"
+    by_ok = snap(
+        [EL],
+        history=[program_label(EL, 0)],
+        comments=[
+            errored("p1", 1),
+            errored("p2", 2),
+            elab("p3", 3, replied("Type: Bug")),
+            errored("p4", 4),
+        ],
+    )
+    prompts = logic.prompts_of(by_ok, heads(), CFG)
+    assert logic.step_errors(prompts, prompts[-1]) == 1
+    assert decide(by_ok).row == "10"
+    # The other-kind floor alone: elaborate error x2, review ok, then an elaborate error.
+    by_floor = snap(
+        [EL],
+        history=[program_label(EL, 0)],
+        comments=[
+            errored("p1", 1),
+            errored("p2", 2),
+            review("p3", 3, replied("Verdict: Fixed")),
+            errored("p4", 4),
+        ],
+    )
+    prompts = logic.prompts_of(by_floor, heads(), CFG)
+    assert [q.kind for q in prompts] == ["elaborate", "elaborate", "review", "elaborate"]
+    assert logic.step_errors(prompts, prompts[-1]) == 1
+
+
+# --- row 11 -----------------------------------------------------------------------------
+
+
+def row11(reason, current=EL, **params):
+    return Decision(
+        row="11",
+        reason=reason,
+        add=frozenset({NH}),
+        remove=frozenset({current}),
+        program_comment=reason,
+        comment_params=params,
+    )
+
+
+def test_row11_third_error() -> None:
+    s = snap(
+        [EL],
+        history=[program_label(EL, 0)],
+        comments=[errored("p1", 1), errored("p2", 2), errored("p3", 3)],
+    )
+    assert decide(s) == row11("R11_THIRD_ERROR", runs="3")
+
+
+def test_row11_run_limit_first_error() -> None:
+    s = snap([EL], history=[program_label(EL, 0)], comments=[errored("p1", 1, body=RUN_LIMIT_BODY)])
+    assert decide(s) == row11("R11_RUN_LIMIT")
+    synthetic = load_fixture("synthetic_error_run_limit.json")
+    assert logic.is_run_limit(session("error", "error", synthetic["body"]))
+
+
+def test_row11_unreadable() -> None:
+    assert decide(elaborated([EL], "I did the work.")) == row11("R11_UNREADABLE")
+    assert decide(elaborated([EL], "Type: Bug\nType: Feature")) == row11("R11_UNREADABLE")
+
+
+def test_row11_complete_without_terminal_response() -> None:
+    s = snap([EL], history=[program_label(EL, 0)], comments=[elab("p1", 1, session("complete"))])
+    assert decide(s) == row11("R11_UNREADABLE")
+
+
+def test_row11_wrong_step_elaborate() -> None:
+    d = decide(elaborated([EL], "Verdict: Ready"))
+    assert d == row11("R11_WRONG_STEP", expected="Type, Duplicate of or Needs human")
+
+
+def test_row11_wrong_step_review() -> None:
+    assert decide(in_review("Type: Bug")) == row11("R11_WRONG_STEP", current=PR, expected="Verdict")
+
+
+def test_row11_question_awaiting_input() -> None:
+    s = snap([EL], history=[program_label(EL, 0)], comments=[elab("p1", 1, session("awaitingInput"))])
+    assert decide(s) == row11("R11_QUESTION")
+
+
+def test_row11_pixi_label_change() -> None:
+    s = elaborated([EL, BUG], "Type: Bug", extra_history=[hist(5, PIXI_ID, add=[BUG])])
+    assert decide(s) == row11("R11_PIXI_MOVED")
+
+
+def test_row11_pixi_state_change() -> None:
+    s = elaborated([EL], "Type: Bug", extra_history=[hist(5, PIXI_ID, to_state="started")])
+    assert decide(s) == row11("R11_PIXI_MOVED")
+
+
+def test_row11_pixi_set_label_after_prompt_C3() -> None:
+    # G26: a label that Pixi set must not be taken for a label to answer with a prompt.
+    s = snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), hist(5, PIXI_ID, add=[PR], remove=[EL])],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    assert decide(s) == row11("R11_PIXI_MOVED", current=PR)
+
+
+def test_row05_pixi_moved_and_person_took_over_posts_for_the_persons_label_C3() -> None:
+    # A person's takeover after Pixi's move wins: row 5 for the label the person set, not row 11.
+    s = snap(
+        [PR, BUG],
+        history=[
+            program_label(EL, 0),
+            hist(2, PIXI_ID, add=[FEATURE]),
+            hist(3, OTHER_HUMAN_ID, add=[PR], remove=[EL]),
+        ],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    d = decide(s)
+    assert d.row == "5"
+    assert d.reason != "R11_PIXI_MOVED"
+    assert d.post_prompt == ("review", "Bug")
+
+
+def test_row11_stopped_without_takeover() -> None:
+    s = snap(
+        [EL],
+        history=[program_label(EL, 0)],
+        comments=[elab("p1", 1, session("complete", "response", "Stopped on request.\n"))],
+    )
+    assert decide(s) == row11("R11_STOPPED")
+
+
+# --- row 12 -----------------------------------------------------------------------------
+
+
+def test_row12_skip_removes_flow_label() -> None:
+    s = elaborated([EL, SKIP], "Type: Bug")
+    assert decide(s) == Decision(row="12", reason="R12_SKIP", remove=frozenset({EL}))
+
+
+def test_row12_skip_while_unfinished_still_removes() -> None:
+    s = snap(
+        [PR, SKIP],
+        history=[program_label(PR, 0)],
+        comments=[review("p1", 1, session("active"))],
+    )
+    assert decide(s) == Decision(row="12", reason="R12_SKIP", remove=frozenset({PR}))
+
+
+def test_row12_skip_also_with_gate_labels_changes_nothing() -> None:
+    assert decide(snap([NH, SKIP])).row == "case13"
+
+
+# --- row 13 -----------------------------------------------------------------------------
+
+
+def test_row13_human_flow_change_not_evaluated() -> None:
+    # The reply says Ready, but a person moved the issue to needs-human after the prompt.
+    s = snap(
+        [NH, BUG],
+        history=[
+            program_label(EL, 0),
+            program_label(PR, 5),
+            hist(20, OTHER_HUMAN_ID, add=[NH], remove=[PR]),
+        ],
+        comments=[
+            elab("p1", 1, replied("Type: Bug")),
+            review("p2", 6, replied("Verdict: Ready")),
+        ],
+    )
+    assert decide(s) == Decision(row="case13", reason="case13_gate")
+
+
+def takeover_snap():
+    return snap(
+        [EL],
+        history=[
+            program_label(EL, 0),
+            hist(5, OTHER_HUMAN_ID, to_state="unstarted"),
+            hist(6, OTHER_HUMAN_ID, to_state="triage"),
+        ],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+
+
+def test_row13_takeover_same_label_repost() -> None:
+    d = decide(takeover_snap())
+    assert (d.row, d.reason, d.post_prompt) == ("5r", "R5R_TAKEOVER_REPOST", ("elaborate", None))
+
+
+def test_row13_takeover_same_label_needs_human() -> None:
+    d = decide(takeover_snap(), cfg=with_cfg(takeover_same_label="needs_human"))
+    assert d == row11("R11_TAKEOVER")
+
+
+def test_row13_a_human_removing_and_readding_the_label_after_the_prompt_is_row_5() -> None:
+    s = snap(
+        [EL],
+        history=[program_label(EL, 0), hist(5, OTHER_HUMAN_ID, remove=[EL]), hist(6, OTHER_HUMAN_ID, add=[EL])],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    assert decide(s).row == "5"
+
+
+def test_row13_key_owner_change_is_human_on_path2() -> None:
+    # Q1: on path 2 Pixi's own writes carry the key owner's id, so they look like a person's.
+    assert logic.classify_actor(KEY_OWNER_ID, None, CFG) == "human"
+    description_side_effects = elaborated([EL, BUG], "Type: Bug", extra_history=[hist(5, KEY_OWNER_ID, add=[BUG])])
+    assert decide(description_side_effects).row == "3"  # a type label is not a watched label
+    moved = elaborated([EL], "Type: Bug", extra_history=[hist(5, KEY_OWNER_ID, to_state="started")])
+    assert decide(moved).row == "5r"  # a status change is a takeover
+
+
+def test_actor_classification() -> None:
+    assert logic.classify_actor(PROGRAM_ID, None, CFG) == "program"
+    assert logic.classify_actor(PIXI_ID, None, CFG) == "pixi"
+    assert logic.classify_actor("bot-1", "bot-1", with_cfg(pixi_bot_actor_ids=frozenset({"bot-1"}))) == "pixi"
+    assert logic.classify_actor(None, None, CFG) == "human"
+    assert logic.classify_actor(OTHER_HUMAN_ID, None, CFG) == "human"
+
+
+# --- row 14 -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("state", ["completed", "canceled"])
+def test_row14_closed_removes_label(state) -> None:
+    for label_id in (EL, PR):
+        s = snap([label_id], state=state, history=[program_label(label_id, 0)], comments=[elab("p1", 1, session("active"))])
+        assert decide(s) == Decision(row="14", reason="R14_NOT_TRIAGE", remove=frozenset({label_id}))
+
+
+def test_row14_todo_with_elaborating_removes_even_without_session() -> None:
+    s = snap([EL], state="unstarted", history=[program_label(EL, 0)])
+    assert decide(s) == Decision(row="14", reason="R14_NOT_TRIAGE", remove=frozenset({EL}))
+
+
+# --- case 13 ------------------------------------------------------------------------------
+
+
+def test_case13_gate_needs_human_noop() -> None:
+    assert decide(snap([NH])) == Decision(row="case13", reason="case13_gate")
+    assert decide(snap([AW])) == Decision(row="case13", reason="case13_gate")
+
+
+def test_case13_awaiting_outside_triage_noop() -> None:
+    assert decide(snap([AW], state="unstarted")) == Decision(row="case13", reason="case13_outside_triage")
+    assert decide(snap([NH], state="started")).reason == "case13_outside_triage"
+
+
+def test_case13_label_removed_becomes_row1() -> None:
+    # A person removed the flow label from an issue with a finished prompt: row 1 applies again.
+    s = snap(
+        [],
+        history=[program_label(EL, 0), hist(20, OTHER_HUMAN_ID, remove=[EL])],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+    )
+    assert decide_new(s).row == "1"
+
+
+def test_case13_multi_flow_noop() -> None:
+    assert decide(snap([EL, PR])) == Decision(row="noop", reason="multi_flow")
+
+
+# --- helpers ----------------------------------------------------------------------------
+
+
+def test_history_uses_updated_at_for_coalesced_entries() -> None:
+    fixture = load_fixture("p6_coalesced_history.json")["history"]
+    transport = FakeTransport()
+    transport.script("POST", CFG.linear_api_url, (200, fixture))
+    client = LinearClient(transport, CFG, "app")
+    entries, truncated = asyncio.run(client.issue_history("issue-1"))
+    assert truncated is False
+    by_id = {e.id[:8]: e for e in entries}
+    merged = by_id["7b401c75"]
+    assert merged.created_at < merged.at
+    assert merged.at.isoformat() == "2026-10-18T16:15:32.018000+00:00"
+    assert merged.created_at.isoformat() == "2026-10-18T16:10:29.151000+00:00"
+    assert [e.id[:8] for e in entries] == ["f41e3df7", "7b401c75", "2cd1aa7f", "e9a39905"]
+
+
+def test_a_merged_program_entry_spanning_two_rounds_counts_as_after_the_prompt() -> None:
+    # Probe 6 / A3: the program's entry started before the prompt (t=0) and was updated after it
+    # (t=200), so its time is 200. Residual risk, accepted: the label looks set after the prompt.
+    merged = hist(200, PROGRAM_ID, add=[PR], created=0)
+    s = snap(
+        [PR, BUG],
+        history=[merged],
+        comments=[elab("p1", 100, replied("Type: Bug"))],
+    )
+    assert decide(s).row == "5"
+    early = snap(
+        [PR, BUG],
+        history=[hist(50, PROGRAM_ID, add=[PR], created=0)],
+        comments=[elab("p1", 100, replied("Type: Bug")), review("p2", 101, replied("Verdict: Ready"))],
+    )
+    assert decide(early).row == "6"
+
+
+def test_session_state_mapping() -> None:
+    sample = load_fixture("p11_sessions_sample.json")
+    status = {s["status"]: logic.Session(s["id"], s["status"]) for s in sample}
+    assert logic.session_state(status["complete"]) == "ok"
+    assert logic.session_state(status["error"]) == "error"
+    assert logic.session_state(status["awaitingInput"]) == "question"
+    assert logic.session_state(status["stale"]) == "unfinished"
+    assert logic.session_state(logic.Session("x", "active")) == "unfinished"
+    assert logic.session_state(logic.Session("x", "pending")) == "unfinished"
+    assert logic.session_state(None) == "unfinished"  # p1: agentSession null
+    p1 = load_fixture("p1_app_comment_session_null.json")["data"]["comment"]
+    assert p1["agentSession"] is None
+    p4 = load_fixture("p4_comment_session.json")["data"]["comment"]["agentSession"]
+    assert logic.session_state(logic.Session(p4["id"], p4["status"])) == "unfinished"
+    assert logic.session_state(session("complete", "response", " Stopped on request.\n")) == "stopped"
+    assert logic.session_state(session("complete", "error", "Stopped on request.")) == "ok"
+
+
+def terminal_of(fixture_name: str, reverse: bool = False):
+    fixture = load_fixture(fixture_name)
+    if reverse:
+        nodes = fixture["data"]["agentSession"]["activities"]["nodes"]
+        fixture["data"]["agentSession"]["activities"]["nodes"] = list(reversed(nodes))
+    transport = FakeTransport()
+    transport.script("POST", CFG.linear_api_url, (200, fixture))
+    return asyncio.run(LinearClient(transport, CFG, "app").session_terminal("s1"))
+
+
+def test_terminal_activity_sorted_by_created_at() -> None:
+    # p4 lists the newest activity first; the order must not matter.
+    for reverse in (False, True):
+        s = terminal_of("p4_session_final.json", reverse)
+        assert (s.status, s.terminal_kind, s.terminal_body) == ("complete", "response", "OK 4")
+        s = terminal_of("p3_session_final.json", reverse)
+        assert (s.terminal_kind, s.terminal_body) == ("response", "OK 3")
+    assert terminal_of("p5_session_final.json").terminal_body == "@pixi -rsn=high\n```\nYES"
+
+
+def test_pick_terminal_prefers_by_status_and_breaks_ties_by_type() -> None:
+    # A complete session can hold an earlier error; the response wins even at the same time.
+    acts = [(at(5), "error", "e"), (at(5), "response", "r"), (at(1), "elicitation", "q")]
+    assert logic.pick_terminal("complete", acts) == ("response", "r")
+    assert logic.pick_terminal("error", acts) == ("error", "e")
+    assert logic.pick_terminal("awaitingInput", acts) == ("elicitation", "q")
+    assert logic.pick_terminal("complete", []) == (None, None)
+    assert logic.pick_terminal("complete", [(at(1), "error", "x"), (at(2), "error", "y")]) == ("error", "y")
+
+
+def test_running_count_counts_each_issue_once() -> None:
+    running_label = snap([EL], comments=[elab("p1", 1, session("active"))])
+    unlabelled_unfinished = snap([], comments=[elab("p2", 1, session("pending"))], identifier="BER-2")
+    gate = snap([NH], comments=[elab("p3", 1, session("active"))], identifier="BER-3")
+    idle = snap([], identifier="BER-4")
+    items = [(s, logic.prompts_of(s, heads(), CFG)) for s in (running_label, unlabelled_unfinished, gate, idle)]
+    # The needs-human issue has an unfinished prompt too, so it occupies a slot.
+    assert logic.running_count(items, LABELS) == 3
+
+
+def test_prompts_of_requires_author_top_level_and_text() -> None:
+    mine = elab("p1", 1, None)
+    app_authored = prompt_comment("p2", "elaborate", 2, None, user_id=PROGRAM_ID)
+    stranger = prompt_comment("p3", "elaborate", 3, None, user_id=OTHER_HUMAN_ID)
+    reply = dataclasses.replace(elab("p4", 4, None), parent_id="p1")
+    plain = comment("c5", at(5), KEY_OWNER_ID, "@pixi -rsn=low\n\nOK 4")
+    s = snap([EL], comments=[mine, app_authored, stranger, reply, plain])
+    assert [p.comment.id for p in logic.prompts_of(s, heads(), CFG)] == ["p1", "p2"]
+
+
+def test_state_ids_in_the_fixture_match_the_triage_and_duplicate_types() -> None:
+    assert TEAM.triage_id == STATE_ID_BY_TYPE["triage"]
+    assert TEAM.duplicate_id == "fb787392-d876-4945-9246-ed0e9d4dc1c1"

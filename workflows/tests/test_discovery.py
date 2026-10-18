@@ -30,7 +30,7 @@ def _load(path: Path):
     return module
 
 
-def test_host_style_discovery_finds_exactly_the_four_workflows() -> None:
+def test_host_style_discovery_finds_the_workflows() -> None:
     discovered = {}
     for path in sorted(WORKFLOWS_DIR.glob("*.py")):
         workflow_name = _declared_workflow_name(path)
@@ -47,9 +47,22 @@ def test_host_style_discovery_finds_exactly_the_four_workflows() -> None:
         "muhely_recording_title": "muhely_recording_title.py",
         "muhely_thread_title": "muhely_thread_title.py",
         "muhely_transcript_cleanup": "muhely_transcript_cleanup.py",
+        "mi_issue_forge": "mi_issue_forge.py",
     }
 
 
 def test_shared_helper_is_ignored_by_discovery() -> None:
     helper = WORKFLOWS_DIR / "muhely_small_tasks.py"
     assert _declared_workflow_name(helper) is None
+
+
+def test_mi_issue_forge_helpers_are_ignored_by_discovery() -> None:
+    helpers = sorted(WORKFLOWS_DIR.glob("mi_issue_forge_*.py"))
+    assert [path.name for path in helpers] == [
+        "mi_issue_forge_config.py",
+        "mi_issue_forge_http.py",
+        "mi_issue_forge_logic.py",
+        "mi_issue_forge_prompts.py",
+        "mi_issue_forge_run.py",
+    ]
+    assert all(_declared_workflow_name(path) is None for path in helpers)

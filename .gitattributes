@@ -1,0 +1,4 @@
+# Prompt and template bytes are posted to Linear unchanged, and the golden files pin them.
+# No checkout may rewrite line endings in them.
+workflows/mi_issue_forge_data/** -text
+workflows/tests/fixtures/mi_issue_forge/golden/** -text

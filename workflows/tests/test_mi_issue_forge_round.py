@@ -1,0 +1,555 @@
+"""End-to-end schedule rounds against ``FakeLinear`` (write order, guards, limits, chaining)."""
+
+from __future__ import annotations
+
+import pytest
+import _mi_issue_forge_fakes as fakes
+from _mi_issue_forge_fakes import (
+    FIXTURES,
+    KEY_OWNER_ID,
+    LABELS,
+    PROGRAM_ID,
+    Store,
+    install,
+    run_schedule,
+)
+from _support import FakeContext
+
+import mi_issue_forge
+import mi_issue_forge_http as http
+import mi_issue_forge_prompts as prompts
+import mi_issue_forge_run as run_module
+
+EL, PR, NH, AW = LABELS.elaborating, LABELS.plan_review, LABELS.needs_human, LABELS.awaiting
+BUG, FEATURE = LABELS.types["Bug"], LABELS.types["Feature"]
+FIXED = "Summary: s\nVerdict: Fixed"
+
+
+def golden(kind: str, lang: str = "en", type_: str | None = None) -> bytes:
+    name = f"{kind}.{lang}" + (f".{type_}" if type_ else "") + ".md"
+    return (FIXTURES / "golden" / name).read_bytes()
+
+
+def start(store: Store, ident: str, body: str, age: int = 3600, label: str = EL):
+    """A Triage issue the program already started: label by the program, finished prompt."""
+    issue = store.add_issue(ident, age_seconds=age)
+    store.human_change(issue, add=[label], actor=PROGRAM_ID)
+    prompt = store.add_prompt(
+        issue, "elaborate", status="complete", terminal_kind="response", terminal_body=body
+    )
+    return issue, prompt
+
+
+def run(monkeypatch, store, ctx=None, porta=None, **overrides):
+    install(monkeypatch, store, porta, **overrides)
+    ctx = ctx or FakeContext()
+    return run_schedule(ctx), ctx
+
+
+def ops(store: Store) -> list[str]:
+    return [op for op, _cred, _args in store.calls]
+
+
+# --- the switch and the credentials -------------------------------------------------------
+
+
+def test_disabled_does_no_io(monkeypatch) -> None:
+    def forbidden(cfg):
+        raise AssertionError("clients must not be created while disabled")
+
+    monkeypatch.setattr(run_module, "_make_clients", forbidden)
+    ctx = FakeContext()
+    assert mi_issue_forge.ENABLED is False
+    assert run_schedule(ctx) == {"version": 1, "skipped": "disabled"}
+    assert fakes.run_webhook_body(ctx, {"type": "Issue"}) == {"version": 1, "skipped": "disabled"}
+    assert ctx.steps == [] and ctx.logs == []
+
+
+def test_label_before_comment_order(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+    run(monkeypatch, store)
+    assert store.mutations() == [("UpdateLabels", "app"), ("CreatePromptComment", "user")]
+    # A row 11: the label first, then the program comment with the app credential.
+    store = Store()
+    start(store, "BER-2", "no keyword at all")
+    run(monkeypatch, store)
+    assert store.mutations() == [("UpdateLabels", "app"), ("CreateComment", "app")]
+
+
+def test_only_prompt_uses_user_credential(monkeypatch) -> None:
+    store = Store(coalesce=True)
+    start(store, "BER-1", "Type: Bug")
+    start(store, "BER-2", "no keyword", age=7200)
+    store.add_issue("BER-3", age_seconds=100)
+    run(monkeypatch, store)
+    seen = store.mutations()
+    assert ("CreatePromptComment", "user") in seen
+    for op, cred in seen:
+        assert cred == ("user" if op == "CreatePromptComment" else "app"), (op, cred)
+
+
+def test_every_step_name_is_unique_and_semantic(monkeypatch) -> None:
+    store = Store()
+    start(store, "BER-1", "Type: Bug")
+    _result, ctx = run(monkeypatch, store)
+    assert len(ctx.steps) == len(set(ctx.steps))
+    assert any(s.startswith("labels:BER-1:3:") for s in ctx.steps)
+    assert any(s.startswith("prompt:BER-1:review:Bug:") for s in ctx.steps)
+
+
+# --- the posted prompt ----------------------------------------------------------------------
+
+
+def scenario_row1(store):
+    store.add_issue("BER-1")
+
+
+def scenario_row5(store):
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL])  # a person sets plan-review afterwards
+
+
+def scenario_row7(store):
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
+    store.add_prompt(issue, "review", "Bug", "complete", "response", FIXED)
+
+
+def scenario_row10(store):
+    issue = store.add_issue("BER-1")
+    store.human_change(issue, add=[EL], actor=PROGRAM_ID)
+    store.add_prompt(issue, "elaborate", status="error", terminal_kind="error", terminal_body="boom")
+
+
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize(
+    ("scenario", "kind", "type_"),
+    [
+        (scenario_row1, "elaborate", None),
+        (scenario_row5, "review", "Bug"),
+        (scenario_row7, "review", "Bug"),
+        (scenario_row10, "elaborate", None),
+    ],
+    ids=["row1", "row5", "row7", "row10"],
+)
+def test_posted_prompt_bytes_equal_golden(monkeypatch, scenario, kind, type_, lang) -> None:
+    store = Store()
+    scenario(store)
+    run(monkeypatch, store, LANGUAGE=lang)
+    posted = [a["body"] for op, cred, a in store.calls if op == "CreatePromptComment"]
+    assert len(posted) == 1
+    assert posted[0].encode("utf-8") == golden(kind, lang, type_)
+
+
+# --- guards ---------------------------------------------------------------------------------
+
+
+def test_reread_mismatch_aborts_issue(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1")
+    reads = {"n": 0}
+
+    def hook(s, args):
+        reads["n"] += 1
+        if reads["n"] == 2:  # the re-read right before the write
+            s.human_change(issue, add=[LABELS.skip])
+
+    store.hooks["IssueCore"] = hook
+    result, ctx = run(monkeypatch, store)
+    assert store.calls == []
+    assert result["issues"][0]["applied"] is False
+    assert ("mi_issue_forge_issue_changed_skip", {"issue": "BER-1", "row": "1"}) in ctx.logs
+
+
+def test_reread_state_change_aborts_issue(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1")
+    reads = {"n": 0}
+
+    def hook(s, args):
+        reads["n"] += 1
+        if reads["n"] == 2:  # a person moves the status right before the write
+            s.human_change(issue, to_state="unstarted")
+
+    store.hooks["IssueCore"] = hook
+    result, ctx = run(monkeypatch, store)
+    assert store.calls == []
+    assert result["issues"][0]["applied"] is False
+    assert ("mi_issue_forge_issue_changed_skip", {"issue": "BER-1", "row": "1"}) in ctx.logs
+
+
+def test_older_stopped_review_session_is_not_a_round(monkeypatch) -> None:
+    # The orchestrator must read the terminal activity of the older review sessions too:
+    # four finished rounds and one stopped session is not the fifth round (row 8).
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
+    store.add_prompt(issue, "review", "Bug", "complete", "response", "Stopped on request.")
+    for _ in range(4):
+        store.add_prompt(issue, "review", "Bug", "complete", "response", FIXED)
+    result, _ctx = run(monkeypatch, store)
+    assert result["issues"][0]["row"] == "7"
+    assert result["issues"][0]["applied"] is True
+
+
+def test_exclusive_label_error_skips_issue(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1")
+
+    def hook(s, args):  # a person adds another flow label right before the update lands
+        s.human_change(issue, add=[NH])
+
+    store.hooks["UpdateLabels"] = hook
+    result, _ctx = run(monkeypatch, store)
+    assert ops(store) == ["UpdateLabels"]  # attempted, rejected, nothing else written
+    assert result["issues"][0]["applied"] is False
+    assert issue.label_ids == {NH}
+
+
+def test_newer_prompt_guard_prevents_double_post(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1")
+    reads = {"n": 0}
+
+    def hook(s, args):
+        reads["n"] += 1
+        if reads["n"] == 2:  # another round posted its prompt between our snapshot and our post
+            s.add_prompt(issue, "elaborate", status="active")
+
+    store.hooks["IssueComments"] = hook
+    result, _ctx = run(monkeypatch, store)
+    assert "CreatePromptComment" not in ops(store)
+    assert len([c for c in issue.comments]) == 1
+    assert result["issues"][0]["applied"] is False
+
+
+# --- limits -----------------------------------------------------------------------------------
+
+
+def test_new_issues_start_oldest_first_up_to_the_limit(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-3", age_seconds=100)
+    store.add_issue("BER-1", age_seconds=5000)
+    store.add_issue("BER-2", age_seconds=900)
+    result, _ = run(monkeypatch, store)
+    started = [a["id"] for op, _c, a in store.calls if op == "UpdateLabels"]
+    assert started == ["issue-BER-1", "issue-BER-2"]
+    assert result["running"] == 2
+
+
+def test_running_limit_counts_unlabelled_unfinished(monkeypatch) -> None:
+    store = Store()
+    running_issue = store.add_issue("BER-1", age_seconds=9000)
+    store.human_change(running_issue, add=[EL], actor=PROGRAM_ID)
+    store.add_prompt(running_issue, "elaborate", status="active")
+    stuck = store.add_issue("BER-2", age_seconds=5000)  # no label, prompt still unfinished
+    store.add_prompt(stuck, "elaborate", status="pending")
+    store.add_issue("BER-3", age_seconds=100)
+    result, _ = run(monkeypatch, store)
+    assert store.calls == []
+    assert result["running"] == 2
+
+
+def test_limit_lowered_does_not_stop_running(monkeypatch) -> None:
+    store = Store()
+    start(store, "BER-1", "Type: Bug", age=9000)
+    start(store, "BER-2", "Type: Feature", age=8000)
+    store.add_issue("BER-3", age_seconds=100)
+    result, _ = run(monkeypatch, store, MAX_RUNNING=1)
+    labelled = [a["id"] for op, _c, a in store.calls if op == "UpdateLabels"]
+    assert labelled == ["issue-BER-1", "issue-BER-2"]  # both running issues move on
+    assert "issue-BER-3" not in labelled  # nothing new starts above the limit
+    assert result["running"] == 2
+
+
+def test_comment_budget_stops_round(monkeypatch) -> None:
+    store = Store()
+    for n in range(4):
+        store.add_issue(f"BER-{n + 1}", age_seconds=5000 - n)
+    result, ctx = run(monkeypatch, store, MAX_RUNNING=10, MAX_COMMENTS_PER_ROUND=2)
+    assert ops(store).count("CreatePromptComment") == 2
+    assert ops(store).count("UpdateLabels") == 2
+    assert any(event == "mi_issue_forge_comment_budget_exhausted" for event, _ in ctx.logs)
+    assert result["running"] == 2
+
+
+def test_time_budget_stops_starting_new_issues(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1", age_seconds=5000)
+    store.add_issue("BER-2", age_seconds=4000)
+    readings = [0.0, 0.0]  # round start, first check; every later reading is past the budget
+    monkeypatch.setattr(run_module, "_monotonic", lambda: readings.pop(0) if readings else 1000.0)
+    _result, ctx = run(monkeypatch, store, MAX_RUNNING=10)
+    started = [a["id"] for op, _c, a in store.calls if op == "UpdateLabels"]
+    assert started == ["issue-BER-1"]
+    assert any(event == "mi_issue_forge_budget_exhausted" for event, _ in ctx.logs)
+
+
+# --- chaining -------------------------------------------------------------------------------------
+
+
+def test_chain_row3_then_row5_same_round(monkeypatch) -> None:
+    store = Store()
+    start(store, "BER-1", "Summary: s\nType: Feature")
+    result, _ = run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=True)
+    assert store.mutations() == [("UpdateLabels", "app"), ("CreatePromptComment", "user")]
+    assert [i["row"] for i in result["issues"]] == ["3", "5"]
+    body = [a["body"] for op, _c, a in store.calls if op == "CreatePromptComment"][0]
+    assert body.encode() == golden("review", "en", "Feature")
+
+
+def test_chain_off_waits_for_the_next_round(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Feature")
+    result, _ = run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
+    assert store.mutations() == [("UpdateLabels", "app")]
+    assert [i["row"] for i in result["issues"]] == ["3"]
+    store.advance(600)
+    result, _ = run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
+    assert store.mutations() == [("UpdateLabels", "app"), ("CreatePromptComment", "user")]
+    assert [i["row"] for i in result["issues"]] == ["5"]
+    assert issue.label_ids == {PR, FEATURE}
+
+
+# --- failures ----------------------------------------------------------------------------------------
+
+
+def test_missing_user_key_writes_nothing(monkeypatch) -> None:
+    store = Store()
+    store.user_key_present = False
+    store.add_issue("BER-1")
+    result, _ = run(monkeypatch, store)
+    assert store.calls == []  # not even the label
+    assert result["errors"][0]["issue"] == "BER-1"
+    assert result["errors"][0]["error"] == "CredentialMissing"
+
+
+def test_prompt_files_unreadable_writes_nothing(monkeypatch, tmp_path) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+    monkeypatch.setattr(mi_issue_forge, "__file__", str(tmp_path / "mi_issue_forge.py"))
+    result, ctx = run(monkeypatch, store)
+    assert result["error"] == "prompt_files_unreadable"
+    assert store.calls == [] and store.reads == []
+    assert ctx.logs[0][0] == "mi_issue_forge_error"
+
+
+def test_label_mismatch_returns_error_and_writes_nothing(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+    missing = [i for i in fakes.LABEL_INFOS if i.name != "pixi-skip"]
+    monkeypatch.setattr(fakes, "LABEL_INFOS", missing)
+    result, _ = run(monkeypatch, store)
+    assert result["error"] == "label_mismatch"
+    assert store.calls == []
+
+
+def test_team_id_mismatch_skips_the_team(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+    result, _ = run(monkeypatch, store, TEAM_IDS={"BER": "00000000-0000-4000-8000-000000000000"})
+    assert store.calls == []
+    assert result["errors"] == [{"team": "BER", "error": "team_mismatch"}]
+
+
+def test_never_raises_on_linear_error(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+
+    def boom(s, args):
+        raise http.LinearError(500, "upstream unavailable")
+
+    store.hooks["Teams"] = boom
+    result, ctx = run(monkeypatch, store)
+    assert result["error"] == "LinearError" and result["version"] == 1
+    assert "upstream unavailable" in result["detail"]
+    assert ctx.logs[-1][0] == "mi_issue_forge_error"
+
+
+def test_one_failing_issue_does_not_stop_the_others(monkeypatch) -> None:
+    store = Store()
+    bad = store.add_issue("BER-1", age_seconds=5000)
+    store.add_issue("BER-2", age_seconds=4000)
+
+    def boom(s, args):
+        if args["id"] == bad.id:
+            raise http.LinearError(502, "bad gateway")
+
+    store.hooks["IssueHistory"] = boom
+    result, _ = run(monkeypatch, store)
+    assert [e["issue"] for e in result["errors"]] == ["BER-1"]
+    started = [a["id"] for op, _c, a in store.calls if op == "UpdateLabels"]
+    assert started == ["issue-BER-2"]
+
+
+def test_app_authored_prompt_counts_as_prompt_no_repost_loop(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1")
+    store.user_comment_author = PROGRAM_ID  # a misconfigured credential: the prompt opens no session
+    first, _ = run(monkeypatch, store)
+    assert first["errors"] == [{"issue": "BER-1", "error": "prompt_author_mismatch"}]
+    for _ in range(3):
+        store.advance(600)
+        again, _ = run(monkeypatch, store)
+        assert [i["row"] for i in again["issues"]] == ["wait"]
+    assert len(issue.comments) == 1
+    assert ops(store) == ["UpdateLabels", "CreatePromptComment"]
+
+
+# --- dry run and no-ops ---------------------------------------------------------------------------------
+
+
+def test_dry_run_writes_nothing_logs_intents(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+    start(store, "BER-2", "no keyword", age=7000)
+    result, ctx = run(monkeypatch, store, DRY_RUN=True)
+    assert store.calls == []
+    assert result["dry_run"] is True
+    assert all(i["applied"] for i in result["issues"] if i["row"] in ("1", "11"))
+    intents = [fields for event, fields in ctx.logs if event == "mi_issue_forge_would_write"]
+    assert {f["row"] for f in intents} == {"1", "11"}
+    assert ctx.steps == []
+
+
+def test_gate_and_waiting_issues_are_not_written(monkeypatch) -> None:
+    store = Store()
+    gate = store.add_issue("BER-1", labels_=[NH])
+    waiting = store.add_issue("BER-2", labels_=[AW], age_seconds=100)
+    result, _ = run(monkeypatch, store)
+    assert store.calls == []
+    assert {i["reason"] for i in result["issues"]} == {"case13_gate"}
+    assert gate.label_ids == {NH} and waiting.label_ids == {AW}
+
+
+def test_round_log_carries_prompt_file_hashes_and_no_prompt_text(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+    _result, ctx = run(monkeypatch, store)
+    start_event = next(f for e, f in ctx.logs if e == "mi_issue_forge_round_start")
+    assert set(start_event["files"]) == set(prompts.expected_paths())
+    for _event, fields in ctx.logs:
+        assert "Elaborate this issue" not in repr(fields)
+
+
+# --- duplicate (probe 12) and row 11 --------------------------------------------------------------------------
+
+
+def duplicate_scenario(store):
+    store.add_issue("BER-5", state="backlog", age_seconds=99999)
+    issue, _ = start(store, "BER-1", "Summary: s\nDuplicate of: BER-5")
+    return issue
+
+
+def test_row2_duplicate_relation_moves_the_state(monkeypatch) -> None:
+    store = Store()
+    issue = duplicate_scenario(store)
+    run(monkeypatch, store)
+    assert ops(store) == ["UpdateLabels", "CreateRelation"]  # the relation moved the state by itself
+    assert issue.label_ids == {NH}
+    assert issue.state_type == "duplicate" and issue.duplicate_of == ["issue-BER-5"]
+
+
+def test_row2_sets_the_state_when_the_relation_did_not(monkeypatch) -> None:
+    store = Store()
+    store.relation_sets_state = False
+    issue = duplicate_scenario(store)
+    run(monkeypatch, store)
+    assert ops(store) == ["UpdateLabels", "CreateRelation", "SetState"]
+    assert issue.state_type == "duplicate"
+
+
+def test_fake_rejects_duplicate_state_without_relation() -> None:
+    store = Store()
+    issue = store.add_issue("BER-1")
+    client = fakes.FakeLinear(store, "app")
+    import asyncio
+
+    with pytest.raises(http.LinearInputError, match="duplicate issue relation"):
+        asyncio.run(client.set_state(issue.id, fakes.TEAM.duplicate_id))
+
+
+def test_row2_invalid_original_goes_to_needs_human_with_a_comment(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-5", state="completed", age_seconds=99999)
+    issue, _ = start(store, "BER-1", "Duplicate of: BER-5")
+    run(monkeypatch, store)
+    assert ops(store) == ["UpdateLabels", "CreateComment"]
+    assert issue.state_type == "triage"
+    text = issue.comments[-1].body
+    assert text == prompts.program_text("R11_BAD_DUPLICATE", "en", target="BER-5")
+    assert "@" not in text
+
+
+def test_a_duplicate_original_that_does_not_exist_is_invalid(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Duplicate of: BER-77")
+    run(monkeypatch, store)
+    assert ops(store) == ["UpdateLabels", "CreateComment"]
+    assert issue.label_ids == {NH}
+
+
+def test_row14_removes_the_label_outside_triage(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, to_state="unstarted")
+    run(monkeypatch, store)
+    assert ops(store) == ["UpdateLabels"]
+    assert issue.label_ids == set()
+
+
+# --- the whole path ---------------------------------------------------------------------------------------------------
+
+
+def test_full_happy_path(monkeypatch) -> None:
+    store = Store(coalesce=True)  # probe 6: the program's own history entries merge
+    issue = store.add_issue("BER-1")
+
+    def finish_latest(body: str) -> None:
+        latest = [c for c in issue.comments if c.session is not None][-1]
+        store.finish_session(latest.id, "complete", "response", body)
+
+    # Round 1: row 1.
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["1"]
+    assert issue.label_ids == {EL}
+    assert prompts.prompt_kind(issue.comments[-1].body, fakes.heads()) == "elaborate"
+
+    # While the session runs, the next round only waits.
+    store.advance(600)
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["wait"]
+
+    # Round 2: Type Feature -> row 3, chained into row 5 (the review prompt).
+    finish_latest("Summary: s\nType: Feature")
+    store.advance(600)
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["3", "5"]
+    assert issue.label_ids == {PR, FEATURE}
+
+    # Round 3: Fixed -> row 7, a second review round.
+    finish_latest("Summary: s\nVerdict: Fixed")
+    store.advance(600)
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["7"]
+    assert issue.label_ids == {PR, FEATURE}
+
+    # Round 4: Ready -> row 6.
+    finish_latest("Summary: s\nVerdict: Ready")
+    store.advance(600)
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["6"]
+    assert issue.label_ids == {AW, FEATURE}
+
+    # Round 5: the human gate, nothing to do.
+    store.advance(600)
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["case13"]
+    assert ops(store) == [
+        "UpdateLabels", "CreatePromptComment",  # round 1
+        "UpdateLabels", "CreatePromptComment",  # round 2, rows 3 and 5
+        "CreatePromptComment",                  # round 3, row 7
+        "UpdateLabels",                         # round 4, row 6
+    ]
+    assert all(c.user_id == KEY_OWNER_ID for c in issue.comments)
