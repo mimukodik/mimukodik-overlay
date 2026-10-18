@@ -120,6 +120,7 @@ def env(name: str) -> str:
 # DRY_RUN round.
 
 TEAMS = "query Teams($keys:[String!]){teams(filter:{key:{in:$keys}}){nodes{id key states{nodes{id name type}}}}}"
+VIEWER = "query Viewer{viewer{id}}"
 LABELS = (
     "query Labels($names:[String!]){issueLabels(filter:{name:{in:$names}}, first:50)"
     "{nodes{id name isGroup team{id} parent{id name}}}}"
@@ -241,6 +242,15 @@ class LinearClient:
             duplicate = next((s["id"] for s in states if s["type"] == "duplicate"), None)
             out.append(TeamInfo(team["id"], team["key"], triage, duplicate))
         return out
+
+    async def viewer_id(self) -> str:
+        """The user id the injected credential acts as (the identity guard compares it)."""
+        data = await self.gql("Viewer", VIEWER, {})
+        viewer = data.get("viewer")
+        user_id = viewer.get("id") if isinstance(viewer, dict) else None
+        if not isinstance(user_id, str) or not user_id:
+            raise LinearError(200, "no viewer id in answer")
+        return user_id
 
     async def labels(self, names: list[str]) -> list[LabelInfo]:
         data = await self.gql("Labels", LABELS, {"names": names})

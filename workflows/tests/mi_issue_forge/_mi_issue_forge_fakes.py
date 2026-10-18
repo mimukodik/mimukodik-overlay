@@ -274,6 +274,7 @@ class Store:
         self.relation_sets_state = True
         self.credential_present = True
         self.comment_author: str | None = PROGRAM_ID  # who a new comment is attributed to
+        self.viewer: str = PROGRAM_ID  # who ``viewer { id }`` says the credential acts as
         self.auto_session_status: str | None = "active"
         self.next_session: Any = DEFAULT_SESSION
         self.issues: dict[str, IssueRec] = {}
@@ -437,6 +438,10 @@ class FakeLinear:
     async def teams(self, keys: list[str]) -> list[TeamInfo]:
         self._read("Teams")
         return [TEAM] if "BER" in keys else []
+
+    async def viewer_id(self) -> str:
+        self._read("Viewer")
+        return self.store.viewer
 
     async def labels(self, names: list[str]) -> list[LabelInfo]:
         self._read("Labels")

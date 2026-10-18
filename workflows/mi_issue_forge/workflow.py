@@ -9,13 +9,15 @@ sessions. Only the schedule round writes.
 One identity writes everything: the program's own Linear app (app user
 ``PROGRAM_ACTOR_IDS``; its credential is the Console oauth_token inject on
 api.linear.app). Labels, prompts and program comments all go out as the app; the
-user's personal Linear key is not used anywhere. Linearbot opens Pixi's agent session
-on the app's prompt comment by itself. A prompt whose comment still has no agent session
-after ``NO_SESSION_ERROR_AFTER_SECONDS`` (15 minutes) counts as a technical error: the
-program reposts it, and after ``MAX_RUNS_PER_STEP`` errors it hands the step to a person
-(row 11). A younger prompt without a session waits; a running session has no timeout. A Linear webhook run only stops a
-running Pixi session (Porta interrupt) when a person takes the issue over, and
-only for a fresh event that happened after the program's latest prompt.
+user's personal Linear key is not used anywhere. Every schedule round first asks Linear
+``viewer { id }`` through that credential and writes nothing unless it is the app
+(``identity_mismatch``). Linearbot opens Pixi's agent session on the app's prompt comment
+by itself. A prompt whose comment still has no agent session after
+``NO_SESSION_ERROR_AFTER_SECONDS`` (15 minutes) counts as a technical error: the program
+reposts it, and after ``MAX_RUNS_PER_STEP`` errors it hands the step to a person (row 11).
+A younger prompt without a session waits; a running session has no timeout. A Linear
+webhook run only stops a running Pixi session (Porta interrupt) when a person takes the
+issue over, and only for a fresh event that happened after the program's latest prompt.
 
 The workflow ships switched off: ``ENABLED = False`` makes the handler return
 at once, and ``SCHEDULE["enabled"] = False`` stops the platform ticking. The

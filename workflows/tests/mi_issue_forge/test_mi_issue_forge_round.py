@@ -625,3 +625,164 @@ def test_full_happy_path(monkeypatch) -> None:
         "UpdateLabels",                         # round 4, row 6
     ]
     assert all(c.user_id == PROGRAM_ID for c in issue.comments)
+
+
+# --- identity guard (review of 21d385c, F1) ---------------------------------------------------------------
+
+
+def test_wrong_viewer_writes_nothing_and_ends_the_round_with_identity_mismatch(monkeypatch) -> None:
+    store = Store()
+    store.viewer = fakes.FORMER_KEY_OWNER_ID  # a personal token was injected by mistake
+    issue = store.add_issue("BER-1")
+    result, ctx = run(monkeypatch, store)
+    assert result["error"] == "identity_mismatch" and result["version"] == 1
+    assert store.calls == [] and issue.comments == [] and issue.label_ids == set()
+    assert "ListNew" not in store.reads and "IssueCore" not in store.reads  # nothing after the guard
+    assert ctx.logs[-1][0] == "mi_issue_forge_error"
+    assert ctx.logs[-1][1]["error"] == "identity_mismatch"
+
+
+def test_failing_viewer_query_ends_the_round_the_same_way(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+
+    def boom(s, args):
+        raise http.LinearError(401, "bad credential")
+
+    store.hooks["Viewer"] = boom
+    result, ctx = run(monkeypatch, store)
+    assert result["error"] == "identity_mismatch"
+    assert store.calls == []
+    assert ctx.logs[-1][1]["error"] == "identity_mismatch"
+
+
+def test_right_viewer_runs_a_normal_round_and_asks_once_per_round(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+    result, _ = run(monkeypatch, store)
+    assert "error" not in result and ops(store) == ["UpdateLabels", "CreatePromptComment"]
+    assert store.reads.count("Viewer") == 1
+    assert store.reads.index("Viewer") > store.reads.index("Labels")
+    store.advance(600)
+    run(monkeypatch, store)
+    assert store.reads.count("Viewer") == 2  # asked again, never cached across rounds
+
+
+def test_viewer_guard_runs_in_a_dry_run_too(monkeypatch) -> None:
+    store = Store()
+    store.viewer = OTHER_HUMAN_ID
+    store.add_issue("BER-1")
+    result, _ = run(monkeypatch, store, DRY_RUN=True)
+    assert result["error"] == "identity_mismatch" and store.calls == []
+    store.viewer = PROGRAM_ID
+    result, _ = run(monkeypatch, store, DRY_RUN=True)
+    assert "error" not in result and store.calls == [] and "Viewer" in store.reads
+
+
+def test_viewer_guard_handles_the_real_client_answer() -> None:
+    import asyncio
+
+    from _mi_issue_forge_fakes import FakeTransport, make_cfg
+
+    transport = FakeTransport()
+    transport.script("POST", http_url(), (200, {"data": {"viewer": {"id": PROGRAM_ID}}}))
+    client = http.LinearClient(transport, make_cfg())
+    assert asyncio.run(client.viewer_id()) == PROGRAM_ID
+    assert transport.requests[0]["json"]["operationName"] == "Viewer"
+    transport.script("POST", http_url(), (200, {"data": {"viewer": None}}))
+    with pytest.raises(http.LinearError):
+        asyncio.run(client.viewer_id())
+
+
+def http_url() -> str:
+    return "https://api.linear.app/graphql"
+
+
+# --- halt after a prompt written under the wrong identity (F1) -----------------------------------------------------
+
+
+def test_author_mismatch_stops_every_further_write_in_the_round(monkeypatch) -> None:
+    store = Store()
+    first = store.add_issue("BER-1", age_seconds=5000)
+    second = store.add_issue("BER-2", age_seconds=4000)
+    store.comment_author = OTHER_HUMAN_ID  # the first prompt comes out as someone else
+    result, ctx = run(monkeypatch, store, MAX_RUNNING=10)
+    assert ops(store) == ["UpdateLabels", "CreatePromptComment"]  # only BER-1; BER-2 is never touched
+    assert result["errors"] == [{"issue": "BER-1", "error": "prompt_author_mismatch"}]
+    assert first.label_ids == {EL} and second.label_ids == set() and second.comments == []
+    assert any(event == "mi_issue_forge_round_halted" for event, _ in ctx.logs)
+
+
+def test_author_mismatch_halts_the_in_progress_issues_after_it(monkeypatch) -> None:
+    store = Store()
+    a, _ = start(store, "BER-1", "Type: Feature", age=9000)  # row 3, chained to a review prompt
+    b, _ = start(store, "BER-2", "no keyword", age=8000)  # would be row 11
+    store.comment_author = OTHER_HUMAN_ID
+    result, _ = run(monkeypatch, store)
+    assert ops(store) == ["UpdateLabels", "CreatePromptComment"]
+    assert b.label_ids == {EL}  # untouched, no needs-human label and no comment
+    assert [(i["issue"], i["row"], i["applied"]) for i in result["issues"]] == [
+        ("BER-1", "3", True),
+        ("BER-1", "5", True),
+        ("BER-2", "11", False),  # decided, but not written: the round is halted
+    ]
+
+
+# --- late session (F2) -------------------------------------------------------------------------------------
+
+
+def test_session_that_appears_before_the_repost_skips_it(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = start_without_session(store, "BER-1")
+    store.advance(15 * 60)
+
+    def hook(s, args):  # Linearbot opens the session between our snapshot and the repost
+        if not getattr(hook, "done", False) and len([r for r in s.reads if r == "IssueComments"]) == 2:
+            hook.done = True
+            prompt.session = fakes.Session("session-late", "active")
+
+    store.hooks["IssueComments"] = hook
+    result, ctx = run(monkeypatch, store)
+    assert hook.done
+    assert "CreatePromptComment" not in ops(store) and len(issue.comments) == 1
+    assert [(i["row"], i["applied"]) for i in result["issues"]] == [("10", False)]
+    assert any(event == "mi_issue_forge_late_session_skip" for event, _ in ctx.logs)
+
+
+def test_row10_without_a_late_session_still_reposts(monkeypatch) -> None:
+    store = Store()
+    issue, _prompt = start_without_session(store, "BER-1")
+    store.advance(15 * 60)
+    run(monkeypatch, store)
+    assert ops(store) == ["CreatePromptComment"] and len(issue.comments) == 2
+
+
+# --- the round's clock reaches running_count and row 1 (F3) ------------------------------------------------------
+
+
+def test_unlabelled_issue_with_an_expired_prompt_starts_again_and_is_not_counted(monkeypatch) -> None:
+    store = Store(coalesce=True)
+    stuck = store.add_issue("BER-1", age_seconds=9000)  # Triage, no label, prompt without a session
+    store.add_prompt(stuck, "elaborate", status=None)
+    store.advance(15 * 60)  # 900 s without a session: the prompt is an error stand-in now
+    result, _ = run(monkeypatch, store)
+    # Row 1 starts again (it would be R1_UNFINISHED_PROMPT without the round's clock) ...
+    assert [(i["row"], i["applied"]) for i in result["issues"]] == [("1", True)]
+    assert ops(store) == ["UpdateLabels", "CreatePromptComment"]
+    # ... and the issue counts once (the new label), not twice (label and old prompt).
+    assert result["running"] == 1
+
+
+def test_expired_prompt_on_a_gate_issue_does_not_count_toward_the_limit(monkeypatch) -> None:
+    store = Store()
+    for ident, label in (("BER-1", NH), ("BER-2", AW)):
+        issue = store.add_issue(ident, age_seconds=9000)
+        store.human_change(issue, add=[label], actor=PROGRAM_ID)
+        store.add_prompt(issue, "elaborate", status=None)
+    store.add_issue("BER-3", age_seconds=100)
+    store.advance(15 * 60)
+    result, _ = run(monkeypatch, store)
+    # Without the clock both gate issues hold a slot (2 of MAX_RUNNING=2) and BER-3 never starts.
+    started = [a["id"] for op, a in store.calls if op == "UpdateLabels"]
+    assert started == ["issue-BER-3"]
+    assert result["running"] == 1

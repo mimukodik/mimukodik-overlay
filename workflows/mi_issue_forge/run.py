@@ -28,6 +28,7 @@ from mi_issue_forge.clients import (
 )
 from mi_issue_forge.logic import (
     MISSING,
+    NO_SESSION_ERROR,
     Decision,
     IssueRef,
     IssueSnapshot,
@@ -112,8 +113,9 @@ class _Round:
     texts: Texts
     heads: Mapping[tuple[str, str], str]
     labels: Labels
-    now: datetime = field(default_factory=_round_now)  # the round's clock, fixed at its start
+    now: datetime  # the round's clock, read once at the top of run_round
     comments_written: int = 0
+    halted: bool = False  # set when a write came out as the wrong identity: no more writes this round
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
 
@@ -270,6 +272,10 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
         _log_issue(rs, snap, d, False)
         return False
 
+    if rs.halted:  # a write already came out under the wrong identity: nothing more this round
+        _log_issue(rs, snap, d, False, "round_halted")
+        return False
+
     n_comments = _comment_count(d)
     if n_comments and rs.comments_written + n_comments > cfg.max_comments_per_round:
         _log_issue(rs, snap, d, False, "comment_budget")
@@ -352,6 +358,15 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
             ctx.log("mi_issue_forge_newer_prompt_skip", issue=snap.identifier, row=d.row)
             _log_issue(rs, snap, d, False, "newer_prompt_skip")
             return False
+        if d.reason == "R10_RETRY" and prompts and prompts[-1].session is NO_SESSION_ERROR:
+            # The "error" was only the 15-minute stand-in for a missing session, and Linearbot may
+            # have opened the real session since. fresh_prompts carry no stand-in, so a session
+            # there is a real one: a repost would run Pixi twice on the issue.
+            latest_id = prompts[-1].comment.id
+            if any(p.comment.id == latest_id and p.session is not None for p in fresh_prompts):
+                ctx.log("mi_issue_forge_late_session_skip", issue=snap.identifier, row=d.row)
+                _log_issue(rs, snap, d, False, "late_session_skip")
+                return False
         kind, type_ = d.post_prompt
         created = await ctx.step(
             f"prompt:{snap.identifier}:{kind}:{type_}:{len(prompts)}",
@@ -360,9 +375,13 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
         rs.comments_written += 1
         if created.get("user_id") not in cfg.program_actor_ids:
             # Written by someone other than the program's app (a wrong credential): the next round
-            # does not see it as a prompt (PROGRAM_ACTOR_IDS), so a person must look.
+            # does not see it as a prompt (PROGRAM_ACTOR_IDS) and would post it again, so every
+            # further write in this round stops and a person must look.
             ctx.log("mi_issue_forge_error", error="prompt_author_mismatch", issue=snap.identifier)
             rs.errors.append({"issue": snap.identifier, "error": "prompt_author_mismatch"})
+            rs.halted = True
+            _log_issue(rs, snap, d, True, "prompt_author_mismatch")
+            return True
 
     # 6. Program comment, with the app credential, after the labels.
     if comment_text is not None and d.program_comment is not None:
@@ -428,8 +447,23 @@ async def _handle_new(rs: _Round, ref: IssueRef, running: int) -> int:
     return running
 
 
+async def _check_identity(app: Any, cfg: Config) -> None:
+    """Identity guard: the credential must act as the program's app, else nothing is written.
+
+    One ``viewer { id }`` read per schedule round, before any write, never cached across rounds
+    (a dry run runs it too: it only reads). Fails closed: a failed query is a mismatch as well.
+    """
+    try:
+        viewer = await app.viewer_id()
+    except Exception as exc:  # noqa: BLE001 - any failure to prove the identity ends the round
+        raise RoundError("identity_mismatch", f"viewer query failed: {type(exc).__name__}") from exc
+    if viewer not in cfg.program_actor_ids:
+        raise RoundError("identity_mismatch", f"credential acts as {viewer}, not the program's app")
+
+
 async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
     started = _monotonic()
+    now = _round_now()
     try:
         texts = load_texts(cfg.data_dir)
     except PromptFilesError as exc:
@@ -438,8 +472,10 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
 
     app = clients.app
     teams = {t.key: t for t in await app.teams(list(cfg.teams))}
-    labels = resolve_labels(await app.labels(_label_names(cfg)), cfg)
-    rs = _Round(ctx, cfg, clients, texts, prompt_heads(texts), labels)
+    label_infos = await app.labels(_label_names(cfg))
+    await _check_identity(app, cfg)
+    labels = resolve_labels(label_infos, cfg)
+    rs = _Round(ctx, cfg, clients, texts, prompt_heads(texts), labels, now)
     ctx.log(
         "mi_issue_forge_round_start",
         task_id=getattr(ctx, "task_id", None),
@@ -474,6 +510,9 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
             running += delta or 0
 
         for ref in new:
+            if rs.halted:
+                ctx.log("mi_issue_forge_round_halted", errors=len(rs.errors))
+                break
             if running >= cfg.max_running:
                 break
             if _monotonic() - started >= cfg.round_budget_seconds:
