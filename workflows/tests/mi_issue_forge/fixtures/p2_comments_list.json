@@ -1,0 +1,78 @@
+{
+ "data": {
+  "issue": {
+   "comments": {
+    "nodes": [
+     {
+      "id": "bcd28e85-ed83-4c21-99c7-d83f60ea434f",
+      "parentId": null,
+      "createdAt": "2026-10-18T15:40:01.682Z",
+      "user": {
+       "name": "Key Owner",
+       "app": false
+      },
+      "agentSession": {
+       "id": "b5bf1039-6508-4dcb-b551-47e1cc1a52d4",
+       "status": "active",
+       "createdAt": "2026-10-18T15:40:01.858Z",
+       "comment": {
+        "id": "bcd28e85-ed83-4c21-99c7-d83f60ea434f",
+        "parentId": null
+       },
+       "activities": {
+        "nodes": [
+         {
+          "createdAt": "2026-10-18T15:40:02.510Z",
+          "sourceComment": null,
+          "content": {
+           "__typename": "AgentActivityThoughtContent"
+          }
+         }
+        ]
+       }
+      }
+     },
+     {
+      "id": "6bf6c636-c89e-435e-bef1-ecc278db4123",
+      "parentId": null,
+      "createdAt": "2026-10-18T15:39:36.794Z",
+      "user": {
+       "name": "Key Owner",
+       "app": false
+      },
+      "agentSession": {
+       "id": "700e4a0d-8ca9-4c92-b3ae-2bf567779d16",
+       "status": "active",
+       "createdAt": "2026-10-18T15:39:36.969Z",
+       "comment": {
+        "id": "6bf6c636-c89e-435e-bef1-ecc278db4123",
+        "parentId": null
+       },
+       "activities": {
+        "nodes": [
+         {
+          "createdAt": "2026-10-18T15:39:37.962Z",
+          "sourceComment": null,
+          "content": {
+           "__typename": "AgentActivityThoughtContent"
+          }
+         }
+        ]
+       }
+      }
+     },
+     {
+      "id": "bfb999f4-94bd-40ea-85d7-271633b834aa",
+      "parentId": null,
+      "createdAt": "2026-10-18T15:16:01.959Z",
+      "user": {
+       "name": "mi-issue-forge",
+       "app": true
+      },
+      "agentSession": null
+     }
+    ]
+   }
+  }
+ }
+}

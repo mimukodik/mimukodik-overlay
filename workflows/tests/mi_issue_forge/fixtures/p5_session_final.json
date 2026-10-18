@@ -1,0 +1,26 @@
+{
+ "data": {
+  "agentSession": {
+   "status": "complete",
+   "startedAt": "2026-10-18T16:21:05.764Z",
+   "endedAt": "2026-10-18T16:22:08.640Z",
+   "activities": {
+    "nodes": [
+     {
+      "createdAt": "2026-10-18T16:22:08.586Z",
+      "content": {
+       "__typename": "AgentActivityResponseContent",
+       "body": "@pixi -rsn=high\n```\nYES"
+      }
+     },
+     {
+      "createdAt": "2026-10-18T16:21:05.743Z",
+      "content": {
+       "__typename": "AgentActivityThoughtContent"
+      }
+     }
+    ]
+   }
+  }
+ }
+}

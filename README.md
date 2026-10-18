@@ -324,8 +324,13 @@ name, so discovery ignores it while the runnable modules import it as their
 shared helper. Before importing a file, the host skips filenames starting
 with `_` and files without a top-level string `WORKFLOW_NAME`. That makes
 `workflows/tests` safe under the recursive scan: support files start with `_`,
-and test modules do not declare workflow names. All four workflows are
-on-demand; none declares a webhook or schedule.
+and test modules do not declare workflow names. The four Műhely workflows
+are on-demand; none declares a webhook or schedule. `mi_issue_forge` is the
+exception: it declares both (see below). It keeps every one of its files in
+the folder `workflows/mi_issue_forge/`: the entry `workflow.py` declares the
+name, and the helper modules next to it have no `WORKFLOW_NAME`, so discovery
+ignores them. The host puts `workflows/` on `sys.path`, so the entry imports
+the helpers as `mi_issue_forge.<name>`.
 
 The available workflow names are:
 
@@ -373,6 +378,66 @@ The default model is `gpt-5.6-luna`. Override it for all four workflows with
 `MUHELY_SMALL_TASKS_MODEL`. The client reads its normal OpenAI environment;
 the workflow code does not read or log credentials and does not set a custom
 base URL.
+
+### mi_issue_forge
+
+`mi_issue_forge` (stage 1 of the issue forge) takes BER Triage issues from "new"
+to "awaiting approval": it sets the single `pixi-flow` label, posts Pixi's
+elaborate and review prompts, and reads Pixi's replies from the Linear agent
+sessions. The state machine is the spec package's `docs/02-allapotgep.md`
+(transitions 1-14 and case 13).
+
+- It declares `SCHEDULE` (every 600 seconds) and one Linear `WEBHOOKS` entry
+  (slug `mi-issue-forge`, HMAC secret `MI_ISSUE_FORGE_LINEAR_WEBHOOK_SECRET`).
+  Only the schedule round writes. The webhook run only stops a running Pixi
+  session through Porta's interrupt route when a person takes the issue over,
+  and it skips a webhook older than `WEBHOOK_MAX_AGE_SECONDS` (600) or dated
+  before the program's latest prompt, so a replayed event cannot stop a newer session.
+  Every skipped replay-guard case is logged as `mi_issue_forge_webhook_skipped`
+  with its reason (`stale_webhook`, `future_webhook`, `no_webhook_timestamp`,
+  `no_event_time`, `event_before_prompt`) and, where known, `age_s`.
+- It ships **off**: `ENABLED = False` (the handler returns at once; the platform
+  has no such switch, and a webhook registers as soon as the file syncs) and
+  `SCHEDULE["enabled"] = False`. The values that depend on open decisions are
+  module constants marked `# DECISION Qn:` on their line. `DRY_RUN = True` makes
+  a round read and decide but write nothing.
+- Prompts and templates are byte copies of the spec package in
+  `workflows/mi_issue_forge/data/` (no `.py` file in it). They are read at run
+  time, and the round logs a sha256 per file. `data/.gitattributes` keeps them
+  byte-exact.
+- Credentials are never in code. The program writes everything as its own Linear
+  app (labels, prompts and its own comments), with the Console's oauth_token
+  inject on `api.linear.app`; Linearbot then opens Pixi's agent session on the
+  app's prompt comment. No personal Linear key is used. The app user
+  (`PROGRAM_ACTOR_IDS`) is the only author of program prompts. Porta's interrupt
+  route is called by its full DNS name (`PORTA_API_BASE_URL`) and takes
+  `MI_ISSUE_FORGE_PORTA_KEY` as a bearer placeholder.
+- A prompt whose comment still has no agent session 15 minutes after it was
+  written (`NO_SESSION_ERROR_AFTER_SECONDS = 900`) is a technical error: the
+  program reposts it, and after `MAX_RUNS_PER_STEP` errors it hands the step to
+  a person. A younger prompt without a session waits; a running session has no
+  timeout. If the real session appears between the snapshot and the write, the
+  repost (and the third-error hand-over) is skipped as `late_session_skip`, and
+  the next round waits for that session.
+- Every schedule round first reads `viewer { id }` through the injected app
+  credential, before any write (dry runs included). If the id is not in
+  `PROGRAM_ACTOR_IDS`, or the query fails, the round writes nothing and returns
+  `{"error": "identity_mismatch"}`. The result is never cached. If a prompt still
+  comes out under another author (`prompt_author_mismatch`), the round halts:
+  every further write in it is refused (`round_halted`) and a person must look.
+- At row 3 (Pixi answered `Type: ...`) the program also removes the team's
+  conflicting type labels (`Bug`, `Feature`, `Improvement`; Research removes all
+  three) in the same label update as its own labels. They are matched by exact
+  name, the workspace and the team label alike, and the program never adds one.
+  These removals are not read as a human takeover.
+- The module never raises: an error comes back as `{"error": ...}` so the
+  platform does not retry the run five times at once. The next round is the retry.
+- Layout: the entry is `workflows/mi_issue_forge/workflow.py` (constants,
+  `SCHEDULE`, `WEBHOOKS`, `handler`). Next to it are `config.py`, `prompts.py`
+  (assembly, reply parser, comment texts), `clients.py` (Linear and Porta clients
+  over a `Transport` protocol), `logic.py` (pure decisions) and `run.py` (rounds
+  and webhook). Tests are in `workflows/tests/mi_issue_forge/`, with the fakes
+  in `_mi_issue_forge_fakes.py` and the probe payloads in `fixtures/`.
 
 Run the network-free workflow tests with:
 

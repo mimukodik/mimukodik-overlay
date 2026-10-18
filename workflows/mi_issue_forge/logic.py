@@ -1,0 +1,749 @@
+"""Pure model and decisions for mi-issue-forge. No I/O, no clock (the round passes its "now").
+
+``decide_new`` implements transition row 1 and ``decide_in_progress`` rows
+2-14 plus the main-page case 13 of the state machine (spec 02, normative).
+The evaluation order is documented next to each step ("C1".."C10") and follows
+the overlay design, section 5.4.
+
+History time: Linear merges consecutive history changes by one actor into a
+single entry, even minutes apart (probe 6). An entry's time is therefore its
+``updatedAt``. Residual risks, accepted:
+- one same-actor entry that started before a prompt and continued after it
+  counts as "after" the prompt;
+- a same-actor add-then-remove nets to nothing and is missed.
+The program never infers its own step times from history; it uses the
+``createdAt`` of its own prompt comments.
+
+Session timeout (audit F1): the program's app writes the prompt comment and Linearbot opens
+Pixi's agent session on it. A prompt with no session 15 minutes after it was written
+(``NO_SESSION_ERROR_AFTER_SECONDS``) is read as an error session; a younger one waits.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from typing import Any
+
+from mi_issue_forge.config import Config
+from mi_issue_forge.prompts import ISSUE_TYPES, parse_reply, prompt_kind
+
+UNFINISHED_STATUSES = frozenset({"pending", "active", "stale"})
+STOPPED_TEXT = "Stopped on request."
+DONE_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})
+_RUN_LIMIT_RE = re.compile(r"run limit", re.IGNORECASE)
+_MIN_TIME = datetime.min.replace(tzinfo=timezone.utc)
+WEBHOOK_FUTURE_SKEW_SECONDS = 60  # tolerated clock difference for a webhookTimestamp ahead of now
+
+
+def parse_time(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+# --- read models (what the Linear client returns) ----------------------------
+
+
+@dataclass(frozen=True)
+class TeamInfo:
+    id: str
+    key: str
+    triage_id: str | None
+    duplicate_id: str | None
+
+
+@dataclass(frozen=True)
+class LabelInfo:
+    id: str
+    name: str
+    is_group: bool
+    team_id: str | None
+    parent_name: str | None
+
+
+@dataclass(frozen=True)
+class IssueRef:
+    id: str
+    identifier: str
+    created_at: datetime | None = None
+    label_ids: frozenset[str] = frozenset()
+    state_type: str | None = None
+
+
+@dataclass(frozen=True)
+class IssueCore:
+    id: str
+    identifier: str
+    team_id: str
+    created_at: datetime
+    state_id: str
+    state_type: str
+    label_ids: frozenset[str]
+    creator_id: str | None
+    creator_bot_actor_id: str | None
+    delegate_id: str | None
+    label_names: Mapping[str, str] = field(default_factory=dict)  # label id -> name, as read
+
+
+@dataclass(frozen=True)
+class CreatedComment:
+    id: str
+    created_at: datetime
+    user_id: str | None
+
+
+@dataclass(frozen=True)
+class HistoryEntry:
+    id: str
+    at: datetime  # updatedAt, or createdAt when absent
+    created_at: datetime
+    actor_id: str | None
+    bot_actor_id: str | None
+    added: frozenset[str] = frozenset()
+    removed: frozenset[str] = frozenset()
+    to_state_type: str | None = None
+    from_state_type: str | None = None
+
+
+@dataclass(frozen=True)
+class Session:
+    id: str
+    status: str  # pending | active | stale | awaitingInput | complete | error | other
+    terminal_kind: str | None = None  # response | error | elicitation
+    terminal_body: str | None = None
+
+
+# The stand-in for "Linearbot never opened a session on the prompt": an error session without
+# a terminal activity, so it is never a run limit (``is_run_limit``).
+NO_SESSION_ERROR = Session("no-session", "error")
+
+
+@dataclass(frozen=True)
+class Comment:
+    id: str
+    created_at: datetime
+    parent_id: str | None
+    user_id: str | None
+    body: str
+    session: Session | None = None
+
+
+@dataclass(frozen=True)
+class Prompt:
+    comment: Comment
+    kind: str  # elaborate | review
+
+    @property
+    def created_at(self) -> datetime:
+        return self.comment.created_at
+
+    @property
+    def session(self) -> Session | None:
+        return self.comment.session
+
+
+@dataclass(frozen=True)
+class IssueSnapshot:
+    id: str
+    identifier: str
+    team_id: str
+    created_at: datetime
+    state_id: str
+    state_type: str
+    label_ids: frozenset[str]
+    creator_id: str | None
+    creator_bot_actor_id: str | None
+    delegate_id: str | None
+    history: tuple[HistoryEntry, ...]  # oldest -> newest by ``at``
+    comments: tuple[Comment, ...]  # top level only, oldest -> newest
+    label_names: Mapping[str, str] = field(default_factory=dict)  # label id -> name, as read
+
+
+@dataclass(frozen=True)
+class DupTarget:
+    id: str
+    identifier: str
+    created_at: datetime
+    state_type: str
+
+
+@dataclass(frozen=True)
+class Labels:
+    """Label ids by role, resolved once per round."""
+
+    elaborating: str
+    plan_review: str
+    needs_human: str
+    awaiting: str
+    skip: str
+    types: Mapping[str, str]  # "Bug" -> id
+
+    @property
+    def flow(self) -> frozenset[str]:
+        return frozenset({self.elaborating, self.plan_review, self.needs_human, self.awaiting})
+
+    @property
+    def type_ids(self) -> frozenset[str]:
+        return frozenset(self.types.values())
+
+    def type_name(self, label_id: str) -> str | None:
+        for name, value in self.types.items():
+            if value == label_id:
+                return name
+        return None
+
+
+@dataclass(frozen=True)
+class Decision:
+    row: str  # "1".."14", "5r", "13", "case13", "wait", "noop"
+    reason: str
+    add: frozenset[str] = frozenset()
+    remove: frozenset[str] = frozenset()
+    set_state_id: str | None = None  # row 2 only
+    post_prompt: tuple[str, str | None] | None = None  # (kind, type)
+    program_comment: str | None = None  # key of mi_issue_forge.prompts.TEXTS
+    comment_params: Mapping[str, str] = field(default_factory=dict)
+    relation_to: str | None = None  # row 2: the original issue id
+
+
+class NeedDuplicateTarget(Exception):
+    """Row 2 path: the decision needs the looked-up ``Duplicate of`` target."""
+
+    def __init__(self, identifier: str) -> None:
+        super().__init__(identifier)
+        self.identifier = identifier
+
+
+class _Missing:
+    pass
+
+
+MISSING = _Missing()
+
+
+# --- classification --------------------------------------------------------
+
+
+def classify_actor(actor_id: str | None, bot_actor_id: str | None, cfg: Config) -> str:
+    """"program" | "pixi" | "human". No actor (Linear automation) is human."""
+    if actor_id is not None and actor_id in cfg.program_actor_ids:
+        return "program"
+    if (actor_id is not None and actor_id in cfg.pixi_user_ids) or (
+        bot_actor_id is not None and bot_actor_id in cfg.pixi_bot_actor_ids
+    ):
+        return "pixi"
+    return "human"
+
+
+def prompts_from_comments(
+    comments: Iterable[Comment],
+    heads: Mapping[tuple[str, str], str],
+    cfg: Config,
+    now: datetime | None = None,
+) -> list[Prompt]:
+    """The program's own prompts: top level, authored by the program's app, recognised text.
+
+    With ``now`` (the round's clock) a prompt that still has no agent session
+    ``cfg.no_session_error_after_seconds`` after it was written gets the
+    ``NO_SESSION_ERROR`` session, so ``session_state`` reads it as an error.
+    """
+    out: list[Prompt] = []
+    for comment in comments:
+        if comment.parent_id is not None:
+            continue
+        if comment.user_id is None or comment.user_id not in cfg.program_actor_ids:
+            continue
+        kind = prompt_kind(comment.body, heads)
+        if kind is not None:
+            if now is not None and comment.session is None and no_session_expired(comment, now, cfg):
+                comment = replace(comment, session=NO_SESSION_ERROR)
+            out.append(Prompt(comment, kind))
+    out.sort(key=lambda p: p.created_at)
+    return out
+
+
+def no_session_expired(comment: Comment, now: datetime, cfg: Config) -> bool:
+    """A prompt comment without an agent session, old enough to be a technical error."""
+    return (now - comment.created_at).total_seconds() >= cfg.no_session_error_after_seconds
+
+
+def prompts_of(
+    snap: IssueSnapshot,
+    heads: Mapping[tuple[str, str], str],
+    cfg: Config,
+    now: datetime | None = None,
+) -> list[Prompt]:
+    return prompts_from_comments(snap.comments, heads, cfg, now)
+
+
+def session_state(s: Session | None) -> str:
+    """"unfinished" | "question" | "error" | "stopped" | "ok".
+
+    For prompts other than the latest, the terminal activity is unknown, so a
+    ``complete`` session counts as ok.
+    """
+    if s is None:
+        return "unfinished"  # prompt written, no session yet: wait
+    if s.status in UNFINISHED_STATUSES:
+        return "unfinished"
+    if s.status == "awaitingInput":
+        return "question"
+    if s.status == "error":
+        return "error"
+    if s.status == "complete":
+        if (
+            s.terminal_kind == "response"
+            and s.terminal_body is not None
+            and s.terminal_body.strip() == STOPPED_TEXT
+        ):
+            return "stopped"
+        return "ok"
+    return "unfinished"  # unknown status: fail safe, wait
+
+
+def is_run_limit(s: Session | None) -> bool:
+    return (
+        s is not None
+        and s.terminal_kind == "error"
+        and _RUN_LIMIT_RE.search(s.terminal_body or "") is not None
+    )
+
+
+def pick_terminal(
+    status: str, activities: Iterable[tuple[datetime, str, str | None]]
+) -> tuple[str | None, str | None]:
+    """The terminal activity (kind, body) of a session.
+
+    ``activities`` are (createdAt, kind, body) with kind response | error |
+    elicitation. The order of activities in an API answer is not guaranteed,
+    so sort by time. The session status decides which kind is preferred (a
+    complete session can hold an earlier error); a tie on time is resolved by
+    that preference.
+    """
+    items = sorted(activities, key=lambda a: a[0])
+    if not items:
+        return None, None
+    preferred = {"complete": "response", "error": "error", "awaitingInput": "elicitation"}.get(status)
+    pool = [a for a in items if a[1] == preferred] or items
+    _, kind, body = pool[-1]
+    return kind, body
+
+
+def conflicting_team_type_labels(snap: IssueSnapshot, issue_type: str, cfg: Config) -> frozenset[str]:
+    """Ids of the issue's own team type labels (Bug, Feature, Improvement) that differ from
+    ``issue_type``, matched by name: a workspace and a team label of that name both count."""
+    stale = {name for type_, name in cfg.team_type_labels.items() if type_ != issue_type}
+    return frozenset(i for i in snap.label_ids if snap.label_names.get(i) in stale)
+
+
+def label_set_at(snap: IssueSnapshot, label_id: str) -> datetime | None:
+    times = [e.at for e in snap.history if label_id in e.added]
+    return max(times) if times else None
+
+
+def takeover_after(snap: IssueSnapshot, t: datetime, labels: Labels, cfg: Config) -> bool:
+    """A human changed a flow/skip label or the status after ``t``."""
+    watched = labels.flow | {labels.skip}
+    for e in snap.history:
+        if e.at <= t or classify_actor(e.actor_id, e.bot_actor_id, cfg) != "human":
+            continue
+        if (e.added | e.removed) & watched or e.to_state_type is not None:
+            return True
+    return False
+
+
+def pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool:
+    """Pixi changed any label or the status after ``t`` (a violation, row 11)."""
+    for e in snap.history:
+        if e.at <= t or classify_actor(e.actor_id, e.bot_actor_id, cfg) != "pixi":
+            continue
+        if e.added or e.removed or e.to_state_type is not None:
+            return True
+    return False
+
+
+def step_errors(prompts: list[Prompt], p: Prompt) -> int:
+    """Error sessions of the current step, ``p`` included.
+
+    A step's earlier runs are the error prompts of the same kind that are
+    newer than both the newest prompt of the other kind and the newest
+    same-kind prompt that did not end in an error.
+    """
+    other = [q.created_at for q in prompts if q.kind != p.kind]
+    clean = [
+        q.created_at
+        for q in prompts
+        if q.kind == p.kind and session_state(q.session) != "error"
+    ]
+    floor = max(other + clean, default=_MIN_TIME)
+    return sum(
+        1
+        for q in prompts
+        if q.kind == p.kind and session_state(q.session) == "error" and q.created_at > floor
+    )
+
+
+def review_rounds(prompts: list[Prompt], elab_at: datetime | None) -> int:
+    """Finished review sessions newer than the last elaborating label.
+
+    A stopped session is not a round, and neither is an error retry. A stopped
+    session is only recognisable once its terminal activity is filled in; the
+    orchestrator fetches it for these review prompts (``_snapshot``).
+    """
+    floor = elab_at or _MIN_TIME
+    return sum(
+        1
+        for q in prompts
+        if q.kind == "review"
+        and q.created_at > floor
+        and session_state(q.session) == "ok"
+    )
+
+
+def running_count(
+    items: Iterable[tuple[IssueSnapshot, list[Prompt]]], labels: Labels
+) -> int:
+    """Issues occupying a slot, each once.
+
+    An issue runs when its flow label is elaborating or plan-review, or when
+    the program's latest prompt on it is unfinished. Only the scanned issues
+    are visible: an unlabelled issue outside the scan with an unfinished
+    prompt is not counted.
+    """
+    count = 0
+    for snap, prompts in items:
+        flow = snap.label_ids & labels.flow
+        if flow & {labels.elaborating, labels.plan_review}:
+            count += 1
+        elif prompts and session_state(prompts[-1].session) == "unfinished":
+            count += 1
+    return count
+
+
+# --- webhook freshness -------------------------------------------------------
+
+
+def webhook_age_seconds(timestamp_ms: Any, now_s: float) -> float | None:
+    """Seconds since a webhook body's ``webhookTimestamp`` (epoch milliseconds), negative when it
+    is ahead of ``now_s`` (epoch seconds). None when it is missing or not a finite number."""
+    if isinstance(timestamp_ms, bool) or not isinstance(timestamp_ms, (int, float)):
+        return None
+    try:  # an int beyond the float range raises OverflowError in the conversion
+        if not math.isfinite(timestamp_ms):
+            return None
+        return now_s - timestamp_ms / 1000
+    except OverflowError:
+        return None
+
+
+def webhook_stale_reason(timestamp_ms: Any, now_s: float, max_age_s: float) -> str | None:
+    """Why a webhook body's ``webhookTimestamp`` (epoch milliseconds) is unusable, or None.
+
+    ``no_webhook_timestamp`` when it is missing or not a finite number;
+    ``stale_webhook`` when it is older than ``max_age_s``; ``future_webhook`` when it is more
+    than ``WEBHOOK_FUTURE_SKEW_SECONDS`` ahead of ``now_s`` (epoch seconds).
+    """
+    age = webhook_age_seconds(timestamp_ms, now_s)
+    if age is None:
+        return "no_webhook_timestamp"
+    if age > max_age_s:
+        return "stale_webhook"
+    if age < -WEBHOOK_FUTURE_SKEW_SECONDS:
+        return "future_webhook"
+    return None
+
+
+def webhook_event_time(body: Mapping[str, Any]) -> datetime | None:
+    """When the action took place: the top-level ``createdAt``, else ``data.updatedAt``.
+
+    None when that field is missing, not a string, not ISO 8601 or without a UTC offset.
+    """
+    raw = body.get("createdAt")
+    if raw is None:
+        data = body.get("data")
+        raw = data.get("updatedAt") if isinstance(data, Mapping) else None
+    if not isinstance(raw, str):
+        return None
+    try:
+        t = parse_time(raw)
+    except ValueError:
+        return None
+    return t if t.tzinfo is not None else None
+
+
+# --- decisions ---------------------------------------------------------------
+
+
+def _noop(reason: str, row: str = "noop") -> Decision:
+    return Decision(row=row, reason=reason)
+
+
+def _kind_for(label_id: str, labels: Labels) -> str:
+    return "elaborate" if label_id == labels.elaborating else "review"
+
+
+def _to_needs_human(
+    row: str,
+    reason: str,
+    current: str,
+    labels: Labels,
+    code: str | None,
+    **params: str,
+) -> Decision:
+    return Decision(
+        row=row,
+        reason=reason,
+        add=frozenset({labels.needs_human}),
+        remove=frozenset({current}),
+        program_comment=code,
+        comment_params=dict(params),
+    )
+
+
+def _row11(reason: str, current: str, labels: Labels, **params: str) -> Decision:
+    # The reason code doubles as the key of the program comment text.
+    return _to_needs_human("11", reason, current, labels, reason, **params)
+
+
+def _post(
+    snap: IssueSnapshot,
+    labels: Labels,
+    current: str,
+    row: str,
+    reason: str,
+    kind: str,
+    add: frozenset[str] = frozenset(),
+    remove: frozenset[str] = frozenset(),
+) -> Decision:
+    """A prompt post. A review needs exactly one pixi type label (5.5)."""
+    if kind == "elaborate":
+        return Decision(row=row, reason=reason, add=add, remove=remove, post_prompt=("elaborate", None))
+    present = snap.label_ids & labels.type_ids
+    if len(present) != 1:
+        return _to_needs_human(
+            row, "R_TYPE_LABEL", current, labels, "R_TYPE_LABEL", n=str(len(present))
+        )
+    type_name = labels.type_name(next(iter(present)))
+    assert type_name in ISSUE_TYPES
+    return Decision(row=row, reason=reason, add=add, remove=remove, post_prompt=("review", type_name))
+
+
+def decide_new(
+    snap: IssueSnapshot,
+    labels: Labels,
+    cfg: Config,
+    running: int,
+    prompts: list[Prompt],
+) -> Decision:
+    """Row 1: a Triage issue without a flow label starts."""
+    if snap.state_type != "triage":
+        return _noop("R1_NOT_TRIAGE")
+    if snap.label_ids & labels.flow:
+        return _noop("R1_HAS_FLOW_LABEL")
+    if labels.skip in snap.label_ids:
+        return _noop("R1_SKIP")
+    if classify_actor(snap.creator_id, snap.creator_bot_actor_id, cfg) == "pixi":
+        return _noop("R1_PIXI_CREATOR")
+    if snap.delegate_id is not None and snap.delegate_id in cfg.pixi_user_ids:
+        return _noop("R1_PIXI_DELEGATE")
+    if prompts and session_state(prompts[-1].session) == "unfinished":
+        return _noop("R1_UNFINISHED_PROMPT")
+    if cfg.row1_blocking_sessions == "any" and any(
+        c.session is not None and c.session.status in UNFINISHED_STATUSES
+        for c in snap.comments
+    ):
+        return _noop("R1_UNFINISHED_SESSION")
+    if running >= cfg.max_running:
+        return _noop("R1_LIMIT")
+    return Decision(
+        row="1",
+        reason="R1_START",
+        add=frozenset({labels.elaborating}),
+        post_prompt=("elaborate", None),
+    )
+
+
+def duplicate_target_valid(snap: IssueSnapshot, target: DupTarget | None) -> bool:
+    return (
+        target is not None
+        and target.id != snap.id
+        and target.created_at < snap.created_at
+        and target.state_type not in DONE_STATE_TYPES
+    )
+
+
+def needs_duplicate_lookup(
+    snap: IssueSnapshot,
+    labels: Labels,
+    states: TeamInfo,
+    prompts: list[Prompt],
+    cfg: Config,
+) -> str | None:
+    """The identifier to look up before ``decide_in_progress``, or None."""
+    try:
+        decide_in_progress(snap, labels, states, prompts, cfg, MISSING)
+    except NeedDuplicateTarget as need:
+        return need.identifier
+    return None
+
+
+def decide_in_progress(
+    snap: IssueSnapshot,
+    labels: Labels,
+    states: TeamInfo,
+    prompts: list[Prompt],
+    cfg: Config,
+    dup_target: DupTarget | None | _Missing = MISSING,
+) -> Decision:
+    """Rows 2-14 and case 13 for an issue that carries a flow label."""
+    flow = snap.label_ids & labels.flow
+    if len(flow) > 1:
+        return _noop("multi_flow")  # a person decides (G21)
+    if not flow:
+        return _noop("no_flow_label")
+    (current,) = flow
+    active = current in (labels.elaborating, labels.plan_review)
+
+    # A: outside Triage the program only removes its running labels.
+    if snap.state_type != "triage":
+        if active:
+            return Decision(row="14", reason="R14_NOT_TRIAGE", remove=frozenset({current}))
+        return _noop("case13_outside_triage", "case13")
+
+    # B: the human gate. Nothing is evaluated, also with pixi-skip (G20).
+    if not active:
+        return _noop("case13_gate", "case13")
+
+    # C1: pixi-skip first (row 12), even while a session is unfinished.
+    if labels.skip in snap.label_ids:
+        return Decision(row="12", reason="R12_SKIP", remove=frozenset({current}))
+
+    p = prompts[-1] if prompts else None
+
+    # C2: wait for the latest prompt's session, whatever the labels say. A running session has no
+    # timeout; a prompt with no session after NO_SESSION_ERROR_AFTER_SECONDS is already an error here.
+    if p is not None and session_state(p.session) == "unfinished":
+        return Decision(row="wait", reason="C2_UNFINISHED")
+
+    kind = _kind_for(current, labels)
+
+    # C3: no prompt since the label was set (row 5). A label that Pixi set
+    # after the prompt is a violation, not a reason to post (G26).
+    t_label = label_set_at(snap, current)
+    if p is None or (t_label is not None and t_label > p.created_at):
+        if (
+            p is not None
+            and pixi_moved_after(snap, p.created_at, cfg)
+            and not takeover_after(snap, p.created_at, labels, cfg)
+        ):
+            return _row11("R11_PIXI_MOVED", current, labels)
+        return _post(snap, labels, current, "5", "R5_NO_PROMPT_SINCE_LABEL", kind)
+    assert p is not None
+
+    # C4: a human changed the issue during the run, the label is unchanged.
+    if takeover_after(snap, p.created_at, labels, cfg):
+        if cfg.takeover_same_label == "needs_human":  # DECISION Q5: alternative branch
+            return _row11("R11_TAKEOVER", current, labels)
+        return _post(snap, labels, current, "5r", "R5R_TAKEOVER_REPOST", kind)
+
+    state = session_state(p.session)
+
+    # C5: technical error (rows 10, 11).
+    if state == "error":
+        if is_run_limit(p.session):
+            return _row11("R11_RUN_LIMIT", current, labels)
+        if step_errors(prompts, p) >= cfg.max_runs_per_step:
+            return _row11("R11_THIRD_ERROR", current, labels, runs=str(cfg.max_runs_per_step))
+        return _post(snap, labels, current, "10", "R10_RETRY", p.kind)
+
+    # C6: Pixi changed a label or the status (row 11).
+    if pixi_moved_after(snap, p.created_at, cfg):
+        return _row11("R11_PIXI_MOVED", current, labels)
+
+    # C7, C8: Pixi stopped with a question, or the run was stopped from the panel.
+    if state == "question":
+        return _row11("R11_QUESTION", current, labels)
+    if state == "stopped":
+        return _row11("R11_STOPPED", current, labels)
+
+    # C9: invariant guard, the prompt does not belong to the label.
+    if p.kind != kind:
+        return _post(snap, labels, current, "5", "R5_KIND_MISMATCH", kind)
+
+    # C10: read the reply (terminal activity of the session, never the comment).
+    terminal = p.session.terminal_body if p.session is not None else None
+    reply = parse_reply(p.kind, terminal, cfg.reply_ignore_code_fences)
+    if reply.status == "wrong_step":
+        expected = "Verdict" if p.kind == "review" else "Type, Duplicate of or Needs human"
+        return _row11("R11_WRONG_STEP", current, labels, expected=expected)
+    if reply.status != "ok":
+        return _row11("R11_UNREADABLE", current, labels)
+
+    if p.kind == "elaborate":
+        if reply.keyword == "Type":
+            assert reply.value is not None
+            wanted = labels.types[reply.value]
+            others = (snap.label_ids & labels.type_ids) - {wanted}
+            # DECISION (audit F4): the team's own type labels that disagree go in the same update.
+            team_others = conflicting_team_type_labels(snap, reply.value, cfg)
+            return Decision(
+                row="3",
+                reason="R3_TYPE",
+                add=frozenset({labels.plan_review, wanted}),
+                remove=frozenset({labels.elaborating}) | others | team_others,
+            )
+        if reply.keyword == "Needs human":
+            return _to_needs_human("4", "R4_NEEDS_HUMAN", current, labels, None)
+        assert reply.keyword == "Duplicate of" and reply.value is not None
+        if isinstance(dup_target, _Missing):
+            raise NeedDuplicateTarget(reply.value)
+        if not duplicate_target_valid(snap, dup_target):
+            return _row11("R11_BAD_DUPLICATE", current, labels, target=reply.value)
+        assert dup_target is not None and states.duplicate_id is not None
+        return Decision(
+            row="2",
+            reason="R2_DUPLICATE",
+            add=frozenset({labels.needs_human}),
+            remove=frozenset({labels.elaborating}),
+            set_state_id=states.duplicate_id,
+            relation_to=dup_target.id,
+        )
+
+    # review
+    if reply.value == "Ready":
+        return Decision(
+            row="6",
+            reason="R6_READY",
+            add=frozenset({labels.awaiting}),
+            remove=frozenset({labels.plan_review}),
+        )
+    if reply.value == "Needs human":
+        return _to_needs_human("9", "R9_NEEDS_HUMAN", current, labels, None)
+    rounds = review_rounds(prompts, label_set_at(snap, labels.elaborating))
+    if rounds < cfg.max_review_rounds:
+        return _post(snap, labels, current, "7", "R7_FIXED", "review")
+    return _to_needs_human(
+        "8", "R8_ROUNDS", current, labels, "R8_ROUNDS", rounds=str(cfg.max_review_rounds)
+    )
+
+
+def with_session(snap: IssueSnapshot, comment_id: str, session: Session) -> IssueSnapshot:
+    """The snapshot with one comment's session replaced (terminal activity filled in)."""
+    comments = tuple(
+        replace(c, session=session) if c.id == comment_id else c for c in snap.comments
+    )
+    return replace(snap, comments=comments)
+
+
+def decision_log_fields(d: Decision) -> dict[str, Any]:
+    return {
+        "row": d.row,
+        "reason": d.reason,
+        "add": sorted(d.add),
+        "remove": sorted(d.remove),
+        "set_state": d.set_state_id is not None,
+        "post_prompt": list(d.post_prompt) if d.post_prompt else None,
+        "program_comment": d.program_comment,
+    }

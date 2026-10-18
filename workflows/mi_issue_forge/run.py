@@ -1,0 +1,665 @@
+"""Orchestration for mi-issue-forge: the schedule round and the webhook run.
+
+``run`` never raises. A raised error would make the platform retry the run up
+to five times at once in fresh sandboxes; the next 10-minute round is the
+retry. Only the schedule round writes to Linear; the webhook run only reads
+and, for a takeover, asks Porta to interrupt Pixi's session.
+
+Write order inside one decision is normative (spec 02, "Címkeírás"): labels
+first, then the comment. Everything that writes goes through ``ctx.step`` with
+a unique semantic name and a JSON-compatible result, so a platform replay
+skips the identical write.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from typing import Any
+
+from mi_issue_forge.config import Config
+from mi_issue_forge.clients import (
+    LinearClient,
+    LinearInputError,
+    PortaClient,
+    UrllibTransport,
+)
+from mi_issue_forge.logic import (
+    MISSING,
+    NO_SESSION_ERROR,
+    Decision,
+    IssueRef,
+    IssueSnapshot,
+    LabelInfo,
+    Labels,
+    Prompt,
+    TeamInfo,
+    decide_in_progress,
+    decide_new,
+    decision_log_fields,
+    label_set_at,
+    needs_duplicate_lookup,
+    prompts_from_comments,
+    prompts_of,
+    running_count,
+    webhook_event_time,
+    webhook_age_seconds,
+    webhook_stale_reason,
+    with_session,
+)
+from mi_issue_forge.prompts import (
+    PromptFilesError,
+    Texts,
+    load_texts,
+    program_text,
+    prompt_body,
+    prompt_heads,
+)
+
+VERSION = 1
+ACTIVE_LABELS = ("elaborating", "plan_review")
+_FINISHED_STATUSES = ("complete", "error", "awaitingInput")
+
+
+def _monotonic() -> float:
+    return time.monotonic()
+
+
+def _now() -> float:
+    """Epoch seconds. A seam for tests: the webhook freshness check compares it to the signed
+    timestamp, and a schedule round takes its "now" from it once, at the start."""
+    return time.time()
+
+
+def _round_now() -> datetime:
+    return datetime.fromtimestamp(_now(), timezone.utc)
+
+
+@dataclass
+class Clients:
+    app: Any  # LinearClient: the program's own Linear app writes everything, prompts included
+    porta: Any
+
+
+def _make_clients(cfg: Config) -> Clients:
+    """Module-level factory so tests can replace it with fakes."""
+    transport = UrllibTransport()
+    return Clients(
+        app=LinearClient(transport, cfg),
+        porta=PortaClient(transport, cfg),
+    )
+
+
+class RoundError(RuntimeError):
+    """A round-level problem: nothing is written."""
+
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+        self.detail = detail
+
+
+class SnapshotIncomplete(RuntimeError):
+    """History or comments were cut off at the page cap: treat the issue as unchanged."""
+
+
+@dataclass
+class _Round:
+    ctx: Any
+    cfg: Config
+    clients: Clients
+    texts: Texts
+    heads: Mapping[tuple[str, str], str]
+    labels: Labels
+    now: datetime  # the round's clock, read once at the top of run_round
+    comments_written: int = 0
+    halted: bool = False  # set when a write came out as the wrong identity: no more writes this round
+    issues: list[dict[str, Any]] = field(default_factory=list)
+    errors: list[dict[str, Any]] = field(default_factory=list)
+
+
+# --- entry -----------------------------------------------------------------------
+
+
+async def run(inp: Any, ctx: Any, cfg: Config) -> dict[str, Any]:
+    if not cfg.enabled:
+        return {"version": VERSION, "skipped": "disabled"}
+    try:
+        clients = _make_clients(cfg)
+        webhook = inp.get("webhook") if isinstance(inp, Mapping) else None
+        if webhook is not None:
+            return await run_webhook(webhook, ctx, cfg, clients)
+        return await run_round(ctx, cfg, clients)
+    except RoundError as exc:
+        ctx.log("mi_issue_forge_error", error=exc.code, detail=exc.detail[:200])
+        return {"version": VERSION, "error": exc.code, "detail": exc.detail[:200]}
+    except Exception as exc:  # noqa: BLE001 - never raise, see the module docstring
+        detail = str(exc)[:200]
+        ctx.log("mi_issue_forge_error", error=type(exc).__name__, detail=detail)
+        return {"version": VERSION, "error": type(exc).__name__, "detail": detail}
+
+
+# --- shared lookups ---------------------------------------------------------------
+
+
+def _label_names(cfg: Config) -> list[str]:
+    return [
+        cfg.flow_group_name,
+        *cfg.flow_label_names,
+        cfg.skip_label_name,
+        *cfg.type_label_names.values(),
+    ]
+
+
+def resolve_labels(infos: list[LabelInfo], cfg: Config) -> Labels:
+    """Check the ten workspace labels and map them to their roles."""
+    by_name: dict[str, LabelInfo] = {}
+    for name in _label_names(cfg):
+        matches = [i for i in infos if i.name == name and i.team_id is None]
+        if len(matches) != 1:
+            raise RoundError("label_mismatch", f"{name}: found {len(matches)} workspace labels")
+        by_name[name] = matches[0]
+    if not by_name[cfg.flow_group_name].is_group:
+        raise RoundError("label_mismatch", f"{cfg.flow_group_name} is not a label group")
+    for name in cfg.flow_label_names:
+        if by_name[name].parent_name != cfg.flow_group_name:
+            raise RoundError("label_mismatch", f"{name} is not in {cfg.flow_group_name}")
+    elaborating, plan_review, needs_human, awaiting = (by_name[n].id for n in cfg.flow_label_names)
+    return Labels(
+        elaborating=elaborating,
+        plan_review=plan_review,
+        needs_human=needs_human,
+        awaiting=awaiting,
+        skip=by_name[cfg.skip_label_name].id,
+        types={t: by_name[n].id for t, n in cfg.type_label_names.items()},
+    )
+
+
+async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
+    app = rs.clients.app
+    core = await app.issue_core(issue_id)
+    history, history_cut = await app.issue_history(issue_id)
+    comments, comments_cut = await app.issue_comments(issue_id)
+    if history_cut or comments_cut:
+        rs.ctx.log(
+            "mi_issue_forge_snapshot_truncated",
+            issue=core.identifier,
+            history=history_cut,
+            comments=comments_cut,
+        )
+        raise SnapshotIncomplete(core.identifier)
+    snap = IssueSnapshot(
+        id=core.id,
+        identifier=core.identifier,
+        team_id=core.team_id,
+        created_at=core.created_at,
+        state_id=core.state_id,
+        state_type=core.state_type,
+        label_ids=core.label_ids,
+        creator_id=core.creator_id,
+        creator_bot_actor_id=core.creator_bot_actor_id,
+        delegate_id=core.delegate_id,
+        label_names=core.label_names,
+        history=tuple(sorted(history, key=lambda e: e.at)),
+        comments=tuple(sorted(comments, key=lambda c: c.created_at)),
+    )
+    prompts = prompts_of(snap, rs.heads, rs.cfg)
+    if prompts:
+        # review_rounds must not count a session that was stopped from the panel, so the
+        # complete review sessions of the current review loop need their terminal activity
+        # too (at most max_review_rounds extra reads).
+        elab_at = label_set_at(snap, rs.labels.elaborating)
+        wanted = [
+            q
+            for q in prompts[:-1]
+            if q.kind == "review"
+            and (elab_at is None or q.created_at > elab_at)
+            and q.session is not None
+            and q.session.status == "complete"
+        ]
+        wanted.append(prompts[-1])
+        for q in wanted:
+            if q.session is not None and q.session.status in _FINISHED_STATUSES:
+                terminal = await app.session_terminal(q.session.id)
+                snap = with_session(snap, q.comment.id, terminal)
+    return snap
+
+
+def _active_ids(labels: Labels) -> frozenset[str]:
+    return frozenset({labels.elaborating, labels.plan_review})
+
+
+def _slot_delta(snap: IssueSnapshot, d: Decision, labels: Labels) -> int:
+    active = _active_ids(labels)
+    before = bool(snap.label_ids & active)
+    after = bool(((snap.label_ids - d.remove) | d.add) & active)
+    return int(after) - int(before)
+
+
+# --- applying one decision ---------------------------------------------------------
+
+
+def _comment_count(d: Decision) -> int:
+    return int(d.post_prompt is not None) + int(d.program_comment is not None)
+
+
+async def _create_comment_json(client: Any, issue_id: str, body: str, prompt: bool = False) -> dict[str, Any]:
+    created = await client.create_comment(issue_id, body, prompt)
+    return {"id": created.id, "created_at": created.created_at.isoformat(), "user_id": created.user_id}
+
+
+def _log_issue(rs: _Round, snap: IssueSnapshot, d: Decision, applied: bool, note: str | None = None) -> None:
+    rs.ctx.log(
+        "mi_issue_forge_issue",
+        issue=snap.identifier,
+        row=d.row,
+        reason=d.reason,
+        applied=applied,
+        note=note,
+    )
+    rs.issues.append(
+        {"issue": snap.identifier, "row": d.row, "reason": d.reason, "applied": applied}
+    )
+
+
+async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt], d: Decision) -> bool:
+    """Write one decision. Returns True when it was applied (or would be, in a dry run)."""
+    ctx, cfg, clients = rs.ctx, rs.cfg, rs.clients
+    app = clients.app
+
+    if d.row in ("noop", "wait", "case13"):
+        _log_issue(rs, snap, d, False)
+        return False
+
+    if rs.halted:  # a write already came out under the wrong identity: nothing more this round
+        _log_issue(rs, snap, d, False, "round_halted")
+        return False
+
+    n_comments = _comment_count(d)
+    if n_comments and rs.comments_written + n_comments > cfg.max_comments_per_round:
+        _log_issue(rs, snap, d, False, "comment_budget")
+        return False
+
+    # 1. Build everything that can fail before the first write.
+    body: str | None = None
+    if d.post_prompt is not None:
+        kind, type_ = d.post_prompt
+        try:
+            body = prompt_body(rs.texts, kind, cfg.language, type_)
+        except ValueError as exc:
+            rs.errors.append({"issue": snap.identifier, "error": "prompt_assembly", "detail": str(exc)[:200]})
+            _log_issue(rs, snap, d, False, "prompt_assembly")
+            return False
+        app.ensure_credential()  # a missing credential must not leave a label without its prompt
+    comment_text: str | None = None
+    if d.program_comment is not None:
+        comment_text = program_text(d.program_comment, cfg.language, **dict(d.comment_params))
+        app.ensure_credential()
+
+    if cfg.dry_run:
+        ctx.log("mi_issue_forge_would_write", issue=snap.identifier, **decision_log_fields(d))
+        _log_issue(rs, snap, d, True, "dry_run")
+        return True
+
+    # 1b. A third error that is only the 15-minute no-session stand-in: Linearbot may have opened
+    # the real session since, and needs-human would then be written while Pixi is running. The same
+    # fresh read as step 5; the next round sees the real session and waits.
+    if d.reason == "R11_THIRD_ERROR" and prompts and prompts[-1].session is NO_SESSION_ERROR:
+        fresh_comments, cut = await app.issue_comments(snap.id)
+        if cut:
+            raise SnapshotIncomplete(snap.identifier)
+        fresh_prompts = prompts_of(replace(snap, comments=tuple(fresh_comments)), rs.heads, cfg)
+        latest_id = prompts[-1].comment.id
+        if any(p.comment.id == latest_id and p.session is not None for p in fresh_prompts):
+            ctx.log("mi_issue_forge_late_session_skip", issue=snap.identifier, row=d.row)
+            _log_issue(rs, snap, d, False, "late_session_skip")
+            return False
+
+    # 2. Re-read: write only if the labels and the status did not change since the snapshot.
+    if d.add or d.remove or d.set_state_id is not None:
+        fresh = await app.issue_core(snap.id)
+        if fresh.label_ids != snap.label_ids or fresh.state_id != snap.state_id:
+            ctx.log("mi_issue_forge_issue_changed_skip", issue=snap.identifier, row=d.row)
+            _log_issue(rs, snap, d, False, "issue_changed_skip")
+            return False
+
+    # 3. Labels: one issueUpdate removes the old flow label and adds the new one (probe 9).
+    if d.add or d.remove:
+        add, remove = sorted(d.add), sorted(d.remove)
+        try:
+            await ctx.step(
+                f"labels:{snap.identifier}:{d.row}:{','.join(add)}:{','.join(remove)}",
+                lambda: app.update_labels(snap.id, add, remove),
+            )
+        except LinearInputError as exc:
+            ctx.log("mi_issue_forge_label_input_error", issue=snap.identifier, detail=exc.message[:200])
+            _log_issue(rs, snap, d, False, "label_input_error")
+            return False
+
+    # 4. Duplicate (probe 12): the relation moves the issue to the Duplicate state by itself;
+    # the state alone is rejected without a relation. Set the state only if it did not move.
+    if d.relation_to is not None and d.set_state_id is not None:
+        original, state_id = d.relation_to, d.set_state_id
+        try:
+            await ctx.step(
+                f"relation:{snap.identifier}:{original}",
+                lambda: app.create_relation(snap.id, original),
+            )
+            after = await app.issue_core(snap.id)
+            moved_by_relation = after.state_type == "duplicate"
+            if not moved_by_relation:
+                await ctx.step(
+                    f"state:{snap.identifier}:{state_id}",
+                    lambda: app.set_state(snap.id, state_id),
+                )
+            ctx.log(
+                "mi_issue_forge_duplicate",
+                issue=snap.identifier,
+                state_moved_by_relation=moved_by_relation,
+            )
+        except LinearInputError as exc:
+            ctx.log("mi_issue_forge_duplicate_input_error", issue=snap.identifier, detail=exc.message[:200])
+            rs.errors.append({"issue": snap.identifier, "error": "duplicate_input_error"})
+
+    # 5. Prompt, as the app, under the guard against an overlapping round.
+    if d.post_prompt is not None and body is not None:
+        fresh_comments, cut = await app.issue_comments(snap.id)
+        if cut:
+            raise SnapshotIncomplete(snap.identifier)
+        fresh_prompts = prompts_of(replace(snap, comments=tuple(fresh_comments)), rs.heads, cfg)
+        if {p.comment.id for p in fresh_prompts} - {p.comment.id for p in prompts}:
+            ctx.log("mi_issue_forge_newer_prompt_skip", issue=snap.identifier, row=d.row)
+            _log_issue(rs, snap, d, False, "newer_prompt_skip")
+            return False
+        if d.reason == "R10_RETRY" and prompts and prompts[-1].session is NO_SESSION_ERROR:
+            # The "error" was only the 15-minute stand-in for a missing session, and Linearbot may
+            # have opened the real session since. fresh_prompts carry no stand-in, so a session
+            # there is a real one: a repost would run Pixi twice on the issue.
+            latest_id = prompts[-1].comment.id
+            if any(p.comment.id == latest_id and p.session is not None for p in fresh_prompts):
+                ctx.log("mi_issue_forge_late_session_skip", issue=snap.identifier, row=d.row)
+                _log_issue(rs, snap, d, False, "late_session_skip")
+                return False
+        kind, type_ = d.post_prompt
+        created = await ctx.step(
+            f"prompt:{snap.identifier}:{kind}:{type_}:{len(prompts)}",
+            lambda: _create_comment_json(app, snap.id, body, True),
+        )
+        rs.comments_written += 1
+        if created.get("user_id") not in cfg.program_actor_ids:
+            # Written by someone other than the program's app (a wrong credential): the next round
+            # does not see it as a prompt (PROGRAM_ACTOR_IDS) and would post it again, so every
+            # further write in this round stops and a person must look.
+            ctx.log("mi_issue_forge_error", error="prompt_author_mismatch", issue=snap.identifier)
+            rs.errors.append({"issue": snap.identifier, "error": "prompt_author_mismatch"})
+            rs.halted = True
+            _log_issue(rs, snap, d, True, "prompt_author_mismatch")
+            return True
+
+    # 6. Program comment, with the app credential, after the labels.
+    if comment_text is not None and d.program_comment is not None:
+        code = d.program_comment
+        await ctx.step(
+            f"comment:{snap.identifier}:{code}",
+            lambda: _create_comment_json(app, snap.id, comment_text),
+        )
+        rs.comments_written += 1
+
+    _log_issue(rs, snap, d, True)
+    return True
+
+
+# --- the schedule round --------------------------------------------------------------
+
+
+async def _guarded(rs: _Round, identifier: str, work: Callable[[], Awaitable[Any]]) -> Any:
+    """Run one issue's work; record any failure and carry on with the next issue."""
+    try:
+        return await work()
+    except Exception as exc:  # noqa: BLE001 - one issue must not stop the round
+        detail = str(exc)[:200]
+        rs.ctx.log("mi_issue_forge_issue_error", issue=identifier, error=type(exc).__name__, detail=detail)
+        rs.errors.append({"issue": identifier, "error": type(exc).__name__, "detail": detail})
+        return None
+
+
+async def _decide_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo, prompts: list[Prompt]) -> Decision:
+    target: Any = MISSING
+    identifier = needs_duplicate_lookup(snap, rs.labels, team, prompts, rs.cfg)
+    if identifier is not None:
+        target = await rs.clients.app.issue_by_identifier(identifier)
+    return decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target)
+
+
+async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -> int:
+    """Decide and apply, chaining once after row 3. Returns the change in running issues."""
+    delta = 0
+    for attempt in range(2):
+        prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
+        d = await _decide_in_progress(rs, snap, team, prompts)
+        applied = await apply_decision(rs, snap, prompts, d)
+        if applied:
+            delta += _slot_delta(snap, d, rs.labels)
+        chain = applied and d.row == "3" and rs.cfg.chain_after_label_only and not rs.cfg.dry_run
+        if attempt == 0 and chain:
+            snap = await _snapshot(rs, snap.id)
+            continue
+        break
+    return delta
+
+
+async def _handle_new(rs: _Round, ref: IssueRef, running: int) -> int:
+    """Decide row 1 for one Triage issue. Returns the new number of running issues."""
+    snap = await _snapshot(rs, ref.id)
+    prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
+    d = decide_new(snap, rs.labels, rs.cfg, running, prompts)
+    applied = await apply_decision(rs, snap, prompts, d)
+    # An unlabelled issue with an unfinished prompt occupies a slot as well.
+    if applied or d.reason == "R1_UNFINISHED_PROMPT":
+        running += 1
+    return running
+
+
+async def _check_identity(app: Any, cfg: Config) -> None:
+    """Identity guard: the credential must act as the program's app, else nothing is written.
+
+    One ``viewer { id }`` read per schedule round, before any write, never cached across rounds
+    (a dry run runs it too: it only reads). Fails closed: a failed query is a mismatch as well.
+    """
+    try:
+        viewer = await app.viewer_id()
+    except Exception as exc:  # noqa: BLE001 - any failure to prove the identity ends the round
+        raise RoundError("identity_mismatch", f"viewer query failed: {type(exc).__name__}") from exc
+    if viewer not in cfg.program_actor_ids:
+        raise RoundError("identity_mismatch", f"credential acts as {viewer}, not the program's app")
+
+
+async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
+    started = _monotonic()
+    now = _round_now()
+    try:
+        texts = load_texts(cfg.data_dir)
+    except PromptFilesError as exc:
+        ctx.log("mi_issue_forge_error", error="prompt_files_unreadable", detail=str(exc)[:200])
+        return {"version": VERSION, "mode": "schedule", "error": "prompt_files_unreadable", "detail": str(exc)[:200]}
+
+    app = clients.app
+    teams = {t.key: t for t in await app.teams(list(cfg.teams))}
+    label_infos = await app.labels(_label_names(cfg))
+    await _check_identity(app, cfg)
+    labels = resolve_labels(label_infos, cfg)
+    rs = _Round(ctx, cfg, clients, texts, prompt_heads(texts), labels, now)
+    ctx.log(
+        "mi_issue_forge_round_start",
+        task_id=getattr(ctx, "task_id", None),
+        files=dict(texts.sha256),
+        dry_run=cfg.dry_run,
+    )
+
+    running = 0
+    for key in cfg.teams:
+        team = teams.get(key)
+        if team is None:
+            raise RoundError("team_missing", key)
+        if team.id != cfg.team_ids.get(key) or team.duplicate_id is None:
+            ctx.log("mi_issue_forge_team_mismatch", team=key)
+            rs.errors.append({"team": key, "error": "team_mismatch"})
+            continue
+
+        in_progress = await app.list_in_progress(team.id, sorted(labels.flow))
+        new = [r for r in await app.list_new(team.id) if not (r.label_ids & labels.flow)]
+
+        snaps: list[IssueSnapshot] = []
+        for ref in in_progress:
+            snap = await _guarded(rs, ref.identifier, lambda ref=ref: _snapshot(rs, ref.id))
+            if snap is not None:
+                snaps.append(snap)
+        running += running_count(
+            ((s, prompts_of(s, rs.heads, cfg, rs.now)) for s in snaps), labels
+        )
+
+        for snap in snaps:
+            delta = await _guarded(rs, snap.identifier, lambda snap=snap: _handle_in_progress(rs, snap, team))
+            running += delta or 0
+
+        for ref in new:
+            if rs.halted:
+                ctx.log("mi_issue_forge_round_halted", errors=len(rs.errors))
+                break
+            if running >= cfg.max_running:
+                break
+            if _monotonic() - started >= cfg.round_budget_seconds:
+                ctx.log("mi_issue_forge_budget_exhausted", seconds=round(_monotonic() - started, 1))
+                break
+            if rs.comments_written >= cfg.max_comments_per_round:
+                ctx.log("mi_issue_forge_comment_budget_exhausted", comments=rs.comments_written)
+                break
+            before = running
+            result = await _guarded(
+                rs, ref.identifier, lambda ref=ref, running=running: _handle_new(rs, ref, running)
+            )
+            running = before if result is None else result
+
+    return {
+        "version": VERSION,
+        "mode": "schedule",
+        "dry_run": cfg.dry_run,
+        "running": running,
+        "issues": rs.issues,
+        "errors": rs.errors,
+    }
+
+
+# --- the webhook run ----------------------------------------------------------------------
+
+
+def _skipped(reason: str) -> dict[str, Any]:
+    return {"version": VERSION, "mode": "webhook", "skipped": reason}
+
+
+def _skipped_logged(
+    ctx: Any, reason: str, data: Mapping[str, Any], age_s: float | None = None
+) -> dict[str, Any]:
+    """A skip that a person debugging a missed takeover needs to see in the run log."""
+    fields: dict[str, Any] = {"reason": reason}
+    issue = data.get("identifier") or data.get("id")
+    if issue:
+        fields["issue"] = str(issue)
+    if age_s is not None:
+        fields["age_s"] = round(age_s, 1)
+    ctx.log("mi_issue_forge_webhook_skipped", **fields)
+    return _skipped(reason)
+
+
+async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
+    """Takeover detection. Writes nothing to Linear; may ask Porta to interrupt.
+
+    Only a fresh event (``webhookTimestamp`` within ``cfg.webhook_max_age_seconds``) that
+    happened strictly after the latest prompt comment can interrupt.
+    """
+    body = wh.get("body") if isinstance(wh, Mapping) else None
+    if not isinstance(body, dict) or body.get("type") != "Issue" or body.get("action") != "update":
+        return _skipped("not_issue_update")
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    if data.get("teamId") not in cfg.team_ids.values():
+        return _skipped("other_team")
+    if not cfg.interrupt_enabled:
+        return _skipped("interrupt_disabled")
+
+    # Replay guard, before any Linear call: a signed takeover event replayed later must not stop a
+    # newer Pixi session. The signed webhookTimestamp bounds the age; the event time is compared
+    # with the latest prompt once that is known.
+    timestamp = body.get("webhookTimestamp")
+    now_s = _now()
+    age_s = webhook_age_seconds(timestamp, now_s)
+    stale = webhook_stale_reason(timestamp, now_s, cfg.webhook_max_age_seconds)
+    if stale is not None:
+        return _skipped_logged(ctx, stale, data, age_s)
+    event_time = webhook_event_time(body)
+    if event_time is None:
+        return _skipped_logged(ctx, "no_event_time", data, age_s)
+
+    updated_from = body.get("updatedFrom") if isinstance(body.get("updatedFrom"), dict) else {}
+    old_ids = updated_from.get("labelIds")
+    old = set(old_ids) if isinstance(old_ids, list) else None
+    new = set(data.get("labelIds") or [])
+    label_diff = (old ^ new) if old is not None else set()
+    state_changed = "stateId" in updated_from
+    if not label_diff and not state_changed:
+        return _skipped("irrelevant")  # for example a description-only edit
+
+    actor = body.get("actor") if isinstance(body.get("actor"), dict) else {}
+    actor_id = actor.get("id")
+    if actor_id in cfg.program_actor_ids:
+        return _skipped("program_actor")
+    if actor_id in cfg.pixi_user_ids:
+        return _skipped("pixi_actor")
+
+    try:
+        texts = load_texts(cfg.data_dir)
+    except PromptFilesError as exc:
+        raise RoundError("prompt_files_unreadable", str(exc)) from exc
+    heads = prompt_heads(texts)
+    app = clients.app
+
+    if not state_changed:
+        labels = resolve_labels(await app.labels(_label_names(cfg)), cfg)
+        if not label_diff & (labels.flow | {labels.skip}):
+            return _skipped("irrelevant")  # a team label such as Bug
+
+    issue_id = data.get("id")
+    if not isinstance(issue_id, str):
+        return _skipped("no_issue_id")
+    comments, _cut = await app.issue_comments(issue_id)
+    prompts = prompts_from_comments(comments, heads, cfg)
+    latest = prompts[-1] if prompts else None
+    if latest is None or latest.session is None or latest.session.status not in ("pending", "active", "stale"):
+        return _skipped("no_active_session")
+    if event_time <= latest.created_at:  # spec 04, "Issue-történet": a takeover is after the prompt
+        return _skipped_logged(ctx, "event_before_prompt", data, age_s)
+
+    thread_key = f"linear:{issue_id}:c:{latest.comment.id}"
+    session_id = latest.session.id
+    result = await ctx.step(
+        f"interrupt:{issue_id}:{latest.comment.id}",
+        lambda: _interrupt_json(clients.porta, thread_key, session_id),
+    )
+    ctx.log(
+        "mi_issue_forge_interrupt",
+        issue=str(data.get("identifier") or issue_id),
+        status=result["status"],
+        interrupted=result["interrupted"],
+    )
+    return {
+        "version": VERSION,
+        "mode": "webhook",
+        "interrupted": result["interrupted"],
+        "status": result["status"],
+    }
+
+
+async def _interrupt_json(porta: Any, thread_key: str, session_id: str) -> dict[str, Any]:
+    r = await porta.interrupt(thread_key, session_id)
+    return {"status": r.status_code, "interrupted": r.interrupted, "execution_id": r.execution_id}

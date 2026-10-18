@@ -1,0 +1,127 @@
+{
+ "data": {
+  "issue": {
+   "id": "b357193d-3bbf-4938-bf9d-c11f8fd6ead2",
+   "identifier": "BER-963",
+   "title": "Research: mennyi ideig tart egy berek workflow-futás a pod indításával?",
+   "updatedAt": "2026-10-18T16:21:23.646Z",
+   "description": "Szeretném tudni, mennyi ideig tart egy triviális berek workflow-futás a workflow-host pod indításával együtt, és ebből mennyi maga a pod indítása. A mostani becslés kb. 20 s (a 2026-10-18-i berek-felmérés alapján), de a pod indulását külön nem mértük.\n\nEz a [BER-961](https://linear.app/3px/issue/BER-961/mi-issue-forge-1-szakasz-implementalasa-porta-ingress-kulcs-overlay) (mi-issue-forge) prototípus-próbáinak teszt-issue-ja is: a próbák alatt címkék, kommentek és állapotváltások kerülnek rá.\n\nBER-961 probe 3 marker",
+   "state": {
+    "id": "fb49557c-182a-4406-ad08-6ac163eb1e6b",
+    "name": "Triage",
+    "type": "triage"
+   },
+   "labels": {
+    "nodes": [
+     {
+      "id": "e8e5b2b3-b2c2-48a9-b0ce-06609ce2f1a8",
+      "name": "pixi-plan-review",
+      "parent": {
+       "name": "pixi-flow"
+      }
+     }
+    ]
+   },
+   "relations": {
+    "nodes": [
+     {
+      "id": "2c52d83c-37af-4299-a003-07aa64b605e6",
+      "type": "related",
+      "relatedIssue": {
+       "identifier": "BER-962"
+      }
+     },
+     {
+      "id": "8c786e95-01f8-49a4-9b5a-e7a4c84adf69",
+      "type": "related",
+      "relatedIssue": {
+       "identifier": "BER-961"
+      }
+     }
+    ]
+   },
+   "inverseRelations": {
+    "nodes": []
+   },
+   "history": {
+    "nodes": [
+     {
+      "id": "2cd1aa7f-c5a1-40e5-bc92-f911095774a6",
+      "createdAt": "2026-10-18T16:21:23.630Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Key Owner"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": true,
+      "relationChanges": [
+       {
+        "identifier": "BER-962",
+        "type": "ar"
+       }
+      ],
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "7b401c75-10f9-45cf-9273-b1611ad38a86",
+      "createdAt": "2026-10-18T16:10:29.151Z",
+      "actorId": "32f95a43-1384-48a8-979a-d3de092daa1c",
+      "actor": {
+       "id": "32f95a43-1384-48a8-979a-d3de092daa1c",
+       "name": "mi-issue-forge"
+      },
+      "botActor": null,
+      "addedLabelIds": [
+       "e8e5b2b3-b2c2-48a9-b0ce-06609ce2f1a8"
+      ],
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": null,
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "f41e3df7-d953-48ae-8424-c6d997c62bad",
+      "createdAt": "2026-10-18T13:53:39.308Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Key Owner"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": [
+       {
+        "identifier": "BER-961",
+        "type": "ar"
+       }
+      ],
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     }
+    ]
+   }
+  }
+ }
+}
