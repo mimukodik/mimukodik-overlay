@@ -36,6 +36,7 @@ class Config:
     dry_run: bool
     teams: tuple[str, ...]
     team_ids: Mapping[str, str]
+    only_issue_ids: frozenset[str] | None  # probe allowlist of Linear issue ids; None = every issue
     language: str
     workspace_url_key: str
 
@@ -75,6 +76,15 @@ class Config:
     type_label_names: Mapping[str, str] = field(default_factory=lambda: dict(TYPE_LABEL_NAMES))
 
 
+def _only_issue_ids(value: Any) -> frozenset[str] | None:
+    """None stays None (no limit); anything else is a frozenset of str, empty meaning no issue at all."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        raise TypeError("ONLY_ISSUE_IDS must be None or a collection of issue ids, not one string")
+    return frozenset(str(v) for v in value)
+
+
 def config_from_module(mod: Any) -> Config:
     """Build a ``Config`` from a module or from a mapping such as ``globals()``."""
 
@@ -88,6 +98,7 @@ def config_from_module(mod: Any) -> Config:
         dry_run=bool(get("DRY_RUN")),
         teams=tuple(get("TEAMS")),
         team_ids=dict(get("TEAM_IDS")),
+        only_issue_ids=_only_issue_ids(get("ONLY_ISSUE_IDS")),
         language=get("LANGUAGE"),
         workspace_url_key=get("WORKSPACE_URL_KEY"),
         max_running=int(get("MAX_RUNNING")),

@@ -39,6 +39,10 @@ ENABLED = False  # module convention only; the handler returns at once when Fals
 DRY_RUN = False  # DECISION Q11: True = read and decide, log intended writes, write nothing
 TEAMS = ["BER"]
 TEAM_IDS = {"BER": "c1e2ba2b-2dee-41a8-9229-b9f9680006a6"}  # the webhook filter needs literal ids
+# DECISION (user 2026-10-19): while probing, the program reads, writes, chains and interrupts only
+# these Linear issue ids (BER-963, the test issue). None = every issue of TEAMS; set it to None
+# for the real launch.
+ONLY_ISSUE_IDS: frozenset[str] | None = frozenset({"b357193d-3bbf-4938-bf9d-c11f8fd6ead2"})
 LANGUAGE = "en"
 WORKSPACE_URL_KEY = "3px"
 

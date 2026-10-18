@@ -401,6 +401,10 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   `SCHEDULE["enabled"] = False`. The values that depend on open decisions are
   module constants marked `# DECISION Qn:` on their line. `DRY_RUN = True` makes
   a round read and decide but write nothing.
+- `ONLY_ISSUE_IDS` is the probe limit: while it holds Linear issue ids (shipped:
+  BER-963 only), the schedule round and the webhook run read, write, chain and
+  interrupt only those issues, and the round logs `only_issues`. Set it to
+  `None` at launch so every issue of `TEAMS` is handled.
 - Prompts and templates are byte copies of the spec package in
   `workflows/mi_issue_forge/data/` (no `.py` file in it). They are read at run
   time, and the round logs a sha256 per file. `data/.gitattributes` keeps them

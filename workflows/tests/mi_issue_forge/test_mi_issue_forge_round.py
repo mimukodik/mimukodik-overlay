@@ -105,6 +105,68 @@ def test_every_step_name_is_unique_and_semantic(monkeypatch) -> None:
     assert any(s.startswith("prompt:BER-1:review:Bug:") for s in ctx.steps)
 
 
+# --- the probe allowlist ---------------------------------------------------------------------------
+
+
+def test_allowlist_limits_new_issues_to_the_listed_one(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1", age_seconds=5000)  # the oldest comes first without a limit
+    store.add_issue("BER-2", age_seconds=4000)
+    result, ctx = run(monkeypatch, store, MAX_RUNNING=10, ONLY_ISSUE_IDS=frozenset({"issue-BER-2"}))
+    assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-2"]
+    assert [i["issue"] for i in result["issues"]] == ["BER-2"]
+    assert result["only_issues"] == ["issue-BER-2"]
+    (start_log,) = [f for event, f in ctx.logs if event == "mi_issue_forge_round_start"]
+    assert start_log["only_issues"] == 1
+    assert "issue-BER-1" not in [a.get("id") for _op, a in store.calls]
+
+
+def test_without_an_allowlist_both_new_issues_are_handled(monkeypatch) -> None:
+    store = Store()
+    store.add_issue("BER-1", age_seconds=5000)
+    store.add_issue("BER-2", age_seconds=4000)
+    result, ctx = run(monkeypatch, store, MAX_RUNNING=10)
+    assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-1", "issue-BER-2"]
+    assert result["only_issues"] is None
+    (start_log,) = [f for event, f in ctx.logs if event == "mi_issue_forge_round_start"]
+    assert start_log["only_issues"] is None
+
+
+def test_allowlist_does_not_count_other_running_issues(monkeypatch) -> None:
+    store = Store()
+    start(store, "BER-1", "Type: Bug", age=9000)  # running, but not on the list
+    start(store, "BER-2", "Type: Bug", age=8000)  # running, not on the list
+    store.add_issue("BER-3", age_seconds=100)
+    result, _ = run(monkeypatch, store, ONLY_ISSUE_IDS=frozenset({"issue-BER-3"}))
+    # The two other running issues hold no slot (MAX_RUNNING=2), so BER-3 may start.
+    assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-3"]
+    assert result["running"] == 1
+
+
+def test_allowlist_limits_the_in_progress_list(monkeypatch) -> None:
+    store = Store()
+    start(store, "BER-1", "Type: Bug", age=9000)
+    start(store, "BER-2", "Type: Feature", age=8000)
+    result, _ = run(monkeypatch, store, ONLY_ISSUE_IDS=frozenset({"issue-BER-2"}))
+    assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-2"]
+    assert {i["issue"] for i in result["issues"]} == {"BER-2"}  # row 3 and the chained row 5
+    assert result["running"] == 1
+    # The same state without a limit moves both running issues.
+    store = Store()
+    start(store, "BER-1", "Type: Bug", age=9000)
+    start(store, "BER-2", "Type: Feature", age=8000)
+    run(monkeypatch, store)
+    assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-1", "issue-BER-2"]
+
+
+def test_an_empty_allowlist_touches_nothing(monkeypatch) -> None:
+    store = Store()
+    start(store, "BER-1", "Type: Bug")
+    store.add_issue("BER-2")
+    result, _ = run(monkeypatch, store, ONLY_ISSUE_IDS=frozenset())
+    assert store.calls == [] and result["issues"] == [] and result["running"] == 0
+
+
 # --- the posted prompt ----------------------------------------------------------------------
 
 

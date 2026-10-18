@@ -214,6 +214,29 @@ def test_no_interrupt_for_another_team_or_event(monkeypatch) -> None:
     assert webhook(monkeypatch, store, body_for(issue, type="Comment"))[0]["skipped"] == "not_issue_update"
 
 
+def test_no_interrupt_for_an_issue_outside_the_probe_allowlist(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    other = store.add_issue("BER-2", labels_=[EL])
+    store.add_prompt(other, "elaborate", status="active")
+    ctx = FakeContext()
+    result, porta = webhook(monkeypatch, store, body_for(issue), ctx=ctx, ONLY_ISSUE_IDS=frozenset({other.id}))
+    assert result == {"version": 1, "mode": "webhook", "skipped": "issue_not_allowed"}
+    untouched(store, porta)
+    # An empty allowlist lets no issue through either.
+    result, porta = webhook(monkeypatch, store, body_for(issue), ONLY_ISSUE_IDS=frozenset())
+    assert result["skipped"] == "issue_not_allowed"
+    untouched(store, porta)
+
+
+def test_an_allowlisted_issue_is_interrupted_as_before(monkeypatch) -> None:
+    store = Store()
+    issue, prompt = running_issue(store)
+    result, porta = webhook(monkeypatch, store, body_for(issue), ONLY_ISSUE_IDS=frozenset({issue.id}))
+    assert result["interrupted"] is True
+    assert porta.calls == [(f"linear:{issue.id}:c:{prompt.id}", prompt.session.id)]
+
+
 def test_disabled_does_nothing(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
