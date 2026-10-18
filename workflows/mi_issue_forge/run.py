@@ -500,9 +500,14 @@ def _skipped(reason: str) -> dict[str, Any]:
     return {"version": VERSION, "mode": "webhook", "skipped": reason}
 
 
-def _skipped_logged(ctx: Any, reason: str, age_s: float | None = None) -> dict[str, Any]:
+def _skipped_logged(
+    ctx: Any, reason: str, data: Mapping[str, Any], age_s: float | None = None
+) -> dict[str, Any]:
     """A skip that a person debugging a missed takeover needs to see in the run log."""
     fields: dict[str, Any] = {"reason": reason}
+    issue = data.get("identifier") or data.get("id")
+    if issue:
+        fields["issue"] = str(issue)
     if age_s is not None:
         fields["age_s"] = round(age_s, 1)
     ctx.log("mi_issue_forge_webhook_skipped", **fields)
@@ -532,10 +537,10 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     age_s = webhook_age_seconds(timestamp, now_s)
     stale = webhook_stale_reason(timestamp, now_s, cfg.webhook_max_age_seconds)
     if stale is not None:
-        return _skipped_logged(ctx, stale, age_s)
+        return _skipped_logged(ctx, stale, data, age_s)
     event_time = webhook_event_time(body)
     if event_time is None:
-        return _skipped_logged(ctx, "no_event_time", age_s)
+        return _skipped_logged(ctx, "no_event_time", data, age_s)
 
     updated_from = body.get("updatedFrom") if isinstance(body.get("updatedFrom"), dict) else {}
     old_ids = updated_from.get("labelIds")
@@ -574,7 +579,7 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     if latest is None or latest.session is None or latest.session.status not in ("pending", "active", "stale"):
         return _skipped("no_active_session")
     if event_time <= latest.created_at:  # spec 04, "Issue-történet": a takeover is after the prompt
-        return _skipped_logged(ctx, "event_before_prompt", age_s)
+        return _skipped_logged(ctx, "event_before_prompt", data, age_s)
 
     thread_key = f"linear:{issue_id}:c:{latest.comment.id}"
     session_id = latest.session.id
