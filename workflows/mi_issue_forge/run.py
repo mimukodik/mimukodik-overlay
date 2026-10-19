@@ -44,6 +44,7 @@ from mi_issue_forge.logic import (
     prompts_from_comments,
     prompts_of,
     running_count,
+    webhook_event_fields,
     webhook_event_time,
     webhook_age_seconds,
     webhook_stale_reason,
@@ -598,6 +599,10 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
         return _skipped("other_team")
     if cfg.only_issue_ids is not None and data.get("id") not in cfg.only_issue_ids:
         return _skipped("issue_not_allowed")  # probe allowlist, before any Linear read or Porta call
+    try:  # structure of the real body (probe 6/13); logging must never break the run
+        ctx.log("mi_issue_forge_webhook_event", **webhook_event_fields(body))
+    except Exception:  # noqa: BLE001
+        pass
     if not cfg.interrupt_enabled:
         return _skipped("interrupt_disabled")
 

@@ -396,6 +396,9 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   Every skipped replay-guard case is logged as `mi_issue_forge_webhook_skipped`
   with its reason (`stale_webhook`, `future_webhook`, `no_webhook_timestamp`,
   `no_event_time`, `event_before_prompt`) and, where known, `age_s`.
+  Every webhook run on an allowed issue of a configured team first logs one
+  `mi_issue_forge_webhook_event` with the structure of the body (ids, key names,
+  raw timestamps; never text values), so the real Linear body shape can be read.
 - It ships **off**: `ENABLED = False` (the handler returns at once; the platform
   has no such switch, and a webhook registers as soon as the file syncs) and
   `SCHEDULE["enabled"] = False`. The values that depend on open decisions are
