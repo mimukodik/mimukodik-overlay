@@ -194,17 +194,18 @@ def filter_matches(node, body: dict, headers: dict) -> bool:
         return all(filter_matches(child, body, headers) for child in node["all"])
     op = node["op"]
     if node["source"] == "header":
-        found = {k.lower(): v for k, v in headers.items()}.get(node["key"].lower())
-        present = node["key"].lower() in {k.lower() for k in headers}
-    else:
-        found, present = body, True
+        lowered = {k.lower(): v for k, v in headers.items()}
+        if node["key"].lower() not in lowered:
+            return False
+        found = lowered[node["key"].lower()]
+    elif node["source"] == "body":
+        found = body
         for part in node["key"].split("."):
             if not isinstance(found, dict) or part not in found:
-                present = False
-                break
+                return False
             found = found[part]
-    if not present:
-        return False
+    else:
+        return False  # fail closed on an unknown source, as routes.rs does
     if op == "exists":
         return True
     if not isinstance(found, str):
@@ -216,7 +217,7 @@ def filter_matches(node, body: dict, headers: dict) -> bool:
     if op == "contains":
         return node["value"] in found
     if op == "prefix":
-        return found.startswith(node["value"])
+        return found.lstrip().startswith(node["value"])
     return False
 
 
