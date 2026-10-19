@@ -24,12 +24,12 @@ FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 INTERVAL_SECONDS = 180
 
 # --- a Python mirror of the api-rs validation -----------------------------------------------------
-# centaur-workflows/src/lib.rs:1229-1353 (webhooks), 1362-1473 (filters), 1490-1500 (slug),
-# 1541-1551 (schedule). A malformed registry stops api-rs from starting, so the shapes are checked here.
+# centaur-workflows/src/lib.rs: normalize_webhook_filter_node (filters) and the webhook, slug and schedule
+# normalizers next to it. A malformed registry stops api-rs from starting, so the shapes are checked here.
 
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,127}$")
 AUTH_TYPES = {"none", "hmac", "github", "standard_webhooks", "bearer"}
-LEAF_OPS = {"equals", "in", "contains", "prefix"}
+LEAF_OPS = {"equals", "in", "contains", "prefix", "exists"}
 
 
 def validate_filter(node) -> None:
@@ -49,6 +49,8 @@ def validate_filter(node) -> None:
         assert "value" not in node
         assert isinstance(node.get("values"), list) and node["values"]
         assert all(isinstance(v, str) for v in node["values"])
+    elif node["op"] == "exists":
+        assert "value" not in node and "values" not in node
     else:
         assert "values" not in node
         assert isinstance(node.get("value"), str)
@@ -174,6 +176,77 @@ def test_webhooks_pass_the_api_rs_validation() -> None:
     assert webhook["trigger_key"] == {"type": "header", "header": "Linear-Delivery"}
     leaves = webhook["filter"]["all"]
     assert {"source": "body", "key": "data.teamId", "op": "in", "values": [BER_TEAM_ID]} in leaves
+    assert {
+        "any": [
+            {"source": "body", "key": "updatedFrom.labelIds", "op": "exists"},
+            {"source": "body", "key": "updatedFrom.stateId", "op": "exists"},
+        ]
+    } in leaves
+
+
+# --- a Python mirror of the api-rs filter evaluator (routes.rs webhook_filter_matches) -------------------
+
+
+def filter_matches(node, body: dict, headers: dict) -> bool:
+    if "any" in node:
+        return any(filter_matches(child, body, headers) for child in node["any"])
+    if "all" in node:
+        return all(filter_matches(child, body, headers) for child in node["all"])
+    op = node["op"]
+    if node["source"] == "header":
+        lowered = {k.lower(): v for k, v in headers.items()}
+        if node["key"].lower() not in lowered:
+            return False
+        found = lowered[node["key"].lower()]
+    elif node["source"] == "body":
+        found = body
+        for part in node["key"].split("."):
+            if not isinstance(found, dict) or part not in found:
+                return False
+            found = found[part]
+    else:
+        return False  # fail closed on an unknown source, as routes.rs does
+    if op == "exists":
+        return True
+    if not isinstance(found, str):
+        return False  # fail closed: string operators only match string values
+    if op == "equals":
+        return found == node["value"]
+    if op == "in":
+        return found in node["values"]
+    if op == "contains":
+        return node["value"] in found
+    if op == "prefix":
+        return found.lstrip().startswith(node["value"])
+    return False
+
+
+def linear_issue_update(updated_from: dict, **overrides) -> dict:
+    body = {
+        "type": "Issue",
+        "action": "update",
+        "data": {"id": "issue-1", "teamId": BER_TEAM_ID},
+        "updatedFrom": updated_from,
+    }
+    body.update(overrides)
+    return body
+
+
+def test_the_filter_passes_only_label_and_state_changes() -> None:
+    flt = entry.WEBHOOKS[0]["filter"]
+
+    def matches(body: dict) -> bool:
+        return filter_matches(flt, body, {})
+
+    assert not matches(linear_issue_update({"priority": 2, "updatedAt": "2026-10-19T10:00:00.000Z"}))
+    assert not matches(linear_issue_update({"description": "old", "updatedAt": "2026-10-19T10:00:00.000Z"}))
+    assert matches(linear_issue_update({"labelIds": ["label-a"], "updatedAt": "2026-10-19T10:00:00.000Z"}))
+    assert matches(linear_issue_update({"stateId": "state-a", "updatedAt": "2026-10-19T10:00:00.000Z"}))
+    other_team = linear_issue_update({"labelIds": ["label-a"]})
+    other_team["data"]["teamId"] = "00000000-0000-0000-0000-000000000000"
+    assert not matches(other_team)
+    assert not matches(linear_issue_update({"labelIds": ["label-a"]}, action="create"))
+    assert not matches(linear_issue_update({"labelIds": ["label-a"]}, type="Comment"))
 
 
 def test_schedule_passes_the_api_rs_validation() -> None:
@@ -202,6 +275,8 @@ def test_the_validator_rejects_what_api_rs_rejects() -> None:
     broken(lambda w: w.update(filter={"source": "body", "key": "a", "op": "regex", "value": "x"}))
     broken(lambda w: w.update(filter={"source": "body", "key": "a", "op": "in", "value": "x"}))
     broken(lambda w: w.update(filter={"source": "body", "key": "a", "op": "equals", "value": 3}))
+    broken(lambda w: w.update(filter={"source": "body", "key": "a", "op": "exists", "value": "x"}))
+    broken(lambda w: w.update(filter={"source": "body", "key": "a", "op": "exists", "values": ["x"]}))
     with pytest.raises(AssertionError):
         validate_schedule({"input": {}})
     with pytest.raises(AssertionError):
