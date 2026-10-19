@@ -31,15 +31,20 @@ from mi_issue_forge.logic import webhook_event_fields
 EL, NH = LABELS.elaborating, LABELS.needs_human
 SKIP = LABELS.skip
 
-# The synthetic fixture's event time. The store's prompts are created at 10:00, so the event is
-# after them; ``webhook`` runs at a fake "now" five seconds after the event unless told otherwise.
-EVENT_TIME = datetime(2026, 10, 18, 12, 30, 0, tzinfo=timezone.utc)
-EVENT_S = EVENT_TIME.timestamp()
+# The fixture's event time (a live Linear delivery, probe 6). The store's prompts are created at
+# 10:00 on the 18th, so the event is after them; ``webhook`` runs at a fake "now" five seconds after
+# the event unless told otherwise.
+HUMAN_ID = "11111111-2222-4333-8444-555555555555"
+FIXTURE = "p6_webhook_issue_update.json"
+EVENT_TIME = datetime(2026, 10, 19, 10, 50, 45, 150000, tzinfo=timezone.utc)
+EVENT_MS = 1792407045762
+EVENT_S = EVENT_MS / 1000
 NOW_S = EVENT_S + 5
 
 
 def body_for(issue, **patch):
-    body = copy.deepcopy(load_fixture("synthetic_webhook_issue_update.json"))
+    body = copy.deepcopy(load_fixture(FIXTURE))
+    body["actor"]["id"] = HUMAN_ID  # the fixture's own actor is the program app
     body["data"]["id"] = issue.id
     body["data"]["identifier"] = issue.identifier
     body["data"]["labelIds"] = [NH]
@@ -296,11 +301,32 @@ def test_a_missing_credential_is_returned_not_raised(monkeypatch) -> None:
 # --- replay guard: freshness and event-after-prompt ----------------------------------------------
 
 
-def test_the_synthetic_fixture_carries_the_event_time() -> None:
-    body = load_fixture("synthetic_webhook_issue_update.json")
-    assert "_synthetic" in body
-    assert body["webhookTimestamp"] == int(EVENT_S * 1000)
-    assert body["createdAt"] == "2026-10-18T12:30:00.000Z" == body["data"]["updatedAt"]
+def test_the_fixture_carries_the_event_time() -> None:
+    body = load_fixture(FIXTURE)
+    assert "_synthetic" not in body
+    assert body["webhookTimestamp"] == EVENT_MS
+    assert body["createdAt"] == "2026-10-19T10:50:45.150Z" == body["data"]["updatedAt"]
+
+
+def test_the_fixture_has_the_shape_captured_live() -> None:
+    captured = load_fixture("p6_webhook_event_fields.json")
+    human, app = captured
+    assert webhook_event_fields(load_fixture(FIXTURE)) == app
+    for key in ("actor_keys", "body_keys", "data_keys", "updated_from_keys"):
+        assert human[key] == app[key]
+    assert human["actor_id"] != app["actor_id"] and app["actor_id"] == PROGRAM_ID
+
+
+def test_the_programs_own_flow_label_change_never_interrupts(monkeypatch) -> None:
+    # The fixture as-is: the program app removing pixi-elaborating (round row 12, R12_SKIP).
+    store = Store()
+    issue, _ = running_issue(store)
+    body = load_fixture(FIXTURE)
+    assert body["actor"]["id"] == PROGRAM_ID and EL in body["updatedFrom"]["labelIds"]
+    body["data"]["id"], body["data"]["identifier"] = issue.id, issue.identifier
+    result, porta = webhook(monkeypatch, store, body)
+    assert result == {"version": 1, "mode": "webhook", "skipped": "program_actor"}
+    assert porta.calls == []
 
 
 def test_a_replayed_event_older_than_the_window_is_skipped_without_any_call(monkeypatch) -> None:
@@ -330,7 +356,7 @@ def test_the_window_comes_from_the_module_constant(monkeypatch) -> None:
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
-@pytest.mark.parametrize("value", [None, "1792326600000", True, [1792326600000], float("nan"), float("inf")])
+@pytest.mark.parametrize("value", [None, "1792407045762", True, [1792407045762], float("nan"), float("inf")])
 def test_a_missing_or_non_numeric_webhook_timestamp_is_skipped(monkeypatch, value) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -433,7 +459,7 @@ def test_the_no_active_session_skip_still_comes_first(monkeypatch) -> None:
     assert result["skipped"] == "no_active_session" and porta.calls == []
 
 
-@pytest.mark.parametrize("value", ["not a date", "2026-10-18T12:30:00", 1792326600, ""])
+@pytest.mark.parametrize("value", ["not a date", "2026-10-19T10:50:45", 1792407045, ""])
 def test_a_bad_event_time_is_skipped_before_any_linear_call(monkeypatch, value) -> None:
     store = Store()
     issue, _ = running_issue(store)

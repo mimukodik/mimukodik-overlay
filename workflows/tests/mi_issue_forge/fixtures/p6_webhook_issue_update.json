@@ -1,0 +1,70 @@
+{
+  "action": "update",
+  "actor": {
+    "avatarUrl": "<avatarUrl>",
+    "email": "<email>",
+    "id": "32f95a43-1384-48a8-979a-d3de092daa1c",
+    "name": "<name>",
+    "type": "user",
+    "url": "<url>"
+  },
+  "createdAt": "2026-10-19T10:50:45.150Z",
+  "data": {
+    "addedToTeamAt": "2026-10-19T10:50:45.150Z",
+    "botActor": null,
+    "createdAt": "2026-10-19T10:50:45.150Z",
+    "creatorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+    "description": "<description>",
+    "descriptionData": "<descriptionData>",
+    "id": "3dd8a7e1-2588-4008-b5d5-647524d40ad1",
+    "identifier": "BER-964",
+    "inheritsSharedAccess": false,
+    "labelIds": [
+      "9b0aa9c1-651e-4a56-81d2-3bc096abc400"
+    ],
+    "labels": [
+      {
+        "id": "9b0aa9c1-651e-4a56-81d2-3bc096abc400",
+        "name": "<label>"
+      }
+    ],
+    "number": 964,
+    "previousIdentifiers": [],
+    "priority": 0,
+    "priorityLabel": "No priority",
+    "prioritySortOrder": 0,
+    "reactionData": [],
+    "releases": [],
+    "slaType": null,
+    "sortOrder": 0,
+    "startedTriageAt": null,
+    "state": {
+      "id": "fb49557c-182a-4406-ad08-6ac163eb1e6b",
+      "name": "<state>",
+      "type": "triage"
+    },
+    "stateId": "fb49557c-182a-4406-ad08-6ac163eb1e6b",
+    "subscriberIds": [],
+    "team": {
+      "id": "c1e2ba2b-2dee-41a8-9229-b9f9680006a6",
+      "key": "BER",
+      "name": "<team>"
+    },
+    "teamId": "c1e2ba2b-2dee-41a8-9229-b9f9680006a6",
+    "title": "<title>",
+    "updatedAt": "2026-10-19T10:50:45.150Z",
+    "url": "<url>"
+  },
+  "organizationId": "00000000-0000-4000-8000-000000000000",
+  "type": "Issue",
+  "updatedFrom": {
+    "labelIds": [
+      "9b0aa9c1-651e-4a56-81d2-3bc096abc400",
+      "57750865-41f1-444d-a05b-973932b99b9d"
+    ],
+    "updatedAt": "2026-10-19T10:50:45.150Z"
+  },
+  "url": "<url>",
+  "webhookId": "00000000-0000-4000-8000-000000000001",
+  "webhookTimestamp": 1792407045762
+}
