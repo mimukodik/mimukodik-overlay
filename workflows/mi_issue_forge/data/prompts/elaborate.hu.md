@@ -26,7 +26,7 @@ Dolgozd ki ezt az issue-t: írd át a leírását úgy, hogy pusztán ebből meg
    A Feltételezéseknél add meg a döntésedet és az okát, a Nyitott kérdéseknél a lehetőségeket és a javaslatodat. A tervet a döntésedre vagy a javaslatodra építsd.
 
 6. Ments. Előbb olvasd el újra az issue-t. Ha már nincs rajta a pixi-elaborating címke, rajta van a pixi-skip, vagy már nincs Triage-ben, valaki más átvette: ne ments semmit, és ezt válaszold: „Needs human: Menet közben átvették; semmit nem mentettem.” Különben:
-   - Kész a leírás: mentsd az új leírást, utána kösd össze a kapcsolódó issue-kat ezzel.
+   - Kész a leírás: mentsd az új leírást, utána kösd össze a kapcsolódó issue-kat ezzel. Ha a Linear elutasít egy kapcsolatot (például mert a másik issue archivált), hagyd ki; a leírás Kapcsolódó issue-k listájában benne marad. Ez magában nem sikertelen mentés.
    - Nem tudod befejezni a leírást, mert egy szakaszt feltételezéssel vagy nyitott kérdéssel sem lehet kitölteni (például nem tudod megnyitni a repót), vagy mert a kérés olyan ellentmondást tartalmaz, amit semmilyen feltételezés nem hidal át: a leírást és a kapcsolatokat hagyd úgy, ahogy vannak.
    Utána olvasd vissza az issue-t; ha a mentésed nem ment át (a Linear egy üres sort tehet a kódblokk elé; ez magában nem sikertelen mentés), ismételd meg egyszer. Ha másodszorra sem ment át, ezt válaszold: „Needs human: <mi nem ment át>”.
 
