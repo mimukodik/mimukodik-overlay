@@ -95,7 +95,7 @@ def make_cfg(**overrides: Any) -> Config:
     cfg = config_from_module(entry.__dict__)
     # The shipped probe settings (allowlist, DRY_RUN) are off here, so a test keeps its meaning
     # unless it sets one.
-    defaults = {"enabled": True, "only_issue_ids": None, "dry_run": False, "templates_dir": TEMPLATES_FIXTURE}
+    defaults = {"teams": ("BER",), "enabled": True, "only_issue_ids": None, "dry_run": False, "templates_dir": TEMPLATES_FIXTURE}
     return dataclasses.replace(cfg, **{**defaults, **overrides})
 
 
@@ -684,7 +684,9 @@ def install(
     clients = make_clients(store, porta)
     monkeypatch.setattr(entry, "ENABLED", True)
     monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", None)  # the shipped probe allowlist; a test sets its own
-    monkeypatch.setattr(entry, "DRY_RUN", False)  # the shipped probe DRY_RUN; a test sets its own
+    monkeypatch.setattr(entry, "DRY_RUN", False)  # the shipped launch DRY_RUN; a test sets its own
+    monkeypatch.setattr(entry, "TEAMS", ["BER"])  # the fake store knows the BER team only
+    monkeypatch.setattr(entry, "TEAM_IDS", {"BER": entry.TEAM_IDS["BER"]})
     for name, value in overrides.items():
         monkeypatch.setattr(entry, name, value)
     monkeypatch.setattr(config_module, "TEMPLATES_DIR", TEMPLATES_FIXTURE)  # the real path is the sandbox's
