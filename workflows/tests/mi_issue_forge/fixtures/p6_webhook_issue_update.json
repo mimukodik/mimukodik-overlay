@@ -10,9 +10,9 @@
   },
   "createdAt": "2026-10-19T10:50:45.150Z",
   "data": {
-    "addedToTeamAt": "2026-10-19T10:50:45.150Z",
+    "addedToTeamAt": "2026-10-18T22:53:45.621Z",
     "botActor": null,
-    "createdAt": "2026-10-19T10:50:45.150Z",
+    "createdAt": "2026-10-18T22:53:45.621Z",
     "creatorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
     "description": "<description>",
     "descriptionData": "<descriptionData>",
@@ -37,7 +37,7 @@
     "releases": [],
     "slaType": null,
     "sortOrder": 0,
-    "startedTriageAt": null,
+    "startedTriageAt": "2026-10-18T23:10:15.464Z",
     "state": {
       "id": "fb49557c-182a-4406-ad08-6ac163eb1e6b",
       "name": "<state>",

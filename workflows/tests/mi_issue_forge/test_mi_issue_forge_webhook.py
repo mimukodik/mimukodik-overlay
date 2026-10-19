@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 from _mi_issue_forge_fakes import (
     BER_TEAM_ID,
     LABELS,
+    OTHER_HUMAN_ID,
     PIXI_ID,
     PORTA_BASE,
     PROGRAM_ID,
@@ -34,9 +35,7 @@ SKIP = LABELS.skip
 # The fixture's event time (a live Linear delivery, probe 6). The store's prompts are created at
 # 10:00 on the 18th, so the event is after them; ``webhook`` runs at a fake "now" five seconds after
 # the event unless told otherwise.
-HUMAN_ID = "11111111-2222-4333-8444-555555555555"
 FIXTURE = "p6_webhook_issue_update.json"
-EVENT_TIME = datetime(2026, 10, 19, 10, 50, 45, 150000, tzinfo=timezone.utc)
 EVENT_MS = 1792407045762
 EVENT_S = EVENT_MS / 1000
 NOW_S = EVENT_S + 5
@@ -44,7 +43,7 @@ NOW_S = EVENT_S + 5
 
 def body_for(issue, **patch):
     body = copy.deepcopy(load_fixture(FIXTURE))
-    body["actor"]["id"] = HUMAN_ID  # the fixture's own actor is the program app
+    body["actor"]["id"] = OTHER_HUMAN_ID  # the fixture's own actor is the program app
     body["data"]["id"] = issue.id
     body["data"]["identifier"] = issue.identifier
     body["data"]["labelIds"] = [NH]

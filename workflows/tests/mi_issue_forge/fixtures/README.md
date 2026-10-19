@@ -21,7 +21,7 @@ with "Key Owner". Every id, timestamp and body is unchanged. No fixture contains
 | `p6_coalesced_history.json` | p6-window/2-after-gap-420.json | Coalesced history entries (`createdAt` differs from `updatedAt`) |
 | `baseline_labels.json` | baseline/pixi-labels.json | The ten workspace labels and their ids |
 | `baseline_team.json` | baseline/ber-states-labels.json | BER states, including `Duplicate` with type `duplicate` |
-| `p6_webhook_issue_update.json` | probe 6, the live `mi_issue_forge_webhook_event` line of 2026-10-19 on BER-964 (the app's removal of `pixi-elaborating`, round row 12) | A Linear Issue update webhook body; the actor is the program app, whose `actor.type` is `user` like a human's. Ids, key names and timestamps are real; text and nested values are placeholders |
+| `p6_webhook_issue_update.json` | probe 6, the live `mi_issue_forge_webhook_event` line of 2026-10-19 on BER-964 (the app's removal of `pixi-elaborating`, round row 12) | A Linear Issue update webhook body; the actor is the program app, whose `actor.type` is `user` like a human's. From the log: every key name, `actor.id`, `actor.type`, `data.id`, `data.identifier`, `data.labelIds`, `data.stateId`, `updatedFrom.labelIds`, the top-level `createdAt` and `webhookTimestamp`. From the issue in Linear: `data.createdAt`, `data.addedToTeamAt`, `data.startedTriageAt`, `data.creatorId`; `data.teamId` is the BER team. Everything else is a placeholder |
 | `p6_webhook_event_fields.json` | the same live lines (a human adding `pixi-elaborating`, then the app removing it) | The two `webhook_event_fields` results, verbatim: `[human, app]`. The body fixture must reproduce the app entry |
 | `p11_sessions_sample.json` | p11/agent-sessions-full.json (extract) | `session_state` mapping |
 
