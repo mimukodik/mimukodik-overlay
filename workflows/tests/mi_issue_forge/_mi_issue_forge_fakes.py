@@ -292,6 +292,7 @@ class _CommentRec:
     body: str
     session: Session | None = None
     parent_id: str | None = None
+    terminal: Session | None = None  # what session_terminal returns, apart from the raw listing status
 
 
 @dataclass
@@ -388,11 +389,16 @@ class Store:
         user_id: str | None = PROGRAM_ID,
         lang: str = "en",
         fix: str | None = None,
+        terminal: tuple[str, str | None, str | None] | None = None,
     ) -> _CommentRec:
+        """``terminal`` is (status, kind, body) of the program's answer when it differs from the
+        raw ``status`` in the comment listing (a human wrote into the thread)."""
         body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None, fix)
         rec = self.add_comment(issue, user_id, body)
         if status is not None:
             rec.session = Session(f"session-{rec.id}", status, terminal_kind, terminal_body)
+            if terminal is not None:
+                rec.terminal = Session(rec.session.id, *terminal)
         return rec
 
     def comment(self, comment_id: str) -> _CommentRec:
@@ -554,7 +560,7 @@ class FakeLinear:
         for issue in self.store.issues.values():
             for c in issue.comments:
                 if c.session is not None and c.session.id == session_id:
-                    return c.session
+                    return c.terminal or c.session
         raise KeyError(session_id)
 
     async def issue_by_identifier(self, identifier: str) -> DupTarget | None:

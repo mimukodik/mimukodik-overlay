@@ -41,6 +41,11 @@ from mi_issue_forge.prompts import (
 )
 
 UNFINISHED_STATUSES = frozenset({"pending", "active", "stale"})
+# The status each terminal kind implies for the run that produced it.
+_KIND_STATUS = {"response": "complete", "error": "error", "elicitation": "awaitingInput"}
+FINISHED_STATUSES = frozenset(_KIND_STATUS.values())
+# Within a closing burst the answer is chosen in this order.
+_BURST_RANK = {"response": 0, "elicitation": 1, "error": 2}
 STOPPED_TEXT = "Stopped on request."
 DONE_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})
 _RUN_LIMIT_RE = re.compile(r"run limit", re.IGNORECASE)
@@ -341,6 +346,54 @@ def pick_terminal(
     pool = [a for a in items if a[1] == preferred] or items
     _, kind, body = pool[-1]
     return kind, body
+
+
+def program_answer(
+    status: str,
+    activities: Iterable[tuple[datetime, str, str | None, str | None, str | None]],
+    cfg: Config,
+) -> tuple[str, str | None, str | None]:
+    """The program's answer in a session: (status, kind, body).
+
+    The program reads Pixi's first answer to its own prompt; a session without a
+    human message is read as before (``pick_terminal`` on the raw status).
+
+    ``activities`` are (createdAt, kind, body, user_id, signal) with kind
+    response | error | elicitation | prompt | other (Thought and Action are
+    other). A human message is a prompt whose signal is not "stop" and whose
+    author is neither the program nor Pixi. Once a human wrote into the thread
+    and the session is finished again, the raw status describes the human's
+    run, so the answer is the closing burst that starts at the earliest terminal
+    activity: terminal activities and stop prompts, up to the first Thought,
+    Action, other activity or human message. In it a response beats an
+    elicitation beats an error, and the last of that kind wins; the status is
+    the one the chosen kind implies.
+    """
+    items = sorted(activities, key=lambda a: a[0])
+    terminals = [(a[0], a[1], a[2]) for a in items if a[1] in _KIND_STATUS]
+
+    def human(a: tuple[datetime, str, str | None, str | None, str | None]) -> bool:
+        return (
+            a[1] == "prompt"
+            and a[4] != "stop"
+            and a[3] not in cfg.program_actor_ids
+            and a[3] not in cfg.pixi_user_ids
+        )
+
+    if status not in FINISHED_STATUSES or not any(human(a) for a in items):
+        return (status, *pick_terminal(status, terminals))
+    first = next((i for i, a in enumerate(items) if a[1] in _KIND_STATUS), None)
+    if first is None:
+        return status, None, None
+    burst = []
+    for a in items[first:]:
+        if a[1] in _KIND_STATUS:
+            burst.append(a)
+        elif not (a[1] == "prompt" and a[4] == "stop"):
+            break
+    best = min(_BURST_RANK[a[1]] for a in burst)
+    _, kind, body = [a for a in burst if _BURST_RANK[a[1]] == best][-1][:3]
+    return _KIND_STATUS[kind], kind, body
 
 
 def conflicting_team_type_labels(snap: IssueSnapshot, issue_type: str, cfg: Config) -> frozenset[str]:

@@ -1,0 +1,80 @@
+{
+  "_synthetic": "replace with the activities of a real session where a human wrote into Pixi's thread (BER-971, session e7784af7 shape)",
+  "data": {
+    "agentSession": {
+      "id": "s1",
+      "status": "complete",
+      "activities": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": [
+          {
+            "createdAt": "2026-10-19T20:28:58.000Z",
+            "signal": null,
+            "user": {
+              "id": "f6b9b9e6-3c59-4f37-9874-f1605c06e58d"
+            },
+            "content": {
+              "__typename": "AgentActivityThoughtContent"
+            }
+          },
+          {
+            "createdAt": "2026-10-19T20:29:30.000Z",
+            "signal": null,
+            "user": {
+              "id": "f6b9b9e6-3c59-4f37-9874-f1605c06e58d"
+            },
+            "content": {
+              "__typename": "AgentActivityActionContent"
+            }
+          },
+          {
+            "createdAt": "2026-10-19T20:30:10.000Z",
+            "signal": null,
+            "user": {
+              "id": "f6b9b9e6-3c59-4f37-9874-f1605c06e58d"
+            },
+            "content": {
+              "__typename": "AgentActivityResponseContent",
+              "body": "Type: Bug"
+            }
+          },
+          {
+            "createdAt": "2026-10-19T20:31:00.000Z",
+            "signal": null,
+            "user": {
+              "id": "11111111-2222-4333-8444-555555555555"
+            },
+            "content": {
+              "__typename": "AgentActivityPromptContent",
+              "body": "why a bug?"
+            }
+          },
+          {
+            "createdAt": "2026-10-19T20:31:05.000Z",
+            "signal": null,
+            "user": {
+              "id": "f6b9b9e6-3c59-4f37-9874-f1605c06e58d"
+            },
+            "content": {
+              "__typename": "AgentActivityThoughtContent"
+            }
+          },
+          {
+            "createdAt": "2026-10-19T20:31:40.000Z",
+            "signal": null,
+            "user": {
+              "id": "f6b9b9e6-3c59-4f37-9874-f1605c06e58d"
+            },
+            "content": {
+              "__typename": "AgentActivityResponseContent",
+              "body": "Because it crashes."
+            }
+          }
+        ]
+      }
+    }
+  }
+}

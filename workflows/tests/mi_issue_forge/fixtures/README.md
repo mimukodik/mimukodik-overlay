@@ -40,6 +40,7 @@ Each has a `_synthetic` key that says which real capture replaces it.
 | --- | --- |
 | `synthetic_error_run_limit.json` | a real error activity of a run that hit the run limit |
 | `synthetic_stopped_response.json` | probe 7 (an interrupted session) |
+| `synthetic_session_human_followup.json` | a real session where a human wrote into Pixi's thread after the program's answer (BER-971) |
 
 ## `golden/`
 

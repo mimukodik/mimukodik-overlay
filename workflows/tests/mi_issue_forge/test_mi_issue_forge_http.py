@@ -9,7 +9,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
-from _mi_issue_forge_fakes import PORTA_BASE, FakeTransport, load_fixture, make_cfg
+from _mi_issue_forge_fakes import OTHER_HUMAN_ID, PIXI_ID, PORTA_BASE, FakeTransport, load_fixture, make_cfg
 
 import mi_issue_forge.clients as http
 
@@ -192,6 +192,73 @@ def test_every_document_names_its_operation() -> None:
     assert http.CREATE_COMMENT.replace("CreateComment", "X") == http.CREATE_PROMPT_COMMENT.replace(
         "CreatePromptComment", "X"
     )
+
+
+def _activity(second, typename, body=None, user=None, signal=None):
+    content = {"__typename": typename} | ({"body": body} if body is not None else {})
+    return {
+        "createdAt": f"2026-10-19T20:00:{second:02d}.000Z",
+        "signal": signal,
+        "user": {"id": user} if user else None,
+        "content": content,
+    }
+
+
+def _page(nodes, cursor=None, status="complete"):
+    info = {"hasNextPage": cursor is not None, "endCursor": cursor}
+    return ok({"agentSession": {"id": "s1", "status": status, "activities": {"pageInfo": info, "nodes": nodes}}})
+
+
+def test_session_terminal_reads_all_pages() -> None:
+    h = linear()
+    first = [
+        _activity(1, "AgentActivityThoughtContent", user=PIXI_ID),
+        _activity(2, "AgentActivityResponseContent", "Type: Bug", PIXI_ID),
+        _activity(3, "AgentActivityPromptContent", "why?", OTHER_HUMAN_ID),
+    ]
+    second = [
+        _activity(4, "AgentActivityThoughtContent", user=PIXI_ID),
+        _activity(5, "AgentActivityResponseContent", "Because.", PIXI_ID),
+    ]
+    h.transport.script("POST", CFG.linear_api_url, _page(first, "c1"), _page(second))
+    s = call(h.client.session_terminal("s1"))
+    assert (s.id, s.status, s.terminal_kind, s.terminal_body) == ("s1", "complete", "response", "Type: Bug")
+    variables = [r["json"]["variables"] for r in h.transport.requests]
+    assert variables == [{"id": "s1", "after": None}, {"id": "s1", "after": "c1"}]
+
+
+def test_session_terminal_too_many_pages_raises() -> None:
+    h = linear()
+    page = _page([_activity(1, "AgentActivityThoughtContent")], "c")
+    h.transport.script("POST", CFG.linear_api_url, *[page] * http.MAX_PAGES)
+    with pytest.raises(http.LinearError, match="too many activities"):
+        call(h.client.session_terminal("s1"))
+    assert len(h.transport.requests) == http.MAX_PAGES
+
+
+def test_session_terminal_missing_session_raises() -> None:
+    h = linear()
+    h.transport.script("POST", CFG.linear_api_url, ok({"agentSession": None}))
+    with pytest.raises(http.LinearError, match="agent session not found"):
+        call(h.client.session_terminal("s1"))
+
+
+def test_session_terminal_parses_prompt_user_and_signal() -> None:
+    fixture = load_fixture("synthetic_session_human_followup.json")
+    nodes = fixture["data"]["agentSession"]["activities"]["nodes"]
+    assert {n["content"]["__typename"] for n in nodes} >= {"AgentActivityThoughtContent", "AgentActivityActionContent"}
+    h = linear()
+    h.transport.script("POST", CFG.linear_api_url, (200, fixture))
+    s = call(h.client.session_terminal("s1"))
+    # The human prompt ends the closing burst, so the later answer to it is not read.
+    assert (s.status, s.terminal_kind, s.terminal_body) == ("complete", "response", "Type: Bug")
+    nodes[3]["signal"] = "stop"  # the same prompt as a Stop press is not a human message: read as before
+    h.transport.script("POST", CFG.linear_api_url, (200, fixture))
+    assert call(h.client.session_terminal("s1")).terminal_body == "Because it crashes."
+    nodes[3]["signal"] = None
+    nodes[3]["user"] = None  # no user counts as human
+    h.transport.script("POST", CFG.linear_api_url, (200, fixture))
+    assert call(h.client.session_terminal("s1")).terminal_body == "Type: Bug"
 
 
 @pytest.mark.parametrize("status", [200, 400])

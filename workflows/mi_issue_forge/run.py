@@ -27,6 +27,7 @@ from mi_issue_forge.clients import (
     UrllibTransport,
 )
 from mi_issue_forge.logic import (
+    FINISHED_STATUSES,
     MISSING,
     NO_SESSION_ERROR,
     Decision,
@@ -64,7 +65,6 @@ from mi_issue_forge.prompts import (
 
 VERSION = 1
 ACTIVE_LABELS = ("elaborating", "plan_review")
-_FINISHED_STATUSES = ("complete", "error", "awaitingInput")
 
 
 def _monotonic() -> float:
@@ -215,19 +215,23 @@ async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
     if prompts:
         # review_rounds must not count a session that was stopped from the panel, so the
         # complete review sessions of the current review loop need their terminal activity
-        # too (at most max_review_rounds extra reads).
+        # too (at most max_review_rounds extra reads). Error and awaitingInput sessions of
+        # the loop are read as well: a human's later run can leave the raw status at error
+        # or awaitingInput while the program's own answer was fine.
         elab_at = label_set_at(snap, rs.labels.elaborating)
         wanted = [
             q
             for q in prompts[:-1]
-            if q.kind == "review"
-            and (elab_at is None or q.created_at > elab_at)
+            if (elab_at is None or q.created_at > elab_at)
             and q.session is not None
-            and q.session.status == "complete"
+            and (
+                q.session.status in ("error", "awaitingInput")
+                or (q.kind == "review" and q.session.status == "complete")
+            )
         ]
         wanted.append(prompts[-1])
         for q in wanted:
-            if q.session is not None and q.session.status in _FINISHED_STATUSES:
+            if q.session is not None and q.session.status in FINISHED_STATUSES:
                 terminal = await app.session_terminal(q.session.id)
                 snap = with_session(snap, q.comment.id, terminal)
     return snap

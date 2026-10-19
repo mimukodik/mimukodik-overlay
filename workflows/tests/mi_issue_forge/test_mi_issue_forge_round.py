@@ -262,6 +262,31 @@ def test_older_stopped_review_session_is_not_a_round(monkeypatch) -> None:
     assert result["issues"][0]["applied"] is True
 
 
+def test_earlier_error_session_with_good_first_answer_counts_as_round(monkeypatch) -> None:
+    # A human's later run left the raw status at error, but the program's own answer was
+    # "Verdict: Fixed": that is a finished round, so with four more it is the fifth (row 8).
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
+    store.add_prompt(issue, "review", "Bug", "error", terminal=("complete", "response", FIXED))
+    for _ in range(4):
+        store.add_prompt(issue, "review", "Bug", "complete", "response", FIXED)
+    result, _ctx = run(monkeypatch, store)
+    assert store.reads.count("SessionTerminal") == 5  # the errored review session is read too
+    assert result["issues"][0]["row"] == "8"
+
+
+def test_earlier_error_session_without_a_good_answer_is_not_a_round(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
+    store.add_prompt(issue, "review", "Bug", "error", "error", "boom")
+    for _ in range(4):
+        store.add_prompt(issue, "review", "Bug", "complete", "response", FIXED)
+    result, _ctx = run(monkeypatch, store)
+    assert result["issues"][0]["row"] == "7"
+
+
 def test_exclusive_label_error_skips_issue(monkeypatch) -> None:
     store = Store()
     issue = store.add_issue("BER-1")
