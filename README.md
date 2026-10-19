@@ -381,8 +381,8 @@ base URL.
 
 ### mi_issue_forge
 
-`mi_issue_forge` (stage 1 of the issue forge) takes BER Triage issues from "new"
-to "awaiting approval": it sets the single `pixi-flow` label, posts Pixi's
+`mi_issue_forge` (stage 1 of the issue forge) takes the Triage issues of the `TEAMS` teams (BER and MIM)
+from "new" to "awaiting approval": it sets the single `pixi-flow` label, posts Pixi's
 elaborate and review prompts, and reads Pixi's replies from the Linear agent
 sessions. The state machine is the spec package's `docs/02-allapotgep.md`
 (transitions 1-14 and case 13).

@@ -9,6 +9,7 @@ import pytest
 from _mi_issue_forge_fakes import (
     BER_TEAM_ID,
     LABELS,
+    MIM_TEAM_ID,
     OTHER_HUMAN_ID,
     PIXI_ID,
     PORTA_BASE,
@@ -217,6 +218,16 @@ def test_no_interrupt_for_another_team_or_event(monkeypatch) -> None:
     assert webhook(monkeypatch, store, other_team)[0]["skipped"] == "other_team"
     assert webhook(monkeypatch, store, body_for(issue, action="create"))[0]["skipped"] == "not_issue_update"
     assert webhook(monkeypatch, store, body_for(issue, type="Comment"))[0]["skipped"] == "not_issue_update"
+
+
+def test_a_second_teams_event_is_not_skipped_as_another_team(monkeypatch) -> None:
+    store = Store(team_keys=("BER", "MIM"))
+    issue = store.add_issue("MIM-1", labels_=[EL], team="MIM")
+    store.add_prompt(issue, "elaborate", status="active")
+    body = body_for(issue)
+    body["data"]["teamId"] = MIM_TEAM_ID
+    result, porta = webhook(monkeypatch, store, body)
+    assert result["interrupted"] is True and len(porta.calls) == 1
 
 
 def test_no_interrupt_for_an_issue_outside_the_probe_allowlist(monkeypatch) -> None:

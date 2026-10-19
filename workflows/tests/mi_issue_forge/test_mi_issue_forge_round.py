@@ -12,8 +12,10 @@ from _mi_issue_forge_fakes import (
     WORKSPACE_BUG_LABEL_ID,
     OTHER_HUMAN_ID,
     LABELS,
+    MIM_TEAM,
     PROGRAM_ID,
     RUN_LIMIT_BODY,
+    TEAM,
     Store,
     install,
     run_schedule,
@@ -36,9 +38,9 @@ def golden(kind: str, lang: str = "en", type_: str | None = None) -> bytes:
     return (FIXTURES / "golden" / name).read_bytes()
 
 
-def start(store: Store, ident: str, body: str, age: int = 3600, label: str = EL):
+def start(store: Store, ident: str, body: str, age: int = 3600, label: str = EL, team: str = "BER"):
     """A Triage issue the program already started: label by the program, finished prompt."""
-    issue = store.add_issue(ident, age_seconds=age)
+    issue = store.add_issue(ident, age_seconds=age, team=team)
     store.human_change(issue, add=[label], actor=PROGRAM_ID)
     prompt = store.add_prompt(
         issue, "elaborate", status="complete", terminal_kind="response", terminal_body=body
@@ -1135,3 +1137,71 @@ def test_the_five_round_cap_wins_over_the_fix_cap(monkeypatch) -> None:
     assert store.mutations() == ["UpdateLabels", "CreateComment"]
     assert issue.label_ids == {NH, BUG}
     assert "after 5 review rounds" in issue.comments[-1].body
+
+
+# --- two teams (BER-974): MAX_RUNNING and the start order are global -----------------------------------------
+
+
+def two_teams() -> Store:
+    return Store(team_keys=("BER", "MIM"))
+
+
+def running_on(store: Store, ident: str, team: str, age: int = 9000):
+    """An issue whose Pixi session is still running (nothing to write for it)."""
+    issue = store.add_issue(ident, age_seconds=age, team=team)
+    store.human_change(issue, add=[EL], actor=PROGRAM_ID)
+    store.add_prompt(issue, "elaborate", status="active")
+    return issue
+
+
+def test_a_round_over_two_teams_decides_one_issue_of_each(monkeypatch) -> None:
+    store = two_teams()
+    store.add_issue("BER-1", age_seconds=2000)
+    store.add_issue("MIM-1", age_seconds=1000, team="MIM")
+    result, _ = run(monkeypatch, store, DRY_RUN=True)
+    assert sorted(i["issue"] for i in result["issues"]) == ["BER-1", "MIM-1"]
+    assert all(i["row"] == "1" and i["applied"] for i in result["issues"])
+    assert result["errors"] == []
+    for op in ("ListNew", "ListInProgress"):
+        assert [a["team_id"] for o, a in store.read_args if o == op] == [TEAM.id, MIM_TEAM.id]
+
+
+def test_the_running_limit_counts_every_team_before_a_new_issue_starts(monkeypatch) -> None:
+    store = two_teams()
+    running_on(store, "MIM-1", "MIM")
+    running_on(store, "MIM-2", "MIM")
+    store.add_issue("BER-1", age_seconds=500)
+    store.add_issue("BER-2", age_seconds=400)
+    result, _ = run(monkeypatch, store)
+    assert store.calls == []  # BER starts nothing: MIM already fills MAX_RUNNING = 2
+    assert result["running"] == 2
+    assert [i["issue"] for i in result["issues"] if i["row"] == "1"] == []
+
+
+def test_the_global_limit_in_a_dry_run_logs_no_start(monkeypatch) -> None:
+    store = two_teams()
+    running_on(store, "MIM-1", "MIM")
+    running_on(store, "MIM-2", "MIM")
+    store.add_issue("BER-1", age_seconds=500)
+    _, ctx = run(monkeypatch, store, DRY_RUN=True)
+    assert [f for event, f in ctx.logs if event == "mi_issue_forge_would_write"] == []
+
+
+def test_the_oldest_new_issue_starts_first_across_teams(monkeypatch) -> None:
+    store = two_teams()
+    store.add_issue("BER-1", age_seconds=100)  # newer, and BER is listed first
+    store.add_issue("MIM-1", age_seconds=5000, team="MIM")
+    result, _ = run(monkeypatch, store, MAX_RUNNING=1)
+    assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-MIM-1"]
+    assert result["running"] == 1
+
+
+def test_row2_duplicate_on_a_second_team_uses_that_teams_duplicate_state(monkeypatch) -> None:
+    store = two_teams()
+    store.relation_sets_state = False
+    store.add_issue("MIM-5", state="backlog", age_seconds=99999, team="MIM")
+    issue, _ = start(store, "MIM-1", "Summary: s\nDuplicate of: MIM-5", team="MIM")
+    run(monkeypatch, store)
+    assert [a["state_id"] for op, a in store.calls if op == "SetState"] == [MIM_TEAM.duplicate_id]
+    assert issue.state_id == MIM_TEAM.duplicate_id != TEAM.duplicate_id
+    assert issue.state_type == "duplicate"

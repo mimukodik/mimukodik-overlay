@@ -1,7 +1,7 @@
 """mi-issue-forge stage 1: take Triage issues from "new" to "awaiting approval".
 
-A schedule round (every 10 minutes) reads the BER team's issues and moves each
-one along the state machine in the spec package (docs/02-allapotgep.md,
+A schedule round (every 10 minutes) reads the issues of the ``TEAMS`` teams (BER and MIM)
+and moves each one along the state machine in the spec package (docs/02-allapotgep.md,
 transitions 1-14 and main-page case 13): it sets the single ``pixi-flow``
 label, posts Pixi's prompts and reads Pixi's replies from the Linear agent
 sessions. Only the schedule round writes.
