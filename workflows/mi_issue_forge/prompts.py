@@ -1,7 +1,8 @@
 """Prompt assembly, prompt recognition, reply parsing and program comment texts.
 
 Everything here is pure: the data files are read once by ``load_texts`` and the
-rest works on the returned ``Texts``.
+rest works on the returned ``Texts``. The only other I/O is ``load_templates``, which reads the
+template files for the description heading check (BER-973).
 
 ``fill`` is a 1:1 port of ``tools/assemble.py`` from the spec package. Its
 output must stay byte-equal to the ``golden/`` files; the golden tests compare
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -103,8 +104,14 @@ def fill(texts: Texts, kind: str, lang: str, type_: str | None = None) -> str:
     raise ValueError(f"unknown prompt kind {kind!r}")
 
 
-def prompt_body(texts: Texts, kind: str, lang: str, type_: str | None = None) -> str:
-    return fill(texts, kind, lang, type_) + "\n"
+def prompt_body(
+    texts: Texts, kind: str, lang: str, type_: str | None = None, fix: str | None = None
+) -> str:
+    """The posted comment. ``fix`` is the BER-973 fix sentence: one blank line after the file list."""
+    out = fill(texts, kind, lang, type_)
+    if fix:
+        out += "\n\n" + fix
+    return out + "\n"
 
 
 # --- prompt recognition ----------------------------------------------------
@@ -198,6 +205,119 @@ def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Repl
     return Reply("ok", keyword, value)
 
 
+# --- description headings (BER-973) -------------------------------------------
+
+PLACEHOLDER = {"en": "<type-specific sections>", "hu": "<típusonkénti szakaszok>"}
+TYPE_FILES = {t: t.lower() + ".md" for t in SECTIONED}  # Research has no type file
+DETAIL = {
+    "en": {"missing": 'missing "{heading}"', "out_of_order": '"{heading}" is out of order'},
+    "hu": {"missing": "hiányzik: „{heading}”", "out_of_order": "rossz helyen: „{heading}”"},
+}
+FIX_PREFIX = {"en": "Fix this first:", "hu": "Ezt javítsd először:"}
+FIX_SENTENCE = {
+    "en": "Fix this first: the saved description does not follow the {type} template ({detail}).",
+    "hu": "Ezt javítsd először: a mentett leírás nem követi a(z) {type} sablont ({detail}).",
+}
+
+
+class TemplateFilesError(RuntimeError):
+    """A template file is missing, not valid UTF-8, or common.md lacks its single placeholder."""
+
+
+@dataclass(frozen=True)
+class Templates:
+    expected: Mapping[str, tuple[str, ...]]  # issue type -> expected level-2 headings, in order
+
+
+class HeadingProblem(NamedTuple):
+    kind: Literal["missing", "out_of_order"]
+    heading: str  # the full "## X" line
+
+
+def level2_headings(text: str, unescape: bool = False) -> list[str]:
+    """Level-2 headings ("## " at line start) outside fenced code blocks, right-stripped.
+
+    Same as ``headings(text, 2)`` in the prompts repo's tools/check.py. ``unescape`` also drops
+    markdown backslash escapes (Linear stores them in a saved description).
+    """
+    out: list[str] = []
+    fenced = False
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif not fenced and line.startswith("## "):
+            out.append(_ESCAPE_RE.sub(r"\1", line.rstrip()) if unescape else line.rstrip())
+    return out
+
+
+def expected_headings(common: str, type_text: str | None, placeholder: str) -> list[str]:
+    """common.md's level-2 headings with the type file's inserted at the placeholder line
+    (``expected_sections`` in tools/check.py). Research has no type file."""
+    out: list[str] = []
+    fenced = False
+    for line in common.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        if fenced:
+            continue
+        if line.rstrip() == placeholder:
+            out += level2_headings(type_text) if type_text else []
+        elif line.startswith("## "):
+            out.append(line.rstrip())
+    return out
+
+
+def load_templates(templates_dir: Path, lang: str) -> Templates:
+    """Read ``<lang>/common.md`` and the type files as bytes, decode UTF-8, build the expected headings."""
+
+    def read(name: str) -> str:
+        rel = f"{lang}/{name}"
+        try:
+            return (templates_dir / rel).read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise TemplateFilesError(f"{rel}: {type(exc).__name__}") from exc
+
+    placeholder = PLACEHOLDER[lang]
+    common = read("common.md")
+    if sum(1 for line in common.split("\n") if line.rstrip() == placeholder) != 1:
+        raise TemplateFilesError(f"{lang}/common.md: placeholder not exactly once")
+    expected: dict[str, tuple[str, ...]] = {}
+    for type_ in ISSUE_TYPES:
+        type_text = read(TYPE_FILES[type_]) if type_ in TYPE_FILES else None
+        expected[type_] = tuple(expected_headings(common, type_text, placeholder))
+    return Templates(expected=expected)
+
+
+def heading_problem(expected: Iterable[str], description: str) -> HeadingProblem | None:
+    """The first expected heading that is missing or out of order, or None.
+
+    Every expected heading must appear among the description's level-2 headings in the same
+    relative order; extra headings are allowed.
+    """
+    found = level2_headings(description, unescape=True)
+    pos = -1
+    for heading in expected:
+        index = next((i for i in range(pos + 1, len(found)) if found[i] == heading), None)
+        if index is None:
+            return HeadingProblem("out_of_order" if heading in found else "missing", heading)
+        pos = index
+    return None
+
+
+def heading_detail(lang: str, problem: HeadingProblem) -> str:
+    return DETAIL[lang][problem.kind].format(heading=problem.heading)
+
+
+def fix_sentence(lang: str, type_: str, problem: HeadingProblem) -> str:
+    return FIX_SENTENCE[lang].format(type=type_, detail=heading_detail(lang, problem))
+
+
+def has_fix(body: str) -> bool:
+    """A program review prompt that carries the fix sentence (either language)."""
+    text = normalize(body)
+    return any(prefix in text for prefix in FIX_PREFIX.values())
+
+
 # --- program comment texts ---------------------------------------------------
 
 # Top-level comments written with the app credential. They never contain the
@@ -244,6 +364,14 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: the review needs exactly one of pixi-bug, pixi-feature, "
             "pixi-improvement, pixi-research on the issue; found {n}."
         ),
+        "R_HEADINGS": (
+            "mi-issue-forge: the saved description does not follow the {type} template ({detail}), "
+            "so I stopped. A person decides next."
+        ),
+        "R_TEMPLATES_UNREADABLE": (
+            "mi-issue-forge: I could not read the template files to check the description, "
+            "so I stopped. A person decides next."
+        ),
     },
     "hu": {  # DECISION Q6: placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
         "R8_ROUNDS": (
@@ -286,6 +414,14 @@ TEXTS: dict[str, dict[str, str]] = {
         "R_TYPE_LABEL": (
             "mi-issue-forge: az ellenőrzéshez pontosan egy kell a pixi-bug, pixi-feature, "
             "pixi-improvement, pixi-research címkék közül; talált: {n}."
+        ),
+        "R_HEADINGS": (
+            "mi-issue-forge: a mentett leírás nem követi a(z) {type} sablont ({detail}), "
+            "ezért leálltam. Ember dönt a folytatásról."
+        ),
+        "R_TEMPLATES_UNREADABLE": (
+            "mi-issue-forge: nem tudtam elolvasni a sablonfájlokat a leírás ellenőrzéséhez, "
+            "ezért leálltam. Ember dönt a folytatásról."
         ),
     },
 }

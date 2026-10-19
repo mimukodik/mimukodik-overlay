@@ -151,6 +151,20 @@ def test_issue_core_reads_label_names_for_the_team_type_label_match() -> None:
     assert "labels{nodes{id name}}" in http.ISSUE_CORE
 
 
+def test_issue_core_reads_the_description_for_the_heading_check() -> None:
+    h = linear()
+    issue = {
+        "id": "i1", "identifier": "BER-1", "createdAt": "2026-10-18T10:00:00.000Z",
+        "team": {"id": "t"}, "state": {"id": "s", "type": "triage", "name": "Triage"},
+        "labels": {"nodes": []}, "creator": None, "botActor": None, "delegate": None,
+        "description": "## Summary\ntext",
+    }
+    h.transport.script("POST", CFG.linear_api_url, ok({"issue": issue}), ok({"issue": {**issue, "description": None}}))
+    assert call(h.client.issue_core("BER-1")).description == "## Summary\ntext"
+    assert call(h.client.issue_core("BER-1")).description == ""
+    assert " description}}" in http.ISSUE_CORE
+
+
 def test_operation_name_and_variables_are_sent() -> None:
     h = linear()
     h.transport.script("POST", CFG.linear_api_url, ok({"issue": None}))

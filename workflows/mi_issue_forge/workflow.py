@@ -51,6 +51,9 @@ WORKSPACE_URL_KEY = "3px"
 
 MAX_RUNNING = 2
 MAX_REVIEW_ROUNDS = 5
+# DECISION (BER-973, user 2026-10-19): a failed heading check gets up to 3 targeted fix rounds
+# (they count toward MAX_REVIEW_ROUNDS) before the issue goes to a person.
+MAX_FIX_ROUNDS = 3
 MAX_RUNS_PER_STEP = 3
 MAX_COMMENTS_PER_ROUND = 10  # spam guard: prompt and program comments per round
 ROUND_BUDGET_SECONDS = 300  # stop starting new issues after this (overlap guard)

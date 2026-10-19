@@ -29,7 +29,16 @@ from datetime import datetime, timezone
 from typing import Any
 
 from mi_issue_forge.config import Config
-from mi_issue_forge.prompts import ISSUE_TYPES, parse_reply, prompt_kind
+from mi_issue_forge.prompts import (
+    ISSUE_TYPES,
+    Templates,
+    fix_sentence,
+    has_fix,
+    heading_detail,
+    heading_problem,
+    parse_reply,
+    prompt_kind,
+)
 
 UNFINISHED_STATUSES = frozenset({"pending", "active", "stale"})
 STOPPED_TEXT = "Stopped on request."
@@ -85,6 +94,7 @@ class IssueCore:
     creator_bot_actor_id: str | None
     delegate_id: str | None
     label_names: Mapping[str, str] = field(default_factory=dict)  # label id -> name, as read
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -159,6 +169,7 @@ class IssueSnapshot:
     history: tuple[HistoryEntry, ...]  # oldest -> newest by ``at``
     comments: tuple[Comment, ...]  # top level only, oldest -> newest
     label_names: Mapping[str, str] = field(default_factory=dict)  # label id -> name, as read
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -206,6 +217,7 @@ class Decision:
     program_comment: str | None = None  # key of mi_issue_forge.prompts.TEXTS
     comment_params: Mapping[str, str] = field(default_factory=dict)
     relation_to: str | None = None  # row 2: the original issue id
+    prompt_fix: str | None = None  # BER-973: the fix sentence appended to the posted review prompt
 
 
 class NeedDuplicateTarget(Exception):
@@ -402,6 +414,14 @@ def review_rounds(prompts: list[Prompt], elab_at: datetime | None) -> int:
     )
 
 
+def fix_rounds(prompts: list[Prompt], elab_at: datetime | None) -> int:
+    """The program's review prompts since the last elaborating label that carry the fix sentence."""
+    floor = elab_at or _MIN_TIME
+    return sum(
+        1 for q in prompts if q.kind == "review" and q.created_at > floor and has_fix(q.comment.body)
+    )
+
+
 def running_count(
     items: Iterable[tuple[IssueSnapshot, list[Prompt]]], labels: Labels
 ) -> int:
@@ -575,6 +595,49 @@ def _post(
     return Decision(row=row, reason=reason, add=add, remove=remove, post_prompt=("review", type_name))
 
 
+def _heading_gate(
+    snap: IssueSnapshot,
+    labels: Labels,
+    current: str,
+    prompts: list[Prompt],
+    cfg: Config,
+    templates: Templates | None,
+    type_name: str,
+    fix: Decision,
+) -> Decision | None:
+    """The description heading check (BER-973). None = it passes and the flow goes on.
+
+    A failure is ``fix`` made into a review post that carries the fix sentence, or a stop: the
+    existing review round cap first, then the fix round cap. Unreadable templates stop at once
+    (``templates`` None), which also keeps a missing check from passing silently.
+    """
+    if templates is None:
+        return _row11("R_TEMPLATES_UNREADABLE", current, labels)
+    problem = heading_problem(templates.expected[type_name], snap.description)
+    if problem is None:
+        return None
+    elab_at = label_set_at(snap, labels.elaborating)
+    if review_rounds(prompts, elab_at) >= cfg.max_review_rounds:
+        return _to_needs_human(
+            "8", "R8_ROUNDS", current, labels, "R8_ROUNDS", rounds=str(cfg.max_review_rounds)
+        )
+    if fix_rounds(prompts, elab_at) >= cfg.max_fix_rounds:
+        return _to_needs_human(
+            "8",
+            "R_HEADINGS",
+            current,
+            labels,
+            "R_HEADINGS",
+            type=type_name,
+            detail=heading_detail(cfg.language, problem),
+        )
+    return replace(
+        fix,
+        post_prompt=("review", type_name),
+        prompt_fix=fix_sentence(cfg.language, type_name, problem),
+    )
+
+
 def decide_new(
     snap: IssueSnapshot,
     labels: Labels,
@@ -641,8 +704,13 @@ def decide_in_progress(
     prompts: list[Prompt],
     cfg: Config,
     dup_target: DupTarget | None | _Missing = MISSING,
+    templates: Templates | None = None,
 ) -> Decision:
-    """Rows 2-14 and case 13 for an issue that carries a flow label."""
+    """Rows 2-14 and case 13 for an issue that carries a flow label.
+
+    ``templates`` feeds the description heading check (BER-973); None means the template files
+    were unreadable, and a check point then stops the issue.
+    """
     flow = snap.label_ids & labels.flow
     if len(flow) > 1:
         return _noop("multi_flow")  # a person decides (G21)
@@ -733,12 +801,22 @@ def decide_in_progress(
             others = (snap.label_ids & labels.type_ids) - {wanted}
             # DECISION (audit F4): the team's own type labels that disagree go in the same update.
             team_others = conflicting_team_type_labels(snap, reply.value, cfg)
-            return Decision(
+            base = Decision(
                 row="3",
                 reason="R3_TYPE",
                 add=frozenset({labels.plan_review, wanted}),
                 remove=frozenset({labels.elaborating}) | others | team_others,
             )
+            # BER-973: the saved description must follow the type's template.
+            gate = _heading_gate(
+                snap, labels, current, prompts, cfg, templates, reply.value,
+                replace(base, reason="R3_HEADINGS_FIX"),
+            )
+            if gate is None:
+                return base
+            if gate.post_prompt is None:  # a stop still sets the type label, like row 3
+                return replace(gate, add=gate.add | {wanted}, remove=gate.remove | others | team_others)
+            return gate
         if reply.keyword == "Needs human":
             return _to_needs_human("4", "R4_NEEDS_HUMAN", current, labels, None)
         assert reply.keyword == "Duplicate of" and reply.value is not None
@@ -757,21 +835,35 @@ def decide_in_progress(
         )
 
     # review
-    if reply.value == "Ready":
+    if reply.value == "Needs human":
+        return _to_needs_human("9", "R9_NEEDS_HUMAN", current, labels, None)
+    ready = reply.value == "Ready"
+    row = "6" if ready else "7"
+    rounds = review_rounds(prompts, label_set_at(snap, labels.elaborating))
+    if not ready and rounds >= cfg.max_review_rounds:
+        return _to_needs_human(
+            "8", "R8_ROUNDS", current, labels, "R8_ROUNDS", rounds=str(cfg.max_review_rounds)
+        )
+    # BER-973: the check needs the issue's type label.
+    present = snap.label_ids & labels.type_ids
+    if len(present) != 1:
+        return _to_needs_human(row, "R_TYPE_LABEL", current, labels, "R_TYPE_LABEL", n=str(len(present)))
+    type_name = labels.type_name(next(iter(present)))
+    assert type_name in ISSUE_TYPES
+    gate = _heading_gate(
+        snap, labels, current, prompts, cfg, templates, type_name,
+        Decision(row="7", reason="R6_HEADINGS_FIX" if ready else "R7_HEADINGS_FIX"),
+    )
+    if gate is not None:
+        return gate
+    if ready:
         return Decision(
             row="6",
             reason="R6_READY",
             add=frozenset({labels.awaiting}),
             remove=frozenset({labels.plan_review}),
         )
-    if reply.value == "Needs human":
-        return _to_needs_human("9", "R9_NEEDS_HUMAN", current, labels, None)
-    rounds = review_rounds(prompts, label_set_at(snap, labels.elaborating))
-    if rounds < cfg.max_review_rounds:
-        return _post(snap, labels, current, "7", "R7_FIXED", "review")
-    return _to_needs_human(
-        "8", "R8_ROUNDS", current, labels, "R8_ROUNDS", rounds=str(cfg.max_review_rounds)
-    )
+    return _post(snap, labels, current, "7", "R7_FIXED", "review")
 
 
 def with_session(snap: IssueSnapshot, comment_id: str, session: Session) -> IssueSnapshot:
@@ -791,4 +883,5 @@ def decision_log_fields(d: Decision) -> dict[str, Any]:
         "set_state": d.set_state_id is not None,
         "post_prompt": list(d.post_prompt) if d.post_prompt else None,
         "program_comment": d.program_comment,
+        "prompt_fix": d.prompt_fix is not None,
     }

@@ -28,6 +28,10 @@ TYPE_LABEL_NAMES = {
     "Research": "pixi-research",
 }
 DATA_DIR = Path(__file__).resolve().parent / "data"  # prompts, next to this file
+# The template files Pixi follows (BER-973), read for the heading check. The workflow host sandbox
+# mounts the repo cache at /home/agent/github/public/<org>/<repo>, so the prompts checkout is a
+# sibling of the mimukodik-overlay checkout this file is loaded from.
+TEMPLATES_DIR = Path(__file__).resolve().parents[3] / "mi-issue-forge-prompts"
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,7 @@ class Config:
 
     max_running: int
     max_review_rounds: int
+    max_fix_rounds: int
     max_runs_per_step: int
     max_comments_per_round: int
     round_budget_seconds: float
@@ -70,6 +75,7 @@ class Config:
     reply_ignore_code_fences: bool
 
     data_dir: Path
+    templates_dir: Path
     flow_group_name: str = FLOW_GROUP_NAME
     flow_label_names: tuple[str, ...] = FLOW_LABEL_NAMES
     skip_label_name: str = SKIP_LABEL_NAME
@@ -103,6 +109,7 @@ def config_from_module(mod: Any) -> Config:
         workspace_url_key=get("WORKSPACE_URL_KEY"),
         max_running=int(get("MAX_RUNNING")),
         max_review_rounds=int(get("MAX_REVIEW_ROUNDS")),
+        max_fix_rounds=int(get("MAX_FIX_ROUNDS")),
         max_runs_per_step=int(get("MAX_RUNS_PER_STEP")),
         max_comments_per_round=int(get("MAX_COMMENTS_PER_ROUND")),
         round_budget_seconds=float(get("ROUND_BUDGET_SECONDS")),
@@ -126,4 +133,5 @@ def config_from_module(mod: Any) -> Config:
         chain_after_label_only=bool(get("CHAIN_AFTER_LABEL_ONLY")),
         reply_ignore_code_fences=bool(get("REPLY_IGNORE_CODE_FENCES")),
         data_dir=DATA_DIR,
+        templates_dir=TEMPLATES_DIR,
     )

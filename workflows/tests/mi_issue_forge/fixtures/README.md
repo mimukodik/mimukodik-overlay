@@ -45,3 +45,9 @@ Each has a `_synthetic` key that says which real capture replaces it.
 
 Ten byte copies of the spec package `golden/*.md`: the exact assembled prompts. `.gitattributes`
 marks them `-text` so no checkout changes their line endings.
+
+## `templates/`
+
+Byte copies of `{en,hu}/{common,bug,feature,improvement}.md` from the `mimukodik/mi-issue-forge-prompts`
+repo at commit `9ea923e`. The heading check tests read them through `TEMPLATES_DIR`
+(`_mi_issue_forge_fakes.install` points the config at this folder). Research has no type file.
