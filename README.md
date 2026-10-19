@@ -408,6 +408,8 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   (`DRY_RUN = False`) with a 180 s schedule, limited by `ONLY_ISSUE_IDS` to
   BER-964 (after a dry-run start on BER-963). After them it is off again, with
   `DRY_RUN = True` and a 600 s schedule, so the launch starts with a dry run.
+  For the BER-973 live probe (2026-10-19) it is on and writing again, with a
+  180 s schedule and the same BER-964 limit; it is switched off after it.
   `DRY_RUN` does not gate the webhook run: a person's takeover can still
   interrupt a running session under a program prompt.
 - `ONLY_ISSUE_IDS` is the probe limit: while it holds Linear issue ids (shipped:

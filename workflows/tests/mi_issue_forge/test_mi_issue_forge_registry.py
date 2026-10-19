@@ -21,7 +21,7 @@ PACKAGE_DIR = Path(__file__).resolve().parents[2] / "mi_issue_forge"
 WORKFLOWS_DIR = PACKAGE_DIR.parent
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 # The round interval the workflow ships with (180 s only while probing, user 2026-10-19).
-INTERVAL_SECONDS = 600
+INTERVAL_SECONDS = 180
 
 # --- a Python mirror of the api-rs validation -----------------------------------------------------
 # centaur-workflows/src/lib.rs: normalize_webhook_filter_node (filters) and the webhook, slug and schedule
@@ -91,14 +91,14 @@ def validate_schedule(schedule) -> None:
 
 
 def test_switches_and_names() -> None:
-    # Off after the probes (user 2026-10-19); the launch turns it on with DRY_RUN first.
-    assert entry.ENABLED is False
-    assert entry.SCHEDULE["enabled"] is False
+    # BER-973 live probe (user 2026-10-19): on and writing, test issue only.
+    assert entry.ENABLED is True
+    assert entry.SCHEDULE["enabled"] is True
     assert entry.TEAMS == ["BER"]
     assert entry.LANGUAGE == "en"
     assert entry.WORKFLOW_NAME == "mi_issue_forge"
     assert entry.WORKFLOW_PRINCIPAL is True
-    assert entry.DRY_RUN is True
+    assert entry.DRY_RUN is False
     assert entry.SCHEDULE["interval_seconds"] == INTERVAL_SECONDS
     assert entry.TEAM_IDS["BER"] == BER_TEAM_ID
     assert callable(entry.handler)
@@ -253,7 +253,7 @@ def test_the_filter_passes_only_label_and_state_changes() -> None:
 
 def test_schedule_passes_the_api_rs_validation() -> None:
     validate_schedule(entry.SCHEDULE)
-    assert entry.SCHEDULE == {"interval_seconds": INTERVAL_SECONDS, "input": {}, "enabled": False}
+    assert entry.SCHEDULE == {"interval_seconds": INTERVAL_SECONDS, "input": {}, "enabled": True}
 
 
 def test_the_validator_rejects_what_api_rs_rejects() -> None:
