@@ -22,8 +22,9 @@ issue over, and only for a fresh event that happened after the program's latest 
 The workflow shipped switched off: ``ENABLED = False`` makes the handler return
 at once, and ``SCHEDULE["enabled"] = False`` stops the platform ticking. The
 webhook registers as soon as this file syncs, so the handler must check
-``ENABLED`` itself. For the BER-974 launch it is on, on BER and MIM, with
-``DRY_RUN = True`` (logs ``mi_issue_forge_would_write``, writes nothing). Prompts are byte copies of the spec package
+``ENABLED`` itself. The BER-974 launch is live, on BER and MIM, writing from the
+first round (``DRY_RUN = False``; ``True`` would log ``mi_issue_forge_would_write``
+and write nothing). Prompts are byte copies of the spec package
 in ``data/`` next to this file and are read at run time. Every file of the
 workflow lives in this folder; the helpers are imported as ``mi_issue_forge.<name>``.
 
@@ -36,10 +37,10 @@ from typing import Any
 
 WORKFLOW_NAME = "mi_issue_forge"
 WORKFLOW_PRINCIPAL = True  # derived principal workflow-mi-issue-forge; carries the secrets
-# DECISION (BER-974, user 2026-10-19): launched on BER and MIM, starting with a dry run.
-# The first rounds only log mi_issue_forge_would_write; a later PR sets DRY_RUN = False.
+# DECISION (BER-974, user 2026-10-19): the launch is live on BER and MIM from the first
+# round, writing; the live probes (BER-973, BER-964) already proved the writing path.
 ENABLED = True  # module convention only; the handler returns at once when False
-DRY_RUN = True  # DECISION Q11: True = read and decide, log intended writes, write nothing
+DRY_RUN = False  # DECISION Q11: True = read and decide, log intended writes, write nothing
 TEAMS = ["BER", "MIM"]
 TEAM_IDS = {
     "BER": "c1e2ba2b-2dee-41a8-9229-b9f9680006a6",

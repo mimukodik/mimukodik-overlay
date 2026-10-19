@@ -98,7 +98,7 @@ def test_switches_and_names() -> None:
     assert entry.LANGUAGE == "en"
     assert entry.WORKFLOW_NAME == "mi_issue_forge"
     assert entry.WORKFLOW_PRINCIPAL is True
-    assert entry.DRY_RUN is True
+    assert entry.DRY_RUN is False
     assert entry.SCHEDULE["interval_seconds"] == INTERVAL_SECONDS
     assert entry.TEAM_IDS["BER"] == BER_TEAM_ID
     assert entry.TEAM_IDS["MIM"] == "f2db7508-fd8d-47b6-8440-b225d5e3acfc"

@@ -407,9 +407,10 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
 - The prototype probes (2026-10-18 to 19) ran it **on** and writing
   (`DRY_RUN = False`) with a 180 s schedule, limited by `ONLY_ISSUE_IDS` to
   BER-964 (after a dry-run start on BER-963). For the BER-974 launch it is
-  **on** for the BER and MIM teams with a 600 s schedule and `DRY_RUN = True`:
-  the first rounds only log `mi_issue_forge_would_write`; a later PR sets
-  `DRY_RUN = False`.
+  **on** for the BER and MIM teams with a 600 s schedule and `DRY_RUN = False`:
+  it is live and writing from the first round, because the live probes already
+  proved the writing path. Setting `DRY_RUN = True` would make a round log
+  `mi_issue_forge_would_write` instead of writing.
   `DRY_RUN` does not gate the webhook run: a person's takeover can still
   interrupt a running session under a program prompt.
 - `ONLY_ISSUE_IDS` is the probe limit: while it holds Linear issue ids (shipped:
