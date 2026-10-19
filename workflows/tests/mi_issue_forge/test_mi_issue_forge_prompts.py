@@ -21,7 +21,7 @@ def golden_name(kind: str, lang: str, type_: str | None) -> str:
 
 def test_data_files_equal_spec_package_names() -> None:
     data = make_cfg().data_dir
-    assert len(prompts.expected_paths()) == 20
+    assert len(prompts.expected_paths()) == 4
     for rel in prompts.expected_paths():
         assert (data / rel).is_file(), rel
     assert sorted(p.name for p in (data / "prompts").iterdir()) == [
@@ -30,8 +30,7 @@ def test_data_files_equal_spec_package_names() -> None:
         "review.en.md",
         "review.hu.md",
     ]
-    for lang in prompts.LANGUAGES:
-        assert len(list((data / "templates" / lang).iterdir())) == 8
+    assert not (data / "templates").exists()
 
 
 @pytest.mark.parametrize(("kind", "lang", "type_"), GOLDEN_CASES)
@@ -63,7 +62,7 @@ def test_load_texts_fails_on_a_missing_or_undecodable_file(tmp_path) -> None:
     import shutil
 
     shutil.copytree(data, copy)
-    (copy / "templates" / "en" / "bug.md").write_bytes(b"\xff\xfe\x00bad")
+    (copy / "prompts" / "review.en.md").write_bytes(b"\xff\xfe\x00bad")
     with pytest.raises(prompts.PromptFilesError):
         prompts.load_texts(copy)
 

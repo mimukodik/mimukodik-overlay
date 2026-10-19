@@ -27,7 +27,7 @@ TYPE_LABEL_NAMES = {
     "Improvement": "pixi-improvement",
     "Research": "pixi-research",
 }
-DATA_DIR = Path(__file__).resolve().parent / "data"  # prompts and templates, next to this file
+DATA_DIR = Path(__file__).resolve().parent / "data"  # prompts, next to this file
 
 
 @dataclass(frozen=True)

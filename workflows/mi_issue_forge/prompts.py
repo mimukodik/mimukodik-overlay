@@ -23,35 +23,21 @@ PROMPT_KINDS = ("elaborate", "review")
 ISSUE_TYPES = ("Bug", "Feature", "Improvement", "Research")
 
 F = "```"
-LBL = {
-    "en": dict(
-        common="Common skeleton (every type):",
-        sec="{t} sections (in place of <type-specific sections>):",
-        ex="Filled example ({t}):",
-    ),
-    "hu": dict(
-        common="Közös váz (minden típus):",
-        sec="{t} szakaszai (a <típusonkénti szakaszok> helyére):",
-        ex="Kitöltött példa ({t}):",
-    ),
+REPO = "~/github/mimukodik/mi-issue-forge-prompts"
+INTRO = {
+    "en": f"Read these files in {REPO} and follow them",
+    "hu": f"Olvasd el ezeket a fájlokat a {REPO} mappában, és kövesd őket",
+}
+ORDER = {
+    "en": ". Read en/common.md first; once you have decided the type, read only that type's files:",
+    "hu": ". Először a hu/common.md-t, majd ha eldöntötted a típust, csak annak a típusnak a fájljait:",
 }
 SECTIONED = ("Bug", "Feature", "Improvement")
-
-_TEMPLATE_NAMES = (
-    "common",
-    "bug",
-    "feature",
-    "improvement",
-    "bug-example",
-    "feature-example",
-    "improvement-example",
-    "research-example",
-)
 HEAD_CHARS = 80
 
 
 class PromptFilesError(RuntimeError):
-    """A prompt or template file is missing or is not valid UTF-8."""
+    """A prompt file is missing or is not valid UTF-8."""
 
 
 @dataclass(frozen=True)
@@ -61,13 +47,11 @@ class Texts:
 
 
 def expected_paths() -> list[str]:
-    paths = [f"prompts/{kind}.{lang}.md" for kind in PROMPT_KINDS for lang in LANGUAGES]
-    paths += [f"templates/{lang}/{name}.md" for lang in LANGUAGES for name in _TEMPLATE_NAMES]
-    return paths
+    return [f"prompts/{kind}.{lang}.md" for kind in PROMPT_KINDS for lang in LANGUAGES]
 
 
 def load_texts(data_dir: Path) -> Texts:
-    """Read all 20 data files as bytes, decode UTF-8, translate no newlines."""
+    """Read all 4 data files as bytes, decode UTF-8, translate no newlines."""
     files: dict[str, str] = {}
     digests: dict[str, str] = {}
     for rel in expected_paths():
@@ -84,33 +68,21 @@ def _read(texts: Texts, *parts: str) -> str:
     return texts.files["/".join(parts)].rstrip("\n")
 
 
-def _tpl(texts: Texts, lang: str, name: str) -> str:
-    return _read(texts, "templates", lang, name + ".md")
-
-
-def _blk(label: str, body: str) -> str:
-    return f"{label}\n{F}markdown\n{body}\n{F}"
-
-
-def _templates(texts: Texts, lang: str) -> str:
-    labels = LBL[lang]
-    out = [_blk(labels["common"], _tpl(texts, lang, "common"))]
-    for t in SECTIONED:
-        out += [
-            _blk(labels["sec"].format(t=t), _tpl(texts, lang, t.lower())),
-            _blk(labels["ex"].format(t=t), _tpl(texts, lang, t.lower() + "-example")),
-        ]
-    out.append(_blk(labels["ex"].format(t="Research"), _tpl(texts, lang, "research-example")))
-    return "\n\n".join(out)
-
-
-def _type_template(texts: Texts, lang: str, type_: str) -> str:
-    labels = LBL[lang]
-    out = [_blk(labels["common"], _tpl(texts, lang, "common"))]
+def _files(lang: str, type_: str) -> list[str]:
+    names = [type_.lower() + "-example"]
     if type_ in SECTIONED:
-        out.append(_blk(labels["sec"].format(t=type_), _tpl(texts, lang, type_.lower())))
-    out.append(_blk(labels["ex"].format(t=type_), _tpl(texts, lang, type_.lower() + "-example")))
-    return "\n\n".join(out)
+        names.insert(0, type_.lower())
+    return [f"{lang}/{name}.md" for name in names]
+
+
+def _templates(lang: str) -> str:
+    out = [INTRO[lang] + ORDER[lang]]
+    out += [f"- {t}: {', '.join(_files(lang, t))}" for t in ISSUE_TYPES]
+    return "\n".join(out)
+
+
+def _type_template(lang: str, type_: str) -> str:
+    return f"{INTRO[lang]}: {', '.join([f'{lang}/common.md'] + _files(lang, type_))}"
 
 
 def fill(texts: Texts, kind: str, lang: str, type_: str | None = None) -> str:
@@ -120,14 +92,14 @@ def fill(texts: Texts, kind: str, lang: str, type_: str | None = None) -> str:
         source = _read(texts, "prompts", f"elaborate.{lang}.md")
         if source.count("{{templates}}") != 1:
             raise ValueError("elaborate prompt needs exactly one {{templates}} placeholder")
-        return source.replace("{{templates}}", _templates(texts, lang))
+        return source.replace("{{templates}}", _templates(lang))
     if kind == "review":
         if type_ not in ISSUE_TYPES:
             raise ValueError(f"review needs one of {ISSUE_TYPES}, got {type_!r}")
         source = _read(texts, "prompts", f"review.{lang}.md")
         if source.count("{{type_template}}") != 1:
             raise ValueError("review prompt needs exactly one {{type_template}} placeholder")
-        return source.replace("{{type_template}}", _type_template(texts, lang, type_))
+        return source.replace("{{type_template}}", _type_template(lang, type_))
     raise ValueError(f"unknown prompt kind {kind!r}")
 
 

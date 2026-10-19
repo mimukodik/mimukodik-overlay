@@ -23,7 +23,7 @@ The workflow shipped switched off: ``ENABLED = False`` makes the handler return
 at once, and ``SCHEDULE["enabled"] = False`` stops the platform ticking. The
 webhook registers as soon as this file syncs, so the handler must check
 ``ENABLED`` itself. The prototype probes ran it on and writing, with
-``ONLY_ISSUE_IDS`` limited to the test issue; it is off again. Prompts and templates are byte copies of the spec package
+``ONLY_ISSUE_IDS`` limited to the test issue; it is off again. Prompts are byte copies of the spec package
 in ``data/`` next to this file and are read at run time. Every file of the
 workflow lives in this folder; the helpers are imported as ``mi_issue_forge.<name>``.
 
