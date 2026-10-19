@@ -507,12 +507,14 @@ def webhook_event_fields(body: Mapping[str, Any]) -> dict[str, Any]:
             ("webhook_timestamp", body, "webhookTimestamp"),
             ("created_at", body, "createdAt"),
         ):
-            if source.get(key) is not None:
-                fields[name] = source[key]
+            value = source.get(key)
+            # Scalars only: an unexpected nested object could carry text.
+            if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+                fields[name] = value
     for name, source in (("label_ids", data), ("old_label_ids", old)):
         value = source.get("labelIds")
         if isinstance(value, list):
-            fields[name] = list(value)
+            fields[name] = [v for v in value if isinstance(v, str)]
     return fields
 
 

@@ -549,6 +549,19 @@ def test_event_fields_never_carry_text_values() -> None:
     assert "old_label_ids" not in fields and "state_id" not in fields
 
 
+def test_event_fields_keep_scalars_only() -> None:
+    body = {
+        "actor": {"id": {"name": "Secret Name"}, "type": "user"},
+        "data": {"id": "i1", "stateId": ["Secret State"], "labelIds": ["l1", {"name": "Secret Label"}]},
+        "webhookTimestamp": 1792405490000,
+    }
+    fields = webhook_event_fields(body)
+    assert "Secret" not in repr(fields)
+    assert "actor_id" not in fields and "state_id" not in fields
+    assert fields["actor_type"] == "user" and fields["label_ids"] == ["l1"]
+    assert fields["webhook_timestamp"] == 1792405490000
+
+
 @pytest.mark.parametrize("bad", [None, "x", 5, [1], {}])
 def test_event_fields_tolerate_missing_or_non_dict_parts(bad) -> None:
     fields = webhook_event_fields({"actor": bad, "data": bad, "updatedFrom": bad})
