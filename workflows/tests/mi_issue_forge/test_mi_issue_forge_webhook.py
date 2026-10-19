@@ -26,6 +26,7 @@ from _support import FakeContext
 import mi_issue_forge.workflow as entry
 import mi_issue_forge.clients as http
 import mi_issue_forge.run as run_module
+from mi_issue_forge.logic import webhook_event_fields
 
 EL, NH = LABELS.elaborating, LABELS.needs_human
 SKIP = LABELS.skip
@@ -489,3 +490,81 @@ def test_a_skip_log_falls_back_to_the_issue_id_and_survives_a_missing_identifier
     ctx = FakeContext()
     webhook(monkeypatch, store, body, ctx=ctx)
     assert skip_logs(ctx) == [{"reason": "no_webhook_timestamp"}]
+
+
+def event_logs(ctx):
+    return [fields for event, fields in ctx.logs if event == "mi_issue_forge_webhook_event"]
+
+
+def test_logs_one_event_line_before_any_skip(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    body = body_for(issue)
+    body["actor"] = {"id": "app-1", "type": "application", "name": "Program"}
+    ctx = FakeContext()
+    result, _ = webhook(monkeypatch, store, body, ctx=ctx, INTERRUPT_ENABLED=False)
+    assert result["skipped"] == "interrupt_disabled"
+    (fields,) = event_logs(ctx)
+    assert ctx.logs[0][0] == "mi_issue_forge_webhook_event"
+    assert fields == {
+        "issue": "BER-1",
+        "actor_id": "app-1",
+        "actor_type": "application",
+        "actor_keys": ["id", "name", "type"],
+        "body_keys": sorted(body),
+        "data_keys": sorted(body["data"]),
+        "updated_from_keys": ["labelIds"],
+        "label_ids": [NH],
+        "old_label_ids": [EL],
+        "state_id": body["data"]["stateId"],
+        "webhook_timestamp": body["webhookTimestamp"],
+        "created_at": body["createdAt"],
+    }
+
+
+def test_event_line_is_logged_once_on_an_interrupting_run(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    ctx = FakeContext()
+    result, _ = webhook(monkeypatch, store, body_for(issue), ctx=ctx)
+    assert result["interrupted"] is True
+    assert len(event_logs(ctx)) == 1
+
+
+def test_event_fields_never_carry_text_values() -> None:
+    body = {
+        "type": "Issue",
+        "actor": {"id": "a1", "name": "Secret Name", "email": "x@example.com", "url": "https://u.example/x"},
+        "data": {"id": "i1", "title": "Secret Title", "description": "Secret Body", "labelIds": ["l1"]},
+        "updatedFrom": {"title": "Old Title"},
+    }
+    fields = webhook_event_fields(body)
+    blob = repr(fields)
+    for text in ("Secret Name", "x@example.com", "u.example", "Secret Title", "Secret Body", "Old Title"):
+        assert text not in blob
+    assert fields["actor_keys"] == ["email", "id", "name", "url"]
+    assert fields["data_keys"] == ["description", "id", "labelIds", "title"]
+    assert fields["updated_from_keys"] == ["title"]
+    assert fields["issue"] == "i1" and fields["label_ids"] == ["l1"]
+    assert "old_label_ids" not in fields and "state_id" not in fields
+
+
+@pytest.mark.parametrize("bad", [None, "x", 5, [1], {}])
+def test_event_fields_tolerate_missing_or_non_dict_parts(bad) -> None:
+    fields = webhook_event_fields({"actor": bad, "data": bad, "updatedFrom": bad})
+    assert fields["actor_keys"] == [] and fields["data_keys"] == [] and fields["updated_from_keys"] == []
+    assert fields["body_keys"] == ["actor", "data", "updatedFrom"]
+    assert set(fields) == {"actor_keys", "body_keys", "data_keys", "updated_from_keys"}
+    assert webhook_event_fields(bad)["body_keys"] == []
+
+
+def test_no_event_line_for_a_disallowed_issue_or_another_team(monkeypatch) -> None:
+    store = Store()
+    issue, _ = running_issue(store)
+    other = store.add_issue("BER-2", labels_=[EL])
+    ctx = FakeContext()
+    webhook(monkeypatch, store, body_for(issue), ctx=ctx, ONLY_ISSUE_IDS=frozenset({other.id}))
+    other_team = body_for(issue)
+    other_team["data"]["teamId"] = "00000000-0000-4000-8000-0000000000aa"
+    webhook(monkeypatch, store, other_team, ctx=ctx)
+    assert event_logs(ctx) == []

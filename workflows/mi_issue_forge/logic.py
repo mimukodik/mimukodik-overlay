@@ -473,6 +473,49 @@ def webhook_event_time(body: Mapping[str, Any]) -> datetime | None:
     return t if t.tzinfo is not None else None
 
 
+def webhook_event_fields(body: Mapping[str, Any]) -> dict[str, Any]:
+    """Structure of a webhook body for the run log: ids, key names and raw timestamps only.
+
+    Never a text value (title, description, names, e-mails, urls). A field whose source is
+    absent is left out; the ``*_keys`` lists are always present. Never raises.
+    """
+
+    def sub(key: str) -> Mapping[str, Any]:
+        value = body.get(key) if isinstance(body, Mapping) else None
+        return value if isinstance(value, Mapping) else {}
+
+    actor, data, old = sub("actor"), sub("data"), sub("updatedFrom")
+
+    def keys(m: Mapping[str, Any]) -> list[str]:
+        return sorted(str(k) for k in m)
+
+    fields: dict[str, Any] = {
+        "actor_keys": keys(actor),
+        "body_keys": keys(body) if isinstance(body, Mapping) else [],
+        "data_keys": keys(data),
+        "updated_from_keys": keys(old),
+    }
+    issue = data.get("identifier") or data.get("id")
+    if issue:
+        fields["issue"] = str(issue)
+    if isinstance(body, Mapping):
+        for name, source, key in (
+            ("actor_id", actor, "id"),
+            ("actor_type", actor, "type"),
+            ("state_id", data, "stateId"),
+            ("old_state_id", old, "stateId"),
+            ("webhook_timestamp", body, "webhookTimestamp"),
+            ("created_at", body, "createdAt"),
+        ):
+            if source.get(key) is not None:
+                fields[name] = source[key]
+    for name, source in (("label_ids", data), ("old_label_ids", old)):
+        value = source.get("labelIds")
+        if isinstance(value, list):
+            fields[name] = list(value)
+    return fields
+
+
 # --- decisions ---------------------------------------------------------------
 
 
