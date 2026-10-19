@@ -122,11 +122,17 @@ WEBHOOKS = [
         "trigger_key": {"type": "header", "header": "Linear-Delivery"},
         "allowed_methods": ["POST"],
         "allowed_content_types": ["application/json"],
-        "filter": {  # DECISION Q13: type, action and team only; the handler checks labels and state
+        "filter": {  # DECISION Q13: type, action, team, and a label or state change (porta exists op); the handler still checks which labels
             "all": [
                 {"source": "body", "key": "type", "op": "equals", "value": "Issue"},
                 {"source": "body", "key": "action", "op": "equals", "value": "update"},
                 {"source": "body", "key": "data.teamId", "op": "in", "values": list(TEAM_IDS.values())},
+                {
+                    "any": [
+                        {"source": "body", "key": "updatedFrom.labelIds", "op": "exists"},
+                        {"source": "body", "key": "updatedFrom.stateId", "op": "exists"},
+                    ]
+                },
             ]
         },
     }
