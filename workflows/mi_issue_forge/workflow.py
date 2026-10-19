@@ -23,7 +23,7 @@ The workflow shipped switched off: ``ENABLED = False`` makes the handler return
 at once, and ``SCHEDULE["enabled"] = False`` stops the platform ticking. The
 webhook registers as soon as this file syncs, so the handler must check
 ``ENABLED`` itself. The prototype probes ran it on and writing, with
-``ONLY_ISSUE_IDS`` limited to the test issue; it is off again. Prompts and templates are byte copies of the spec package
+``ONLY_ISSUE_IDS`` limited to the test issue; it is off again. Prompts are byte copies of the spec package
 in ``data/`` next to this file and are read at run time. Every file of the
 workflow lives in this folder; the helpers are imported as ``mi_issue_forge.<name>``.
 
@@ -51,6 +51,9 @@ WORKSPACE_URL_KEY = "3px"
 
 MAX_RUNNING = 2
 MAX_REVIEW_ROUNDS = 5
+# DECISION (BER-973, user 2026-10-19): a failed heading check gets up to 3 targeted fix rounds
+# (they count toward MAX_REVIEW_ROUNDS) before the issue goes to a person.
+MAX_FIX_ROUNDS = 3
 MAX_RUNS_PER_STEP = 3
 MAX_COMMENTS_PER_ROUND = 10  # spam guard: prompt and program comments per round
 ROUND_BUDGET_SECONDS = 300  # stop starting new issues after this (overlap guard)

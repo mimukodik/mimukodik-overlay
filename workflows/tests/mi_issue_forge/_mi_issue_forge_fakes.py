@@ -30,6 +30,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+import mi_issue_forge.config as config_module
 import mi_issue_forge.workflow as entry
 import mi_issue_forge.run as run_module
 from mi_issue_forge.config import Config, config_from_module
@@ -47,9 +48,18 @@ from mi_issue_forge.logic import (
     Session,
     TeamInfo,
 )
-from mi_issue_forge.prompts import load_texts, prompt_body, prompt_heads
+from mi_issue_forge.prompts import (
+    PLACEHOLDER,
+    TYPE_FILES,
+    level2_headings,
+    load_templates,
+    load_texts,
+    prompt_body,
+    prompt_heads,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+TEMPLATES_FIXTURE = FIXTURES / "templates"  # byte copies of mi-issue-forge-prompts@9ea923e
 
 PROGRAM_ID = "32f95a43-1384-48a8-979a-d3de092daa1c"
 FORMER_KEY_OWNER_ID = "c04af407-c5ca-4338-9606-db67fbf0f1dc"  # the old personal-key owner: a plain human now
@@ -85,7 +95,8 @@ def make_cfg(**overrides: Any) -> Config:
     cfg = config_from_module(entry.__dict__)
     # The shipped probe settings (allowlist, DRY_RUN) are off here, so a test keeps its meaning
     # unless it sets one.
-    return dataclasses.replace(cfg, **{"enabled": True, "only_issue_ids": None, "dry_run": False, **overrides})
+    defaults = {"enabled": True, "only_issue_ids": None, "dry_run": False, "templates_dir": TEMPLATES_FIXTURE}
+    return dataclasses.replace(cfg, **{**defaults, **overrides})
 
 
 @lru_cache(maxsize=1)
@@ -96,6 +107,24 @@ def texts():
 @lru_cache(maxsize=1)
 def heads():
     return prompt_heads(texts())
+
+
+@lru_cache(maxsize=None)
+def templates(lang: str = "en"):
+    return load_templates(TEMPLATES_FIXTURE, lang)
+
+
+def _all_sections(lang: str) -> str:
+    """A description that passes the heading check for every type: common.md's headings before
+    the placeholder, the three type files' headings, then the rest of common.md's."""
+    common = (TEMPLATES_FIXTURE / lang / "common.md").read_text(encoding="utf-8")
+    head, _, tail = common.partition(PLACEHOLDER[lang])
+    parts = [head, *[(TEMPLATES_FIXTURE / lang / name).read_text(encoding="utf-8") for name in TYPE_FILES.values()], tail]
+    return "\n\n".join(h for part in parts for h in level2_headings(part)) + "\n"
+
+
+ALL_SECTIONS = {lang: _all_sections(lang) for lang in ("en", "hu")}
+BOTH_LANGUAGES = ALL_SECTIONS["en"] + "\n" + ALL_SECTIONS["hu"]  # passes the check in either language
 
 
 def _label_infos() -> list[LabelInfo]:
@@ -182,8 +211,9 @@ def prompt_comment(
     type_: str | None = None,
     user_id: str | None = PROGRAM_ID,
     lang: str = "en",
+    fix: str | None = None,
 ) -> Comment:
-    body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None)
+    body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None, fix)
     return Comment(cid, at(when), None, user_id, body, sess)
 
 
@@ -218,6 +248,7 @@ def snap(
     creator: str | None = OTHER_HUMAN_ID,
     delegate: str | None = None,
     identifier: str = "BER-1",
+    description: str = BOTH_LANGUAGES,
 ) -> IssueSnapshot:
     return IssueSnapshot(
         id=f"id-{identifier}",
@@ -233,6 +264,7 @@ def snap(
         history=tuple(sorted(history, key=lambda e: e.at)),
         comments=tuple(sorted(comments, key=lambda c: c.created_at)),
         label_names={i: LABEL_NAME_BY_ID[i] for i in labels_ if i in LABEL_NAME_BY_ID},
+        description=description,
     )
 
 
@@ -276,6 +308,7 @@ class IssueRec:
     entries: list[_Entry] = field(default_factory=list)
     comments: list[_CommentRec] = field(default_factory=list)
     duplicate_of: list[str] = field(default_factory=list)
+    description: str = BOTH_LANGUAGES
 
 
 DEFAULT_SESSION = object()
@@ -354,8 +387,9 @@ class Store:
         terminal_body: str | None = None,
         user_id: str | None = PROGRAM_ID,
         lang: str = "en",
+        fix: str | None = None,
     ) -> _CommentRec:
-        body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None)
+        body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None, fix)
         rec = self.add_comment(issue, user_id, body)
         if status is not None:
             rec.session = Session(f"session-{rec.id}", status, terminal_kind, terminal_body)
@@ -482,6 +516,7 @@ class FakeLinear:
             i.id, i.identifier, i.team_id, i.created_at, i.state_id, i.state_type,
             frozenset(i.label_ids), i.creator_id, None, i.delegate_id,
             {x: LABEL_NAME_BY_ID[x] for x in i.label_ids if x in LABEL_NAME_BY_ID},
+            description=i.description,
         )
 
     async def issue_history(self, issue_id: str) -> tuple[list[HistoryEntry], bool]:
@@ -646,6 +681,7 @@ def install(
     monkeypatch.setattr(entry, "DRY_RUN", False)  # the shipped probe DRY_RUN; a test sets its own
     for name, value in overrides.items():
         monkeypatch.setattr(entry, name, value)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", TEMPLATES_FIXTURE)  # the real path is the sandbox's
     monkeypatch.setattr(run_module, "_make_clients", lambda cfg: clients)
     # The round's clock is the store's fake clock (BASE_TIME + seconds), read when a round starts.
     monkeypatch.setattr(run_module, "_now", lambda: at(store._clock).timestamp())

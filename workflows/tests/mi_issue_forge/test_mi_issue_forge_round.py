@@ -970,3 +970,143 @@ def test_the_team_label_removal_is_not_a_takeover_and_a_later_re_add_is_left_alo
     last, _ = run(monkeypatch, store)
     assert [i["row"] for i in last["issues"]] == ["6"]
     assert TEAM_BUG_LABEL_ID in issue.label_ids
+
+
+# --- the description heading check (BER-973) -------------------------------------------------------------
+
+NO_PROOF = fakes.ALL_SECTIONS["en"].replace("## Proof\n", "")
+FIX_LINE = 'Fix this first: the saved description does not follow the {} template (missing "## Proof").'
+
+
+def prompt_bodies(store: Store) -> list[str]:
+    return [a["body"] for op, a in store.calls if op == "CreatePromptComment"]
+
+
+def test_elaboration_with_a_failing_description_posts_the_fix_round(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Summary: s\nType: Feature")
+    issue.description = NO_PROOF
+    result, _ = run(monkeypatch, store)
+    assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
+    assert [i["row"] for i in result["issues"]] == ["3"]  # no chained re-snapshot
+    assert issue.label_ids == {PR, FEATURE}
+    (body,) = prompt_bodies(store)
+    assert body.encode("utf-8") == golden("review", "en", "Feature")[:-1] + b"\n\n" + FIX_LINE.format("Feature").encode() + b"\n"
+    assert prompts.prompt_kind(body, fakes.heads()) == "review"
+    # The next round waits for Pixi's session.
+    store.advance(600)
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["wait"]
+
+
+def test_elaboration_with_a_failing_description_and_chaining_off(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue.description = NO_PROOF
+    run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
+    assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]  # labels first, then the prompt
+    assert issue.label_ids == {PR, BUG}
+
+
+def test_elaboration_with_a_passing_description_posts_the_plain_prompt(monkeypatch) -> None:
+    store = Store()
+    start(store, "BER-1", "Type: Feature")  # the default description has every heading
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["3", "5"]
+    assert prompt_bodies(store)[0].encode() == golden("review", "en", "Feature")
+
+
+def test_unreadable_templates_stop_the_issue_at_the_check(monkeypatch, tmp_path) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Feature")
+    install(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", tmp_path / "missing")
+    ctx = FakeContext()
+    result = run_schedule(ctx)
+    assert store.mutations() == ["UpdateLabels", "CreateComment"]
+    assert issue.label_ids == {NH, FEATURE}  # stopped, with the type label
+    assert issue.comments[-1].body == (
+        "mi-issue-forge: I could not read the template files to check the description, "
+        "so I stopped. A person decides next."
+    )
+    assert [i["row"] for i in result["issues"]] == ["11"]
+    assert any(f.get("error") == "templates_unreadable" for event, f in ctx.logs if event == "mi_issue_forge_error")
+
+
+def test_unreadable_templates_do_not_stop_a_round_with_nothing_to_check(monkeypatch, tmp_path) -> None:
+    store = Store()
+    store.add_issue("BER-1")
+    install(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", tmp_path / "missing")
+    result = run_schedule(FakeContext())
+    assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
+    assert [i["row"] for i in result["issues"]] == ["1"]
+
+
+def test_review_ready_with_a_failing_description_is_a_fix_round(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
+    store.add_prompt(issue, "review", "Bug", "complete", "response", "Verdict: Ready")
+    issue.description = NO_PROOF
+    result, _ = run(monkeypatch, store)
+    assert store.mutations() == ["CreatePromptComment"]  # no awaiting-approval label
+    assert issue.label_ids == {PR, BUG}
+    assert prompt_bodies(store)[0].endswith("\n\n" + FIX_LINE.format("Bug") + "\n")
+    assert [i["row"] for i in result["issues"]] == ["7"]
+
+
+def test_the_fix_loop_runs_three_rounds_then_goes_to_a_person(monkeypatch) -> None:
+    store = Store(coalesce=True)
+    issue, _ = start(store, "BER-1", "Type: Feature")
+    issue.description = NO_PROOF
+
+    def finish_latest(body: str) -> None:
+        latest = [c for c in issue.comments if c.session is not None][-1]
+        store.finish_session(latest.id, "complete", "response", body)
+
+    run(monkeypatch, store)  # fix round 1, with the type swap
+    for _ in range(2):  # fix rounds 2 and 3 after "Fixed"
+        finish_latest(FIXED)
+        store.advance(600)
+        run(monkeypatch, store)
+    assert len(prompt_bodies(store)) == 3
+    assert all(b.endswith("\n\n" + FIX_LINE.format("Feature") + "\n") for b in prompt_bodies(store))
+    finish_latest(FIXED)  # the 4th failure
+    store.advance(600)
+    result, _ = run(monkeypatch, store)
+    assert len(prompt_bodies(store)) == 3
+    assert issue.label_ids == {NH, FEATURE}
+    assert issue.comments[-1].body == (
+        'mi-issue-forge: the saved description does not follow the Feature template (missing "## Proof"), '
+        "so I stopped. A person decides next."
+    )
+    assert [i["row"] for i in result["issues"]] == ["8"]
+
+
+def test_the_fix_loop_ends_when_pixi_repairs_the_description(monkeypatch) -> None:
+    store = Store(coalesce=True)
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue.description = NO_PROOF
+    run(monkeypatch, store)
+    latest = [c for c in issue.comments if c.session is not None][-1]
+    issue.description = fakes.ALL_SECTIONS["en"]  # Pixi fixed it
+    store.finish_session(latest.id, "complete", "response", "Verdict: Ready")
+    store.advance(600)
+    result, _ = run(monkeypatch, store)
+    assert [i["row"] for i in result["issues"]] == ["6"]
+    assert issue.label_ids == {AW, BUG}
+
+
+def test_the_five_round_cap_wins_over_the_fix_cap(monkeypatch) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
+    for _ in range(4):
+        store.add_prompt(issue, "review", "Bug", "complete", "response", FIXED)
+    store.add_prompt(issue, "review", "Bug", "complete", "response", FIXED)
+    issue.description = NO_PROOF
+    run(monkeypatch, store)
+    assert store.mutations() == ["UpdateLabels", "CreateComment"]
+    assert issue.label_ids == {NH, BUG}
+    assert "after 5 review rounds" in issue.comments[-1].body

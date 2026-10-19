@@ -52,7 +52,10 @@ from mi_issue_forge.logic import (
 )
 from mi_issue_forge.prompts import (
     PromptFilesError,
+    TemplateFilesError,
+    Templates,
     Texts,
+    load_templates,
     load_texts,
     program_text,
     prompt_body,
@@ -115,6 +118,7 @@ class _Round:
     heads: Mapping[tuple[str, str], str]
     labels: Labels
     now: datetime  # the round's clock, read once at the top of run_round
+    templates: Templates | None = None  # None: the template files were unreadable (BER-973)
     comments_written: int = 0
     halted: bool = False  # set when a write came out as the wrong identity: no more writes this round
     issues: list[dict[str, Any]] = field(default_factory=list)
@@ -203,6 +207,7 @@ async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
         creator_bot_actor_id=core.creator_bot_actor_id,
         delegate_id=core.delegate_id,
         label_names=core.label_names,
+        description=core.description,
         history=tuple(sorted(history, key=lambda e: e.at)),
         comments=tuple(sorted(comments, key=lambda c: c.created_at)),
     )
@@ -288,7 +293,7 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
     if d.post_prompt is not None:
         kind, type_ = d.post_prompt
         try:
-            body = prompt_body(rs.texts, kind, cfg.language, type_)
+            body = prompt_body(rs.texts, kind, cfg.language, type_, d.prompt_fix)
         except ValueError as exc:
             rs.errors.append({"issue": snap.identifier, "error": "prompt_assembly", "detail": str(exc)[:200]})
             _log_issue(rs, snap, d, False, "prompt_assembly")
@@ -431,7 +436,7 @@ async def _decide_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo, p
     identifier = needs_duplicate_lookup(snap, rs.labels, team, prompts, rs.cfg)
     if identifier is not None:
         target = await rs.clients.app.issue_by_identifier(identifier)
-    return decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target)
+    return decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target, rs.templates)
 
 
 async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -> int:
@@ -443,7 +448,9 @@ async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -
         applied = await apply_decision(rs, snap, prompts, d)
         if applied:
             delta += _slot_delta(snap, d, rs.labels)
-        chain = applied and d.row == "3" and rs.cfg.chain_after_label_only and not rs.cfg.dry_run
+        # A row 3 that already posted the fix round (BER-973) has nothing left to chain.
+        chain = applied and d.row == "3" and d.post_prompt is None
+        chain = chain and rs.cfg.chain_after_label_only and not rs.cfg.dry_run
         if attempt == 0 and chain:
             snap = await _snapshot(rs, snap.id)
             continue
@@ -498,7 +505,12 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
     label_infos = await app.labels(_label_names(cfg))
     await _check_identity(app, cfg)
     labels = resolve_labels(label_infos, cfg)
-    rs = _Round(ctx, cfg, clients, texts, prompt_heads(texts), labels, now)
+    try:
+        templates: Templates | None = load_templates(cfg.templates_dir, cfg.language)
+    except TemplateFilesError as exc:  # only a check point stops an issue; the round goes on
+        templates = None
+        ctx.log("mi_issue_forge_error", error="templates_unreadable", detail=str(exc)[:200])
+    rs = _Round(ctx, cfg, clients, texts, prompt_heads(texts), labels, now, templates=templates)
     ctx.log(
         "mi_issue_forge_round_start",
         task_id=getattr(ctx, "task_id", None),

@@ -4,7 +4,7 @@ import dataclasses
 import re
 
 import pytest
-from _mi_issue_forge_fakes import FIXTURES, make_cfg, texts
+from _mi_issue_forge_fakes import ALL_SECTIONS, FIXTURES, TEMPLATES_FIXTURE, make_cfg, templates, texts
 
 import mi_issue_forge.prompts as prompts
 
@@ -21,7 +21,7 @@ def golden_name(kind: str, lang: str, type_: str | None) -> str:
 
 def test_data_files_equal_spec_package_names() -> None:
     data = make_cfg().data_dir
-    assert len(prompts.expected_paths()) == 20
+    assert len(prompts.expected_paths()) == 4
     for rel in prompts.expected_paths():
         assert (data / rel).is_file(), rel
     assert sorted(p.name for p in (data / "prompts").iterdir()) == [
@@ -30,8 +30,7 @@ def test_data_files_equal_spec_package_names() -> None:
         "review.en.md",
         "review.hu.md",
     ]
-    for lang in prompts.LANGUAGES:
-        assert len(list((data / "templates" / lang).iterdir())) == 8
+    assert not (data / "templates").exists()
 
 
 @pytest.mark.parametrize(("kind", "lang", "type_"), GOLDEN_CASES)
@@ -63,7 +62,7 @@ def test_load_texts_fails_on_a_missing_or_undecodable_file(tmp_path) -> None:
     import shutil
 
     shutil.copytree(data, copy)
-    (copy / "templates" / "en" / "bug.md").write_bytes(b"\xff\xfe\x00bad")
+    (copy / "prompts" / "review.en.md").write_bytes(b"\xff\xfe\x00bad")
     with pytest.raises(prompts.PromptFilesError):
         prompts.load_texts(copy)
 
@@ -186,7 +185,180 @@ def test_program_texts_never_mention_pixi() -> None:
 
 def test_texts_exist_for_both_languages() -> None:
     assert set(prompts.TEXTS["en"]) == set(prompts.TEXTS["hu"])
-    params = {"rounds": "5", "runs": "3", "expected": "Verdict", "target": "BER-1", "n": "0"}
+    params = {
+        "rounds": "5", "runs": "3", "expected": "Verdict", "target": "BER-1", "n": "0",
+        "type": "Bug", "detail": 'missing "## Proof"',
+    }
     for lang in prompts.LANGUAGES:
         for code in prompts.TEXTS[lang]:
             assert prompts.program_text(code, lang, **params)
+
+
+# --- description headings (BER-973) ---------------------------------------------------------
+
+EN_BUG = list(templates("en").expected["Bug"])
+
+
+def description(headings: list[str]) -> str:
+    return "\n\n".join(f"{h}\ntext" for h in headings) + "\n"
+
+
+def test_expected_headings_are_common_with_the_type_file_at_the_placeholder() -> None:
+    expected = templates("en").expected
+    assert list(expected["Bug"])[:3] == ["## Summary", "## Context", "## Scope"]
+    assert "## Steps to reproduce" in expected["Bug"] and "## Steps to reproduce" not in expected["Feature"]
+    assert expected["Bug"].index("## Steps to reproduce") == 3  # at the placeholder, after Scope
+    assert expected["Bug"][-1] == "## Original request"
+    assert {"## Proof", "## Scope", "## Context"} <= set(expected["Bug"])
+    common = prompts.level2_headings((TEMPLATES_FIXTURE / "en" / "common.md").read_text(encoding="utf-8"))
+    assert list(expected["Research"]) == common  # Research has no type file
+
+
+def test_the_check_passes_on_the_exact_headings_for_every_type_and_language() -> None:
+    for lang in prompts.LANGUAGES:
+        for type_ in prompts.ISSUE_TYPES:
+            exact = description(list(templates(lang).expected[type_]))
+            assert prompts.heading_problem(templates(lang).expected[type_], exact) is None
+            assert prompts.heading_problem(templates(lang).expected[type_], ALL_SECTIONS[lang]) is None
+
+
+def test_the_check_passes_with_an_extra_level_2_heading() -> None:
+    extra = list(EN_BUG)
+    extra.insert(5, "## My own notes")
+    assert prompts.heading_problem(EN_BUG, description(extra)) is None
+
+
+def test_other_heading_levels_and_fenced_headings_do_not_count() -> None:
+    body = description(EN_BUG).replace("## Proof\n", "### Proof\n")
+    assert prompts.heading_problem(EN_BUG, body) == ("missing", "## Proof")
+    fenced = description(EN_BUG).replace("## Proof\ntext", "```\n## Proof\n```")
+    assert prompts.heading_problem(EN_BUG, fenced) == ("missing", "## Proof")
+    titled = "# Title\n" + description(EN_BUG)
+    assert prompts.heading_problem(EN_BUG, titled) is None
+    assert prompts.level2_headings("## A  \r\n~~~\n## B\n~~~\n## C") == ["## A", "## C"]
+
+
+def test_a_missing_heading_is_reported_first_in_order() -> None:
+    body = description([h for h in EN_BUG if h not in ("## Proof", "## Context")])
+    assert prompts.heading_problem(EN_BUG, body) == ("missing", "## Context")
+    assert prompts.heading_problem(EN_BUG, description([h for h in EN_BUG if h != "## Proof"])) == (
+        "missing",
+        "## Proof",
+    )
+    assert prompts.heading_problem(EN_BUG, "") == ("missing", "## Summary")
+
+
+def test_an_out_of_order_heading_is_reported() -> None:
+    swapped = list(EN_BUG)
+    i, j = swapped.index("## Scope"), swapped.index("## Context")
+    swapped[i], swapped[j] = swapped[j], swapped[i]
+    assert prompts.heading_problem(EN_BUG, description(swapped)) == ("out_of_order", "## Scope")
+    # Summary moved to the end: Context is now present, but not after Summary.
+    moved = [h for h in EN_BUG if h != "## Summary"] + ["## Summary"]
+    assert prompts.heading_problem(EN_BUG, description(moved)) == ("out_of_order", "## Context")
+
+
+def test_description_headings_are_read_without_markdown_escapes() -> None:
+    assert prompts.level2_headings("## Steps \\(a\\)", unescape=True) == ["## Steps (a)"]
+    assert prompts.heading_problem(["## Steps (a)"], "## Steps \\(a\\)\n") is None
+
+
+def test_research_expects_common_only_and_hu_uses_hu_headings() -> None:
+    research = templates("en").expected["Research"]
+    assert prompts.heading_problem(research, description(list(research))) is None
+    assert "## Steps to reproduce" not in research
+    hu = templates("hu").expected["Bug"]
+    assert hu[0] == "## Összefoglaló" and "## Igazolás" in hu
+    assert prompts.heading_problem(hu, ALL_SECTIONS["hu"]) is None
+    assert prompts.heading_problem(hu, ALL_SECTIONS["en"]) == ("missing", "## Összefoglaló")
+
+
+def test_detail_and_fix_sentences_are_exact() -> None:
+    missing = prompts.HeadingProblem("missing", "## Proof")
+    order = prompts.HeadingProblem("out_of_order", "## Scope")
+    assert prompts.heading_detail("en", missing) == 'missing "## Proof"'
+    assert prompts.heading_detail("en", order) == '"## Scope" is out of order'
+    assert prompts.heading_detail("hu", missing) == "hiányzik: „## Proof”"
+    assert prompts.heading_detail("hu", order) == "rossz helyen: „## Scope”"
+    assert prompts.fix_sentence("en", "Feature", missing) == (
+        'Fix this first: the saved description does not follow the Feature template (missing "## Proof").'
+    )
+    assert prompts.fix_sentence("hu", "Bug", order) == (
+        "Ezt javítsd először: a mentett leírás nem követi a(z) Bug sablont (rossz helyen: „## Scope”)."
+    )
+
+
+def test_new_program_texts_are_exact() -> None:
+    assert prompts.program_text("R_HEADINGS", "en", type="Bug", detail='missing "## Proof"') == (
+        'mi-issue-forge: the saved description does not follow the Bug template (missing "## Proof"), '
+        "so I stopped. A person decides next."
+    )
+    assert prompts.program_text("R_TEMPLATES_UNREADABLE", "en") == (
+        "mi-issue-forge: I could not read the template files to check the description, "
+        "so I stopped. A person decides next."
+    )
+    assert prompts.program_text("R_HEADINGS", "hu", type="Bug", detail="hiányzik: „## Igazolás”") == (
+        "mi-issue-forge: a mentett leírás nem követi a(z) Bug sablont (hiányzik: „## Igazolás”), "
+        "ezért leálltam. Ember dönt a folytatásról."
+    )
+    assert prompts.program_text("R_TEMPLATES_UNREADABLE", "hu") == (
+        "mi-issue-forge: nem tudtam elolvasni a sablonfájlokat a leírás ellenőrzéséhez, "
+        "ezért leálltam. Ember dönt a folytatásról."
+    )
+
+
+def copy_templates(tmp_path):
+    import shutil
+
+    dest = tmp_path / "prompts-repo"
+    shutil.copytree(TEMPLATES_FIXTURE, dest)
+    return dest
+
+
+def test_load_templates_reads_the_fixture_for_both_languages() -> None:
+    for lang in prompts.LANGUAGES:
+        loaded = prompts.load_templates(TEMPLATES_FIXTURE, lang)
+        assert set(loaded.expected) == set(prompts.ISSUE_TYPES)
+
+
+def test_load_templates_fails_on_a_missing_dir_or_file(tmp_path) -> None:
+    with pytest.raises(prompts.TemplateFilesError):
+        prompts.load_templates(tmp_path / "nope", "en")
+    for name in ("common.md", "bug.md", "feature.md", "improvement.md"):
+        root = copy_templates(tmp_path / name)
+        (root / "en" / name).unlink()
+        with pytest.raises(prompts.TemplateFilesError):
+            prompts.load_templates(root, "en")
+        prompts.load_templates(root, "hu")  # the other language is untouched
+
+
+def test_load_templates_fails_on_non_utf8(tmp_path) -> None:
+    root = copy_templates(tmp_path)
+    (root / "en" / "feature.md").write_bytes(b"## Fine\n\xff\xfe\n")
+    with pytest.raises(prompts.TemplateFilesError):
+        prompts.load_templates(root, "en")
+
+
+@pytest.mark.parametrize("copies", [0, 2])
+def test_load_templates_needs_the_placeholder_exactly_once(tmp_path, copies: int) -> None:
+    root = copy_templates(tmp_path)
+    path = root / "en" / "common.md"
+    text = path.read_text(encoding="utf-8").replace("<type-specific sections>\n", "<type-specific sections>\n" * copies)
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(prompts.TemplateFilesError):
+        prompts.load_templates(root, "en")
+
+
+@pytest.mark.parametrize(("lang", "type_"), [("en", "Feature"), ("hu", "Bug")])
+def test_prompt_body_with_a_fix_appends_one_blank_line_and_the_sentence(lang: str, type_: str) -> None:
+    golden = (FIXTURES / "golden" / golden_name("review", lang, type_)).read_bytes()
+    sentence = prompts.fix_sentence(lang, type_, prompts.HeadingProblem("missing", "## Proof"))
+    body = prompts.prompt_body(texts(), "review", lang, type_, sentence)
+    assert body.encode("utf-8") == golden[:-1] + b"\n\n" + sentence.encode("utf-8") + b"\n"
+    assert prompts.prompt_kind(body, prompts.prompt_heads(texts())) == "review"
+    assert prompts.has_fix(body) and not prompts.has_fix(golden.decode("utf-8"))
+
+
+def test_has_fix_is_false_for_every_golden_file() -> None:
+    for case in GOLDEN_CASES:
+        assert not prompts.has_fix((FIXTURES / "golden" / golden_name(*case)).read_text(encoding="utf-8"))

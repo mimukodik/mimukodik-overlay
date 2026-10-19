@@ -7,6 +7,7 @@ import dataclasses
 
 import pytest
 from _mi_issue_forge_fakes import (
+    ALL_SECTIONS,
     FORMER_KEY_OWNER_ID,
     LABELS,
     OTHER_HUMAN_ID,
@@ -29,9 +30,11 @@ from _mi_issue_forge_fakes import (
     prompt_comment,
     session,
     snap,
+    templates,
 )
 
 import mi_issue_forge.logic as logic
+import mi_issue_forge.prompts as prompts
 from mi_issue_forge.clients import LinearClient
 from mi_issue_forge.logic import MISSING, Decision, DupTarget
 
@@ -47,9 +50,12 @@ BUG, FEATURE = LABELS.types["Bug"], LABELS.types["Feature"]
 ELAB_DONE = session("complete", body="Summary: done\nType: Bug")
 
 
-def decide(s, cfg=CFG, dup=MISSING, now=None):
+_DEFAULT = object()
+
+
+def decide(s, cfg=CFG, dup=MISSING, now=None, tpl=_DEFAULT):
     prompts = logic.prompts_of(s, heads(), cfg, now)
-    return logic.decide_in_progress(s, LABELS, TEAM, prompts, cfg, dup)
+    return logic.decide_in_progress(s, LABELS, TEAM, prompts, cfg, dup, templates() if tpl is _DEFAULT else tpl)
 
 
 def decide_new(s, running=0, cfg=CFG, now=None):
@@ -1011,3 +1017,242 @@ def test_webhook_age_seconds(timestamp_ms, now_s, expected) -> None:
 )
 def test_webhook_event_time(body, expected) -> None:
     assert logic.webhook_event_time(body) == expected
+
+
+# --- the description heading check (BER-973) ------------------------------------------------------
+
+NO_PROOF = ALL_SECTIONS["en"].replace("## Proof\n", "")
+FIX_PROOF = 'Fix this first: the saved description does not follow the {} template (missing "## Proof").'
+
+
+def fix_review(cid: str, when: float, sess, type_: str = "Bug"):
+    sentence = FIX_PROOF.format(type_)
+    return prompt_comment(cid, "review", when, sess, type_, fix=sentence)
+
+
+def with_description(s, text: str):
+    return dataclasses.replace(s, description=text)
+
+
+def review_loop(newest_body: str, fixes: int, plain: int = 0, description: str = NO_PROOF):
+    """A plan-review issue with ``fixes`` fix-round prompts and ``plain`` ordinary review prompts
+    since the last elaborating label; the newest prompt got ``newest_body``."""
+    comments = [elab("p1", 1, replied("Type: Bug"))]
+    total = fixes + plain
+    for i in range(total):
+        body = newest_body if i == total - 1 else "Verdict: Fixed"
+        maker = fix_review if i < fixes else review
+        comments.append(maker(f"r{i}", 6 + 2 * i, replied(body)))
+    return snap(
+        [PR, BUG],
+        history=[program_label(EL, 0), program_label(PR, 5)],
+        comments=comments,
+        description=description,
+    )
+
+
+def test_row03_a_description_that_passes_changes_nothing() -> None:
+    s = elaborated([EL], "Summary: x\nType: Feature")
+    assert decide(s) == Decision(
+        row="3", reason="R3_TYPE", add=frozenset({PR, FEATURE}), remove=frozenset({EL})
+    )
+
+
+def test_row03_a_failed_check_posts_the_review_prompt_with_the_fix_sentence() -> None:
+    s = with_description(elaborated([EL, BUG], "Summary: x\nType: Feature"), NO_PROOF)
+    assert decide(s) == Decision(
+        row="3",
+        reason="R3_HEADINGS_FIX",
+        add=frozenset({PR, FEATURE}),
+        remove=frozenset({EL, BUG}),  # the label swap of row 3 still happens
+        post_prompt=("review", "Feature"),
+        prompt_fix='Fix this first: the saved description does not follow the Feature template (missing "## Proof").',
+    )
+
+
+def test_row03_hu_fix_sentence_and_research_check() -> None:
+    cfg = with_cfg(language="hu")
+    s = with_description(elaborated([EL], "Type: Bug"), ALL_SECTIONS["hu"].replace("## Igazolás\n", ""))
+    d = decide(s, cfg=cfg, tpl=templates("hu"))
+    assert d.prompt_fix == "Ezt javítsd először: a mentett leírás nem követi a(z) Bug sablont (hiányzik: „## Igazolás”)."
+    research = with_description(elaborated([EL], "Type: Research"), "## Summary\n")
+    assert decide(research).prompt_fix == (
+        'Fix this first: the saved description does not follow the Research template (missing "## Context").'
+    )
+    only_common = "\n".join(templates("en").expected["Research"]) + "\n"
+    assert decide(with_description(elaborated([EL], "Type: Research"), only_common)).reason == "R3_TYPE"
+
+
+def test_row03_out_of_order_heading_is_named() -> None:
+    swapped = ALL_SECTIONS["en"].replace("## Scope\n", "@@\n").replace("## Context\n", "## Scope\n").replace("@@\n", "## Context\n")
+    d = decide(with_description(elaborated([EL], "Type: Bug"), swapped))
+    assert d.reason == "R3_HEADINGS_FIX"
+    assert d.prompt_fix.endswith('("## Scope" is out of order).')
+
+
+def test_row03_unreadable_templates_stop_at_once_and_keep_the_type_label() -> None:
+    d = decide(with_description(elaborated([EL], "Type: Feature"), NO_PROOF), tpl=None)
+    assert d == Decision(
+        row="11",
+        reason="R_TEMPLATES_UNREADABLE",
+        add=frozenset({NH, FEATURE}),
+        remove=frozenset({EL}),
+        program_comment="R_TEMPLATES_UNREADABLE",
+    )
+    # Unreadable templates stop even a description that would pass: nothing is waved through.
+    assert decide(elaborated([EL], "Type: Feature"), tpl=None).reason == "R_TEMPLATES_UNREADABLE"
+
+
+def test_no_check_after_duplicate_needs_human_or_a_bad_reply() -> None:
+    # No description and no templates: a check point would stop, so none of these may reach one.
+    dup_target = DupTarget("o", "BER-12", at(-7200), "started")
+    dup = elaborated([EL], "Duplicate of: BER-12")
+    assert decide(with_description(dup, ""), dup=dup_target, tpl=None).row == "2"
+    nh = elaborated([EL], "Needs human: unclear")
+    assert decide(with_description(nh, ""), tpl=None).reason == "R4_NEEDS_HUMAN"
+    unreadable = elaborated([EL], "garbage")
+    assert decide(with_description(unreadable, ""), tpl=None).reason == "R11_UNREADABLE"
+    nh_review = with_description(in_review("Verdict: Needs human"), "")
+    assert decide(nh_review, tpl=None).reason == "R9_NEEDS_HUMAN"
+
+
+def test_takeover_repost_has_no_check() -> None:
+    s = snap(
+        [EL],
+        history=[program_label(EL, 0), hist(3, OTHER_HUMAN_ID, add=[LABELS.skip], remove=[LABELS.skip])],
+        comments=[elab("p1", 1, replied("Type: Bug"))],
+        description="",
+    )
+    d = decide(s, tpl=None)
+    assert d.row == "5r" and d.reason == "R5R_TAKEOVER_REPOST"
+
+
+def test_row06_ready_with_a_passing_description_is_unchanged() -> None:
+    assert decide(in_review("Verdict: Ready")).reason == "R6_READY"
+
+
+def test_row06_ready_with_a_failing_description_is_a_fix_round_not_approval() -> None:
+    d = decide(with_description(in_review("Verdict: Ready"), NO_PROOF))
+    assert d == Decision(
+        row="7",
+        reason="R6_HEADINGS_FIX",
+        post_prompt=("review", "Bug"),
+        prompt_fix='Fix this first: the saved description does not follow the Bug template (missing "## Proof").',
+    )
+    assert AW not in d.add
+
+
+def test_row06_ready_checks_with_the_type_label() -> None:
+    feature = with_description(in_review("Verdict: Ready", type_label=FEATURE), NO_PROOF)
+    assert decide(feature).prompt_fix.count("Feature template") == 1
+    for labels_ in ([PR], [PR, BUG, FEATURE]):
+        s = snap(
+            labels_,
+            history=[program_label(EL, 0), program_label(PR, 5)],
+            comments=[elab("p1", 1, replied("Type: Bug")), review("p2", 6, replied("Verdict: Ready"))],
+        )
+        d = decide(s)
+        assert (d.row, d.reason, d.program_comment) == ("6", "R_TYPE_LABEL", "R_TYPE_LABEL")
+        assert d.comment_params == {"n": str(len(labels_) - 1)}
+
+
+def test_row06_ready_with_unreadable_templates_stops() -> None:
+    d = decide(in_review("Verdict: Ready"), tpl=None)
+    assert (d.row, d.reason, d.add, d.remove) == ("11", "R_TEMPLATES_UNREADABLE", frozenset({NH}), frozenset({PR}))
+
+
+def test_row07_fixed_with_a_failing_description_carries_the_sentence() -> None:
+    d = decide(with_description(in_review("Verdict: Fixed"), NO_PROOF))
+    assert (d.row, d.reason, d.post_prompt) == ("7", "R7_HEADINGS_FIX", ("review", "Bug"))
+    assert d.prompt_fix == 'Fix this first: the saved description does not follow the Bug template (missing "## Proof").'
+    assert d.add == d.remove == frozenset()
+    passing = decide(in_review("Verdict: Fixed"))
+    assert (passing.reason, passing.prompt_fix) == ("R7_FIXED", None)
+
+
+def test_row07_fixed_and_the_type_label_count() -> None:
+    s = snap(
+        [PR],
+        history=[program_label(EL, 0), program_label(PR, 5)],
+        comments=[elab("p1", 1, replied("Type: Bug")), review("p2", 6, replied("Verdict: Fixed"))],
+    )
+    assert decide(s).reason == "R_TYPE_LABEL"
+
+
+def test_a_fourth_failure_after_three_fix_rounds_goes_to_a_person() -> None:
+    d = decide(review_loop("Verdict: Fixed", fixes=3))
+    assert d == Decision(
+        row="8",
+        reason="R_HEADINGS",
+        add=frozenset({NH}),
+        remove=frozenset({PR}),
+        program_comment="R_HEADINGS",
+        comment_params={"type": "Bug", "detail": 'missing "## Proof"'},
+    )
+    ready = decide(review_loop("Verdict: Ready", fixes=3))
+    assert ready.reason == "R_HEADINGS" and ready.program_comment == "R_HEADINGS"
+
+
+def test_two_fix_rounds_still_get_a_third() -> None:
+    d = decide(review_loop("Verdict: Fixed", fixes=2))
+    assert (d.reason, d.post_prompt) == ("R7_HEADINGS_FIX", ("review", "Bug"))
+    # Ordinary rounds in between do not count as fix rounds.
+    d = decide(review_loop("Verdict: Fixed", fixes=2, plain=1))
+    assert d.reason == "R7_HEADINGS_FIX"
+
+
+def test_the_five_round_cap_still_wins_when_reached_first() -> None:
+    for newest in ("Verdict: Fixed", "Verdict: Ready"):
+        d = decide(review_loop(newest, fixes=2, plain=3))  # 5 rounds, only 2 fix rounds
+        assert (d.row, d.reason, d.comment_params) == ("8", "R8_ROUNDS", {"rounds": "5"})
+    # Both limits at once: the round cap is reported by its own text.
+    assert decide(review_loop("Verdict: Ready", fixes=3, plain=2)).reason == "R8_ROUNDS"
+    # A passing check is not stopped by the cap on a Ready, as today.
+    assert decide(review_loop("Verdict: Ready", fixes=2, plain=3, description=ALL_SECTIONS["en"])).reason == "R6_READY"
+
+
+def test_fix_rounds_before_the_last_elaborating_add_are_not_counted() -> None:
+    s = snap(
+        [PR, BUG],
+        history=[
+            program_label(EL, 0),
+            program_label(PR, 1),
+            hist(7, OTHER_HUMAN_ID, add=[EL], remove=[PR]),
+            program_label(PR, 8),
+        ],
+        comments=[
+            elab("p1", 0.5, replied("Type: Bug")),
+            fix_review("r0", 2, replied("Verdict: Fixed")),
+            fix_review("r1", 3, replied("Verdict: Fixed")),
+            fix_review("r2", 4, replied("Verdict: Fixed")),
+            fix_review("r3", 9, replied("Verdict: Fixed")),
+        ],
+        description=NO_PROOF,
+    )
+    prompts_ = logic.prompts_of(s, heads(), CFG, None)
+    assert logic.fix_rounds(prompts_, logic.label_set_at(s, EL)) == 1
+    assert decide(s).reason == "R7_HEADINGS_FIX"
+
+
+def test_fix_rounds_are_counted_by_body_in_either_language() -> None:
+    en = fix_review("a", 6, replied("Verdict: Fixed"))
+    hu = prompt_comment(
+        "b", "review", 8, replied("Verdict: Fixed"), "Bug", lang="hu",
+        fix=prompts.fix_sentence("hu", "Bug", prompts.HeadingProblem("missing", "## Igazolás")),
+    )
+    plain = review("c", 10, replied("Verdict: Fixed"))
+    s = snap([PR, BUG], history=[program_label(EL, 0)], comments=[en, hu, plain])
+    assert logic.fix_rounds(logic.prompts_of(s, heads(), CFG, None), None) == 2
+
+
+def test_a_review_prompt_with_the_fix_sentence_is_still_a_review_prompt() -> None:
+    comment_ = fix_review("a", 6, replied("Verdict: Fixed"))
+    assert prompts.prompt_kind(comment_.body, heads()) == "review"
+    s = snap([PR, BUG], history=[program_label(EL, 0)], comments=[comment_])
+    assert [p.kind for p in logic.prompts_of(s, heads(), CFG, None)] == ["review"]
+
+
+def test_decision_log_fields_do_not_carry_the_fix_text() -> None:
+    d = decide(with_description(in_review("Verdict: Fixed"), NO_PROOF))
+    fields = logic.decision_log_fields(d)
+    assert fields["prompt_fix"] is True and "Proof" not in str(fields)

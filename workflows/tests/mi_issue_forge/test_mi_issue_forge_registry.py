@@ -144,6 +144,8 @@ def test_config_is_read_at_call_time(monkeypatch) -> None:
     assert cfg.enabled is True and cfg.max_running == 7
     assert config_from_module(vars(entry)).max_running == 7  # the handler passes globals()
     assert cfg.data_dir == PACKAGE_DIR / "data"
+    assert cfg.templates_dir == PACKAGE_DIR.parents[2] / "mi-issue-forge-prompts"  # BER-973
+    assert cfg.max_fix_rounds == 3
     assert cfg.webhook_max_age_seconds == 600.0
     monkeypatch.setattr(entry, "WEBHOOK_MAX_AGE_SECONDS", 90)
     assert config_from_module(entry).webhook_max_age_seconds == 90.0

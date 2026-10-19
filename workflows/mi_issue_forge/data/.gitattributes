@@ -1,2 +1,2 @@
-# Prompt and template bytes are posted to Linear unchanged. No checkout may rewrite line endings.
+# Prompt bytes are posted to Linear unchanged. No checkout may rewrite line endings.
 * -text

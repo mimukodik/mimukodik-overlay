@@ -137,7 +137,7 @@ LIST_IN_PROGRESS = (
 )
 ISSUE_CORE = (
     "query IssueCore($id:String!){issue(id:$id){id identifier createdAt team{id} state{id type name} "
-    "labels{nodes{id name}} creator{id} botActor{id} delegate{id}}}"
+    "labels{nodes{id name}} creator{id} botActor{id} delegate{id} description}}"
 )
 ISSUE_HISTORY = (
     "query IssueHistory($id:String!,$after:String){issue(id:$id){history(first:50, after:$after)"
@@ -329,6 +329,7 @@ class LinearClient:
             creator_id=(i.get("creator") or {}).get("id"),
             creator_bot_actor_id=(i.get("botActor") or {}).get("id"),
             delegate_id=(i.get("delegate") or {}).get("id"),
+            description=i.get("description") or "",
         )
 
     async def issue_history(self, issue_id: str) -> tuple[list[HistoryEntry], bool]:
