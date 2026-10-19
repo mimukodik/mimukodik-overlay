@@ -35,7 +35,7 @@ from mi_issue_forge.logic import (
     Session,
     TeamInfo,
     parse_time,
-    pick_terminal,
+    program_answer,
 )
 
 MAX_PAGES = 20
@@ -149,9 +149,11 @@ ISSUE_COMMENTS = (
     "{pageInfo{hasNextPage endCursor} nodes{id createdAt parentId body user{id} agentSession{id status}}}}}"
 )
 SESSION_TERMINAL = (
-    "query SessionTerminal($id:String!){agentSession(id:$id){id status activities(last:50)"
-    "{nodes{createdAt content{__typename ... on AgentActivityResponseContent{body} "
-    "... on AgentActivityErrorContent{body} ... on AgentActivityElicitationContent{body}}}}}}"
+    "query SessionTerminal($id:String!,$after:String){agentSession(id:$id){id status "
+    "activities(first:50, after:$after){pageInfo{hasNextPage endCursor} "
+    "nodes{createdAt signal user{id} content{__typename "
+    "... on AgentActivityResponseContent{body} ... on AgentActivityErrorContent{body} "
+    "... on AgentActivityElicitationContent{body} ... on AgentActivityPromptContent{body}}}}}}"
 )
 ISSUE_BY_IDENTIFIER = (
     "query IssueByIdentifier($id:String!){issue(id:$id){id identifier createdAt state{type}}}"
@@ -178,6 +180,7 @@ _TERMINAL_KINDS = {
     "AgentActivityResponseContent": "response",
     "AgentActivityErrorContent": "error",
     "AgentActivityElicitationContent": "elicitation",
+    "AgentActivityPromptContent": "prompt",
 }
 
 
@@ -378,18 +381,43 @@ class LinearClient:
         return comments, truncated
 
     async def session_terminal(self, session_id: str) -> Session:
-        data = await self.gql("SessionTerminal", SESSION_TERMINAL, {"id": session_id})
-        s = data["agentSession"]
-        if s is None:
-            raise LinearError(200, "agent session not found")
+        """The program's answer in a session (see ``program_answer``).
+
+        Every activity is read, page by page, because Pixi's first answer can sit
+        outside the newest ones once humans wrote into the thread.
+        """
         activities = []
-        for node in (s.get("activities") or {}).get("nodes") or []:
-            content = node.get("content") or {}
-            kind = _TERMINAL_KINDS.get(content.get("__typename"))
-            if kind is not None:
-                activities.append((parse_time(node["createdAt"]), kind, content.get("body")))
-        kind, body = pick_terminal(s["status"], activities)
-        return Session(s.get("id") or session_id, s["status"], kind, body)
+        status = None
+        sid = session_id
+        after = None
+        for _ in range(MAX_PAGES):
+            data = await self.gql("SessionTerminal", SESSION_TERMINAL, {"id": session_id, "after": after})
+            s = data["agentSession"]
+            if s is None:
+                raise LinearError(200, "agent session not found")
+            if status is None:
+                status = s["status"]
+                sid = s.get("id") or session_id
+            conn = s.get("activities") or {}
+            for node in conn.get("nodes") or []:
+                content = node.get("content") or {}
+                activities.append(
+                    (
+                        parse_time(node["createdAt"]),
+                        _TERMINAL_KINDS.get(content.get("__typename"), "other"),
+                        content.get("body"),
+                        (node.get("user") or {}).get("id"),
+                        node.get("signal"),
+                    )
+                )
+            page = conn.get("pageInfo") or {}
+            if not page.get("hasNextPage"):
+                break
+            after = page.get("endCursor")
+        else:
+            raise LinearError(200, "agent session has too many activities")
+        status, kind, body = program_answer(status, activities, self.cfg)
+        return Session(sid, status, kind, body)
 
     async def issue_by_identifier(self, identifier: str) -> DupTarget | None:
         try:

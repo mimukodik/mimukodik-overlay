@@ -932,6 +932,120 @@ def test_pick_terminal_prefers_by_status_and_breaks_ties_by_type() -> None:
     assert logic.pick_terminal("complete", [(at(1), "error", "x"), (at(2), "error", "y")]) == ("error", "y")
 
 
+def acts(*items):
+    """(createdAt, kind, body, user_id, signal) from (second, kind, body[, user[, signal]])."""
+    out = []
+    for sec, kind, *rest in items:
+        body, user, signal = (list(rest) + [None, None, None])[:3]
+        out.append((at(sec), kind, body, user, signal))
+    return out
+
+
+@pytest.mark.parametrize("status", ["complete", "error", "awaitingInput"])
+@pytest.mark.parametrize(
+    "terminals",
+    [
+        [(5, "error", "e"), (5, "response", "r"), (1, "elicitation", "q")],
+        [(1, "error", "x"), (2, "error", "y")],
+        [(1, "response", "a"), (2, "response", "b"), (3, "error", "c")],
+        [],
+    ],
+)
+def test_program_answer_without_human_message_equals_pick_terminal(status, terminals) -> None:
+    items = acts(*terminals, (0, "other"), (3, "other"), (4, "prompt", "x", PIXI_ID), (4, "prompt", "y", PROGRAM_ID))
+    plain = [(at(s), k, b) for s, k, b in terminals]
+    assert logic.program_answer(status, items, CFG) == (status, *logic.pick_terminal(status, plain))
+    assert logic.program_answer(status, list(reversed(items)), CFG) == (status, *logic.pick_terminal(status, plain))
+
+
+@pytest.mark.parametrize("signal", ["stop", None])
+def test_program_answer_stop_prompt_keeps_stopped(signal) -> None:
+    items = acts(
+        (1, "other"),
+        (2, "prompt", "stop", OTHER_HUMAN_ID, signal),
+        (3, "error", "Could not stop the run: 400", PIXI_ID),
+        (4, "response", "Stopped on request.", PIXI_ID),
+    )
+    answer = logic.program_answer("complete", items, CFG)
+    assert answer == ("complete", "response", "Stopped on request.")
+    assert logic.session_state(logic.Session("s", *answer)) == "stopped"
+
+
+def test_program_answer_ignores_answer_to_human_message() -> None:
+    items = acts(
+        (1, "other"),
+        (2, "response", "Type: Bug"),
+        (3, "prompt", "why?", OTHER_HUMAN_ID),
+        (4, "other"),
+        (5, "response", "X"),
+    )
+    assert logic.program_answer("complete", items, CFG) == ("complete", "response", "Type: Bug")
+
+
+def test_program_answer_queued_human_prompt() -> None:
+    items = acts(
+        (1, "other"),
+        (2, "prompt", "queued", OTHER_HUMAN_ID),
+        (3, "response", "Type: Bug"),
+        (4, "other"),
+        (5, "response", "X"),
+    )
+    assert logic.program_answer("complete", items, CFG) == ("complete", "response", "Type: Bug")
+    assert logic.program_answer("complete", list(reversed(items)), CFG) == ("complete", "response", "Type: Bug")
+
+
+def test_program_answer_status_comes_from_the_first_answer() -> None:
+    # The human's later run failed; the program's run was fine.
+    items = acts((1, "other"), (2, "response", "A"), (3, "prompt", "hm", OTHER_HUMAN_ID), (4, "other"), (5, "error", "boom"))
+    answer = logic.program_answer("error", items, CFG)
+    assert answer == ("complete", "response", "A")
+    assert logic.session_state(logic.Session("s", *answer)) == "ok"
+    # The program's run hit the run limit; the human's later run succeeded.
+    items = acts(
+        (1, "other"),
+        (2, "error", "execution exceeded its 24 h run limit"),
+        (3, "prompt", "hm", OTHER_HUMAN_ID),
+        (4, "other"),
+        (5, "response", "fine"),
+    )
+    answer = logic.program_answer("complete", items, CFG)
+    assert answer == ("error", "error", "execution exceeded its 24 h run limit")
+    s = logic.Session("s", *answer)
+    assert logic.is_run_limit(s) and logic.session_state(s) == "error"
+
+
+def test_program_answer_elicitation_then_human_answer() -> None:
+    items = acts((1, "other"), (2, "elicitation", "Q?"), (3, "prompt", "A", OTHER_HUMAN_ID), (4, "other"), (5, "response", "ok"))
+    answer = logic.program_answer("complete", items, CFG)
+    assert answer == ("awaitingInput", "elicitation", "Q?")
+    assert logic.session_state(logic.Session("s", *answer)) == "question"
+
+
+def test_program_answer_burst_prefers_response() -> None:
+    items = acts((1, "other"), (2, "prompt", "queued", OTHER_HUMAN_ID), (3, "response", "R"), (4, "error", "E"))
+    assert logic.program_answer("error", items, CFG) == ("complete", "response", "R")
+    items = acts((1, "other"), (2, "prompt", "queued", OTHER_HUMAN_ID), (3, "error", "E"), (4, "elicitation", "Q"))
+    assert logic.program_answer("complete", items, CFG) == ("awaitingInput", "elicitation", "Q")
+
+
+@pytest.mark.parametrize("user", [PROGRAM_ID, PIXI_ID])
+def test_program_answer_program_or_pixi_prompt_is_not_human(user) -> None:
+    items = acts((1, "other"), (2, "response", "A"), (3, "prompt", "p", user), (4, "other"), (5, "response", "B"))
+    assert logic.program_answer("complete", items, CFG) == ("complete", "response", "B")
+    items = acts((1, "other"), (2, "prompt", "p", None), (3, "response", "A"), (4, "other"), (5, "response", "B"))
+    assert logic.program_answer("complete", items, CFG) == ("complete", "response", "A")  # no user: human
+
+
+def test_program_answer_unfinished_or_no_terminal() -> None:
+    items = acts((1, "other"), (2, "response", "A"), (3, "prompt", "hm", OTHER_HUMAN_ID), (4, "other"))
+    for status in ("active", "pending", "stale", "stopping"):
+        answer = logic.program_answer(status, items, CFG)
+        assert answer[0] == status
+        assert logic.session_state(logic.Session("s", *answer)) == "unfinished"
+    no_terminal = acts((1, "other"), (2, "prompt", "hm", OTHER_HUMAN_ID), (3, "other"))
+    assert logic.program_answer("complete", no_terminal, CFG) == ("complete", None, None)
+
+
 def test_running_count_counts_each_issue_once() -> None:
     running_label = snap([EL], comments=[elab("p1", 1, session("active"))])
     unlabelled_unfinished = snap([], comments=[elab("p2", 1, session("pending"))], identifier="BER-2")
