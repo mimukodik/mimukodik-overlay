@@ -23,7 +23,7 @@ Elaborate this issue: rewrite its description so the work can be implemented fro
    - it changes visible behavior or has a business consequence, and there are two or more reasonable options;
    - it touches security, personal data, authentication or payments, or changes production data irreversibly;
    - it needs access you don't have.
-   Under Assumptions, give your decision and why. Under Open questions, give the options and your recommendation. Plan for your decision or your recommendation.
+   Under Assumptions, give your decision and why. Under Open questions, give the options and your recommendation. Base the description on your decision or your recommendation.
 
 6. Save. Re-read the issue first. If the pixi-elaborating label is no longer on it, the pixi-skip label is, or the issue is no longer in Triage, someone else has taken it over: save nothing, and reply "Needs human: Taken over while I worked; nothing saved." Otherwise:
    - Description complete: save the new description, then link the related issues. If Linear refuses a link (for example, the other issue is archived), leave that link out; it stays in the Related issues list of the description. That alone is not a failed save.

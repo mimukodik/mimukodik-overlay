@@ -23,7 +23,7 @@ Dolgozd ki ezt az issue-t: írd át a leírását úgy, hogy pusztán ebből meg
    - látható viselkedést változtat vagy üzleti következménye van, és legalább két észszerű megoldás közül lehet választani;
    - biztonságot, személyes adatot, hitelesítést vagy fizetést érint, vagy visszafordíthatatlanul módosít éles adatot;
    - olyan hozzáférést igényel, amellyel nem rendelkezel.
-   A Feltételezéseknél add meg a döntésedet és az okát, a Nyitott kérdéseknél a lehetőségeket és a javaslatodat. A tervet a döntésedre vagy a javaslatodra építsd.
+   A Feltételezéseknél add meg a döntésedet és az okát, a Nyitott kérdéseknél a lehetőségeket és a javaslatodat. A leírást a döntésedre vagy a javaslatodra építsd.
 
 6. Ments. Előbb olvasd el újra az issue-t. Ha már nincs rajta a pixi-elaborating címke, rajta van a pixi-skip, vagy már nincs Triage-ben, valaki más átvette: ne ments semmit, és ezt válaszold: „Needs human: Menet közben átvették; semmit nem mentettem.” Különben:
    - Kész a leírás: mentsd az új leírást, utána kösd össze a kapcsolódó issue-kat ezzel. Ha a Linear elutasít egy kapcsolatot (például mert a másik issue archivált), hagyd ki; a leírás Kapcsolódó issue-k listájában benne marad. Ez magában nem sikertelen mentés.
