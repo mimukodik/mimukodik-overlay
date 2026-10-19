@@ -66,6 +66,7 @@ FORMER_KEY_OWNER_ID = "c04af407-c5ca-4338-9606-db67fbf0f1dc"  # the old personal
 PIXI_ID = "f6b9b9e6-3c59-4f37-9874-f1605c06e58d"
 OTHER_HUMAN_ID = "11111111-2222-4333-8444-555555555555"
 BER_TEAM_ID = "c1e2ba2b-2dee-41a8-9229-b9f9680006a6"
+MIM_TEAM_ID = "f2db7508-fd8d-47b6-8440-b225d5e3acfc"
 TEAM_BUG_LABEL_ID = "99999999-0000-4000-8000-000000000001"  # the team's own Bug label (synthetic)
 TEAM_FEATURE_LABEL_ID = "99999999-0000-4000-8000-000000000002"  # the team's own Feature label (synthetic)
 TEAM_IMPROVEMENT_LABEL_ID = "99999999-0000-4000-8000-000000000003"  # the team's Improvement label
@@ -95,7 +96,12 @@ def make_cfg(**overrides: Any) -> Config:
     cfg = config_from_module(entry.__dict__)
     # The shipped probe settings (allowlist, DRY_RUN) are off here, so a test keeps its meaning
     # unless it sets one.
-    defaults = {"enabled": True, "only_issue_ids": None, "dry_run": False, "templates_dir": TEMPLATES_FIXTURE}
+    defaults = {
+        "teams": ("BER",),
+        "team_ids": {"BER": BER_TEAM_ID},
+        "enabled": True, "only_issue_ids": None, "dry_run": False,
+        "templates_dir": TEMPLATES_FIXTURE,
+    }
     return dataclasses.replace(cfg, **{**defaults, **overrides})
 
 
@@ -174,6 +180,14 @@ STATES = load_fixture("baseline_team.json")["data"]["team"]["states"]["nodes"]
 STATE_ID_BY_TYPE = {s["type"]: s["id"] for s in reversed(STATES)}
 STATE_TYPE_BY_ID = {s["id"]: s["type"] for s in STATES}
 TEAM = TeamInfo(BER_TEAM_ID, "BER", STATE_ID_BY_TYPE["triage"], STATE_ID_BY_TYPE["duplicate"])
+# The second team (a test asks for it with ``Store(team_keys=("BER", "MIM"))``): its own state ids,
+# one per BER state (synthetic), so a mix-up of the two teams' states shows.
+MIM_STATE_ID_BY_TYPE = {t: f"f2db7508-0000-4000-8000-{n:012d}" for n, t in enumerate(STATE_ID_BY_TYPE, 1)}
+STATE_TYPE_BY_ID |= {i: t for t, i in MIM_STATE_ID_BY_TYPE.items()}
+MIM_TEAM = TeamInfo(MIM_TEAM_ID, "MIM", MIM_STATE_ID_BY_TYPE["triage"], MIM_STATE_ID_BY_TYPE["duplicate"])
+TEAMS_BY_KEY = {"BER": TEAM, "MIM": MIM_TEAM}
+STATE_ID_BY_TEAM = {BER_TEAM_ID: STATE_ID_BY_TYPE, MIM_TEAM_ID: MIM_STATE_ID_BY_TYPE}
+TEAM_ID_BY_KEY = {"BER": BER_TEAM_ID, "MIM": MIM_TEAM_ID}
 
 
 # --- model builders (for the pure logic tests) -------------------------------------------
@@ -316,8 +330,9 @@ DEFAULT_SESSION = object()
 
 
 class Store:
-    def __init__(self, coalesce: bool = False) -> None:
+    def __init__(self, coalesce: bool = False, team_keys: tuple[str, ...] = ("BER",)) -> None:
         self.coalesce = coalesce
+        self.team_keys = team_keys  # the teams Linear knows; install() configures the workflow with them
         self.relation_sets_state = True
         self.credential_present = True
         self.comment_author: str | None = PROGRAM_ID  # who a new comment is attributed to
@@ -327,6 +342,7 @@ class Store:
         self.issues: dict[str, IssueRec] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.reads: list[str] = []
+        self.read_args: list[tuple[str, dict[str, Any]]] = []
         self.hooks: dict[str, Callable[["Store", dict[str, Any]], None]] = {}
         self._clock = 0
         self._counter = 0
@@ -352,13 +368,15 @@ class Store:
         age_seconds: int = 3600,
         creator: str | None = OTHER_HUMAN_ID,
         delegate: str | None = None,
+        team: str = "BER",
     ) -> IssueRec:
+        team_id = TEAM_ID_BY_KEY[team]
         rec = IssueRec(
             id=f"issue-{identifier}",
             identifier=identifier,
-            team_id=BER_TEAM_ID,
+            team_id=team_id,
             created_at=at(-age_seconds),
-            state_id=STATE_ID_BY_TYPE[state],
+            state_id=STATE_ID_BY_TEAM[team_id][state],
             state_type=state,
             label_ids=set(labels_),
             creator_id=creator,
@@ -455,7 +473,7 @@ class Store:
         from_state = issue.state_type
         if to_state is not None:
             issue.state_type = to_state
-            issue.state_id = STATE_ID_BY_TYPE[to_state]
+            issue.state_id = STATE_ID_BY_TEAM[issue.team_id][to_state]
         self._record(issue, actor, before, frozenset(issue.label_ids), from_state, to_state, bot)
 
     def pixi_change(self, issue: IssueRec, actor: str = PIXI_ID, **kwargs: Any) -> None:
@@ -482,6 +500,7 @@ class FakeLinear:
 
     def _read(self, op: str, **args: Any) -> None:
         self.store.reads.append(op)
+        self.store.read_args.append((op, args))
         self.store._hook(op, args)
 
     def _issue(self, issue_id: str) -> IssueRec:
@@ -490,7 +509,7 @@ class FakeLinear:
     # reads
     async def teams(self, keys: list[str]) -> list[TeamInfo]:
         self._read("Teams")
-        return [TEAM] if "BER" in keys else []
+        return [TEAMS_BY_KEY[k] for k in keys if k in self.store.team_keys]
 
     async def viewer_id(self) -> str:
         self._read("Viewer")
@@ -501,13 +520,13 @@ class FakeLinear:
         return [i for i in LABEL_INFOS if i.name in names]
 
     async def list_new(self, team_id: str) -> list[IssueRef]:
-        self._read("ListNew")
+        self._read("ListNew", team_id=team_id)
         rows = [i for i in self.store.issues.values() if i.team_id == team_id and i.state_type == "triage"]
         rows.sort(key=lambda i: i.created_at)
         return [IssueRef(i.id, i.identifier, i.created_at, frozenset(i.label_ids)) for i in rows]
 
     async def list_in_progress(self, team_id: str, flow_ids: list[str]) -> list[IssueRef]:
-        self._read("ListInProgress")
+        self._read("ListInProgress", team_id=team_id)
         rows = [
             i
             for i in self.store.issues.values()
@@ -608,7 +627,7 @@ class FakeLinear:
         self._write("CreateRelation", id=issue_id, related=related_issue_id)
         issue.duplicate_of.append(related_issue_id)
         if self.store.relation_sets_state:
-            self._move(issue, STATE_ID_BY_TYPE["duplicate"])
+            self._move(issue, STATE_ID_BY_TEAM[issue.team_id]["duplicate"])
 
     async def create_comment(self, issue_id: str, body: str, prompt: bool = False) -> CreatedComment:
         op = "CreatePromptComment" if prompt else "CreateComment"
@@ -684,7 +703,10 @@ def install(
     clients = make_clients(store, porta)
     monkeypatch.setattr(entry, "ENABLED", True)
     monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", None)  # the shipped probe allowlist; a test sets its own
-    monkeypatch.setattr(entry, "DRY_RUN", False)  # the shipped probe DRY_RUN; a test sets its own
+    monkeypatch.setattr(entry, "DRY_RUN", False)  # the shipped launch DRY_RUN; a test sets its own
+    # The workflow is configured with the teams the store knows (BER only unless a test asks for more).
+    monkeypatch.setattr(entry, "TEAMS", list(store.team_keys))
+    monkeypatch.setattr(entry, "TEAM_IDS", {k: entry.TEAM_IDS[k] for k in store.team_keys})
     for name, value in overrides.items():
         monkeypatch.setattr(entry, name, value)
     monkeypatch.setattr(config_module, "TEMPLATES_DIR", TEMPLATES_FIXTURE)  # the real path is the sandbox's

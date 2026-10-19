@@ -523,7 +523,10 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         only_issues=None if cfg.only_issue_ids is None else len(cfg.only_issue_ids),
     )
 
+    # Two passes: MAX_RUNNING is global across TEAMS, so every team's running issues are counted
+    # before any new issue starts, and the new ones start oldest first across the teams.
     running = 0
+    new: list[IssueRef] = []
     for key in cfg.teams:
         team = teams.get(key)
         if team is None:
@@ -536,7 +539,8 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         # Probe allowlist: both lists the round acts on are cut before any snapshot, decision,
         # chaining or MAX_RUNNING / MAX_COMMENTS accounting, so other issues cost nothing.
         in_progress = _allowed(cfg, await app.list_in_progress(team.id, sorted(labels.flow)))
-        new = [r for r in _allowed(cfg, await app.list_new(team.id)) if not (r.label_ids & labels.flow)]
+        team_new = _allowed(cfg, await app.list_new(team.id))
+        new += [r for r in team_new if not (r.label_ids & labels.flow)]
 
         snaps: list[IssueSnapshot] = []
         for ref in in_progress:
@@ -551,23 +555,24 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
             delta = await _guarded(rs, snap.identifier, lambda snap=snap: _handle_in_progress(rs, snap, team))
             running += delta or 0
 
-        for ref in new:
-            if rs.halted:
-                ctx.log("mi_issue_forge_round_halted", errors=len(rs.errors))
-                break
-            if running >= cfg.max_running:
-                break
-            if _monotonic() - started >= cfg.round_budget_seconds:
-                ctx.log("mi_issue_forge_budget_exhausted", seconds=round(_monotonic() - started, 1))
-                break
-            if rs.comments_written >= cfg.max_comments_per_round:
-                ctx.log("mi_issue_forge_comment_budget_exhausted", comments=rs.comments_written)
-                break
-            before = running
-            result = await _guarded(
-                rs, ref.identifier, lambda ref=ref, running=running: _handle_new(rs, ref, running)
-            )
-            running = before if result is None else result
+    new.sort(key=lambda r: (r.created_at or datetime.max.replace(tzinfo=timezone.utc), r.identifier))
+    for ref in new:
+        if rs.halted:
+            ctx.log("mi_issue_forge_round_halted", errors=len(rs.errors))
+            break
+        if running >= cfg.max_running:
+            break
+        if _monotonic() - started >= cfg.round_budget_seconds:
+            ctx.log("mi_issue_forge_budget_exhausted", seconds=round(_monotonic() - started, 1))
+            break
+        if rs.comments_written >= cfg.max_comments_per_round:
+            ctx.log("mi_issue_forge_comment_budget_exhausted", comments=rs.comments_written)
+            break
+        before = running
+        result = await _guarded(
+            rs, ref.identifier, lambda ref=ref, running=running: _handle_new(rs, ref, running)
+        )
+        running = before if result is None else result
 
     return {
         "version": VERSION,

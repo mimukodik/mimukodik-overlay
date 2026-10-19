@@ -381,8 +381,8 @@ base URL.
 
 ### mi_issue_forge
 
-`mi_issue_forge` (stage 1 of the issue forge) takes BER Triage issues from "new"
-to "awaiting approval": it sets the single `pixi-flow` label, posts Pixi's
+`mi_issue_forge` (stage 1 of the issue forge) takes the Triage issues of the `TEAMS` teams (BER and MIM)
+from "new" to "awaiting approval": it sets the single `pixi-flow` label, posts Pixi's
 elaborate and review prompts, and reads Pixi's replies from the Linear agent
 sessions. The state machine is the spec package's `docs/02-allapotgep.md`
 (transitions 1-14 and case 13).
@@ -399,23 +399,24 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   Every webhook run on an allowed issue of a configured team first logs one
   `mi_issue_forge_webhook_event` with the structure of the body (ids, key names,
   raw timestamps; never text values), so the real Linear body shape can be read.
-- It ships **off**: `ENABLED = False` (the handler returns at once; the platform
+- It first shipped **off**: `ENABLED = False` (the handler returns at once; the platform
   has no such switch, and a webhook registers as soon as the file syncs) and
   `SCHEDULE["enabled"] = False`. The values that depend on open decisions are
   module constants marked `# DECISION Qn:` on their line. `DRY_RUN = True` makes
   a round read and decide but write nothing.
 - The prototype probes (2026-10-18 to 19) ran it **on** and writing
   (`DRY_RUN = False`) with a 180 s schedule, limited by `ONLY_ISSUE_IDS` to
-  BER-964 (after a dry-run start on BER-963). After them it is off again, with
-  `DRY_RUN = True` and a 600 s schedule, so the launch starts with a dry run.
-  For the BER-973 live probe (2026-10-19) it is on and writing again, with a
-  180 s schedule and the same BER-964 limit; it is switched off after it.
+  BER-964 (after a dry-run start on BER-963). For the BER-974 launch it is
+  **on** for the BER and MIM teams with a 600 s schedule and `DRY_RUN = False`:
+  it is live and writing from the first round, because the live probes already
+  proved the writing path. Setting `DRY_RUN = True` would make a round log
+  `mi_issue_forge_would_write` instead of writing.
   `DRY_RUN` does not gate the webhook run: a person's takeover can still
   interrupt a running session under a program prompt.
 - `ONLY_ISSUE_IDS` is the probe limit: while it holds Linear issue ids (shipped:
-  the probe test issue only), the schedule round and the webhook run read,
+  `None`, no limit), the schedule round and the webhook run read,
   write, chain and interrupt only those issues, and the round logs
-  `only_issues`. Set it to `None` at launch so every issue of `TEAMS` is handled.
+  `only_issues`. `None` means every issue of `TEAMS` is handled.
 - Prompts are byte copies of the spec package in
   `workflows/mi_issue_forge/data/` (no `.py` file in it). They are read at run
   time, and the round logs a sha256 per file. `data/.gitattributes` keeps them

@@ -20,8 +20,8 @@ from mi_issue_forge.config import config_from_module
 PACKAGE_DIR = Path(__file__).resolve().parents[2] / "mi_issue_forge"
 WORKFLOWS_DIR = PACKAGE_DIR.parent
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
-# The round interval the workflow ships with (180 s only while probing, user 2026-10-19).
-INTERVAL_SECONDS = 180
+# The round interval the workflow ships with (10-minute rounds, BER-974).
+INTERVAL_SECONDS = 600
 
 # --- a Python mirror of the api-rs validation -----------------------------------------------------
 # centaur-workflows/src/lib.rs: normalize_webhook_filter_node (filters) and the webhook, slug and schedule
@@ -91,22 +91,24 @@ def validate_schedule(schedule) -> None:
 
 
 def test_switches_and_names() -> None:
-    # BER-973 live probe (user 2026-10-19): on and writing, test issue only.
+    # BER-974 launch (user 2026-10-19): on, BER and MIM, dry run first.
     assert entry.ENABLED is True
     assert entry.SCHEDULE["enabled"] is True
-    assert entry.TEAMS == ["BER"]
+    assert entry.TEAMS == ["BER", "MIM"]
     assert entry.LANGUAGE == "en"
     assert entry.WORKFLOW_NAME == "mi_issue_forge"
     assert entry.WORKFLOW_PRINCIPAL is True
     assert entry.DRY_RUN is False
     assert entry.SCHEDULE["interval_seconds"] == INTERVAL_SECONDS
     assert entry.TEAM_IDS["BER"] == BER_TEAM_ID
+    assert entry.TEAM_IDS["MIM"] == "f2db7508-fd8d-47b6-8440-b225d5e3acfc"
+    assert set(entry.TEAM_IDS) == set(entry.TEAMS)
     assert callable(entry.handler)
 
 
-def test_probe_allowlist_is_the_test_issue_only() -> None:
-    assert entry.ONLY_ISSUE_IDS == frozenset({"3dd8a7e1-2588-4008-b5d5-647524d40ad1"})  # BER-964
-    assert config_from_module(entry).only_issue_ids == entry.ONLY_ISSUE_IDS
+def test_the_launch_has_no_probe_limit() -> None:
+    assert entry.ONLY_ISSUE_IDS is None
+    assert config_from_module(entry).only_issue_ids is None
 
 
 def test_allowlist_config_keeps_none_and_makes_a_frozenset(monkeypatch) -> None:
@@ -177,7 +179,7 @@ def test_webhooks_pass_the_api_rs_validation() -> None:
     assert webhook["auth"]["signature_header"] == "Linear-Signature"
     assert webhook["trigger_key"] == {"type": "header", "header": "Linear-Delivery"}
     leaves = webhook["filter"]["all"]
-    assert {"source": "body", "key": "data.teamId", "op": "in", "values": [BER_TEAM_ID]} in leaves
+    assert {"source": "body", "key": "data.teamId", "op": "in", "values": list(entry.TEAM_IDS.values())} in leaves
     assert {
         "any": [
             {"source": "body", "key": "updatedFrom.labelIds", "op": "exists"},
