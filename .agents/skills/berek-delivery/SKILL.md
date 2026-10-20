@@ -171,25 +171,47 @@ PR (side by side when the task has several), never a fixed sleep or
 repeated polling:
 
 ```
-timeout 1800 gh pr checks <N> --repo mimukodik/<repo> --watch --fail-fast \
-  --interval 30 >/tmp/ci-<N>.log 2>&1; echo "exit=$?"; tail -n 40 /tmp/ci-<N>.log
+scripts/ci-wait --repo mimukodik/<repo> <N> >/tmp/ci-<N>.log 2>&1; echo "exit=$?"; tail -n 40 /tmp/ci-<N>.log
 ```
 
-30 minutes covers porta's slowest CI run; on macOS `timeout` comes from
-Homebrew coreutils. Wait for the command to exit before ending the turn,
-even when the harness moves it to the background. Exit 0 is green, 124 is
-the timeout, and 1 is a failed check, or CI that has not started yet when
-the log says `no checks reported`: run the watch once more. When CI is green
-on the current head and the internal independent review has passed, run
-`gh pr ready <N> --repo mimukodik/<repo>`, then move the issue to In Review.
-On red, read the failed job's log: its id is the last number in the
-check's URL, and `gh run view --log-failed` refuses while the rest of that
-run is still going, so use
+Use `ci-wait`, not `gh pr checks`, `gh run view` or the GraphQL check
+status: a fine-grained personal access token cannot read checks (GitHub
+offers the Checks permission to GitHub Apps only) and those three answer
+"Resource not accessible by personal access token". `ci-wait` reads the head
+commit's GitHub Actions runs, which need only the token's repository
+permission Actions: Read-only. It polls every 30 s inside the one command,
+keeps the newest run of each workflow, prints one line per workflow (name,
+status, conclusion, run URL), and waits at most 30 minutes (`--timeout
+SECONDS`), which covers porta's slowest CI run. Wait for the command to exit
+before ending the turn, even when the harness moves it to the background.
+Exit codes:
+
+- 0: every workflow completed and passed (`success`, `neutral`, `skipped`).
+- 1: a workflow failed or was cancelled; the failed job ids are printed.
+- 2: wrong arguments.
+- 3: no Actions run for the head after two minutes. CI may not have started:
+  run it once more. If it is still 3, the change triggers no workflow;
+  say so in the report instead of calling it green.
+- 4: GitHub cannot be read; the likely cause is printed, with the HTTP status when GitHub gave one
+  (usually the token lacks Actions: Read-only on this repository).
+- 5: the head changed during the wait (a new push): run it again.
+- 124: the timeout passed with runs still going.
+
+`--workflow NAME` (repeatable) waits for the named workflow only, and ignores
+its runs that were skipped (a gate such as a missing label skips a run that
+deployed nothing): with only skipped runs the exit is 3, meaning no deploy ran.
+
+When CI is green on the current head and the internal independent review has
+passed, run `gh pr ready <N> --repo mimukodik/<repo>`, then move the issue to
+In Review. On red, read the failed job's log with the job id `ci-wait`
+printed:
 `gh api --allow-escape-sequences repos/mimukodik/<repo>/actions/jobs/<job-id>/logs | tail -n 100`.
 Fix it, push and watch again, or report it and keep the draft. End the
 turn with CI still running only when the watch times out, and say in the
 report that the PR stays a draft until someone marks it ready after CI
-passes. If CI cannot be read, report it and leave the PR as a draft.
+passes. If CI cannot be read (exit 4), report it, name the missing
+"Actions: Read-only" permission, and leave the PR as a draft; unread CI is
+not green.
 For work with no PR, move to In Review when the result is posted. Never set
 Done; human acceptance owns it.
 
@@ -197,9 +219,13 @@ A task that needs the deployed app, such as a demo recording, a browser
 check on the preview or screenshots for a recap, deploys the PR's preview
 itself as soon as the PR exists, before the CI watch above, the way the
 repository documents it, and waits with the repository's wait command;
-never wait a fixed time. Report
-the URL the command returns, or its failure line. mi-bolt's commands are
-under "Repository facts" below.
+never wait a fixed time. When the repository has no wait command of its
+own, wait for its preview deploy workflow with
+`scripts/ci-wait --repo mimukodik/<repo> <N> --workflow "<deploy workflow>"`
+before opening the preview URL: a 404 right after the label only means the
+deploy run is still going, not that the preview is broken. Report the URL
+the command returns, or its failure line. mi-bolt's and agent-native's
+commands are under "Repository facts" below.
 
 For a UI change, run `ux-verification` against the running app (the preview,
 or a local server) before `gh pr ready` and before asking a person to test it:
@@ -360,6 +386,17 @@ requester credential routing and its deployed acceptance.
   PR removes it. Nothing expires; eight run at a time, so remove the label
   when one is no longer needed. A recording of what main already does
   needs no PR: the stable demo, `https://bolt.mimukodik.hu`, runs main.
+- agent-native: adding the `plan-preview` label deploys the PR's Plan at
+  `https://plan-pr-<N>.mimukodik.hu` (`AGENTS.md`, "Plan previews";
+  `deploy/preview/README.md`):
+  `gh pr edit <N> -R mimukodik/agent-native --add-label plan-preview`. The
+  repository has no wait command: wait for the deploy workflow with
+  `scripts/ci-wait --repo mimukodik/agent-native <N> --workflow "plan-preview deploy"`
+  (the run is named `plan-preview deploy`, file `plan-preview.yml`; seen on
+  #265), then open the URL. A push redeploys; removing the label or closing
+  the PR deletes the preview. At most `PLAN_PREVIEW_CAP` (default 3) run at
+  once; past that the workflow's PR comment says so, and the run still reads
+  green while the URL stays 404: read that comment when the URL does not open.
 - legroom: the commit-msg hook refuses conventional prefixes (plain
   imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
   fresh worktree needs `mise trust` before any hook runs.
