@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Wait for the GitHub Actions runs of a pull request's head commit, with one bounded watch.
+
+    ci-wait --repo mimukodik/<repo> <PR number> [--timeout SECONDS] [--workflow NAME ...]
+
+A fine-grained personal access token cannot read checks: GitHub offers the Checks
+permission to GitHub Apps only, so `gh pr checks`, `gh run view` and the GraphQL
+`statusCheckRollup` answer "Resource not accessible by personal access token". The
+repository permission "Actions: Read-only" does exist for such a token, and with it the
+Actions REST API works. This command uses only that API, through `gh api`:
+
+    GET /repos/{repo}/pulls/{N}                      the head sha
+    GET /repos/{repo}/actions/runs?head_sha=<sha>    the runs of that commit
+    GET /repos/{repo}/actions/runs/{id}/jobs         the failed jobs of a failed run
+
+It keeps the newest run of each workflow (grouped by workflow id, the way the
+mi-issue-forge merge gate counts them), prints one line per workflow, and polls every
+--interval seconds until every workflow is completed. `success`, `neutral` and `skipped`
+pass; a run that is not completed is waited for; any other conclusion fails. A failure is
+reported as soon as it is seen, without waiting for the other workflows.
+
+--workflow NAME keeps only the runs whose workflow name, run title or file name (with or
+without .yml/.yaml) equals NAME, case-insensitively; repeat it for several. Use it to wait
+for one workflow only, such as a preview deploy.
+
+Exit codes:
+    0    every workflow is completed and passed
+    1    a workflow failed; the failed job ids are printed
+    2    wrong arguments
+    3    no Actions run for the head after the grace period (CI may not have started)
+    4    GitHub cannot be read (403/404/401, or gh is missing); the likely cause is printed
+    5    the pull request head changed during the wait (a new push); run it again
+    124  the timeout passed with runs still going
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+from dataclasses import dataclass
+
+API_VERSION = "2022-11-28"
+PER_PAGE = 100
+RUNS_MAX_PAGES = 10  # 1000 runs: GitHub's own cap for a head_sha search
+JOBS_MAX_PAGES = 5
+TRANSIENT_RETRIES = 5
+PASSING = ("success", "neutral", "skipped")
+DEFAULT_TIMEOUT = 1800
+DEFAULT_INTERVAL = 30
+DEFAULT_GRACE = 120
+
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_NO_RUNS, EXIT_UNREADABLE, EXIT_HEAD_MOVED, EXIT_TIMEOUT = 0, 1, 2, 3, 4, 5, 124
+
+sleep = time.sleep
+now = time.monotonic
+
+
+class GitHubReadError(Exception):
+    """A `gh api` call that did not succeed. `status` is None when gh gave no HTTP status."""
+
+    def __init__(self, what: str, status: int | None, message: str, *, permanent: bool = False) -> None:
+        super().__init__(f"{what}: HTTP {status or '?'}: {message}")
+        self.what = what
+        self.status = status
+        self.message = message
+        self.permanent = permanent
+
+    @property
+    def transient(self) -> bool:
+        """Worth another try: no status, a 5xx, or a rate limit. Never a missing gh."""
+        if self.permanent:
+            return False
+        return self.status is None or self.status >= 500 or "rate limit" in self.message.lower()
+
+
+@dataclass(frozen=True)
+class Run:
+    run_id: int
+    workflow_id: int | None
+    name: str
+    title: str
+    path: str
+    status: str
+    conclusion: str | None
+    run_number: int
+    started_at: str
+    url: str
+
+    @property
+    def passed(self) -> bool:
+        return self.status == "completed" and self.conclusion in PASSING
+
+    @property
+    def failed(self) -> bool:
+        return self.status == "completed" and self.conclusion not in PASSING
+
+    @property
+    def done(self) -> bool:
+        return self.status == "completed"
+
+
+def _str(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def parse_run(item: object, repo: str = "") -> Run:
+    if not isinstance(item, dict):
+        raise GitHubReadError("reading the Actions runs", None, "unexpected workflow run entry")
+    run_id = _int(item.get("id"))
+    workflow_id = item.get("workflow_id")
+    conclusion = item.get("conclusion")
+    return Run(
+        run_id=run_id,
+        workflow_id=workflow_id if isinstance(workflow_id, int) and not isinstance(workflow_id, bool) else None,
+        name=_str(item.get("name")),
+        title=_str(item.get("display_title")),
+        path=_str(item.get("path")),
+        status=_str(item.get("status")),
+        conclusion=conclusion if isinstance(conclusion, str) else None,
+        run_number=_int(item.get("run_number")),
+        started_at=_str(item.get("run_started_at")) or _str(item.get("created_at")),
+        url=_str(item.get("html_url")) or (f"https://github.com/{repo}/actions/runs/{run_id}" if repo else ""),
+    )
+
+
+def workflow_matches(run: Run, wanted: list[str]) -> bool:
+    """True when no filter is given, or NAME equals the workflow name, run title or file name."""
+    if not wanted:
+        return True
+    base = run.path.rsplit("/", 1)[-1]
+    stem = re.sub(r"\.ya?ml$", "", base)
+    names = {n.casefold() for n in (run.name, run.title, base, stem) if n}
+    return any(w.casefold() in names for w in wanted)
+
+
+def newest_per_workflow(runs: list[Run]) -> list[Run]:
+    """The newest run of each workflow, in the order GitHub listed them.
+
+    The key is the workflow id (else its file, else its name); "newest" is the latest start,
+    then run number, then run id. A re-run attempt is already one entry (the latest attempt).
+    A run id seen twice (pages shift while runs arrive) counts once.
+    """
+    seen: set[int] = set()
+    unique: list[Run] = []
+    for run in runs:
+        if run.run_id > 0 and run.run_id in seen:
+            continue
+        seen.add(run.run_id)
+        unique.append(run)
+
+    def key(run: Run) -> tuple[str, object]:
+        if run.workflow_id is not None:
+            return ("id", run.workflow_id)
+        return ("path", run.path) if run.path else ("name", run.name)
+
+    def rank(run: Run) -> tuple[str, int, int]:
+        return (run.started_at, run.run_number, run.run_id)
+
+    best: dict[tuple[str, object], Run] = {}
+    for run in unique:
+        current = best.get(key(run))
+        if current is None or rank(run) > rank(current):
+            best[key(run)] = run
+    return [run for run in unique if best[key(run)] is run]
+
+
+def gh_api(path: str, what: str) -> object:
+    """GET one API path through gh and return the parsed JSON. Never prints the token."""
+    cmd = ["gh", "api", "-H", f"X-GitHub-Api-Version: {API_VERSION}", path]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        raise GitHubReadError(what, None, "the gh command is not installed", permanent=True) from None
+    if proc.returncode == 0:
+        try:
+            return json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            raise GitHubReadError(what, None, "GitHub answered with something that is not JSON") from None
+    match = re.search(r"\(HTTP (\d{3})\)", proc.stderr) or re.search(r"HTTP/\S+ (\d{3})", proc.stderr)
+    status = int(match.group(1)) if match else None
+    message = ""
+    try:
+        body = json.loads(proc.stdout)
+        message = _str(body.get("message")) if isinstance(body, dict) else ""
+    except json.JSONDecodeError:
+        pass
+    if not message:
+        message = proc.stderr.strip().splitlines()[0][:200] if proc.stderr.strip() else "no message"
+    raise GitHubReadError(what, status, message[:200])
+
+
+def fetch_head(repo: str, number: int) -> tuple[str, str]:
+    body = gh_api(f"repos/{repo}/pulls/{number}", "reading the pull request")
+    head = body.get("head") if isinstance(body, dict) else None
+    sha = head.get("sha") if isinstance(head, dict) else None
+    if not isinstance(sha, str) or not sha:
+        raise GitHubReadError("reading the pull request", None, "the answer has no head sha")
+    return sha, _str(body.get("state"))
+
+
+def fetch_runs(repo: str, sha: str) -> list[Run]:
+    runs: list[Run] = []
+    for page in range(1, RUNS_MAX_PAGES + 1):
+        body = gh_api(f"repos/{repo}/actions/runs?head_sha={sha}&per_page={PER_PAGE}&page={page}", "reading the Actions runs")
+        items = body.get("workflow_runs") if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            raise GitHubReadError("reading the Actions runs", None, "the answer has no workflow_runs list")
+        runs.extend(parse_run(item, repo) for item in items)
+        if len(items) < PER_PAGE:
+            break
+    return runs
+
+
+def fetch_failed_jobs(repo: str, run: Run) -> list[tuple[int, str, str]]:
+    """(job id, name, conclusion) of the completed jobs of a run that did not pass."""
+    failed: list[tuple[int, str, str]] = []
+    for page in range(1, JOBS_MAX_PAGES + 1):
+        body = gh_api(
+            f"repos/{repo}/actions/runs/{run.run_id}/jobs?filter=latest&per_page={PER_PAGE}&page={page}", "reading the jobs of a run"
+        )
+        items = body.get("jobs") if isinstance(body, dict) else None
+        if not isinstance(items, list):
+            break
+        for job in items:
+            if isinstance(job, dict) and job.get("status") == "completed" and job.get("conclusion") not in PASSING:
+                failed.append((_int(job.get("id")), _str(job.get("name")), _str(job.get("conclusion"))))
+        if len(items) < PER_PAGE:
+            break
+    # a job that really failed first; cancelled and timed-out jobs are often collateral
+    failed.sort(key=lambda job: job[2] != "failure")
+    return failed
+
+
+def line(run: Run) -> str:
+    return f"{run.name or run.title or run.path} | {run.status} | {run.conclusion or '-'} | {run.url}"
+
+
+def unreadable(err: GitHubReadError, repo: str) -> int:
+    reading_pr = "pull request" in err.what
+    print(f"ci-wait: cannot read GitHub: {err.what}: HTTP {err.status or '?'}: {err.message}", file=sys.stderr)
+    if err.status in (401,):
+        cause = "the token is invalid or expired (HTTP 401): check the credential gh uses"
+    elif err.status == 403 and reading_pr:
+        cause = "the token lacks Pull requests: Read-only on this repository"
+    elif err.status == 403:
+        cause = (
+            "the token lacks Actions: Read-only on this repository. A fine-grained personal access token cannot read "
+            "checks at all, so CI is read from Actions runs, which need that permission"
+        )
+    elif err.status == 404 and reading_pr:
+        cause = f"there is no such pull request in {repo}, or the token cannot see that repository"
+    elif err.status == 404:
+        cause = (
+            f"the token cannot see {repo} Actions: it lacks Actions: Read-only on this repository, or the "
+            "repository name is wrong (GitHub answers 404 for what a token may not read)"
+        )
+    else:
+        cause = "GitHub did not answer cleanly more than a few times in a row; try again, or check the network and gh"
+    print(f"ci-wait: likely cause: {cause}", file=sys.stderr)
+    print("ci-wait: report it, and leave the PR as a draft; CI is unread, not green", file=sys.stderr)
+    return EXIT_UNREADABLE
+
+
+def report_failure(repo: str, runs: list[Run]) -> int:
+    failed = [run for run in runs if run.failed]
+    names = ", ".join(run.name or run.path for run in failed)
+    print(f"ci-wait: RED: {names}")
+    for run in failed:
+        print(f"  {run.name or run.path}: {run.conclusion}: {run.url}")
+        try:
+            jobs = fetch_failed_jobs(repo, run)
+        except GitHubReadError as err:
+            print(f"    (could not list its jobs: HTTP {err.status or '?'}: {err.message})")
+            continue
+        for job_id, job_name, conclusion in jobs:
+            print(f"    failed job {job_id} {job_name!r} ({conclusion})")
+        if not jobs:
+            print("    no failed job listed; open the run URL")
+    pending = [run for run in runs if not run.done]
+    if pending:
+        print(f"ci-wait: still running when this was seen: {', '.join(run.name or run.path for run in pending)}")
+    print(f"ci-wait: read a log with: gh api --allow-escape-sequences repos/{repo}/actions/jobs/<job-id>/logs | tail -n 100")
+    return EXIT_FAILED
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="ci-wait", description=__doc__.split("\n")[0])
+    parser.add_argument("--repo", required=True, help="owner/name, e.g. mimukodik/agent-native")
+    parser.add_argument("number", type=int, help="pull request number")
+    parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help=f"seconds to wait in all; default {DEFAULT_TIMEOUT}")
+    parser.add_argument(
+        "--workflow", action="append", default=[], metavar="NAME", help="wait for this workflow only (name, run title or file name); repeatable"
+    )
+    parser.add_argument("--interval", type=int, default=DEFAULT_INTERVAL, help=f"seconds between polls; default {DEFAULT_INTERVAL}")
+    parser.add_argument(
+        "--grace", type=int, default=DEFAULT_GRACE, help=f"seconds to wait for a first run to appear; default {DEFAULT_GRACE}"
+    )
+    args = parser.parse_args(argv)
+    if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", args.repo):
+        parser.error("--repo must be owner/name")
+    if args.number < 1 or args.timeout < 1 or args.interval < 1 or args.grace < 0:
+        parser.error("number, --timeout and --interval must be positive")
+    return args
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    repo, number = args.repo, args.number
+    start = now()
+    deadline = start + args.timeout
+    grace_end = start + min(args.grace, args.timeout)
+    head_sha: str | None = None
+    last_signature = None
+    transient_failures = 0
+    while True:
+        try:
+            sha, _state = fetch_head(repo, number)
+            if head_sha is None:
+                head_sha = sha
+                print(f"ci-wait: {repo}#{number} head {sha[:12]}; reading Actions runs every {args.interval}s, up to {args.timeout}s")
+            elif sha != head_sha:
+                print(f"ci-wait: the head of {repo}#{number} changed from {head_sha[:12]} to {sha[:12]} (a new push); run ci-wait again")
+                return EXIT_HEAD_MOVED
+            all_runs = fetch_runs(repo, head_sha)
+            transient_failures = 0
+        except GitHubReadError as err:
+            if err.transient and transient_failures < TRANSIENT_RETRIES and now() < deadline:
+                transient_failures += 1
+                sleep(min(args.interval, max(0.0, deadline - now())))
+                continue
+            return unreadable(err, repo)
+
+        runs = newest_per_workflow([run for run in all_runs if workflow_matches(run, args.workflow)])
+        elapsed = int(now() - start)
+        if not runs:
+            if now() >= grace_end:
+                what = f" of workflow {', '.join(repr(w) for w in args.workflow)}" if args.workflow else ""
+                print(f"ci-wait: no GitHub Actions run{what} for head {head_sha[:12]} after {elapsed}s")
+                if args.workflow and all_runs:
+                    seen = sorted({run.name or run.path for run in all_runs})
+                    print(f"ci-wait: workflows seen on this head: {', '.join(seen)}")
+                print(
+                    "ci-wait: the CI may not have started yet (run ci-wait once more), or this change triggers no workflow "
+                    "(label-gated, path-filtered): say so in the report instead of calling it green"
+                )
+                return EXIT_NO_RUNS
+        else:
+            if any(run.failed for run in runs):
+                for run in runs:
+                    print(line(run))
+                return report_failure(repo, runs)
+            if all(run.passed for run in runs):
+                for run in runs:
+                    print(line(run))
+                print(f"ci-wait: GREEN: {len(runs)} workflow(s) on {head_sha[:12]}, all success, neutral or skipped")
+                return EXIT_OK
+            signature = tuple((run.run_id, run.status, run.conclusion) for run in runs)
+            if signature != last_signature:
+                last_signature = signature
+                waiting = ", ".join(f"{run.name or run.path} ({run.status})" for run in runs if not run.done)
+                print(f"ci-wait: [{elapsed}s] {sum(run.done for run in runs)}/{len(runs)} completed; waiting for {waiting}", flush=True)
+        remaining = deadline - now()
+        if remaining <= 0:
+            for run in runs:
+                print(line(run))
+            names = ", ".join(run.name or run.path for run in runs if not run.done) or "none"
+            print(f"ci-wait: TIMEOUT after {args.timeout}s; still going: {names}. The PR stays a draft until CI passes.")
+            return EXIT_TIMEOUT
+        sleep(min(args.interval, remaining))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
