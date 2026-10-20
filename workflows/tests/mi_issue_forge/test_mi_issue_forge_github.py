@@ -192,7 +192,7 @@ def test_files_stop_at_the_page_cap() -> None:
     assert len(files) == 100 * gh.FILES_MAX_PAGES and len(transport.requests) == gh.FILES_MAX_PAGES
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_workflow_runs_paginate_by_total_count() -> None:
     # real: the 6 runs of agent-native#264 come in one page of per_page=100
     store = GhStore.real()
@@ -214,7 +214,7 @@ def test_workflow_runs_paginate_by_total_count() -> None:
     assert len(runs) == 9 and [r["url"][-6:] for r in transport.requests] == ["page=1", "page=2"]
 
 
-@pytest.mark.rule("MF-6", "D-11")
+@pytest.mark.rule("MF-6", "D-25", "D-11")
 def test_workflow_runs_stop_on_an_empty_page_and_zero_runs_is_empty() -> None:
     client, wire, store = real_client()
     sha = store.prs[("berek", 235)]["head"]["sha"]
@@ -225,7 +225,7 @@ def test_workflow_runs_stop_on_an_empty_page_and_zero_runs_is_empty() -> None:
     assert [(r.name, r.status, r.conclusion) for r in runs] == [("a", "queued", None)]
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_workflow_runs_beyond_the_cap_are_an_error_not_a_partial_list() -> None:
     transport = FakeTransport()
     page = {"total_count": 10_000, "workflow_runs": [{"name": "x", "status": "completed", "conclusion": "success"}]}
@@ -234,7 +234,7 @@ def test_workflow_runs_beyond_the_cap_are_an_error_not_a_partial_list() -> None:
         call(GitHubClient(transport, CFG).workflow_runs("berek", "a" * 40))
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_parse_workflow_run_reads_the_fields_the_gate_needs() -> None:
     ci = next(r for r in derive("s2_gh_runs_porta206.json")["workflow_runs"] if r["name"] == "CI")
     run = gh.parse_workflow_run(ci)
@@ -255,7 +255,7 @@ def test_workflow_runs_rejects_a_bad_sha() -> None:
     assert transport.requests == []
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_every_captured_check_run_comes_from_github_actions() -> None:
     # the evidence for reading workflow runs instead of check runs (a fine-grained token cannot read check runs)
     paths = sorted(FIXTURES.glob("s2_gh_checks_*.json"))
@@ -401,7 +401,7 @@ def test_a_repository_name_cannot_change_the_path() -> None:
 # --- the wire ----------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_status_endpoint_never_called() -> None:
     store = GhStore.real()
     client, wire, _ = real_client(store)

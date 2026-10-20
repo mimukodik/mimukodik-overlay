@@ -613,7 +613,7 @@ def test_e07_idempotent_when_the_pull_request_is_already_merged_by_the_token(mon
     assert not any(s.startswith("exec:merge") for s in ctx.steps)
 
 
-@pytest.mark.rule("E7_E8_WAIT")
+@pytest.mark.rule("E7_E8_WAIT", "D-25")
 def test_wait_keeps_the_slot_and_writes_nothing(monkeypatch) -> None:
     store = Store()
     issue, review = approved_issue(store)
@@ -628,7 +628,7 @@ def test_wait_keeps_the_slot_and_writes_nothing(monkeypatch) -> None:
     assert result["execute"]["running"] == 1 and IMPL not in waiting.label_ids
 
 
-@pytest.mark.rule("E7_E8_WAIT", "E8")
+@pytest.mark.rule("E7_E8_WAIT", "E8", "D-25")
 def test_wait_then_fails_after_60_minutes(monkeypatch) -> None:
     store = Store()
     issue, review = approved_issue(store)
@@ -1161,7 +1161,7 @@ def stage1_world(store, with_todo: bool):
 
 @pytest.mark.rule("D-8")
 def test_execute_disabled_makes_no_extra_call(monkeypatch) -> None:
-    assert entry.EXECUTE_ENABLED is False  # the shipped switch
+    assert config_from_module(entry).execute_enabled is False  # the switch is pinned off by conftest.py
     baseline = Store()
     stage1_world(baseline, with_todo=False)
     install(monkeypatch, baseline)
@@ -1710,7 +1710,7 @@ def _runs_flaky(monkeypatch, store, error):
     return github
 
 
-@pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNAVAILABLE")
+@pytest.mark.rule("E25", "D-10", "D-25", "E25_GITHUB_UNAVAILABLE")
 @pytest.mark.parametrize("error", [
     GitHubError(403, "Resource not accessible by personal access token"),  # no Actions: Read on the token
     GitHubNotFound("Not Found"),  # 404 is in RETRYABLE_CLIENT_ERRORS: a fine-grained token answers it for a hidden repository

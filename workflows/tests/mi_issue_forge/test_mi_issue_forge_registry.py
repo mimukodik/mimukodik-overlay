@@ -210,9 +210,10 @@ EXEC_CONSTANTS = {
 }
 
 
+@pytest.mark.shipped_switches
 @pytest.mark.rule("D-4", "D-3", "D-8")
 def test_exec_constants_and_decision_comments() -> None:
-    """Stage 2 ships off (BER-980): every constant has its value and a DECISION comment."""
+    """Stage 2 ships on for the four trial issues (BER-980, D-24): every constant has its value and a DECISION comment."""
     lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
     for name, value in EXEC_CONSTANTS.items():
         assert getattr(entry, name) == value, name
@@ -472,12 +473,14 @@ def test_fixtures_readme_lists_every_fixture() -> None:
         assert path.name in readme, path.name
 
 
+@pytest.mark.shipped_switches
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_default_config_matches_the_module() -> None:
-    cfg = make_cfg()
-    assert cfg.teams == ("BER",) and cfg.language == "en" and cfg.max_running == 2
-    # stage 2 (BER-980): every new field reads its module constant, and everything is off
-    assert cfg.execute_enabled is False and cfg.execute_only_issue_ids is None
+    cfg = config_from_module(entry)
+    assert cfg.language == "en" and cfg.max_running == 2 and make_cfg().teams == ("BER",)
+    # stage 2 (BER-980): every new field reads its module constant; the shipped switch is on for the four trial
+    # issues (D-24), the program still does not merge
+    assert cfg.execute_enabled is True and cfg.execute_only_issue_ids == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"]
     assert cfg.auto_merge is False and cfg.auto_merge_shadow is True
     assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (2, 3, 2)
     assert (cfg.auto_merge_max_lines, cfg.auto_merge_max_files, cfg.merge_method) == (400, 20, "merge")
@@ -523,15 +526,17 @@ def _source(name: str) -> str:
     return (PACKAGE_DIR / name).read_text(encoding="utf-8")
 
 
+@pytest.mark.shipped_switches
 @pytest.mark.rule("D-4", "D-3", "D-8")
 def test_the_shipped_stage_2_constants_are_in_the_source() -> None:
     source = _source("workflow.py")
     for line in (
-        "EXECUTE_ENABLED = False", "AUTO_MERGE = False", "AUTO_MERGE_SHADOW = True", "EXECUTION_CONCURRENCY = 2",
+        "EXECUTE_ENABLED = True", "AUTO_MERGE = False", "AUTO_MERGE_SHADOW = True", "EXECUTION_CONCURRENCY = 2",
         "MAX_ROUNDS = 3", "EXTRA_ROUNDS = 2", "GITHUB_TRANSIENT_MAX_ROUNDS = 2",
     ):
         assert re.search(rf"^{re.escape(line)}\b", source, re.MULTILINE), line
-    assert entry.EXECUTE_ENABLED is False and entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True
+    assert entry.EXECUTE_ENABLED is True and entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True
+    assert entry.EXECUTE_ONLY_ISSUE_IDS == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"] and len(entry.EXECUTE_ONLY_ISSUE_IDS) == 4
 
 
 @pytest.mark.rule("D-4", "E7")

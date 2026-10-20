@@ -1149,7 +1149,7 @@ def test_the_merge_intent_exists_only_in_real_mode() -> None:
     assert decide(approve_issue(), cfg=with_cfg(auto_merge=True), gh=gh_view(happy_store(), gate=True)).merge is not None
 
 
-@pytest.mark.rule("E7")
+@pytest.mark.rule("E7", "D-25")
 def test_e07_e08_wait_for_a_running_workflow_run_then_fail_after_60_min() -> None:
     store = happy_store()
     store.set_runs("mi-bolt", HEAD, "s2_derived_runs_in_progress.json")

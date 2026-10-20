@@ -88,7 +88,7 @@ def test_all_pass_would_merge() -> None:
     assert result.pending is None and result.would_merge is True and result.failed == ()
 
 
-@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "MF-7", "MF-8", "MF-9")
+@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9")
 def test_the_nine_conditions_in_the_fixed_order() -> None:
     assert CONDITION_NAMES == (
         "auto_merge",
@@ -307,7 +307,7 @@ def test_no_waiting_when_the_head_already_failed_for_good() -> None:
 # --- 6 ci -----------------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("MF-6", "D-11")
+@pytest.mark.rule("MF-6", "D-25", "D-11")
 def test_zero_workflow_runs_berek235() -> None:
     # the real berek#235 had no workflow runs at all. BER-980 V13 (user 2026-10-20): a head commit with no GitHub
     # Actions run passes the ci condition (berek has 5 path-filtered workflows, so most of its pull requests
@@ -328,7 +328,7 @@ def test_zero_workflow_runs_berek235() -> None:
     assert [x.name for x in result.failed] == ["no_rollout"]  # the real body also has a Rollout section: that alone says no
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_overlay92_one_run_passes() -> None:
     pr = parse_pull("mimukodik-overlay", derive("s2_gh_pr_overlay92_merged.json"))
     runs = [parse_workflow_run(c) for c in derive("s2_gh_runs_overlay92.json")["workflow_runs"]]
@@ -337,7 +337,7 @@ def test_overlay92_one_run_passes() -> None:
     assert passed(result, "ci")
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 @pytest.mark.parametrize(
     "runs, reason",
     [
@@ -357,13 +357,13 @@ def test_success_neutral_skipped_pass(runs, reason) -> None:
     assert result.condition("ci").reason == reason
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_neutral_is_a_pass() -> None:
     runs = [parse_workflow_run({"name": "n", "status": "completed", "conclusion": "neutral"})]
     assert passed(evaluate(runs=runs), "ci")
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_failed_run() -> None:
     result = evaluate(runs="s2_derived_runs_failed.json")
     c = result.condition("ci")
@@ -374,13 +374,13 @@ def test_failed_run() -> None:
     assert not passed(evaluate(runs=[parse_workflow_run({"name": "x", "status": "completed"})]), "ci")
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_many_failures_are_cut_in_the_reason() -> None:
     runs = [parse_workflow_run({"id": 100 + i, "name": f"job{i}", "status": "completed", "conclusion": "failure"}) for i in range(8)]
     assert evaluate(runs=runs).condition("ci").reason == "job0: failure, job1: failure, job2: failure, job3: failure, job4: failure (+3 more)"
 
 
-@pytest.mark.rule("MF-6", "E7_E8_WAIT")
+@pytest.mark.rule("MF-6", "D-25", "E7_E8_WAIT")
 def test_in_progress_pending_then_fails() -> None:
     runs = "s2_derived_runs_in_progress.json"
     first = evaluate(runs=runs, waited=0)
@@ -393,13 +393,13 @@ def test_in_progress_pending_then_fails() -> None:
     assert late.condition("ci").reason == "still running after 60 min"  # the docs example: no names after the limit
 
 
-@pytest.mark.rule("MF-6", "E7_E8_WAIT")
+@pytest.mark.rule("MF-6", "D-25", "E7_E8_WAIT")
 def test_a_queued_run_counts_as_running() -> None:
     runs = [parse_workflow_run({"name": "q", "status": "queued"}), parse_workflow_run({"name": "ok", "status": "completed", "conclusion": "success"})]
     assert evaluate(runs=runs).pending == PENDING_CI
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_a_failed_run_does_not_wait_for_the_running_one() -> None:
     runs = [
         parse_workflow_run({"name": "bad", "status": "completed", "conclusion": "failure"}),
@@ -418,7 +418,7 @@ def _run(name, run_id, *, workflow_id=None, path="", started_at="", run_number=0
     )
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_a_newer_failure_is_not_hidden_by_an_older_success_mibolt355() -> None:
     # real mi-bolt#355 (5e74b7f): CI #207 cancelled and Candidate Build #38 failure came after the successes #176/#15
     result = evaluate(runs="s2_gh_runs_mibolt355.json")
@@ -427,7 +427,7 @@ def test_a_newer_failure_is_not_hidden_by_an_older_success_mibolt355() -> None:
     assert result.pending is None and result.would_merge is False
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_an_older_failure_does_not_block_a_newer_success() -> None:
     result = evaluate(runs="s2_derived_runs_newer_success.json")
     assert passed(result, "ci")
@@ -436,7 +436,7 @@ def test_an_older_failure_does_not_block_a_newer_success() -> None:
     )
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_duplicate_runs_of_one_workflow_count_once_mibolt423() -> None:
     result = evaluate(runs="s2_gh_runs_mibolt423.json")
     assert result.condition("ci").reason == (
@@ -446,7 +446,7 @@ def test_duplicate_runs_of_one_workflow_count_once_mibolt423() -> None:
     assert [r.run_id for r in kept] == [38721798403, 38721798409, 38720059263, 38720059243] and older == 5
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_a_rerun_is_one_entry_porta206() -> None:
     # attempt 1 of CI failed; the list shows only the latest attempt, which succeeded
     runs = [parse_workflow_run(r) for r in derive("s2_gh_runs_porta206.json")["workflow_runs"]]
@@ -454,7 +454,7 @@ def test_a_rerun_is_one_entry_porta206() -> None:
     assert passed(evaluate(runs=runs), "ci")
 
 
-@pytest.mark.rule("MF-6", "E7_E8_WAIT")
+@pytest.mark.rule("MF-6", "D-25", "E7_E8_WAIT")
 def test_a_queued_newest_run_waits_after_older_successes() -> None:
     result = evaluate(runs="s2_derived_runs_queued_newest.json")
     assert result.pending == PENDING_CI
@@ -463,7 +463,7 @@ def test_a_queued_newest_run_waits_after_older_successes() -> None:
     )
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_newest_is_by_start_time_then_run_number_then_id() -> None:
     def ids(runs):
         kept, older = mg.newest_per_workflow(runs)
@@ -1016,7 +1016,7 @@ def test_merge_pull_is_a_method_of_the_client_alone() -> None:
     assert defs == [("github.py", "merge_pull")], defs
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_a_run_id_listed_on_two_pages_counts_once() -> None:
     # a run added between two page fetches shifts the pages, so one run can come back twice
     a, b = _run("W", 1, workflow_id=7, started_at="a"), _run("V", 2, workflow_id=8)
