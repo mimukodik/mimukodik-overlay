@@ -2649,9 +2649,9 @@ def stop(s, p, now=NOW, retried=False, cfg=CFG):
 
 @pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNAVAILABLE")
 def test_the_transient_limit_is_two_rounds_of_the_schedule_interval() -> None:
-    # 2 x 180 s = 6 minutes while the trial runs every 3 minutes; 20 minutes at 600 s.
-    assert CFG.github_transient_max_rounds == 2 and CFG.schedule_interval_seconds == 180
-    assert CFG.github_transient_max_rounds * CFG.schedule_interval_seconds == 360
+    cfg = dataclasses.replace(CFG, schedule_interval_seconds=600)  # the shipped interval is the registry test's
+    assert cfg.github_transient_max_rounds == 2 and cfg.schedule_interval_seconds == 600
+    assert cfg.github_transient_max_rounds * cfg.schedule_interval_seconds == 1200  # 20 minutes (6 at 180 s, D-26)
 
 
 @pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNREADABLE")
