@@ -1,0 +1,9 @@
+{
+  "_synthetic": "GitHub's documented 405 shape; replaced by a real answer if probe 11.3 sees one",
+  "status": 405,
+  "body": {
+    "message": "Pull Request is not mergeable",
+    "documentation_url": "https://docs.github.com/rest/pulls/pulls#merge-a-pull-request",
+    "status": "405"
+  }
+}

@@ -28,6 +28,19 @@ and write nothing). Prompts are byte copies of the spec package
 in ``data/`` next to this file and are read at run time. Every file of the
 workflow lives in this folder; the helpers are imported as ``mi_issue_forge.<name>``.
 
+Stage 2 (BER-980, execution) ships in the same file, switched off: ``EXECUTE_ENABLED = False``
+makes the schedule round do no stage-2 read and write nothing, and the webhook keeps its
+stage-1 path. When it is switched on, a second pass in the same round takes the approved Todo
+issues that carry ``pixi-execute`` through implement, review and fix, and ends at a merge-ready
+pull request. ``AUTO_MERGE = False`` keeps the program from merging at all; with
+``AUTO_MERGE_SHADOW = True`` it only comments what it would have done. The stage-2 constants
+sit below, each with its ``# DECISION (BER-980 ...)`` comment.
+
+BER-980 K1 and J5 (user 2026-10-20) touch stage 1 itself, whatever ``EXECUTE_ENABLED`` says: it removes a
+``pixi-awaiting-approval`` and a ``pixi-needs-human`` without ``pixi-execute`` from an issue outside Triage
+(row 14), and its Labels query always asks for the stage-2 label names too (19 names), so that with the
+switch off it takes stage-2 flow labels off Triage issues itself (row 1a).
+
 The module is import-safe: no I/O and no environment reads at import time.
 """
 
@@ -109,6 +122,92 @@ NO_SESSION_ERROR_AFTER_SECONDS = 900
 TEAM_TYPE_LABELS = {"Bug": "Bug", "Feature": "Feature", "Improvement": "Improvement"}
 # Row 2 always creates the duplicate relation, then sets the Duplicate state if Linear did not
 # (probe 12: the relation alone moves the issue; the state alone is rejected).
+
+# Stage 2 (BER-980): execution. Every value below is a decision recorded in the implementation plan;
+# the whole stage ships switched off.
+# DECISION (BER-980): the stage-2 master switch. False = the schedule round makes no stage-2 read
+# or write and the webhook stays on the stage-1 path; the user switches it on after the probes.
+# ROLLBACK (BER-980 J5, user 2026-10-20): switching it off needs no manual step. Stage 1 asks for the
+# stage-2 label names in both positions of the switch (19 names in the one Labels request), and with the
+# switch off it takes the stage-2 pixi-flow labels off a Triage issue itself (row 1a, no comment), so row 1
+# never meets an exclusive label group that holds a label. With the switch on, E18 does that.
+EXECUTE_ENABLED = False
+# DECISION (BER-980): the stage-2 allowlist, separate from ONLY_ISSUE_IDS. None = every issue of
+# TEAMS that carries pixi-execute; a collection of Linear issue ids limits stage 2 to those.
+EXECUTE_ONLY_ISSUE_IDS: frozenset[str] | None = None
+# DECISION (BER-980, D-4): the program does not merge. The package default was True; the user
+# decided on False, so no merge call can happen until a later, separate change flips it.
+AUTO_MERGE = False
+# DECISION (BER-980, D-4): shadow mode. With AUTO_MERGE False, a True here evaluates every merge
+# condition except "AUTO_MERGE is True", waits for CI the same way, and takes E8 with a
+# "would have merged: yes|no" comment and a pixi-would-merge label on "yes". No merge call is reachable.
+AUTO_MERGE_SHADOW = True
+# DECISION (BER-980): at most this many executions run at once, independent of MAX_RUNNING.
+EXECUTION_CONCURRENCY = 2
+# DECISION (BER-980): fix rounds (a fix, then its review) allowed after the first review.
+MAX_ROUNDS = 3
+# DECISION (BER-980): extra rounds after a human send-back, once per issue.
+EXTRA_ROUNDS = 2
+# DECISION (BER-980 V12, user 2026-10-20): a transient GitHub error (network, 5xx, 401, 403, 408, 429) is
+# retried every round; once the step that needs the read has waited this many rounds of
+# SCHEDULE["interval_seconds"] (2 x 600 s = 20 minutes) and one immediate retry fails too, the issue goes to
+# pixi-needs-human with a comment (E25). The program stores nothing: the time comes from the history and
+# the end of the latest stage-2 prompt's session.
+GITHUB_TRANSIENT_MAX_ROUNDS = 2
+# DECISION (BER-980): upper limit for an automatic merge: added plus deleted lines.
+AUTO_MERGE_MAX_LINES = 400
+# DECISION (BER-980): upper limit for an automatic merge: changed files.
+AUTO_MERGE_MAX_FILES = 20
+# DECISION (BER-980, D-3): the GitHub merge_method for every repo (the package default was "squash").
+MERGE_METHOD = "merge"
+# DECISION (BER-980): repo names (without the owner) where there is never an automatic merge.
+# Starts empty; a person fills it in when needed.
+HUMAN_ONLY_REPOS: list[str] = []
+# DECISION (BER-980): a pull request that touches a path matching any of these (general patterns, not
+# tied to a repo) is never merged automatically. Spec 6.7, in the spec's order: CI and deploy,
+# migrations and databases, charts, contracts, Dockerfiles, dependency files, then what changes
+# the program or Pixi itself.
+FORBIDDEN_PATHS = [
+    ".github/**",
+    "**/migrations/**",
+    "**/db/**",
+    "deploy/**",
+    "**/helm/**",
+    "**/chart/**",
+    "**/charts/**",
+    "contracts/**",
+    "**/Dockerfile*",
+    "**/package.json",
+    "**/package-lock.json",
+    "**/pnpm-lock.yaml",
+    "**/yarn.lock",
+    "**/pyproject.toml",
+    "**/uv.lock",
+    "**/requirements*.txt",
+    "**/Cargo.toml",
+    "**/Cargo.lock",
+    "**/go.mod",
+    "**/go.sum",
+    "**/pom.xml",
+    "**/build.gradle*",
+    "workflows/**",
+    ".agents/**",
+    ".claude/**",
+    "services/sandbox/**",
+    "**/AGENTS.md",
+    "**/CLAUDE.md",
+    "**/SKILL.md",
+]
+# DECISION (BER-980): how long a pending merge condition (a check run still running, or mergeable
+# still unknown) is re-read before it counts as failed: 60 minutes (spec 6.4, 6.5).
+CI_WAIT_MAX_SECONDS = 3600
+# DECISION (BER-980): GitHub access. The sandbox holds the literal placeholder in the Authorization
+# header and the iron proxy swaps it for the PAT, like the Linear and Porta placeholders.
+GITHUB_API_URL = "https://api.github.com"
+# DECISION (BER-980): the one GitHub owner whose repos stage 2 reads and merges.
+GITHUB_OWNER = "mimukodik"
+# DECISION (BER-980): the placeholder name is the literal the proxy replaces (see GITHUB_API_URL).
+GITHUB_TOKEN_PLACEHOLDER = "GITHUB_TOKEN"
 
 # Launch (BER-974): a round every 10 minutes.
 SCHEDULE: dict[str, Any] = {"interval_seconds": 600, "input": {}}

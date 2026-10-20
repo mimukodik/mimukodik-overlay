@@ -85,6 +85,7 @@ def untouched(store, porta):
     assert porta.calls == [] and store.reads == [] and store.calls == []
 
 
+@pytest.mark.rule("S1-13")
 def test_interrupts_on_human_flow_change_with_exact_wire_shape(monkeypatch) -> None:
     store = Store()
     issue, prompt = running_issue(store)
@@ -110,6 +111,7 @@ def test_interrupts_on_human_flow_change_with_exact_wire_shape(monkeypatch) -> N
     assert request["headers"]["Authorization"] == "Bearer MI_ISSUE_FORGE_PORTA_KEY"
 
 
+@pytest.mark.rule("S1-13")
 def test_interrupt_goes_to_the_latest_prompt_thread(monkeypatch) -> None:
     store = Store()
     issue, first = running_issue(store, status="complete")
@@ -119,6 +121,7 @@ def test_interrupt_goes_to_the_latest_prompt_thread(monkeypatch) -> None:
     assert porta.calls == [(f"linear:{issue.id}:c:{second.id}", second.session.id)]
 
 
+@pytest.mark.rule("S1-12")
 def test_interrupts_when_skip_is_added(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -129,6 +132,7 @@ def test_interrupts_when_skip_is_added(monkeypatch) -> None:
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.rule("S1-14")
 def test_interrupts_on_a_state_change(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -139,6 +143,7 @@ def test_interrupts_on_a_state_change(monkeypatch) -> None:
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.rule("S1-13")
 @pytest.mark.parametrize(
     ("actor", "reason"),
     [
@@ -154,6 +159,7 @@ def test_no_interrupt_for_program_or_pixi_actor(monkeypatch, actor, reason) -> N
     assert porta.calls == []
 
 
+@pytest.mark.rule("S1-13")
 def test_the_programs_team_type_label_removal_does_not_interrupt(monkeypatch) -> None:
     # Row 3 of the program: pixi-elaborating -> plan-review + pixi-feature, and the team's Bug off.
     store = Store()
@@ -172,6 +178,7 @@ def test_the_programs_team_type_label_removal_does_not_interrupt(monkeypatch) ->
     assert result["skipped"] == "irrelevant" and porta.calls == []
 
 
+@pytest.mark.rule("S1-13")
 def test_no_interrupt_without_a_session(monkeypatch) -> None:
     store = Store()
     issue = store.add_issue("BER-1", labels_=[EL])
@@ -182,6 +189,7 @@ def test_no_interrupt_without_a_session(monkeypatch) -> None:
     assert result["skipped"] == "no_active_session" and porta.calls == []
 
 
+@pytest.mark.rule("S1-13")
 @pytest.mark.parametrize("status", ["complete", "error", "awaitingInput"])
 def test_no_interrupt_for_a_finished_session(monkeypatch, status) -> None:
     store = Store()
@@ -190,6 +198,7 @@ def test_no_interrupt_for_a_finished_session(monkeypatch, status) -> None:
     assert result["skipped"] == "no_active_session" and porta.calls == []
 
 
+@pytest.mark.rule("S1-13")
 def test_no_interrupt_for_a_description_only_edit(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -200,6 +209,7 @@ def test_no_interrupt_for_a_description_only_edit(monkeypatch) -> None:
     assert store.reads == []  # decided from the payload alone
 
 
+@pytest.mark.rule("S1-13")
 def test_no_interrupt_for_another_label_only(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -210,6 +220,7 @@ def test_no_interrupt_for_another_label_only(monkeypatch) -> None:
     assert result["skipped"] == "irrelevant" and porta.calls == []
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_no_interrupt_for_another_team_or_event(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -220,6 +231,7 @@ def test_no_interrupt_for_another_team_or_event(monkeypatch) -> None:
     assert webhook(monkeypatch, store, body_for(issue, type="Comment"))[0]["skipped"] == "not_issue_update"
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_a_second_teams_event_is_not_skipped_as_another_team(monkeypatch) -> None:
     store = Store(team_keys=("BER", "MIM"))
     issue = store.add_issue("MIM-1", labels_=[EL], team="MIM")
@@ -230,6 +242,7 @@ def test_a_second_teams_event_is_not_skipped_as_another_team(monkeypatch) -> Non
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_no_interrupt_for_an_issue_outside_the_probe_allowlist(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -245,6 +258,7 @@ def test_no_interrupt_for_an_issue_outside_the_probe_allowlist(monkeypatch) -> N
     untouched(store, porta)
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_an_allowlisted_issue_is_interrupted_as_before(monkeypatch) -> None:
     store = Store()
     issue, prompt = running_issue(store)
@@ -253,6 +267,7 @@ def test_an_allowlisted_issue_is_interrupted_as_before(monkeypatch) -> None:
     assert porta.calls == [(f"linear:{issue.id}:c:{prompt.id}", prompt.session.id)]
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_disabled_does_nothing(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -263,6 +278,7 @@ def test_disabled_does_nothing(monkeypatch) -> None:
     assert porta.calls == [] and store.reads == []
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_interrupt_disabled(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -270,6 +286,7 @@ def test_interrupt_disabled(monkeypatch) -> None:
     assert result["skipped"] == "interrupt_disabled" and porta.calls == []
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_fence_none_omits_key(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -281,6 +298,7 @@ def test_fence_none_omits_key(monkeypatch) -> None:
     assert transport.requests[0]["json"] == {"reason": "Stopped on request."}
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_porta_403_returns_not_interrupted(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -289,6 +307,7 @@ def test_porta_403_returns_not_interrupted(monkeypatch) -> None:
     assert len(porta.calls) == 1
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_never_writes_linear(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -298,6 +317,7 @@ def test_never_writes_linear(monkeypatch) -> None:
     assert BER_TEAM_ID in entry.TEAM_IDS.values()
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_a_missing_credential_is_returned_not_raised(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -311,6 +331,7 @@ def test_a_missing_credential_is_returned_not_raised(monkeypatch) -> None:
 # --- replay guard: freshness and event-after-prompt ----------------------------------------------
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_the_fixture_carries_the_event_time() -> None:
     body = load_fixture(FIXTURE)
     assert "_synthetic" not in body
@@ -318,6 +339,7 @@ def test_the_fixture_carries_the_event_time() -> None:
     assert body["createdAt"] == "2026-10-19T10:50:45.150Z" == body["data"]["updatedAt"]
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_the_fixture_has_the_shape_captured_live() -> None:
     captured = load_fixture("p6_webhook_event_fields.json")
     human, app = captured
@@ -327,6 +349,7 @@ def test_the_fixture_has_the_shape_captured_live() -> None:
     assert human["actor_id"] != app["actor_id"] and app["actor_id"] == PROGRAM_ID
 
 
+@pytest.mark.rule("S1-13")
 def test_the_programs_own_flow_label_change_never_interrupts(monkeypatch) -> None:
     # The fixture as-is: the program app removing pixi-elaborating (round row 12, R12_SKIP).
     store = Store()
@@ -339,6 +362,7 @@ def test_the_programs_own_flow_label_change_never_interrupts(monkeypatch) -> Non
     assert porta.calls == []
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_a_replayed_event_older_than_the_window_is_skipped_without_any_call(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -349,6 +373,7 @@ def test_a_replayed_event_older_than_the_window_is_skipped_without_any_call(monk
     assert skip_logs(ctx) == [{"reason": "stale_webhook", "issue": "BER-1", "age_s": 601.0}]
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_an_event_exactly_at_the_window_edge_still_interrupts(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -356,6 +381,7 @@ def test_an_event_exactly_at_the_window_edge_still_interrupts(monkeypatch) -> No
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_the_window_comes_from_the_module_constant(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -366,6 +392,7 @@ def test_the_window_comes_from_the_module_constant(monkeypatch) -> None:
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 @pytest.mark.parametrize("value", [None, "1792407045762", True, [1792407045762], float("nan"), float("inf")])
 def test_a_missing_or_non_numeric_webhook_timestamp_is_skipped(monkeypatch, value) -> None:
     store = Store()
@@ -377,6 +404,7 @@ def test_a_missing_or_non_numeric_webhook_timestamp_is_skipped(monkeypatch, valu
     assert skip_logs(ctx) == [{"reason": "no_webhook_timestamp", "issue": "BER-1"}]  # no age to report
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_a_webhook_timestamp_too_large_for_a_float_is_skipped_not_raised(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -385,6 +413,7 @@ def test_a_webhook_timestamp_too_large_for_a_float_is_skipped_not_raised(monkeyp
     untouched(store, porta)
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_a_body_without_the_webhook_timestamp_key_is_skipped(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -395,6 +424,7 @@ def test_a_body_without_the_webhook_timestamp_key_is_skipped(monkeypatch) -> Non
     untouched(store, porta)
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_a_timestamp_from_the_future_beyond_sixty_seconds_is_skipped(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -407,6 +437,7 @@ def test_a_timestamp_from_the_future_beyond_sixty_seconds_is_skipped(monkeypatch
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_a_float_millisecond_timestamp_is_accepted(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -414,6 +445,7 @@ def test_a_float_millisecond_timestamp_is_accepted(monkeypatch) -> None:
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.rule("S1-13")
 def test_an_event_before_the_latest_prompt_is_skipped_without_a_porta_call(monkeypatch) -> None:
     store = Store()
     issue, prompt = running_issue(store)
@@ -426,6 +458,7 @@ def test_an_event_before_the_latest_prompt_is_skipped_without_a_porta_call(monke
     assert skip_logs(ctx) == [{"reason": "event_before_prompt", "issue": "BER-1", "age_s": 5.0}]
 
 
+@pytest.mark.rule("S1-13")
 def test_a_linear_retry_of_an_old_event_after_the_prompt_still_interrupts(monkeypatch) -> None:
     """Linear retries a failed delivery with a fresh webhookTimestamp but the original createdAt."""
     store = Store()
@@ -439,6 +472,7 @@ def test_a_linear_retry_of_an_old_event_after_the_prompt_still_interrupts(monkey
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.rule("S1-13")
 def test_an_event_at_the_same_instant_as_the_prompt_is_not_after_it(monkeypatch) -> None:
     store = Store()
     issue, prompt = running_issue(store)
@@ -451,6 +485,7 @@ def test_an_event_at_the_same_instant_as_the_prompt_is_not_after_it(monkeypatch)
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.rule("S1-13")
 def test_a_takeover_before_a_newer_prompt_does_not_stop_the_newer_session(monkeypatch) -> None:
     store = Store()
     issue, old = running_issue(store, status="complete")
@@ -462,6 +497,7 @@ def test_a_takeover_before_a_newer_prompt_does_not_stop_the_newer_session(monkey
     assert result["skipped"] == "event_before_prompt" and porta.calls == []
 
 
+@pytest.mark.rule("S1-13")
 def test_the_no_active_session_skip_still_comes_first(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store, status="complete")
@@ -469,6 +505,7 @@ def test_the_no_active_session_skip_still_comes_first(monkeypatch) -> None:
     assert result["skipped"] == "no_active_session" and porta.calls == []
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 @pytest.mark.parametrize("value", ["not a date", "2026-10-19T10:50:45", 1792407045, ""])
 def test_a_bad_event_time_is_skipped_before_any_linear_call(monkeypatch, value) -> None:
     store = Store()
@@ -481,6 +518,7 @@ def test_a_bad_event_time_is_skipped_before_any_linear_call(monkeypatch, value) 
     assert skip_logs(ctx) == [{"reason": "no_event_time", "issue": "BER-1", "age_s": 5.0}]
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_no_event_time_when_both_fields_are_missing(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -491,6 +529,7 @@ def test_no_event_time_when_both_fields_are_missing(monkeypatch) -> None:
     untouched(store, porta)
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_the_event_time_falls_back_to_data_updated_at(monkeypatch) -> None:
     store = Store()
     issue, prompt = running_issue(store)
@@ -504,6 +543,7 @@ def test_the_event_time_falls_back_to_data_updated_at(monkeypatch) -> None:
     assert result["skipped"] == "event_before_prompt" and porta.calls == []
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_the_top_level_created_at_wins_over_data_updated_at(monkeypatch) -> None:
     store = Store()
     issue, prompt = running_issue(store)
@@ -514,6 +554,7 @@ def test_the_top_level_created_at_wins_over_data_updated_at(monkeypatch) -> None
     assert result["interrupted"] is True and len(porta.calls) == 1
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_a_skip_log_falls_back_to_the_issue_id_and_survives_a_missing_identifier(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -532,6 +573,7 @@ def event_logs(ctx):
     return [fields for event, fields in ctx.logs if event == "mi_issue_forge_webhook_event"]
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_logs_one_event_line_before_any_skip(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -558,6 +600,7 @@ def test_logs_one_event_line_before_any_skip(monkeypatch) -> None:
     }
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_event_line_is_logged_once_on_an_interrupting_run(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)
@@ -567,6 +610,7 @@ def test_event_line_is_logged_once_on_an_interrupting_run(monkeypatch) -> None:
     assert len(event_logs(ctx)) == 1
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_event_fields_never_carry_text_values() -> None:
     body = {
         "type": "Issue",
@@ -585,6 +629,7 @@ def test_event_fields_never_carry_text_values() -> None:
     assert "old_label_ids" not in fields and "state_id" not in fields
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_event_fields_keep_scalars_only() -> None:
     body = {
         "actor": {"id": {"name": "Secret Name"}, "type": "user"},
@@ -598,6 +643,7 @@ def test_event_fields_keep_scalars_only() -> None:
     assert fields["webhook_timestamp"] == 1792405490000
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 @pytest.mark.parametrize("bad", [None, "x", 5, [1], {}])
 def test_event_fields_tolerate_missing_or_non_dict_parts(bad) -> None:
     fields = webhook_event_fields({"actor": bad, "data": bad, "updatedFrom": bad})
@@ -607,6 +653,7 @@ def test_event_fields_tolerate_missing_or_non_dict_parts(bad) -> None:
     assert webhook_event_fields(bad)["body_keys"] == []
 
 
+@pytest.mark.no_rule("webhook plumbing (switches, event time, fixtures, logging)")
 def test_no_event_line_for_a_disallowed_issue_or_another_team(monkeypatch) -> None:
     store = Store()
     issue, _ = running_issue(store)

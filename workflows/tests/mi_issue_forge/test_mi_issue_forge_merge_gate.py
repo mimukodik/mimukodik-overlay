@@ -1,0 +1,936 @@
+"""The stage-2 merge gate (BER-980, spec 6): one test per condition, pending, shadow mode, the one merge call."""
+
+from __future__ import annotations
+
+import ast
+import asyncio
+import dataclasses
+from pathlib import Path
+
+import pytest
+from _mi_issue_forge_fakes import make_cfg
+from _mi_issue_forge_github_fakes import FakeGitHub, FakeReview, GhStore, GhWireTransport, derive
+
+import mi_issue_forge.merge_gate as mg
+from mi_issue_forge.github import GitHubClient, PrFile, parse_check_run, parse_file, parse_pull
+from mi_issue_forge.merge_gate import (
+    CONDITION_NAMES,
+    PENDING_CI,
+    PENDING_MERGEABLE,
+    forbidden_match,
+    has_rollout_heading,
+    merge_gate,
+    path_matches,
+)
+
+PACKAGE_DIR = Path(mg.__file__).resolve().parent
+REAL_CFG = make_cfg(auto_merge=True)  # AUTO_MERGE on: real mode
+SHADOW_CFG = make_cfg()  # as shipped: AUTO_MERGE False, shadow True
+HAPPY = {
+    "pr": "s2_derived_pr_open_ready.json",
+    "files": "s2_derived_files_clean.json",
+    "checks": "s2_gh_checks_mibolt424.json",
+}
+
+
+def call(coro):
+    return asyncio.run(coro)
+
+
+def evaluate(
+    pr="s2_derived_pr_open_ready.json",
+    files="s2_derived_files_clean.json",
+    checks="s2_gh_checks_mibolt424.json",
+    *,
+    repo="mi-bolt",
+    review=None,
+    review_head=None,
+    rounds_used=0,
+    sent_back=False,
+    waited=0.0,
+    shadow=False,
+    cfg=REAL_CFG,
+    pr_patch=None,
+):
+    """Run the gate on fixture names. The review head defaults to the PR head (the happy case)."""
+    pr_obj = parse_pull(repo, derive(pr))
+    if pr_patch:
+        pr_obj = dataclasses.replace(pr_obj, **pr_patch)
+    file_list = [parse_file(f) for f in derive(files)] if isinstance(files, str) else files
+    check_list = [parse_check_run(c) for c in derive(checks)["check_runs"]] if isinstance(checks, str) else checks
+    return merge_gate(
+        pr=pr_obj,
+        files=file_list,
+        checks=check_list,
+        review=review or FakeReview(),
+        review_head_sha=review_head or pr_obj.head_sha,
+        rounds_used=rounds_used,
+        sent_back=sent_back,
+        repo_name=repo,
+        waited_seconds=waited,
+        cfg=cfg,
+        shadow=shadow,
+    )
+
+
+def passed(result, name):
+    return result.condition(name).passed
+
+
+# --- shape ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("E8", "E7")
+def test_all_pass_would_merge() -> None:
+    result = evaluate()
+    assert [c.name for c in result.conditions] == list(CONDITION_NAMES)
+    assert all(c.passed and c.evaluated for c in result.conditions)
+    assert result.pending is None and result.would_merge is True and result.failed == ()
+
+
+@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "MF-7", "MF-8", "MF-9")
+def test_the_nine_conditions_in_the_fixed_order() -> None:
+    assert CONDITION_NAMES == (
+        "auto_merge",
+        "human_only_repo",
+        "rounds",
+        "risk",
+        "head_and_mergeable",
+        "ci",
+        "no_rollout",
+        "no_forbidden_path",
+        "size",
+    )
+
+
+@pytest.mark.rule("E8", "E7")
+def test_every_condition_is_reported_even_when_the_first_fails() -> None:
+    result = evaluate(cfg=make_cfg(auto_merge=False), review=FakeReview(risk="HIGH"), sent_back=True)
+    assert len(result.conditions) == 9
+    assert [c.name for c in result.failed] == ["auto_merge", "rounds", "risk"]
+    assert result.would_merge is False
+
+
+@pytest.mark.no_rule("the merge gate is pure (no I/O)")
+def test_the_gate_is_pure() -> None:
+    tree = ast.parse((PACKAGE_DIR / "merge_gate.py").read_text(encoding="utf-8"))
+    imported = {
+        alias.name.split(".")[0] if isinstance(n, ast.Import) else n.module
+        for n in ast.walk(tree)
+        if isinstance(n, (ast.Import, ast.ImportFrom))
+        for alias in getattr(n, "names", [])
+    }
+    assert not imported & {"os", "urllib", "socket", "asyncio", "time", "datetime", "mi_issue_forge.clients"}
+    text = (PACKAGE_DIR / "merge_gate.py").read_text(encoding="utf-8")
+    assert "merge_pull" not in text and "GitHubClient" not in text and "print(" not in text
+    assert evaluate() == evaluate()  # same values, same answer
+
+
+# --- 1 auto_merge ---------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-1", "D-4")
+def test_auto_merge_false_fails_in_real_mode() -> None:
+    result = evaluate(cfg=make_cfg(auto_merge=False), shadow=False)
+    c = result.condition("auto_merge")
+    assert (c.passed, c.evaluated, c.reason) == (False, True, "AUTO_MERGE is False")
+    assert result.would_merge is False
+    assert evaluate(cfg=make_cfg(auto_merge=True)).condition("auto_merge").reason == "AUTO_MERGE is True"
+
+
+@pytest.mark.rule("MF-1", "D-4")
+def test_auto_merge_not_evaluated_in_shadow() -> None:
+    result = evaluate(cfg=SHADOW_CFG, shadow=True)
+    c = result.condition("auto_merge")
+    assert (c.passed, c.evaluated, c.reason) == (True, False, "not evaluated (shadow mode)")
+    assert result.would_merge is True and result.failed == ()
+    # it does not hide a real failure
+    assert evaluate(cfg=SHADOW_CFG, shadow=True, review=FakeReview(risk="HIGH")).would_merge is False
+
+
+# --- 2 human_only_repo ----------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-2")
+def test_human_only_repo() -> None:
+    cfg = make_cfg(auto_merge=True, human_only_repos=frozenset({"mi-bolt"}))
+    result = evaluate(cfg=cfg)
+    assert (passed(result, "human_only_repo"), result.condition("human_only_repo").reason) == (
+        False,
+        "mi-bolt is in HUMAN_ONLY_REPOS",
+    )
+    assert result.would_merge is False
+    ok = evaluate()
+    assert ok.condition("human_only_repo").reason == "mi-bolt is not in HUMAN_ONLY_REPOS"
+    assert passed(evaluate(repo="berek"), "human_only_repo")  # another repository is not affected
+    assert passed(evaluate(cfg=cfg, repo="berek"), "human_only_repo")
+
+
+# --- 3 rounds -------------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-3", "D-13")
+def test_rounds_pass_up_to_the_limit() -> None:
+    for used in (0, 1, 3):
+        assert passed(evaluate(rounds_used=used), "rounds"), used
+    assert evaluate(rounds_used=1).condition("rounds").reason == "approved after 1 fix round (limit 3), not sent back"
+    assert evaluate(rounds_used=3).condition("rounds").reason == "approved after 3 fix rounds (limit 3), not sent back"
+
+
+@pytest.mark.rule("MF-3", "D-13")
+def test_rounds_sent_back() -> None:
+    result = evaluate(sent_back=True, rounds_used=0)
+    assert not passed(result, "rounds") and result.condition("rounds").reason == "sent back once: no automatic merge"
+    assert result.would_merge is False
+
+
+@pytest.mark.rule("MF-3", "D-13")
+def test_rounds_over_max() -> None:
+    result = evaluate(rounds_used=4)
+    assert not passed(result, "rounds")
+    assert result.condition("rounds").reason == "4 fix rounds used (limit 3)"
+    assert not passed(evaluate(rounds_used=3, cfg=make_cfg(auto_merge=True, max_rounds=2)), "rounds")  # the limit is the Config's
+
+
+# --- 4 risk ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-4", "D-11")
+def test_risk_low_with_quoted_lines_passes() -> None:
+    result = evaluate()
+    assert result.condition("risk").reason == "Risk: LOW, 2 quoted diff lines"
+    one = FakeReview(risk_basis=("- `a = 1` (src/a.py) — trivial",))
+    assert evaluate(review=one).condition("risk").reason == "Risk: LOW, 1 quoted diff line"
+
+
+@pytest.mark.rule("MF-4", "D-11")
+def test_risk_high() -> None:
+    result = evaluate(review=FakeReview(risk="HIGH"))
+    assert (passed(result, "risk"), result.condition("risk").reason) == (False, "Risk: HIGH")
+
+
+@pytest.mark.rule("MF-4", "D-11")
+def test_risk_basis_without_quote() -> None:
+    for basis in (
+        (),
+        ("- looks fine",),
+        ("- `` (a.py) — empty quote",),
+        ("- `x` — no file",),
+        ("- `x` (a.py)",),
+    ):
+        result = evaluate(review=FakeReview(risk_basis=basis))
+        assert not passed(result, "risk"), basis
+        assert result.condition("risk").reason == "Risk: LOW, but no quoted diff line in Risk basis"
+
+
+@pytest.mark.rule("MF-4", "D-11")
+def test_risk_basis_one_quoted_line_is_enough_and_the_dash_is_optional() -> None:
+    mixed = FakeReview(risk_basis=("- looks fine", "- `x = 1` (a.py) — trivial"))
+    assert passed(evaluate(review=mixed), "risk")
+    bare = FakeReview(risk_basis=("`x = 1` (a.py) — trivial",))  # a parser that drops the leading "- "
+    assert passed(evaluate(review=bare), "risk")
+
+
+# --- 5 head_and_mergeable -------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-5")
+def test_head_changed() -> None:
+    result = evaluate(pr="s2_derived_pr_head_moved.json", review_head="f364e445d9dfb182d993eb2e7d23f72dfefa8b6a")
+    c = result.condition("head_and_mergeable")
+    assert not c.passed and c.reason == "head 0123456 is not the reviewed f364e44"
+    assert result.pending is None and result.would_merge is False
+
+
+@pytest.mark.rule("MF-5")
+def test_closed() -> None:
+    result = evaluate(pr="s2_derived_pr_open_ready.json", pr_patch={"state": "closed"})
+    assert result.condition("head_and_mergeable").reason == "the pull request is closed"
+    merged = evaluate(pr="s2_derived_pr_open_ready.json", pr_patch={"state": "closed", "merged": True})
+    assert merged.condition("head_and_mergeable").reason == "the pull request is already merged"
+    real = evaluate(pr="s2_gh_pr_mibolt423_closed_unmerged.json", files=[], checks="s2_gh_checks_mibolt420.json")
+    assert not passed(real, "head_and_mergeable")
+
+
+@pytest.mark.rule("MF-5")
+def test_draft() -> None:
+    result = evaluate(pr="s2_gh_pr_mibolt424_open_draft.json")  # the real draft
+    c = result.condition("head_and_mergeable")
+    assert not c.passed and c.reason == "the pull request is a draft"
+    assert result.would_merge is False
+
+
+@pytest.mark.rule("MF-5")
+def test_mergeable_false() -> None:
+    result = evaluate(pr_patch={"mergeable": False, "mergeable_state": "dirty"})
+    c = result.condition("head_and_mergeable")
+    assert not c.passed and c.reason == "not mergeable (mergeable_state: dirty)"
+    assert result.pending is None
+
+
+@pytest.mark.rule("MF-5")
+def test_head_problems_are_listed_together() -> None:
+    result = evaluate(pr="s2_gh_pr_mibolt424_open_draft.json", review_head="a" * 40)
+    assert result.condition("head_and_mergeable").reason == "head f364e44 is not the reviewed aaaaaaa; the pull request is a draft"
+
+
+@pytest.mark.rule("MF-5", "E7_E8_WAIT")
+def test_mergeable_null_pending_then_fails() -> None:
+    kwargs = {"pr": "s2_derived_pr_mergeable_null.json"}
+    result = evaluate(**kwargs, waited=0)
+    assert result.pending == PENDING_MERGEABLE and result.would_merge is False
+    assert result.condition("head_and_mergeable").reason == "mergeable is not computed yet (waited 0 of 60 min)"
+    assert evaluate(**kwargs, waited=3599).pending == PENDING_MERGEABLE
+    late = evaluate(**kwargs, waited=3600)
+    assert late.pending is None and late.would_merge is False
+    assert late.condition("head_and_mergeable").reason == "mergeable still unknown after 60 min"
+
+
+@pytest.mark.rule("MF-5", "E7_E8_WAIT")
+def test_mergeable_null_wait_follows_the_config() -> None:
+    cfg = make_cfg(auto_merge=True, ci_wait_max_seconds=120)
+    assert evaluate("s2_derived_pr_mergeable_null.json", waited=119, cfg=cfg).pending == PENDING_MERGEABLE
+    late = evaluate("s2_derived_pr_mergeable_null.json", waited=120, cfg=cfg)
+    assert late.pending is None and late.condition("head_and_mergeable").reason == "mergeable still unknown after 2 min"
+
+
+@pytest.mark.rule("E7_E8_WAIT")
+def test_no_waiting_when_the_head_already_failed_for_good() -> None:
+    # a moved head with mergeable null is a plain "no", not a reason to wait an hour
+    result = evaluate(pr="s2_derived_pr_mergeable_null.json", review_head="a" * 40)
+    assert result.pending is None and not passed(result, "head_and_mergeable")
+    running = evaluate("s2_derived_pr_head_moved.json", checks="s2_derived_checks_in_progress.json", review_head="a" * 40)
+    assert running.pending is None  # ... and a running check run does not hold it either
+    assert not passed(running, "ci") and "still running" in running.condition("ci").reason
+
+
+# --- 6 ci -----------------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-6", "D-11")
+def test_zero_check_runs_berek235() -> None:
+    # the real berek#235 had no check runs at all. BER-980 V13 (user 2026-10-20): a head commit with no check run
+    # passes the ci condition (berek has 5 path-filtered workflows, so most of its pull requests legitimately
+    # have none); the review prompt makes the reviewer run the repository's checks itself. It does not wait.
+    pr = dataclasses.replace(
+        parse_pull("berek", derive("s2_gh_pr_berek235_merged.json")), state="open", merged=False, mergeable=True
+    )
+    files = [parse_file(f) for f in derive("s2_gh_files_berek235.json")]
+    checks = [parse_check_run(c) for c in derive("s2_gh_checks_berek235.json")["check_runs"]]
+    result = merge_gate(
+        pr=pr, files=files, checks=checks, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+        sent_back=False, repo_name="berek", waited_seconds=0, cfg=REAL_CFG, shadow=False,
+    )
+    c = result.condition("ci")
+    assert mg.CI_NONE_REASON == "no CI checks for this change; checks run by the review"
+    assert (c.passed, c.reason) == (True, mg.CI_NONE_REASON)
+    assert result.pending is None and result.would_merge is False
+    assert [x.name for x in result.failed] == ["no_rollout"]  # the real body also has a Rollout section: that alone says no
+
+
+@pytest.mark.rule("MF-6")
+def test_overlay92_one_check_run_passes() -> None:
+    pr = parse_pull("mimukodik-overlay", derive("s2_gh_pr_overlay92_merged.json"))
+    checks = [parse_check_run(c) for c in derive("s2_gh_checks_overlay92.json")["check_runs"]]
+    result = evaluate("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", checks, repo="mimukodik-overlay", pr_patch={"mergeable": True, "state": "open", "merged": False})
+    assert result.condition("ci").reason == f"1 check runs on {pr.head_sha[:7]}, all success, neutral or skipped"
+    assert passed(result, "ci")
+
+
+@pytest.mark.rule("MF-6")
+@pytest.mark.parametrize(
+    "checks, count",
+    [
+        ("s2_gh_checks_mibolt424.json", 19),
+        ("s2_gh_checks_agentnative264.json", 48),
+        ("s2_gh_checks_porta206.json", 22),
+    ],
+)
+def test_success_neutral_skipped_pass(checks, count) -> None:
+    result = evaluate(checks=checks)
+    assert passed(result, "ci") and result.pending is None
+    assert result.condition("ci").reason.startswith(f"{count} check runs on f364e44, all success, neutral or skipped")
+
+
+@pytest.mark.rule("MF-6")
+def test_neutral_is_a_pass() -> None:
+    runs = [parse_check_run({"name": "n", "status": "completed", "conclusion": "neutral"})]
+    assert passed(evaluate(checks=runs), "ci")
+
+
+@pytest.mark.rule("MF-6")
+def test_failed_check() -> None:
+    result = evaluate(checks="s2_derived_checks_failed.json")
+    c = result.condition("ci")
+    assert (c.passed, c.reason) == (False, "ci-ok: failure") and result.pending is None
+    for conclusion in ("cancelled", "timed_out", "action_required", "stale", "startup_failure"):
+        runs = [parse_check_run({"name": "x", "status": "completed", "conclusion": conclusion})]
+        assert not passed(evaluate(checks=runs), "ci"), conclusion
+    assert not passed(evaluate(checks=[parse_check_run({"name": "x", "status": "completed"})]), "ci")
+
+
+@pytest.mark.rule("MF-6")
+def test_many_failures_are_cut_in_the_reason() -> None:
+    runs = [parse_check_run({"name": f"job{i}", "status": "completed", "conclusion": "failure"}) for i in range(8)]
+    assert evaluate(checks=runs).condition("ci").reason == "job0: failure, job1: failure, job2: failure, job3: failure, job4: failure (+3 more)"
+
+
+@pytest.mark.rule("MF-6", "E7_E8_WAIT")
+def test_in_progress_pending_then_fails() -> None:
+    checks = "s2_derived_checks_in_progress.json"
+    first = evaluate(checks=checks, waited=0)
+    assert first.pending == PENDING_CI and first.would_merge is False
+    assert first.condition("ci").reason == "1 of 19 check runs on f364e44 still running: ci-ok (waited 0 of 60 min)"
+    assert evaluate(checks=checks, waited=1800).pending == PENDING_CI
+    assert evaluate(checks=checks, waited=3599.9).pending == PENDING_CI
+    late = evaluate(checks=checks, waited=3600)
+    assert late.pending is None and late.would_merge is False
+    assert late.condition("ci").reason == "still running after 60 min"  # the docs example: no names after the limit
+
+
+@pytest.mark.rule("MF-6", "E7_E8_WAIT")
+def test_a_queued_run_counts_as_running() -> None:
+    runs = [parse_check_run({"name": "q", "status": "queued"}), parse_check_run({"name": "ok", "status": "completed", "conclusion": "success"})]
+    assert evaluate(checks=runs).pending == PENDING_CI
+
+
+@pytest.mark.rule("MF-6")
+def test_a_failed_run_does_not_wait_for_the_running_one() -> None:
+    runs = [
+        parse_check_run({"name": "bad", "status": "completed", "conclusion": "failure"}),
+        parse_check_run({"name": "slow", "status": "in_progress"}),
+    ]
+    result = evaluate(checks=runs, waited=0)
+    assert result.pending is None and result.condition("ci").reason == "bad: failure"
+
+
+@pytest.mark.rule("E7_E8_WAIT")
+def test_a_condition_that_failed_for_good_ends_the_wait() -> None:
+    # Spec E8: no wait once the answer is decided. A running check (or an unknown mergeable) does not
+    # hold back a "no" that a size, rounds, risk, human-only or sent-back failure already decided.
+    running = "s2_derived_checks_in_progress.json"
+    cases = {
+        "size": dict(pr_patch={"additions": 600}),
+        "sent_back": dict(sent_back=True),
+        "rounds": dict(rounds_used=9),
+        "human_only": dict(repo="porta", cfg=dataclasses.replace(REAL_CFG, human_only_repos=("porta",))),
+        "auto_merge": dict(shadow=False, cfg=dataclasses.replace(REAL_CFG, auto_merge=False)),
+    }
+    for name, kw in cases.items():
+        result = evaluate(checks=running, waited=0, **kw)
+        assert result.pending is None and result.would_merge is False, name
+        assert "still running" in result.condition("ci").reason, name
+    # the same facts with everything else fine do wait
+    assert evaluate(checks=running, waited=0).pending == PENDING_CI
+    # an unknown mergeable is not waited for either
+    unknown = evaluate(checks=running, waited=0, pr_patch={"mergeable": None, "additions": 600})
+    assert unknown.pending is None and not unknown.would_merge
+    assert evaluate(checks=running, waited=0, pr_patch={"mergeable": None}).pending == PENDING_MERGEABLE
+
+
+# --- 7 no_rollout ---------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-7")
+def test_rollout_heading_real_berek235_and_mibolt420() -> None:
+    for name in ("s2_gh_pr_berek235_merged.json", "s2_gh_pr_mibolt420_merged.json", "s2_derived_pr_open_rollout.json"):
+        assert has_rollout_heading(derive(name)["body"]), name
+    result = evaluate("s2_derived_pr_open_rollout.json")
+    assert not passed(result, "no_rollout") and result.condition("no_rollout").reason == "the description has a Rollout section"
+    for name in ("s2_gh_pr_mibolt424_open_draft.json", "s2_gh_pr_overlay92_merged.json", "s2_gh_pr_porta206_merged.json"):
+        assert not has_rollout_heading(derive(name)["body"]), name
+    assert passed(evaluate(), "no_rollout")
+
+
+@pytest.mark.rule("MF-7")
+def test_rollout_in_fence_ignored() -> None:
+    assert not has_rollout_heading("## Why\n\n```\n## Rollout\n```\n\n## Verification\n")
+    assert not has_rollout_heading("~~~md\n# Rollout\n~~~\n")
+    assert has_rollout_heading("```\ncode\n```\n## Rollout\n")  # after the fence closed
+    assert not has_rollout_heading("```\n## Rollout\n")  # an unclosed fence hides the rest
+
+
+@pytest.mark.rule("MF-7")
+def test_rollout_level3_counts() -> None:
+    for level in range(1, 7):
+        assert has_rollout_heading("#" * level + " Rollout"), level
+    assert has_rollout_heading("### Rollout   \n") and has_rollout_heading("### rollout\n")
+    assert has_rollout_heading("text\r\n\r\n## Rollout\r\nmore")  # CRLF
+
+
+@pytest.mark.rule("MF-7")
+def test_rollout_is_a_heading_not_a_word() -> None:
+    assert not has_rollout_heading("The rollout is manual.\n")
+    assert not has_rollout_heading("## Why\nRollout is not needed.\n")
+    assert not has_rollout_heading("#Rollout\n")  # not a heading without the space
+    assert not has_rollout_heading("## Rollouts planned\n")  # another word
+    assert has_rollout_heading("## Rollout plan\n")  # kept strict: a person merges a PR that plans a rollout
+    assert not has_rollout_heading("")
+
+
+# --- 8 no_forbidden_path --------------------------------------------------------------------------
+
+# pattern -> (a path it matches, a near miss it must not match)
+PATTERN_CASES = {
+    ".github/**": (".github/workflows/ci.yml", "sub/.github/workflows/ci.yml"),
+    "**/migrations/**": ("backend/app/migrations/0001.sql", "backend/app/migrationsold/0001.sql"),
+    "**/db/**": ("backend/src/main/resources/db/changelog/x.yaml", "backend/src/main/resources/dbx/changelog/x.yaml"),
+    "deploy/**": ("deploy/candidate/README.md", "deployment/candidate/README.md"),
+    "**/helm/**": ("ops/helm/values.yaml", "ops/helmet/values.yaml"),
+    "**/chart/**": ("ops/chart/Chart.yaml", "ops/chartx/Chart.yaml"),
+    "**/charts/**": ("apps/charts/a/Chart.yaml", "apps/chartsx/a/Chart.yaml"),
+    "contracts/**": ("contracts/api.yaml", "src/contracts/api.yaml"),
+    "**/Dockerfile*": ("services/x/Dockerfile.prod", "services/x/Dockerfiles/readme"),
+    "**/package.json": ("frontend/package.json", "frontend/package.json.bak"),
+    "**/package-lock.json": ("web/package-lock.json", "web/my-package-lock.json"),
+    "**/pnpm-lock.yaml": ("pnpm-lock.yaml", "pnpm-lock.yml"),
+    "**/yarn.lock": ("web/yarn.lock", "web/yarn.lock.md"),
+    "**/pyproject.toml": ("svc/pyproject.toml", "svc/pyproject.tomlx"),
+    "**/uv.lock": ("services/x/uv.lock", "services/x/uv.locks"),
+    "**/requirements*.txt": ("requirements-dev.txt", "docs/requirements.md"),
+    "**/Cargo.toml": ("crates/a/Cargo.toml", "crates/a/cargo.toml"),
+    "**/Cargo.lock": ("Cargo.lock", "Cargo.locked"),
+    "**/go.mod": ("svc/go.mod", "svc/go.modx"),
+    "**/go.sum": ("go.sum", "go.sums"),
+    "**/pom.xml": ("backend/pom.xml", "backend/pom.xml.orig"),
+    "**/build.gradle*": ("app/build.gradle.kts", "app/build.gradl"),
+    "workflows/**": ("workflows/mi_issue_forge/workflow.py", "src/workflows/x.py"),
+    ".agents/**": (".agents/skills/x/SKILL.md", "docs/.agents/x.md"),
+    ".claude/**": (".claude/settings.json", "docs/.claude/settings.json"),
+    "services/sandbox/**": ("services/sandbox/Dockerfile", "services/sandboxes/x"),
+    "**/AGENTS.md": ("backend/AGENTS.md", "docs/AGENTS.mdx"),
+    "**/CLAUDE.md": ("backend/CLAUDE.md", "backend/claude.md"),
+    "**/SKILL.md": ("any/skills/x/SKILL.md", "any/skills/x/SKILL.mdx"),
+}
+
+
+@pytest.mark.rule("MF-8")
+def test_the_cases_cover_exactly_the_29_shipped_patterns() -> None:
+    assert list(PATTERN_CASES) == list(SHADOW_CFG.forbidden_paths) and len(PATTERN_CASES) == 29
+
+
+@pytest.mark.rule("MF-8")
+@pytest.mark.parametrize("pattern", list(PATTERN_CASES))
+def test_forbidden_paths(pattern) -> None:
+    match, near = PATTERN_CASES[pattern]
+    assert path_matches(pattern, match), (pattern, match)
+    assert not path_matches(pattern, near), (pattern, near)
+    # through the gate, with the real config list
+    files = [PrFile("src/ok.py", None, 1, 1), PrFile(match, None, 1, 1)]
+    pr = {"changed_files": 2}
+    hit = evaluate(files=files, pr_patch=pr)
+    assert not passed(hit, "no_forbidden_path") and hit.condition("no_forbidden_path").reason.startswith(match)
+    miss = evaluate(files=[PrFile("src/ok.py", None, 1, 1), PrFile(near, None, 1, 1)], pr_patch=pr)
+    other = forbidden_match([near], SHADOW_CFG.forbidden_paths)
+    assert passed(miss, "no_forbidden_path") == (not other)  # a near miss of one pattern may be a hit of another
+
+
+@pytest.mark.rule("MF-8")
+def test_root_dockerfile() -> None:
+    for path in ("Dockerfile", "Dockerfile.dev", "docker/Dockerfile", "a/b/c/Dockerfile.prod"):
+        assert path_matches("**/Dockerfile*", path), path
+    assert not path_matches("**/Dockerfile*", "dockerfile")  # case-sensitive
+    assert path_matches("**/package.json", "package.json") and path_matches("**/db/**", "db/x")
+
+
+@pytest.mark.rule("MF-8")
+def test_dot_github_matches_only_at_the_root() -> None:
+    assert path_matches(".github/**", ".github/workflows/a.yml") and not path_matches(".github/**", "x/.github/a.yml")
+    assert not path_matches(".github/**", ".github")  # the directory name alone is not a file below it
+
+
+@pytest.mark.rule("MF-8")
+def test_star_stays_within_one_segment() -> None:
+    assert path_matches("**/requirements*.txt", "a/requirements-dev.txt")
+    assert not path_matches("a/*.txt", "a/b/c.txt") and path_matches("a/*.txt", "a/c.txt")
+    assert path_matches("a/?.txt", "a/c.txt") and not path_matches("a/?.txt", "a/cc.txt")
+    assert path_matches("a.b", "a.b") and not path_matches("a.b", "aXb")  # a dot is a dot
+
+
+@pytest.mark.rule("MF-8")
+def test_real_mibolt424_db_changelog() -> None:
+    result = evaluate(files="s2_gh_files_mibolt424.json")  # real paths under db/changelog
+    c = result.condition("no_forbidden_path")
+    assert not c.passed
+    assert c.reason == (
+        "backend/services/commerce/src/main/resources/db/changelog/changes/0015-halloween-preview-campaign.yaml "
+        "matches **/db/** (+1 more)"
+    )
+
+
+@pytest.mark.rule("MF-8")
+def test_real_mibolt420_agents_dir() -> None:
+    pr = {"state": "open", "merged": False, "mergeable": True}
+    result = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_checks_mibolt420.json", pr_patch=pr)
+    paths = [f["filename"] for f in derive("s2_gh_files_mibolt420.json")]
+    assert path_matches(".agents/**", ".agents/skills/mibolt-verification/SKILL.md")
+    assert not passed(result, "no_forbidden_path")
+    assert result.condition("no_forbidden_path").reason.startswith(".agents/skills/mibolt-project-map/references/coverage-register.md matches .agents/**")
+    assert len(forbidden_match(paths, SHADOW_CFG.forbidden_paths)) == 14  # .agents, SKILL.md, .github, deploy
+
+
+@pytest.mark.rule("MF-8")
+def test_real_overlay92_workflows_dir() -> None:
+    result = evaluate("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", "s2_gh_checks_overlay92.json", repo="mimukodik-overlay")
+    assert result.condition("no_forbidden_path").reason.endswith("matches workflows/** (+13 more)")
+
+
+@pytest.mark.rule("MF-8")
+def test_real_clean_files_pass() -> None:
+    """Real PRs whose paths no pattern lists: agent-native#264, berek#235 (apps/berek/values.yaml), porta#206."""
+    cases = {
+        "s2_gh_files_agentnative264.json": "s2_gh_pr_agentnative264_merged.json",
+        "s2_gh_files_berek235.json": "s2_gh_pr_berek235_merged.json",
+        "s2_gh_files_porta206.json": "s2_gh_pr_porta206_merged.json",
+    }
+    for files, pr_fixture in cases.items():
+        file_list = [parse_file(f) for f in derive(files)]
+        assert forbidden_match([f.filename for f in file_list], SHADOW_CFG.forbidden_paths) == [], files
+        assert len(file_list) == parse_pull("x", derive(pr_fixture)).changed_files, files
+
+
+@pytest.mark.rule("MF-8")
+def test_previous_filename_counts() -> None:
+    files = [PrFile("docs/notes.md", "deploy/old-notes.md", 1, 1)]
+    result = evaluate(files=files, pr_patch={"changed_files": 1})
+    assert not passed(result, "no_forbidden_path")
+    assert result.condition("no_forbidden_path").reason == "deploy/old-notes.md matches deploy/**"
+
+
+@pytest.mark.rule("MF-8")
+def test_forbidden_derived_file() -> None:
+    result = evaluate(files="s2_derived_files_forbidden.json")
+    assert result.condition("no_forbidden_path").reason == ".github/workflows/ci.yml matches .github/**"
+    assert passed(evaluate(files="s2_derived_files_clean.json"), "no_forbidden_path")
+    assert evaluate().condition("no_forbidden_path").reason == "none of 4 files matches"
+
+
+@pytest.mark.rule("MF-8")
+def test_an_incomplete_file_list_fails_the_path_check() -> None:
+    result = evaluate(files=[PrFile("src/a.py", None, 1, 1)])  # the PR says 4 files
+    assert not passed(result, "no_forbidden_path")
+    assert result.condition("no_forbidden_path").reason == "file list incomplete: 1 of 4"
+
+
+@pytest.mark.rule("MF-8")
+def test_forbidden_paths_come_from_the_config() -> None:
+    cfg = make_cfg(auto_merge=True, forbidden_paths=("src/**",))
+    result = evaluate(files=[PrFile("src/a.py", None, 1, 1)] * 4, cfg=cfg)
+    assert not passed(result, "no_forbidden_path")
+    assert passed(evaluate(cfg=make_cfg(auto_merge=True, forbidden_paths=())), "no_forbidden_path")
+
+
+# --- 9 size ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-9")
+def test_size_lines_real_mibolt420_612() -> None:
+    pr = {"state": "open", "merged": False, "mergeable": True}
+    result = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_checks_mibolt420.json", pr_patch=pr)
+    c = result.condition("size")
+    assert (c.passed, c.reason) == (False, "612 lines (limit 400)")
+
+
+@pytest.mark.rule("MF-9")
+def test_size_files_derived_21() -> None:
+    result = evaluate("s2_derived_pr_open_too_many_files.json", "s2_gh_files_overlay92.json", "s2_gh_checks_overlay92.json", repo="mimukodik-overlay")
+    c = result.condition("size")
+    assert (c.passed, c.reason) == (False, "21 files (limit 20)")  # 14 + 14 = 28 lines are fine
+
+
+@pytest.mark.rule("MF-9")
+def test_size_limits_are_inclusive_and_from_the_config() -> None:
+    assert passed(evaluate(pr_patch={"additions": 400, "deletions": 0, "changed_files": 4}), "size")
+    assert not passed(evaluate(pr_patch={"additions": 300, "deletions": 101, "changed_files": 4}), "size")
+    assert passed(evaluate(files=[PrFile("a.py", None, 1, 1)] * 20, pr_patch={"changed_files": 20}), "size")
+    both = evaluate(pr_patch={"additions": 500, "deletions": 5, "changed_files": 30}).condition("size")
+    assert both.reason == "505 lines (limit 400); 30 files (limit 20)"
+    cfg = make_cfg(auto_merge=True, auto_merge_max_lines=50, auto_merge_max_files=3)
+    assert evaluate(cfg=cfg).condition("size").reason == "92 lines (limit 50); 4 files (limit 3)"
+    assert evaluate().condition("size").reason == "92 lines (limit 400), 4 files (limit 20)"
+
+
+# --- pending, as its own outcome --------------------------------------------------------------------
+
+
+@pytest.mark.rule("E7_E8_WAIT")
+def test_pending_is_not_a_failure_and_not_a_pass() -> None:
+    result = evaluate(checks="s2_derived_checks_in_progress.json")
+    assert result.pending == PENDING_CI and result.would_merge is False
+    assert [c.name for c in result.failed] == ["ci"]  # the condition itself shows as "not yet"
+    assert "waited" in result.condition("ci").reason
+
+
+@pytest.mark.rule("E7_E8_WAIT")
+def test_pending_is_reported_with_mergeable_first() -> None:
+    both = evaluate("s2_derived_pr_mergeable_null.json", checks="s2_derived_checks_in_progress.json")
+    assert both.pending == PENDING_MERGEABLE  # gate order
+    assert not passed(both, "head_and_mergeable") and not passed(both, "ci")
+
+
+@pytest.mark.rule("E7_E8_WAIT")
+def test_a_pending_gate_never_reaches_would_merge_even_if_the_rest_passes() -> None:
+    for kwargs in ({"pr": "s2_derived_pr_mergeable_null.json"}, {"checks": "s2_derived_checks_in_progress.json"}):
+        result = evaluate(**kwargs)
+        assert result.pending and result.would_merge is False
+        assert all(passed(result, n) for n in CONDITION_NAMES if n not in ("head_and_mergeable", "ci"))
+
+
+# --- shadow mode: texts, log, and never a PUT -------------------------------------------------------
+
+# DOC_EXAMPLE is byte-equal to the English example of case 20 in docs/02-allapotgep.md of the spec repo (checked by hand
+# against it, BER-980); the single source of this comment is merge_gate.shadow_comment.
+DOC_EXAMPLE = """mi-issue-forge: would have merged: yes
+Not a real merge: shadow mode, AUTO_MERGE is off. A person merges the pull request, or comments and removes pixi-awaiting-merge to send it back.
+Pull request: https://github.com/mimukodik/mi-bolt/pull/431, commit 3f9c2a7, method: merge
+Conditions:
+- auto_merge: not evaluated (shadow mode)
+- human_only_repo: pass — mi-bolt is not in HUMAN_ONLY_REPOS
+- rounds: pass — approved after 0 fix rounds (limit 3), not sent back
+- risk: pass — Risk: LOW, 2 quoted diff lines
+- head_and_mergeable: pass — head 3f9c2a7 is the reviewed commit; open, not draft, mergeable
+- ci: pass — 19 check runs on 3f9c2a7, all success, neutral or skipped
+- no_rollout: pass — no Rollout section in the description
+- no_forbidden_path: pass — none of 4 files matches
+- size: pass — 92 lines (limit 400), 4 files (limit 20)
+Non-blocking findings:
+- None"""
+
+DOC_EXAMPLE_HU = """mi-issue-forge: would have merged: yes
+Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva. A pull requestet ember merge-eli, vagy kommentel, és leveszi a pixi-awaiting-merge címkét, hogy visszaküldje.
+Pull request: https://github.com/mimukodik/mi-bolt/pull/431, commit 3f9c2a7, mód: merge
+Feltételek:
+- auto_merge: nincs kiértékelve (merge-jelzés)
+- human_only_repo: teljesül — mi-bolt is not in HUMAN_ONLY_REPOS
+- rounds: teljesül — approved after 0 fix rounds (limit 3), not sent back
+- risk: teljesül — Risk: LOW, 2 quoted diff lines
+- head_and_mergeable: teljesül — head 3f9c2a7 is the reviewed commit; open, not draft, mergeable
+- ci: teljesül — 19 check runs on 3f9c2a7, all success, neutral or skipped
+- no_rollout: teljesül — no Rollout section in the description
+- no_forbidden_path: teljesül — none of 4 files matches
+- size: teljesül — 92 lines (limit 400), 4 files (limit 20)
+Nem blokkoló hibák:
+- Nincs"""
+
+
+def doc_pr(number: int = 431):
+    pr = parse_pull("mi-bolt", derive("s2_derived_pr_open_ready.json"))
+    return dataclasses.replace(
+        pr, number=number, head_sha="3f9c2a7" + "0" * 33, html_url=f"https://github.com/mimukodik/mi-bolt/pull/{number}"
+    )
+
+
+def shadow_for(pr, **kwargs):
+    return merge_gate(
+        pr=pr,
+        files=[parse_file(f) for f in derive("s2_derived_files_clean.json")],
+        checks=[parse_check_run(c) for c in derive("s2_gh_checks_mibolt424.json")["check_runs"]],
+        review=kwargs.pop("review", FakeReview()),
+        review_head_sha=pr.head_sha,
+        rounds_used=kwargs.pop("rounds_used", 0),
+        sent_back=kwargs.pop("sent_back", False),
+        repo_name="mi-bolt",
+        waited_seconds=0,
+        cfg=SHADOW_CFG,
+        shadow=True,
+    )
+
+
+@pytest.mark.rule("E8", "D-4")
+def test_shadow_comment_exact_bytes() -> None:
+    pr = doc_pr()
+    result = shadow_for(pr)
+    assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[]) == DOC_EXAMPLE
+    assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang="hu") == DOC_EXAMPLE_HU
+
+
+@pytest.mark.rule("E8", "D-4")
+def test_shadow_comment_shows_the_no_ci_reason_in_both_languages() -> None:
+    """BER-980 K6b / V13: the shadow comment keeps its form; only the ci reason is new."""
+    pr = doc_pr()
+    result = merge_gate(
+        pr=pr, files=[parse_file(f) for f in derive("s2_derived_files_clean.json")], checks=[], review=FakeReview(),
+        review_head_sha=pr.head_sha, rounds_used=0, sent_back=False, repo_name="mi-bolt", waited_seconds=0,
+        cfg=SHADOW_CFG, shadow=True,
+    )
+    assert result.would_merge is True and result.pending is None
+    en = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[])
+    hu = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang="hu")
+    assert "- ci: pass — no CI checks for this change; checks run by the review" in en.split("\n")
+    assert "- ci: teljesül — no CI checks for this change; checks run by the review" in hu.split("\n")
+    assert en.replace("- ci: pass — no CI checks for this change; checks run by the review", "- ci: pass — 19 check runs on 3f9c2a7, all success, neutral or skipped") == DOC_EXAMPLE
+
+
+@pytest.mark.rule("E8", "D-4")
+def test_shadow_comment_no_and_non_blocking_findings() -> None:
+    pr = doc_pr()
+    result = shadow_for(pr, review=FakeReview(risk="HIGH"), rounds_used=4)
+    finding = "- F3 [non-blocking] src/a.ts:12 — a name could be clearer — Evidence: line 12"
+    lines = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[finding]).split("\n")
+    assert lines[0] == "mi-issue-forge: would have merged: no"
+    assert "- rounds: fail — 4 fix rounds used (limit 3)" in lines
+    assert "- risk: fail — Risk: HIGH" in lines
+    assert "- auto_merge: not evaluated (shadow mode)" in lines
+    assert lines[-2:] == ["Non-blocking findings:", finding]
+    assert mg.failed_summary(result) == "rounds: 4 fix rounds used (limit 3); risk: Risk: HIGH"
+
+
+@pytest.mark.rule("E8", "D-4")
+def test_shadow_comment_refuses_a_pending_gate() -> None:
+    pr = doc_pr()
+    result = evaluate(checks="s2_derived_checks_in_progress.json", shadow=True, cfg=SHADOW_CFG)
+    with pytest.raises(ValueError):
+        mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[])
+
+
+@pytest.mark.rule("E8", "D-4")
+def test_shadow_comment_first_line_is_english_in_every_language() -> None:
+    pr = doc_pr()
+    result = shadow_for(pr)
+    for lang in ("en", "hu", "xx"):
+        assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang=lang).startswith(
+            "mi-issue-forge: would have merged: yes\n"
+        )
+
+
+@pytest.mark.rule("E8", "D-4")
+def test_shadow_log_line_fields() -> None:
+    pr = doc_pr()
+    yes = mg.would_merge_log_fields(shadow_for(pr), issue="BER-990", pr=pr, method="merge")
+    assert yes == {
+        "issue": "BER-990", "repo": "mi-bolt", "pr": 431, "head_sha": "3f9c2a7" + "0" * 33,
+        "would": True, "failed": [], "method": "merge",
+    }
+    no = mg.would_merge_log_fields(shadow_for(pr, review=FakeReview(risk="HIGH"), sent_back=True), issue="BER-990", pr=pr, method="merge")
+    assert no["would"] is False and no["failed"] == ["rounds", "risk"]
+
+
+@pytest.mark.rule("E8", "D-4")
+def test_shadow_never_calls_merge_pull() -> None:
+    """The fake raises on a merge; the whole read-and-decide chain runs without touching it."""
+    store = GhStore.real().happy("mi-bolt", 431)
+    gh = FakeGitHub(store)
+
+    async def chain():
+        pr = await gh.pull("mi-bolt", 431)
+        files = await gh.pull_files("mi-bolt", 431)
+        checks = await gh.check_runs("mi-bolt", pr.head_sha)
+        result = merge_gate(
+            pr=pr, files=files, checks=checks, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=SHADOW_CFG, shadow=True,
+        )
+        return pr, result, mg.shadow_comment(result, pr=pr, method=SHADOW_CFG.merge_method, non_blocking=[])
+
+    pr, result, comment = call(chain())
+    assert result.would_merge is True and comment.startswith("mi-issue-forge: would have merged: yes")
+    assert [c[0] for c in gh.calls] == ["pull", "pull_files", "check_runs"]
+    assert store.merge_calls == []
+    with pytest.raises(AssertionError, match="merge in a test that forbids it"):
+        call(gh.merge_pull("mi-bolt", 431, pr.head_sha, "merge"))  # and the fake would have said so
+
+
+@pytest.mark.rule("E8", "D-4")
+def test_shadow_wire_has_no_put() -> None:
+    """The real client over a wire fake: every request of a shadow evaluation is a GET."""
+    store = GhStore.real().happy("mi-bolt", 431)
+    wire = GhWireTransport(store)
+    client = GitHubClient(wire, SHADOW_CFG)
+
+    async def chain():
+        pr = await client.pull("mi-bolt", 431)
+        files = await client.pull_files("mi-bolt", 431)
+        checks = await client.check_runs("mi-bolt", pr.head_sha)
+        await client.repo("mi-bolt")
+        return merge_gate(
+            pr=pr, files=files, checks=checks, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=SHADOW_CFG, shadow=True,
+        )
+
+    result = call(chain())
+    assert result.would_merge is True
+    assert wire.methods == ["GET"] * 4 and store.merge_calls == []
+
+
+@pytest.mark.rule("E7", "D-3", "D-4")
+def test_real_mode_wire_writes_only_the_merge() -> None:
+    store = GhStore.real().happy("mi-bolt", 431)
+    store.allow()
+    wire = GhWireTransport(store)
+    client = GitHubClient(wire, REAL_CFG)
+
+    async def chain():
+        pr = await client.pull("mi-bolt", 431)
+        files = await client.pull_files("mi-bolt", 431)
+        checks = await client.check_runs("mi-bolt", pr.head_sha)
+        result = merge_gate(
+            pr=pr, files=files, checks=checks, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=REAL_CFG, shadow=False,
+        )
+        assert result.would_merge
+        return await client.merge_pull("mi-bolt", 431, pr.head_sha, REAL_CFG.merge_method)
+
+    merged = call(chain())
+    assert merged.merged is True and merged.sha == "6dcb09b5b57875f334f61aebed695e2e4193db5e"
+    assert wire.methods == ["GET", "GET", "GET", "PUT"]
+    assert wire.requests[-1]["json"] == {"merge_method": "merge", "sha": "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a"}
+    assert store.merge_calls == [("mi-bolt", 431, "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a", "merge")]
+
+
+# --- the one merge call -----------------------------------------------------------------------------
+
+
+def _calls_named(name: str):
+    """Every call of a function or method called ``name`` in the package: (file, node, enclosing If tests)."""
+    found = []
+    for path in sorted(PACKAGE_DIR.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            callee = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else None
+            if callee == name:
+                tests, cursor = [], node
+                while cursor in parents:
+                    cursor = parents[cursor]
+                    if isinstance(cursor, ast.If):
+                        tests.append(ast.unparse(cursor.test))
+                found.append((path.name, node, tests))
+    return found
+
+
+@pytest.mark.rule("E7", "D-4")
+def test_merge_pull_has_one_call_site() -> None:
+    sites = _calls_named("merge_pull")
+    assert len(sites) <= 1, [(name, node.lineno) for name, node, _ in sites]
+    for name, _, tests in sites:  # once the pass exists: only in execute.py, under an AUTO_MERGE test
+        assert name == "execute.py" and any("auto_merge" in t for t in tests), (name, tests)
+
+
+@pytest.mark.rule("E7", "D-4")
+def test_only_merge_pull_writes_to_github() -> None:
+    tree = ast.parse((PACKAGE_DIR / "github.py").read_text(encoding="utf-8"))
+    sent = []  # (enclosing function, HTTP method) of every transport.request(...) call
+    for fn in ast.walk(tree):
+        if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "request":
+                first = node.args[0]
+                assert isinstance(first, ast.Constant), "the HTTP method is always a literal"
+                sent.append((fn.name, first.value))
+    assert sorted(sent) == [("_get", "GET"), ("merge_pull", "PUT")]
+    # no other module of the package names a GitHub write path
+    for path in PACKAGE_DIR.glob("*.py"):
+        if path.name not in ("github.py", "workflow.py", "config.py", "execute.py"):
+            assert "/merge" not in path.read_text(encoding="utf-8"), path.name
+
+
+@pytest.mark.rule("E7", "D-4")
+def test_merge_pull_is_a_method_of_the_client_alone() -> None:
+    defs = []
+    for path in PACKAGE_DIR.glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        defs += [(path.name, n.name) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and "merge" in n.name and "gate" not in n.name and n.name.startswith("merge")]
+    assert defs == [("github.py", "merge_pull")], defs

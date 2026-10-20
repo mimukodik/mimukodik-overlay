@@ -1,0 +1,315 @@
+"""Fakes and builders for the stage-2 GitHub tests (BER-980).
+
+The leading underscore keeps this module out of host discovery and out of pytest collection.
+
+``GhStore`` holds GitHub payloads keyed by repository and pull request number (and by head sha for
+check runs). It is filled from the real ``s2_gh_*`` fixtures and from the ``s2_derived_*`` fixtures,
+which are small instruction files: ``_derived_from`` names the fixture they start from, and the
+other keys change it. See ``derive`` for the keys, and ``fixtures/README.md`` for what each file
+changes and why.
+
+Two fakes read the store:
+
+- ``FakeGitHub`` mirrors the methods of ``GitHubClient`` and records every call. Its ``merge_pull``
+  raises ``AssertionError`` unless the store allows a merge (``GhStore.allow_merge``), so a test that
+  must not merge fails loudly on the attempt.
+- ``GhWireTransport`` is a transport that answers the GitHub URLs from the store (with ``per_page`` and
+  ``page``), so the real ``GitHubClient`` runs over it and a test can read every request it made.
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from _mi_issue_forge_fakes import load_fixture
+from mi_issue_forge.github import (
+    CheckRun,
+    GitHubError,
+    GitHubNotFound,
+    MergeResult,
+    PrFile,
+    PullRequest,
+    Repo,
+    parse_check_run,
+    parse_file,
+    parse_pull,
+)
+
+OWNER = "mimukodik"
+TOKEN_LOGIN = "pixi-mimukodik"  # the login ``GET /user`` answers in the fake (not a real credential)
+
+# The real payloads, by (repo, pull request number): (pr fixture, files fixture or None, checks fixture or None)
+REAL = {
+    ("mi-bolt", 424): ("s2_gh_pr_mibolt424_open_draft.json", "s2_gh_files_mibolt424.json", "s2_gh_checks_mibolt424.json"),
+    ("mi-bolt", 420): ("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_checks_mibolt420.json"),
+    ("mi-bolt", 423): ("s2_gh_pr_mibolt423_closed_unmerged.json", "s2_gh_files_mibolt423.json", None),
+    ("berek", 235): ("s2_gh_pr_berek235_merged.json", "s2_gh_files_berek235.json", "s2_gh_checks_berek235.json"),
+    (
+        "mimukodik-overlay",
+        92,
+    ): ("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", "s2_gh_checks_overlay92.json"),
+    ("porta", 206): ("s2_gh_pr_porta206_merged.json", "s2_gh_files_porta206.json", "s2_gh_checks_porta206.json"),
+    (
+        "agent-native",
+        264,
+    ): ("s2_gh_pr_agentnative264_merged.json", "s2_gh_files_agentnative264.json", "s2_gh_checks_agentnative264.json"),
+}
+REPOS = {"mi-bolt": "s2_gh_repo_mibolt.json", "porta": "s2_gh_repo_porta.json"}
+
+
+# --- derived fixtures ---------------------------------------------------------------------------
+
+
+def _deep_merge(base: Any, patch: Any) -> Any:
+    if isinstance(base, dict) and isinstance(patch, dict):
+        out = dict(base)
+        for key, value in patch.items():
+            out[key] = _deep_merge(base.get(key), value) if key in base else copy.deepcopy(value)
+        return out
+    return copy.deepcopy(patch)
+
+
+def derive(name: str) -> Any:
+    """A fixture by file name. A real or synthetic file is returned as it is. A derived file holds
+    ``_derived_from`` (another fixture, derived or real) and these keys, applied in this order:
+
+    - ``copy_keys_from`` ``{file, keys}``: those top-level keys copied from another fixture;
+    - ``patch``: a deep merge into the pull request object (``null`` sets ``None``);
+    - ``checks_patch`` ``{run name: fields}``: fields set on the check run of that name;
+    - ``rename`` ``{old: new}``: ``filename`` of a file entry;
+    - ``strip``: keys removed from every file entry;
+    - ``repeat`` ``n``: the file list repeated to ``n`` entries (entry ``i >= len`` gets the path prefix
+      ``copy<i div len>/``);
+    - ``slice`` ``[a, b]``: the file list, or ``check_runs``, cut to ``[a:b]`` (``total_count`` stays).
+
+    ``_changed`` is prose for the reader and is ignored here.
+    """
+    doc = load_fixture(name)
+    if not isinstance(doc, dict) or "_derived_from" not in doc:
+        return doc
+    out = copy.deepcopy(derive(doc["_derived_from"]))
+    if "copy_keys_from" in doc:
+        source = derive(doc["copy_keys_from"]["file"])
+        for key in doc["copy_keys_from"]["keys"]:
+            out[key] = copy.deepcopy(source[key])
+    if "patch" in doc:
+        out = _deep_merge(out, doc["patch"])
+    for run_name, fields in doc.get("checks_patch", {}).items():
+        runs = [r for r in out["check_runs"] if r["name"] == run_name]
+        assert len(runs) == 1, f"{name}: {run_name!r} must name exactly one run"
+        runs[0].update(copy.deepcopy(fields))
+    if "rename" in doc:
+        for entry in out:
+            entry["filename"] = doc["rename"].get(entry["filename"], entry["filename"])
+        assert {e["filename"] for e in out} >= set(doc["rename"].values()), f"{name}: a rename matched nothing"
+    for key in doc.get("strip", ()):
+        for entry in out:
+            entry.pop(key, None)
+    if "repeat" in doc:
+        base = out
+        out = []
+        for i in range(doc["repeat"]):
+            entry = copy.deepcopy(base[i % len(base)])
+            if i >= len(base):
+                entry["filename"] = f"copy{i // len(base)}/{entry['filename']}"
+            out.append(entry)
+    if "slice" in doc:
+        a, b = doc["slice"]
+        if isinstance(out, list):
+            out = out[a:b]
+        else:
+            out["check_runs"] = out["check_runs"][a:b]
+    return out
+
+
+def synthetic_merge(name: str) -> tuple[int, Any]:
+    doc = load_fixture(name)
+    return doc["status"], doc["body"]
+
+
+# --- the store ----------------------------------------------------------------------------------
+
+
+@dataclass
+class GhStore:
+    prs: dict[tuple[str, int], Any] = field(default_factory=dict)  # raw payloads
+    files: dict[tuple[str, int], list[Any]] = field(default_factory=dict)
+    checks: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)  # (repo, head sha) -> payload
+    repos: dict[str, Any] = field(default_factory=dict)
+    login: str = TOKEN_LOGIN
+    allow_merge: bool = False
+    merge_response: tuple[int, Any] = (200, {"sha": "6" * 40, "merged": True, "message": "Pull Request successfully merged"})
+    merge_calls: list[tuple[str, int, str, str]] = field(default_factory=list)
+
+    def add_pr(self, repo: str, number: int, pr: str, files: str | None = None, checks: str | None = None) -> None:
+        """Put a PR in the store from fixture names (real or derived)."""
+        raw = derive(pr)
+        if raw["number"] != number:  # a derived PR stored under another number keeps number and url in step
+            raw["number"] = number
+            raw["html_url"] = re.sub(r"/pull/\d+$", f"/pull/{number}", raw["html_url"])
+        self.prs[(repo, number)] = raw
+        if files is not None:
+            self.files[(repo, number)] = derive(files)
+        if checks is not None:
+            self.checks[(repo, raw["head"]["sha"])] = derive(checks)
+
+    def set_checks(self, repo: str, head_sha: str, checks: str) -> None:
+        self.checks[(repo, head_sha)] = derive(checks)
+
+    def allow(self, response: str = "s2_synthetic_merge_ok.json") -> None:
+        """Let ``merge_pull`` through, answering from a synthetic fixture."""
+        self.allow_merge = True
+        self.merge_response = synthetic_merge(response)
+
+    @classmethod
+    def real(cls) -> GhStore:
+        """Every real fixture, under the repository and number it was captured from."""
+        store = cls()
+        for (repo, number), (pr, files, checks) in REAL.items():
+            store.add_pr(repo, number, pr, files, checks)
+        for repo, fixture in REPOS.items():
+            store.repos[repo] = derive(fixture)
+        return store
+
+    def happy(self, repo: str = "mi-bolt", number: int = 431) -> GhStore:
+        """An open, ready, mergeable PR with 19 passing check runs, clean files, 92 lines in 4 files."""
+        self.add_pr(
+            repo, number, "s2_derived_pr_open_ready.json", "s2_derived_files_clean.json", "s2_gh_checks_mibolt424.json"
+        )
+        self.repos.setdefault(repo, derive("s2_gh_repo_mibolt.json"))
+        return self
+
+
+# --- FakeGitHub: the client's methods over the store ---------------------------------------------
+
+
+class FakeGitHub:
+    """Mirrors ``GitHubClient`` and records every call as a tuple (method name first)."""
+
+    def __init__(self, store: GhStore) -> None:
+        self.store = store
+        self.calls: list[tuple[Any, ...]] = []
+
+    async def pull(self, repo: str, number: int) -> PullRequest:
+        self.calls.append(("pull", repo, number))
+        raw = self.store.prs.get((repo, number))
+        if raw is None:
+            raise GitHubNotFound("Not Found")
+        return parse_pull(repo, copy.deepcopy(raw))
+
+    async def pull_files(self, repo: str, number: int) -> list[PrFile]:
+        self.calls.append(("pull_files", repo, number))
+        if (repo, number) not in self.store.prs:
+            raise GitHubNotFound("Not Found")
+        return [parse_file(item) for item in self.store.files.get((repo, number), [])]
+
+    async def check_runs(self, repo: str, sha: str) -> list[CheckRun]:
+        self.calls.append(("check_runs", repo, sha))
+        payload = self.store.checks.get((repo, sha))
+        return [parse_check_run(item) for item in payload["check_runs"]] if payload else []
+
+    async def repo(self, name: str) -> Repo:
+        self.calls.append(("repo", name))
+        raw = self.store.repos.get(name)
+        if raw is None:
+            raise GitHubNotFound("Not Found")
+        return Repo(name=name, default_branch=raw["default_branch"], archived=raw.get("archived") is True)
+
+    async def viewer_login(self) -> str:
+        self.calls.append(("viewer_login",))
+        return self.store.login
+
+    async def merge_pull(self, repo: str, number: int, sha: str, method: str) -> MergeResult:
+        self.calls.append(("merge_pull", repo, number, sha, method))
+        if not self.store.allow_merge:
+            raise AssertionError("merge in a test that forbids it")
+        self.store.merge_calls.append((repo, number, sha, method))
+        status, body = self.store.merge_response
+        merged = status == 200 and body.get("merged") is True
+        return MergeResult(status, merged, body.get("sha") if merged else None, str(body.get("message", "")))
+
+
+# --- the wire: a transport that answers GitHub URLs from the store -------------------------------
+
+_PULL = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)$")
+_FILES = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/files$")
+_MERGE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/merge$")
+_CHECKS = re.compile(r"^/repos/mimukodik/([^/]+)/commits/([0-9a-f]+)/check-runs$")
+_REPO = re.compile(r"^/repos/mimukodik/([^/]+)$")
+
+
+class GhWireTransport:
+    """The transport protocol over a ``GhStore``. It records every request (method, url, headers, json)."""
+
+    def __init__(self, store: GhStore) -> None:
+        self.store = store
+        self.requests: list[dict[str, Any]] = []
+
+    @property
+    def methods(self) -> list[str]:
+        return [r["method"] for r in self.requests]
+
+    async def request(
+        self, method: str, url: str, headers: dict[str, str], json_body: Any | None, timeout: float
+    ) -> tuple[int, Any]:
+        self.requests.append({"method": method, "url": url, "headers": dict(headers), "json": json_body})
+        parsed = urlparse(url)
+        path, query = parsed.path, parse_qs(parsed.query)
+        page = int(query.get("page", ["1"])[0])
+        per_page = int(query.get("per_page", ["30"])[0])
+        window = slice((page - 1) * per_page, page * per_page)
+        if method == "PUT":
+            match = _MERGE.match(path)
+            if not match:
+                raise AssertionError(f"unexpected PUT {path}")
+            if not self.store.allow_merge:
+                raise AssertionError("merge in a test that forbids it")
+            self.store.merge_calls.append((match.group(1), int(match.group(2)), json_body["sha"], json_body["merge_method"]))
+            return self.store.merge_response
+        if method != "GET":
+            raise AssertionError(f"unexpected {method} {path}")
+        if path == "/user":
+            return 200, {"login": self.store.login}
+        if match := _FILES.match(path):
+            files = self.store.files.get((match.group(1), int(match.group(2))))
+            return (200, files[window]) if files is not None else (404, {"message": "Not Found"})
+        if match := _PULL.match(path):
+            raw = self.store.prs.get((match.group(1), int(match.group(2))))
+            return (200, raw) if raw is not None else (404, {"message": "Not Found"})
+        if match := _CHECKS.match(path):
+            payload = self.store.checks.get((match.group(1), match.group(2)), {"total_count": 0, "check_runs": []})
+            return 200, {"total_count": payload["total_count"], "check_runs": payload["check_runs"][window]}
+        if match := _REPO.match(path):
+            raw = self.store.repos.get(match.group(1))
+            return (200, raw) if raw is not None else (404, {"message": "Not Found"})
+        raise AssertionError(f"unexpected GET {path}")
+
+
+# --- a small review for the gate -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FakeReview:
+    """Anything with ``verdict``, ``risk`` and ``risk_basis`` fits the gate's ``ReviewView`` protocol."""
+
+    verdict: str = "Approve"
+    risk: str = "LOW"
+    risk_basis: tuple[str, ...] = (
+        "- `status: draft` (frontend/src/app/x.ts) — a label change, no behaviour",
+        "- `+2 lines` (backend/README.md) — documentation only",
+    )
+
+
+__all__ = [
+    "FakeGitHub",
+    "FakeReview",
+    "GhStore",
+    "GhWireTransport",
+    "GitHubError",
+    "derive",
+    "synthetic_merge",
+]

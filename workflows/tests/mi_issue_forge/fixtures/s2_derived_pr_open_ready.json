@@ -1,0 +1,12 @@
+{
+  "_derived_from": "s2_gh_pr_mibolt424_open_draft.json",
+  "_changed": "draft false, mergeable true, mergeable_state clean, head.ref carries a test identifier",
+  "patch": {
+    "draft": false,
+    "mergeable": true,
+    "mergeable_state": "clean",
+    "head": {
+      "ref": "greg/ber-1-halloween-demo-seed"
+    }
+  }
+}

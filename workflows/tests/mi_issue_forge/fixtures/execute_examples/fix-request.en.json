@@ -1,0 +1,15 @@
+{
+  "kind": "fix",
+  "lang": "en",
+  "pr_url": "https://github.com/mimukodik/mi-bolt/pull/431",
+  "round": 4,
+  "preview": "https://bolt-pr-431.mimukodik.hu",
+  "findings": [],
+  "requests": [
+    {
+      "name": "Gábor Harangozó",
+      "date": "2026-10-20",
+      "body": "Keep the old button label for now.\nThe new wording needs marketing approval."
+    }
+  ]
+}

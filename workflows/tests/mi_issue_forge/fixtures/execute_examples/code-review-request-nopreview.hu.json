@@ -1,0 +1,17 @@
+{
+  "kind": "code-review",
+  "lang": "hu",
+  "pr_url": "https://github.com/mimukodik/porta/pull/210",
+  "round": 4,
+  "preview": null,
+  "previous_findings": [],
+  "next_finding": 6,
+  "requests": [
+    {
+      "name": "Gábor Harangozó",
+      "date": "2026-10-20",
+      "body": "A régi gomb-felirat egyelőre maradjon.\nAz új szöveghez marketing-jóváhagyás kell."
+    }
+  ],
+  "head_sha": "3f9c2a7e5b1d48c0a6e2f7b9d1c3e5a7b9d0f2c4"
+}

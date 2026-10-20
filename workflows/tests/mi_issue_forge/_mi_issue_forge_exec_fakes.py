@@ -1,0 +1,400 @@
+"""Builders for the stage-2 (execution) tests of mi-issue-forge (BER-980).
+
+The leading underscore keeps this module out of host discovery and out of pytest collection. It builds
+the pure inputs of ``exec_logic``: stage-2 label ids, prompt comments assembled by the real
+``exec_prompts`` from the real prompt files, Pixi's replies, history entries, and ``GhView`` objects
+read from the GitHub fixtures.
+
+The stage-2 label ids are synthetic: the workspace has no stage-2 labels yet (setup step S1). They are
+fixed, readable ids so a failing assertion shows which label is meant.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from functools import lru_cache
+from typing import Any
+
+from _mi_issue_forge_fakes import (
+    XLABEL_ID,
+    LABELS,
+    PROGRAM_ID,
+    PIXI_ID,
+    OTHER_HUMAN_ID,
+    at,
+    hist,
+    make_cfg,
+    snap,
+)
+from _mi_issue_forge_github_fakes import GhStore
+
+from mi_issue_forge import exec_logic as xlogic
+from mi_issue_forge import exec_prompts as xp
+from mi_issue_forge.exec_logic import ExecLabels, ExecPrompt, GhView
+from mi_issue_forge.github import Repo, parse_check_run, parse_file, parse_pull
+from mi_issue_forge.logic import Comment, HistoryEntry, IssueSnapshot, Session
+
+XL = ExecLabels(
+    implementing=XLABEL_ID["pixi-implementing"],
+    code_review=XLABEL_ID["pixi-code-review"],
+    fixing=XLABEL_ID["pixi-fixing"],
+    awaiting_merge=XLABEL_ID["pixi-awaiting-merge"],
+    needs_human=LABELS.needs_human,
+    manual_only=XLABEL_ID["pixi-manual-only"],
+    auto_merged=XLABEL_ID["pixi-auto-merged"],
+    execute=XLABEL_ID["pixi-execute"],
+    post_review=XLABEL_ID["pixi-post-review"],
+    would_merge=XLABEL_ID["pixi-would-merge"],
+)
+IMPL, CR, FIX, AM, NH, MO, AUTO, EXE, POST, WOULD = (
+    XL.implementing, XL.code_review, XL.fixing, XL.awaiting_merge, XL.needs_human, XL.manual_only,
+    XL.auto_merged, XL.execute, XL.post_review, XL.would_merge,
+)
+SKIP, AWAITING_APPROVAL, ELAB, PLAN_REVIEW = LABELS.skip, LABELS.awaiting, LABELS.elaborating, LABELS.plan_review
+BUG, FEATURE, IMPROVEMENT, RESEARCH = (LABELS.types[n] for n in ("Bug", "Feature", "Improvement", "Research"))
+
+PR_URL = "https://github.com/mimukodik/mi-bolt/pull/431"
+PREVIEW = "https://bolt-pr-431.mimukodik.hu"
+HEAD = "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a"  # head of the derived open, ready PR (mi-bolt#431)
+OTHER_HEAD = "9" * 40
+
+
+@lru_cache(maxsize=1)
+def exec_texts() -> xp.ExecTexts:
+    return xp.load_exec_texts(make_cfg().data_dir)
+
+
+@lru_cache(maxsize=1)
+def exec_heads():
+    return xp.exec_heads(exec_texts())
+
+
+def xcfg(**overrides: Any):
+    """The shipped stage-2 settings (all off, shadow on), with stage 2 itself switched on for a test."""
+    return make_cfg(**{"execute_enabled": True, **overrides})
+
+
+# --- prompts and replies --------------------------------------------------------------------------
+
+
+def xsession(
+    status: str = "complete",
+    body: str | None = None,
+    kind: str | None = None,
+    sid: str = "x1",
+    ended: float | None = None,
+) -> Session:
+    if kind is None and status == "complete" and body is not None:
+        kind = "response"
+    if kind is None and status == "error" and body is not None:
+        kind = "error"
+    return Session(sid, status, kind, body, at(ended) if ended is not None else None)
+
+
+def replied(body: str, sid: str = "x1", ended: float | None = None) -> Session:
+    return xsession("complete", body=body, sid=sid, ended=ended)
+
+
+def ctx_for(kind: str, **kw: Any) -> xp.ExecContext:
+    """A prompt context with sensible defaults for the kind; ``kw`` overrides any field."""
+    base: dict[str, Any] = {"kind": kind}
+    if kind == "pr_review":
+        base |= {"pr_url": PR_URL, "head_sha": HEAD, "round": 1, "preview": PREVIEW, "next_finding": 1}
+    elif kind == "fix":
+        base |= {"pr_url": PR_URL, "round": 1, "preview": PREVIEW}
+    return xp.ExecContext(**(base | kw))
+
+
+def xprompt(cid: str, kind: str, when: float, sess: Session | None, ctx: xp.ExecContext | None = None,
+            user_id: str | None = PROGRAM_ID, lang: str = "en") -> Comment:
+    """A stage-2 prompt comment, assembled by the real code from the real files."""
+    body = xp.exec_prompt_body(exec_texts(), kind, lang, ctx or ctx_for(kind))
+    return Comment(cid, at(when), None, user_id, body, sess)
+
+
+def pcomment(cid: str, when: float, code: str, lang: str = "en", **params: Any) -> Comment:
+    """A stage-2 program comment (the three-part text of ``code``) written by the program at ``when``. A
+    parameter that is not given is filled with "x" ("merged" for a state, "fix" for a step or kind)."""
+    import string
+
+    fields = {name for _, name, _, _ in string.Formatter().parse(xp.EXEC_TEXTS[lang][code]) if name}
+    filled = {n: "merged" if n == "state" else "fix" if n in ("step", "kind") else "x" for n in fields}
+    return Comment(cid, at(when), None, PROGRAM_ID, xp.exec_program_text(code, lang, **{**filled, **params}), None)
+
+
+def impl_reply(pr: str = PR_URL, preview: str | None = PREVIEW) -> str:
+    return f"PR: {pr}\nPreview: {preview}" if preview else f"PR: {pr}\nPreview: None: no preview in this repository"
+
+
+def review_reply(
+    verdict: str = "Approve",
+    previous: Sequence[tuple[int, str, str]] = (),
+    new: Sequence[tuple[int, str, str, str, str]] = (),
+    risk: str = "LOW",
+    basis: Sequence[str] = ("- `+ width: 100%;` (frontend/src/cart/CartButton.tsx) — a style change in one component",),
+    blocked: str = "None",
+) -> str:
+    """``previous`` = (id, Resolved|Open, note); ``new`` = (id, severity, location, text, evidence)."""
+    lines = [f"Verdict: {verdict}", f"Risk: {risk}", "Risk basis:", *basis, "Previous findings:"]
+    lines += [f"- F{i}: {state} — {note}" for i, state, note in previous] or ["- None"]
+    lines.append("New findings:")
+    lines += [f"- F{i} [{sev}] {loc} — {text} — Evidence: {ev}" for i, sev, loc, text, ev in new] or ["- None"]
+    lines.append(f"Blocked by: {blocked}")
+    return "\n".join(lines)
+
+
+def fix_reply(fixes: Sequence[tuple[int | str, str, str]] = ((1, "Fixed", "wrapped the label"),),
+              preview: str | None = PREVIEW) -> str:
+    """``fixes`` = (F id or "Request", Fixed|Not fixed, note)."""
+    lines = ["Fixes:"]
+    for ident, status, note in fixes:
+        lines.append(f"- Request: {status} — {note}" if ident == "Request" else f"- F{ident}: {status} — {note}")
+    lines.append("CI: green")
+    lines.append(f"Preview: {preview}" if preview else "Preview: None: no preview in this repository")
+    return "\n".join(lines)
+
+
+def finding(i: int = 1, sev: str = "blocking", loc: str = "frontend/src/cart/CartButton.tsx:42",
+            text: str = "The checkout button overflows the card", ev: str = "Chrome at 360x740 on the preview"):
+    return (i, sev, loc, text, ev)
+
+
+# --- history ------------------------------------------------------------------------------------------
+
+
+def prog(when: float, add: Iterable[str] = (), remove: Iterable[str] = (), **kw: Any) -> HistoryEntry:
+    return hist(when, PROGRAM_ID, add=add, remove=remove, **kw)
+
+
+def human(when: float, add: Iterable[str] = (), remove: Iterable[str] = (), to_state: str | None = None,
+          actor: str | None = OTHER_HUMAN_ID, **kw: Any) -> HistoryEntry:
+    return hist(when, actor, add=add, remove=remove, to_state=to_state, **kw)
+
+
+def pixi(when: float, add: Iterable[str] = (), remove: Iterable[str] = (), to_state: str | None = None) -> HistoryEntry:
+    return hist(when, PIXI_ID, add=add, remove=remove, to_state=to_state)
+
+
+# --- snapshots and decisions -----------------------------------------------------------------------------
+
+
+def xsnap(
+    labels_: Iterable[str] = (),
+    state: str = "started",
+    history: Iterable[HistoryEntry] = (),
+    comments: Iterable[Comment] = (),
+    identifier: str = "BER-1",
+    execute: bool = True,
+    code_type: str | None = BUG,
+    **kw: Any,
+) -> IssueSnapshot:
+    """A stage-2 issue. By default it carries pixi-execute and one code type label."""
+    held = list(labels_)
+    if execute:
+        held.append(EXE)
+    if code_type is not None:
+        held.append(code_type)
+    return snap(held, state=state, history=history, comments=comments, identifier=identifier, **kw)
+
+
+def eprompts(s: IssueSnapshot, cfg=None, now: float | None = None) -> list[ExecPrompt]:
+    cfg = cfg or xcfg()
+    return xlogic.exec_prompts_of(s, exec_heads(), cfg, at(now) if now is not None else None)
+
+
+# --- GitHub views ----------------------------------------------------------------------------------------
+
+
+def _repo(store: GhStore, name: str) -> Repo:
+    raw = store.repos[name]
+    return Repo(name=name, default_branch=raw["default_branch"], archived=raw.get("archived") is True)
+
+
+def gh_view(
+    store: GhStore,
+    repo: str = "mi-bolt",
+    number: int = 431,
+    *,
+    gate: bool = False,
+    viewer: bool = False,
+) -> GhView:
+    """The view of one pull request read from the fake store (what ``execute.py`` will fetch)."""
+    raw = store.prs.get((repo, number))
+    if raw is None:
+        return GhView(repo, number, None)
+    pr = parse_pull(repo, raw)
+    files = tuple(parse_file(f) for f in store.files.get((repo, number), []))
+    payload = store.checks.get((repo, pr.head_sha))
+    checks = tuple(parse_check_run(c) for c in payload["check_runs"]) if payload else ()
+    return GhView(
+        repo, number, pr, _repo(store, repo) if repo in store.repos else None,
+        files if gate else (), checks if gate else (), gate_loaded=gate,
+        viewer_login=store.login if viewer else None, viewer_checked=viewer,
+    )
+
+
+def happy_store() -> GhStore:
+    return GhStore.real().happy("mi-bolt", 431)
+
+
+# === the round and webhook tests (BER-980, package C2) ============================================
+# Everything below drives the whole second pass: a ``Store`` (Linear) with the stage-2 labels present, a
+# ``FakeGitHub`` over a ``GhStore``, and a small Pixi simulation that answers the program's prompts.
+
+import dataclasses as _dc
+import json as _json
+from datetime import datetime as _datetime
+
+from _mi_issue_forge_fakes import BER_TEAM_ID, EXEC_LABEL_INFOS, FIXTURES, Store, install
+from _mi_issue_forge_github_fakes import FakeGitHub
+
+GOLDEN_HEAD = "3f9c2a7e5b1d48c0a6e2f7b9d1c3e5a7b9d0f2c4"  # the head sha of the golden examples
+REVIEW_TEXT = ("The checkout button overflows the card below 375 px width", "Chrome at 360×740 on the preview, screenshot cart-360.png")
+LOC = "frontend/src/cart/CartButton.tsx:42"
+
+
+def golden(name: str, lang: str = "en") -> bytes:
+    return (FIXTURES / "golden_execute" / f"{name}.{lang}.md").read_bytes()
+
+
+def golden_store(repo: str = "mi-bolt", number: int = 431, head: str = GOLDEN_HEAD) -> GhStore:
+    """The happy pull request (open, ready, mergeable, 19 passing check runs, clean files), with the head
+    sha of the golden examples, so a prompt built from it equals a golden file byte for byte."""
+    store = GhStore.real().happy(repo, number)
+    raw = store.prs[(repo, number)]
+    old = raw["head"]["sha"]
+    raw["head"]["sha"] = head
+    store.checks[(repo, head)] = store.checks.pop((repo, old))
+    return store
+
+
+def exec_setup(monkeypatch, store: Store, gh: GhStore | None = None, **overrides):
+    """Switch stage 2 on and route the clients to the fakes. Returns (clients, FakeGitHub)."""
+    store.exec_labels_present = True
+    github = FakeGitHub(gh if gh is not None else golden_store())
+    overrides = {"EXECUTE_ENABLED": True, **overrides}
+    clients = install(monkeypatch, store, None, github, **overrides)
+    return clients, github
+
+
+def todo_issue(
+    store: Store,
+    ident: str = "BER-1",
+    *,
+    team: str = "BER",
+    type_label: str | None = BUG,
+    extra: tuple[str, ...] = (),
+    state: str = "unstarted",
+    execute: bool = True,
+    age: int = 7200,
+):
+    """An approved Todo issue: one code type label, pixi-execute put on by a person (a history entry)."""
+    issue = store.add_issue(ident, state=state, labels_=[type_label] if type_label else [], age_seconds=age, team=team)
+    for label in extra:
+        issue.label_ids.add(label)
+    if execute:
+        store.human_change(issue, add=[EXE])
+    return issue
+
+
+def program_labels(store: Store, issue, add=(), remove=()):
+    store.human_change(issue, add=add, remove=remove, actor=PROGRAM_ID)
+
+
+def add_xprompt(
+    store: Store,
+    issue,
+    kind: str,
+    ctx: xp.ExecContext | None = None,
+    *,
+    reply: str | None = None,
+    status: str | None = None,
+    terminal_kind: str | None = None,
+    lang: str = "en",
+    user_id: str | None = PROGRAM_ID,
+    ended: _datetime | None = None,
+):
+    """A stage-2 prompt comment of the program, assembled by the real code. With ``reply`` the session is
+    complete and ``session_terminal`` returns the reply; without, the session is ``status`` (active)."""
+    body = xp.exec_prompt_body(exec_texts(), kind, lang, ctx or ctx_for(kind))
+    rec = store.add_comment(issue, user_id, body)
+    if status == "none":  # Linearbot never opened a session on it
+        return rec
+    status = status or ("complete" if reply is not None else "active")
+    sid = f"session-{rec.id}"
+    rec.session = Session(sid, status)
+    if status not in ("pending", "active", "stale"):
+        tk = terminal_kind or {"complete": "response", "error": "error", "awaitingInput": "elicitation"}[status]
+        rec.terminal = Session(sid, status, tk, reply, ended or store.now())
+    return rec
+
+
+def xprompts_of(store: Store, issue) -> list:
+    """The stage-2 prompt comments on the issue, oldest first."""
+    return [c for c in issue.comments if xp.exec_prompt_kind(c.body, exec_heads()) is not None and c.user_id == PROGRAM_ID]
+
+
+def program_comments(issue) -> list:
+    """The program's non-prompt top-level comments (texts that start with ``mi-issue-forge:``)."""
+    return [c for c in issue.comments if c.user_id == PROGRAM_ID and c.body.startswith("mi-issue-forge:")]
+
+
+def kind_of(c) -> str | None:
+    return xp.exec_prompt_kind(c.body, exec_heads())
+
+
+def pixi_replies(store: Store, comment, reply: str, *, status: str = "complete", ended_after: float = 0) -> None:
+    """Pixi's session on ``comment`` ends with ``reply``."""
+    if ended_after:
+        store.advance(int(ended_after))
+    ended = store.now()
+    sess = comment.session
+    comment.session = Session(sess.id, status)
+    tk = {"complete": "response", "error": "error", "awaitingInput": "elicitation"}[status]
+    comment.terminal = Session(sess.id, status, tk, reply, ended)
+
+
+def sim_reply(comment, *, verdict: str = "Changes requested", pr: str = PR_URL, preview: str | None = PREVIEW,
+              nonblocking: bool = False, risk: str = "LOW") -> str:
+    """A valid reply to the program's prompt, built from what the prompt says (its read-back meta)."""
+    kind = kind_of(comment)
+    meta = xp.parse_exec_prompt(kind, comment.body)
+    if kind == "implement":
+        return impl_reply(pr, preview)
+    if kind == "fix":
+        fixes = [(i, "Fixed", f"fixed F{i}") for i in sorted(meta.finding_ids)]
+        if meta.has_request:
+            fixes.append(("Request", "Fixed", "done as asked"))
+        return fix_reply(fixes, preview)
+    previous = [(i, "Resolved", "fixed") for i in sorted(meta.previous_ids)]
+    n = meta.next_finding or 1
+    if verdict == "Changes requested":
+        new = [finding(n, "blocking", LOC, f"Problem {n}", "seen on the preview")]
+        if nonblocking:
+            new.append(finding(n + 1, "non-blocking", LOC, f"Nit {n + 1}", "a style note"))
+        return review_reply("Changes requested", previous, new, risk=risk)
+    return review_reply(verdict, previous, [], risk=risk)
+
+
+def round_result(monkeypatch_or_none, store: Store, ctx=None):
+    """Run one schedule round and return (result, ctx)."""
+    from _support import FakeContext
+    from _mi_issue_forge_fakes import run_schedule
+
+    ctx = ctx or FakeContext()
+    return run_schedule(ctx), ctx
+
+
+def labels_of(issue) -> set[str]:
+    return set(issue.label_ids)
+
+
+def names_of(issue_labels) -> set[str]:
+    from _mi_issue_forge_fakes import LABEL_ID
+
+    by_id = {v: k for k, v in LABEL_ID.items()} | {i.id: i.name for i in EXEC_LABEL_INFOS}
+    return {by_id.get(i, i) for i in issue_labels}
+
+
+def writes(store: Store) -> list[str]:
+    return [op for op, _ in store.calls]

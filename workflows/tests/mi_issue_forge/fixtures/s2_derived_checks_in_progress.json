@@ -1,0 +1,11 @@
+{
+  "_derived_from": "s2_gh_checks_mibolt424.json",
+  "_changed": "run 'ci-ok' is in_progress with conclusion null and no completed_at",
+  "checks_patch": {
+    "ci-ok": {
+      "status": "in_progress",
+      "conclusion": null,
+      "completed_at": null
+    }
+  }
+}

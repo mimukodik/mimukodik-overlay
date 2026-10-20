@@ -1,0 +1,12 @@
+{
+  "_derived_from": "s2_gh_files_mibolt420.json",
+  "_changed": "patch fields removed; the 16 files repeated to 112 entries (entry i>=16 gets the path prefix copy<i div 16>/); this is entries 0..99 (a full page of 100)",
+  "strip": [
+    "patch"
+  ],
+  "repeat": 112,
+  "slice": [
+    0,
+    100
+  ]
+}

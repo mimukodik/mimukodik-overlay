@@ -1,0 +1,13 @@
+{
+  "_derived_from": "s2_gh_pr_overlay92_merged.json",
+  "_changed": "state open, merged false, merged_by null, draft false, mergeable true, mergeable_state clean, changed_files 21",
+  "patch": {
+    "state": "open",
+    "merged": false,
+    "merged_by": null,
+    "draft": false,
+    "mergeable": true,
+    "mergeable_state": "clean",
+    "changed_files": 21
+  }
+}

@@ -1,0 +1,442 @@
+"""The merge conditions of stage 2 (BER-980, spec 6): one pure function, and the texts of its result.
+
+``merge_gate`` evaluates every condition from plain values and the ``Config``. It does no I/O, so shadow
+mode (``AUTO_MERGE = False``, ``AUTO_MERGE_SHADOW = True``) and real mode run the very same code; the
+only difference is that shadow mode does not evaluate the ``auto_merge`` condition. The result lists
+one ``Condition`` per item in a fixed order, so the program can write every reason into its comment.
+
+A condition that cannot be decided yet is *pending*, which is its own outcome and not a failure: a
+check run is still running, or GitHub has not computed ``mergeable``. While ``waited_seconds`` is
+below ``cfg.ci_wait_max_seconds`` the caller writes nothing and asks again next round; after that the
+same facts fail the condition ("still running after 60 min").
+
+This module does not import the review parser. ``review`` is any object with ``verdict``, ``risk``
+and ``risk_basis`` (the ``Risk basis`` lines).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Any, Protocol
+
+from mi_issue_forge.config import Config
+from mi_issue_forge.github import CheckRun, PrFile, PullRequest
+
+CHECK_PASSING = ("success", "neutral", "skipped")
+CONDITION_NAMES = (
+    "auto_merge",
+    "human_only_repo",
+    "rounds",
+    "risk",
+    "head_and_mergeable",
+    "ci",
+    "no_rollout",
+    "no_forbidden_path",
+    "size",
+)
+PENDING_MERGEABLE = "mergeable"
+PENDING_CI = "ci"
+# DECISION (BER-980 V13, user 2026-10-20): a pull request whose head commit has no check run passes the ci
+# condition with this reason (most berek pull requests legitimately have none: its 5 workflows are
+# path-filtered). The review prompt then asks the reviewer to run the repository's checks itself.
+CI_NONE_REASON = "no CI checks for this change; checks run by the review"
+
+# A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>" (spec 6.2).
+_RISK_BASIS_LINE = re.compile(r"^- `[^`]+` \(.+\) — .+$")
+# A Rollout heading of any level (berek-delivery SKILL.md: a PR with a Rollout section waits for a person).
+_ROLLOUT_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+Rollout\b.*$", re.IGNORECASE)
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+
+
+class ReviewView(Protocol):
+    """What the gate reads of the review reply; the real parser result of the prompts package fits."""
+
+    @property
+    def verdict(self) -> str: ...
+
+    @property
+    def risk(self) -> str: ...
+
+    @property
+    def risk_basis(self) -> Sequence[str]: ...
+
+
+@dataclass(frozen=True)
+class Condition:
+    name: str
+    passed: bool
+    reason: str
+    evaluated: bool = True  # False only for ``auto_merge`` in shadow mode; it never counts
+
+
+@dataclass(frozen=True)
+class GateResult:
+    conditions: tuple[Condition, ...]
+    pending: str | None  # None, or PENDING_MERGEABLE / PENDING_CI: the first pending condition, in gate order
+    would_merge: bool  # not pending and every evaluated condition passed
+
+    def condition(self, name: str) -> Condition:
+        return next(c for c in self.conditions if c.name == name)
+
+    @property
+    def failed(self) -> tuple[Condition, ...]:
+        return tuple(c for c in self.conditions if c.evaluated and not c.passed)
+
+
+# --- path matching ----------------------------------------------------------------------------
+
+
+@lru_cache(maxsize=256)
+def _pattern_regex(pattern: str) -> re.Pattern[str]:
+    out: list[str] = []
+    i = 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            out.append("(?:.*/)?")  # zero or more whole directories
+            i += 3
+        elif pattern.startswith("**", i):
+            out.append(".*")  # at the end: everything below
+            i += 2
+        elif pattern[i] == "*":
+            out.append("[^/]*")  # stays within one path segment
+            i += 1
+        elif pattern[i] == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile("".join(out))
+
+
+def path_matches(pattern: str, path: str) -> bool:
+    """Glob match of a repository path. ``**/`` is zero or more directories, a trailing ``**`` is
+    everything below, ``*`` stays in one segment, and the match is case-sensitive. It does not use
+    ``PurePath.full_match`` (Python 3.13), so the result does not depend on the Python version."""
+    return _pattern_regex(pattern).fullmatch(path) is not None
+
+
+def forbidden_match(paths: Sequence[str], patterns: Sequence[str]) -> list[tuple[str, str]]:
+    """Every (path, pattern) pair that matches, the first pattern per path."""
+    found = []
+    for path in paths:
+        pattern = next((p for p in patterns if path_matches(p, path)), None)
+        if pattern is not None:
+            found.append((path, pattern))
+    return found
+
+
+def has_rollout_heading(body: str) -> bool:
+    """A ``Rollout`` heading outside code fences, at any level."""
+    fence: str | None = None
+    for line in body.splitlines():
+        opened = _FENCE.match(line)
+        if opened:
+            marker = opened.group(1)
+            if fence is None:
+                fence = marker[0]
+            elif marker[0] == fence and line.strip().strip(fence) == "":
+                fence = None
+            continue
+        if fence is None and _ROLLOUT_HEADING.match(line):
+            return True
+    return False
+
+
+# --- the gate ---------------------------------------------------------------------------------
+
+
+def _short(sha: str) -> str:
+    return sha[:7]
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
+
+
+def _minutes(seconds: float) -> int:
+    return int(seconds // 60)
+
+
+def _limit_minutes(cfg: Config) -> int:
+    return int(cfg.ci_wait_max_seconds // 60)
+
+
+def _risk_basis_lines(raw: Sequence[str]) -> list[str]:
+    lines = []
+    for line in raw:
+        text = line.strip()
+        lines.append(text if text.startswith("- ") else f"- {text}")
+    return lines
+
+
+def _auto_merge(cfg: Config, shadow: bool) -> Condition:
+    if shadow:
+        return Condition("auto_merge", True, "not evaluated (shadow mode)", evaluated=False)
+    return Condition("auto_merge", cfg.auto_merge is True, f"AUTO_MERGE is {cfg.auto_merge is True}")
+
+
+def _human_only(repo_name: str, cfg: Config) -> Condition:
+    if repo_name in cfg.human_only_repos:
+        return Condition("human_only_repo", False, f"{repo_name} is in HUMAN_ONLY_REPOS")
+    return Condition("human_only_repo", True, f"{repo_name} is not in HUMAN_ONLY_REPOS")
+
+
+def _rounds(rounds_used: int, sent_back: bool, cfg: Config) -> Condition:
+    if sent_back:
+        return Condition("rounds", False, "sent back once: no automatic merge")
+    if rounds_used > cfg.max_rounds:
+        return Condition("rounds", False, f"{_plural(rounds_used, 'fix round')} used (limit {cfg.max_rounds})")
+    return Condition(
+        "rounds", True, f"approved after {_plural(rounds_used, 'fix round')} (limit {cfg.max_rounds}), not sent back"
+    )
+
+
+def _risk(review: ReviewView) -> Condition:
+    if review.risk != "LOW":
+        return Condition("risk", False, f"Risk: {review.risk}")
+    quoted = sum(1 for line in _risk_basis_lines(review.risk_basis) if _RISK_BASIS_LINE.match(line))
+    if quoted == 0:
+        return Condition("risk", False, "Risk: LOW, but no quoted diff line in Risk basis")
+    return Condition("risk", True, f"Risk: LOW, {_plural(quoted, 'quoted diff line')}")
+
+
+def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Condition, bool, bool]:
+    """The condition, whether it is pending (``mergeable`` unknown), and whether it failed for good."""
+    problems = []
+    if pr.head_sha != review_head_sha:
+        problems.append(f"head {_short(pr.head_sha)} is not the reviewed {_short(review_head_sha)}")
+    if pr.merged:
+        problems.append("the pull request is already merged")
+    elif pr.state != "open":
+        problems.append(f"the pull request is {pr.state}")
+    if pr.draft:
+        problems.append("the pull request is a draft")
+    if problems:
+        return Condition("head_and_mergeable", False, "; ".join(problems)), False, True
+    if pr.mergeable is True:
+        return (
+            Condition(
+                "head_and_mergeable",
+                True,
+                f"head {_short(pr.head_sha)} is the reviewed commit; open, not draft, mergeable",
+            ),
+            False,
+            False,
+        )
+    if pr.mergeable is False:
+        state = f" (mergeable_state: {pr.mergeable_state})" if pr.mergeable_state else ""
+        return Condition("head_and_mergeable", False, f"not mergeable{state}"), False, True
+    return Condition("head_and_mergeable", False, "mergeable is not computed yet"), True, False
+
+
+def _ci(checks: Sequence[CheckRun], head_sha: str, waited: float, cfg: Config, settled: bool) -> tuple[Condition, bool]:
+    """The condition, and whether it is pending. ``settled`` is False when the head condition already failed
+    for good: waiting for CI would not change the answer, so a running check then simply is not success."""
+    sha = _short(head_sha)
+    if not checks:
+        return Condition("ci", True, CI_NONE_REASON), False
+    running = [c for c in checks if c.status != "completed"]
+    bad = [c for c in checks if c.status == "completed" and c.conclusion not in CHECK_PASSING]
+    if bad:
+        shown = ", ".join(f"{c.name}: {c.conclusion}" for c in bad[:5])
+        more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
+        return Condition("ci", False, shown + more), False
+    if running:
+        names = ", ".join(c.name for c in running[:5]) + (f" (+{len(running) - 5} more)" if len(running) > 5 else "")
+        if not settled:
+            return Condition("ci", False, f"{len(running)} of {len(checks)} check runs still running: {names}"), False
+        if waited < cfg.ci_wait_max_seconds:
+            reason = (
+                f"{len(running)} of {len(checks)} check runs on {sha} still running: {names} "
+                f"(waited {_minutes(waited)} of {_limit_minutes(cfg)} min)"
+            )
+            return Condition("ci", False, reason), True
+        return Condition("ci", False, f"still running after {_limit_minutes(cfg)} min"), False
+    return Condition("ci", True, f"{len(checks)} check runs on {sha}, all success, neutral or skipped"), False
+
+
+def _no_rollout(pr: PullRequest) -> Condition:
+    if has_rollout_heading(pr.body):
+        return Condition("no_rollout", False, "the description has a Rollout section")
+    return Condition("no_rollout", True, "no Rollout section in the description")
+
+
+def _no_forbidden(pr: PullRequest, files: Sequence[PrFile], cfg: Config) -> Condition:
+    if len(files) != pr.changed_files:
+        # GitHub lists at most 3000 files, and a push between the two reads changes the count; a gate must
+        # not decide on a partial list.
+        return Condition("no_forbidden_path", False, f"file list incomplete: {len(files)} of {pr.changed_files}")
+    paths = []
+    for item in files:
+        paths.append(item.filename)
+        if item.previous_filename:
+            paths.append(item.previous_filename)
+    hits = forbidden_match(paths, cfg.forbidden_paths)
+    if hits:
+        path, pattern = hits[0]
+        more = f" (+{len(hits) - 1} more)" if len(hits) > 1 else ""
+        return Condition("no_forbidden_path", False, f"{path} matches {pattern}{more}")
+    return Condition("no_forbidden_path", True, f"none of {_plural(len(files), 'file')} matches")
+
+
+def _size(pr: PullRequest, cfg: Config) -> Condition:
+    lines = pr.additions + pr.deletions
+    over = []
+    if lines > cfg.auto_merge_max_lines:
+        over.append(f"{lines} lines (limit {cfg.auto_merge_max_lines})")
+    if pr.changed_files > cfg.auto_merge_max_files:
+        over.append(f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})")
+    if over:
+        return Condition("size", False, "; ".join(over))
+    return Condition(
+        "size", True, f"{lines} lines (limit {cfg.auto_merge_max_lines}), "
+        f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})",
+    )
+
+
+def merge_gate(
+    *,
+    pr: PullRequest,
+    files: Sequence[PrFile],
+    checks: Sequence[CheckRun],
+    review: ReviewView,
+    review_head_sha: str,
+    rounds_used: int,
+    sent_back: bool,
+    repo_name: str,
+    waited_seconds: float,
+    cfg: Config,
+    shadow: bool,
+) -> GateResult:
+    """Every merge condition, in the fixed order of ``CONDITION_NAMES``.
+
+    ``waited_seconds`` is the time since the end of the review session. ``shadow`` skips the
+    ``auto_merge`` condition and nothing else.
+    """
+    head, mergeable_pending, head_failed = _head_and_mergeable(pr, review_head_sha)
+    # The answer is decided as soon as one condition has failed for good (spec E8: no wait once it is
+    # decided): then neither CI nor ``mergeable`` is waited for. Only the conditions that need no clock count.
+    others = (
+        _auto_merge(cfg, shadow),
+        _human_only(repo_name, cfg),
+        _rounds(rounds_used, sent_back, cfg),
+        _risk(review),
+        _no_rollout(pr),
+        _no_forbidden(pr, files, cfg),
+        _size(pr, cfg),
+    )
+    decided = head_failed or any(c.evaluated and not c.passed for c in others)
+    if decided:
+        mergeable_pending = False
+    if mergeable_pending and waited_seconds >= cfg.ci_wait_max_seconds:
+        head = Condition("head_and_mergeable", False, f"mergeable still unknown after {_limit_minutes(cfg)} min")
+        mergeable_pending = False
+    elif mergeable_pending:  # (never when decided)
+        head = Condition(
+            "head_and_mergeable",
+            False,
+            f"mergeable is not computed yet (waited {_minutes(waited_seconds)} of {_limit_minutes(cfg)} min)",
+        )
+    ci, ci_pending = _ci(checks, pr.head_sha, waited_seconds, cfg, settled=not decided)
+    auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size = others
+    conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size)
+    pending = PENDING_MERGEABLE if mergeable_pending else PENDING_CI if ci_pending else None
+    would_merge = pending is None and all(c.passed for c in conditions if c.evaluated)
+    return GateResult(conditions=conditions, pending=pending, would_merge=would_merge)
+
+
+# --- texts ------------------------------------------------------------------------------------
+# The first line of the shadow comment is fixed English (spec 2.4); the rest follows ``LANGUAGE``.
+# The condition reasons stay English in both languages: they carry names, numbers and paths.
+
+SHADOW_FIRST_LINE = "mi-issue-forge: would have merged: {verdict}"
+_TEXT: Mapping[str, Mapping[str, str]] = {
+    "en": {
+        "not_real": (
+            "Not a real merge: shadow mode, AUTO_MERGE is off. A person merges the pull request, "
+            "or comments and removes pixi-awaiting-merge to send it back."
+        ),
+        "pull_request": "Pull request: {url}, commit {sha}, method: {method}",
+        "conditions": "Conditions:",
+        "pass": "pass",
+        "fail": "fail",
+        "not_evaluated": "not evaluated (shadow mode)",
+        "non_blocking": "Non-blocking findings:",
+        "none": "- None",
+    },
+    "hu": {
+        "not_real": (
+            "Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva. A pull requestet "
+            "ember merge-eli, vagy kommentel, és leveszi a pixi-awaiting-merge címkét, hogy visszaküldje."
+        ),
+        "pull_request": "Pull request: {url}, commit {sha}, mód: {method}",
+        "conditions": "Feltételek:",
+        "pass": "teljesül",
+        "fail": "nem teljesül",
+        "not_evaluated": "nincs kiértékelve (merge-jelzés)",
+        "non_blocking": "Nem blokkoló hibák:",
+        "none": "- Nincs",
+    },
+}
+
+
+def _texts(lang: str) -> Mapping[str, str]:
+    return _TEXT.get(lang, _TEXT["en"])
+
+
+def condition_line(c: Condition, lang: str = "en") -> str:
+    """``- name: pass — reason``, ``- name: fail — reason``, or ``- name: not evaluated (shadow mode)``."""
+    text = _texts(lang)
+    if not c.evaluated:
+        return f"- {c.name}: {text['not_evaluated']}"
+    return f"- {c.name}: {text['pass'] if c.passed else text['fail']} — {c.reason}"
+
+
+def condition_lines(result: GateResult, lang: str = "en") -> list[str]:
+    return [condition_line(c, lang) for c in result.conditions]
+
+
+def failed_summary(result: GateResult) -> str:
+    """``name: reason`` of every failed condition, joined by ``; `` (the E8 comment of a real merge)."""
+    return "; ".join(f"{c.name}: {c.reason}" for c in result.failed)
+
+
+def shadow_comment(
+    result: GateResult,
+    *,
+    pr: PullRequest,
+    method: str,
+    non_blocking: Sequence[str],
+    lang: str = "en",
+) -> str:
+    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines."""
+    if result.pending is not None:
+        raise ValueError("a pending gate has no verdict yet")
+    text = _texts(lang)
+    lines = [
+        SHADOW_FIRST_LINE.format(verdict="yes" if result.would_merge else "no"),
+        text["not_real"],
+        text["pull_request"].format(url=pr.html_url, sha=_short(pr.head_sha), method=method),
+        text["conditions"],
+        *condition_lines(result, lang),
+        text["non_blocking"],
+        *(list(non_blocking) or [text["none"]]),
+    ]
+    return "\n".join(lines)
+
+
+def would_merge_log_fields(result: GateResult, *, issue: str, pr: PullRequest, method: str) -> dict[str, Any]:
+    """Fields of the ``mi_issue_forge_would_merge`` line (spec 2.4): no text, no body, only identifiers."""
+    return {
+        "issue": issue,
+        "repo": pr.repo,
+        "pr": pr.number,
+        "head_sha": pr.head_sha,
+        "would": result.would_merge,
+        "failed": [c.name for c in result.failed],
+        "method": method,
+    }

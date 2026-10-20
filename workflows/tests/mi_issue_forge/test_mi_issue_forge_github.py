@@ -1,0 +1,562 @@
+"""The stage-2 GitHub client: headers, reads, pagination, the merge body, errors, the wire (BER-980)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import urllib.request
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+import pytest
+from _mi_issue_forge_fakes import FIXTURES, FakeTransport, make_cfg
+from _mi_issue_forge_github_fakes import (
+    REAL,
+    REPOS,
+    FakeGitHub,
+    GhStore,
+    GhWireTransport,
+    derive,
+    synthetic_merge,
+)
+
+import mi_issue_forge.clients as clients
+import mi_issue_forge.github as gh
+from mi_issue_forge.github import GitHubClient, GitHubError, GitHubNotFound
+
+CFG = make_cfg()
+BASE = "https://api.github.com/repos/mimukodik"
+
+
+def call(coro):
+    return asyncio.run(coro)
+
+
+def real_client(store: GhStore | None = None, log=None):
+    store = store or GhStore.real()
+    wire = GhWireTransport(store)
+    return GitHubClient(wire, CFG, log=log), wire, store
+
+
+# --- headers -----------------------------------------------------------------------------------
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_headers_exact() -> None:
+    client, wire, _ = real_client()
+    call(client.pull("mi-bolt", 424))
+    assert wire.requests[0]["headers"] == {
+        "Authorization": "Bearer GITHUB_TOKEN",
+        "User-Agent": "mi-issue-forge",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    assert wire.requests[0]["json"] is None
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_put_headers_add_the_content_type_and_nothing_else() -> None:
+    store = GhStore.real()
+    store.allow()
+    client, wire, _ = real_client(store)
+    call(client.merge_pull("mi-bolt", 424, "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a", "merge"))
+    put = wire.requests[0]
+    assert put["method"] == "PUT"
+    assert put["headers"] == {**client.headers(), "Content-Type": "application/json"}
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_the_placeholder_is_the_configured_literal() -> None:
+    assert CFG.github_token_placeholder == "GITHUB_TOKEN"
+    client = GitHubClient(GhWireTransport(GhStore()), make_cfg(github_token_placeholder="OTHER_NAME"))
+    assert client.headers()["Authorization"] == "Bearer OTHER_NAME"
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_no_header_or_body_is_logged() -> None:
+    store = GhStore.real()
+    store.allow()
+    lines = []
+    client, _, _ = real_client(store, log=lambda event, **fields: lines.append((event, fields)))
+    sha = "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a"
+    call(client.pull("mi-bolt", 424))
+    call(client.pull_files("mi-bolt", 424))
+    call(client.check_runs("mi-bolt", sha))
+    call(client.repo("mi-bolt"))
+    call(client.viewer_login())
+    call(client.merge_pull("mi-bolt", 424, sha, "merge"))
+    assert [e for e, _ in lines] == ["mi_issue_forge_github_call"] * 6
+    assert all(set(f) == {"method", "path_kind", "status"} for _, f in lines)
+    assert [f["path_kind"] for _, f in lines] == ["pull", "pull_files", "check_runs", "repo", "user", "merge"]
+    text = json.dumps(lines)
+    assert "GITHUB_TOKEN" not in text and sha not in text and "mimukodik" not in text and "424" not in text
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_the_module_never_prints_or_logs_on_its_own() -> None:
+    text = Path(gh.__file__).read_text(encoding="utf-8")
+    assert "print(" not in text and "import logging" not in text
+
+
+# --- reads -------------------------------------------------------------------------------------
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_pull_parses_real_open_draft() -> None:
+    client, wire, _ = real_client()
+    pr = call(client.pull("mi-bolt", 424))
+    assert wire.requests[0]["url"] == f"{BASE}/mi-bolt/pulls/424"
+    assert (pr.repo, pr.number, pr.state, pr.draft, pr.merged) == ("mi-bolt", 424, "open", True, False)
+    assert (pr.mergeable, pr.mergeable_state) == (True, "clean")
+    assert pr.head_sha == "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a"
+    assert (pr.head_ref, pr.base_ref) == ("greg/bolt-6-halloween-demo-seed", "main")
+    assert (pr.additions, pr.deletions, pr.changed_files) == (90, 2, 4)
+    assert pr.merged_by is None and pr.html_url == "https://github.com/mimukodik/mi-bolt/pull/424"
+    assert pr.body.startswith("Related to BOLT-6")
+
+
+@pytest.mark.rule("D-11", "E7")
+def test_pull_parses_a_merged_pr_with_its_merger() -> None:
+    client, _, _ = real_client()
+    pr = call(client.pull("berek", 235))
+    assert (pr.state, pr.merged, pr.merged_by, pr.base_ref) == ("closed", True, "eggp", "main")
+    assert pr.merge_commit_sha and len(pr.merge_commit_sha) == 40
+    assert "## Rollout" in pr.body
+
+
+@pytest.mark.rule("MF-5", "E7_E8_WAIT")
+def test_pull_mergeable_null_stays_none() -> None:
+    store = GhStore()
+    store.add_pr("mi-bolt", 424, "s2_derived_pr_mergeable_null.json")
+    pr = call(real_client(store)[0].pull("mi-bolt", 424))
+    assert pr.mergeable is None and pr.mergeable_state == "unknown"
+    assert pr.state == "open" and pr.draft is False
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_every_real_pr_parses() -> None:
+    client, _, store = real_client()
+    for (repo, number) in REAL:
+        pr = call(client.pull(repo, number))
+        assert pr.number == number and pr.repo == repo and len(pr.head_sha) == 40
+
+
+@pytest.mark.rule("MF-8", "MF-9")
+def test_files_paginate() -> None:
+    store = GhStore()
+    store.add_pr("mi-bolt", 5, "s2_derived_pr_open_ready.json")
+    store.files[("mi-bolt", 5)] = derive("s2_derived_files_multipage_page1.json") + derive(
+        "s2_derived_files_multipage_page2.json"
+    )
+    client, wire, _ = real_client(store)
+    files = call(client.pull_files("mi-bolt", 5))
+    assert len(files) == 112 and len({f.filename for f in files}) == 112
+    assert [r["url"] for r in wire.requests] == [
+        f"{BASE}/mi-bolt/pulls/5/files?per_page=100&page=1",
+        f"{BASE}/mi-bolt/pulls/5/files?per_page=100&page=2",
+    ]
+    assert files[0].filename == ".agents/skills/mibolt-project-map/references/coverage-register.md"
+    assert files[0].previous_filename is None and (files[0].additions, files[0].deletions) == (1, 1)
+
+
+@pytest.mark.rule("MF-8", "MF-9")
+def test_files_a_short_page_stops_and_a_full_page_asks_once_more() -> None:
+    store = GhStore()
+    store.add_pr("mi-bolt", 5, "s2_derived_pr_open_ready.json")
+    store.files[("mi-bolt", 5)] = derive("s2_derived_files_multipage_page1.json")  # exactly 100
+    client, wire, _ = real_client(store)
+    assert len(call(client.pull_files("mi-bolt", 5))) == 100
+    assert wire.methods == ["GET", "GET"]  # page 1 was full, page 2 came back empty
+    client, wire, _ = real_client()
+    assert len(call(client.pull_files("mi-bolt", 424))) == 4
+    assert wire.methods == ["GET"]
+
+
+@pytest.mark.rule("MF-8", "MF-9")
+def test_files_keep_previous_filename() -> None:
+    transport = FakeTransport()
+    transport.script(
+        "GET", BASE, (200, [{"filename": "new/a.py", "previous_filename": "old/a.py", "additions": 1, "deletions": 0}])
+    )
+    files = call(GitHubClient(transport, CFG).pull_files("berek", 1))
+    assert files[0].previous_filename == "old/a.py"
+
+
+@pytest.mark.rule("MF-8", "MF-9")
+def test_files_stop_at_the_page_cap() -> None:
+    transport = FakeTransport()
+    full = [{"filename": f"f{i}", "additions": 0, "deletions": 0} for i in range(100)]
+    transport.script("GET", BASE, *[(200, full)] * gh.FILES_MAX_PAGES)
+    files = call(GitHubClient(transport, CFG).pull_files("berek", 1))
+    assert len(files) == 100 * gh.FILES_MAX_PAGES and len(transport.requests) == gh.FILES_MAX_PAGES
+
+
+@pytest.mark.rule("MF-6")
+def test_check_runs_paginate_by_total_count() -> None:
+    sha = "539fe3db" + "0" * 32
+    # real: 48 runs come in one page of per_page=100
+    store = GhStore.real()
+    sha = store.prs[("agent-native", 264)]["head"]["sha"]
+    client, wire, _ = real_client(store)
+    runs = call(client.check_runs("agent-native", sha))
+    assert len(runs) == 48 and len(wire.requests) == 1
+    assert wire.requests[0]["url"] == f"{BASE}/agent-native/commits/{sha}/check-runs?per_page=100&page=1"
+    assert {(r.status, r.conclusion) for r in runs} == {("completed", "success"), ("completed", "skipped")}
+    # derived: the same 48 runs as 30 + 18, total_count 48 on both pages
+    transport = FakeTransport()
+    transport.script(
+        "GET",
+        BASE,
+        (200, derive("s2_derived_checks_agentnative264_page1.json")),
+        (200, derive("s2_derived_checks_agentnative264_page2.json")),
+    )
+    runs = call(GitHubClient(transport, CFG).check_runs("agent-native", sha))
+    assert len(runs) == 48 and [r["url"][-6:] for r in transport.requests] == ["page=1", "page=2"]
+
+
+@pytest.mark.rule("MF-6", "D-11")
+def test_check_runs_stop_on_an_empty_page_and_zero_runs_is_empty() -> None:
+    client, wire, store = real_client()
+    sha = store.prs[("berek", 235)]["head"]["sha"]
+    assert call(client.check_runs("berek", sha)) == [] and len(wire.requests) == 1
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"total_count": 99, "check_runs": [{"name": "a", "status": "queued"}]}), (200, {"total_count": 99, "check_runs": []}))
+    runs = call(GitHubClient(transport, CFG).check_runs("berek", "a" * 40))
+    assert [(r.name, r.status, r.conclusion) for r in runs] == [("a", "queued", None)]
+
+
+@pytest.mark.rule("MF-6")
+def test_check_runs_beyond_the_cap_are_an_error_not_a_partial_list() -> None:
+    transport = FakeTransport()
+    page = {"total_count": 10_000, "check_runs": [{"name": "x", "status": "completed", "conclusion": "success"}]}
+    transport.script("GET", BASE, *[(200, page)] * gh.CHECK_RUNS_MAX_PAGES)
+    with pytest.raises(GitHubError):
+        call(GitHubClient(transport, CFG).check_runs("berek", "a" * 40))
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_repo_default_branch_real_porta_deploy() -> None:
+    client, wire, _ = real_client()
+    porta = call(client.repo("porta"))
+    assert (porta.name, porta.default_branch, porta.archived) == ("porta", "deploy", False)
+    assert call(client.repo("mi-bolt")).default_branch == "main"
+    call(client.repo("porta"))
+    assert len(wire.requests) == 2  # the second porta read came from the cache
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_viewer_login() -> None:
+    client, wire, _ = real_client()
+    assert call(client.viewer_login()) == "pixi-mimukodik"
+    assert wire.requests[0]["url"] == "https://api.github.com/user"
+    transport = FakeTransport()
+    transport.script("GET", "https://api.github.com/user", (200, {"id": 1}))
+    with pytest.raises(GitHubError):
+        call(GitHubClient(transport, CFG).viewer_login())
+
+
+# --- merge -------------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("E7", "D-3")
+def test_merge_body_and_method() -> None:
+    transport = FakeTransport()
+    status, body = synthetic_merge("s2_synthetic_merge_ok.json")
+    transport.script("PUT", BASE, (status, body))
+    sha = "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a"
+    result = call(GitHubClient(transport, CFG).merge_pull("mi-bolt", 424, sha, CFG.merge_method))
+    request = transport.requests[0]
+    assert request["method"] == "PUT" and request["url"] == f"{BASE}/mi-bolt/pulls/424/merge"
+    assert request["json"] == {"merge_method": "merge", "sha": sha}
+    assert json.dumps(request["json"], separators=(",", ":")) == f'{{"merge_method":"merge","sha":"{sha}"}}'
+    assert (result.status, result.merged, result.sha) == (200, True, "6dcb09b5b57875f334f61aebed695e2e4193db5e")
+    assert result.message == "Pull Request successfully merged"
+
+
+@pytest.mark.rule("E7", "E8")
+@pytest.mark.parametrize(
+    "name, status, text",
+    [
+        ("s2_synthetic_merge_405.json", 405, "Pull Request is not mergeable"),
+        ("s2_synthetic_merge_409.json", 409, "Head branch was modified. Review and try the merge again."),
+    ],
+)
+def test_merge_non_200_returns_message(name, status, text) -> None:
+    transport = FakeTransport()
+    transport.script("PUT", BASE, synthetic_merge(name))
+    result = call(GitHubClient(transport, CFG).merge_pull("mi-bolt", 424, "a" * 40, "merge"))
+    assert (result.status, result.merged, result.sha, result.message) == (status, False, None, text)
+
+
+@pytest.mark.rule("E7", "E8")
+def test_merge_non_json_answer_does_not_raise() -> None:
+    transport = FakeTransport()
+    transport.script("PUT", BASE, (502, "<html>bad gateway</html>"))
+    result = call(GitHubClient(transport, CFG).merge_pull("mi-bolt", 424, "a" * 40, "merge"))
+    assert (result.status, result.merged) == (502, False) and result.message.startswith("<html>")
+
+
+@pytest.mark.rule("E7", "E8")
+def test_merge_refuses_bad_arguments_before_any_request() -> None:
+    transport = FakeTransport()
+    client = GitHubClient(transport, CFG)
+    for repo, sha, method in [
+        ("mi-bolt/../x", "a" * 40, "merge"),
+        ("mi-bolt", "not-a-sha", "merge"),
+        ("mi-bolt", "a" * 40, "fast-forward"),
+    ]:
+        with pytest.raises(ValueError):
+            call(client.merge_pull(repo, 1, sha, method))
+    assert transport.requests == []
+
+
+# --- errors ------------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("E25", "D-10")
+def test_404_is_not_found() -> None:
+    client, _, _ = real_client()
+    with pytest.raises(GitHubNotFound) as info:
+        call(client.pull("mi-bolt", 99999))
+    assert info.value.status == 404 and isinstance(info.value, GitHubError)
+    assert info.value.message == "Not Found"
+
+
+@pytest.mark.rule("E25", "D-10")
+@pytest.mark.parametrize("status", [401, 403, 429, 500, 502, 503])
+def test_5xx_is_github_error(status) -> None:
+    transport = FakeTransport()
+    transport.script("GET", BASE, (status, {"message": "x" * 500}))
+    with pytest.raises(GitHubError) as info:
+        call(GitHubClient(transport, CFG).pull("mi-bolt", 1))
+    assert info.value.status == status and not isinstance(info.value, GitHubNotFound)
+    assert len(info.value.message) == 200  # cut
+
+
+@pytest.mark.rule("E25", "D-10")
+def test_a_surprising_200_body_is_an_error() -> None:
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, "<html>"), (200, {"nope": 1}), (200, [1]), (200, {}))
+    client = GitHubClient(transport, CFG)
+    for method in (
+        lambda: client.pull("mi-bolt", 1),
+        lambda: client.pull_files("mi-bolt", 1),
+        lambda: client.check_runs("mi-bolt", "a" * 40),
+        lambda: client.repo("mi-bolt"),
+    ):
+        with pytest.raises(GitHubError):
+            call(method())
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_transport_error_propagates() -> None:
+    class Broken:
+        async def request(self, *args):
+            raise clients.TransportError("TimeoutError")
+
+    client = GitHubClient(Broken(), CFG)
+    for coro in (client.pull("mi-bolt", 1), client.pull_files("mi-bolt", 1), client.merge_pull("mi-bolt", 1, "a" * 40, "merge")):
+        with pytest.raises(clients.TransportError):
+            call(coro)
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_a_repository_name_cannot_change_the_path() -> None:
+    client = GitHubClient(FakeTransport(), CFG)
+    for bad in ("", "..", ".", "a/b", "a b", "a?x=1", "a#b"):
+        with pytest.raises(ValueError):
+            call(client.pull(bad, 1))
+
+
+# --- the wire ----------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("MF-6")
+def test_status_endpoint_never_called() -> None:
+    store = GhStore.real()
+    client, wire, _ = real_client(store)
+    for (repo, number) in REAL:
+        pr = call(client.pull(repo, number))
+        call(client.pull_files(repo, number))
+        call(client.check_runs(repo, pr.head_sha))
+    for repo in REPOS:
+        call(client.repo(repo))
+    assert wire.requests and all("/status" not in r["url"] and "/statuses" not in r["url"] for r in wire.requests)
+    assert set(wire.methods) == {"GET"}
+    source = Path(gh.__file__).read_text(encoding="utf-8")
+    assert "/status" not in source  # the module does not even know the path
+    status = json.loads((FIXTURES / "s2_gh_status_mibolt424.json").read_text(encoding="utf-8"))
+    assert (status["state"], status["total_count"], status["statuses"]) == ("pending", 0, [])  # why
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_every_endpoint_has_the_documented_shape() -> None:
+    client, wire, store = real_client()
+    sha = "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a"
+    call(client.pull("mi-bolt", 424))
+    call(client.pull_files("mi-bolt", 424))
+    call(client.check_runs("mi-bolt", sha))
+    call(client.repo("mi-bolt"))
+    assert [r["url"] for r in wire.requests] == [
+        f"{BASE}/mi-bolt/pulls/424",
+        f"{BASE}/mi-bolt/pulls/424/files?per_page=100&page=1",
+        f"{BASE}/mi-bolt/commits/{sha}/check-runs?per_page=100&page=1",
+        f"{BASE}/mi-bolt",
+    ]
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_api_url_and_owner_come_from_the_config() -> None:
+    transport = FakeTransport()
+    transport.script("GET", "http://example.test/api/repos/someone/r/pulls/1", (404, {"message": "Not Found"}))
+    cfg = make_cfg(github_api_url="http://example.test/api/", github_owner="someone")
+    with pytest.raises(GitHubNotFound):
+        call(GitHubClient(transport, cfg).pull("r", 1))
+
+
+# --- the shared transport, on a real socket ----------------------------------------------------
+
+
+class Handler(BaseHTTPRequestHandler):
+    seen: list[dict] = []
+
+    def _answer(self, code: int, payload) -> None:
+        raw = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _record(self) -> bytes:
+        length = int(self.headers.get("Content-Length") or 0)
+        body = self.rfile.read(length) if length else b""
+        self.seen.append({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body})
+        return body
+
+    def do_GET(self):  # noqa: N802
+        self._record()
+        raw = (FIXTURES / "s2_gh_pr_mibolt424_open_draft.json").read_text(encoding="utf-8")
+        self._answer(200, json.loads(raw))
+
+    def do_PUT(self):  # noqa: N802
+        self._record()
+        status, body = synthetic_merge("s2_synthetic_merge_409.json")
+        self._answer(status, body)
+
+    def log_message(self, *args):  # keep the test output quiet
+        pass
+
+
+@pytest.fixture
+def server(monkeypatch):
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
+    monkeypatch.setattr(urllib.request, "_opener", None)
+    Handler.seen = []
+    httpd = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    httpd.shutdown()
+    thread.join()
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_the_client_runs_on_the_shared_urllib_transport(server) -> None:
+    cfg = make_cfg(github_api_url=server)
+    client = GitHubClient(clients.UrllibTransport(), cfg)
+    pr = call(client.pull("mi-bolt", 424))
+    assert pr.number == 424 and pr.head_ref == "greg/bolt-6-halloween-demo-seed"
+    result = call(client.merge_pull("mi-bolt", 424, pr.head_sha, "merge"))
+    assert (result.status, result.merged) == (409, False)
+    get, put = Handler.seen
+    assert get["path"] == "/repos/mimukodik/mi-bolt/pulls/424" and put["path"] == "/repos/mimukodik/mi-bolt/pulls/424/merge"
+    for seen in (get, put):
+        h = {k.lower(): v for k, v in seen["headers"].items()}
+        assert h["authorization"] == "Bearer GITHUB_TOKEN" and h["user-agent"] == "mi-issue-forge"
+        assert h["accept"] == "application/vnd.github+json" and h["x-github-api-version"] == "2022-11-28"
+    assert json.loads(put["body"]) == {"merge_method": "merge", "sha": pr.head_sha}
+    assert {k.lower(): v for k, v in put["headers"].items()}["content-type"] == "application/json"
+
+
+# --- the fakes and the fixtures themselves -----------------------------------------------------
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_fake_github_mirrors_the_client_methods() -> None:
+    fake = FakeGitHub(GhStore.real())
+    for name in ("pull", "pull_files", "check_runs", "repo", "viewer_login", "merge_pull"):
+        assert callable(getattr(fake, name)) and callable(getattr(GitHubClient, name))
+    real_pr = call(real_client()[0].pull("mi-bolt", 424))
+    assert call(fake.pull("mi-bolt", 424)) == real_pr
+    with pytest.raises(GitHubNotFound):
+        call(fake.pull("mi-bolt", 1))
+    assert call(fake.check_runs("berek", "0" * 40)) == []
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_fake_merge_raises_unless_the_store_allows_it() -> None:
+    store = GhStore.real()
+    fake = FakeGitHub(store)
+    with pytest.raises(AssertionError, match="merge in a test that forbids it"):
+        call(fake.merge_pull("mi-bolt", 424, "a" * 40, "merge"))
+    wire = GhWireTransport(store)
+    with pytest.raises(AssertionError, match="merge in a test that forbids it"):
+        call(GitHubClient(wire, CFG).merge_pull("mi-bolt", 424, "a" * 40, "merge"))
+    store.allow()
+    assert call(fake.merge_pull("mi-bolt", 424, "a" * 40, "merge")).merged is True
+    assert store.merge_calls == [("mi-bolt", 424, "a" * 40, "merge")]
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_derived_fixtures_change_what_the_readme_says() -> None:
+    ready = derive("s2_derived_pr_open_ready.json")
+    real = derive("s2_gh_pr_mibolt424_open_draft.json")
+    assert (real["draft"], ready["draft"]) == (True, False) and ready["head"]["ref"] == "greg/ber-1-halloween-demo-seed"
+    assert ready["head"]["sha"] == real["head"]["sha"] and ready["number"] == real["number"]  # the rest is untouched
+    assert derive("s2_derived_pr_mergeable_null.json")["mergeable"] is None
+    assert "## Rollout" in derive("s2_derived_pr_open_rollout.json")["body"]
+    assert derive("s2_derived_pr_open_too_many_files.json")["changed_files"] == 21
+    assert derive("s2_derived_pr_base_mismatch.json")["base"]["ref"] == "release"
+    assert derive("s2_derived_pr_head_moved.json")["head"]["sha"] != real["head"]["sha"]
+    running = [r for r in derive("s2_derived_checks_in_progress.json")["check_runs"] if r["status"] != "completed"]
+    assert [(r["name"], r["conclusion"]) for r in running] == [("ci-ok", None)]
+    failed = [r for r in derive("s2_derived_checks_failed.json")["check_runs"] if r["conclusion"] == "failure"]
+    assert [r["name"] for r in failed] == ["ci-ok"]
+    assert len(derive("s2_derived_files_clean.json")) == 4
+    assert derive("s2_derived_files_forbidden.json")[0]["filename"] == ".github/workflows/ci.yml"
+    page1, page2 = derive("s2_derived_files_multipage_page1.json"), derive("s2_derived_files_multipage_page2.json")
+    assert (len(page1), len(page2)) == (100, 12) and "patch" not in page1[0]
+    assert not {f["filename"] for f in page1} & {f["filename"] for f in page2}
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_every_derived_fixture_points_at_an_existing_fixture_and_the_readme_lists_it() -> None:
+    readme = (FIXTURES / "README.md").read_text(encoding="utf-8")
+    names = sorted(p.name for p in FIXTURES.glob("s2_derived_*.json"))
+    assert len(names) == 14
+    for name in names:
+        doc = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+        assert (FIXTURES / doc["_derived_from"]).is_file(), name
+        assert doc.get("_changed"), name
+        assert name in readme and doc["_derived_from"] in readme, name
+        derive(name)  # resolves without an error
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_real_and_synthetic_fixtures_are_listed_and_marked() -> None:
+    readme = (FIXTURES / "README.md").read_text(encoding="utf-8")
+    for path in sorted(FIXTURES.glob("s2_gh_*.json")):
+        assert path.name in readme, path.name
+    for path in sorted(FIXTURES.glob("s2_synthetic_merge_*.json")):
+        assert "_synthetic" in json.loads(path.read_text(encoding="utf-8")), path.name
+        assert path.name in readme
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_real_fixtures_hold_no_credential() -> None:
+    for path in FIXTURES.glob("s2_gh_*.json"):
+        text = path.read_text(encoding="utf-8")
+        for marker in ("ghp_", "github_pat_", "ghs_", "gho_", "BEGIN PRIVATE KEY"):
+            assert marker not in text, (path.name, marker)

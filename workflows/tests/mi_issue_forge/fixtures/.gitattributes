@@ -1,2 +1,6 @@
 # The golden prompts pin the posted bytes. No checkout may rewrite line endings.
 golden/** -text
+# Stage 2: the assembled prompts and the package copies they are compared with are byte-exact too.
+golden_execute/** -text
+execute_package_golden/** -text
+execute_package_prompts/** -text

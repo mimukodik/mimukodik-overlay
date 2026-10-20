@@ -90,6 +90,7 @@ def validate_schedule(schedule) -> None:
 # --- constants ------------------------------------------------------------------------------------
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_switches_and_names() -> None:
     # BER-974 launch (user 2026-10-19): on, BER and MIM, dry run first.
     assert entry.ENABLED is True
@@ -106,11 +107,13 @@ def test_switches_and_names() -> None:
     assert callable(entry.handler)
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_the_launch_has_no_probe_limit() -> None:
     assert entry.ONLY_ISSUE_IDS is None
     assert config_from_module(entry).only_issue_ids is None
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_allowlist_config_keeps_none_and_makes_a_frozenset(monkeypatch) -> None:
     monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", None)
     assert config_from_module(entry).only_issue_ids is None
@@ -121,6 +124,7 @@ def test_allowlist_config_keeps_none_and_makes_a_frozenset(monkeypatch) -> None:
         config_from_module(entry)
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_limits_and_identities() -> None:
     assert (entry.MAX_RUNNING, entry.MAX_REVIEW_ROUNDS, entry.MAX_RUNS_PER_STEP) == (2, 5, 3)
     assert not hasattr(entry, "KEY_OWNER_USER_ID") and not hasattr(entry, "PROMPT_AUTHOR_IDS")
@@ -137,6 +141,7 @@ def test_limits_and_identities() -> None:
     assert entry.WEBHOOK_MAX_AGE_SECONDS == 600
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_config_is_read_at_call_time(monkeypatch) -> None:
     monkeypatch.setattr(entry, "ENABLED", False)
     assert config_from_module(entry).enabled is False
@@ -153,6 +158,7 @@ def test_config_is_read_at_call_time(monkeypatch) -> None:
     assert config_from_module(entry).webhook_max_age_seconds == 90.0
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_every_decision_default_carries_a_decision_comment() -> None:
     lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
     required = {
@@ -167,9 +173,62 @@ def test_every_decision_default_carries_a_decision_comment() -> None:
     assert any('"filter"' in l and "# DECISION Q13:" in l for l in lines)
 
 
+EXEC_FORBIDDEN_PATHS = [
+    ".github/**", "**/migrations/**", "**/db/**", "deploy/**", "**/helm/**", "**/chart/**", "**/charts/**",
+    "contracts/**", "**/Dockerfile*",
+    "**/package.json", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock", "**/pyproject.toml",
+    "**/uv.lock", "**/requirements*.txt", "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum",
+    "**/pom.xml", "**/build.gradle*",
+    "workflows/**", ".agents/**", ".claude/**", "services/sandbox/**", "**/AGENTS.md", "**/CLAUDE.md",
+    "**/SKILL.md",
+]
+EXEC_CONSTANTS = {
+    "EXECUTE_ENABLED": False,
+    "EXECUTE_ONLY_ISSUE_IDS": None,
+    "AUTO_MERGE": False,
+    "AUTO_MERGE_SHADOW": True,
+    "EXECUTION_CONCURRENCY": 2,
+    "MAX_ROUNDS": 3,
+    "EXTRA_ROUNDS": 2,
+    "AUTO_MERGE_MAX_LINES": 400,
+    "AUTO_MERGE_MAX_FILES": 20,
+    "MERGE_METHOD": "merge",
+    "HUMAN_ONLY_REPOS": [],
+    "FORBIDDEN_PATHS": EXEC_FORBIDDEN_PATHS,
+    "CI_WAIT_MAX_SECONDS": 3600,
+    "GITHUB_TRANSIENT_MAX_ROUNDS": 2,  # BER-980 V12
+    "GITHUB_API_URL": "https://api.github.com",
+    "GITHUB_OWNER": "mimukodik",
+    "GITHUB_TOKEN_PLACEHOLDER": "GITHUB_TOKEN",
+}
+
+
+@pytest.mark.rule("D-4", "D-3", "D-8")
+def test_exec_constants_and_decision_comments() -> None:
+    """Stage 2 ships off (BER-980): every constant has its value and a DECISION comment."""
+    lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
+    for name, value in EXEC_CONSTANTS.items():
+        assert getattr(entry, name) == value, name
+        assert type(getattr(entry, name)) is type(value), name
+        index = next(i for i, l in enumerate(lines) if re.match(rf"{name}\b", l))
+        block = [lines[index]]
+        j = index - 1
+        while j >= 0 and lines[j].startswith("#"):  # the comment lines directly above
+            block.append(lines[j])
+            j -= 1
+        assert any("# DECISION (BER-980" in l for l in block), name
+    # the user's decisions D-3 and D-4 over the package defaults ("squash", True)
+    assert entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True and entry.MERGE_METHOD == "merge"
+    assert len(set(entry.FORBIDDEN_PATHS)) == len(entry.FORBIDDEN_PATHS) == 29
+    # stage 1 is untouched: its switches keep their values
+    assert entry.ENABLED is True and entry.DRY_RUN is False and entry.ONLY_ISSUE_IDS is None
+    assert "stage 2" in (entry.__doc__ or "").lower()
+
+
 # --- registry shapes ----------------------------------------------------------------------------------
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_webhooks_pass_the_api_rs_validation() -> None:
     assert isinstance(entry.WEBHOOKS, list) and len(entry.WEBHOOKS) == 1
     for webhook in entry.WEBHOOKS:
@@ -236,6 +295,7 @@ def linear_issue_update(updated_from: dict, **overrides) -> dict:
     return body
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_the_filter_passes_only_label_and_state_changes() -> None:
     flt = entry.WEBHOOKS[0]["filter"]
 
@@ -253,11 +313,13 @@ def test_the_filter_passes_only_label_and_state_changes() -> None:
     assert not matches(linear_issue_update({"labelIds": ["label-a"]}, type="Comment"))
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_schedule_passes_the_api_rs_validation() -> None:
     validate_schedule(entry.SCHEDULE)
     assert entry.SCHEDULE == {"interval_seconds": INTERVAL_SECONDS, "input": {}, "enabled": True}
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_the_validator_rejects_what_api_rs_rejects() -> None:
     good = entry.WEBHOOKS[0]
 
@@ -313,6 +375,7 @@ def declared_name(path: Path) -> str | None:
     return None
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_slug_unique_across_workflows() -> None:
     slugs: dict[str, str] = {}
     for path in sorted(WORKFLOWS_DIR.rglob("*.py")):  # the host's walk
@@ -329,6 +392,7 @@ def test_slug_unique_across_workflows() -> None:
 # --- discovery safety -------------------------------------------------------------------------------------
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_only_the_five_runnable_modules_declare_a_workflow_name() -> None:
     """The host scans ``rglob("*.py")``, so tests and helpers must declare none either."""
     declared = {
@@ -347,12 +411,14 @@ def test_only_the_five_runnable_modules_declare_a_workflow_name() -> None:
         assert (declared_name(path) is not None) == (path.name == "workflow.py"), path.name
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_data_folder_holds_no_python_and_no_namespace_clash() -> None:
     data = PACKAGE_DIR / "data"
     assert data.is_dir() and not list(data.rglob("*.py"))
     assert (PACKAGE_DIR / "__init__.py").is_file()  # helpers import as ``mi_issue_forge.<name>``
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_import_is_side_effect_free(monkeypatch) -> None:
     def forbidden(*args, **kwargs):
         raise AssertionError("I/O at import time")
@@ -366,6 +432,7 @@ def test_import_is_side_effect_free(monkeypatch) -> None:
     assert module.WORKFLOW_NAME == "mi_issue_forge"
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_import_does_not_read_the_environment() -> None:
     tree = ast.parse((PACKAGE_DIR / "workflow.py").read_text(encoding="utf-8"))
     module_level = [n for n in tree.body if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -374,6 +441,7 @@ def test_import_does_not_read_the_environment() -> None:
         assert banned not in text, banned
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_no_module_prints() -> None:
     """Stdout is the host's NDJSON protocol channel; a stray print breaks the run."""
     for path in PACKAGE_DIR.glob("*.py"):
@@ -382,6 +450,7 @@ def test_no_module_prints() -> None:
                 assert node.func.id != "print", path.name
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_gitattributes_keep_data_files_byte_exact() -> None:
     data_rules = (PACKAGE_DIR / "data" / ".gitattributes").read_text(encoding="utf-8").splitlines()
     assert "* -text" in data_rules
@@ -389,12 +458,126 @@ def test_gitattributes_keep_data_files_byte_exact() -> None:
     assert "golden/** -text" in golden_rules
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_fixtures_readme_lists_every_fixture() -> None:
     readme = (FIXTURES / "README.md").read_text(encoding="utf-8")
     for path in sorted(FIXTURES.glob("*.json")):
         assert path.name in readme, path.name
 
 
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_default_config_matches_the_module() -> None:
     cfg = make_cfg()
     assert cfg.teams == ("BER",) and cfg.language == "en" and cfg.max_running == 2
+    # stage 2 (BER-980): every new field reads its module constant, and everything is off
+    assert cfg.execute_enabled is False and cfg.execute_only_issue_ids is None
+    assert cfg.auto_merge is False and cfg.auto_merge_shadow is True
+    assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (2, 3, 2)
+    assert (cfg.auto_merge_max_lines, cfg.auto_merge_max_files, cfg.merge_method) == (400, 20, "merge")
+    assert cfg.human_only_repos == frozenset() and cfg.ci_wait_max_seconds == 3600.0
+    assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 29
+    assert cfg.github_api_url == "https://api.github.com" and cfg.github_owner == "mimukodik"
+    assert cfg.github_token_placeholder == "GITHUB_TOKEN"
+    assert cfg.exec_flow_label_names == (
+        "pixi-implementing", "pixi-code-review", "pixi-fixing", "pixi-awaiting-merge",
+        "pixi-manual-only", "pixi-auto-merged",
+    )
+    assert (cfg.execute_label_name, cfg.post_review_label_name, cfg.would_merge_label_name) == (
+        "pixi-execute", "pixi-post-review", "pixi-would-merge",
+    )
+    assert set(cfg.exec_flow_label_names).isdisjoint(cfg.flow_label_names)  # pixi-needs-human stays stage 1's
+
+
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
+def test_exec_config_is_read_at_call_time(monkeypatch) -> None:
+    monkeypatch.setattr(entry, "EXECUTE_ENABLED", True)
+    monkeypatch.setattr(entry, "EXECUTE_ONLY_ISSUE_IDS", ["a", "b"])
+    monkeypatch.setattr(entry, "HUMAN_ONLY_REPOS", ["mi-bolt"])
+    monkeypatch.setattr(entry, "CI_WAIT_MAX_SECONDS", 90)
+    cfg = config_from_module(entry)
+    assert cfg.execute_enabled is True and cfg.execute_only_issue_ids == frozenset({"a", "b"})
+    assert cfg.human_only_repos == frozenset({"mi-bolt"}) and cfg.ci_wait_max_seconds == 90.0
+    monkeypatch.setattr(entry, "GITHUB_TRANSIENT_MAX_ROUNDS", 5)
+    cfg = config_from_module(entry)
+    assert cfg.github_transient_max_rounds == 5 and cfg.schedule_interval_seconds == float(entry.SCHEDULE["interval_seconds"])
+    monkeypatch.setattr(entry, "EXECUTE_ONLY_ISSUE_IDS", "abc")
+    with pytest.raises(TypeError):
+        config_from_module(entry)
+    monkeypatch.setattr(entry, "EXECUTE_ONLY_ISSUE_IDS", None)
+    monkeypatch.setattr(entry, "HUMAN_ONLY_REPOS", "mi-bolt")
+    with pytest.raises(TypeError):
+        config_from_module(entry)
+
+
+# --- stage 2 (BER-980): the wiring is switched off, has one merge call, and never sets a status --------------------
+
+
+def _source(name: str) -> str:
+    return (PACKAGE_DIR / name).read_text(encoding="utf-8")
+
+
+@pytest.mark.rule("D-4", "D-3", "D-8")
+def test_the_shipped_stage_2_constants_are_in_the_source() -> None:
+    source = _source("workflow.py")
+    for line in (
+        "EXECUTE_ENABLED = False", "AUTO_MERGE = False", "AUTO_MERGE_SHADOW = True", "EXECUTION_CONCURRENCY = 2",
+        "MAX_ROUNDS = 3", "EXTRA_ROUNDS = 2", "GITHUB_TRANSIENT_MAX_ROUNDS = 2",
+    ):
+        assert re.search(rf"^{re.escape(line)}\b", source, re.MULTILINE), line
+    assert entry.EXECUTE_ENABLED is False and entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True
+
+
+@pytest.mark.rule("D-4", "E7")
+def test_merge_pull_is_called_once_from_execute_under_an_auto_merge_test() -> None:
+    sites = []
+    for path in sorted(PACKAGE_DIR.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        parents = {child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "merge_pull":
+                tests, cursor = [], node
+                while cursor in parents:
+                    cursor = parents[cursor]
+                    if isinstance(cursor, ast.If):
+                        tests.append(ast.unparse(cursor.test))
+                sites.append((path.name, tests))
+    assert len(sites) == 1, sites
+    name, tests = sites[0]
+    assert name == "execute.py" and any("cfg.auto_merge" in t for t in tests), sites
+
+
+@pytest.mark.no_rule("stage 2 never sets the status: a text rule of the docs, not a row")
+def test_stage_2_decisions_and_pass_never_reference_set_state() -> None:
+    for name in ("execute.py", "exec_logic.py"):
+        tree = ast.parse(_source(name))
+        names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
+            n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
+        }
+        assert not {"set_state", "SetState", "create_relation", "SET_STATE"} & names, name
+        assert "set_state_id" not in names, name
+
+
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
+def test_every_stage_2_step_name_starts_with_exec() -> None:
+    tree = ast.parse(_source("execute.py"))
+    names = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "step":
+            first = node.args[0]
+            assert isinstance(first, ast.JoinedStr), ast.unparse(first)  # an f-string with the issue in it
+            head = first.values[0]
+            assert isinstance(head, ast.Constant) and head.value.startswith("exec:"), ast.unparse(first)
+            names.append(ast.unparse(first))
+    assert len(names) == 5  # merge, labels, send-back comment, prompt, program comment (and one E8 variant)
+
+
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
+def test_run_imports_execute_only_inside_functions() -> None:
+    # execute.py imports run.py, so run.py may only import it lazily; and stage 1 imports nothing from stage 2's logic
+    tree = ast.parse(_source("run.py"))
+    top_level = [n for n in tree.body if isinstance(n, (ast.Import, ast.ImportFrom))]
+    imported = {n.module for n in top_level if isinstance(n, ast.ImportFrom)}
+    assert "mi_issue_forge.execute" not in imported
+    logic_tree = ast.parse(_source("logic.py"))
+    logic_imports = {n.module for n in logic_tree.body if isinstance(n, ast.ImportFrom)}
+    assert not {m for m in logic_imports if m and ("exec" in m or "github" in m or "merge_gate" in m)}

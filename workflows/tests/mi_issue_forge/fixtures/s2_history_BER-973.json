@@ -1,0 +1,459 @@
+{
+ "data": {
+  "issue": {
+   "id": "430d369d-d69a-410f-9053-8eea956f3aa3",
+   "identifier": "BER-973",
+   "title": "<title>",
+   "updatedAt": "2026-10-19T23:54:36.792Z",
+   "description": "<description>",
+   "state": {
+    "id": "fb49557c-182a-4406-ad08-6ac163eb1e6b",
+    "name": "Triage",
+    "type": "triage"
+   },
+   "labels": {
+    "nodes": [
+     {
+      "id": "9b0aa9c1-651e-4a56-81d2-3bc096abc400",
+      "name": "pixi-skip",
+      "parent": null
+     }
+    ]
+   },
+   "relations": {
+    "nodes": [
+     {
+      "id": "81c1e240-a33f-407d-bcda-f3ff86371374",
+      "type": "related",
+      "relatedIssue": {
+       "identifier": "BER-970"
+      }
+     },
+     {
+      "id": "dd3e4564-759b-4f6b-986b-736b49fed64c",
+      "type": "related",
+      "relatedIssue": {
+       "identifier": "BER-961"
+      }
+     },
+     {
+      "id": "4eb04ef9-b207-4ff2-868a-809f7c37b6ec",
+      "type": "related",
+      "relatedIssue": {
+       "identifier": "BER-967"
+      }
+     },
+     {
+      "id": "48eafb35-592b-4a2a-8303-a89b8dc6cb28",
+      "type": "related",
+      "relatedIssue": {
+       "identifier": "BER-964"
+      }
+     }
+    ]
+   },
+   "inverseRelations": {
+    "nodes": [
+     {
+      "id": "d35558e7-7ec2-43d5-9ee6-46de73812326",
+      "type": "related",
+      "issue": {
+       "identifier": "BER-980"
+      }
+     },
+     {
+      "id": "d08156ae-fa4f-40ed-b3f7-3a07b9617d15",
+      "type": "related",
+      "issue": {
+       "identifier": "BER-975"
+      }
+     },
+     {
+      "id": "306b5330-f2bf-4811-bb3c-c2c4e9553047",
+      "type": "related",
+      "issue": {
+       "identifier": "BER-974"
+      }
+     }
+    ]
+   },
+   "history": {
+    "nodes": [
+     {
+      "id": "7a223a97-7ec7-4cba-85e3-72c076151e74",
+      "createdAt": "2026-10-19T23:54:36.792Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Teammate"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": [
+       {
+        "identifier": "BER-980",
+        "type": "ar"
+       }
+      ],
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "06c1834a-90f7-4c0f-9745-68aa8e81696d",
+      "createdAt": "2026-10-19T20:41:24.940Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Teammate"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": [
+       {
+        "identifier": "BER-975",
+        "type": "ar"
+       }
+      ],
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "4ae34fbc-3ad8-4a1d-a3d3-4ebb7047fb09",
+      "createdAt": "2026-10-19T20:00:42.736Z",
+      "actorId": null,
+      "actor": null,
+      "botActor": {
+       "id": "5c07d33f-5e8f-484b-8100-67908589ec45",
+       "type": "workflow",
+       "subType": null,
+       "name": "Linear",
+       "userDisplayName": null
+      },
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": null,
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "bc5691d7-b55d-43c9-ada2-2df702a3e473",
+      "createdAt": "2026-10-19T19:35:28.436Z",
+      "actorId": null,
+      "actor": null,
+      "botActor": {
+       "id": "5c07d33f-5e8f-484b-8100-67908589ec45",
+       "type": "workflow",
+       "subType": null,
+       "name": "Linear",
+       "userDisplayName": null
+      },
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": null,
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "e8959a22-8f9e-4c0a-ad53-48b33e760613",
+      "createdAt": "2026-10-19T19:25:24.748Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Teammate"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": "821dbf78-8231-40f0-b5e1-3fb40dfda529",
+      "toStateId": "fb49557c-182a-4406-ad08-6ac163eb1e6b",
+      "fromState": {
+       "name": "In Review",
+       "type": "started"
+      },
+      "toState": {
+       "name": "Triage",
+       "type": "triage"
+      },
+      "updatedDescription": null,
+      "relationChanges": null,
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "95dc5465-f13f-4e44-a910-a71fcf4e56de",
+      "createdAt": "2026-10-19T18:52:23.009Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "PR Author"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": "fb49557c-182a-4406-ad08-6ac163eb1e6b",
+      "toStateId": "821dbf78-8231-40f0-b5e1-3fb40dfda529",
+      "fromState": {
+       "name": "Triage",
+       "type": "triage"
+      },
+      "toState": {
+       "name": "In Review",
+       "type": "started"
+      },
+      "updatedDescription": true,
+      "relationChanges": null,
+      "descriptionUpdatedBy": [
+       {
+        "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+        "name": "Teammate"
+       }
+      ],
+      "autoClosed": null,
+      "changes": {
+       "descriptionUpdatedByIds": [
+        "c04af407-c5ca-4338-9606-db67fbf0f1dc"
+       ]
+      }
+     },
+     {
+      "id": "0f3dce8f-443f-4bc1-a718-9528ddda3434",
+      "createdAt": "2026-10-19T18:08:07.768Z",
+      "actorId": null,
+      "actor": null,
+      "botActor": {
+       "id": "5c07d33f-5e8f-484b-8100-67908589ec45",
+       "type": "workflow",
+       "subType": null,
+       "name": "Linear",
+       "userDisplayName": null
+      },
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": null,
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "57aa2244-d3eb-4ebb-9187-665c72c811d6",
+      "createdAt": "2026-10-19T17:58:37.804Z",
+      "actorId": null,
+      "actor": null,
+      "botActor": {
+       "id": "5c07d33f-5e8f-484b-8100-67908589ec45",
+       "type": "workflow",
+       "subType": null,
+       "name": "Linear",
+       "userDisplayName": null
+      },
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": null,
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "0f800196-6d76-4901-b5a6-445b124c623a",
+      "createdAt": "2026-10-19T17:56:59.374Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Teammate"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": null,
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "0109ae34-982f-4946-b055-a2b1298c06f0",
+      "createdAt": "2026-10-19T17:56:59.303Z",
+      "actorId": null,
+      "actor": null,
+      "botActor": {
+       "id": "5c07d33f-5e8f-484b-8100-67908589ec45",
+       "type": "workflow",
+       "subType": null,
+       "name": "Linear",
+       "userDisplayName": null
+      },
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": null,
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "ac4532f4-f4bf-4c5f-9a89-9c3cf4381cc5",
+      "createdAt": "2026-10-19T17:51:07.946Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Teammate"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": true,
+      "relationChanges": [
+       {
+        "identifier": "BER-970",
+        "type": "ar"
+       },
+       {
+        "identifier": "BER-974",
+        "type": "ar"
+       }
+      ],
+      "descriptionUpdatedBy": [
+       {
+        "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+        "name": "Teammate"
+       }
+      ],
+      "autoClosed": null,
+      "changes": {
+       "descriptionUpdatedByIds": [
+        "c04af407-c5ca-4338-9606-db67fbf0f1dc"
+       ]
+      }
+     },
+     {
+      "id": "97d93cb7-f36b-4b6b-aa28-cb23be9675bd",
+      "createdAt": "2026-10-19T12:22:57.808Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Teammate"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": [
+       {
+        "identifier": "BER-961",
+        "type": "ar"
+       }
+      ],
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "2cde0687-29f4-4583-9279-9e1aafb0b489",
+      "createdAt": "2026-10-19T12:22:57.805Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Teammate"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": [
+       {
+        "identifier": "BER-967",
+        "type": "ar"
+       }
+      ],
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     },
+     {
+      "id": "7c197c37-4d15-4276-b52d-bf7d93b94e8f",
+      "createdAt": "2026-10-19T12:22:57.618Z",
+      "actorId": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+      "actor": {
+       "id": "c04af407-c5ca-4338-9606-db67fbf0f1dc",
+       "name": "Teammate"
+      },
+      "botActor": null,
+      "addedLabelIds": null,
+      "removedLabelIds": null,
+      "fromStateId": null,
+      "toStateId": null,
+      "fromState": null,
+      "toState": null,
+      "updatedDescription": null,
+      "relationChanges": [
+       {
+        "identifier": "BER-964",
+        "type": "ar"
+       }
+      ],
+      "descriptionUpdatedBy": null,
+      "autoClosed": null,
+      "changes": null
+     }
+    ]
+   }
+  }
+ }
+}
