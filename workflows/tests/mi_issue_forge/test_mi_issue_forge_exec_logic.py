@@ -2649,8 +2649,9 @@ def stop(s, p, now=NOW, retried=False, cfg=CFG):
 
 @pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNAVAILABLE")
 def test_the_transient_limit_is_two_rounds_of_the_schedule_interval() -> None:
-    assert CFG.github_transient_max_rounds == 2 and CFG.schedule_interval_seconds == 600
-    assert CFG.github_transient_max_rounds * CFG.schedule_interval_seconds == 1200  # 20 minutes
+    cfg = dataclasses.replace(CFG, schedule_interval_seconds=600)  # the shipped interval is the registry test's
+    assert cfg.github_transient_max_rounds == 2 and cfg.schedule_interval_seconds == 600
+    assert cfg.github_transient_max_rounds * cfg.schedule_interval_seconds == 1200  # 20 minutes (6 at 180 s, D-26)
 
 
 @pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNREADABLE")
@@ -2672,12 +2673,13 @@ def test_a_permanent_answer_stops_a_working_label_at_once() -> None:
 
 @pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNAVAILABLE")
 def test_a_transient_error_stops_only_after_the_limit_and_one_retry() -> None:
+    cfg = dataclasses.replace(CFG, schedule_interval_seconds=600)  # the 10-minute rounds: a 20-minute limit
     s = issue(impl_step())  # the implement session ended at second 19
     young = at(19 + 1199)
     due = at(19 + 1200)
-    assert stop(s, problem(**TRANSIENT), now=young, retried=True) is None  # not due yet, even retried
-    assert stop(s, problem(**TRANSIENT), now=due, retried=False) is None  # due, but not retried in this round
-    d = stop(s, problem(**TRANSIENT), now=due, retried=True)
+    assert stop(s, problem(**TRANSIENT), now=young, retried=True, cfg=cfg) is None  # not due yet, even retried
+    assert stop(s, problem(**TRANSIENT), now=due, retried=False, cfg=cfg) is None  # due, but not retried in this round
+    d = stop(s, problem(**TRANSIENT), now=due, retried=True, cfg=cfg)
     assert (d.row, d.reason, d.add, d.remove) == ("E25", "E25_GITHUB_UNAVAILABLE", frozenset({NH}), frozenset({IMPL}))
     params = d.comment[1]
     assert params["minutes"] == 20 and params["since"] == "2026-10-18 10:00 UTC"

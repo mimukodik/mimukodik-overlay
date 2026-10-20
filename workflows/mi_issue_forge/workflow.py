@@ -1,6 +1,6 @@
 """mi-issue-forge stage 1: take Triage issues from "new" to "awaiting approval".
 
-A schedule round (every 10 minutes) reads the issues of the ``TEAMS`` teams (BER and MIM)
+A schedule round (every ``SCHEDULE`` interval: 10 minutes, 3 during the trial, D-26) reads the issues of the ``TEAMS`` teams (BER and MIM)
 and moves each one along the state machine in the spec package (docs/02-allapotgep.md,
 transitions 1-14 and main-page case 13): it sets the single ``pixi-flow``
 label, posts Pixi's prompts and reads Pixi's replies from the Linear agent
@@ -160,7 +160,7 @@ MAX_ROUNDS = 3
 EXTRA_ROUNDS = 2
 # DECISION (BER-980 V12, user 2026-10-20): a transient GitHub error (network, 5xx, 401, 403, 408, 429) is
 # retried every round; once the step that needs the read has waited this many rounds of
-# SCHEDULE["interval_seconds"] (2 x 600 s = 20 minutes) and one immediate retry fails too, the issue goes to
+# SCHEDULE["interval_seconds"] (2 x 180 s = 6 minutes during the trial, 20 at 600 s) and one immediate retry fails too, the issue goes to
 # pixi-needs-human with a comment (E25). The program stores nothing: the time comes from the history and
 # the end of the latest stage-2 prompt's session.
 GITHUB_TRANSIENT_MAX_ROUNDS = 2
@@ -219,8 +219,9 @@ GITHUB_OWNER = "mimukodik"
 # DECISION (BER-980): the placeholder name is the literal the proxy replaces (see GITHUB_API_URL).
 GITHUB_TOKEN_PLACEHOLDER = "GITHUB_TOKEN"
 
-# Launch (BER-974): a round every 10 minutes.
-SCHEDULE: dict[str, Any] = {"interval_seconds": 600, "input": {}}
+# Trial (D-26, user 2026-10-20, BER-980): a round every 3 minutes instead of 10 while stage 2 is tested.
+# Set it back to 600 after the trial.
+SCHEDULE: dict[str, Any] = {"interval_seconds": 180, "input": {}}
 SCHEDULE["enabled"] = True
 WEBHOOKS = [
     {
