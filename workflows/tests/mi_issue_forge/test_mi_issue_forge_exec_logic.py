@@ -2663,7 +2663,7 @@ def test_a_permanent_answer_stops_a_working_label_at_once() -> None:
     assert params == {
         "pr": "mi-bolt#431", "what": "the pull request", "answer": "HTTP 404: Not Found",
         "cause": "the token cannot see the repository mi-bolt",
-        "fix": "give the GitHub token (GH_PAT_AGENT_REPOS) read access to mi-bolt",
+        "fix": "give the GitHub token (MI_ISSUE_FORGE_GITHUB_TOKEN) read access to mi-bolt",
     }
     text = xp.exec_program_text(code, "en", **params)
     assert "GitHub answered HTTP 404: Not Found when I read the pull request for pull request mi-bolt#431." in text

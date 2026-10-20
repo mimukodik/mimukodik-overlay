@@ -126,15 +126,25 @@ TEAM_TYPE_LABELS = {"Bug": "Bug", "Feature": "Feature", "Improvement": "Improvem
 # Stage 2 (BER-980): execution. Every value below is a decision recorded in the implementation plan;
 # the whole stage ships switched off.
 # DECISION (BER-980): the stage-2 master switch. False = the schedule round makes no stage-2 read
-# or write and the webhook stays on the stage-1 path; the user switches it on after the probes.
+# or write and the webhook stays on the stage-1 path. Switched on by the user's decision (setup step 27,
+# D-24) for the trial issues in EXECUTE_ONLY_ISSUE_IDS, with merges still left to a person.
 # ROLLBACK (BER-980 J5, user 2026-10-20): switching it off needs no manual step. Stage 1 asks for the
 # stage-2 label names in both positions of the switch (19 names in the one Labels request), and with the
 # switch off it takes the stage-2 pixi-flow labels off a Triage issue itself (row 1a, no comment), so row 1
 # never meets an exclusive label group that holds a label. With the switch on, E18 does that.
-EXECUTE_ENABLED = False
+EXECUTE_ENABLED = True
 # DECISION (BER-980): the stage-2 allowlist, separate from ONLY_ISSUE_IDS. None = every issue of
 # TEAMS that carries pixi-execute; a collection of Linear issue ids limits stage 2 to those.
-EXECUTE_ONLY_ISSUE_IDS: frozenset[str] | None = None
+# D-24 (user, 2026-10-20): the trial runs on four issues stage 1 elaborated, two waves of two; a person
+# starts each wave by approving its issues (Todo + pixi-execute). Lifted to None at setup step 28 (M5).
+EXECUTE_ONLY_ISSUE_IDS: frozenset[str] | None = frozenset(
+    {
+        "5b76fe2f-4796-4d0d-9000-f1e1cac7f0c1",  # first wave
+        "f94efd6a-61d7-4b9a-81f2-d9b518f80d6c",  # first wave
+        "77635d78-6c58-4043-93bb-b3f73361c80f",  # second wave
+        "c726541c-05f4-4663-aa03-448d9b15224d",  # second wave
+    }
+)
 # DECISION (BER-980, D-4): the program does not merge. The package default was True; the user
 # decided on False, so no merge call can happen until a later, separate change flips it.
 AUTO_MERGE = False

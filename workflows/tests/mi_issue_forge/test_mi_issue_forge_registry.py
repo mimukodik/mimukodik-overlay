@@ -183,8 +183,15 @@ EXEC_FORBIDDEN_PATHS = [
     "**/SKILL.md",
 ]
 EXEC_CONSTANTS = {
-    "EXECUTE_ENABLED": False,
-    "EXECUTE_ONLY_ISSUE_IDS": None,
+    "EXECUTE_ENABLED": True,  # setup step 27 (D-24)
+    "EXECUTE_ONLY_ISSUE_IDS": frozenset(
+        {
+            "5b76fe2f-4796-4d0d-9000-f1e1cac7f0c1",
+            "f94efd6a-61d7-4b9a-81f2-d9b518f80d6c",
+            "77635d78-6c58-4043-93bb-b3f73361c80f",
+            "c726541c-05f4-4663-aa03-448d9b15224d",
+        }
+    ),
     "AUTO_MERGE": False,
     "AUTO_MERGE_SHADOW": True,
     "EXECUTION_CONCURRENCY": 2,
