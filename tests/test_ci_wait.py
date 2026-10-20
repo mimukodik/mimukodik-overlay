@@ -200,6 +200,58 @@ def test_older_run_of_another_event_of_the_filtered_workflow_is_not_hidden_by_a_
     assert invoke(monkeypatch, FakeGitHub([[deploy, teardown]]), "--workflow", "plan-preview deploy") == 0
 
 
+def test_a_skipped_run_of_the_filtered_workflow_does_not_hide_a_deploy_that_appears(monkeypatch, clock):
+    skipped = run(1, "plan-preview deploy", workflow_id=5, conclusion="skipped", number=1)
+    going = run(2, "plan-preview deploy", workflow_id=5, status="in_progress", number=2, started="2026-10-20T10:05:00Z")
+    done = run(2, "plan-preview deploy", workflow_id=5, number=2, started="2026-10-20T10:05:00Z")
+    fake = FakeGitHub([[skipped], [skipped, going], [skipped, done]])
+    assert invoke(monkeypatch, fake, "--workflow", "plan-preview deploy", "--grace", "120", "--interval", "30") == 0
+    assert clock["t"] >= 60
+
+
+def test_only_skipped_runs_of_the_filtered_workflow_exit_3(monkeypatch, clock):
+    skipped = run(1, "plan-preview deploy", conclusion="skipped")
+    assert invoke(monkeypatch, FakeGitHub([[skipped]]), "--workflow", "plan-preview deploy", "--grace", "60", "--interval", "30") == 3
+
+
+def test_a_skipped_run_still_passes_without_a_filter(monkeypatch, clock):
+    assert invoke(monkeypatch, FakeGitHub([[run(1, "CI", conclusion="skipped")]])) == 0
+
+
+class PagedGitHub:
+    def __init__(self, pages, total=None):
+        self.pages, self.total, self.paths = pages, total, []
+
+    def __call__(self, path, what):
+        self.paths.append(path)
+        if path.startswith(f"repos/{REPO}/pulls/"):
+            return {"head": {"sha": SHA}, "state": "open"}
+        page = int(path.rsplit("&page=", 1)[1])
+        items = self.pages[page - 1] if page <= len(self.pages) else []
+        body = {"workflow_runs": items}
+        if self.total is not None:
+            body["total_count"] = self.total
+        return body
+
+
+def test_runs_are_read_page_by_page_and_a_repeated_id_counts_once(monkeypatch):
+    page1 = [run(i, f"w{i}") for i in range(1, 101)]
+    page2 = [run(100, "w100"), run(101, "w101", conclusion="failure")]
+    fake = PagedGitHub([page1, page2])
+    monkeypatch.setattr(ci, "gh_api", fake)
+    runs = ci.fetch_runs(REPO, SHA)
+    assert any("page=2" in p for p in fake.paths)
+    assert len(ci.newest_per_workflow(runs)) == 101
+
+
+def test_an_incomplete_run_list_is_an_error_exit_4(monkeypatch, capsys):
+    full = [run(i, f"w{i}") for i in range(1, 101)]
+    monkeypatch.setattr(ci, "RUNS_MAX_PAGES", 2)
+    monkeypatch.setattr(ci, "gh_api", PagedGitHub([full, full], total=500))
+    assert ci.main(["--repo", REPO, "7"]) == 4
+    assert "incomplete" in capsys.readouterr().err
+
+
 def fake_gh(tmp_path, monkeypatch, *, stdout="", stderr="", code=1):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

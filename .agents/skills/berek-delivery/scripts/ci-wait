@@ -207,6 +207,7 @@ def fetch_head(repo: str, number: int) -> tuple[str, str]:
 
 
 def fetch_runs(repo: str, sha: str) -> list[Run]:
+    """All Actions runs of a head. An incomplete list is an error: a gate must not decide on it."""
     runs: list[Run] = []
     for page in range(1, RUNS_MAX_PAGES + 1):
         body = gh_api(f"repos/{repo}/actions/runs?head_sha={sha}&per_page={PER_PAGE}&page={page}", "reading the Actions runs")
@@ -214,9 +215,12 @@ def fetch_runs(repo: str, sha: str) -> list[Run]:
         if not isinstance(items, list):
             raise GitHubReadError("reading the Actions runs", None, "the answer has no workflow_runs list")
         runs.extend(parse_run(item, repo) for item in items)
-        if len(items) < PER_PAGE:
-            break
-    return runs
+        total = body.get("total_count")
+        if not items or len(items) < PER_PAGE or (isinstance(total, int) and len(runs) >= total):
+            return runs
+    raise GitHubReadError(
+        "reading the Actions runs", None, f"more than {RUNS_MAX_PAGES * PER_PAGE} runs on this head; the list would be incomplete", permanent=True
+    )
 
 
 def fetch_failed_jobs(repo: str, run: Run) -> list[tuple[int, str, str]]:
@@ -307,7 +311,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     if not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+", args.repo):
         parser.error("--repo must be owner/name")
     if args.number < 1 or args.timeout < 1 or args.interval < 1 or args.grace < 0:
-        parser.error("number, --timeout and --interval must be positive")
+        parser.error("number, --timeout and --interval must be positive; --grace must be >= 0")
     return args
 
 
@@ -338,7 +342,11 @@ def main(argv: list[str]) -> int:
                 continue
             return unreadable(err, repo)
 
-        runs = newest_per_workflow([run for run in all_runs if workflow_matches(run, args.workflow)])
+        matching = [run for run in all_runs if workflow_matches(run, args.workflow)]
+        if args.workflow:
+            # a run skipped by its own gate (e.g. no label) is not a deploy: it must not hide a real one
+            matching = [run for run in matching if not (run.done and run.conclusion == "skipped")]
+        runs = newest_per_workflow(matching)
         elapsed = int(now() - start)
         if not runs:
             if now() >= grace_end:

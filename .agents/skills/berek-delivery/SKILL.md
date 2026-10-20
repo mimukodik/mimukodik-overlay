@@ -188,15 +188,18 @@ Exit codes:
 
 - 0: every workflow completed and passed (`success`, `neutral`, `skipped`).
 - 1: a workflow failed or was cancelled; the failed job ids are printed.
+- 2: wrong arguments.
 - 3: no Actions run for the head after two minutes. CI may not have started:
   run it once more. If it is still 3, the change triggers no workflow;
   say so in the report instead of calling it green.
-- 4: GitHub cannot be read (HTTP 403 or 404 printed). The token lacks
-  Actions: Read-only on this repository.
+- 4: GitHub cannot be read; the HTTP status and likely cause are printed
+  (usually the token lacks Actions: Read-only on this repository).
 - 5: the head changed during the wait (a new push): run it again.
 - 124: the timeout passed with runs still going.
 
-`--workflow NAME` (repeatable) waits for the named workflow only.
+`--workflow NAME` (repeatable) waits for the named workflow only, and ignores
+its runs that were skipped (a gate such as a missing label skips a run that
+deployed nothing): with only skipped runs the exit is 3, meaning no deploy ran.
 
 When CI is green on the current head and the internal independent review has
 passed, run `gh pr ready <N> --repo mimukodik/<repo>`, then move the issue to
@@ -392,7 +395,8 @@ requester credential routing and its deployed acceptance.
   (the run is named `plan-preview deploy`, file `plan-preview.yml`; seen on
   #265), then open the URL. A push redeploys; removing the label or closing
   the PR deletes the preview. At most `PLAN_PREVIEW_CAP` (default 3) run at
-  once; past that the workflow's PR comment says so.
+  once; past that the workflow's PR comment says so, and the run still reads
+  green while the URL stays 404: read that comment when the URL does not open.
 - legroom: the commit-msg hook refuses conventional prefixes (plain
   imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
   fresh worktree needs `mise trust` before any hook runs.
