@@ -1176,7 +1176,7 @@ def test_the_github_texts_carry_the_answer_the_cause_and_the_fix() -> None:
     )
     assert "GitHub answered HTTP 404: Not Found when I read the pull request for pull request mi-bolt#431." in text
     assert "Likely cause: the token cannot see the repository mi-bolt." in text
-    assert "- give the GitHub token (MI_ISSUE_FORGE_GITHUB_TOKEN) read access to mi-bolt, then remove pixi-needs-human" in text
+    assert "- give the GitHub token (GH_PAT_AGENT_REPOS) read access to mi-bolt, then remove pixi-needs-human" in text
     gate = ep.exec_program_text("E25_GITHUB_UNREADABLE_GATE", "hu", pr="mi-bolt#431", answer="HTTP 410: Gone", cause="c", fix="f")
     assert gate.startswith("mi-issue-forge: a GitHub nem ad választ erre a pull requestre, ezért nem látom, merge-elték-e.")
     assert "pixi-awaiting-merge marad" in gate

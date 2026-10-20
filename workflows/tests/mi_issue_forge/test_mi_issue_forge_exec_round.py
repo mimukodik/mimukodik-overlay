@@ -1560,7 +1560,7 @@ def test_a_missing_github_client_is_reported_as_a_token_setup_problem_not_a_netw
     result = run_schedule(FakeContext())
     assert [i["reason"] for i in result["execute"]["issues"]] == ["E25_GITHUB_UNAVAILABLE"]
     (comment,) = program_comments(issue)
-    assert "GitHub token is not set up" in comment.body and "MI_ISSUE_FORGE_GITHUB_TOKEN" in comment.body
+    assert "GitHub token is not set up" in comment.body and "GH_PAT_AGENT_REPOS" in comment.body
     assert "network" not in comment.body
 
 
