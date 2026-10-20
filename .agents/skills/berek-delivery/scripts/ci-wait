@@ -249,8 +249,11 @@ def line(run: Run) -> str:
 
 def unreadable(err: GitHubReadError, repo: str) -> int:
     reading_pr = "pull request" in err.what
-    print(f"ci-wait: cannot read GitHub: {err.what}: HTTP {err.status or '?'}: {err.message}", file=sys.stderr)
-    if err.status in (401,):
+    http = f"HTTP {err.status}: " if err.status else ""
+    print(f"ci-wait: cannot read GitHub: {err.what}: {http}{err.message}", file=sys.stderr)
+    if err.status is None and "would be incomplete" in err.message:
+        cause = "there are too many runs on this head, so the list would be incomplete; retrying will not help"
+    elif err.status in (401,):
         cause = "the token is invalid or expired (HTTP 401): check the credential gh uses"
     elif err.status == 403 and reading_pr:
         cause = "the token lacks Pull requests: Read-only on this repository"
@@ -349,6 +352,15 @@ def main(argv: list[str]) -> int:
         runs = newest_per_workflow(matching)
         elapsed = int(now() - start)
         if not runs:
+            if now() >= grace_end and args.workflow and any(workflow_matches(run, args.workflow) for run in all_runs):
+                names = ", ".join(repr(w) for w in args.workflow)
+                print(
+                    f"ci-wait: only skipped runs of {names} on this head {head_sha[:12]} after {elapsed}s "
+                    "(its gate was not met, e.g. the label is missing)"
+                )
+                seen = sorted({run.name or run.path for run in all_runs})
+                print(f"ci-wait: workflows seen on this head: {', '.join(seen)}")
+                return EXIT_NO_RUNS
             if now() >= grace_end:
                 what = f" of workflow {', '.join(repr(w) for w in args.workflow)}" if args.workflow else ""
                 print(f"ci-wait: no GitHub Actions run{what} for head {head_sha[:12]} after {elapsed}s")

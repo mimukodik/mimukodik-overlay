@@ -214,6 +214,30 @@ def test_only_skipped_runs_of_the_filtered_workflow_exit_3(monkeypatch, clock):
     assert invoke(monkeypatch, FakeGitHub([[skipped]]), "--workflow", "plan-preview deploy", "--grace", "60", "--interval", "30") == 3
 
 
+def test_only_skipped_runs_say_the_gate_was_not_met(monkeypatch, clock, capsys):
+    skipped = run(1, "plan-preview deploy", conclusion="skipped")
+    invoke(monkeypatch, FakeGitHub([[skipped]]), "--workflow", "plan-preview deploy", "--grace", "60", "--interval", "30")
+    out = capsys.readouterr().out
+    assert "only skipped runs of 'plan-preview deploy' on this head" in out
+    assert "its gate was not met, e.g. the label is missing" in out
+    assert "no GitHub Actions run" not in out
+
+
+def test_a_newer_skipped_run_does_not_hide_an_older_running_deploy(monkeypatch, clock):
+    skipped = run(2, "plan-preview deploy", workflow_id=5, conclusion="skipped", number=2, started="2026-10-20T10:05:00Z")
+    going = run(1, "plan-preview deploy", workflow_id=5, status="in_progress", number=1)
+    done = run(1, "plan-preview deploy", workflow_id=5, number=1)
+    fake = FakeGitHub([[skipped, going], [skipped, done]])
+    assert invoke(monkeypatch, fake, "--workflow", "plan-preview deploy", "--interval", "30") == 0
+    assert clock["t"] == 30
+
+
+def test_a_newer_skipped_run_does_not_hide_an_older_failed_deploy(monkeypatch, clock):
+    skipped = run(2, "plan-preview deploy", workflow_id=5, conclusion="skipped", number=2, started="2026-10-20T10:05:00Z")
+    failed = run(1, "plan-preview deploy", workflow_id=5, conclusion="failure", number=1)
+    assert invoke(monkeypatch, FakeGitHub([[skipped, failed]], jobs={1: []}), "--workflow", "plan-preview deploy") == 1
+
+
 def test_a_skipped_run_still_passes_without_a_filter(monkeypatch, clock):
     assert invoke(monkeypatch, FakeGitHub([[run(1, "CI", conclusion="skipped")]])) == 0
 
@@ -249,7 +273,9 @@ def test_an_incomplete_run_list_is_an_error_exit_4(monkeypatch, capsys):
     monkeypatch.setattr(ci, "RUNS_MAX_PAGES", 2)
     monkeypatch.setattr(ci, "gh_api", PagedGitHub([full, full], total=500))
     assert ci.main(["--repo", REPO, "7"]) == 4
-    assert "incomplete" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "too many runs on this head" in err and "retrying will not help" in err
+    assert "HTTP ?" not in err and "try again" not in err
 
 
 def fake_gh(tmp_path, monkeypatch, *, stdout="", stderr="", code=1):

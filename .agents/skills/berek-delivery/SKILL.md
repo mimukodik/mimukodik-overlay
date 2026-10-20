@@ -192,7 +192,7 @@ Exit codes:
 - 3: no Actions run for the head after two minutes. CI may not have started:
   run it once more. If it is still 3, the change triggers no workflow;
   say so in the report instead of calling it green.
-- 4: GitHub cannot be read; the HTTP status and likely cause are printed
+- 4: GitHub cannot be read; the likely cause is printed, with the HTTP status when GitHub gave one
   (usually the token lacks Actions: Read-only on this repository).
 - 5: the head changed during the wait (a new push): run it again.
 - 124: the timeout passed with runs still going.
