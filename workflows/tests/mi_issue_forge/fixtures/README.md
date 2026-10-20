@@ -52,3 +52,164 @@ marks them `-text` so no checkout changes their line endings.
 Byte copies of `{en,hu}/{common,bug,feature,improvement}.md` from the `mimukodik/mi-issue-forge-prompts`
 repo at commit `9ea923e`. The heading check tests read them through `TEMPLATES_DIR`
 (`_mi_issue_forge_fakes.install` points the config at this folder). Research has no type file.
+
+## Stage 2: prompts
+
+The prompt files in `data/execute/` are the stage-2 package prompts (`stage-2/prompts/`) with exactly
+the five BER-980 D-1 replacements per language, so the words "plan" and "terv" only ever mean the plan
+document (and, since 2026-10-20, K6, V13 and M2). Every other byte is the package's. The assembly script is the
+spec repo's `tools/assemble.py` (the package's plus the M2 `head` key); `exec_prompts.py` never produces a golden.
+
+| Folder | What it holds | Source and what changed |
+| --- | --- | --- |
+| `golden_execute/` | The 14 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). The 4 `fix-*` files are byte-equal to the package goldens; the 10 `implement*` and `code-review*` files differ from them in the D-1 words, the K6/V13 sentences (`code-review*`) and the M2 heading (`implement-request`). Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
+| `execute_examples/` | The 14 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
+| `execute_package_prompts/` | The 6 package prompt files, unchanged (`implement`, `review`, `fix`, en and hu) | Byte copies of `stage-2/prompts/`. They exist only for the D-1 diff test (`package.replace(...) == data/execute`) |
+| `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_d1` |
+
+`.gitattributes` marks the three golden and package folders `-text`, so no checkout changes their line endings.
+
+How the goldens were made (checked again on 2026-10-20; `$PKG` is the stage-2 package, `$SPEC` the spec repo
+work tree, `$SCRATCH` an empty folder; nothing is run from inside the package):
+
+```sh
+mkdir -p $SCRATCH/tools $SCRATCH/prompts $SCRATCH/out
+cp $SPEC/tools/assemble.py $SCRATCH/tools/assemble.py   # BER-980: the spec repo's (it knows the M2 head key)
+for l in en hu; do
+  cp $SPEC/prompts/implement.$l.md $SPEC/prompts/fix.$l.md $SCRATCH/prompts/
+  cp $SPEC/prompts/code-review.$l.md $SCRATCH/prompts/review.$l.md   # the reference reads review.*
+done
+for f in $SPEC/examples/*.json; do
+  python3 -I $SCRATCH/tools/assemble.py "$f" > "$SCRATCH/out/$(basename "${f%.json}").md"
+done
+# out/ is golden_execute/, name for name (the spec repo's examples are named code-review-*)
+```
+
+All 14 outputs were `cmp`-equal to `golden_execute/` and to the spec repo `golden/`. The D-1 replacement
+set is in `exec_prompts`' tests (`D1_REPLACEMENTS`), each applied exactly once per file that carries it.
+
+BER-980, the user's decisions of 2026-10-20 (the spec repo commit "stage-2 prompts after the 2026-10-20
+decisions") changed three things in these fixtures, and nothing else:
+
+- `code-review.{en,hu}.md` (K6, V13): the risk subagent and the "no CI run, run the checks yourself" sentence.
+  The 6 `code-review-*` goldens changed with them (the `implement*` and `fix*` ones did not).
+- `implement-request.{en,hu}.json` (M2): the request carries `"head": "answered"`, a key of the spec repo's
+  `tools/assemble.py` (the package assembler knows only the send-back heading), so the continuation golden says
+  "Answered by ..." instead of "Sent back by ...". `implement-request.{en,hu}.md` changed with it.
+- `execute_package_prompts/` and `execute_package_golden/` stay the unchanged package files. The test
+  `test_exec_golden_is_package_golden_with_d1` applies the D-1 words, the K6/V13 sentences (`PROMPT_REPLACEMENTS`
+  in `test_mi_issue_forge_exec_prompts.py`) and the M2 heading to them, and demands the golden.
+
+The goldens are still made only by the spec repo's `tools/assemble.py`; run it over `$SPEC/examples/*.json`
+and `cmp` the outputs with `golden_execute/` as above (the commands use the spec repo's assembler now, because
+the package one has no `head` key).
+
+Synthetic reply fixtures (terminal activity shape of `p4_session_final.json`, one `AgentActivityResponseContent`
+with the reply body; each has a `_synthetic` key). The reply tests parse them with the values the matching
+prompt would give:
+
+| Fixture | Replaced by |
+| --- | --- |
+| `s2_synthetic_reply_implement_pr.json` | the real terminal reply of an implement session (prototype check 11.6) |
+| `s2_synthetic_reply_implement_needs_human.json` | the same, a `Needs human:` reply |
+| `s2_synthetic_reply_review_changes.json` | the real reply of review 1 (`Changes requested`; prompt: no previous findings, `next_finding` 1) |
+| `s2_synthetic_reply_review_approve.json` | the real reply of review 2 (`Approve`; prompt: previous finding F1, `next_finding` 3) |
+| `s2_synthetic_reply_fix.json` | the real reply of a fix session (prompt: finding F1, no request) |
+| `s2_synthetic_reply_truncated.json` | a real reply that Porta cut at 50 000 characters (shortened here) |
+
+
+## Stage 2: GitHub
+
+Real GitHub payloads were captured on 2026-10-20 with read-only `GET` calls (`gh api`) on the `mimukodik`
+repositories. They are byte copies of the answers. Only the file name changed (`s2_gh_` prefix). No fixture
+contains a token or a secret. The shared `.gitattributes` does not need a rule for them.
+
+| Fixture | Real source (capture file) | Used for |
+| --- | --- | --- |
+| `s2_gh_pr_mibolt424_open_draft.json` | `pr_mibolt424_open_draft.json` | An open draft PR, `mergeable: true`, 90 + 2 lines in 4 files; the head of the derived happy path |
+| `s2_gh_files_mibolt424.json` | `files_mibolt424_open_draft.json` | Real `db/changelog` paths (`no_forbidden_path` fails) |
+| `s2_gh_checks_mibolt424.json` | `checks_mibolt424_open_draft.json` | 19 check runs, all `success` or `skipped`; the run `ci-ok` |
+| `s2_gh_pr_mibolt420_merged.json` | `pr_mibolt420_merged.json` | Merged, `## Rollout` in the body, 568 + 44 = 612 lines in 16 files, `merged_by` a person |
+| `s2_gh_files_mibolt420.json` | `files_mibolt420_merged.json` | `.agents/**`, `.github/**` and `deploy/**` paths |
+| `s2_gh_checks_mibolt420.json` | `checks_mibolt420_merged.json` | 20 check runs |
+| `s2_gh_pr_mibolt423_closed_unmerged.json` | `pr_mibolt423_closed_unmerged.json` | Closed, not merged (a draft that was closed) |
+| `s2_gh_files_mibolt423.json` | `files_mibolt423_closed_unmerged.json` | An empty file list (`[]`) |
+| `s2_gh_pr_berek235_merged.json` | `pr_berek235_merged_nochecks.json` | Merged, `## Rollout`, no check runs at all |
+| `s2_gh_files_berek235.json` | `files_berek235_merged_nochecks.json` | One file, `apps/berek/values.yaml` |
+| `s2_gh_checks_berek235.json` | `checks_berek235_merged_nochecks.json` | `{"total_count":0,"check_runs":[]}`: the `ci` condition fails at once |
+| `s2_gh_pr_overlay92_merged.json` | `pr_overlay92_merged.json` | Merged, one `tests` run, 14 + 14 lines in 14 files |
+| `s2_gh_files_overlay92.json` | `files_overlay92_merged.json` | `workflows/**` paths (forbidden) |
+| `s2_gh_checks_overlay92.json` | `checks_overlay92_merged.json` | One check run, `success` |
+| `s2_gh_pr_porta206_merged.json` | `pr_porta206_merged.json` | Base `deploy`, the default branch of porta |
+| `s2_gh_files_porta206.json` | `files_porta206_merged.json` | Two Rust files under `services/api-rs/` |
+| `s2_gh_checks_porta206.json` | `checks_porta206_merged.json` | 22 check runs |
+| `s2_gh_repo_porta.json` | `repo_porta.json` | `default_branch: "deploy"` |
+| `s2_gh_repo_mibolt.json` | `repo_mibolt.json` | `default_branch: "main"` |
+| `s2_gh_pr_agentnative264_merged.json` | `pr_agentnative264_merged.json` | Merged, 185 + 6 lines in 5 files |
+| `s2_gh_files_agentnative264.json` | `files_agentnative264_merged.json` | Files without a forbidden path |
+| `s2_gh_checks_agentnative264.json` | `checks_agentnative264_merged.json` | 48 check runs (pagination), many `skipped` |
+| `s2_gh_status_mibolt424.json` | `status_mibolt424_open_draft.json` | The combined status: `pending`, 0 entries. It documents why the client never reads it (a test asserts that) |
+
+A merged PR has `mergeable: null` in these captures (GitHub stops computing it), so the gate tests that need
+a mergeable PR use the derived files below.
+
+### Derived fixtures
+
+A derived fixture is an instruction file, not a payload. `_derived_from` names the fixture it starts from (a real
+one or another derived one), `_changed` says in words what it changes, and the other keys are applied by
+`derive()` in `_mi_issue_forge_github_fakes.py` (`patch`, `copy_keys_from`, `checks_patch`, `rename`, `strip`,
+`repeat`, `slice`; the order and meaning are in its docstring).
+
+| Fixture | Derived from | What changed |
+| --- | --- | --- |
+| `s2_derived_pr_open_ready.json` | `s2_gh_pr_mibolt424_open_draft.json` | `draft` false, `mergeable` true, `mergeable_state` clean, `head.ref` `greg/ber-1-halloween-demo-seed` (it carries a test identifier). The base of the happy path |
+| `s2_derived_pr_mergeable_null.json` | `s2_derived_pr_open_ready.json` | `mergeable` null, `mergeable_state` unknown |
+| `s2_derived_pr_open_rollout.json` | `s2_derived_pr_open_ready.json` | `body` copied from the real mibolt420 PR (`## Rollout`) |
+| `s2_derived_pr_open_too_many_files.json` | `s2_gh_pr_overlay92_merged.json` | Open, not merged, not draft, mergeable, `changed_files` 21 |
+| `s2_derived_pr_base_mismatch.json` | `s2_derived_pr_open_ready.json` | `base.ref` `release` |
+| `s2_derived_pr_head_moved.json` | `s2_derived_pr_open_ready.json` | `head.sha` is another commit |
+| `s2_derived_checks_in_progress.json` | `s2_gh_checks_mibolt424.json` | The run `ci-ok` is `in_progress`, conclusion null |
+| `s2_derived_checks_failed.json` | `s2_gh_checks_mibolt424.json` | The run `ci-ok` concluded `failure` |
+| `s2_derived_checks_agentnative264_page1.json` | `s2_gh_checks_agentnative264.json` | The first 30 of the 48 runs, `total_count` still 48 |
+| `s2_derived_checks_agentnative264_page2.json` | `s2_gh_checks_agentnative264.json` | Runs 30 to 47 (18 runs) |
+| `s2_derived_files_clean.json` | `s2_gh_files_mibolt424.json` | The two `db/changelog` paths renamed to `.../resources/seed/...`: no forbidden path, same 4 files and 92 lines |
+| `s2_derived_files_forbidden.json` | `s2_derived_files_clean.json` | The first path renamed to `.github/workflows/ci.yml` |
+| `s2_derived_files_multipage_page1.json` | `s2_gh_files_mibolt420.json` | `patch` removed, the 16 files repeated to 112 entries, entries 0 to 99 (a full page) |
+| `s2_derived_files_multipage_page2.json` | `s2_gh_files_mibolt420.json` | The same 112 entries, entries 100 to 111 (a short last page) |
+
+### Synthetic fixtures (GitHub)
+
+Each has a `_synthetic` key that says which real capture replaces it. The shapes are the ones GitHub documents
+for `PUT /repos/{owner}/{repo}/pulls/{n}/merge`; no real merge has been made yet (probe 11.3 is for that).
+
+| Fixture | Replaced by |
+| --- | --- |
+| `s2_synthetic_merge_ok.json` | the real 200 answer of probe 11.3 (`{"sha", "merged": true, "message"}`) |
+| `s2_synthetic_merge_405.json` | a real 405 answer ("Pull Request is not mergeable"), if probe 11.3 sees one |
+| `s2_synthetic_merge_409.json` | a real 409 answer ("Head branch was modified"), if probe 11.3 sees one |
+
+
+## Stage 2: Linear
+
+Real Linear `IssueHistory` payloads were captured on 2026-10-20 with read-only queries (`issue { history }`).
+They are the captures with the stage-1 README rule applied: `title` and `description` are `"<title>"` and
+`"<description>"`, and the display names of people are role names (`"PR Author"` for the person whose own
+move into In Review was the Linear GitHub automation, `"Teammate"` for any other person, `"Program App"`
+for the program's app). Every id, timestamp, `actor` / `botActor` shape, state and label id is unchanged.
+The `exec_logic` tests read them through `real_history()` (the same mapping as `LinearClient.issue_history`)
+and build a stage-2 run around the real entries.
+
+| Fixture | Real source (capture file) | Used for |
+| --- | --- | --- |
+| `s2_history_BER-973.json` | `linear/history_BER-973.json` | 2026-10-19 18:52:23 Triage to In Review by a person (the PR author, through the Linear GitHub automation): not a takeover (probe 11.5). 19:25:24 In Review back to Triage by a person: a takeover (D-5) |
+| `s2_history_MIM-486.json` | `linear/history_MIM-486.json` | 2026-10-07 18:49:02 In Progress to In Review with `actor: null` and `botActor {type: integration, subType: github}`: not a takeover. Then Done by a person (a takeover) |
+| `s2_history_MIM-505.json` | `linear/history_MIM-505.json` | 2026-10-14 14:41:22 In Progress to In Review by the PR author: not a takeover |
+| `s2_history_BER-978.json` | `linear/history_BER-978.json` | A real stage-1 finish: the program, Pixi and a person on the stage-1 labels, ending with `pixi-awaiting-approval` in Triage. The D-2 base: approved into Todo with `pixi-execute`, the label left on |
+| `s2_history_MIM-538.json` | `linear/history_MIM-538.json` | The issue stays In Review after the merge (no Done): E20 decides from the pull request, not from the status |
+
+Synthetic (each has a `_synthetic` key that says which real capture replaces it):
+
+| Fixture | Replaced by | Used for |
+| --- | --- | --- |
+| `s2_synthetic_labels.json` | the real Labels query answer after setup step S1 (the nine stage-2 workspace labels) | the stage-2 label ids of the fakes (`FakeLinear.labels` returns them when a store sets `exec_labels_present`); the ids are readable placeholders, the shape is `baseline_labels.json`'s |
+| `s2_synthetic_webhook_state_in_review.json` | the real body of the Linear GitHub automation moving an issue to In Review (check 11.5 / 11.6) | the stage-2 webhook tests: a state change into a started type by a person (the PR author, as in BER-973) does not interrupt |

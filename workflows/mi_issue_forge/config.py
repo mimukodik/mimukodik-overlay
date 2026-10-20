@@ -27,6 +27,26 @@ TYPE_LABEL_NAMES = {
     "Improvement": "pixi-improvement",
     "Research": "pixi-research",
 }
+# Stage 2 (BER-980) labels. Workspace labels, created at setup; a missing one is an error only when
+# EXECUTE_ENABLED. The group is the stage-1 FLOW_GROUP_NAME and pixi-needs-human is the stage-1 label
+# (shared). The order of EXEC_FLOW_LABEL_NAMES is the order the program resolves them in.
+EXEC_IMPLEMENTING_LABEL_NAME = "pixi-implementing"
+EXEC_CODE_REVIEW_LABEL_NAME = "pixi-code-review"
+EXEC_FIXING_LABEL_NAME = "pixi-fixing"
+EXEC_AWAITING_MERGE_LABEL_NAME = "pixi-awaiting-merge"
+EXEC_MANUAL_ONLY_LABEL_NAME = "pixi-manual-only"
+EXEC_AUTO_MERGED_LABEL_NAME = "pixi-auto-merged"
+EXEC_FLOW_LABEL_NAMES = (
+    EXEC_IMPLEMENTING_LABEL_NAME,
+    EXEC_CODE_REVIEW_LABEL_NAME,
+    EXEC_FIXING_LABEL_NAME,
+    EXEC_AWAITING_MERGE_LABEL_NAME,
+    EXEC_MANUAL_ONLY_LABEL_NAME,
+    EXEC_AUTO_MERGED_LABEL_NAME,
+)
+EXEC_EXECUTE_LABEL_NAME = "pixi-execute"  # a person puts it on an approved Todo issue
+EXEC_POST_REVIEW_LABEL_NAME = "pixi-post-review"  # outside the group; a person removes it
+EXEC_WOULD_MERGE_LABEL_NAME = "pixi-would-merge"  # shadow mode; outside the group; optional
 DATA_DIR = Path(__file__).resolve().parent / "data"  # prompts, next to this file
 # The template files Pixi follows (BER-973), read for the heading check. The workflow host sandbox
 # mounts the repo cache at /home/agent/github/public/<org>/<repo>, so the prompts checkout is a
@@ -74,21 +94,51 @@ class Config:
     chain_after_label_only: bool
     reply_ignore_code_fences: bool
 
+    execute_enabled: bool
+    execute_only_issue_ids: frozenset[str] | None  # stage-2 allowlist; None = every issue
+    auto_merge: bool
+    auto_merge_shadow: bool
+    execution_concurrency: int
+    max_rounds: int
+    extra_rounds: int
+    auto_merge_max_lines: int
+    auto_merge_max_files: int
+    merge_method: str
+    human_only_repos: frozenset[str]
+    forbidden_paths: tuple[str, ...]
+    ci_wait_max_seconds: float
+    github_api_url: str
+    github_owner: str
+    github_token_placeholder: str
+    github_transient_max_rounds: int  # BER-980 V12: rounds a transient GitHub error may last before E25
+    schedule_interval_seconds: float  # SCHEDULE["interval_seconds"]: the round interval V12 counts in
+
     data_dir: Path
     templates_dir: Path
     flow_group_name: str = FLOW_GROUP_NAME
     flow_label_names: tuple[str, ...] = FLOW_LABEL_NAMES
     skip_label_name: str = SKIP_LABEL_NAME
     type_label_names: Mapping[str, str] = field(default_factory=lambda: dict(TYPE_LABEL_NAMES))
+    exec_flow_label_names: tuple[str, ...] = EXEC_FLOW_LABEL_NAMES
+    execute_label_name: str = EXEC_EXECUTE_LABEL_NAME
+    post_review_label_name: str = EXEC_POST_REVIEW_LABEL_NAME
+    would_merge_label_name: str = EXEC_WOULD_MERGE_LABEL_NAME
 
 
-def _only_issue_ids(value: Any) -> frozenset[str] | None:
+def _only_issue_ids(value: Any, name: str = "ONLY_ISSUE_IDS") -> frozenset[str] | None:
     """None stays None (no limit); anything else is a frozenset of str, empty meaning no issue at all."""
     if value is None:
         return None
     if isinstance(value, str):
-        raise TypeError("ONLY_ISSUE_IDS must be None or a collection of issue ids, not one string")
+        raise TypeError(f"{name} must be None or a collection of issue ids, not one string")
     return frozenset(str(v) for v in value)
+
+
+def _str_collection(value: Any, name: str) -> list[str]:
+    """A list of str; one bare string would iterate into characters, so it is refused."""
+    if isinstance(value, str):
+        raise TypeError(f"{name} must be a collection of strings, not one string")
+    return [str(v) for v in value]
 
 
 def config_from_module(mod: Any) -> Config:
@@ -132,6 +182,24 @@ def config_from_module(mod: Any) -> Config:
         row1_blocking_sessions=get("ROW1_BLOCKING_SESSIONS"),
         chain_after_label_only=bool(get("CHAIN_AFTER_LABEL_ONLY")),
         reply_ignore_code_fences=bool(get("REPLY_IGNORE_CODE_FENCES")),
+        execute_enabled=bool(get("EXECUTE_ENABLED")),
+        execute_only_issue_ids=_only_issue_ids(get("EXECUTE_ONLY_ISSUE_IDS"), "EXECUTE_ONLY_ISSUE_IDS"),
+        auto_merge=bool(get("AUTO_MERGE")),
+        auto_merge_shadow=bool(get("AUTO_MERGE_SHADOW")),
+        execution_concurrency=int(get("EXECUTION_CONCURRENCY")),
+        max_rounds=int(get("MAX_ROUNDS")),
+        extra_rounds=int(get("EXTRA_ROUNDS")),
+        auto_merge_max_lines=int(get("AUTO_MERGE_MAX_LINES")),
+        auto_merge_max_files=int(get("AUTO_MERGE_MAX_FILES")),
+        merge_method=get("MERGE_METHOD"),
+        human_only_repos=frozenset(_str_collection(get("HUMAN_ONLY_REPOS"), "HUMAN_ONLY_REPOS")),
+        forbidden_paths=tuple(_str_collection(get("FORBIDDEN_PATHS"), "FORBIDDEN_PATHS")),
+        ci_wait_max_seconds=float(get("CI_WAIT_MAX_SECONDS")),
+        github_api_url=get("GITHUB_API_URL"),
+        github_owner=get("GITHUB_OWNER"),
+        github_token_placeholder=get("GITHUB_TOKEN_PLACEHOLDER"),
+        github_transient_max_rounds=int(get("GITHUB_TRANSIENT_MAX_ROUNDS")),
+        schedule_interval_seconds=float(get("SCHEDULE")["interval_seconds"]),
         data_dir=DATA_DIR,
         templates_dir=TEMPLATES_DIR,
     )

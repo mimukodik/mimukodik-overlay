@@ -1,0 +1,26 @@
+@pixi -rsn=high
+
+Fix pull request https://github.com/mimukodik/mi-bolt/pull/431 for this issue; this is fix 1. Resolve the findings below on the pull request's existing branch and push to it. Don't open another branch or pull request, don't comment on the pull request or change its description, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix.
+
+Findings to resolve:
+- F1 [blocking] frontend/src/cart/CartButton.tsx:42 — The checkout button overflows the card below 375 px width — Evidence: Chrome at 360×740 on the preview, screenshot cart-360.png
+- F2 [blocking] backend/services/commerce/src/test/java/CartPriceTest.java:1 — The test named under Proof, CartPriceTest › appliesScheduledPrice, is missing — Evidence: rg appliesScheduledPrice → no match
+
+1. Reproduce each finding before you fix it. If a finding is wrong, change nothing for it, and say why in your reply.
+2. Fix it with the smallest change that resolves it, within the description's Scope; where a finding is about a test, add or correct the test.
+3. Run the repository's checks, and verify on the running app the fixed behavior and every acceptance criterion your change touches. Verify on the preview, https://bolt-pr-431.mimukodik.hu; first make sure it serves the pull request's last commit, using the repository's wait command where it has one. If the preview can't be deployed, reply Needs human.
+4. Push, and wait for CI on the new last commit as your drill does.
+
+Reply in exactly one of these formats, and end the reply with the format's last line, without a Linear-Status line: the program reads the format to move the issue on. Post no other comment on this issue: Linear posts your reply as a comment.
+
+If you pushed your fix, or everything turned out to need no change, reply:
+
+Fixes:
+- F<n>: <Fixed | Not fixed> — <what you changed, or why not>, one per finding
+- Request: <Fixed | Not fixed> — <what you changed, or why not>, only if there is a request above
+CI: <green | red: <the failing checks>>
+Preview: <preview URL | None: <why this repository has no preview>>
+
+In every other case, reply:
+
+Needs human: <what stops you>

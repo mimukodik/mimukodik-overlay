@@ -1,0 +1,7 @@
+{
+  "_derived_from": "s2_derived_files_clean.json",
+  "_changed": "the first path renamed to .github/workflows/ci.yml, which matches .github/**",
+  "rename": {
+    "backend/services/commerce/src/main/resources/seed/0015-halloween-preview-campaign.yaml": ".github/workflows/ci.yml"
+  }
+}

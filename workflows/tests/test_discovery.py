@@ -72,11 +72,19 @@ def test_mi_issue_forge_helpers_are_ignored_by_discovery() -> None:
         "__init__.py",
         "clients.py",
         "config.py",
+        "exec_logic.py",
+        "exec_prompts.py",
+        "execute.py",
+        "github.py",
         "logic.py",
+        "merge_gate.py",
         "prompts.py",
         "run.py",
     ]
     assert all(_declared_workflow_name(path) is None for path in helpers)
     walked = [path for path in _host_walk() if package in path.parents]
-    assert walked == [package / "clients.py", package / "config.py", package / "logic.py",
-                      package / "prompts.py", package / "run.py", package / "workflow.py"]
+    assert walked == [package / "clients.py", package / "config.py", package / "exec_logic.py",
+                      package / "exec_prompts.py", package / "execute.py", package / "github.py",
+                      package / "logic.py",
+                      package / "merge_gate.py", package / "prompts.py", package / "run.py",
+                      package / "workflow.py"]

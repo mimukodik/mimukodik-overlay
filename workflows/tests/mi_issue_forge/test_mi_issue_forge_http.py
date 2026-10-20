@@ -38,6 +38,7 @@ class LinearHolder:
 # --- headers ---------------------------------------------------------------------------------
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_app_inject_sends_no_authorization_header() -> None:
     h = linear()
     h.transport.script("POST", CFG.linear_api_url, ok({"teams": {"nodes": []}}))
@@ -46,6 +47,7 @@ def test_app_inject_sends_no_authorization_header() -> None:
     assert "Authorization" not in headers and headers["Content-Type"] == "application/json"
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_app_bearer_placeholder_sends_bearer_name(monkeypatch) -> None:
     cfg = make_cfg(linear_app_auth="bearer_placeholder")
     monkeypatch.setenv(cfg.linear_app_token_placeholder, cfg.linear_app_token_placeholder)
@@ -55,6 +57,7 @@ def test_app_bearer_placeholder_sends_bearer_name(monkeypatch) -> None:
     assert h.transport.requests[0]["headers"]["Authorization"] == "Bearer MI_ISSUE_FORGE_LINEAR_APP_TOKEN"
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_prompt_comment_is_written_as_the_app_without_a_personal_key(monkeypatch) -> None:
     monkeypatch.delenv("MI_ISSUE_FORGE_LINEAR_USER_KEY", raising=False)
     h = linear()
@@ -71,6 +74,7 @@ def test_prompt_comment_is_written_as_the_app_without_a_personal_key(monkeypatch
     assert (created.id, created.user_id) == ("c1", "u1")
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_program_comment_uses_the_plain_operation() -> None:
     h = linear()
     h.transport.script(
@@ -82,6 +86,7 @@ def test_program_comment_uses_the_plain_operation() -> None:
     assert h.transport.requests[0]["json"]["operationName"] == "CreateComment"
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_porta_sends_bearer_name(monkeypatch) -> None:
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "MI_ISSUE_FORGE_PORTA_KEY")
     transport = FakeTransport()
@@ -92,12 +97,14 @@ def test_porta_sends_bearer_name(monkeypatch) -> None:
     assert result == http.InterruptResult(200, False, None)
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_porta_base_url_is_the_full_dns_name() -> None:
     # The principal-JWT inject rule matches only the host berek-centaur-api-rs, and iron-proxy
     # matches hosts exactly, so the full name keeps the replace-mode key (Q3).
     assert CFG.porta_api_base_url == "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_porta_base_url_falls_back_to_the_environment_when_unset(monkeypatch) -> None:
     monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000/")
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
@@ -107,6 +114,7 @@ def test_porta_base_url_falls_back_to_the_environment_when_unset(monkeypatch) ->
     assert transport.requests[0]["url"] == "http://api:8000/api/session/linear%3Ai%3Ac%3Ac/interrupt"
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_porta_base_url_constant_wins_over_the_environment(monkeypatch) -> None:
     monkeypatch.setenv("CENTAUR_API_URL", "http://api:8000")
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
@@ -116,6 +124,7 @@ def test_porta_base_url_constant_wins_over_the_environment(monkeypatch) -> None:
     assert result == http.InterruptResult(200, True, "e")
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_credential_missing_is_raised_before_sending(monkeypatch) -> None:
     monkeypatch.delenv("MI_ISSUE_FORGE_PORTA_KEY", raising=False)
     monkeypatch.delenv("MI_ISSUE_FORGE_LINEAR_APP_TOKEN", raising=False)
@@ -137,6 +146,7 @@ def test_credential_missing_is_raised_before_sending(monkeypatch) -> None:
 # --- GraphQL ---------------------------------------------------------------------------------------
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_issue_core_reads_label_names_for_the_team_type_label_match() -> None:
     h = linear()
     issue = {
@@ -151,6 +161,7 @@ def test_issue_core_reads_label_names_for_the_team_type_label_match() -> None:
     assert "labels{nodes{id name}}" in http.ISSUE_CORE
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_issue_core_reads_the_description_for_the_heading_check() -> None:
     h = linear()
     issue = {
@@ -165,6 +176,7 @@ def test_issue_core_reads_the_description_for_the_heading_check() -> None:
     assert " description}}" in http.ISSUE_CORE
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_operation_name_and_variables_are_sent() -> None:
     h = linear()
     h.transport.script("POST", CFG.linear_api_url, ok({"issue": None}))
@@ -176,6 +188,7 @@ def test_operation_name_and_variables_are_sent() -> None:
     assert h.transport.requests[0]["timeout"] == CFG.http_timeout_seconds
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_every_document_names_its_operation() -> None:
     documents = {
         "Teams": http.TEAMS, "Labels": http.LABELS, "ListNew": http.LIST_NEW,
@@ -209,6 +222,7 @@ def _page(nodes, cursor=None, status="complete"):
     return ok({"agentSession": {"id": "s1", "status": status, "activities": {"pageInfo": info, "nodes": nodes}}})
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_session_terminal_reads_all_pages() -> None:
     h = linear()
     first = [
@@ -227,6 +241,92 @@ def test_session_terminal_reads_all_pages() -> None:
     assert variables == [{"id": "s1", "after": None}, {"id": "s1", "after": "c1"}]
 
 
+@pytest.mark.rule("D-15")
+def test_v5_with_nobody_in_the_thread_the_read_stops_on_the_page_with_the_newest_answer() -> None:
+    """BER-980 V5: Linear returns the newest activity first, so the reply is on page 1. When no person replied
+    under the prompt comment the read stops there (one request, not up to twenty)."""
+    h = linear()
+    newest = [
+        _activity(9, "AgentActivityResponseContent", "Type: Bug", PIXI_ID),
+        _activity(8, "AgentActivityActionContent", user=PIXI_ID),
+    ]
+    h.transport.script("POST", CFG.linear_api_url, _page(newest, "c1"), _page([_activity(1, "AgentActivityThoughtContent")]))
+    s = call(h.client.session_terminal("s1", human_in_thread=False))
+    assert (s.status, s.terminal_kind, s.terminal_body) == ("complete", "response", "Type: Bug")
+    assert len(h.transport.requests) == 1
+
+
+@pytest.mark.rule("D-15")
+def test_v5_a_person_in_the_thread_reads_every_page_as_before() -> None:
+    h = linear()
+    first = [_activity(9, "AgentActivityResponseContent", "Later answer", PIXI_ID)]
+    second = [_activity(5, "AgentActivityPromptContent", "why?", OTHER_HUMAN_ID), _activity(4, "AgentActivityResponseContent", "Type: Bug", PIXI_ID)]
+    h.transport.script("POST", CFG.linear_api_url, _page(first, "c1"), _page(second))
+    call(h.client.session_terminal("s1"))  # default: human_in_thread=True
+    assert len(h.transport.requests) == 2
+    h.transport.script("POST", CFG.linear_api_url, _page(first, "c1"), _page(second))
+    call(h.client.session_terminal("s1", human_in_thread=True))
+    assert len(h.transport.requests) == 4
+
+
+@pytest.mark.rule("D-15")
+def test_v5_a_human_prompt_activity_on_the_page_read_makes_it_read_on_even_without_a_reply_comment() -> None:
+    """The self-check: a person who wrote without a reply comment still shows up as a human prompt activity."""
+    h = linear()
+    first = [
+        _activity(9, "AgentActivityResponseContent", "Later answer", PIXI_ID),
+        _activity(8, "AgentActivityPromptContent", "and this?", OTHER_HUMAN_ID),
+    ]
+    second = [_activity(4, "AgentActivityResponseContent", "Type: Bug", PIXI_ID)]
+    h.transport.script("POST", CFG.linear_api_url, _page(first, "c1"), _page(second))
+    s = call(h.client.session_terminal("s1", human_in_thread=False))
+    assert len(h.transport.requests) == 2
+    assert s.terminal_body == "Type: Bug"  # the same answer the full read picks
+
+
+@pytest.mark.rule("D-15")
+def test_v5_the_kind_the_status_prefers_decides_when_to_stop() -> None:
+    h = linear()
+    # an errored session: the newest page holds only a response, the error is further back -> read on
+    first = [_activity(9, "AgentActivityResponseContent", "partial", PIXI_ID)]
+    second = [_activity(4, "AgentActivityErrorContent", "boom", PIXI_ID)]
+    h.transport.script("POST", CFG.linear_api_url, _page(first, "c1", "error"), _page(second, None, "error"))
+    s = call(h.client.session_terminal("s1", human_in_thread=False))
+    assert len(h.transport.requests) == 2 and s.terminal_kind == "error"
+    # a running session has no preferred kind: it is read to the end
+    h2 = linear()
+    h2.transport.script("POST", CFG.linear_api_url, _page(first, "c1", "active"), _page(second, None, "active"))
+    call(h2.client.session_terminal("s1", human_in_thread=False))
+    assert len(h2.transport.requests) == 2
+
+
+@pytest.mark.rule("D-15")
+def test_v5_the_cap_still_raises_when_the_answer_is_never_found() -> None:
+    h = linear()
+    page = _page([_activity(1, "AgentActivityThoughtContent")], "c")
+    h.transport.script("POST", CFG.linear_api_url, *[page] * http.MAX_PAGES)
+    with pytest.raises(http.LinearError, match="too many activities"):
+        call(h.client.session_terminal("s1", human_in_thread=False))
+
+
+@pytest.mark.rule("D-15")
+def test_v5_issue_comments_carry_the_authors_of_the_replies_under_each_comment() -> None:
+    nodes = [
+        {"id": "c1", "createdAt": "2026-10-20T10:00:00.000Z", "parentId": None, "body": "prompt", "user": {"id": PIXI_ID},
+         "agentSession": {"id": "s1", "status": "complete"}},
+        {"id": "r1", "createdAt": "2026-10-20T10:05:00.000Z", "parentId": "c1", "body": "a person", "user": {"id": OTHER_HUMAN_ID}, "agentSession": None},
+        {"id": "r2", "createdAt": "2026-10-20T10:06:00.000Z", "parentId": "c1", "body": "pixi", "user": {"id": PIXI_ID}, "agentSession": None},
+        {"id": "c2", "createdAt": "2026-10-20T10:10:00.000Z", "parentId": None, "body": "prompt 2", "user": {"id": PIXI_ID},
+         "agentSession": {"id": "s2", "status": "complete"}},
+    ]
+    payload = {"data": {"issue": {"comments": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}}}
+    h = linear()
+    h.transport.script("POST", CFG.linear_api_url, (200, payload))
+    comments, _cut = call(h.client.issue_comments("issue"))
+    assert [(c.id, set(c.reply_user_ids)) for c in comments] == [("c1", {OTHER_HUMAN_ID, PIXI_ID}), ("c2", set())]
+
+
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_session_terminal_too_many_pages_raises() -> None:
     h = linear()
     page = _page([_activity(1, "AgentActivityThoughtContent")], "c")
@@ -236,6 +336,7 @@ def test_session_terminal_too_many_pages_raises() -> None:
     assert len(h.transport.requests) == http.MAX_PAGES
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_session_terminal_missing_session_raises() -> None:
     h = linear()
     h.transport.script("POST", CFG.linear_api_url, ok({"agentSession": None}))
@@ -243,6 +344,7 @@ def test_session_terminal_missing_session_raises() -> None:
         call(h.client.session_terminal("s1"))
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_session_terminal_parses_prompt_user_and_signal() -> None:
     fixture = load_fixture("synthetic_session_human_followup.json")
     nodes = fixture["data"]["agentSession"]["activities"]["nodes"]
@@ -261,6 +363,7 @@ def test_session_terminal_parses_prompt_user_and_signal() -> None:
     assert call(h.client.session_terminal("s1")).terminal_body == "Type: Bug"
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 @pytest.mark.parametrize("status", [200, 400])
 def test_input_error_maps_to_linear_input_error(status) -> None:
     fixture = load_fixture("p9_exclusive_error.json")
@@ -271,6 +374,7 @@ def test_input_error_maps_to_linear_input_error(status) -> None:
     assert h.transport.requests[0]["json"]["variables"] == {"id": "issue-1", "add": ["a"], "remove": []}
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_swap_response_is_accepted() -> None:
     fixture = load_fixture("p9_swap_ok.json")
     h = linear()
@@ -278,6 +382,7 @@ def test_swap_response_is_accepted() -> None:
     assert call(h.client.update_labels("issue-1", ["new"], ["old"])) == []  # the probe selected names, not ids
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_other_errors_map_to_linear_error() -> None:
     h = linear()
     h.transport.script("POST", CFG.linear_api_url, (200, {"errors": [{"message": "boom", "extensions": {"code": "INTERNAL"}}]}))
@@ -293,6 +398,7 @@ def test_other_errors_map_to_linear_error() -> None:
         call(h.client.teams(["BER"]))
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_issue_by_identifier_treats_not_found_as_missing() -> None:
     h = linear()
     h.transport.script("POST", CFG.linear_api_url, (200, {"errors": [{"message": "Entity not found: Issue", "extensions": {"code": "INPUT_ERROR"}}]}))
@@ -302,6 +408,7 @@ def test_issue_by_identifier_treats_not_found_as_missing() -> None:
     assert (target.id, target.state_type) == ("i", "backlog")
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_pagination_collects_every_page_and_flags_a_cut_off() -> None:
     def page(ids, more):
         return ok({"issues": {"pageInfo": {"hasNextPage": more, "endCursor": "c"}, "nodes": [{"id": i, "identifier": i} for i in ids]}})
@@ -317,6 +424,7 @@ def test_pagination_collects_every_page_and_flags_a_cut_off() -> None:
         call(endless.client.list_in_progress("team", ["f1"]))
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_comments_parse_the_probe_shape_and_keep_only_top_level() -> None:
     fixture = load_fixture("p2_comments_list.json")
     nodes = fixture["data"]["issue"]["comments"]["nodes"]
@@ -340,6 +448,7 @@ def test_comments_parse_the_probe_shape_and_keep_only_top_level() -> None:
 # --- thread key encoding and result parsing -------------------------------------------------------
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_thread_key_is_url_encoded_with_empty_safe_set(monkeypatch) -> None:
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
     transport = FakeTransport()
@@ -348,6 +457,7 @@ def test_thread_key_is_url_encoded_with_empty_safe_set(monkeypatch) -> None:
     assert transport.requests[0]["url"] == f"{PORTA_BASE}/api/session/linear%3Aabc%2Fdef%3Ac%3Aghi/interrupt"
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 @pytest.mark.parametrize("status", [403, 404, 500])
 def test_porta_errors_do_not_raise(monkeypatch, status) -> None:
     monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
@@ -397,6 +507,7 @@ def server(monkeypatch):
     thread.join()
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_urllib_transport_round_trip(server) -> None:
     transport = http.UrllibTransport()
     status, body = call(transport.request("POST", server + "/ok", {"Authorization": "tok", "Content-Type": "application/json"}, {"a": 1}, 5))
@@ -406,6 +517,7 @@ def test_urllib_transport_round_trip(server) -> None:
     assert call(transport.request("POST", server + "/text", {}, {}, 5)) == (200, "not json")
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_urllib_transport_raises_transport_error_on_network_failure(monkeypatch) -> None:
     monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
     monkeypatch.setattr(urllib.request, "_opener", None)
@@ -413,7 +525,137 @@ def test_urllib_transport_raises_transport_error_on_network_failure(monkeypatch)
         call(http.UrllibTransport().request("POST", "http://127.0.0.1:9/", {}, {}, 2))
 
 
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_the_http_module_never_logs_or_prints() -> None:
     source = http.__file__
     text = open(source, encoding="utf-8").read()
     assert "print(" not in text and "import logging" not in text and ".log(" not in text
+
+
+# --- stage 2 (BER-980): the additions to the client ------------------------------------------------------------
+
+
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
+def test_exec_documents_name_their_operation_and_fields() -> None:
+    assert http.LIST_EXECUTE.split("(")[0].split()[-1] == "ListExecute"
+    assert http.LIST_EXECUTE.count("{") == http.LIST_EXECUTE.count("}")
+    # Done and Canceled issues that still carry pixi-execute must stay out of the list
+    assert 'state:{type:{in:["unstarted","started"]}}' in http.LIST_EXECUTE
+    assert "labels:{some:{id:{eq:$execute}}}" in http.LIST_EXECUTE
+    assert "state{type}" in http.LIST_EXECUTE and "createdAt" in http.LIST_EXECUTE
+    assert "endedAt" in http.SESSION_TERMINAL_EXEC
+    assert "user{id name}" in http.ISSUE_COMMENTS_EXEC
+    # the two stage-2 reads differ from stage 1's only by the new field
+    assert http.ISSUE_COMMENTS_EXEC.replace("user{id name}", "user{id}") == http.ISSUE_COMMENTS
+    assert http.SESSION_TERMINAL_EXEC.replace(" endedAt", "") == http.SESSION_TERMINAL
+    for doc in (http.ISSUE_COMMENTS_EXEC, http.SESSION_TERMINAL_EXEC):
+        assert doc.count("{") == doc.count("}")
+
+
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
+def test_list_execute_reads_state_labels_and_orders_oldest_first() -> None:
+    nodes = [
+        {"id": "i2", "identifier": "BER-2", "createdAt": "2026-10-19T12:00:00.000Z", "state": {"type": "started"},
+         "labels": {"nodes": [{"id": "x"}, {"id": "y"}]}},
+        {"id": "i1", "identifier": "BER-1", "createdAt": "2026-10-19T10:00:00.000Z", "state": {"type": "unstarted"},
+         "labels": {"nodes": [{"id": "x"}]}},
+    ]
+    h = linear()
+    h.transport.script("POST", CFG.linear_api_url, ok({"issues": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}))
+    refs = call(h.client.list_execute("team-1", "execute-label"))
+    assert [(r.identifier, r.state_type, sorted(r.label_ids)) for r in refs] == [
+        ("BER-1", "unstarted", ["x"]), ("BER-2", "started", ["x", "y"]),
+    ]
+    request = h.transport.requests[0]["json"]
+    assert request["operationName"] == "ListExecute"
+    assert request["variables"] == {"teamId": "team-1", "execute": "execute-label", "after": None}
+
+
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
+def test_list_execute_too_many_pages_raises() -> None:
+    h = linear()
+    page = ok({"issues": {"pageInfo": {"hasNextPage": True, "endCursor": "c"}, "nodes": []}})
+    h.transport.script("POST", CFG.linear_api_url, *[page] * http.MAX_PAGES)
+    with pytest.raises(http.LinearError, match="too many pixi-execute issues"):
+        call(h.client.list_execute("team-1", "execute-label"))
+
+
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
+def test_comment_author_name_is_read() -> None:
+    nodes = [
+        {"id": "c1", "createdAt": "2026-10-20T10:00:00.000Z", "parentId": None, "body": "Keep the label.",
+         "user": {"id": OTHER_HUMAN_ID, "name": "Gábor Harangozó"}, "agentSession": None},
+        {"id": "c2", "createdAt": "2026-10-20T10:01:00.000Z", "parentId": None, "body": "synced", "user": None,
+         "agentSession": None},
+    ]
+    payload = {"data": {"issue": {"comments": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}}}
+    h = linear()
+    h.transport.script("POST", CFG.linear_api_url, (200, payload))
+    comments, _cut = call(h.client.issue_comments("issue"))
+    assert h.transport.requests[0]["json"]["query"] == http.ISSUE_COMMENTS  # stage 2 off: stage 1's read
+    assert [(c.user_id, c.user_name) for c in comments] == [(OTHER_HUMAN_ID, "Gábor Harangozó"), (None, None)]
+
+
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
+def test_session_terminal_reads_ended_at() -> None:
+    h = linear()
+    page = _page([_activity(1, "AgentActivityResponseContent", "Verdict: Approve", PIXI_ID)])
+    page[1]["data"]["agentSession"]["endedAt"] = "2026-10-20T10:41:12.000Z"
+    h.transport.script("POST", CFG.linear_api_url, page)
+    s = call(h.client.session_terminal("s1"))
+    assert s.ended_at.isoformat() == "2026-10-20T10:41:12+00:00"
+    h.transport.script("POST", CFG.linear_api_url, _page([_activity(1, "AgentActivityResponseContent", "x", PIXI_ID)]))
+    assert call(h.client.session_terminal("s1")).ended_at is None  # a running session has no end yet
+
+
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
+def test_stage_2_switch_chooses_the_extended_reads() -> None:
+    on = make_cfg(execute_enabled=True)
+    h = linear(on)
+    payload = {"data": {"issue": {"comments": {"pageInfo": {"hasNextPage": False}, "nodes": []}}}}
+    h.transport.script("POST", on.linear_api_url, (200, payload))
+    call(h.client.issue_comments("issue"))
+    h.transport.script("POST", on.linear_api_url, _page([_activity(1, "AgentActivityResponseContent", "x", PIXI_ID)]))
+    call(h.client.session_terminal("s1"))
+    sent = [r["json"] for r in h.transport.requests]
+    assert [(q["operationName"], q["query"]) for q in sent] == [
+        ("IssueComments", http.ISSUE_COMMENTS_EXEC), ("SessionTerminal", http.SESSION_TERMINAL_EXEC),
+    ]
+    off = linear()  # EXECUTE_ENABLED False: the requests of stage 1
+    off.transport.script("POST", CFG.linear_api_url, (200, payload))
+    call(off.client.issue_comments("issue"))
+    off.transport.script("POST", CFG.linear_api_url, _page([_activity(1, "AgentActivityResponseContent", "x", PIXI_ID)]))
+    call(off.client.session_terminal("s1"))
+    assert [r["json"]["query"] for r in off.transport.requests] == [http.ISSUE_COMMENTS, http.SESSION_TERMINAL]
+
+
+# The sha256 of every stage-1 GraphQL document as it is on origin/main (the live stage 1, BER-980): a
+# changed byte in one of them changes the requests that go to Linear on the live teams, whatever the
+# stage-2 switch says. Change a document on purpose only together with this table.
+# BER-980 (2026-10-20 decisions): no hash changed. J5 changes the ``$names`` variable of the Labels request
+# (10 -> 19 names), not the LABELS document; V5 changes the loop that reads a session, not SESSION_TERMINAL
+# (Linear already returns activities newest first), so look for the change in the requests, not here.
+STAGE_1_DOCUMENT_SHA256 = {
+    "TEAMS": "abbc02b418a35e1b6c67091a9958f242ef5ecce6027c3481f25160b350277bc3",
+    "VIEWER": "9f21f4f4ce077cace30ad12fdcebde724b00b00dbd68369875666e40ef18c462",
+    "LABELS": "6c96bc17bcffc0f56fd9a54a1fb518e87ebf7bcd3c0aba669cbeff38eeec0727",
+    "LIST_NEW": "8acaa65a22b74f19d456378f07a4eeb17b752af17293388fbb4a1b55f3c953c2",
+    "LIST_IN_PROGRESS": "d047feed8bbd7621d476072a9cf7990339c6f13ad5d9a1860a95abe647c1fd88",
+    "ISSUE_CORE": "cc2e0d0497f5852957f583324498c26c0569c329523e61e8bc4dcb9587cbc6f0",
+    "ISSUE_HISTORY": "f4ea1b1c796fda545750ff9c0f9f939d166b23db97d3902193813cbcedfd1686",
+    "ISSUE_COMMENTS": "a91647fb8a73adabd623cf0ca8738fed66aea8649497d83d55e0beb40e3b0804",
+    "SESSION_TERMINAL": "5e85bf59ccdb5c2c1fcdfd7ea368d4c9da46f6a88e93cef7f14147266ffa7769",
+    "ISSUE_BY_IDENTIFIER": "60d79633c2733b9cf23e97b621d9ccda4081371ba1225e06bf0ee5d8c1671b91",
+    "UPDATE_LABELS": "db79e93b16833c0fa4062628d09e69341ff9e554deca9bc9bfd425f5d4f7b2fe",
+    "SET_STATE": "a8bfe3cf1a831872277929b01ab6c827fb577211cd6817c40b5fe05c9e7d0211",
+    "CREATE_RELATION": "2a4575b873cd7f2565c6f00a7190a83012bf1e206e9b3d47c0320e80c7a41c6f",
+    "_COMMENT_MUTATION": "42da52526e69a31cf93a14e5e0d62b027e8d8bfafcb449e1a7fa22af7b1b46b4",
+}
+
+
+@pytest.mark.no_rule("HTTP and GraphQL client plumbing")
+def test_the_stage_1_documents_are_byte_for_byte_the_ones_of_origin_main() -> None:
+    import hashlib
+
+    for name, digest in STAGE_1_DOCUMENT_SHA256.items():
+        assert hashlib.sha256(getattr(http, name).encode()).hexdigest() == digest, name

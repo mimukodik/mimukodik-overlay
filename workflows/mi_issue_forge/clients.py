@@ -34,10 +34,14 @@ from mi_issue_forge.logic import (
     LabelInfo,
     Session,
     TeamInfo,
+    is_human_prompt,
     parse_time,
     program_answer,
 )
 
+# Pages of a connection read at most. A session is read newest activity first (BER-980 V5, probe980): the
+# 1000-activity cap (20 x 50) only matters for a session that a person wrote into, or whose answer is
+# missing, because only then is the whole session read.
 MAX_PAGES = 20
 PAGE_SIZE = 50
 
@@ -135,6 +139,13 @@ LIST_IN_PROGRESS = (
     "labels:{some:{id:{in:$flow}}}}, first:50, after:$after)"
     "{pageInfo{hasNextPage endCursor} nodes{id identifier}}}"
 )
+# BER-980 (stage 2): the approved Todo issues with pixi-execute. The state filter keeps a Done or
+# Canceled issue that still carries the label out of the list, so the page cap is not reached over time.
+LIST_EXECUTE = (
+    "query ListExecute($teamId:ID!,$execute:ID!,$after:String){issues(filter:{team:{id:{eq:$teamId}}, "
+    'labels:{some:{id:{eq:$execute}}}, state:{type:{in:["unstarted","started"]}}}, first:50, after:$after)'
+    "{pageInfo{hasNextPage endCursor} nodes{id identifier createdAt state{type} labels{nodes{id}}}}}"
+)
 ISSUE_CORE = (
     "query IssueCore($id:String!){issue(id:$id){id identifier createdAt team{id} state{id type name} "
     "labels{nodes{id name}} creator{id} botActor{id} delegate{id} description}}"
@@ -148,13 +159,20 @@ ISSUE_COMMENTS = (
     "query IssueComments($id:String!,$after:String){issue(id:$id){comments(first:50, after:$after)"
     "{pageInfo{hasNextPage endCursor} nodes{id createdAt parentId body user{id} agentSession{id status}}}}}"
 )
-SESSION_TERMINAL = (
-    "query SessionTerminal($id:String!,$after:String){agentSession(id:$id){id status "
+_SESSION_TERMINAL_ACTIVITIES = (
     "activities(first:50, after:$after){pageInfo{hasNextPage endCursor} "
     "nodes{createdAt signal user{id} content{__typename "
     "... on AgentActivityResponseContent{body} ... on AgentActivityErrorContent{body} "
     "... on AgentActivityElicitationContent{body} ... on AgentActivityPromptContent{body}}}}}}"
 )
+SESSION_TERMINAL = (
+    "query SessionTerminal($id:String!,$after:String){agentSession(id:$id){id status " + _SESSION_TERMINAL_ACTIVITIES
+)
+# BER-980 (stage 2): the same two reads with the author's name (quoted in a human request) and ``endedAt``
+# (the clock of the 60-minute CI wait). They are used only while EXECUTE_ENABLED, so with stage 2 off the
+# requests of stage 1 stay byte for byte what they were; no real Linear answer has shown these two fields yet.
+ISSUE_COMMENTS_EXEC = ISSUE_COMMENTS.replace("user{id}", "user{id name}")
+SESSION_TERMINAL_EXEC = SESSION_TERMINAL.replace("{id status ", "{id status endedAt ", 1)
 ISSUE_BY_IDENTIFIER = (
     "query IssueByIdentifier($id:String!){issue(id:$id){id identifier createdAt state{type}}}"
 )
@@ -186,6 +204,20 @@ _TERMINAL_KINDS = {
 
 def _ids(raw: Any) -> frozenset[str]:
     return frozenset(raw or ())
+
+
+_PREFERRED_KIND = {"complete": "response", "error": "error", "awaitingInput": "elicitation"}
+
+
+def _newest_answer_read(status: str, activities: list[Any], cfg: Config) -> bool:
+    """BER-980 V5: the activities read so far (newest first) hold an activity of the kind the session's raw
+    status prefers, and no human message."""
+    preferred = _PREFERRED_KIND.get(status)
+    return (
+        preferred is not None
+        and any(a[1] == preferred for a in activities)
+        and not any(is_human_prompt(a, cfg) for a in activities)
+    )
 
 
 def _node_names(container: Any) -> dict[str, str]:
@@ -315,6 +347,26 @@ class LinearClient:
             raise LinearError(200, "too many issues in progress to scan")
         return [IssueRef(id=n["id"], identifier=n["identifier"]) for n in nodes]
 
+    async def list_execute(self, team_id: str, execute_id: str) -> list[IssueRef]:
+        """Stage 2 (BER-980): the issues with ``pixi-execute`` in an unstarted or started state, oldest first."""
+        nodes, truncated = await self._pages(
+            "ListExecute", LIST_EXECUTE, {"teamId": team_id, "execute": execute_id}, ("issues",)
+        )
+        if truncated:
+            raise LinearError(200, "too many pixi-execute issues to scan")
+        refs = [
+            IssueRef(
+                id=n["id"],
+                identifier=n["identifier"],
+                created_at=parse_time(n["createdAt"]),
+                label_ids=_node_ids(n.get("labels")),
+                state_type=(n.get("state") or {}).get("type"),
+            )
+            for n in nodes
+        ]
+        refs.sort(key=lambda r: r.created_at)
+        return refs
+
     async def issue_core(self, issue_id: str) -> IssueCore:
         data = await self.gql("IssueCore", ISSUE_CORE, {"id": issue_id})
         i = data["issue"]
@@ -360,8 +412,17 @@ class LinearClient:
 
     async def issue_comments(self, issue_id: str) -> tuple[list[Comment], bool]:
         nodes, truncated = await self._pages(
-            "IssueComments", ISSUE_COMMENTS, {"id": issue_id}, ("issue", "comments")
+            "IssueComments",
+            ISSUE_COMMENTS_EXEC if self.cfg.execute_enabled else ISSUE_COMMENTS,
+            {"id": issue_id},
+            ("issue", "comments"),
         )
+        # BER-980 V5: the authors of each thread's replies (the GraphQL document already returns parentId and
+        # user{id} for them), so the reader of a session can tell whether a person wrote into it.
+        replies: dict[str, set[str | None]] = {}
+        for n in nodes:
+            if n.get("parentId") is not None:
+                replies.setdefault(n["parentId"], set()).add((n.get("user") or {}).get("id"))
         comments = []
         for n in nodes:
             if n.get("parentId") is not None:
@@ -375,29 +436,46 @@ class LinearClient:
                     user_id=(n.get("user") or {}).get("id"),
                     body=n.get("body") or "",
                     session=Session(session["id"], session["status"]) if session else None,
+                    user_name=(n.get("user") or {}).get("name"),
+                    reply_user_ids=frozenset(replies.get(n["id"], ())),
                 )
             )
         comments.sort(key=lambda c: c.created_at)
         return comments, truncated
 
-    async def session_terminal(self, session_id: str) -> Session:
+    async def session_terminal(self, session_id: str, human_in_thread: bool = True) -> Session:
         """The program's answer in a session (see ``program_answer``).
 
-        Every activity is read, page by page, because Pixi's first answer can sit
-        outside the newest ones once humans wrote into the thread.
+        Linear returns a session's activities newest first (BER-980 V5, probe980/order.json), so the
+        first page starts with the reply. Pixi's first answer can sit outside the newest activities
+        once humans wrote into the thread, so the default reads every activity, page by page.
+
+        With ``human_in_thread=False`` (no person replied under the prompt comment) the read stops after the
+        page on which an activity of the kind the raw status prefers (``complete``: response, ``error``:
+        error, ``awaitingInput``: elicitation) appears and no human message was seen in the pages read:
+        the first preferred activity met newest-first is the latest one, which is what ``program_answer``
+        picks when nobody wrote. A human prompt activity among the pages read (the self-check for a person
+        who wrote without a reply comment) or a missing preferred kind reads on to the end, as before.
         """
         activities = []
         status = None
         sid = session_id
+        ended_at = None
         after = None
         for _ in range(MAX_PAGES):
-            data = await self.gql("SessionTerminal", SESSION_TERMINAL, {"id": session_id, "after": after})
+            data = await self.gql(
+                "SessionTerminal",
+                SESSION_TERMINAL_EXEC if self.cfg.execute_enabled else SESSION_TERMINAL,
+                {"id": session_id, "after": after},
+            )
             s = data["agentSession"]
             if s is None:
                 raise LinearError(200, "agent session not found")
             if status is None:
                 status = s["status"]
                 sid = s.get("id") or session_id
+                ended = s.get("endedAt")  # BER-980: the clock of the 60-minute CI wait
+                ended_at = parse_time(ended) if isinstance(ended, str) and ended else None
             conn = s.get("activities") or {}
             for node in conn.get("nodes") or []:
                 content = node.get("content") or {}
@@ -413,11 +491,13 @@ class LinearClient:
             page = conn.get("pageInfo") or {}
             if not page.get("hasNextPage"):
                 break
+            if not human_in_thread and _newest_answer_read(status, activities, self.cfg):
+                break  # V5: nobody wrote into the thread, so the newest answer read is the answer
             after = page.get("endCursor")
         else:
             raise LinearError(200, "agent session has too many activities")
         status, kind, body = program_answer(status, activities, self.cfg)
-        return Session(sid, status, kind, body)
+        return Session(sid, status, kind, body, ended_at)
 
     async def issue_by_identifier(self, identifier: str) -> DupTarget | None:
         try:

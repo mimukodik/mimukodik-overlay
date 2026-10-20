@@ -19,6 +19,7 @@ def golden_name(kind: str, lang: str, type_: str | None) -> str:
     return f"{kind}.{lang}" + (f".{type_}" if type_ else "") + ".md"
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_data_files_equal_spec_package_names() -> None:
     data = make_cfg().data_dir
     assert len(prompts.expected_paths()) == 4
@@ -33,6 +34,7 @@ def test_data_files_equal_spec_package_names() -> None:
     assert not (data / "templates").exists()
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 @pytest.mark.parametrize(("kind", "lang", "type_"), GOLDEN_CASES)
 def test_golden(kind: str, lang: str, type_: str | None) -> None:
     golden = (FIXTURES / "golden" / golden_name(kind, lang, type_)).read_bytes()
@@ -40,11 +42,13 @@ def test_golden(kind: str, lang: str, type_: str | None) -> None:
     assert body.encode("utf-8") == golden
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_golden_fixtures_are_the_ten_spec_files() -> None:
     names = sorted(p.name for p in (FIXTURES / "golden").iterdir())
     assert names == sorted(golden_name(*case) for case in GOLDEN_CASES)
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_load_texts_records_sha256_and_reads_bytes_without_newline_translation(tmp_path) -> None:
     data = make_cfg().data_dir
     loaded = texts()
@@ -54,6 +58,7 @@ def test_load_texts_records_sha256_and_reads_bytes_without_newline_translation(t
     assert loaded.files["prompts/elaborate.en.md"].encode("utf-8") == raw
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_load_texts_fails_on_a_missing_or_undecodable_file(tmp_path) -> None:
     with pytest.raises(prompts.PromptFilesError):
         prompts.load_texts(tmp_path)
@@ -67,6 +72,7 @@ def test_load_texts_fails_on_a_missing_or_undecodable_file(tmp_path) -> None:
         prompts.load_texts(copy)
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_placeholder_count_guard() -> None:
     loaded = texts()
     files = dict(loaded.files)
@@ -81,6 +87,7 @@ def test_placeholder_count_guard() -> None:
         prompts.fill(broken, "review", "en", "Bug")
 
 
+@pytest.mark.rule("S1-6")
 def test_review_needs_one_of_the_four_types() -> None:
     with pytest.raises(ValueError):
         prompts.fill(texts(), "review", "en", None)
@@ -88,6 +95,7 @@ def test_review_needs_one_of_the_four_types() -> None:
         prompts.fill(texts(), "review", "en", "Chore")
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_heads_recognise_all_four_prompts_and_reject_manual_mention() -> None:
     heads = prompts.prompt_heads(texts())
     assert set(heads) == {("elaborate", "en"), ("elaborate", "hu"), ("review", "en"), ("review", "hu")}
@@ -103,16 +111,19 @@ def test_heads_recognise_all_four_prompts_and_reject_manual_mention() -> None:
     assert prompts.prompt_kind("Elaborate this issue: rewrite", heads) is None
 
 
+@pytest.mark.rule("S1-3", "S1-9")
 def test_normalize_removes_escapes_and_collapses_whitespace() -> None:
     assert prompts.normalize("a \\<b\\>  c\n\n d \\* e") == "a <b> c d * e"
 
 
+@pytest.mark.rule("S1-3")
 @pytest.mark.parametrize("value", prompts.ISSUE_TYPES)
 def test_parse_reply_valid_type(value: str) -> None:
     reply = prompts.parse_reply("elaborate", f"Summary: x\nType: {value}\nAssumptions: none")
     assert reply == ("ok", "Type", value)
 
 
+@pytest.mark.rule("S1-2", "S1-4", "S1-6", "S1-9")
 def test_parse_reply_duplicate_needs_human_and_verdicts() -> None:
     assert prompts.parse_reply("elaborate", "Duplicate of: BER-12") == ("ok", "Duplicate of", "BER-12")
     assert prompts.parse_reply("elaborate", "Needs human: the scope is unknown") == (
@@ -124,11 +135,13 @@ def test_parse_reply_duplicate_needs_human_and_verdicts() -> None:
         assert prompts.parse_reply("review", f"Verdict: {verdict}") == ("ok", "Verdict", verdict)
 
 
+@pytest.mark.rule("S1-3", "S1-9")
 def test_parse_reply_ignores_a_note_before_the_keyword_line() -> None:
     body = "Porta note: the run was resumed.\n\nVerdict: Ready\n"
     assert prompts.parse_reply("review", body).value == "Ready"
 
 
+@pytest.mark.rule("S1-11")
 @pytest.mark.parametrize(
     "body",
     [
@@ -150,10 +163,12 @@ def test_parse_reply_unreadable(body: str | None) -> None:
     assert prompts.parse_reply(kind, body).status == "unreadable"
 
 
+@pytest.mark.rule("S1-11")
 def test_parse_reply_bad_verdict_value_is_unreadable() -> None:
     assert prompts.parse_reply("review", "Verdict: Maybe").status == "unreadable"
 
 
+@pytest.mark.rule("S1-11")
 def test_parse_reply_keyword_inside_a_code_fence_is_ignored() -> None:
     body = "Here is the format:\n```\nVerdict: Fixed\n```\nVerdict: Ready"
     assert prompts.parse_reply("review", body) == ("ok", "Verdict", "Ready")
@@ -162,12 +177,14 @@ def test_parse_reply_keyword_inside_a_code_fence_is_ignored() -> None:
     assert prompts.parse_reply("review", only_fenced, ignore_fences=False).status == "ok"
 
 
+@pytest.mark.rule("S1-11")
 def test_parse_reply_wrong_step_for_both_kinds() -> None:
     assert prompts.parse_reply("review", "Type: Bug") == ("wrong_step", "Type", "Bug")
     assert prompts.parse_reply("review", "Needs human: x").status == "wrong_step"
     assert prompts.parse_reply("elaborate", "Verdict: Ready") == ("wrong_step", "Verdict", "Ready")
 
 
+@pytest.mark.rule("S1-3", "S1-9")
 def test_summary_and_assumption_lines_are_not_keywords() -> None:
     body = (
         "Summary: Type: it is documented\nAssumptions: a\nOpen questions: Verdict: none\nType: Research"
@@ -176,6 +193,7 @@ def test_summary_and_assumption_lines_are_not_keywords() -> None:
     assert prompts.parse_reply("elaborate", body) == ("ok", "Type", "Research")
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_program_texts_never_mention_pixi() -> None:
     for lang, table in prompts.TEXTS.items():
         for code, text in table.items():
@@ -183,6 +201,7 @@ def test_program_texts_never_mention_pixi() -> None:
             assert not re.search(r"@\s*pixi", text, re.IGNORECASE), (lang, code)
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_texts_exist_for_both_languages() -> None:
     assert set(prompts.TEXTS["en"]) == set(prompts.TEXTS["hu"])
     params = {
@@ -203,6 +222,7 @@ def description(headings: list[str]) -> str:
     return "\n\n".join(f"{h}\ntext" for h in headings) + "\n"
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_expected_headings_are_common_with_the_type_file_at_the_placeholder() -> None:
     expected = templates("en").expected
     assert list(expected["Bug"])[:3] == ["## Summary", "## Context", "## Scope"]
@@ -214,6 +234,7 @@ def test_expected_headings_are_common_with_the_type_file_at_the_placeholder() ->
     assert list(expected["Research"]) == common  # Research has no type file
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_the_check_passes_on_the_exact_headings_for_every_type_and_language() -> None:
     for lang in prompts.LANGUAGES:
         for type_ in prompts.ISSUE_TYPES:
@@ -222,12 +243,14 @@ def test_the_check_passes_on_the_exact_headings_for_every_type_and_language() ->
             assert prompts.heading_problem(templates(lang).expected[type_], ALL_SECTIONS[lang]) is None
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_the_check_passes_with_an_extra_level_2_heading() -> None:
     extra = list(EN_BUG)
     extra.insert(5, "## My own notes")
     assert prompts.heading_problem(EN_BUG, description(extra)) is None
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_other_heading_levels_and_fenced_headings_do_not_count() -> None:
     body = description(EN_BUG).replace("## Proof\n", "### Proof\n")
     assert prompts.heading_problem(EN_BUG, body) == ("missing", "## Proof")
@@ -238,6 +261,7 @@ def test_other_heading_levels_and_fenced_headings_do_not_count() -> None:
     assert prompts.level2_headings("## A  \r\n~~~\n## B\n~~~\n## C") == ["## A", "## C"]
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_a_missing_heading_is_reported_first_in_order() -> None:
     body = description([h for h in EN_BUG if h not in ("## Proof", "## Context")])
     assert prompts.heading_problem(EN_BUG, body) == ("missing", "## Context")
@@ -248,6 +272,7 @@ def test_a_missing_heading_is_reported_first_in_order() -> None:
     assert prompts.heading_problem(EN_BUG, "") == ("missing", "## Summary")
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_an_out_of_order_heading_is_reported() -> None:
     swapped = list(EN_BUG)
     i, j = swapped.index("## Scope"), swapped.index("## Context")
@@ -258,11 +283,13 @@ def test_an_out_of_order_heading_is_reported() -> None:
     assert prompts.heading_problem(EN_BUG, description(moved)) == ("out_of_order", "## Context")
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_description_headings_are_read_without_markdown_escapes() -> None:
     assert prompts.level2_headings("## Steps \\(a\\)", unescape=True) == ["## Steps (a)"]
     assert prompts.heading_problem(["## Steps (a)"], "## Steps \\(a\\)\n") is None
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_research_expects_common_only_and_hu_uses_hu_headings() -> None:
     research = templates("en").expected["Research"]
     assert prompts.heading_problem(research, description(list(research))) is None
@@ -273,6 +300,7 @@ def test_research_expects_common_only_and_hu_uses_hu_headings() -> None:
     assert prompts.heading_problem(hu, ALL_SECTIONS["en"]) == ("missing", "## Összefoglaló")
 
 
+@pytest.mark.rule("S1-3", "S1-7")
 def test_detail_and_fix_sentences_are_exact() -> None:
     missing = prompts.HeadingProblem("missing", "## Proof")
     order = prompts.HeadingProblem("out_of_order", "## Scope")
@@ -288,6 +316,7 @@ def test_detail_and_fix_sentences_are_exact() -> None:
     )
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_new_program_texts_are_exact() -> None:
     assert prompts.program_text("R_HEADINGS", "en", type="Bug", detail='missing "## Proof"') == (
         'mi-issue-forge: the saved description does not follow the Bug template (missing "## Proof"), '
@@ -315,12 +344,14 @@ def copy_templates(tmp_path):
     return dest
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_load_templates_reads_the_fixture_for_both_languages() -> None:
     for lang in prompts.LANGUAGES:
         loaded = prompts.load_templates(TEMPLATES_FIXTURE, lang)
         assert set(loaded.expected) == set(prompts.ISSUE_TYPES)
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_load_templates_fails_on_a_missing_dir_or_file(tmp_path) -> None:
     with pytest.raises(prompts.TemplateFilesError):
         prompts.load_templates(tmp_path / "nope", "en")
@@ -332,6 +363,7 @@ def test_load_templates_fails_on_a_missing_dir_or_file(tmp_path) -> None:
         prompts.load_templates(root, "hu")  # the other language is untouched
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_load_templates_fails_on_non_utf8(tmp_path) -> None:
     root = copy_templates(tmp_path)
     (root / "en" / "feature.md").write_bytes(b"## Fine\n\xff\xfe\n")
@@ -339,6 +371,7 @@ def test_load_templates_fails_on_non_utf8(tmp_path) -> None:
         prompts.load_templates(root, "en")
 
 
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 @pytest.mark.parametrize("copies", [0, 2])
 def test_load_templates_needs_the_placeholder_exactly_once(tmp_path, copies: int) -> None:
     root = copy_templates(tmp_path)
@@ -349,6 +382,7 @@ def test_load_templates_needs_the_placeholder_exactly_once(tmp_path, copies: int
         prompts.load_templates(root, "en")
 
 
+@pytest.mark.rule("S1-7")
 @pytest.mark.parametrize(("lang", "type_"), [("en", "Feature"), ("hu", "Bug")])
 def test_prompt_body_with_a_fix_appends_one_blank_line_and_the_sentence(lang: str, type_: str) -> None:
     golden = (FIXTURES / "golden" / golden_name("review", lang, type_)).read_bytes()
@@ -359,6 +393,7 @@ def test_prompt_body_with_a_fix_appends_one_blank_line_and_the_sentence(lang: st
     assert prompts.has_fix(body) and not prompts.has_fix(golden.decode("utf-8"))
 
 
+@pytest.mark.rule("S1-7")
 def test_has_fix_is_false_for_every_golden_file() -> None:
     for case in GOLDEN_CASES:
         assert not prompts.has_fix((FIXTURES / "golden" / golden_name(*case)).read_text(encoding="utf-8"))

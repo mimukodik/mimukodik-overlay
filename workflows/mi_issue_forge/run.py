@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from mi_issue_forge.config import Config
+from mi_issue_forge.exec_logic import ExecLabels
+from mi_issue_forge.github import GitHubClient
 from mi_issue_forge.clients import (
     LinearClient,
     LinearInputError,
@@ -40,6 +42,7 @@ from mi_issue_forge.logic import (
     decide_in_progress,
     decide_new,
     decision_log_fields,
+    human_in_thread,
     label_set_at,
     needs_duplicate_lookup,
     prompts_from_comments,
@@ -65,6 +68,7 @@ from mi_issue_forge.prompts import (
 
 VERSION = 1
 ACTIVE_LABELS = ("elaborating", "plan_review")
+EXEC_PROMPT_KINDS = ("implement", "pr_review", "fix")  # the kinds of a stage-2 prompt (exec_prompts.EXEC_KINDS)
 
 
 def _monotonic() -> float:
@@ -85,6 +89,7 @@ def _round_now() -> datetime:
 class Clients:
     app: Any  # LinearClient: the program's own Linear app writes everything, prompts included
     porta: Any
+    github: Any = None  # GitHubClient (stage 2, BER-980); None in a test that has no pull request to read
 
 
 def _make_clients(cfg: Config) -> Clients:
@@ -93,6 +98,7 @@ def _make_clients(cfg: Config) -> Clients:
     return Clients(
         app=LinearClient(transport, cfg),
         porta=PortaClient(transport, cfg),
+        github=GitHubClient(transport, cfg),
     )
 
 
@@ -123,6 +129,10 @@ class _Round:
     halted: bool = False  # set when a write came out as the wrong identity: no more writes this round
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
+    # BER-980 (stage 2): its own comment counter, so its writes never use up stage 1's budget, and the
+    # label answer of the round's single Labels query, which the second pass resolves its labels from.
+    exec_comments_written: int = 0
+    label_infos: list[LabelInfo] = field(default_factory=list)
 
 
 # --- entry -----------------------------------------------------------------------
@@ -182,6 +192,72 @@ def resolve_labels(infos: list[LabelInfo], cfg: Config) -> Labels:
     )
 
 
+def exec_label_names(cfg: Config) -> list[str]:
+    """The stage-2 (BER-980) label names the Labels query adds: the six flow labels, pixi-execute,
+    pixi-post-review and the optional pixi-would-merge. ``pixi-needs-human`` is stage 1's (shared)."""
+    return [*cfg.exec_flow_label_names, cfg.execute_label_name, cfg.post_review_label_name, cfg.would_merge_label_name]
+
+
+def _workspace_labels(infos: list[LabelInfo], name: str) -> list[LabelInfo]:
+    return [i for i in infos if i.name == name and i.team_id is None]
+
+
+def optional_exec_flow_ids(infos: list[LabelInfo], cfg: Config) -> frozenset[str]:
+    """The ids of the stage-2 flow labels that exist (one workspace label of that name in the flow group).
+    A missing one is simply absent: stage 1 only needs them to leave a Triage issue that carries one alone."""
+    ids = set()
+    for name in cfg.exec_flow_label_names:
+        found = _workspace_labels(infos, name)
+        if len(found) == 1 and found[0].parent_name == cfg.flow_group_name:
+            ids.add(found[0].id)
+    return frozenset(ids)
+
+
+def optional_execute_id(infos: list[LabelInfo], cfg: Config) -> str | None:
+    """The id of ``pixi-execute`` (BER-980 K1b), or None when there is not exactly one workspace label of
+    that name. Stage 1 needs it only to tell a needs-human that execution waits on from one nobody does."""
+    found = _workspace_labels(infos, cfg.execute_label_name)
+    return found[0].id if len(found) == 1 else None
+
+
+def execute_label_ambiguous(infos: list[LabelInfo], cfg: Config) -> bool:
+    """More than one workspace label named ``pixi-execute``: stage 2 stops on ``exec_label_mismatch``, and
+    stage 1 keeps every needs-human outside Triage until the labels are fixed (implementer choice)."""
+    return len(_workspace_labels(infos, cfg.execute_label_name)) > 1
+
+
+def resolve_exec_labels(infos: list[LabelInfo], cfg: Config, labels: Labels) -> ExecLabels:
+    """Stage 2's labels. A missing, doubled or misplaced required label is ``exec_label_mismatch``;
+    ``pixi-would-merge`` is optional (without it the merge-jelzes comment still goes)."""
+    by_name: dict[str, LabelInfo] = {}
+    for name in [*cfg.exec_flow_label_names, cfg.execute_label_name, cfg.post_review_label_name]:
+        found = _workspace_labels(infos, name)
+        if len(found) != 1:
+            raise RoundError("exec_label_mismatch", f"{name}: found {len(found)} workspace labels")
+        by_name[name] = found[0]
+    for name in cfg.exec_flow_label_names:
+        if by_name[name].parent_name != cfg.flow_group_name:
+            raise RoundError("exec_label_mismatch", f"{name} is not in {cfg.flow_group_name}")
+    implementing, code_review, fixing, awaiting_merge, manual_only, auto_merged = (
+        by_name[n].id for n in cfg.exec_flow_label_names
+    )
+    would = _workspace_labels(infos, cfg.would_merge_label_name)
+    if len(would) > 1:
+        raise RoundError("exec_label_mismatch", f"{cfg.would_merge_label_name}: found {len(would)} workspace labels")
+    return ExecLabels(
+        implementing=implementing,
+        code_review=code_review,
+        fixing=fixing,
+        awaiting_merge=awaiting_merge,
+        needs_human=labels.needs_human,
+        manual_only=manual_only,
+        auto_merged=auto_merged,
+        execute=by_name[cfg.execute_label_name].id,
+        post_review=by_name[cfg.post_review_label_name].id,
+        would_merge=would[0].id if would else None,
+    )
+
+
 async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
     app = rs.clients.app
     core = await app.issue_core(issue_id)
@@ -232,7 +308,8 @@ async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
         wanted.append(prompts[-1])
         for q in wanted:
             if q.session is not None and q.session.status in FINISHED_STATUSES:
-                terminal = await app.session_terminal(q.session.id)
+                # V5: nobody wrote in this prompt's thread -> the newest activities hold the answer
+                terminal = await app.session_terminal(q.session.id, human_in_thread(q.comment, rs.cfg))
                 snap = with_session(snap, q.comment.id, terminal)
     return snap
 
@@ -462,6 +539,35 @@ async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -
     return delta
 
 
+async def _remove_stage2_labels(rs: _Round, ref: IssueRef) -> None:
+    """DECISION (BER-980 J5, user 2026-10-20): with EXECUTE_ENABLED False, a Triage issue that still holds a
+    stage-2 pixi-flow label (a person moved it back to Triage while stage 2 was on) would make row 1 fail on
+    the exclusive label group every round. Take those labels off; the issue starts by row 1 in a later round.
+    ``pixi-execute``, ``pixi-post-review`` and ``pixi-would-merge`` stay (they are not in the group); the
+    shared ``pixi-needs-human`` is stage 1's human gate and stays. With stage 2 on, E18 does this."""
+    core = await rs.clients.app.issue_core(ref.id)  # labels and status only: no history or comments are needed
+    stale = core.label_ids & rs.labels.other_flow
+    if core.state_type != "triage" or not stale:
+        return
+    snap = IssueSnapshot(
+        id=core.id,
+        identifier=core.identifier,
+        team_id=core.team_id,
+        created_at=core.created_at,
+        state_id=core.state_id,
+        state_type=core.state_type,
+        label_ids=core.label_ids,
+        creator_id=core.creator_id,
+        creator_bot_actor_id=core.creator_bot_actor_id,
+        delegate_id=core.delegate_id,
+        history=(),
+        comments=(),
+        label_names=core.label_names,
+        description=core.description,
+    )
+    await apply_decision(rs, snap, [], Decision(row="1", reason="R1_REMOVE_STAGE2_LABEL", remove=stale))
+
+
 async def _handle_new(rs: _Round, ref: IssueRef, running: int) -> int:
     """Decide row 1 for one Triage issue. Returns the new number of running issues."""
     snap = await _snapshot(rs, ref.id)
@@ -506,15 +612,27 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
 
     app = clients.app
     teams = {t.key: t for t in await app.teams(list(cfg.teams))}
-    label_infos = await app.labels(_label_names(cfg))
+    # DECISION (BER-980 J5, user 2026-10-20): stage 1 always asks for the stage-2 label names in the same
+    # query (19 names), in both positions of the EXECUTE_ENABLED switch. A stage-2 flow label on a Triage
+    # issue keeps stage 1 from starting it (R1), and with the switch off stage 1 removes it itself.
+    wanted_names = _label_names(cfg) + exec_label_names(cfg)
+    label_infos = await app.labels(wanted_names)
     await _check_identity(app, cfg)
     labels = resolve_labels(label_infos, cfg)
+    labels = replace(
+        labels,
+        other_flow=optional_exec_flow_ids(label_infos, cfg),
+        execute=optional_execute_id(label_infos, cfg),
+        execute_ambiguous=execute_label_ambiguous(label_infos, cfg),
+    )
     try:
         templates: Templates | None = load_templates(cfg.templates_dir, cfg.language)
     except TemplateFilesError as exc:  # only a check point stops an issue; the round goes on
         templates = None
         ctx.log("mi_issue_forge_error", error="templates_unreadable", detail=str(exc)[:200])
-    rs = _Round(ctx, cfg, clients, texts, prompt_heads(texts), labels, now, templates=templates)
+    rs = _Round(
+        ctx, cfg, clients, texts, prompt_heads(texts), labels, now, templates=templates, label_infos=label_infos
+    )
     ctx.log(
         "mi_issue_forge_round_start",
         task_id=getattr(ctx, "task_id", None),
@@ -540,7 +658,11 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         # chaining or MAX_RUNNING / MAX_COMMENTS accounting, so other issues cost nothing.
         in_progress = _allowed(cfg, await app.list_in_progress(team.id, sorted(labels.flow)))
         team_new = _allowed(cfg, await app.list_new(team.id))
-        new += [r for r in team_new if not (r.label_ids & labels.flow)]
+        new += [r for r in team_new if not (r.label_ids & (labels.flow | labels.other_flow))]
+        if not cfg.execute_enabled:  # J5: with stage 2 off nobody else takes a stage-2 label off a Triage issue
+            for ref in team_new:
+                if ref.label_ids & labels.other_flow:
+                    await _guarded(rs, ref.identifier, lambda ref=ref: _remove_stage2_labels(rs, ref))
 
         snaps: list[IssueSnapshot] = []
         for ref in in_progress:
@@ -574,7 +696,19 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         )
         running = before if result is None else result
 
-    return {
+    # Stage 2 (BER-980): the second pass, after every stage-1 write. It never raises, and with
+    # EXECUTE_ENABLED False nothing of it runs: no read, no key in the result.
+    exec_result: dict[str, Any] | None = None
+    if cfg.execute_enabled:
+        if rs.halted:
+            ctx.log("mi_issue_forge_round_halted", errors=len(rs.errors), stage=2)
+            exec_result = {"skipped": "round_halted"}
+        else:
+            from mi_issue_forge.execute import run_execute_pass  # lazy: execute.py imports this module
+
+            exec_result = await run_execute_pass(rs, teams, started)
+
+    result_dict: dict[str, Any] = {
         "version": VERSION,
         "mode": "schedule",
         "dry_run": cfg.dry_run,
@@ -583,6 +717,9 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         "issues": rs.issues,
         "errors": rs.errors,
     }
+    if exec_result is not None:
+        result_dict["execute"] = exec_result
+    return result_dict
 
 
 # --- the webhook run ----------------------------------------------------------------------
@@ -611,6 +748,10 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
 
     Only a fresh event (``webhookTimestamp`` within ``cfg.webhook_max_age_seconds``) that
     happened strictly after the latest prompt comment can interrupt.
+
+    With ``EXECUTE_ENABLED`` the program's stage-2 prompts count as well (BER-980): when the latest prompt
+    is a stage-2 one, only a stage-2 takeover interrupts (see ``execute.exec_takeover_event``); when it is
+    a stage-1 prompt, today's rules apply unchanged. With the switch off none of that code runs.
     """
     body = wh.get("body") if isinstance(wh, Mapping) else None
     if not isinstance(body, dict) or body.get("type") != "Issue" or body.get("action") != "update":
@@ -618,8 +759,14 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     data = body.get("data") if isinstance(body.get("data"), dict) else {}
     if data.get("teamId") not in cfg.team_ids.values():
         return _skipped("other_team")
-    if cfg.only_issue_ids is not None and data.get("id") not in cfg.only_issue_ids:
-        return _skipped("issue_not_allowed")  # probe allowlist, before any Linear read or Porta call
+    # Probe allowlist, before any Linear read or Porta call. With stage 2 on, an issue passes when either
+    # stage's list lets it through; the list of the stage of the latest prompt is enforced below.
+    s1_allowed = cfg.only_issue_ids is None or data.get("id") in cfg.only_issue_ids
+    s2_allowed = cfg.execute_enabled and (
+        cfg.execute_only_issue_ids is None or data.get("id") in cfg.execute_only_issue_ids
+    )
+    if not (s1_allowed or s2_allowed):
+        return _skipped("issue_not_allowed")
     try:  # structure of the real body (probe 6/13); logging must never break the run
         ctx.log("mi_issue_forge_webhook_event", **webhook_event_fields(body))
     except Exception:  # noqa: BLE001
@@ -663,9 +810,43 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     heads = prompt_heads(texts)
     app = clients.app
 
+    # Stage 2 on: its prompt files and labels. Unreadable files or missing labels never break the webhook;
+    # it falls back to the stage-1 behaviour and says so.
+    exec_texts: Any = None
+    exec_head_map: Mapping[tuple[str, str], str] = {}
+    if cfg.execute_enabled:
+        from mi_issue_forge import execute  # lazy: execute.py imports this module
+        from mi_issue_forge.exec_prompts import exec_heads, load_exec_texts
+
+        try:
+            exec_texts = load_exec_texts(cfg.data_dir)
+            exec_head_map = exec_heads(exec_texts)
+        except PromptFilesError as exc:
+            ctx.log("mi_issue_forge_error", error="exec_prompt_files_unreadable", detail=str(exc)[:200])
+            exec_texts = None
+
+    labels: Labels | None = None
+    xl: Any = None
+    if not state_changed or (exec_texts is not None and label_diff):
+        wanted = _label_names(cfg) + (exec_label_names(cfg) if exec_texts is not None else [])
+        infos = await app.labels(wanted)
+        try:
+            labels = resolve_labels(infos, cfg)
+        except RoundError:
+            if not state_changed:
+                raise  # as before: a label event cannot be judged without the stage-1 labels
+            # a state change never needed them; stage 2 only asked for them to read a label diff
+        if exec_texts is not None and labels is not None:
+            try:
+                xl = resolve_exec_labels(infos, cfg, labels)
+            except RoundError as exc:  # only the stage-1 set counts
+                ctx.log("mi_issue_forge_error", error="exec_label_mismatch", detail=exc.detail[:200])
     if not state_changed:
-        labels = resolve_labels(await app.labels(_label_names(cfg)), cfg)
-        if not label_diff & (labels.flow | {labels.skip}):
+        assert labels is not None
+        watched = labels.flow | {labels.skip}
+        if xl is not None:
+            watched = watched | xl.flow | {xl.execute}
+        if not label_diff & watched:
             return _skipped("irrelevant")  # a team label such as Bug
 
     issue_id = data.get("id")
@@ -673,11 +854,47 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
         return _skipped("no_issue_id")
     comments, _cut = await app.issue_comments(issue_id)
     prompts = prompts_from_comments(comments, heads, cfg)
+    if exec_texts is not None:
+        prompts = sorted(
+            [*prompts, *execute.exec_prompts_from_comments(comments, exec_head_map, cfg)],
+            key=lambda p: p.created_at,
+        )
     latest = prompts[-1] if prompts else None
     if latest is None or latest.session is None or latest.session.status not in ("pending", "active", "stale"):
         return _skipped("no_active_session")
     if event_time <= latest.created_at:  # spec 04, "Issue-történet": a takeover is after the prompt
         return _skipped_logged(ctx, "event_before_prompt", data, age_s)
+
+    if exec_texts is not None and latest.kind in EXEC_PROMPT_KINDS:
+        # Stage 2: only a stage-2 takeover interrupts, and only inside the stage-2 allowlist.
+        if not s2_allowed:
+            return _skipped("issue_not_allowed")
+        if label_diff and (xl is None or labels is None):  # a label event needs the ids; a state event does not
+            return _skipped_logged(ctx, "exec_labels_unavailable", data, age_s)
+        state_type: str | None = None
+        if state_changed:
+            state = data.get("state") if isinstance(data.get("state"), dict) else {}
+            state_type = state.get("type") if isinstance(state.get("type"), str) else None
+            if state_type is None:  # the body carries the state in the real shape; else one read
+                state_type = (await app.issue_core(issue_id)).state_type
+        why = execute.exec_takeover_event(
+            old_label_ids=old,
+            new_label_ids=new,
+            state_type=state_type,
+            state_changed=state_changed,
+            labels=labels,
+            xl=xl,
+        )
+        if why is None:
+            return _skipped_logged(ctx, "exec_irrelevant", data, age_s)
+    else:
+        if not s1_allowed:
+            return _skipped("issue_not_allowed")
+        if exec_texts is not None and labels is not None and not state_changed:
+            # The label pre-filter above admitted the stage-2 labels too; a stage-2 label alone does not
+            # stop a stage-1 run.
+            if not label_diff & (labels.flow | {labels.skip}):
+                return _skipped("irrelevant")
 
     thread_key = f"linear:{issue_id}:c:{latest.comment.id}"
     session_id = latest.session.id

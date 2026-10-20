@@ -1,0 +1,911 @@
+{
+  "source": "spec docs, derived by tools/rules_sync.py in the spec repo (rules_sync.py check proves the equality)",
+  "rules": [
+    {
+      "id": "S1-1",
+      "kind": "stage1_row",
+      "title": "A pásztázás megtalálja; nincs rajta pixi-skip; nem Pixi hozta létre; nincs Pixi…",
+      "related": [],
+      "codes": [
+        "R1_START",
+        "R1_LIMIT"
+      ]
+    },
+    {
+      "id": "S1-1a",
+      "kind": "stage1_row",
+      "title": "EXECUTE_ENABLED = False",
+      "related": [],
+      "codes": [
+        "R1_REMOVE_STAGE2_LABEL"
+      ]
+    },
+    {
+      "id": "S1-2",
+      "kind": "stage1_row",
+      "title": "Pixi régebbi issue-t talál, amely ugyanerről szól, és a státusza nem Done, Canc…",
+      "related": [],
+      "codes": [
+        "R2_DUPLICATE",
+        "R11_BAD_DUPLICATE"
+      ]
+    },
+    {
+      "id": "S1-3",
+      "kind": "stage1_row",
+      "title": "Pixi kész leírással válaszol (Type …)",
+      "related": [],
+      "codes": [
+        "R3_TYPE",
+        "R3_HEADINGS_FIX"
+      ]
+    },
+    {
+      "id": "S1-4",
+      "kind": "stage1_row",
+      "title": "Pixi nem tudja befejezni, és feltételezéssel vagy nyitott kérdéssel sem tudja á…",
+      "related": [],
+      "codes": [
+        "R4_NEEDS_HUMAN"
+      ]
+    },
+    {
+      "id": "S1-5",
+      "kind": "stage1_row",
+      "title": "Nincs program-prompt a címke beállítása óta, és a program legutóbbi promptjának…",
+      "related": [],
+      "codes": [
+        "R5_NO_PROMPT_SINCE_LABEL",
+        "R5_KIND_MISMATCH",
+        "R5R_TAKEOVER_REPOST"
+      ]
+    },
+    {
+      "id": "S1-6",
+      "kind": "stage1_row",
+      "title": "Az ellenőrzés nem talált hibát (Ready), az issue-n pontosan egy pixi típuscímke…",
+      "related": [],
+      "codes": [
+        "R6_READY",
+        "R_TYPE_LABEL"
+      ]
+    },
+    {
+      "id": "S1-7",
+      "kind": "stage1_row",
+      "title": "Az ellenőrzés javított (Fixed), és ez az 1–4. kör; vagy Ready vagy Fixed után a…",
+      "related": [],
+      "codes": [
+        "R7_FIXED",
+        "R6_HEADINGS_FIX",
+        "R7_HEADINGS_FIX"
+      ]
+    },
+    {
+      "id": "S1-8",
+      "kind": "stage1_row",
+      "title": "Az 5. kör is javított; vagy az 5. kör után a fejezetcímek még mindig rosszak; v…",
+      "related": [],
+      "codes": [
+        "R8_ROUNDS"
+      ]
+    },
+    {
+      "id": "S1-9",
+      "kind": "stage1_row",
+      "title": "Verdikt: Needs human",
+      "related": [],
+      "codes": [
+        "R9_NEEDS_HUMAN"
+      ]
+    },
+    {
+      "id": "S1-10",
+      "kind": "stage1_row",
+      "title": "A session hibával ért véget, vagy a prompt kiírása után 15 percig nem nyílt hoz…",
+      "related": [],
+      "codes": [
+        "R10_RETRY"
+      ]
+    },
+    {
+      "id": "S1-11",
+      "kind": "stage1_row",
+      "title": "A harmadik hiba (a 15 perc után sem nyílt session is hiba); vagy a futás elérte…",
+      "related": [],
+      "codes": [
+        "R11_THIRD_ERROR",
+        "R11_RUN_LIMIT",
+        "R11_UNREADABLE",
+        "R11_WRONG_STEP",
+        "R11_QUESTION",
+        "R11_STOPPED",
+        "R11_PIXI_MOVED"
+      ]
+    },
+    {
+      "id": "S1-12",
+      "kind": "stage1_row",
+      "title": "pixi-skip került rá",
+      "related": [],
+      "codes": [
+        "R12_SKIP"
+      ]
+    },
+    {
+      "id": "S1-13",
+      "kind": "stage1_row",
+      "title": "Pixi futása közben ember módosítja a pixi-flow-címkét",
+      "related": [],
+      "codes": []
+    },
+    {
+      "id": "S1-14",
+      "kind": "stage1_row",
+      "title": "Pixi futása közben ember lezárja az issue-t, vagy kiveszi Triage-ből",
+      "related": [],
+      "codes": [
+        "R14_NOT_TRIAGE"
+      ]
+    },
+    {
+      "id": "S1-14a",
+      "kind": "stage1_row",
+      "title": "Az issue nincs Triage-ben, bármely státuszban (Todo pixi-execute-tal és nélküle…",
+      "related": [],
+      "codes": [
+        "R14_AWAITING_OUTSIDE_TRIAGE"
+      ]
+    },
+    {
+      "id": "S1-14b",
+      "kind": "stage1_row",
+      "title": "Az issue nincs Triage-ben, nincs rajta pixi-execute, és a címke nem az 1. szaka…",
+      "related": [],
+      "codes": [
+        "R14_NEEDS_HUMAN_OUTSIDE_TRIAGE"
+      ]
+    },
+    {
+      "id": "E1",
+      "kind": "stage2_row",
+      "title": "Todo státusz (a csapat unstarted típusú státusza); rajta van a pixi-execute; ni…",
+      "related": [],
+      "codes": [
+        "E1_START",
+        "E1_E17_GUARD",
+        "E1_LIMIT"
+      ]
+    },
+    {
+      "id": "E2",
+      "kind": "stage2_row",
+      "title": "Mint E1, de pixi-research van rajta (visszatéréskor is). Vagy: nincs pontosan e…",
+      "related": [],
+      "codes": [
+        "E2_RESEARCH",
+        "E1_TYPE_LABEL"
+      ]
+    },
+    {
+      "id": "E3",
+      "kind": "stage2_row",
+      "title": "A session rendben véget ért; a válasz PR: és Preview: sor; a PR-ellenőrzés átme…",
+      "related": [],
+      "codes": [
+        "E3_REVIEW"
+      ]
+    },
+    {
+      "id": "E4",
+      "kind": "stage2_row",
+      "title": "Megvalósítás után: a válaszban PR: van, de a PR-ellenőrzés elbukik. Javítás utá…",
+      "related": [],
+      "codes": [
+        "E4_PR_CHECK",
+        "E4_NO_PR"
+      ]
+    },
+    {
+      "id": "E5",
+      "kind": "stage2_row",
+      "title": "A válasz: Needs human:",
+      "related": [],
+      "codes": [
+        "E5_NEEDS_HUMAN"
+      ]
+    },
+    {
+      "id": "E6",
+      "kind": "stage2_row",
+      "title": "Nincs program-prompt a címke feltevése óta; vagy a címkét ember tette fel (E17)…",
+      "related": [],
+      "codes": [
+        "E6_NO_PROMPT_SINCE_LABEL",
+        "E6_KIND_MISMATCH",
+        "E6_NO_PR"
+      ]
+    },
+    {
+      "id": "E7",
+      "kind": "stage2_row",
+      "title": "Verdict: Approve; AUTO_MERGE = True; a merge minden feltétele teljesül, és egyi…",
+      "related": [],
+      "codes": [
+        "E7_MERGE",
+        "E7_MERGED",
+        "E7_ALREADY_MERGED"
+      ]
+    },
+    {
+      "id": "E7_E8_WAIT",
+      "kind": "stage2_row",
+      "title": "Verdict: Approve, de egy check run még fut, vagy a mergeable még null, és a rev…",
+      "related": [],
+      "codes": [
+        "E7_WAIT_CI",
+        "E7_WAIT_MERGEABLE"
+      ]
+    },
+    {
+      "id": "E8",
+      "kind": "stage2_row",
+      "title": "Verdict: Approve, nincs várakozás (eldőlt, vagy letelt a 60 perc), és: AUTO_MER…",
+      "related": [],
+      "codes": [
+        "E8_SHADOW_YES",
+        "E8_SHADOW_NO",
+        "E8_NOT_MERGED"
+      ]
+    },
+    {
+      "id": "E9",
+      "kind": "stage2_row",
+      "title": "Verdict: Changes requested, és van még kör a keretben (az eddigi javítások szám…",
+      "related": [],
+      "codes": [
+        "E9_FIX"
+      ]
+    },
+    {
+      "id": "E10",
+      "kind": "stage2_row",
+      "title": "Changes requested, a keret elfogyott, visszadobás még nem volt",
+      "related": [],
+      "codes": [
+        "E10_ROUNDS_SEND_BACK_LEFT"
+      ]
+    },
+    {
+      "id": "E11",
+      "kind": "stage2_row",
+      "title": "Changes requested, a keret elfogyott, és már volt visszadobás",
+      "related": [],
+      "codes": [
+        "E11_MANUAL_ONLY"
+      ]
+    },
+    {
+      "id": "E12",
+      "kind": "stage2_row",
+      "title": "Verdict: Needs human",
+      "related": [],
+      "codes": [
+        "E12_NEEDS_HUMAN"
+      ]
+    },
+    {
+      "id": "E13",
+      "kind": "stage2_row",
+      "title": "A válasz: Fixes: (olvasható); a PR nyitott (különben E24); a PR-ellenőrzés átme…",
+      "related": [],
+      "codes": [
+        "E13_REVIEW"
+      ]
+    },
+    {
+      "id": "E14",
+      "kind": "stage2_row",
+      "title": "A session hibával ért véget, vagy 15 percig nem nyílt hozzá session; nem a Port…",
+      "related": [],
+      "codes": [
+        "E14_RETRY"
+      ]
+    },
+    {
+      "id": "E15",
+      "kind": "stage2_row",
+      "title": "A harmadik hiba; a Porta 24 órás korlátja; a session több mint 1000 tevékenység…",
+      "related": [],
+      "codes": [
+        "E15_THIRD_ERROR",
+        "E15_RUN_LIMIT",
+        "E15_TOO_MANY_ACTIVITIES",
+        "E15_PIXI_MOVED",
+        "E15_QUESTION",
+        "E15_STOPPED",
+        "E15_TRUNCATED",
+        "E15_UNREADABLE",
+        "E15_WRONG_STEP"
+      ]
+    },
+    {
+      "id": "E16",
+      "kind": "stage2_row",
+      "title": "pixi-skip került rá, vagy ember levette a pixi-execute címkét; futás közben is",
+      "related": [],
+      "codes": [
+        "E16_SKIP_OR_EXECUTE"
+      ]
+    },
+    {
+      "id": "E17",
+      "kind": "stage2_row",
+      "title": "Futás közben ember módosítja a pixi-flow-címkét",
+      "related": [],
+      "codes": []
+    },
+    {
+      "id": "E18",
+      "kind": "stage2_row",
+      "title": "Ember (nem Pixi) completed, canceled vagy duplicate típusú státuszba teszi, Bac…",
+      "related": [],
+      "codes": [
+        "E18_TAKEOVER_STATE"
+      ]
+    },
+    {
+      "id": "E19",
+      "kind": "stage2_row",
+      "title": "Ember leveszi a címkét; kommentben leírhatja, mit vár, de nem kötelező. Visszat…",
+      "related": [],
+      "codes": [
+        "E19_LIMIT",
+        "E19_D2_FIRST_START",
+        "E19_MANUAL_ONLY"
+      ]
+    },
+    {
+      "id": "E20",
+      "kind": "stage2_row",
+      "title": "A PR merge-elve (a GitHub szerint)",
+      "related": [],
+      "codes": [
+        "E20_MERGED"
+      ]
+    },
+    {
+      "id": "E21",
+      "kind": "stage2_row",
+      "title": "Ember leveszi a címkét; kommentben leírhatja, mit kér. A futók korlátját betart…",
+      "related": [],
+      "codes": [
+        "E21_MANUAL_ONLY"
+      ]
+    },
+    {
+      "id": "E22",
+      "kind": "stage2_row",
+      "title": "A PR-t ember merge nélkül lezárta",
+      "related": [],
+      "codes": [
+        "E22_PR_CLOSED"
+      ]
+    },
+    {
+      "id": "E23",
+      "kind": "stage2_row",
+      "title": "Ember leveszi a pixi-post-review címkét",
+      "related": [],
+      "codes": []
+    },
+    {
+      "id": "E24",
+      "kind": "stage2_row",
+      "title": "A következő prompt review vagy javítás, és a kiírása előtt a PR már nem nyitott…",
+      "related": [],
+      "codes": [
+        "E24_PR_NOT_OPEN"
+      ]
+    },
+    {
+      "id": "E25",
+      "kind": "stage2_row",
+      "title": "A GitHub olyan választ ad, amelyen újrapróba nem változtat (a PR és a repó is 4…",
+      "related": [],
+      "codes": [
+        "E25_GITHUB_UNAVAILABLE",
+        "E25_GITHUB_UNREADABLE",
+        "E25_GITHUB_UNREADABLE_GATE"
+      ]
+    },
+    {
+      "id": "E1_TYPE_LABEL",
+      "kind": "variant",
+      "title": "E1_TYPE_LABEL",
+      "related": [],
+      "codes": [
+        "E1_TYPE_LABEL"
+      ]
+    },
+    {
+      "id": "E2_RESEARCH",
+      "kind": "variant",
+      "title": "E2_RESEARCH",
+      "related": [],
+      "codes": [
+        "E2_RESEARCH"
+      ]
+    },
+    {
+      "id": "E4_NO_PR",
+      "kind": "variant",
+      "title": "E4_NO_PR",
+      "related": [],
+      "codes": [
+        "E4_NO_PR"
+      ]
+    },
+    {
+      "id": "E4_PR_CHECK",
+      "kind": "variant",
+      "title": "E4_PR_CHECK",
+      "related": [],
+      "codes": [
+        "E4_PR_CHECK"
+      ]
+    },
+    {
+      "id": "E4_PR_CHECK_AFTER_FIX",
+      "kind": "variant",
+      "title": "E4_PR_CHECK_AFTER_FIX",
+      "related": [],
+      "codes": [
+        "E4_PR_CHECK_AFTER_FIX"
+      ]
+    },
+    {
+      "id": "E15_PIXI_MOVED",
+      "kind": "variant",
+      "title": "E15_PIXI_MOVED",
+      "related": [],
+      "codes": [
+        "E15_PIXI_MOVED"
+      ]
+    },
+    {
+      "id": "E15_QUESTION",
+      "kind": "variant",
+      "title": "E15_QUESTION",
+      "related": [],
+      "codes": [
+        "E15_QUESTION"
+      ]
+    },
+    {
+      "id": "E15_RUN_LIMIT",
+      "kind": "variant",
+      "title": "E15_RUN_LIMIT",
+      "related": [],
+      "codes": [
+        "E15_RUN_LIMIT"
+      ]
+    },
+    {
+      "id": "E15_STOPPED",
+      "kind": "variant",
+      "title": "E15_STOPPED",
+      "related": [],
+      "codes": [
+        "E15_STOPPED"
+      ]
+    },
+    {
+      "id": "E15_THIRD_ERROR",
+      "kind": "variant",
+      "title": "E15_THIRD_ERROR",
+      "related": [],
+      "codes": [
+        "E15_THIRD_ERROR"
+      ]
+    },
+    {
+      "id": "E15_TOO_MANY_ACTIVITIES",
+      "kind": "variant",
+      "title": "E15_TOO_MANY_ACTIVITIES",
+      "related": [],
+      "codes": [
+        "E15_TOO_MANY_ACTIVITIES"
+      ]
+    },
+    {
+      "id": "E15_TRUNCATED",
+      "kind": "variant",
+      "title": "E15_TRUNCATED",
+      "related": [],
+      "codes": [
+        "E15_TRUNCATED"
+      ]
+    },
+    {
+      "id": "E15_UNREADABLE",
+      "kind": "variant",
+      "title": "E15_UNREADABLE",
+      "related": [],
+      "codes": [
+        "E15_UNREADABLE"
+      ]
+    },
+    {
+      "id": "E15_WRONG_STEP",
+      "kind": "variant",
+      "title": "E15_WRONG_STEP",
+      "related": [],
+      "codes": [
+        "E15_WRONG_STEP"
+      ]
+    },
+    {
+      "id": "E19_E2_FIRST_START",
+      "kind": "variant",
+      "title": "E19_E2_FIRST_START",
+      "related": [],
+      "codes": [
+        "E19_E2_FIRST_START"
+      ]
+    },
+    {
+      "id": "E19_MANUAL_ONLY",
+      "kind": "variant",
+      "title": "E19_MANUAL_ONLY",
+      "related": [],
+      "codes": [
+        "E19_MANUAL_ONLY"
+      ]
+    },
+    {
+      "id": "E19_ROUNDS_SEND_BACK_LEFT",
+      "kind": "variant",
+      "title": "E19_ROUNDS_SEND_BACK_LEFT",
+      "related": [],
+      "codes": [
+        "E19_ROUNDS_SEND_BACK_LEFT"
+      ]
+    },
+    {
+      "id": "E19_TO_CODE_REVIEW",
+      "kind": "variant",
+      "title": "E19_TO_CODE_REVIEW",
+      "related": [],
+      "codes": [],
+      "note": "the reason is built as f\"{row}_TO_{target.upper()}\" in decide_exec_returning"
+    },
+    {
+      "id": "E21_MANUAL_ONLY",
+      "kind": "variant",
+      "title": "E21_MANUAL_ONLY",
+      "related": [],
+      "codes": [
+        "E21_MANUAL_ONLY"
+      ]
+    },
+    {
+      "id": "E25_GITHUB_UNAVAILABLE",
+      "kind": "variant",
+      "title": "E25_GITHUB_UNAVAILABLE",
+      "related": [],
+      "codes": [
+        "E25_GITHUB_UNAVAILABLE"
+      ]
+    },
+    {
+      "id": "E25_GITHUB_UNREADABLE",
+      "kind": "variant",
+      "title": "E25_GITHUB_UNREADABLE",
+      "related": [],
+      "codes": [
+        "E25_GITHUB_UNREADABLE"
+      ]
+    },
+    {
+      "id": "E25_GITHUB_UNREADABLE_GATE",
+      "kind": "variant",
+      "title": "E25_GITHUB_UNREADABLE_GATE",
+      "related": [],
+      "codes": [
+        "E25_GITHUB_UNREADABLE_GATE"
+      ]
+    },
+    {
+      "id": "MF-1",
+      "kind": "merge_condition",
+      "title": "auto_merge",
+      "related": [],
+      "codes": [],
+      "name": "auto_merge"
+    },
+    {
+      "id": "MF-2",
+      "kind": "merge_condition",
+      "title": "human_only_repo",
+      "related": [],
+      "codes": [],
+      "name": "human_only_repo"
+    },
+    {
+      "id": "MF-3",
+      "kind": "merge_condition",
+      "title": "rounds",
+      "related": [],
+      "codes": [],
+      "name": "rounds"
+    },
+    {
+      "id": "MF-4",
+      "kind": "merge_condition",
+      "title": "risk",
+      "related": [],
+      "codes": [],
+      "name": "risk"
+    },
+    {
+      "id": "MF-5",
+      "kind": "merge_condition",
+      "title": "head_and_mergeable",
+      "related": [],
+      "codes": [],
+      "name": "head_and_mergeable"
+    },
+    {
+      "id": "MF-6",
+      "kind": "merge_condition",
+      "title": "ci",
+      "related": [],
+      "codes": [],
+      "name": "ci"
+    },
+    {
+      "id": "MF-7",
+      "kind": "merge_condition",
+      "title": "no_rollout",
+      "related": [],
+      "codes": [],
+      "name": "no_rollout"
+    },
+    {
+      "id": "MF-8",
+      "kind": "merge_condition",
+      "title": "no_forbidden_path",
+      "related": [],
+      "codes": [],
+      "name": "no_forbidden_path"
+    },
+    {
+      "id": "MF-9",
+      "kind": "merge_condition",
+      "title": "size",
+      "related": [],
+      "codes": [],
+      "name": "size"
+    },
+    {
+      "id": "D-1",
+      "kind": "decision",
+      "title": "a 2. szakasz promptjaiban a leírás nem terv",
+      "related": [],
+      "codes": []
+    },
+    {
+      "id": "D-2",
+      "kind": "decision",
+      "title": "a bent maradt pixi-awaiting-approval nem akasztja el az indítást",
+      "related": [
+        "E1",
+        "E19",
+        "S1-14a"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-3",
+      "kind": "decision",
+      "title": "merge commit minden repóban",
+      "related": [
+        "E7",
+        "E8"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-4",
+      "kind": "decision",
+      "title": "egyelőre nincs valódi automatikus merge, csak merge-jelzés",
+      "related": [
+        "E7",
+        "E8",
+        "E23"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-5",
+      "kind": "decision",
+      "title": "a Triage-be visszatett 2. szakaszbeli issue olyan, mint a Backlog",
+      "related": [
+        "E18",
+        "S1-1"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-6",
+      "kind": "decision",
+      "title": "a 2. szakaszban a code reviewer csak ítél, a javítás külön session",
+      "related": [
+        "E9",
+        "E13"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-7",
+      "kind": "decision",
+      "title": "címkék a Triage-en kívül és a jóváhagyás átadása",
+      "related": [
+        "S1-14a",
+        "S1-14b",
+        "E1"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-8",
+      "kind": "decision",
+      "title": "kikapcsolás és visszaállítás, az 1. szakasz is takarít",
+      "related": [
+        "S1-1a"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-9",
+      "kind": "decision",
+      "title": "merge után: a program leveszi a pixi-execute-ot is",
+      "related": [
+        "E20",
+        "E19",
+        "E21"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-10",
+      "kind": "decision",
+      "title": "GitHub-hibák: pixi-needs-human és leíró komment",
+      "related": [
+        "E25"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-11",
+      "kind": "decision",
+      "title": "a merge feltételei és a review prompt",
+      "related": [
+        "MF-4",
+        "MF-6",
+        "E4_PR_CHECK_AFTER_FIX",
+        "E7"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-12",
+      "kind": "decision",
+      "title": "a kérés fejléce helyzet szerint",
+      "related": [
+        "E19",
+        "E21"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-13",
+      "kind": "decision",
+      "title": "körök",
+      "related": [
+        "E9",
+        "E10",
+        "E11",
+        "E19_ROUNDS_SEND_BACK_LEFT",
+        "E19_MANUAL_ONLY",
+        "E19_E2_FIRST_START"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-14",
+      "kind": "decision",
+      "title": "Pixi szabálytalan lépései",
+      "related": [
+        "E15_PIXI_MOVED",
+        "E18"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-15",
+      "kind": "decision",
+      "title": "Pixi válaszának olvasása a végéről",
+      "related": [
+        "E15_TOO_MANY_ACTIVITIES"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-16",
+      "kind": "decision",
+      "title": "a program kommentjei háromrészes formában",
+      "related": [
+        "E2_RESEARCH"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-18",
+      "kind": "decision",
+      "title": "a duplikátum-lezárás pixi-needs-human címkéje marad",
+      "related": [
+        "S1-2",
+        "S1-14b"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-19",
+      "kind": "decision",
+      "title": "a PR-ellenőrzés elbukik egy javítás után: a folytatás a javítás review-ja",
+      "related": [
+        "E19_TO_CODE_REVIEW"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-20",
+      "kind": "decision",
+      "title": "a visszadobás kérése GitHub-hiba után is megmarad",
+      "related": [
+        "E19",
+        "E21",
+        "E25"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-21",
+      "kind": "decision",
+      "title": "a jóváhagyás sorrendje: nincs türelmi idő a kódban",
+      "related": [
+        "S1-14b"
+      ],
+      "codes": []
+    }
+  ],
+  "aliases": {
+    "E10_ROUNDS_SEND_BACK_LEFT": "E10",
+    "E11_MANUAL_ONLY": "E11",
+    "E24_PR_NOT_OPEN": "E24",
+    "E7_MERGED": "E7",
+    "E8_NOT_MERGED": "E8"
+  },
+  "excluded": [
+    {
+      "id": "D-17",
+      "why": "csak dokumentáció"
+    },
+    {
+      "id": "D-22",
+      "why": "folyamat: a kommentszövegeket ránk bízta"
+    }
+  ]
+}

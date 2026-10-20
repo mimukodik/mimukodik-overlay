@@ -1,0 +1,9 @@
+{
+  "_derived_from": "s2_derived_pr_open_ready.json",
+  "_changed": "base.ref release instead of main",
+  "patch": {
+    "base": {
+      "ref": "release"
+    }
+  }
+}

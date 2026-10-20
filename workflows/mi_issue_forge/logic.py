@@ -2,6 +2,9 @@
 
 ``decide_new`` implements transition row 1 and ``decide_in_progress`` rows
 2-14 plus the main-page case 13 of the state machine (spec 02, normative).
+Row 14 (BER-980 K1, user 2026-10-20) also removes, outside Triage and whatever ``EXECUTE_ENABLED`` says, a
+``pixi-awaiting-approval`` (unless stage 2's E1 swaps it) and a ``pixi-needs-human`` without ``pixi-execute``
+(except the one row 2 put on when it closed the issue as a duplicate).
 The evaluation order is documented next to each step ("C1".."C10") and follows
 the overlay design, section 5.4.
 
@@ -128,6 +131,7 @@ class Session:
     status: str  # pending | active | stale | awaitingInput | complete | error | other
     terminal_kind: str | None = None  # response | error | elicitation
     terminal_body: str | None = None
+    ended_at: datetime | None = None  # BER-980 (stage 2): ``endedAt``, the clock of the 60-minute CI wait
 
 
 # The stand-in for "Linearbot never opened a session on the prompt": an error session without
@@ -143,6 +147,10 @@ class Comment:
     user_id: str | None
     body: str
     session: Session | None = None
+    user_name: str | None = None  # BER-980 (stage 2): the name quoted in a human request
+    # BER-980 V5: the author ids of the replies in this comment's thread (None = a reply without an author).
+    # Pixi's answer to the prompt is a reply too; a person's follow-up is one with another author.
+    reply_user_ids: frozenset[str | None] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -195,6 +203,17 @@ class Labels:
     awaiting: str
     skip: str
     types: Mapping[str, str]  # "Bug" -> id
+    # BER-980 (stage 2): the stage-2 pixi-flow labels that are not stage-1's (the shared needs-human is
+    # in ``flow``). Empty only when its labels are missing (J5: stage 1 asks for them in both positions of
+    # the EXECUTE_ENABLED switch).
+    other_flow: frozenset[str] = frozenset()
+    # BER-980 K1b: ``pixi-execute``, None while that label does not exist. A needs-human outside Triage
+    # without it is removed by stage 1 (row 14); with it, execution owns the wait.
+    execute: str | None = None
+    # True when the name ``pixi-execute`` exists on more than one workspace label: stage 2 stops on
+    # ``exec_label_mismatch`` then, and stage 1 cannot tell which one an issue carries, so it leaves every
+    # needs-human outside Triage alone instead of stripping the gates of stage-2 issues.
+    execute_ambiguous: bool = False
 
     @property
     def flow(self) -> frozenset[str]:
@@ -372,15 +391,7 @@ def program_answer(
     items = sorted(activities, key=lambda a: a[0])
     terminals = [(a[0], a[1], a[2]) for a in items if a[1] in _KIND_STATUS]
 
-    def human(a: tuple[datetime, str, str | None, str | None, str | None]) -> bool:
-        return (
-            a[1] == "prompt"
-            and a[4] != "stop"
-            and a[3] not in cfg.program_actor_ids
-            and a[3] not in cfg.pixi_user_ids
-        )
-
-    if status not in FINISHED_STATUSES or not any(human(a) for a in items):
+    if status not in FINISHED_STATUSES or not any(is_human_prompt(a, cfg) for a in items):
         return (status, *pick_terminal(status, terminals))
     first = next((i for i, a in enumerate(items) if a[1] in _KIND_STATUS), None)
     if first is None:
@@ -394,6 +405,27 @@ def program_answer(
     best = min(_BURST_RANK[a[1]] for a in burst)
     _, kind, body = [a for a in burst if _BURST_RANK[a[1]] == best][-1][:3]
     return _KIND_STATUS[kind], kind, body
+
+
+def is_human_prompt(a: tuple[datetime, str, str | None, str | None, str | None], cfg: Config) -> bool:
+    """A human message among a session's activities: a prompt whose signal is not "stop" and whose author
+    is neither the program nor Pixi. ``a`` is (createdAt, kind, body, user_id, signal)."""
+    return (
+        a[1] == "prompt"
+        and a[4] != "stop"
+        and a[3] not in cfg.program_actor_ids
+        and a[3] not in cfg.pixi_user_ids
+    )
+
+
+def human_in_thread(c: Comment, cfg: Config) -> bool:
+    """BER-980 V5: a person (or an author-less reply) wrote in the thread of the prompt comment ``c``. When
+    nobody did, Pixi's session holds no human message, and its answer can be read from the newest
+    activities alone."""
+    return any(
+        uid is None or (uid not in cfg.program_actor_ids and uid not in cfg.pixi_user_ids)
+        for uid in c.reply_user_ids
+    )
 
 
 def conflicting_team_type_labels(snap: IssueSnapshot, issue_type: str, cfg: Config) -> frozenset[str]:
@@ -598,6 +630,40 @@ def _noop(reason: str, row: str = "noop") -> Decision:
     return Decision(row=row, reason=reason)
 
 
+def stage2_swaps_awaiting(snap: IssueSnapshot, labels: Labels, cfg: Config) -> bool:
+    """BER-980 K1a / D-2: stage 2's E1 will swap the left-over ``pixi-awaiting-approval`` for
+    ``pixi-implementing`` in one label write: execution is on, the issue is in Todo with ``pixi-execute``
+    and inside the stage-2 allowlist. In every other case stage 1 removes the label itself."""
+    return (
+        cfg.execute_enabled
+        and labels.execute is not None
+        and labels.execute in snap.label_ids
+        and snap.state_type == "unstarted"
+        and (cfg.execute_only_issue_ids is None or snap.id in cfg.execute_only_issue_ids)
+    )
+
+
+def closed_as_duplicate_by_program(snap: IssueSnapshot, labels: Labels, cfg: Config) -> bool:
+    """BER-980 (a): stage 1 itself closed the issue as a duplicate and put ``pixi-needs-human`` on (row 2).
+
+    Recognised from the history stage 1 already reads, no new read and nothing stored: the issue is in a
+    ``duplicate`` state; the newest entry that added ``pixi-needs-human`` was written by the program; and the
+    newest entry that moved the issue into a ``duplicate`` state is not older than that label write and was
+    written by the program or by no one (Linear stamps the move that the duplicate relation makes with the
+    relation's author, and an unattributed system move is not a person). A person who moved the issue to
+    Duplicate (an identified actor) or who put the label on is therefore not recognised, and K1b applies."""
+    if snap.state_type != "duplicate":
+        return False
+    label_write = next((e for e in reversed(snap.history) if labels.needs_human in e.added), None)
+    if label_write is None or classify_actor(label_write.actor_id, label_write.bot_actor_id, cfg) != "program":
+        return False
+    move = next((e for e in reversed(snap.history) if e.to_state_type == "duplicate"), None)
+    if move is None or move.at < label_write.at:
+        return False
+    unattributed = move.actor_id is None and move.bot_actor_id is None
+    return unattributed or classify_actor(move.actor_id, move.bot_actor_id, cfg) == "program"
+
+
 def _kind_for(label_id: str, labels: Labels) -> str:
     return "elaborate" if label_id == labels.elaborating else "review"
 
@@ -701,7 +767,7 @@ def decide_new(
     """Row 1: a Triage issue without a flow label starts."""
     if snap.state_type != "triage":
         return _noop("R1_NOT_TRIAGE")
-    if snap.label_ids & labels.flow:
+    if snap.label_ids & (labels.flow | labels.other_flow):
         return _noop("R1_HAS_FLOW_LABEL")
     if labels.skip in snap.label_ids:
         return _noop("R1_SKIP")
@@ -772,10 +838,26 @@ def decide_in_progress(
     (current,) = flow
     active = current in (labels.elaborating, labels.plan_review)
 
-    # A: outside Triage the program only removes its running labels.
+    # A: outside Triage the program removes its running labels, and (BER-980 K1, whatever EXECUTE_ENABLED
+    # says) the human-gate labels nobody can act on there.
     if snap.state_type != "triage":
         if active:
             return Decision(row="14", reason="R14_NOT_TRIAGE", remove=frozenset({current}))
+        if current == labels.awaiting:
+            if stage2_swaps_awaiting(snap, labels, cfg):  # D-2: E1 swaps it in one write
+                return _noop("case13_outside_triage", "case13")
+            # DECISION (BER-980 K1a, user 2026-10-20): approval is "Todo + pixi-execute"; a label found on
+            # an issue outside Triage is the program's to remove, in any state, with no comment.
+            return Decision(row="14", reason="R14_AWAITING_OUTSIDE_TRIAGE", remove=frozenset({current}))
+        if current == labels.needs_human:
+            if labels.execute_ambiguous or (labels.execute is not None and labels.execute in snap.label_ids):
+                return _noop("case13_outside_triage", "case13")  # D-2 / stage 2: a person removes it
+            # DECISION (BER-980 K1b exception, user 2026-10-20): the needs-human that row 2 put on when the program
+            # closed the issue as a duplicate stays until a person removes it (see closed_as_duplicate_by_program).
+            if closed_as_duplicate_by_program(snap, labels, cfg):
+                return _noop("case13_duplicate_by_program", "case13")
+            # DECISION (BER-980 K1b, user 2026-10-20): without pixi-execute nobody waits for this label.
+            return Decision(row="14", reason="R14_NEEDS_HUMAN_OUTSIDE_TRIAGE", remove=frozenset({current}))
         return _noop("case13_outside_triage", "case13")
 
     # B: the human gate. Nothing is evaluated, also with pixi-skip (G20).

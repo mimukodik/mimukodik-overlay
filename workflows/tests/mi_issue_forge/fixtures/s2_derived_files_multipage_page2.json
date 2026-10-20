@@ -1,0 +1,12 @@
+{
+  "_derived_from": "s2_gh_files_mibolt420.json",
+  "_changed": "same list as page1; entries 100..111 (a short last page of 12)",
+  "strip": [
+    "patch"
+  ],
+  "repeat": 112,
+  "slice": [
+    100,
+    112
+  ]
+}

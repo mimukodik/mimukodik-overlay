@@ -1,0 +1,9 @@
+{
+  "_derived_from": "s2_gh_checks_mibolt424.json",
+  "_changed": "run 'ci-ok' concluded failure",
+  "checks_patch": {
+    "ci-ok": {
+      "conclusion": "failure"
+    }
+  }
+}

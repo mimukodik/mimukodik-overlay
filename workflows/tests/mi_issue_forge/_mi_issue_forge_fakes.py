@@ -152,6 +152,20 @@ LABEL_INFOS = _label_infos()
 LABEL_ID = {i.name: i.id for i in LABEL_INFOS}
 
 
+def _exec_label_infos() -> list[LabelInfo]:
+    """The nine stage-2 workspace labels (BER-980), from the synthetic Labels answer. They are part of
+    the fake workspace only when a store sets ``exec_labels_present``: stage-1 tests never see them."""
+    out = []
+    for n in load_fixture("s2_synthetic_labels.json")["data"]["issueLabels"]["nodes"]:
+        out.append(LabelInfo(n["id"], n["name"], n["isGroup"], (n.get("team") or {}).get("id"), (n.get("parent") or {}).get("name")))
+    return out
+
+
+EXEC_LABEL_INFOS = _exec_label_infos()
+XLABEL_ID = {i.name: i.id for i in EXEC_LABEL_INFOS}
+EXEC_FLOW_IDS = frozenset(i.id for i in EXEC_LABEL_INFOS if i.parent_name == "pixi-flow")
+
+
 def labels() -> Labels:
     return Labels(
         elaborating=LABEL_ID["pixi-elaborating"],
@@ -240,6 +254,7 @@ def hist(
     created: float | None = None,
     bot: str | None = None,
     hid: str | None = None,
+    from_state: str | None = None,
 ) -> HistoryEntry:
     return HistoryEntry(
         id=hid or f"h-{when}-{actor}",
@@ -250,6 +265,7 @@ def hist(
         added=frozenset(add),
         removed=frozenset(remove),
         to_state_type=to_state,
+        from_state_type=from_state,
     )
 
 
@@ -307,6 +323,7 @@ class _CommentRec:
     session: Session | None = None
     parent_id: str | None = None
     terminal: Session | None = None  # what session_terminal returns, apart from the raw listing status
+    user_name: str | None = None  # the author's name, as ``user { name }`` returns it
 
 
 @dataclass
@@ -337,6 +354,8 @@ class Store:
         self.credential_present = True
         self.comment_author: str | None = PROGRAM_ID  # who a new comment is attributed to
         self.viewer: str = PROGRAM_ID  # who ``viewer { id }`` says the credential acts as
+        self.exec_labels_present = False  # BER-980: the stage-2 workspace labels exist (setup step S1)
+        self.hidden_labels: set[str] = set()  # label names the Labels answer leaves out (a missing label)
         self.auto_session_status: str | None = "active"
         self.next_session: Any = DEFAULT_SESSION
         self.issues: dict[str, IssueRec] = {}
@@ -391,8 +410,9 @@ class Store:
         user_id: str | None,
         body: str,
         sess: Session | None = None,
+        name: str | None = None,
     ) -> _CommentRec:
-        rec = _CommentRec(self._new_id("comment"), self.now(), user_id, body, sess)
+        rec = _CommentRec(self._new_id("comment"), self.now(), user_id, body, sess, user_name=name)
         issue.comments.append(rec)
         return rec
 
@@ -427,11 +447,12 @@ class Store:
         raise KeyError(comment_id)
 
     def finish_session(
-        self, comment_id: str, status: str, kind: str | None = None, body: str | None = None
+        self, comment_id: str, status: str, kind: str | None = None, body: str | None = None,
+        ended: datetime | None = None,
     ) -> None:
         rec = self.comment(comment_id)
         assert rec.session is not None
-        rec.session = Session(rec.session.id, status, kind, body)
+        rec.session = Session(rec.session.id, status, kind, body, ended)
         self.advance(1)
 
     # history
@@ -516,8 +537,9 @@ class FakeLinear:
         return self.store.viewer
 
     async def labels(self, names: list[str]) -> list[LabelInfo]:
-        self._read("Labels")
-        return [i for i in LABEL_INFOS if i.name in names]
+        self._read("Labels", names=sorted(names))
+        infos = LABEL_INFOS + (EXEC_LABEL_INFOS if self.store.exec_labels_present else [])
+        return [i for i in infos if i.name in names and i.name not in self.store.hidden_labels]
 
     async def list_new(self, team_id: str) -> list[IssueRef]:
         self._read("ListNew", team_id=team_id)
@@ -533,6 +555,17 @@ class FakeLinear:
             if i.team_id == team_id and i.label_ids & set(flow_ids)
         ]
         return [IssueRef(i.id, i.identifier) for i in rows]
+
+    async def list_execute(self, team_id: str, execute_id: str) -> list[IssueRef]:
+        """BER-980: the issues with the execute label in an unstarted or started state, oldest first."""
+        self._read("ListExecute", team_id=team_id)
+        rows = [
+            i
+            for i in self.store.issues.values()
+            if i.team_id == team_id and execute_id in i.label_ids and i.state_type in ("unstarted", "started")
+        ]
+        rows.sort(key=lambda i: i.created_at)
+        return [IssueRef(i.id, i.identifier, i.created_at, frozenset(i.label_ids), i.state_type) for i in rows]
 
     async def issue_core(self, issue_id: str) -> IssueCore:
         self._read("IssueCore", id=issue_id)
@@ -567,15 +600,24 @@ class FakeLinear:
     async def issue_comments(self, issue_id: str) -> tuple[list[Comment], bool]:
         self._read("IssueComments", id=issue_id)
         out = []
+        replies: dict[str, set[str | None]] = {}
+        for c in self._issue(issue_id).comments:
+            if c.parent_id is not None:
+                replies.setdefault(c.parent_id, set()).add(c.user_id)
         for c in self._issue(issue_id).comments:
             if c.parent_id is not None:
                 continue
             sess = Session(c.session.id, c.session.status) if c.session else None
-            out.append(Comment(c.id, c.created_at, None, c.user_id, c.body, sess))
+            out.append(
+                Comment(
+                    c.id, c.created_at, None, c.user_id, c.body, sess, user_name=c.user_name,
+                    reply_user_ids=frozenset(replies.get(c.id, ())),
+                )
+            )
         return out, False
 
-    async def session_terminal(self, session_id: str) -> Session:
-        self._read("SessionTerminal", id=session_id)
+    async def session_terminal(self, session_id: str, human_in_thread: bool = True) -> Session:
+        self._read("SessionTerminal", id=session_id, human_in_thread=human_in_thread)
         for issue in self.store.issues.values():
             for c in issue.comments:
                 if c.session is not None and c.session.id == session_id:
@@ -598,7 +640,7 @@ class FakeLinear:
         issue = self._issue(issue_id)
         self._write("UpdateLabels", id=issue_id, add=list(add), remove=list(remove))
         result = (issue.label_ids - set(remove)) | set(add)
-        if len(result & LABELS.flow) > 1:
+        if len(result & (LABELS.flow | EXEC_FLOW_IDS)) > 1:
             raise LinearInputError("labelIds not exclusive child labels")
         before = frozenset(issue.label_ids)
         issue.label_ids = result
@@ -658,10 +700,11 @@ class FakePorta:
         return InterruptResult(self.status, ok and self.interrupted, "exe_1" if ok else None)
 
 
-def make_clients(store: Store, porta: FakePorta | None = None) -> run_module.Clients:
+def make_clients(store: Store, porta: FakePorta | None = None, github: Any = None) -> run_module.Clients:
     return run_module.Clients(
         app=FakeLinear(store),
         porta=porta or FakePorta(),
+        github=github,
     )
 
 
@@ -697,10 +740,11 @@ def install(
     monkeypatch: Any,
     store: Store,
     porta: FakePorta | None = None,
+    github: Any = None,
     **overrides: Any,
 ) -> run_module.Clients:
     """Switch the workflow on and route its clients to the fakes."""
-    clients = make_clients(store, porta)
+    clients = make_clients(store, porta, github)
     monkeypatch.setattr(entry, "ENABLED", True)
     monkeypatch.setattr(entry, "ONLY_ISSUE_IDS", None)  # the shipped probe allowlist; a test sets its own
     monkeypatch.setattr(entry, "DRY_RUN", False)  # the shipped launch DRY_RUN; a test sets its own
