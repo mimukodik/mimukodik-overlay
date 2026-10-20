@@ -1083,7 +1083,7 @@ def test_e07_merges_in_real_mode_with_the_reviewed_head() -> None:
     assert d.add == frozenset({AUTO, POST}) and d.remove == frozenset({CR, EXE})
     code, params = d.comment
     assert code == "E7_MERGED" and params["method"] == "merge" and "sha" not in params  # the PUT answers with it
-    assert "- ci: pass — 19 check runs" in params["conditions"] and "- auto_merge: pass" in params["conditions"]
+    assert "- ci: pass — 3 GitHub Actions runs" in params["conditions"] and "- auto_merge: pass" in params["conditions"]
     assert params["risk_basis"].startswith("- `+ width: 100%;`")
     assert d.log_event is None
 
@@ -1149,10 +1149,10 @@ def test_the_merge_intent_exists_only_in_real_mode() -> None:
     assert decide(approve_issue(), cfg=with_cfg(auto_merge=True), gh=gh_view(happy_store(), gate=True)).merge is not None
 
 
-@pytest.mark.rule("E7")
-def test_e07_e08_wait_for_a_running_check_run_then_fail_after_60_min() -> None:
+@pytest.mark.rule("E7", "D-25")
+def test_e07_e08_wait_for_a_running_workflow_run_then_fail_after_60_min() -> None:
     store = happy_store()
-    store.set_checks("mi-bolt", HEAD, "s2_derived_checks_in_progress.json")
+    store.set_runs("mi-bolt", HEAD, "s2_derived_runs_in_progress.json")
     s = approve_issue()
     ended = view(s).p.session.ended_at
     d = decide(s, gh=gh_view(store, gate=True), now=ended + timedelta(minutes=5))
@@ -1165,7 +1165,7 @@ def test_e07_e08_wait_for_a_running_check_run_then_fail_after_60_min() -> None:
 @pytest.mark.rule("E7")
 def test_e07_e08_wait_for_mergeable_null_then_fail() -> None:
     store = happy_store()
-    store.add_pr("mi-bolt", 431, "s2_derived_pr_mergeable_null.json", "s2_derived_files_clean.json", "s2_gh_checks_mibolt424.json")
+    store.add_pr("mi-bolt", 431, "s2_derived_pr_mergeable_null.json", "s2_derived_files_clean.json", "s2_gh_runs_mibolt424.json")
     s = approve_issue()
     ended = view(s).p.session.ended_at
     assert decide(s, gh=gh_view(store, gate=True), now=ended + timedelta(minutes=1)).reason == "E7_WAIT_MERGEABLE"
@@ -1176,7 +1176,7 @@ def test_e07_e08_wait_for_mergeable_null_then_fail() -> None:
 @pytest.mark.rule("E7_E8_WAIT", "E8")
 def test_the_wait_is_measured_from_the_end_of_the_review_session() -> None:
     store = happy_store()
-    store.set_checks("mi-bolt", HEAD, "s2_derived_checks_in_progress.json")
+    store.set_runs("mi-bolt", HEAD, "s2_derived_runs_in_progress.json")
     s = approve_issue()
     # a session without endedAt falls back to the prompt's creation
     p = view(s).p
@@ -2663,7 +2663,7 @@ def test_a_permanent_answer_stops_a_working_label_at_once() -> None:
     assert params == {
         "pr": "mi-bolt#431", "what": "the pull request", "answer": "HTTP 404: Not Found",
         "cause": "the token cannot see the repository mi-bolt",
-        "fix": "give the GitHub token (GH_PAT_AGENT_REPOS) read access to mi-bolt",
+        "fix": "give the GitHub token (MI_ISSUE_FORGE_GITHUB_TOKEN) read access to mi-bolt",
     }
     text = xp.exec_program_text(code, "en", **params)
     assert "GitHub answered HTTP 404: Not Found when I read the pull request for pull request mi-bolt#431." in text
@@ -2768,8 +2768,10 @@ def test_a_removed_e25_needs_human_on_a_candidate_is_a_plain_e19_not_an_e2_first
 @pytest.mark.rule("E25", "D-10")
 def test_the_github_comment_params_cover_status_zero_410_and_both_404() -> None:
     s = issue(impl_step())
-    net = stop(s, problem(status=0, message="TimeoutError", permanent=False, cause_key="network", read="check_runs"), retried=True)
-    assert net.comment[1]["answer"] == "no answer (TimeoutError)" and net.comment[1]["what"] == "the check runs"
+    net = stop(s, problem(status=0, message="TimeoutError", permanent=False, cause_key="network", read="workflow_runs"), retried=True)
+    assert net.comment[1]["answer"] == "no answer (TimeoutError)" and net.comment[1]["what"] == "the GitHub Actions runs"
+    hu_runs = stop(s, problem(status=0, message="TimeoutError", permanent=False, cause_key="network", read="workflow_runs"), retried=True, cfg=with_cfg(language="hu"))
+    assert hu_runs.comment[1]["what"] == "a GitHub Actions-futásokat"
     hu = stop(s, problem(status=0, message="TimeoutError", permanent=False, cause_key="network"), retried=True, cfg=with_cfg(language="hu"))
     assert hu.comment[1]["answer"] == "nincs válasz (TimeoutError)" and hu.comment[1]["what"] == "a pull requestet"
     gone = stop(s, problem(status=410, message="Gone", cause_key="gone"))

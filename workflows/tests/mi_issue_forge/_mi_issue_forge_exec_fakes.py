@@ -31,7 +31,7 @@ from _mi_issue_forge_github_fakes import GhStore
 from mi_issue_forge import exec_logic as xlogic
 from mi_issue_forge import exec_prompts as xp
 from mi_issue_forge.exec_logic import ExecLabels, ExecPrompt, GhView
-from mi_issue_forge.github import Repo, parse_check_run, parse_file, parse_pull
+from mi_issue_forge.github import Repo, parse_file, parse_pull, parse_workflow_run
 from mi_issue_forge.logic import Comment, HistoryEntry, IssueSnapshot, Session
 
 XL = ExecLabels(
@@ -224,11 +224,11 @@ def gh_view(
         return GhView(repo, number, None)
     pr = parse_pull(repo, raw)
     files = tuple(parse_file(f) for f in store.files.get((repo, number), []))
-    payload = store.checks.get((repo, pr.head_sha))
-    checks = tuple(parse_check_run(c) for c in payload["check_runs"]) if payload else ()
+    payload = store.runs.get((repo, pr.head_sha))
+    runs = tuple(parse_workflow_run(r) for r in payload["workflow_runs"]) if payload else ()
     return GhView(
         repo, number, pr, _repo(store, repo) if repo in store.repos else None,
-        files if gate else (), checks if gate else (), gate_loaded=gate,
+        files if gate else (), runs if gate else (), gate_loaded=gate,
         viewer_login=store.login if viewer else None, viewer_checked=viewer,
     )
 
@@ -258,13 +258,13 @@ def golden(name: str, lang: str = "en") -> bytes:
 
 
 def golden_store(repo: str = "mi-bolt", number: int = 431, head: str = GOLDEN_HEAD) -> GhStore:
-    """The happy pull request (open, ready, mergeable, 19 passing check runs, clean files), with the head
+    """The happy pull request (open, ready, mergeable, 3 passing GitHub Actions runs, clean files), with the head
     sha of the golden examples, so a prompt built from it equals a golden file byte for byte."""
     store = GhStore.real().happy(repo, number)
     raw = store.prs[(repo, number)]
     old = raw["head"]["sha"]
     raw["head"]["sha"] = head
-    store.checks[(repo, head)] = store.checks.pop((repo, old))
+    store.runs[(repo, head)] = store.runs.pop((repo, old))
     return store
 
 

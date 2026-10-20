@@ -7,9 +7,13 @@ in this process (like the Linear and Porta placeholders). Neither headers nor re
 bodies are logged; the only log line is ``mi_issue_forge_github_call`` with the method, a path kind
 and the status.
 
-The client reads the pull request, its files, the check runs of the head commit, the repository
-and the token's own login. It never reads the combined status endpoint, which is always
-``pending`` with 0 entries in these repos (LIVE-17); the decision is made from check runs.
+The client reads the pull request, its files, the GitHub Actions workflow runs of the head commit,
+the repository and the token's own login. It never reads the combined status endpoint, which is
+always ``pending`` with 0 entries in these repos (LIVE-17), nor the check runs endpoint: a
+fine-grained personal access token has no Checks permission (403, ``checks=read``), and every check
+run in these repositories comes from GitHub Actions, so the decision is made from workflow runs
+(they need Actions: Read-only). A check written by another GitHub App is not seen; the later
+GitHub App token (D-23) can switch back to check runs.
 
 ``merge_pull`` is the one and only call that writes. It is reached from one place in the program
 (``execute.py``, behind ``if cfg.auto_merge``), and a test checks that. The transport does not return
@@ -30,7 +34,7 @@ API_VERSION = "2022-11-28"
 USER_AGENT = "mi-issue-forge"
 PER_PAGE = 100
 FILES_MAX_PAGES = 30  # GitHub lists at most 3000 files of a pull request
-CHECK_RUNS_MAX_PAGES = 10  # 1000 check runs; the most seen is 48 (agent-native#264)
+WORKFLOW_RUNS_MAX_PAGES = 10  # 1000 runs, also GitHub's own cap for a head_sha search; the most seen is 9 (mi-bolt#423)
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
@@ -83,10 +87,17 @@ class PrFile:
 
 
 @dataclass(frozen=True)
-class CheckRun:
-    name: str
-    status: str  # queued | in_progress | completed | ...
+class WorkflowRun:
+    run_id: int  # "id"; a re-run keeps it
+    workflow_id: int | None  # None when absent (synthetic test entries)
+    name: str  # the workflow's name, shown in reasons
+    path: str  # ".github/workflows/ci.yml"; second de-duplication key
+    event: str  # pull_request | pull_request_target | push | ...; informational, not a key
+    status: str  # requested | queued | pending | waiting | in_progress | completed
     conclusion: str | None  # None until completed
+    run_number: int
+    run_attempt: int
+    started_at: str  # "run_started_at" (the latest attempt), else "created_at", else ""; ISO-8601 UTC
 
 
 @dataclass(frozen=True)
@@ -167,14 +178,22 @@ def parse_file(item: Any) -> PrFile:
     )
 
 
-def parse_check_run(item: Any) -> CheckRun:
+def parse_workflow_run(item: Any) -> WorkflowRun:
     if not isinstance(item, dict):
-        raise GitHubError(200, "unexpected check run entry")
+        raise GitHubError(200, "unexpected workflow run entry")
     conclusion = item.get("conclusion")
-    return CheckRun(
+    workflow_id = item.get("workflow_id")
+    return WorkflowRun(
+        run_id=_int(item.get("id")),
+        workflow_id=workflow_id if isinstance(workflow_id, int) and not isinstance(workflow_id, bool) else None,
         name=_text(item.get("name")),
+        path=_text(item.get("path")),
+        event=_text(item.get("event")),
         status=_text(item.get("status")),
         conclusion=conclusion if isinstance(conclusion, str) else None,
+        run_number=_int(item.get("run_number")),
+        run_attempt=_int(item.get("run_attempt")),
+        started_at=_text(item.get("run_started_at")) or _text(item.get("created_at")),
     )
 
 
@@ -249,26 +268,35 @@ class GitHubClient:
                 break
         return files
 
-    async def check_runs(self, repo: str, sha: str) -> list[CheckRun]:
-        """The check runs of a commit, paged until ``total_count`` is reached or a page is empty.
+    # DECISION (BER-980 option A, user 2026-10-20): the CI signal is the GitHub Actions workflow runs, not
+    # the check runs. A fine-grained PAT has no Checks permission (the check runs endpoint answers 403,
+    # ``x-accepted-github-permissions: checks=read``); ``/actions/runs`` needs Actions: Read-only. Every
+    # check run in our repositories comes from the github-actions app, so the runs carry the same signal.
+    # Known limitation: a check written by another GitHub App is not seen (none exist today); the later
+    # GitHub App token (D-23) can switch back.
+    async def workflow_runs(self, repo: str, sha: str) -> list[WorkflowRun]:
+        """The GitHub Actions workflow runs of a commit (every event, every workflow).
 
-        More than ``CHECK_RUNS_MAX_PAGES`` pages raise ``GitHubError``: the list would be incomplete,
-        and a gate must not decide on an incomplete list.
+        Paged until ``total_count`` is reached or a page is empty. A re-run attempt is not a second
+        entry: the list shows the latest attempt of each run id. More than ``WORKFLOW_RUNS_MAX_PAGES``
+        pages raise ``GitHubError``: the list would be incomplete, and a gate must not decide on an
+        incomplete list. The client returns every run; keeping the newest run of each workflow is the
+        gate's job (``merge_gate.newest_per_workflow``).
         """
         if not _SHA_RE.match(sha):
             raise ValueError(f"not a commit sha: {sha!r}")
-        runs: list[CheckRun] = []
-        for page in range(1, CHECK_RUNS_MAX_PAGES + 1):
-            url = self._repo_url(repo, f"/commits/{sha}/check-runs") + f"?per_page={PER_PAGE}&page={page}"
-            body = await self._get("check_runs", url)
-            items = body.get("check_runs") if isinstance(body, dict) else None
+        runs: list[WorkflowRun] = []
+        for page in range(1, WORKFLOW_RUNS_MAX_PAGES + 1):
+            url = self._repo_url(repo, "/actions/runs") + f"?head_sha={sha}&per_page={PER_PAGE}&page={page}"
+            body = await self._get("workflow_runs", url)
+            items = body.get("workflow_runs") if isinstance(body, dict) else None
             if not isinstance(items, list):
-                raise GitHubError(200, "unexpected check runs answer")
-            runs.extend(parse_check_run(item) for item in items)
+                raise GitHubError(200, "unexpected workflow runs answer")
+            runs.extend(parse_workflow_run(item) for item in items)
             total = body.get("total_count")
             if not items or (isinstance(total, int) and len(runs) >= total):
                 return runs
-        raise GitHubError(200, f"more than {CHECK_RUNS_MAX_PAGES} pages of check runs")
+        raise GitHubError(200, f"more than {WORKFLOW_RUNS_MAX_PAGES} pages of workflow runs")
 
     async def repo(self, name: str) -> Repo:
         """``default_branch`` and ``archived``; cached for the life of this client (one round)."""

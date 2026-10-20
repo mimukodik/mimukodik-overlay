@@ -26,7 +26,7 @@ import mi_issue_forge.exec_prompts as xp
 import mi_issue_forge.execute as execute
 import mi_issue_forge.run as run_module
 from mi_issue_forge.clients import LinearError, LinearInputError, TransportError
-from mi_issue_forge.github import GitHubClient, GitHubError
+from mi_issue_forge.github import GitHubClient, GitHubError, GitHubNotFound
 from mi_issue_forge.logic import Comment
 from mi_issue_forge.prompts import PromptFilesError
 from mi_issue_forge.run import Clients
@@ -613,12 +613,12 @@ def test_e07_idempotent_when_the_pull_request_is_already_merged_by_the_token(mon
     assert not any(s.startswith("exec:merge") for s in ctx.steps)
 
 
-@pytest.mark.rule("E7_E8_WAIT")
+@pytest.mark.rule("E7_E8_WAIT", "D-25")
 def test_wait_keeps_the_slot_and_writes_nothing(monkeypatch) -> None:
     store = Store()
     issue, review = approved_issue(store)
     gh = golden_store()
-    gh.set_checks("mi-bolt", GOLDEN_HEAD, "s2_derived_checks_in_progress.json")
+    gh.set_runs("mi-bolt", GOLDEN_HEAD, "s2_derived_runs_in_progress.json")
     waiting = todo_issue(store, "BER-2")
     result, _ctx, _gh = go(monkeypatch, store, gh, EXECUTION_CONCURRENCY=1)
     assert store.calls == []  # the waiting issue writes nothing, and the second one cannot start
@@ -628,12 +628,12 @@ def test_wait_keeps_the_slot_and_writes_nothing(monkeypatch) -> None:
     assert result["execute"]["running"] == 1 and IMPL not in waiting.label_ids
 
 
-@pytest.mark.rule("E7_E8_WAIT", "E8")
+@pytest.mark.rule("E7_E8_WAIT", "E8", "D-25")
 def test_wait_then_fails_after_60_minutes(monkeypatch) -> None:
     store = Store()
     issue, review = approved_issue(store)
     gh = golden_store()
-    gh.set_checks("mi-bolt", GOLDEN_HEAD, "s2_derived_checks_in_progress.json")
+    gh.set_runs("mi-bolt", GOLDEN_HEAD, "s2_derived_runs_in_progress.json")
     go(monkeypatch, store, gh)
     assert store.calls == []
     store.advance(3601)
@@ -1161,7 +1161,7 @@ def stage1_world(store, with_todo: bool):
 
 @pytest.mark.rule("D-8")
 def test_execute_disabled_makes_no_extra_call(monkeypatch) -> None:
-    assert entry.EXECUTE_ENABLED is False  # the shipped switch
+    assert config_from_module(entry).execute_enabled is False  # the switch is pinned off by conftest.py
     baseline = Store()
     stage1_world(baseline, with_todo=False)
     install(monkeypatch, baseline)
@@ -1560,7 +1560,7 @@ def test_a_missing_github_client_is_reported_as_a_token_setup_problem_not_a_netw
     result = run_schedule(FakeContext())
     assert [i["reason"] for i in result["execute"]["issues"]] == ["E25_GITHUB_UNAVAILABLE"]
     (comment,) = program_comments(issue)
-    assert "GitHub token is not set up" in comment.body and "GH_PAT_AGENT_REPOS" in comment.body
+    assert "GitHub token is not set up" in comment.body and "MI_ISSUE_FORGE_GITHUB_TOKEN" in comment.body
     assert "network" not in comment.body
 
 
@@ -1697,3 +1697,35 @@ def test_m3_a_continuation_over_the_budget_stops_with_needs_human_then_the_remov
     latest = xprompts_of(store, issue)[-1]
     assert "Sent back by" in latest.body and "Skip the login, check it on the staging URL." in latest.body
     assert "this is fix 4" in latest.body
+
+
+def _runs_flaky(monkeypatch, store, error):
+    """Route the round to a GitHub whose only failing read is the Actions runs of the head commit."""
+    _clients, github = exec_setup(monkeypatch, store, EXECUTE_ONLY_ISSUE_IDS=None)
+
+    async def failing(repo, sha):
+        raise error
+
+    monkeypatch.setattr(github, "workflow_runs", failing)
+    return github
+
+
+@pytest.mark.rule("E25", "D-10", "D-25", "E25_GITHUB_UNAVAILABLE")
+@pytest.mark.parametrize("error", [
+    GitHubError(403, "Resource not accessible by personal access token"),  # no Actions: Read on the token
+    GitHubNotFound("Not Found"),  # 404 is in RETRYABLE_CLIENT_ERRORS: a fine-grained token answers it for a hidden repository
+])
+def test_a_403_or_404_on_the_actions_runs_read_is_transient_then_e25_naming_the_runs(monkeypatch, error) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    _runs_flaky(monkeypatch, store, error)
+    result = run_schedule(FakeContext())  # round 1: inside the limit, nothing is written
+    assert store.calls == []
+    assert [e["error"] for e in result["execute"]["errors"]] == ["gh_transient"]
+    store.advance(int(2 * entry.SCHEDULE["interval_seconds"]) + 60)
+    result = run_schedule(FakeContext())
+    assert [i["reason"] for i in result["execute"]["issues"]] == ["E25_GITHUB_UNAVAILABLE"]
+    assert NH in issue.label_ids
+    (comment,) = program_comments(issue)
+    assert "the GitHub Actions runs" in comment.body and f"HTTP {error.status}" in comment.body
+    assert "was not found" not in comment.body  # never the E4 "pull request not found"

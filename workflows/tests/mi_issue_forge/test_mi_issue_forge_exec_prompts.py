@@ -1113,7 +1113,10 @@ def test_the_github_and_e4_building_blocks_cover_every_case() -> None:
     causes = {"repo_not_visible", "gone", "invalid", "refused", "network", "server", "auth", "forbidden", "timeout", "rate_limit", "not_found", "no_client"}
     for lang in ("en", "hu"):
         assert set(ep.GITHUB_CAUSES[lang]) == causes
-        assert set(ep.GITHUB_READS[lang]) == {"pull", "repo", "pull_files", "check_runs", "user"}
+        assert set(ep.GITHUB_READS[lang]) == {"pull", "repo", "pull_files", "workflow_runs", "user"}
+    assert ep.GITHUB_READS["en"]["workflow_runs"] == "the GitHub Actions runs"
+    assert ep.GITHUB_READS["hu"]["workflow_runs"] == "a GitHub Actions-futásokat"
+    for lang in ("en", "hu"):
         assert set(ep.PR_CHECK_TEXT[lang]) == {
             "url", "not_found", "no_pr", "not_open", "draft", "base", "base_unknown", "head_ref",
         }
@@ -1173,7 +1176,7 @@ def test_the_github_texts_carry_the_answer_the_cause_and_the_fix() -> None:
     )
     assert "GitHub answered HTTP 404: Not Found when I read the pull request for pull request mi-bolt#431." in text
     assert "Likely cause: the token cannot see the repository mi-bolt." in text
-    assert "- give the GitHub token (GH_PAT_AGENT_REPOS) read access to mi-bolt, then remove pixi-needs-human" in text
+    assert "- give the GitHub token (MI_ISSUE_FORGE_GITHUB_TOKEN) read access to mi-bolt, then remove pixi-needs-human" in text
     gate = ep.exec_program_text("E25_GITHUB_UNREADABLE_GATE", "hu", pr="mi-bolt#431", answer="HTTP 410: Gone", cause="c", fix="f")
     assert gate.startswith("mi-issue-forge: a GitHub nem ad választ erre a pull requestre, ezért nem látom, merge-elték-e.")
     assert "pixi-awaiting-merge marad" in gate

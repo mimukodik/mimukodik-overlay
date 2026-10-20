@@ -12,7 +12,7 @@ from _mi_issue_forge_fakes import make_cfg
 from _mi_issue_forge_github_fakes import FakeGitHub, FakeReview, GhStore, GhWireTransport, derive
 
 import mi_issue_forge.merge_gate as mg
-from mi_issue_forge.github import GitHubClient, PrFile, parse_check_run, parse_file, parse_pull
+from mi_issue_forge.github import GitHubClient, PrFile, parse_file, parse_pull, parse_workflow_run
 from mi_issue_forge.merge_gate import (
     CONDITION_NAMES,
     PENDING_CI,
@@ -29,7 +29,7 @@ SHADOW_CFG = make_cfg()  # as shipped: AUTO_MERGE False, shadow True
 HAPPY = {
     "pr": "s2_derived_pr_open_ready.json",
     "files": "s2_derived_files_clean.json",
-    "checks": "s2_gh_checks_mibolt424.json",
+    "runs": "s2_gh_runs_mibolt424.json",
 }
 
 
@@ -40,7 +40,7 @@ def call(coro):
 def evaluate(
     pr="s2_derived_pr_open_ready.json",
     files="s2_derived_files_clean.json",
-    checks="s2_gh_checks_mibolt424.json",
+    runs="s2_gh_runs_mibolt424.json",
     *,
     repo="mi-bolt",
     review=None,
@@ -57,11 +57,11 @@ def evaluate(
     if pr_patch:
         pr_obj = dataclasses.replace(pr_obj, **pr_patch)
     file_list = [parse_file(f) for f in derive(files)] if isinstance(files, str) else files
-    check_list = [parse_check_run(c) for c in derive(checks)["check_runs"]] if isinstance(checks, str) else checks
+    run_list = [parse_workflow_run(c) for c in derive(runs)["workflow_runs"]] if isinstance(runs, str) else runs
     return merge_gate(
         pr=pr_obj,
         files=file_list,
-        checks=check_list,
+        runs=run_list,
         review=review or FakeReview(),
         review_head_sha=review_head or pr_obj.head_sha,
         rounds_used=rounds_used,
@@ -88,7 +88,7 @@ def test_all_pass_would_merge() -> None:
     assert result.pending is None and result.would_merge is True and result.failed == ()
 
 
-@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "MF-7", "MF-8", "MF-9")
+@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9")
 def test_the_nine_conditions_in_the_fixed_order() -> None:
     assert CONDITION_NAMES == (
         "auto_merge",
@@ -248,7 +248,7 @@ def test_closed() -> None:
     assert result.condition("head_and_mergeable").reason == "the pull request is closed"
     merged = evaluate(pr="s2_derived_pr_open_ready.json", pr_patch={"state": "closed", "merged": True})
     assert merged.condition("head_and_mergeable").reason == "the pull request is already merged"
-    real = evaluate(pr="s2_gh_pr_mibolt423_closed_unmerged.json", files=[], checks="s2_gh_checks_mibolt420.json")
+    real = evaluate(pr="s2_gh_pr_mibolt423_closed_unmerged.json", files=[], runs="s2_gh_runs_mibolt420.json")
     assert not passed(real, "head_and_mergeable")
 
 
@@ -299,116 +299,195 @@ def test_no_waiting_when_the_head_already_failed_for_good() -> None:
     # a moved head with mergeable null is a plain "no", not a reason to wait an hour
     result = evaluate(pr="s2_derived_pr_mergeable_null.json", review_head="a" * 40)
     assert result.pending is None and not passed(result, "head_and_mergeable")
-    running = evaluate("s2_derived_pr_head_moved.json", checks="s2_derived_checks_in_progress.json", review_head="a" * 40)
-    assert running.pending is None  # ... and a running check run does not hold it either
+    running = evaluate("s2_derived_pr_head_moved.json", runs="s2_derived_runs_in_progress.json", review_head="a" * 40)
+    assert running.pending is None  # ... and a running workflow run does not hold it either
     assert not passed(running, "ci") and "still running" in running.condition("ci").reason
 
 
 # --- 6 ci -----------------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("MF-6", "D-11")
-def test_zero_check_runs_berek235() -> None:
-    # the real berek#235 had no check runs at all. BER-980 V13 (user 2026-10-20): a head commit with no check run
-    # passes the ci condition (berek has 5 path-filtered workflows, so most of its pull requests legitimately
-    # have none); the review prompt makes the reviewer run the repository's checks itself. It does not wait.
+@pytest.mark.rule("MF-6", "D-25", "D-11")
+def test_zero_workflow_runs_berek235() -> None:
+    # the real berek#235 had no workflow runs at all. BER-980 V13 (user 2026-10-20): a head commit with no GitHub
+    # Actions run passes the ci condition (berek has 5 path-filtered workflows, so most of its pull requests
+    # legitimately have none); the review prompt makes the reviewer run the repository's checks itself. It does not wait.
     pr = dataclasses.replace(
         parse_pull("berek", derive("s2_gh_pr_berek235_merged.json")), state="open", merged=False, mergeable=True
     )
     files = [parse_file(f) for f in derive("s2_gh_files_berek235.json")]
-    checks = [parse_check_run(c) for c in derive("s2_gh_checks_berek235.json")["check_runs"]]
+    runs = [parse_workflow_run(c) for c in derive("s2_gh_runs_berek235.json")["workflow_runs"]]
     result = merge_gate(
-        pr=pr, files=files, checks=checks, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+        pr=pr, files=files, runs=runs, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
         sent_back=False, repo_name="berek", waited_seconds=0, cfg=REAL_CFG, shadow=False,
     )
     c = result.condition("ci")
-    assert mg.CI_NONE_REASON == "no CI checks for this change; checks run by the review"
+    assert mg.CI_NONE_REASON == "no GitHub Actions runs for this change; checks run by the review"
     assert (c.passed, c.reason) == (True, mg.CI_NONE_REASON)
     assert result.pending is None and result.would_merge is False
     assert [x.name for x in result.failed] == ["no_rollout"]  # the real body also has a Rollout section: that alone says no
 
 
-@pytest.mark.rule("MF-6")
-def test_overlay92_one_check_run_passes() -> None:
+@pytest.mark.rule("MF-6", "D-25")
+def test_overlay92_one_run_passes() -> None:
     pr = parse_pull("mimukodik-overlay", derive("s2_gh_pr_overlay92_merged.json"))
-    checks = [parse_check_run(c) for c in derive("s2_gh_checks_overlay92.json")["check_runs"]]
-    result = evaluate("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", checks, repo="mimukodik-overlay", pr_patch={"mergeable": True, "state": "open", "merged": False})
-    assert result.condition("ci").reason == f"1 check runs on {pr.head_sha[:7]}, all success, neutral or skipped"
+    runs = [parse_workflow_run(c) for c in derive("s2_gh_runs_overlay92.json")["workflow_runs"]]
+    result = evaluate("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", runs, repo="mimukodik-overlay", pr_patch={"mergeable": True, "state": "open", "merged": False})
+    assert result.condition("ci").reason == f"1 GitHub Actions run on {pr.head_sha[:7]}, all success, neutral or skipped"
     assert passed(result, "ci")
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 @pytest.mark.parametrize(
-    "checks, count",
+    "runs, reason",
     [
-        ("s2_gh_checks_mibolt424.json", 19),
-        ("s2_gh_checks_agentnative264.json", 48),
-        ("s2_gh_checks_porta206.json", 22),
+        ("s2_gh_runs_mibolt424.json", "3 GitHub Actions runs on f364e44, all success, neutral or skipped"),
+        # plan-preview deploy and teardown are two runs of ONE workflow (same workflow_id): the newer teardown counts
+        (
+            "s2_gh_runs_agentnative264.json",
+            "5 GitHub Actions runs on f364e44, all success, neutral or skipped (1 older run of the same workflows not counted)",
+        ),
+        ("s2_gh_runs_porta206.json", "2 GitHub Actions runs on f364e44, all success, neutral or skipped"),
+        ("s2_gh_runs_mibolt420.json", "4 GitHub Actions runs on f364e44, all success, neutral or skipped"),  # real skipped
     ],
 )
-def test_success_neutral_skipped_pass(checks, count) -> None:
-    result = evaluate(checks=checks)
+def test_success_neutral_skipped_pass(runs, reason) -> None:
+    result = evaluate(runs=runs)
     assert passed(result, "ci") and result.pending is None
-    assert result.condition("ci").reason.startswith(f"{count} check runs on f364e44, all success, neutral or skipped")
+    assert result.condition("ci").reason == reason
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_neutral_is_a_pass() -> None:
-    runs = [parse_check_run({"name": "n", "status": "completed", "conclusion": "neutral"})]
-    assert passed(evaluate(checks=runs), "ci")
+    runs = [parse_workflow_run({"name": "n", "status": "completed", "conclusion": "neutral"})]
+    assert passed(evaluate(runs=runs), "ci")
 
 
-@pytest.mark.rule("MF-6")
-def test_failed_check() -> None:
-    result = evaluate(checks="s2_derived_checks_failed.json")
+@pytest.mark.rule("MF-6", "D-25")
+def test_failed_run() -> None:
+    result = evaluate(runs="s2_derived_runs_failed.json")
     c = result.condition("ci")
-    assert (c.passed, c.reason) == (False, "ci-ok: failure") and result.pending is None
+    assert (c.passed, c.reason) == (False, "CI: failure") and result.pending is None
     for conclusion in ("cancelled", "timed_out", "action_required", "stale", "startup_failure"):
-        runs = [parse_check_run({"name": "x", "status": "completed", "conclusion": conclusion})]
-        assert not passed(evaluate(checks=runs), "ci"), conclusion
-    assert not passed(evaluate(checks=[parse_check_run({"name": "x", "status": "completed"})]), "ci")
+        runs = [parse_workflow_run({"name": "x", "status": "completed", "conclusion": conclusion})]
+        assert not passed(evaluate(runs=runs), "ci"), conclusion
+    assert not passed(evaluate(runs=[parse_workflow_run({"name": "x", "status": "completed"})]), "ci")
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_many_failures_are_cut_in_the_reason() -> None:
-    runs = [parse_check_run({"name": f"job{i}", "status": "completed", "conclusion": "failure"}) for i in range(8)]
-    assert evaluate(checks=runs).condition("ci").reason == "job0: failure, job1: failure, job2: failure, job3: failure, job4: failure (+3 more)"
+    runs = [parse_workflow_run({"id": 100 + i, "name": f"job{i}", "status": "completed", "conclusion": "failure"}) for i in range(8)]
+    assert evaluate(runs=runs).condition("ci").reason == "job0: failure, job1: failure, job2: failure, job3: failure, job4: failure (+3 more)"
 
 
-@pytest.mark.rule("MF-6", "E7_E8_WAIT")
+@pytest.mark.rule("MF-6", "D-25", "E7_E8_WAIT")
 def test_in_progress_pending_then_fails() -> None:
-    checks = "s2_derived_checks_in_progress.json"
-    first = evaluate(checks=checks, waited=0)
+    runs = "s2_derived_runs_in_progress.json"
+    first = evaluate(runs=runs, waited=0)
     assert first.pending == PENDING_CI and first.would_merge is False
-    assert first.condition("ci").reason == "1 of 19 check runs on f364e44 still running: ci-ok (waited 0 of 60 min)"
-    assert evaluate(checks=checks, waited=1800).pending == PENDING_CI
-    assert evaluate(checks=checks, waited=3599.9).pending == PENDING_CI
-    late = evaluate(checks=checks, waited=3600)
+    assert first.condition("ci").reason == "1 of 3 GitHub Actions runs on f364e44 still running: CI (waited 0 of 60 min)"
+    assert evaluate(runs=runs, waited=1800).pending == PENDING_CI
+    assert evaluate(runs=runs, waited=3599.9).pending == PENDING_CI
+    late = evaluate(runs=runs, waited=3600)
     assert late.pending is None and late.would_merge is False
     assert late.condition("ci").reason == "still running after 60 min"  # the docs example: no names after the limit
 
 
-@pytest.mark.rule("MF-6", "E7_E8_WAIT")
+@pytest.mark.rule("MF-6", "D-25", "E7_E8_WAIT")
 def test_a_queued_run_counts_as_running() -> None:
-    runs = [parse_check_run({"name": "q", "status": "queued"}), parse_check_run({"name": "ok", "status": "completed", "conclusion": "success"})]
-    assert evaluate(checks=runs).pending == PENDING_CI
+    runs = [parse_workflow_run({"name": "q", "status": "queued"}), parse_workflow_run({"name": "ok", "status": "completed", "conclusion": "success"})]
+    assert evaluate(runs=runs).pending == PENDING_CI
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_a_failed_run_does_not_wait_for_the_running_one() -> None:
     runs = [
-        parse_check_run({"name": "bad", "status": "completed", "conclusion": "failure"}),
-        parse_check_run({"name": "slow", "status": "in_progress"}),
+        parse_workflow_run({"name": "bad", "status": "completed", "conclusion": "failure"}),
+        parse_workflow_run({"name": "slow", "status": "in_progress"}),
     ]
-    result = evaluate(checks=runs, waited=0)
+    result = evaluate(runs=runs, waited=0)
     assert result.pending is None and result.condition("ci").reason == "bad: failure"
+
+
+def _run(name, run_id, *, workflow_id=None, path="", started_at="", run_number=0, status="completed", conclusion="success"):
+    return parse_workflow_run(
+        {
+            "id": run_id, "workflow_id": workflow_id, "name": name, "path": path, "run_started_at": started_at,
+            "run_number": run_number, "status": status, "conclusion": conclusion,
+        }
+    )
+
+
+@pytest.mark.rule("MF-6", "D-25")
+def test_a_newer_failure_is_not_hidden_by_an_older_success_mibolt355() -> None:
+    # real mi-bolt#355 (5e74b7f): CI #207 cancelled and Candidate Build #38 failure came after the successes #176/#15
+    result = evaluate(runs="s2_gh_runs_mibolt355.json")
+    c = result.condition("ci")
+    assert (c.passed, c.reason) == (False, "CI: cancelled, Candidate Build: failure")
+    assert result.pending is None and result.would_merge is False
+
+
+@pytest.mark.rule("MF-6", "D-25")
+def test_an_older_failure_does_not_block_a_newer_success() -> None:
+    result = evaluate(runs="s2_derived_runs_newer_success.json")
+    assert passed(result, "ci")
+    assert result.condition("ci").reason == (
+        "3 GitHub Actions runs on f364e44, all success, neutral or skipped (2 older runs of the same workflows not counted)"
+    )
+
+
+@pytest.mark.rule("MF-6", "D-25")
+def test_duplicate_runs_of_one_workflow_count_once_mibolt423() -> None:
+    result = evaluate(runs="s2_gh_runs_mibolt423.json")
+    assert result.condition("ci").reason == (
+        "4 GitHub Actions runs on f364e44, all success, neutral or skipped (5 older runs of the same workflows not counted)"
+    )
+    kept, older = mg.newest_per_workflow([parse_workflow_run(r) for r in derive("s2_gh_runs_mibolt423.json")["workflow_runs"]])
+    assert [r.run_id for r in kept] == [38721798403, 38721798409, 38720059263, 38720059243] and older == 5
+
+
+@pytest.mark.rule("MF-6", "D-25")
+def test_a_rerun_is_one_entry_porta206() -> None:
+    # attempt 1 of CI failed; the list shows only the latest attempt, which succeeded
+    runs = [parse_workflow_run(r) for r in derive("s2_gh_runs_porta206.json")["workflow_runs"]]
+    assert len(runs) == 2 and [r.run_attempt for r in runs if r.name == "CI"] == [2]
+    assert passed(evaluate(runs=runs), "ci")
+
+
+@pytest.mark.rule("MF-6", "D-25", "E7_E8_WAIT")
+def test_a_queued_newest_run_waits_after_older_successes() -> None:
+    result = evaluate(runs="s2_derived_runs_queued_newest.json")
+    assert result.pending == PENDING_CI
+    assert result.condition("ci").reason == (
+        "1 of 4 GitHub Actions runs on f364e44 still running: Preview Deployment (waited 0 of 60 min)"
+    )
+
+
+@pytest.mark.rule("MF-6", "D-25")
+def test_newest_is_by_start_time_then_run_number_then_id() -> None:
+    def ids(runs):
+        kept, older = mg.newest_per_workflow(runs)
+        assert older == len(runs) - len(kept)
+        return [r.run_id for r in kept]
+
+    # same workflow: the later start wins, even with the smaller run number (a re-run of an older run)
+    assert ids([_run("W", 1, workflow_id=7, started_at="2026-10-19T09:00:00Z", run_number=5),
+                _run("W", 2, workflow_id=7, started_at="2026-10-19T09:40:49Z", run_number=4)]) == [2]
+    # equal start: the larger run number; equal both: the larger id
+    assert ids([_run("W", 1, workflow_id=7, started_at="t", run_number=3), _run("W", 2, workflow_id=7, started_at="t", run_number=4)]) == [2]
+    assert ids([_run("W", 9, workflow_id=7, started_at="t", run_number=3), _run("W", 2, workflow_id=7, started_at="t", run_number=3)]) == [9]
+    # different workflow ids never collapse, even with one name; the kept runs keep the listed order
+    assert ids([_run("W", 1, workflow_id=7), _run("W", 2, workflow_id=8), _run("W", 3, workflow_id=7, started_at="z")]) == [2, 3]
+    # no workflow id: the path is the key, then the name
+    assert ids([_run("A", 1, path="a.yml"), _run("B", 2, path="a.yml", started_at="z"), _run("A", 3, path="b.yml")]) == [2, 3]
+    assert ids([_run("A", 1), _run("A", 2, started_at="z"), _run("B", 3)]) == [2, 3]
 
 
 @pytest.mark.rule("E7_E8_WAIT")
 def test_a_condition_that_failed_for_good_ends_the_wait() -> None:
-    # Spec E8: no wait once the answer is decided. A running check (or an unknown mergeable) does not
+    # Spec E8: no wait once the answer is decided. A running workflow run (or an unknown mergeable) does not
     # hold back a "no" that a size, rounds, risk, human-only or sent-back failure already decided.
-    running = "s2_derived_checks_in_progress.json"
+    running = "s2_derived_runs_in_progress.json"
     cases = {
         "size": dict(pr_patch={"additions": 600}),
         "sent_back": dict(sent_back=True),
@@ -417,15 +496,15 @@ def test_a_condition_that_failed_for_good_ends_the_wait() -> None:
         "auto_merge": dict(shadow=False, cfg=dataclasses.replace(REAL_CFG, auto_merge=False)),
     }
     for name, kw in cases.items():
-        result = evaluate(checks=running, waited=0, **kw)
+        result = evaluate(runs=running, waited=0, **kw)
         assert result.pending is None and result.would_merge is False, name
         assert "still running" in result.condition("ci").reason, name
     # the same facts with everything else fine do wait
-    assert evaluate(checks=running, waited=0).pending == PENDING_CI
+    assert evaluate(runs=running, waited=0).pending == PENDING_CI
     # an unknown mergeable is not waited for either
-    unknown = evaluate(checks=running, waited=0, pr_patch={"mergeable": None, "additions": 600})
+    unknown = evaluate(runs=running, waited=0, pr_patch={"mergeable": None, "additions": 600})
     assert unknown.pending is None and not unknown.would_merge
-    assert evaluate(checks=running, waited=0, pr_patch={"mergeable": None}).pending == PENDING_MERGEABLE
+    assert evaluate(runs=running, waited=0, pr_patch={"mergeable": None}).pending == PENDING_MERGEABLE
 
 
 # --- 7 no_rollout ---------------------------------------------------------------------------------
@@ -561,7 +640,7 @@ def test_real_mibolt424_db_changelog() -> None:
 @pytest.mark.rule("MF-8")
 def test_real_mibolt420_agents_dir() -> None:
     pr = {"state": "open", "merged": False, "mergeable": True}
-    result = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_checks_mibolt420.json", pr_patch=pr)
+    result = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json", pr_patch=pr)
     paths = [f["filename"] for f in derive("s2_gh_files_mibolt420.json")]
     assert path_matches(".agents/**", ".agents/skills/mibolt-verification/SKILL.md")
     assert not passed(result, "no_forbidden_path")
@@ -571,7 +650,7 @@ def test_real_mibolt420_agents_dir() -> None:
 
 @pytest.mark.rule("MF-8")
 def test_real_overlay92_workflows_dir() -> None:
-    result = evaluate("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", "s2_gh_checks_overlay92.json", repo="mimukodik-overlay")
+    result = evaluate("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", "s2_gh_runs_overlay92.json", repo="mimukodik-overlay")
     assert result.condition("no_forbidden_path").reason.endswith("matches workflows/** (+13 more)")
 
 
@@ -626,14 +705,14 @@ def test_forbidden_paths_come_from_the_config() -> None:
 @pytest.mark.rule("MF-9")
 def test_size_lines_real_mibolt420_612() -> None:
     pr = {"state": "open", "merged": False, "mergeable": True}
-    result = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_checks_mibolt420.json", pr_patch=pr)
+    result = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json", pr_patch=pr)
     c = result.condition("size")
     assert (c.passed, c.reason) == (False, "612 lines (limit 400)")
 
 
 @pytest.mark.rule("MF-9")
 def test_size_files_derived_21() -> None:
-    result = evaluate("s2_derived_pr_open_too_many_files.json", "s2_gh_files_overlay92.json", "s2_gh_checks_overlay92.json", repo="mimukodik-overlay")
+    result = evaluate("s2_derived_pr_open_too_many_files.json", "s2_gh_files_overlay92.json", "s2_gh_runs_overlay92.json", repo="mimukodik-overlay")
     c = result.condition("size")
     assert (c.passed, c.reason) == (False, "21 files (limit 20)")  # 14 + 14 = 28 lines are fine
 
@@ -655,7 +734,7 @@ def test_size_limits_are_inclusive_and_from_the_config() -> None:
 
 @pytest.mark.rule("E7_E8_WAIT")
 def test_pending_is_not_a_failure_and_not_a_pass() -> None:
-    result = evaluate(checks="s2_derived_checks_in_progress.json")
+    result = evaluate(runs="s2_derived_runs_in_progress.json")
     assert result.pending == PENDING_CI and result.would_merge is False
     assert [c.name for c in result.failed] == ["ci"]  # the condition itself shows as "not yet"
     assert "waited" in result.condition("ci").reason
@@ -663,14 +742,14 @@ def test_pending_is_not_a_failure_and_not_a_pass() -> None:
 
 @pytest.mark.rule("E7_E8_WAIT")
 def test_pending_is_reported_with_mergeable_first() -> None:
-    both = evaluate("s2_derived_pr_mergeable_null.json", checks="s2_derived_checks_in_progress.json")
+    both = evaluate("s2_derived_pr_mergeable_null.json", runs="s2_derived_runs_in_progress.json")
     assert both.pending == PENDING_MERGEABLE  # gate order
     assert not passed(both, "head_and_mergeable") and not passed(both, "ci")
 
 
 @pytest.mark.rule("E7_E8_WAIT")
 def test_a_pending_gate_never_reaches_would_merge_even_if_the_rest_passes() -> None:
-    for kwargs in ({"pr": "s2_derived_pr_mergeable_null.json"}, {"checks": "s2_derived_checks_in_progress.json"}):
+    for kwargs in ({"pr": "s2_derived_pr_mergeable_null.json"}, {"runs": "s2_derived_runs_in_progress.json"}):
         result = evaluate(**kwargs)
         assert result.pending and result.would_merge is False
         assert all(passed(result, n) for n in CONDITION_NAMES if n not in ("head_and_mergeable", "ci"))
@@ -679,7 +758,8 @@ def test_a_pending_gate_never_reaches_would_merge_even_if_the_rest_passes() -> N
 # --- shadow mode: texts, log, and never a PUT -------------------------------------------------------
 
 # DOC_EXAMPLE is byte-equal to the English example of case 20 in docs/02-allapotgep.md of the spec repo (checked by hand
-# against it, BER-980); the single source of this comment is merge_gate.shadow_comment.
+# against it, BER-980); the single source of this comment is merge_gate.shadow_comment. The ci line (BER-980 option A,
+# GitHub Actions runs) equals the spec example only after the spec repo is updated to the same line.
 DOC_EXAMPLE = """mi-issue-forge: would have merged: yes
 Not a real merge: shadow mode, AUTO_MERGE is off. A person merges the pull request, or comments and removes pixi-awaiting-merge to send it back.
 Pull request: https://github.com/mimukodik/mi-bolt/pull/431, commit 3f9c2a7, method: merge
@@ -689,7 +769,7 @@ Conditions:
 - rounds: pass — approved after 0 fix rounds (limit 3), not sent back
 - risk: pass — Risk: LOW, 2 quoted diff lines
 - head_and_mergeable: pass — head 3f9c2a7 is the reviewed commit; open, not draft, mergeable
-- ci: pass — 19 check runs on 3f9c2a7, all success, neutral or skipped
+- ci: pass — 3 GitHub Actions runs on 3f9c2a7, all success, neutral or skipped
 - no_rollout: pass — no Rollout section in the description
 - no_forbidden_path: pass — none of 4 files matches
 - size: pass — 92 lines (limit 400), 4 files (limit 20)
@@ -705,7 +785,7 @@ Feltételek:
 - rounds: teljesül — approved after 0 fix rounds (limit 3), not sent back
 - risk: teljesül — Risk: LOW, 2 quoted diff lines
 - head_and_mergeable: teljesül — head 3f9c2a7 is the reviewed commit; open, not draft, mergeable
-- ci: teljesül — 19 check runs on 3f9c2a7, all success, neutral or skipped
+- ci: teljesül — 3 GitHub Actions runs on 3f9c2a7, all success, neutral or skipped
 - no_rollout: teljesül — no Rollout section in the description
 - no_forbidden_path: teljesül — none of 4 files matches
 - size: teljesül — 92 lines (limit 400), 4 files (limit 20)
@@ -724,7 +804,7 @@ def shadow_for(pr, **kwargs):
     return merge_gate(
         pr=pr,
         files=[parse_file(f) for f in derive("s2_derived_files_clean.json")],
-        checks=[parse_check_run(c) for c in derive("s2_gh_checks_mibolt424.json")["check_runs"]],
+        runs=[parse_workflow_run(c) for c in derive("s2_gh_runs_mibolt424.json")["workflow_runs"]],
         review=kwargs.pop("review", FakeReview()),
         review_head_sha=pr.head_sha,
         rounds_used=kwargs.pop("rounds_used", 0),
@@ -749,16 +829,16 @@ def test_shadow_comment_shows_the_no_ci_reason_in_both_languages() -> None:
     """BER-980 K6b / V13: the shadow comment keeps its form; only the ci reason is new."""
     pr = doc_pr()
     result = merge_gate(
-        pr=pr, files=[parse_file(f) for f in derive("s2_derived_files_clean.json")], checks=[], review=FakeReview(),
+        pr=pr, files=[parse_file(f) for f in derive("s2_derived_files_clean.json")], runs=[], review=FakeReview(),
         review_head_sha=pr.head_sha, rounds_used=0, sent_back=False, repo_name="mi-bolt", waited_seconds=0,
         cfg=SHADOW_CFG, shadow=True,
     )
     assert result.would_merge is True and result.pending is None
     en = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[])
     hu = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang="hu")
-    assert "- ci: pass — no CI checks for this change; checks run by the review" in en.split("\n")
-    assert "- ci: teljesül — no CI checks for this change; checks run by the review" in hu.split("\n")
-    assert en.replace("- ci: pass — no CI checks for this change; checks run by the review", "- ci: pass — 19 check runs on 3f9c2a7, all success, neutral or skipped") == DOC_EXAMPLE
+    assert "- ci: pass — no GitHub Actions runs for this change; checks run by the review" in en.split("\n")
+    assert "- ci: teljesül — no GitHub Actions runs for this change; checks run by the review" in hu.split("\n")
+    assert en.replace("- ci: pass — no GitHub Actions runs for this change; checks run by the review", "- ci: pass — 3 GitHub Actions runs on 3f9c2a7, all success, neutral or skipped") == DOC_EXAMPLE
 
 
 @pytest.mark.rule("E8", "D-4")
@@ -778,7 +858,7 @@ def test_shadow_comment_no_and_non_blocking_findings() -> None:
 @pytest.mark.rule("E8", "D-4")
 def test_shadow_comment_refuses_a_pending_gate() -> None:
     pr = doc_pr()
-    result = evaluate(checks="s2_derived_checks_in_progress.json", shadow=True, cfg=SHADOW_CFG)
+    result = evaluate(runs="s2_derived_runs_in_progress.json", shadow=True, cfg=SHADOW_CFG)
     with pytest.raises(ValueError):
         mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[])
 
@@ -814,16 +894,16 @@ def test_shadow_never_calls_merge_pull() -> None:
     async def chain():
         pr = await gh.pull("mi-bolt", 431)
         files = await gh.pull_files("mi-bolt", 431)
-        checks = await gh.check_runs("mi-bolt", pr.head_sha)
+        runs = await gh.workflow_runs("mi-bolt", pr.head_sha)
         result = merge_gate(
-            pr=pr, files=files, checks=checks, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=files, runs=runs, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=SHADOW_CFG, shadow=True,
         )
         return pr, result, mg.shadow_comment(result, pr=pr, method=SHADOW_CFG.merge_method, non_blocking=[])
 
     pr, result, comment = call(chain())
     assert result.would_merge is True and comment.startswith("mi-issue-forge: would have merged: yes")
-    assert [c[0] for c in gh.calls] == ["pull", "pull_files", "check_runs"]
+    assert [c[0] for c in gh.calls] == ["pull", "pull_files", "workflow_runs"]
     assert store.merge_calls == []
     with pytest.raises(AssertionError, match="merge in a test that forbids it"):
         call(gh.merge_pull("mi-bolt", 431, pr.head_sha, "merge"))  # and the fake would have said so
@@ -839,10 +919,10 @@ def test_shadow_wire_has_no_put() -> None:
     async def chain():
         pr = await client.pull("mi-bolt", 431)
         files = await client.pull_files("mi-bolt", 431)
-        checks = await client.check_runs("mi-bolt", pr.head_sha)
+        runs = await client.workflow_runs("mi-bolt", pr.head_sha)
         await client.repo("mi-bolt")
         return merge_gate(
-            pr=pr, files=files, checks=checks, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=files, runs=runs, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=SHADOW_CFG, shadow=True,
         )
 
@@ -861,9 +941,9 @@ def test_real_mode_wire_writes_only_the_merge() -> None:
     async def chain():
         pr = await client.pull("mi-bolt", 431)
         files = await client.pull_files("mi-bolt", 431)
-        checks = await client.check_runs("mi-bolt", pr.head_sha)
+        runs = await client.workflow_runs("mi-bolt", pr.head_sha)
         result = merge_gate(
-            pr=pr, files=files, checks=checks, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=files, runs=runs, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=REAL_CFG, shadow=False,
         )
         assert result.would_merge
@@ -934,3 +1014,13 @@ def test_merge_pull_is_a_method_of_the_client_alone() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         defs += [(path.name, n.name) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and "merge" in n.name and "gate" not in n.name and n.name.startswith("merge")]
     assert defs == [("github.py", "merge_pull")], defs
+
+
+@pytest.mark.rule("MF-6", "D-25")
+def test_a_run_id_listed_on_two_pages_counts_once() -> None:
+    # a run added between two page fetches shifts the pages, so one run can come back twice
+    a, b = _run("W", 1, workflow_id=7, started_at="a"), _run("V", 2, workflow_id=8)
+    kept, older = mg.newest_per_workflow([a, b, _run("W", 1, workflow_id=7, started_at="a")])
+    assert [r.run_id for r in kept] == [1, 2] and older == 0
+    result = evaluate(runs=[a, b, _run("W", 1, workflow_id=7, started_at="a")])
+    assert "2 GitHub Actions runs" in result.condition("ci").reason and "older" not in result.condition("ci").reason

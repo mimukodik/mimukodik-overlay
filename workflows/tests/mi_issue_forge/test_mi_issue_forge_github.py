@@ -82,13 +82,13 @@ def test_no_header_or_body_is_logged() -> None:
     sha = "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a"
     call(client.pull("mi-bolt", 424))
     call(client.pull_files("mi-bolt", 424))
-    call(client.check_runs("mi-bolt", sha))
+    call(client.workflow_runs("mi-bolt", sha))
     call(client.repo("mi-bolt"))
     call(client.viewer_login())
     call(client.merge_pull("mi-bolt", 424, sha, "merge"))
     assert [e for e, _ in lines] == ["mi_issue_forge_github_call"] * 6
     assert all(set(f) == {"method", "path_kind", "status"} for _, f in lines)
-    assert [f["path_kind"] for _, f in lines] == ["pull", "pull_files", "check_runs", "repo", "user", "merge"]
+    assert [f["path_kind"] for _, f in lines] == ["pull", "pull_files", "workflow_runs", "repo", "user", "merge"]
     text = json.dumps(lines)
     assert "GITHUB_TOKEN" not in text and sha not in text and "mimukodik" not in text and "424" not in text
 
@@ -192,47 +192,76 @@ def test_files_stop_at_the_page_cap() -> None:
     assert len(files) == 100 * gh.FILES_MAX_PAGES and len(transport.requests) == gh.FILES_MAX_PAGES
 
 
-@pytest.mark.rule("MF-6")
-def test_check_runs_paginate_by_total_count() -> None:
-    sha = "539fe3db" + "0" * 32
-    # real: 48 runs come in one page of per_page=100
+@pytest.mark.rule("MF-6", "D-25")
+def test_workflow_runs_paginate_by_total_count() -> None:
+    # real: the 6 runs of agent-native#264 come in one page of per_page=100
     store = GhStore.real()
     sha = store.prs[("agent-native", 264)]["head"]["sha"]
     client, wire, _ = real_client(store)
-    runs = call(client.check_runs("agent-native", sha))
-    assert len(runs) == 48 and len(wire.requests) == 1
-    assert wire.requests[0]["url"] == f"{BASE}/agent-native/commits/{sha}/check-runs?per_page=100&page=1"
-    assert {(r.status, r.conclusion) for r in runs} == {("completed", "success"), ("completed", "skipped")}
-    # derived: the same 48 runs as 30 + 18, total_count 48 on both pages
+    runs = call(client.workflow_runs("agent-native", sha))
+    assert len(runs) == 6 and len(wire.requests) == 1
+    assert wire.requests[0]["url"] == f"{BASE}/agent-native/actions/runs?head_sha={sha}&per_page=100&page=1"
+    assert {(r.status, r.conclusion) for r in runs} == {("completed", "success")}
+    # derived: the 9 runs of mi-bolt#423 as 5 + 4, total_count 9 on both pages
     transport = FakeTransport()
     transport.script(
         "GET",
         BASE,
-        (200, derive("s2_derived_checks_agentnative264_page1.json")),
-        (200, derive("s2_derived_checks_agentnative264_page2.json")),
+        (200, derive("s2_derived_runs_mibolt423_page1.json")),
+        (200, derive("s2_derived_runs_mibolt423_page2.json")),
     )
-    runs = call(GitHubClient(transport, CFG).check_runs("agent-native", sha))
-    assert len(runs) == 48 and [r["url"][-6:] for r in transport.requests] == ["page=1", "page=2"]
+    runs = call(GitHubClient(transport, CFG).workflow_runs("mi-bolt", "8b47bd1" + "0" * 33))
+    assert len(runs) == 9 and [r["url"][-6:] for r in transport.requests] == ["page=1", "page=2"]
 
 
-@pytest.mark.rule("MF-6", "D-11")
-def test_check_runs_stop_on_an_empty_page_and_zero_runs_is_empty() -> None:
+@pytest.mark.rule("MF-6", "D-25", "D-11")
+def test_workflow_runs_stop_on_an_empty_page_and_zero_runs_is_empty() -> None:
     client, wire, store = real_client()
     sha = store.prs[("berek", 235)]["head"]["sha"]
-    assert call(client.check_runs("berek", sha)) == [] and len(wire.requests) == 1
+    assert call(client.workflow_runs("berek", sha)) == [] and len(wire.requests) == 1
     transport = FakeTransport()
-    transport.script("GET", BASE, (200, {"total_count": 99, "check_runs": [{"name": "a", "status": "queued"}]}), (200, {"total_count": 99, "check_runs": []}))
-    runs = call(GitHubClient(transport, CFG).check_runs("berek", "a" * 40))
+    transport.script("GET", BASE, (200, {"total_count": 99, "workflow_runs": [{"name": "a", "status": "queued"}]}), (200, {"total_count": 99, "workflow_runs": []}))
+    runs = call(GitHubClient(transport, CFG).workflow_runs("berek", "a" * 40))
     assert [(r.name, r.status, r.conclusion) for r in runs] == [("a", "queued", None)]
 
 
-@pytest.mark.rule("MF-6")
-def test_check_runs_beyond_the_cap_are_an_error_not_a_partial_list() -> None:
+@pytest.mark.rule("MF-6", "D-25")
+def test_workflow_runs_beyond_the_cap_are_an_error_not_a_partial_list() -> None:
     transport = FakeTransport()
-    page = {"total_count": 10_000, "check_runs": [{"name": "x", "status": "completed", "conclusion": "success"}]}
-    transport.script("GET", BASE, *[(200, page)] * gh.CHECK_RUNS_MAX_PAGES)
+    page = {"total_count": 10_000, "workflow_runs": [{"name": "x", "status": "completed", "conclusion": "success"}]}
+    transport.script("GET", BASE, *[(200, page)] * gh.WORKFLOW_RUNS_MAX_PAGES)
     with pytest.raises(GitHubError):
-        call(GitHubClient(transport, CFG).check_runs("berek", "a" * 40))
+        call(GitHubClient(transport, CFG).workflow_runs("berek", "a" * 40))
+
+
+@pytest.mark.rule("MF-6", "D-25")
+def test_parse_workflow_run_reads_the_fields_the_gate_needs() -> None:
+    ci = next(r for r in derive("s2_gh_runs_porta206.json")["workflow_runs"] if r["name"] == "CI")
+    run = gh.parse_workflow_run(ci)
+    assert run.run_attempt == 2 and run.workflow_id == 329524925
+    assert run.started_at == "2026-10-19T09:40:49Z" and ci["created_at"] != ci["run_started_at"]  # the latest attempt's start
+    assert (run.status, run.conclusion) == ("completed", "success")
+    bare = gh.parse_workflow_run({"name": "x"})
+    assert (bare.workflow_id, bare.started_at, bare.conclusion, bare.run_id) == (None, "", None, 0)
+    with pytest.raises(GitHubError):
+        gh.parse_workflow_run("nope")
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_workflow_runs_rejects_a_bad_sha() -> None:
+    transport = FakeTransport()
+    with pytest.raises(ValueError):
+        call(GitHubClient(transport, CFG).workflow_runs("mi-bolt", "../x"))
+    assert transport.requests == []
+
+
+@pytest.mark.rule("MF-6", "D-25")
+def test_every_captured_check_run_comes_from_github_actions() -> None:
+    # the evidence for reading workflow runs instead of check runs (a fine-grained token cannot read check runs)
+    paths = sorted(FIXTURES.glob("s2_gh_checks_*.json"))
+    assert len(paths) == 6
+    slugs = {c["app"]["slug"] for p in paths for c in json.loads(p.read_text(encoding="utf-8"))["check_runs"]}
+    assert slugs == {"github-actions"}
 
 
 @pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
@@ -342,7 +371,7 @@ def test_a_surprising_200_body_is_an_error() -> None:
     for method in (
         lambda: client.pull("mi-bolt", 1),
         lambda: client.pull_files("mi-bolt", 1),
-        lambda: client.check_runs("mi-bolt", "a" * 40),
+        lambda: client.workflow_runs("mi-bolt", "a" * 40),
         lambda: client.repo("mi-bolt"),
     ):
         with pytest.raises(GitHubError):
@@ -372,20 +401,22 @@ def test_a_repository_name_cannot_change_the_path() -> None:
 # --- the wire ----------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("MF-6")
+@pytest.mark.rule("MF-6", "D-25")
 def test_status_endpoint_never_called() -> None:
     store = GhStore.real()
     client, wire, _ = real_client(store)
     for (repo, number) in REAL:
         pr = call(client.pull(repo, number))
         call(client.pull_files(repo, number))
-        call(client.check_runs(repo, pr.head_sha))
+        call(client.workflow_runs(repo, pr.head_sha))
     for repo in REPOS:
         call(client.repo(repo))
     assert wire.requests and all("/status" not in r["url"] and "/statuses" not in r["url"] for r in wire.requests)
     assert set(wire.methods) == {"GET"}
     source = Path(gh.__file__).read_text(encoding="utf-8")
     assert "/status" not in source  # the module does not even know the path
+    assert "check-runs" not in source  # nor the check-runs endpoint (403 for a fine-grained token)
+    assert all("check-runs" not in r["url"] for r in wire.requests)
     status = json.loads((FIXTURES / "s2_gh_status_mibolt424.json").read_text(encoding="utf-8"))
     assert (status["state"], status["total_count"], status["statuses"]) == ("pending", 0, [])  # why
 
@@ -396,12 +427,12 @@ def test_every_endpoint_has_the_documented_shape() -> None:
     sha = "f364e445d9dfb182d993eb2e7d23f72dfefa8b6a"
     call(client.pull("mi-bolt", 424))
     call(client.pull_files("mi-bolt", 424))
-    call(client.check_runs("mi-bolt", sha))
+    call(client.workflow_runs("mi-bolt", sha))
     call(client.repo("mi-bolt"))
     assert [r["url"] for r in wire.requests] == [
         f"{BASE}/mi-bolt/pulls/424",
         f"{BASE}/mi-bolt/pulls/424/files?per_page=100&page=1",
-        f"{BASE}/mi-bolt/commits/{sha}/check-runs?per_page=100&page=1",
+        f"{BASE}/mi-bolt/actions/runs?head_sha={sha}&per_page=100&page=1",
         f"{BASE}/mi-bolt",
     ]
 
@@ -486,13 +517,13 @@ def test_the_client_runs_on_the_shared_urllib_transport(server) -> None:
 @pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
 def test_fake_github_mirrors_the_client_methods() -> None:
     fake = FakeGitHub(GhStore.real())
-    for name in ("pull", "pull_files", "check_runs", "repo", "viewer_login", "merge_pull"):
+    for name in ("pull", "pull_files", "workflow_runs", "repo", "viewer_login", "merge_pull"):
         assert callable(getattr(fake, name)) and callable(getattr(GitHubClient, name))
     real_pr = call(real_client()[0].pull("mi-bolt", 424))
     assert call(fake.pull("mi-bolt", 424)) == real_pr
     with pytest.raises(GitHubNotFound):
         call(fake.pull("mi-bolt", 1))
-    assert call(fake.check_runs("berek", "0" * 40)) == []
+    assert call(fake.workflow_runs("berek", "0" * 40)) == []
 
 
 @pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
@@ -520,10 +551,18 @@ def test_derived_fixtures_change_what_the_readme_says() -> None:
     assert derive("s2_derived_pr_open_too_many_files.json")["changed_files"] == 21
     assert derive("s2_derived_pr_base_mismatch.json")["base"]["ref"] == "release"
     assert derive("s2_derived_pr_head_moved.json")["head"]["sha"] != real["head"]["sha"]
-    running = [r for r in derive("s2_derived_checks_in_progress.json")["check_runs"] if r["status"] != "completed"]
-    assert [(r["name"], r["conclusion"]) for r in running] == [("ci-ok", None)]
-    failed = [r for r in derive("s2_derived_checks_failed.json")["check_runs"] if r["conclusion"] == "failure"]
-    assert [r["name"] for r in failed] == ["ci-ok"]
+    running = [r for r in derive("s2_derived_runs_in_progress.json")["workflow_runs"] if r["status"] != "completed"]
+    assert [(r["name"], r["conclusion"]) for r in running] == [("CI", None)]
+    failed = [r for r in derive("s2_derived_runs_failed.json")["workflow_runs"] if r["conclusion"] == "failure"]
+    assert [r["name"] for r in failed] == ["CI"]
+    newer = derive("s2_derived_runs_newer_success.json")["workflow_runs"]
+    assert sorted((r["name"], r["run_number"], r["conclusion"]) for r in newer if r["conclusion"] == "failure") == [
+        ("CI", 176, "failure"), ("Candidate Build", 15, "failure"),
+    ]
+    queued = [r for r in derive("s2_derived_runs_queued_newest.json")["workflow_runs"] if r["status"] == "queued"]
+    assert [(r["name"], r["run_number"]) for r in queued] == [("Preview Deployment", 9)]
+    pages = derive("s2_derived_runs_mibolt423_page1.json"), derive("s2_derived_runs_mibolt423_page2.json")
+    assert [len(p["workflow_runs"]) for p in pages] == [5, 4] and {p["total_count"] for p in pages} == {9}
     assert len(derive("s2_derived_files_clean.json")) == 4
     assert derive("s2_derived_files_forbidden.json")[0]["filename"] == ".github/workflows/ci.yml"
     page1, page2 = derive("s2_derived_files_multipage_page1.json"), derive("s2_derived_files_multipage_page2.json")
@@ -535,7 +574,7 @@ def test_derived_fixtures_change_what_the_readme_says() -> None:
 def test_every_derived_fixture_points_at_an_existing_fixture_and_the_readme_lists_it() -> None:
     readme = (FIXTURES / "README.md").read_text(encoding="utf-8")
     names = sorted(p.name for p in FIXTURES.glob("s2_derived_*.json"))
-    assert len(names) == 14
+    assert len(names) == 16
     for name in names:
         doc = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
         assert (FIXTURES / doc["_derived_from"]).is_file(), name

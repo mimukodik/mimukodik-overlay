@@ -94,9 +94,11 @@ def at(seconds: float) -> datetime:
 
 def make_cfg(**overrides: Any) -> Config:
     cfg = config_from_module(entry.__dict__)
-    # The shipped probe settings (allowlist, DRY_RUN) are off here, so a test keeps its meaning
-    # unless it sets one.
+    # The shipped probe settings (allowlist, DRY_RUN) and the shipped stage-2 rollout switches (EXECUTE_ENABLED,
+    # EXECUTE_ONLY_ISSUE_IDS: on for the four trial issues, BER-980 D-24) are off here, so a test keeps its
+    # meaning unless it sets one. The registry tests that read the shipped values use config_from_module(entry).
     defaults = {
+        "execute_enabled": False, "execute_only_issue_ids": None,
         "teams": ("BER",),
         "team_ids": {"BER": BER_TEAM_ID},
         "enabled": True, "only_issue_ids": None, "dry_run": False,

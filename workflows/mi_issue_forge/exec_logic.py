@@ -53,7 +53,7 @@ from mi_issue_forge.exec_prompts import (
     parse_review_reply,
 )
 from mi_issue_forge.exec_prompts import exec_prompt_kind
-from mi_issue_forge.github import CheckRun, PrFile, PullRequest, Repo
+from mi_issue_forge.github import PrFile, PullRequest, Repo, WorkflowRun
 from mi_issue_forge.logic import (
     NO_SESSION_ERROR,
     UNFINISHED_STATUSES,
@@ -186,23 +186,23 @@ class ExecPrompt:
 @dataclass(frozen=True)
 class GhView:
     """GitHub data of one pull request, fetched by the caller. ``pr`` None means 404; ``repo`` is the
-    repository (its default branch is the base the PR-check expects). ``files`` and ``checks`` (the check
-    runs of the head commit) are read only when ``gate_loaded``; ``viewer_login`` (``GET /user``) only
-    when ``viewer_checked``."""
+    repository (its default branch is the base the PR-check expects). ``files`` and ``runs`` (the GitHub
+    Actions workflow runs of the head commit) are read only when ``gate_loaded``; ``viewer_login``
+    (``GET /user``) only when ``viewer_checked``."""
 
     repo_name: str
     number: int
     pr: PullRequest | None
     repo: Repo | None = None
     files: tuple[PrFile, ...] = ()
-    checks: tuple[CheckRun, ...] = ()
-    gate_loaded: bool = False  # files and check runs were read
+    runs: tuple[WorkflowRun, ...] = ()
+    gate_loaded: bool = False  # files and workflow runs were read
     viewer_login: str | None = None
     viewer_checked: bool = False  # GET /user was read (real mode, merged pull request only)
 
 
 class NeedGitHub(Exception):
-    """The decision needs this pull request. ``gate`` adds the file list and the check runs of the head
+    """The decision needs this pull request. ``gate`` adds the file list and the GitHub Actions runs of the head
     commit; ``viewer`` adds the token's own login (``GET /user``, real mode, an already merged PR)."""
 
     def __init__(self, repo: str, number: int, gate: bool = False, viewer: bool = False) -> None:
@@ -1501,7 +1501,7 @@ def _decide_approve(v: ExecView, current: str, reply: ReviewReply, ledger: Ledge
             )
     waited = (v.now - ((p.session.ended_at if p.session is not None else None) or p.created_at)).total_seconds()
     result = mg.merge_gate(
-        pr=pr, files=view.files, checks=view.checks, review=reply, review_head_sha=p.meta.head_sha or "",
+        pr=pr, files=view.files, runs=view.runs, review=reply, review_head_sha=p.meta.head_sha or "",
         rounds_used=v.rounds_used, sent_back=v.sent_back_at is not None, repo_name=ref[0],
         waited_seconds=waited, cfg=cfg, shadow=shadow,
     )
@@ -1649,7 +1649,7 @@ class GhProblem:
 
     repo: str
     number: int
-    read: str  # pull | repo | pull_files | check_runs | user
+    read: str  # pull | repo | pull_files | workflow_runs | user
     status: int
     message: str
     permanent: bool

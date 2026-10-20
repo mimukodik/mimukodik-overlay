@@ -889,6 +889,15 @@
         "S1-14b"
       ],
       "codes": []
+    },
+    {
+      "id": "D-25",
+      "kind": "decision",
+      "title": "a program a CI-t a GitHub Actions-futásokból olvassa, nem a check runokból",
+      "related": [
+        "MF-6"
+      ],
+      "codes": []
     }
   ],
   "aliases": {
@@ -906,6 +915,14 @@
     {
       "id": "D-22",
       "why": "folyamat: a kommentszövegeket ránk bízta"
+    },
+    {
+      "id": "D-23",
+      "why": "beállítás: a program saját GitHub-tokenje (ideiglenes, személyes)"
+    },
+    {
+      "id": "D-24",
+      "why": "beállítás: a próba négy valódi, kidolgozott issue-n fut"
     }
   ]
 }
