@@ -20,8 +20,8 @@ from mi_issue_forge.config import config_from_module
 PACKAGE_DIR = Path(__file__).resolve().parents[2] / "mi_issue_forge"
 WORKFLOWS_DIR = PACKAGE_DIR.parent
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
-# The round interval the workflow ships with (10-minute rounds, BER-974).
-INTERVAL_SECONDS = 600
+# The round interval the workflow ships with: 180 s while stage 2 is tested (user 2026-10-20), 600 s after it.
+INTERVAL_SECONDS = 180
 
 # --- a Python mirror of the api-rs validation -----------------------------------------------------
 # centaur-workflows/src/lib.rs: normalize_webhook_filter_node (filters) and the webhook, slug and schedule

@@ -923,6 +923,10 @@
     {
       "id": "D-24",
       "why": "beállítás: a próba négy valódi, kidolgozott issue-n fut"
+    },
+    {
+      "id": "D-26",
+      "why": "beállítás: a próba alatt 3 percenként fut a kör (ideiglenes)"
     }
   ]
 }
