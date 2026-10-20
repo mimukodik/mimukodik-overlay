@@ -376,7 +376,7 @@ def test_failed_run() -> None:
 
 @pytest.mark.rule("MF-6")
 def test_many_failures_are_cut_in_the_reason() -> None:
-    runs = [parse_workflow_run({"name": f"job{i}", "status": "completed", "conclusion": "failure"}) for i in range(8)]
+    runs = [parse_workflow_run({"id": 100 + i, "name": f"job{i}", "status": "completed", "conclusion": "failure"}) for i in range(8)]
     assert evaluate(runs=runs).condition("ci").reason == "job0: failure, job1: failure, job2: failure, job3: failure, job4: failure (+3 more)"
 
 
@@ -1014,3 +1014,13 @@ def test_merge_pull_is_a_method_of_the_client_alone() -> None:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         defs += [(path.name, n.name) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and "merge" in n.name and "gate" not in n.name and n.name.startswith("merge")]
     assert defs == [("github.py", "merge_pull")], defs
+
+
+@pytest.mark.rule("MF-6")
+def test_a_run_id_listed_on_two_pages_counts_once() -> None:
+    # a run added between two page fetches shifts the pages, so one run can come back twice
+    a, b = _run("W", 1, workflow_id=7, started_at="a"), _run("V", 2, workflow_id=8)
+    kept, older = mg.newest_per_workflow([a, b, _run("W", 1, workflow_id=7, started_at="a")])
+    assert [r.run_id for r in kept] == [1, 2] and older == 0
+    result = evaluate(runs=[a, b, _run("W", 1, workflow_id=7, started_at="a")])
+    assert "2 GitHub Actions runs" in result.condition("ci").reason and "older" not in result.condition("ci").reason

@@ -243,8 +243,18 @@ def newest_per_workflow(runs: Sequence[WorkflowRun]) -> tuple[list[WorkflowRun],
     A re-run attempt is one list entry already (the latest attempt), so it needs no handling here.
     The key is the workflow (its id, else its path, else its name), not the event. "Newest" is the latest
     ``started_at`` (``run_started_at``, moved to the start of the latest re-run attempt), then ``run_number``,
-    then the run id. Accepted: a newer ``skipped`` run hides an older failure of the same workflow.
+    then the run id. A run id seen twice (a run added between two page fetches shifts the pages) counts once.
+    Accepted: a newer run of the same workflow (skipped, or another event running other jobs, e.g. agent-native's
+    plan-preview deploy / teardown, one workflow file) hides an older failure of that workflow.
     """
+    seen: set[int] = set()
+    unique: list[WorkflowRun] = []
+    for run in runs:
+        if run.run_id > 0 and run.run_id in seen:  # id 0 = the answer carried no id: nothing to match on
+            continue
+        seen.add(run.run_id)
+        unique.append(run)
+    runs = unique
 
     def key(run: WorkflowRun) -> tuple[str, int | str]:
         if run.workflow_id is not None:

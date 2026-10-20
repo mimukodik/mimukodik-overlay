@@ -26,7 +26,7 @@ import mi_issue_forge.exec_prompts as xp
 import mi_issue_forge.execute as execute
 import mi_issue_forge.run as run_module
 from mi_issue_forge.clients import LinearError, LinearInputError, TransportError
-from mi_issue_forge.github import GitHubClient, GitHubError
+from mi_issue_forge.github import GitHubClient, GitHubError, GitHubNotFound
 from mi_issue_forge.logic import Comment
 from mi_issue_forge.prompts import PromptFilesError
 from mi_issue_forge.run import Clients
@@ -1697,3 +1697,35 @@ def test_m3_a_continuation_over_the_budget_stops_with_needs_human_then_the_remov
     latest = xprompts_of(store, issue)[-1]
     assert "Sent back by" in latest.body and "Skip the login, check it on the staging URL." in latest.body
     assert "this is fix 4" in latest.body
+
+
+def _runs_flaky(monkeypatch, store, error):
+    """Route the round to a GitHub whose only failing read is the Actions runs of the head commit."""
+    _clients, github = exec_setup(monkeypatch, store, EXECUTE_ONLY_ISSUE_IDS=None)
+
+    async def failing(repo, sha):
+        raise error
+
+    monkeypatch.setattr(github, "workflow_runs", failing)
+    return github
+
+
+@pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNAVAILABLE")
+@pytest.mark.parametrize("error", [
+    GitHubError(403, "Resource not accessible by personal access token"),  # no Actions: Read on the token
+    GitHubNotFound("Not Found"),  # 404 is in RETRYABLE_CLIENT_ERRORS: a fine-grained token answers it for a hidden repository
+])
+def test_a_403_or_404_on_the_actions_runs_read_is_transient_then_e25_naming_the_runs(monkeypatch, error) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    _runs_flaky(monkeypatch, store, error)
+    result = run_schedule(FakeContext())  # round 1: inside the limit, nothing is written
+    assert store.calls == []
+    assert [e["error"] for e in result["execute"]["errors"]] == ["gh_transient"]
+    store.advance(int(2 * entry.SCHEDULE["interval_seconds"]) + 60)
+    result = run_schedule(FakeContext())
+    assert [i["reason"] for i in result["execute"]["issues"]] == ["E25_GITHUB_UNAVAILABLE"]
+    assert NH in issue.label_ids
+    (comment,) = program_comments(issue)
+    assert "the GitHub Actions runs" in comment.body and f"HTTP {error.status}" in comment.body
+    assert "was not found" not in comment.body  # never the E4 "pull request not found"
