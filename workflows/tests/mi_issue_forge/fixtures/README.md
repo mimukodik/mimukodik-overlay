@@ -124,30 +124,42 @@ Real GitHub payloads were captured on 2026-10-20 with read-only `GET` calls (`gh
 repositories. They are byte copies of the answers. Only the file name changed (`s2_gh_` prefix). No fixture
 contains a token or a secret. The shared `.gitattributes` does not need a rule for them.
 
+The `s2_gh_checks_*` files are kept as evidence only: the client no longer reads check runs (a fine-grained
+token has no Checks permission, BER-980 option A), and every one of their 110 check runs comes from the
+`github-actions` app (a test asserts that), which is why the `s2_gh_runs_*` workflow runs carry the same signal.
+
 | Fixture | Real source (capture file) | Used for |
 | --- | --- | --- |
 | `s2_gh_pr_mibolt424_open_draft.json` | `pr_mibolt424_open_draft.json` | An open draft PR, `mergeable: true`, 90 + 2 lines in 4 files; the head of the derived happy path |
 | `s2_gh_files_mibolt424.json` | `files_mibolt424_open_draft.json` | Real `db/changelog` paths (`no_forbidden_path` fails) |
-| `s2_gh_checks_mibolt424.json` | `checks_mibolt424_open_draft.json` | 19 check runs, all `success` or `skipped`; the run `ci-ok` |
+| `s2_gh_checks_mibolt424.json` | `checks_mibolt424_open_draft.json` | Evidence only: 19 check runs, all `success` or `skipped`, all from the `github-actions` app |
 | `s2_gh_pr_mibolt420_merged.json` | `pr_mibolt420_merged.json` | Merged, `## Rollout` in the body, 568 + 44 = 612 lines in 16 files, `merged_by` a person |
 | `s2_gh_files_mibolt420.json` | `files_mibolt420_merged.json` | `.agents/**`, `.github/**` and `deploy/**` paths |
-| `s2_gh_checks_mibolt420.json` | `checks_mibolt420_merged.json` | 20 check runs |
+| `s2_gh_checks_mibolt420.json` | `checks_mibolt420_merged.json` | Evidence only: 20 check runs |
 | `s2_gh_pr_mibolt423_closed_unmerged.json` | `pr_mibolt423_closed_unmerged.json` | Closed, not merged (a draft that was closed) |
 | `s2_gh_files_mibolt423.json` | `files_mibolt423_closed_unmerged.json` | An empty file list (`[]`) |
 | `s2_gh_pr_berek235_merged.json` | `pr_berek235_merged_nochecks.json` | Merged, `## Rollout`, no check runs at all |
 | `s2_gh_files_berek235.json` | `files_berek235_merged_nochecks.json` | One file, `apps/berek/values.yaml` |
-| `s2_gh_checks_berek235.json` | `checks_berek235_merged_nochecks.json` | `{"total_count":0,"check_runs":[]}`: the `ci` condition fails at once |
+| `s2_gh_checks_berek235.json` | `checks_berek235_merged_nochecks.json` | Evidence only: `{"total_count":0,"check_runs":[]}` (0 check runs) |
 | `s2_gh_pr_overlay92_merged.json` | `pr_overlay92_merged.json` | Merged, one `tests` run, 14 + 14 lines in 14 files |
 | `s2_gh_files_overlay92.json` | `files_overlay92_merged.json` | `workflows/**` paths (forbidden) |
-| `s2_gh_checks_overlay92.json` | `checks_overlay92_merged.json` | One check run, `success` |
+| `s2_gh_checks_overlay92.json` | `checks_overlay92_merged.json` | Evidence only: one check run, `success` |
 | `s2_gh_pr_porta206_merged.json` | `pr_porta206_merged.json` | Base `deploy`, the default branch of porta |
 | `s2_gh_files_porta206.json` | `files_porta206_merged.json` | Two Rust files under `services/api-rs/` |
-| `s2_gh_checks_porta206.json` | `checks_porta206_merged.json` | 22 check runs |
+| `s2_gh_checks_porta206.json` | `checks_porta206_merged.json` | Evidence only: 22 check runs |
 | `s2_gh_repo_porta.json` | `repo_porta.json` | `default_branch: "deploy"` |
 | `s2_gh_repo_mibolt.json` | `repo_mibolt.json` | `default_branch: "main"` |
 | `s2_gh_pr_agentnative264_merged.json` | `pr_agentnative264_merged.json` | Merged, 185 + 6 lines in 5 files |
 | `s2_gh_files_agentnative264.json` | `files_agentnative264_merged.json` | Files without a forbidden path |
-| `s2_gh_checks_agentnative264.json` | `checks_agentnative264_merged.json` | 48 check runs (pagination), many `skipped` |
+| `s2_gh_checks_agentnative264.json` | `checks_agentnative264_merged.json` | Evidence only: 48 check runs, many `skipped` |
+| `s2_gh_runs_mibolt424.json` | `runs_mibolt424.json` | GitHub Actions runs of f364e44 (mi-bolt#424, the happy-path head): 3 runs (Preview Deployment, Candidate Build, CI), all `success` |
+| `s2_gh_runs_mibolt420.json` | `runs_mibolt420.json` | 4 runs of e5b99d9 (#420); Preview Label and Preview Deployment are workflow-level `skipped` (all jobs' `if` false) |
+| `s2_gh_runs_mibolt423.json` | `runs_mibolt423.json` | 9 runs of 8b47bd1 (#423, closed): Preview Deployment x6 (4 `success`, 2 `skipped`), Preview Label, CI, Candidate Build. Duplicates of one workflow on one SHA, and the paging source |
+| `s2_gh_runs_agentnative264.json` | `runs_agentnative264.json` | 6 runs of 539fe3d (#264), all `success` (the 48 check runs are these 6 workflow runs); `plan-preview deploy` and `plan-preview teardown` share one `workflow_id`, so the gate counts 5 |
+| `s2_gh_runs_berek235.json` | `runs_berek235.json` | `{"total_count":0,"workflow_runs":[]}`: 0 runs, the `ci` condition passes with the V13 reason |
+| `s2_gh_runs_overlay92.json` | `runs_overlay92.json` | One run (`Tests`, `success`): the singular text |
+| `s2_gh_runs_porta206.json` | `runs_porta206.json` | 2 runs; the CI run has `run_attempt` 2 (attempt 1 failed, the list shows only the latest attempt: a re-run is one entry) |
+| `s2_gh_runs_mibolt355.json` | `runs_mibolt355_closed.json` | 5 runs of 5e74b7f (mi-bolt#355, closed): newer CI #207 `cancelled` and Candidate Build #38 `failure` after older successes #176 and #15 on the same SHA. Found by scanning `actions/runs?status=failure&event=pull_request&per_page=30` of mi-bolt, porta and agent-native; the only SHA with several runs of one workflow including a failure. No PR capture |
 | `s2_gh_status_mibolt424.json` | `status_mibolt424_open_draft.json` | The combined status: `pending`, 0 entries. It documents why the client never reads it (a test asserts that) |
 
 A merged PR has `mergeable: null` in these captures (GitHub stops computing it), so the gate tests that need
@@ -157,7 +169,7 @@ a mergeable PR use the derived files below.
 
 A derived fixture is an instruction file, not a payload. `_derived_from` names the fixture it starts from (a real
 one or another derived one), `_changed` says in words what it changes, and the other keys are applied by
-`derive()` in `_mi_issue_forge_github_fakes.py` (`patch`, `copy_keys_from`, `checks_patch`, `rename`, `strip`,
+`derive()` in `_mi_issue_forge_github_fakes.py` (`patch`, `copy_keys_from`, `runs_patch`, `rename`, `strip`,
 `repeat`, `slice`; the order and meaning are in its docstring).
 
 | Fixture | Derived from | What changed |
@@ -168,10 +180,12 @@ one or another derived one), `_changed` says in words what it changes, and the o
 | `s2_derived_pr_open_too_many_files.json` | `s2_gh_pr_overlay92_merged.json` | Open, not merged, not draft, mergeable, `changed_files` 21 |
 | `s2_derived_pr_base_mismatch.json` | `s2_derived_pr_open_ready.json` | `base.ref` `release` |
 | `s2_derived_pr_head_moved.json` | `s2_derived_pr_open_ready.json` | `head.sha` is another commit |
-| `s2_derived_checks_in_progress.json` | `s2_gh_checks_mibolt424.json` | The run `ci-ok` is `in_progress`, conclusion null |
-| `s2_derived_checks_failed.json` | `s2_gh_checks_mibolt424.json` | The run `ci-ok` concluded `failure` |
-| `s2_derived_checks_agentnative264_page1.json` | `s2_gh_checks_agentnative264.json` | The first 30 of the 48 runs, `total_count` still 48 |
-| `s2_derived_checks_agentnative264_page2.json` | `s2_gh_checks_agentnative264.json` | Runs 30 to 47 (18 runs) |
+| `s2_derived_runs_in_progress.json` | `s2_gh_runs_mibolt424.json` | The run `CI` (id 38742278167) is `in_progress`, conclusion null |
+| `s2_derived_runs_failed.json` | `s2_gh_runs_mibolt424.json` | The run `CI` concluded `failure` |
+| `s2_derived_runs_newer_success.json` | `s2_gh_runs_mibolt355.json` | The older CI #176 and Candidate Build #15 concluded `failure`, the newer CI #207 and Candidate Build #38 `success`: an older failure must not block a newer success |
+| `s2_derived_runs_queued_newest.json` | `s2_gh_runs_mibolt423.json` | The newest Preview Deployment run (#9) is `queued`, conclusion null; the older runs stay |
+| `s2_derived_runs_mibolt423_page1.json` | `s2_gh_runs_mibolt423.json` | The first 5 of the 9 runs, `total_count` still 9 |
+| `s2_derived_runs_mibolt423_page2.json` | `s2_gh_runs_mibolt423.json` | Runs 5 to 8 (4 runs) |
 | `s2_derived_files_clean.json` | `s2_gh_files_mibolt424.json` | The two `db/changelog` paths renamed to `.../resources/seed/...`: no forbidden path, same 4 files and 92 lines |
 | `s2_derived_files_forbidden.json` | `s2_derived_files_clean.json` | The first path renamed to `.github/workflows/ci.yml` |
 | `s2_derived_files_multipage_page1.json` | `s2_gh_files_mibolt420.json` | `patch` removed, the 16 files repeated to 112 entries, entries 0 to 99 (a full page) |

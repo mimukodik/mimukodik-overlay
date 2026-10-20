@@ -6,7 +6,7 @@ only difference is that shadow mode does not evaluate the ``auto_merge`` conditi
 one ``Condition`` per item in a fixed order, so the program can write every reason into its comment.
 
 A condition that cannot be decided yet is *pending*, which is its own outcome and not a failure: a
-check run is still running, or GitHub has not computed ``mergeable``. While ``waited_seconds`` is
+GitHub Actions run of the head commit is still running, or GitHub has not computed ``mergeable``. While ``waited_seconds`` is
 below ``cfg.ci_wait_max_seconds`` the caller writes nothing and asks again next round; after that the
 same facts fail the condition ("still running after 60 min").
 
@@ -23,9 +23,9 @@ from functools import lru_cache
 from typing import Any, Protocol
 
 from mi_issue_forge.config import Config
-from mi_issue_forge.github import CheckRun, PrFile, PullRequest
+from mi_issue_forge.github import PrFile, PullRequest, WorkflowRun
 
-CHECK_PASSING = ("success", "neutral", "skipped")
+RUN_PASSING = ("success", "neutral", "skipped")
 CONDITION_NAMES = (
     "auto_merge",
     "human_only_repo",
@@ -39,10 +39,11 @@ CONDITION_NAMES = (
 )
 PENDING_MERGEABLE = "mergeable"
 PENDING_CI = "ci"
-# DECISION (BER-980 V13, user 2026-10-20): a pull request whose head commit has no check run passes the ci
-# condition with this reason (most berek pull requests legitimately have none: its 5 workflows are
-# path-filtered). The review prompt then asks the reviewer to run the repository's checks itself.
-CI_NONE_REASON = "no CI checks for this change; checks run by the review"
+# DECISION (BER-980 V13, user 2026-10-20; GitHub Actions runs instead of check runs: BER-980 option A, user
+# 2026-10-20): a pull request whose head commit has no GitHub Actions run passes the ci condition with this
+# reason (most berek pull requests legitimately have none: its 5 workflows are path-filtered). The review
+# prompt then asks the reviewer to run the repository's checks itself.
+CI_NONE_REASON = "no GitHub Actions runs for this change; checks run by the review"
 
 # A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>" (spec 6.2).
 _RISK_BASIS_LINE = re.compile(r"^- `[^`]+` \(.+\) — .+$")
@@ -233,14 +234,47 @@ def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Conditio
     return Condition("head_and_mergeable", False, "mergeable is not computed yet"), True, False
 
 
-def _ci(checks: Sequence[CheckRun], head_sha: str, waited: float, cfg: Config, settled: bool) -> tuple[Condition, bool]:
+def newest_per_workflow(runs: Sequence[WorkflowRun]) -> tuple[list[WorkflowRun], int]:
+    """The newest run of each workflow, in the order GitHub listed them, and how many older runs were dropped.
+
+    One workflow can have several runs on one commit (another event, a label that re-triggers it). Only
+    the newest counts, so an older failure never blocks a newer success and a failure of the newest run
+    is never hidden; this is what the check-runs endpoint's default ``filter=latest`` did per check name.
+    A re-run attempt is one list entry already (the latest attempt), so it needs no handling here.
+    The key is the workflow (its id, else its path, else its name), not the event. "Newest" is the latest
+    ``started_at`` (``run_started_at``, moved to the start of the latest re-run attempt), then ``run_number``,
+    then the run id. Accepted: a newer ``skipped`` run hides an older failure of the same workflow.
+    """
+
+    def key(run: WorkflowRun) -> tuple[str, int | str]:
+        if run.workflow_id is not None:
+            return ("id", run.workflow_id)
+        if run.path:
+            return ("path", run.path)
+        return ("name", run.name)
+
+    def rank(run: WorkflowRun) -> tuple[str, int, int]:
+        return (run.started_at, run.run_number, run.run_id)
+
+    best: dict[tuple[str, int | str], WorkflowRun] = {}
+    for run in runs:
+        current = best.get(key(run))
+        if current is None or rank(run) > rank(current):
+            best[key(run)] = run
+    kept = [run for run in runs if best[key(run)] is run]
+    return kept, len(runs) - len(kept)
+
+
+def _ci(runs: Sequence[WorkflowRun], head_sha: str, waited: float, cfg: Config, settled: bool) -> tuple[Condition, bool]:
     """The condition, and whether it is pending. ``settled`` is False when the head condition already failed
-    for good: waiting for CI would not change the answer, so a running check then simply is not success."""
+    for good: waiting for CI would not change the answer, so a running run then simply is not success."""
     sha = _short(head_sha)
-    if not checks:
+    runs, older = newest_per_workflow(runs)
+    if not runs:
         return Condition("ci", True, CI_NONE_REASON), False
-    running = [c for c in checks if c.status != "completed"]
-    bad = [c for c in checks if c.status == "completed" and c.conclusion not in CHECK_PASSING]
+    noun = "GitHub Actions run"
+    running = [c for c in runs if c.status != "completed"]
+    bad = [c for c in runs if c.status == "completed" and c.conclusion not in RUN_PASSING]
     if bad:
         shown = ", ".join(f"{c.name}: {c.conclusion}" for c in bad[:5])
         more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
@@ -248,15 +282,16 @@ def _ci(checks: Sequence[CheckRun], head_sha: str, waited: float, cfg: Config, s
     if running:
         names = ", ".join(c.name for c in running[:5]) + (f" (+{len(running) - 5} more)" if len(running) > 5 else "")
         if not settled:
-            return Condition("ci", False, f"{len(running)} of {len(checks)} check runs still running: {names}"), False
+            return Condition("ci", False, f"{len(running)} of {_plural(len(runs), noun)} still running: {names}"), False
         if waited < cfg.ci_wait_max_seconds:
             reason = (
-                f"{len(running)} of {len(checks)} check runs on {sha} still running: {names} "
+                f"{len(running)} of {_plural(len(runs), noun)} on {sha} still running: {names} "
                 f"(waited {_minutes(waited)} of {_limit_minutes(cfg)} min)"
             )
             return Condition("ci", False, reason), True
         return Condition("ci", False, f"still running after {_limit_minutes(cfg)} min"), False
-    return Condition("ci", True, f"{len(checks)} check runs on {sha}, all success, neutral or skipped"), False
+    suffix = f" ({_plural(older, 'older run')} of the same workflows not counted)" if older else ""
+    return Condition("ci", True, f"{_plural(len(runs), noun)} on {sha}, all success, neutral or skipped{suffix}"), False
 
 
 def _no_rollout(pr: PullRequest) -> Condition:
@@ -302,7 +337,7 @@ def merge_gate(
     *,
     pr: PullRequest,
     files: Sequence[PrFile],
-    checks: Sequence[CheckRun],
+    runs: Sequence[WorkflowRun],
     review: ReviewView,
     review_head_sha: str,
     rounds_used: int,
@@ -341,7 +376,7 @@ def merge_gate(
             False,
             f"mergeable is not computed yet (waited {_minutes(waited_seconds)} of {_limit_minutes(cfg)} min)",
         )
-    ci, ci_pending = _ci(checks, pr.head_sha, waited_seconds, cfg, settled=not decided)
+    ci, ci_pending = _ci(runs, pr.head_sha, waited_seconds, cfg, settled=not decided)
     auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size = others
     conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size)
     pending = PENDING_MERGEABLE if mergeable_pending else PENDING_CI if ci_pending else None

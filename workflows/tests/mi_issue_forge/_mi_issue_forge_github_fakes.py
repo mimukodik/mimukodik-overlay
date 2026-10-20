@@ -3,7 +3,7 @@
 The leading underscore keeps this module out of host discovery and out of pytest collection.
 
 ``GhStore`` holds GitHub payloads keyed by repository and pull request number (and by head sha for
-check runs). It is filled from the real ``s2_gh_*`` fixtures and from the ``s2_derived_*`` fixtures,
+workflow runs). It is filled from the real ``s2_gh_*`` fixtures and from the ``s2_derived_*`` fixtures,
 which are small instruction files: ``_derived_from`` names the fixture they start from, and the
 other keys change it. See ``derive`` for the keys, and ``fixtures/README.md`` for what each file
 changes and why.
@@ -27,36 +27,36 @@ from urllib.parse import parse_qs, urlparse
 
 from _mi_issue_forge_fakes import load_fixture
 from mi_issue_forge.github import (
-    CheckRun,
     GitHubError,
     GitHubNotFound,
     MergeResult,
     PrFile,
     PullRequest,
     Repo,
-    parse_check_run,
+    WorkflowRun,
     parse_file,
     parse_pull,
+    parse_workflow_run,
 )
 
 OWNER = "mimukodik"
 TOKEN_LOGIN = "pixi-mimukodik"  # the login ``GET /user`` answers in the fake (not a real credential)
 
-# The real payloads, by (repo, pull request number): (pr fixture, files fixture or None, checks fixture or None)
+# The real payloads, by (repo, pull request number): (pr fixture, files fixture or None, runs fixture or None)
 REAL = {
-    ("mi-bolt", 424): ("s2_gh_pr_mibolt424_open_draft.json", "s2_gh_files_mibolt424.json", "s2_gh_checks_mibolt424.json"),
-    ("mi-bolt", 420): ("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_checks_mibolt420.json"),
-    ("mi-bolt", 423): ("s2_gh_pr_mibolt423_closed_unmerged.json", "s2_gh_files_mibolt423.json", None),
-    ("berek", 235): ("s2_gh_pr_berek235_merged.json", "s2_gh_files_berek235.json", "s2_gh_checks_berek235.json"),
+    ("mi-bolt", 424): ("s2_gh_pr_mibolt424_open_draft.json", "s2_gh_files_mibolt424.json", "s2_gh_runs_mibolt424.json"),
+    ("mi-bolt", 420): ("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json"),
+    ("mi-bolt", 423): ("s2_gh_pr_mibolt423_closed_unmerged.json", "s2_gh_files_mibolt423.json", "s2_gh_runs_mibolt423.json"),
+    ("berek", 235): ("s2_gh_pr_berek235_merged.json", "s2_gh_files_berek235.json", "s2_gh_runs_berek235.json"),
     (
         "mimukodik-overlay",
         92,
-    ): ("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", "s2_gh_checks_overlay92.json"),
-    ("porta", 206): ("s2_gh_pr_porta206_merged.json", "s2_gh_files_porta206.json", "s2_gh_checks_porta206.json"),
+    ): ("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", "s2_gh_runs_overlay92.json"),
+    ("porta", 206): ("s2_gh_pr_porta206_merged.json", "s2_gh_files_porta206.json", "s2_gh_runs_porta206.json"),
     (
         "agent-native",
         264,
-    ): ("s2_gh_pr_agentnative264_merged.json", "s2_gh_files_agentnative264.json", "s2_gh_checks_agentnative264.json"),
+    ): ("s2_gh_pr_agentnative264_merged.json", "s2_gh_files_agentnative264.json", "s2_gh_runs_agentnative264.json"),
 }
 REPOS = {"mi-bolt": "s2_gh_repo_mibolt.json", "porta": "s2_gh_repo_porta.json"}
 
@@ -79,12 +79,12 @@ def derive(name: str) -> Any:
 
     - ``copy_keys_from`` ``{file, keys}``: those top-level keys copied from another fixture;
     - ``patch``: a deep merge into the pull request object (``null`` sets ``None``);
-    - ``checks_patch`` ``{run name: fields}``: fields set on the check run of that name;
+    - ``runs_patch`` ``{run id: fields}``: fields set on the workflow run with that id (exactly one has it);
     - ``rename`` ``{old: new}``: ``filename`` of a file entry;
     - ``strip``: keys removed from every file entry;
     - ``repeat`` ``n``: the file list repeated to ``n`` entries (entry ``i >= len`` gets the path prefix
       ``copy<i div len>/``);
-    - ``slice`` ``[a, b]``: the file list, or ``check_runs``, cut to ``[a:b]`` (``total_count`` stays).
+    - ``slice`` ``[a, b]``: the file list, or ``workflow_runs``, cut to ``[a:b]`` (``total_count`` stays).
 
     ``_changed`` is prose for the reader and is ignored here.
     """
@@ -98,9 +98,9 @@ def derive(name: str) -> Any:
             out[key] = copy.deepcopy(source[key])
     if "patch" in doc:
         out = _deep_merge(out, doc["patch"])
-    for run_name, fields in doc.get("checks_patch", {}).items():
-        runs = [r for r in out["check_runs"] if r["name"] == run_name]
-        assert len(runs) == 1, f"{name}: {run_name!r} must name exactly one run"
+    for run_id, fields in doc.get("runs_patch", {}).items():
+        runs = [r for r in out["workflow_runs"] if str(r["id"]) == run_id]
+        assert len(runs) == 1, f"{name}: {run_id!r} must name exactly one run"
         runs[0].update(copy.deepcopy(fields))
     if "rename" in doc:
         for entry in out:
@@ -122,7 +122,7 @@ def derive(name: str) -> Any:
         if isinstance(out, list):
             out = out[a:b]
         else:
-            out["check_runs"] = out["check_runs"][a:b]
+            out["workflow_runs"] = out["workflow_runs"][a:b]
     return out
 
 
@@ -138,14 +138,14 @@ def synthetic_merge(name: str) -> tuple[int, Any]:
 class GhStore:
     prs: dict[tuple[str, int], Any] = field(default_factory=dict)  # raw payloads
     files: dict[tuple[str, int], list[Any]] = field(default_factory=dict)
-    checks: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)  # (repo, head sha) -> payload
+    runs: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)  # (repo, head sha) -> payload
     repos: dict[str, Any] = field(default_factory=dict)
     login: str = TOKEN_LOGIN
     allow_merge: bool = False
     merge_response: tuple[int, Any] = (200, {"sha": "6" * 40, "merged": True, "message": "Pull Request successfully merged"})
     merge_calls: list[tuple[str, int, str, str]] = field(default_factory=list)
 
-    def add_pr(self, repo: str, number: int, pr: str, files: str | None = None, checks: str | None = None) -> None:
+    def add_pr(self, repo: str, number: int, pr: str, files: str | None = None, runs: str | None = None) -> None:
         """Put a PR in the store from fixture names (real or derived)."""
         raw = derive(pr)
         if raw["number"] != number:  # a derived PR stored under another number keeps number and url in step
@@ -154,11 +154,11 @@ class GhStore:
         self.prs[(repo, number)] = raw
         if files is not None:
             self.files[(repo, number)] = derive(files)
-        if checks is not None:
-            self.checks[(repo, raw["head"]["sha"])] = derive(checks)
+        if runs is not None:
+            self.runs[(repo, raw["head"]["sha"])] = derive(runs)
 
-    def set_checks(self, repo: str, head_sha: str, checks: str) -> None:
-        self.checks[(repo, head_sha)] = derive(checks)
+    def set_runs(self, repo: str, head_sha: str, runs: str) -> None:
+        self.runs[(repo, head_sha)] = derive(runs)
 
     def allow(self, response: str = "s2_synthetic_merge_ok.json") -> None:
         """Let ``merge_pull`` through, answering from a synthetic fixture."""
@@ -169,16 +169,16 @@ class GhStore:
     def real(cls) -> GhStore:
         """Every real fixture, under the repository and number it was captured from."""
         store = cls()
-        for (repo, number), (pr, files, checks) in REAL.items():
-            store.add_pr(repo, number, pr, files, checks)
+        for (repo, number), (pr, files, runs) in REAL.items():
+            store.add_pr(repo, number, pr, files, runs)
         for repo, fixture in REPOS.items():
             store.repos[repo] = derive(fixture)
         return store
 
     def happy(self, repo: str = "mi-bolt", number: int = 431) -> GhStore:
-        """An open, ready, mergeable PR with 19 passing check runs, clean files, 92 lines in 4 files."""
+        """An open, ready, mergeable PR with 3 passing GitHub Actions runs, clean files, 92 lines in 4 files."""
         self.add_pr(
-            repo, number, "s2_derived_pr_open_ready.json", "s2_derived_files_clean.json", "s2_gh_checks_mibolt424.json"
+            repo, number, "s2_derived_pr_open_ready.json", "s2_derived_files_clean.json", "s2_gh_runs_mibolt424.json"
         )
         self.repos.setdefault(repo, derive("s2_gh_repo_mibolt.json"))
         return self
@@ -207,10 +207,10 @@ class FakeGitHub:
             raise GitHubNotFound("Not Found")
         return [parse_file(item) for item in self.store.files.get((repo, number), [])]
 
-    async def check_runs(self, repo: str, sha: str) -> list[CheckRun]:
-        self.calls.append(("check_runs", repo, sha))
-        payload = self.store.checks.get((repo, sha))
-        return [parse_check_run(item) for item in payload["check_runs"]] if payload else []
+    async def workflow_runs(self, repo: str, sha: str) -> list[WorkflowRun]:
+        self.calls.append(("workflow_runs", repo, sha))
+        payload = self.store.runs.get((repo, sha))
+        return [parse_workflow_run(item) for item in payload["workflow_runs"]] if payload else []
 
     async def repo(self, name: str) -> Repo:
         self.calls.append(("repo", name))
@@ -238,7 +238,7 @@ class FakeGitHub:
 _PULL = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)$")
 _FILES = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/files$")
 _MERGE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/merge$")
-_CHECKS = re.compile(r"^/repos/mimukodik/([^/]+)/commits/([0-9a-f]+)/check-runs$")
+_RUNS = re.compile(r"^/repos/mimukodik/([^/]+)/actions/runs$")
 _REPO = re.compile(r"^/repos/mimukodik/([^/]+)$")
 
 
@@ -280,9 +280,9 @@ class GhWireTransport:
         if match := _PULL.match(path):
             raw = self.store.prs.get((match.group(1), int(match.group(2))))
             return (200, raw) if raw is not None else (404, {"message": "Not Found"})
-        if match := _CHECKS.match(path):
-            payload = self.store.checks.get((match.group(1), match.group(2)), {"total_count": 0, "check_runs": []})
-            return 200, {"total_count": payload["total_count"], "check_runs": payload["check_runs"][window]}
+        if match := _RUNS.match(path):
+            payload = self.store.runs.get((match.group(1), query["head_sha"][0]), {"total_count": 0, "workflow_runs": []})
+            return 200, {"total_count": payload["total_count"], "workflow_runs": payload["workflow_runs"][window]}
         if match := _REPO.match(path):
             raw = self.store.repos.get(match.group(1))
             return (200, raw) if raw is not None else (404, {"message": "Not Found"})

@@ -1113,7 +1113,10 @@ def test_the_github_and_e4_building_blocks_cover_every_case() -> None:
     causes = {"repo_not_visible", "gone", "invalid", "refused", "network", "server", "auth", "forbidden", "timeout", "rate_limit", "not_found", "no_client"}
     for lang in ("en", "hu"):
         assert set(ep.GITHUB_CAUSES[lang]) == causes
-        assert set(ep.GITHUB_READS[lang]) == {"pull", "repo", "pull_files", "check_runs", "user"}
+        assert set(ep.GITHUB_READS[lang]) == {"pull", "repo", "pull_files", "workflow_runs", "user"}
+    assert ep.GITHUB_READS["en"]["workflow_runs"] == "the GitHub Actions runs"
+    assert ep.GITHUB_READS["hu"]["workflow_runs"] == "a GitHub Actions-futásokat"
+    for lang in ("en", "hu"):
         assert set(ep.PR_CHECK_TEXT[lang]) == {
             "url", "not_found", "no_pr", "not_open", "draft", "base", "base_unknown", "head_ref",
         }

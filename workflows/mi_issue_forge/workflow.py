@@ -208,8 +208,8 @@ FORBIDDEN_PATHS = [
     "**/CLAUDE.md",
     "**/SKILL.md",
 ]
-# DECISION (BER-980): how long a pending merge condition (a check run still running, or mergeable
-# still unknown) is re-read before it counts as failed: 60 minutes (spec 6.4, 6.5).
+# DECISION (BER-980): how long a pending merge condition (a GitHub Actions run of the head commit still
+# running, or mergeable still unknown) is re-read before it counts as failed: 60 minutes (spec 6.4, 6.5).
 CI_WAIT_MAX_SECONDS = 3600
 # DECISION (BER-980): GitHub access. The sandbox holds the literal placeholder in the Authorization
 # header and the iron proxy swaps it for the PAT, like the Linear and Porta placeholders.

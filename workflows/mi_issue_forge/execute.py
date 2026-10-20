@@ -309,7 +309,7 @@ async def _fill_terminals(
 
 def _cause_key(status: int) -> str:
     """The key of ``GITHUB_CAUSES`` for an HTTP status (0 = no HTTP answer). A 404 here is one on the file list,
-    the check runs or the login (the pull request's own 404 is handled in ``_fetch_view``)."""
+    the GitHub Actions runs or the login (the pull request's own 404 is handled in ``_fetch_view``)."""
     if status == 0:
         return "network"
     if status in (401, 403, 404, 408, 429):
@@ -366,9 +366,9 @@ async def _fetch_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVi
         if need.gate and have.pr is not None and not have.gate_loaded:
             read = "pull_files"
             files = await gh.pull_files(repo, number)
-            read = "check_runs"
-            checks = await gh.check_runs(repo, have.pr.head_sha)
-            have = replace(have, files=tuple(files), checks=tuple(checks), gate_loaded=True)
+            read = "workflow_runs"
+            runs = await gh.workflow_runs(repo, have.pr.head_sha)
+            have = replace(have, files=tuple(files), runs=tuple(runs), gate_loaded=True)
         if need.viewer and not have.viewer_checked:
             read = "user"
             have = replace(have, viewer_login=await gh.viewer_login(), viewer_checked=True)

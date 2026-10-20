@@ -618,7 +618,7 @@ def test_wait_keeps_the_slot_and_writes_nothing(monkeypatch) -> None:
     store = Store()
     issue, review = approved_issue(store)
     gh = golden_store()
-    gh.set_checks("mi-bolt", GOLDEN_HEAD, "s2_derived_checks_in_progress.json")
+    gh.set_runs("mi-bolt", GOLDEN_HEAD, "s2_derived_runs_in_progress.json")
     waiting = todo_issue(store, "BER-2")
     result, _ctx, _gh = go(monkeypatch, store, gh, EXECUTION_CONCURRENCY=1)
     assert store.calls == []  # the waiting issue writes nothing, and the second one cannot start
@@ -633,7 +633,7 @@ def test_wait_then_fails_after_60_minutes(monkeypatch) -> None:
     store = Store()
     issue, review = approved_issue(store)
     gh = golden_store()
-    gh.set_checks("mi-bolt", GOLDEN_HEAD, "s2_derived_checks_in_progress.json")
+    gh.set_runs("mi-bolt", GOLDEN_HEAD, "s2_derived_runs_in_progress.json")
     go(monkeypatch, store, gh)
     assert store.calls == []
     store.advance(3601)

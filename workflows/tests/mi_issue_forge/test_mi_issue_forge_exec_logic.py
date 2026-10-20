@@ -1083,7 +1083,7 @@ def test_e07_merges_in_real_mode_with_the_reviewed_head() -> None:
     assert d.add == frozenset({AUTO, POST}) and d.remove == frozenset({CR, EXE})
     code, params = d.comment
     assert code == "E7_MERGED" and params["method"] == "merge" and "sha" not in params  # the PUT answers with it
-    assert "- ci: pass — 19 check runs" in params["conditions"] and "- auto_merge: pass" in params["conditions"]
+    assert "- ci: pass — 3 GitHub Actions runs" in params["conditions"] and "- auto_merge: pass" in params["conditions"]
     assert params["risk_basis"].startswith("- `+ width: 100%;`")
     assert d.log_event is None
 
@@ -1150,9 +1150,9 @@ def test_the_merge_intent_exists_only_in_real_mode() -> None:
 
 
 @pytest.mark.rule("E7")
-def test_e07_e08_wait_for_a_running_check_run_then_fail_after_60_min() -> None:
+def test_e07_e08_wait_for_a_running_workflow_run_then_fail_after_60_min() -> None:
     store = happy_store()
-    store.set_checks("mi-bolt", HEAD, "s2_derived_checks_in_progress.json")
+    store.set_runs("mi-bolt", HEAD, "s2_derived_runs_in_progress.json")
     s = approve_issue()
     ended = view(s).p.session.ended_at
     d = decide(s, gh=gh_view(store, gate=True), now=ended + timedelta(minutes=5))
@@ -1165,7 +1165,7 @@ def test_e07_e08_wait_for_a_running_check_run_then_fail_after_60_min() -> None:
 @pytest.mark.rule("E7")
 def test_e07_e08_wait_for_mergeable_null_then_fail() -> None:
     store = happy_store()
-    store.add_pr("mi-bolt", 431, "s2_derived_pr_mergeable_null.json", "s2_derived_files_clean.json", "s2_gh_checks_mibolt424.json")
+    store.add_pr("mi-bolt", 431, "s2_derived_pr_mergeable_null.json", "s2_derived_files_clean.json", "s2_gh_runs_mibolt424.json")
     s = approve_issue()
     ended = view(s).p.session.ended_at
     assert decide(s, gh=gh_view(store, gate=True), now=ended + timedelta(minutes=1)).reason == "E7_WAIT_MERGEABLE"
@@ -1176,7 +1176,7 @@ def test_e07_e08_wait_for_mergeable_null_then_fail() -> None:
 @pytest.mark.rule("E7_E8_WAIT", "E8")
 def test_the_wait_is_measured_from_the_end_of_the_review_session() -> None:
     store = happy_store()
-    store.set_checks("mi-bolt", HEAD, "s2_derived_checks_in_progress.json")
+    store.set_runs("mi-bolt", HEAD, "s2_derived_runs_in_progress.json")
     s = approve_issue()
     # a session without endedAt falls back to the prompt's creation
     p = view(s).p
@@ -2768,8 +2768,10 @@ def test_a_removed_e25_needs_human_on_a_candidate_is_a_plain_e19_not_an_e2_first
 @pytest.mark.rule("E25", "D-10")
 def test_the_github_comment_params_cover_status_zero_410_and_both_404() -> None:
     s = issue(impl_step())
-    net = stop(s, problem(status=0, message="TimeoutError", permanent=False, cause_key="network", read="check_runs"), retried=True)
-    assert net.comment[1]["answer"] == "no answer (TimeoutError)" and net.comment[1]["what"] == "the check runs"
+    net = stop(s, problem(status=0, message="TimeoutError", permanent=False, cause_key="network", read="workflow_runs"), retried=True)
+    assert net.comment[1]["answer"] == "no answer (TimeoutError)" and net.comment[1]["what"] == "the GitHub Actions runs"
+    hu_runs = stop(s, problem(status=0, message="TimeoutError", permanent=False, cause_key="network", read="workflow_runs"), retried=True, cfg=with_cfg(language="hu"))
+    assert hu_runs.comment[1]["what"] == "a GitHub Actions-futásokat"
     hu = stop(s, problem(status=0, message="TimeoutError", permanent=False, cause_key="network"), retried=True, cfg=with_cfg(language="hu"))
     assert hu.comment[1]["answer"] == "nincs válasz (TimeoutError)" and hu.comment[1]["what"] == "a pull requestet"
     gone = stop(s, problem(status=410, message="Gone", cause_key="gone"))

@@ -1291,14 +1291,14 @@ GITHUB_READS: dict[str, dict[str, str]] = {
         "pull": "the pull request",
         "repo": "the repository",
         "pull_files": "the file list",
-        "check_runs": "the check runs",
+        "workflow_runs": "the GitHub Actions runs",
         "user": "the token's own login",
     },
     "hu": {
         "pull": "a pull requestet",
         "repo": "a repót",
         "pull_files": "a fájllistát",
-        "check_runs": "a check runokat",
+        "workflow_runs": "a GitHub Actions-futásokat",
         "user": "a token saját felhasználónevét",
     },
 }
