@@ -62,7 +62,7 @@ PROMPT_REPLACEMENTS = {
                 ),
                 (
                     "1. Before you change anything, check the description against the code. "
-                    "The description cites code at the commit it was read at; the default branch has moved since. Open every cited file on the default branch now, find each quoted line, and work from where it is now; where a quote is gone, the code decides. "
+                    "The description cites code at the commit under Context › Code read at. Check whether the default branch has moved since: open every cited file on the default branch now, find each quoted line, and work from where it is now; where a quote is gone, the code decides. "
                     "What it says about the code (what a line refers to, which function runs, the root cause) is a hypothesis: "
                     "trace everything your change rests on yourself, along the path the test or the user actually takes, on the current default branch. "
                     "Check as well the repository under Context › Repository, every decision under Assumptions, and the recommended option of every open question. "
@@ -279,7 +279,7 @@ PROMPT_REPLACEMENTS = {
                 ),
                 (
                     "1. Mielőtt bármit változtatsz, vesd össze a leírást a kóddal. "
-                    "A leírás azon a commiton idézi a kódot, amelyen olvasták; az alapág azóta elmozdult. Minden hivatkozott fájlt nyiss meg most az alapágon, keresd meg az idézett sorokat, és onnan dolgozz, ahol most vannak; ahol egy idézet eltűnt, a kód dönt. "
+                    "A leírás a Háttér › Kód olvasva alatti commiton idézi a kódot. Nézd meg, elmozdult-e azóta az alapág: minden hivatkozott fájlt nyiss meg most az alapágon, keresd meg az idézett sorokat, és onnan dolgozz, ahol most vannak; ahol egy idézet eltűnt, a kód dönt. "
                     "Amit a kódról állít (mire mutat egy sor, melyik függvény fut, mi a kiváltó ok), az feltételezés: "
                     "mindent, amire a változtatásod épül, magad kövess végig azon az úton, amelyet a teszt vagy a felhasználó ténylegesen bejár, a repó mostani alapágán. "
                     "Ellenőrizd a Háttér › Repó alatt megnevezett repót, a Feltételezések minden döntését és minden nyitott kérdés javasolt lehetőségét is. "
@@ -520,10 +520,10 @@ GOLDEN_SHA256 = {
     "fix-1.hu.md": "9ec2f73d8980c367bd0ae36d45bc46e86072e83c397ba86a1d82707947bce950",
     "fix-request.en.md": "511f656fe33c56a8ee03aee676a71fa161725a0d2bc7f65e40b7f31fc33235a1",
     "fix-request.hu.md": "c702fd222bd479aa63f35638b041af0cb10c859886b848da770aad4c8ad352e2",
-    "implement-request.en.md": "7e46685961d91e9b5a7a0043e450f4c656cb3d78ca2d6c1d8239ca3c50d78737",
-    "implement-request.hu.md": "0b0368554bb48c50207c0fa731f4a6495ab9072bd61035b691aa7ad791962cd2",
-    "implement.en.md": "3a73c3008634182a8f4b977c35b004150fbd340fcb1a62d82bc0f6e42ff458ec",
-    "implement.hu.md": "568063e9e16502501b984737ee59ed20713e516e441c678f86d7da2f396e1c0f",
+    "implement-request.en.md": "5ba4bc2b95516ebedbb08e6534f286e1060220f984666e1747fb6c413be6563b",
+    "implement-request.hu.md": "017e494722ab79bda9e933c9081b0095f1ded04cb470c5f7c784b239949d5df2",
+    "implement.en.md": "9da85ae01fc9936fd1bc7a0b4d51d5a45fb31e3d278e39c590052118ef0f3ad6",
+    "implement.hu.md": "eac47000ff2ac1c4e1c06d7f6de88c24a7e24ff5be870d1dbff9e695d797c131",
     # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
     "code-review-continue.en.md": "c3fcd48ce755d2344f1a394d8992c71c07b06b5c81df39df0e8030e25053536c",
     "code-review-continue.hu.md": "a20e4055c215e6e2c60154050288ae91f9d837e029aa42f3648a33b0289db4df",
@@ -533,8 +533,8 @@ GOLDEN_SHA256 = {
     "code-review-retry-format.hu.md": "9bf8eea278d9017b36414b5c18595bca6b859ac86b49c4d369208fca366eb8a9",
     "fix-continue.en.md": "58f59a1c191608ff046e55fb88d0dbdf6c61c0f9eabb1e0504d04cf128c2c85e",
     "fix-continue.hu.md": "e88ead48497b3996feaa8abde08e23c5a7cadbc0f33ce23ee4adfbf682f081f5",
-    "implement-continue.en.md": "79213e69f64d2b61d9dbd5d064609855aa1f58778ae7dc3d02df6ded02cc9191",
-    "implement-continue.hu.md": "221734ec8fc473fa64dc17a6b674fe669f7b7287f0735c8e8b1ba1614f993c51",
+    "implement-continue.en.md": "20521a1c65575021fc832e9dbb1dde585f9fe586d281b7c4662b293ab092e476",
+    "implement-continue.hu.md": "d47c1ea80db0db9f18f1cb8f8012f54a0bc2da1c42b4096c6904891fdda06d3d",
     # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
     "code-review-retry-risk-none.en.md": "4413489c1226d7bff88122665b0d8a9598bc5e453a2a22c48173651e5f3a0d08",
