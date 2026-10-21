@@ -425,10 +425,11 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
         )
         rs.comments_written += 1
 
-    # 2b. DECISION (BER-980 E19 redesign, user 2026-10-21) D-61: the comment of a row 14 removal outside Triage is written
-    # BEFORE the label comes off. After the removal the row never runs again, so a comment that failed to go out would be lost
-    # and the person would get no notice at all; written first, a failed removal is retried next round and the saved comment is
-    # not written twice (``logic._own_removal_comment_exists``). The other comments go after their labels (step 6).
+    # 2b. DECISION (BER-980 D-61, plan 8.3 "the comment is written once"; the write order is Claude's implementation choice of
+    # 2026-10-21, D-42, not a user decision): the comment of a row 14 removal outside Triage is written BEFORE the label comes
+    # off. After the removal the row never runs again, so a comment that failed to go out would be lost and the person would get
+    # no notice at all; written first, a failed removal is retried next round and the saved comment is not written twice
+    # (``logic._own_removal_comment_exists``). The other comments go after their labels (step 6).
     comment_first = comment_text is not None and d.reason in D61_COMMENT_FIRST_REASONS
     if comment_first:
         await write_comment()
