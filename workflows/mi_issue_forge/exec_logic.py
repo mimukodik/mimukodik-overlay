@@ -1491,7 +1491,9 @@ def _decide_approve(
     # updated this pull request (an ``E7_BRANCH_UPDATED`` comment of its own). A head that moved any other way is a moved head
     # as before (the head condition fails). Never in shadow mode: the program updates nothing there.
     reviewed = p.meta.head_sha or ""
-    marks = update_marks(v, pr_url)
+    # Only an update written after this review was asked can have moved the head under it: an earlier one belongs to a review
+    # before (the update's own new review), and a push that came after that review is a moved head for a person (E8).
+    marks = [m for m in update_marks(v, pr_url) if m.created_at > p.created_at]
     vouch: mg.Vouch | None = None
     if real and marks and pr.head_sha != reviewed:
         vouch = _gh_view(gh, ref, gate=True, vouch_from=reviewed).vouch

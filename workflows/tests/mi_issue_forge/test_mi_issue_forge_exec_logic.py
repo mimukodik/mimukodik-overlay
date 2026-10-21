@@ -3727,6 +3727,25 @@ def test_vouch_is_asked_only_after_a_program_update() -> None:
     assert shadow.reason == "E8_SHADOW_NO"
 
 
+@pytest.mark.rule("D-91", "E7", "E8")
+def test_a_push_after_the_review_that_followed_an_update_is_a_moved_head_for_a_person() -> None:
+    """update -> new review of the updated head approves it -> someone else pushes: no vouch, no third review, E8."""
+    foreign = "e" * 40
+    steps = [
+        impl_step(),
+        review_step(APPROVE),
+        review_step(APPROVE, round=2, head_sha=NEW_HEAD),  # the review the update asked for
+    ]
+    s = issue(*steps, inject={2: ([lambda t: update_mark("u1", t, from_sha=HEAD)], None)})
+    store = gate_store()
+    store.prs[("mi-bolt", 431)]["head"]["sha"] = foreign
+    store.set_runs("mi-bolt", foreign, "s2_gh_runs_mibolt424.json")
+    store.behind[("mi-bolt", foreign)] = 0
+    d = decide(s, cfg=REAL_MODE_CFG, gh=gh_view(store, gate=True))  # no vouch is asked: the update is before this review
+    assert (d.row, d.reason, d.prompt) == ("E8", "E8_NOT_MERGED", None)
+    assert f"head {foreign[:7]} is not the reviewed {NEW_HEAD[:7]}" in d.comment[1]["failed"]
+
+
 @pytest.mark.rule("D-91", "E7")
 def test_an_unvouched_head_after_an_update_gets_a_new_review() -> None:
     bad = mg_module.Vouch(HEAD, NEW_HEAD, BASE_TIP, False, "extra_change", "src/evil.ts")
