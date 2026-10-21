@@ -1757,6 +1757,34 @@ def test_github_transient_due_is_false_for_a_gate_and_true_only_when_the_step_wa
     assert xl_mod.github_transient_due(returned(impl_step("Needs human: x")), LABELS, XL, eprompts(returned(impl_step("Needs human: x"))), CFG, NOW)
 
 
+@pytest.mark.rule("E25", "D-10", "D-45", "D-52")
+def test_the_transient_grace_of_a_returning_issue_starts_when_the_quiet_time_ends() -> None:
+    """V12 with D-45 / D-52: a returning issue (E19, E21) or a label swap reads GitHub only after the 5 quiet minutes. Counted
+    from the person's removal, the first read after them was already due and one transient error plus the retry stopped the step
+    with E25 at once. The grace of GITHUB_TRANSIENT_MAX_ROUNDS rounds starts when the quiet time ends; the 60 minutes of the CI
+    wait keep counting from the removal (github_wait_since is unchanged)."""
+    s = returned(impl_step("Needs human: x"))
+    v = view(s)
+    removed = xl_mod.github_wait_since(v)
+    assert v.timeline[-1].actor == "human" and removed == v.timeline[-1].entry.at
+    quiet_end = removed + timedelta(seconds=CFG.human_quiet_seconds)
+    assert xl_mod.github_transient_since(v) == quiet_end
+    grace = timedelta(seconds=CFG.github_transient_max_rounds * CFG.schedule_interval_seconds)
+    transient = problem(**TRANSIENT)
+    for now, due in ((quiet_end, False), (quiet_end + grace - timedelta(seconds=1), False), (quiet_end + grace, True)):
+        assert xl_mod.github_transient_due(s, LABELS, XL, eprompts(s), CFG, now) is due, now
+        stopped = stop(s, transient, now=now, retried=True)
+        assert (stopped is not None) is due, now
+        if due:
+            assert stopped.reason == "E25_GITHUB_UNAVAILABLE"
+    # a comment after the removal moves the quiet time, and so the grace, with it
+    late = dataclasses.replace(s, comments=(*s.comments, comment("late", quiet_end, user_id=OTHER_HUMAN_ID, body="One more thing.")))
+    assert xl_mod.github_transient_since(view(late)) == quiet_end + timedelta(seconds=CFG.human_quiet_seconds)
+    # a reply-driven step has no quiet time: the clock is the end of Pixi's session, as before
+    working = issue(impl_step())
+    assert xl_mod.github_transient_since(view(working)) == xl_mod.github_wait_since(view(working))
+
+
 @pytest.mark.rule("E25", "D-10")
 def test_github_wait_since_reference_cases() -> None:
     """V12: the later of the newest pixi-flow history event and the latest stage-2 prompt's session end."""

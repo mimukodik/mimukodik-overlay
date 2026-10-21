@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
 import mi_issue_forge.merge_gate as mg
@@ -88,6 +88,7 @@ from mi_issue_forge.logic import (
     Labels,
     is_run_limit,
     label_set_at,
+    last_human_action_at,
     step_errors,
 )
 
@@ -1469,6 +1470,23 @@ def github_wait_since(v: ExecView) -> datetime:
     return max(times, default=v.now)
 
 
+def github_transient_since(v: ExecView) -> datetime:
+    """V12: the moment the grace for a transient GitHub error starts: ``github_wait_since``, and, when the newest flow event is
+    a person's (a returning issue or a label swap), not before the quiet time ends.
+
+    DECISION (BER-980 E19 redesign, user 2026-10-20) D-45, D-52, V12: such a step reads GitHub only after the quiet time (the last
+    person's action plus ``HUMAN_QUIET_SECONDS``). Counted from the removal, the first read after the 5 minutes could already be
+    due, and one transient error plus the retry in the same round would stop the step with E25 at once, although the grace of
+    ``GITHUB_TRANSIENT_MAX_ROUNDS`` rounds was meant to start when the program can first act. The 60 minutes of the CI wait
+    keep counting from ``github_wait_since`` (D-25)."""
+    since = github_wait_since(v)
+    if v.timeline and v.timeline[-1].actor == "human":
+        last = last_human_action_at(v.snap, v.cfg)
+        if last is not None:
+            since = max(since, last + timedelta(seconds=v.cfg.human_quiet_seconds))
+    return since
+
+
 def github_transient_due(
     snap: IssueSnapshot, labels: Labels, xl: ExecLabels, eprompts: Sequence[ExecPrompt], cfg: Config, now: datetime
 ) -> bool:
@@ -1477,7 +1495,7 @@ def github_transient_due(
     if (snap.label_ids & xl.flow) - xl.working:
         return False
     v = ExecView.build(snap, labels, xl, eprompts, cfg, now)
-    return (now - github_wait_since(v)).total_seconds() >= cfg.github_transient_max_rounds * cfg.schedule_interval_seconds
+    return (now - github_transient_since(v)).total_seconds() >= cfg.github_transient_max_rounds * cfg.schedule_interval_seconds
 
 
 def _gate_stop_written(snap: IssueSnapshot, labels: Labels, xl: ExecLabels, eprompts: Sequence[ExecPrompt], cfg: Config) -> bool:
@@ -1511,7 +1529,7 @@ def decide_github_stop(
     - A working label or a start candidate (E19, E21) and an answer a retry will not change (the pull
       request and the repository both 404, 410, 422, other 4xx): ``E25_GITHUB_UNREADABLE`` at once.
     - The same with a transient error (network, 5xx, 401, 403, 408, 429): ``E25_GITHUB_UNAVAILABLE`` only
-      when the step has waited ``GITHUB_TRANSIENT_MAX_ROUNDS`` rounds (``github_wait_since``) and the read
+      when the step has waited ``GITHUB_TRANSIENT_MAX_ROUNDS`` rounds (``github_transient_since``) and the read
       was tried once more in this round (``retried``).
     - ``pixi-awaiting-merge``: nobody waits on the read and a person owns the gate, so the label stays. An
       answer that will not change gets one comment per gate (``E25_GITHUB_UNREADABLE_GATE``); a transient
@@ -1544,7 +1562,7 @@ def decide_github_stop(
         code = "E25_GITHUB_UNREADABLE"
     else:
         v = ExecView.build(snap, labels, xl, eprompts, cfg, now)
-        since = github_wait_since(v)
+        since = github_transient_since(v)
         waited = (now - since).total_seconds()
         if not retried or waited < cfg.github_transient_max_rounds * cfg.schedule_interval_seconds:
             return None
