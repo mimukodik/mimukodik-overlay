@@ -24,7 +24,7 @@ from mi_issue_forge.exec_base import (
     actor_of,
 )
 from mi_issue_forge.exec_prompts import Request, exec_comment_code, is_sent_back
-from mi_issue_forge.logic import HistoryEntry, IssueSnapshot, Labels
+from mi_issue_forge.logic import Comment, HistoryEntry, IssueSnapshot, Labels
 
 
 def _utc_date(t: datetime) -> str:
@@ -39,11 +39,10 @@ def flow_ids(labels: Labels, xl: ExecLabels) -> frozenset[str]:
     return labels.flow | xl.flow
 
 
-def program_comment_after(snap: IssueSnapshot, entry: HistoryEntry, cfg: Config) -> str | None:
-    """The code (``exec_prompts.exec_comment_code``) of the first program comment written after the history
-    ``entry`` and before the next label change, or None. A stage-2 label write comes first and its comment
-    right after it, so this reads back which comment a gate label was written with: the E10 / M3 stop
-    (``BUDGET_STOP_CODE``) or an E25 stop. The program stores nothing else."""
+def program_comment_of(snap: IssueSnapshot, entry: HistoryEntry, cfg: Config) -> Comment | None:
+    """The first program comment written after the history ``entry`` and before the next label change that
+    ``exec_comment_code`` recognises, or None. A stage-2 label write comes first and its comment right after
+    it, so this reads back which comment a gate label was written with (and what it said)."""
     later = [e.created_at for e in snap.history if e.created_at > entry.created_at and (e.added | e.removed)]
     until = min(later) if later else None
     for c in sorted(snap.comments, key=lambda c: c.created_at):
@@ -51,10 +50,17 @@ def program_comment_after(snap: IssueSnapshot, entry: HistoryEntry, cfg: Config)
             continue
         if until is not None and c.created_at > until:
             break
-        code = exec_comment_code(c.body)
-        if code is not None:
-            return code
+        if exec_comment_code(c.body) is not None:
+            return c
     return None
+
+
+def program_comment_after(snap: IssueSnapshot, entry: HistoryEntry, cfg: Config) -> str | None:
+    """The code (``exec_prompts.exec_comment_code``) of the first program comment written after the history
+    ``entry`` and before the next label change, or None (``program_comment_of``). The E10 / M3 stop
+    (``BUDGET_STOP_CODE``) and an E25 stop are read back through it. The program stores nothing else."""
+    c = program_comment_of(snap, entry, cfg)
+    return exec_comment_code(c.body) if c is not None else None
 
 
 def flow_events(snap: IssueSnapshot, labels: Labels, xl: ExecLabels) -> list[HistoryEntry]:
@@ -119,11 +125,22 @@ def flow_timeline(
             # whose next step is a fix over the budget) are needs_human writes with no prompt before them too,
             # but they are not an E2: the removal of the first is a plain E19, the rounds go on; the removal of
             # the second is the send-back.
-            prerun = (
-                pre
-                and not has_prompt
-                and program_comment_after(snap, e, cfg) not in (*GITHUB_STOP_CODES, BUDGET_STOP_CODE)
-            )
+            #
+            # DECISION (BER-980 E19 redesign, user 2026-10-20): a write on an issue that already ran does not make
+            # the next removal a first start, so the counters stay (D-41). The write is a "prerun" (an E2 before
+            # any start) when no prompt was written since the labels were last all off: they went off in some other
+            # way (E17, E16, E20, a first approval) or the previous event is a person removing a stage-1 left-over
+            # needs_human (D-2). A write that follows a person answering a stop of a run (E19, E21: the type
+            # label or Research came up on the return) inherits what that stop was: the E2 of a run work is no
+            # first start. Before D-41 the "all labels off" boundary made it one and reset the rounds and the ledger.
+            prerun = False
+            if pre and program_comment_after(snap, e, cfg) not in (*GITHUB_STOP_CODES, BUDGET_STOP_CODE):
+                previous = returning_event(out, len(out) - 1, labels, xl) if out else None
+                if previous is None or previous == "D2":
+                    prerun = not has_prompt
+                else:
+                    owner = _gate_owner(out, len(out) - 1)
+                    prerun = owner is not None and owner.prerun
         out.append(FlowEvent(e, actor, stage2, prerun))
         held = (held - e.removed) | (e.added & xl.flow)
         if not held:
@@ -140,15 +157,21 @@ def human_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> list[HistoryEn
 def returning_event(timeline: Sequence[FlowEvent], i: int, labels: Labels, xl: ExecLabels) -> str | None:
     """What flow event ``timeline[i]`` is, when it is a person taking a gate label off:
 
-    "E19" (the needs_human of stage 2), "E21" (awaiting_merge), "D2" (a stage-1 needs_human, left over,
-    that a person removes: the first start, D-2), or None. The removed label's owner is the newest
-    program flow write before the event."""
+    "E19" (the needs_human of stage 2), "E21" (awaiting_merge), "MANUAL" (manual_only, taken off alone: D-46),
+    "D2" (a stage-1 needs_human, left over, that a person removes: the first start, D-2), or None. The removed
+    label's owner is the newest program flow write before the event.
+
+    DECISION (BER-980 E19 redesign, user 2026-10-20): a person who takes pixi-manual-only off and leaves
+    pixi-execute on gives the issue back to the program, which puts the label back and asks which way to go
+    (D-46). Taking pixi-execute off with it is no such removal: that is the restart from the beginning."""
     fe = timeline[i]
     e = fe.entry
     if fe.actor != "human":
         return None
     if xl.awaiting_merge in e.removed and not e.added & (labels.flow | xl.flow):
         return "E21"
+    if xl.manual_only in e.removed and xl.needs_human not in e.removed and not e.added & (labels.flow | xl.flow):
+        return None if xl.execute in e.removed else "MANUAL"
     if xl.needs_human not in e.removed or e.added & (labels.flow | xl.flow):
         return None
     for prev in reversed(timeline[:i]):
@@ -165,6 +188,71 @@ def returning_event(timeline: Sequence[FlowEvent], i: int, labels: Labels, xl: E
 def _gate_owner(timeline: Sequence[FlowEvent], i: int) -> FlowEvent | None:
     """The newest program flow write before ``timeline[i]``: the owner of the label a person removes."""
     return next((prev for prev in reversed(timeline[:i]) if prev.actor == "program"), None)
+
+
+# The codes of the program's own writes that put a gate label back (or on again) without any step having run since
+# the person's removal: the stop a person answers stays the earlier one (BER-980 K1, the look-through).
+RESERVED_STOP_CODES = frozenset(
+    {
+        *GITHUB_STOP_CODES,  # E25 on a start candidate, or on the build of a step's prompt
+        "E19_NEEDS_COMMENT",
+        "E21_NEEDS_COMMENT",
+        "E21_HEAD_MOVED",
+        "E23_MANUAL_ONLY_BACK",
+        "E6_SWAP_NEEDS_COMMENT",
+        "E6_SWAP_CHECK_FAILED",
+        "E1_TYPE_LABEL",  # E1 / E2 checks on the return
+        "E2_RESEARCH",
+        "E4_PR_CHECK",  # the failed recheck of the pull request, without Pixi
+        "E4_PR_CHECK_AFTER_FIX",
+    }
+)
+
+
+def gate_ids(xl: ExecLabels) -> frozenset[str]:
+    """The labels a person answers: needs_human, awaiting_merge and manual_only."""
+    return xl.gates | {xl.manual_only}
+
+
+def stop_origin(
+    snap: IssueSnapshot,
+    timeline: Sequence[FlowEvent],
+    i: int,
+    xl: ExecLabels,
+    cfg: Config,
+    prompts: Sequence[ExecPrompt],
+    *,
+    through_working: bool = False,
+) -> int:
+    """BER-980 K1: the index of the stop a person answers, given the program's gate write ``timeline[i]``.
+
+    DECISION (BER-980 E19 redesign, user 2026-10-20): when the write only puts a gate label back or on again after a
+    person took one off (``RESERVED_STOP_CODES``), and no prompt was written between the removal and the write,
+    the stop that the person answers is the earlier one: the look-through, repeated while it holds (D-27).
+    ``through_working`` also looks through the program's own write of a working label that no prompt followed (the
+    send-back whose prompt build hit a GitHub error): only the requests are counted over it, the step is not."""
+    gates = gate_ids(xl)
+    while 0 < i < len(timeline):
+        fe = timeline[i]
+        if fe.actor != "program" or not fe.entry.added & gates:
+            break
+        if program_comment_after(snap, fe.entry, cfg) not in RESERVED_STOP_CODES:
+            break
+        j = i - 1
+        if through_working and j > 0:
+            wl = timeline[j]
+            if wl.actor == "program" and wl.entry.added & xl.working and not wl.entry.added & gates:
+                j -= 1  # the working-label write between the person's removal and the stop
+        prev = timeline[j]
+        if prev.actor != "human" or not prev.entry.removed & gates:
+            break
+        if any(prev.entry.at < p.created_at <= fe.entry.at for p in prompts):
+            break  # a step ran in between: the write is a new stop
+        owner = _gate_owner(timeline, j)
+        if owner is None or not owner.entry.added & gates:
+            break
+        i = next(k for k, f in enumerate(timeline) if f is owner)
+    return i
 
 
 def _carried_send_back(
@@ -332,20 +420,18 @@ def requests_of(
     """Top-level comments of a person since the program's newest stage-2 add of needs_human or
     awaiting_merge after the latest E1, oldest first. A comment without an author (integration,
     synced), and the program's and Pixi's own, are not requests."""
+    gates = gate_ids(xl)
     found = next(
-        (
-            i
-            for i in range(len(timeline) - 1, -1, -1)
-            if timeline[i].stage2 and timeline[i].entry.added & {xl.needs_human, xl.awaiting_merge}
-        ),
+        (i for i in range(len(timeline) - 1, -1, -1) if timeline[i].stage2 and timeline[i].entry.added & gates),
         None,
     )
     g = None if found is None else timeline[found].entry
     if found is not None:
-        # DECISION (BER-980 (c), user 2026-10-20): a send-back that only a GitHub error stopped before the fix
-        # prompt: the request counts from the send-back (its comments and the later ones), not from the stop.
-        carried = _carried_send_back(snap, timeline, found, xl, labels, cfg, through_label=all_prompts)
-        g = carried or g
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): the requests count from the stop the person answers, not
+        # from the program's last write: a put-back or a GitHub error between them (E25, the missing comment, the
+        # failed swap) does not lose the person's comments, and a send-back that only a GitHub error stopped before
+        # the fix prompt still counts from the send-back (D-27, D-37).
+        g = timeline[stop_origin(snap, timeline, found, xl, cfg, all_prompts, through_working=True)].entry
     if g is None or (t1 is not None and g.created_at <= t1):
         if e2_gate is None:
             return ()
@@ -353,7 +439,9 @@ def requests_of(
     excluded = cfg.program_actor_ids | cfg.pixi_user_ids
     # DECISION (BER-980 M2, user 2026-10-20): a send-back (E21, or E19 after the E10 / M3 budget stop)
     # says "Sent back by"; a continuation after any other needs_human says "Answered by".
-    sent_back = xl.awaiting_merge in g.added or program_comment_after(snap, g, cfg) == BUDGET_STOP_CODE
+    sent_back = (
+        bool(g.added & {xl.awaiting_merge, xl.manual_only}) or program_comment_after(snap, g, cfg) == BUDGET_STOP_CODE
+    )
     return tuple(
         Request(c.user_name or "a person", _utc_date(c.created_at), c.body, sent_back)
         for c in snap.comments
