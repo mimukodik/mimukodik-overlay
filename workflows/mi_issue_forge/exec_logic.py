@@ -1097,6 +1097,8 @@ def _decide_fix(
     # reply claims nothing; it always needs a new head, whatever the reply says. The step is a gate fix by its number, so a
     # person's continuation of it counts too.
     if p.meta.round in v.gate_rounds and view.pr.head_sha == last_review_head(v, pr_url):
+        # The {failed} slot of the stop comment is English in en and hu alike: every gate reason (``merge_gate`` conditions,
+        # ``failed_summary``) is English by design, because it carries names, numbers and paths. This sentence follows them.
         stop = to_needs_human(
             "E13", "E13_GATE_NO_COMMIT", current, xl, "E7_GATE_NEEDS_HUMAN", pr_url=pr_url, tries=tries_of(p),
             failed=f"no new commit after the fix: the head is still {view.pr.head_sha[:7]}",
