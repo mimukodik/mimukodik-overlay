@@ -1019,7 +1019,10 @@
       "kind": "decision",
       "title": "ha ember leveszi a needs-human címkét, a program a megállt lépést folytatja, kötelező emberi kommenttel",
       "related": [
-        "E19"
+        "E19",
+        "E2",
+        "E6",
+        "E21"
       ],
       "codes": [
         "E19_NEEDS_COMMENT"
@@ -1041,7 +1044,7 @@
       "kind": "decision",
       "title": "rossz vagy nem létező PR-link: Pixi visszakapja a lépést, és megadja a jót",
       "related": [
-        "E4_NO_PR"
+        "E4"
       ],
       "codes": [
         "E4_NO_PR"
@@ -1099,7 +1102,8 @@
       "title": "ha Pixi javítás közben megáll, a javítás ugyanazzal a sorszámmal folytatódik, kör nem fogy",
       "related": [
         "E19",
-        "E5"
+        "E5",
+        "E15"
       ],
       "codes": [
         "E19_TO_FIXING"
@@ -1151,7 +1155,8 @@
       "kind": "decision",
       "title": "ha az ember komment nélkül leveszi a pixi-awaiting-merge címkét, a program visszarakja",
       "related": [
-        "E21"
+        "E21",
+        "E19"
       ],
       "codes": [
         "E21_NEEDS_COMMENT"
@@ -1162,7 +1167,8 @@
       "kind": "decision",
       "title": "ha az ember a needs-human címkét munkacímkére cseréli, a lépés indul, de ellenőrzéssel",
       "related": [
-        "E6"
+        "E6",
+        "E17"
       ],
       "codes": [
         "E6_SWAP_START",
@@ -1175,7 +1181,8 @@
       "kind": "decision",
       "title": "típuscímke futás közben: ha a munka már futott, a számlálók megmaradnak",
       "related": [
-        "E2"
+        "E2",
+        "E19"
       ],
       "codes": []
     },
@@ -1227,6 +1234,7 @@
       "kind": "decision",
       "title": "a pixi-manual-only sima levétele: a program visszarakja, opciókkal",
       "related": [
+        "E11",
         "E23"
       ],
       "codes": [
@@ -1238,8 +1246,11 @@
       "kind": "decision",
       "title": "az újraindítás után is ugyanaz a PR: nincs automatikus merge",
       "related": [
-        "E19",
-        "E23"
+        "E1",
+        "E8",
+        "E11",
+        "E23",
+        "MF-3"
       ],
       "codes": []
     },
@@ -1248,7 +1259,8 @@
       "kind": "decision",
       "title": "ha ember Done, Canceled vagy Duplicate státuszba teszi az issue-t, a program leveszi a munkacímkét és a pixi-execute-ot",
       "related": [
-        "E18"
+        "E18",
+        "E20"
       ],
       "codes": [
         "E18_TAKEOVER_CLOSED",
@@ -1260,7 +1272,8 @@
       "kind": "decision",
       "title": "a merge-kapu a Risk basis idézetet a PR változásaival is összeveti",
       "related": [
-        "E8"
+        "E8",
+        "MF-4"
       ],
       "codes": [
         "E7_RISK_QUOTE_RETRY"
@@ -1297,6 +1310,7 @@
       "title": "az 5 perc nyugalmi idő az 1. szakasz emberi jelzéseire is érvényes",
       "related": [
         "S1-1",
+        "S1-13",
         "S1-14a",
         "S1-14b"
       ],
@@ -1310,9 +1324,7 @@
       "kind": "decision",
       "title": "két Pixi egy PR-en: a program észleli és megáll",
       "related": [
-        "E26",
-        "E3",
-        "E9"
+        "E26"
       ],
       "codes": []
     },
@@ -1352,7 +1364,7 @@
       "kind": "decision",
       "title": "a 3. rossz PR-link után az ember kommentje folytatja a megvalósítást",
       "related": [
-        "E4_NO_PR",
+        "E4",
         "E19"
       ],
       "codes": []
@@ -1373,7 +1385,8 @@
       "kind": "decision",
       "title": "a pixi-awaiting-merge cseréje pixi-code-review címkére változatlan fejjel is új review-t indít",
       "related": [
-        "E6"
+        "E6",
+        "E21"
       ],
       "codes": [
         "E6_SWAP_START"
