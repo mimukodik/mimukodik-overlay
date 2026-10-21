@@ -419,7 +419,8 @@ def mark_changed(store: GhStore, *paths: str, repo: str = DRIFT_REPO) -> None:
 
 @dataclass(frozen=True)
 class FakeReview:
-    """Anything with ``verdict``, ``risk`` and ``risk_basis`` fits the gate's ``ReviewView`` protocol."""
+    """Anything with ``verdict``, ``risk``, ``risk_basis``, ``needs_person`` and ``needs_person_basis`` fits the gate's
+    ``ReviewView`` protocol."""
 
     verdict: str = "Approve"
     risk: str = "LOW"
@@ -427,6 +428,9 @@ class FakeReview:
         "- `status: draft` (frontend/src/app/x.ts) — a label change, no behaviour",
         "- `+2 lines` (backend/README.md) — documentation only",
     )
+    # BER-985 D-81: the second classifier's value and its quote (the default is a clean "no")
+    needs_person: str | None = "no"
+    needs_person_basis: str | None = "`\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only"
 
 
 __all__ = [

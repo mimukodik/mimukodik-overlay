@@ -112,8 +112,8 @@ def test_all_pass_would_merge() -> None:
     assert result.pending is None and result.would_merge is True and result.failed == ()
 
 
-@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9", "MF-10", "D-43")
-def test_the_ten_conditions_in_the_fixed_order() -> None:
+@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9", "MF-10", "D-43", "MF-11", "D-81")
+def test_the_eleven_conditions_in_the_fixed_order() -> None:
     assert CONDITION_NAMES == (
         "auto_merge",
         "human_only_repo",
@@ -125,13 +125,14 @@ def test_the_ten_conditions_in_the_fixed_order() -> None:
         "no_forbidden_path",
         "size",
         "base",
+        "needs_person",
     )
 
 
 @pytest.mark.rule("E8", "E7")
 def test_every_condition_is_reported_even_when_the_first_fails() -> None:
     result = evaluate(cfg=make_cfg(auto_merge=False), review=FakeReview(risk="HIGH"), sent_back=True)
-    assert len(result.conditions) == 10
+    assert len(result.conditions) == 11
     assert [c.name for c in result.failed] == ["auto_merge", "rounds", "risk"]
     assert result.would_merge is False
 
@@ -940,6 +941,7 @@ Conditions:
 - no_forbidden_path: pass — none of 4 files matches
 - size: pass — 92 lines (limit 400), 4 files (limit 20)
 - base: pass — base main is the default branch
+- needs_person: pass — Needs a person: no — `"enabled": true,` (data/catalog/catalog.json) — catalogue data only
 Non-blocking findings:
 - None
 
@@ -962,6 +964,7 @@ Feltételek:
 - no_forbidden_path: teljesül — none of 4 files matches
 - size: teljesül — 92 lines (limit 400), 4 files (limit 20)
 - base: teljesül — base main is the default branch
+- needs_person: teljesül — Needs a person: no — `"enabled": true,` (data/catalog/catalog.json) — catalogue data only
 Nem blokkoló hibák:
 - Nincs
 
@@ -1262,8 +1265,8 @@ def test_gate_base_is_decided_so_ci_is_not_waited_for() -> None:
 
 
 @pytest.mark.rule("D-43", "MF-10")
-def test_base_is_the_last_condition_and_the_others_keep_their_place() -> None:
-    assert CONDITION_NAMES[-1] == "base" and CONDITION_NAMES.index("size") == 8
+def test_base_is_the_tenth_condition_and_the_others_keep_their_place() -> None:
+    assert CONDITION_NAMES[9] == "base" and CONDITION_NAMES.index("size") == 8
     assert [c.name for c in evaluate().conditions] == list(CONDITION_NAMES)
 
 
@@ -1468,3 +1471,90 @@ def test_fixable_codes_keep_the_order_risk_conflict_ci() -> None:
         pr_patch=CONFLICT, runs="s2_derived_runs_failed.json", review=FakeReview(risk_basis=())
     )
     assert result.pixi_fixable == ("risk_quote_none", "conflict", "ci_red")
+
+
+# --- 11 needs_person (BER-985 D-81, MF-11): the second classifier ------------------------------------------------------
+
+YES_BASIS = '`- "maxSeats": 5,` (config/plans.json) — changes what every customer may buy'
+
+
+def yes_review(**kwargs):
+    return good_review(needs_person="yes", needs_person_basis=YES_BASIS, **kwargs)
+
+
+@pytest.mark.rule("MF-11", "D-81")
+def test_needs_person_is_last_and_the_others_keep_their_place() -> None:
+    assert CONDITION_NAMES[-1] == "needs_person" and len(CONDITION_NAMES) == 11
+    assert CONDITION_NAMES.index("base") == 9 and CONDITION_NAMES.index("size") == 8
+    assert [c.name for c in evaluate().conditions][:10] == list(CONDITION_NAMES[:10])
+
+
+@pytest.mark.rule("MF-11", "D-81")
+def test_needs_person_no_passes_with_its_quote() -> None:
+    c = evaluate().condition("needs_person")
+    assert (c.passed, c.evaluated) == (True, True)
+    assert c.reason == 'Needs a person: no — `"enabled": true,` (data/catalog/catalog.json) — catalogue data only'
+
+
+@pytest.mark.rule("MF-11", "D-81")
+def test_needs_person_yes_fails_even_with_risk_low() -> None:
+    """Escalation only: Risk is LOW and everything else passes, and the change still waits for a person."""
+    result = evaluate(review=yes_review())
+    assert result.condition("risk").passed
+    assert [c.name for c in result.failed] == ["needs_person"]
+    assert result.condition("needs_person").reason == f"Needs a person: yes — {YES_BASIS}"
+    assert result.would_merge is False and result.pending is None
+    assert result.pixi_fixable == ()  # a person's: it is never sent back to Pixi
+
+
+@pytest.mark.rule("MF-11", "D-81")
+def test_needs_person_without_a_value_fails_safe() -> None:
+    for value in (None, "", "maybe", "YES"):
+        result = evaluate(review=good_review(needs_person=value))
+        c = result.condition("needs_person")
+        assert (c.passed, c.reason) == (False, mg.NEEDS_PERSON_MISSING_REASON), value
+        assert result.would_merge is False
+    assert mg.NEEDS_PERSON_MISSING_REASON == "no Needs a person line in the review"
+    # a review object that has no such field at all (a caller that is not the parser) fails safe too
+
+    class Old:
+        verdict = "Approve"
+        risk = "LOW"
+        risk_basis = GOOD_BASIS
+
+    assert not evaluate(review=Old()).condition("needs_person").passed
+
+
+@pytest.mark.rule("MF-11", "D-81")
+def test_needs_person_never_loosens_the_gate() -> None:
+    """A "no" adds nothing: every other failure still fails."""
+    assert evaluate(review=good_review(risk="HIGH")).would_merge is False
+    assert evaluate(sent_back=True).would_merge is False
+    assert evaluate().would_merge is True
+
+
+@pytest.mark.rule("MF-11", "D-81", "E7_E8_WAIT")
+def test_needs_person_yes_is_decided_so_ci_is_not_waited_for() -> None:
+    result = evaluate(review=yes_review(), runs="s2_derived_runs_in_progress.json")
+    assert result.pending is None and result.would_merge is False
+    assert "still running" in result.condition("ci").reason  # not waited for: the second classifier already said so
+    # with a "no" the same facts do wait
+    assert evaluate(runs="s2_derived_runs_in_progress.json").pending == PENDING_CI
+
+
+@pytest.mark.rule("MF-11", "D-81", "E8")
+def test_shadow_comment_names_the_needs_person_reason() -> None:
+    pr = doc_pr()
+    result = shadow_for(pr, review=yes_review())
+    for lang, word in (("en", "fail"), ("hu", "nem teljesül")):
+        lines = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang=lang).split("\n")
+        assert lines[0] == "mi-issue-forge: would have merged: no"
+        assert f"- needs_person: {word} — Needs a person: yes — {YES_BASIS}" in lines
+    log = mg.would_merge_log_fields(result, issue="BER-1", pr=pr, method="merge")
+    assert log["would"] is False and log["failed"] == ["needs_person"]
+
+
+@pytest.mark.rule("MF-11", "D-81", "E8")
+def test_failed_summary_names_needs_person() -> None:
+    result = evaluate(review=yes_review())
+    assert mg.failed_summary(result) == f"needs_person: Needs a person: yes — {YES_BASIS}"

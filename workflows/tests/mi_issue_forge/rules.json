@@ -1524,7 +1524,8 @@
       "title": "a második osztályozó: a review Needs a person soráról dönt, hogy kell-e ember a merge-hez",
       "related": [
         "E8",
-        "E15_UNREADABLE"
+        "E15_UNREADABLE",
+        "MF-11"
       ],
       "codes": []
     },
@@ -1541,6 +1542,16 @@
       "title": "a Code subagent a diffből és a kódból indul, a leírást és Pixi válaszait a végén olvassa",
       "related": [],
       "codes": []
+    },
+    {
+      "id": "MF-11",
+      "kind": "merge_condition",
+      "title": "needs_person",
+      "related": [
+        "D-81"
+      ],
+      "codes": [],
+      "name": "needs_person"
     }
   ],
   "aliases": {

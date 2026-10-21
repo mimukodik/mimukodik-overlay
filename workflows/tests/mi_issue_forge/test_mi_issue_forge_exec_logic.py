@@ -3409,3 +3409,58 @@ def test_the_newest_implement_prompts_list_is_the_one_copied() -> None:
     older, newer = _drift_ctx("en"), xp.ExecContext(kind="implement", code_changes=DRIFT_CC.replace("3 of the 6", "1 of the 6"))
     s = returned(impl_step("Needs human: x", ctx=older), impl_step("Needs human: y", ctx=newer))
     assert decide_start(s).prompt[1].code_changes == newer.code_changes != older.code_changes
+
+
+# --- BER-985 D-81 (MF-11): the second classifier ----------------------------------------------------------------------------------
+
+YES_PERSON = "yes — `- \"maxSeats\": 5,` (config/plans.json) — changes what every customer may buy"
+
+
+def person_review_issue(person: str = YES_PERSON, **kw):
+    return issue(*rounds_steps(0)[:1], review_step(review_reply("Approve", person=person)), **kw)
+
+
+@pytest.mark.rule("E8", "D-81", "MF-11")
+def test_shadow_needs_person_yes_is_shadow_no() -> None:
+    """Risk: LOW, and everything else passes, but the second classifier said yes: a signal, no would-merge label."""
+    d = decide(person_review_issue(labels=[WOULD]), gh=gh_view(happy_store(), gate=True))
+    assert (d.row, d.reason) == ("E8", "E8_SHADOW_NO")
+    assert WOULD not in d.add and WOULD in d.remove  # a stale would-merge label goes
+    assert d.comment_text.startswith("mi-issue-forge: would have merged: no\n")
+    assert f"- needs_person: fail — Needs a person: {YES_PERSON}" in d.comment_text
+    assert "- risk: pass — Risk: LOW" in d.comment_text
+    assert d.log["failed"] == ["needs_person"] and d.log["would"] is False
+    # a "no" is the happy case
+    ok = decide(person_review_issue("no — `x` (a.txt) — fine"), gh=gh_view(happy_store(), gate=True))
+    assert ok.reason == "E8_SHADOW_YES" and "- needs_person: pass — Needs a person: no — `x` (a.txt) — fine" in ok.comment_text
+
+
+@pytest.mark.rule("E8", "E8_NOT_MERGED", "D-81", "MF-11")
+def test_real_needs_person_yes_waits_for_a_person() -> None:
+    d = real_gate(gate_store(), person_review_issue())
+    assert (d.row, d.reason, d.merge, d.prompt) == ("E8", "E8_NOT_MERGED", None, None)
+    assert d.comment[1]["failed"] == f"needs_person: Needs a person: {YES_PERSON}"
+    assert d.add == frozenset({AM})
+
+
+@pytest.mark.rule("D-64", "D-81", "MF-11", "E8")
+def test_needs_person_yes_beside_a_conflict_is_not_sent_back() -> None:
+    """The conflict is Pixi's to fix, but the change waits for a person anyway: sending it back would be a loop."""
+    d = real_gate(gate_store(**CONFLICT_PR), person_review_issue())
+    assert (d.row, d.reason, d.prompt) == ("E8", "E8_NOT_MERGED", None)
+    assert "needs_person" in d.comment[1]["failed"] and "head_and_mergeable" in d.comment[1]["failed"]
+    red = real_gate(gate_store(runs="s2_derived_runs_failed.json"), person_review_issue())
+    assert (red.row, red.reason, red.prompt) == ("E8", "E8_NOT_MERGED", None)
+    assert xl_mod.GATE_COVERS and "needs_person" not in xl_mod.GATE_COVERS
+
+
+@pytest.mark.rule("E15_UNREADABLE", "D-81", "D-30", "E15")
+def test_review_reply_without_needs_a_person_is_retried() -> None:
+    body = "\n".join(line for line in review_reply("Approve").split("\n") if not line.startswith("Needs a person:"))
+    d = decide(issue(impl_step(), review_step(body)), gh=gh_view(happy_store()))
+    assert (d.row, d.reason) == ("E15", "E15_RETRY_FORMAT")
+    kind, ctx = d.prompt
+    assert kind == "pr_review" and (ctx.fix_first.try_no, ctx.fix_first.max_tries, ctx.fix_first.code) == (2, 3, "format")
+    assert "the Needs a person line is missing" in ctx.fix_first.text
+    # the third try is a person's
+    assert decide(issue(impl_step(), review_step(body)), tries=3, code="format").reason == "E15_UNREADABLE"

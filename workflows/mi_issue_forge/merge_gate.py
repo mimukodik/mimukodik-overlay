@@ -10,8 +10,8 @@ GitHub Actions run of the head commit is still running, or GitHub has not comput
 below ``cfg.ci_wait_max_seconds`` the caller writes nothing and asks again next round; after that the
 same facts fail the condition ("still running after 60 min").
 
-This module does not import the review parser. ``review`` is any object with ``verdict``, ``risk``
-and ``risk_basis`` (the ``Risk basis`` lines).
+This module does not import the review parser. ``review`` is any object with ``verdict``, ``risk``,
+``risk_basis`` (the ``Risk basis`` lines), ``needs_person`` and ``needs_person_basis`` (the ``Needs a person`` line).
 """
 
 from __future__ import annotations
@@ -39,6 +39,9 @@ CONDITION_NAMES = (
     # DECISION (BER-980 E19 redesign, user 2026-10-20) D-43: the pull request targets the repository's default
     # branch. Appended last (MF-10), so the position of MF-1..9 does not move.
     "base",
+    # DECISION (BER-985, owner 2026-10-21 18:17 Budapest, D-81): the second classifier: a review whose Needs a person
+    # subagent says yes never merges by itself. Appended last (MF-11), so MF-1..10 keep their places.
+    "needs_person",
 )
 PENDING_MERGEABLE = "mergeable"
 PENDING_CI = "ci"
@@ -52,6 +55,10 @@ CI_NONE_REASON = "no GitHub Actions runs for this change; checks run by the revi
 # restart of the issue (the same pull request after a restart never merges by itself).
 SENT_BACK_ONCE_REASON = "sent back once: no automatic merge"
 SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"
+# DECISION (BER-985, owner 2026-10-21, D-81): a review without a usable Needs a person value fails the condition (the
+# gate fails safe). The reply parser makes a review without the line unreadable, so only a caller that is not the parser
+# can get here.
+NEEDS_PERSON_MISSING_REASON = "no Needs a person line in the review"
 
 # A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>" (spec 6.2).
 _RISK_BASIS_LINE = re.compile(r"^- `[^`]+` \(.+\) — .+$")
@@ -73,6 +80,12 @@ class ReviewView(Protocol):
 
     @property
     def risk_basis(self) -> Sequence[str]: ...
+
+    @property
+    def needs_person(self) -> str | None: ...
+
+    @property
+    def needs_person_basis(self) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -289,6 +302,18 @@ def _base(pr: PullRequest, default_branch: str | None) -> Condition:
     if pr.base_ref != default_branch:
         return Condition("base", False, f"base {pr.base_ref} is not the default branch {default_branch}")
     return Condition("base", True, f"base {pr.base_ref} is the default branch")
+
+
+def _needs_person(review: ReviewView) -> Condition:
+    """D-81 (MF-11): the second classifier. ``no`` passes, ``yes`` fails, and so does anything else (fail safe). The quote
+    is shown as the reviewer wrote it; it is not checked against the diff: the condition can only escalate."""
+    value = getattr(review, "needs_person", None)
+    basis = getattr(review, "needs_person_basis", None) or ""
+    if value == "no":
+        return Condition("needs_person", True, f"Needs a person: no — {basis}")
+    if value == "yes":
+        return Condition("needs_person", False, f"Needs a person: yes — {basis}")
+    return Condition("needs_person", False, NEEDS_PERSON_MISSING_REASON)
 
 
 def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Condition, bool, bool, bool]:
@@ -562,6 +587,7 @@ def merge_gate(
         _no_forbidden(pr, files, cfg),
         size,
         _base(pr, default_branch),
+        _needs_person(review),
     )
     # a size that only waits for a running CI (translation limits) is not decided yet: it is pending like CI
     others_failed = any(c.evaluated and not c.passed and not (c is size and size_waits) for c in others)
@@ -578,8 +604,8 @@ def merge_gate(
             f"mergeable is not computed yet (waited {_minutes(waited_seconds)} of {_limit_minutes(cfg)} min)",
         )
     ci, ci_pending, ci_red = _ci(runs, pr.head_sha, waited_seconds, cfg, settled=not decided)
-    auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size, base = others
-    conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size, base)
+    auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size, base, needs_person = others
+    conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size, base, needs_person)
     pending = PENDING_MERGEABLE if mergeable_pending else PENDING_CI if ci_pending else None
     would_merge = pending is None and all(c.passed for c in conditions if c.evaluated)
     # D-64: under a lone merge conflict a CI that still runs is neutral (it was not waited for, so it must not hold back the
