@@ -64,6 +64,7 @@ from mi_issue_forge.prompts import (
     program_text,
     prompt_body,
     prompt_heads,
+    stage1_test_guide,
 )
 
 VERSION = 1
@@ -378,7 +379,9 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
     if d.post_prompt is not None:
         kind, type_ = d.post_prompt
         try:
-            body = prompt_body(rs.texts, kind, cfg.language, type_, d.prompt_fix, owner=cfg.github_owner)
+            # D-96: the HOW_TO_TEST pointer of a listed repository; "" (the list is empty, or the repository is not on it) adds nothing
+            guide = stage1_test_guide(kind, cfg.language, snap.description, cfg.guides_repos)
+            body = prompt_body(rs.texts, kind, cfg.language, type_, d.prompt_fix, owner=cfg.github_owner, guide=guide)
         except ValueError as exc:
             rs.errors.append({"issue": snap.identifier, "error": "prompt_assembly", "detail": str(exc)[:200]})
             _log_issue(rs, snap, d, False, "prompt_assembly")

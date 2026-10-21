@@ -97,29 +97,128 @@ def _type_template(lang: str, type_: str, owner: str) -> str:
     return f"{_intro(lang, owner)}: {', '.join([f'{lang}/common.md'] + _files(lang, type_))}"
 
 
-def fill(texts: Texts, kind: str, lang: str, type_: str | None = None, *, owner: str) -> str:
+# DECISION (BER-980 D-96, TEMPORARY, owner 2026-10-21 23:50:16, 23:55:43 and 2026-10-22 00:07:12 Budapest): the repository's own
+# guides, which the prompts of a repository in ``GUIDES_REPOS`` point at. The paths are the convention the owner set; the
+# program never checks that the files exist.
+GUIDE_FILES = {
+    "develop": ".agents/guides/HOW_TO_DEVELOP.md",
+    "review": ".agents/guides/HOW_TO_REVIEW.md",
+    "test": ".agents/guides/HOW_TO_TEST.md",
+}
+# The reason a Bug's "Reproduced on" line gives when the test guide is missing (the template's "Not reproduced: <reason>").
+GUIDE_MISSING_REASON = "HOW_TO_TEST.md missing"
+_NOT_REPRODUCED = {
+    "en": f"If that file is missing, a Bug's \"Reproduced on\" line reads \"Not reproduced: {GUIDE_MISSING_REASON}\".",
+    "hu": "Ha ez a fájl hiányzik, a Bug „Reprodukálva” sora így szól: „Nem sikerült reprodukálni: HOW_TO_TEST.md hiányzik”.",
+}
+# Stage 1 never has the pull request: the description's Repository line, or the whole list, is all it knows. ``{repos}`` is
+# the list, ``{test}`` the test guide. The sentence of ``elaborate`` goes after "...subagents." (a leading space), the one of
+# ``review`` before "Check these in parallel..." (a trailing space).
+TEST_GUIDE_TEXT: dict[str, dict[str, str]] = {
+    "en": {
+        "elaborate_if": (
+            " If the repository is one of these: {repos}, read its {test} before you or a subagent run its app or its "
+            "tests, and run them as it says: to reproduce a Bug, and for every command whose output you give as evidence. "
+            + _NOT_REPRODUCED["en"]
+        ),
+        "review": (
+            "Read the repository's {test} and give it to every subagent below that runs the app, its tests or a command "
+            "for evidence: they run them as it says. " + _NOT_REPRODUCED["en"] + " "
+        ),
+        "review_if": (
+            "If the repository is one of these: {repos}, read its {test} and give it to every subagent below that runs the "
+            "app, its tests or a command for evidence: they run them as it says. " + _NOT_REPRODUCED["en"] + " "
+        ),
+    },
+    "hu": {
+        "elaborate_if": (
+            " Ha a repó ezek egyike: {repos}, olvasd el a {test} fájlját, mielőtt te vagy egy subagent az alkalmazását vagy "
+            "a tesztjeit futtatjátok, és úgy futtassátok, ahogy az leírja: egy Bug reprodukálásakor, és minden parancsnál, "
+            "amelynek a kimenetét bizonyítékként adod meg. " + _NOT_REPRODUCED["hu"]
+        ),
+        "review": (
+            "Olvasd el a repó {test} fájlját, és add oda minden lenti subagentnek, amely az alkalmazást, a teszteket vagy "
+            "egy bizonyító parancsot futtat: úgy futtatják, ahogy az leírja. " + _NOT_REPRODUCED["hu"] + " "
+        ),
+        "review_if": (
+            "Ha a repó ezek egyike: {repos}, olvasd el a {test} fájlját, és add oda minden lenti subagentnek, amely az "
+            "alkalmazást, a teszteket vagy egy bizonyító parancsot futtat: úgy futtatják, ahogy az leírja. "
+            + _NOT_REPRODUCED["hu"] + " "
+        ),
+    },
+}
+# The template's own label (the repository line of common.md, en and hu), read from the saved description. Linear stores
+# Markdown, so escapes are dropped first; case is ignored; a line in any other form (a link, a placeholder) reads as nothing.
+_REPO_LINE_RE = re.compile(
+    r"^[ \t]*[-*][ \t]+(?:Repository|Repó)[ \t]*:[ \t]*`?([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)`?[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def description_repo(description: str) -> str | None:
+    """The ``owner/name`` on the first ``- Repository:`` / ``- Repó:`` line of ``description``, or None when there is none
+    or it is not in that form."""
+    match = _REPO_LINE_RE.search(_ESCAPE_RE.sub(r"\1", description))
+    return match.group(1) if match else None
+
+
+def guides_listed(repo: str | None, repos: Iterable[str]) -> bool:
+    """Whether ``repo`` (``owner/name``) is one of ``repos``; GitHub ignores the case of a name, so does this."""
+    return repo is not None and repo.casefold() in {r.casefold() for r in repos}
+
+
+def stage1_test_guide(kind: str, lang: str, description: str, repos: Iterable[str]) -> str:
+    """The ``{{test_guide}}`` value of a stage-1 prompt (D-96); "" leaves the prompt as it was.
+
+    ``elaborate`` is built before the repository is known (Pixi finds it itself), so while the list is not empty it always
+    gets the conditional sentence. ``review`` reads the description's Repository line: a listed repository gets the
+    direct sentence, another one nothing, an unreadable line the conditional sentence."""
+    listed = tuple(repos)
+    if not listed:
+        return ""
+    t = TEST_GUIDE_TEXT[lang]
+    values = {"repos": ", ".join(listed), "test": GUIDE_FILES["test"]}
+    if kind == "elaborate":
+        return t["elaborate_if"].format(**values)
+    repo = description_repo(description)
+    if repo is None:
+        return t["review_if"].format(**values)
+    return t["review"].format(**values) if guides_listed(repo, listed) else ""
+
+
+def fill(
+    texts: Texts, kind: str, lang: str, type_: str | None = None, *, owner: str, guide: str = ""
+) -> str:
     if lang not in LANGUAGES:
         raise ValueError(f"unknown language {lang!r}")
     if kind == "elaborate":
         source = _read(texts, "prompts", f"elaborate.{lang}.md")
         if source.count("{{templates}}") != 1:
             raise ValueError("elaborate prompt needs exactly one {{templates}} placeholder")
-        return source.replace("{{templates}}", _templates(lang, owner))
+        return _substitute(source, {"templates": _templates(lang, owner), "test_guide": guide})
     if kind == "review":
         if type_ not in ISSUE_TYPES:
             raise ValueError(f"review needs one of {ISSUE_TYPES}, got {type_!r}")
         source = _read(texts, "prompts", f"review.{lang}.md")
         if source.count("{{type_template}}") != 1:
             raise ValueError("review prompt needs exactly one {{type_template}} placeholder")
-        return source.replace("{{type_template}}", _type_template(lang, type_, owner))
+        return _substitute(source, {"type_template": _type_template(lang, type_, owner), "test_guide": guide})
     raise ValueError(f"unknown prompt kind {kind!r}")
 
 
+def _substitute(source: str, values: Mapping[str, str]) -> str:
+    """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template. BER-980 D-96: the
+    ``{{test_guide}}`` placeholder must occur exactly once (its value is "" for a repository that is not on the list)."""
+    if source.count("{{test_guide}}") != 1:
+        raise ValueError("stage-1 prompt needs exactly one {{test_guide}} placeholder")
+    return re.sub(r"\{\{(" + "|".join(values) + r")\}\}", lambda m: values[m.group(1)], source)
+
+
 def prompt_body(
-    texts: Texts, kind: str, lang: str, type_: str | None = None, fix: str | None = None, *, owner: str
+    texts: Texts, kind: str, lang: str, type_: str | None = None, fix: str | None = None, *, owner: str, guide: str = ""
 ) -> str:
     """The posted comment. ``fix`` is the BER-973 fix sentence: one blank line after the file list."""
-    out = fill(texts, kind, lang, type_, owner=owner)
+    out = fill(texts, kind, lang, type_, owner=owner, guide=guide)
     if fix:
         out += "\n\n" + fix
     return out + "\n"

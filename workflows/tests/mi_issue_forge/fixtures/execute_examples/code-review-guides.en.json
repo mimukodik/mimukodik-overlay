@@ -1,0 +1,12 @@
+{
+  "kind": "code-review",
+  "lang": "en",
+  "github_owner": "mimukodik",
+  "pr_url": "https://github.com/mimukodik/agent-native/pull/270",
+  "round": 1,
+  "preview": null,
+  "next_finding": 1,
+  "head_sha": "3f9c2a7e5b1d48c0a6e2f7b9d1c3e5a7b9d0f2c4",
+  "preview_none_why": "verified locally as HOW_TO_TEST says",
+  "guides": true
+}

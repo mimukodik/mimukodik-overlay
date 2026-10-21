@@ -95,6 +95,7 @@ from mi_issue_forge.logic import (
     last_human_action_at,
     step_errors,
 )
+from mi_issue_forge.prompts import description_repo, guides_listed
 
 # --- constants --------------------------------------------------------------------------------
 
@@ -612,8 +613,25 @@ class ExecView:
 
     # -- contexts of the three prompts
 
+    def guides(self, pr_url: str | None = None) -> bool:
+        """BER-980 D-96 (temporary): whether the prompt of this step points at the repository's HOW_TO guides, because the
+        repository is on ``cfg.guides_repos``. With ``pr_url`` the pull request's repository decides (the pull request wins).
+        Without one (the implement step, which runs before a pull request exists) the description's Repository line decides,
+        and when that cannot be read, the repository of the pull request the issue already follows."""
+        if not self.cfg.guides_repos:
+            return False
+        ref = parse_pr_url(pr_url, self.cfg)
+        full = None if ref is not None else description_repo(self.snap.description)
+        if ref is None and full is None:
+            ref = parse_pr_url(self.pr_url(), self.cfg)
+        if ref is not None:
+            full = f"{self.cfg.github_owner}/{ref[0]}"
+        return guides_listed(full, self.cfg.guides_repos)
+
     def ctx_implement(self, *, requests: tuple[Request, ...] | None = None) -> ExecContext:
-        return ExecContext(kind="implement", requests=self.requests() if requests is None else requests)
+        return ExecContext(
+            kind="implement", requests=self.requests() if requests is None else requests, guides=self.guides()
+        )
 
     def ctx_review(self, pr_url: str, pr: PullRequest, round_: int | None = None) -> ExecContext:
         return ExecContext(
@@ -627,6 +645,7 @@ class ExecView:
             github_owner=self.cfg.github_owner,
             previous_findings=self.previous_findings(pr_url),
             next_finding=self.ledger().next_finding,
+            guides=self.guides(pr_url),
         )
 
     def ctx_fix(self, pr_url: str, round_: int | None = None) -> ExecContext:
@@ -638,6 +657,7 @@ class ExecView:
             preview=self.preview(pr_url),
             preview_note=self.preview_note(pr_url),
             findings=self.ledger(pr_url).open_blocking,
+            guides=self.guides(pr_url),
         )
 
 

@@ -1547,7 +1547,7 @@ def test_exec_logic_is_pure(module) -> None:
     assert imported <= {
         "__future__", "re", "collections.abc", "dataclasses", "datetime", "typing",
         "mi_issue_forge.merge_gate", "mi_issue_forge.config", "mi_issue_forge.exec_prompts",
-        "mi_issue_forge.github", "mi_issue_forge.logic",
+        "mi_issue_forge.github", "mi_issue_forge.logic", "mi_issue_forge.prompts",  # D-96: description_repo, guides_listed
         "mi_issue_forge.exec_base", "mi_issue_forge.exec_timeline", "mi_issue_forge.exec_logic",
         "mi_issue_forge.exec_resume",
     }

@@ -421,6 +421,20 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   `workflows/mi_issue_forge/data/` (no `.py` file in it). They are read at run
   time, and the round logs a sha256 per file. `data/.gitattributes` keeps them
   byte-exact.
+- `GUIDES_REPOS` (BER-980 D-96, temporary) lists repositories as `owner/name`, shipped
+  with one entry. For a repository on the list the prompts point the agent at the
+  repository's own `.agents/guides/HOW_TO_DEVELOP.md`, `HOW_TO_REVIEW.md` and
+  `HOW_TO_TEST.md`, and local verification as `HOW_TO_TEST.md` says replaces the preview
+  (the reply line is `Preview: None: verified locally as HOW_TO_TEST says`); in the implement
+  and fix prompts a missing `HOW_TO_TEST.md` or an app that does not start is a `Needs human`,
+  and in stage 1 a Bug's reproduction is written as `Not reproduced: HOW_TO_TEST.md missing`. The program never checks that
+  the files exist. The repository is read from the pull request (stages 2 review and fix)
+  or, before there is one, from the `- Repository:` / `- Repó:` line of the saved
+  description. The stage-1 first elaboration cannot know it, so while the list is not
+  empty it gets a conditional sentence; the description review gets the direct sentence for
+  a listed repository, nothing for another one, and the conditional sentence when the line
+  cannot be read. An empty list, or any other repository, gets the prompts byte for byte
+  as before. A bad entry (not `owner/name`) fails the configuration.
 - Credentials are never in code. The program writes everything as its own Linear
   app (labels, prompts and its own comments), with the Console's oauth_token
   inject on `api.linear.app`; Linearbot then opens Pixi's agent session on the

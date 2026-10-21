@@ -33,6 +33,9 @@ NEW_EXAMPLE_STEMS = (
     "code-review-nopreview-why",
     # BER-985 (D-64, D-49): the merge gate sends a conflict and a missing quote back
     "fix-gate-conflict", "fix-gate-retry-format", "code-review-retry-risk-none",
+    # BER-980 D-96 (temporary): the repository is on GUIDES_REPOS (the spec assembler does not know the guides yet)
+    "implement-guides", "implement-request-guides", "implement-continue-guides", "code-review-guides",
+    "code-review-guides-preview", "fix-guides", "fix-request-guides",
 )
 NEW_EXAMPLE_NAMES = sorted(f"{stem}.{lang}" for stem in NEW_EXAMPLE_STEMS for lang in ("en", "hu"))
 PACKAGE_EXAMPLE_NAMES = [n for n in EXAMPLE_NAMES if n not in NEW_EXAMPLE_NAMES]
@@ -506,6 +509,78 @@ HEADER_REPLACEMENTS = {
     "hu": ("Visszaküldte: ", "Válaszolt: "),
 }
 
+# BER-980 D-96 (temporary): the data files hold placeholders where a repository on GUIDES_REPOS gets other words. Applied after
+# ``PROMPT_REPLACEMENTS``: (the text the file said before D-96, what the file says now). A placeholder whose value is the old
+# text for every other repository is checked against ``ASSEMBLY_TEXT`` by test_guide_placeholders_hold_the_old_text_for_other_repositories.
+VERIFY_OLD = {
+    "en": (
+        "Where the repository has a preview, deploy the pull request's preview as your drill describes and verify there; "
+        "where it has none, run the app and the tests in your sandbox."
+    ),
+    "hu": (
+        "Ahol a repónak van preview-ja, a pull request preview-ját a szállítási rended szerint telepítsd, és ott ellenőrizz; "
+        "ahol nincs, a sandboxodban futtasd az alkalmazást és a teszteket."
+    ),
+}
+IMPLEMENT_STOP_OLD = {
+    "en": "If the preview can't be deployed (for example every preview slot is taken), reply Needs human.",
+    "hu": "Ha a preview nem telepíthető (például minden preview-hely foglalt), Needs human választ adj.",
+}
+FIX_STOP_OLD = {
+    "en": "If the preview can't be deployed, reply Needs human.",
+    "hu": "Ha a preview nem telepíthető, Needs human választ adj.",
+}
+PREVIEW_LINK_OLD = {
+    "en": ", with the preview link added once the preview runs",
+    "hu": ", és tedd bele a preview linkjét, amint a preview fut",
+}
+PREVIEW_LINE_OLD = {
+    "en": "Preview: <preview URL | None: <why this repository has no preview>>",
+    "hu": "Preview: <a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>",
+}
+GUIDE_PLACEHOLDERS = {
+    "en": {
+        "implement": [
+            ("3. Implement exactly the Scope", "3. {{develop_guide}}Implement exactly the Scope"),
+            (VERIFY_OLD["en"], "{{verify_on}}"),
+            (IMPLEMENT_STOP_OLD["en"], "{{verify_stop}}"),
+            ("written when you open it" + PREVIEW_LINK_OLD["en"] + ";", "written when you open it{{preview_link}};"),
+            (PREVIEW_LINE_OLD["en"], "{{preview_line}}"),
+        ],
+        "review": [
+            (
+                "the Risk and Needs a person subagents do not.\n",
+                "the Risk and Needs a person subagents do not.{{review_guide}}\n",
+            ),
+        ],
+        "fix": [
+            ("2. Fix it with the smallest change", "2. {{develop_guide}}Fix it with the smallest change"),
+            ("{{verify_on}} " + FIX_STOP_OLD["en"], "{{verify_on}} {{verify_stop}}"),
+            (PREVIEW_LINE_OLD["en"], "{{preview_line}}"),
+        ],
+    },
+    "hu": {
+        "implement": [
+            ("3. Pontosan a Hatókört valósítsd meg", "3. {{develop_guide}}Pontosan a Hatókört valósítsd meg"),
+            (VERIFY_OLD["hu"], "{{verify_on}}"),
+            (IMPLEMENT_STOP_OLD["hu"], "{{verify_stop}}"),
+            ("megnyitásakor írd meg" + PREVIEW_LINK_OLD["hu"] + ";", "megnyitásakor írd meg{{preview_link}};"),
+            (PREVIEW_LINE_OLD["hu"], "{{preview_line}}"),
+        ],
+        "review": [
+            (
+                "a Kockázat és az Ember kell subagent nem.\n",
+                "a Kockázat és az Ember kell subagent nem.{{review_guide}}\n",
+            ),
+        ],
+        "fix": [
+            ("2. A lehető legkisebb változtatással", "2. {{develop_guide}}A lehető legkisebb változtatással"),
+            ("{{verify_on}} " + FIX_STOP_OLD["hu"], "{{verify_on}} {{verify_stop}}"),
+            (PREVIEW_LINE_OLD["hu"], "{{preview_line}}"),
+        ],
+    },
+}
+
 # Checked once by hand against the spec repo ``golden/`` (no cross-repo read at test time). BER-985 U2: every hash was
 # renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the Q19 later-review rule),
 # the same files go to the spec repo.
@@ -543,6 +618,23 @@ GOLDEN_SHA256 = {
     "fix-gate-conflict.hu.md": "8adb58ac345e6a16a578d598713cf1cffccce162e911f5ce36fb84397b528e57",
     "fix-gate-retry-format.en.md": "d90b6435fe745f2af66457eb8c2311a15c407a8d0452cc77cd7ac6cc6d340d70",
     "fix-gate-retry-format.hu.md": "26e7a92bb9f2bc063c9308598f1f7753578620f8ee020e0b3ba5d527a08e0049",
+    # BER-980 D-96 (temporary): not from the spec repo, whose assembler does not know the guides yet; made by the overlay
+    # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
+    # golden above with literal replacements
+    "code-review-guides-preview.en.md": "973529734dbc12e556ad8bc16d9eb74cca6d7cd9dd89a82ffa9c995c2da07f15",
+    "code-review-guides-preview.hu.md": "e19f2c42df6f4ce05678296926ba74447fc9f86b0793b12ba68d07efa51f05b2",
+    "code-review-guides.en.md": "973529734dbc12e556ad8bc16d9eb74cca6d7cd9dd89a82ffa9c995c2da07f15",
+    "code-review-guides.hu.md": "e19f2c42df6f4ce05678296926ba74447fc9f86b0793b12ba68d07efa51f05b2",
+    "fix-guides.en.md": "eee12e43e081fad09be3ba8b481662845286de71e934e28522103fc6df602fe1",
+    "fix-guides.hu.md": "cc133f9e68aff40dc4eec7fd61a71473e80e590ea7c3ec53f0daa55587549f2d",
+    "fix-request-guides.en.md": "aaab38a4621df3ae0fc512c960d7c15e47442f70c7e074ec66549c56617fa088",
+    "fix-request-guides.hu.md": "fdc01a3a072e85de4df111a124565f6adb5815cda6df07995899caf9349176b8",
+    "implement-continue-guides.en.md": "4aea05671bd78c4474611d79a656f264473aff5976fa2a96d7ac046706adfa0b",
+    "implement-continue-guides.hu.md": "e0bb92253e5f6f48a8cfeb1bfb4c473662a242e4d7625861342728fcc6530914",
+    "implement-guides.en.md": "4faa87a9513a192619301c9fa93509080d332da59dacfcb1a5ac142616fc3d52",
+    "implement-guides.hu.md": "649f2fa636fd3494b623685754ebd38243f222c401e8931986ffbfaf313751cf",
+    "implement-request-guides.en.md": "4dbf5c23f85b87854342bbbba006d89b15a8e408eb5e9f1fde6314b6bf4c7f4a",
+    "implement-request-guides.hu.md": "856c37f22ca1dab0258ca82135f4709bad4e100238affe2a4ab6822570397d72",
 }
 
 
@@ -588,6 +680,7 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
             ep.Request(r["name"], r["date"], r["body"], sent_back=r.get("head", "sent_back") != "answered")
             for r in ex.get("requests", [])
         ),
+        guides=ex.get("guides", False),
         pr_url=ex.get("pr_url"),
         round=ex.get("round"),
         preview=ex.get("preview"),
@@ -666,6 +759,9 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
     for old, new in PROMPT_REPLACEMENTS[lang][stem]:
         assert expected.count(old) == 1, old
         expected = expected.replace(old, new)
+    for old, new in GUIDE_PLACEHOLDERS[lang][stem]:  # D-96: the placeholders of a repository on GUIDES_REPOS
+        assert expected.count(old) == 1, old
+        expected = expected.replace(old, new)
     assert expected == data
     assert package != data  # every prompt now differs from the package (BER-985 U2 changed the fix prompts too)
 
@@ -691,8 +787,8 @@ def test_exec_prompts_use_plan_and_terv_for_nothing_and_never_name_the_plan_app(
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_exec_golden_set_is_every_example() -> None:
     """14 package examples, plus sixteen of BER-980 and BER-985 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview
-    reason, D-64 and D-49 merge-gate send-backs x3)."""
-    assert len(EXAMPLE_NAMES) == 30 and len(NEW_EXAMPLE_NAMES) == 16 and len(PACKAGE_EXAMPLE_NAMES) == 14
+    reason, D-64 and D-49 merge-gate send-backs x3), plus fourteen of D-96 (seven cases of a listed repository, en and hu)."""
+    assert len(EXAMPLE_NAMES) == 44 and len(NEW_EXAMPLE_NAMES) == 30 and len(PACKAGE_EXAMPLE_NAMES) == 14
     assert set(NEW_EXAMPLE_NAMES) <= set(EXAMPLE_NAMES)
     assert sorted(p.name for p in GOLDEN.iterdir()) == sorted(golden_name(n) for n in EXAMPLE_NAMES)
     assert sorted(GOLDEN_SHA256) == sorted(p.name for p in GOLDEN.iterdir())
@@ -928,7 +1024,7 @@ def test_every_golden_is_recognised_as_its_own_kind(example: str) -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_stage1_golden_is_an_exec_prompt() -> None:
     goldens = sorted((FIXTURES / "golden").iterdir())
-    assert len(goldens) == 10
+    assert len(goldens) == 16  # the ten spec files and the six of D-96
     for path in goldens:
         assert ep.exec_prompt_kind(path.read_text(encoding="utf-8"), eheads()) is None, path.name
 
@@ -936,7 +1032,7 @@ def test_no_stage1_golden_is_an_exec_prompt() -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_exec_golden_is_a_stage1_prompt() -> None:
     goldens = sorted(GOLDEN.iterdir())
-    assert len(goldens) == 30
+    assert len(goldens) == 44
     for path in goldens:
         assert prompts.prompt_kind(path.read_text(encoding="utf-8"), stage1_heads()) is None, path.name
     # and the data files themselves
@@ -2660,10 +2756,10 @@ def test_code_review_false_comment_is_blocking_with_quote(lang: str) -> None:
 @pytest.mark.rule("D-70")
 @pytest.mark.parametrize(("lang", "line", "other"), [
     ("en", "Read {{review_method}} first: it is the method of this review; "
-           "the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.",
+           "the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.{{review_guide}}",
      "hu/code-review.md"),
     ("hu", "Először olvasd el a {{review_method}} fájlt: ez ennek a reviewnak a "
-           "módszere; a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.",
+           "módszere; a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.{{review_guide}}",
      "en/code-review.md"),
 ])
 def test_code_review_reads_the_method_file_first(lang: str, line: str, other: str) -> None:
@@ -2677,7 +2773,10 @@ def test_code_review_reads_the_method_file_first(lang: str, line: str, other: st
     # the same sentence is in every posted review, with and without a request
     for requests in ((), (ep.Request("Ada", "2026-10-21", "please look at the cache"),)):
         body = ep.exec_prompt_body(etexts(), "pr_review", lang, review_ctx(requests=requests))
-        assert line.replace("{{review_method}}", f"~/github/mimukodik/mi-issue-forge-prompts/{lang}/code-review.md") in body
+        # D-96: {{review_guide}} is empty for a repository that is not on the list
+        assert line.replace("{{review_method}}", f"~/github/mimukodik/mi-issue-forge-prompts/{lang}/code-review.md").replace(
+            "{{review_guide}}", ""
+        ) in body
         assert other not in body
 
 
@@ -2815,12 +2914,12 @@ def test_translation_only_prompt_lines(lang: str) -> None:
     for text in (implement, fix):
         lines = text.split("\n")
         i = next(i for i, line in enumerate(lines) if line == pixi_format)
-        assert lines[i - 1].startswith("Preview: ") and lines[i + 1] == ""
+        assert lines[i - 1] == "{{preview_line}}" and lines[i + 1] == ""  # D-96: the Preview line is a placeholder
         paragraph = next(p for p in text.split("\n\n") if p.startswith("In the Translation-only line" if en else "A Translation-only sorba"))
         assert ("write yes only if every changed file of the pull request" if en else "yes csak akkor kerül, ha a pull request minden megváltozott fájljában") in paragraph
         assert ("the project's own check" if en else "a projekt saját ellenőrzésének parancsa") in paragraph
         assert paragraph.endswith("write no." if en else "no.")
-        assert text.index(paragraph) < text.index("Preview: <")
+        assert text.index(paragraph) < text.index("{{preview_line}}")
     assert ("after your fix" if en else "a javításod után is") in fix
     last = review.rstrip("\n").split("\n")[-2:]
     assert last == [
@@ -3032,3 +3131,185 @@ def test_the_method_unreadable_comment_names_the_prompts_repository_of_the_owner
     assert ep.exec_comment_code(text) == "REVIEW_METHOD_UNREADABLE"
     shipped = ep.exec_program_text("REVIEW_METHOD_UNREADABLE", lang, path=path, owner="mimukodik")
     assert shipped == text.replace("example-org", "mimukodik") and "mimukodik/mi-issue-forge-prompts" in shipped
+
+
+# --- BER-980 D-96 (temporary): the prompts of a repository on GUIDES_REPOS -------------------------------------------
+
+GUIDE = {"develop": ".agents/guides/HOW_TO_DEVELOP.md", "review": ".agents/guides/HOW_TO_REVIEW.md", "test": ".agents/guides/HOW_TO_TEST.md"}
+LISTED_PREVIEW_LINE = "Preview: None: verified locally as HOW_TO_TEST says"
+LISTED_NOTE = "verified locally as HOW_TO_TEST says"
+# The owner's texts (decisions of 2026-10-22), word for word; no clause says which text wins over which.
+GUIDE_TEXTS = {
+    "en": {
+        "develop_guide": "Read .agents/guides/HOW_TO_DEVELOP.md first and work as it says. ",
+        "review_guide": (
+            " Then read .agents/guides/HOW_TO_REVIEW.md in the repository: the same four subagents follow it too. Every "
+            "subagent that runs the app starts and checks it as .agents/guides/HOW_TO_TEST.md says."
+        ),
+        "guide_verify_stop": "If .agents/guides/HOW_TO_TEST.md is missing, or the app does not start as it says, reply Needs human.",
+        "guide_preview_line": LISTED_PREVIEW_LINE,
+        "implement_verify_guide": "Verify as .agents/guides/HOW_TO_TEST.md says.",
+        "guide_verify": "Verify without a preview: start and check the app, in a browser too, as .agents/guides/HOW_TO_TEST.md says.",
+    },
+    "hu": {
+        "develop_guide": "Előbb olvasd el a .agents/guides/HOW_TO_DEVELOP.md fájlt, és aszerint dolgozz. ",
+        "review_guide": (
+            " Utána olvasd el a repó .agents/guides/HOW_TO_REVIEW.md fájlját: ugyanez a négy subagent ezt is követi. Minden "
+            "subagent, amely futtatja az alkalmazást, úgy indítja és ellenőrzi, ahogy a .agents/guides/HOW_TO_TEST.md mondja."
+        ),
+        "guide_verify_stop": (
+            "Ha a .agents/guides/HOW_TO_TEST.md nincs meg, vagy az alkalmazás nem indul el úgy, ahogy leírja, Needs human "
+            "választ adj."
+        ),
+        "guide_preview_line": LISTED_PREVIEW_LINE,
+        "implement_verify_guide": "Úgy ellenőrizz, ahogy a .agents/guides/HOW_TO_TEST.md mondja.",
+        "guide_verify": (
+            "Preview nélkül ellenőrizz: az alkalmazást úgy indítsd és ellenőrizd, böngészőben is, ahogy a "
+            ".agents/guides/HOW_TO_TEST.md mondja."
+        ),
+    },
+}
+AN_PR = "https://github.com/mimukodik/agent-native/pull/270"
+BOLT_PR = "https://github.com/mimukodik/mi-bolt/pull/431"
+PREVIEW_SENTENCE = {
+    "en": (
+        "Verify on the preview, https://bolt-pr-431.mimukodik.hu; first make sure it serves the pull request's last commit, "
+        "using the repository's wait command where it has one."
+    ),
+    "hu": (
+        "A preview-n ellenőrizz: https://bolt-pr-431.mimukodik.hu; előbb győződj meg róla, hogy a pull request utolsó "
+        "commitját szolgálja ki, ahol van, a repó várakozó parancsával."
+    ),
+}
+
+
+def guided_pairs(kind: str, lang: str) -> list[tuple[str, str]]:
+    """The literal change from the golden of a repository that is not on the list to the one that is (kind: implement |
+    code-review | fix). The 'before' texts are the old prompt words, the 'after' texts the owner's (``GUIDE_TEXTS``)."""
+    g = GUIDE_TEXTS[lang]
+    en = lang == "en"
+    if kind == "implement":
+        return [
+            ("3. Implement exactly the Scope" if en else "3. Pontosan a Hatókört valósítsd meg",
+             "3. " + g["develop_guide"] + ("Implement exactly the Scope" if en else "Pontosan a Hatókört valósítsd meg")),
+            (VERIFY_OLD[lang], g["implement_verify_guide"]),
+            (IMPLEMENT_STOP_OLD[lang], g["guide_verify_stop"]),
+            (PREVIEW_LINK_OLD[lang] + ";", ";"),
+            (PREVIEW_LINE_OLD[lang], g["guide_preview_line"]),
+        ]
+    if kind == "fix":
+        return [
+            ("2. Fix it with the smallest change" if en else "2. A lehető legkisebb változtatással",
+             "2. " + g["develop_guide"] + ("Fix it with the smallest change" if en else "A lehető legkisebb változtatással")),
+            (PREVIEW_SENTENCE[lang], g["guide_verify"]),
+            (FIX_STOP_OLD[lang], g["guide_verify_stop"]),
+            (PREVIEW_LINE_OLD[lang], g["guide_preview_line"]),
+            (BOLT_PR, AN_PR),
+        ]
+    return [
+        ("the Risk and Needs a person subagents do not." if en else "a Kockázat és az Ember kell subagent nem.",
+         ("the Risk and Needs a person subagents do not." if en else "a Kockázat és az Ember kell subagent nem.") + g["review_guide"]),
+        (PREVIEW_SENTENCE[lang], g["guide_verify"]),
+        (BOLT_PR, AN_PR),
+    ]
+
+
+# example -> (the golden it is made from, the kind of its replacements)
+GUIDE_GOLDEN_BASES = {
+    "implement-guides": ("implement", "implement"),
+    "implement-request-guides": ("implement-request", "implement"),
+    "implement-continue-guides": ("implement-continue", "implement"),
+    "code-review-guides": ("code-review-1", "code-review"),
+    "code-review-guides-preview": ("code-review-1", "code-review"),
+    "fix-guides": ("fix-1", "fix"),
+    "fix-request-guides": ("fix-request", "fix"),
+}
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("stem", GUIDE_GOLDEN_BASES)
+def test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts(stem: str, lang: str) -> None:
+    """The second, independent check of the new goldens: the golden of a repository that is not on the list, with the
+    literal replacements of ``guided_pairs`` (each change exactly where the old words stood), is the golden of one that is."""
+    base, kind = GUIDE_GOLDEN_BASES[stem]
+    text = (GOLDEN / f"{base}.{lang}.md").read_text(encoding="utf-8")
+    for old, new in guided_pairs(kind, lang):
+        assert old in text, (stem, old)
+        text = text.replace(old, new)
+    assert text.encode("utf-8") == (GOLDEN / f"{stem}.{lang}.md").read_bytes()
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_a_listed_repository_does_not_use_the_preview(lang: str) -> None:
+    """A preview URL a reply gave anyway is not used: the prompt is the one without a URL, and it names neither a preview
+    URL, the sentence about the repository's wait command, nor Pixi's reason."""
+    with_url = (GOLDEN / f"code-review-guides-preview.{lang}.md").read_bytes()
+    assert with_url == (GOLDEN / f"code-review-guides.{lang}.md").read_bytes()
+    assert b"bolt-pr-431" not in with_url
+    for example in (f"code-review-guides-preview.{lang}", f"code-review-guides.{lang}"):
+        _, _, ctx = ctx_from_example(load_example(example))
+        for note in (None, "every preview slot is taken"):
+            body = ep.exec_prompt_body(
+                etexts(), "pr_review", lang, dataclasses.replace(ctx, preview="https://x.example", preview_note=note)
+            )
+            assert body.encode("utf-8") == with_url
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_guide_texts_are_the_owners_words_and_carry_no_precedence_clause(lang: str) -> None:
+    for key, text in GUIDE_TEXTS[lang].items():
+        assert ep.ASSEMBLY_TEXT[lang][key] == text, key
+    for key, text in ep.ASSEMBLY_TEXT[lang].items():
+        if key in GUIDE_TEXTS[lang]:
+            for word in ("wins", "conflict", "irányadó", "ellentmond"):
+                assert word not in text, (key, word)
+    # the Preview line is English in both languages (the format keywords and values stay English)
+    assert ep.ASSEMBLY_TEXT["hu"]["guide_preview_line"] == ep.ASSEMBLY_TEXT["en"]["guide_preview_line"] == LISTED_PREVIEW_LINE
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_guide_placeholders_hold_the_old_text_for_other_repositories(lang: str) -> None:
+    """The not-listed value of every placeholder is what the prompt file said before D-96, byte for byte; an insertion is
+    empty."""
+    t = ep.ASSEMBLY_TEXT[lang]
+    assert t["implement_verify_on"] == VERIFY_OLD[lang]
+    assert t["implement_verify_stop"] == IMPLEMENT_STOP_OLD[lang]
+    assert t["fix_verify_stop"] == FIX_STOP_OLD[lang]
+    assert t["implement_preview_link"] == PREVIEW_LINK_OLD[lang]
+    assert t["preview_line"] == PREVIEW_LINE_OLD[lang]
+    for kind, ctx in (
+        ("implement", ep.ExecContext(kind="implement")),
+        ("fix", ep.ExecContext(kind="fix", pr_url=BOLT_PR, round=1)),
+        ("pr_review", review_ctx()),
+    ):
+        values = ep.exec_values(kind, lang, ctx)
+        for key in ("develop_guide", "review_guide"):
+            assert values.get(key, "") == ""
+        assert not any(GUIDE["test"] in v or GUIDE["develop"] in v or GUIDE["review"] in v for v in values.values())
+    assert ep.ExecContext(kind="implement").guides is False
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_a_listed_implement_needs_no_pull_request_and_a_review_needs_no_preview_reason(lang: str) -> None:
+    body = ep.exec_prompt_body(etexts(), "implement", lang, ep.ExecContext(kind="implement", guides=True))
+    assert GUIDE["develop"] in body and GUIDE["test"] in body and LISTED_PREVIEW_LINE in body
+    assert PREVIEW_LINK_OLD[lang] not in body and PREVIEW_LINE_OLD[lang] not in body and VERIFY_OLD[lang] not in body
+    review = ep.exec_prompt_body(etexts(), "pr_review", lang, review_ctx(guides=True, preview_note="no preview slot"))
+    assert GUIDE["review"] in review and "no preview slot" not in review
+
+
+@pytest.mark.rule("D-96")
+def test_both_reply_parsers_read_the_listed_repositorys_preview_line() -> None:
+    """The reply of a listed repository says ``Preview: None: verified locally as HOW_TO_TEST says``: it is the existing
+    ``None: <why>`` form, so nothing changes in the readers."""
+    line = LISTED_PREVIEW_LINE
+    implement = ep.parse_implement_reply(f"{PR}\n{line}\nTranslation-only: no")
+    assert implement.status == "ok" and implement.pr_url == "https://github.com/mimukodik/mi-bolt/pull/431"
+    assert implement.preview is None and implement.preview_note == LISTED_NOTE
+    fix = ep.parse_fix_reply(f"Fixes:\n- F1: Fixed — done\nCI: green\n{line}\nTranslation-only: no", True, frozenset({1}), False)
+    assert fix.status == "ok" and fix.preview is None and fix.preview_note == LISTED_NOTE
