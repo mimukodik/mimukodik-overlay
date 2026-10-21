@@ -713,6 +713,8 @@ def _continue_stop(
     p = sc.prompt
     code = sc.code if sc.code is not None else _legacy_action(v, sc)
     step = sc.step or (p.kind if p is not None else None) or "implement"
+    if code == "REVIEW_METHOD_UNREADABLE":
+        step = "pr_review"  # D-70: the review that could not start (no review prompt was posted): it is the step that stopped
     stopped = _stop_line(v, sc, code, step)
     action = "same"
     round_: int | None = None

@@ -51,6 +51,7 @@ from mi_issue_forge.exec_logic import (
     e8_after_failed_put,
     exec_decision_log_fields,
     github_transient_due,
+    without_review_method,
 )
 from mi_issue_forge.exec_resume import decide_exec_start, exec_start_kind, may_be_returning
 from mi_issue_forge.exec_timeline import exec_in_scope, latest_e1_at
@@ -79,7 +80,7 @@ from mi_issue_forge.logic import (
     label_set_at,
     with_session,
 )
-from mi_issue_forge.prompts import PromptFilesError
+from mi_issue_forge.prompts import REVIEW_METHOD, PromptFilesError, ReviewMethod, TemplateFilesError, load_review_method
 from mi_issue_forge.run import RoundError, SnapshotIncomplete, _create_comment_json
 
 MAX_GITHUB_ROUNDS = 6  # a decision asks for the pull request, then its gate data, then the viewer, and once the pull request the issue follows for the mention read (D-54): never more
@@ -123,6 +124,7 @@ class _Exec:
     xl: ExecLabels
     texts: ExecTexts
     heads: Mapping[tuple[str, str], str]
+    review_method: ReviewMethod | None = None  # BER-985 D-70: None when the file cannot be read
     running: int = 0
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
@@ -704,12 +706,23 @@ async def _decide_or_stop(
             return stop
 
 
+def _review_needs_method(ex: _Exec, d: ExecDecision, current: str | None) -> ExecDecision:
+    """BER-985 D-70: a decision that would post a review prompt becomes a stop when the review method file the prompt
+    names cannot be read (the error was logged once, at the start of the pass). ``current`` is the flow label the
+    issue holds (None for a start)."""
+    if ex.review_method is not None or d.prompt is None or d.prompt[0] != "pr_review":
+        return d
+    return without_review_method(d, ex.xl, current, REVIEW_METHOD[ex.cfg.language])
+
+
 async def _handle_in_progress(ex: _Exec, snap: IssueSnapshot, eprompts: list[ExecPrompt]) -> int:
     """Decide and apply one issue in progress. Returns the change in running issues."""
     rs = ex.rs
     d = await _decide_or_stop(
         ex, snap, eprompts, lambda view: decide_exec_in_progress(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, view)
     )
+    held = snap.label_ids & ex.xl.flow
+    d = _review_needs_method(ex, d, next(iter(held)) if len(held) == 1 else None)
     applied, _note = await apply_exec_decision(ex, snap, eprompts, d)
     return exec_slot_delta(snap, d, ex.xl) if applied else 0
 
@@ -724,6 +737,7 @@ async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
         eprompts,
         lambda view: decide_exec_start(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, ex.running, view),
     )
+    d = _review_needs_method(ex, d, None)
     applied, note = await apply_exec_decision(ex, snap, eprompts, d, budgeted=True)
     # A start occupies a slot, applied or not: a skipped one may still be a live session (stage-1 rule);
     # an unfinished prompt on an unlabelled issue occupies one as well.
@@ -798,12 +812,19 @@ async def _run_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], starte
         return {"error": "exec_label_mismatch", "detail": exc.detail[:200]}
 
     ex = _Exec(rs, xl, texts, exec_heads(texts))
+    try:  # D-70: the review prompt names this file; only a decision that would post a review needs it
+        ex.review_method = load_review_method(cfg.templates_dir, cfg.language)
+    except TemplateFilesError as exc:
+        ctx.log("mi_issue_forge_error", error="review_method_unreadable", detail=str(exc)[:200])
     github = rs.clients.github
     if github is not None and hasattr(github, "log"):
         github.log = ctx.log  # mi_issue_forge_github_call lines
     ctx.log(
         "mi_issue_forge_execute_start",
         files=dict(texts.sha256),
+        review_method=(
+            {"path": ex.review_method.path, "sha256": ex.review_method.sha256} if ex.review_method is not None else None
+        ),
         auto_merge=cfg.auto_merge,
         shadow=(not cfg.auto_merge) and cfg.auto_merge_shadow,
         dry_run=cfg.dry_run,

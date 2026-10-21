@@ -55,6 +55,11 @@ code-review-method branch (the older-SHA line of Code read at, BER-985 U2; the s
 form with the review prompt). The heading check tests read them through `TEMPLATES_DIR`
 (`_mi_issue_forge_fakes.install` points the config at this folder). Research has no type file.
 
+Plus `{en,hu}/code-review.md`, byte copies from the BER-980 code-review-method branch of the prompts repo (commit
+`cd10875`, draft PR mimukodik/mi-issue-forge-prompts#3). The review prompt tells the reviewer to read the file;
+the program checks that it can read it and logs its sha256 (BER-985, D-70), so without these two files every
+review decision in the execute tests would stop with `REVIEW_METHOD_UNREADABLE`.
+
 ## Stage 2: prompts
 
 The prompt files in `data/execute/` are the stage-2 package prompts (`stage-2/prompts/`) with exactly

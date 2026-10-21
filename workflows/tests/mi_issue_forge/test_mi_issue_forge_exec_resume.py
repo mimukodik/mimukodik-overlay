@@ -1083,6 +1083,28 @@ def test_e19_after_e12_runs_review_3_and_uses_no_round() -> None:
     assert assemble(d)
 
 
+@pytest.mark.rule("D-70", "E19", "E19_TO_CODE_REVIEW")
+@pytest.mark.parametrize("review_done", [False, True])
+def test_review_method_stop_continues_with_the_review(review_done: bool) -> None:
+    """The program stopped because the review method file could not be read, before any review prompt was posted: the
+    person's answer runs the review (the next review number), never the implementation again."""
+    pr = pr_link(491)
+    steps = [impl_step(impl_reply(pr))]
+    if review_done:  # the stop came after a fix: review 1 was done, the second review could not start
+        steps += [review_step(CHANGES, pr_url=pr), fix_step(fix_reply(), pr_url=pr, findings=(f(1),))]
+    s = answered(*steps, stop="REVIEW_METHOD_UNREADABLE", stop_params={"path": "en/code-review.md"},
+                 comments=(("The method file is on live now.", 3),), ident="BER-997")
+    assert xr_mod.stop_context(view(s)).code == "REVIEW_METHOD_UNREADABLE"
+    d = decide_start(s, gh=gh_view(pr_store(491, "BER-997"), number=491))
+    assert (d.row, d.reason, d.add, d.send_back) == ("E19", "E19_TO_CODE_REVIEW", frozenset({CR}), False)
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.pr_url) == ("pr_review", 2 if review_done else 1, pr)
+    assert [r.body for r in ctx.requests] == ["The method file is on live now."]
+    assert ctx.stopped == xp.StopLine(
+        "pr_review", "the review prompt tells the reviewer to read en/code-review.md in mi-issue-forge-prompts first, and I could not read that file.", "program")
+    assert assemble(d)
+
+
 @pytest.mark.rule("D-27", "D-34", "E19", "E5")
 def test_e19_after_e5_in_fix_3_continues_fix_3_without_m3() -> None:
     # BER-996: Pixi stopped in fix 3 (the last round of MAX_ROUNDS=3); the answer continues fix 3, no budget stop

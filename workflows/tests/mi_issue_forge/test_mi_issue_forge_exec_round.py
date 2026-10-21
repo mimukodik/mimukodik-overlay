@@ -15,11 +15,12 @@ from _mi_issue_forge_exec_fakes import (
     AM, AUTO, BUG, CR, EXE, FIX, GOLDEN_HEAD, HUMAN_QUIET, IMPL, NH, POST, RESEARCH, SKIP, WOULD, add_xprompt, ctx_for, exec_setup, finding, fix_reply, golden, golden_store, impl_reply, kind_of, pixi_replies, program_comments, program_labels, push_commit, review_reply, sim_reply, todo_issue, writes, xprompts_of,
 )
 from _mi_issue_forge_fakes import (
-    LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
+    FIXTURES, LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
 )
 from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, GhWireTransport, ghc
 from _support import FakeContext
 
+import mi_issue_forge.config as config_module
 import mi_issue_forge.exec_prompts as xp
 import mi_issue_forge.execute as execute
 import mi_issue_forge.run as run_module
@@ -316,6 +317,66 @@ def test_e03_head_ref_from_real_pr(monkeypatch) -> None:
     (comment,) = program_comments(issue)
     assert "does not contain BER-2" in comment.body and "I did not start the review" in comment.body
     assert len(xprompts_of(store, issue)) == 1  # no review prompt
+
+
+def _templates_without_method(tmp_path, lang: str = "en"):
+    """A copy of the templates fixture where ``<lang>/code-review.md`` is missing."""
+    import shutil
+
+    root = tmp_path / "prompts-repo"
+    shutil.copytree(FIXTURES / "templates", root)
+    (root / lang / "code-review.md").unlink()
+    return root
+
+
+@pytest.mark.rule("D-70")
+def test_execute_start_logs_the_review_method_hash(monkeypatch) -> None:
+    """The log line that opens the stage-2 pass names the method file the review prompts tell the reviewer to read and the
+    hash of its bytes, so a run can be tied to the exact text."""
+    import hashlib
+
+    store = Store()
+    todo_issue(store)
+    _result, ctx, _gh = go(monkeypatch, store)
+    raw = (FIXTURES / "templates" / "en" / "code-review.md").read_bytes()
+    (start,) = logs(ctx, "mi_issue_forge_execute_start")
+    assert start["review_method"] == {"path": "en/code-review.md", "sha256": hashlib.sha256(raw).hexdigest()}
+    assert not [f for f in logs(ctx, "mi_issue_forge_error") if f.get("error") == "review_method_unreadable"]
+
+
+@pytest.mark.rule("D-70", "E3", "E13")
+def test_review_prompt_stops_the_issue_when_the_method_file_is_unreadable(monkeypatch, tmp_path) -> None:
+    """E3 with an unreadable review method file: no review prompt, one flow label (pixi-needs-human), one comment that
+    names the file; the error is logged and the pass goes on. After the file is back and a person answered, the review
+    starts (D-27), as review 1."""
+    store = Store()
+    issue = todo_issue(store)
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply())
+    exec_setup(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", _templates_without_method(tmp_path))
+    ctx = FakeContext()
+    result = run_schedule(ctx)
+    assert issue.label_ids == {BUG, EXE, NH}
+    assert len(xprompts_of(store, issue)) == 1  # the implement prompt only: no review prompt
+    (comment,) = program_comments(issue)
+    assert xp.exec_comment_code(comment.body) == "REVIEW_METHOD_UNREADABLE"
+    assert "read en/code-review.md in mi-issue-forge-prompts first" in comment.body
+    (error,) = [f for f in logs(ctx, "mi_issue_forge_error") if f.get("error") == "review_method_unreadable"]
+    assert error["detail"].startswith("en/code-review.md: FileNotFoundError")
+    assert logs(ctx, "mi_issue_forge_execute_start")[0]["review_method"] is None
+    assert [i["reason"] for i in result["execute"]["issues"] if i["applied"]] == ["REVIEW_METHOD_UNREADABLE"]
+    # the file is on live again: a person answers with a comment and takes the label off
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", FIXTURES / "templates")
+    store.advance(HUMAN_QUIET)
+    store.add_comment(issue, OTHER_HUMAN_ID, "The method file is on live now.", name="Ada")
+    store.human_change(issue, remove=[NH])
+    store.advance(HUMAN_QUIET)
+    run_schedule(FakeContext())
+    assert issue.label_ids == {BUG, EXE, CR}
+    review = xprompts_of(store, issue)[-1]
+    assert kind_of(review) == "pr_review" and xp.parse_exec_prompt("pr_review", review.body).round == 1
+    assert "The method file is on live now." in review.body
 
 
 @pytest.mark.rule("E4", "D-29", "D-32")

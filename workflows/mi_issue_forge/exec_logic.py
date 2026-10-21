@@ -762,6 +762,30 @@ def _e15(code: str, current: str, xl: ExecLabels, **params: Any) -> ExecDecision
     return _to_needs_human("E15", code, current, xl, code, **params)
 
 
+def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, path: str) -> ExecDecision:
+    """A decision that would post a review prompt, when the review method file cannot be read (BER-985, D-70): the
+    prompt tells the reviewer to read that file first, so the program posts nothing, takes the flow label ``current``
+    (None for a start, whose ``remove`` already holds the label a person took off) off, and asks a person with
+    pixi-needs-human and a comment. The continuation of that stop runs the review (``exec_resume._continue_stop``).
+
+    The label and comment parts of ``d`` that belonged to the review (its flow label, SENT_BACK, a merge) are dropped."""
+    assert d.prompt is not None and d.prompt[0] == "pr_review"
+    return replace(
+        d,
+        reason="REVIEW_METHOD_UNREADABLE",
+        add=frozenset({xl.needs_human}),
+        remove=d.remove | (frozenset({current}) if current else frozenset()),
+        send_back=False,
+        prompt=None,
+        comment=("REVIEW_METHOD_UNREADABLE", {"path": path}),
+        comment_text=None,
+        merge=None,
+        fallback=None,
+        log_event=None,
+        log={},
+    )
+
+
 def e8_after_failed_put(d: ExecDecision, status: int, message: str) -> ExecDecision:
     """The E8 that replaces an E7 whose PUT did not answer 200 (spec: "merge call returned …")."""
     assert d.fallback is not None and d.fallback.comment is not None

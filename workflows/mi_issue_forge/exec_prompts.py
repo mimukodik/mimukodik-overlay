@@ -1597,6 +1597,20 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the cause is a conflict or a red CI, Pixi gets a fix with your comment; if you already fixed it yourself, I check the merge again; for a Risk basis the review runs again;\n"
             "- or remove pixi-execute to stop execution."
         ),
+        # DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read the method file of the prompts
+        # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
+        # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md".
+        "REVIEW_METHOD_UNREADABLE": (
+            "mi-issue-forge: the review method file cannot be read, so I did not start the review.\n"
+            "\n"
+            "What happened: the review prompt tells the reviewer to read {path} in mi-issue-forge-prompts first, and I could not read that file.\n"
+            "\n"
+            "What I did: I did not post the review prompt; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- check that {path} is on the live branch of mimukodik/mi-issue-forge-prompts (CI promotes main to live), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the review starts;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
             "mi-issue-forge: the fix rounds are used up.\n"
             "\n"
@@ -1985,6 +1999,17 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "Mit tehetsz:\n"
             "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "REVIEW_METHOD_UNREADABLE": (
+            "mi-issue-forge: a review módszerfájlja nem olvasható, ezért nem indítottam el a review-t.\n"
+            "\n"
+            "Mi történt: a review-prompt előírja, hogy a reviewer először a mi-issue-forge-prompts {path} fájlját olvassa el, de ezt a fájlt nem tudtam elolvasni.\n"
+            "\n"
+            "Mit tettem: nem tettem ki a review-promptot; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- nézd meg, hogy a {path} rajta van-e a mimukodik/mi-issue-forge-prompts live ágán (a CI emeli a mainről a live-ra), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a review elindul;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (

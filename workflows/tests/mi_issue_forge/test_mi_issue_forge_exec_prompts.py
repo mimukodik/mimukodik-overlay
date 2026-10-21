@@ -1421,6 +1421,8 @@ EXEC_CODES = {
     "E13_NO_COMMIT",
     # BER-985 (D-64, D-32): the stop after the third failure of the merge gate
     "E7_GATE_NEEDS_HUMAN",
+    # BER-985 (D-70): the review method file cannot be read, so no review prompt is posted
+    "REVIEW_METHOD_UNREADABLE",
 }
 PARTS = {
     "en": ("What happened:", "What I did:", "What you can do:"),
@@ -2196,6 +2198,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: the step you chose cannot start yet.",
         "E13_NO_COMMIT": "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.",
         "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.",
+        "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: the review method file cannot be read, so I did not start the review.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi's run failed {runs} times in the {step} step, so I stopped.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi's run hit Porta's 24-hour limit in the {step} step, so I did not retry it.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: I could not find Pixi's reply in its {step} session.",
@@ -2233,6 +2236,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: a választott lépés még nem indulhat.",
         "E13_NO_COMMIT": "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.",
         "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: a merge-kapu {tries} próba után is elbukik, ezért leálltam.",
+        "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: a review módszerfájlja nem olvasható, ezért nem indítottam el a review-t.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi futása a(z) {step} lépésben {runs} alkalommal hibázott, ezért leálltam.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi futása a(z) {step} lépésben elérte a Porta 24 órás korlátját, ezért nem próbáltam újra.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: nem találtam Pixi válaszát a(z) {step} lépés sessionjében.",

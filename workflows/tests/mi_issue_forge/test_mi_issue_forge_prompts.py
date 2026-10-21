@@ -509,3 +509,51 @@ def test_stage1_new_text_uses_plan_only_for_the_plan_document(lang: str, kind: s
     """The evidence rules talk about code, commits and lines: no "plan" or "terv…" sneaks into them in a new sense."""
     line = _bullet(_stage1_text(kind, lang), start)
     assert not re.search(r"\bplan\b|\bterv[a-zé]*\b", line, re.IGNORECASE), line
+
+
+# --- the review method file (BER-985 U2: D-70) -------------------------------------------------------------
+
+
+@pytest.mark.rule("D-70")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_load_review_method_reads_and_hashes_and_fails_like_templates(lang: str, tmp_path) -> None:
+    """The review prompt tells the reviewer to read ``<lang>/code-review.md``: the program reads the same file as bytes,
+    reports its path and the sha256 of the bytes, and fails like ``load_templates`` when it cannot (a missing file,
+    bytes that are not UTF-8, an empty file), so the review is never posted without the method."""
+    import hashlib
+
+    assert prompts.REVIEW_METHOD == {"en": "en/code-review.md", "hu": "hu/code-review.md"}
+    raw = (TEMPLATES_FIXTURE / lang / "code-review.md").read_bytes()
+    method = prompts.load_review_method(TEMPLATES_FIXTURE, lang)
+    assert method == prompts.ReviewMethod(f"{lang}/code-review.md", hashlib.sha256(raw).hexdigest())
+    # a file with a Windows line ending is hashed as it is (no newline translation)
+    root = copy_templates(tmp_path)
+    (root / lang).mkdir(exist_ok=True)
+    (root / lang / "code-review.md").write_bytes(b"# Method\r\nRead it.\r\n")
+    assert prompts.load_review_method(root, lang).sha256 == hashlib.sha256(b"# Method\r\nRead it.\r\n").hexdigest()
+    with pytest.raises(prompts.TemplateFilesError, match=r"code-review\.md: FileNotFoundError"):
+        prompts.load_review_method(tmp_path / "nope", lang)
+    (root / lang / "code-review.md").write_bytes(b"# Method\n\xff\xfe\n")
+    with pytest.raises(prompts.TemplateFilesError, match=r"code-review\.md: UnicodeDecodeError"):
+        prompts.load_review_method(root, lang)
+    (root / lang / "code-review.md").write_bytes(b" \n\n")
+    with pytest.raises(prompts.TemplateFilesError, match=r"code-review\.md: empty"):
+        prompts.load_review_method(root, lang)
+    other = "hu" if lang == "en" else "en"
+    (root / other).mkdir(exist_ok=True)
+    (root / other / "code-review.md").write_bytes(b"# Other\n")
+    assert prompts.load_review_method(root, other).path == f"{other}/code-review.md"  # one language does not need the other
+
+
+@pytest.mark.rule("D-70", "D-6")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_review_method_fixture_has_the_reviewer_report_and_never_fix(lang: str) -> None:
+    """The byte copy of the method file (fixtures README): it ends with the rule that the reviewer reports and does
+    not change code, push or merge, which the review prompt's own D-6 sentence says too."""
+    text = (TEMPLATES_FIXTURE / lang / "code-review.md").read_text(encoding="utf-8")
+    assert text.startswith("# ") and text.count("\n## ") >= 4
+    tail = text.rstrip("\n").split("\n")[-2:]
+    if lang == "en":
+        assert "Do not change code, push, or fix anything yourself" in tail[0]
+    else:
+        assert "Ne változtass kódot, ne pusholj, és magad ne javíts semmit" in tail[0]

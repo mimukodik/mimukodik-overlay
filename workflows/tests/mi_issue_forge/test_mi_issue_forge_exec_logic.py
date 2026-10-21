@@ -340,6 +340,30 @@ def test_e03_pr_check_passes_posts_review_1() -> None:
     assert assemble(d).startswith("@pixi")
 
 
+@pytest.mark.rule("D-70", "E3", "E13")
+def test_review_prompt_stops_when_the_method_is_unreadable() -> None:
+    """The review prompt tells the reviewer to read the method file; when the program cannot read it, the decision that
+    would post the review becomes one stop: the flow label comes off, pixi-needs-human goes on (never two flow
+    labels), nothing is posted, and the comment names the file."""
+    d = decide(issue(impl_step()), gh=gh_view(happy_store()))
+    assert d.reason == "E3_REVIEW" and d.prompt is not None
+    stop = xl_mod.without_review_method(d, XL, IMPL, "en/code-review.md")
+    assert (stop.row, stop.reason, stop.add, stop.remove) == ("E3", "REVIEW_METHOD_UNREADABLE", frozenset({NH}), frozenset({IMPL}))
+    assert (stop.prompt, stop.send_back, stop.merge, stop.fallback, stop.comment_text) == (None, False, None, None, None)
+    assert stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "en/code-review.md"})
+    # a start (E19, E21) holds no flow label: what a person took off is already in remove, and stays
+    start = ExecDecision(row="E19", reason="E19_TO_CODE_REVIEW", add=frozenset({CR}), remove=frozenset({NH}), prompt=d.prompt, send_back=True)
+    stop = xl_mod.without_review_method(start, XL, None, "hu/code-review.md")
+    assert (stop.add, stop.remove, stop.send_back) == (frozenset({NH}), frozenset({NH}), False)
+    assert stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "hu/code-review.md"})
+    # a merge decision of the same step never survives it
+    merge = ExecDecision(row="E7", reason="E7_MERGE", add=frozenset({AM}), remove=frozenset({CR}), prompt=d.prompt,
+                         merge=("mi-bolt", 431, HEAD), fallback=ExecDecision(row="E8", reason="E8_NOT_MERGED"))
+    assert xl_mod.without_review_method(merge, XL, CR, "en/code-review.md").merge is None
+    with pytest.raises(AssertionError):  # only a decision that posts a review is changed
+        xl_mod.without_review_method(ExecDecision(row="E1", reason="E1_START"), XL, None, "en/code-review.md")
+
+
 @pytest.mark.rule("E3")
 def test_e03_head_sha_from_github_not_from_reply() -> None:
     store = store_with()

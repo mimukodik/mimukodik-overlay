@@ -288,6 +288,34 @@ def load_templates(templates_dir: Path, lang: str) -> Templates:
     return Templates(expected=expected)
 
 
+# DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read <lang>/code-review.md of the
+# prompts repository first. The program holds no part of that method; it only checks that the file can be read and
+# logs its hash, so a run can be traced to the exact text the reviewer was told to follow.
+REVIEW_METHOD = {lang: f"{lang}/code-review.md" for lang in LANGUAGES}
+
+
+@dataclass(frozen=True)
+class ReviewMethod:
+    path: str  # "en/code-review.md"
+    sha256: str  # of the file's bytes
+
+
+def load_review_method(templates_dir: Path, lang: str) -> ReviewMethod:
+    """Read ``<lang>/code-review.md`` as bytes and decode UTF-8 (BER-985, D-70): the method the review prompt names.
+
+    Raises ``TemplateFilesError`` for a missing or undecodable file, and for an empty one, like ``load_templates``.
+    """
+    rel = REVIEW_METHOD[lang]
+    try:
+        raw = (templates_dir / rel).read_bytes()
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise TemplateFilesError(f"{rel}: {type(exc).__name__}") from exc
+    if not text.strip():
+        raise TemplateFilesError(f"{rel}: empty")
+    return ReviewMethod(path=rel, sha256=hashlib.sha256(raw).hexdigest())
+
+
 def heading_problem(expected: Iterable[str], description: str) -> HeadingProblem | None:
     """The first expected heading that is missing or out of order, or None.
 
