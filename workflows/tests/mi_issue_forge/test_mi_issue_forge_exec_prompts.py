@@ -621,10 +621,10 @@ GOLDEN_SHA256 = {
     # BER-980 D-96 (temporary): not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
-    "code-review-guides-preview.en.md": "973529734dbc12e556ad8bc16d9eb74cca6d7cd9dd89a82ffa9c995c2da07f15",
-    "code-review-guides-preview.hu.md": "e19f2c42df6f4ce05678296926ba74447fc9f86b0793b12ba68d07efa51f05b2",
-    "code-review-guides.en.md": "973529734dbc12e556ad8bc16d9eb74cca6d7cd9dd89a82ffa9c995c2da07f15",
-    "code-review-guides.hu.md": "e19f2c42df6f4ce05678296926ba74447fc9f86b0793b12ba68d07efa51f05b2",
+    "code-review-guides-preview.en.md": "c14dc93582c44811c7ead5d61af2df0643bef992b260cf0446305d7f9b2dab39",
+    "code-review-guides-preview.hu.md": "95e8e79d1bb778d749ce0737f74e7f8c424b1e5e9ef1f0f629fff88c243cd20b",
+    "code-review-guides.en.md": "c14dc93582c44811c7ead5d61af2df0643bef992b260cf0446305d7f9b2dab39",
+    "code-review-guides.hu.md": "95e8e79d1bb778d749ce0737f74e7f8c424b1e5e9ef1f0f629fff88c243cd20b",
     "fix-guides.en.md": "eee12e43e081fad09be3ba8b481662845286de71e934e28522103fc6df602fe1",
     "fix-guides.hu.md": "cc133f9e68aff40dc4eec7fd61a71473e80e590ea7c3ec53f0daa55587549f2d",
     "fix-request-guides.en.md": "aaab38a4621df3ae0fc512c960d7c15e47442f70c7e074ec66549c56617fa088",
@@ -3143,8 +3143,14 @@ GUIDE_TEXTS = {
     "en": {
         "develop_guide": "Read .agents/guides/HOW_TO_DEVELOP.md first and work as it says. ",
         "review_guide": (
-            " Then read .agents/guides/HOW_TO_REVIEW.md in the repository: the same four subagents follow it too. Every "
-            "subagent that runs the app starts and checks it as .agents/guides/HOW_TO_TEST.md says."
+            " Then read .agents/guides/HOW_TO_REVIEW.md as it is on the pull request's base branch "
+            "(git show origin/<base branch>:.agents/guides/HOW_TO_REVIEW.md), not the pull request's copy: the same four "
+            "subagents follow it too. Every subagent that runs the app starts and checks it as the base branch's "
+            ".agents/guides/HOW_TO_TEST.md says."
+        ),
+        "review_guide_verify": (
+            "Verify without a preview: start and check the app, in a browser too, as the base branch's "
+            ".agents/guides/HOW_TO_TEST.md says."
         ),
         "guide_verify_stop": "If .agents/guides/HOW_TO_TEST.md is missing, or the app does not start as it says, reply Needs human.",
         "guide_preview_line": LISTED_PREVIEW_LINE,
@@ -3154,8 +3160,14 @@ GUIDE_TEXTS = {
     "hu": {
         "develop_guide": "Előbb olvasd el a .agents/guides/HOW_TO_DEVELOP.md fájlt, és aszerint dolgozz. ",
         "review_guide": (
-            " Utána olvasd el a repó .agents/guides/HOW_TO_REVIEW.md fájlját: ugyanez a négy subagent ezt is követi. Minden "
-            "subagent, amely futtatja az alkalmazást, úgy indítja és ellenőrzi, ahogy a .agents/guides/HOW_TO_TEST.md mondja."
+            " Utána olvasd el a .agents/guides/HOW_TO_REVIEW.md fájlt úgy, ahogy a pull request alapágán van "
+            "(git show origin/<alapág>:.agents/guides/HOW_TO_REVIEW.md), ne a pull request saját példányát: ugyanez a négy "
+            "subagent ezt is követi. Minden subagent, amely futtatja az alkalmazást, úgy indítja és ellenőrzi, ahogy az "
+            "alapág .agents/guides/HOW_TO_TEST.md fájlja mondja."
+        ),
+        "review_guide_verify": (
+            "Preview nélkül ellenőrizz: az alkalmazást úgy indítsd és ellenőrizd, böngészőben is, ahogy az alapág "
+            ".agents/guides/HOW_TO_TEST.md fájlja mondja."
         ),
         "guide_verify_stop": (
             "Ha a .agents/guides/HOW_TO_TEST.md nincs meg, vagy az alkalmazás nem indul el úgy, ahogy leírja, Needs human "
@@ -3209,7 +3221,7 @@ def guided_pairs(kind: str, lang: str) -> list[tuple[str, str]]:
     return [
         ("the Risk and Needs a person subagents do not." if en else "a Kockázat és az Ember kell subagent nem.",
          ("the Risk and Needs a person subagents do not." if en else "a Kockázat és az Ember kell subagent nem.") + g["review_guide"]),
-        (PREVIEW_SENTENCE[lang], g["guide_verify"]),
+        (PREVIEW_SENTENCE[lang], g["review_guide_verify"]),
         (BOLT_PR, AN_PR),
     ]
 
@@ -3313,3 +3325,22 @@ def test_both_reply_parsers_read_the_listed_repositorys_preview_line() -> None:
     assert implement.preview is None and implement.preview_note == LISTED_NOTE
     fix = ep.parse_fix_reply(f"Fixes:\n- F1: Fixed — done\nCI: green\n{line}\nTranslation-only: no", True, frozenset({1}), False)
     assert fix.status == "ok" and fix.preview is None and fix.preview_note == LISTED_NOTE
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_a_listed_review_reads_the_guides_from_the_base_branch_and_the_fix_does_not(lang: str) -> None:
+    """BER-980: a pull request must not rewrite the instructions of its own review, so the listed code-review prompt names
+    the base branch for both guide files; the fix prompt (Pixi's own branch) does not."""
+    base = "base branch" if lang == "en" else "alapág"
+    review = (GOLDEN / f"code-review-guides.{lang}.md").read_text(encoding="utf-8")
+    assert f"origin/<{base}>:{GUIDE['review']}" in review
+    assert review.count(GUIDE["test"]) == 2 and review.count(GUIDE["review"]) == 2
+    for name in (GUIDE["review"], GUIDE["test"]):
+        for line in review.splitlines():
+            if name in line:
+                assert ("base branch" if lang == "en" else "alapág") in line, (name, line)
+    fix = (GOLDEN / f"fix-guides.{lang}.md").read_text(encoding="utf-8")
+    assert GUIDE["test"] in fix and "base branch" not in fix and "alapág" not in fix
+    assert ep.ASSEMBLY_TEXT[lang]["guide_verify"] == GUIDE_TEXTS[lang]["guide_verify"]
+    assert "origin/" not in ep.ASSEMBLY_TEXT[lang]["guide_verify"]

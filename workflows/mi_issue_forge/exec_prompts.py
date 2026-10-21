@@ -137,9 +137,16 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             f"If {GUIDE_FILES['test']} is missing, or the app does not start as it says, reply Needs human."
         ),
         "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
+        # DECISION (BER-980, D-96, 2026-10-22): the review reads the HOW_TO files from the pull request's base branch, not from the
+        # pull request: the checkout under review is the pull request's own, and a pull request must not be able to rewrite the
+        # instructions of its own review. The fix and implement prompts work on Pixi's own branch and keep reading its guides.
         "review_guide": (
-            f" Then read {GUIDE_FILES['review']} in the repository: the same four subagents follow it too. Every subagent "
-            f"that runs the app starts and checks it as {GUIDE_FILES['test']} says."
+            f" Then read {GUIDE_FILES['review']} as it is on the pull request's base branch "
+            f"(git show origin/<base branch>:{GUIDE_FILES['review']}), not the pull request's copy: the same four subagents "
+            f"follow it too. Every subagent that runs the app starts and checks it as the base branch's {GUIDE_FILES['test']} says."
+        ),
+        "review_guide_verify": (
+            f"Verify without a preview: start and check the app, in a browser too, as the base branch's {GUIDE_FILES['test']} says."
         ),
     },
     "hu": {
@@ -194,9 +201,16 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
         # The hu prompts keep the format keywords and values in English.
         "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
+        # DECISION (BER-980, D-96, 2026-10-22): see the en text: a pull request must not be able to rewrite the instructions of its own review.
         "review_guide": (
-            f" Utána olvasd el a repó {GUIDE_FILES['review']} fájlját: ugyanez a négy subagent ezt is követi. Minden "
-            f"subagent, amely futtatja az alkalmazást, úgy indítja és ellenőrzi, ahogy a {GUIDE_FILES['test']} mondja."
+            f" Utána olvasd el a {GUIDE_FILES['review']} fájlt úgy, ahogy a pull request alapágán van "
+            f"(git show origin/<alapág>:{GUIDE_FILES['review']}), ne a pull request saját példányát: ugyanez a négy subagent "
+            f"ezt is követi. Minden subagent, amely futtatja az alkalmazást, úgy indítja és ellenőrzi, ahogy az alapág "
+            f"{GUIDE_FILES['test']} fájlja mondja."
+        ),
+        "review_guide_verify": (
+            f"Preview nélkül ellenőrizz: az alkalmazást úgy indítsd és ellenőrizd, böngészőben is, ahogy az alapág "
+            f"{GUIDE_FILES['test']} fájlja mondja."
         ),
     },
 }
@@ -624,7 +638,8 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     v["round"] = str(ctx.round)
     if g:
         # D-96: the listed repository is verified as its HOW_TO_TEST.md says; a preview URL in the reply is not used.
-        v["verify_on"] = t["guide_verify"]
+        # the review checks as the base branch's guide, the fix as its own branch's
+        v["verify_on"] = t["review_guide_verify"] if kind == "pr_review" else t["guide_verify"]
     elif ctx.preview:
         v["verify_on"] = t["verify_preview"].format(preview=ctx.preview)
     elif ctx.preview_note:
