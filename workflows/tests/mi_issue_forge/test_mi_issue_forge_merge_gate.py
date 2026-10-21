@@ -51,12 +51,6 @@ def good_review(**kwargs):
     return FakeReview(risk_basis=kwargs.pop("risk_basis", GOOD_BASIS), **kwargs)
 
 
-def with_patches(files, repo="mi-bolt", number=431):
-    """Files as the real client reads them today (no ``patch`` yet, S2 fills it in) get the patch of the raw entry."""
-    raw = {item["filename"]: item for item in derive("s2_derived_files_clean.json")}
-    return [dataclasses.replace(f, patch=raw[f.filename].get("patch")) if f.filename in raw else f for f in files]
-
-
 def call(coro):
     return asyncio.run(coro)
 
@@ -930,7 +924,7 @@ def test_shadow_never_calls_merge_pull() -> None:
         files = await gh.pull_files("mi-bolt", 431)
         runs = await gh.workflow_runs("mi-bolt", pr.head_sha)
         result = merge_gate(
-            pr=pr, files=with_patches(files), runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=files, runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=SHADOW_CFG, shadow=True,
             default_branch="main",
         )
@@ -957,7 +951,7 @@ def test_shadow_wire_has_no_put() -> None:
         runs = await client.workflow_runs("mi-bolt", pr.head_sha)
         await client.repo("mi-bolt")
         return merge_gate(
-            pr=pr, files=with_patches(files), runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=files, runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=SHADOW_CFG, shadow=True,
             default_branch="main",
         )
@@ -979,7 +973,7 @@ def test_real_mode_wire_writes_only_the_merge() -> None:
         files = await client.pull_files("mi-bolt", 431)
         runs = await client.workflow_runs("mi-bolt", pr.head_sha)
         result = merge_gate(
-            pr=pr, files=with_patches(files), runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=files, runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=REAL_CFG, shadow=False,
             default_branch="main",
         )
@@ -1139,7 +1133,7 @@ def test_a_new_pr_after_the_restart_may_merge() -> None:
 @pytest.mark.rule("MF-4", "D-49")
 def test_gate_risk_quote_not_in_the_diff_fails() -> None:
     """BER-1012 (mi-bolt#521): the reviewer quoted a line of cart.ts that the pull request does not have."""
-    files = with_patches([PrFile("src/cart.ts", None, 1, 0, "@@ -1,2 +1,3 @@\n const a = 1;\n+const b = 2;\n const c = 3;\n")])
+    files = [PrFile("src/cart.ts", None, 1, 0, "@@ -1,2 +1,3 @@\n const a = 1;\n+const b = 2;\n const c = 3;\n")]
     review = FakeReview(risk_basis=("- `const total = items.length;` (src/cart.ts) — a rename, no behaviour",))
     result = evaluate(files=files, review=review, pr_patch={"changed_files": 1})
     c = result.condition("risk")
@@ -1151,7 +1145,7 @@ def test_gate_risk_quote_not_in_the_diff_fails() -> None:
 
 @pytest.mark.rule("MF-4", "D-49")
 def test_gate_risk_quote_in_the_diff_passes_with_or_without_the_marker_and_spacing() -> None:
-    files = with_patches([PrFile("src/cart.ts", None, 1, 1, "@@ -1,2 +1,2 @@\n-const a  =  1;\n+const b =   2;\n const c = 3;\n")])
+    files = [PrFile("src/cart.ts", None, 1, 1, "@@ -1,2 +1,2 @@\n-const a  =  1;\n+const b =   2;\n const c = 3;\n")]
     for quote in ("const b = 2;", "+const b = 2;", "const a = 1;", "const c = 3;"):
         review = FakeReview(risk_basis=(f"- `{quote}` (src/cart.ts) — trivial",))
         result = evaluate(files=files, review=review, pr_patch={"changed_files": 1})
@@ -1161,7 +1155,7 @@ def test_gate_risk_quote_in_the_diff_passes_with_or_without_the_marker_and_spaci
 
 @pytest.mark.rule("MF-4", "D-49")
 def test_gate_risk_quote_of_another_file_or_a_hunk_header_fails() -> None:
-    files = with_patches([PrFile("src/a.ts", None, 1, 0, "@@ -1,1 +1,2 @@\n+const x = 1;\n"), PrFile("src/b.ts", None, 1, 0, "@@ -1 +1,2 @@\n+const y = 2;\n")])
+    files = [PrFile("src/a.ts", None, 1, 0, "@@ -1,1 +1,2 @@\n+const x = 1;\n"), PrFile("src/b.ts", None, 1, 0, "@@ -1 +1,2 @@\n+const y = 2;\n")]
     wrong_file = FakeReview(risk_basis=("- `const x = 1;` (src/b.ts) — trivial",))
     header = FakeReview(risk_basis=("- `@@ -1,1 +1,2 @@` (src/a.ts) — trivial",))
     for review in (wrong_file, header):
@@ -1171,7 +1165,7 @@ def test_gate_risk_quote_of_another_file_or_a_hunk_header_fails() -> None:
 
 @pytest.mark.rule("MF-4", "D-49")
 def test_gate_risk_quote_lists_every_missing_line_once() -> None:
-    files = with_patches([PrFile("src/a.ts", None, 1, 0, "@@ -1 +1,2 @@\n+const x = 1;\n")])
+    files = [PrFile("src/a.ts", None, 1, 0, "@@ -1 +1,2 @@\n+const x = 1;\n")]
     review = FakeReview(
         risk_basis=(
             "- `const x = 1;` (src/a.ts) — present",
