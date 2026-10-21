@@ -24,7 +24,7 @@ from mi_issue_forge.exec_base import (
     actor_of,
 )
 from mi_issue_forge.exec_prompts import Request, exec_comment_code, is_sent_back
-from mi_issue_forge.logic import Comment, HistoryEntry, IssueSnapshot, Labels
+from mi_issue_forge.logic import Comment, HistoryEntry, IssueSnapshot, Labels, first_program_comment
 
 
 def _utc_date(t: datetime) -> str:
@@ -43,16 +43,7 @@ def program_comment_of(snap: IssueSnapshot, entry: HistoryEntry, cfg: Config) ->
     """The first program comment written after the history ``entry`` and before the next label change that
     ``exec_comment_code`` recognises, or None. A stage-2 label write comes first and its comment right after
     it, so this reads back which comment a gate label was written with (and what it said)."""
-    later = [e.created_at for e in snap.history if e.created_at > entry.created_at and (e.added | e.removed)]
-    until = min(later) if later else None
-    for c in sorted(snap.comments, key=lambda c: c.created_at):
-        if c.parent_id is not None or c.user_id not in cfg.program_actor_ids or c.created_at < entry.created_at:
-            continue
-        if until is not None and c.created_at > until:
-            break
-        if exec_comment_code(c.body) is not None:
-            return c
-    return None
+    return first_program_comment(snap, entry, cfg, exec_comment_code)
 
 
 def program_comment_after(snap: IssueSnapshot, entry: HistoryEntry, cfg: Config) -> str | None:

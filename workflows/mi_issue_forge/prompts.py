@@ -481,6 +481,35 @@ TEXTS: dict[str, dict[str, str]] = {
 }
 
 
+# BER-980 D-61 (away decision 5 reversed by the owner, 2026-10-21): the stage-1 stops that write a program comment with the
+# pixi-needs-human they put on (logic._to_needs_human / _row11). R4 and R9 write none. The R14a / R14b texts are not stops.
+STAGE1_STOP_CODES = frozenset({
+    "R8_ROUNDS", "R11_THIRD_ERROR", "R11_RUN_LIMIT", "R11_UNREADABLE", "R11_WRONG_STEP", "R11_QUESTION",
+    "R11_PIXI_MOVED", "R11_BAD_DUPLICATE", "R11_STOPPED", "R11_TAKEOVER", "R_TYPE_LABEL", "R_HEADINGS",
+    "R_TEMPLATES_UNREADABLE",
+})
+
+
+def first_line_re(line: str) -> re.Pattern[str]:
+    """The pattern of a normalised first line of a program text: a ``{name}`` is a wildcard (``.+?``), the rest literal."""
+    parts = re.split(r"\{\w+\}", line)
+    return re.compile(".+?".join(re.escape(part) for part in parts))
+
+
+_STOP_FIRST_LINE_RES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (code, first_line_re(normalize(TEXTS[lang][code].partition("\n")[0])))
+    for lang in LANGUAGES
+    for code in sorted(STAGE1_STOP_CODES)
+)
+
+
+def stop_comment_code(body: str) -> str | None:
+    """The stage-1 stop code (``STAGE1_STOP_CODES``) of a program comment, read back from its first line in either language
+    (a ``{name}`` is a wildcard); None for any other text. The same method as ``exec_prompts.exec_comment_code``."""
+    first = normalize(body.partition("\n")[0])
+    return next((code for code, pattern in _STOP_FIRST_LINE_RES if pattern.fullmatch(first)), None)
+
+
 _BACK_VOWELS = "aáoóuú"
 _VOWELS = _BACK_VOWELS + "eéiíöőüű"
 

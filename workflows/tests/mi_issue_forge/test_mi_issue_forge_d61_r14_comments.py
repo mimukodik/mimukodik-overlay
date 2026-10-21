@@ -10,6 +10,7 @@ from _mi_issue_forge_fakes import (
     LABELS,
     OTHER_HUMAN_ID,
     PROGRAM_ID,
+    RUN_LIMIT_BODY,
     TEAM,
     XLABEL_ID,
     Store,
@@ -18,7 +19,9 @@ from _mi_issue_forge_fakes import (
     hist,
     install,
     make_cfg,
+    prompt_comment,
     run_schedule,
+    session,
     snap,
 )
 from _support import FakeContext
@@ -42,13 +45,21 @@ HU = dataclasses.replace(ON, language="hu")
 STATE_OF = {"unstarted": "Todo", "backlog": "Backlog", "started": "Ongoing"}
 
 
-def decide(s, cfg=ON, labels=LABELS_X, quiet_now=None) -> Decision:
-    return logic.decide_in_progress(s, labels, TEAM, [], cfg, logic.MISSING, None, quiet_now)
+def decide(s, cfg=ON, labels=LABELS_X, quiet_now=None, prompts=()) -> Decision:
+    return logic.decide_in_progress(s, labels, TEAM, list(prompts), cfg, logic.MISSING, None, quiet_now)
 
 
-def asked_in_triage(state: str) -> list:
-    """The history of Pixi's elaboration question: the program put pixi-needs-human on in Triage, then a person moved the issue."""
-    return [hist(10, PROGRAM_ID, add=[NH]), hist(20, OTHER_HUMAN_ID, to_state=state, from_state="triage")]
+def stopped_in_triage(state: str, code: str | None, lang: str = "en", **params: str) -> dict:
+    """history + comments: the program put pixi-needs-human on in Triage (second 10) with the ``code`` comment (second 11;
+    None: no comment), then a person moved the issue to ``state`` (second 20). Use as ``snap(..., **stopped_in_triage(...))``."""
+    comments = [] if code is None else [comment("stop", at(11), PROGRAM_ID, prompts.program_text(code, lang, **params))]
+    history = [hist(10, PROGRAM_ID, add=[NH]), hist(20, OTHER_HUMAN_ID, to_state=state, from_state="triage")]
+    return {"history": history, "comments": comments}
+
+
+def asked_in_triage(state: str) -> dict:
+    """Pixi's session question (R11_QUESTION), the stop that gets the R14b comment, then the person's move."""
+    return stopped_in_triage(state, "R11_QUESTION")
 
 
 def text_of(d: Decision, cfg=ON) -> str:
@@ -112,7 +123,7 @@ def text_of(d: Decision, cfg=ON) -> str:
 )
 def test_the_five_comments_in_both_languages(awaiting, state, execute, code, en, hu) -> None:
     labels = [AW if awaiting else NH] + ([EXE] if execute else [])
-    d = decide(snap(labels, state=state, history=[] if awaiting else asked_in_triage(state)))
+    d = decide(snap(labels, state=state, **({} if awaiting else asked_in_triage(state))))
     assert d.program_comment == code
     assert d.remove == frozenset({AW if awaiting else NH}) and d.row == "14"
     assert text_of(d, ON) == en
@@ -169,11 +180,11 @@ def test_the_comments_are_written_only_when_stage_2_would_take_the_issue(state: 
     person to add pixi-execute, which starts nothing. The label goes without a comment (A1, A2, A3, B1, B2), in every open state."""
     elsewhere = make_cfg(execute_enabled=True, execute_only_issue_ids=frozenset({"issue-other"}))
     listed = make_cfg(execute_enabled=True, execute_only_issue_ids=frozenset({"id-BER-1"}))
-    cases = [(AW, [], A_CODE_NO_EXECUTE[state]), (NH, asked_in_triage(state), B_CODE[state])]
+    cases = [(AW, {}, A_CODE_NO_EXECUTE[state]), (NH, asked_in_triage(state), B_CODE[state])]
     if state != "unstarted":  # in Todo with pixi-execute the label is stage 2's (or, off, K1a's no-comment case above)
-        cases.append((AW, [], "R14A_OTHER_EXECUTE"))
-    for label, history, code in cases:
-        s = snap([label] + ([EXE] if code == "R14A_OTHER_EXECUTE" else []), state=state, history=history)
+        cases.append((AW, {}, "R14A_OTHER_EXECUTE"))
+    for label, extra, code in cases:
+        s = snap([label] + ([EXE] if code == "R14A_OTHER_EXECUTE" else []), state=state, **extra)
         for cfg in (EN, elsewhere):
             d = decide(s, cfg=cfg)
             assert (d.row, d.remove, d.program_comment, d.comment_params) == ("14", frozenset({label}), None, {})
@@ -222,9 +233,10 @@ def test_an_ambiguous_execute_label_removes_the_awaiting_label_without_a_comment
 @pytest.mark.rule("D-61", "D-52")
 def test_nothing_is_written_while_the_quiet_time_runs() -> None:
     """The comment comes with the removal, after the five minutes (R14_WAIT_QUIET writes neither)."""
+    question = comment("stop", at(11), PROGRAM_ID, prompts.program_text("R11_QUESTION", "en"))  # the NH cases: Pixi's question
     for label, state in ((AW, "unstarted"), (AW, "backlog"), (NH, "unstarted"), (NH, "started")):
         moved = hist(1000, OTHER_HUMAN_ID, to_state=state, from_state="triage")
-        s = snap([label], state=state, history=[hist(10, PROGRAM_ID, add=[label]), moved])
+        s = snap([label], state=state, history=[hist(10, PROGRAM_ID, add=[label]), moved], comments=[question])
         waiting = decide(s, quiet_now=at(1000 + QUIET - 1))
         assert waiting == Decision(row="wait", reason="R14_WAIT_QUIET")
         assert decide(s, quiet_now=at(1000 + QUIET)).program_comment is not None
@@ -349,7 +361,7 @@ def test_only_pixis_elaboration_question_gets_the_comment_not_a_stage_2_stop_or_
     """Decision 39 is about Pixi's question of the elaboration (put on in Triage by the program). A pixi-needs-human the program
     put on outside Triage is stage 2's, and one a person put on is no question: both leave without a comment."""
     # put on in Triage by the program, then the person moved the issue to Todo: Pixi's question
-    asked = snap([NH], state="unstarted", history=[hist(10, PROGRAM_ID, add=[NH]), hist(20, OTHER_HUMAN_ID, to_state="unstarted", from_state="triage")])
+    asked = snap([NH], state="unstarted", **stopped_in_triage("unstarted", "R11_QUESTION"))
     assert decide(asked).program_comment == "R14B_TODO"
     # the state never changed and the issue is outside Triage: the program wrote it for stage 2 (E2)
     stage2 = snap([NH], state="unstarted", history=[hist(10, PROGRAM_ID, add=[NH])])
@@ -360,7 +372,7 @@ def test_only_pixis_elaboration_question_gets_the_comment_not_a_stage_2_stop_or_
     assert decide(later).program_comment is None
     # BER-980 away decision 4 (D-61 decision 39, D-42): no entry that put the label on, the origin is unknown: only the removal
     unknown = snap([NH], state="unstarted", history=[hist(20, OTHER_HUMAN_ID, to_state="unstarted", from_state="triage")])
-    assert not logic.needs_human_is_a_stage_1_question(unknown, LABELS_X, ON)
+    assert not logic.needs_human_is_a_stage_1_question(unknown, LABELS_X, ON, [])
     d = decide(unknown)
     assert (d.row, d.remove, d.program_comment) == ("14", frozenset({NH}), None)
     assert decide(snap([NH], state="started")).program_comment is None
@@ -373,3 +385,262 @@ def test_only_pixis_elaboration_question_gets_the_comment_not_a_stage_2_stop_or_
         hist(20, OTHER_HUMAN_ID, remove=[NH]), hist(30, PROGRAM_ID, add=[NH]),
     ])
     assert decide(again).program_comment is None
+
+
+# --- BER-980 D-61, D-42 (away decision 5 reversed by the owner, 2026-10-21): the comment only after Pixi's question ----------
+
+STOP_PARAMS = {
+    "R8_ROUNDS": {"rounds": "5"},
+    "R11_THIRD_ERROR": {"runs": "3"},
+    "R11_WRONG_STEP": {"expected": "Verdict"},
+    "R11_BAD_DUPLICATE": {"target": "BER-0"},
+    "R_HEADINGS": {"type": "Bug", "detail": "missing: ## Proof"},
+    "R_TYPE_LABEL": {"n": "0"},
+}
+STOP_RULES = {
+    "R8_ROUNDS": "S1-8", "R_HEADINGS": "S1-8", "R_TEMPLATES_UNREADABLE": "S1-8", "R_TYPE_LABEL": "S1-6",
+    "R11_BAD_DUPLICATE": "S1-2",
+}
+
+
+def pr(kind: str, when: float, sess, type_: str | None = None, cid: str = "p1") -> logic.Prompt:
+    """A stage-1 prompt the program wrote at second ``when``."""
+    return logic.Prompt(prompt_comment(cid, kind, when, sess, type_), kind)
+
+
+def answered(kind: str, when: float, body: str, cid: str = "p1") -> logic.Prompt:
+    return pr(kind, when, session("complete", body=body), "Bug" if kind == "review" else None, cid)
+
+
+NEEDS_HUMAN_ANSWER = "Needs human: which API should it use?"
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("code", sorted(prompts.STAGE1_STOP_CODES))
+def test_each_stop_code_in_both_languages_decides_the_comment(code: str, lang: str) -> None:
+    """Only R11_QUESTION gets the "Pixi's question is still unanswered" comment; every other stop gets the removal alone. The
+    stop is read back from the comment written with the label, in either language (cfg stays English), and it wins over the
+    reply: a "Needs human" answer before an R11_PIXI_MOVED stop is no question."""
+    for state, comment_code in (("backlog", "R14B_OTHER"), ("unstarted", "R14B_TODO")):
+        s = snap([NH], state=state, **stopped_in_triage(state, code, lang, **STOP_PARAMS.get(code, {})))
+        d = decide(s, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)])
+        if code == "R11_QUESTION":
+            assert d.program_comment == comment_code
+        else:
+            assert (d.row, d.remove, d.program_comment, d.comment_params) == ("14", frozenset({NH}), None, {})
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
+def test_the_stop_comment_wins_in_todo_too() -> None:
+    stopped = snap([NH], state="unstarted", **stopped_in_triage("unstarted", "R11_STOPPED"))
+    assert decide(stopped).program_comment is None
+    asked = snap([NH], state="unstarted", **stopped_in_triage("unstarted", "R11_QUESTION"))
+    assert decide(asked).program_comment == "R14B_TODO"
+
+
+LOST_COMMENT_CASES = [
+    ("R11_STOPPED", lambda: pr("elaborate", 5, session("complete", body=logic.STOPPED_TEXT))),
+    ("R11_PIXI_MOVED", lambda: pr("elaborate", 5, session("awaitingInput"))),
+    ("R11_TAKEOVER", lambda: answered("elaborate", 5, "Type: Bug")),
+    ("R11_THIRD_ERROR", lambda: pr("elaborate", 5, logic.NO_SESSION_ERROR)),
+    ("R11_RUN_LIMIT", lambda: pr("elaborate", 5, session("error", body=RUN_LIMIT_BODY))),
+    ("R11_UNREADABLE", lambda: answered("elaborate", 5, "I think it is a bug")),
+    ("R11_WRONG_STEP", lambda: answered("elaborate", 5, "Verdict: Ready")),
+    ("R8_ROUNDS", lambda: answered("review", 5, "Verdict: Fixed")),
+    ("R_HEADINGS", lambda: answered("review", 5, "Verdict: Fixed")),
+    ("R_TYPE_LABEL", lambda: answered("review", 5, "Verdict: Fixed")),
+    ("R_TEMPLATES_UNREADABLE", lambda: answered("elaborate", 5, "Type: Bug")),
+    ("no prompt at all", lambda: None),
+]
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
+@pytest.mark.parametrize(("name", "make_prompt"), LOST_COMMENT_CASES, ids=[c[0] for c in LOST_COMMENT_CASES])
+def test_the_lost_comment_of_a_non_question_stop_gives_no_comment(name: str, make_prompt) -> None:
+    """The stop comment is gone (written after the label, the write failed): without positive evidence of a "Needs human"
+    answer the label counts as no question, so only the removal (D-42, conservative)."""
+    prompt = make_prompt()
+    s = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
+    d = decide(s, prompts=[] if prompt is None else [prompt])
+    assert (d.row, d.remove, d.program_comment, d.comment_params) == ("14", frozenset({NH}), None, {})
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-4")
+def test_r4_needs_human_gets_the_comment() -> None:
+    """Row 4 writes no comment with its pixi-needs-human, so the answer "Needs human:" of the elaboration is the evidence."""
+    s = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
+    d = decide(s, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)])
+    assert d.program_comment == "R14B_OTHER"
+    assert text_of(d, ON).startswith("mi-issue-forge: You moved this issue to Backlog, so I removed the pixi-needs-human")
+    d = decide(s, cfg=HU, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)])
+    assert text_of(d, HU).startswith("mi-issue-forge: Backlog-ba tetted, ezért levettem a pixi-needs-human")
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-9")
+def test_r9_needs_human_gets_the_comment() -> None:
+    s = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
+    assert decide(s, prompts=[answered("review", 5, "Verdict: Needs human")]).program_comment == "R14B_OTHER"
+    assert decide(s, prompts=[answered("review", 5, "Verdict: Ready")]).program_comment is None
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
+def test_r11_question_with_its_comment_lost_gets_no_comment() -> None:
+    """Conservative (D-42): an awaitingInput session alone cannot tell R11_QUESTION from R11_PIXI_MOVED or R11_TAKEOVER, so a
+    question stop whose comment was lost is treated as no question: the label goes, nothing is written."""
+    s = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
+    d = decide(s, prompts=[pr("elaborate", 5, session("awaitingInput"))])
+    assert (d.row, d.remove, d.program_comment) == ("14", frozenset({NH}), None)
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-4")
+def test_only_the_last_prompt_before_the_write_counts() -> None:
+    s = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
+    older = [answered("elaborate", 3, NEEDS_HUMAN_ANSWER, "p1"), answered("elaborate", 5, "Type: Bug", "p2")]
+    assert decide(s, prompts=older).program_comment is None
+    # a prompt written after the label write is not the one that stopped
+    later = [answered("elaborate", 5, "Type: Bug", "p1"), answered("elaborate", 30, NEEDS_HUMAN_ANSWER, "p2")]
+    assert decide(s, prompts=later).program_comment is None
+    assert decide(s, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)]).program_comment == "R14B_OTHER"
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-4")
+def test_a_coalesced_program_entry_reads_the_prompt_before_its_last_change() -> None:
+    """Probe 6: the program's start (R1) and its stop write merge into one entry created before the prompt; its ``at`` is the
+    time of the stop write, so the prompt written between the two still counts."""
+    history = [hist(10, PROGRAM_ID, add=[NH], created=1), hist(20, OTHER_HUMAN_ID, to_state="backlog", from_state="triage")]
+    answer = [answered("elaborate", 5, NEEDS_HUMAN_ANSWER)]
+    assert decide(snap([NH], state="backlog", history=history), prompts=answer).program_comment == "R14B_OTHER"
+    stopped = comment("stop", at(11), PROGRAM_ID, prompts.program_text("R11_STOPPED", "en"))
+    assert decide(snap([NH], state="backlog", history=history, comments=[stopped]), prompts=answer).program_comment is None
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-4", "S1-11")
+def test_a_stop_comment_outside_the_window_does_not_count() -> None:
+    question = comment("old", at(11), PROGRAM_ID, prompts.program_text("R11_QUESTION", "en"))
+    # (a) an older cycle: the question stop of the first label, then the person removed it, then the program put it on again (R4)
+    again = [
+        hist(10, PROGRAM_ID, add=[NH]), hist(15, OTHER_HUMAN_ID, remove=[NH]), hist(30, PROGRAM_ID, add=[NH]),
+        hist(40, OTHER_HUMAN_ID, to_state="backlog", from_state="triage"),
+    ]
+    s = snap([NH], state="backlog", history=again, comments=[question])
+    assert decide(s, prompts=[answered("elaborate", 25, "Type: Bug")]).program_comment is None  # not the old question
+    assert decide(s, prompts=[answered("elaborate", 25, NEEDS_HUMAN_ANSWER)]).program_comment == "R14B_OTHER"  # the evidence decides
+    # (b) a later one: a label change ends the window, so a question text written after it is not this write's
+    after = comment("later", at(16), PROGRAM_ID, prompts.program_text("R11_QUESTION", "en"))
+    history = [
+        hist(10, PROGRAM_ID, add=[NH]), hist(15, OTHER_HUMAN_ID, add=[LABELS.types["Bug"]]),
+        hist(20, OTHER_HUMAN_ID, to_state="backlog", from_state="triage"),
+    ]
+    s = snap([NH], state="backlog", history=history, comments=[after])
+    assert decide(s, prompts=[answered("elaborate", 5, "Type: Bug")]).program_comment is None
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
+def test_a_persons_copy_of_the_question_text_does_not_count() -> None:
+    copy = comment("copy", at(11), OTHER_HUMAN_ID, prompts.program_text("R11_QUESTION", "en"))
+    s = snap([NH], state="backlog", history=stopped_in_triage("backlog", None)["history"], comments=[copy])
+    assert decide(s, prompts=[answered("elaborate", 5, "Type: Bug")]).program_comment is None
+    # the removal failed after the program's R14b comment: the R14b text is no stop code, and it is not written twice
+    base = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
+    first = decide(base, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)])
+    assert first.program_comment == "R14B_OTHER"
+    written = comment("r14b", at(25), PROGRAM_ID, text_of(first))
+    assert prompts.stop_comment_code(written.body) is None
+    again = dataclasses.replace(base, comments=(written,))
+    assert decide(again, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)]).program_comment is None
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-2")
+def test_a_duplicate_reopened_by_a_person_gets_no_comment() -> None:
+    """Row 2 puts pixi-needs-human on the duplicate it closes (no comment, reply "Duplicate of"). When a person later moves the
+    issue from Duplicate to Backlog the last reply is not "Needs human": only the removal."""
+    history = [
+        hist(10, PROGRAM_ID, add=[NH]), hist(12, None, to_state="duplicate", from_state="triage"),
+        hist(20, OTHER_HUMAN_ID, to_state="backlog", from_state="duplicate"),
+    ]
+    s = snap([NH], state="backlog", history=history)
+    d = decide(s, prompts=[answered("elaborate", 5, "Summary: s\nDuplicate of: BER-0")])
+    assert (d.row, d.remove, d.program_comment) == ("14", frozenset({NH}), None)
+
+
+# --- the rounds ---------------------------------------------------------------------------------------
+
+
+def _stop_in_triage(store: Store, session_kwargs: dict) -> object:
+    """A Triage issue the program started (pixi-elaborating, by the program) whose finished prompt makes the next round stop."""
+    issue = store.add_issue("BER-1", labels_=[], age_seconds=100_000)
+    store.human_change(issue, add=[LABELS.elaborating], actor=PROGRAM_ID)
+    store.add_prompt(issue, "elaborate", **session_kwargs)
+    return issue
+
+
+QUESTION_SESSION = {"status": "awaitingInput", "terminal_kind": "elicitation", "terminal_body": "Which API?"}
+STOPPED_SESSION = {"status": "complete", "terminal_kind": "response", "terminal_body": logic.STOPPED_TEXT}
+NEEDS_HUMAN_SESSION = {"status": "complete", "terminal_kind": "response", "terminal_body": NEEDS_HUMAN_ANSWER}
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
+@pytest.mark.parametrize("coalesce", [False, True])
+def test_round_a_question_stop_then_a_move_out_of_triage_writes_the_r14b_comment(monkeypatch, coalesce: bool) -> None:
+    store = Store(coalesce=coalesce)
+    issue = _stop_in_triage(store, QUESTION_SESSION)
+    install(monkeypatch, store, EXECUTE_ENABLED=True)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["UpdateLabels", "CreateComment"] and issue.label_ids == {NH}
+    assert issue.comments[-1].body == prompts.program_text("R11_QUESTION", "en")
+    store.calls.clear()
+    store.human_change(issue, to_state="backlog")
+    store.advance(QUIET)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["CreateComment", "UpdateLabels"] and issue.label_ids == set()
+    assert issue.comments[-1].body.startswith("mi-issue-forge: You moved this issue to Backlog, so I removed the pixi-needs-human")
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
+@pytest.mark.parametrize("coalesce", [False, True])
+def test_round_a_non_question_stop_then_a_move_out_of_triage_only_removes_the_label(monkeypatch, coalesce: bool) -> None:
+    store = Store(coalesce=coalesce)
+    issue = _stop_in_triage(store, STOPPED_SESSION)
+    install(monkeypatch, store, EXECUTE_ENABLED=True)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["UpdateLabels", "CreateComment"] and issue.label_ids == {NH}
+    assert issue.comments[-1].body == prompts.program_text("R11_STOPPED", "en")
+    store.calls.clear()
+    store.human_change(issue, to_state="backlog")
+    store.advance(QUIET)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["UpdateLabels"] and issue.label_ids == set()
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-4")
+@pytest.mark.parametrize("coalesce", [False, True])
+def test_round_r4_then_a_move_out_of_triage_writes_the_r14b_comment(monkeypatch, coalesce: bool) -> None:
+    store = Store(coalesce=coalesce)
+    issue = _stop_in_triage(store, NEEDS_HUMAN_SESSION)
+    install(monkeypatch, store, EXECUTE_ENABLED=True)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["UpdateLabels"] and issue.label_ids == {NH}  # row 4 writes no comment
+    store.calls.clear()
+    store.human_change(issue, to_state="backlog")
+    store.advance(QUIET)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["CreateComment", "UpdateLabels"] and issue.label_ids == set()
+    assert issue.comments[-1].body.startswith("mi-issue-forge: You moved this issue to Backlog, so I removed the pixi-needs-human")
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
+@pytest.mark.parametrize("coalesce", [False, True])
+def test_round_a_lost_stop_comment_gives_no_r14b_comment(monkeypatch, coalesce: bool) -> None:
+    """The label is on but the stop comment was lost: no evidence of a question, so the later removal writes no comment."""
+    store = Store(coalesce=coalesce)
+    issue = _stop_in_triage(store, STOPPED_SESSION)
+    install(monkeypatch, store, EXECUTE_ENABLED=True)
+    _fail_once(store, "CreateComment", TransportError("timeout"))
+    run_schedule(FakeContext())
+    assert issue.label_ids == {NH} and [c for c in issue.comments if c.user_id == PROGRAM_ID and c.body.startswith("mi-issue-forge")] == []
+    store.calls.clear()
+    store.human_change(issue, to_state="backlog")
+    store.advance(QUIET)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["UpdateLabels"] and issue.label_ids == set()
