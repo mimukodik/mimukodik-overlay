@@ -34,19 +34,24 @@ EXE = XLABEL_ID["pixi-execute"]
 LABELS_X = dataclasses.replace(LABELS, execute=EXE)
 QUIET = 300
 EN = make_cfg(execute_enabled=False)
-HU = dataclasses.replace(EN, language="hu")
 ON = make_cfg(execute_enabled=True)
+HU = dataclasses.replace(ON, language="hu")
 
 # The state names of the fixture team (tests/mi_issue_forge/fixtures/baseline_team.json): the first state of
 # each type is the one the fakes use.
 STATE_OF = {"unstarted": "Todo", "backlog": "Backlog", "started": "Ongoing"}
 
 
-def decide(s, cfg=EN, labels=LABELS_X, quiet_now=None) -> Decision:
+def decide(s, cfg=ON, labels=LABELS_X, quiet_now=None) -> Decision:
     return logic.decide_in_progress(s, labels, TEAM, [], cfg, logic.MISSING, None, quiet_now)
 
 
-def text_of(d: Decision, cfg=EN) -> str:
+def asked_in_triage(state: str) -> list:
+    """The history of Pixi's elaboration question: the program put pixi-needs-human on in Triage, then a person moved the issue."""
+    return [hist(10, PROGRAM_ID, add=[NH]), hist(20, OTHER_HUMAN_ID, to_state=state, from_state="triage")]
+
+
+def text_of(d: Decision, cfg=ON) -> str:
     assert d.program_comment is not None
     return prompts.program_text(d.program_comment, cfg.language, **dict(d.comment_params))
 
@@ -107,10 +112,10 @@ def text_of(d: Decision, cfg=EN) -> str:
 )
 def test_the_five_comments_in_both_languages(awaiting, state, execute, code, en, hu) -> None:
     labels = [AW if awaiting else NH] + ([EXE] if execute else [])
-    d = decide(snap(labels, state=state))
+    d = decide(snap(labels, state=state, history=[] if awaiting else asked_in_triage(state)))
     assert d.program_comment == code
     assert d.remove == frozenset({AW if awaiting else NH}) and d.row == "14"
-    assert text_of(d, EN) == en
+    assert text_of(d, ON) == en
     assert text_of(d, HU) == hu
 
 
@@ -127,10 +132,10 @@ def test_the_comment_names_the_real_status_of_the_issue() -> None:
 def test_the_status_name_comes_from_the_team_and_falls_back_to_the_type() -> None:
     bare = dataclasses.replace(TEAM, states={})
     s = snap([AW], state="started")
-    d = logic.decide_in_progress(s, LABELS_X, bare, [], EN, logic.MISSING, None, None)
+    d = logic.decide_in_progress(s, LABELS_X, bare, [], ON, logic.MISSING, None, None)
     assert "moved this issue to In Progress," in text_of(d)  # no name known: the default name of the type
     renamed = dataclasses.replace(TEAM, states={**TEAM.states, s.state_id: ("Doing", "started")})
-    d = logic.decide_in_progress(s, LABELS_X, renamed, [], EN, logic.MISSING, None, None)
+    d = logic.decide_in_progress(s, LABELS_X, renamed, [], ON, logic.MISSING, None, None)
     assert "moved this issue to Doing," in text_of(d)
 
 
@@ -157,6 +162,43 @@ def test_todo_with_execute_that_stage_2_does_not_take_over_gets_no_comment() -> 
     assert decide(todo, cfg=ON).row == "case13"
 
 
+@pytest.mark.rule("D-61", "D-42")
+@pytest.mark.parametrize("state", ["unstarted", "started", "backlog"])
+def test_the_comments_are_written_only_when_stage_2_would_take_the_issue(state: str) -> None:
+    """BER-980 away decision 3 (TECH-38 (1), D-42): with stage 2 off, or for an issue off the trial list, a comment would tell the
+    person to add pixi-execute, which starts nothing. The label goes without a comment (A1, A2, A3, B1, B2), in every open state."""
+    elsewhere = make_cfg(execute_enabled=True, execute_only_issue_ids=frozenset({"issue-other"}))
+    listed = make_cfg(execute_enabled=True, execute_only_issue_ids=frozenset({"id-BER-1"}))
+    cases = [(AW, [], A_CODE_NO_EXECUTE[state]), (NH, asked_in_triage(state), B_CODE[state])]
+    if state != "unstarted":  # in Todo with pixi-execute the label is stage 2's (or, off, K1a's no-comment case above)
+        cases.append((AW, [], "R14A_OTHER_EXECUTE"))
+    for label, history, code in cases:
+        s = snap([label] + ([EXE] if code == "R14A_OTHER_EXECUTE" else []), state=state, history=history)
+        for cfg in (EN, elsewhere):
+            d = decide(s, cfg=cfg)
+            assert (d.row, d.remove, d.program_comment, d.comment_params) == ("14", frozenset({label}), None, {})
+        assert decide(s, cfg=ON).program_comment == code  # no allowlist: every issue
+        assert decide(s, cfg=listed).program_comment == code  # on the trial list
+
+
+A_CODE_NO_EXECUTE = {"unstarted": "R14A_TODO_NO_EXECUTE", "started": "R14A_OTHER_NO_EXECUTE", "backlog": "R14A_OTHER_NO_EXECUTE"}
+B_CODE = {"unstarted": "R14B_TODO", "started": "R14B_OTHER", "backlog": "R14B_OTHER"}
+
+
+@pytest.mark.rule("D-61", "D-42")
+def test_round_no_comment_when_stage_2_is_off_or_the_issue_is_not_on_the_trial_list(monkeypatch) -> None:
+    """The same in a whole round: only the label comes off, nothing is written."""
+    for overrides in ({"EXECUTE_ENABLED": False}, {"EXECUTE_ENABLED": True, "EXECUTE_ONLY_ISSUE_IDS": ["issue-other"]}):
+        store = Store()
+        issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
+        store.human_change(issue, to_state="unstarted")
+        store.advance(QUIET)
+        install(monkeypatch, store, **overrides)
+        run_schedule(FakeContext())
+        assert store.mutations() == ["UpdateLabels"] and issue.label_ids == set()
+        assert [c for c in issue.comments if c.user_id == PROGRAM_ID] == []
+
+
 @pytest.mark.rule("D-61", "D-18")
 def test_needs_human_with_execute_or_from_a_duplicate_closing_is_not_touched() -> None:
     assert decide(snap([NH, EXE], state="unstarted")).row == "case13"
@@ -181,7 +223,8 @@ def test_an_ambiguous_execute_label_removes_the_awaiting_label_without_a_comment
 def test_nothing_is_written_while_the_quiet_time_runs() -> None:
     """The comment comes with the removal, after the five minutes (R14_WAIT_QUIET writes neither)."""
     for label, state in ((AW, "unstarted"), (AW, "backlog"), (NH, "unstarted"), (NH, "started")):
-        s = snap([label], state=state, history=[hist(1000, OTHER_HUMAN_ID, to_state=state)])
+        moved = hist(1000, OTHER_HUMAN_ID, to_state=state, from_state="triage")
+        s = snap([label], state=state, history=[hist(10, PROGRAM_ID, add=[label]), moved])
         waiting = decide(s, quiet_now=at(1000 + QUIET - 1))
         assert waiting == Decision(row="wait", reason="R14_WAIT_QUIET")
         assert decide(s, quiet_now=at(1000 + QUIET)).program_comment is not None
@@ -230,7 +273,7 @@ def test_round_one_comment_then_the_label_comes_off_and_the_next_round_is_silent
     store = Store()
     issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
     store.human_change(issue, to_state="unstarted")  # the person moves it to Todo without pixi-execute
-    install(monkeypatch, store)
+    install(monkeypatch, store, EXECUTE_ENABLED=True)
     run_schedule(FakeContext())
     assert store.mutations() == []  # the quiet time: nothing written, no comment
     store.advance(QUIET)
@@ -260,7 +303,7 @@ def test_round_a_failed_comment_is_retried_because_the_label_is_still_on(monkeyp
     issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
     store.human_change(issue, to_state="unstarted")
     store.advance(QUIET)
-    install(monkeypatch, store)
+    install(monkeypatch, store, EXECUTE_ENABLED=True)
     _fail_once(store, "CreateComment", TransportError("timeout"))
     result = run_schedule(FakeContext())
     assert issue.label_ids == {AW} and store.mutations() == []  # nothing was removed, nothing was written
@@ -277,7 +320,7 @@ def test_round_a_failed_label_removal_does_not_write_a_second_comment(monkeypatc
     issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
     store.human_change(issue, to_state="unstarted")
     store.advance(QUIET)
-    install(monkeypatch, store)
+    install(monkeypatch, store, EXECUTE_ENABLED=True)
     _fail_once(store, "UpdateLabels", LinearInputError("rejected"))
     run_schedule(FakeContext())
     assert store.mutations() == ["CreateComment"] and issue.label_ids == {AW}
@@ -293,7 +336,7 @@ def test_round_a_closed_issue_loses_the_label_without_a_comment(monkeypatch) -> 
     issue = store.add_issue("BER-1", labels_=[NH], age_seconds=100_000)
     store.human_change(issue, to_state="completed")
     store.advance(QUIET)
-    install(monkeypatch, store)
+    install(monkeypatch, store, EXECUTE_ENABLED=True)
     run_schedule(FakeContext())
     assert store.mutations() == ["UpdateLabels"] and issue.label_ids == set()
 
@@ -315,6 +358,12 @@ def test_only_pixis_elaboration_question_gets_the_comment_not_a_stage_2_stop_or_
     # put on after the issue left Triage (E5, E12, ...), and then pixi-execute went
     later = snap([NH], state="started", history=[hist(20, OTHER_HUMAN_ID, to_state="started", from_state="triage"), hist(30, PROGRAM_ID, add=[NH])])
     assert decide(later).program_comment is None
+    # BER-980 away decision 4 (D-61 decision 39, D-42): no entry that put the label on, the origin is unknown: only the removal
+    unknown = snap([NH], state="unstarted", history=[hist(20, OTHER_HUMAN_ID, to_state="unstarted", from_state="triage")])
+    assert not logic.needs_human_is_a_stage_1_question(unknown, LABELS_X, ON)
+    d = decide(unknown)
+    assert (d.row, d.remove, d.program_comment) == ("14", frozenset({NH}), None)
+    assert decide(snap([NH], state="started")).program_comment is None
     # a person put it on
     person = snap([NH], state="unstarted", history=[hist(10, OTHER_HUMAN_ID, add=[NH])])
     assert decide(person).program_comment is None

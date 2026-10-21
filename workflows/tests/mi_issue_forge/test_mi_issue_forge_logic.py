@@ -930,10 +930,11 @@ B_NO_EXECUTE = {"unstarted": "R14B_TODO", "started": "R14B_OTHER", "backlog": "R
 @pytest.mark.parametrize("cfg", [OFF, ON])
 def test_k1a_awaiting_approval_outside_triage_is_removed_in_any_state(state: str, cfg) -> None:
     # D-61 (decisions 37, 38) overrides K1a's "no comment": an open state gets a comment, a closed one does not.
+    # BER-980 away decision 3 (TECH-38 (1), D-42): only where stage 2 would take the issue (switch on); with it off, none.
     for labels in (LABELS_X, LABELS):  # also without the execute id (label missing)
         d = decide(snap([AW], state=state), cfg=cfg, labels=labels)
         assert plain(d) == AWAITING_REMOVED
-        assert d.program_comment == A_NO_EXECUTE.get(state)
+        assert d.program_comment == (A_NO_EXECUTE.get(state) if cfg.execute_enabled else None)
 
 
 @pytest.mark.rule("S1-14a", "D-2", "D-7", "D-61")
@@ -943,10 +944,11 @@ def test_k1a_stage_2_e1_swaps_the_label_in_one_write_so_stage_1_leaves_it() -> N
     # the switch off, or no longer in Todo, or outside the stage-2 allowlist: nobody swaps it, stage 1 removes it
     # TECH-38 (1): a Todo issue with pixi-execute that stage 2 does not take over stays without a comment
     assert decide(todo_x, cfg=OFF, labels=LABELS_X) == AWAITING_REMOVED
-    # TECH-38 (2): another open state with pixi-execute on it gets the A3 comment
+    # TECH-38 (2): another open state with pixi-execute on it gets the A3 comment (stage 2 on; off: no comment)
     for state in ("started", "backlog"):
         d = decide(snap([AW, XLABEL_ID["pixi-execute"]], state=state), cfg=ON, labels=LABELS_X)
         assert plain(d) == AWAITING_REMOVED and d.program_comment == "R14A_OTHER_EXECUTE"
+        assert decide(snap([AW, XLABEL_ID["pixi-execute"]], state=state), cfg=OFF, labels=LABELS_X) == AWAITING_REMOVED
     listed = make_cfg(execute_enabled=True, execute_only_issue_ids=frozenset({todo_x.id}))
     elsewhere = make_cfg(execute_enabled=True, execute_only_issue_ids=frozenset({"issue-other"}))
     assert decide(todo_x, cfg=listed, labels=LABELS_X) == OUTSIDE
@@ -961,10 +963,14 @@ def test_k1a_stage_2_e1_swaps_the_label_in_one_write_so_stage_1_leaves_it() -> N
 @pytest.mark.parametrize("cfg", [OFF, ON])
 def test_k1b_needs_human_outside_triage_without_pixi_execute_is_removed(state: str, cfg) -> None:
     # D-61 decision 39: an open state gets the B1 / B2 comment, a closed one none
+    # BER-980 away decision 3 (TECH-38 (1), D-42): only where stage 2 would take the issue (switch on); with it off, none.
+    # Away decision 4 (D-42): the comment is for Pixi's question, put on by the program in Triage; origin unknown, none.
+    asked = [hist(10, PROGRAM_ID, add=[NH]), hist(20, OTHER_HUMAN_ID, to_state=state, from_state="triage")]
     for labels in (LABELS_X, LABELS):  # while the label does not exist yet, no issue can carry it
-        d = decide(snap([NH], state=state), cfg=cfg, labels=labels)
+        d = decide(snap([NH], state=state, history=asked), cfg=cfg, labels=labels)
         assert plain(d) == NEEDS_HUMAN_REMOVED
-        assert d.program_comment == B_NO_EXECUTE.get(state)
+        assert d.program_comment == (B_NO_EXECUTE.get(state) if cfg.execute_enabled else None)
+        assert decide(snap([NH], state=state), cfg=cfg, labels=labels) == NEEDS_HUMAN_REMOVED  # no history entry: no comment
 
 
 @pytest.mark.rule("S1-14b", "D-7")

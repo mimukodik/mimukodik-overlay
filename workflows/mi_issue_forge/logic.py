@@ -666,16 +666,21 @@ def _noop(reason: str, row: str = "noop") -> Decision:
     return Decision(row=row, reason=reason)
 
 
+def stage2_would_take(snap: IssueSnapshot, cfg: Config) -> bool:
+    """Stage 2 is switched on and the issue is inside its allowlist (``EXECUTE_ONLY_ISSUE_IDS``, None = every issue):
+    once the issue is in Todo with ``pixi-execute``, stage 2 would take it."""
+    return cfg.execute_enabled and (cfg.execute_only_issue_ids is None or snap.id in cfg.execute_only_issue_ids)
+
+
 def stage2_swaps_awaiting(snap: IssueSnapshot, labels: Labels, cfg: Config) -> bool:
     """BER-980 K1a / D-2: stage 2's E1 will swap the left-over ``pixi-awaiting-approval`` for
     ``pixi-implementing`` in one label write: execution is on, the issue is in Todo with ``pixi-execute``
     and inside the stage-2 allowlist. In every other case stage 1 removes the label itself."""
     return (
-        cfg.execute_enabled
+        stage2_would_take(snap, cfg)
         and labels.execute is not None
         and labels.execute in snap.label_ids
         and snap.state_type == "unstarted"
-        and (cfg.execute_only_issue_ids is None or snap.id in cfg.execute_only_issue_ids)
     )
 
 
@@ -811,15 +816,22 @@ def state_name(team: TeamInfo, snap: IssueSnapshot) -> str:
 
 
 def outside_triage_comment(
-    snap: IssueSnapshot, labels: Labels, team: TeamInfo, awaiting: bool
+    snap: IssueSnapshot, labels: Labels, team: TeamInfo, awaiting: bool, cfg: Config
 ) -> tuple[str, Mapping[str, str]] | None:
     """BER-980 D-61: the comment text code and its parameters for the removal of the awaiting-approval label
     (``awaiting``, R14a) or of ``pixi-needs-human`` (R14b) outside Triage, or None when no comment is due.
 
     None for a closed state (decision 38 and 39), for a Todo issue that has ``pixi-execute`` but that stage 2
     does not take over (TECH-38 (1)), and where ``pixi-execute`` cannot be told (ambiguous: the text would
-    state something the program does not know, D-42)."""
+    state something the program does not know, D-42), and where stage 2 would not take the issue even in Todo with
+    ``pixi-execute`` (switch off or issue not on the trial list)."""
     if snap.state_type not in OPEN_STATE_TYPES or labels.execute_ambiguous:
+        return None
+    # DECISION (BER-980 away decision 3, Claude, 2026-10-21; TECH-38 (1), D-42): the comments tell the person to add
+    # pixi-execute or to move the issue to Todo, which starts nothing unless stage 2 would take the issue. Where it would
+    # not (EXECUTE_ENABLED off, or the issue is not on EXECUTE_ONLY_ISSUE_IDS), the label goes without a comment,
+    # as before D-61, in every open state.
+    if not stage2_would_take(snap, cfg):
         return None
     execute = labels.execute is not None and labels.execute in snap.label_ids
     unstarted = snap.state_type == "unstarted"
@@ -865,10 +877,13 @@ def needs_human_is_a_stage_1_question(snap: IssueSnapshot, labels: Labels, cfg: 
     That is the label the program put on while the issue was in Triage. One it put on outside Triage is stage 2's (E2, E5,
     E12 and the other stops, whose question is for the execution step), and one a person put on is no question of Pixi's:
     the text would say what is not true, and moving the issue to Triage would restart the elaboration of an issue that
-    already has a pull request. Without an entry in the history the label is taken as the question (as decided)."""
+    already has a pull request. Without an entry in the history the origin is unknown and the label is not taken as the
+    question: only the removal, no comment."""
     add = next((e for e in reversed(snap.history) if labels.needs_human in e.added), None)
     if add is None:
-        return True
+        # DECISION (BER-980 away decision 4, Claude, 2026-10-21; D-61 decision 39, D-42): the entry that put the label
+        # on is missing, so nobody knows whose it is; the conservative behaviour is the removal without a comment.
+        return False
     if classify_actor(add.actor_id, add.bot_actor_id, cfg) != "program":
         return False
     # The state type when the label was put on: the first state change shows where the issue started from; an issue whose state
@@ -889,7 +904,7 @@ def _row14_removal(
 ) -> Decision:
     removal = Decision(row="14", reason=reason, remove=frozenset({label_id}))
     comment = (
-        outside_triage_comment(snap, labels, team, awaiting)
+        outside_triage_comment(snap, labels, team, awaiting, cfg)
         if awaiting or needs_human_is_a_stage_1_question(snap, labels, cfg)
         else None
     )
