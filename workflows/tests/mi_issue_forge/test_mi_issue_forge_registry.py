@@ -202,6 +202,14 @@ EXEC_CONSTANTS = {
     "MERGE_METHOD": "merge",
     "HUMAN_ONLY_REPOS": [],
     "FORBIDDEN_PATHS": EXEC_FORBIDDEN_PATHS,
+    # BER-985 D-75: general conventions, no project in them; D-76: the limits of a confirmed translation-only pull request
+    "TEST_PATHS": [
+        "**/*.spec.*", "**/*.test.*", "**/test_*.py", "**/*_test.py", "**/*_test.go", "**/tests/**", "**/__tests__/**",
+        "**/e2e/**", "**/__snapshots__/**",
+    ],
+    "GENERATED_PATHS": ["**/*.generated.*", "**/*.snap"],
+    "AUTO_MERGE_TRANSLATION_MAX_LINES": 1000,
+    "AUTO_MERGE_TRANSLATION_MAX_FILES": 40,
     "CI_WAIT_MAX_SECONDS": 3600,
     "GITHUB_TRANSIENT_MAX_ROUNDS": 2,  # BER-980 V12
     "GITHUB_API_URL": "https://api.github.com",
@@ -224,7 +232,7 @@ def test_exec_constants_and_decision_comments() -> None:
         while j >= 0 and lines[j].startswith("#"):  # the comment lines directly above
             block.append(lines[j])
             j -= 1
-        assert any("# DECISION (BER-980" in l for l in block), name
+        assert any(l.startswith(("# DECISION (BER-980", "# DECISION (BER-985")) for l in block), name
     # the user's decisions D-3 and D-4 over the package defaults ("squash", True)
     assert entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True and entry.MERGE_METHOD == "merge"
     assert len(set(entry.FORBIDDEN_PATHS)) == len(entry.FORBIDDEN_PATHS) == 29
@@ -486,6 +494,8 @@ def test_default_config_matches_the_module() -> None:
     assert (cfg.auto_merge_max_lines, cfg.auto_merge_max_files, cfg.merge_method) == (400, 20, "merge")
     assert cfg.human_only_repos == frozenset() and cfg.ci_wait_max_seconds == 3600.0
     assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 29
+    assert cfg.test_paths == tuple(EXEC_CONSTANTS["TEST_PATHS"]) and cfg.generated_paths == ("**/*.generated.*", "**/*.snap")
+    assert (cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files) == (1000, 40)
     assert cfg.github_api_url == "https://api.github.com" and cfg.github_owner == "mimukodik"
     assert cfg.github_token_placeholder == "GITHUB_TOKEN"
     assert cfg.exec_flow_label_names == (

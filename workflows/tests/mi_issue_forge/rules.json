@@ -1409,6 +1409,24 @@
         "R14B_TODO",
         "R14B_OTHER"
       ]
+    },
+    {
+      "id": "D-75",
+      "kind": "decision",
+      "title": "a merge-kapu méretszámítása: a tesztek és a generált fájlok sorai nem számítanak, a fájlok igen",
+      "related": [
+        "MF-9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-76",
+      "kind": "decision",
+      "title": "a csak fordítási fájlokat érintő PR kerete 1000 sor és 40 fájl, zöld gépi ellenőrzéssel",
+      "related": [
+        "MF-9"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

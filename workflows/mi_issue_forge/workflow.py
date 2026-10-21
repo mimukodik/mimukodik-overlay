@@ -222,6 +222,27 @@ FORBIDDEN_PATHS = [
     "**/CLAUDE.md",
     "**/SKILL.md",
 ]
+# DECISION (BER-985, owner 2026-10-21 14:49:52 Budapest, 5/7, D-75): test files do not count as lines in the size limit (they
+# still count as files). General conventions only: no pattern names a project or a repository. A rename counts as a test
+# file only when the old and the new path both match. Lock files stay in FORBIDDEN_PATHS and fail that condition first.
+TEST_PATHS = [
+    "**/*.spec.*",
+    "**/*.test.*",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/*_test.go",
+    "**/tests/**",
+    "**/__tests__/**",
+    "**/e2e/**",
+    "**/__snapshots__/**",
+]
+# DECISION (BER-985, owner 2026-10-21 14:49:52 Budapest, 5/7, D-75): generated files and snapshots do not count as lines either.
+GENERATED_PATHS = ["**/*.generated.*", "**/*.snap"]
+# DECISION (BER-985, owner 2026-10-21 14:58:22 Budapest, 6/7, D-76): the limits of a pull request that Pixi called
+# translation-only, the review confirmed, and whose CI on the head is green.
+AUTO_MERGE_TRANSLATION_MAX_LINES = 1000
+# DECISION (BER-985, owner 2026-10-21 14:58:22 Budapest, 6/7, D-76): the file limit of the same pull request.
+AUTO_MERGE_TRANSLATION_MAX_FILES = 40
 # DECISION (BER-980): how long a pending merge condition (a GitHub Actions run of the head commit still
 # running, or mergeable still unknown) is re-read before it counts as failed: 60 minutes (spec 6.4, 6.5).
 CI_WAIT_MAX_SECONDS = 3600

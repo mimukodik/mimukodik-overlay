@@ -927,17 +927,7 @@ def _text_list(lines: Sequence[str], lang: str) -> str:
     return "\n".join(lines) if lines else ASSEMBLY_TEXT.get(lang, ASSEMBLY_TEXT["en"])["none"]
 
 
-def _ci_state(runs: Sequence[WorkflowRun]) -> str:
-    """The GitHub Actions runs of a head commit, as the merge gate reads them: ``none`` (no run), ``red`` (the newest run of a
-    workflow ended without success), ``running`` (the rest are not all done), or ``green``."""
-    kept, _ = mg.newest_per_workflow(runs)
-    if not kept:
-        return "none"
-    if any(r.status == "completed" and r.conclusion not in mg.RUN_PASSING for r in kept):
-        return "red"
-    if any(r.status != "completed" for r in kept):
-        return "running"
-    return "green"
+_ci_state = mg.ci_state  # the gate's reading of the runs (moved to merge_gate for the size condition)
 
 
 def _decide_needs_human(

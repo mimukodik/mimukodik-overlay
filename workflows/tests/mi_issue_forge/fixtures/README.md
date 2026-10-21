@@ -167,6 +167,8 @@ token has no Checks permission, BER-980 option A), and every one of their 110 ch
 | `s2_gh_pr_agentnative264_merged.json` | `pr_agentnative264_merged.json` | Merged, 185 + 6 lines in 5 files |
 | `s2_gh_files_agentnative264.json` | `files_agentnative264_merged.json` | Files without a forbidden path |
 | `s2_gh_checks_agentnative264.json` | `checks_agentnative264_merged.json` | Evidence only: 48 check runs, many `skipped` |
+| `s2_gh_pr_agentnative265_merged.json` | `pr_agentnative265_merged.json` | Merged, 503 + 40 lines in 24 files: the owner's size example (BER-985, D-75). The name says merged, because that is what GitHub returned |
+| `s2_gh_files_agentnative265.json` | `files_agentnative265_merged.json` | The 24 files of #265 with their patches: 11 product files (52 lines) and 13 test files (491 lines) |
 | `s2_gh_runs_mibolt424.json` | `runs_mibolt424.json` | GitHub Actions runs of f364e44 (mi-bolt#424, the happy-path head): 3 runs (Preview Deployment, Candidate Build, CI), all `success` |
 | `s2_gh_runs_mibolt420.json` | `runs_mibolt420.json` | 4 runs of e5b99d9 (#420); Preview Label and Preview Deployment are workflow-level `skipped` (all jobs' `if` false) |
 | `s2_gh_runs_mibolt423.json` | `runs_mibolt423.json` | 9 runs of 8b47bd1 (#423, closed): Preview Deployment x6 (4 `success`, 2 `skipped`), Preview Label, CI, Candidate Build. Duplicates of one workflow on one SHA, and the paging source |
@@ -201,7 +203,7 @@ one or another derived one), `_changed` says in words what it changes, and the o
 | `s2_derived_runs_queued_newest.json` | `s2_gh_runs_mibolt423.json` | The newest Preview Deployment run (#9) is `queued`, conclusion null; the older runs stay |
 | `s2_derived_runs_mibolt423_page1.json` | `s2_gh_runs_mibolt423.json` | The first 5 of the 9 runs, `total_count` still 9 |
 | `s2_derived_runs_mibolt423_page2.json` | `s2_gh_runs_mibolt423.json` | Runs 5 to 8 (4 runs) |
-| `s2_derived_files_clean.json` | `s2_gh_files_mibolt424.json` | The two `db/changelog` paths renamed to `.../resources/seed/...`: no forbidden path, same 4 files and 92 lines |
+| `s2_derived_files_clean.json` | `s2_gh_files_mibolt424.json` | The two `db/changelog` paths renamed to `.../resources/seed/...`: no forbidden path; the spec file renamed to a plain source file (BER-985, D-75: no test path), same 4 files and 92 lines |
 | `s2_derived_files_forbidden.json` | `s2_derived_files_clean.json` | The first path renamed to `.github/workflows/ci.yml` |
 | `s2_derived_files_multipage_page1.json` | `s2_gh_files_mibolt420.json` | `patch` removed, the 16 files repeated to 112 entries, entries 0 to 99 (a full page) |
 | `s2_derived_files_multipage_page2.json` | `s2_gh_files_mibolt420.json` | The same 112 entries, entries 100 to 111 (a short last page) |

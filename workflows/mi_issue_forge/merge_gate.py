@@ -403,19 +403,82 @@ def _no_forbidden(pr: PullRequest, files: Sequence[PrFile], cfg: Config) -> Cond
     return Condition("no_forbidden_path", True, f"none of {_plural(len(files), 'file')} matches")
 
 
-def _size(pr: PullRequest, cfg: Config) -> Condition:
-    lines = pr.additions + pr.deletions
-    over = []
-    if lines > cfg.auto_merge_max_lines:
-        over.append(f"{lines} lines (limit {cfg.auto_merge_max_lines})")
-    if pr.changed_files > cfg.auto_merge_max_files:
-        over.append(f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})")
-    if over:
-        return Condition("size", False, "; ".join(over))
-    return Condition(
-        "size", True, f"{lines} lines (limit {cfg.auto_merge_max_lines}), "
-        f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})",
+def ci_state(runs: Sequence[WorkflowRun]) -> str:
+    """The GitHub Actions runs of a head commit, as the gate reads them: ``none`` (no run), ``red`` (the newest run of a
+    workflow ended without success), ``running`` (the rest are not all done), or ``green``."""
+    kept, _ = newest_per_workflow(runs)
+    if not kept:
+        return "none"
+    if any(r.status == "completed" and r.conclusion not in RUN_PASSING for r in kept):
+        return "red"
+    if any(r.status != "completed" for r in kept):
+        return "running"
+    return "green"
+
+
+def _matches_any(path: str, patterns: Sequence[str]) -> bool:
+    return any(path_matches(pattern, path) for pattern in patterns)
+
+
+def _not_counted(filename: str, previous: str | None, patterns: Sequence[str]) -> bool:
+    """A test or generated file: its path matches, and, for a rename, so does the old path (a product file moved into a
+    test folder still counts)."""
+    return _matches_any(filename, patterns) and (previous is None or _matches_any(previous, patterns))
+
+
+TRANSLATION_NOTE = "translation-only: Pixi said yes, the review confirmed, CI green"
+
+
+def _size(
+    pr: PullRequest,
+    files: Sequence[PrFile],
+    cfg: Config,
+    translation_claimed: bool = False,
+    runs: Sequence[WorkflowRun] = (),
+) -> Condition:
+    """D-75 (MF-9): the lines of the product files and the number of all files against the limits.
+
+    Test and generated files (``cfg.test_paths``, ``cfg.generated_paths``) do not count as lines; every file counts as a
+    file. The lines not to count are read from the file list, so a list that is not complete cannot be counted. D-76: a pull
+    request that Pixi and the review both called translation-only, with a green CI on the head, gets the translation
+    limits. They are named in the reason (and applied) only when the normal limits would not hold, so the reason of an
+    ordinary pull request never changes."""
+    if len(files) != pr.changed_files:
+        # the number of files is the pull request's own, so it is still checked; the lines cannot be counted without the list
+        too_many = [f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})"] if pr.changed_files > cfg.auto_merge_max_files else []
+        incomplete = f"cannot count lines: file list incomplete: {len(files)} of {pr.changed_files}"
+        return Condition("size", False, "; ".join([*too_many, incomplete]))
+    patterns = (*cfg.test_paths, *cfg.generated_paths)
+    skipped = sum(
+        item.additions + item.deletions for item in files if _not_counted(item.filename, item.previous_filename, patterns)
     )
+    lines = max(0, pr.additions + pr.deletions - skipped)  # the pull request's own total, less what does not count
+    count = pr.changed_files
+    max_lines, max_files = cfg.auto_merge_max_lines, cfg.auto_merge_max_files
+    applied = False
+    refused = ""
+    if translation_claimed and (lines > max_lines or count > max_files):
+        if ci_state(runs) == "green":
+            max_lines, max_files = cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files
+            applied = True
+        else:
+            refused = f"translation-only not applied: CI is not green on {_short(pr.head_sha)}"
+    inside = "".join(
+        (f"; {skipped} test or generated lines not counted" if skipped else "", f", {TRANSLATION_NOTE}" if applied else "")
+    )
+    over = []
+    if lines > max_lines:
+        over.append(f"{lines} lines (limit {max_lines}{inside})")
+    if count > max_files:
+        over.append(f"{count} files (limit {max_files})")
+    if over:
+        extra = []
+        if lines <= max_lines and skipped:  # the count of skipped lines is shown once, with the lines when they are over
+            extra.append(f"{skipped} test or generated lines not counted")
+        if refused:
+            extra.append(refused)
+        return Condition("size", False, "; ".join([*over, *extra]))
+    return Condition("size", True, f"{lines} lines (limit {max_lines}{inside}), {count} files (limit {max_files})")
 
 
 def merge_gate(
@@ -433,6 +496,7 @@ def merge_gate(
     shadow: bool,
     default_branch: str | None = None,
     sent_back_reason: str | None = None,
+    translation_claimed: bool = False,
 ) -> GateResult:
     """Every merge condition, in the fixed order of ``CONDITION_NAMES``.
 
@@ -442,7 +506,10 @@ def merge_gate(
     BER-980 E19 redesign: ``default_branch`` (D-43) is the repository's default branch, None when it could not be
     read (the ``base`` condition then fails). ``sent_back_reason`` (D-47) is why this pull request may not merge
     automatically; when it is given the ``rounds`` condition fails with it, whatever ``sent_back`` says. The
-    ``risk`` condition also compares the Risk basis quotes with the patches in ``files`` (D-49).
+    ``risk`` condition also compares the Risk basis quotes with the patches in ``files`` (D-49). BER-985 D-75, D-76:
+    ``translation_claimed`` is True when Pixi said ``Translation-only: yes`` and the review confirmed it; the ``size``
+    condition then uses the translation limits where CI on the head is green. The caller decides what a claim is; this
+    function only applies it.
     """
     head, mergeable_pending, head_failed = _head_and_mergeable(pr, review_head_sha)
     risk, risk_quote_missing = _risk(review, files)
@@ -455,7 +522,7 @@ def merge_gate(
         risk,
         _no_rollout(pr),
         _no_forbidden(pr, files, cfg),
-        _size(pr, cfg),
+        _size(pr, files, cfg, translation_claimed, runs),
         _base(pr, default_branch),
     )
     decided = head_failed or any(c.evaluated and not c.passed for c in others)

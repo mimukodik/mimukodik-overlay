@@ -727,31 +727,127 @@ def test_forbidden_paths_come_from_the_config() -> None:
 # --- 9 size ---------------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("MF-9")
+@pytest.mark.rule("MF-9", "D-75")
 def test_size_lines_real_mibolt420_612() -> None:
+    # 612 lines in the pull request; with the test files not counted (D-75) the product part is under the limit
     pr = {"state": "open", "merged": False, "mergeable": True}
-    result = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json", pr_patch=pr)
+    old_reading = make_cfg(auto_merge=True, test_paths=(), generated_paths=())
+    result = evaluate(
+        "s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json", pr_patch=pr, cfg=old_reading
+    )
     c = result.condition("size")
     assert (c.passed, c.reason) == (False, "612 lines (limit 400)")
+    now = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json", pr_patch=pr)
+    assert now.condition("size").passed and "test or generated lines not counted" in now.condition("size").reason
 
 
 @pytest.mark.rule("MF-9")
 def test_size_files_derived_21() -> None:
     result = evaluate("s2_derived_pr_open_too_many_files.json", "s2_gh_files_overlay92.json", "s2_gh_runs_overlay92.json", repo="mimukodik-overlay")
     c = result.condition("size")
-    assert (c.passed, c.reason) == (False, "21 files (limit 20)")  # 14 + 14 = 28 lines are fine
+    # 14 + 14 = 28 lines are fine; the list holds 14 of the 21 files, so the lines cannot be counted exactly (D-75)
+    assert (c.passed, c.reason) == (False, "21 files (limit 20); cannot count lines: file list incomplete: 14 of 21")
 
 
 @pytest.mark.rule("MF-9")
 def test_size_limits_are_inclusive_and_from_the_config() -> None:
-    assert passed(evaluate(pr_patch={"additions": 400, "deletions": 0, "changed_files": 4}), "size")
-    assert not passed(evaluate(pr_patch={"additions": 300, "deletions": 101, "changed_files": 4}), "size")
+    plain = [PrFile(f"src/f{i}.py", None, 1, 0) for i in range(4)]  # four product files (no test or generated path)
+    assert passed(evaluate(files=plain, pr_patch={"additions": 400, "deletions": 0, "changed_files": 4}), "size")
+    assert not passed(evaluate(files=plain, pr_patch={"additions": 300, "deletions": 101, "changed_files": 4}), "size")
     assert passed(evaluate(files=[PrFile("a.py", None, 1, 1)] * 20, pr_patch={"changed_files": 20}), "size")
-    both = evaluate(pr_patch={"additions": 500, "deletions": 5, "changed_files": 30}).condition("size")
-    assert both.reason == "505 lines (limit 400); 30 files (limit 20)"
+    both = evaluate(files=[PrFile("a.py", None, 1, 1)] * 30, pr_patch={"additions": 500, "deletions": 5, "changed_files": 30})
+    assert both.condition("size").reason == "505 lines (limit 400); 30 files (limit 20)"
     cfg = make_cfg(auto_merge=True, auto_merge_max_lines=50, auto_merge_max_files=3)
     assert evaluate(cfg=cfg).condition("size").reason == "92 lines (limit 50); 4 files (limit 3)"
     assert evaluate().condition("size").reason == "92 lines (limit 400), 4 files (limit 20)"
+
+
+def size_of(files, *, additions=None, claimed=False, runs=(), cfg=REAL_CFG, **pr_patch):
+    """The ``size`` condition for a file list: the pull request's totals are the sum of the list unless given."""
+    pr = parse_pull("repo", derive("s2_derived_pr_open_ready.json"))
+    total = sum(f.additions + f.deletions for f in files)
+    pr = dataclasses.replace(
+        pr, additions=total if additions is None else additions, deletions=0, changed_files=len(files), **pr_patch
+    )
+    return mg._size(pr, files, cfg, claimed, runs)
+
+
+@pytest.mark.rule("MF-9", "D-75")
+def test_size_real_agentnative265_counts_52_lines_24_files() -> None:
+    # the owner's own example: 543 lines in 24 files, 491 of them in test files: 52 lines pass, 24 files fail
+    pr = {"state": "open", "merged": False, "mergeable": True}
+    result = evaluate(
+        "s2_gh_pr_agentnative265_merged.json", "s2_gh_files_agentnative265.json", "s2_gh_runs_agentnative264.json",
+        repo="agent-native", pr_patch=pr,
+    )
+    c = result.condition("size")
+    assert (c.passed, c.reason) == (False, "24 files (limit 20); 491 test or generated lines not counted")
+    wide = evaluate(
+        "s2_gh_pr_agentnative265_merged.json", "s2_gh_files_agentnative265.json", "s2_gh_runs_agentnative264.json",
+        repo="agent-native", pr_patch=pr, cfg=make_cfg(auto_merge=True, auto_merge_max_files=30),
+    )
+    assert wide.condition("size").reason == "52 lines (limit 400; 491 test or generated lines not counted), 24 files (limit 30)"
+
+
+@pytest.mark.rule("MF-9", "D-75")
+def test_size_rename_into_tests_still_counts() -> None:
+    moved = PrFile("tests/app.py", "src/app.py", 30, 30)  # product code moved into tests/: both paths must be tests
+    test_only = PrFile("tests/b.py", "tests/a.py", 10, 10)
+    c = size_of([moved, test_only])
+    assert c.reason == "60 lines (limit 400; 20 test or generated lines not counted), 2 files (limit 20)"
+    assert size_of([moved]).reason == "60 lines (limit 400), 1 files (limit 20)"
+
+
+@pytest.mark.rule("MF-9", "D-75")
+def test_size_generated_and_snapshot_lines_not_counted() -> None:
+    files = [
+        PrFile("api/client.generated.ts", None, 500, 0),
+        PrFile("web/__snapshots__/view.snap", None, 300, 0),
+        PrFile("web/view.snap", None, 100, 0),
+        PrFile("web/view.ts", None, 10, 0),
+    ]
+    c = size_of(files)
+    assert (c.passed, c.reason) == (True, "10 lines (limit 400; 900 test or generated lines not counted), 4 files (limit 20)")
+
+
+@pytest.mark.rule("MF-9", "D-75")
+def test_size_browser_ts_counts_as_product_code() -> None:
+    # no project-specific pattern lives in the program: a name that only one project uses is product code
+    assert size_of([PrFile("pkg/widget.browser.ts", None, 300, 0)]).reason == "300 lines (limit 400), 1 files (limit 20)"
+    assert size_of([PrFile("pkg/widget.spec.ts", None, 300, 0)]).reason.startswith("0 lines (limit 400; 300 test")
+
+
+@pytest.mark.rule("MF-9")
+def test_size_incomplete_file_list_fails() -> None:
+    pr = parse_pull("repo", derive("s2_derived_pr_open_ready.json"))
+    c = mg._size(dataclasses.replace(pr, changed_files=5), [PrFile("a.py", None, 1, 1)], REAL_CFG)
+    assert (c.passed, c.reason) == (False, "cannot count lines: file list incomplete: 1 of 5")
+
+
+@pytest.mark.rule("MF-9")
+def test_size_reason_unchanged_when_nothing_is_excluded() -> None:
+    plain = [PrFile(f"src/f{i}.py", None, 23, 0) for i in range(4)]
+    assert size_of(plain).reason == "92 lines (limit 400), 4 files (limit 20)"
+    assert size_of(plain, additions=505).reason == "505 lines (limit 400)"
+    assert "not counted" not in size_of(plain, additions=505).reason
+
+
+@pytest.mark.rule("MF-9", "D-76")
+def test_translation_limits_need_the_claim_and_a_green_ci() -> None:
+    files = [PrFile(f"i18n/f{i}.json", None, 30, 0) for i in range(30)]  # 900 lines in 30 files: over 400/20, under 1000/40
+    green = [parse_workflow_run(c) for c in derive("s2_gh_runs_mibolt424.json")["workflow_runs"]]
+    red = [parse_workflow_run(c) for c in derive("s2_derived_runs_failed.json")["workflow_runs"]]
+    ok = size_of(files, claimed=True, runs=green)
+    assert (ok.passed, ok.reason) == (
+        True,
+        "900 lines (limit 1000, translation-only: Pixi said yes, the review confirmed, CI green), 30 files (limit 40)",
+    )
+    assert not size_of(files).passed  # no claim
+    refused = size_of(files, claimed=True, runs=red)
+    assert not refused.passed and "translation-only not applied: CI is not green on" in refused.reason
+    assert not size_of(files, claimed=True, runs=()).passed  # no run at all is not green (D-76)
+    over = files + [PrFile("x.json", None, 200, 0)]  # 1100 lines
+    assert not size_of(over, claimed=True, runs=green).passed
 
 
 # --- pending, as its own outcome --------------------------------------------------------------------
