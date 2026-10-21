@@ -34,6 +34,9 @@ API_VERSION = "2022-11-28"
 USER_AGENT = "mi-issue-forge"
 PER_PAGE = 100
 FILES_MAX_PAGES = 30  # GitHub lists at most 3000 files of a pull request
+# DECISION (BER-980 E19 redesign, user 2026-10-20): D-54 reads the conversation of a pull request every round, so the
+# read is bounded: at most 10 pages (1000 entries) of each of the three lists. More is an error, not a partial list.
+CONVERSATION_MAX_PAGES = 10
 WORKFLOW_RUNS_MAX_PAGES = 10  # 1000 runs, also GitHub's own cap for a head_sha search; the most seen is 9 (mi-bolt#423)
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -85,7 +88,7 @@ class PrFile:
     additions: int
     deletions: int
     # BER-980 D-49: the file's diff as GitHub sends it, None when GitHub sends none (a large or binary file) or
-    # when the caller did not read it. ``parse_file`` fills it in (S2).
+    # when the caller did not read it. ``parse_file`` fills it in from the ``patch`` key of the files answer.
     patch: str | None = None
 
 
@@ -184,11 +187,15 @@ def parse_file(item: Any) -> PrFile:
     if not isinstance(item, dict) or not isinstance(item.get("filename"), str):
         raise GitHubError(200, "unexpected file entry")
     previous = item.get("previous_filename")
+    # DECISION (BER-980 E19 redesign, user 2026-10-20): the Risk basis quote is checked against the diff (D-49), so the
+    # file's patch is kept. GitHub sends none for a large or binary file; that stays None, not an empty string.
+    patch = item.get("patch")
     return PrFile(
         filename=item["filename"],
         previous_filename=previous if isinstance(previous, str) else None,
         additions=_int(item.get("additions")),
         deletions=_int(item.get("deletions")),
+        patch=patch if isinstance(patch, str) else None,
     )
 
 
@@ -324,28 +331,38 @@ class GitHubClient:
         self._repos[name] = found
         return found
 
+    # DECISION (BER-980 E19 redesign, user 2026-10-20): two Pixis on one pull request (D-54). The program reads what
+    # people wrote on the pull request to see an @-mention of Pixi. Three GET lists, each paged to a short page.
     async def pr_conversation(self, repo: str, number: int) -> list[GhComment]:
-        """BER-980 D-54: everything people wrote on the pull request: the issue comments, the review comments and the
-        review bodies, in this order. SKELETON (S0): the first page of each list (``per_page=100``) and nothing
-        else; the S2 slice pages it and fixes the field names. Nothing calls it yet."""
+        """Everything written on the pull request: the issue comments, the review comments and the review bodies,
+        in this order (each list as GitHub sends it, oldest first). Each list is paged with ``per_page=100`` until a
+        short page. A list longer than ``CONVERSATION_MAX_PAGES`` pages raises ``GitHubError``: a half-read
+        conversation could miss the mention, and the caller reads this as optional (it logs and goes on).
+        An entry with no ``body`` (an approving review with no text) comes back with an empty body; a deleted user is
+        ``author=None``. Reads only: three GETs under ``/repos/<owner>/<repo>``."""
+        number = int(number)
         found: list[GhComment] = []
         for tail in ("/issues/{n}/comments", "/pulls/{n}/comments", "/pulls/{n}/reviews"):
-            url = self._repo_url(repo, tail.format(n=int(number))) + f"?per_page={PER_PAGE}&page=1"
-            body = await self._get("pr_conversation", url)
-            if not isinstance(body, list):
-                raise GitHubError(200, "unexpected conversation answer")
-            for item in body:
-                if not isinstance(item, dict):
-                    raise GitHubError(200, "unexpected conversation entry")
-                user = item.get("user")
-                found.append(
-                    GhComment(
-                        author=_login(user),
-                        created_at=_text(item.get("created_at")) or _text(item.get("submitted_at")),
-                        body=_text(item.get("body")),
-                        html_url=_text(item.get("html_url")),
+            for page in range(1, CONVERSATION_MAX_PAGES + 1):
+                url = self._repo_url(repo, tail.format(n=number)) + f"?per_page={PER_PAGE}&page={page}"
+                body = await self._get("pr_conversation", url)
+                if not isinstance(body, list):
+                    raise GitHubError(200, "unexpected conversation answer")
+                for item in body:
+                    if not isinstance(item, dict):
+                        raise GitHubError(200, "unexpected conversation entry")
+                    found.append(
+                        GhComment(
+                            author=_login(item.get("user")),
+                            created_at=_text(item.get("created_at")) or _text(item.get("submitted_at")),
+                            body=_text(item.get("body")),
+                            html_url=_text(item.get("html_url")),
+                        )
                     )
-                )
+                if len(body) < PER_PAGE:
+                    break
+            else:
+                raise GitHubError(200, f"more than {CONVERSATION_MAX_PAGES} pages of conversation")
         return found
 
     async def viewer_login(self) -> str:
