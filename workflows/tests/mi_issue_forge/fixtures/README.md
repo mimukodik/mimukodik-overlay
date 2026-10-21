@@ -62,8 +62,8 @@ spec repo's `tools/assemble.py` (the package's plus the M2 `head` key); `exec_pr
 
 | Folder | What it holds | Source and what changed |
 | --- | --- | --- |
-| `golden_execute/` | The 14 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). The 4 `fix-*` files are byte-equal to the package goldens; the 10 `implement*` and `code-review*` files differ from them in the D-1 words, the K6/V13 sentences (`code-review*`) and the M2 heading (`implement-request`). Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
-| `execute_examples/` | The 14 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
+| `golden_execute/` | The 24 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, the 4 `fix-1` and `fix-request` files are byte-equal to the package goldens; the 10 `implement*` and `code-review*` files differ from them in the D-1 words, the K6/V13 sentences (`code-review*`) and the M2 heading (`implement-request`). The 10 added ones (BER-980 E19 redesign) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
+| `execute_examples/` | The 24 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
 | `execute_package_prompts/` | The 6 package prompt files, unchanged (`implement`, `review`, `fix`, en and hu) | Byte copies of `stage-2/prompts/`. They exist only for the D-1 diff test (`package.replace(...) == data/execute`) |
 | `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_d1` |
 
@@ -85,7 +85,7 @@ done
 # out/ is golden_execute/, name for name (the spec repo's examples are named code-review-*)
 ```
 
-All 14 outputs were `cmp`-equal to `golden_execute/` and to the spec repo `golden/`. The D-1 replacement
+All 14 outputs were `cmp`-equal to `golden_execute/` and to the spec repo `golden/`. (On 2026-10-21, after the E19 redesign, the same commands give 24 outputs, each `cmp`-equal to `golden_execute/` and to the spec repo `golden/`; the spec repo `golden/` also holds the 10 stage-1 files, which are `golden/` here.) The D-1 replacement
 set is in `exec_prompts`' tests (`D1_REPLACEMENTS`), each applied exactly once per file that carries it.
 
 BER-980, the user's decisions of 2026-10-20 (the spec repo commit "stage-2 prompts after the 2026-10-20
@@ -103,6 +103,21 @@ decisions") changed three things in these fixtures, and nothing else:
 The goldens are still made only by the spec repo's `tools/assemble.py`; run it over `$SPEC/examples/*.json`
 and `cmp` the outputs with `golden_execute/` as above (the commands use the spec repo's assembler now, because
 the package one has no `head` key).
+
+BER-980 E19 redesign (S7, 2026-10-21) added 10 examples and goldens, five names in both languages. They are the spec
+repo's `examples/*.json` and `golden/*.md`, byte for byte, and `test_mi_issue_forge_exec_prompts.py` builds the program's own
+context for each and demands the golden:
+
+| Name | What it shows | Decision |
+| --- | --- | --- |
+| `implement-continue` | The continuation of a stopped implement step: the stop line (where and why it stopped) and the person's comment | D-27, D-37, D-38 (K5) |
+| `fix-continue` | The same for a stopped fix step: the fix keeps its round number | D-34, D-38 |
+| `code-review-continue` | The same for a stopped review: the next review number, no round used | D-33, D-38 |
+| `code-review-retry-format` | The program sends a review back to Pixi with the exact format error and "Fix this first (try n of 3)" | D-30, D-32 (K4) |
+| `code-review-nopreview-why` | The review prompt names Pixi's own reason when the pull request has no preview | D-57 (TECH-B7 C) |
+
+`implement-request` stays, with its M2 heading ("Answered by"). The `-continue` prompts are what the program posts after
+a person's answer to a stop.
 
 Synthetic reply fixtures (terminal activity shape of `p4_session_final.json`, one `AgentActivityResponseContent`
 with the reply body; each has a `_synthetic` key). The reply tests parse them with the values the matching
