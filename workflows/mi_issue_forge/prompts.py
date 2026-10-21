@@ -106,6 +106,7 @@ GUIDE_FILES = {
     "test": ".agents/guides/HOW_TO_TEST.md",
 }
 # The reason a Bug's "Reproduced on" line gives when the test guide is missing (the template's "Not reproduced: <reason>").
+# The hu sentence translates this reason on purpose: the hu bug.md field is Hungarian, so its reason reads in Hungarian.
 GUIDE_MISSING_REASON = "HOW_TO_TEST.md missing"
 _NOT_REPRODUCED = {
     "en": f"If that file is missing, a Bug's \"Reproduced on\" line reads \"Not reproduced: {GUIDE_MISSING_REASON}\".",

@@ -189,8 +189,7 @@ MERGE_METHOD = "merge"
 HUMAN_ONLY_REPOS: list[str] = []
 # DECISION (BER-980 D-96, TEMPORARY, owner 2026-10-21 23:50:16, 23:55:43 and 2026-10-22 00:07:12 Budapest): the repositories
 # (owner/name) whose prompts send the agent to the repository's own .agents/guides/HOW_TO_DEVELOP.md, HOW_TO_REVIEW.md and
-# HOW_TO_TEST.md, and for which local verification as HOW_TO_TEST.md says replaces the preview, which an agent cannot sign
-# in to. The program never checks that the files exist: the repository knows that. Empty = the prompts are what they were
+# HOW_TO_TEST.md, and for which local verification as HOW_TO_TEST.md says replaces the preview. The program never checks that the files exist: the repository knows that. Empty = the prompts are what they were
 # before this setting, everywhere. Remove the setting when the guides are read by another means.
 GUIDES_REPOS: list[str] = ["mimukodik/agent-native"]
 # DECISION (BER-985, owner 2026-10-21 17:46:06 Budapest, #109; first BER-980, spec 6.7): a pull request that touches a path

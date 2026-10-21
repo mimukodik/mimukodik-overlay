@@ -623,7 +623,7 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     v["pr_url"] = str(ctx.pr_url)
     v["round"] = str(ctx.round)
     if g:
-        # D-96: no preview is asked for, and a preview URL a reply gave anyway is not used (an agent cannot sign in to it).
+        # D-96: the listed repository is verified as its HOW_TO_TEST.md says; a preview URL in the reply is not used.
         v["verify_on"] = t["guide_verify"]
     elif ctx.preview:
         v["verify_on"] = t["verify_preview"].format(preview=ctx.preview)
