@@ -1950,12 +1950,11 @@ def _two_pull_requests(store):
     return issue, golden_store().happy("mi-bolt", 432)
 
 
-@pytest.mark.rule("D-54", "E26", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "E5")
 def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_stops_the_step(monkeypatch) -> None:
     """The mention read (D-54) asks for the pull request the issue follows (#431, the one an earlier implement reply opened);
-    the Needs-human check (D-31) asks for the pull request the reply names (#432, a later one). BER-980 C2: the decision
-    holds a view of each, so the two reads do not evict each other and the mention check runs on #431; the step stops with the
-    E5 comment."""
+    the reply names a later pull request (#432). The decision on a Needs human reply reads nothing (owner 2026-10-22), so
+    the mention check runs on #431 and the step stops with the E5 comment."""
     store = Store()
     issue, gh = _two_pull_requests(store)
     result, ctx, github = go(monkeypatch, store, gh)
@@ -1964,15 +1963,15 @@ def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_s
     assert issue.label_ids == {BUG, EXE, NH}
     (comment,) = program_comments(issue)
     assert comment.body.splitlines()[0].startswith("mi-issue-forge: Pixi stopped")
-    # #431: the pull request and its conversation once; #432: the pull request once; nothing read twice
+    # #431: the pull request and its conversation once; #432 (the pull request the reply names) is not read at all
     assert github.calls.count(("pull", "mi-bolt", 431)) == 1 and github.calls.count(("pr_conversation", "mi-bolt", 431)) == 1
-    assert github.calls.count(("pull", "mi-bolt", 432)) == 1
+    assert github.calls.count(("pull", "mi-bolt", 432)) == 0
     reads = [c for c in github.calls if c[0] != "repo"]  # the repository is read with each pull request
     assert len(reads) == len(set(reads))
     assert logs(ctx, "mi_issue_forge_exec_mentions_unchecked") == []
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "E5")
 def test_a_mention_in_the_followed_pull_request_stops_the_step_when_the_reply_names_another(monkeypatch) -> None:
     store = Store()
     issue, gh = _two_pull_requests(store)
@@ -1985,7 +1984,7 @@ def test_a_mention_in_the_followed_pull_request_stops_the_step_when_the_reply_na
     assert "mi-bolt#431" in comment.body and url in comment.body
 
 
-@pytest.mark.rule("D-54", "E26", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "E5")
 def test_an_unreadable_conversation_of_the_followed_pull_request_does_not_stop_a_reply_naming_another(monkeypatch) -> None:
     store = Store()
     issue, gh = _two_pull_requests(store)

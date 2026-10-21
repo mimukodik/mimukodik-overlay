@@ -1062,23 +1062,11 @@
       ]
     },
     {
-      "id": "D-31",
-      "kind": "decision",
-      "title": "Pixi „Needs human” válasza egy draft PR-ről zöld CI mellett: a program visszaküldi",
-      "related": [
-        "E5"
-      ],
-      "codes": [
-        "E5_RETRY_DRAFT_GREEN"
-      ]
-    },
-    {
       "id": "D-32",
       "kind": "decision",
       "title": "minden automatikus visszaküldésnél 3 próbálkozás",
       "related": [
         "E4",
-        "E5",
         "E13",
         "E15"
       ],
@@ -1337,17 +1325,6 @@
       ],
       "codes": [
         "E11_MANUAL_ONLY"
-      ]
-    },
-    {
-      "id": "D-56",
-      "kind": "decision",
-      "title": "Pixi „Needs human” válasza draft PR-ről, futó CI mellett: a program megvárja a CI-t",
-      "related": [
-        "E5"
-      ],
-      "codes": [
-        "E5_WAIT_CI"
       ]
     },
     {

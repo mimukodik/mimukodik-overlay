@@ -115,20 +115,17 @@ EXPECTED_REPLY = {
     "pr_review": "Verdict:",
     "fix": "Fixes:, CI: and Preview:, or Needs human:",
 }
-# DECISION (BER-980 E19 redesign, user 2026-10-21): "e5" is the wait of a Needs human reply from a draft pull request whose
-# CI still runs: like the merge gate's wait, it writes nothing and holds no label (D-31, M3).
-CI_WAIT_REASONS = {mg.PENDING_CI: "E7_WAIT_CI", mg.PENDING_MERGEABLE: "E7_WAIT_MERGEABLE", "e5": "E5_WAIT_CI"}
+CI_WAIT_REASONS = {mg.PENDING_CI: "E7_WAIT_CI", mg.PENDING_MERGEABLE: "E7_WAIT_MERGEABLE"}
 LEFTOVER_REASON = "no fix has been made for this finding since the review"
 # The word of a prompt kind in a comment (``EXEC_WORDS`` shows it in the language of the text).
 STEP_WORD = {"implement": "implement", "pr_review": "review", "fix": "fix"}
 NO_PR_CODES = frozenset({"url", "not_found", "no_pr"})  # the E4 failures that mean "no readable pull request"
 # DECISION (BER-980 E19 redesign, user 2026-10-20): the row and the reason of the decision that sends the same step back to
-# Pixi, by the code of the failure (D-28, D-29, D-30, D-31, D-49, D-51).
+# Pixi, by the code of the failure (D-28, D-29, D-30, D-49, D-51).
 RETRY_ROWS = {
     "draft_base": ("E4", "E4_RETRY"),  # D-28
     "pr_link": ("E4", "E4_RETRY"),  # D-29
     "format": ("E15", "E15_RETRY_FORMAT"),  # D-30
-    "draft_green": ("E5", "E5_RETRY_DRAFT_GREEN"),  # D-31
     "no_commit": ("E13", "E13_NO_COMMIT_RETRY"),  # D-51
     "risk_quote": ("E7", "E7_RISK_QUOTE_RETRY"),  # D-49
     # DECISION (BER-985, owner 2026-10-21, D-64, D-49): the merge gate sends a zero quote, a conflict and a red CI back, and a
@@ -953,7 +950,7 @@ def auto_retry(
     handed to ``fix_first_text`` under the names its renderer reads (``exec_prompts.fix_first_text``, byte-equal to the spec
     goldens): ``draft_base``: ``pr`` (the pull request as ``repo#number``), ``failures`` (``["draft", "base"]`` in the order they
     failed), ``base`` and ``default`` (when the base is wrong); ``pr_link``: ``failure`` (``url`` | ``not_found``), ``got`` (the
-    PR: line) and ``pr``; ``format``: ``problem`` (the ``ReplyProblem`` of the reply); ``draft_green``: ``pr`` and ``sha``;
+    PR: line) and ``pr``; ``format``: ``problem`` (the ``ReplyProblem`` of the reply);
     ``no_commit`` and ``gate_no_commit``: ``sha``; ``risk_quote``: ``lines``; ``risk_quote_none``: none. ``gh`` is the pull
     request of a review or fix prompt (read again, as the E14 retry does). DECISION (BER-980 E19 redesign, user 2026-10-20):
     three tries, then a person (D-32).
@@ -992,7 +989,7 @@ def _auto(
 
 
 def needs_human_pr_url(v: ExecView) -> str | None:
-    """BER-980 D-31, D-36: the pull request URL in the newest implement or fix prompt's ``Needs human:`` reply, when there is
+    """BER-980 D-36: the pull request URL in the newest implement or fix prompt's ``Needs human:`` reply, when there is
     one (``ExecView.pr_url()`` never sees it: that URL feeds the review, the awaiting-merge gate and the E14 retry)."""
     for p in reversed(v.ep):
         if p.kind == "pr_review":
@@ -1002,7 +999,7 @@ def needs_human_pr_url(v: ExecView) -> str | None:
         reply = v.reply(p)
         assert isinstance(reply, (ImplementReply, FixReply))
         link = reply.needs_human_pr_url if reply.status == "ok" and reply.needs_human is not None else None
-        # D-31, D-42: the reader takes the first pull request URL of any owner; only one of the issue's repository owner
+        # D-42: the reader takes the first pull request URL of any owner; only one of the issue's repository owner
         # counts (``parse_pr_url``), anything else is no link and a person decides
         return link if parse_pr_url(link, v.cfg) is not None else None
     return None
@@ -1075,50 +1072,25 @@ def _text_list(lines: Sequence[str], lang: str) -> str:
     return "\n".join(lines) if lines else ASSEMBLY_TEXT.get(lang, ASSEMBLY_TEXT["en"])["none"]
 
 
-_ci_state = mg.ci_state  # the gate's reading of the runs (moved to merge_gate for the size condition)
-
-
-def _decide_needs_human(
-    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply | FixReply, gh: GhView | None,
-    recheck: str | None, wait_since: datetime | None,
-) -> ExecDecision:
-    """E5: Pixi replied ``Needs human:``. DECISION (BER-980 E19 redesign, user 2026-10-20): when its text names a pull request
-    that is a draft and whose CI is green on the last commit, Pixi gets the step back to mark it ready; a CI that still
-    runs is waited for (at most ``CI_WAIT_MAX_SECONDS`` from the end of the session, M3); everything else is the stop for a
-    person, which now says so in a comment (D-31, D-37)."""
-    xl, cfg = v.xl, v.cfg
-    stop = ExecDecision(
+def _decide_needs_human(v: ExecView, current: str, p: ExecPrompt) -> ExecDecision:
+    """E5: Pixi replied ``Needs human:``. DECISION (BER-980 E19 redesign, owner 2026-10-22): "pixi szabalyosan ahogy elvarjuk
+    needs human -t kert, ezt fel tudjuk ismerni, nem? ilyenkor nem kene automatanak rogton needs human cimket raknia ra es
+    varnia emberre?" The stop for a person is the only answer, whatever the pull request the text names: D-31 (a draft with a
+    green CI goes back to Pixi to be marked ready) and D-56 (a CI that still runs is waited for) are withdrawn. The stop says
+    so in a comment (D-37)."""
+    xl = v.xl
+    return ExecDecision(
         row="E5", reason="E5_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}),
         comment=("E5_NEEDS_HUMAN", {"step": STEP_WORD[p.kind]}),
     )
-    link = reply.needs_human_pr_url
-    ref = parse_pr_url(link, cfg)
-    if ref is None or link is None:
-        return stop
-    if p.kind == "fix" and not v.same_pr(link, p.meta.pr_url):
-        return stop  # a fix only counts the pull request it was sent to
-    view = _gh_view(gh, ref, gate=True)
-    pr = view.pr
-    if pr is None or pr.state != "open" or not pr.draft:
-        return stop
-    state = _ci_state(view.runs)
-    if state == "running":
-        since = wait_since or (p.session.ended_at if p.session is not None else None) or p.created_at
-        if (v.now - since).total_seconds() < cfg.ci_wait_max_seconds:
-            return _wait(CI_WAIT_REASONS["e5"])
-        return stop
-    if state != "green":
-        return stop
-    return _auto(v, current, p, "draft_green", stop, recheck, gh, pr=_pr_label(ref, link), sha=pr.head_sha)
 
 
 def _decide_implement(
-    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply, gh: GhView | None,
-    recheck: str | None = None, wait_since: datetime | None = None,
+    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply, gh: GhView | None, recheck: str | None = None,
 ) -> ExecDecision:
     xl, cfg = v.xl, v.cfg
     if reply.needs_human is not None:
-        return _decide_needs_human(v, current, p, reply, gh, recheck, wait_since)
+        return _decide_needs_human(v, current, p)
     ref = parse_pr_url(reply.pr_url, cfg)
     view = _gh_view(gh, ref) if ref is not None else None
     failed = pr_check_failures(v.snap.identifier, reply.pr_url, view, cfg)
@@ -1161,12 +1133,11 @@ def _pr_check_stop(
 
 
 def _decide_fix(
-    v: ExecView, current: str, p: ExecPrompt, reply: FixReply, gh: GhView | None,
-    recheck: str | None = None, wait_since: datetime | None = None,
+    v: ExecView, current: str, p: ExecPrompt, reply: FixReply, gh: GhView | None, recheck: str | None = None,
 ) -> ExecDecision:
     xl, cfg = v.xl, v.cfg
     if reply.needs_human is not None:
-        return _decide_needs_human(v, current, p, reply, gh, recheck, wait_since)
+        return _decide_needs_human(v, current, p)
     pr_url = p.meta.pr_url or v.pr_url()
     ref = parse_pr_url(pr_url, cfg)
     if ref is None or pr_url is None:
@@ -1671,15 +1642,15 @@ def decide_reply(
     BER-980 K6 (D-27 addition): ``exec_resume`` runs it again for a stopped step with ``recheck`` ("person": a
     person fixed what the check found, so a failure asks a person instead of sending the step back to Pixi;
     "technical": the stop was not the reply's fault, so the whole decision, the automatic send-back too, runs) and
-    ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate and to the wait for a draft's CI).
+    ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate).
     BER-985: "continue" is the answer to the stop of the merge gate after a review that approved (``_gate_continue``)."""
     reply = v.reply(p)
     if reply.status != "ok":
         return _reply_error(v, current, p, reply, gh, recheck)
     if isinstance(reply, ImplementReply):
-        return _decide_implement(v, current, p, reply, gh, recheck, wait_since)
+        return _decide_implement(v, current, p, reply, gh, recheck)
     if isinstance(reply, FixReply):
-        return _decide_fix(v, current, p, reply, gh, recheck, wait_since)
+        return _decide_fix(v, current, p, reply, gh, recheck)
     return _decide_review(v, current, p, reply, gh, recheck, wait_since)
 
 

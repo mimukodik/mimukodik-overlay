@@ -2189,10 +2189,11 @@ def test_the_try_counter_is_shared_across_failure_kinds(monkeypatch) -> None:
     assert [c[0] for c in calls] == ["draft_base", "format"]
 
 
-# --- D-31 and M3: Needs human from a draft pull request whose CI is green ---------------------------------------------------
+# --- E5: a Needs human reply always stops for a person (owner 2026-10-22; D-31 and D-56 withdrawn) ----------------------------
 
 MIM_482_LINK = pr_url_of(265, "agent-native")
 MIM_482_NEEDS_HUMAN = f"Needs human: I cannot mark the pull request ready: {MIM_482_LINK} stays a draft for me."
+E5_STOP = ("E5", "E5_NEEDS_HUMAN")
 
 
 def mim_482(**changes):
@@ -2205,120 +2206,63 @@ def mim_482_issue(reply: str = MIM_482_NEEDS_HUMAN, **kw):
     return issue(impl_step(reply), identifier="MIM-482", **kw)
 
 
-@pytest.mark.rule("D-31", "E5")
-def test_e05_draft_and_green_ci_goes_back_to_pixi(monkeypatch) -> None:
+@pytest.mark.rule("E5")
+def test_e05_needs_human_from_a_draft_with_green_ci_stops_for_a_person_and_posts_no_retry(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
+    store, _ = mim_482()
+    s = mim_482_issue()
+    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True))
+    assert (d.row, d.reason, d.add, d.remove, d.comment, d.prompt) == (
+        "E5", "E5_NEEDS_HUMAN", frozenset({NH}), frozenset({IMPL}), ("E5_NEEDS_HUMAN", {"step": "implement"}), None
+    )
+    assert calls == []  # no "Mark it ready for review" send-back
+    # the decision reads nothing from GitHub: it does not even ask for the pull request the text names
+    assert (decide(s).row, decide(s).reason) == E5_STOP
+
+
+@pytest.mark.rule("E5")
+def test_e05_needs_human_stops_whatever_the_ci_of_the_draft_says(monkeypatch) -> None:
+    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
     store, sha = mim_482()
     s = mim_482_issue()
-    need = needs_pr(s)
-    assert (need.repo, need.number, need.gate) == ("agent-native", 265, True)  # the workflow runs of the head commit are needed
-    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True))
-    assert (d.row, d.reason, d.add, d.remove, d.comment) == ("E5", "E5_RETRY_DRAFT_GREEN", frozenset(), frozenset(), None)
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement", fix_first=xp.FixFirst(2, 3, "draft_green", "<draft_green>")))
-    assert calls == [("draft_green", "implement", "en", {"pr": "agent-native#265", "sha": sha})]
-    assert assemble(d)
+    ended = view(s).p.session.ended_at
+    for runs in ("s2_derived_runs_in_progress.json", "s2_derived_runs_failed.json", "s2_gh_runs_mibolt424.json"):
+        store.set_runs("agent-native", sha, runs)  # running, red, green
+        d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True), now=ended + timedelta(minutes=5))
+        assert (d.row, d.reason, d.prompt) == (*E5_STOP, None) and d.comment == ("E5_NEEDS_HUMAN", {"step": "implement"})
+    del store.runs[("agent-native", sha)]  # no run at all
+    assert decide(s, gh=gh_view(store, "agent-native", 265, gate=True)).reason == "E5_NEEDS_HUMAN"
 
 
-@pytest.mark.rule("D-31", "D-34", "E5")
-def test_e05_a_fix_that_stops_on_its_own_draft_pull_request_goes_back_in_the_same_round(monkeypatch) -> None:
-    record_fix_first_text(monkeypatch)
+@pytest.mark.rule("D-34", "E5")
+def test_e05_a_fix_that_stops_on_its_own_draft_pull_request_stops_for_a_person(monkeypatch) -> None:
+    calls = record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, needs_human_pr_url=PR_URL)
     s = issue(impl_step(), review_step(CHANGES), fix_step(f"Needs human: {PR_URL} is a draft and I cannot change it", findings=(f(1),)))
-    store = store_with(draft=True)
-    d = decide(s, gh=gh_view(store, gate=True))
-    assert (d.row, d.reason) == ("E5", "E5_RETRY_DRAFT_GREEN")
-    kind, ctx = d.prompt
-    assert (kind, ctx.round, ctx.fix_first.code) == ("fix", 1, "draft_green")
-    # another pull request in the text is not the one the fix was sent to: a person
+    d = decide(s, gh=gh_view(store_with(draft=True), gate=True))
+    assert (d.row, d.reason, d.prompt) == (*E5_STOP, None)
+    assert d.add == frozenset({NH}) and d.remove == frozenset({FIX})
+    assert d.comment == ("E5_NEEDS_HUMAN", {"step": "fix"}) and calls == []
+    # another pull request in the text, or no link at all: the same stop
     with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(999))
-    assert decide(s).row == "E5" and decide(s).reason == "E5_NEEDS_HUMAN"
-
-
-@pytest.mark.rule("D-31", "E5", "D-56")
-def test_e05_draft_with_running_ci_waits(monkeypatch) -> None:
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    store.set_runs("agent-native", sha, "s2_derived_runs_in_progress.json")
-    s = mim_482_issue()
-    ended = view(s).p.session.ended_at
-    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True), now=ended + timedelta(minutes=5))
-    assert (d.row, d.reason, d.add, d.remove, d.comment, d.prompt) == ("wait", "E5_WAIT_CI", frozenset(), frozenset(), None, None)
-
-
-@pytest.mark.rule("D-31", "E5", "D-56")
-def test_e05_draft_running_ci_turns_green_goes_back_to_pixi(monkeypatch) -> None:
-    record_fix_first_text(monkeypatch)
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    s = mim_482_issue()
-    ended = view(s).p.session.ended_at
-    store.set_runs("agent-native", sha, "s2_derived_runs_in_progress.json")
-    gh_view_running = gh_view(store, "agent-native", 265, gate=True)
-    assert decide(s, gh=gh_view_running, now=ended + timedelta(minutes=10)).reason == "E5_WAIT_CI"
-    store.set_runs("agent-native", sha, "s2_gh_runs_mibolt424.json")  # the next round: the runs finished
-    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True), now=ended + timedelta(minutes=13))
-    assert (d.row, d.reason) == ("E5", "E5_RETRY_DRAFT_GREEN")
-
-
-@pytest.mark.rule("D-31", "E5", "D-56")
-def test_e05_draft_ci_still_running_after_the_limit_goes_to_a_person(monkeypatch) -> None:
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    store.set_runs("agent-native", sha, "s2_derived_runs_in_progress.json")
-    s = mim_482_issue()
-    ended = view(s).p.session.ended_at
-    gh = gh_view(store, "agent-native", 265, gate=True)
-    assert decide(s, gh=gh, now=ended + timedelta(seconds=CFG.ci_wait_max_seconds - 1)).reason == "E5_WAIT_CI"
-    d = decide(s, gh=gh, now=ended + timedelta(seconds=CFG.ci_wait_max_seconds))
-    assert (d.row, d.reason, d.add, d.remove, d.comment) == (
-        "E5", "E5_NEEDS_HUMAN", frozenset({NH}), frozenset({IMPL}), ("E5_NEEDS_HUMAN", {"step": "implement"})
-    )
-
-
-@pytest.mark.rule("D-31", "E5")
-def test_e05_draft_with_red_ci_or_without_runs_goes_to_a_person(monkeypatch) -> None:
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    s = mim_482_issue()
-    store.set_runs("agent-native", sha, "s2_derived_runs_failed.json")
-    assert decide(s, gh=gh_view(store, "agent-native", 265, gate=True)).reason == "E5_NEEDS_HUMAN"  # a run failed
-    del store.runs[("agent-native", sha)]
-    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True))  # no run at all: "green" needs at least one
-    assert (d.reason, d.prompt) == ("E5_NEEDS_HUMAN", None)
-
-
-@pytest.mark.rule("D-31", "E5")
-def test_e05_without_link_or_not_draft_stays_e05(monkeypatch) -> None:
-    store, _ = mim_482()
-    # no link in the text: no GitHub read at all
+    assert decide(s).reason == "E5_NEEDS_HUMAN"
+    with_reply_facts(monkeypatch)
     assert decide(mim_482_issue("Needs human: the preview needs a login")).reason == "E5_NEEDS_HUMAN"
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    ready = pr_store("MIM-482", 265, repo="agent-native")  # not a draft
-    assert decide(mim_482_issue(), gh=gh_view(ready, "agent-native", 265, gate=True)).reason == "E5_NEEDS_HUMAN"
-    closed = pr_store("MIM-482", 265, repo="agent-native", draft=True, state="closed")
-    assert decide(mim_482_issue(), gh=gh_view(closed, "agent-native", 265, gate=True)).reason == "E5_NEEDS_HUMAN"
-    missing = gh_view(store, "agent-native", 999, gate=True)
-    with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(999, "agent-native"))
-    assert decide(mim_482_issue(), gh=missing).reason == "E5_NEEDS_HUMAN"  # 404: nothing to mark ready
-    # a link that is not a pull request of ours is no link
-    with_reply_facts(monkeypatch, needs_human_pr_url="https://example.com/x/y/pull/1")
+    with_reply_facts(monkeypatch, needs_human_pr_url="https://example.com/x/y/pull/1")  # not a pull request of ours
     assert decide(mim_482_issue()).reason == "E5_NEEDS_HUMAN"
 
 
-@pytest.mark.rule("D-31", "D-32", "E5")
-def test_e05_third_draft_with_green_ci_asks_a_person_and_a_persons_recheck_never_sends_it_back(monkeypatch) -> None:
+@pytest.mark.rule("E5")
+def test_e05_a_persons_recheck_and_a_technical_recheck_give_the_same_stop(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, _ = mim_482()
-    gh = gh_view(store, "agent-native", 265, gate=True)
-    d = decide(mim_482_issue(), gh=gh, tries=3, code="draft_green")
-    assert (d.reason, d.comment) == ("E5_NEEDS_HUMAN", ("E5_NEEDS_HUMAN", {"step": "implement"}))
     v = view_of(mim_482_issue())
-    assert xl_mod.decide_reply(v, IMPL, v.p, gh, recheck="person").reason == "E5_NEEDS_HUMAN"
-    assert xl_mod.decide_reply(v, IMPL, v.p, gh, recheck="technical").reason == "E5_RETRY_DRAFT_GREEN"
+    for recheck in (None, "person", "technical"):
+        d = xl_mod.decide_reply(v, IMPL, v.p, None, recheck=recheck)
+        assert (d.row, d.reason) == E5_STOP
 
 
-@pytest.mark.rule("D-31", "E5")
+@pytest.mark.rule("E5")
 def test_needs_human_pr_link_is_not_the_pr_url(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
     v = view(mim_482_issue())
@@ -2937,7 +2881,7 @@ def named_view(*others):
     return dataclasses.replace(gh_view(pr_store("BER-1016", NAMED), number=NAMED, gate=True), others=others)
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "E5")
 def test_e26_the_mention_check_runs_on_the_followed_pull_request_when_the_reply_names_another(monkeypatch) -> None:
     s = two_pr_issue(monkeypatch)
     followed_store = pr_store("BER-1016", FOLLOWED)
@@ -3001,20 +2945,6 @@ def test_decide_reply_wait_since_moves_the_clock_of_the_ci_wait() -> None:
     d = xl_mod.decide_reply(v, CR, v.p, gh, wait_since=NOW - timedelta(minutes=5))
     assert (d.row, d.reason) == ("wait", "E7_WAIT_CI")
     assert xl_mod.decide_reply(v, CR, v.p, gh, wait_since=NOW - timedelta(seconds=CFG.ci_wait_max_seconds)).row == "E8"
-    # the same clock moves the wait for a draft's CI
-    assert xl_mod.decide_reply(v, CR, v.p, gh, recheck="technical", wait_since=NOW - timedelta(minutes=5)).reason == "E7_WAIT_CI"
-
-
-@pytest.mark.rule("D-27", "E5", "D-56")
-def test_decide_reply_wait_since_moves_the_clock_of_the_draft_ci_wait(monkeypatch) -> None:
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    store.set_runs("agent-native", sha, "s2_derived_runs_in_progress.json")
-    s = mim_482_issue()
-    v = view_of(s)
-    gh = gh_view(store, "agent-native", 265, gate=True)
-    assert xl_mod.decide_reply(v, IMPL, v.p, gh).reason == "E5_NEEDS_HUMAN"  # the session ended long ago
-    assert xl_mod.decide_reply(v, IMPL, v.p, gh, wait_since=NOW - timedelta(minutes=5)).reason == "E5_WAIT_CI"
 
 
 # --- the plumbing of the new fields ---------------------------------------------------------------------------------------------------------

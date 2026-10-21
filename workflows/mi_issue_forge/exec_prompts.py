@@ -19,7 +19,7 @@ program still keeps no state. The stop line (D-38) says where and why the previo
 blocks of a continued step (``ExecContext.stopped``, ``PromptMeta.stopped``). The send-back paragraph "Fix this first
 (try n of 3)" (D-28..D-32) closes a prompt that sends the same step back to Pixi (``ExecContext.fix_first``,
 ``PromptMeta.fix_first``). The reply readers say what exactly is wrong with a reply (``problem``, D-30), and read the pull
-request link of a Needs human reply (D-31). The prompt files themselves do not change.
+request link of a Needs human reply (D-36). The prompt files themselves do not change.
 """
 
 from __future__ import annotations
@@ -208,7 +208,7 @@ REPLY_PROBLEM_WORDS: dict[str, dict[str, str]] = {
 BAD_LINE_MAX = 200  # characters of the quoted line in a "bad_line" problem
 
 # DECISION (BER-980 E19 redesign, user 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
-# (D-28 draft_base, D-29 pr_link, D-30 format, D-31 draft_green, D-49 risk_quote, D-51 no_commit).
+# (D-28 draft_base, D-29 pr_link, D-30 format, D-49 risk_quote, D-51 no_commit).
 # draft_base: {failed} and {fix} are the parts below, joined with "and" ("és").
 DRAFT_BASE_PARTS: dict[str, dict[str, object]] = {
     "en": {
@@ -252,16 +252,6 @@ FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
     "format": {
         "en": "your previous reply could not be read: {problem}. Reply again in exactly the format above.",
         "hu": "az előző válaszod nem olvasható: {problem}. Válaszolj újra, pontosan a fenti formában.",
-    },
-    "draft_green": {
-        "en": (
-            "you replied Needs human, but pull request {pr} is only a draft, and CI is green on its last commit "
-            "{sha}. Mark it ready for review, then reply in the format above."
-        ),
-        "hu": (
-            "Needs human választ adtál, de a(z) {pr} pull request csak draft, és az utolsó commitján ({sha}) a CI "
-            "zöld. Állítsd ready for review-ra, aztán válaszolj a fenti formában."
-        ),
     },
     "no_commit": {
         "en": (
@@ -344,7 +334,7 @@ FIX_FIRST_SENTENCE.update(
     }
 )
 FIX_FIRST_CODES = (
-    "draft_base", "pr_link", "format", "draft_green", "no_commit", "risk_quote",
+    "draft_base", "pr_link", "format", "no_commit", "risk_quote",
     "conflict", "ci_red", "risk_quote_none", "gate_no_commit",
 )
 # DECISION (BER-985, D-64, D-49): the failures of the merge gate, all counted by one counter per pull request. A conflict and a
@@ -473,7 +463,7 @@ def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
     or a code of ``REPLY_PROBLEM_TEXT`` with ``problem_params``):
     ``draft_base``: ``pr``, ``failures`` (draft, base), ``base`` and ``default`` where base fails (kind implement or fix);
     ``pr_link``: ``failure`` (url | not_found), ``pr`` or ``got``; ``format``: ``problem``;
-    ``draft_green``: ``pr``, ``sha``; ``no_commit``: ``sha``; ``risk_quote``: ``lines``. BER-985 (the merge gate): ``conflict``:
+    ``no_commit``: ``sha``; ``risk_quote``: ``lines``. BER-985 (the merge gate): ``conflict``:
     ``pr``, ``base``; ``ci_red``: ``sha``, ``failed``; ``risk_quote_none``: none; ``gate_no_commit``: ``sha``.
     """
     if lang not in LANGUAGES:
@@ -952,7 +942,7 @@ class ImplementReply:
     preview: str | None = None  # a URL, or None when the reply says "None: <why>"
     preview_note: str | None = None
     needs_human: str | None = None
-    # BER-980 D-31: the first pull request link in the Needs human text, whatever its owner (the caller checks it)
+    # BER-980 D-36: the first pull request link in the Needs human text, whatever its owner (the caller checks it)
     needs_human_pr_url: str | None = None
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
     # BER-985 D-76: the Translation-only line ("yes" or "no"; None when the reply has none, read as "no") and, with
@@ -999,7 +989,7 @@ class FixReply:
     preview: str | None = None
     preview_note: str | None = None
     needs_human: str | None = None
-    needs_human_pr_url: str | None = None  # BER-980 D-31: as in ImplementReply
+    needs_human_pr_url: str | None = None  # BER-980 D-36: as in ImplementReply
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
     translation_only: str | None = None  # BER-985 D-76: as in ImplementReply
     translation_evidence: str | None = None

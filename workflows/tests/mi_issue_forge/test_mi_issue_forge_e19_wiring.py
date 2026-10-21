@@ -179,36 +179,6 @@ def test_a_missing_line_and_another_steps_reply_name_the_line_and_the_keywords()
     assert "it is the reply of another step (it has " in body and meta.fix_first.code == "format"
 
 
-MIM_482_LINK = pr_url_of(265, "agent-native")
-
-
-@pytest.mark.rule("D-31", "D-32", "E5")
-@pytest.mark.parametrize("after_fix", [False, True])
-def test_needs_human_on_a_draft_with_green_ci_is_the_sentence_of_the_plan_and_read_back(after_fix) -> None:
-    # MIM-482 (agent-native#265): Pixi says Needs human because it cannot mark its own draft pull request ready
-    store = pr_store("MIM-482", 265, repo="agent-native", draft=True)
-    sha = store.prs[("agent-native", 265)]["head"]["sha"]
-    text = f"Needs human: I cannot mark the pull request ready: {MIM_482_LINK} stays a draft for me."
-    if after_fix:
-        # a fix only counts the pull request it was sent to
-        store = pr_store("MIM-482", 431, draft=True)
-        sha = store.prs[("mi-bolt", 431)]["head"]["sha"]
-        s = issue(impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step(text.replace(MIM_482_LINK, PR), findings=(f(1),)),
-                  identifier="MIM-482")
-        d = decide(s, gh=gh_view(store, gate=True))
-        link = "mi-bolt#431"
-    else:
-        s = issue(impl_step(text), identifier="MIM-482")
-        d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True))
-        link = "agent-native#265"
-    assert d.reason == "E5_RETRY_DRAFT_GREEN"
-    assert_fix_first(
-        d, "draft_green",
-        f"you replied Needs human, but pull request {link} is only a draft, and CI is green on its last commit {sha}. Mark it "
-        "ready for review, then reply in the format above.",
-    )
-
-
 PR = pr_url_of(431)
 
 
@@ -408,10 +378,10 @@ def test_pixis_reason_for_no_preview_is_written_into_the_review_prompt() -> None
     assert decide(issue(impl_step()), gh=gh_view(happy_store())).prompt[1].preview_note is None
 
 
-# --- D-31: only a pull request of the repository owner counts ---------------------------------------------------------------
+# --- D-42: only a pull request of the repository owner counts ---------------------------------------------------------------
 
 
-@pytest.mark.rule("D-31", "D-42", "E5")
+@pytest.mark.rule("D-42", "E5")
 def test_a_needs_human_link_to_another_owners_pull_request_is_no_link() -> None:
     other = "https://github.com/someone-else/mi-bolt/pull/431"
     s = issue(impl_step(f"Needs human: the pull request {other} stays a draft for me."))
@@ -423,7 +393,7 @@ def test_a_needs_human_link_to_another_owners_pull_request_is_no_link() -> None:
     assert (d.row, d.reason, d.prompt) == ("E5", "E5_NEEDS_HUMAN", None)
 
 
-@pytest.mark.rule("D-31", "E5")
+@pytest.mark.rule("E5")
 def test_a_needs_human_link_to_the_owners_pull_request_is_read_through_the_real_reader() -> None:
     link = pr_url_of(265, "agent-native")
     s = issue(impl_step(f"Needs human: {link} stays a draft for me."), identifier="MIM-482")
