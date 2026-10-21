@@ -50,7 +50,7 @@ EXEC_WOULD_MERGE_LABEL_NAME = "pixi-would-merge"  # shadow mode; outside the gro
 DATA_DIR = Path(__file__).resolve().parent / "data"  # prompts, next to this file
 # The template files Pixi follows (BER-973), read for the heading check. The workflow host sandbox
 # mounts the repo cache at /home/agent/github/public/<org>/<repo>, so the prompts checkout is a
-# sibling of the mimukodik-overlay checkout this file is loaded from.
+# sibling of the overlay checkout this file is loaded from.
 TEMPLATES_DIR = Path(__file__).resolve().parents[3] / "mi-issue-forge-prompts"
 
 

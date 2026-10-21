@@ -812,7 +812,7 @@ def _e15(code: str, current: str, xl: ExecLabels, **params: Any) -> ExecDecision
     return _to_needs_human("E15", code, current, xl, code, **params)
 
 
-def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, path: str) -> ExecDecision:
+def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, path: str, owner: str) -> ExecDecision:
     """A decision that would post a review prompt, when the review method file cannot be read (BER-985, D-70): the
     prompt tells the reviewer to read that file first, so the program posts nothing, takes the flow label ``current``
     (None for a start, whose ``remove`` already holds the label a person took off) off, and asks a person with
@@ -827,7 +827,7 @@ def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, 
         remove=d.remove | (frozenset({current}) if current else frozenset()),
         send_back=False,
         prompt=None,
-        comment=("REVIEW_METHOD_UNREADABLE", {"path": path}),
+        comment=("REVIEW_METHOD_UNREADABLE", {"path": path, "owner": owner}),
         comment_text=None,
         merge=None,
         update=None,
@@ -1958,7 +1958,7 @@ def decide_github_stop(
     """
     held = snap.label_ids & xl.flow
     lang = cfg.language
-    cause, fix = (t.format(repo=problem.repo) for t in GITHUB_CAUSES[lang][problem.cause_key])
+    cause, fix = (t.format(repo=problem.repo, login=cfg.pixi_github_login) for t in GITHUB_CAUSES[lang][problem.cause_key])
     message = " ".join(problem.message.split())
     if problem.status > 0:
         answer = f"HTTP {problem.status}: {message}"

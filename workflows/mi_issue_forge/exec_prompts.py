@@ -1740,7 +1740,8 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
         ),
         # DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read the method file of the prompts
         # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
-        # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md".
+        # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md"; {owner} is the setting
+        # GITHUB_OWNER (task #124), the owner of the prompts repository.
         "REVIEW_METHOD_UNREADABLE": (
             "mi-issue-forge: the review method file cannot be read, so I did not start the review.\n"
             "\n"
@@ -1749,7 +1750,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not post the review prompt; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- check that {path} is on the live branch of mimukodik/mi-issue-forge-prompts (CI promotes main to live), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the review starts;\n"
+            "- check that {path} is on the live branch of {owner}/mi-issue-forge-prompts (CI promotes main to live), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the review starts;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
@@ -2197,7 +2198,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem tettem ki a review-promptot; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- nézd meg, hogy a {path} rajta van-e a mimukodik/mi-issue-forge-prompts live ágán (a CI emeli a mainről a live-ra), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a review elindul;\n"
+            "- nézd meg, hogy a {path} rajta van-e a {owner}/mi-issue-forge-prompts live ágán (a CI emeli a mainről a live-ra), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a review elindul;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
@@ -2371,7 +2372,7 @@ GITHUB_CAUSES: dict[str, dict[str, tuple[str, str]]] = {
         "refused": ("GitHub refuses this request", "check the pull request on GitHub, and if it looks fine, tell the mi-issue-forge maintainer"),
         "network": ("GitHub could not be reached (network error or timeout)", "check GitHub's status and the sandbox's network"),
         "server": ("GitHub has a server error", "wait until GitHub works again"),
-        "auth": ("the GitHub token is not accepted: it expired or was revoked", "renew the GitHub token (GH_PAT_AGENT_REPOS, Pixi's org token in 1Password vault berek, owned by pixi-mimukodik)"),
+        "auth": ("the GitHub token is not accepted: it expired or was revoked", "renew the GitHub token (GH_PAT_AGENT_REPOS, Pixi's org token in 1Password vault berek, owned by {login})"),
         "forbidden": ("the GitHub token lacks a permission for {repo}, or GitHub's rate limit was hit", "check the token's (GH_PAT_AGENT_REPOS) permissions for {repo}, such as Actions: Read-only for the workflow runs, or wait for the rate limit to reset"),
         "timeout": ("GitHub timed out", "wait until GitHub answers again"),
         "rate_limit": ("GitHub's rate limit was hit", "wait for the rate limit to reset"),
@@ -2385,7 +2386,7 @@ GITHUB_CAUSES: dict[str, dict[str, tuple[str, str]]] = {
         "refused": ("a GitHub elutasítja ezt a kérést", "nézd meg a pull requestet a GitHubon, és ha rendben van, szólj a mi-issue-forge karbantartójának"),
         "network": ("a GitHub nem volt elérhető (hálózati hiba vagy időtúllépés)", "nézd meg a GitHub állapotát és a sandbox hálózatát"),
         "server": ("a GitHubon szerverhiba van", "várd meg, amíg a GitHub újra működik"),
-        "auth": ("a GitHub nem fogadja el a tokent: lejárt vagy visszavonták", "újítsd meg a GitHub-tokent (GH_PAT_AGENT_REPOS, Pixi szervezeti tokenje a berek 1Password-tárolóban, a pixi-mimukodik fiók tulajdona)"),
+        "auth": ("a GitHub nem fogadja el a tokent: lejárt vagy visszavonták", "újítsd meg a GitHub-tokent (GH_PAT_AGENT_REPOS, Pixi szervezeti tokenje a berek 1Password-tárolóban, a {login} fiók tulajdona)"),
         "forbidden": ("a tokennek nincs meg egy joga a(z) {repo} repóhoz, vagy elérte a GitHub sebességkorlátját", "nézd meg a token (GH_PAT_AGENT_REPOS) jogait a(z) {repo} repóhoz, például az Actions: Read-only jogot a workflow-futásokhoz, vagy várd meg, amíg a sebességkorlát lejár"),
         "timeout": ("a GitHub időtúllépéssel válaszolt", "várd meg, amíg a GitHub újra válaszol"),
         "rate_limit": ("elérte a GitHub sebességkorlátját", "várd meg, amíg a sebességkorlát lejár"),

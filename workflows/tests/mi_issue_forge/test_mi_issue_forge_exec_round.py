@@ -2749,3 +2749,20 @@ def test_a_head_the_program_cannot_vouch_for_gets_a_new_review_in_a_round(monkey
     assert "it changes `src/not-from-the-base.py` differently from what main gained" in last
     (vouch,) = logs(ctx, "mi_issue_forge_exec_vouch")
     assert (vouch["ok"], vouch["why"]) == (False, "extra_change")
+
+
+@pytest.mark.rule("D-70", "E3")
+def test_the_method_stop_of_the_round_names_the_prompts_repository_of_the_configured_owner() -> None:
+    """BER-985 task #124: ``execute._review_needs_method`` hands the owner of GITHUB_OWNER to the stop comment."""
+    from types import SimpleNamespace
+
+    from _mi_issue_forge_exec_fakes import XL
+
+    from mi_issue_forge.exec_logic import ExecDecision
+
+    ex = SimpleNamespace(review_method=None, xl=XL, cfg=make_cfg(github_owner="example-org"))
+    d = ExecDecision(row="E3", reason="E3_REVIEW", prompt=("pr_review", ctx_for("pr_review")))
+    stop = execute._review_needs_method(ex, d, None)
+    assert stop.reason == "REVIEW_METHOD_UNREADABLE" and stop.comment is not None
+    text = xp.exec_program_text(stop.comment[0], "en", **stop.comment[1])
+    assert "example-org/mi-issue-forge-prompts" in text and "mimukodik" not in text

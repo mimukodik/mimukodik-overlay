@@ -348,21 +348,21 @@ def test_review_prompt_stops_when_the_method_is_unreadable() -> None:
     labels), nothing is posted, and the comment names the file."""
     d = decide(issue(impl_step()), gh=gh_view(happy_store()))
     assert d.reason == "E3_REVIEW" and d.prompt is not None
-    stop = xl_mod.without_review_method(d, XL, IMPL, "en/code-review.md")
+    stop = xl_mod.without_review_method(d, XL, IMPL, "en/code-review.md", "mimukodik")
     assert (stop.row, stop.reason, stop.add, stop.remove) == ("E3", "REVIEW_METHOD_UNREADABLE", frozenset({NH}), frozenset({IMPL}))
     assert (stop.prompt, stop.send_back, stop.merge, stop.fallback, stop.comment_text) == (None, False, None, None, None)
-    assert stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "en/code-review.md"})
+    assert stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "en/code-review.md", "owner": "mimukodik"})
     # a start (E19, E21) holds no flow label: what a person took off is already in remove, and stays
     start = ExecDecision(row="E19", reason="E19_TO_CODE_REVIEW", add=frozenset({CR}), remove=frozenset({NH}), prompt=d.prompt, send_back=True)
-    stop = xl_mod.without_review_method(start, XL, None, "hu/code-review.md")
+    stop = xl_mod.without_review_method(start, XL, None, "hu/code-review.md", "mimukodik")
     assert (stop.add, stop.remove, stop.send_back) == (frozenset({NH}), frozenset({NH}), False)
-    assert stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "hu/code-review.md"})
+    assert stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "hu/code-review.md", "owner": "mimukodik"})
     # a merge decision of the same step never survives it
     merge = ExecDecision(row="E7", reason="E7_MERGE", add=frozenset({AM}), remove=frozenset({CR}), prompt=d.prompt,
                          merge=("mi-bolt", 431, HEAD), fallback=ExecDecision(row="E8", reason="E8_NOT_MERGED"))
-    assert xl_mod.without_review_method(merge, XL, CR, "en/code-review.md").merge is None
+    assert xl_mod.without_review_method(merge, XL, CR, "en/code-review.md", "mimukodik").merge is None
     with pytest.raises(AssertionError):  # only a decision that posts a review is changed
-        xl_mod.without_review_method(ExecDecision(row="E1", reason="E1_START"), XL, None, "en/code-review.md")
+        xl_mod.without_review_method(ExecDecision(row="E1", reason="E1_START"), XL, None, "en/code-review.md", "mimukodik")
 
 
 @pytest.mark.rule("D-70", "E7", "E15")
@@ -377,9 +377,9 @@ def test_same_label_review_retry_stopped_by_the_method_takes_the_flow_label_off(
     for retry, reason in ((risk_retry, "E7_RISK_QUOTE_RETRY"), (format_retry, "E15_RETRY_FORMAT")):
         assert (retry.reason, retry.add, retry.remove) == (reason, frozenset(), frozenset())
         assert retry.prompt is not None and retry.prompt[0] == "pr_review"
-        stop = xl_mod.without_review_method(retry, XL, CR, "en/code-review.md")
+        stop = xl_mod.without_review_method(retry, XL, CR, "en/code-review.md", "mimukodik")
         assert (stop.reason, stop.add, stop.remove) == ("REVIEW_METHOD_UNREADABLE", frozenset({NH}), frozenset({CR}))
-        assert stop.prompt is None and stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "en/code-review.md"})
+        assert stop.prompt is None and stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "en/code-review.md", "owner": "mimukodik"})
 
 
 @pytest.mark.rule("E3")
@@ -3839,12 +3839,30 @@ def test_already_merged_after_an_update_finishes_without_a_put() -> None:
     assert ask.vouch_from == HEAD
 
 
-# --- BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the owner comes from the setting ---
+# --- BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): owner and login come from the settings ---
 
 
 @pytest.mark.rule("D-70", "E3")
-def test_the_review_prompt_context_carries_the_owner_of_the_configuration() -> None:
+def test_the_method_stop_carries_the_owner_of_the_configuration() -> None:
     d = decide(issue(impl_step()), gh=gh_view(happy_store()))
     assert d.prompt is not None
     assert d.prompt[1].github_owner == CFG.github_owner  # the review prompt is built for the configured owner
     assert f"~/github/{CFG.github_owner}/mi-issue-forge-prompts/en/code-review.md" in assemble(d)
+    other = dataclasses.replace(CFG, github_owner="example-org")
+    stop = xl_mod.without_review_method(d, XL, IMPL, "en/code-review.md", other.github_owner)
+    assert stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "en/code-review.md", "owner": "example-org"})
+    assert "example-org/mi-issue-forge-prompts" in xp.exec_program_text(*stop.comment[:1], "en", **stop.comment[1])
+
+
+@pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNREADABLE")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_token_renewal_hint_names_the_configured_pixi_login(lang: str) -> None:
+    cfg = dataclasses.replace(CFG, language=lang, pixi_github_login="example-bot")
+    d = stop(issue(impl_step()), problem(status=401, message="Bad credentials", cause_key="auth"), now=at(25), cfg=cfg)
+    assert d is not None and d.comment is not None
+    text = xp.exec_program_text(*d.comment[:1], lang, **d.comment[1])
+    assert "example-bot" in text and "mimukodik" not in text
+    shipped = stop(issue(impl_step()), problem(status=401, message="Bad credentials", cause_key="auth"), now=at(25),
+                   cfg=dataclasses.replace(CFG, language=lang))
+    assert shipped is not None and shipped.comment is not None
+    assert CFG.pixi_github_login in xp.exec_program_text(*shipped.comment[:1], lang, **shipped.comment[1])

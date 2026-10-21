@@ -3168,3 +3168,14 @@ def test_the_review_prompt_names_the_method_file_of_the_configured_owner(lang: s
 def test_a_review_prompt_without_an_owner_is_not_built() -> None:
     with pytest.raises(ValueError, match="github_owner"):
         ep.exec_prompt_body(etexts(), "pr_review", "en", review_ctx(github_owner=None))
+
+
+@pytest.mark.rule("D-70")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_method_unreadable_comment_names_the_prompts_repository_of_the_owner(lang: str) -> None:
+    path = f"{lang}/code-review.md"
+    text = ep.exec_program_text("REVIEW_METHOD_UNREADABLE", lang, path=path, owner="example-org")
+    assert "example-org/mi-issue-forge-prompts" in text and path in text and "mimukodik" not in text
+    assert ep.exec_comment_code(text) == "REVIEW_METHOD_UNREADABLE"
+    shipped = ep.exec_program_text("REVIEW_METHOD_UNREADABLE", lang, path=path, owner="mimukodik")
+    assert shipped == text.replace("example-org", "mimukodik") and "mimukodik/mi-issue-forge-prompts" in shipped

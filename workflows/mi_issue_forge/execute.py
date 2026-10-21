@@ -815,7 +815,7 @@ def _review_needs_method(ex: _Exec, d: ExecDecision, current: str | None) -> Exe
     issue holds (None for a start)."""
     if ex.review_method is not None or d.prompt is None or d.prompt[0] != "pr_review":
         return d
-    return without_review_method(d, ex.xl, current, REVIEW_METHOD[ex.cfg.language])
+    return without_review_method(d, ex.xl, current, REVIEW_METHOD[ex.cfg.language], ex.cfg.github_owner)
 
 
 async def _handle_in_progress(ex: _Exec, snap: IssueSnapshot, eprompts: list[ExecPrompt]) -> int:

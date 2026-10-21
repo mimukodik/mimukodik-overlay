@@ -240,6 +240,9 @@ CI_WAIT_MAX_SECONDS = 3600
 # header and the iron proxy swaps it for the PAT, like the Linear and Porta placeholders.
 GITHUB_API_URL = "https://api.github.com"
 # DECISION (BER-980): the one GitHub owner whose repos stage 2 reads and merges.
+# DECISION (BER-985 task #124, owner 2026-10-21 19:5x Budapest, "Egy beállításból"): and the one source of every owner name in
+# the program: the prompts repository's path in the prompts and in the program's comments comes from this setting.
+# PIXI_GITHUB_LOGIN is the only other name, its own setting (a user name).
 GITHUB_OWNER = "mimukodik"
 # DECISION (BER-980): the placeholder name is the literal the proxy replaces (see GITHUB_API_URL).
 GITHUB_TOKEN_PLACEHOLDER = "GITHUB_TOKEN"

@@ -601,3 +601,28 @@ def test_run_imports_execute_only_inside_functions() -> None:
     logic_tree = ast.parse(_source("logic.py"))
     logic_imports = {n.module for n in logic_tree.body if isinstance(n, ast.ImportFrom)}
     assert not {m for m in logic_imports if m and ("exec" in m or "github" in m or "merge_gate" in m)}
+
+
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
+def test_the_program_names_the_owner_and_the_pixi_login_only_in_their_two_settings() -> None:
+    """BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): every owner name comes from GITHUB_OWNER,
+    the Pixi user name from PIXI_GITHUB_LOGIN; no string of the program, no prompt file, holds either literally."""
+    found: dict[str, set[str]] = {}
+    for path in sorted(PACKAGE_DIR.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and "mimukodik" in node.value.lower():
+                found.setdefault(path.name, set()).add(node.value)
+    assert found == {"workflow.py": {"mimukodik", "pixi-mimukodik"}}, found
+    tree = ast.parse((PACKAGE_DIR / "workflow.py").read_text(encoding="utf-8"))
+    named = {
+        target.id
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+        and "mimukodik" in node.value.value.lower()
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    assert named == {"GITHUB_OWNER", "PIXI_GITHUB_LOGIN"}
+    for data_file in sorted((PACKAGE_DIR / "data").rglob("*.md")):
+        assert "mimukodik" not in data_file.read_text(encoding="utf-8").lower(), data_file.name
