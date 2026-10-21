@@ -1067,10 +1067,12 @@ def test_commit_parents_reads_the_git_commit() -> None:
 def test_on_branch_is_true_only_for_behind_by_zero() -> None:
     sha = "b" * 40
     transport = FakeTransport()
-    transport.script("GET", BASE, (200, {"behind_by": 0, "ahead_by": 3}), (200, {"behind_by": 2, "ahead_by": 0}))
+    transport.script("GET", BASE, (200, {"behind_by": 0, "ahead_by": 3}), (200, {"behind_by": 2, "ahead_by": 0}),
+                     (200, {"behind_by": 1, "ahead_by": 0}))
     client = GitHubClient(transport, CFG)
     assert call(client.on_branch("mi-bolt", sha, "release/2026 10")) is True
     assert call(client.on_branch("mi-bolt", sha, "main")) is False
+    assert call(client.on_branch("mi-bolt", sha, "main")) is False  # one commit the branch lacks is already not on it
     assert transport.requests[0]["url"] == f"{BASE}/mi-bolt/compare/{sha}...release/2026%2010?per_page=1"
     for body in ({"behind_by": "0"}, {}, {"behind_by": -1}, {"behind_by": True}, {"ahead_by": 0}, []):
         transport = FakeTransport()
