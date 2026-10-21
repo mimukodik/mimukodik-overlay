@@ -860,6 +860,20 @@ def test_translation_limits_need_the_claim_and_a_green_ci() -> None:
     assert not size_of(over, claimed=True, runs=green).passed
 
 
+@pytest.mark.rule("MF-9", "D-76")
+def test_translation_limits_apply_only_when_the_ordinary_limits_would_be_exceeded() -> None:
+    # a small pull request with a claim and a green CI keeps its ordinary reason (no translation text, no new limits)
+    green = [parse_workflow_run(c) for c in derive("s2_gh_runs_mibolt424.json")["workflow_runs"]]
+    small = [PrFile(f"i18n/f{i}.json", None, 5, 0) for i in range(4)]
+    c = size_of(small, claimed=True, runs=green)
+    assert (c.passed, c.reason) == (True, "20 lines (limit 400), 4 files (limit 20)")
+    assert "translation" not in c.reason
+    over = size_of(small, additions=505, claimed=True, runs=green)  # over 400, under 1000: the limits apply and are named
+    assert over.passed and "translation-only" in over.reason
+    nothing = size_of(small, additions=1100, claimed=True, runs=green)  # over both: the failure shows the translation limit
+    assert not nothing.passed and "limit 1000" in nothing.reason
+
+
 @pytest.mark.rule("E7_E8_WAIT", "D-76")
 def test_a_running_ci_makes_the_translation_size_wait_not_fail() -> None:
     # 900 lines in 30 files: fits 1000/40, not 400/20; two files carry the lines the review quotes (D-49)
