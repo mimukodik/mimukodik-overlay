@@ -229,10 +229,6 @@ TEST_PATHS = [
 AUTO_MERGE_TRANSLATION_MAX_LINES = 1000
 # DECISION (BER-985, owner 2026-10-21 14:58:22 Budapest, 6/7, D-76): the file limit of the same pull request.
 AUTO_MERGE_TRANSLATION_MAX_FILES = 40
-# DECISION (BER-985, owner 2026-10-21 14:48:34 Budapest, 4/7, D-71): at most this many of the files an issue
-# description cites are read for the code-changes check at E1; the references of the others are listed as "not
-# checked: too many cited files" and Pixi resolves them itself.
-DRIFT_MAX_FILES = 30
 # DECISION (BER-980): how long a pending merge condition (a GitHub Actions run of the head commit still
 # running, or mergeable still unknown) is re-read before it counts as failed: 60 minutes (spec 6.4, 6.5).
 CI_WAIT_MAX_SECONDS = 3600

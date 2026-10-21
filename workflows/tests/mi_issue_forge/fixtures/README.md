@@ -75,8 +75,8 @@ spec repo's `tools/assemble.py` (the package's plus the M2 `head` key); `exec_pr
 
 | Folder | What it holds | Source and what changed |
 | --- | --- | --- |
-| `golden_execute/` | The 34 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, none is byte-equal to the package golden any more: they differ in the D-1 words, the K6/V13 sentences (`code-review*`), the M2 heading (`implement-request`), the BER-985 U2 pairs (all) and, in the round 2 review, the Q19 later-review rule (`ASSEMBLY_REPLACEMENTS` in the test). The 20 added ones (the 10 of the BER-980 E19 redesign, the 6 of BER-985, the merge gate's send-backs, and the 4 of the code-changes paragraph, D-71) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
-| `execute_examples/` | The 34 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
+| `golden_execute/` | The 30 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, none is byte-equal to the package golden any more: they differ in the D-1 words, the K6/V13 sentences (`code-review*`), the M2 heading (`implement-request`), the BER-985 U2 pairs (all) and, in the round 2 review, the Q19 later-review rule (`ASSEMBLY_REPLACEMENTS` in the test). The 16 added ones (the 10 of the BER-980 E19 redesign, the 6 of BER-985, the merge gate's send-backs) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
+| `execute_examples/` | The 30 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
 | `execute_package_prompts/` | The 6 package prompt files, unchanged (`implement`, `review`, `fix`, en and hu) | Byte copies of `stage-2/prompts/`. They exist only for the D-1 diff test (`package.replace(...) == data/execute`) |
 | `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_d1` |
 
@@ -131,10 +131,8 @@ context for each and demands the golden:
 | `fix-gate-conflict` | The merge gate sends a merge conflict back: a fix with no finding, "Fix this first (try 2 of 3)" | D-64 (BER-985) |
 | `fix-gate-retry-format` | The reply to that fix could not be read: the conflict sentence stays, the format sentence follows after " Also: " | D-64, D-30 (BER-985) |
 | `code-review-retry-risk-none` | The review approved with a Risk basis that quotes no diff line: the review again, same number | D-49 (BER-985) |
-| `implement-drift` | The implement prompt of an E1 start with the code-changes paragraph: six references with the outcomes "moved, now line M (also ...)", "same place", "the description's line number is wrong, correct: M", "not found" (twice, one with the missing quote) and "not checked: no quote to search for". The paragraph is the example's `code_changes` key, typed by hand in the spec draft; a test makes the program's own `drift.render` write it | D-71 (BER-985) |
-| `implement-drift-unchecked` | The same prompt when the comparison failed: the one sentence that says the program could not compare, with the reason `HTTP 502` | D-71 (BER-985) |
 
-BER-985 added the last five rows of the table (ten files). They were made by a draft copy of the spec repo's `tools/assemble.py`
+BER-985 added the last three rows of the table (six files). They were made by a draft copy of the spec repo's `tools/assemble.py`
 (spec commit `aceb775` plus the merge-gate sentences and the `also` key of `fix_first`), never by `exec_prompts.py`; the same example
 and golden files go to the spec repo unchanged when its documentation is updated.
 
@@ -242,26 +240,11 @@ for `PUT /repos/{owner}/{repo}/pulls/{n}/merge`; no real merge has been made yet
 | `s2_synthetic_merge_409.json` | a real 409 answer ("Head branch was modified"), if probe 11.3 sees one |
 
 
-### The code-changes check (BER-985, D-71)
+### Stage 2: a recorded comparison (BER-985)
 
-Four fixtures for the check that runs at E1 (`drift.py`, `GitHubClient.branch_head`, `compare`, `file_text`). They were captured
-on 2026-10-21 with read-only `gh api` calls on `mimukodik/agent-native` (the repository of the issue whose description is the
-fixture `s2_linear_MIM-474_description.json`, see the Linear section). They are real answers with these cuts, and no
-other change: the commit answer keeps `sha`, `node_id`, `url`, `html_url` and `parents` (no author, no signature, no files);
-the comparison drops `commits`, `base_commit`, `merge_base_commit` and the `patch` of every file; a contents answer loses the
-`?token=` query of `download_url`. The recorded file contents are windows: of every cited file only the lines
-at the cited line numbers, plus two lines on each side, hold the real text, and every other line is blank, so line numbers are
-the real ones and the fixture stays small.
-
-| Fixture | Real source | Used for |
-| --- | --- | --- |
-| `s2_gh_commit_agentnative_main.json` | `GET /repos/mimukodik/agent-native/commits/main` | `branch_head`: `70359acb7104fc2062051f186196d8f3f595e3d6`, five commits after the description's Code read at |
-| `s2_gh_compare_agentnative_02570dca.json` | `GET .../compare/02570dcad9f7e2d5a474b430caaa03c602a0fbb6...main` | `compare`: status `ahead`, 25 files, none of them one of the 13 files the description cites |
-| `s2_gh_contents_agentnative_cited.json` | `GET .../contents/<path>?ref=70359acb...` for each of the 13 cited files, keyed by path | `file_text` over the wire fake, and the round tests; they edit these texts to make a line move or a quote disappear |
-| `s2_gh_contents_agentnative_feature_flags.json` | the same call for the smallest cited file, whole | The real shape of a file answer (`type`, `encoding: base64`, `content`), and the proof that a window is the real file with lines blanked |
-
-Run on this data, the program's matcher finds 27 of the description's 28 references "same place" and one "not checked: no quote to
-search for" (a test pins that): the check agrees with the real repository.
+One fixture, `s2_gh_compare_agentnative_02570dca.json`: the real answer of `GET /repos/mimukodik/agent-native/compare/02570dcad9f7e2d5a474b430caaa03c602a0fbb6...main`,
+captured on 2026-10-21 with a read-only `gh api` call. It drops `commits`, `base_commit`, `merge_base_commit` and the `patch` of every file. It
+shows the real shape of the answer (status `ahead`, 25 files) to `GitHubClient.compare`, whose parser the merge gate's vouching uses.
 
 ### Stage 2: the program's merge queue (BER-985, D-90)
 
@@ -294,7 +277,6 @@ and build a stage-2 run around the real entries.
 | `s2_history_BER-978.json` | `linear/history_BER-978.json` | A real stage-1 finish: the program, Pixi and a person on the stage-1 labels, ending with `pixi-awaiting-approval` in Triage. The D-2 base: approved into Todo with `pixi-execute`, the label left on |
 | `s2_history_MIM-538.json` | `linear/history_MIM-538.json` | The issue stays In Review after the merge (no Done): E20 decides from the pull request, not from the status |
 
-| `s2_linear_MIM-474_description.json` | `issue { description }` of the issue the first trial runs on | The description the code-changes check reads (BER-985, D-71): the Context bullets (`* Repository:`, `* Code read at:`, in the `*` form Linear stores) and every section that holds `path:lines @ sha` references with quotes: a path in backticks, a reference without a path, two quotes joined with " / ", a list of lines, a reference in parentheses, one with no quote, a mention without `@ sha`. An excerpt: the sections without a reference and the signed upload links are left out, the kept lines are byte copies. It also appears under the repository's name in the GitHub fixtures above |
 
 Synthetic (each has a `_synthetic` key that says which real capture replaces it):
 

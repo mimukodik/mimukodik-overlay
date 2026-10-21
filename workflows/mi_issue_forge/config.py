@@ -110,7 +110,6 @@ class Config:
     auto_merge_translation_max_lines: int  # BER-985 D-76: the limits of a confirmed translation-only pull request
     auto_merge_translation_max_files: int
     ci_wait_max_seconds: float
-    drift_max_files: int  # BER-985 D-71: cited files read for the code-changes check at E1
     github_api_url: str
     github_owner: str
     github_token_placeholder: str
@@ -205,7 +204,6 @@ def config_from_module(mod: Any) -> Config:
         auto_merge_translation_max_lines=int(get("AUTO_MERGE_TRANSLATION_MAX_LINES")),
         auto_merge_translation_max_files=int(get("AUTO_MERGE_TRANSLATION_MAX_FILES")),
         ci_wait_max_seconds=float(get("CI_WAIT_MAX_SECONDS")),
-        drift_max_files=int(get("DRIFT_MAX_FILES")),
         github_api_url=get("GITHUB_API_URL"),
         github_owner=get("GITHUB_OWNER"),
         github_token_placeholder=get("GITHUB_TOKEN_PLACEHOLDER"),

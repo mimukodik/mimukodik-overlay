@@ -1510,15 +1510,6 @@
       ]
     },
     {
-      "id": "D-71",
-      "kind": "decision",
-      "title": "kódváltozás a kidolgozás és a végrehajtás között: az E1 prompt a hivatkozott fájlok változáslistáját és az idézetek újrakeresését adja, leállás nélkül",
-      "related": [
-        "E1"
-      ],
-      "codes": []
-    },
-    {
       "id": "D-85",
       "kind": "decision",
       "title": "a második osztályozó: a review Needs a person soráról dönt, hogy kell-e ember a merge-hez",
@@ -1580,8 +1571,7 @@
       "kind": "decision",
       "title": "a kódváltozás-ellenőrzés nem olvas olyan fájlútból és repónévből, amely kilépne a repóból: „nincs ellenőrizve” tétel, nem megállás",
       "related": [
-        "E1",
-        "D-71"
+        "E1"
       ],
       "codes": []
     }

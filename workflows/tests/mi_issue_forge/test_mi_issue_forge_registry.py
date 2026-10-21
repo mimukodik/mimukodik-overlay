@@ -206,7 +206,6 @@ EXEC_CONSTANTS = {
     ],
     "AUTO_MERGE_TRANSLATION_MAX_LINES": 1000,
     "AUTO_MERGE_TRANSLATION_MAX_FILES": 40,
-    "DRIFT_MAX_FILES": 30,  # BER-985 D-71 (owner 4/7): cited files read for the code-changes check at E1
     "CI_WAIT_MAX_SECONDS": 3600,
     "GITHUB_TRANSIENT_MAX_ROUNDS": 2,  # BER-980 V12
     "GITHUB_API_URL": "https://api.github.com",
@@ -493,7 +492,6 @@ def test_default_config_matches_the_module() -> None:
     assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 15
     assert cfg.test_paths == tuple(EXEC_CONSTANTS["TEST_PATHS"])
     assert (cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files) == (1000, 40)
-    assert cfg.drift_max_files == 30  # BER-985 D-71 (owner 4/7)
     assert cfg.github_api_url == "https://api.github.com" and cfg.github_owner == "mimukodik"
     assert cfg.github_token_placeholder == "GITHUB_TOKEN"
     assert cfg.exec_flow_label_names == (

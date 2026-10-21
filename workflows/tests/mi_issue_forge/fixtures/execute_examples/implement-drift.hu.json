@@ -1,5 +1,0 @@
-{
-  "kind": "implement",
-  "lang": "hu",
-  "code_changes": "Kódváltozás a leírás olvasása óta (Kód olvasva: 02570dca, most: main, 70359acb): a leírás 6 hivatkozott fájljából 3 változott a(z) main ágon. Minden idézett hivatkozás, most a(z) main ágon újrakeresve:\n- `templates/plan/app/pages/PlansPage.tsx:6941 @ 02570dca` — áthelyeződött, új sor: 6953 (még: 7102, 7330)\n- `templates/plan/app/components/plan/PlanVisualSurface.tsx:120-159 @ 02570dca` — ugyanott\n- `templates/plan/app/components/plan/read/ReadEditToggle.tsx:11-12 @ 02570dca` — a leírás sorszáma rossz, helyesen: 14\n- `templates/plan/app/components/plan/read/PlanReadModeRoute.tsx:674-676 @ 02570dca` — nem található\n- `.github/workflows/ci.yml:76,167,411,723,931 @ 02570dca` — nem található: `name: Security guards`\n- `templates/plan/app/components/plan/read/PlanStaticReadView.tsx:484-538 @ 02570dca` — nincs ellenőrizve: nincs keresendő idézet\nMinden „nem található” tételt oldj fel újra a mostani kódon, mielőtt építesz rá; ahol az eredmény mást mond, mint a leírás, az 1. lépés dönti el, mit teszel."
-}

@@ -4,8 +4,6 @@ Valósítsd meg ezt az issue-t: a leírásában szereplő változást egyetlen, 
 
 {{human_request}}
 
-{{code_changes}}
-
 1. Mielőtt bármit változtatsz, vesd össze a leírást a kóddal. A leírás azon a commiton idézi a kódot, amelyen olvasták; az alapág azóta elmozdult. Minden hivatkozott fájlt nyiss meg most az alapágon, keresd meg az idézett sorokat, és onnan dolgozz, ahol most vannak; ahol egy idézet eltűnt, a kód dönt. Amit a kódról állít (mire mutat egy sor, melyik függvény fut, mi a kiváltó ok), az feltételezés: mindent, amire a változtatásod épül, magad kövess végig azon az úton, amelyet a teszt vagy a felhasználó ténylegesen bejár, a repó mostani alapágán. Ellenőrizd a Háttér › Repó alatt megnevezett repót, a Feltételezések minden döntését és minden nyitott kérdés javasolt lehetőségét is. Ha a követésed csak egy tényben tér el (rossz függvénynév vagy sor), és a cél és a Hatókör ugyanaz marad, a kód szerint dolgozz, és minden eltérést nevezz meg a pull request leírásában és a válaszodban, az utolsó sorai fölött. Ha a Hatókört vagy a kiváltó okot változtatja meg, vagy a leírás ellentmond önmagának, több repót igényel annál az egynél, amelyet megnevez, vagy olyan hozzáférést, amellyel nem rendelkezel, ne rögtönözz: semmit ne változtass, és Needs human választ adj.
 2. Ha ehhez az issue-hoz már van nyitott pull request, annak a branchén folytasd, ne nyiss újat.
 3. Pontosan a Hatókört valósítsd meg, a leírásban megnevezett tesztekkel.
