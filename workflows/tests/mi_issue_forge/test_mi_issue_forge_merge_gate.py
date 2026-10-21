@@ -71,6 +71,7 @@ def evaluate(
     shadow=False,
     cfg=REAL_CFG,
     pr_patch=None,
+    translation_claimed=False,
 ):
     """Run the gate on fixture names. The review head defaults to the PR head (the happy case)."""
     pr_obj = parse_pull(repo, derive(pr))
@@ -92,6 +93,7 @@ def evaluate(
         shadow=shadow,
         default_branch=default_branch,
         sent_back_reason=sent_back_reason,
+        translation_claimed=translation_claimed,
     )
 
 
@@ -856,6 +858,34 @@ def test_translation_limits_need_the_claim_and_a_green_ci() -> None:
     assert not size_of(files, claimed=True, runs=()).passed  # no run at all is not green (D-76)
     over = files + [PrFile("x.json", None, 200, 0)]  # 1100 lines
     assert not size_of(over, claimed=True, runs=green).passed
+
+
+@pytest.mark.rule("E7_E8_WAIT", "D-76")
+def test_a_running_ci_makes_the_translation_size_wait_not_fail() -> None:
+    # 900 lines in 30 files: fits 1000/40, not 400/20; two files carry the lines the review quotes (D-49)
+    seed = "backend/services/commerce/src/main/resources/seed/0015-halloween-preview-campaign.yaml"
+    files = [
+        PrFile(seed, None, 30, 0, "@@ -0,0 +1 @@\n+id: 0015-halloween-preview-campaign"),
+        PrFile("data/catalog/catalog.json", None, 30, 0, '@@ -0,0 +1 @@\n+"enabled": true,'),
+        *[PrFile(f"i18n/f{i}.json", None, 30, 0) for i in range(28)],
+    ]
+    patch = {"additions": 900, "deletions": 0, "changed_files": 30}
+    running = "s2_derived_runs_in_progress.json"
+    waiting = evaluate(files=files, runs=running, pr_patch=patch, translation_claimed=True)
+    assert waiting.pending == PENDING_CI and waiting.would_merge is False  # the gate waits, E8 is not reached
+    assert not passed(waiting, "size")
+    # without the claim the size is decided at once: nothing to wait for
+    plain = evaluate(files=files, runs=running, pr_patch=patch)
+    assert plain.pending is None and not passed(plain, "size")
+    # over the translation limits too: decided, no wait
+    over = evaluate(files=files, runs=running, pr_patch={**patch, "additions": 1100}, translation_claimed=True)
+    assert over.pending is None and not passed(over, "size")
+    # the wait ends with the CI wait limit
+    late = evaluate(files=files, runs=running, pr_patch=patch, translation_claimed=True, waited=3600)
+    assert late.pending is None and not passed(late, "size") and not passed(late, "ci")
+    # the CI turned green: the translation limits apply and the gate passes
+    green = evaluate(files=files, pr_patch=patch, translation_claimed=True)
+    assert green.pending is None and passed(green, "size") and green.would_merge is True
 
 
 # --- pending, as its own outcome --------------------------------------------------------------------

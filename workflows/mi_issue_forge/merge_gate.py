@@ -452,18 +452,32 @@ def _size(
     translation_claimed: bool = False,
     runs: Sequence[WorkflowRun] = (),
 ) -> Condition:
+    """The ``size`` condition alone; ``_size_wait`` also says whether it waits for CI."""
+    return _size_wait(pr, files, cfg, translation_claimed, runs)[0]
+
+
+def _size_wait(
+    pr: PullRequest,
+    files: Sequence[PrFile],
+    cfg: Config,
+    translation_claimed: bool = False,
+    runs: Sequence[WorkflowRun] = (),
+) -> tuple[Condition, bool]:
     """D-75 (MF-9): the lines of the product files and the number of all files against the limits.
 
     Test and generated files (``cfg.test_paths``, ``cfg.generated_paths``) do not count as lines; every file counts as a
     file. The lines not to count are read from the file list, so a list that is not complete cannot be counted. D-76: a pull
     request that Pixi and the review both called translation-only, with a green CI on the head, gets the translation
     limits. They are named in the reason (and applied) only when the normal limits would not hold, so the reason of an
-    ordinary pull request never changes."""
+    ordinary pull request never changes.
+
+    The second value is True when only a CI that is still running keeps the translation limits from applying: the pull
+    request would fit them, so ``size`` is pending like CI (the gate waits) and not decided."""
     if len(files) != pr.changed_files:
         # the number of files is the pull request's own, so it is still checked; the lines cannot be counted without the list
         too_many = [f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})"] if pr.changed_files > cfg.auto_merge_max_files else []
         incomplete = f"cannot count lines: file list incomplete: {len(files)} of {pr.changed_files}"
-        return Condition("size", False, "; ".join([*too_many, incomplete]))
+        return Condition("size", False, "; ".join([*too_many, incomplete])), False
     patterns = (*cfg.test_paths, *cfg.generated_paths)
     skipped = sum(
         item.additions + item.deletions for item in files if _not_counted(item.filename, item.previous_filename, patterns)
@@ -472,13 +486,21 @@ def _size(
     count = pr.changed_files
     max_lines, max_files = cfg.auto_merge_max_lines, cfg.auto_merge_max_files
     applied = False
+    waits = False
     refused = ""
     if translation_claimed and (lines > max_lines or count > max_files):
-        if ci_state(runs) == "green":
+        state = ci_state(runs)
+        if state == "green":
             max_lines, max_files = cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files
             applied = True
         else:
             refused = f"translation-only not applied: CI is not green on {_short(pr.head_sha)}"
+            # a running CI may still turn green: wait for it when the translation limits would hold
+            waits = (
+                state == "running"
+                and lines <= cfg.auto_merge_translation_max_lines
+                and count <= cfg.auto_merge_translation_max_files
+            )
     inside = "".join(
         (f"; {skipped} test or generated lines not counted" if skipped else "", f", {TRANSLATION_NOTE}" if applied else "")
     )
@@ -493,8 +515,8 @@ def _size(
             extra.append(f"{skipped} test or generated lines not counted")
         if refused:
             extra.append(refused)
-        return Condition("size", False, "; ".join([*over, *extra]))
-    return Condition("size", True, f"{lines} lines (limit {max_lines}{inside}), {count} files (limit {max_files})")
+        return Condition("size", False, "; ".join([*over, *extra])), waits
+    return Condition("size", True, f"{lines} lines (limit {max_lines}{inside}), {count} files (limit {max_files})"), False
 
 
 def merge_gate(
@@ -531,6 +553,7 @@ def merge_gate(
     risk, risk_quote_missing, risk_quote_none = _risk(review, files)
     # The answer is decided as soon as one condition has failed for good (spec E8: no wait once it is
     # decided): then neither CI nor ``mergeable`` is waited for. Only the conditions that need no clock count.
+    size, size_waits = _size_wait(pr, files, cfg, translation_claimed, runs)
     others = (
         _auto_merge(cfg, shadow),
         _human_only(repo_name, cfg),
@@ -538,10 +561,11 @@ def merge_gate(
         risk,
         _no_rollout(pr),
         _no_forbidden(pr, files, cfg),
-        _size(pr, files, cfg, translation_claimed, runs),
+        size,
         _base(pr, default_branch),
     )
-    others_failed = any(c.evaluated and not c.passed for c in others)
+    # a size that only waits for a running CI (translation limits) is not decided yet: it is pending like CI
+    others_failed = any(c.evaluated and not c.passed and not (c is size and size_waits) for c in others)
     decided = head_failed or others_failed
     if decided:
         mergeable_pending = False
