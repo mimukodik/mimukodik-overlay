@@ -45,11 +45,13 @@ from _mi_issue_forge_exec_fakes import (
     FEATURE,
     FIX,
     HEAD,
+    HUMAN_QUIET,
     IMPL,
     IMPROVEMENT,
     MO,
     NH,
     OTHER_HEAD,
+    PR_URL,
     RESEARCH,
     SKIP,
     WOULD,
@@ -1081,6 +1083,28 @@ def test_e19_after_e12_runs_review_3_and_uses_no_round() -> None:
     assert assemble(d)
 
 
+@pytest.mark.rule("D-70", "E19", "E19_TO_CODE_REVIEW")
+@pytest.mark.parametrize("review_done", [False, True])
+def test_review_method_stop_continues_with_the_review(review_done: bool) -> None:
+    """The program stopped because the review method file could not be read, before any review prompt was posted: the
+    person's answer runs the review (the next review number), never the implementation again."""
+    pr = pr_link(491)
+    steps = [impl_step(impl_reply(pr))]
+    if review_done:  # the stop came after a fix: review 1 was done, the second review could not start
+        steps += [review_step(CHANGES, pr_url=pr), fix_step(fix_reply(), pr_url=pr, findings=(f(1),))]
+    s = answered(*steps, stop="REVIEW_METHOD_UNREADABLE", stop_params={"path": "en/code-review.md"},
+                 comments=(("The method file is on live now.", 3),), ident="BER-997")
+    assert xr_mod.stop_context(view(s)).code == "REVIEW_METHOD_UNREADABLE"
+    d = decide_start(s, gh=gh_view(pr_store(491, "BER-997"), number=491))
+    assert (d.row, d.reason, d.add, d.send_back) == ("E19", "E19_TO_CODE_REVIEW", frozenset({CR}), False)
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.pr_url) == ("pr_review", 2 if review_done else 1, pr)
+    assert [r.body for r in ctx.requests] == ["The method file is on live now."]
+    assert ctx.stopped == xp.StopLine(
+        "pr_review", "the review prompt tells the reviewer to read en/code-review.md in mi-issue-forge-prompts first, and I could not read that file.", "program")
+    assert assemble(d)
+
+
 @pytest.mark.rule("D-27", "D-34", "E19", "E5")
 def test_e19_after_e5_in_fix_3_continues_fix_3_without_m3() -> None:
     # BER-996: Pixi stopped in fix 3 (the last round of MAX_ROUNDS=3); the answer continues fix 3, no budget stop
@@ -1783,6 +1807,12 @@ def test_e18_closed_by_a_person_without_a_working_label_takes_pixi_execute_off(s
     assert (d.row, d.reason, d.add, d.remove, d.prompt, d.comment) == ("E18", "E18_CLOSED_EXECUTE_OFF", frozenset(), frozenset({EXE}), None, None)
     with_final = xsnap([MO], state=state, history=[human(10, to_state=state, from_state="started")])
     assert decide_start(with_final).remove == frozenset({EXE})
+    # D-59: a stale pixi-would-merge goes with pixi-execute (it is the label of a verdict nobody will act on now); without it
+    # only pixi-execute goes
+    with_would = xsnap([WOULD], state=state, history=[human(10, to_state=state, from_state="started")])
+    d_would = decide_start(with_would)
+    assert (d_would.reason, d_would.remove) == ("E18_CLOSED_EXECUTE_OFF", frozenset({EXE, WOULD}))
+    assert decide_start(s).remove == frozenset({EXE})
     # no wait: closing is an immediate stop (D-45)
     assert decide_start(s, now=at(11)).reason == "E18_CLOSED_EXECUTE_OFF"
 
@@ -2016,3 +2046,380 @@ def test_swap_after_a_manual_only_put_back_answers_the_original_stop() -> None:
     d = decide(s, gh=gh_view(happy_store()))
     assert (d.row, d.reason, d.send_back, d.prompt[0]) == ("E6", "E6_SWAP_START", False, "fix")
     assert [r.body for r in d.prompt[1].requests] == ["Fix F6, please.", "Fix F6 and I merge it."]
+
+
+# --- BER-985 (D-64): a person answers the stop of the merge gate ------------------------------------------------------------
+
+
+GATE_STOP = {"tries": 3, "pr_url": PR_URL, "failed": "head_and_mergeable: not mergeable (mergeable_state: dirty)"}
+REAL = with_cfg(auto_merge=True)  # AUTO_MERGE on: real mode (the default test config is the shadow mode)
+CONFLICT_TEXT = xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#431", base="main")
+CI_TEXT = xp.fix_first_text("ci_red", "fix", "en", sha=HEAD[:7], failed="CI: failure")
+BAD_QUOTE = review_reply("Approve", basis=("- `no such line in the diff` (data/catalog/catalog.json) - x",))
+NO_QUOTE = review_reply("Approve", basis=("- None",))
+CONTINUE_COMMENT = "It is done, please go on."
+
+
+def gate_stopped(*steps, **kw):
+    """The program stopped on pixi-needs-human with the comment of the third failure of the merge gate; a person answered."""
+    return answered(*steps, stop="E7_GATE_NEEDS_HUMAN", stop_params=GATE_STOP, **kw)
+
+
+def gate_fix_prompt(round, try_no, code="conflict", text=CONFLICT_TEXT, reply=None):
+    return fix_step(
+        fix_reply([]) if reply is None else reply, round=round, fix_first=xp.FixFirst(try_no, 3, code, text),
+    )
+
+
+def conflict_store():
+    return store_with(mergeable=False, mergeable_state="dirty")
+
+
+def red_ci_store():
+    store = happy_store()
+    store.set_runs("mi-bolt", HEAD, "s2_derived_runs_failed.json")
+    return store
+
+
+def after_person(s, store, *, running=0, cfg=REAL, now=None):
+    """What the program does with the answered stop; the gate is read from ``store`` (a real-mode read)."""
+    return decide_start(s, running=running, cfg=cfg, gh=gh_view(store, gate=True), **({} if now is None else {"now": now}))
+
+
+def gate_fix_of(d, *, round, try_no, code):
+    """The decision is the gate fix of the continuation: the working label, the number, the paragraph, the comment."""
+    assert (d.row, d.reason, d.add, d.remove) == ("E19", "E19_TO_FIXING", frozenset({FIX}), frozenset())
+    kind, ctx = d.prompt
+    assert kind == "fix" and (ctx.round, ctx.findings, ctx.pr_url) == (round, (), PR_URL)
+    assert (ctx.fix_first.code, ctx.fix_first.try_no, ctx.fix_first.max_tries) == (code, try_no, 3)
+    assert [r.body for r in ctx.requests] == [CONTINUE_COMMENT]  # the person's comment is the request
+    assert assemble(d).endswith(f"Fix this first (try {try_no} of 3): {ctx.fix_first.text}\n")
+    return ctx
+
+
+def conflict_stop_after_review_steps():
+    return [
+        *rounds_steps(1, "approve"), gate_fix_prompt(2, 2), review_step(APPROVE, round=3),
+        gate_fix_prompt(3, 3), review_step(APPROVE, round=4),
+    ]
+
+
+def conflict_stop_after_review():
+    """A fix round (counts), then two gate fixes with a review after each: the third failure was a conflict again."""
+    return gate_stopped(*conflict_stop_after_review_steps())
+
+
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_conflict_third_failure_after_a_review_continues_as_a_gate_fix() -> None:
+    # away decision 3: the stop came in the merge gate after a review that approved; the head did not move and the
+    # conflict is still there, so Pixi gets a fix with the person's comment (not the review: it cannot rebase, D-6)
+    s = conflict_stop_after_review()
+    assert xr_mod.stop_context(view(s, REAL)).code == "E7_GATE_NEEDS_HUMAN"
+    d = after_person(s, conflict_store())
+    ctx = gate_fix_of(d, round=3, try_no=2, code="conflict")  # the last gate fix's number again
+    assert "mi-bolt#431" in ctx.fix_first.text
+    # the fix is a gate fix: it eats no review round and keeps the no-commit check
+    s2 = answered(
+        *rounds_steps(1, "approve"), gate_fix_prompt(2, 2), review_step(APPROVE, round=3), gate_fix_prompt(3, 3),
+        review_step(APPROVE, round=4), ("fix", fix_reply([]), ctx),
+        stop="E7_GATE_NEEDS_HUMAN", stop_params=GATE_STOP,
+    )
+    v = view(s2, REAL)
+    assert (v.rounds_used, v.gate_rounds, v.next_fix_number) == (1, frozenset({2, 3}), 4)
+
+
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_red_ci_third_failure_continues_as_a_gate_fix_with_the_ci_reason() -> None:
+    s = gate_stopped(impl_step(), review_step(APPROVE), gate_fix_prompt(1, 3, "ci_red", CI_TEXT), review_step(APPROVE, round=2))
+    d = after_person(s, red_ci_store())
+    ctx = gate_fix_of(d, round=1, try_no=2, code="ci_red")
+    assert HEAD[:7] in ctx.fix_first.text and "failure" in ctx.fix_first.text  # the sha and the failed runs, read now
+
+
+@pytest.mark.rule("D-49", "D-64", "E19")
+@pytest.mark.parametrize(
+    ("reply", "code", "text"),
+    [
+        (BAD_QUOTE, "risk_quote", xp.fix_first_text("risk_quote", "pr_review", "en", lines="x")),
+        (NO_QUOTE, "risk_quote_none", xp.fix_first_text("risk_quote_none", "pr_review", "en")),
+    ],
+)
+def test_risk_basis_third_failure_runs_the_review_again(reply, code, text) -> None:
+    # the Risk basis is the reviewer's own output: only a review can make it good (D-6, D-49)
+    s = gate_stopped(
+        impl_step(), review_step(reply), review_step(reply, fix_first=xp.FixFirst(2, 3, code, text)),
+        review_step(reply, fix_first=xp.FixFirst(3, 3, code, text)),
+    )
+    d = after_person(s, happy_store())
+    assert (d.row, d.reason, d.add) == ("E19", "E19_TO_CODE_REVIEW", frozenset({CR}))
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.fix_first) == ("pr_review", 2, None)  # the next review number
+    assert [r.body for r in ctx.requests] == [CONTINUE_COMMENT]
+    assert assemble(d)
+
+
+@pytest.mark.rule("D-64", "E19", "D-44")
+def test_a_pushed_head_runs_the_review_not_a_fix() -> None:
+    # the person fixed the pull request themselves and pushed: the review looks at the new commit
+    s = conflict_stop_after_review()
+    store = pr_store(head_sha=OTHER_HEAD, mergeable=False, mergeable_state="dirty")
+    d = after_person(s, store)
+    assert (d.row, d.reason, d.add) == ("E19", "E19_TO_CODE_REVIEW", frozenset({CR}))
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.head_sha, ctx.fix_first) == ("pr_review", 5, OTHER_HEAD, None)
+    assert [r.body for r in ctx.requests] == [CONTINUE_COMMENT]
+
+
+@pytest.mark.rule("D-64", "E19", "E7", "E8", "E7_E8_WAIT")
+def test_unchanged_head_the_gate_passes_now_merges_or_waits() -> None:
+    s = conflict_stop_after_review()
+    d = after_person(s, happy_store())  # the person fixed it in some other way (the base moved back): nothing to fix
+    assert (d.row, d.reason, d.prompt, d.merge) == ("E7", "E7_MERGE", None, ("mi-bolt", 431, HEAD))  # no Pixi, no review
+    assert d.remove == frozenset({EXE})
+    shadow = after_person(s, happy_store(), cfg=CFG)  # shadow mode: the verdict as today
+    assert (shadow.row, shadow.reason, shadow.merge, shadow.prompt) == ("E8", "E8_SHADOW_YES", None, None)
+    running = happy_store()
+    running.set_runs("mi-bolt", HEAD, "s2_derived_runs_in_progress.json")
+    soon = at(removal_time(s) + HUMAN_QUIET + 60)  # the CI wait is counted from the person's removal
+    waiting = after_person(s, running, now=soon)  # CI is still running: wait
+    assert (waiting.row, waiting.reason, waiting.prompt, waiting.merge) == ("wait", "E19_WAIT_CI", None, None)
+
+
+@pytest.mark.rule("D-64", "E19", "E8")
+@pytest.mark.parametrize("what", ["size", "draft", "forbidden"])
+def test_unchanged_head_a_failure_pixi_cannot_fix_is_e8(what) -> None:
+    s = conflict_stop_after_review()
+    if what == "size":
+        store = store_with(additions=900)
+    elif what == "draft":
+        store = store_with(draft=True)
+    else:
+        store = happy_store()
+        store.add_pr("mi-bolt", 431, "s2_derived_pr_open_ready.json", "s2_derived_files_forbidden.json", "s2_gh_runs_mibolt424.json")
+    d = after_person(s, store)
+    assert (d.row, d.reason, d.prompt, d.merge) == ("E8", "E8_NOT_MERGED", None, None)  # a person decides
+    named = {"size": "size: 902 lines (limit 400)", "draft": "head_and_mergeable: the pull request is a draft", "forbidden": "no_forbidden_path"}
+    assert d.comment[0] == "E8_NOT_MERGED" and named[what] in d.comment[1]["failed"]
+
+
+@pytest.mark.rule("D-64", "D-50", "E19")
+def test_gate_continuation_takes_a_stale_would_merge_off() -> None:
+    # a send-back (a fix or the review) is not a yes: an older pixi-would-merge goes with the stopped step
+    s = conflict_stop_after_review()
+    s = dataclasses.replace(s, label_ids=frozenset(s.label_ids) | {WOULD})
+    assert after_person(s, conflict_store()).remove == frozenset({WOULD})
+    reviewed = gate_stopped(impl_step(), review_step(NO_QUOTE))
+    reviewed = dataclasses.replace(reviewed, label_ids=frozenset(reviewed.label_ids) | {WOULD})
+    d = after_person(reviewed, happy_store())
+    assert d.prompt[0] == "pr_review" and d.remove == frozenset({WOULD})
+
+
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_no_commit_third_failure_continues_the_same_fix_with_the_same_number() -> None:
+    # the stopped prompt is a fix (E13_GATE_NO_COMMIT): today's behaviour, whatever the gate says now
+    s = gate_stopped(impl_step(), review_step(APPROVE), gate_fix_prompt(1, 3))
+    d = after_person(s, conflict_store())
+    assert (d.row, d.reason, d.add) == ("E19", "E19_TO_FIXING", frozenset({FIX}))
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.fix_first, ctx.findings) == ("fix", 1, None, ())  # a new count of tries, the same number
+    assert [r.body for r in ctx.requests] == [CONTINUE_COMMENT]
+    assert assemble(d)
+
+
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_third_failure_with_no_earlier_gate_fix_numbers_the_fix_into_gate_rounds() -> None:
+    # risk, risk, conflict: no gate fix yet, so the continuation fix carries the paragraph that puts its number in gate_rounds
+    text = xp.fix_first_text("risk_quote_none", "pr_review", "en")
+    steps = (
+        impl_step(), review_step(NO_QUOTE), review_step(NO_QUOTE, fix_first=xp.FixFirst(2, 3, "risk_quote_none", text)),
+        review_step(APPROVE, fix_first=xp.FixFirst(3, 3, "risk_quote_none", text)),
+    )
+    s = gate_stopped(*steps)
+    assert view(s, REAL).gate_rounds == frozenset()
+    d = after_person(s, conflict_store())
+    ctx = gate_fix_of(d, round=1, try_no=2, code="conflict")
+    s2 = gate_stopped(*steps, ("fix", fix_reply([]), ctx))
+    v = view(s2, REAL)
+    assert (v.gate_rounds, v.rounds_used, v.next_fix_number) == (frozenset({1}), 0, 2)  # no review round used
+
+
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_third_failure_after_an_ordinary_fix_round_and_no_gate_fix_takes_the_next_number() -> None:
+    # a review fix round (counts), then risk, risk, conflict: no gate fix yet, so the continuation fix takes the next fix
+    # number (2), not number 1, which the review fix already used, and it eats no review round
+    text = xp.fix_first_text("risk_quote_none", "pr_review", "en")
+    no_quote = review_reply("Approve", [(1, "Resolved", "ok")], basis=("- None",))
+    steps = (
+        *rounds_steps(1)[:-1],
+        review_step(no_quote, round=2, next_finding=2, previous_findings=(xp.PrevFinding(f(1), "Fixed", "x"),)),
+        review_step(no_quote, round=2, fix_first=xp.FixFirst(2, 3, "risk_quote_none", text)),
+        review_step(APPROVE, round=2, fix_first=xp.FixFirst(3, 3, "risk_quote_none", text)),
+    )
+    s = gate_stopped(*steps)
+    v = view(s, REAL)
+    assert (v.gate_rounds, v.rounds_used, v.next_fix_number) == (frozenset(), 1, 2)
+    d = after_person(s, conflict_store())
+    ctx = gate_fix_of(d, round=2, try_no=2, code="conflict")
+    v2 = view(gate_stopped(*steps, ("fix", fix_reply([]), ctx)), REAL)
+    assert (v2.gate_rounds, v2.rounds_used, v2.next_fix_number) == (frozenset({2}), 1, 3)  # rounds_used unchanged
+
+
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_an_older_pull_requests_gate_fix_does_not_lend_its_number() -> None:
+    # a conflict fix (number 1) was sent for an older pull request of the issue; the stop is about pull request 431, which
+    # has no gate fix yet: its continuation fix takes the next number (2), never number 1 of the other pull request
+    older = fix_step(
+        fix_reply([]), round=1, pr_url=pr_link(491),
+        fix_first=xp.FixFirst(2, 3, "conflict", xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#491", base="main")),
+    )
+    s = gate_stopped(impl_step(), review_step(APPROVE), older, review_step(APPROVE, round=2))
+    assert view(s, REAL).gate_rounds == frozenset({1})
+    d = after_person(s, conflict_store())
+    gate_fix_of(d, round=2, try_no=2, code="conflict")
+    # the same pull request does lend its number: the last gate fix of 431 again (see the test above for 431 with one)
+    same = fix_step(
+        fix_reply([]), round=1, pr_url=PR_URL,
+        fix_first=xp.FixFirst(2, 3, "conflict", CONFLICT_TEXT),
+    )
+    s2 = gate_stopped(impl_step(), review_step(APPROVE), same, review_step(APPROVE, round=2))
+    gate_fix_of(after_person(s2, conflict_store()), round=1, try_no=2, code="conflict")
+
+
+def continued(s, d, *more, t):
+    """``s`` after the program started ``d``'s prompt (the gate fix of the continuation) and went on: the prompt, its reply,
+    the review label and an approving review of the same head; ``more`` are ``(kind, reply, ctx)`` steps in between."""
+    kind, ctx = d.prompt
+    items = [
+        prog(t, add=[FIX]),
+        xprompt("k1", "fix", t + 1, replied(fix_reply([]), sid="k1", ended=t + 9), ctx),
+        prog(t + 20, add=[CR], remove=[FIX]),
+        xprompt("k2", "pr_review", t + 21, replied(APPROVE, sid="k2", ended=t + 29), ctx_for("pr_review", round=ctx.round + 2)),
+    ]
+    history = [x for x in items if not hasattr(x, "body")]
+    comments = [x for x in items if hasattr(x, "body")]
+    return dataclasses.replace(
+        s, label_ids=frozenset(s.label_ids) | {CR}, history=(*s.history, *history), comments=(*s.comments, *comments)
+    )
+
+
+@pytest.mark.rule("D-64", "D-32", "E19")
+def test_tries_count_from_the_person_and_the_third_failure_after_it_stops_again() -> None:
+    s = conflict_stop_after_review()
+    d = after_person(s, conflict_store())
+    gate_fix_of(d, round=3, try_no=2, code="conflict")  # the first reading after the person is try 1; this fix is try 2
+    t = removal_time(s) + 10
+    s2 = continued(s, d, t=t)  # the continuation fix ran and an approving review followed: the conflict is still there
+    v2 = view(s2, REAL)
+    assert xl_mod.gate_try_no(v2, PR_URL) == 2  # counted from the stop the person answered, not from the earlier tries
+    again = decide(s2, cfg=REAL, gh=gh_view(conflict_store(), gate=True))
+    assert (again.reason, again.prompt[1].fix_first.try_no, again.prompt[1].fix_first.code) == ("E7_CONFLICT_FIX", 3, "conflict")
+    assert again.prompt[1].round == 4  # a new gate-fix number after the continuation's
+    s3 = continued(s2, again, t=t + 100)
+    stop = decide(s3, cfg=REAL, gh=gh_view(conflict_store(), gate=True))
+    assert (stop.reason, stop.add, stop.prompt) == ("E7_GATE_NEEDS_HUMAN", frozenset({NH}), None)  # the third failure stops again
+    assert stop.comment[1]["tries"] == 3
+
+
+@pytest.mark.rule("D-64", "E19")
+def test_conflict_and_red_ci_together_continue_as_a_conflict_fix() -> None:
+    s = conflict_stop_after_review()
+    store = conflict_store()
+    store.set_runs("mi-bolt", HEAD, "s2_derived_runs_failed.json")
+    d = after_person(s, store)
+    gate_fix_of(d, round=3, try_no=2, code="conflict")  # the conflict first, as everywhere
+
+
+@pytest.mark.rule("D-64", "E19", "D-27")
+def test_gate_stop_without_a_new_comment_is_put_back() -> None:
+    s = gate_stopped(*conflict_stop_after_review_steps(), comments=())
+    d = after_person(s, conflict_store())
+    assert (d.row, d.reason, d.prompt) == ("E19", "E19_NEEDS_COMMENT", None)
+    assert d.add == frozenset({NH}) and d.comment[0] == "E19_NEEDS_COMMENT"
+
+
+@pytest.mark.rule("D-64", "E19", "D-36")
+def test_gate_stop_continuation_with_a_merged_or_closed_pull_request_keeps_the_existing_paths() -> None:
+    s = conflict_stop_after_review()
+    merged = after_person(s, store_with(state="closed", merged=True))
+    assert (merged.row, merged.reason, merged.prompt) == ("E19", "E19_PR_MERGED", None)  # nothing to fix, nothing to review
+    closed = after_person(s, store_with(state="closed", merged=False))
+    assert (closed.row, closed.reason, closed.prompt[0]) == ("E19", "E19_TO_IMPLEMENTING", "implement")  # a new pull request
+
+
+@pytest.mark.rule("D-64", "D-32", "D-37", "D-45", "E19")
+def test_gate_stop_comment_names_what_each_cause_gets_and_its_first_line_still_parses() -> None:
+    for lang, words in (
+        ("en", ("a conflict or a red CI, Pixi gets a fix with your comment", "I check the merge again", "the review runs again")),
+        ("hu", ("konfliktus vagy piros CI, Pixi javítást kap a kommenteddel", "újra ellenőrzöm a merge-et", "a review fut újra")),
+    ):
+        text = xp.exec_program_text("E7_GATE_NEEDS_HUMAN", lang, **GATE_STOP)
+        assert "{" not in text and all(w in text for w in words)
+        assert "the fix, or for a Risk basis" not in text and "a javítás, a Risk basis esetén" not in text  # the old promise
+        assert xp.exec_comment_code(text) == "E7_GATE_NEEDS_HUMAN"
+        assert xr_mod._first_line_fields("E7_GATE_NEEDS_HUMAN", text) == {"tries": "3"}
+    s = conflict_stop_after_review()
+    assert xr_mod.stop_context(view(s, REAL)).fields == {"tries": "3"}
+
+
+# --- BER-985 D-90: a person answers the stop of the branch update ----------------------------------------------------------
+
+UPDATE_LIMIT_STOP = {"pr_url": PR_URL, "base": "main", "behind": "2 commits", "limit": 3}
+UPDATE_REFUSED_STOP = {
+    "pr_url": PR_URL, "base": "main", "behind": "2 commits", "owner": "mimukodik", "repo": "mi-bolt", "number": 431,
+    "answer": "HTTP 403: Resource not accessible",
+}
+
+
+def update_stopped(stop: str, params: dict, *, marks: int = 0):
+    """The approval of ``HEAD`` and the stop of the branch update (after ``marks`` updates); a person answered it."""
+    steps = (impl_step(), review_step(APPROVE))
+    t = removal_time(answered(*steps)) - 5
+    made = tuple(
+        pcomment(f"u{k}", t - 0.1 * (marks - k), "E7_BRANCH_UPDATED", pr_url=PR_URL, from_sha=f"{k + 1}" * 40, base="main",
+                 count=k + 1, limit=3, behind="2 commits")
+        for k in range(marks)
+    )
+    s = answered(*steps, stop=stop, stop_params=params, after=made)
+    return dataclasses.replace(s, comments=tuple(sorted(s.comments, key=lambda c: c.created_at)))  # the updates come before the stop, in the order of the thread
+
+
+def behind_by(n: int):
+    store = happy_store()
+    store.behind[("mi-bolt", HEAD)] = n
+    return store
+
+
+@pytest.mark.rule("D-90", "E7", "E19")
+def test_an_answer_to_the_update_limit_reads_the_merge_conditions_again() -> None:
+    # the limit stopped after three updates; the person answered: the count starts again, so the branch is updated once more
+    s = update_stopped("E7_UPDATE_LIMIT", UPDATE_LIMIT_STOP, marks=3)
+    assert xr_mod.stop_context(view(s, REAL)).code == "E7_UPDATE_LIMIT"
+    d = after_person(s, behind_by(1))
+    assert (d.row, d.reason, d.update, d.merge) == ("E7", "E7_UPDATE_BRANCH", ("mi-bolt", 431, HEAD), None)
+    assert d.comment[0] == "E7_BRANCH_UPDATED" and d.comment[1]["count"] == 1  # counted from the answer, not from the old three
+    # the person took pixi-needs-human off and the issue has no flow label: the review label goes back on for the update
+    assert (d.add, d.remove, d.prompt) == (frozenset({CR}), frozenset(), None)
+    # not behind any more (somebody updated it): the merge
+    assert after_person(s, happy_store()).reason == "E7_MERGE"
+
+
+@pytest.mark.rule("D-90", "E25", "E19")
+def test_an_answer_to_a_refused_update_asks_for_the_update_again() -> None:
+    s = update_stopped("E25_GITHUB_UPDATE_REFUSED", UPDATE_REFUSED_STOP)
+    assert xr_mod.stop_context(view(s, REAL)).code == "E25_GITHUB_UPDATE_REFUSED"
+    d = after_person(s, behind_by(2))
+    assert (d.row, d.reason, d.update) == ("E7", "E7_UPDATE_BRANCH", ("mi-bolt", 431, HEAD))
+    assert d.add == frozenset({CR}) and d.comment[1]["count"] == 1
+    assert d.refused is not None and d.refused.reason == "E25_GITHUB_UPDATE_REFUSED"  # refused again: the stop again
+
+
+@pytest.mark.rule("D-90", "E7", "E19")
+def test_a_continuation_that_gets_a_new_review_takes_the_working_label_too() -> None:
+    # E7_UPDATE_REVIEW and E7_UPDATE_BRANCH carry no labels in the step in progress; after a stop the label is not on the issue
+    s = update_stopped("E7_UPDATE_LIMIT", UPDATE_LIMIT_STOP)
+    v = view(s, REAL)
+    review = ExecDecision(row="E7", reason="E7_UPDATE_REVIEW", prompt=("pr_review", ctx_for("pr_review", round=2)))
+    d = xr_mod._adopt(review, CR, frozenset({NH}), None, 0, "E19", v)
+    assert (d.reason, d.add, d.remove) == ("E7_UPDATE_REVIEW", frozenset({CR}), frozenset({NH}))
+    other = ExecDecision(row="E7", reason="E7_MERGE")
+    assert xr_mod._adopt(other, CR, frozenset(), None, 0, "E19", v).add == frozenset()  # a decision with no labels stays so

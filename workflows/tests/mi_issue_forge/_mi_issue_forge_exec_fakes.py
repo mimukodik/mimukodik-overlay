@@ -106,7 +106,10 @@ def ctx_for(kind: str, **kw: Any) -> xp.ExecContext:
     """A prompt context with sensible defaults for the kind; ``kw`` overrides any field."""
     base: dict[str, Any] = {"kind": kind}
     if kind == "pr_review":
-        base |= {"pr_url": PR_URL, "head_sha": HEAD, "round": 1, "preview": PREVIEW, "next_finding": 1}
+        base |= {
+            "pr_url": PR_URL, "head_sha": HEAD, "round": 1, "preview": PREVIEW, "next_finding": 1,
+            "github_owner": make_cfg().github_owner,  # the review prompt names the owner's prompts repository (task #124)
+        }
     elif kind == "fix":
         base |= {"pr_url": PR_URL, "round": 1, "preview": PREVIEW}
     return xp.ExecContext(**(base | kw))
@@ -142,9 +145,11 @@ def review_reply(
     # because the merge gate checks every quoted line against the patch of its file (D-49).
     basis: Sequence[str] = ("- `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",),
     blocked: str = "None",
+    # BER-985 D-85: the second classifier's line; the default quote is a catalog.json line, like the Risk basis one
+    person: str = "no — `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",
 ) -> str:
     """``previous`` = (id, Resolved|Open, note); ``new`` = (id, severity, location, text, evidence)."""
-    lines = [f"Verdict: {verdict}", f"Risk: {risk}", "Risk basis:", *basis, "Previous findings:"]
+    lines = [f"Verdict: {verdict}", f"Risk: {risk}", "Risk basis:", *basis, f"Needs a person: {person}", "Previous findings:"]
     lines += [f"- F{i}: {state} — {note}" for i, state, note in previous] or ["- None"]
     lines.append("New findings:")
     lines += [f"- F{i} [{sev}] {loc} — {text} — Evidence: {ev}" for i, sev, loc, text, ev in new] or ["- None"]
@@ -242,14 +247,18 @@ def gh_view(
     gate: bool = False,
     viewer: bool = False,
     mentions: Sequence[GhComment] | None = None,
+    behind_checked: bool | None = None,
+    vouch=None,
 ) -> GhView:
     """The view of one pull request read from the fake store (what ``execute.py`` will fetch). With ``mentions``
     (even empty) the conversation counts as read (``mentions_checked``), and these are the comments that mention
-    Pixi (BER-980 D-54)."""
+    Pixi (BER-980 D-54). BER-985 D-90: a gate view also holds the behind read (``store.behind``, 0 when not set), unless
+    ``behind_checked`` says otherwise. BER-985 D-90: a ready ``Vouch`` makes the update check count as read."""
     raw = store.prs.get((repo, number))
     if raw is None:
         return GhView(repo, number, None)
     pr = parse_pull(repo, raw)
+    checked = gate if behind_checked is None else behind_checked
     files = tuple(parse_file_with_patch(f) for f in store.files.get((repo, number), []))
     payload = store.runs.get((repo, pr.head_sha))
     runs = tuple(parse_workflow_run(r) for r in payload["workflow_runs"]) if payload else ()
@@ -258,6 +267,8 @@ def gh_view(
         files if gate else (), runs if gate else (), gate_loaded=gate,
         viewer_login=store.login if viewer else None, viewer_checked=viewer,
         mentions=tuple(mentions or ()), mentions_checked=mentions is not None,
+        behind_by=store.behind.get((repo, pr.head_sha), 0) if checked else None, behind_checked=checked,
+        vouch=vouch, vouch_checked=vouch is not None,
     )
 
 

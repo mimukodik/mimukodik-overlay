@@ -12,7 +12,7 @@ Two fakes read the store:
 
 - ``FakeGitHub`` mirrors the methods of ``GitHubClient`` and records every call. Its ``merge_pull``
   raises ``AssertionError`` unless the store allows a merge (``GhStore.allow_merge``), so a test that
-  must not merge fails loudly on the attempt.
+  must not merge fails loudly on the attempt. ``update_branch`` does the same with ``GhStore.allow_update``.
 - ``GhWireTransport`` is a transport that answers the GitHub URLs from the store (with ``per_page`` and
   ``page``), so the real ``GitHubClient`` runs over it and a test can read every request it made.
 """
@@ -24,7 +24,7 @@ import dataclasses
 import re
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from _mi_issue_forge_fakes import load_fixture
 from mi_issue_forge.github import (
@@ -35,6 +35,7 @@ from mi_issue_forge.github import (
     PrFile,
     PullRequest,
     Repo,
+    UpdateResult,
     WorkflowRun,
     parse_file,
     parse_pull,
@@ -167,10 +168,33 @@ class GhStore:
     # ``conversation_raw`` ({"issue_comments", "review_comments", "reviews"} -> raw entries) is what the wire answers.
     conversations: dict[tuple[str, int], list[GhComment]] = field(default_factory=dict)
     conversation_raw: dict[tuple[str, int], dict[str, list[Any]]] = field(default_factory=dict)
+    # BER-985 D-71: what the code-changes check of E1 reads. ``commits`` ({(repo, branch): raw}), ``compares``
+    # ({(repo, base sha, head sha): raw}; a request names the base by a prefix of it) and ``contents``
+    # ({(repo, ref, path): raw}); ``drift_errors`` ({"commit" | "compare" | "contents": (status, body)}) makes that
+    # read answer the given status instead.
+    commits: dict[tuple[str, str], Any] = field(default_factory=dict)
+    compares: dict[tuple[str, str, str], Any] = field(default_factory=dict)
+    contents: dict[tuple[str, str, str], Any] = field(default_factory=dict)
+    drift_errors: dict[str, tuple[int, Any]] = field(default_factory=dict)
+    # BER-985 D-90: the commits a head is behind its base ({(repo, head sha): n}, 0 when not set) and the heads whose compare
+    # read answers 503 ({(repo, head sha)})
+    behind: dict[tuple[str, str], int] = field(default_factory=dict)
+    compare_fail: set[tuple[str, str]] = field(default_factory=set)
     login: str = TOKEN_LOGIN
     allow_merge: bool = False
     merge_response: tuple[int, Any] = (200, {"sha": "6" * 40, "merged": True, "message": "Pull Request successfully merged"})
     merge_calls: list[tuple[str, int, str, str]] = field(default_factory=list)
+    # BER-985 D-90: the program's own queue. ``git_commits`` ({(repo, sha): parent shas}) is what ``GET .../git/commits/{sha}``
+    # answers; ``on_base`` ({(repo, sha): bool}, False when not set) is whether a commit is in the base branch's history
+    # (``on_branch``); the raw compares the update check reads (R...N, R...B, B...R) are in ``compares``. ``update_response``
+    # is the answer of ``update-branch``; ``allow_update`` lets it through, ``update_calls`` records (repo, number, sha).
+    # ``vouch_fail`` ("commit_parents", "on_branch", "compare") makes that read answer 503.
+    git_commits: dict[tuple[str, str], list[str]] = field(default_factory=dict)
+    on_base: dict[tuple[str, str], bool] = field(default_factory=dict)
+    update_response: tuple[int, Any] = (202, {"message": "Updating pull request branch.", "url": "https://api.github.com/repos/x/y/pulls/1"})
+    allow_update: bool = False
+    update_calls: list[tuple[str, int, str]] = field(default_factory=list)
+    vouch_fail: set[str] = field(default_factory=set)
 
     def add_pr(self, repo: str, number: int, pr: str, files: str | None = None, runs: str | None = None) -> None:
         """Put a PR in the store from fixture names (real or derived)."""
@@ -256,6 +280,49 @@ class FakeGitHub:
         self.calls.append(("viewer_login",))
         return self.store.login
 
+    # BER-985 D-71: the three reads of the code-changes check run through the real client over the wire fake, so the
+    # parsing of the answers is the program's own.
+    def _wire_client(self):
+        from _mi_issue_forge_fakes import make_cfg
+
+        from mi_issue_forge.github import GitHubClient
+
+        return GitHubClient(GhWireTransport(self.store), make_cfg())
+
+    async def branch_head(self, repo: str, branch: str) -> str:
+        self.calls.append(("branch_head", repo, branch))
+        return await self._wire_client().branch_head(repo, branch)
+
+    async def compare(self, repo: str, base: str, head: str):
+        self.calls.append(("compare", repo, base, head))
+        return await self._wire_client().compare(repo, base, head)
+
+    async def compare_behind(self, repo: str, base: str, head_sha: str) -> int:
+        self.calls.append(("compare_behind", repo, base, head_sha))
+        if (repo, head_sha) in self.store.compare_fail:
+            raise GitHubError(503, "Service Unavailable")
+        return self.store.behind.get((repo, head_sha), 0)
+
+    async def file_text(self, repo: str, path: str, ref: str):
+        self.calls.append(("file_text", repo, path, ref))
+        return await self._wire_client().file_text(repo, path, ref)
+
+    async def commit_parents(self, repo: str, sha: str) -> tuple[str, ...]:
+        self.calls.append(("commit_parents", repo, sha))
+        return await self._wire_client().commit_parents(repo, sha)
+
+    async def on_branch(self, repo: str, sha: str, branch: str) -> bool:
+        self.calls.append(("on_branch", repo, sha, branch))
+        return await self._wire_client().on_branch(repo, sha, branch)
+
+    async def update_branch(self, repo: str, number: int, expected_head_sha: str) -> UpdateResult:
+        self.calls.append(("update_branch", repo, number, expected_head_sha))
+        if not self.store.allow_update:
+            raise AssertionError("update-branch in a test that forbids it")
+        self.store.update_calls.append((repo, number, expected_head_sha))
+        status, body = self.store.update_response
+        return UpdateResult(status, status == 202, str(body.get("message", "")) if isinstance(body, dict) else "no message")
+
     async def merge_pull(self, repo: str, number: int, sha: str, method: str) -> MergeResult:
         self.calls.append(("merge_pull", repo, number, sha, method))
         if not self.store.allow_merge:
@@ -271,11 +338,18 @@ class FakeGitHub:
 _PULL = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)$")
 _FILES = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/files$")
 _MERGE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/merge$")
+_UPDATE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/update-branch$")  # BER-985 D-90
 _ISSUE_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/issues/(\d+)/comments$")
 _REVIEW_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/comments$")
 _REVIEWS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/reviews$")
 _RUNS = re.compile(r"^/repos/mimukodik/([^/]+)/actions/runs$")
 _REPO = re.compile(r"^/repos/mimukodik/([^/]+)$")
+_GIT_COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/git/commits/([0-9a-fA-F]+)$")  # BER-985 D-90: the parents of a commit
+_COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/commits/(.+)$")
+_ON_BRANCH = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]{40})\.\.\.(.+)$")  # BER-985 D-90: a sha, then a branch name
+_COMPARE = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]+)\.\.\.([0-9a-f]+)$")
+_COMPARE_BEHIND = re.compile(r"^/repos/mimukodik/([^/]+)/compare/(.+)\.\.\.([0-9a-fA-F]+)$")  # BER-985 D-90: a branch name as base
+_CONTENTS = re.compile(r"^/repos/mimukodik/([^/]+)/contents/(.+)$")
 
 
 class GhWireTransport:
@@ -299,6 +373,11 @@ class GhWireTransport:
         per_page = int(query.get("per_page", ["30"])[0])
         window = slice((page - 1) * per_page, page * per_page)
         if method == "PUT":
+            if match := _UPDATE.match(path):
+                if not self.store.allow_update:
+                    raise AssertionError("update-branch in a test that forbids it")
+                self.store.update_calls.append((match.group(1), int(match.group(2)), json_body["expected_head_sha"]))
+                return self.store.update_response
             match = _MERGE.match(path)
             if not match:
                 raise AssertionError(f"unexpected PUT {path}")
@@ -316,6 +395,48 @@ class GhWireTransport:
                 if ref not in self.store.prs:
                     return 404, {"message": "Not Found"}
                 return 200, self.store.conversation_raw.get(ref, {}).get(key, [])[window]
+        if match := _GIT_COMMIT.match(path):
+            if "commit_parents" in self.store.vouch_fail:
+                return 503, {"message": "Service Unavailable"}
+            parents = self.store.git_commits.get((match.group(1), match.group(2)))
+            if parents is None:
+                return 404, {"message": "Not Found"}
+            return 200, {"sha": match.group(2), "parents": [{"sha": p} for p in parents]}
+        if match := _ON_BRANCH.match(path):
+            if not re.fullmatch(r"[0-9a-fA-F]{7,64}", match.group(3)):
+                if "on_branch" in self.store.vouch_fail:
+                    return 503, {"message": "Service Unavailable"}
+                n = 0 if self.store.on_base.get((match.group(1), match.group(2)), False) else 1
+                return 200, {"status": "identical" if n == 0 else "diverged", "ahead_by": 0, "behind_by": n, "total_commits": 0, "commits": [], "files": []}
+        if match := _COMMIT.match(path):
+            if "commit" in self.store.drift_errors:
+                return self.store.drift_errors["commit"]
+            raw = self.store.commits.get((match.group(1), unquote(match.group(2))))
+            return (200, raw) if raw is not None else (404, {"message": "Not Found"})
+        if match := _COMPARE.match(path):
+            if "compare" in self.store.drift_errors:
+                return self.store.drift_errors["compare"]
+            if "compare" in self.store.vouch_fail:
+                return 503, {"message": "Service Unavailable"}
+            repo, base, head = match.groups()
+            for (r, full_base, full_head), raw in self.store.compares.items():
+                if r == repo and full_base.startswith(base) and full_head.startswith(head):
+                    return 200, raw
+            return 404, {"message": "No common ancestor between the commits"}
+        if match := _COMPARE_BEHIND.match(path):
+            repo, head = match.group(1), match.group(3)
+            if (repo, head) in self.store.compare_fail:
+                return 503, {"message": "Service Unavailable"}
+            n = self.store.behind.get((repo, head), 0)
+            return 200, {
+                "status": "behind" if n else "identical", "ahead_by": 0, "behind_by": n, "total_commits": 0, "commits": [],
+                "files": [],
+            }
+        if match := _CONTENTS.match(path):
+            if "contents" in self.store.drift_errors:
+                return self.store.drift_errors["contents"]
+            raw = self.store.contents.get((match.group(1), query["ref"][0], unquote(match.group(2))))
+            return (200, raw) if raw is not None else (404, {"message": "Not Found"})
         if match := _FILES.match(path):
             files = self.store.files.get((match.group(1), int(match.group(2))))
             return (200, files[window]) if files is not None else (404, {"message": "Not Found"})
@@ -331,12 +452,126 @@ class GhWireTransport:
         raise AssertionError(f"unexpected GET {path}")
 
 
+# --- BER-985 D-71: recorded data for the code-changes check ---------------------------------------------------------
+
+DRIFT_REPO = "agent-native"
+DRIFT_BASE = "02570dcad9f7e2d5a474b430caaa03c602a0fbb6"  # the commit the description was read at (full form)
+DRIFT_HEAD = "70359acb7104fc2062051f186196d8f3f595e3d6"  # main when it was recorded
+
+
+def add_drift_data(store: GhStore, repo: str = DRIFT_REPO) -> GhStore:
+    """The real commit, comparison and file answers of ``fixtures/README.md`` (Stage 2: the code-changes check)."""
+    store.repos[repo] = {"default_branch": "main", "archived": False}
+    store.commits[(repo, "main")] = load_fixture("s2_gh_commit_agentnative_main.json")
+    store.compares[(repo, DRIFT_BASE, DRIFT_HEAD)] = load_fixture("s2_gh_compare_agentnative_02570dca.json")
+    for path, raw in load_fixture("s2_gh_contents_agentnative_cited.json").items():
+        store.contents[(repo, DRIFT_HEAD, path)] = copy.deepcopy(raw)
+    return store
+
+
+def edit_file(store: GhStore, path: str, edit, repo: str = DRIFT_REPO) -> None:
+    """Change the text of a recorded file (``edit`` gets and returns the list of its lines)."""
+    import base64
+
+    raw = store.contents[(repo, DRIFT_HEAD, path)]
+    lines = edit(base64.b64decode(raw["content"]).decode("utf-8").split("\n"))
+    raw["content"] = base64.b64encode("\n".join(lines).encode("utf-8")).decode("ascii")
+
+
+def mark_changed(store: GhStore, *paths: str, repo: str = DRIFT_REPO) -> None:
+    """List ``paths`` among the files the comparison says changed."""
+    raw = store.compares[(repo, DRIFT_BASE, DRIFT_HEAD)]
+    for path in paths:
+        raw["files"].append({"sha": "0" * 40, "filename": path, "status": "modified", "additions": 1, "deletions": 1})
+
+
+# --- BER-985 D-90: the program's own queue (an updated branch) -----------------------------------------------------------------
+
+UPDATE_BASE_TIP = "b" * 40  # the base branch's tip the update merged in (the second parent)
+UPDATE_MERGE_BASE = "a" * 40  # where the reviewed head and the base tip diverged
+UPDATE_NEW_HEAD = "d" * 40  # the merge commit GitHub made
+
+
+def blob(name: str, tag: str = "") -> str:
+    """A deterministic blob sha for a file name (and a tag, to make other bytes)."""
+    import hashlib
+
+    return hashlib.sha1(f"{name}\0{tag}".encode()).hexdigest()
+
+
+def _entry(name: str, status: str = "modified", tag: str = "", previous: str | None = None) -> dict[str, Any]:
+    entry = {"sha": blob(name, tag), "filename": name, "status": status, "additions": 1, "deletions": 1}
+    if previous is not None:
+        entry["previous_filename"] = previous
+    return entry
+
+
+def _compare_raw(files: list[dict[str, Any]], *, merge_base: str, ahead: int, behind: int, status: str = "ahead") -> dict[str, Any]:
+    return {
+        "status": status, "ahead_by": ahead, "behind_by": behind, "total_commits": ahead,
+        "merge_base_commit": {"sha": merge_base}, "commits": [], "files": files,
+    }
+
+
+def simulate_update(
+    store: GhStore,
+    repo: str,
+    number: int,
+    *,
+    gained: tuple[str, ...] = ("docs/base-change.md", "src/base-only.py"),
+    own: tuple[str, ...] = ("src/pr-change.py",),
+    base_tip: str = UPDATE_BASE_TIP,
+    new_head: str = UPDATE_NEW_HEAD,
+    merge_base: str = UPDATE_MERGE_BASE,
+    on_base: bool = True,
+    parents: str = "merge",  # merge | one | three | swapped
+    extra_file: str | None = None,  # an evil merge: a file the base did not change
+    other_bytes: str | None = None,  # an evil merge: this gained file has other bytes in the new head
+    left_out: str | None = None,  # an evil merge: this gained file is missing from the new head's changes
+    reverted: str | None = None,  # an evil merge: this own file shows in the new head's changes (the review's change reverted)
+    reviewed_in_head: bool = True,
+    cut: bool = False,
+) -> str:
+    """What GitHub holds after ``update-branch`` on the PR: the merge commit ``new_head`` (parents: the reviewed head and
+    the base tip), the base tip on the base branch, and the three comparisons the update check reads. The pull
+    request's head becomes ``new_head``; its runs are none until the test sets them. Each keyword turns one thing
+    into what an evil or odd merge would look like. Returns the new head."""
+    raw = store.prs[(repo, number)]
+    reviewed = raw["head"]["sha"]
+    gained_entries = [_entry(n) for n in gained]
+    own_entries = [_entry(n) for n in own]
+    added = [dict(e) for e in gained_entries]
+    if extra_file:
+        added.append(_entry(extra_file))
+    if other_bytes:
+        added = [_entry(other_bytes, "evil") if e["filename"] == other_bytes else e for e in added]
+    if left_out:
+        added = [e for e in added if e["filename"] != left_out]
+    if reverted:
+        added.append(_entry(reverted))
+    if cut:
+        added += [_entry(f"filler/{i}.txt") for i in range(300)]
+        gained_entries += [_entry(f"filler/{i}.txt") for i in range(300)]
+    store.git_commits[(repo, new_head)] = {
+        "merge": [reviewed, base_tip], "one": [reviewed], "three": [reviewed, base_tip, "e" * 40], "swapped": [base_tip, reviewed],
+    }[parents]
+    store.on_base[(repo, base_tip)] = on_base
+    store.compares[(repo, reviewed, new_head)] = _compare_raw(
+        added, merge_base=reviewed if reviewed_in_head else merge_base, ahead=2, behind=0 if reviewed_in_head else 1
+    )
+    store.compares[(repo, reviewed, base_tip)] = _compare_raw(gained_entries, merge_base=merge_base, ahead=len(gained), behind=1, status="diverged")
+    store.compares[(repo, base_tip, reviewed)] = _compare_raw(own_entries, merge_base=merge_base, ahead=1, behind=len(gained), status="diverged")
+    raw["head"]["sha"] = new_head
+    return new_head
+
+
 # --- a small review for the gate -----------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class FakeReview:
-    """Anything with ``verdict``, ``risk`` and ``risk_basis`` fits the gate's ``ReviewView`` protocol."""
+    """Anything with ``verdict``, ``risk``, ``risk_basis``, ``needs_person`` and ``needs_person_basis`` fits the gate's
+    ``ReviewView`` protocol."""
 
     verdict: str = "Approve"
     risk: str = "LOW"
@@ -344,16 +579,30 @@ class FakeReview:
         "- `status: draft` (frontend/src/app/x.ts) — a label change, no behaviour",
         "- `+2 lines` (backend/README.md) — documentation only",
     )
+    # BER-985 D-85: the second classifier's value and its quote (the default is a clean "no")
+    needs_person: str | None = "no"
+    needs_person_basis: str | None = "`\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only"
 
 
 __all__ = [
+    "UPDATE_BASE_TIP",
+    "UPDATE_MERGE_BASE",
+    "UPDATE_NEW_HEAD",
+    "blob",
+    "simulate_update",
+    "DRIFT_BASE",
+    "DRIFT_HEAD",
+    "DRIFT_REPO",
     "FakeGitHub",
     "FakeReview",
     "GhStore",
     "GhWireTransport",
     "GitHubError",
+    "add_drift_data",
     "derive",
+    "edit_file",
     "ghc",
+    "mark_changed",
     "parse_file_with_patch",
     "raw_comment",
     "synthetic_merge",

@@ -1,0 +1,18 @@
+{
+ "name": "feature-flags.ts",
+ "path": "templates/plan/shared/feature-flags.ts",
+ "sha": "1e9a2cee3f366467da51c200b2582fcd61e46a3f",
+ "size": 696,
+ "url": "https://api.github.com/repos/mimukodik/agent-native/contents/templates/plan/shared/feature-flags.ts?ref=70359acb7104fc2062051f186196d8f3f595e3d6",
+ "html_url": "https://github.com/mimukodik/agent-native/blob/70359acb7104fc2062051f186196d8f3f595e3d6/templates/plan/shared/feature-flags.ts",
+ "git_url": "https://api.github.com/repos/mimukodik/agent-native/git/blobs/1e9a2cee3f366467da51c200b2582fcd61e46a3f",
+ "download_url": "https://raw.githubusercontent.com/mimukodik/agent-native/70359acb7104fc2062051f186196d8f3f595e3d6/templates/plan/shared/feature-flags.ts",
+ "type": "file",
+ "content": "aW1wb3J0IHsKICBkZWZpbmVGZWF0dXJlRmxhZywKICBkZWZpbmVGZWF0dXJl\nRmxhZ3MsCn0gZnJvbSAiQGFnZW50LW5hdGl2ZS9jb3JlL2ZlYXR1cmUtZmxh\nZ3MvcmVnaXN0cnkiOwoKLyoqCiAqIFJlYWQgbW9kZSAoQkVSLTgzMyk6IGEg\ncGxhbiBvcGVucyBhcyB0aGUgc3RhdGljIEhUTUwgcmVuZGVyZWQgd2hlbiBp\ndCB3YXMKICogbGFzdCBzYXZlZCwgd2l0aCBhIHN3aXRjaCBpbnRvIHRoZSBl\nZGl0b3IuIFRoaXMgZmxhZyBnYXRlcyBub3JtYWwgcmVhZAogKiBtb2RlOyBz\nYXZlLXRpbWUgcmVuZGVyaW5nIGFuZCBjaHJvbWUtbGVzcyBwcmV2aWV3cyBz\ndGF5IGF2YWlsYWJsZSB3aGVuCiAqIGl0IGlzIG9mZi4gTm9ybWFsIHBsYW4g\nb3BlbnMgdGhlbiB1c2UgdGhlIGVkaXRvciBhcyBiZWZvcmUuCiAqLwpleHBv\ncnQgY29uc3QgUExBTl9SRUFEX01PREVfRkxBRyA9IGRlZmluZUZlYXR1cmVG\nbGFnKHsKICBrZXk6ICJwbGFuUmVhZE1vZGUiLAogIGRpc3BsYXlOYW1lOiAi\nUGxhbiByZWFkIG1vZGUiLAogIGRlc2NyaXB0aW9uOgogICAgIk9wZW4gcGxh\nbnMgaW4gYSByZWFkIHZpZXcgcmVuZGVyZWQgYXQgc2F2ZSB0aW1lLCB3aXRo\nIGEgc3dpdGNoIGludG8gdGhlIGVkaXRvci4iLAp9KTsKCmV4cG9ydCBjb25z\ndCBQTEFOX0ZFQVRVUkVfRkxBR1MgPSBkZWZpbmVGZWF0dXJlRmxhZ3MoW1BM\nQU5fUkVBRF9NT0RFX0ZMQUddKTsK\n",
+ "encoding": "base64",
+ "_links": {
+  "self": "https://api.github.com/repos/mimukodik/agent-native/contents/templates/plan/shared/feature-flags.ts?ref=70359acb7104fc2062051f186196d8f3f595e3d6",
+  "git": "https://api.github.com/repos/mimukodik/agent-native/git/blobs/1e9a2cee3f366467da51c200b2582fcd61e46a3f",
+  "html": "https://github.com/mimukodik/agent-native/blob/70359acb7104fc2062051f186196d8f3f595e3d6/templates/plan/shared/feature-flags.ts"
+ }
+}

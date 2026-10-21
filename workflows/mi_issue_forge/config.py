@@ -50,7 +50,7 @@ EXEC_WOULD_MERGE_LABEL_NAME = "pixi-would-merge"  # shadow mode; outside the gro
 DATA_DIR = Path(__file__).resolve().parent / "data"  # prompts, next to this file
 # The template files Pixi follows (BER-973), read for the heading check. The workflow host sandbox
 # mounts the repo cache at /home/agent/github/public/<org>/<repo>, so the prompts checkout is a
-# sibling of the mimukodik-overlay checkout this file is loaded from.
+# sibling of the overlay checkout this file is loaded from.
 TEMPLATES_DIR = Path(__file__).resolve().parents[3] / "mi-issue-forge-prompts"
 
 
@@ -106,7 +106,11 @@ class Config:
     merge_method: str
     human_only_repos: frozenset[str]
     forbidden_paths: tuple[str, ...]
+    test_paths: tuple[str, ...]  # BER-985 D-75: test files do not count as lines in the size limit
+    auto_merge_translation_max_lines: int  # BER-985 D-76: the limits of a confirmed translation-only pull request
+    auto_merge_translation_max_files: int
     ci_wait_max_seconds: float
+    drift_max_files: int  # BER-985 D-71: cited files read for the code-changes check at E1
     github_api_url: str
     github_owner: str
     github_token_placeholder: str
@@ -197,7 +201,11 @@ def config_from_module(mod: Any) -> Config:
         merge_method=get("MERGE_METHOD"),
         human_only_repos=frozenset(_str_collection(get("HUMAN_ONLY_REPOS"), "HUMAN_ONLY_REPOS")),
         forbidden_paths=tuple(_str_collection(get("FORBIDDEN_PATHS"), "FORBIDDEN_PATHS")),
+        test_paths=tuple(_str_collection(get("TEST_PATHS"), "TEST_PATHS")),
+        auto_merge_translation_max_lines=int(get("AUTO_MERGE_TRANSLATION_MAX_LINES")),
+        auto_merge_translation_max_files=int(get("AUTO_MERGE_TRANSLATION_MAX_FILES")),
         ci_wait_max_seconds=float(get("CI_WAIT_MAX_SECONDS")),
+        drift_max_files=int(get("DRIFT_MAX_FILES")),
         github_api_url=get("GITHUB_API_URL"),
         github_owner=get("GITHUB_OWNER"),
         github_token_placeholder=get("GITHUB_TOKEN_PLACEHOLDER"),

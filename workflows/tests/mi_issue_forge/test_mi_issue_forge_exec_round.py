@@ -15,11 +15,12 @@ from _mi_issue_forge_exec_fakes import (
     AM, AUTO, BUG, CR, EXE, FIX, GOLDEN_HEAD, HUMAN_QUIET, IMPL, NH, POST, RESEARCH, SKIP, WOULD, add_xprompt, ctx_for, exec_setup, finding, fix_reply, golden, golden_store, impl_reply, kind_of, pixi_replies, program_comments, program_labels, push_commit, review_reply, sim_reply, todo_issue, writes, xprompts_of,
 )
 from _mi_issue_forge_fakes import (
-    LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
+    FIXTURES, LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
 )
 from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, GhWireTransport, ghc
 from _support import FakeContext
 
+import mi_issue_forge.config as config_module
 import mi_issue_forge.exec_prompts as xp
 import mi_issue_forge.execute as execute
 import mi_issue_forge.run as run_module
@@ -316,6 +317,91 @@ def test_e03_head_ref_from_real_pr(monkeypatch) -> None:
     (comment,) = program_comments(issue)
     assert "does not contain BER-2" in comment.body and "I did not start the review" in comment.body
     assert len(xprompts_of(store, issue)) == 1  # no review prompt
+
+
+def _templates_without_method(tmp_path, lang: str = "en"):
+    """A copy of the templates fixture where ``<lang>/code-review.md`` is missing."""
+    import shutil
+
+    root = tmp_path / "prompts-repo"
+    shutil.copytree(FIXTURES / "templates", root)
+    (root / lang / "code-review.md").unlink()
+    return root
+
+
+@pytest.mark.rule("D-70")
+def test_execute_start_logs_the_review_method_hash(monkeypatch) -> None:
+    """The log line that opens the stage-2 pass names the method file the review prompts tell the reviewer to read and the
+    hash of its bytes, so a run can be tied to the exact text."""
+    import hashlib
+
+    store = Store()
+    todo_issue(store)
+    _result, ctx, _gh = go(monkeypatch, store)
+    raw = (FIXTURES / "templates" / "en" / "code-review.md").read_bytes()
+    (start,) = logs(ctx, "mi_issue_forge_execute_start")
+    assert start["review_method"] == {"path": "en/code-review.md", "sha256": hashlib.sha256(raw).hexdigest()}
+    assert not [f for f in logs(ctx, "mi_issue_forge_error") if f.get("error") == "review_method_unreadable"]
+
+
+@pytest.mark.rule("D-70", "E3", "E13")
+def test_review_prompt_stops_the_issue_when_the_method_file_is_unreadable(monkeypatch, tmp_path) -> None:
+    """E3 with an unreadable review method file: no review prompt, one flow label (pixi-needs-human), one comment that
+    names the file; the error is logged and the pass goes on. After the file is back and a person answered, the review
+    starts (D-27), as review 1."""
+    store = Store()
+    issue = todo_issue(store)
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply())
+    exec_setup(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", _templates_without_method(tmp_path))
+    ctx = FakeContext()
+    result = run_schedule(ctx)
+    assert issue.label_ids == {BUG, EXE, NH}
+    assert len(xprompts_of(store, issue)) == 1  # the implement prompt only: no review prompt
+    (comment,) = program_comments(issue)
+    assert xp.exec_comment_code(comment.body) == "REVIEW_METHOD_UNREADABLE"
+    assert "read en/code-review.md in mi-issue-forge-prompts first" in comment.body
+    (error,) = [f for f in logs(ctx, "mi_issue_forge_error") if f.get("error") == "review_method_unreadable"]
+    assert error["detail"].startswith("en/code-review.md: FileNotFoundError")
+    assert logs(ctx, "mi_issue_forge_execute_start")[0]["review_method"] is None
+    assert [i["reason"] for i in result["execute"]["issues"] if i["applied"]] == ["REVIEW_METHOD_UNREADABLE"]
+    # the file is on live again: a person answers with a comment and takes the label off
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", FIXTURES / "templates")
+    store.advance(HUMAN_QUIET)
+    store.add_comment(issue, OTHER_HUMAN_ID, "The method file is on live now.", name="Ada")
+    store.human_change(issue, remove=[NH])
+    store.advance(HUMAN_QUIET)
+    run_schedule(FakeContext())
+    assert issue.label_ids == {BUG, EXE, CR}
+    review = xprompts_of(store, issue)[-1]
+    assert kind_of(review) == "pr_review" and xp.parse_exec_prompt("pr_review", review.body).round == 1
+    assert "The method file is on live now." in review.body
+
+
+@pytest.mark.rule("D-70", "E19", "E19_TO_CODE_REVIEW", "E13")
+def test_review_method_stop_on_the_start_path_stops_again_while_the_file_is_unreadable(monkeypatch, tmp_path) -> None:
+    """A person answers the stop for the unreadable method file, but the file is still unreadable. The continuation (E19,
+    the start path) would post the review prompt: it posts nothing, asks again with the same comment, and the issue holds
+    one flow label (pixi-needs-human) and no pixi-code-review."""
+    store = Store()
+    issue = todo_issue(store)
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply())
+    exec_setup(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", _templates_without_method(tmp_path))
+    run_schedule(FakeContext())
+    assert issue.label_ids == {BUG, EXE, NH} and len(program_comments(issue)) == 1
+    store.advance(HUMAN_QUIET)
+    store.add_comment(issue, OTHER_HUMAN_ID, "I fixed the method file.", name="Ada")
+    store.human_change(issue, remove=[NH])
+    store.advance(HUMAN_QUIET)
+    ctx = FakeContext()
+    result = run_schedule(ctx)  # the file is still missing
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"] if i["applied"]] == [("E19", "REVIEW_METHOD_UNREADABLE")]
+    assert len(xprompts_of(store, issue)) == 1  # the implement prompt only: no review prompt on the start path
+    assert issue.label_ids == {BUG, EXE, NH}  # one flow label: pixi-needs-human
+    assert [xp.exec_comment_code(c.body) for c in program_comments(issue)] == ["REVIEW_METHOD_UNREADABLE"] * 2
 
 
 @pytest.mark.rule("E4", "D-29", "D-32")
@@ -1940,3 +2026,743 @@ def test_a_stage_2_stop_loses_its_label_without_the_elaboration_comment_when_pix
     assert NH not in issue.label_ids
     assert [op for op, _ in store.calls[calls_before:] if op in ("CreateComment",)] == []
     assert all("elaboration starts again" not in c.body for c in program_comments(issue))
+
+
+# --- BER-985 D-64: a merge conflict goes back to Pixi, the whole loop ---------------------------------------------------
+
+
+@pytest.mark.rule("D-64", "E7", "E13")
+def test_story_d64_conflict_fix_review_merge(monkeypatch) -> None:
+    """The D-64 example (BER-1018, mi-bolt#526 in the spec; the golden pull request here): the review approves, the pull request has a merge conflict with main. With AUTO_MERGE on the program sends a gate
+    fix (try 2 of 3, fix number 1, no finding); Pixi brings the branch up to date and pushes; the review runs again as review 2;
+    the gate is green and the pull request is merged."""
+    store = Store()
+    gh = golden_store()
+    gh.allow()
+    issue = todo_issue(store)  # BER-1: the branch of the golden pull request names it
+    go(monkeypatch, store, gh, AUTO_MERGE=True)  # E1
+    answer(store, issue)
+    go(monkeypatch, store, gh, AUTO_MERGE=True)  # E3: review 1
+    answer(store, issue, verdict="Approve")
+    raw = gh.prs[("mi-bolt", 431)]
+    raw["mergeable"], raw["mergeable_state"] = False, "dirty"
+    result, _ctx, _github = go(monkeypatch, store, gh, AUTO_MERGE=True)  # E7: the gate fails on the conflict only
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E7", "E7_CONFLICT_FIX")]
+    assert issue.label_ids == {BUG, EXE, FIX}
+    assert gh.merge_calls == []
+    fix_prompt = xprompts_of(store, issue)[-1]
+    meta = xp.parse_exec_prompt("fix", fix_prompt.body)
+    assert (kind_of(fix_prompt), meta.round, meta.finding_ids) == ("fix", 1, frozenset())
+    assert (meta.fix_first.try_no, meta.fix_first.max_tries, meta.fix_first.code) == (2, 3, "conflict")
+    # Pixi updates the branch and pushes; GitHub computes the pull request as mergeable again
+    push_commit(gh)
+    raw["mergeable"], raw["mergeable_state"] = True, "clean"
+    answer(store, issue)
+    go(monkeypatch, store, gh, AUTO_MERGE=True)  # E13: review 2 of the new head
+    assert issue.label_ids == {BUG, EXE, CR}
+    review = xprompts_of(store, issue)[-1]
+    assert (kind_of(review), xp.parse_exec_prompt("pr_review", review.body).round) == ("pr_review", 2)
+    answer(store, issue, verdict="Approve")
+    result, ctx, _github = go(monkeypatch, store, gh, AUTO_MERGE=True)  # E7: the gate is green
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E7", "E7_MERGE")]
+    assert issue.label_ids == {BUG, AUTO, POST}
+    assert len(gh.merge_calls) == 1
+    assert kinds(store, issue) == ["implement", "pr_review", "fix", "pr_review"]
+
+
+# --- BER-985 D-71: the code-changes check at E1 ---------------------------------------------------------------------------
+
+from _mi_issue_forge_github_fakes import DRIFT_HEAD, add_drift_data, edit_file, mark_changed  # noqa: E402
+
+DRIFT_DESCRIPTION = json.loads((FIXTURES / "s2_linear_MIM-474_description.json").read_text(encoding="utf-8"))["description"]
+PLANS_PAGE = "templates/plan/app/pages/PlansPage.tsx"
+TOGGLE = "templates/plan/app/components/plan/read/ReadEditToggle.tsx"
+READ_ROUTE = "templates/plan/app/components/plan/read/PlanReadModeRoute.tsx"
+
+
+def drift_issue(store, description: str = DRIFT_DESCRIPTION):
+    issue = todo_issue(store)
+    issue.description = description
+    return issue
+
+
+def drift_prompt(store, issue) -> str:
+    (prompt,) = xprompts_of(store, issue)
+    return prompt.body
+
+
+def drifted_data():
+    """The recorded repository after a change: PlansPage.tsx grew twelve lines at the top (so its references moved),
+    ReadEditToggle.tsx is unchanged but its quote stands three lines lower than the description says, and
+    PlanReadModeRoute.tsx lost the quote of its reference."""
+    data = add_drift_data(GhStore())
+    edit_file(data, PLANS_PAGE, lambda lines: [""] * 12 + lines)
+    mark_changed(data, PLANS_PAGE, READ_ROUTE)
+    edit_file(data, TOGGLE, lambda lines: [""] * 3 + lines)
+    edit_file(data, READ_ROUTE, lambda lines: [l.replace("inert={showRead}", "inert={hidden}") for l in lines])
+    return data
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_start_gets_the_drift_paragraph(monkeypatch) -> None:
+    store = Store()
+    issue = drift_issue(store)
+    result, ctx, github = go(monkeypatch, store, drifted_data())
+    body = drift_prompt(store, issue)
+    paragraph = next(p for p in body.split("\n\n") if p.startswith("Code changes since the description was read ("))
+    lines = paragraph.split("\n")
+    assert lines[0] == (
+        f"Code changes since the description was read (Code read at 02570dca, now main at {DRIFT_HEAD[:8]}): "
+        "2 of the 13 files it cites changed on main. Each quoted reference, searched for on main now:"
+    )
+    assert f"- `{PLANS_PAGE}:6941 @ 02570dca` — moved, now line 6953" in "\n".join(lines)  # 12 lines down
+    assert f"- `{TOGGLE}:11-12 @ 02570dca` — the description's line number is wrong, correct: 15" in lines
+    assert f"- `{READ_ROUTE}:674-676 @ 02570dca` — not found" in lines
+    assert f"- `{PLANS_PAGE}:7064 @ 02570dca` — moved, now line 7076" in lines
+    assert "- `templates/plan/app/components/plan/read/PlanStaticReadView.tsx:484-538 @ 02570dca` — not checked: no quote to search for" in lines
+    assert sum(l.endswith("— same place") for l in lines) == 17 and len(lines) == 2 + 28
+    assert lines[-1].startswith('Resolve every "not found" item again')
+    # the paragraph stands between the request paragraph place and step 1, and the rest of the prompt is the golden's
+    assert body.index(paragraph) < body.index("\n1. Before you change anything")
+    assert body.replace(paragraph + "\n\n", "").encode() == golden("implement")
+    assert [c[0] for c in github.calls] == ["repo", "branch_head", "compare"] + ["file_text"] * 13
+    assert github.calls[1:3] == [("branch_head", "agent-native", "main"), ("compare", "agent-native", "02570dca", DRIFT_HEAD)]
+    assert all(c[3] == DRIFT_HEAD for c in github.calls[3:])
+    (found,) = logs(ctx, "mi_issue_forge_exec_drift")
+    assert found == {
+        "issue": "BER-1", "repo": "agent-native", "base": "02570dca", "head": DRIFT_HEAD, "cited": 13, "changed": 2,
+        "same": 17, "moved": 7, "wrong_line": 2, "not_found": 1, "not_checked": 1,
+    }
+    assert logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
+    assert IMPL in issue.label_ids
+    assert result["execute"]["running"] == 1
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_drift_paragraph_is_read_back_and_says_it_in_hungarian(monkeypatch) -> None:
+    store = Store()
+    issue = drift_issue(store)
+    go(monkeypatch, store, drifted_data(), LANGUAGE="hu")
+    body = drift_prompt(store, issue)
+    meta = xp.parse_exec_prompt("implement", body)
+    assert meta.lang == "hu" and meta.code_changes is not None
+    assert meta.code_changes.startswith("Kódváltozás a leírás olvasása óta (Kód olvasva: 02570dca, most: main, 70359acb): a leírás 13 hivatkozott fájljából 2 változott")
+    assert f"- `{READ_ROUTE}:674-676 @ 02570dca` — nem található" in meta.code_changes.split("\n")
+    assert f"- `{TOGGLE}:11-12 @ 02570dca` — a leírás sorszáma rossz, helyesen: 15" in meta.code_changes.split("\n")
+    assert body.count(meta.code_changes) == 1
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_nothing_changed_and_every_reference_in_place_is_one_sentence(monkeypatch) -> None:
+    store = Store()
+    # the one reference with no quote after its SHA is turned into prose, so every reference can be searched
+    description = DRIFT_DESCRIPTION.replace("(`:484-538` @ 02570dca — toolbar renders `<PlanShareControl`, `<ReviewMarkupToolbar`", "(toolbar renders `<PlanShareControl`, `<ReviewMarkupToolbar`")
+    assert description != DRIFT_DESCRIPTION
+    issue = drift_issue(store, description)
+    go(monkeypatch, store, add_drift_data(GhStore()))
+    meta = xp.parse_exec_prompt("implement", drift_prompt(store, issue))
+    assert meta.code_changes == (
+        f"Code changes since the description was read (Code read at 02570dca, now main at {DRIFT_HEAD[:8]}): "
+        "none of the 13 files it cites changed, and every quoted reference is at its line."
+    )
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_drift_reads_at_most_drift_max_files_files(monkeypatch) -> None:
+    store = Store()
+    issue = drift_issue(store)
+    _result, ctx, github = go(monkeypatch, store, add_drift_data(GhStore()), DRIFT_MAX_FILES=2)
+    assert [c[0] for c in github.calls] == ["repo", "branch_head", "compare", "file_text", "file_text"]
+    assert [c[2] for c in github.calls[3:]] == [
+        "templates/plan/shared/feature-flags.ts", "templates/plan/e2e/vitest-plan-app.ts",
+    ]  # the first two cited files, in the order of their first reference
+    lines = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes.split("\n")
+    assert sum(l.endswith("not checked: too many cited files") for l in lines) == 28 - 4 - 1  # the four refs of the two files and the one with no quote
+
+
+@pytest.mark.rule("D-71", "E1")
+@pytest.mark.parametrize(
+    "error, reason",
+    [
+        ("compare_502", "HTTP 502"),
+        ("compare_404", "the Code read at commit is not on GitHub"),
+        ("commit_404", "the repository cannot be read"),
+        ("contents_502", "HTTP 502"),
+        ("transport", "no answer from GitHub"),
+    ],
+)
+def test_e1_drift_failure_is_logged_and_never_stops(monkeypatch, error, reason) -> None:
+    from mi_issue_forge.clients import TransportError
+
+    data = add_drift_data(GhStore())
+    if error == "compare_502":
+        data.drift_errors["compare"] = (502, "bad gateway")
+    elif error == "compare_404":
+        data.drift_errors["compare"] = (404, {"message": "Not Found"})
+    elif error == "commit_404":
+        data.drift_errors["commit"] = (404, {"message": "Not Found"})
+    elif error == "contents_502":
+        data.drift_errors["contents"] = (502, "bad gateway")
+    else:
+        async def no_answer(self, repo, base, head):
+            raise TransportError("timeout")
+
+        monkeypatch.setattr(FakeGitHub, "compare", no_answer)
+    store = Store()
+    issue = drift_issue(store)
+    result, ctx, _github = go(monkeypatch, store, data)
+    assert IMPL in issue.label_ids and result["execute"]["running"] == 1  # the start went on
+    meta = xp.parse_exec_prompt("implement", drift_prompt(store, issue))
+    assert meta.code_changes == (
+        f"The program could not compare the code since 02570dca ({reason}): "
+        "resolve every reference the description cites on the current code yourself."
+    )
+    (unchecked,) = logs(ctx, "mi_issue_forge_exec_drift_unchecked")
+    assert unchecked["issue"] == "BER-1" and unchecked["reason"] == reason
+    assert logs(ctx, "mi_issue_forge_exec_drift") == [] and logs(ctx, "mi_issue_forge_error") == []
+    assert [i["reason"] for i in result["execute"]["issues"]] == ["E1_START"]  # no E25 stop, no comment
+    assert program_comments(issue) == []
+
+
+@pytest.mark.rule("D-71", "E1")
+@pytest.mark.parametrize(
+    "description",
+    [
+        DRIFT_DESCRIPTION.replace("* Code read at: 02570dca\n", ""),  # no Code read at
+        DRIFT_DESCRIPTION.replace("* Repository: mimukodik/agent-native", "* Repository: someone-else/agent-native"),
+        DRIFT_DESCRIPTION.replace("* Repository: mimukodik/agent-native\n", ""),
+        "* Repository: mimukodik/agent-native\n* Code read at: 02570dca\n\nNothing cited with an at sign here.",
+    ],
+    ids=["no-sha", "other-owner", "no-repository", "no-references"],
+)
+def test_e1_without_a_checkable_description_reads_nothing_and_adds_no_paragraph(monkeypatch, description) -> None:
+    store = Store()
+    issue = drift_issue(store, description)
+    _result, ctx, github = go(monkeypatch, store, add_drift_data(GhStore()))
+    assert github.calls == []
+    assert xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes is None
+    assert drift_prompt(store, issue).encode() == golden("implement")
+    assert logs(ctx, "mi_issue_forge_exec_drift") == [] and logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_the_drift_check_only_runs_for_the_e1_start(monkeypatch) -> None:
+    """A second round on the same issue (the prompt is posted, Pixi is working) reads nothing from GitHub again."""
+    store = Store()
+    issue = drift_issue(store)
+    data = drifted_data()
+    _result, _ctx, github = go(monkeypatch, store, data)
+    first = list(github.calls)
+    assert first and len(xprompts_of(store, issue)) == 1
+    store.advance(60)
+    _result, _ctx, github = go(monkeypatch, store, data)
+    assert github.calls == [] and len(xprompts_of(store, issue)) == 1
+
+
+@pytest.mark.rule("D-71", "E1", "E19")
+def test_a_continuation_after_a_stop_keeps_the_list_and_reads_nothing_again(monkeypatch) -> None:
+    """E1 reads and writes the list; the E19 that continues the same step copies it from the posted prompt (Pixi's answer
+    may rest on it) and asks GitHub nothing: only the E1 start runs the check."""
+    store = Store()
+    issue = drift_issue(store)
+    data = drifted_data()
+    _result, _ctx, first_read = go(monkeypatch, store, data)  # E1
+    assert first_read.calls
+    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: I need the staging login to check the form.")
+    go(monkeypatch, store, data)  # E5
+    person_comments(store, issue, "The staging login is qa@mimukodik.hu.")
+    person_removes(store, issue, remove=[NH])
+    result, ctx, github = go(monkeypatch, store, data)
+    assert [i["row"] for i in result["execute"]["issues"]] == ["E19"]
+    first, second = (xp.parse_exec_prompt("implement", p.body) for p in xprompts_of(store, issue))
+    assert first.code_changes is not None and second.code_changes == first.code_changes
+    assert second.has_request and github.calls == []
+    assert logs(ctx, "mi_issue_forge_exec_drift") == [] and logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_drift_reads_an_escaped_description_as_the_person_wrote_it(monkeypatch) -> None:
+    """A Markdown store may backslash-escape punctuation (``_``, ``*``, ``-``, ``.``); the references are read unescaped."""
+    from test_mi_issue_forge_exec_prompts import escape_markdown
+
+    store = Store()
+    plain = drift_issue(store)
+    go(monkeypatch, store, drifted_data())
+    expected = xp.parse_exec_prompt("implement", drift_prompt(store, plain)).code_changes
+    store = Store()
+    escaped = drift_issue(store, escape_markdown(DRIFT_DESCRIPTION))
+    assert "\\_" in escaped.description and "\\*" in escaped.description
+    go(monkeypatch, store, drifted_data())
+    assert xp.parse_exec_prompt("implement", drift_prompt(store, escaped)).code_changes == expected
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_drift_a_file_gone_or_renamed_on_main(monkeypatch) -> None:
+    data = add_drift_data(GhStore())
+    raw = data.compares[("agent-native", "02570dcad9f7e2d5a474b430caaa03c602a0fbb6", DRIFT_HEAD)]
+    raw["files"] += [
+        {"sha": "0" * 40, "filename": "templates/plan/e2e/hosted-plan-fixture.ts", "status": "removed"},
+        {"sha": "0" * 40, "filename": "app/renamed/ReadEditToggle.tsx", "status": "renamed", "previous_filename": TOGGLE},
+    ]
+    old = data.contents.pop(("agent-native", DRIFT_HEAD, TOGGLE))
+    data.contents[("agent-native", DRIFT_HEAD, "app/renamed/ReadEditToggle.tsx")] = old
+    edit_file(data, "app/renamed/ReadEditToggle.tsx", lambda lines: [""] * 2 + lines)
+    store = Store()
+    issue = drift_issue(store)
+    _result, ctx, github = go(monkeypatch, store, data)
+    lines = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes.split("\n")
+    assert "2 of the 13 files it cites changed on main" in lines[0]
+    assert "- `templates/plan/e2e/hosted-plan-fixture.ts:13-21 @ 02570dca` — not found: the file is gone on main" in lines
+    assert f"- `{TOGGLE}:11-12 @ 02570dca` — moved to app/renamed/ReadEditToggle.tsx, line 14" in lines
+    reads = [c[2] for c in github.calls if c[0] == "file_text"]
+    assert "templates/plan/e2e/hosted-plan-fixture.ts" not in reads  # a removed file is not asked for
+    assert "app/renamed/ReadEditToggle.tsx" in reads and TOGGLE not in reads  # a renamed one is read where it is now
+    (found,) = logs(ctx, "mi_issue_forge_exec_drift")
+    assert found["not_found"] == 1 and found["moved"] == 2  # the rename: both references of the file
+
+
+@pytest.mark.rule("D-91", "D-71", "E1")
+def test_drift_never_reads_an_unsafe_cited_path(monkeypatch) -> None:
+    store = Store()
+    description = DRIFT_DESCRIPTION + "\n- `../../etc/passwd:1 @ 02570dca` `root`\n- `a/./b.ts:3 @ 02570dca` `x`\n"
+    issue = drift_issue(store, description)
+    _result, ctx, github = go(monkeypatch, store, add_drift_data(GhStore()))
+    reads = [c for c in github.calls if c[0] == "file_text"]
+    assert reads and not any(".." in c[2] or "/./" in c[2] for c in reads)
+    lines = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes.split("\n")
+    assert "- `../../etc/passwd:1 @ 02570dca` — not checked: the path is not a plain path inside the repository" in lines
+    assert "- `a/./b.ts:3 @ 02570dca` — not checked: the path is not a plain path inside the repository" in lines
+    assert "of the 13 files it cites" in lines[0]  # the unsafe paths are no cited files
+    assert logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
+
+
+@pytest.mark.rule("D-91", "D-71", "E1")
+def test_drift_never_reads_an_unsafe_renamed_path(monkeypatch) -> None:
+    data = add_drift_data(GhStore())
+    raw = data.compares[("agent-native", "02570dcad9f7e2d5a474b430caaa03c602a0fbb6", DRIFT_HEAD)]
+    raw["files"].append({"sha": "0" * 40, "filename": "../moved.ts", "status": "renamed", "previous_filename": TOGGLE})
+    store = Store()
+    issue = drift_issue(store)
+    _result, ctx, github = go(monkeypatch, store, data)
+    reads = [c[2] for c in github.calls if c[0] == "file_text"]
+    assert reads and TOGGLE not in reads and "../moved.ts" not in reads
+    lines = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes.split("\n")
+    assert f"- `{TOGGLE}:11-12 @ 02570dca` — not checked: the path is not a plain path inside the repository" in lines
+    assert logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []  # no failure sentence: one item is not checked
+
+
+@pytest.mark.rule("D-91", "D-71", "E1")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("name", ["..", ".", "a/b", "x%2Fy", "mi-bolt%0A"])
+def test_a_bad_repository_line_builds_no_url(monkeypatch, name, lang) -> None:
+    store = Store()
+    description = DRIFT_DESCRIPTION.replace("* Repository: mimukodik/agent-native", f"* Repository: mimukodik/{name}")
+    assert description != DRIFT_DESCRIPTION
+    issue = drift_issue(store, description)
+    result, ctx, github = go(monkeypatch, store, add_drift_data(GhStore()), LANGUAGE=lang)
+    assert github.calls == []  # not even the repository read
+    sentence = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes
+    reason = {"en": "the Repository line does not name a repository", "hu": "a Repó sor nem repónevet ad meg"}[lang]
+    start = {"en": "The program could not compare the code since 02570dca (", "hu": "A program nem tudta összevetni a kódot a(z) 02570dca óta ("}[lang]
+    assert sentence.startswith(start + reason + ")")
+    (unchecked,) = logs(ctx, "mi_issue_forge_exec_drift_unchecked")
+    assert unchecked["step"] == "repo_name"
+    assert IMPL in issue.label_ids and [i["reason"] for i in result["execute"]["issues"]] == ["E1_START"]  # the start went on
+
+
+# --- BER-985 D-90: the behind-base measure in a round ---------------------------------------------------------------------------
+
+
+def shadow_round_with(monkeypatch, store, gh, wire: bool):
+    """The shadow round of the approved issue BER-1, over the fake client or over the real client on the wire fake."""
+    clients, github = exec_setup(monkeypatch, store, gh)
+    transport = None
+    if wire:
+        transport = GhWireTransport(gh)
+        clients.github = GitHubClient(transport, config_from_module(entry.__dict__))
+    ctx = FakeContext()
+    return run_schedule(ctx), ctx, github, transport
+
+
+@pytest.mark.rule("D-90", "E8")
+@pytest.mark.parametrize("wire", [False, True], ids=["fake_client", "wire"])
+def test_shadow_round_says_how_far_behind_the_pull_request_is(monkeypatch, wire) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 3
+    _result, ctx, github, transport = shadow_round_with(monkeypatch, store, gh, wire)
+    (comment,) = program_comments(issue)
+    assert "Would update the branch first: behind main by 3 commits; then merge after CI passes on the updated head (shadow mode: no update is made)." in comment.body.split("\n")
+    assert logs(ctx, "mi_issue_forge_would_merge")[0]["behind_by"] == 3
+    if wire:
+        urls = [r["url"] for r in transport.requests if "/compare/" in r["url"]]
+        assert urls == [f"https://api.github.com/repos/mimukodik/mi-bolt/compare/main...{GOLDEN_HEAD}?per_page=1"]
+    else:
+        assert [c for c in github.calls if c[0] == "compare_behind"] == [("compare_behind", "mi-bolt", "main", GOLDEN_HEAD)]
+
+
+@pytest.mark.rule("D-90", "E8")
+@pytest.mark.parametrize("wire", [False, True], ids=["fake_client", "wire"])
+def test_behind_read_failure_is_unknown_and_never_fails(monkeypatch, wire) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.compare_fail.add(("mi-bolt", GOLDEN_HEAD))
+    result, ctx, _github, _transport = shadow_round_with(monkeypatch, store, gh, wire)
+    assert result["execute"]["errors"] == [] and "error" not in result["execute"]
+    # the verdict is the one it would have been: a "yes", the label, one comment, no read-failure comment (E25)
+    assert issue.label_ids == {BUG, EXE, AM, WOULD}
+    (comment,) = program_comments(issue)
+    assert comment.body.splitlines()[0] == "mi-issue-forge: would have merged: yes"
+    assert "Behind main: unknown (the comparison could not be read; it does not change the verdict)" in comment.body.split("\n")
+    (line,) = logs(ctx, "mi_issue_forge_would_merge")
+    assert line["would"] is True and line["behind_by"] is None
+    (unread,) = logs(ctx, "mi_issue_forge_exec_behind_unread")
+    assert (unread["repo"], unread["number"], unread["status"]) == ("mi-bolt", 431, 503)
+    assert not logs(ctx, "mi_issue_forge_exec_would_merge_unchecked") and not logs(ctx, "mi_issue_forge_exec_mentions_unchecked")
+
+
+@pytest.mark.rule("D-90", "E8")
+def test_shadow_round_reads_compare_once_and_not_while_ci_runs(monkeypatch) -> None:
+    store = Store()
+    approved_issue(store)
+    _result, _ctx, github, _t = shadow_round_with(monkeypatch, store, golden_store(), False)
+    assert [c[0] for c in github.calls].count("compare_behind") == 1
+    # CI still running: the round waits and the compare read is not made
+    store = Store()
+    approved_issue(store)
+    gh = golden_store()
+    gh.set_runs("mi-bolt", GOLDEN_HEAD, "s2_derived_runs_in_progress.json")
+    _result, _ctx, github, _t = shadow_round_with(monkeypatch, store, gh, False)
+    assert "compare_behind" not in [c[0] for c in github.calls]
+    assert store.calls == []
+
+
+@pytest.mark.rule("D-90", "E8")
+def test_behind_is_measured_against_the_pull_requests_own_base_branch(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.prs[("mi-bolt", 431)]["base"]["ref"] = "develop"
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 5
+    _result, _ctx, github, _t = shadow_round_with(monkeypatch, store, gh, False)
+    assert [c for c in github.calls if c[0] == "compare_behind"] == [("compare_behind", "mi-bolt", "develop", GOLDEN_HEAD)]
+    (comment,) = program_comments(issue)
+    assert "Behind develop: 5 commits (measured only; it does not change the verdict)" in comment.body.split("\n")
+
+
+@pytest.mark.rule("D-90", "E8")
+def test_behind_is_measured_on_a_no_verdict_too(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.prs[("mi-bolt", 431)]["body"] = "Fix.\n\n## Rollout\nSwitch the flag after the deploy."
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 2
+    _result, ctx, github, _t = shadow_round_with(monkeypatch, store, gh, False)
+    (comment,) = program_comments(issue)
+    assert comment.body.splitlines()[0] == "mi-issue-forge: would have merged: no"
+    assert "Behind main: 2 commits (measured only; it does not change the verdict)" in comment.body.split("\n")
+    (line,) = logs(ctx, "mi_issue_forge_would_merge")
+    assert line["would"] is False and line["behind_by"] == 2
+    assert [c[0] for c in github.calls].count("compare_behind") == 1
+
+
+# --- BER-985 D-90: the program's own merge queue, in rounds ---------------------------------------------------------------------
+
+from _mi_issue_forge_github_fakes import UPDATE_BASE_TIP, simulate_update  # noqa: E402
+
+API = "https://api.github.com/repos/mimukodik/mi-bolt"
+
+
+def wire_round(monkeypatch, store, gh, **overrides):
+    """Switch stage 2 on with the real client over the wire fake. Returns (run, wire): ``run()`` is one schedule round."""
+    clients, _fake = exec_setup(monkeypatch, store, gh, **overrides)
+    wire = GhWireTransport(gh)
+    clients.github = GitHubClient(wire, config_from_module(entry.__dict__))
+    contexts: list = []
+
+    def run():
+        ctx = JsonCtx()  # a step result must be JSON-compatible
+        contexts.append(ctx)
+        return run_schedule(ctx), ctx
+
+    return run, wire
+
+
+def requests_after(wire, start: int) -> list[tuple[str, str]]:
+    return [(r["method"], r["url"]) for r in wire.requests[start:]]
+
+
+@pytest.mark.rule("D-90", "E7", "E7_E8_WAIT")
+def test_real_round_updates_then_merges(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.allow()
+    gh.allow_update = True
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 2
+    run, wire = wire_round(monkeypatch, store, gh, AUTO_MERGE=True)
+    # round 1: behind 2: one PUT update-branch from the reviewed head, one comment, no merge, the labels stay
+    result, ctx = run()
+    assert gh.update_calls == [("mi-bolt", 431, GOLDEN_HEAD)] and gh.merge_calls == []
+    assert [(r["method"], r["url"].removeprefix(API), r["json"]) for r in wire.requests if r["method"] == "PUT"] == [
+        ("PUT", "/pulls/431/update-branch", {"expected_head_sha": GOLDEN_HEAD})
+    ]
+    assert [(i["row"], i["reason"], i["applied"]) for i in result["execute"]["issues"]] == [("E7", "E7_UPDATE_BRANCH", True)]
+    assert issue.label_ids == {BUG, EXE, CR}
+    (mark,) = program_comments(issue)
+    assert mark.body.startswith("mi-issue-forge: the pull request was behind main, so I updated its branch (update 1 of 3).")
+    assert f"(update-branch, from commit `{GOLDEN_HEAD}`)" in mark.body and "2 commits behind main" in mark.body
+    assert [s.split(":")[1] for s in ctx.steps if s.startswith("exec:")] == ["update", "comment"]  # no label step
+    assert logs(ctx, "mi_issue_forge_exec_branch_update") == [
+        {"issue": "BER-1", "repo": "mi-bolt", "pr": 431, "from_sha": GOLDEN_HEAD, "base": "main", "behind_by": 2, "update_no": 1}
+    ]
+    # GitHub does the update: a merge commit, CI running on it
+    new = simulate_update(gh, "mi-bolt", 431)
+    gh.set_runs("mi-bolt", new, "s2_derived_runs_in_progress.json")
+    store.advance(300)
+    calls_before, writes_before, mark_count = len(wire.requests), len(store.calls), len(program_comments(issue))
+    # round 2: the five reads that vouch for the head, in order, then the wait for CI; nothing is written
+    result, ctx = run()
+    reads = [(m, u.removeprefix(API)) for m, u in requests_after(wire, calls_before) if "/git/commits/" in u or "/compare/" in u]
+    assert reads == [
+        ("GET", f"/git/commits/{new}"),
+        ("GET", f"/compare/{UPDATE_BASE_TIP}...main?per_page=1"),
+        ("GET", f"/compare/{GOLDEN_HEAD}...{new}"),
+        ("GET", f"/compare/{GOLDEN_HEAD}...{UPDATE_BASE_TIP}"),
+        ("GET", f"/compare/{UPDATE_BASE_TIP}...{GOLDEN_HEAD}"),
+    ]
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("wait", "E7_WAIT_CI")]
+    assert len(store.calls) == writes_before and len(program_comments(issue)) == mark_count
+    (vouch,) = logs(ctx, "mi_issue_forge_exec_vouch")
+    assert vouch["ok"] is True and vouch["why"] == "ok" and vouch["base_parent"] == UPDATE_BASE_TIP
+    assert (vouch["added"], vouch["gained"], vouch["own"]) == (2, 2, 1)
+    # round 3: CI is green on the new head and it is not behind: merge with the vouched head's sha
+    gh.set_runs("mi-bolt", new, "s2_gh_runs_mibolt424.json")
+    store.advance(300)
+    result, ctx = run()
+    assert gh.merge_calls == [("mi-bolt", 431, new, "merge")] and len(gh.update_calls) == 1
+    assert issue.label_ids == {BUG, AUTO, POST}
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E7", "E7_MERGE")]
+    assert "head ddddddd is the reviewed 3f9c2a7 with main merged in at bbbbbbb" in program_comments(issue)[-1].body
+    assert result["execute"]["errors"] == []
+
+
+@pytest.mark.rule("D-90", "E8")
+def test_shadow_round_never_calls_update_branch(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 5
+    run, wire = wire_round(monkeypatch, store, gh)  # allow_update is False: a call would raise
+    result, ctx = run()
+    assert "PUT" not in wire.methods and gh.update_calls == []
+    (comment,) = program_comments(issue)
+    assert "Would update the branch first: behind main by 5 commits;" in comment.body
+    assert not logs(ctx, "mi_issue_forge_exec_vouch") and result["execute"]["errors"] == []
+    assert issue.label_ids == {BUG, EXE, AM, WOULD}
+
+
+def approved_for(store, ident: str, repo: str, number: int):
+    """An approved issue (review of ``GOLDEN_HEAD``) that follows pull request ``repo#number``."""
+    url = f"https://github.com/mimukodik/{repo}/pull/{number}"
+    issue = todo_issue(store, ident)
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply(pr=url))
+    program_labels(store, issue, add=[CR], remove=[IMPL])
+    add_xprompt(store, issue, "pr_review", ctx_for_review(1, head_sha=GOLDEN_HEAD, pr_url=url), reply=sim_approve())
+    return issue
+
+
+def two_pull_requests(repo2: str) -> GhStore:
+    """Mi-bolt#431 and ``repo2``#432, both open, green and not behind."""
+    gh = golden_store()
+    other = golden_store(repo2, 432)
+    gh.prs[(repo2, 432)] = other.prs[(repo2, 432)]
+    gh.files[(repo2, 432)] = other.files[(repo2, 432)]
+    gh.runs[(repo2, GOLDEN_HEAD)] = other.runs[(repo2, GOLDEN_HEAD)]
+    gh.repos[repo2] = other.repos[repo2]
+    gh.allow()
+    return gh
+
+
+@pytest.mark.rule("D-90", "E7")
+def test_one_merge_per_repository_per_round(monkeypatch) -> None:
+    """The owner: "Repónként körönként legfeljebb egy merge mehet". The second pull request of a repository waits for the
+    next round (which reads its lag against the base as it is then); another repository merges in the same round."""
+    store = Store()
+    first = approved_for(store, "BER-1", "mi-bolt", 431)
+    second = approved_for(store, "BER-2", "mi-bolt", 432)
+    gh = two_pull_requests("mi-bolt")
+    result, ctx, github = go(monkeypatch, store, gh, AUTO_MERGE=True)
+    assert [c[:3] for c in github.calls if c[0] == "merge_pull"] == [("merge_pull", "mi-bolt", 431)]
+    assert gh.merge_calls == [("mi-bolt", 431, GOLDEN_HEAD, "merge")]
+    assert first.label_ids == {BUG, AUTO, POST} and second.label_ids == {BUG, EXE, CR}  # the second is untouched
+    assert program_comments(second) == [] and logs(ctx, "mi_issue_forge_exec_merge_next_round") == [
+        {"issue": "BER-2", "repo": "mi-bolt", "pr": 432}
+    ]
+    assert [(i["issue"], i["reason"], i["applied"]) for i in result["execute"]["issues"]] == [
+        ("BER-1", "E7_MERGE", True), ("BER-2", "E7_MERGE", False),
+    ]
+    # the next round: the guard is gone (a new round), and the pull request merges
+    store.advance(300)
+    result, ctx, github = go(monkeypatch, store, gh, AUTO_MERGE=True)
+    assert gh.merge_calls[-1] == ("mi-bolt", 432, GOLDEN_HEAD, "merge") and second.label_ids == {BUG, AUTO, POST}
+    # two repositories: two merges in one round
+    store = Store()
+    approved_for(store, "BER-1", "mi-bolt", 431)
+    approved_for(store, "BER-2", "mi-lab", 432)
+    gh = two_pull_requests("mi-lab")
+    go(monkeypatch, store, gh, AUTO_MERGE=True)
+    assert sorted(c[:2] for c in gh.merge_calls) == [("mi-bolt", 431), ("mi-lab", 432)]
+
+
+@pytest.mark.rule("D-90", "E7", "E25")
+def test_update_branch_refused_by_the_proxy_stops_with_the_right_named(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.allow_update = True
+    gh.update_response = (403, {"message": "Resource not accessible by personal access token"})
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 2
+    run, wire = wire_round(monkeypatch, store, gh, AUTO_MERGE=True)
+    result, ctx = run()
+    assert gh.update_calls == [("mi-bolt", 431, GOLDEN_HEAD)] and gh.merge_calls == []
+    assert issue.label_ids == {BUG, EXE, NH}
+    (comment,) = program_comments(issue)
+    assert comment.body.startswith("mi-issue-forge: GitHub refused to update the branch of this pull request, so I stopped.")
+    assert "(PUT /repos/mimukodik/mi-bolt/pulls/431/update-branch), it answered HTTP 403: Resource not accessible by personal access token." in comment.body
+    assert "Pull requests: Read and write for mi-bolt" in comment.body and "GH_PAT_AGENT_REPOS" in comment.body
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E25", "E25_GITHUB_UPDATE_REFUSED")]
+    assert writes(store) == ["UpdateLabels", "CreateComment"]
+    # a 404 is the same stop
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh.update_response = (404, {"message": "Not Found"})
+    gh.update_calls.clear()
+    run, wire = wire_round(monkeypatch, store, gh, AUTO_MERGE=True)
+    run()
+    assert issue.label_ids == {BUG, EXE, NH} and "HTTP 404: Not Found" in program_comments(issue)[0].body
+
+
+@pytest.mark.rule("D-90", "E7")
+def test_update_branch_422_writes_nothing_and_tries_next_round(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store, ended=None)
+    gh = golden_store()
+    gh.allow_update = True
+    gh.update_response = (422, {"message": "Validation Failed"})
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 2
+    clients, _fake = exec_setup(monkeypatch, store, gh, AUTO_MERGE=True)
+    clients.github = GitHubClient(GhWireTransport(gh), config_from_module(entry.__dict__))
+    ctx = FakeContext()
+    result = run_schedule(ctx)
+    # the review ended just now in this setup, so the clock has not run out: no comment, no labels
+    assert len(gh.update_calls) == 1 and program_comments(issue) == [] and issue.label_ids == {BUG, EXE, CR}
+    assert writes(store) == []
+    assert [(i["row"], i["reason"], i["applied"]) for i in result["execute"]["issues"]] == [("E7", "E7_UPDATE_RETRY", False)]
+    assert [e for e, f in ctx.logs if e == "mi_issue_forge_exec_branch_update_not_accepted"] and not logs(ctx, "mi_issue_forge_exec_branch_update")
+    store.advance(60)
+    run_schedule(FakeContext())
+    assert len(gh.update_calls) == 2  # tried again
+    # after the clock ran out the same answer is an E8 that says it
+    store.advance(3700)
+    run_schedule(FakeContext())
+    assert issue.label_ids == {BUG, EXE, AM}
+    assert "update-branch answered 422: Validation Failed" in program_comments(issue)[0].body
+
+
+@pytest.mark.rule("D-90", "E7", "E25", "D-10")
+def test_real_behind_read_failure_is_a_github_read_error(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.allow()
+    gh.allow_update = True
+    gh.compare_fail.add(("mi-bolt", GOLDEN_HEAD))
+    run, wire = wire_round(monkeypatch, store, gh, AUTO_MERGE=True)
+    result, ctx = run()
+    assert gh.merge_calls == [] and gh.update_calls == [] and "PUT" not in wire.methods
+    assert logs(ctx, "mi_issue_forge_exec_github_transient") and not logs(ctx, "mi_issue_forge_exec_behind_unread")
+    assert issue.label_ids == {BUG, EXE, CR} and program_comments(issue) == []  # the E25 grace: no stop yet
+
+
+@pytest.mark.rule("D-90", "E7", "E25", "D-10")
+@pytest.mark.parametrize("failing", ["commit_parents", "on_branch", "compare"])
+def test_a_vouch_read_failure_never_merges_or_reviews(monkeypatch, failing) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.allow()
+    gh.allow_update = True
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 2
+    run, wire = wire_round(monkeypatch, store, gh, AUTO_MERGE=True)
+    run()  # the update
+    simulate_update(gh, "mi-bolt", 431)
+    gh.vouch_fail.add(failing)
+    store.advance(300)
+    count = len(program_comments(issue))
+    xprompts_before = len(xprompts_of(store, issue))
+    result, ctx = run()
+    assert gh.merge_calls == [] and len(gh.update_calls) == 1
+    assert len(xprompts_of(store, issue)) == xprompts_before and len(program_comments(issue)) == count  # no review prompt
+    assert logs(ctx, "mi_issue_forge_exec_github_transient") and not logs(ctx, "mi_issue_forge_exec_vouch")
+
+
+@pytest.mark.rule("D-90", "E7")
+def test_dry_run_never_updates(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 2  # allow_update is False: a call would raise
+    run, wire = wire_round(monkeypatch, store, gh, AUTO_MERGE=True, DRY_RUN=True)
+    result, ctx = run()
+    assert "PUT" not in wire.methods and store.calls == []
+    (would,) = logs(ctx, "mi_issue_forge_would_write")
+    assert (would["reason"], would["update"], would["merge"]) == ("E7_UPDATE_BRANCH", True, False)
+    assert logs(ctx, "mi_issue_forge_exec_branch_update")  # the line of the update decision is logged in a dry run too
+
+
+@pytest.mark.rule("D-90", "E7")
+def test_a_head_the_program_cannot_vouch_for_gets_a_new_review_in_a_round(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.allow()
+    gh.allow_update = True
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 2
+    run, wire = wire_round(monkeypatch, store, gh, AUTO_MERGE=True)
+    run()  # the update
+    new = simulate_update(gh, "mi-bolt", 431, extra_file="src/not-from-the-base.py")  # an evil merge commit
+    gh.set_runs("mi-bolt", new, "s2_gh_runs_mibolt424.json")
+    store.advance(300)
+    result, ctx = run()
+    assert gh.merge_calls == [] and len(gh.update_calls) == 1
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E7", "E7_UPDATE_REVIEW")]
+    review = xprompts_of(store, issue)[-1]
+    meta = xp.parse_exec_prompt("pr_review", review.body)
+    assert (kind_of(review), meta.round, meta.head_sha) == ("pr_review", 2, new)
+    assert issue.label_ids == {BUG, EXE, CR}
+    last = program_comments(issue)[-1].body
+    assert last.startswith("mi-issue-forge: after the branch update I cannot vouch for the new head, so the review runs again.")
+    assert "it changes `src/not-from-the-base.py` differently from what main gained" in last
+    (vouch,) = logs(ctx, "mi_issue_forge_exec_vouch")
+    assert (vouch["ok"], vouch["why"]) == (False, "extra_change")
+
+
+@pytest.mark.rule("D-70", "E3")
+def test_the_method_stop_of_the_round_names_the_prompts_repository_of_the_configured_owner() -> None:
+    """BER-985 task #124: ``execute._review_needs_method`` hands the owner of GITHUB_OWNER to the stop comment."""
+    from types import SimpleNamespace
+
+    from _mi_issue_forge_exec_fakes import XL
+
+    from mi_issue_forge.exec_logic import ExecDecision
+
+    ex = SimpleNamespace(review_method=None, xl=XL, cfg=make_cfg(github_owner="example-org"))
+    d = ExecDecision(row="E3", reason="E3_REVIEW", prompt=("pr_review", ctx_for("pr_review")))
+    stop = execute._review_needs_method(ex, d, None)
+    assert stop.reason == "REVIEW_METHOD_UNREADABLE" and stop.comment is not None
+    text = xp.exec_program_text(stop.comment[0], "en", **stop.comment[1])
+    assert "example-org/mi-issue-forge-prompts" in text and "mimukodik" not in text

@@ -17,7 +17,7 @@
       "sourceComment": null,
       "content": {
        "__typename": "AgentActivityResponseContent",
-       "body": "Verdict: Approve\nRisk: LOW\nRisk basis:\n- `+ flex-wrap: wrap;` (frontend/src/cart/CartButton.tsx) — layout only, no logic\nPrevious findings:\n- F1: Resolved — rechecked at 360 px on the preview; the label wraps\nNew findings:\n- None\nBlocked by: None"
+       "body": "Verdict: Approve\nRisk: LOW\nRisk basis:\n- `+ flex-wrap: wrap;` (frontend/src/cart/CartButton.tsx) — layout only, no logic\nNeeds a person: no — `+ flex-wrap: wrap;` (frontend/src/cart/CartButton.tsx) — a style change in one component\nPrevious findings:\n- F1: Resolved — rechecked at 360 px on the preview; the label wraps\nNew findings:\n- None\nBlocked by: None"
       }
      },
      {

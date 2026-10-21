@@ -187,19 +187,12 @@ MERGE_METHOD = "merge"
 # DECISION (BER-980): repo names (without the owner) where there is never an automatic merge.
 # Starts empty; a person fills it in when needed.
 HUMAN_ONLY_REPOS: list[str] = []
-# DECISION (BER-980): a pull request that touches a path matching any of these (general patterns, not
-# tied to a repo) is never merged automatically. Spec 6.7, in the spec's order: CI and deploy,
-# migrations and databases, charts, contracts, Dockerfiles, dependency files, then what changes
-# the program or Pixi itself.
+# DECISION (BER-985, owner 2026-10-21 17:46:06 Budapest, #109; first BER-980, spec 6.7): a pull request that touches a path
+# matching any of these is never merged automatically. Only names that a tool fixes: GitHub (.github), Docker (Dockerfile)
+# and the dependency manifests and lock files of the package managers. No repository path and no guessed name is in the
+# list; prompt and instruction files are not restricted.
 FORBIDDEN_PATHS = [
     ".github/**",
-    "**/migrations/**",
-    "**/db/**",
-    "deploy/**",
-    "**/helm/**",
-    "**/chart/**",
-    "**/charts/**",
-    "contracts/**",
     "**/Dockerfile*",
     "**/package.json",
     "**/package-lock.json",
@@ -214,14 +207,32 @@ FORBIDDEN_PATHS = [
     "**/go.sum",
     "**/pom.xml",
     "**/build.gradle*",
-    "workflows/**",
-    ".agents/**",
-    ".claude/**",
-    "services/sandbox/**",
-    "**/AGENTS.md",
-    "**/CLAUDE.md",
-    "**/SKILL.md",
 ]
+# DECISION (BER-985, owner 2026-10-21 14:49:52 Budapest, 5/7, D-75): test files do not count as lines in the size limit (they
+# still count as files). General test-tool conventions only: no pattern names a project or a repository. A rename counts as a
+# test file only when the old and the new path both match. Lock files stay in FORBIDDEN_PATHS and fail that condition first.
+# DECISION (BER-985, owner 2026-10-21 17:30:16 Budapest, away walk 1/3, #108): the program knows no generated file. No
+# name pattern decides that lines do not count: every line counts except the lines of the TEST_PATHS files above.
+TEST_PATHS = [
+    "**/*.spec.*",
+    "**/*.test.*",
+    "**/test_*.py",
+    "**/*_test.py",
+    "**/*_test.go",
+    "**/tests/**",
+    "**/__tests__/**",
+    "**/e2e/**",
+    "**/__snapshots__/**",
+]
+# DECISION (BER-985, owner 2026-10-21 14:58:22 Budapest, 6/7, D-76): the limits of a pull request that Pixi called
+# translation-only, the review confirmed, and whose CI on the head is green.
+AUTO_MERGE_TRANSLATION_MAX_LINES = 1000
+# DECISION (BER-985, owner 2026-10-21 14:58:22 Budapest, 6/7, D-76): the file limit of the same pull request.
+AUTO_MERGE_TRANSLATION_MAX_FILES = 40
+# DECISION (BER-985, owner 2026-10-21 14:48:34 Budapest, 4/7, D-71): at most this many of the files an issue
+# description cites are read for the code-changes check at E1; the references of the others are listed as "not
+# checked: too many cited files" and Pixi resolves them itself.
+DRIFT_MAX_FILES = 30
 # DECISION (BER-980): how long a pending merge condition (a GitHub Actions run of the head commit still
 # running, or mergeable still unknown) is re-read before it counts as failed: 60 minutes (spec 6.4, 6.5).
 CI_WAIT_MAX_SECONDS = 3600
@@ -229,6 +240,9 @@ CI_WAIT_MAX_SECONDS = 3600
 # header and the iron proxy swaps it for the PAT, like the Linear and Porta placeholders.
 GITHUB_API_URL = "https://api.github.com"
 # DECISION (BER-980): the one GitHub owner whose repos stage 2 reads and merges.
+# DECISION (BER-985 task #124, owner 2026-10-21 19:5x Budapest, "Egy beállításból"): and the one source of every owner name in
+# the program: the prompts repository's path in the prompts and in the program's comments comes from this setting.
+# PIXI_GITHUB_LOGIN is the only other name, its own setting (a user name).
 GITHUB_OWNER = "mimukodik"
 # DECISION (BER-980): the placeholder name is the literal the proxy replaces (see GITHUB_API_URL).
 GITHUB_TOKEN_PLACEHOLDER = "GITHUB_TOKEN"

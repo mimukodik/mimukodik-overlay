@@ -1334,3 +1334,14 @@ def test_row14_leftover_awaiting_label_is_removed_only_after_five_quiet_minutes(
     store.advance(300)
     run(monkeypatch, store)
     assert issue.label_ids == set()
+
+
+@pytest.mark.no_rule("the one setting GITHUB_OWNER decides every path and text that names the owner (task #124)")
+def test_the_posted_stage_1_prompt_names_the_prompts_repository_of_the_configured_owner(monkeypatch) -> None:
+    """BER-985 task #124: the owner of the prompts repository comes from GITHUB_OWNER, through the whole round."""
+    store = Store()
+    start(store, "BER-1", "Summary: s\nType: Feature")
+    run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=True, GITHUB_OWNER="example-org")
+    (body,) = [a["body"] for op, a in store.calls if op == "CreatePromptComment"]
+    assert "~/github/example-org/mi-issue-forge-prompts" in body and "mimukodik" not in body
+    assert body.replace("example-org", "mimukodik").encode() == golden("review", "en", "Feature")

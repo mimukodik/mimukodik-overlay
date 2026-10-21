@@ -1,0 +1,16 @@
+{
+  "kind": "code-review",
+  "lang": "en",
+  "github_owner": "mimukodik",
+  "pr_url": "https://github.com/mimukodik/mi-bolt/pull/526",
+  "round": 1,
+  "preview": "https://bolt-pr-526.mimukodik.hu",
+  "next_finding": 1,
+  "head_sha": "8d41b6c2e07f95a3c1d6b8e0f2a4c6e8b0d2f4a6",
+  "fix_first": {
+    "try": 2,
+    "max": 3,
+    "code": "risk_quote_none",
+    "params": {}
+  }
+}

@@ -498,7 +498,7 @@ def _start_with(monkeypatch, decision, running):
 
     monkeypatch.setattr(execute, "_decide_or_stop", decided)
     monkeypatch.setattr(execute, "apply_exec_decision", applied)
-    ex = SimpleNamespace(running=running, rs=SimpleNamespace(now=0))
+    ex = SimpleNamespace(running=running, rs=SimpleNamespace(now=0), review_method=SimpleNamespace(path="en/code-review.md"))
     cand = SimpleNamespace(snap=None, eprompts=[])
     asyncio.run(execute._handle_start(ex, cand))
     return ex.running

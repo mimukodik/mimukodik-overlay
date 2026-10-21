@@ -5,7 +5,7 @@
 
 ## Context
 - Repository: <owner/repo>
-- Code read at: <8-character commit SHA; every "@ <SHA>" in this issue uses this one>
+- Code read at: <8-character commit SHA; every "@ <SHA>" in this issue uses this one, except a line written for an older version, given as <path>:<line> @ <older SHA> `<quote>` -> <path>:<line> @ <this SHA> `<quote>`>
 - Area: <app> › <page> › <component>
 - Plan document: <link> | None
 - Related issues:
@@ -16,11 +16,21 @@
   - <one change per line>
 - Out of scope:
   - <one item per line>, or the single line "  - None"
+- Research brief (Research only; for other types leave out this item):
+  - Decision: <the decision the answer feeds>
+  - Time period: <the period the sources, code and releases cover>
+  - Sources: <primary sources first, then independent analyses, newest first>
+  - Web source rules: <the elaborate prompt's web source rules, word for word, with the Evidence under Assumptions as the Evidence format>
+  - Questions: <the Acceptance criteria, in order>
+  - Search queries:
+    - Question <n>: "<starting query>"; against: "<query that looks for evidence against the expected answer>"
+  - Compared on: <the criteria the options are compared on>
+  - Result: <a plan, linked in a comment on the issue, with an answer to each question, the evidence next to each claim, and the Unconfirmed claims under Assumptions>
 
 <type-specific sections>
 
 ## Acceptance criteria
-- [ ] <one observable result; for Research, one question the result answers> — Verified by: <test <path> › <test name> | Proof video | Steps to reproduce, step <n> | Desired behavior, step <n> | Target measurement | Research result>
+- [ ] <one observable result; for Research, one question the result answers> — Verified by: <test <path> › <test name> | Trace: <test or entry point> -> <code> | Proof video | Steps to reproduce, step <n> | Desired behavior, step <n> | Target measurement, only where the measurement alone decides the criterion | Research result>; a criterion about correctness names a check that fails if the change is wrong (a test or a Trace)
 
 ## Proof
 - Video (after the change): <what it must show> | Not required: <reason>

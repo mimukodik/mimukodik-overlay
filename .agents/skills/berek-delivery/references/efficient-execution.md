@@ -13,7 +13,7 @@ Select the model explicitly wherever the harness exposes it.
 | Coordinator | the session that received the task, Sol / medium | the session that received the task, Sonnet |
 | Implementation worker | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: sonnet`, fresh context; `opus` for a judgment-heavy slice |
 | Bounded lookup, log triage | `spawn_agent` Luna | `Agent` Explore with `model: haiku`; Explore inherits the session model unless told otherwise |
-| Independent reviewer | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
+| Independent reviewer | `spawn_agent` Sol / high, fresh context; it first reads `~/github/mimukodik/mi-issue-forge-prompts/<lang>/code-review.md` (`en` or `hu`, the language of the prompt you got) and follows it | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort; it first reads the same file and follows it |
 | Escalation | Astra, one bounded task | Fable, one fresh `Agent` call with compact context |
 | Rework round | `followup_task` to the same worker | `SendMessage` to the same agent |
 | Waiting | `wait_agent` | completion notifications; `Monitor` for external state |
@@ -67,9 +67,15 @@ Select the model explicitly wherever the harness exposes it.
 - Delegate only an independently useful task. Give each worker a compact,
   fresh-context packet with its outcome, owned paths, acceptance checks,
   relevant evidence paths and stopping conditions. Give the independent
-  reviewer the accepted contract, final diff and evidence, without priming it
-  with the implementer's reasoning or conclusions. Avoid full-history forks;
-  the coordinator's own reading of its diff is not the independent review.
+  reviewer the accepted contract, the final diff, the whole functions and
+  tests the change touches (not three-line hunks), and the evidence as
+  command output rather than summary sentences, without priming it with the
+  implementer's reasoning or conclusions. Ask it to check the riskiest claims
+  of the change independently of the contract's own evidence; for a change to
+  comments or docs only, to prove with temporary logging, removed afterwards,
+  that each function a comment names runs on the path it describes. Avoid
+  full-history forks; the coordinator's own reading of its diff is not the
+  independent review.
 - Verify a worker's "pre-existing failure" claim on a clean install of the
   base branch before accepting it; a dirty worktree (missing `node_modules`,
   stale cache) produces the same symptom as a real regression (BER-150). Ask

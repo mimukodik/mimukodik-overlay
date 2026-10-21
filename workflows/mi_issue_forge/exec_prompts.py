@@ -31,7 +31,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, first_line_re, normalize
+from mi_issue_forge.drift import PREFIXES as DRIFT_PREFIXES
+from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, first_line_re, normalize, review_method_path
 
 EXEC_KINDS = ("implement", "pr_review", "fix")
 FILE_STEM = {"implement": "implement", "pr_review": "code-review", "fix": "fix"}
@@ -82,7 +83,11 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "There is no preview for this pull request (Pixi: {why}): run the app and the tests in your sandbox."
         ),
         "rule_first": "Report every finding you have.",
-        "rule_later": "This is not the first review: report a new finding only if it is blocking.",
+        # DECISION (BER-985, owner answer to Q19 of the build round, 2026-10-21): a later review reports every new finding; only a blocking one starts a round.
+        "rule_later": (
+            "This is not the first review: report every new finding, as blocking or non-blocking; "
+            "only a blocking finding starts a new round."
+        ),
         "request_head": (
             "Sent back by {name} on {date}, with the request below. Follow it; where it conflicts "
             "with the description, the request wins:"
@@ -101,6 +106,9 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "stopped_program": 'the program wrote "{text}"',
         # DECISION (BER-980 E19 redesign, user 2026-10-20): the closing paragraph of a send-back (D-28..D-32).
         "fix_first": "Fix this first (try {n} of {max}): {text}",
+        # DECISION (BER-985, D-64): a retry of a merge-gate send-back keeps the gate sentence and adds the retry's own
+        # sentence after it, so the prompt names both and the program still reads the gate code back from it.
+        "fix_first_also": " Also: {text}",
     },
     "hu": {
         "verify_preview": (
@@ -114,7 +122,10 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "Ehhez a pull requesthez nincs preview (Pixi: {why}): a sandboxodban futtasd az alkalmazást és a teszteket."
         ),
         "rule_first": "Minden hibát jelezz, amelyet találsz.",
-        "rule_later": "Ez nem az első review: új hibát csak akkor jelezz, ha blokkoló.",
+        "rule_later": (
+            "Ez nem az első review: minden új hibát jelezz, blokkolóként vagy nem blokkolóként; "
+            "új kört csak a blokkoló indít."
+        ),
         "request_head": (
             "Visszaküldte: {name}, {date}. A kérése az alábbi; kövesd, és ahol ellentmond a leírásnak, "
             "a kérés az irányadó:"
@@ -130,12 +141,13 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "stopped_review": "a reviewer ezt válaszolta: „Blocked by: {text}”",
         "stopped_program": "a program ezt írta: „{text}”",
         "fix_first": "Ezt javítsd először ({n}/{max}. próba): {text}",
+        "fix_first_also": " Továbbá: {text}",
     },
 }
 PLACEHOLDERS = {
-    "implement": ("human_request",),
+    "implement": ("human_request", "code_changes"),
     "pr_review": (
-        "pr_url", "head_sha", "round", "human_request", "verify_on",
+        "pr_url", "head_sha", "round", "human_request", "review_method", "verify_on",
         "previous_findings", "new_findings_rule", "next_finding",
     ),
     "fix": ("pr_url", "round", "human_request", "findings", "verify_on"),
@@ -273,7 +285,73 @@ FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
         ),
     },
 }
-FIX_FIRST_CODES = ("draft_base", "pr_link", "format", "draft_green", "no_commit", "risk_quote")
+FIX_FIRST_SENTENCE.update(
+    {
+        # DECISION (BER-985, owner 2026-10-21, D-64): the merge gate sends a conflict, a red CI and a Risk basis without any
+        # quoted line back to Pixi. The two fix texts tell Pixi to write no F line (there is no finding to answer): the program
+        # checks that the head moved. The texts are ours.
+        "conflict": {
+            "en": (
+                "pull request {pr} cannot be merged: it has a merge conflict with {base}. Bring its branch up to date "
+                "with {base} as your drill does and resolve the conflicts within the description's Scope; push, and "
+                "wait for CI on the new last commit; if it is red, find the cause and fix it within the Scope. Reply in "
+                "the fix format above, with no F line under Fixes: (there is no finding to answer); the program checks "
+                "that the head moved."
+            ),
+            "hu": (
+                "a(z) {pr} pull request nem merge-elhető: merge-konfliktusa van a(z) {base} ággal. Hozd naprakészre az "
+                "ágát a(z) {base} ághoz a szállítási rended szerint, és a konfliktusokat a leírás Hatókörén belül oldd "
+                "fel; pusholj, és várd meg a CI-t az új utolsó commiton; ha piros, keresd meg az okát, és javítsd a "
+                "Hatókörön belül. A fenti javítási formában válaszolj, a Fixes: alatt F-sor nélkül (nincs "
+                "megválaszolandó hiba); a program ellenőrzi, hogy a fej elmozdult."
+            ),
+        },
+        "ci_red": {
+            "en": (
+                "CI is red on the pull request's last commit {sha}: {failed}. Find the cause and fix it within the "
+                "description's Scope; push, and wait for CI on the new last commit. Reply in the fix format above, with "
+                "no F line under Fixes: (there is no finding to answer); the program checks that the head moved."
+            ),
+            "hu": (
+                "a pull request utolsó commitján ({sha}) piros a CI: {failed}. Keresd meg az okát, és javítsd a leírás "
+                "Hatókörén belül; pusholj, és várd meg a CI-t az új utolsó commiton. A fenti javítási formában "
+                "válaszolj, a Fixes: alatt F-sor nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej "
+                "elmozdult."
+            ),
+        },
+        "risk_quote_none": {
+            "en": (
+                "the Risk basis quotes no diff line. Under Risk basis, quote the diff lines the risk judgement rests "
+                "on, exactly as they appear in the diff, each with its file, one per line as "
+                "- `<line>` (<file>) — <reason>."
+            ),
+            "hu": (
+                "a Risk basis egyetlen diff-sort sem idéz. A Risk basis alá idézd a diff azon sorait, amelyekre a "
+                "kockázati ítélet épül, pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, soronként így: "
+                "- `<sor>` (<fájl>) — <ok>."
+            ),
+        },
+        # The fix reply claimed nothing to check, so a gate fix needs a new head whatever the reply says.
+        "gate_no_commit": {
+            "en": (
+                "no new commit arrived: the pull request's head is still {sha}, the commit the merge gate checked. "
+                "Push to the pull request's branch, then reply again."
+            ),
+            "hu": (
+                "nem jött új commit: a pull request feje még mindig {sha}, az a commit, amelyet a merge-kapu ellenőrzött. "
+                "Pusholj a pull request ágára, aztán válaszolj újra."
+            ),
+        },
+    }
+)
+FIX_FIRST_CODES = (
+    "draft_base", "pr_link", "format", "draft_green", "no_commit", "risk_quote",
+    "conflict", "ci_red", "risk_quote_none", "gate_no_commit",
+)
+# DECISION (BER-985, D-64, D-49): the failures of the merge gate, all counted by one counter per pull request. A conflict and a
+# red CI go back as a fix step, the two Risk basis failures as the review again.
+GATE_CODES = frozenset({"risk_quote", "risk_quote_none", "conflict", "ci_red"})
+GATE_FIX_CODES = frozenset({"conflict", "ci_red"})
 
 
 @dataclass(frozen=True)
@@ -309,7 +387,7 @@ class FixFirst:
 
     try_no: int  # 2..max
     max_tries: int
-    code: str  # draft_base | pr_link | format | draft_green | no_commit | risk_quote ("" when a read-back cannot tell)
+    code: str  # one of FIX_FIRST_CODES, or a merge-gate code that a retry keeps ("" when a read-back cannot tell)
     text: str  # the finished "<failure> <what to do>" sentence(s), rendered by ``fix_first_text``
 
 
@@ -346,6 +424,12 @@ class ExecContext:
     stopped: StopLine | None = None  # BER-980 K5: the stop line before the requests (only with a request)
     # BER-980 D-57: Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
     preview_note: str | None = None
+    # BER-985 D-71: the paragraph of the code changes since the description was read (``drift.render``), written once at
+    # E1 and copied into every implement prompt posted again; only the implement prompt has the placeholder
+    code_changes: str | None = None
+    # BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
+    # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
+    github_owner: str | None = None
 
 
 def finding_line(f: Finding) -> str:
@@ -393,7 +477,8 @@ def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
     or a code of ``REPLY_PROBLEM_TEXT`` with ``problem_params``):
     ``draft_base``: ``pr``, ``failures`` (draft, base), ``base`` and ``default`` where base fails (kind implement or fix);
     ``pr_link``: ``failure`` (url | not_found), ``pr`` or ``got``; ``format``: ``problem``;
-    ``draft_green``: ``pr``, ``sha``; ``no_commit``: ``sha``; ``risk_quote``: ``lines``.
+    ``draft_green``: ``pr``, ``sha``; ``no_commit``: ``sha``; ``risk_quote``: ``lines``. BER-985 (the merge gate): ``conflict``:
+    ``pr``, ``base``; ``ci_red``: ``sha``, ``failed``; ``risk_quote_none``: none; ``gate_no_commit``: ``sha``.
     """
     if lang not in LANGUAGES:
         raise ValueError(f"unknown language {lang!r}")
@@ -477,6 +562,7 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     t = ASSEMBLY_TEXT[lang]
     v = {"human_request": human_request(lang, ctx.requests, ctx.stopped)}
     if kind == "implement":
+        v["code_changes"] = ctx.code_changes or ""
         return v
     _need(ctx.pr_url, "pr_url", kind)
     _need(ctx.round, "round", kind)
@@ -492,7 +578,9 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     if kind == "pr_review":
         _need(ctx.head_sha, "head_sha", kind)
         _need(ctx.next_finding, "next_finding", kind)
+        _need(ctx.github_owner, "github_owner", kind)
         v["head_sha"] = str(ctx.head_sha)
+        v["review_method"] = review_method_path(str(ctx.github_owner), lang)
         lines: list[str] = []
         for p in ctx.previous_findings:
             lines.append(finding_line(p.finding))
@@ -525,13 +613,14 @@ def exec_fill(texts: ExecTexts, kind: str, lang: str, ctx: ExecContext) -> str:
     ):
         raise ValueError(f"{kind}.{lang}: unknown placeholder left in the file")
     values = exec_values(kind, lang, ctx)
-    if not values["human_request"]:
-        # No request: the placeholder's paragraph goes, with the blank line after it.
-        key = "{{human_request}}\n\n"
-        if source.count(key) != 1:
-            raise ValueError(f"{kind}.{lang}: {{{{human_request}}}} must be followed by a blank line")
-        source = source.replace(key, "")
-        values = {k: v for k, v in values.items() if k != "human_request"}
+    for optional in ("human_request", "code_changes"):
+        if optional in values and not values[optional]:
+            # Nothing to say: the placeholder's paragraph goes, with the blank line after it.
+            key = "{{" + optional + "}}\n\n"
+            if source.count(key) != 1:
+                raise ValueError(f"{kind}.{lang}: {{{{{optional}}}}} must be followed by a blank line")
+            source = source.replace(key, "")
+            values = {k: v for k, v in values.items() if k != optional}
     filled = _PLACEHOLDER_RE.sub(lambda m: values[m.group(1)], source)
     if ctx.fix_first is not None:
         # A send-back to Pixi: the closing paragraph names the failure and what to do (D-28..D-32). It is appended
@@ -556,6 +645,11 @@ _URL_AFTER_HEAD_RE = re.compile(
 def _unescape(s: str) -> str:
     """Drop Markdown backslash escapes but keep every line break (``normalize`` also joins lines)."""
     return _ESCAPE_RE.sub(r"\1", s)
+
+
+def unescape_markdown(s: str) -> str:
+    """A text as a Markdown store may have changed it, with the backslash escapes dropped and every line break kept."""
+    return _unescape(s)
 
 
 def _first_paragraph_after_mention(source: str) -> str:
@@ -644,8 +738,15 @@ REQUEST_PREFIXES: dict[str, tuple[str, ...]] = {
 def _template_re(template: str, **patterns: str) -> re.Pattern[str]:
     """A format template as a regular expression: every ``{name}`` is a group (``.+?`` unless ``patterns`` says more)."""
     out = []
+    seen: set[str] = set()
     for i, part in enumerate(re.split(r"\{(\w+)\}", template)):
-        out.append(re.escape(part) if i % 2 == 0 else f"(?P<{part}>{patterns.get(part, '.+?')})")
+        if i % 2 == 0:
+            out.append(re.escape(part))
+        elif part in seen:  # a name that occurs again (``{base}`` twice) is the same text
+            out.append(f"(?P={part})")
+        else:
+            seen.add(part)
+            out.append(f"(?P<{part}>{patterns.get(part, '.+?')})")
     return re.compile("".join(out), re.DOTALL)
 
 
@@ -666,9 +767,17 @@ _STOP_REASON_RES = {
 _FIX_FIRST_RE = {
     lang: _template_re(ASSEMBLY_TEXT[lang]["fix_first"], n=r"\d+", max=r"\d+", text=".*") for lang in LANGUAGES
 }
+def _fix_first_code_re(code: str, template: str, lang: str) -> re.Pattern[str]:
+    """The read-back pattern of a send-back sentence. A merge-gate sentence may be followed by " Also: <retry sentence>"
+    (a retry keeps the gate sentence), which is its ``also`` group."""
+    if code not in GATE_CODES:
+        return _template_re(template)
+    return _template_re(template + "{also}", also=f"(?:{re.escape(ASSEMBLY_TEXT[lang]['fix_first_also'].partition('{')[0])}.*)?")
+
+
 _FIX_FIRST_CODE_RES = {
     lang: tuple(
-        (code, _template_re(template))
+        (code, _fix_first_code_re(code, template, lang))
         for code, template in (
             *((c, FIX_FIRST_SENTENCE[c][lang]) for c in FIX_FIRST_SENTENCE),
             ("draft_base", DRAFT_BASE[(lang, "implement")]),
@@ -679,7 +788,11 @@ _FIX_FIRST_CODE_RES = {
 }
 # The paragraphs the program writes start with these words; no prompt file has a paragraph that does (a test checks).
 PROGRAM_PARAGRAPH_PREFIXES: dict[str, tuple[str, ...]] = {
-    lang: tuple(ASSEMBLY_TEXT[lang][key].partition("{")[0] for key in ("stopped_head", "fix_first")) for lang in LANGUAGES
+    lang: (
+        *(ASSEMBLY_TEXT[lang][key].partition("{")[0] for key in ("stopped_head", "fix_first")),
+        *DRIFT_PREFIXES[lang],  # BER-985 D-71: the code-changes paragraph of an implement prompt
+    )
+    for lang in LANGUAGES
 }
 
 
@@ -695,6 +808,7 @@ class PromptMeta:
     has_request: bool
     fix_first: FixFirst | None = None  # BER-980 K4: read back from the closing paragraph
     stopped: StopLine | None = None  # BER-980 K5: read back from the stop line
+    code_changes: str | None = None  # BER-985 D-71: the code-changes paragraph of an implement prompt, as posted
 
 
 def _lang_of(kind: str, text: str) -> str:
@@ -744,6 +858,17 @@ def _read_fix_first(lang: str, paragraphs: list[str]) -> tuple[FixFirst | None, 
     return None, None
 
 
+def gate_base(lang: str, fix_first: FixFirst) -> str:
+    """BER-985 D-64: the merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
+    appended. A text that is not a merge-gate sentence comes back as it is."""
+    if fix_first.code in GATE_CODES:
+        pattern = dict(_FIX_FIRST_CODE_RES[lang]).get(fix_first.code)
+        match = pattern.fullmatch(fix_first.text) if pattern is not None else None
+        if match is not None and match.group("also"):
+            return fix_first.text[: match.start("also")]
+    return fix_first.text
+
+
 def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     """Read the state back from a posted prompt body; never recompute it. Raises ValueError for a
     body that is not a prompt of this kind."""
@@ -756,8 +881,9 @@ def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     fix_first, closing = _read_fix_first(lang, paragraphs)
     stopped = _read_stop_line(lang, paragraphs)
     if kind == "implement":
+        drift = next((p.strip() for p in paragraphs if p.lstrip().startswith(DRIFT_PREFIXES[lang])), None)
         return PromptMeta(
-            None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped
+            None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped, drift
         )
     first = _first_paragraph_after_mention(text)
     pr = _PR_URL_RE.search(first)
@@ -784,12 +910,21 @@ ExecReplyStatus = Literal["ok", "unreadable", "wrong_step", "truncated"]
 TRUNCATED_SUFFIX = "\n[truncated]"
 
 _KEYWORD_RE = re.compile(
-    r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Previous findings|New findings|Blocked by|Fixes|CI):"
+    r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Needs a person|Previous findings|New findings|Blocked by|Fixes|CI"
+    r"|Translation-only):"
 )
+# DECISION (BER-985, owner 2026-10-21, D-76): the Translation-only line is in all three formats, so it is never
+# exclusive to one step and never decides ``wrong_step``. It is optional (a reply to a prompt posted before this
+# line existed stays readable) and not part of ``_FORMAT_ORDER``: the "order" problem texts do not change.
 _FORMAT_KEYS = {
-    "implement": frozenset({"PR", "Preview", "Needs human"}),
-    "pr_review": frozenset({"Verdict", "Risk", "Risk basis", "Previous findings", "New findings", "Blocked by"}),
-    "fix": frozenset({"Fixes", "CI", "Preview", "Needs human"}),
+    "implement": frozenset({"PR", "Preview", "Needs human", "Translation-only"}),
+    "pr_review": frozenset(
+        {
+            "Verdict", "Risk", "Risk basis", "Needs a person", "Previous findings", "New findings", "Blocked by",
+            "Translation-only",
+        }
+    ),
+    "fix": frozenset({"Fixes", "CI", "Preview", "Needs human", "Translation-only"}),
 }
 # Keywords that belong to one step's format only; "Needs human" and "Preview" are shared by two.
 _EXCLUSIVE_KEYS = {
@@ -805,6 +940,10 @@ _VERDICT_RE = re.compile(r"^Verdict:\s*(Approve|Changes requested|Needs human)\s
 _RISK_RE = re.compile(r"^Risk:\s*(LOW|HIGH)\s*$")
 _RISK_BASIS_RE = re.compile(r"^Risk basis:\s*$")
 _RISK_LINE_RE = re.compile(r"^- \S.*$")
+# DECISION (BER-985, owner 2026-10-21 18:17 Budapest, D-85): the second classifier. The review's ``Needs a person`` line is
+# ``yes`` or ``no``, then the one quoted diff line (with its file) and why, written as the reviewer wrote them. Both
+# values need the reason. The keyword and the values are English in both languages.
+_NEEDS_PERSON_RE = re.compile(r"^Needs a person:\s*(yes|no) — (`[^`]+` \(.+?\) — \S.*)$")
 _PREVIOUS_HEAD_RE = re.compile(r"^Previous findings:\s*$")
 _PREVIOUS_RE = re.compile(r"^- F(\d+): (Resolved|Open) — (\S.*)$")
 _NEW_HEAD_RE = re.compile(r"^New findings:\s*$")
@@ -815,6 +954,11 @@ _FIXES_HEAD_RE = re.compile(r"^Fixes:\s*$")
 _FIX_LINE_RE = re.compile(r"^- F(\d+): (Fixed|Not fixed) — (\S.*)$")
 _FIX_REQUEST_RE = re.compile(r"^- Request: (Fixed|Not fixed) — (\S.*)$")
 _CI_RE = re.compile(r"^CI:\s*(green|red: \S.*?)\s*$")
+# Translation-only, the implement and fix reply: ``yes: <the check's command> → <its output>`` or ``no``; the review
+# reply: ``confirmed`` or ``not confirmed``. English words in both languages (the format paragraph of every prompt
+# says the keywords and values stay English). A bare ``yes`` is no claim: it needs the check's command and output.
+_TRANSLATION_PIXI_RE = re.compile(r"^Translation-only:\s*(?:(yes):\s*(\S.*?)|(no))\s*$")
+_TRANSLATION_REVIEW_RE = re.compile(r"^Translation-only:\s*(confirmed|not confirmed)\s*$")
 
 
 @dataclass(frozen=True)
@@ -827,6 +971,10 @@ class ImplementReply:
     # BER-980 D-31: the first pull request link in the Needs human text, whatever its owner (the caller checks it)
     needs_human_pr_url: str | None = None
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
+    # BER-985 D-76: the Translation-only line ("yes" or "no"; None when the reply has none, read as "no") and, with
+    # "yes", the check's command and output as Pixi wrote them
+    translation_only: str | None = None
+    translation_evidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -846,6 +994,9 @@ class ReviewReply:
     new_findings: tuple[Finding, ...] = ()
     blocked_by: str | None = None
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
+    translation_only: str | None = None  # BER-985 D-76: "confirmed" or "not confirmed"; None when the line is missing
+    needs_person: str | None = None  # BER-985 D-85: "yes" or "no"; None only on a reply that is not ok
+    needs_person_basis: str | None = None  # the quoted diff line, its file and why, as the reviewer wrote them
 
 
 @dataclass(frozen=True)
@@ -866,6 +1017,8 @@ class FixReply:
     needs_human: str | None = None
     needs_human_pr_url: str | None = None  # BER-980 D-31: as in ImplementReply
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
+    translation_only: str | None = None  # BER-985 D-76: as in ImplementReply
+    translation_evidence: str | None = None
 
 
 def _visible_lines(body: str, ignore_fences: bool) -> list[str]:
@@ -897,7 +1050,7 @@ def _keywords(lines: list[str]) -> list[tuple[int, str]]:
 # read (D-30), in the order of the format, so the same reply always gives the same problem.
 _FORMAT_ORDER = {
     "implement": ("PR", "Preview"),
-    "pr_review": ("Verdict", "Risk", "Risk basis", "Previous findings", "New findings", "Blocked by"),
+    "pr_review": ("Verdict", "Risk", "Risk basis", "Needs a person", "Previous findings", "New findings", "Blocked by"),
     "fix": ("Fixes", "CI", "Preview"),
 }
 
@@ -958,6 +1111,25 @@ def _stray(bad: Callable[..., Any], lines: list[str], pos: int, keyword: str) ->
     return bad("order")
 
 
+def _pixi_translation(
+    bad: Callable[..., Any], lines: list[str], kws: list[tuple[int, str]], after: int
+) -> tuple[str | None, str | None] | Any:
+    """The optional Translation-only line of an implement or fix reply: it must be the line ``after`` (right after
+    ``Preview:``), appear once and read ``yes: <command> → <output>`` or ``no``. Returns (value, evidence), or the
+    ``bad(...)`` reply."""
+    n = _count(kws, "Translation-only")
+    if n == 0:
+        return None, None
+    if n > 1:
+        return bad("twice", keyword="Translation-only")
+    if after >= len(lines) or not lines[after].startswith("Translation-only:"):
+        return bad("order")
+    m = _TRANSLATION_PIXI_RE.match(lines[after])
+    if not m:
+        return bad("bad_line", line=_short(lines[after]))
+    return ("yes", m.group(2)) if m.group(1) else ("no", None)
+
+
 def parse_implement_reply(body: str | None, ignore_fences: bool = True) -> ImplementReply:
     """Exactly one block: ``PR:`` then ``Preview:`` on the next non-empty line, or one ``Needs human:``."""
     status, problem, lines = _start(body, ignore_fences)
@@ -989,11 +1161,16 @@ def parse_implement_reply(body: str | None, ignore_fences: bool = True) -> Imple
     url, none = _PREVIEW_URL_RE.match(nxt), _PREVIEW_NONE_RE.match(nxt)
     if not pr:
         return bad("pr_line")
-    if url:
-        return ImplementReply("ok", pr_url=pr.group(1), preview=url.group(1))
-    if none:
-        return ImplementReply("ok", pr_url=pr.group(1), preview_note=none.group(1))
-    return bad("preview_line") if nxt.startswith("Preview:") else bad("order")
+    if not (url or none):
+        return bad("preview_line") if nxt.startswith("Preview:") else bad("order")
+    translation = _pixi_translation(bad, lines, kws, i + 2)
+    if isinstance(translation, ImplementReply):
+        return translation
+    value, evidence = translation
+    return ImplementReply(
+        "ok", pr_url=pr.group(1), preview=url.group(1) if url else None, preview_note=none.group(1) if none else None,
+        translation_only=value, translation_evidence=evidence,
+    )
 
 
 def parse_review_reply(
@@ -1041,6 +1218,10 @@ def parse_review_reply(
         if pos < len(lines) and not _KEYWORD_RE.match(lines[pos]):
             return bad("bad_line", line=_short(lines[pos]))
         return bad("risk_basis_empty")
+    m_person = _NEEDS_PERSON_RE.match(lines[pos]) if pos < len(lines) else None
+    if not m_person:
+        return _stray(bad, lines, pos, "Needs a person")
+    pos += 1
     if pos >= len(lines) or not _PREVIOUS_HEAD_RE.match(lines[pos]):
         return _stray(bad, lines, pos, "Previous findings")
     pos += 1
@@ -1068,6 +1249,17 @@ def parse_review_reply(
     blocked = _BLOCKED_RE.match(lines[pos]) if pos < len(lines) else None
     if not blocked:
         return _stray(bad, lines, pos, "Blocked by")
+    translation: str | None = None
+    translations = _count(kws, "Translation-only")
+    if translations > 1:
+        return bad("twice", keyword="Translation-only")
+    if translations == 1:  # D-76: optional, and then the line right after Blocked by
+        if pos + 1 >= len(lines) or not lines[pos + 1].startswith("Translation-only:"):
+            return bad("order")
+        confirmed = _TRANSLATION_REVIEW_RE.match(lines[pos + 1])
+        if not confirmed:
+            return bad("bad_line", line=_short(lines[pos + 1]))
+        translation = confirmed.group(1)
     # Consistency (spec 7). Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
@@ -1082,7 +1274,8 @@ def parse_review_reply(
     ):
         return bad("verdict_mismatch", verdict=verdict)
     return ReviewReply(
-        "ok", verdict, m_risk.group(1), tuple(basis), tuple(previous), tuple(new), blocked.group(1)
+        "ok", verdict, m_risk.group(1), tuple(basis), tuple(previous), tuple(new), blocked.group(1),
+        translation_only=translation, needs_person=m_person.group(1), needs_person_basis=m_person.group(2),
     )
 
 
@@ -1146,6 +1339,10 @@ def parse_fix_reply(
     url, none = _PREVIEW_URL_RE.match(nxt), _PREVIEW_NONE_RE.match(nxt)
     if not (url or none):
         return bad("preview_line") if nxt.startswith("Preview:") else bad("order")
+    translation = _pixi_translation(bad, lines, kws, i + 2)
+    if isinstance(translation, FixReply):
+        return translation
+    value, evidence = translation
     ids = [r.id for r in results]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_ids:
         return bad("fix_ids", expected=_ids(sorted(expected_ids)), got=_ids(ids))
@@ -1156,6 +1353,7 @@ def parse_fix_reply(
     return FixReply(
         "ok", tuple(results), request, ci.group(1),
         url.group(1) if url else None, none.group(1) if none else None,
+        translation_only=value, translation_evidence=evidence,
     )
 
 
@@ -1476,6 +1674,83 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "What you can do:\n"
             "- look at the pull request and at Pixi's reply, push the fix to the pull request's branch yourself or say in your comment what Pixi should do, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the same fix continues with your comment;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        # DECISION (BER-985, owner 2026-10-21, D-64, D-32): the stop after the third failure of the merge gate (a conflict, a red CI
+        # or a Risk basis without a usable quote). The comment is Claude-written (D-22). Away decision 3 (2026-10-21): the program
+        # reads the merge gate again when the person answers and starts the step that fits the cause, so the text says that (a fix
+        # with the comment for a conflict or a red CI, the merge check again if the person fixed it, the review for a Risk basis).
+        "E7_GATE_NEEDS_HUMAN": (
+            "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.\n"
+            "\n"
+            "What happened: the review approved {pr_url}, but after {tries} tries this merge condition still fails: {failed}.\n"
+            "\n"
+            "What I did: I did not merge it and did not send it back to Pixi again; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the cause is a conflict or a red CI, Pixi gets a fix with your comment; if you already fixed it yourself, I check the merge again; for a Risk basis the review runs again;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
+        # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
+        "E7_BRANCH_UPDATED": (
+            "mi-issue-forge: the pull request was behind {base}, so I updated its branch (update {count} of {limit}).\n"
+            "\n"
+            "What happened: the review approved {pr_url} and every merge condition held, but the branch was {behind} behind {base}.\n"
+            "\n"
+            "What I did: I asked GitHub to merge {base} into the branch (update-branch, from commit `{from_sha}`). CI now runs again on the new head. When it is green and the branch is no longer behind, I merge it. The approval stays only if the new head adds nothing but what {base} gained; otherwise the review runs again.\n"
+            "\n"
+            "What you can do:\n"
+            "- nothing: this is a normal step;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E7_UPDATE_LIMIT": (
+            "mi-issue-forge: the pull request is still behind {base} after {limit} branch updates, so I stopped.\n"
+            "\n"
+            "What happened: the review approved {pr_url} and every merge condition held. I updated its branch {limit} times, but each time {base} moved on before I could merge; the branch is now {behind} behind {base}.\n"
+            "\n"
+            "What I did: I did not merge it and did not update the branch again; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- wait until {base} is quieter, or bring the branch up to date yourself; write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the branch is still behind, I update it again, up to {limit} more times; if someone changed the branch in another way, the review runs again first;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E25_GITHUB_UPDATE_REFUSED": (
+            "mi-issue-forge: GitHub refused to update the branch of this pull request, so I stopped.\n"
+            "\n"
+            "What happened: the review approved {pr_url} and every merge condition held, but the branch was {behind} behind {base}. When I asked GitHub to update the branch (PUT /repos/{owner}/{repo}/pulls/{number}/update-branch), it answered {answer}. Likely cause: the GitHub token, or the proxy in front of it, lacks the right to update a pull request's branch: the token needs Pull requests: Read and write for {repo}, and the proxy must let PUT …/pulls/{number}/update-branch through.\n"
+            "\n"
+            "What I did: I did not update or merge it; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- give the GitHub token (GH_PAT_AGENT_REPOS) Pull requests: Read and write for {repo} and allow PUT …/pulls/…/update-branch in the proxy, or update the branch yourself; write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E7_UPDATE_NEW_REVIEW": (
+            "mi-issue-forge: after the branch update I cannot vouch for the new head, so the review runs again.\n"
+            "\n"
+            "What happened: the review approved {pr_url} at commit {reviewed}. After I updated the branch, its head is {head}, and I cannot show that it adds nothing but what {base} gained: {why}.\n"
+            "\n"
+            "What I did: I started a new review of the new head; I merge only after a review approves it.\n"
+            "\n"
+            "What you can do:\n"
+            "- nothing: the new review runs by itself;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        # DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read the method file of the prompts
+        # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
+        # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md"; {owner} is the setting
+        # GITHUB_OWNER (task #124), the owner of the prompts repository.
+        "REVIEW_METHOD_UNREADABLE": (
+            "mi-issue-forge: the review method file cannot be read, so I did not start the review.\n"
+            "\n"
+            "What happened: the review prompt tells the reviewer to read {path} in mi-issue-forge-prompts first, and I could not read that file.\n"
+            "\n"
+            "What I did: I did not post the review prompt; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- check that {path} is on the live branch of {owner}/mi-issue-forge-prompts (CI promotes main to live), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the review starts;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
@@ -1857,6 +2132,75 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- nézd meg a pull requestet és Pixi válaszát, told fel a javítást a pull request ágára magad, vagy a kommentedben írd meg, mit csináljon Pixi, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: ugyanaz a javítás folytatódik, és a prompt viszi a kommentedet;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
+        "E7_GATE_NEEDS_HUMAN": (
+            "mi-issue-forge: a merge-kapu {tries} próba után is elbukik, ezért leálltam.\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, de {tries} próba után ez a merge-feltétel még mindig nem teljesül: {failed}.\n"
+            "\n"
+            "Mit tettem: nem merge-eltem, és nem küldtem vissza újra Pixinek; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
+        # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
+        "E7_BRANCH_UPDATED": (
+            "mi-issue-forge: a pull request le volt maradva a(z) {base} ághoz képest, ezért frissítettem az ágát (frissítés: {count}/{limit}).\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, és minden merge-feltétel teljesült, de az ág {behind} lemaradásban volt a(z) {base} ághoz képest.\n"
+            "\n"
+            "Mit tettem: megkértem a GitHubot, hogy merge-elje a(z) {base} ágat a pull request ágába (update-branch, a(z) `{from_sha}` commitból). A CI most újra lefut az új headen. Ha zöld, és az ág már nincs lemaradva, merge-elem. A jóváhagyás csak akkor marad érvényes, ha az új head semmi mást nem hoz, mint amit a(z) {base} ág kapott; különben a review újra lefut.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- semmit: ez a szokásos lépés;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E7_UPDATE_LIMIT": (
+            "mi-issue-forge: a pull request {limit} ágfrissítés után is le van maradva a(z) {base} ághoz képest, ezért leálltam.\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, és minden merge-feltétel teljesült. {limit}-szor frissítettem az ágát, de a(z) {base} ág minden alkalommal továbblépett, mielőtt merge-elhettem volna; az ág most {behind} lemaradásban van a(z) {base} ághoz képest.\n"
+            "\n"
+            "Mit tettem: nem merge-eltem, és nem frissítettem újra az ágat; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- várd meg, amíg a(z) {base} ágon csendesebb lesz, vagy hozd naprakészre az ágat magad; írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ág még le van maradva, újra frissítem, legfeljebb még {limit}-szor; ha valaki másképp módosította az ágat, előbb a review fut újra;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E25_GITHUB_UPDATE_REFUSED": (
+            "mi-issue-forge: a GitHub nem engedte frissíteni ennek a pull requestnek az ágát, ezért leálltam.\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, és minden merge-feltétel teljesült, de az ág {behind} lemaradásban volt a(z) {base} ághoz képest. Amikor megkértem a GitHubot, hogy frissítse az ágat (PUT /repos/{owner}/{repo}/pulls/{number}/update-branch), ezt válaszolta: {answer}. A valószínű ok: a GitHub-tokennek vagy az előtte álló proxynak nincs joga frissíteni a pull request ágát: a tokennek Pull requests: Read and write jog kell a(z) {repo} repóhoz, és a proxynak át kell engednie a PUT …/pulls/{number}/update-branch hívást.\n"
+            "\n"
+            "Mit tettem: nem frissítettem és nem merge-eltem; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- adj a GitHub-tokennek (GH_PAT_AGENT_REPOS) Pull requests: Read and write jogot a(z) {repo} repóhoz, és engedd át a proxyban a PUT …/pulls/…/update-branch hívást, vagy frissítsd az ágat magad; írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E7_UPDATE_NEW_REVIEW": (
+            "mi-issue-forge: az ágfrissítés után nem tudok kezeskedni az új headért, ezért a review újra lefut.\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, a(z) {reviewed} commitnál. Az ágfrissítés után a head {head}, és nem tudom kimutatni, hogy semmi mást nem hoz, mint amit a(z) {base} ág kapott: {why}.\n"
+            "\n"
+            "Mit tettem: új review-t indítottam az új headre; csak akkor merge-elek, ha egy review jóváhagyja.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- semmit: az új review magától lefut;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "REVIEW_METHOD_UNREADABLE": (
+            "mi-issue-forge: a review módszerfájlja nem olvasható, ezért nem indítottam el a review-t.\n"
+            "\n"
+            "Mi történt: a review-prompt előírja, hogy a reviewer először a mi-issue-forge-prompts {path} fájlját olvassa el, de ezt a fájlt nem tudtam elolvasni.\n"
+            "\n"
+            "Mit tettem: nem tettem ki a review-promptot; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- nézd meg, hogy a {path} rajta van-e a {owner}/mi-issue-forge-prompts live ágán (a CI emeli a mainről a live-ra), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a review elindul;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
             "mi-issue-forge: a javítási körök elfogytak.\n"
             "\n"
@@ -2003,6 +2347,8 @@ GITHUB_READS: dict[str, dict[str, str]] = {
         "workflow_runs": "the GitHub Actions runs",
         "pr_conversation": "the comments on the pull request",
         "user": "the token's own login",
+        "vouch": "the commits of the branch update",
+        "compare": "the comparison with the base branch",
     },
     "hu": {
         "pull": "a pull requestet",
@@ -2011,6 +2357,8 @@ GITHUB_READS: dict[str, dict[str, str]] = {
         "workflow_runs": "a GitHub Actions-futásokat",
         "pr_conversation": "a pull request kommentjeit",
         "user": "a token saját felhasználónevét",
+        "vouch": "a branch-frissítés commitjait",
+        "compare": "az alapággal való összevetést",
     },
 }
 
@@ -2024,7 +2372,7 @@ GITHUB_CAUSES: dict[str, dict[str, tuple[str, str]]] = {
         "refused": ("GitHub refuses this request", "check the pull request on GitHub, and if it looks fine, tell the mi-issue-forge maintainer"),
         "network": ("GitHub could not be reached (network error or timeout)", "check GitHub's status and the sandbox's network"),
         "server": ("GitHub has a server error", "wait until GitHub works again"),
-        "auth": ("the GitHub token is not accepted: it expired or was revoked", "renew the GitHub token (GH_PAT_AGENT_REPOS, Pixi's org token in 1Password vault berek, owned by pixi-mimukodik)"),
+        "auth": ("the GitHub token is not accepted: it expired or was revoked", "renew the GitHub token (GH_PAT_AGENT_REPOS, Pixi's org token in 1Password vault berek, owned by {login})"),
         "forbidden": ("the GitHub token lacks a permission for {repo}, or GitHub's rate limit was hit", "check the token's (GH_PAT_AGENT_REPOS) permissions for {repo}, such as Actions: Read-only for the workflow runs, or wait for the rate limit to reset"),
         "timeout": ("GitHub timed out", "wait until GitHub answers again"),
         "rate_limit": ("GitHub's rate limit was hit", "wait for the rate limit to reset"),
@@ -2038,7 +2386,7 @@ GITHUB_CAUSES: dict[str, dict[str, tuple[str, str]]] = {
         "refused": ("a GitHub elutasítja ezt a kérést", "nézd meg a pull requestet a GitHubon, és ha rendben van, szólj a mi-issue-forge karbantartójának"),
         "network": ("a GitHub nem volt elérhető (hálózati hiba vagy időtúllépés)", "nézd meg a GitHub állapotát és a sandbox hálózatát"),
         "server": ("a GitHubon szerverhiba van", "várd meg, amíg a GitHub újra működik"),
-        "auth": ("a GitHub nem fogadja el a tokent: lejárt vagy visszavonták", "újítsd meg a GitHub-tokent (GH_PAT_AGENT_REPOS, Pixi szervezeti tokenje a berek 1Password-tárolóban, a pixi-mimukodik fiók tulajdona)"),
+        "auth": ("a GitHub nem fogadja el a tokent: lejárt vagy visszavonták", "újítsd meg a GitHub-tokent (GH_PAT_AGENT_REPOS, Pixi szervezeti tokenje a berek 1Password-tárolóban, a {login} fiók tulajdona)"),
         "forbidden": ("a tokennek nincs meg egy joga a(z) {repo} repóhoz, vagy elérte a GitHub sebességkorlátját", "nézd meg a token (GH_PAT_AGENT_REPOS) jogait a(z) {repo} repóhoz, például az Actions: Read-only jogot a workflow-futásokhoz, vagy várd meg, amíg a sebességkorlát lejár"),
         "timeout": ("a GitHub időtúllépéssel válaszolt", "várd meg, amíg a GitHub újra válaszol"),
         "rate_limit": ("elérte a GitHub sebességkorlátját", "várd meg, amíg a sebességkorlát lejár"),

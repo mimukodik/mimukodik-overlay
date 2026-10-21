@@ -1409,6 +1409,181 @@
         "R14B_TODO",
         "R14B_OTHER"
       ]
+    },
+    {
+      "id": "D-75",
+      "kind": "decision",
+      "title": "a merge-kapu méretszámítása: a tesztek sorai nem számítanak, a fájlok igen",
+      "related": [
+        "MF-9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-76",
+      "kind": "decision",
+      "title": "a csak fordítási fájlokat érintő PR kerete 1000 sor és 40 fájl, zöld gépi ellenőrzéssel",
+      "related": [
+        "MF-9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-64",
+      "kind": "decision",
+      "title": "a merge-kapu konfliktus és piros CI esetén visszaküldi Pixinek, a draft PR emberre vár",
+      "related": [
+        "E7",
+        "E8",
+        "E13",
+        "MF-4",
+        "MF-5",
+        "MF-6"
+      ],
+      "codes": [
+        "E7_CONFLICT_FIX",
+        "E7_CI_RED_FIX",
+        "E7_GATE_NEEDS_HUMAN",
+        "E13_GATE_NO_COMMIT"
+      ]
+    },
+    {
+      "id": "D-65",
+      "kind": "decision",
+      "title": "az 1. szakasz promptjai: a régi hivatkozást a saját commitján kell feloldani, a következtetést a kódból újraszámolni",
+      "related": [
+        "S1-3",
+        "S1-6"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-67",
+      "kind": "decision",
+      "title": "az issue-sablon „Verified by” mezője új értéket kap: Trace",
+      "related": [
+        "S1-6",
+        "E3"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-66",
+      "kind": "decision",
+      "title": "a megvalósítás és a review a kódot is nézi, nem csak a leírást; eltérésnél a kód dönt",
+      "related": [
+        "E1",
+        "E3"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-68",
+      "kind": "decision",
+      "title": "szertartás helyett bizonyítás: komment-változásnál bizonyító parancs, a kód-részfeladat high effort",
+      "related": [
+        "E3",
+        "E9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-69",
+      "kind": "decision",
+      "title": "a review-ban blokkoló, ami félrevezet: az új vagy módosított komment, doksi vagy üzenet hamis állítása",
+      "related": [
+        "E3",
+        "E9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-70",
+      "kind": "decision",
+      "title": "a Claude Code /code-review módszerének átvétele saját szavakkal, --fix nélkül",
+      "related": [
+        "E3",
+        "E6"
+      ],
+      "codes": [
+        "REVIEW_METHOD_UNREADABLE"
+      ]
+    },
+    {
+      "id": "D-71",
+      "kind": "decision",
+      "title": "kódváltozás a kidolgozás és a végrehajtás között: az E1 prompt a hivatkozott fájlok változáslistáját és az idézetek újrakeresését adja, leállás nélkül",
+      "related": [
+        "E1"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-85",
+      "kind": "decision",
+      "title": "a második osztályozó: a review Needs a person soráról dönt, hogy kell-e ember a merge-hez",
+      "related": [
+        "E8",
+        "E15_UNREADABLE",
+        "MF-11"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-86",
+      "kind": "decision",
+      "title": "külön biztonsági subagent a review-ban, magas reasoning efforttal",
+      "related": [],
+      "codes": []
+    },
+    {
+      "id": "MF-11",
+      "kind": "merge_condition",
+      "title": "needs_person",
+      "related": [
+        "D-85"
+      ],
+      "codes": [],
+      "name": "needs_person"
+    },
+    {
+      "id": "D-89",
+      "kind": "decision",
+      "title": "a Code subagent a diffből és a kódból indul, a leírást és Pixi válaszait a végén olvassa",
+      "related": [],
+      "codes": []
+    },
+    {
+      "id": "D-90",
+      "kind": "decision",
+      "title": "a program saját merge-sora: a merge-jelzés megmondja, hány commitot késik a pull request az alapágához képest; a lemaradt pull request ágát a program frissíti (update-branch), a CI az új headen fut le, és csak olyan headet merge-el, amelyért kezeskedni tud",
+      "related": [
+        "E7",
+        "E8",
+        "E25",
+        "D-64"
+      ],
+      "codes": [
+        "E7_UPDATE_BRANCH",
+        "E7_WAIT_UPDATE",
+        "E7_WAIT_BEHIND",
+        "E7_UPDATE_LIMIT",
+        "E7_UPDATE_REVIEW",
+        "E7_UPDATE_RETRY",
+        "E25_GITHUB_UPDATE_REFUSED",
+        "E7_BRANCH_UPDATED",
+        "E7_UPDATE_NEW_REVIEW"
+      ]
+    },
+    {
+      "id": "D-91",
+      "kind": "decision",
+      "title": "a kódváltozás-ellenőrzés nem olvas olyan fájlútból és repónévből, amely kilépne a repóból: „nincs ellenőrizve” tétel, nem megállás",
+      "related": [
+        "E1",
+        "D-71"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

@@ -14,6 +14,8 @@ A javítandó hibák:
 
 Pontosan az alábbi formátumok egyikében válaszolj, és a válaszod a formátum utolsó sorával érjen véget, Linear-Status sor nélkül: a program ebből a formátumból viszi tovább az issue-t, ezért a kulcsszavak és az értékek angolul maradnak. Más kommentet ne írj ide: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
+A Translation-only sorba yes csak akkor kerül, ha a pull request minden megváltozott fájljában a javításod után is csak fordított szöveg változott, utána a projekt saját ellenőrzésének parancsa (minden kulcs minden nyelven megvan, a helyőrzők egyeznek) és a kimenete; ha bármi más is változott, vagy a projektnek nincs ilyen ellenőrzése, no.
+
 Ha pusholtad a javításodat, vagy kiderült, hogy semmit nem kell változtatni, ezt válaszold:
 
 Fixes:
@@ -21,6 +23,7 @@ Fixes:
 - Request: <Fixed | Not fixed> — <mit változtattál, vagy miért nem>, csak ha fent van kérés
 CI: <green | red: <a piros ellenőrzések>>
 Preview: <a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>
+Translation-only: <yes: <az ellenőrzés parancsa> → <a kimenete> | no>
 
 Minden más esetben ezt válaszold:
 

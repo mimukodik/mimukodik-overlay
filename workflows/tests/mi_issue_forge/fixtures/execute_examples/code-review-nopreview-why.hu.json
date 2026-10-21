@@ -1,6 +1,7 @@
 {
   "kind": "code-review",
   "lang": "hu",
+  "github_owner": "mimukodik",
   "pr_url": "https://github.com/mimukodik/porta/pull/210",
   "round": 1,
   "preview": null,

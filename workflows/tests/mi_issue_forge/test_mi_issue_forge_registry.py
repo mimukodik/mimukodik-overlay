@@ -174,13 +174,10 @@ def test_every_decision_default_carries_a_decision_comment() -> None:
 
 
 EXEC_FORBIDDEN_PATHS = [
-    ".github/**", "**/migrations/**", "**/db/**", "deploy/**", "**/helm/**", "**/chart/**", "**/charts/**",
-    "contracts/**", "**/Dockerfile*",
+    ".github/**", "**/Dockerfile*",
     "**/package.json", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock", "**/pyproject.toml",
     "**/uv.lock", "**/requirements*.txt", "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum",
     "**/pom.xml", "**/build.gradle*",
-    "workflows/**", ".agents/**", ".claude/**", "services/sandbox/**", "**/AGENTS.md", "**/CLAUDE.md",
-    "**/SKILL.md",
 ]
 EXEC_CONSTANTS = {
     "EXECUTE_ENABLED": True,  # setup step 27 (D-24)
@@ -202,6 +199,14 @@ EXEC_CONSTANTS = {
     "MERGE_METHOD": "merge",
     "HUMAN_ONLY_REPOS": [],
     "FORBIDDEN_PATHS": EXEC_FORBIDDEN_PATHS,
+    # BER-985 D-75: general conventions, no project in them; D-76: the limits of a confirmed translation-only pull request
+    "TEST_PATHS": [
+        "**/*.spec.*", "**/*.test.*", "**/test_*.py", "**/*_test.py", "**/*_test.go", "**/tests/**", "**/__tests__/**",
+        "**/e2e/**", "**/__snapshots__/**",
+    ],
+    "AUTO_MERGE_TRANSLATION_MAX_LINES": 1000,
+    "AUTO_MERGE_TRANSLATION_MAX_FILES": 40,
+    "DRIFT_MAX_FILES": 30,  # BER-985 D-71 (owner 4/7): cited files read for the code-changes check at E1
     "CI_WAIT_MAX_SECONDS": 3600,
     "GITHUB_TRANSIENT_MAX_ROUNDS": 2,  # BER-980 V12
     "GITHUB_API_URL": "https://api.github.com",
@@ -224,10 +229,10 @@ def test_exec_constants_and_decision_comments() -> None:
         while j >= 0 and lines[j].startswith("#"):  # the comment lines directly above
             block.append(lines[j])
             j -= 1
-        assert any("# DECISION (BER-980" in l for l in block), name
+        assert any(l.startswith(("# DECISION (BER-980", "# DECISION (BER-985")) for l in block), name
     # the user's decisions D-3 and D-4 over the package defaults ("squash", True)
     assert entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True and entry.MERGE_METHOD == "merge"
-    assert len(set(entry.FORBIDDEN_PATHS)) == len(entry.FORBIDDEN_PATHS) == 29
+    assert len(set(entry.FORBIDDEN_PATHS)) == len(entry.FORBIDDEN_PATHS) == 15
     # stage 1 is untouched: its switches keep their values
     assert entry.ENABLED is True and entry.DRY_RUN is False and entry.ONLY_ISSUE_IDS is None
     assert "stage 2" in (entry.__doc__ or "").lower()
@@ -485,7 +490,10 @@ def test_default_config_matches_the_module() -> None:
     assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (2, 3, 2)
     assert (cfg.auto_merge_max_lines, cfg.auto_merge_max_files, cfg.merge_method) == (400, 20, "merge")
     assert cfg.human_only_repos == frozenset() and cfg.ci_wait_max_seconds == 3600.0
-    assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 29
+    assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 15
+    assert cfg.test_paths == tuple(EXEC_CONSTANTS["TEST_PATHS"])
+    assert (cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files) == (1000, 40)
+    assert cfg.drift_max_files == 30  # BER-985 D-71 (owner 4/7)
     assert cfg.github_api_url == "https://api.github.com" and cfg.github_owner == "mimukodik"
     assert cfg.github_token_placeholder == "GITHUB_TOKEN"
     assert cfg.exec_flow_label_names == (
@@ -580,7 +588,7 @@ def test_every_stage_2_step_name_starts_with_exec() -> None:
             head = first.values[0]
             assert isinstance(head, ast.Constant) and head.value.startswith("exec:"), ast.unparse(first)
             names.append(ast.unparse(first))
-    assert len(names) == 5  # merge, labels, send-back comment, prompt, program comment (and one E8 variant)
+    assert len(names) == 6  # merge, branch update (BER-985 D-90), labels, send-back comment, prompt, program comment (and one E8 variant)
 
 
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
@@ -593,3 +601,28 @@ def test_run_imports_execute_only_inside_functions() -> None:
     logic_tree = ast.parse(_source("logic.py"))
     logic_imports = {n.module for n in logic_tree.body if isinstance(n, ast.ImportFrom)}
     assert not {m for m in logic_imports if m and ("exec" in m or "github" in m or "merge_gate" in m)}
+
+
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
+def test_the_program_names_the_owner_and_the_pixi_login_only_in_their_two_settings() -> None:
+    """BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): every owner name comes from GITHUB_OWNER,
+    the Pixi user name from PIXI_GITHUB_LOGIN; no string of the program, no prompt file, holds either literally."""
+    found: dict[str, set[str]] = {}
+    for path in sorted(PACKAGE_DIR.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str) and "mimukodik" in node.value.lower():
+                found.setdefault(path.name, set()).add(node.value)
+    assert found == {"workflow.py": {"mimukodik", "pixi-mimukodik"}}, found
+    tree = ast.parse((PACKAGE_DIR / "workflow.py").read_text(encoding="utf-8"))
+    named = {
+        target.id
+        for node in tree.body
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+        and "mimukodik" in node.value.value.lower()
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    }
+    assert named == {"GITHUB_OWNER", "PIXI_GITHUB_LOGIN"}
+    for data_file in sorted((PACKAGE_DIR / "data").rglob("*.md")):
+        assert "mimukodik" not in data_file.read_text(encoding="utf-8").lower(), data_file.name

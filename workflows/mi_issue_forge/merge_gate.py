@@ -10,8 +10,13 @@ GitHub Actions run of the head commit is still running, or GitHub has not comput
 below ``cfg.ci_wait_max_seconds`` the caller writes nothing and asks again next round; after that the
 same facts fail the condition ("still running after 60 min").
 
-This module does not import the review parser. ``review`` is any object with ``verdict``, ``risk``
-and ``risk_basis`` (the ``Risk basis`` lines).
+DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): the program's own merge queue updates a branch that is behind its
+base before it merges. The review approved the commit it read, so the new head needs a witness: ``vouch_update`` decides,
+from GitHub's own answers only, whether the new head adds nothing but what the base gained (see its docstring). A head
+it cannot vouch for is treated like any moved head: a new review, never a merge.
+
+This module does not import the review parser. ``review`` is any object with ``verdict``, ``risk``,
+``risk_basis`` (the ``Risk basis`` lines), ``needs_person`` and ``needs_person_basis`` (the ``Needs a person`` line).
 """
 
 from __future__ import annotations
@@ -23,7 +28,7 @@ from functools import lru_cache
 from typing import Any, Protocol
 
 from mi_issue_forge.config import Config
-from mi_issue_forge.github import PrFile, PullRequest, WorkflowRun
+from mi_issue_forge.github import Compare, CompareFile, PrFile, PullRequest, WorkflowRun
 
 RUN_PASSING = ("success", "neutral", "skipped")
 CONDITION_NAMES = (
@@ -39,6 +44,9 @@ CONDITION_NAMES = (
     # DECISION (BER-980 E19 redesign, user 2026-10-20) D-43: the pull request targets the repository's default
     # branch. Appended last (MF-10), so the position of MF-1..9 does not move.
     "base",
+    # DECISION (BER-985, owner 2026-10-21 18:17 Budapest, D-85): the second classifier: a review whose Needs a person
+    # subagent says yes never merges by itself. Appended last (MF-11), so MF-1..10 keep their places.
+    "needs_person",
 )
 PENDING_MERGEABLE = "mergeable"
 PENDING_CI = "ci"
@@ -52,6 +60,10 @@ CI_NONE_REASON = "no GitHub Actions runs for this change; checks run by the revi
 # restart of the issue (the same pull request after a restart never merges by itself).
 SENT_BACK_ONCE_REASON = "sent back once: no automatic merge"
 SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"
+# DECISION (BER-985, owner 2026-10-21, D-85): a review without a usable Needs a person value fails the condition (the
+# gate fails safe). The reply parser makes a review without the line unreadable, so only a caller that is not the parser
+# can get here.
+NEEDS_PERSON_MISSING_REASON = "no Needs a person line in the review"
 
 # A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>" (spec 6.2).
 _RISK_BASIS_LINE = re.compile(r"^- `[^`]+` \(.+\) — .+$")
@@ -74,6 +86,12 @@ class ReviewView(Protocol):
     @property
     def risk_basis(self) -> Sequence[str]: ...
 
+    @property
+    def needs_person(self) -> str | None: ...
+
+    @property
+    def needs_person_basis(self) -> str | None: ...
+
 
 @dataclass(frozen=True)
 class Condition:
@@ -93,6 +111,16 @@ class GateResult:
     # only failed condition. A quote that cannot be checked (GitHub sent no patch for its file) is not listed: the
     # reviewer cannot fix that, so it only fails the ``risk`` condition.
     risk_quote_missing: tuple[str, ...] = ()
+    # DECISION (BER-985, owner 2026-10-21, D-64, D-49): the failures Pixi can fix, in the order the caller sends them back:
+    # ``risk_quote`` (the Risk basis quotes lines that are not in the diff), ``risk_quote_none`` (it quotes no diff line),
+    # ``conflict`` (the pull request has a merge conflict and nothing else is wrong with its head) and ``ci_red`` (a
+    # workflow run of the head ended without success). A draft, a moved head, a closed or merged pull request, a timeout
+    # of CI and everything else are a person's. The names a condition may take back with it are in ``exec_logic``.
+    pixi_fixable: tuple[str, ...] = ()
+    # Conditions that failed only because nothing was waited for: a CI that still runs under a lone merge conflict (the
+    # conflict is decided, so CI is not waited for, and a conflict fix must not wait for a CI that cannot settle).
+    neutral: tuple[str, ...] = ()
+    risk_quote_none: bool = False  # Risk: LOW with no quoted diff line at all (D-49)
 
     def condition(self, name: str) -> Condition:
         return next(c for c in self.conditions if c.name == name)
@@ -255,20 +283,21 @@ def _risk_quotes(review: ReviewView, files: Sequence[PrFile]) -> tuple[list[str]
     return missing, unreadable
 
 
-def _risk(review: ReviewView, files: Sequence[PrFile]) -> tuple[Condition, tuple[str, ...]]:
+def _risk(review: ReviewView, files: Sequence[PrFile]) -> tuple[Condition, tuple[str, ...], bool]:
+    """The condition, the quotes that are not in the diff, and whether Risk is LOW with no quoted diff line at all."""
     if review.risk != "LOW":
-        return Condition("risk", False, f"Risk: {review.risk}"), ()
+        return Condition("risk", False, f"Risk: {review.risk}"), (), False
     quoted = sum(1 for line in _risk_basis_lines(review.risk_basis) if _RISK_BASIS_LINE.match(line))
     if quoted == 0:
-        return Condition("risk", False, "Risk: LOW, but no quoted diff line in Risk basis"), ()
+        return Condition("risk", False, "Risk: LOW, but no quoted diff line in Risk basis"), (), True
     missing, unreadable = _risk_quotes(review, files)
     if missing or unreadable:
         problems = []
         if missing:
             problems.append(f"{_plural(len(missing), 'quoted line')} not in the diff: {', '.join(missing)}")
         problems.extend(f"cannot check the quote: GitHub sends no patch for {name}" for name in unreadable)
-        return Condition("risk", False, "Risk: LOW, but " + "; ".join(problems)), tuple(missing)
-    return Condition("risk", True, f"Risk: LOW, {_plural(quoted, 'quoted diff line')}"), ()
+        return Condition("risk", False, "Risk: LOW, but " + "; ".join(problems)), tuple(missing), False
+    return Condition("risk", True, f"Risk: LOW, {_plural(quoted, 'quoted diff line')}"), (), False
 
 
 def _base(pr: PullRequest, default_branch: str | None) -> Condition:
@@ -280,10 +309,146 @@ def _base(pr: PullRequest, default_branch: str | None) -> Condition:
     return Condition("base", True, f"base {pr.base_ref} is the default branch")
 
 
-def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Condition, bool, bool]:
-    """The condition, whether it is pending (``mergeable`` unknown), and whether it failed for good."""
+def _needs_person(review: ReviewView) -> Condition:
+    """D-85 (MF-11): the second classifier. ``no`` passes, ``yes`` fails, and so does anything else (fail safe). The quote
+    is shown as the reviewer wrote it; it is not checked against the diff: the condition can only escalate."""
+    value = getattr(review, "needs_person", None)
+    basis = getattr(review, "needs_person_basis", None) or ""
+    if value == "no":
+        return Condition("needs_person", True, f"Needs a person: no — {basis}")
+    if value == "yes":
+        return Condition("needs_person", False, f"Needs a person: yes — {basis}")
+    return Condition("needs_person", False, NEEDS_PERSON_MISSING_REASON)
+
+
+# --- the update check (BER-985 D-90) ----------------------------------------------------------
+
+# why ``vouch_update`` could not vouch; the texts (``VOUCH_WHY``) are in en and hu below
+VOUCH_OK = "ok"
+VOUCH_NOT_A_MERGE = "not_a_merge"
+VOUCH_BASE_PARENT_NOT_ON_BASE = "base_parent_not_on_base"
+VOUCH_REVIEWED_NOT_IN_HEAD = "reviewed_not_in_head"
+VOUCH_LIST_CUT = "list_cut"
+VOUCH_OVERLAP = "overlap"
+VOUCH_EXTRA_CHANGE = "extra_change"
+
+
+@dataclass(frozen=True)
+class Vouch:
+    """The answer of ``vouch_update``. ``ok`` is True only when the new head ``head`` adds nothing over the reviewed
+    commit ``reviewed`` but what the base gained; ``why`` is ``ok`` or the first reason it failed, ``file`` the first path
+    that shows it (overlap, extra_change), ``base_parent`` the second parent (the base commit that was merged in)."""
+
+    reviewed: str
+    head: str
+    base_parent: str | None
+    ok: bool
+    why: str
+    file: str | None = None
+
+
+def _names(f: CompareFile) -> tuple[str, ...]:
+    return (f.filename,) if f.previous_filename is None else (f.filename, f.previous_filename)
+
+
+def _key(f: CompareFile) -> tuple[str, str | None, str, str | None]:
+    """What a comparison says of one file: the path, the old path of a rename, the status and the blob sha (GitHub computes
+    it from the bytes). A removed file has no bytes, so its sha is not compared."""
+    return (f.filename, f.previous_filename, f.status, None if f.status == "removed" else f.sha)
+
+
+def _incomplete(compare: Compare) -> bool:
+    """A list that is cut short, or an entry that has bytes but no blob sha: nothing can be shown from it."""
+    return compare.truncated or any(f.status != "removed" and not f.sha for f in compare.files)
+
+
+def reviewed_in_head(added: Compare | None, reviewed: str) -> bool:
+    """``added`` is ``compare reviewed...head``: the reviewed commit is in the history of the head when it is the merge base
+    and the head is not behind it. The caller reads the next comparisons only when this holds."""
+    return added is not None and added.merge_base == reviewed and added.behind_by == 0
+
+
+def vouch_update(
+    *,
+    reviewed: str,
+    head: str,
+    parents: Sequence[str],
+    base_parent_on_base: bool | None,
+    added: Compare | None,
+    gained: Compare | None,
+    own: Compare | None,
+) -> Vouch:
+    """Can the program vouch for ``head``, the pull request's head after GitHub's ``update-branch``, as the reviewed commit
+    ``reviewed`` with the base merged in? Pure: the caller reads the answers, this decides. ``None`` is a read that was not
+    made because an earlier check had failed.
+
+    The pull request's own token can push any commit with any parents, author, date or signature, so none of those is
+    proof. What it cannot change is what GitHub computes from the content: a blob sha is the hash of the file's bytes,
+    and a comparison is computed from the trees. ``ok`` needs all of these:
+
+    - ``parents``: two, and the second (``B``) is in the history of the pull request's own base branch
+      (``base_parent_on_base``, read by ``compare B...base``);
+    - ``added`` (``compare reviewed...head``): the reviewed commit is in the history of ``head`` (its merge base is the
+      reviewed commit, and ``head`` is not behind it);
+    - no list is cut short, and every entry that has bytes has a blob sha;
+    - ``gained`` (``compare reviewed...B``, three dots: from the merge base ``M`` of the two to ``B``) is what the base
+      gained, and ``own`` (``compare B...reviewed``: ``M`` to the reviewed commit) is what the pull request changed. No path
+      of ``gained`` (or the old path of a rename) is in ``own``: a file both sides touched is never vouched for, even if git
+      merged it cleanly;
+    - ``added`` and ``gained`` hold exactly the same entries (path, old path, status, blob sha): every byte ``head``
+      differs from the reviewed commit in is already in ``B`` at the same path, and nothing else differs.
+
+    So an evil merge with the right parents fails: an extra edit (another blob or another file), a part of the base left out,
+    a reviewed change reverted, or the base's version written over the pull request's file. When nothing can be shown the
+    answer is not ``ok``; the caller then reviews again. Residual: a file mode change is not in a blob sha; and a push to the
+    base branch itself goes around every gate (the token's rights stop that, BER-986)."""
+
+    def no(why: str, file: str | None = None, base: str | None = None) -> Vouch:
+        return Vouch(reviewed, head, base, False, why, file)
+
+    if len(parents) != 2:
+        return no(VOUCH_NOT_A_MERGE)
+    base_parent = parents[1]
+    if base_parent_on_base is not True:
+        return no(VOUCH_BASE_PARENT_NOT_ON_BASE, base=base_parent)
+    if added is None or not reviewed_in_head(added, reviewed):
+        return no(VOUCH_REVIEWED_NOT_IN_HEAD, base=base_parent)
+    if gained is None or own is None:
+        raise ValueError("the update check needs the base's gain and the pull request's own change")
+    if _incomplete(added) or _incomplete(gained) or _incomplete(own):
+        return no(VOUCH_LIST_CUT, base=base_parent)
+    mine = {name for f in own.files for name in _names(f)}
+    for f in gained.files:
+        clash = next((name for name in _names(f) if name in mine), None)
+        if clash is not None:
+            return no(VOUCH_OVERLAP, clash, base_parent)
+    extra = [f for f in added.files if _key(f) not in {_key(g) for g in gained.files}]
+    left_out = [g for g in gained.files if _key(g) not in {_key(f) for f in added.files}]
+    if extra or left_out:
+        return no(VOUCH_EXTRA_CHANGE, (extra or left_out)[0].filename, base_parent)
+    return Vouch(reviewed, head, base_parent, True, VOUCH_OK)
+
+
+def _vouched(pr: PullRequest, review_head_sha: str, vouch: Vouch | None) -> bool:
+    """BER-985 D-90: ``vouch`` says the pull request's head now is the reviewed commit with the base merged in."""
+    return (
+        vouch is not None
+        and vouch.ok
+        and vouch.reviewed == review_head_sha
+        and vouch.head == pr.head_sha
+        and pr.head_sha != review_head_sha
+    )
+
+
+def _head_and_mergeable(
+    pr: PullRequest, review_head_sha: str, vouch: Vouch | None = None
+) -> tuple[Condition, bool, bool, bool]:
+    """The condition, whether it is pending (``mergeable`` unknown), whether it failed for good, and whether the only
+    problem is a merge conflict (a draft, a moved head, a closed or merged pull request are never that: D-64).
+    BER-985 D-90: a head the program vouches for (``vouch``, ``vouch_update``) counts as the reviewed one."""
+    vouched = _vouched(pr, review_head_sha, vouch)
     problems = []
-    if pr.head_sha != review_head_sha:
+    if pr.head_sha != review_head_sha and not vouched:
         problems.append(f"head {_short(pr.head_sha)} is not the reviewed {_short(review_head_sha)}")
     if pr.merged:
         problems.append("the pull request is already merged")
@@ -292,21 +457,21 @@ def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Conditio
     if pr.draft:
         problems.append("the pull request is a draft")
     if problems:
-        return Condition("head_and_mergeable", False, "; ".join(problems)), False, True
+        return Condition("head_and_mergeable", False, "; ".join(problems)), False, True, False
     if pr.mergeable is True:
-        return (
-            Condition(
-                "head_and_mergeable",
-                True,
-                f"head {_short(pr.head_sha)} is the reviewed commit; open, not draft, mergeable",
-            ),
-            False,
-            False,
-        )
+        if vouched:
+            assert vouch is not None and vouch.base_parent is not None
+            reason = (
+                f"head {_short(pr.head_sha)} is the reviewed {_short(review_head_sha)} with {pr.base_ref} merged in at "
+                f"{_short(vouch.base_parent)} (update-branch; it adds only what {pr.base_ref} gained)"
+            )
+        else:
+            reason = f"head {_short(pr.head_sha)} is the reviewed commit; open, not draft, mergeable"
+        return Condition("head_and_mergeable", True, reason), False, False, False
     if pr.mergeable is False:
         state = f" (mergeable_state: {pr.mergeable_state})" if pr.mergeable_state else ""
-        return Condition("head_and_mergeable", False, f"not mergeable{state}"), False, True
-    return Condition("head_and_mergeable", False, "mergeable is not computed yet"), True, False
+        return Condition("head_and_mergeable", False, f"not mergeable{state}"), False, True, True
+    return Condition("head_and_mergeable", False, "mergeable is not computed yet"), True, False, False
 
 
 def newest_per_workflow(runs: Sequence[WorkflowRun]) -> tuple[list[WorkflowRun], int]:
@@ -350,33 +515,36 @@ def newest_per_workflow(runs: Sequence[WorkflowRun]) -> tuple[list[WorkflowRun],
     return kept, len(runs) - len(kept)
 
 
-def _ci(runs: Sequence[WorkflowRun], head_sha: str, waited: float, cfg: Config, settled: bool) -> tuple[Condition, bool]:
-    """The condition, and whether it is pending. ``settled`` is False when the head condition already failed
-    for good: waiting for CI would not change the answer, so a running run then simply is not success."""
+def _ci(
+    runs: Sequence[WorkflowRun], head_sha: str, waited: float, cfg: Config, settled: bool
+) -> tuple[Condition, bool, bool]:
+    """The condition, whether it is pending, and whether it is red (a run ended without success: D-64). ``settled`` is
+    False when the head condition already failed for good: waiting for CI would not change the answer, so a running
+    run then simply is not success."""
     sha = _short(head_sha)
     runs, older = newest_per_workflow(runs)
     if not runs:
-        return Condition("ci", True, CI_NONE_REASON), False
+        return Condition("ci", True, CI_NONE_REASON), False, False
     noun = "GitHub Actions run"
     running = [c for c in runs if c.status != "completed"]
     bad = [c for c in runs if c.status == "completed" and c.conclusion not in RUN_PASSING]
     if bad:
         shown = ", ".join(f"{c.name}: {c.conclusion}" for c in bad[:5])
         more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
-        return Condition("ci", False, shown + more), False
+        return Condition("ci", False, shown + more), False, True
     if running:
         names = ", ".join(c.name for c in running[:5]) + (f" (+{len(running) - 5} more)" if len(running) > 5 else "")
         if not settled:
-            return Condition("ci", False, f"{len(running)} of {_plural(len(runs), noun)} still running: {names}"), False
+            return Condition("ci", False, f"{len(running)} of {_plural(len(runs), noun)} still running: {names}"), False, False
         if waited < cfg.ci_wait_max_seconds:
             reason = (
                 f"{len(running)} of {_plural(len(runs), noun)} on {sha} still running: {names} "
                 f"(waited {_minutes(waited)} of {_limit_minutes(cfg)} min)"
             )
-            return Condition("ci", False, reason), True
-        return Condition("ci", False, f"still running after {_limit_minutes(cfg)} min"), False
+            return Condition("ci", False, reason), True, False
+        return Condition("ci", False, f"still running after {_limit_minutes(cfg)} min"), False, False
     suffix = f" ({_plural(older, 'older run')} of the same workflows not counted)" if older else ""
-    return Condition("ci", True, f"{_plural(len(runs), noun)} on {sha}, all success, neutral or skipped{suffix}"), False
+    return Condition("ci", True, f"{_plural(len(runs), noun)} on {sha}, all success, neutral or skipped{suffix}"), False, False
 
 
 def _no_rollout(pr: PullRequest) -> Condition:
@@ -403,19 +571,103 @@ def _no_forbidden(pr: PullRequest, files: Sequence[PrFile], cfg: Config) -> Cond
     return Condition("no_forbidden_path", True, f"none of {_plural(len(files), 'file')} matches")
 
 
-def _size(pr: PullRequest, cfg: Config) -> Condition:
-    lines = pr.additions + pr.deletions
-    over = []
-    if lines > cfg.auto_merge_max_lines:
-        over.append(f"{lines} lines (limit {cfg.auto_merge_max_lines})")
-    if pr.changed_files > cfg.auto_merge_max_files:
-        over.append(f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})")
-    if over:
-        return Condition("size", False, "; ".join(over))
-    return Condition(
-        "size", True, f"{lines} lines (limit {cfg.auto_merge_max_lines}), "
-        f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})",
+def ci_state(runs: Sequence[WorkflowRun]) -> str:
+    """The GitHub Actions runs of a head commit, as the gate reads them: ``none`` (no run), ``red`` (the newest run of a
+    workflow ended without success), ``running`` (the rest are not all done), or ``green``."""
+    kept, _ = newest_per_workflow(runs)
+    if not kept:
+        return "none"
+    if any(r.status == "completed" and r.conclusion not in RUN_PASSING for r in kept):
+        return "red"
+    if any(r.status != "completed" for r in kept):
+        return "running"
+    return "green"
+
+
+def _matches_any(path: str, patterns: Sequence[str]) -> bool:
+    return any(path_matches(pattern, path) for pattern in patterns)
+
+
+def _not_counted(filename: str, previous: str | None, patterns: Sequence[str]) -> bool:
+    """A test file: its path matches, and, for a rename, so does the old path (a product file moved into a
+    test folder still counts)."""
+    return _matches_any(filename, patterns) and (previous is None or _matches_any(previous, patterns))
+
+
+TRANSLATION_NOTE = "translation-only: Pixi said yes, the review confirmed, CI green"
+
+
+def _size(
+    pr: PullRequest,
+    files: Sequence[PrFile],
+    cfg: Config,
+    translation_claimed: bool = False,
+    runs: Sequence[WorkflowRun] = (),
+) -> Condition:
+    """The ``size`` condition alone; ``_size_wait`` also says whether it waits for CI."""
+    return _size_wait(pr, files, cfg, translation_claimed, runs)[0]
+
+
+def _size_wait(
+    pr: PullRequest,
+    files: Sequence[PrFile],
+    cfg: Config,
+    translation_claimed: bool = False,
+    runs: Sequence[WorkflowRun] = (),
+) -> tuple[Condition, bool]:
+    """D-75 (MF-9): the lines of the product files and the number of all files against the limits.
+
+    Test files (``cfg.test_paths``) do not count as lines; every file counts as a file. The lines not to count are read
+    from the file list, so a list that is not complete cannot be counted. D-76: a pull request that Pixi and the review
+    both called translation-only, with a green CI on the head, gets the translation limits. They are named in the reason
+    (and applied) only when the normal limits would not hold, so the reason of an ordinary pull request never changes.
+
+    The second value is True when only a CI that is still running keeps the translation limits from applying: the pull
+    request would fit them, so ``size`` is pending like CI (the gate waits) and not decided."""
+    if len(files) != pr.changed_files:
+        # the number of files is the pull request's own, so it is still checked; the lines cannot be counted without the list
+        too_many = [f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})"] if pr.changed_files > cfg.auto_merge_max_files else []
+        incomplete = f"cannot count lines: file list incomplete: {len(files)} of {pr.changed_files}"
+        return Condition("size", False, "; ".join([*too_many, incomplete])), False
+    patterns = cfg.test_paths
+    skipped = sum(
+        item.additions + item.deletions for item in files if _not_counted(item.filename, item.previous_filename, patterns)
     )
+    lines = max(0, pr.additions + pr.deletions - skipped)  # the pull request's own total, less what does not count
+    count = pr.changed_files
+    max_lines, max_files = cfg.auto_merge_max_lines, cfg.auto_merge_max_files
+    applied = False
+    waits = False
+    refused = ""
+    if translation_claimed and (lines > max_lines or count > max_files):
+        state = ci_state(runs)
+        if state == "green":
+            max_lines, max_files = cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files
+            applied = True
+        else:
+            refused = f"translation-only not applied: CI is not green on {_short(pr.head_sha)}"
+            # a running CI may still turn green: wait for it when the translation limits would hold
+            waits = (
+                state == "running"
+                and lines <= cfg.auto_merge_translation_max_lines
+                and count <= cfg.auto_merge_translation_max_files
+            )
+    inside = "".join(
+        (f"; {skipped} test lines not counted" if skipped else "", f", {TRANSLATION_NOTE}" if applied else "")
+    )
+    over = []
+    if lines > max_lines:
+        over.append(f"{lines} lines (limit {max_lines}{inside})")
+    if count > max_files:
+        over.append(f"{count} files (limit {max_files})")
+    if over:
+        extra = []
+        if lines <= max_lines and skipped:  # the count of skipped lines is shown once, with the lines when they are over
+            extra.append(f"{skipped} test lines not counted")
+        if refused:
+            extra.append(refused)
+        return Condition("size", False, "; ".join([*over, *extra])), waits
+    return Condition("size", True, f"{lines} lines (limit {max_lines}{inside}), {count} files (limit {max_files})"), False
 
 
 def merge_gate(
@@ -433,6 +685,8 @@ def merge_gate(
     shadow: bool,
     default_branch: str | None = None,
     sent_back_reason: str | None = None,
+    translation_claimed: bool = False,
+    vouch: Vouch | None = None,
 ) -> GateResult:
     """Every merge condition, in the fixed order of ``CONDITION_NAMES``.
 
@@ -442,12 +696,17 @@ def merge_gate(
     BER-980 E19 redesign: ``default_branch`` (D-43) is the repository's default branch, None when it could not be
     read (the ``base`` condition then fails). ``sent_back_reason`` (D-47) is why this pull request may not merge
     automatically; when it is given the ``rounds`` condition fails with it, whatever ``sent_back`` says. The
-    ``risk`` condition also compares the Risk basis quotes with the patches in ``files`` (D-49).
+    ``risk`` condition also compares the Risk basis quotes with the patches in ``files`` (D-49). BER-985 D-75, D-76:
+    ``translation_claimed`` is True when Pixi said ``Translation-only: yes`` and the review confirmed it; the ``size``
+    condition then uses the translation limits where CI on the head is green. The caller decides what a claim is; this
+    function only applies it. BER-985 D-90: ``vouch`` is the answer of ``vouch_update`` for a head the program's own branch
+    update made; an ``ok`` one for this head and this reviewed commit lets the head condition pass. It adds no condition.
     """
-    head, mergeable_pending, head_failed = _head_and_mergeable(pr, review_head_sha)
-    risk, risk_quote_missing = _risk(review, files)
+    head, mergeable_pending, head_failed, conflict_only = _head_and_mergeable(pr, review_head_sha, vouch)
+    risk, risk_quote_missing, risk_quote_none = _risk(review, files)
     # The answer is decided as soon as one condition has failed for good (spec E8: no wait once it is
     # decided): then neither CI nor ``mergeable`` is waited for. Only the conditions that need no clock count.
+    size, size_waits = _size_wait(pr, files, cfg, translation_claimed, runs)
     others = (
         _auto_merge(cfg, shadow),
         _human_only(repo_name, cfg),
@@ -455,10 +714,13 @@ def merge_gate(
         risk,
         _no_rollout(pr),
         _no_forbidden(pr, files, cfg),
-        _size(pr, cfg),
+        size,
         _base(pr, default_branch),
+        _needs_person(review),
     )
-    decided = head_failed or any(c.evaluated and not c.passed for c in others)
+    # a size that only waits for a running CI (translation limits) is not decided yet: it is pending like CI
+    others_failed = any(c.evaluated and not c.passed and not (c is size and size_waits) for c in others)
+    decided = head_failed or others_failed
     if decided:
         mergeable_pending = False
     if mergeable_pending and waited_seconds >= cfg.ci_wait_max_seconds:
@@ -470,13 +732,28 @@ def merge_gate(
             False,
             f"mergeable is not computed yet (waited {_minutes(waited_seconds)} of {_limit_minutes(cfg)} min)",
         )
-    ci, ci_pending = _ci(runs, pr.head_sha, waited_seconds, cfg, settled=not decided)
-    auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size, base = others
-    conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size, base)
+    ci, ci_pending, ci_red = _ci(runs, pr.head_sha, waited_seconds, cfg, settled=not decided)
+    auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size, base, needs_person = others
+    conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size, base, needs_person)
     pending = PENDING_MERGEABLE if mergeable_pending else PENDING_CI if ci_pending else None
     would_merge = pending is None and all(c.passed for c in conditions if c.evaluated)
+    # D-64: under a lone merge conflict a CI that still runs is neutral (it was not waited for, so it must not hold back the
+    # send-back of the conflict); a red CI is not.
+    neutral = ("ci",) if conflict_only and not others_failed and not ci_red and not ci.passed else ()
+    fixable = {
+        "risk_quote": bool(risk_quote_missing),
+        "risk_quote_none": risk_quote_none,
+        "conflict": conflict_only,
+        "ci_red": ci_red,
+    }
     return GateResult(
-        conditions=conditions, pending=pending, would_merge=would_merge, risk_quote_missing=risk_quote_missing
+        conditions=conditions,
+        pending=pending,
+        would_merge=would_merge,
+        risk_quote_missing=risk_quote_missing,
+        pixi_fixable=tuple(name for name, on in fixable.items() if on),
+        neutral=neutral,
+        risk_quote_none=risk_quote_none,
     )
 
 
@@ -490,6 +767,12 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
         "not_real": "Not a real merge: shadow mode, AUTO_MERGE is off.",
         "pull_request": "Pull request: {url}, commit {sha}, method: {method}",
         "conditions": "Conditions:",
+        "behind": "Behind {base}: {count} (measured only; it does not change the verdict)",
+        "behind_unknown": "Behind {base}: unknown (the comparison could not be read; it does not change the verdict)",
+        "would_update": (
+            "Would update the branch first: behind {base} by {count}; then merge after CI passes on the updated head "
+            "(shadow mode: no update is made)."
+        ),
         "pass": "pass",
         "fail": "fail",
         "not_evaluated": "not evaluated (shadow mode)",
@@ -508,6 +791,14 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
         "not_real": "Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva.",
         "pull_request": "Pull request: {url}, commit {sha}, mód: {method}",
         "conditions": "Feltételek:",
+        "behind": "Lemaradás a(z) {base} ághoz képest: {count} (csak mérés, az ítéletet nem változtatja)",
+        "behind_unknown": (
+            "Lemaradás a(z) {base} ághoz képest: ismeretlen (az összehasonlítás nem olvasható; az ítéletet nem változtatja)"
+        ),
+        "would_update": (
+            "Előbb frissíteném az ágat: {count} a lemaradás a(z) {base} ághoz képest; utána a frissített headen zöld CI után "
+            "merge-elnék (merge-jelzés: frissítés nem történik)."
+        ),
         "pass": "teljesül",
         "fail": "nem teljesül",
         "not_evaluated": "nincs kiértékelve (merge-jelzés)",
@@ -529,6 +820,35 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
 
 def _texts(lang: str) -> Mapping[str, str]:
     return _TEXT.get(lang, _TEXT["en"])
+
+
+# BER-985 D-90: why the program could not vouch for a head its own branch update made, for the comment that says the review
+# runs again. ``{file}`` is the first path that shows it (as GitHub wrote it); ``{base}`` the pull request's base branch.
+VOUCH_WHY: Mapping[str, Mapping[str, str]] = {
+    "en": {
+        VOUCH_NOT_A_MERGE: "the new head is not a merge commit with two parents",
+        VOUCH_BASE_PARENT_NOT_ON_BASE: "its second parent is not a commit of {base}",
+        VOUCH_REVIEWED_NOT_IN_HEAD: "the reviewed commit is not in its history",
+        VOUCH_LIST_CUT: "GitHub listed too many files to compare (over 300)",
+        VOUCH_OVERLAP: "the base and the pull request changed the same file: {file}",
+        VOUCH_EXTRA_CHANGE: "it changes {file} differently from what {base} gained",
+    },
+    "hu": {
+        VOUCH_NOT_A_MERGE: "az új head nem kétszülős merge-commit",
+        VOUCH_BASE_PARENT_NOT_ON_BASE: "a második szülője nem a(z) {base} ág commitja",
+        VOUCH_REVIEWED_NOT_IN_HEAD: "a review-zott commit nincs a történetében",
+        VOUCH_LIST_CUT: "a GitHub túl sok fájlt listázott az összevetéshez (300 fölött)",
+        VOUCH_OVERLAP: "az alapág és a pull request ugyanazt a fájlt módosította: {file}",
+        VOUCH_EXTRA_CHANGE: "a(z) {file} fájlt másként módosítja, mint ahogy a(z) {base} ágon változott",
+    },
+}
+
+
+def vouch_why_text(vouch: Vouch, base: str, lang: str = "en") -> str:
+    """The reason a head could not be vouched for, in ``lang``; the path is shown in backticks."""
+    table = VOUCH_WHY.get(lang, VOUCH_WHY["en"])
+    file = f"`{vouch.file}`" if vouch.file else "?"
+    return table[vouch.why].format(base=base, file=file)
 
 
 def condition_line(c: Condition, lang: str = "en") -> str:
@@ -555,8 +875,11 @@ def shadow_comment(
     method: str,
     non_blocking: Sequence[str],
     lang: str = "en",
+    behind_by: int | None = None,
 ) -> str:
-    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines.
+    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines. BER-985 D-90:
+    ``behind_by`` is how many commits the pull request lacks from its base branch (None: unknown); it is a line of the
+    comment and nothing else, it is no condition.
 
     DECISION (BER-980 E19 redesign, user 2026-10-20): a comment that puts pixi-awaiting-merge on carries the shared
     "What you can do" block like E8_NOT_MERGED: merge it, or send it back with a new comment first and the label
@@ -568,6 +891,7 @@ def shadow_comment(
         SHADOW_FIRST_LINE.format(verdict="yes" if result.would_merge else "no"),
         text["not_real"],
         text["pull_request"].format(url=pr.html_url, sha=_short(pr.head_sha), method=method),
+        _behind_line(text, lang, pr.base_ref, behind_by, result.would_merge),
         text["conditions"],
         *condition_lines(result, lang),
         text["non_blocking"],
@@ -581,8 +905,26 @@ def shadow_comment(
     return "\n".join(lines)
 
 
-def would_merge_log_fields(result: GateResult, *, issue: str, pr: PullRequest, method: str) -> dict[str, Any]:
-    """Fields of the ``mi_issue_forge_would_merge`` line (spec 2.4): no text, no body, only identifiers."""
+def _behind_line(
+    text: Mapping[str, str], lang: str, base: str, behind_by: int | None, would_merge: bool = False
+) -> str:
+    """D-90: "Behind main: 3 commits (...)", or "unknown" when the comparison could not be read. On a yes
+    verdict with a branch that is behind, the line says what real mode would do first (update the branch); nothing is
+    done in shadow mode."""
+    if behind_by is None:
+        return text["behind_unknown"].format(base=base)
+    count = f"{behind_by} commit" if lang == "hu" else _plural(behind_by, "commit")
+    if would_merge and behind_by > 0:
+        return text["would_update"].format(base=base, count=count)
+    return text["behind"].format(base=base, count=count)
+
+
+def would_merge_log_fields(
+    result: GateResult, *, issue: str, pr: PullRequest, method: str, behind_by: int | None = None
+) -> dict[str, Any]:
+    """Fields of the ``mi_issue_forge_would_merge`` line (spec 2.4): no text, no body, only identifiers. BER-985 D-90:
+    ``behind_by`` (commits behind the base branch, None when unknown) is a number, not text. BER-985 D-90:
+    ``would_update`` is whether real mode would update the branch first (None when ``behind_by`` is unknown)."""
     return {
         "issue": issue,
         "repo": pr.repo,
@@ -591,4 +933,6 @@ def would_merge_log_fields(result: GateResult, *, issue: str, pr: PullRequest, m
         "would": result.would_merge,
         "failed": [c.name for c in result.failed],
         "method": method,
+        "behind_by": behind_by,
+        "would_update": (result.would_merge and behind_by > 0) if behind_by is not None else None,
     }

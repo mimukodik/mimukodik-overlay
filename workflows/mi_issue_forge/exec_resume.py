@@ -87,6 +87,7 @@ LABEL_NAMES = {
 TYPE_GATE_STOP_CODES = frozenset({"E1_TYPE_LABEL", "E2_RESEARCH"})  # the checks of E1 / E2 on a return (type_gate)
 STOP_REASON_MAX = 500  # K5: the longest reason in the stop line
 NO_PR_FAILURES = frozenset({"url", "not_found", "no_pr"})
+UPDATE_STOP_CODES = frozenset({"E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED"})  # the stops of the branch update (D-90)
 RECHECK_PERSON = frozenset({"E4_PR_CHECK", "E4_PR_CHECK_AFTER_FIX"})  # a person fixed the pull request: K6 "person"
 
 # --- the stop a person is answering (BER-980 K1) --------------------------------------------------------
@@ -554,6 +555,10 @@ def _adopt(
     prompt carries the stop line, and only a prompt needs a free slot (a failed or waiting recheck takes none)."""
     if d.row == "wait":
         return ExecDecision(row="wait", reason="E19_WAIT_CI")
+    if d.update is not None or d.reason == "E7_UPDATE_REVIEW":
+        # BER-985 D-90: these two decisions carry no labels in the in-progress path (the working label is on the issue). After a
+        # stop it is not, so it goes back on: the update and the review it asks for run under the step's own working label.
+        d = replace(d, add=d.add | {work})
     if d.add or d.remove:
         d = replace(d, remove=(d.remove - {work}) | leftover)
     if d.reason in ("E3_REVIEW", "E13_REVIEW"):
@@ -713,11 +718,33 @@ def _continue_stop(
     p = sc.prompt
     code = sc.code if sc.code is not None else _legacy_action(v, sc)
     step = sc.step or (p.kind if p is not None else None) or "implement"
+    if code == "REVIEW_METHOD_UNREADABLE":
+        step = "pr_review"  # D-70: the review that could not start (no review prompt was posted): it is the step that stopped
     stopped = _stop_line(v, sc, code, step)
     action = "same"
     round_: int | None = None
     reply = _readable_reply(v, p)
-    if code in RECHECK_PERSON:
+    if (
+        code == "E7_GATE_NEEDS_HUMAN" and p is not None and p.kind == "pr_review" and p is v.p
+        and isinstance(reply, ReviewReply) and reply.verdict == "Approve"
+        and pr is not None and pr.state == "open" and p.meta.head_sha and pr.head_sha == p.meta.head_sha
+    ):
+        # BER-985 (away decision 3): the stop after the third failure of the merge gate, after a review that approved, and
+        # the head did not move. The comment does not say why the gate stopped, so the gate is read again and the step that
+        # can fix the failure runs (``exec_logic._gate_continue``): a fix for a conflict or a red CI, the review for a Risk
+        # basis, the merge when it passes now, a wait while CI runs, a person (E8) for what Pixi cannot fix. A moved head
+        # (the person pushed) falls through to the review below, under the next review number. A stop after a fix that
+        # pushed nothing (E13_GATE_NO_COMMIT) has a fix prompt and keeps the same fix, the same number.
+        action = "continue"
+    elif (
+        code in UPDATE_STOP_CODES and p is not None and p.kind == "pr_review" and p is v.p
+        and isinstance(reply, ReviewReply) and reply.verdict == "Approve" and pr is not None and pr.state == "open"
+    ):
+        # BER-985 D-90: the stop of the branch update (the limit was reached, or GitHub refused the update). The person's answer
+        # starts the update count again (``person_boundary``) and the merge conditions are read again from the same approval:
+        # the update, the new review, the merge or a wait, whichever the pull request needs now.
+        action = "continue"
+    elif code in RECHECK_PERSON:
         action = "person"
     elif code == "E4_NO_PR":
         step = "implement"  # M2: the third bad pull request link: Pixi implements again, with the comment
@@ -784,7 +811,11 @@ def decide_exec_start(
     DECISION (BER-980 E19 redesign, user 2026-10-20): an issue with pixi-execute and no working or gate label that a
     person closed (Done, Canceled, Duplicate) loses pixi-execute too, and keeps a final label (M4, D-48)."""
     if _closed_by_a_person(snap, xl, cfg):
-        return ExecDecision(row="E18", reason="E18_CLOSED_EXECUTE_OFF", remove=frozenset({xl.execute}))
+        # DECISION (BER-985, owner 2026-10-21, D-59): a stale pixi-would-merge goes with pixi-execute, as in the in-progress E18.
+        remove = {xl.execute}
+        if xl.would_merge is not None and xl.would_merge in snap.label_ids:
+            remove.add(xl.would_merge)
+        return ExecDecision(row="E18", reason="E18_CLOSED_EXECUTE_OFF", remove=frozenset(remove))
     kind = exec_start_kind(snap, labels, xl, eprompts, cfg)
     if kind is None:
         return noop("NOT_A_CANDIDATE")

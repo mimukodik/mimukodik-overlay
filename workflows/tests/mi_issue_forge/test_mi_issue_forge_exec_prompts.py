@@ -1,7 +1,7 @@
 """Stage 2 prompts: assembly bytes, recognition, meta read-back, reply parsers, program texts (BER-980).
 
-The goldens in ``fixtures/golden_execute/`` are produced by the unmodified reference script
-``stage-2/tools/assemble.py`` (see the fixtures README) and never by ``exec_prompts``.
+The goldens in ``fixtures/golden_execute/`` are produced by the spec repo's ``tools/assemble.py`` (BER-985 U2: the
+spec draft copy of it, see the fixtures README) and never by ``exec_prompts``.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from functools import lru_cache
 import pytest
 from _mi_issue_forge_fakes import FIXTURES, heads as stage1_heads, make_cfg
 
+import mi_issue_forge.drift as drift
 import mi_issue_forge.exec_prompts as ep
 import mi_issue_forge.prompts as prompts
 
@@ -27,18 +28,32 @@ PKG_GOLDEN = FIXTURES / "execute_package_golden"
 
 EXAMPLE_KIND = {"implement": "implement", "review": "pr_review", "code-review": "pr_review", "fix": "fix"}
 EXAMPLE_NAMES = sorted(p.stem for p in EXAMPLES.glob("*.json"))
-# BER-980 E19 redesign (D-38, D-30, D-57): the ten examples that are not in the package (the spec repo adds them).
+# BER-980 E19 redesign (D-38, D-30, D-57) and BER-985 (D-64, D-49): the examples that are not in the package (the spec repo adds them).
 NEW_EXAMPLE_STEMS = (
     "implement-continue", "code-review-continue", "fix-continue", "code-review-retry-format",
     "code-review-nopreview-why",
+    # BER-985 (D-64, D-49): the merge gate sends a conflict and a missing quote back
+    "fix-gate-conflict", "fix-gate-retry-format", "code-review-retry-risk-none",
+    # BER-985 (D-71): the implement prompt with the code-changes paragraph, and with the sentence for a failed check
+    "implement-drift", "implement-drift-unchecked",
 )
 NEW_EXAMPLE_NAMES = sorted(f"{stem}.{lang}" for stem in NEW_EXAMPLE_STEMS for lang in ("en", "hu"))
 PACKAGE_EXAMPLE_NAMES = [n for n in EXAMPLE_NAMES if n not in NEW_EXAMPLE_NAMES]
 
+# BER-985 D-71: the placeholder of the code-changes paragraph in the implement prompt. The goldens never hold it (it is
+# filled, or dropped with its blank line), so only the data-file test applies this pair, after PROMPT_REPLACEMENTS.
+PROMPT_ONLY_REPLACEMENTS = {
+    lang: {"implement": [("{{human_request}}\n\n1.", "{{human_request}}\n\n{{code_changes}}\n\n1.")]}
+    for lang in ("en", "hu")
+}
+
 # The replacements that turn a package prompt into the data file. D-1 (BER-980): the description is the
 # description, "plan" is only the plan document. D-11 (BER-980 K6 and V13, user 2026-10-20), the three last
 # pairs of "review": the risk is judged by a separate fresh-context subagent, and a pull request whose last
-# commit has no CI run gets the repository's checks run by the reviewer.
+# commit has no CI run gets the repository's checks run by the reviewer. BER-985 U2 (the pairs after those): the
+# description is checked against the code (D-66), the Trace and the no-runtime-effect case (D-67, D-68), the review
+# method file and the blocking definition (D-69, D-70), the review's exemption from the running app (Q18) and the
+# Translation-only line (D-76), in implement 5, review 10 and fix 2 pairs per language.
 PROMPT_REPLACEMENTS = {
     "en": {
         "implement": [
@@ -46,6 +61,56 @@ PROMPT_REPLACEMENTS = {
             ("The description is the approved plan;", "The description is approved;"),
             ("check that the plan still holds", "check that the description still holds"),
             ("If the plan no longer matches the code", "If the description no longer matches the code"),
+            # BER-985 U2 (D-66, D-67, D-68, D-76): step 1 traces before it trusts, step 4 has a Trace and a
+            # no-runtime-effect case, and the reply format gets the Translation-only line.
+            (
+                (
+                    "1. Before you change anything, check that the description still holds: "
+                    "the repository under Context › Repository, the code the description cites, every decision under Assumptions, and the recommended option of every open question. "
+                    "If the description no longer matches the code, contradicts itself, needs more than the one repository it names, or needs access you don't have, don't improvise: "
+                    "change nothing, and reply Needs human."
+                ),
+                (
+                    "1. Before you change anything, check the description against the code. "
+                    "What it says about the code (what a line refers to, which function runs, the root cause) is a hypothesis: "
+                    "trace everything your change rests on yourself, along the path the test or the user actually takes, on the current default branch. "
+                    "Check as well the repository under Context › Repository, every decision under Assumptions, and the recommended option of every open question. "
+                    "If your trace differs only in a fact (a wrong function name or line) and the goal and the Scope stay the same, work by the code, and name every difference in the pull request's description and in your reply, above its last lines. "
+                    "If it changes the Scope or the root cause, or the description contradicts itself, needs more than the one repository it names, or needs access you don't have, don't improvise: "
+                    "change nothing, and reply Needs human."
+                ),
+            ),
+            (
+                (
+                    "4. "
+                    "Verify on the running app that every acceptance criterion holds, the way its \"Verified by\" says."
+                ),
+                (
+                    "4. Verify that every acceptance criterion holds, the way its \"Verified by\" says; "
+                    "for a Trace, follow the named path in the code yourself and quote file:line for every step of it. "
+                    "If the change has no runtime effect (only comments or docs), skip the preview and the browser: "
+                    "for every claim you changed, show the command whose output proves it (for example a search that finds the named function, or a test run with temporary logging that shows the named function runs), and take the temporary logging out before you push. "
+                    "Verify any other change on the running app."
+                ),
+            ),
+            (
+                "Otherwise, show that the app starts",
+                "For a change that is neither, show that the app starts",
+            ),
+            (
+                "If the pull request is ready for review and every acceptance criterion held on the running app, reply:",
+                (
+                    "In the Translation-only line, write yes only if every changed file of the pull request changes only translated text, followed by the command of the project's own check that every key exists in every language and the placeholders match, and its output; "
+                    "if anything else changed, or the project has no such check, write no.\n\nIf the pull request is ready for review and every acceptance criterion held, verified as step 4 says, reply:"
+                ),
+            ),
+            (
+                "<why this repository has no preview>>\n\nIn every other case, including",
+                (
+                    "<why this repository has no preview>>\nTranslation-only: <yes: "
+                    "<the check's command> → <its output> | no>\n\nIn every other case, including"
+                ),
+            ),
         ],
         "review": [
             ("or the plan in the description is itself wrong.", "or the description itself is wrong."),
@@ -75,8 +140,136 @@ PROMPT_REPLACEMENTS = {
                 "Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk "
                 "basis. Your verdict doesn't change them.",
             ),
+            # BER-985 U2 (D-66..D-70, D-76, Q18): the code decides, Acceptance and Approve without the app for a
+            # comment-only diff, the method file, the blocking definition, the Translation-only line.
+            (
+                "and you judge it only by the issue, the pull request, the running app and the findings below",
+                "and you judge it by the code, the issue, the pull request, the running app and the findings below",
+            ),
+            (
+                "\n\nThe issue's description is the contract: its Scope",
+                (
+                    "\n\nRead {{review_method}} first: "
+                    "it is the method of this review; "
+                    "the Acceptance, Code and Previous findings subagents below follow it, the Risk subagent does not.\n\nThe issue's description is the contract: "
+                    "its Scope"
+                ),
+            ),
+            (
+                "together with any request above.",
+                (
+                    "together with any request above. What it says about the code is a claim to check, not a fact: "
+                    "where the description and the code disagree, the code decides, and the difference is a finding."
+                ),
+            ),
+            (
+                (
+                    "- Acceptance: "
+                    "every acceptance criterion holds on the running app, checked the way its \"Verified by\" says."
+                ),
+                (
+                    "- Acceptance: every acceptance criterion holds, checked the way its \"Verified by\" says; "
+                    "for a Trace, follow the named path in the code yourself and quote file:line for every step of it. "
+                    "Decide from the diff yourself whether the change has a runtime effect: "
+                    "if it changes only comments or docs, prove every changed claim with a command you run and its output, without the running app; "
+                    "otherwise check on the running app."
+                ),
+            ),
+            (
+                (
+                    "- Code: "
+                    "read the whole diff against the base branch for correctness, regressions outside the change, security, and whether it stays within Scope."
+                ),
+                (
+                    "- Code (run this subagent at high reasoning effort): "
+                    "read the whole diff against the base branch as the method says, for correctness, regressions outside the change, security, and whether it stays within Scope. "
+                    "Trace yourself the path the tests named under Proof actually take, from the test to the code it runs; "
+                    "every new or changed comment, doc and message must be true to the code."
+                ),
+            ),
+            (
+                "Every other finding is non-blocking.",
+                (
+                    "A new or changed comment, doc or message that states something untrue about the code is blocking when it sends the reader to the wrong place or the wrong behavior (a wrong function, default or path); "
+                    "loose wording that misleads no one is non-blocking. "
+                    "A blocking finding quotes in its Evidence the code line it rests on, as file:line `code`, or, for a red check or a failing test, the command and its output; "
+                    "without that it is not blocking. A Translation-only: "
+                    "yes in the implement or fix reply that is not true is blocking. "
+                    "Every other finding is non-blocking."
+                ),
+            ),
+            (
+                (
+                    "- Approve: "
+                    "no blocking finding is open, and you verified every acceptance criterion on the running app."
+                ),
+                (
+                    "- Approve: "
+                    "no blocking finding is open, and you verified every acceptance criterion as the Acceptance check above says (on the running app, unless the diff changes only comments or docs)."
+                ),
+            ),
+            (
+                "Evidence: <what you ran or saw>",
+                (
+                    "Evidence: <what you ran or saw; "
+                    "for a blocking finding the quoted code line as file:line `code`, or the failing command and its output>"
+                ),
+            ),
+            (
+                "Reply in exactly this format, and end the reply with its last line",
+                (
+                    "Translation-only: "
+                    "write confirmed only if the implement or fix reply on this issue says Translation-only: "
+                    "yes, every changed file in the diff changes only translated text, and you ran the project's own key and placeholder check yourself and it passed; "
+                    "otherwise write not confirmed.\n\nReply in exactly this format, and end the reply with its last line"
+                ),
+            ),
+            (
+                "Blocked by: <with Needs human, what stops the review; otherwise \"None\">",
+                (
+                    "Blocked by: <with Needs human, what stops the review; otherwise \"None\">\nTranslation-only: "
+                    "<confirmed | not confirmed>"
+                ),
+            ),
+            # BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            (
+                'the Acceptance, Code and Previous findings subagents below follow it, the Risk subagent does not.',
+                'the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.',
+            ),
+            (
+                '- Code (run this subagent at high reasoning effort): read the whole diff against the base branch as the method says, for correctness, regressions outside the change, security, and whether it stays within Scope.',
+                "- Code (run this subagent at high reasoning effort): start from the diff and the code. Read the whole diff against the base branch as the method says, for correctness, regressions outside the change and security, and write down your own findings first; only then read the issue's Scope and check that the change stays within it; read the pull request's description and Pixi's implement and fix replies on this issue last, only to compare them with what you found.",
+            ),
+            (
+                'and whenever it is unsure. LOW otherwise.',
+                "and whenever it is unsure. LOW otherwise.\n- Needs a person: this subagent sees only the diff against the base branch, nothing else, not even the Risk subagent's decision, and decides only whether this particular change needs a person before it merges even where the Risk rules above would call it LOW. It first quotes the one diff line its decision rests on most, then decides: yes if it needs a person, and whenever it is unsure; no otherwise.\n- Security (run this subagent at high reasoning effort): read the whole diff against the base branch as the method says, with the code it touches, only for security: permissions and authentication, secrets, input handling and injection, data exposure, and whether a limit, check or guard can be bypassed. A security problem it finds is a blocking finding like any other, with the code line it rests on quoted in its Evidence.",
+            ),
+            (
+                "Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk basis. Your verdict doesn't change them.",
+                "Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk basis; write the Needs a person subagent's decision, with the diff line it quoted, into the Needs a person line. Your verdict doesn't change them.",
+            ),
+            (
+                '- `<quoted diff line>` (<file>) — <what it means for the risk>, one per line\nPrevious findings:',
+                '- `<quoted diff line>` (<file>) — <what it means for the risk>, one per line\nNeeds a person: <yes | no> — `<quoted diff line>` (<file>) — <why this change does or does not need a person>\nPrevious findings:',
+            ),
         ],
-        "fix": [],
+        "fix": [
+            # BER-985 U2 (D-76): the Translation-only line in the fix reply.
+            (
+                "If you pushed your fix, or everything turned out to need no change, reply:",
+                (
+                    "In the Translation-only line, write yes only if every changed file of the pull request, after your fix, changes only translated text, followed by the command of the project's own check that every key exists in every language and the placeholders match, and its output; "
+                    "if anything else changed, or the project has no such check, write no.\n\nIf you pushed your fix, or everything turned out to need no change, reply:"
+                ),
+            ),
+            (
+                "<why this repository has no preview>>\n\nIn every other case, reply:",
+                (
+                    "<why this repository has no preview>>\nTranslation-only: <yes: "
+                    "<the check's command> → <its output> | no>\n\nIn every other case, reply:"
+                ),
+            ),
+        ],
     },
     "hu": {
         "implement": [
@@ -84,6 +277,58 @@ PROMPT_REPLACEMENTS = {
             ("A leírás a jóváhagyott terv;", "A leírás jóvá van hagyva;"),
             ("ellenőrizd, hogy a terv még érvényes", "ellenőrizd, hogy a leírás még érvényes"),
             ("Ha a terv már nem egyezik a kóddal", "Ha a leírás már nem egyezik a kóddal"),
+            # BER-985 U2 (D-66, D-67, D-68, D-76): step 1 traces before it trusts, step 4 has a Trace and a
+            # no-runtime-effect case, and the reply format gets the Translation-only line.
+            (
+                (
+                    "1. Mielőtt bármit változtatsz, ellenőrizd, hogy a leírás még érvényes: "
+                    "a Háttér › Repó alatt megnevezett repó, a kód, amelyre a leírás hivatkozik, a Feltételezések minden döntése és minden nyitott kérdés javasolt lehetősége. "
+                    "Ha a leírás már nem egyezik a kóddal, ellentmond önmagának, több repót igényel annál az egynél, amelyet megnevez, vagy olyan hozzáférést igényel, amellyel nem rendelkezel, ne rögtönözz: "
+                    "semmit ne változtass, és Needs human választ adj."
+                ),
+                (
+                    "1. Mielőtt bármit változtatsz, vesd össze a leírást a kóddal. "
+                    "Amit a kódról állít (mire mutat egy sor, melyik függvény fut, mi a kiváltó ok), az feltételezés: "
+                    "mindent, amire a változtatásod épül, magad kövess végig azon az úton, amelyet a teszt vagy a felhasználó ténylegesen bejár, a repó mostani alapágán. "
+                    "Ellenőrizd a Háttér › Repó alatt megnevezett repót, a Feltételezések minden döntését és minden nyitott kérdés javasolt lehetőségét is. "
+                    "Ha a követésed csak egy tényben tér el (rossz függvénynév vagy sor), és a cél és a Hatókör ugyanaz marad, a kód szerint dolgozz, és minden eltérést nevezz meg a pull request leírásában és a válaszodban, az utolsó sorai fölött. "
+                    "Ha a Hatókört vagy a kiváltó okot változtatja meg, vagy a leírás ellentmond önmagának, több repót igényel annál az egynél, amelyet megnevez, vagy olyan hozzáférést, amellyel nem rendelkezel, ne rögtönözz: "
+                    "semmit ne változtass, és Needs human választ adj."
+                ),
+            ),
+            (
+                (
+                    "4. "
+                    "A futó alkalmazáson ellenőrizd, hogy minden elfogadási feltétel teljesül, úgy, ahogy az „Igazolja” mezője mondja."
+                ),
+                (
+                    "4. "
+                    "Ellenőrizd, hogy minden elfogadási feltétel teljesül, úgy, ahogy az „Igazolja” mezője mondja; "
+                    "Követésnél a megnevezett utat magad kövesd végig a kódban, és minden lépéséhez idézz fájl:sort. "
+                    "Ha a változásnak nincs futási hatása (csak komment vagy doksi), a preview és a böngésző elmarad: "
+                    "minden megváltoztatott állításhoz mutasd meg azt a parancsot, amelynek a kimenete bizonyítja (például egy keresést, amely megtalálja a megnevezett függvényt, vagy egy tesztfuttatást ideiglenes naplózással, amely megmutatja, hogy a megnevezett függvény fut), és az ideiglenes naplózást pusholás előtt vedd ki. "
+                    "Minden más változást a futó alkalmazáson ellenőrizz."
+                ),
+            ),
+            (
+                "Egyébként mutasd meg, hogy az alkalmazás elindul",
+                "Ha a változás egyik sem, mutasd meg, hogy az alkalmazás elindul",
+            ),
+            (
+                "Ha a pull request reviewra kész, és minden elfogadási feltétel teljesült a futó alkalmazáson, ezt válaszold:",
+                (
+                    "A Translation-only sorba yes csak akkor kerül, ha a pull request minden megváltozott fájljában csak fordított szöveg változott, utána a projekt saját ellenőrzésének parancsa (minden kulcs minden nyelven megvan, a helyőrzők egyeznek) és a kimenete; "
+                    "ha bármi más is változott, vagy a projektnek nincs ilyen ellenőrzése, no.\n\nHa a pull request reviewra kész, és minden elfogadási feltétel teljesült, a 4. "
+                    "lépés szerint ellenőrizve, ezt válaszold:"
+                ),
+            ),
+            (
+                "<miért nincs ennek a repónak preview-ja>>\n\nMinden más esetben, akkor is",
+                (
+                    "<miért nincs ennek a repónak preview-ja>>\nTranslation-only: <yes: "
+                    "<az ellenőrzés parancsa> → <a kimenete> | no>\n\nMinden más esetben, akkor is"
+                ),
+            ),
         ],
         "review": [
             ("vagy maga a leírásban álló terv hibás.", "vagy maga a leírás hibás."),
@@ -114,9 +359,152 @@ PROMPT_REPLACEMENTS = {
                 "A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk "
                 "basis alá. A verdikted ezeken nem változtat.",
             ),
+            # BER-985 U2 (D-66..D-70, D-76, Q18): the code decides, Acceptance and Approve without the app for a
+            # comment-only diff, the method file, the blocking definition, the Translation-only line.
+            (
+                "és csak az issue, a pull request, a futó alkalmazás és a lenti hibák alapján ítélsz",
+                "és a kód, az issue, a pull request, a futó alkalmazás és a lenti hibák alapján ítélsz",
+            ),
+            (
+                "\n\nAz issue leírása a szerződés:",
+                (
+                    "\n\nElőször olvasd el a {{review_method}} fájlt: "
+                    "ez ennek a reviewnak a módszere; "
+                    "a lenti Elfogadás, Kód és Korábbi hibák subagent ezt követi, a Kockázat subagent nem.\n\nAz issue leírása a szerződés:"
+                ),
+            ),
+            (
+                "a fenti kéréssel együtt, ha van.",
+                (
+                    "a fenti kéréssel együtt, ha van. Amit a kódról állít, az ellenőrizendő állítás, nem tény: "
+                    "ahol a leírás és a kód ellentmond, a kód dönt, és az eltérés hiba."
+                ),
+            ),
+            (
+                (
+                    "- Elfogadás: "
+                    "minden elfogadási feltétel teljesül a futó alkalmazáson, úgy ellenőrizve, ahogy az „Igazolja” mezője mondja."
+                ),
+                (
+                    "- Elfogadás: "
+                    "minden elfogadási feltétel teljesül, úgy ellenőrizve, ahogy az „Igazolja” mezője mondja; "
+                    "Követésnél a megnevezett utat magad kövesd végig a kódban, és minden lépéséhez idézz fájl:sort. "
+                    "A diffből magad döntsd el, van-e a változásnak futási hatása: "
+                    "ha csak kommentet vagy doksit változtat, minden megváltozott állítást egy általad futtatott parancs kimenetével bizonyíts, futó alkalmazás nélkül; "
+                    "minden más esetben a futó alkalmazáson ellenőrizz."
+                ),
+            ),
+            (
+                (
+                    "- Kód: olvasd végig a teljes diffet az alapághoz képest: "
+                    "helyesség, regresszió a változáson kívül, biztonság, és hogy a Hatókörön belül marad-e."
+                ),
+                (
+                    "- Kód (ezt a subagentet magas reasoning efforttal futtasd): "
+                    "olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja: "
+                    "helyesség, regresszió a változáson kívül, biztonság, és hogy a Hatókörön belül marad-e. "
+                    "Magad kövesd végig az utat, amelyet az Igazolásban megnevezett tesztek ténylegesen bejárnak, a teszttől a kódig, amelyet futtatnak; "
+                    "minden új vagy módosított kommentnek, doksinak és üzenetnek igaznak kell lennie a kódra."
+                ),
+            ),
+            (
+                "Minden más hiba nem blokkoló.",
+                (
+                    "Egy új vagy módosított komment, doksi vagy üzenet, amely nem igazat állít a kódról, blokkoló, ha rossz helyre vagy rossz működéshez vezeti az olvasót (rossz függvény, alapérték vagy út); "
+                    "a laza, de senkit félre nem vezető megfogalmazás nem blokkoló. "
+                    "A blokkoló hiba Evidence mezője idézi azt a kódsort, amelyre épül, fájl:sor `kód` alakban, piros ellenőrzésnél vagy elbukó tesztnél a parancsot és a kimenetét; "
+                    "enélkül nem blokkoló. A megvalósító vagy a javító válasz nem igaz Translation-only: "
+                    "yes sora blokkoló. Minden más hiba nem blokkoló."
+                ),
+            ),
+            (
+                (
+                    "- Approve: "
+                    "nincs nyitott blokkoló hiba, és minden elfogadási feltételt ellenőriztél a futó alkalmazáson."
+                ),
+                (
+                    "- Approve: "
+                    "nincs nyitott blokkoló hiba, és minden elfogadási feltételt ellenőriztél, ahogy a fenti Elfogadás pont mondja (a futó alkalmazáson, kivéve ha a diff csak kommentet vagy doksit változtat)."
+                ),
+            ),
+            (
+                "Evidence: <mit futtattál vagy láttál>",
+                (
+                    "Evidence: <mit futtattál vagy láttál; "
+                    "blokkoló hibánál az idézett kódsor fájl:sor `kód` alakban, vagy az elbukó parancs és a kimenete>"
+                ),
+            ),
+            (
+                "Pontosan ebben a formátumban válaszolj",
+                (
+                    "Translation-only: "
+                    "confirmed csak akkor, ha az issue megvalósító vagy javító válasza Translation-only: "
+                    "yes, a diff minden megváltozott fájljában csak fordított szöveg változott, és a projekt saját kulcs- és helyőrző-ellenőrzését magad futtattad, és átment; "
+                    "egyébként not confirmed.\n\nPontosan ebben a formátumban válaszolj"
+                ),
+            ),
+            (
+                "Blocked by: <Needs human esetén: mi akadályozza a reviewt; egyébként „None”>",
+                (
+                    "Blocked by: <Needs human esetén: mi akadályozza a reviewt; egyébként „None”>\nTranslation-only: "
+                    "<confirmed | not confirmed>"
+                ),
+            ),
+            # BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            (
+                'a lenti Elfogadás, Kód és Korábbi hibák subagent ezt követi, a Kockázat subagent nem.',
+                'a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.',
+            ),
+            (
+                '- Kód (ezt a subagentet magas reasoning efforttal futtasd): olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja: helyesség, regresszió a változáson kívül, biztonság, és hogy a Hatókörön belül marad-e.',
+                '- Kód (ezt a subagentet magas reasoning efforttal futtasd): a diffből és a kódból indulj. Olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja: helyesség, regresszió a változáson kívül és biztonság, és előbb írd le az általad talált hibákat; csak utána olvasd el az issue Hatókörét, és ellenőrizd, hogy a változás azon belül marad-e; a pull request leírását és Pixi megvalósító és javító válaszait ezen az issue-n a végén olvasd el, csak összevetésre azzal, amit találtál.',
+            ),
+            (
+                'Egyébként LOW.',
+                'Egyébként LOW.\n- Ember kell: ez a subagent csak a diffet látja az alapághoz képest, mást nem, a Kockázat subagent döntését sem, és csak azt dönti el, kell-e ehhez a változáshoz ember a merge előtt akkor is, ha a fenti Kockázat-szabályok szerint LOW volna. Előbb idézi a diff azt az egy sorát, amelyre a döntése leginkább épül, és csak utána dönt: yes (kell ember), ha kell, és minden olyan esetben, amikor bizonytalan; egyébként no (nem kell).\n- Biztonság (ezt a subagentet magas reasoning efforttal futtasd): olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja, a kóddal együtt, amelyet érint, csak biztonsági szemmel: jogosultság és hitelesítés, titkok, bemenetkezelés és injekció, adatszivárgás, és hogy megkerülhető-e egy korlát, ellenőrzés vagy védelem. Az általa talált biztonsági probléma ugyanúgy blokkoló hiba, mint a többi: az Evidence mezője idézi azt a kódsort, amelyre épül.',
+            ),
+            (
+                'A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk basis alá. A verdikted ezeken nem változtat.',
+                'A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk basis alá; az Ember kell subagent döntését az általa idézett diff-sorral együtt a Needs a person sorba. A verdikted ezeken nem változtat.',
+            ),
+            (
+                '- `<idézett diff-sor>` (<fájl>) — <mit jelent a kockázatra nézve>, soronként egy\nPrevious findings:',
+                '- `<idézett diff-sor>` (<fájl>) — <mit jelent a kockázatra nézve>, soronként egy\nNeeds a person: <yes | no> — `<idézett diff-sor>` (<fájl>) — <miért kell vagy nem kell ehhez a változáshoz ember>\nPrevious findings:',
+            ),
         ],
-        "fix": [],
+        "fix": [
+            # BER-985 U2 (D-76): the Translation-only line in the fix reply.
+            (
+                "Ha pusholtad a javításodat, vagy kiderült, hogy semmit nem kell változtatni, ezt válaszold:",
+                (
+                    "A Translation-only sorba yes csak akkor kerül, ha a pull request minden megváltozott fájljában a javításod után is csak fordított szöveg változott, utána a projekt saját ellenőrzésének parancsa (minden kulcs minden nyelven megvan, a helyőrzők egyeznek) és a kimenete; "
+                    "ha bármi más is változott, vagy a projektnek nincs ilyen ellenőrzése, no.\n\nHa pusholtad a javításodat, vagy kiderült, hogy semmit nem kell változtatni, ezt válaszold:"
+                ),
+            ),
+            (
+                "<miért nincs ennek a repónak preview-ja>>\n\nMinden más esetben ezt válaszold:",
+                (
+                    "<miért nincs ennek a repónak preview-ja>>\nTranslation-only: <yes: "
+                    "<az ellenőrzés parancsa> → <a kimenete> | no>\n\nMinden más esetben ezt válaszold:"
+                ),
+            ),
+        ],
     },
+}
+
+# BER-985 Q19 (owner answer, 2026-10-21): the package assembler's later-review rule drops the non-blocking findings;
+# the spec repo's assembler asks for every new finding. Round 1 goldens do not hold the old sentence.
+ASSEMBLY_REPLACEMENTS = {
+    "en": [(
+        "This is not the first review: report a new finding only if it is blocking.",
+        "This is not the first review: report every new finding, as blocking or non-blocking; "
+        "only a blocking finding starts a new round.",
+    )],
+    "hu": [(
+        "Ez nem az első review: új hibát csak akkor jelezz, ha blokkoló.",
+        "Ez nem az első review: minden új hibát jelezz, blokkolóként vagy nem blokkolóként; "
+        "új kört csak a blokkoló indít.",
+    )],
 }
 
 # BER-980 M2 (user 2026-10-20): the package assembler knows only the send-back heading. The implement-request
@@ -126,33 +514,48 @@ HEADER_REPLACEMENTS = {
     "hu": ("Visszaküldte: ", "Válaszolt: "),
 }
 
-# Checked once by hand against the spec repo ``golden/`` (no cross-repo read at test time).
+# Checked once by hand against the spec repo ``golden/`` (no cross-repo read at test time). BER-985 U2: every hash was
+# renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the Q19 later-review rule),
+# the same files go to the spec repo.
 GOLDEN_SHA256 = {
-    "code-review-1.en.md": "4aa28f46133c2c9ab921ac6a976d791741dc4ee7c19dd0893136c1d5c7316947",
-    "code-review-1.hu.md": "8a5b060fc8aa02ba3f79ba1829623bdf62c07faab0679823b0e31a9ce7608226",
-    "code-review-2.en.md": "6509a474da60f7be1b11ba73e3ab8ba3e9ef9bb4cae1afc887438d5ded7f8f21",
-    "code-review-2.hu.md": "e06710185cccfd0f5fe918f29196c5180af8a2e1b1cf271a465f338a9bb5c0d1",
-    "code-review-request-nopreview.en.md": "7fcc569f42d894e06dc0564c003ae3dbc303f779a58057035e4f78e9822aa2e1",
-    "code-review-request-nopreview.hu.md": "07fc33256f8a548202c9cd7b8174a9441d752d8d1a50ebb4cccad34ae9101c82",
-    "fix-1.en.md": "20d950a6f60a38a6aa3946ceb37cf856f89918aaabcd50414d20e28eba277637",
-    "fix-1.hu.md": "12cb5371f8307257fafa7842c41d181126a1f710abfecbb248dd78f286821b73",
-    "fix-request.en.md": "0ebecee51b340f13805d8e1b94fc424c878e0fd753404ea407ed8ad1461ea1a2",
-    "fix-request.hu.md": "2326bc042637e2dd1e1fe600cb2285b242fb4073d4a22b7d9380b5cfd9521f3d",
-    "implement-request.en.md": "72988414daa00178be39d5d0c3b98ba4c8e682701b3a5c6446560afb8f2ef831",
-    "implement-request.hu.md": "3d49673adf02746555144da43e1b4736fa458753321c634e452f712a19a9cbd6",
-    "implement.en.md": "a95c9beaa2aa5d2f8a62efd6cede4e017915dfd9f3b7b24260849afb01a8523c",
-    "implement.hu.md": "1f08aee086900820f2dabcb4094f0287b39846e8bcaec88e03bea7f2de5cc337",
+    "code-review-1.en.md": "554d9d2f8f6f4b5ebf6bb3489c89f498c6ad50153874679b050d98019d7e816e",
+    "code-review-1.hu.md": "f8d06666c74ca4860bc98bdd6435ae6cbd04d18810ea66b0667a0cd73d0e94f1",
+    "code-review-2.en.md": "93ed6fa59b43c748241ec0de5def325239954d260b842e62b65de636314d5774",
+    "code-review-2.hu.md": "be5b7e87043b989422388fa3f2d243bbebd42ffdd4c4e3dfda13fe77830aa21d",
+    "code-review-request-nopreview.en.md": "1c5e27984636d2d58f99e20f7088228bc265a61f2f10f967c3a698086a243d95",
+    "code-review-request-nopreview.hu.md": "9ce9747dd56c1c7971572204acd8610605929ab0e7c4be42c38157a4879cb433",
+    "fix-1.en.md": "477694a6eb7cafd7082cd9af30cb626aef4db6d92088972a20798fa97bf6a104",
+    "fix-1.hu.md": "9ec2f73d8980c367bd0ae36d45bc46e86072e83c397ba86a1d82707947bce950",
+    "fix-request.en.md": "511f656fe33c56a8ee03aee676a71fa161725a0d2bc7f65e40b7f31fc33235a1",
+    "fix-request.hu.md": "c702fd222bd479aa63f35638b041af0cb10c859886b848da770aad4c8ad352e2",
+    "implement-request.en.md": "27725d020b7cf1814239c982de025036494b8c2e18efc7258433bbc543995d0d",
+    "implement-request.hu.md": "856f2f811dcf68e47ae367ac65d92197cf63dfe0c636ba04f1141adbeb0ded2f",
+    "implement.en.md": "9967f76fcbedbd2ee161b0d573b01b95ff1397998c02c6f87a4cf78ddbc1c37a",
+    "implement.hu.md": "62fdcf02c93d67f59bf4023a34d3b773fff8c6be7b66367c0b7cefa3852b7cad",
     # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
-    "code-review-continue.en.md": "1356dffbe4b793c44cb75062080a09c11262a72be843087e4e5275d91b5b036b",
-    "code-review-continue.hu.md": "913362fc9ca339e9931967f68c2235e36788e08d81dfaba2603e1599d0a9a18a",
-    "code-review-nopreview-why.en.md": "d0d05e17edb1a723956c216c580948a7a7e64d6534e40c8925cf2e0feca1809e",
-    "code-review-nopreview-why.hu.md": "1a8232ea32baf821ba1975ba995cb7b66951e43d24db21924d79ce36ee6ddd7a",
-    "code-review-retry-format.en.md": "b65b3148d53ecb05ce2e4bcbf123e2c373a9b6ca0bb7062fe9f734d03b0cb1a2",
-    "code-review-retry-format.hu.md": "d065e9a2fb01a3c83218cd08345632f4dc9a03da344f314aed9f29ef850b22fa",
-    "fix-continue.en.md": "d843b9c03918e2e385c31410ec256b455d9307e13c9bd4a1fa5f6c1061d2ffd6",
-    "fix-continue.hu.md": "e9f34f54bffd3ee327b1721301e4774623748530312d8a8af3558d4fd789b8d7",
-    "implement-continue.en.md": "5bf942fe91b67c5f2625946214a5392b15e6f9e8862aacdf3dd332b1c00d329f",
-    "implement-continue.hu.md": "c53b5c16a4e919ab548a0156c21c94e1bc46af89d7f0a24a3796c467a82ec2bf",
+    "code-review-continue.en.md": "c3fcd48ce755d2344f1a394d8992c71c07b06b5c81df39df0e8030e25053536c",
+    "code-review-continue.hu.md": "a20e4055c215e6e2c60154050288ae91f9d837e029aa42f3648a33b0289db4df",
+    "code-review-nopreview-why.en.md": "5577a674455f322006354a00346ab36e5f7daff18439f26d1f75312e07542d01",
+    "code-review-nopreview-why.hu.md": "087720b56c5d6b0bc997a8268b3e68b652975f18e2dbaa877ea53c6c0edad196",
+    "code-review-retry-format.en.md": "dcd4f67d39447a9d2c9f4e53a62266a8b961aceaf625acee34606bec4e3ca8b7",
+    "code-review-retry-format.hu.md": "9bf8eea278d9017b36414b5c18595bca6b859ac86b49c4d369208fca366eb8a9",
+    "fix-continue.en.md": "58f59a1c191608ff046e55fb88d0dbdf6c61c0f9eabb1e0504d04cf128c2c85e",
+    "fix-continue.hu.md": "e88ead48497b3996feaa8abde08e23c5a7cadbc0f33ce23ee4adfbf682f081f5",
+    "implement-continue.en.md": "22ca00d7227f964b89059e517d8773244400f61540ac6f79e7bac5befb3ece5f",
+    "implement-continue.hu.md": "a74bc3b4bae84933423a9cff6e63782283d21793ce9f9acdea0984720d9459da",
+    # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
+    # files go to the spec repo
+    "code-review-retry-risk-none.en.md": "4413489c1226d7bff88122665b0d8a9598bc5e453a2a22c48173651e5f3a0d08",
+    "code-review-retry-risk-none.hu.md": "fc4fdacaf3f964543dd167419243e3f6bb1c525e47ea9c283dfedafcf7ecb757",
+    "fix-gate-conflict.en.md": "2e085b49ebb6f7f7f72c744398c582cc0d6e7f5fdf09cea4e9c512e842bff189",
+    "fix-gate-conflict.hu.md": "8adb58ac345e6a16a578d598713cf1cffccce162e911f5ce36fb84397b528e57",
+    "fix-gate-retry-format.en.md": "d90b6435fe745f2af66457eb8c2311a15c407a8d0452cc77cd7ac6cc6d340d70",
+    "fix-gate-retry-format.hu.md": "26e7a92bb9f2bc063c9308598f1f7753578620f8ee020e0b3ba5d527a08e0049",
+    # BER-985 (D-71): made by the spec draft assembler, then the same files go to the spec repo
+    "implement-drift.en.md": "7094c1d5a2629ccc5e0f3ca5e3501a28b18802cd43b2e5e4636b75f7f8b8a244",
+    "implement-drift.hu.md": "af7519e4acc3f269df549dba1e8ddf8021626df6ee97b5fe40b2a8ab2042a319",
+    "implement-drift-unchecked.en.md": "1d0a99e11c3e0a1de08dacc17afd938e9950d66263f40f6b475dd9869f1fef59",
+    "implement-drift-unchecked.hu.md": "910178e5d5b8440904daf0d0d320b22e384e0ead0c3d584c9ca7582e112015b7",
 }
 
 
@@ -181,13 +584,18 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
     params = dict(fix_first["params"]) if fix_first else {}
     if fix_first and fix_first["code"] == "format":
         params["problem"] = ep.ReplyProblem(params["problem"], params.pop("problem_params", {}))
+    text = ep.fix_first_text(fix_first["code"], kind, ex["lang"], **params) if fix_first else ""
+    also = fix_first.get("also") if fix_first else None
+    if also:  # BER-985 D-64: a retry of a merge-gate send-back keeps the gate sentence and adds its own
+        also_params = dict(also["params"])
+        also_params["problem"] = ep.ReplyProblem(also_params["problem"], also_params.pop("problem_params", {}))
+        text += ep.ASSEMBLY_TEXT[ex["lang"]]["fix_first_also"].format(
+            text=ep.fix_first_text(also["code"], kind, ex["lang"], **also_params)
+        )
     return kind, ex["lang"], ep.ExecContext(
         kind=kind,
         stopped=ep.StopLine(stopped["step"], stopped["text"], stopped["source"]) if stopped else None,
-        fix_first=ep.FixFirst(
-            fix_first["try"], fix_first["max"], fix_first["code"],
-            ep.fix_first_text(fix_first["code"], kind, ex["lang"], **params),
-        ) if fix_first else None,
+        fix_first=ep.FixFirst(fix_first["try"], fix_first["max"], fix_first["code"], text) if fix_first else None,
         preview_note=ex.get("preview_none_why"),
         requests=tuple(
             ep.Request(r["name"], r["date"], r["body"], sent_back=r.get("head", "sent_back") != "answered")
@@ -197,11 +605,13 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
         round=ex.get("round"),
         preview=ex.get("preview"),
         head_sha=ex.get("head_sha"),
+        github_owner=ex.get("github_owner"),
         previous_findings=tuple(
             ep.PrevFinding(finding(f), f["fix_status"], f["fix_note"]) for f in ex.get("previous_findings", [])
         ),
         next_finding=ex.get("next_finding"),
         findings=tuple(finding(f) for f in ex.get("findings", [])),
+        code_changes=ex.get("code_changes"),
     )
 
 
@@ -270,14 +680,18 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
     for old, new in PROMPT_REPLACEMENTS[lang][stem]:
         assert expected.count(old) == 1, old
         expected = expected.replace(old, new)
+    for old, new in PROMPT_ONLY_REPLACEMENTS[lang].get(stem, []):
+        assert expected.count(old) == 1, old
+        expected = expected.replace(old, new)
     assert expected == data
-    assert (stem == "fix") == (package == data)  # the fix prompts are the package's, byte for byte
+    assert package != data  # every prompt now differs from the package (BER-985 U2 changed the fix prompts too)
 
 
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_d1_set_is_complete(lang: str) -> None:
-    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3  # D-1, then K6 and V13
+    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-85, D-86, D-89 (review)
+    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5
 
 
 @pytest.mark.rule("D-1")
@@ -292,9 +706,10 @@ def test_exec_prompts_use_plan_and_terv_for_nothing_and_never_name_the_plan_app(
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
-def test_exec_golden_set_is_the_twenty_four_examples() -> None:
-    """14 package examples, plus ten of BER-980 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview reason)."""
-    assert len(EXAMPLE_NAMES) == 24 and len(NEW_EXAMPLE_NAMES) == 10 and len(PACKAGE_EXAMPLE_NAMES) == 14
+def test_exec_golden_set_is_every_example() -> None:
+    """14 package examples, plus twenty of BER-980 and BER-985 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview
+    reason, D-64 and D-49 merge-gate send-backs x3, D-71 code-changes paragraph x2)."""
+    assert len(EXAMPLE_NAMES) == 34 and len(NEW_EXAMPLE_NAMES) == 20 and len(PACKAGE_EXAMPLE_NAMES) == 14
     assert set(NEW_EXAMPLE_NAMES) <= set(EXAMPLE_NAMES)
     assert sorted(p.name for p in GOLDEN.iterdir()) == sorted(golden_name(n) for n in EXAMPLE_NAMES)
     assert sorted(GOLDEN_SHA256) == sorted(p.name for p in GOLDEN.iterdir())
@@ -316,25 +731,28 @@ def test_exec_goldens_equal_spec_repo_goldens() -> None:
 def test_exec_golden_is_package_golden_with_d1() -> None:
     """The second, independent check: the package golden with the D-1 replacements is the new golden."""
     assert len(list(PKG_GOLDEN.iterdir())) == 14
-    for example in PACKAGE_EXAMPLE_NAMES:  # the ten BER-980 examples have no package golden
+    for example in PACKAGE_EXAMPLE_NAMES:  # the BER-980 and BER-985 examples have no package golden
         kind, lang, _ = ctx_from_example(load_example(example))
+        owner = load_example(example).get("github_owner")
         pkg_name = example.replace("code-review", "review") + ".md"
         text = (PKG_GOLDEN / pkg_name).read_text(encoding="utf-8")
         stem = {"implement": "implement", "pr_review": "review", "fix": "fix"}[kind]
         for old, new in PROMPT_REPLACEMENTS[lang][stem]:
             assert text.count(old) == 1, (example, old)
             text = text.replace(old, new)
+        if kind == "pr_review":  # task #124: the method file's path is built from the example's owner, as the assembler does
+            text = text.replace("{{review_method}}", f"~/github/{owner}/mi-issue-forge-prompts/{lang}/code-review.md")
         if example.startswith("implement-request"):  # M2: the continuation heading
             old, new = HEADER_REPLACEMENTS[lang]
             assert text.count(old) == 1, (example, old)
+            text = text.replace(old, new)
+        for old, new in ASSEMBLY_REPLACEMENTS[lang]:  # Q19: only a round 2+ review holds the later-review rule
+            assert text.count(old) in (0, 1), (example, old)
             text = text.replace(old, new)
         for stem_other, pairs in PROMPT_REPLACEMENTS[lang].items():
             if stem_other != stem:
                 assert all(old not in text for old, _ in pairs), (example, stem_other)
         assert text.encode("utf-8") == (GOLDEN / golden_name(example)).read_bytes(), example
-    # the fix goldens are the package's, byte for byte; code-review-request-nopreview keeps "Sent back by"
-    for name in ("fix-1.en", "fix-1.hu", "fix-request.en", "fix-request.hu"):
-        assert (PKG_GOLDEN / f"{name}.md").read_bytes() == (GOLDEN / f"{name}.md").read_bytes()
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
@@ -351,7 +769,7 @@ def test_examples_are_the_package_examples_but_for_the_review_name() -> None:
 def review_ctx(**overrides) -> ep.ExecContext:
     base = dict(
         kind="pr_review", pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=1, preview=None,
-        head_sha="a" * 40, next_finding=1,
+        head_sha="a" * 40, next_finding=1, github_owner="mimukodik",
     )
     base.update(overrides)
     return ep.ExecContext(**base)
@@ -535,7 +953,7 @@ def test_no_stage1_golden_is_an_exec_prompt() -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_exec_golden_is_a_stage1_prompt() -> None:
     goldens = sorted(GOLDEN.iterdir())
-    assert len(goldens) == 24
+    assert len(goldens) == 34
     for path in goldens:
         assert prompts.prompt_kind(path.read_text(encoding="utf-8"), stage1_heads()) is None, path.name
     # and the data files themselves
@@ -810,7 +1228,8 @@ def test_wrong_step_each_direction() -> None:
     assert ep.parse_implement_reply("Preview: https://x").status == "unreadable"
 
 
-REVIEW_HEAD = "Verdict: {v}\nRisk: LOW\nRisk basis:\n- `+ a` (f.py) — small\n"
+PERSON = "Needs a person: no — `+ a` (f.py) — a small edit\n"  # BER-985 D-85
+REVIEW_HEAD = "Verdict: {v}\nRisk: LOW\nRisk basis:\n- `+ a` (f.py) — small\n" + PERSON
 NEW1 = "- F1 [blocking] f.py:3 — wrong — Evidence: ran it"
 
 
@@ -863,6 +1282,64 @@ def test_review_grammar_order() -> None:
 )
 def test_review_format_violations_are_unreadable(mutate) -> None:
     assert parse_review(mutate(review())).status == "unreadable"
+
+
+# BER-985 D-85: the second classifier's line, read strictly: yes or no, then `quote` (file) — reason, all required.
+GOOD_PERSON = "Needs a person: no — `+ a` (f.py) — a small edit"
+
+
+@pytest.mark.rule("D-85", "E15_UNREADABLE")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Needs a person: no",  # no reason
+        "Needs a person: no —",
+        "Needs a person: maybe — `+ a` (f.py) — a small edit",  # not yes or no
+        "Needs a person: no — + a (f.py) — a small edit",  # the quote has no backticks
+        "Needs a person: no — `+ a` — a small edit",  # no (file)
+        "Needs a person: no - `+ a` (f.py) - a small edit",  # hyphens instead of the dashes
+        "needs a person: no — `+ a` (f.py) — a small edit",  # the keyword is case-sensitive
+        "Needs a person: No — `+ a` (f.py) — a small edit",  # so are the values
+        "Needs a person: no — `` (f.py) — a small edit",  # an empty quote
+        "Needs a person: no — `+ a` (f.py) — ",  # an empty reason after the last dash
+        "Needs a person: no — `+ a` (f.py) —   x",  # a reason that starts with blank space only
+    ],
+)
+def test_needs_a_person_line_is_read_strictly(line: str) -> None:
+    assert parse_review(review()).status == "ok"
+    assert parse_review(review().replace(GOOD_PERSON, line)).status == "unreadable", line
+
+
+@pytest.mark.rule("D-85")
+def test_review_reads_needs_a_person() -> None:
+    no = parse_review(review())
+    assert no.status == "ok" and no.needs_person == "no" and no.needs_person_basis == "`+ a` (f.py) — a small edit"
+    yes_line = "Needs a person: yes — `- \"maxSeats\": 5,` (config/plans.json) — changes what every customer may buy"
+    yes = parse_review(review().replace(GOOD_PERSON, yes_line))
+    assert yes.status == "ok" and yes.needs_person == "yes"
+    assert yes.needs_person_basis == "`- \"maxSeats\": 5,` (config/plans.json) — changes what every customer may buy"
+    assert yes.risk == "LOW"  # the second classifier does not see, and does not change, the Risk line
+    # an unreadable reply carries no value
+    bad = parse_review(review().replace(GOOD_PERSON, ""))
+    assert bad.status == "unreadable" and bad.needs_person is None and bad.needs_person_basis is None
+
+
+@pytest.mark.rule("D-85", "E15_WRONG_STEP")
+def test_needs_a_person_in_an_implement_reply_is_wrong_step() -> None:
+    assert ep.parse_implement_reply(GOOD_PERSON).status == "wrong_step"
+    assert ep.parse_fix_reply(GOOD_PERSON, True, frozenset({1}), False).status == "wrong_step"
+
+
+@pytest.mark.rule("D-85", "E15_UNREADABLE")
+def test_format_retry_names_the_missing_needs_a_person_line() -> None:
+    params = {"problem": "missing", "problem_params": {"keyword": "Needs a person"}}
+    assert ep.fix_first_text("format", "pr_review", "en", **params) == (
+        "your previous reply could not be read: the Needs a person line is missing. "
+        "Reply again in exactly the format above."
+    )
+    assert ep.fix_first_text("format", "pr_review", "hu", **params) == (
+        "az előző válaszod nem olvasható: hiányzik a(z) Needs a person sor. Válaszolj újra, pontosan a fenti formában."
+    )
 
 
 @pytest.mark.rule("E15_UNREADABLE")
@@ -1066,6 +1543,12 @@ EXEC_CODES = {
     "E23_MANUAL_ONLY_BACK", "E26_PIXI_IN_PR", "E6_SWAP_NEEDS_COMMENT", "E6_SWAP_CHECK_FAILED",
     # BER-980 E19 redesign (S7, D-51): the stop after the third fix that says Fixed with no new commit
     "E13_NO_COMMIT",
+    # BER-985 (D-64, D-32): the stop after the third failure of the merge gate
+    "E7_GATE_NEEDS_HUMAN",
+    # BER-985 (D-70): the review method file cannot be read, so no review prompt is posted
+    "REVIEW_METHOD_UNREADABLE",
+    # BER-985 (D-90): the program's own merge queue
+    "E7_BRANCH_UPDATED", "E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED", "E7_UPDATE_NEW_REVIEW",
 }
 PARTS = {
     "en": ("What happened:", "What I did:", "What you can do:"),
@@ -1151,7 +1634,9 @@ def test_the_github_and_e4_building_blocks_cover_every_case() -> None:
     causes = {"repo_not_visible", "gone", "invalid", "refused", "network", "server", "auth", "forbidden", "timeout", "rate_limit", "not_found", "no_client"}
     for lang in ("en", "hu"):
         assert set(ep.GITHUB_CAUSES[lang]) == causes
-        assert set(ep.GITHUB_READS[lang]) == {"pull", "repo", "pull_files", "workflow_runs", "pr_conversation", "user"}
+        assert set(ep.GITHUB_READS[lang]) == {
+            "pull", "repo", "pull_files", "workflow_runs", "pr_conversation", "user", "vouch", "compare",
+        }
     assert ep.GITHUB_READS["en"]["workflow_runs"] == "the GitHub Actions runs"
     assert ep.GITHUB_READS["hu"]["workflow_runs"] == "a GitHub Actions-futásokat"
     for lang in ("en", "hu"):
@@ -1240,7 +1725,7 @@ def test_module_is_pure() -> None:
     imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
         a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
     }
-    assert imported <= {"__future__", "hashlib", "re", "collections.abc", "dataclasses", "pathlib", "typing", "mi_issue_forge.prompts"}
+    assert imported <= {"__future__", "hashlib", "re", "collections.abc", "dataclasses", "pathlib", "typing", "mi_issue_forge.prompts", "mi_issue_forge.drift"}
 
 
 # --- BER-980 E19 redesign (S1): fields, stop line, send-back paragraph, reply problems ---
@@ -1338,7 +1823,7 @@ def ctx_of(kind: str, **over) -> ep.ExecContext:
     base = {
         "implement": dict(),
         "pr_review": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2, head_sha="a" * 40,
-                          next_finding=3, preview="https://bolt-pr-431.mimukodik.hu",
+                          next_finding=3, github_owner="mimukodik", preview="https://bolt-pr-431.mimukodik.hu",
                           previous_findings=(ep.PrevFinding(ep.Finding(1, "blocking", "a.py:1", "x", "y"), "Fixed", "done"),)),
         "fix": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2,
                     findings=(ep.Finding(3, "blocking", "a.py:1", "x", "y"),)),
@@ -1553,7 +2038,12 @@ def test_fix_first_of_a_reworded_text_reads_back_without_a_code() -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_prompt_file_has_a_paragraph_that_starts_like_the_program_paragraphs() -> None:
     for lang, prefixes in ep.PROGRAM_PARAGRAPH_PREFIXES.items():
-        assert prefixes == (("The previous ", "Fix this first (try ") if lang == "en" else ("Az előző ", "Ezt javítsd először ("))
+        # D-71: the two starts of the code-changes paragraph (the check's result and its failure sentence) follow
+        assert prefixes == (
+            ("The previous ", "Fix this first (try ", "Code changes since the description was read (", "The program could not compare the code since ")
+            if lang == "en"
+            else ("Az előző ", "Ezt javítsd először (", "Kódváltozás a leírás olvasása óta (", "A program nem tudta összevetni a kódot")
+        )
     for rel, text in etexts().files.items():
         lang = "en" if ".en." in rel else "hu"
         starts = ep.PROGRAM_PARAGRAPH_PREFIXES[lang]
@@ -1598,7 +2088,7 @@ def review_fix_cases():
         ("empty_review", parse_review(""), "unreadable", "empty", {}),
         ("truncated", parse_review(good + "\n[truncated]"), "truncated", "truncated", {}),
         ("wrong_step", ep.parse_implement_reply(good), "wrong_step", "wrong_step",
-         {"keywords": "Verdict, Risk, Risk basis, Previous findings, New findings, Blocked by"}),
+         {"keywords": "Verdict, Risk, Risk basis, Needs a person, Previous findings, New findings, Blocked by"}),
         ("wrong_step_fix", parse_fix("Verdict: Approve"), "wrong_step", "wrong_step", {"keywords": "Verdict"}),
         ("missing", parse_review(good.replace("\nBlocked by: None", "")), "unreadable", "missing", {"keyword": "Blocked by"}),
         ("missing_pr", ep.parse_implement_reply("I opened it, thanks."), "unreadable", "missing", {"keyword": "PR"}),
@@ -1608,12 +2098,20 @@ def review_fix_cases():
         ("twice_pr", ep.parse_implement_reply(f"{PR}\n{PV}\n{PR}"), "unreadable", "twice", {"keyword": "PR"}),
         ("twice_human", ep.parse_implement_reply("Needs human: a\nNeeds human: b"), "unreadable", "twice", {"keyword": "Needs human"}),
         ("order", parse_review(swapped), "unreadable", "order",
-         {"expected": "Verdict, Risk, Risk basis, Previous findings, New findings, Blocked by"}),
+         {"expected": "Verdict, Risk, Risk basis, Needs a person, Previous findings, New findings, Blocked by"}),
         ("order_fix", parse_fix(f"CI: green\n{fix_body().split(chr(10), 1)[0]}\n- F1: Fixed — a\n{PV}"), "unreadable", "order",
          {"expected": "Fixes, CI, Preview"}),
         ("order_implement", ep.parse_implement_reply(f"{PR}\nOne line in between.\n{PV}"), "unreadable", "order",
          {"expected": "PR, Preview"}),
         ("risk_basis_empty", parse_review(good.replace("- `+ a` (f.py) — small\n", "")), "unreadable", "risk_basis_empty", {}),
+        # BER-985 D-85: the second classifier's line is required, once, right after the Risk basis
+        ("missing_needs_person", parse_review(good.replace(PERSON, "")), "unreadable", "missing", {"keyword": "Needs a person"}),
+        ("twice_needs_person", parse_review(good + "\n" + PERSON.strip()), "unreadable", "twice", {"keyword": "Needs a person"}),
+        ("needs_person_after_previous", parse_review(good.replace(PERSON, "").replace("Previous findings:\n- None\n", "Previous findings:\n- None\n" + PERSON)),
+         "unreadable", "order",
+         {"expected": "Verdict, Risk, Risk basis, Needs a person, Previous findings, New findings, Blocked by"}),
+        ("bad_needs_person", parse_review(good.replace(PERSON, "Needs a person: maybe\n")), "unreadable", "bad_line",
+         {"line": "Needs a person: maybe"}),
         ("bad_line", parse_review(good.replace("Verdict: Changes requested", "Verdict: Maybe")), "unreadable", "bad_line",
          {"line": "Verdict: Maybe"}),
         ("bad_line_finding", parse_review(good.replace("[blocking]", "[major]")), "unreadable", "bad_line",
@@ -1769,6 +2267,8 @@ HAND_TO_PERSON = {
     "E25_GITHUB_UNREADABLE": "pixi-needs-human", "E25_GITHUB_UNAVAILABLE": "pixi-needs-human",
     "E5_NEEDS_HUMAN": "pixi-needs-human", "E12_NEEDS_HUMAN": "pixi-needs-human", "E26_PIXI_IN_PR": "pixi-needs-human",
     "E6_SWAP_CHECK_FAILED": "pixi-needs-human", "E13_NO_COMMIT": "pixi-needs-human",
+    "E7_GATE_NEEDS_HUMAN": "pixi-needs-human", "E7_UPDATE_LIMIT": "pixi-needs-human",
+    "E25_GITHUB_UPDATE_REFUSED": "pixi-needs-human",
 }
 
 
@@ -1839,6 +2339,12 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: I need a new comment before I start the step you chose.",
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: the step you chose cannot start yet.",
         "E13_NO_COMMIT": "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.",
+        "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.",
+        "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: the review method file cannot be read, so I did not start the review.",
+        "E7_BRANCH_UPDATED": "mi-issue-forge: the pull request was behind {base}, so I updated its branch (update {count} of {limit}).",
+        "E7_UPDATE_LIMIT": "mi-issue-forge: the pull request is still behind {base} after {limit} branch updates, so I stopped.",
+        "E25_GITHUB_UPDATE_REFUSED": "mi-issue-forge: GitHub refused to update the branch of this pull request, so I stopped.",
+        "E7_UPDATE_NEW_REVIEW": "mi-issue-forge: after the branch update I cannot vouch for the new head, so the review runs again.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi's run failed {runs} times in the {step} step, so I stopped.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi's run hit Porta's 24-hour limit in the {step} step, so I did not retry it.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: I could not find Pixi's reply in its {step} session.",
@@ -1875,6 +2381,12 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: a választott lépés előtt egy új kommentre van szükségem.",
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: a választott lépés még nem indulhat.",
         "E13_NO_COMMIT": "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.",
+        "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: a merge-kapu {tries} próba után is elbukik, ezért leálltam.",
+        "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: a review módszerfájlja nem olvasható, ezért nem indítottam el a review-t.",
+        "E7_BRANCH_UPDATED": "mi-issue-forge: a pull request le volt maradva a(z) {base} ághoz képest, ezért frissítettem az ágát (frissítés: {count}/{limit}).",
+        "E7_UPDATE_LIMIT": "mi-issue-forge: a pull request {limit} ágfrissítés után is le van maradva a(z) {base} ághoz képest, ezért leálltam.",
+        "E25_GITHUB_UPDATE_REFUSED": "mi-issue-forge: a GitHub nem engedte frissíteni ennek a pull requestnek az ágát, ezért leálltam.",
+        "E7_UPDATE_NEW_REVIEW": "mi-issue-forge: az ágfrissítés után nem tudok kezeskedni az új headért, ezért a review újra lefut.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi futása a(z) {step} lépésben {runs} alkalommal hibázott, ezért leálltam.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi futása a(z) {step} lépésben elérte a Porta 24 órás korlátját, ezért nem próbáltam újra.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: nem találtam Pixi válaszát a(z) {step} lépés sessionjében.",
@@ -1899,3 +2411,771 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         for code, line in table.items():
             want = "E19_MANUAL_ONLY" if code == "E21_MANUAL_ONLY" else code
             assert ep.exec_comment_code(render(code, lang)) == want, (lang, code)
+
+
+# --- BER-985: the merge gate sends a conflict, a red CI and a missing quote back (D-64, D-49) ---------------------------
+
+GATE_SENTENCES = (
+    ("conflict", "fix", dict(pr="mi-bolt#526", base="main")),
+    ("ci_red", "fix", dict(sha="8d41b6c", failed="CI: failure")),
+    ("risk_quote_none", "pr_review", {}),
+    ("risk_quote", "pr_review", dict(lines="`+ total = 0` (cart.ts)")),
+    ("gate_no_commit", "fix", dict(sha="8d41b6c")),
+)
+
+
+@pytest.mark.rule("D-64", "D-49")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("code,kind,params", GATE_SENTENCES)
+def test_gate_fix_first_codes_have_en_and_hu_and_read_back(code: str, kind: str, params: dict, lang: str) -> None:
+    """Every merge-gate sentence exists in both languages, closes a prompt, and is read back from the posted prompt as its
+    own code (a read-back of ``""`` would let the program lose the counter)."""
+    assert code in ep.FIX_FIRST_CODES
+    text = ep.fix_first_text(code, kind, lang, **params)
+    assert text and "{" not in text and "\n" not in text
+    assert not re.search(r"\bplan\b|\bterv\w*", text, re.IGNORECASE), text  # stage-2 prompt words (D-1)
+    ctx = ctx_of(kind, fix_first=ep.FixFirst(2, 3, code, text))
+    body = ep.exec_prompt_body(etexts(), kind, lang, ctx)
+    for variant in (body, escape_markdown(body)):
+        meta = ep.parse_exec_prompt(kind, variant)
+        assert meta.fix_first == ep.FixFirst(2, 3, code, text)
+        assert ep.gate_base(lang, meta.fix_first) == text
+
+
+@pytest.mark.rule("D-64")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_gate_fix_texts_tell_pixi_to_write_no_f_line(lang: str) -> None:
+    for code in ("conflict", "ci_red"):
+        text = ep.fix_first_text(code, "fix", lang, pr="x#1", base="main", sha="abc1234", failed="CI: failure")
+        assert ("no F line under Fixes:" in text) if lang == "en" else ("F-sor nélkül" in text)
+
+
+@pytest.mark.rule("D-64")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("code,kind,params", [g for g in GATE_SENTENCES if g[0] in ep.GATE_CODES])
+def test_combined_gate_paragraph_reads_back_as_the_gate_code(code: str, kind: str, params: dict, lang: str) -> None:
+    """A retry keeps the gate sentence and adds " Also: <retry sentence>": the code read back is still the gate's, and the
+    gate sentence is what ``gate_base`` gives back."""
+    gate = ep.fix_first_text(code, kind, lang, **params)
+    retry = ep.fix_first_text("format", kind, lang, problem=ep.ReplyProblem("missing", {"keyword": "CI"}))
+    combined = gate + ep.ASSEMBLY_TEXT[lang]["fix_first_also"].format(text=retry)
+    assert combined.startswith(gate) and combined.endswith(retry) and combined != gate
+    body = ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, fix_first=ep.FixFirst(3, 3, code, combined)))
+    meta = ep.parse_exec_prompt(kind, body)
+    assert (meta.fix_first.try_no, meta.fix_first.code, meta.fix_first.text) == (3, code, combined)
+    assert ep.gate_base(lang, meta.fix_first) == gate
+    # the plain retry sentence alone is still the format code
+    plain = ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, fix_first=ep.FixFirst(2, 3, "format", retry)))
+    assert ep.parse_exec_prompt(kind, plain).fix_first.code == "format"
+
+
+@pytest.mark.rule("D-64")
+def test_gate_base_leaves_other_texts_alone() -> None:
+    other = ep.FixFirst(2, 3, "format", ep.fix_first_text("format", "fix", "en", problem=ep.ReplyProblem("truncated", {})))
+    assert ep.gate_base("en", other) == other.text
+    odd = ep.FixFirst(2, 3, "conflict", "something nobody wrote")
+    assert ep.gate_base("en", odd) == odd.text
+
+
+@pytest.mark.rule("D-64")
+def test_the_same_base_twice_in_the_conflict_sentence_is_one_text() -> None:
+    """{base} occurs twice in the sentence; the read-back pattern must treat it as one value, not two."""
+    text = ep.fix_first_text("conflict", "fix", "en", pr="mi-bolt#526", base="main")
+    assert text.count("main") == 2
+    wrong = text.replace("with main as your drill", "with develop as your drill")
+    ctx = ctx_of("fix", fix_first=ep.FixFirst(2, 3, "conflict", wrong))
+    meta = ep.parse_exec_prompt("fix", ep.exec_prompt_body(etexts(), "fix", "en", ctx))
+    assert meta.fix_first.code == ""
+
+
+E7_GATE_NEEDS_HUMAN_EN = (
+    "mi-issue-forge: the merge gate still fails after 3 tries, so I stopped.\n"
+    "\n"
+    "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526, but after 3 tries this merge condition still fails: head_and_mergeable: not mergeable (mergeable_state: dirty).\n"
+    "\n"
+    "What I did: I did not merge it and did not send it back to Pixi again; the issue is now pixi-needs-human.\n"
+    "\n"
+    "What you can do:\n"
+    "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the cause is a conflict or a red CI, Pixi gets a fix with your comment; if you already fixed it yourself, I check the merge again; for a Risk basis the review runs again;\n"
+    "- or remove pixi-execute to stop execution."
+)
+E7_GATE_NEEDS_HUMAN_HU = (
+    "mi-issue-forge: a merge-kapu 3 próba után is elbukik, ezért leálltam.\n"
+    "\n"
+    "Mi történt: a review jóváhagyta ezt: https://github.com/mimukodik/mi-bolt/pull/526, de 3 próba után ez a merge-feltétel még mindig nem teljesül: head_and_mergeable: not mergeable (mergeable_state: dirty).\n"
+    "\n"
+    "Mit tettem: nem merge-eltem, és nem küldtem vissza újra Pixinek; az issue most pixi-needs-human.\n"
+    "\n"
+    "Mit tehetsz:\n"
+    "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
+    "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+)
+
+
+@pytest.mark.rule("D-64", "D-32", "D-37", "D-45")
+@pytest.mark.parametrize("lang,want", [("en", E7_GATE_NEEDS_HUMAN_EN), ("hu", E7_GATE_NEEDS_HUMAN_HU)])
+def test_e7_gate_needs_human_text_is_exact(lang: str, want: str) -> None:
+    got = ep.exec_program_text(
+        "E7_GATE_NEEDS_HUMAN", lang, tries=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526",
+        failed="head_and_mergeable: not mergeable (mergeable_state: dirty)",
+    )
+    assert got == want
+    assert ep.exec_comment_code(got) == "E7_GATE_NEEDS_HUMAN"  # the stop is read back from its first line
+
+
+# --- BER-985 U2: the stage-2 prompts check the description against the code (D-66..D-70, D-76, Q18, Q19) ----------
+
+
+def prompt_text(stem: str, lang: str) -> str:
+    """The data file of a stage-2 prompt ("implement", "code-review" or "fix")."""
+    return etexts().files[f"execute/{stem}.{lang}.md"]
+
+
+def line_of(text: str, start: str) -> str:
+    lines = [line for line in text.split("\n") if line.startswith(start)]
+    assert len(lines) == 1, start
+    return lines[0]
+
+
+STEP1 = {
+    "en": (
+        "check the description against the code", "is a hypothesis", "trace everything your change rests on yourself",
+        "along the path the test or the user actually takes", "If your trace differs only in a fact",
+        "the goal and the Scope stay the same", "work by the code",
+        "name every difference in the pull request's description and in your reply, above its last lines",
+        "If it changes the Scope or the root cause", "don't improvise: change nothing, and reply Needs human.",
+    ),
+    "hu": (
+        "vesd össze a leírást a kóddal", "az feltételezés", "mindent, amire a változtatásod épül, magad kövess végig",
+        "azon az úton, amelyet a teszt vagy a felhasználó ténylegesen bejár", "Ha a követésed csak egy tényben tér el",
+        "a cél és a Hatókör ugyanaz marad", "a kód szerint dolgozz",
+        "minden eltérést nevezz meg a pull request leírásában és a válaszodban, az utolsó sorai fölött",
+        "Ha a Hatókört vagy a kiváltó okot változtatja meg", "ne rögtönözz: semmit ne változtass, és Needs human választ adj.",
+    ),
+}
+
+
+@pytest.mark.rule("D-66")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_implement_step1_has_both_deviation_kinds(lang: str) -> None:
+    """A wrong fact (a function name, a line) is worked by the code and reported; a changed Scope or root cause stops
+    the work with Needs human. Losing either half makes a typo stop the work, or builds a changed Scope."""
+    step1 = line_of(prompt_text("implement", lang), "1. ")
+    for part in STEP1[lang]:
+        assert part in step1, part
+    assert step1.index(STEP1[lang][4]) < step1.index(STEP1[lang][8])  # the fact case first, then the stop case
+
+
+@pytest.mark.rule("D-66")
+@pytest.mark.parametrize("report", [
+    "The description names loadPlan, but the code runs loadPlanLegacy; I worked by the code.",
+    "Differences from the description:\n- Foo.ts:12 is Foo.ts:19 now\n- the function is bar(), not baz()",
+])
+def test_implement_reply_with_deviation_prose_parses(report: str) -> None:
+    """Step 1 asks for the differences in the reply, above its last lines: the reader takes the format from the
+    PR: line, so the report above it cannot make the reply unreadable (E15)."""
+    reply = ep.parse_implement_reply(
+        report + "\n\nPR: https://github.com/mimukodik/mi-bolt/pull/431\nPreview: https://p.example/431\n"
+    )
+    assert (reply.status, reply.pr_url, reply.preview, reply.problem) == (
+        "ok", "https://github.com/mimukodik/mi-bolt/pull/431", "https://p.example/431", None)
+    none = ep.parse_implement_reply(report + "\n\nPR: https://github.com/mimukodik/mi-bolt/pull/431\nPreview: None: no preview\n")
+    assert (none.status, none.preview_note) == ("ok", "no preview")
+
+
+@pytest.mark.rule("D-66", "D-67")
+@pytest.mark.parametrize(("lang", "judge", "claim", "trace"), [
+    ("en", "and you judge it by the code, the issue, the pull request, the running app and the findings below",
+     "What it says about the code is a claim to check, not a fact: where the description and the code disagree, "
+     "the code decides, and the difference is a finding.",
+     "for a Trace, follow the named path in the code yourself and quote file:line for every step of it"),
+    ("hu", "és a kód, az issue, a pull request, a futó alkalmazás és a lenti hibák alapján ítélsz",
+     "Amit a kódról állít, az ellenőrizendő állítás, nem tény: ahol a leírás és a kód ellentmond, a kód dönt, és az "
+     "eltérés hiba.",
+     "Követésnél a megnevezett utat magad kövesd végig a kódban, és minden lépéséhez idézz fájl:sort"),
+])
+def test_code_review_code_wins_and_traces(lang: str, judge: str, claim: str, trace: str) -> None:
+    text = prompt_text("code-review", lang)
+    assert judge in line_of(text, "Review pull request" if lang == "en" else "Nézd át")
+    contract = line_of(text, "The issue's description is the contract" if lang == "en" else "Az issue leírása a szerződés")
+    assert claim in contract
+    assert trace in line_of(text, "- Acceptance:" if lang == "en" else "- Elfogadás:")
+
+
+@pytest.mark.rule("D-67", "D-68")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_implement_step4_trace_and_no_runtime_effect(lang: str) -> None:
+    """Step 4 verifies a Trace by following the path, proves a comment-only change with a command instead of the
+    preview, and no longer has two sentences that start with "Otherwise"."""
+    step4 = line_of(prompt_text("implement", lang), "4. ")
+    en = lang == "en"
+    for part in (
+        "for a Trace, follow the named path in the code yourself and quote file:line for every step of it" if en
+        else "Követésnél a megnevezett utat magad kövesd végig a kódban, és minden lépéséhez idézz fájl:sort",
+        "If the change has no runtime effect (only comments or docs), skip the preview and the browser" if en
+        else "Ha a változásnak nincs futási hatása (csak komment vagy doksi), a preview és a böngésző elmarad",
+        "show the command whose output proves it" if en else "mutasd meg azt a parancsot, amelynek a kimenete bizonyítja",
+        "take the temporary logging out before you push" if en else "az ideiglenes naplózást pusholás előtt vedd ki",
+        "For a change that is neither, show that the app starts" if en else "Ha a változás egyik sem, mutasd meg, hogy az alkalmazás elindul",
+    ):
+        assert part in step4, part
+    assert ("Otherwise" if en else "Egyébként") not in step4
+    ready = line_of(prompt_text("implement", lang), "If the pull request is ready for review" if en else "Ha a pull request reviewra kész")
+    assert ("verified as step 4 says" if en else "a 4. lépés szerint ellenőrizve") in ready
+    assert ("on the running app" if en else "a futó alkalmazáson") not in ready
+
+
+@pytest.mark.rule("D-68", "D-67")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_code_review_acceptance_and_approve_without_app_for_comment_only(lang: str) -> None:
+    """Q18: the reviewer decides from the diff whether the change has a runtime effect; a comment-only diff is proved
+    by a command and approved without the running app."""
+    text = prompt_text("code-review", lang)
+    en = lang == "en"
+    acceptance = line_of(text, "- Acceptance:" if en else "- Elfogadás:")
+    approve = line_of(text, "- Approve:")
+    for part in (
+        "Decide from the diff yourself whether the change has a runtime effect" if en
+        else "A diffből magad döntsd el, van-e a változásnak futási hatása",
+        "prove every changed claim with a command you run and its output, without the running app" if en
+        else "minden megváltozott állítást egy általad futtatott parancs kimenetével bizonyíts, futó alkalmazás nélkül",
+        "otherwise check on the running app" if en else "minden más esetben a futó alkalmazáson ellenőrizz",
+    ):
+        assert part in acceptance, part
+    assert "{{verify_on}}" in acceptance
+    assert ("on the running app, unless the diff changes only comments or docs" if en
+            else "a futó alkalmazáson, kivéve ha a diff csak kommentet vagy doksit változtat") in approve
+    assert ("as the Acceptance check above says" if en else "ahogy a fenti Elfogadás pont mondja") in approve
+
+
+@pytest.mark.rule("D-68")
+@pytest.mark.parametrize(("lang", "effort"), [
+    ("en", "- Code (run this subagent at high reasoning effort): start from the diff and the code. Read the whole diff against the base branch as the method says"),
+    ("hu", "- Kód (ezt a subagentet magas reasoning efforttal futtasd): a diffből és a kódból indulj. Olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja"),
+])
+def test_code_review_code_subagent_runs_high(lang: str, effort: str) -> None:
+    code = line_of(prompt_text("code-review", lang), "- Code" if lang == "en" else "- Kód")
+    assert code.startswith(effort)
+    assert ("from the test to the code it runs" if lang == "en" else "a teszttől a kódig, amelyet futtatnak") in code
+    assert ("must be true to the code" if lang == "en" else "igaznak kell lennie a kódra") in code
+    assert ("CI is green on the last commit" if lang == "en" else "a CI zöld az utolsó commiton") in code  # D-11 stays
+
+
+@pytest.mark.rule("D-69")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_code_review_false_comment_is_blocking_with_quote(lang: str) -> None:
+    """A comment, doc or message that points the reader to the wrong place or behavior is blocking; loose wording is
+    not; a blocking finding quotes the code line (or the failing command and its output); a false Translation-only
+    is blocking."""
+    en = lang == "en"
+    definition = line_of(prompt_text("code-review", lang), "A finding is blocking" if en else "Egy hiba blokkoló")
+    for part in (
+        "states something untrue about the code is blocking when it sends the reader to the wrong place or the wrong behavior" if en
+        else "nem igazat állít a kódról, blokkoló, ha rossz helyre vagy rossz működéshez vezeti az olvasót",
+        "loose wording that misleads no one is non-blocking" if en else "a laza, de senkit félre nem vezető megfogalmazás nem blokkoló",
+        "quotes in its Evidence the code line it rests on, as file:line `code`" if en
+        else "Evidence mezője idézi azt a kódsort, amelyre épül, fájl:sor `kód` alakban",
+        "the command and its output; without that it is not blocking" if en else "a parancsot és a kimenetét; enélkül nem blokkoló",
+        "A Translation-only: yes in the implement or fix reply that is not true is blocking." if en
+        else "nem igaz Translation-only: yes sora blokkoló.",
+    ):
+        assert part in definition, part
+    assert definition.index("Every other finding is non-blocking." if en else "Minden más hiba nem blokkoló.") > definition.index("Translation-only")
+    assert "{{new_findings_rule}}" in definition
+    fmt = line_of(prompt_text("code-review", lang), "- F<n> [<blocking")
+    assert ("the quoted code line as file:line `code`" if en else "az idézett kódsor fájl:sor `kód` alakban") in fmt
+
+
+@pytest.mark.rule("D-70")
+@pytest.mark.parametrize(("lang", "line", "other"), [
+    ("en", "Read {{review_method}} first: it is the method of this review; "
+           "the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.",
+     "hu/code-review.md"),
+    ("hu", "Először olvasd el a {{review_method}} fájlt: ez ennek a reviewnak a "
+           "módszere; a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.",
+     "en/code-review.md"),
+])
+def test_code_review_reads_the_method_file_first(lang: str, line: str, other: str) -> None:
+    """One paragraph between the request and the contract names the method file of the prompt's own language."""
+    text = prompt_text("code-review", lang)
+    assert text.count(line) == 1 and other not in text
+    paragraphs = text.split("\n\n")
+    i = paragraphs.index(line)
+    assert paragraphs[i - 1] == "{{human_request}}" and paragraphs[i + 1].startswith(
+        "The issue's description is the contract" if lang == "en" else "Az issue leírása a szerződés")
+    # the same sentence is in every posted review, with and without a request
+    for requests in ((), (ep.Request("Ada", "2026-10-21", "please look at the cache"),)):
+        body = ep.exec_prompt_body(etexts(), "pr_review", lang, review_ctx(requests=requests))
+        assert line.replace("{{review_method}}", f"~/github/mimukodik/mi-issue-forge-prompts/{lang}/code-review.md") in body
+        assert other not in body
+
+
+# BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier, the security pass, code-first reading.
+SUBAGENT_STARTS = {
+    "en": ("- Acceptance:", "- Code (", "- Previous findings:", "- Risk:", "- Needs a person:", "- Security ("),
+    "hu": ("- Elfogadás:", "- Kód (", "- Korábbi hibák:", "- Kockázat:", "- Ember kell:", "- Biztonság ("),
+}
+
+
+@pytest.mark.rule("D-85", "D-86")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_review_prompt_names_six_subagents_in_order(lang: str) -> None:
+    """The Needs a person subagent is the 5th and the Security subagent the 6th, after Risk (the owner's numbering)."""
+    text = prompt_text("code-review", lang)
+    lines = text.split("\n")
+    found = [i for start in SUBAGENT_STARTS[lang] for i, line in enumerate(lines) if line.startswith(start)]
+    assert len(found) == 6 and found == sorted(found)
+    assert found == list(range(found[0], found[0] + 6))  # one bullet each, in a row
+
+
+@pytest.mark.rule("D-85")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_needs_a_person_subagent_sees_only_the_diff(lang: str) -> None:
+    en = lang == "en"
+    bullet = line_of(prompt_text("code-review", lang), "- Needs a person:" if en else "- Ember kell:")
+    for part in (
+        "sees only the diff against the base branch, nothing else, not even the Risk subagent's decision" if en
+        else "csak a diffet látja az alapághoz képest, mást nem, a Kockázat subagent döntését sem",
+        "even where the Risk rules above would call it LOW" if en else "akkor is, ha a fenti Kockázat-szabályok szerint LOW volna",
+        "first quotes the one diff line its decision rests on most" if en
+        else "Előbb idézi a diff azt az egy sorát, amelyre a döntése leginkább épül",
+        "yes if it needs a person, and whenever it is unsure; no otherwise" if en
+        else "yes (kell ember), ha kell, és minden olyan esetben, amikor bizonytalan; egyébként no (nem kell)",
+    ):
+        assert part in bullet, part
+
+
+@pytest.mark.rule("D-86")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_security_subagent_is_high_effort_and_blocking(lang: str) -> None:
+    en = lang == "en"
+    bullet = line_of(prompt_text("code-review", lang), "- Security (" if en else "- Biztonság (")
+    for part in (
+        "run this subagent at high reasoning effort" if en else "ezt a subagentet magas reasoning efforttal futtasd",
+        "permissions and authentication, secrets, input handling and injection, data exposure, and whether a limit, check or guard can be bypassed"
+        if en else "jogosultság és hitelesítés, titkok, bemenetkezelés és injekció, adatszivárgás, és hogy megkerülhető-e egy korlát, ellenőrzés vagy védelem",
+        "a blocking finding like any other, with the code line it rests on quoted in its Evidence" if en
+        else "ugyanúgy blokkoló hiba, mint a többi: az Evidence mezője idézi azt a kódsort, amelyre épül",
+    ):
+        assert part in bullet, part
+
+
+@pytest.mark.rule("D-89")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_code_subagent_reads_the_code_before_the_description(lang: str) -> None:
+    en = lang == "en"
+    code = line_of(prompt_text("code-review", lang), "- Code (" if en else "- Kód (")
+    own, scope, last = (
+        ("write down your own findings first", "only then read the issue's Scope", "Pixi's implement and fix replies on this issue last")
+        if en else ("előbb írd le az általad talált hibákat", "csak utána olvasd el az issue Hatókörét", "a végén olvasd el, csak összevetésre")
+    )
+    assert code.index(own) < code.index(scope) < code.index(last)
+    assert ("start from the diff and the code" if en else "a diffből és a kódból indulj") in code
+
+
+@pytest.mark.rule("D-85")
+def test_needs_a_person_keyword_is_english_in_both_languages() -> None:
+    """The program reads the keyword and its values, so they stay English; the Hungarian prompt explains them."""
+    for lang, why in (("en", "<why this change does or does not need a person>"),
+                      ("hu", "<miért kell vagy nem kell ehhez a változáshoz ember>")):
+        text = prompt_text("code-review", lang)
+        quote = "<quoted diff line>" if lang == "en" else "<idézett diff-sor>"
+        assert line_of(text, "Needs a person:") == f"Needs a person: <yes | no> — `{quote}` (<{'file' if lang == 'en' else 'fájl'}>) — {why}"
+    hu = prompt_text("code-review", "hu")
+    assert "yes (kell ember)" in hu and "no (nem kell)" in hu
+    assert "a kulcsszavak és az értékek angolul maradnak" in hu
+
+
+@pytest.mark.rule("D-70", "D-6")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_code_review_never_asks_the_reviewer_to_fix(lang: str) -> None:
+    """The reviewer judges and reports; a separate fix step changes the code. The method line must not turn it
+    into a fixer."""
+    text = prompt_text("code-review", lang)
+    head = line_of(text, "Review pull request" if lang == "en" else "Nézd át")
+    assert ("Don't change code and don't push" if lang == "en" else "Ne változtass kódot, és ne pusholj") in head
+    method = next(p for p in text.split("\n\n") if "{{review_method}}" in p)
+    assert not re.search(r"\b(fix|push|commit|change the code)\b|javíts|pusholj|commitolj", method, re.IGNORECASE)
+
+
+@pytest.mark.rule("D-69", "D-70")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_rule_later_reports_every_finding(lang: str) -> None:
+    """Q19: from the second review on, a non-blocking finding is reported too; only a blocking one starts a round."""
+    later = ep.ASSEMBLY_TEXT[lang]["rule_later"]
+    assert later == {
+        "en": "This is not the first review: report every new finding, as blocking or non-blocking; "
+              "only a blocking finding starts a new round.",
+        "hu": "Ez nem az első review: minden új hibát jelezz, blokkolóként vagy nem blokkolóként; "
+              "új kört csak a blokkoló indít.",
+    }[lang]
+    body = ep.exec_prompt_body(etexts(), "pr_review", lang, review_ctx(round=2, previous_findings=(
+        ep.PrevFinding(ep.Finding(1, "blocking", "a.py:1", "bad", "e"), "Fixed", "done"),), next_finding=2))
+    assert later in body and ep.ASSEMBLY_TEXT[lang]["rule_first"] not in body
+    assert "only if it is blocking" not in body and "csak akkor jelezz" not in body
+
+
+@pytest.mark.rule("D-69")
+def test_parse_review_finding_with_quoted_code_evidence() -> None:
+    """A blocking finding's Evidence quotes the code in backticks: the line still parses, quotes included."""
+    evidence = "src/cache.ts:42 `return cache.get(key) ?? fallback` — the function named in the comment is `load`, not `fetch`"
+    body = (
+        "Verdict: Changes requested\nRisk: LOW\nRisk basis:\n- `return 1` (src/a.ts) — small\nNeeds a person: no — `return 1` (src/a.ts) — a small edit\nPrevious findings:\n- None\n"
+        f"New findings:\n- F1 [blocking] src/cache.ts:42 — the comment names the wrong function — Evidence: {evidence}\n"
+        "Blocked by: None\n"
+    )
+    reply = ep.parse_review_reply(body)
+    assert reply.status == "ok" and reply.verdict == "Changes requested"
+    assert reply.new_findings[0].evidence == evidence and reply.new_findings[0].severity == "blocking"
+    # the same finding written back into a fix prompt keeps its backticks
+    assert evidence in ep.finding_line(reply.new_findings[0])
+
+
+@pytest.mark.rule("D-76")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_translation_only_prompt_lines(lang: str) -> None:
+    """The three prompts name the Translation-only line in English in both languages; the implement and fix
+    replies say yes only with the project's own check, its command and its output; the review confirms only after
+    running that check itself. The prompt names no project, file type or tool."""
+    en = lang == "en"
+    implement, fix, review = (prompt_text(s, lang) for s in ("implement", "fix", "code-review"))
+    pixi_format = "Translation-only: <yes: <the check's command> → <its output> | no>" if en \
+        else "Translation-only: <yes: <az ellenőrzés parancsa> → <a kimenete> | no>"
+    for text in (implement, fix):
+        lines = text.split("\n")
+        i = next(i for i, line in enumerate(lines) if line == pixi_format)
+        assert lines[i - 1].startswith("Preview: ") and lines[i + 1] == ""
+        paragraph = next(p for p in text.split("\n\n") if p.startswith("In the Translation-only line" if en else "A Translation-only sorba"))
+        assert ("write yes only if every changed file of the pull request" if en else "yes csak akkor kerül, ha a pull request minden megváltozott fájljában") in paragraph
+        assert ("the project's own check" if en else "a projekt saját ellenőrzésének parancsa") in paragraph
+        assert paragraph.endswith("write no." if en else "no.")
+        assert text.index(paragraph) < text.index("Preview: <")
+    assert ("after your fix" if en else "a javításod után is") in fix
+    last = review.rstrip("\n").split("\n")[-2:]
+    assert last == [
+        'Blocked by: <with Needs human, what stops the review; otherwise "None">' if en
+        else "Blocked by: <Needs human esetén: mi akadályozza a reviewt; egyébként „None”>",
+        "Translation-only: <confirmed | not confirmed>",
+    ]
+    confirmed = next(p for p in review.split("\n\n") if p.startswith("Translation-only: "))
+    assert ("write confirmed only if" if en else "confirmed csak akkor, ha") in confirmed
+    assert ("you ran the project's own key and placeholder check yourself and it passed" if en
+            else "a projekt saját kulcs- és helyőrző-ellenőrzését magad futtattad, és átment") in confirmed
+    # no project knowledge (owner principle): no file type, folder or tool of any project in the Translation-only text
+    for text in (implement, fix, review):
+        mine = [p for p in text.split("\n\n") if "Translation-only" in p]
+        assert len(mine) >= 2
+        assert not re.search(r"i18n|locale|catalog|\.json|\.ts\b|hu-HU|pnpm|npm|yarn|gettext", "\n".join(mine), re.IGNORECASE)
+
+
+# --- BER-985 U2: the Translation-only line of the three replies (D-76) -------------------------------------------
+
+PR_LINES = "PR: https://github.com/mimukodik/mi-bolt/pull/431\nPreview: https://p.example/431\n"
+FIX_LINES = "Fixes:\n- F1: Fixed — wrapped the label\nCI: green\nPreview: https://p.example/431\n"
+REVIEW_LINES = (
+    "Verdict: Approve\nRisk: LOW\nRisk basis:\n- `return 1` (src/a.ts) — small\nNeeds a person: no — `return 1` (src/a.ts) — a small edit\nPrevious findings:\n- None\n"
+    "New findings:\n- None\nBlocked by: None\n"
+)
+CHECK = "Translation-only: yes: pnpm test catalog-parity → 2 passed"
+
+
+@pytest.mark.rule("D-76")
+def test_translation_only_lines_parse() -> None:
+    """The line is optional (a reply to a prompt posted before it existed is still readable and reads as no claim); when it
+    is there it is the line right after Preview: (Blocked by: for a review), once, and well formed. A yes without the
+    check's command and output is no claim but a format error."""
+    impl, fix = ep.parse_implement_reply, lambda b: ep.parse_fix_reply(b, expected_ids=frozenset({1}))
+    for parse, base in ((impl, PR_LINES), (fix, FIX_LINES)):
+        old = parse(base)
+        assert (old.status, old.translation_only, old.translation_evidence) == ("ok", None, None)  # a reply of an old prompt
+        yes = parse(base + CHECK + "\n")
+        assert (yes.status, yes.translation_only, yes.translation_evidence) == ("ok", "yes", "pnpm test catalog-parity → 2 passed")
+        no = parse(base + "Translation-only: no\n")
+        assert (no.status, no.translation_only, no.translation_evidence) == ("ok", "no", None)
+        assert parse(base + "Translation-only:no  \n").translation_only == "no"  # spaces around the value do not matter
+        for bad in ("Translation-only: yes", "Translation-only: yes:", "Translation-only: Yes: x → y", "Translation-only: maybe",
+                    "Translation-only: confirmed", "Translation-only:"):
+            r = parse(base + bad + "\n")
+            assert (r.status, r.problem.code, r.problem.params) == ("unreadable", "bad_line", {"line": bad}), bad
+        twice = parse(base + CHECK + "\nTranslation-only: no\n")
+        assert (twice.status, twice.problem.code, twice.problem.params) == ("unreadable", "twice", {"keyword": "Translation-only"})
+    # the line stands right after Preview: before the first keyword, or after a stray line it is out of order
+    before = impl(CHECK + "\n" + PR_LINES)
+    assert (before.status, before.problem.code) == ("unreadable", "order")
+    stray = fix(FIX_LINES + "Thanks!\n" + CHECK + "\n")
+    assert (stray.status, stray.problem.code) == ("unreadable", "order")
+    # a Needs human reply is not a claim, whatever the line
+    nh = impl("Needs human: no access to the repository\n")
+    assert (nh.status, nh.needs_human, nh.translation_only) == ("ok", "no access to the repository", None)
+    # the line never decides which step a reply belongs to: a review reply in an implement step is still wrong_step
+    wrong = impl(REVIEW_LINES + "Translation-only: confirmed\n")
+    assert (wrong.status, wrong.problem.code) == ("wrong_step", "wrong_step")
+    # review: confirmed | not confirmed, the line right after Blocked by:
+    review = ep.parse_review_reply
+    assert review(REVIEW_LINES).translation_only is None and review(REVIEW_LINES).status == "ok"
+    for value in ("confirmed", "not confirmed"):
+        r = review(REVIEW_LINES + f"Translation-only: {value}\n")
+        assert (r.status, r.translation_only, r.blocked_by) == ("ok", value, "None")
+    for bad in ("Translation-only: yes", "Translation-only: Confirmed", "Translation-only: confirmed: pnpm test"):
+        r = review(REVIEW_LINES + bad + "\n")
+        assert (r.status, r.problem.code, r.problem.params) == ("unreadable", "bad_line", {"line": bad}), bad
+    r = review(REVIEW_LINES + "Translation-only: confirmed\nTranslation-only: not confirmed\n")
+    assert (r.status, r.problem.code) == ("unreadable", "twice")
+    r = review(REVIEW_LINES.replace("Blocked by: None\n", "") + "Translation-only: confirmed\nBlocked by: None\n")
+    assert (r.status, r.problem.code) == ("unreadable", "order")
+    r = review(REVIEW_LINES + "A note.\nTranslation-only: confirmed\n")
+    assert (r.status, r.problem.code) == ("unreadable", "order")
+    # a Translation-only line in the middle of the review (before Risk basis) is out of order too
+    r = review(REVIEW_LINES.replace("Risk basis:", "Translation-only: confirmed\nRisk basis:"))
+    assert (r.status, r.problem.code) == ("unreadable", "order")
+
+
+# --- BER-985 D-71: the code-changes paragraph of the implement prompt -------------------------------------------------
+
+
+def drift_text(lang: str) -> str:
+    return json.loads((EXAMPLES / f"implement-drift.{lang}.json").read_text(encoding="utf-8"))["code_changes"]
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_an_empty_code_changes_paragraph_is_dropped_with_its_blank_line(lang: str) -> None:
+    """The old implement goldens never held the placeholder: without a paragraph the prompt is byte for byte as before."""
+    for example in (f"implement.{lang}", f"implement-request.{lang}", f"implement-continue.{lang}"):
+        kind, lang_, ctx = ctx_from_example(load_example(example))
+        for empty in (None, ""):
+            body = ep.exec_prompt_body(etexts(), kind, lang_, dataclasses.replace(ctx, code_changes=empty))
+            assert body.encode("utf-8") == (GOLDEN / golden_name(example)).read_bytes()
+            assert "{{" not in body
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_code_changes_come_after_the_request_and_before_step_1(lang: str) -> None:
+    kind, lang_, ctx = ctx_from_example(load_example(f"implement-request.{lang}"))
+    paragraph = drift_text(lang)
+    body = ep.exec_prompt_body(etexts(), kind, lang_, dataclasses.replace(ctx, code_changes=paragraph))
+    request_at = body.index(ctx.requests[0].body.split("\n")[0])
+    assert request_at < body.index(paragraph) < body.index("\n1. ")
+    assert body.count(paragraph) == 1 and "\n\n" + paragraph + "\n\n1. " in body
+    meta = ep.parse_exec_prompt("implement", body)
+    assert meta.has_request and meta.code_changes == paragraph
+    # only the implement prompt has the paragraph: a review or fix context never prints one
+    for other in ("pr_review", "fix"):
+        o_kind, o_lang, o_ctx = ctx_from_example(load_example(f"{'code-review' if other == 'pr_review' else 'fix'}-1.{lang}"))
+        assert ep.exec_prompt_body(etexts(), o_kind, o_lang, dataclasses.replace(o_ctx, code_changes=paragraph)).encode() == (
+            GOLDEN / golden_name(f"{'code-review' if other == 'pr_review' else 'fix'}-1.{lang}")
+        ).read_bytes()
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("escaped", [False, True])
+def test_the_code_changes_paragraph_reads_back_as_posted(lang: str, escaped: bool) -> None:
+    """The posted body can come back with Markdown escapes; the paragraph is read back unescaped, whole, one paragraph."""
+    for example in (f"implement-drift.{lang}", f"implement-drift-unchecked.{lang}"):
+        body = (GOLDEN / golden_name(example)).read_text(encoding="utf-8")
+        body = escape_markdown(body) if escaped else body
+        meta = ep.parse_exec_prompt("implement", body)
+        assert meta.code_changes == load_example(example)["code_changes"], example
+        assert meta.lang == lang and not meta.has_request and meta.fix_first is None and meta.stopped is None
+    for name in (f"implement.{lang}", f"implement-request.{lang}", f"implement-continue.{lang}"):
+        assert ep.parse_exec_prompt("implement", (GOLDEN / golden_name(name)).read_text(encoding="utf-8")).code_changes is None
+
+
+@pytest.mark.rule("D-71")
+def test_a_request_that_starts_like_the_code_changes_paragraph_is_not_the_paragraph() -> None:
+    """The paragraph is found by its start: a person's quoted comment (each line starts with ``> ``) never is."""
+    kind, lang, ctx = ctx_from_example(load_example("implement-request.en"))
+    quoted = dataclasses.replace(
+        ctx, requests=(dataclasses.replace(ctx.requests[0], body="Code changes since the description was read (the old list)"),)
+    )
+    meta = ep.parse_exec_prompt("implement", ep.exec_prompt_body(etexts(), kind, lang, quoted))
+    assert meta.code_changes is None and meta.has_request
+
+
+@pytest.mark.rule("D-71")
+def test_exec_fill_needs_the_blank_line_after_the_code_changes_placeholder() -> None:
+    texts = etexts()
+    broken = dataclasses.replace(
+        texts,
+        files={**texts.files, "execute/implement.en.md": texts.files["execute/implement.en.md"].replace("{{code_changes}}\n\n", "{{code_changes}}\n")},
+    )
+    with pytest.raises(ValueError, match="code_changes"):
+        ep.exec_fill(broken, "implement", "en", ep.ExecContext(kind="implement"))
+
+
+@pytest.mark.rule("D-71")
+def test_the_code_changes_paragraph_is_read_back_without_the_whitespace_a_store_may_add() -> None:
+    body = (GOLDEN / golden_name("implement-drift.en")).read_text(encoding="utf-8")
+    paragraph = drift_text("en")
+    padded = body.replace(paragraph + "\n\n", "   " + paragraph + "  \n  \n")
+    assert padded != body and ep.parse_exec_prompt("implement", padded).code_changes == paragraph
+
+
+def example_drift_report() -> drift.Report:
+    """The report behind ``implement-drift``: written by hand from the example's six references."""
+
+    def ref(path: str, lines: str, *quotes: str) -> drift.Ref:
+        return drift.Ref(path, drift._line_ranges(lines), lines, "02570dca", quotes, False)
+
+    base = "templates/plan/app/components/plan/read"
+    return drift.Report(
+        "02570dca", "main", "70359acb", 6, 3,
+        (
+            drift.Outcome(ref("templates/plan/app/pages/PlansPage.tsx", "6941", "q"), "moved", 6953, (7102, 7330)),
+            drift.Outcome(ref("templates/plan/app/components/plan/PlanVisualSurface.tsx", "120-159", "q"), "same"),
+            drift.Outcome(ref(f"{base}/ReadEditToggle.tsx", "11-12", "q"), "wrong_line", 14),
+            drift.Outcome(ref(f"{base}/PlanReadModeRoute.tsx", "674-676", "q"), "not_found"),
+            drift.Outcome(
+                ref(".github/workflows/ci.yml", "76,167,411,723,931", "a", "b"), "not_found", quote="name: Security guards"
+            ),
+            drift.Outcome(ref(f"{base}/PlanStaticReadView.tsx", "484-538"), "not_checked", why="no_quote"),
+        ),
+    )
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_programs_paragraph_is_the_text_the_spec_draft_wrote_by_hand(lang: str) -> None:
+    """Two independent writers: ``drift.render`` and the example the spec assembler fills in, which was typed by hand."""
+    written = drift_text(lang)
+    assert drift.render(lang, example_drift_report()) == written
+    assert "\n\n" not in written  # one paragraph: the posted prompt is read back by its blank lines
+    failure = load_example(f"implement-drift-unchecked.{lang}")["code_changes"]
+    assert drift.render_failure(lang, "02570dca", "HTTP 502") == failure
+    for text in (written, failure):
+        assert text.startswith(drift.PREFIXES[lang]) and text in (GOLDEN / golden_name(f"implement-drift{'-unchecked' if text == failure else ''}.{lang}")).read_text(encoding="utf-8")
+
+
+# --- BER-985 D-90: the texts of the program's own merge queue ------------------------------------------------------------------
+
+QUEUE_PARAMS = {
+    "E7_BRANCH_UPDATED": dict(base="main", count=2, limit=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="3 commits", from_sha="a" * 40),
+    "E7_UPDATE_LIMIT": dict(base="main", limit=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="2 commits"),
+    "E25_GITHUB_UPDATE_REFUSED": dict(
+        base="main", pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="2 commits", owner="mimukodik", repo="mi-bolt",
+        number=526, answer="HTTP 403: Resource not accessible by personal access token",
+    ),
+    "E7_UPDATE_NEW_REVIEW": dict(
+        base="main", pr_url="https://github.com/mimukodik/mi-bolt/pull/526", reviewed="3f9c2a7", head="ddddddd",
+        why="it changes `src/x.ts` differently from what main gained",
+    ),
+}
+
+
+@pytest.mark.rule("D-90", "E7", "E25", "D-16")
+def test_the_queue_texts_are_exact_in_english() -> None:
+    got = {code: ep.exec_program_text(code, "en", **params) for code, params in QUEUE_PARAMS.items()}
+    assert got["E7_BRANCH_UPDATED"] == (
+        "mi-issue-forge: the pull request was behind main, so I updated its branch (update 2 of 3).\n"
+        "\n"
+        "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526 and every merge condition held, but the branch was 3 commits behind main.\n"
+        "\n"
+        f"What I did: I asked GitHub to merge main into the branch (update-branch, from commit `{'a' * 40}`). CI now runs again on the new head. When it is green and the branch is no longer behind, I merge it. The approval stays only if the new head adds nothing but what main gained; otherwise the review runs again.\n"
+        "\n"
+        "What you can do:\n"
+        "- nothing: this is a normal step;\n"
+        "- or remove pixi-execute to stop execution."
+    )
+    assert got["E7_UPDATE_LIMIT"] == (
+        "mi-issue-forge: the pull request is still behind main after 3 branch updates, so I stopped.\n"
+        "\n"
+        "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526 and every merge condition held. I updated its branch 3 times, but each time main moved on before I could merge; the branch is now 2 commits behind main.\n"
+        "\n"
+        "What I did: I did not merge it and did not update the branch again; the issue is now pixi-needs-human.\n"
+        "\n"
+        "What you can do:\n"
+        "- wait until main is quieter, or bring the branch up to date yourself; write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the branch is still behind, I update it again, up to 3 more times; if someone changed the branch in another way, the review runs again first;\n"
+        "- or remove pixi-execute to stop execution."
+    )
+    assert got["E25_GITHUB_UPDATE_REFUSED"] == (
+        "mi-issue-forge: GitHub refused to update the branch of this pull request, so I stopped.\n"
+        "\n"
+        "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526 and every merge condition held, but the branch was 2 commits behind main. When I asked GitHub to update the branch (PUT /repos/mimukodik/mi-bolt/pulls/526/update-branch), it answered HTTP 403: Resource not accessible by personal access token. Likely cause: the GitHub token, or the proxy in front of it, lacks the right to update a pull request's branch: the token needs Pull requests: Read and write for mi-bolt, and the proxy must let PUT …/pulls/526/update-branch through.\n"
+        "\n"
+        "What I did: I did not update or merge it; the issue is now pixi-needs-human.\n"
+        "\n"
+        "What you can do:\n"
+        "- give the GitHub token (GH_PAT_AGENT_REPOS) Pull requests: Read and write for mi-bolt and allow PUT …/pulls/…/update-branch in the proxy, or update the branch yourself; write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again;\n"
+        "- or remove pixi-execute to stop execution."
+    )
+    assert got["E7_UPDATE_NEW_REVIEW"] == (
+        "mi-issue-forge: after the branch update I cannot vouch for the new head, so the review runs again.\n"
+        "\n"
+        "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526 at commit 3f9c2a7. After I updated the branch, its head is ddddddd, and I cannot show that it adds nothing but what main gained: it changes `src/x.ts` differently from what main gained.\n"
+        "\n"
+        "What I did: I started a new review of the new head; I merge only after a review approves it.\n"
+        "\n"
+        "What you can do:\n"
+        "- nothing: the new review runs by itself;\n"
+        "- or remove pixi-execute to stop execution."
+    )
+    for code, text in got.items():
+        assert ep.exec_comment_code(text) == code and "@" not in text
+
+
+@pytest.mark.rule("D-90", "E7", "E25", "D-16")
+def test_the_queue_texts_are_exact_in_hungarian() -> None:
+    got = {code: ep.exec_program_text(code, "hu", **params) for code, params in QUEUE_PARAMS.items()}
+    assert got["E7_BRANCH_UPDATED"].split("\n\n")[0] == "mi-issue-forge: a pull request le volt maradva a(z) main ághoz képest, ezért frissítettem az ágát (frissítés: 2/3)."
+    assert got["E7_BRANCH_UPDATED"].split("\n\n")[1] == (
+        "Mi történt: a review jóváhagyta ezt: https://github.com/mimukodik/mi-bolt/pull/526, és minden merge-feltétel teljesült, de az ág 3 commits lemaradásban volt a(z) main ághoz képest."
+    )
+    assert f"(update-branch, a(z) `{'a' * 40}` commitból)" in got["E7_BRANCH_UPDATED"]
+    assert got["E7_UPDATE_LIMIT"].split("\n\n")[0] == "mi-issue-forge: a pull request 3 ágfrissítés után is le van maradva a(z) main ághoz képest, ezért leálltam."
+    assert "legfeljebb még 3-szor" in got["E7_UPDATE_LIMIT"] and "ha valaki másképp módosította az ágat, előbb a review fut újra" in got["E7_UPDATE_LIMIT"]
+    refused = got["E25_GITHUB_UPDATE_REFUSED"]
+    assert refused.split("\n\n")[0] == "mi-issue-forge: a GitHub nem engedte frissíteni ennek a pull requestnek az ágát, ezért leálltam."
+    assert "(PUT /repos/mimukodik/mi-bolt/pulls/526/update-branch), ezt válaszolta: HTTP 403: Resource not accessible by personal access token." in refused
+    assert "a tokennek Pull requests: Read and write jog kell a(z) mi-bolt repóhoz" in refused
+    assert "engedd át a proxyban a PUT …/pulls/…/update-branch hívást" in refused
+    review = got["E7_UPDATE_NEW_REVIEW"]
+    assert review.split("\n\n")[0] == "mi-issue-forge: az ágfrissítés után nem tudok kezeskedni az új headért, ezért a review újra lefut."
+    assert "a(z) 3f9c2a7 commitnál. Az ágfrissítés után a head ddddddd" in review
+    for code, text in got.items():
+        assert ep.exec_comment_code(text) == code and "@" not in text
+        assert text.split("\n\n")[-1].splitlines()[-1] == "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+
+
+@pytest.mark.rule("D-90", "E7")
+def test_the_queue_texts_have_the_same_slots_and_unique_first_lines() -> None:
+    for code in QUEUE_PARAMS:
+        assert fields(ep.EXEC_TEXTS["en"][code]) == fields(ep.EXEC_TEXTS["hu"][code]) == set(QUEUE_PARAMS[code]), code
+    for lang in ("en", "hu"):
+        mine = [ep.EXEC_FIRST_LINES[lang][code] for code in QUEUE_PARAMS]
+        others = {line for code, line in ep.EXEC_FIRST_LINES[lang].items() if code not in QUEUE_PARAMS}
+        assert len(set(mine)) == len(QUEUE_PARAMS) and not set(mine) & others, lang
+
+
+# --- BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the owner comes from GITHUB_OWNER only ---
+
+
+@pytest.mark.rule("D-70")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_review_prompt_names_the_method_file_of_the_configured_owner(lang: str) -> None:
+    ctx = review_ctx(pr_url="https://github.com/example-org/some-repo/pull/7", preview=None, github_owner="example-org")
+    body = ep.exec_prompt_body(etexts(), "pr_review", lang, ctx)
+    assert f"~/github/example-org/mi-issue-forge-prompts/{lang}/code-review.md" in body
+    assert "mimukodik" not in body
+    # the same context with the shipped owner reads as before (the goldens hold it byte for byte)
+    shipped = ep.exec_prompt_body(etexts(), "pr_review", lang, dataclasses.replace(ctx, github_owner="mimukodik"))
+    assert shipped == body.replace("~/github/example-org/", "~/github/mimukodik/")
+    assert f"~/github/mimukodik/mi-issue-forge-prompts/{lang}/code-review.md" in shipped
+
+
+@pytest.mark.rule("D-70")
+def test_a_review_prompt_without_an_owner_is_not_built() -> None:
+    with pytest.raises(ValueError, match="github_owner"):
+        ep.exec_prompt_body(etexts(), "pr_review", "en", review_ctx(github_owner=None))
+
+
+@pytest.mark.rule("D-70")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_method_unreadable_comment_names_the_prompts_repository_of_the_owner(lang: str) -> None:
+    path = f"{lang}/code-review.md"
+    text = ep.exec_program_text("REVIEW_METHOD_UNREADABLE", lang, path=path, owner="example-org")
+    assert "example-org/mi-issue-forge-prompts" in text and path in text and "mimukodik" not in text
+    assert ep.exec_comment_code(text) == "REVIEW_METHOD_UNREADABLE"
+    shipped = ep.exec_program_text("REVIEW_METHOD_UNREADABLE", lang, path=path, owner="mimukodik")
+    assert shipped == text.replace("example-org", "mimukodik") and "mimukodik/mi-issue-forge-prompts" in shipped
