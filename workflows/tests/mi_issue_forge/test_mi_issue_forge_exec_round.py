@@ -12,12 +12,10 @@ import json
 
 import pytest
 from _mi_issue_forge_exec_fakes import (
-    AM, AUTO, BUG, CR, EXE, FIX, GOLDEN_HEAD, IMPL, LOC, MO, NH, POST, PR_URL, PREVIEW, RESEARCH, SKIP, WOULD, XL,
-    add_xprompt, ctx_for, exec_setup, finding, fix_reply, golden, golden_store, impl_reply, kind_of, names_of,
-    pixi_replies, program_comments, program_labels, review_reply, sim_reply, todo_issue, writes, xprompts_of,
+    AM, AUTO, BUG, CR, EXE, FIX, GOLDEN_HEAD, HUMAN_QUIET, IMPL, NH, POST, RESEARCH, SKIP, WOULD, add_xprompt, ctx_for, exec_setup, finding, fix_reply, golden, golden_store, impl_reply, kind_of, pixi_replies, program_comments, program_labels, push_commit, review_reply, sim_reply, todo_issue, writes, xprompts_of,
 )
 from _mi_issue_forge_fakes import (
-    LABELS, OTHER_HUMAN_ID, PROGRAM_ID, FakeLinear, FakePorta, Session, Store, at, install, make_cfg, run_schedule,
+    LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
 )
 from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, GhWireTransport
 from _support import FakeContext
@@ -46,6 +44,7 @@ def logs(ctx, event):
 
 
 # The findings of the golden examples (code-review-2, fix-1): F1 and F2 blocking, F3 not.
+OLDER_HEAD = "1" * 40  # the commit the first review judged; the fix pushed GOLDEN_HEAD on top of it (D-51)
 F1 = finding(1, "blocking", "frontend/src/cart/CartButton.tsx:42",
              "The checkout button overflows the card below 375 px width",
              "Chrome at 360×740 on the preview, screenshot cart-360.png")
@@ -104,6 +103,7 @@ def test_e01_oldest_execute_add_first_even_from_a_younger_issue(monkeypatch) -> 
     old = store.add_issue("BER-9", state="unstarted", labels_=[BUG], age_seconds=99999, team="BER")
     store.human_change(young, add=[EXE])  # execute put on the younger issue first
     store.human_change(old, add=[EXE])
+    store.advance(HUMAN_QUIET)  # D-45: five quiet minutes after the last change
     result, _ctx, _gh = go(monkeypatch, store, EXECUTION_CONCURRENCY=1)
     assert [i["issue"] for i in result["execute"]["issues"] if i["row"] == "E1"] == ["MIM-9"]
 
@@ -182,7 +182,7 @@ def test_e02_comment_after_label(monkeypatch) -> None:
     assert result["execute"]["running"] == 0
 
 
-@pytest.mark.rule("E2", "E16", "D-5")
+@pytest.mark.rule("E2", "E16", "D-5", "D-52")
 def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
     for how in ("execute_removed", "skip", "triage"):
         store = Store()
@@ -191,6 +191,7 @@ def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
         assert NH in issue.label_ids and xprompts_of(store, issue) == []
         if how == "execute_removed":
             store.human_change(issue, remove=[EXE])
+            store.advance(HUMAN_QUIET)  # D-52, K3: the leftover is taken off only after five quiet minutes
         elif how == "skip":
             store.human_change(issue, add=[SKIP])
         else:
@@ -201,7 +202,7 @@ def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
         assert writes(store) == ["UpdateLabels"], how
 
 
-@pytest.mark.rule("E2")
+@pytest.mark.rule("E2", "D-35", "D-45")
 def test_e2_then_a_person_continues_with_the_request(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store, type_label=None)  # no code type label: E1_TYPE_LABEL
@@ -209,6 +210,7 @@ def test_e2_then_a_person_continues_with_the_request(monkeypatch) -> None:
     assert issue.label_ids == {EXE, NH}
     store.add_comment(issue, OTHER_HUMAN_ID, "It is a bug: fix the cart button.", name="Ada")
     store.human_change(issue, add=[BUG], remove=[NH])
+    store.advance(HUMAN_QUIET)  # D-45: five quiet minutes after the person's last change
     go(monkeypatch, store)
     assert IMPL in issue.label_ids and NH not in issue.label_ids
     (prompt,) = xprompts_of(store, issue)
@@ -240,9 +242,12 @@ def test_e01_d2_leftover_awaiting_approval_is_swapped_in_one_update(monkeypatch)
 # --- the Pixi simulation and the whole life of an issue ---------------------------------------------
 
 
-def answer(store, issue, **kw):
-    """Pixi finishes the program's latest stage-2 prompt with a valid reply built from that prompt."""
+def answer(store, issue, gh=None, **kw):
+    """Pixi finishes the program's latest stage-2 prompt with a valid reply built from that prompt. With ``gh`` a fix
+    first pushes its commit to the pull request (D-51: a fix that says Fixed with no new commit goes back to Pixi)."""
     latest = xprompts_of(store, issue)[-1]
+    if gh is not None and kind_of(latest) == "fix":
+        push_commit(gh)
     pixi_replies(store, latest, sim_reply(latest, **kw))
     return latest
 
@@ -255,7 +260,7 @@ def to_awaiting_merge(monkeypatch, store, gh, issue, fixes=3, **overrides):
     for _ in range(fixes):
         answer(store, issue, verdict="Changes requested")
         go(monkeypatch, store, gh, **overrides)  # E9
-        answer(store, issue)
+        answer(store, issue, gh=gh)  # the fix pushes a commit (D-51)
         go(monkeypatch, store, gh, **overrides)  # E13
     answer(store, issue, verdict="Approve")
     return go(monkeypatch, store, gh, **overrides)  # E8
@@ -265,7 +270,7 @@ def kinds(store, issue):
     return [kind_of(c) for c in xprompts_of(store, issue)]
 
 
-@pytest.mark.rule("E1", "E3", "E8", "D-4")
+@pytest.mark.rule("E1", "E3", "E8", "D-4", "D-51")
 def test_the_whole_life_of_an_issue_ends_at_awaiting_merge_in_shadow_mode(monkeypatch) -> None:
     store = Store()
     gh = golden_store()
@@ -306,14 +311,27 @@ def test_e03_head_ref_from_real_pr(monkeypatch) -> None:
     assert len(xprompts_of(store, issue)) == 1  # no review prompt
 
 
-@pytest.mark.rule("E4")
-def test_e04_pr_not_found_is_a_real_answer(monkeypatch) -> None:
+@pytest.mark.rule("E4", "D-29", "D-32")
+def test_e04_pr_not_found_goes_back_to_pixi_twice_and_then_to_a_person(monkeypatch) -> None:
+    """BER-996: Pixi answers with a pull request link that does not exist. The program sends the implement step back to
+    Pixi with the exact fault (try 2 of 3, then try 3 of 3); a third wrong link goes to a person."""
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply("https://github.com/mimukodik/mi-bolt/pull/9999"))
+    result, _c, github = go(monkeypatch, store)
+    assert issue.label_ids == {BUG, EXE, IMPL} and program_comments(issue) == []  # the label stays, nobody is asked
+    second = xprompts_of(store, issue)[-1]
+    print("ROWS", result["execute"], len(xprompts_of(store, issue)), github.calls)
+    assert xp.parse_exec_prompt("implement", second.body).fix_first.try_no == 2
+    assert "Fix this first (try 2 of 3): pull request mi-bolt#9999 does not exist." in second.body
+    pixi_replies(store, second, impl_reply("https://github.com/mimukodik/mi-bolt/pull/9999"))
     go(monkeypatch, store)
-    assert NH in issue.label_ids
+    third = xprompts_of(store, issue)[-1]
+    assert xp.parse_exec_prompt("implement", third.body).fix_first.try_no == 3 and program_comments(issue) == []
+    pixi_replies(store, third, impl_reply("https://github.com/mimukodik/mi-bolt/pull/9999"))
+    go(monkeypatch, store)
+    assert NH in issue.label_ids and IMPL not in issue.label_ids
     assert "pull request mi-bolt#9999 was not found on GitHub" in program_comments(issue)[0].body
 
 
@@ -331,14 +349,14 @@ def test_e09_bytes_equal_golden_fix_1(monkeypatch) -> None:
     assert review_prompt.session.status == "complete"
 
 
-@pytest.mark.rule("E13")
+@pytest.mark.rule("E13", "D-51")
 def test_e13_bytes_equal_golden_review_2(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply())
     program_labels(store, issue, add=[CR], remove=[IMPL])
-    add_xprompt(store, issue, "pr_review", ctx_for_review(1), reply=GOLDEN_REVIEW_1)
+    add_xprompt(store, issue, "pr_review", ctx_for_review(1, head_sha=OLDER_HEAD), reply=GOLDEN_REVIEW_1)
     program_labels(store, issue, add=[FIX], remove=[CR])
     add_xprompt(store, issue, "fix", ctx_for_fix(1), reply=GOLDEN_FIX_1)
     go(monkeypatch, store)
@@ -533,13 +551,15 @@ def test_e08_shadow_round_wire_has_no_put(monkeypatch) -> None:
     assert "/status" not in " ".join(r["url"] for r in wire.requests)
 
 
-@pytest.mark.rule("E8", "D-4")
+@pytest.mark.rule("E8", "D-4", "D-54")
 def test_e08_auto_merge_off_without_shadow_goes_at_once(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)
     _result, _ctx, github = go(monkeypatch, store, AUTO_MERGE_SHADOW=False)
     assert issue.label_ids == {BUG, EXE, AM}
-    assert github.calls == []  # no gate, so no GitHub read
+    # D-54 (E26): a working label with a known pull request reads the pull request and its conversation before the step
+    # goes on; the merge gate itself (the files and the Actions runs) is not read
+    assert github.calls == [("pull", "mi-bolt", 431), ("repo", "mi-bolt"), ("pr_conversation", "mi-bolt", 431)]
     assert "auto_merge: AUTO_MERGE is False" in program_comments(issue)[0].body
 
 
@@ -653,27 +673,63 @@ def person_comments(store, issue, body=REQUEST_BODY, days=2):
     store.add_comment(issue, OTHER_HUMAN_ID, body, name=PERSON)
 
 
-@pytest.mark.rule("E19", "D-12")
-def test_e19_bytes_equal_golden_implement_request(monkeypatch) -> None:
+def person_removes(store, issue, **change):
+    """The person's label change comes last (D-37: the comment first, the label at the end), and the program acts only
+    when five quiet minutes have passed since it (D-45)."""
+    store.human_change(issue, **change)
+    store.advance(HUMAN_QUIET)
+
+
+@pytest.mark.rule("E19", "D-12", "D-27", "D-38", "D-45")
+def test_e19_bytes_equal_golden_implement_continue(monkeypatch) -> None:
+    """The story of the spec example implement-continue: Pixi stopped with a question, the person answers in a new comment
+    and removes the label last, and five minutes later the same step continues with the stop line and the request."""
     store = Store()
     gh = golden_store()
     issue = todo_issue(store)
     go(monkeypatch, store, gh)  # E1
-    answer_text = "Needs human: the label wording needs a decision"
-    pixi_replies(store, xprompts_of(store, issue)[-1], answer_text)
+    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: I need the staging login to check the form.")
     go(monkeypatch, store, gh)  # E5
     assert issue.label_ids == {BUG, EXE, NH}
-    person_comments(store, issue)
+    person_comments(
+        store, issue, "The staging login is qa@mimukodik.hu, the password is in the team vault under staging-qa."
+    )
     store.human_change(issue, remove=[NH])
+    store.advance(HUMAN_QUIET - 1)  # one second short of five minutes: the program waits and writes nothing
+    calls_before = len(store.calls)
+    result, _ctx, _gh = go(monkeypatch, store, gh)
+    assert store.calls[calls_before:] == [] and issue.label_ids == {BUG, EXE}
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("noop", "E19_WAIT_QUIET")]
+    store.advance(60)  # the next round, a minute later
     calls_before = len(store.calls)
     result, _ctx, _gh = go(monkeypatch, store, gh)
     assert [op for op, _ in store.calls[calls_before:]] == ["UpdateLabels", "CreatePromptComment"]  # label, prompt
     assert issue.label_ids == {BUG, EXE, IMPL}
-    assert xprompts_of(store, issue)[-1].body.encode() == golden("implement-request")
+    assert xprompts_of(store, issue)[-1].body.encode() == golden("implement-continue")
     assert [i["row"] for i in result["execute"]["issues"]] == ["E19"]
 
 
-@pytest.mark.rule("E19")
+@pytest.mark.rule("E19", "D-27", "D-37")
+def test_e19_without_a_new_comment_puts_the_label_back_and_asks_for_one(monkeypatch) -> None:
+    """BER-993: the person removes pixi-needs-human without writing a comment. Nothing starts: the label goes back with a
+    request for a new comment (a reply in Pixi's thread does not count)."""
+    store = Store()
+    gh = golden_store()
+    issue = todo_issue(store)
+    go(monkeypatch, store, gh)  # E1
+    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: I need the staging login to check the form.")
+    go(monkeypatch, store, gh)  # E5
+    prompts = len(xprompts_of(store, issue))
+    person_removes(store, issue, remove=[NH])
+    result, _ctx, _gh = go(monkeypatch, store, gh)
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E19", "E19_NEEDS_COMMENT")]
+    assert issue.label_ids == {BUG, EXE, NH} and len(xprompts_of(store, issue)) == prompts
+    body = program_comments(issue)[-1].body
+    assert body.splitlines()[0] == "mi-issue-forge: I need a new comment before I continue."
+    assert "not a reply in Pixi's thread" in body
+
+
+@pytest.mark.rule("E19", "D-27", "D-45")
 def test_e19_waits_for_the_limit(monkeypatch) -> None:
     store = Store()
     gh = golden_store()
@@ -681,7 +737,8 @@ def test_e19_waits_for_the_limit(monkeypatch) -> None:
     go(monkeypatch, store, gh, EXECUTION_CONCURRENCY=1)
     pixi_replies(store, xprompts_of(store, waiting)[-1], "Needs human: a decision")
     go(monkeypatch, store, gh, EXECUTION_CONCURRENCY=1)
-    store.human_change(waiting, remove=[NH])  # the person answers ...
+    person_comments(store, waiting, "Use the staging login.")
+    person_removes(store, waiting, remove=[NH])  # the person answers (comment first, label last) ...
     other = todo_issue(store, "BER-2")  # ... but another issue took the only slot meanwhile
     program_labels(store, other, add=[IMPL])
     add_xprompt(store, other, "implement")
@@ -694,18 +751,37 @@ def test_e19_waits_for_the_limit(monkeypatch) -> None:
     assert IMPL in waiting.label_ids
 
 
-@pytest.mark.rule("E20", "D-9")
+@pytest.mark.rule("E20", "D-9", "D-50")
 def test_e20_human_merge_removes_label(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store, state="started")  # In Review: the Linear GitHub automation moved it
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply("https://github.com/mimukodik/mi-bolt/pull/420"))
     program_labels(store, issue, add=[AM, WOULD], remove=[IMPL])
-    add_xprompt(store, issue, "pr_review", ctx_for_review(1, pr_url="https://github.com/mimukodik/mi-bolt/pull/420"), reply=sim_approve())
     gh = GhStore.real()  # mi-bolt#420 is a real merged pull request
+    merged_head = gh.prs[("mi-bolt", 420)]["head"]["sha"]
+    add_xprompt(store, issue, "pr_review", ctx_for_review(1, pr_url="https://github.com/mimukodik/mi-bolt/pull/420", head_sha=merged_head), reply=sim_approve())
     go(monkeypatch, store, gh)
-    assert issue.label_ids == {BUG, WOULD}  # J1: awaiting-merge and pixi-execute are gone, would-merge stays
+    # J1: awaiting-merge and pixi-execute are gone; D-50: the commit that was merged is the commit that was judged, so
+    # the would-merge label was right and stays
+    assert issue.label_ids == {BUG, WOULD}
     assert writes(store)[-1:] == ["UpdateLabels"]
+
+
+@pytest.mark.rule("E20", "D-50")
+def test_e20_another_commit_merged_takes_would_merge_off(monkeypatch) -> None:
+    """BER-1013: the review judged one commit, a person pushed another and merged: the label that said "would merge" was
+    about a commit that is not the one that was merged, so it goes with the others (and the log keeps both commits)."""
+    store = Store()
+    issue = todo_issue(store, state="started")
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply("https://github.com/mimukodik/mi-bolt/pull/420"))
+    program_labels(store, issue, add=[AM, WOULD], remove=[IMPL])
+    add_xprompt(store, issue, "pr_review", ctx_for_review(1, pr_url="https://github.com/mimukodik/mi-bolt/pull/420", head_sha=OLDER_HEAD), reply=sim_approve())
+    _result, ctx, _gh = go(monkeypatch, store, GhStore.real())
+    assert issue.label_ids == {BUG}  # awaiting-merge, pixi-execute and would-merge are gone
+    (line,) = logs(ctx, "mi_issue_forge_merge_seen")
+    assert line["judged_sha"] == OLDER_HEAD and line["would_merge_removed"] is True
 
 
 @pytest.mark.rule("E20", "D-9")
@@ -727,8 +803,8 @@ def test_e20_in_todo_does_not_start_the_issue_again(monkeypatch) -> None:
     assert issue.label_ids == {BUG} and len(xprompts_of(store, issue)) == prompts
     assert writes(store) == [] and result["execute"]["issues"] == []
     assert "IssueComments" not in store.reads  # settled from the history: the comments are not even read
-    # J1: restart = a person puts pixi-execute on again (no guard, no history pre-filter)
-    store.human_change(issue, add=[EXE])
+    # J1: restart = a person puts pixi-execute on again (no guard, no history pre-filter); D-45: five quiet minutes later
+    person_removes(store, issue, add=[EXE])
     go(monkeypatch, store, gh)
     assert IMPL in issue.label_ids
 
@@ -742,7 +818,7 @@ def test_a_started_issue_nobody_gave_back_is_dropped_before_its_comments_are_rea
     assert issue.label_ids == {BUG, EXE}
 
 
-@pytest.mark.rule("E5", "E19")
+@pytest.mark.rule("E5", "E19", "D-27", "D-45")
 def test_a_started_issue_a_person_gave_back_still_continues(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store, state="started")
@@ -750,7 +826,8 @@ def test_a_started_issue_a_person_gave_back_still_continues(monkeypatch) -> None
     add_xprompt(store, issue, "implement", reply="Needs human: the repository is not reachable")
     go(monkeypatch, store)  # E5
     assert NH in issue.label_ids
-    store.human_change(issue, remove=[NH])
+    person_comments(store, issue, "The repository is reachable now.")
+    person_removes(store, issue, remove=[NH])
     result, _ctx, _gh = go(monkeypatch, store)
     assert IMPL in issue.label_ids
     assert [i["row"] for i in result["execute"]["issues"]] == ["E19"]
@@ -779,7 +856,7 @@ def test_e23_post_review_removal_changes_nothing(monkeypatch) -> None:
     assert result["execute"]["issues"] == []  # a final label is never even stepped
 
 
-@pytest.mark.rule("E21", "D-12")
+@pytest.mark.rule("E21", "D-12", "D-39", "D-45", "D-50")
 def test_e21_round_numbers_continue_and_bytes_equal_golden_fix_request(monkeypatch) -> None:
     store = Store()
     gh = golden_store()
@@ -787,18 +864,18 @@ def test_e21_round_numbers_continue_and_bytes_equal_golden_fix_request(monkeypat
     to_awaiting_merge(monkeypatch, store, gh, issue, fixes=3)
     assert issue.label_ids == {BUG, EXE, AM, WOULD}
     person_comments(store, issue)
-    store.human_change(issue, remove=[AM])  # a person removes awaiting-merge: a send-back
+    person_removes(store, issue, remove=[AM])  # a person removes awaiting-merge (comment first, label last): a send-back
     calls_before = len(store.calls)
     result, _ctx, _gh = go(monkeypatch, store, gh)
     assert [op for op, _ in store.calls[calls_before:]] == ["UpdateLabels", "CreateComment", "CreatePromptComment"]
-    assert issue.label_ids == {BUG, EXE, WOULD, FIX}
+    assert issue.label_ids == {BUG, EXE, FIX}  # D-50: the send-back takes the stale pixi-would-merge off
     sent_back = [c for c in program_comments(issue) if c.body.startswith("mi-issue-forge: sent back")]
     assert sent_back[0].body.splitlines()[0] == "mi-issue-forge: sent back (+2 rounds, once per issue)"
     assert xprompts_of(store, issue)[-1].body.encode() == golden("fix-request")  # round 4, no findings, the request
     assert [i["row"] for i in result["execute"]["issues"]] == ["E21"]
 
 
-@pytest.mark.rule("E13")
+@pytest.mark.rule("E13", "D-27", "D-45", "D-51")
 def test_the_preview_of_the_newest_readable_fix_survives_a_needs_human_fix(monkeypatch) -> None:
     # fix 1 reports a new preview, fix 2 replies "Needs human", a person continues (E19): the next prompt
     # carries the preview of fix 1, not the one of the implement reply.
@@ -811,6 +888,7 @@ def test_the_preview_of_the_newest_readable_fix_survives_a_needs_human_fix(monke
     go(monkeypatch, store, gh)  # E3
     answer(store, issue, verdict="Changes requested")
     go(monkeypatch, store, gh)  # E9
+    push_commit(gh)  # D-51: the fix pushes its commit before it says Fixed
     pixi_replies(store, xprompts_of(store, issue)[-1], fix_reply([(1, "Fixed", "wrapped")], preview=v2))
     go(monkeypatch, store, gh)  # E13
     answer(store, issue, verdict="Changes requested")
@@ -818,7 +896,8 @@ def test_the_preview_of_the_newest_readable_fix_survives_a_needs_human_fix(monke
     pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: the preview needs a login")
     go(monkeypatch, store, gh)  # E5
     assert NH in issue.label_ids
-    store.human_change(issue, remove=[NH])
+    person_comments(store, issue, "The login is in the vault.")
+    person_removes(store, issue, remove=[NH])
     go(monkeypatch, store, gh)  # E19
     assert FIX in issue.label_ids
     latest = xprompts_of(store, issue)[-1]
@@ -851,18 +930,18 @@ def test_e16_skip_added_removes_the_flow_label(monkeypatch) -> None:
     assert result["execute"]["running"] == 0
 
 
-@pytest.mark.rule("E18")
+@pytest.mark.rule("E18", "D-48")
 def test_e18_closed_by_a_person_removes_the_flow_label(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     go(monkeypatch, store)
     store.human_change(issue, to_state="completed")
     result, _ctx, _gh = go(monkeypatch, store)
-    assert issue.label_ids == {BUG, EXE}
-    assert [i["row"] for i in result["execute"]["issues"]] == ["E18"]
+    assert issue.label_ids == {BUG}  # D-48: Done by a person takes the working label and pixi-execute off, at once
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E18", "E18_TAKEOVER_CLOSED")]
 
 
-@pytest.mark.rule("E18", "D-5")
+@pytest.mark.rule("E18", "D-5", "D-52")
 def test_d5_back_to_triage_removes_the_label_and_stage_1_takes_the_issue_next_round(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
@@ -878,6 +957,7 @@ def test_d5_back_to_triage_removes_the_label_and_stage_1_takes_the_issue_next_ro
     assert [(op, a["remove"]) for op, a in store.calls] == [("UpdateLabels", [IMPL])]
     assert [i["row"] for i in result["execute"]["issues"]] == ["E18"]
     assert not logs(ctx, "mi_issue_forge_label_input_error")
+    store.advance(HUMAN_QUIET)  # D-52: stage 1 starts a human-signalled issue after five quiet minutes
     go(monkeypatch, store)
     assert LABELS.elaborating in issue.label_ids  # the next round elaborates it again
 
@@ -942,8 +1022,10 @@ def test_a_transient_github_error_makes_no_decision_and_the_next_round_retries(m
     assert issue.label_ids == {BUG, EXE, CR}
 
 
-@pytest.mark.rule("E25", "E4_NO_PR", "D-10")
+@pytest.mark.rule("E25", "E4_NO_PR", "D-10", "D-29")
 def test_a_github_404_is_a_real_pr_not_found(monkeypatch) -> None:
+    """GitHub answers 404 for the pull request but the repository is readable: the pull request does not exist. D-29: the
+    first two times Pixi gets the implement step back with that fault; only the third wrong link asks a person."""
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
@@ -951,6 +1033,12 @@ def test_a_github_404_is_a_real_pr_not_found(monkeypatch) -> None:
     gh = golden_store()
     del gh.prs[("mi-bolt", 431)]
     go(monkeypatch, store, gh)
+    assert issue.label_ids == {BUG, EXE, IMPL} and program_comments(issue) == []
+    retry = xprompts_of(store, issue)[-1]
+    assert "Fix this first (try 2 of 3): pull request mi-bolt#431 does not exist." in retry.body
+    for _ in range(2):
+        pixi_replies(store, xprompts_of(store, issue)[-1], impl_reply())
+        go(monkeypatch, store, gh)
     assert NH in issue.label_ids and "was not found" in program_comments(issue)[0].body
 
 
@@ -976,7 +1064,7 @@ def test_a_repository_the_token_cannot_see_is_not_a_missing_pr(monkeypatch) -> N
     assert [i["reason"] for i in result["execute"]["issues"]] == ["E25_GITHUB_UNREADABLE"]
 
 
-@pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNREADABLE")
+@pytest.mark.rule("E25", "D-10", "D-27", "E25_GITHUB_UNREADABLE")
 def test_a_permanent_github_4xx_is_reported_as_unreadable_and_decides_nothing(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
@@ -984,7 +1072,8 @@ def test_a_permanent_github_4xx_is_reported_as_unreadable_and_decides_nothing(mo
     add_xprompt(store, issue, "implement", reply=impl_reply())
     for error, status in ((GitHubError(410, "gone"), "HTTP 410: gone"), (GitHubError(422, "unprocessable"), "HTTP 422: unprocessable")):
         if NH in issue.label_ids:
-            store.human_change(issue, remove=[NH])  # the person fixed the cause and removed it: the step runs again (E19)
+            person_comments(store, issue, "The token is fixed.", days=0)
+            person_removes(store, issue, remove=[NH])  # the person fixed the cause and removed it: the step runs again (E19)
         before = len(program_comments(issue))
         _clients, _fake = exec_setup(monkeypatch, store)
         flaky = FlakyGitHub(golden_store(), error)
@@ -1243,9 +1332,9 @@ def test_stage1_never_writes_to_a_stage2_issue(monkeypatch) -> None:
 @pytest.mark.no_rule("round plumbing of stage 2 (budgets, isolation from stage 1, guards, logging)")
 def test_stage2_never_touches_triage_or_stage1_issues(monkeypatch) -> None:
     store = Store()
-    execute_in_triage = store.add_issue("BER-1", labels_=[BUG, EXE], age_seconds=900)
+    store.add_issue("BER-1", labels_=[BUG, EXE], age_seconds=900)
     elaborating = store.add_issue("BER-2", labels_=[LABELS.elaborating, BUG], age_seconds=800)
-    add_xprompt_stage1 = store.add_prompt(elaborating, "elaborate", status="active")
+    store.add_prompt(elaborating, "elaborate", status="active")
     leftover = store.add_issue("BER-3", state="backlog", labels_=[NH, BUG], age_seconds=700)  # a stage-1 needs-human
     waiting = store.add_issue("BER-4", state="backlog", labels_=[NH, BUG, EXE], age_seconds=600)  # D-2: waits for a person
     result, ctx, _gh = go(monkeypatch, store)
@@ -1316,7 +1405,7 @@ def test_step_names_are_disjoint_and_unique(monkeypatch) -> None:
     store = Store()
     store.add_issue("BER-1", age_seconds=500)  # stage 1 starts it
     todo_issue(store, "BER-2")  # stage 2 starts it
-    research = todo_issue(store, "BER-3", type_label=RESEARCH)
+    todo_issue(store, "BER-3", type_label=RESEARCH)
     _result, ctx, _gh = go(monkeypatch, store)
     assert len(ctx.steps) == len(set(ctx.steps))
     stage2 = [s for s in ctx.steps if s.startswith("exec:")]
@@ -1374,7 +1463,7 @@ def test_enabled_false_stage_2_does_nothing_either(monkeypatch) -> None:
 @pytest.mark.no_rule("round plumbing of stage 2 (budgets, isolation from stage 1, guards, logging)")
 def test_dry_run_covers_stage_2(monkeypatch) -> None:
     store = Store()
-    issue = todo_issue(store)
+    todo_issue(store)
     approved, _ = approved_issue(store, "BER-2")
     result, ctx, github = go(monkeypatch, store, DRY_RUN=True, AUTO_MERGE=True)
     assert store.calls == [] and ctx.steps == []  # nothing written
@@ -1443,7 +1532,7 @@ def test_a_label_input_error_aborts_the_issue_without_a_prompt(monkeypatch) -> N
 @pytest.mark.no_rule("round plumbing of stage 2 (budgets, isolation from stage 1, guards, logging)")
 def test_a_prompt_that_cannot_be_assembled_writes_nothing(monkeypatch) -> None:
     store = Store()
-    issue = todo_issue(store)
+    todo_issue(store)
 
     def broken(*args, **kwargs):
         raise ValueError("a placeholder is missing")
@@ -1486,7 +1575,7 @@ def test_an_unfinished_prompt_on_an_unlabelled_issue_holds_a_slot(monkeypatch) -
     assert result["execute"]["running"] == 1
 
 
-@pytest.mark.rule("E19", "E21", "E25")
+@pytest.mark.rule("E19", "E21", "E25", "D-27", "D-45")
 def test_a_returning_issue_whose_pull_request_cannot_be_read_waits(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
@@ -1495,7 +1584,8 @@ def test_a_returning_issue_whose_pull_request_cannot_be_read_waits(monkeypatch) 
     program_labels(store, issue, add=[CR], remove=[IMPL])
     add_xprompt(store, issue, "pr_review", ctx_for_review(1), reply=review_reply("Needs human", [], []))
     program_labels(store, issue, add=[NH], remove=[CR])
-    store.human_change(issue, remove=[NH])  # a person answers: E19, which reads the pull request
+    person_comments(store, issue, "The blocker is gone.")
+    person_removes(store, issue, remove=[NH])  # a person answers: E19, which reads the pull request
     _clients, _fake = exec_setup(monkeypatch, store)
     flaky = FlakyGitHub(golden_store(), GitHubError(503, "unavailable"))
     monkeypatch.setattr(run_module, "_make_clients", lambda cfg: Clients(app=FakeLinear(store), porta=FakePorta(), github=flaky))
@@ -1524,7 +1614,7 @@ def _flaky_clients(monkeypatch, store, error):
     return flaky
 
 
-@pytest.mark.rule("E25", "D-10", "E25_GITHUB_UNAVAILABLE")
+@pytest.mark.rule("E25", "D-10", "D-54", "E25_GITHUB_UNAVAILABLE")
 def test_v12_a_transient_github_error_stops_the_step_after_two_rounds_with_one_retry(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
@@ -1532,11 +1622,13 @@ def test_v12_a_transient_github_error_stops_the_step_after_two_rounds_with_one_r
     add_xprompt(store, issue, "implement", reply=impl_reply())
     flaky = _flaky_clients(monkeypatch, store, GitHubError(503, "unavailable"))
     run_schedule(FakeContext())  # round 1: inside the limit, nothing is decided
-    assert store.calls == [] and flaky.reads == 1
+    # D-54: the first read of a round is the optional one of the mention check (E26); it fails and the step goes on, and
+    # the read the step really needs is the second one
+    assert store.calls == [] and flaky.reads == 2
     store.advance(int(2 * entry.SCHEDULE["interval_seconds"]) + 60)  # the limit: 2 rounds of the schedule interval
     ctx = FakeContext()
     result = run_schedule(ctx)
-    assert flaky.reads == 3  # the due read is tried once more in the same round before the stop
+    assert flaky.reads == 2 + 4  # each try is the optional read and the due read; the due read is tried twice before the stop
     assert issue.label_ids == {BUG, EXE, NH}
     (comment,) = program_comments(issue)
     assert comment.body.splitlines()[0].startswith("mi-issue-forge: ")
@@ -1644,7 +1736,7 @@ def test_m4_pixi_moving_the_issue_to_triage_is_an_illegal_move(monkeypatch) -> N
     assert "triage" in comment.body.lower()
 
 
-@pytest.mark.rule("E19", "E21", "D-9")
+@pytest.mark.rule("E19", "E21", "D-9", "D-36", "D-50")
 def test_v10_a_send_back_on_an_already_merged_pull_request_implements_nothing_and_drops_pixi_execute(monkeypatch) -> None:
     store = Store()
     gh = golden_store()
@@ -1652,16 +1744,17 @@ def test_v10_a_send_back_on_an_already_merged_pull_request_implements_nothing_an
     to_awaiting_merge(monkeypatch, store, gh, issue, fixes=1)
     assert AM in issue.label_ids
     person_comments(store, issue)
-    store.human_change(issue, remove=[AM])  # E21: a person sends it back ...
+    person_removes(store, issue, remove=[AM])  # E21: a person sends it back ...
     raw = gh.prs[("mi-bolt", 431)]
     raw["merged"], raw["state"], raw["merged_by"] = True, "closed", {"login": "a-person"}  # ... but the PR is merged
     prompts = len(xprompts_of(store, issue))
     go(monkeypatch, store, gh)
     assert EXE not in issue.label_ids and FIX not in issue.label_ids and AM not in issue.label_ids
+    assert WOULD in issue.label_ids  # D-50: the merged head is the one the last review judged, so the label was right
     assert len(xprompts_of(store, issue)) == prompts  # no new implementation, review or fix
 
 
-@pytest.mark.rule("E19", "E19_ROUNDS_SEND_BACK_LEFT", "D-13")
+@pytest.mark.rule("E19", "E19_ROUNDS_SEND_BACK_LEFT", "D-13", "D-27", "D-34", "D-51")
 def test_m3_a_continuation_over_the_budget_stops_with_needs_human_then_the_removal_is_the_send_back(monkeypatch) -> None:
     store = Store()
     gh = golden_store()
@@ -1672,25 +1765,34 @@ def test_m3_a_continuation_over_the_budget_stops_with_needs_human_then_the_remov
     for _ in range(2):
         answer(store, issue, verdict="Changes requested")
         go(monkeypatch, store, gh)  # E9
-        answer(store, issue)
+        answer(store, issue, gh=gh)
         go(monkeypatch, store, gh)  # E13
     answer(store, issue, verdict="Changes requested")
     go(monkeypatch, store, gh)  # E9: fix 3
     pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: the preview needs a login")
     go(monkeypatch, store, gh)  # E5
     assert NH in issue.label_ids
-    # a review at round 3 found issues and Pixi's fix 3 needed a person; the person answers: the next fix would be 4th
+    # fix 3 stopped on a question: D-34 it used no round, so the person's answer continues fix 3 (no M3 stop), and the
+    # fix goes on with the person's comment
     person_comments(store, issue, "Use the staging login.")
-    store.human_change(issue, remove=[NH])
-    go(monkeypatch, store, gh)
+    person_removes(store, issue, remove=[NH])
+    result, _ctx, _gh = go(monkeypatch, store, gh)
+    assert [i["reason"] for i in result["execute"]["issues"]] == ["E19_TO_FIXING"]
+    assert xprompts_of(store, issue)[-1].body.count("this is fix 3") == 1
+    # fix 3 is answered and reviewed, the review finds more: now the three rounds are used (D-13, M3)
+    push_commit(gh)
+    answer(store, issue)
+    go(monkeypatch, store, gh)  # E13: review 4 (the number goes on from the review that stopped nothing)
+    answer(store, issue, verdict="Changes requested")
+    go(monkeypatch, store, gh)  # E10: the rounds are used up
     assert issue.label_ids == {BUG, EXE, NH}
-    (stop,) = program_comments(issue)
+    stop = program_comments(issue)[-1]  # (before it: the E5 comment of the question)
     assert stop.body.startswith("mi-issue-forge: the fix rounds are used up.")
     assert FIX not in issue.label_ids
     prompts = len(xprompts_of(store, issue))
-    # the person removes it again after reading the comment: that is the one send-back (+2 rounds)
+    # the person answers the comment: that is the one send-back (+2 rounds)
     person_comments(store, issue, "Skip the login, check it on the staging URL.", days=1)
-    store.human_change(issue, remove=[NH])
+    person_removes(store, issue, remove=[NH])
     result, _ctx, _gh = go(monkeypatch, store, gh)
     assert [i["reason"] for i in result["execute"]["issues"]] == ["E19_TO_FIXING"]  # not an E2 first start
     assert FIX in issue.label_ids and len(xprompts_of(store, issue)) == prompts + 1

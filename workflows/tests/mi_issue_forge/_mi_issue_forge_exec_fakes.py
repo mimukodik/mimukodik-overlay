@@ -138,7 +138,9 @@ def review_reply(
     previous: Sequence[tuple[int, str, str]] = (),
     new: Sequence[tuple[int, str, str, str, str]] = (),
     risk: str = "LOW",
-    basis: Sequence[str] = ("- `+ width: 100%;` (frontend/src/cart/CartButton.tsx) — a style change in one component",),
+    # DECISION (BER-980 risk quote, user 2026-10-21): the default quote is a line of the happy store's catalog.json patch,
+    # because the merge gate checks every quoted line against the patch of its file (D-49).
+    basis: Sequence[str] = ("- `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",),
     blocked: str = "None",
 ) -> str:
     """``previous`` = (id, Resolved|Open, note); ``new`` = (id, severity, location, text, evidence)."""
@@ -271,6 +273,7 @@ def happy_store() -> GhStore:
 
 
 CFG = xcfg()
+HUMAN_QUIET = int(CFG.human_quiet_seconds)  # D-45: a person's last change must be this old before the program acts
 
 
 NOW = at(100_000)
@@ -438,8 +441,11 @@ def sent_back_issue(n_extra_rounds, final="changes"):
     }
     for r in range(4, 4 + n_extra_rounds):
         req = r == 4
+        # D-34: only the first fix after the send-back carries the request; a later fix prompt without the request line
+        # in its reply would be an unreadable fix, which uses no round
         steps.append(("fix", fix_reply([(r, "Fixed", "x")] + ([("Request", "Fixed", "covered")] if req else [])),
-                      ctx_for("fix", round=r, findings=(f(r),), requests=(xp.Request("a person", at(0).date().isoformat(), "Please also cover the empty cart."),))))
+                      ctx_for("fix", round=r, findings=(f(r),),
+                              requests=(xp.Request("a person", at(0).date().isoformat(), "Please also cover the empty cart."),) if req else ())))
         last = r == 3 + n_extra_rounds and final == "approve"
         reply = review_reply("Approve", [(r, "Resolved", "ok")]) if last else review_reply("Changes requested", [(r, "Resolved", "ok")], [finding(r + 1)])
         steps.append(review_step(reply, round=r + 1, next_finding=r + 1, previous_findings=(xp.PrevFinding(f(r), "Fixed", "x"),)))
@@ -473,11 +479,9 @@ def returned(*steps, gate=NH, comment_body="Please look again.", sent_back=False
 # Everything below drives the whole second pass: a ``Store`` (Linear) with the stage-2 labels present, a
 # ``FakeGitHub`` over a ``GhStore``, and a small Pixi simulation that answers the program's prompts.
 
-import dataclasses as _dc
-import json as _json
 from datetime import datetime as _datetime
 
-from _mi_issue_forge_fakes import BER_TEAM_ID, EXEC_LABEL_INFOS, FIXTURES, Store, install
+from _mi_issue_forge_fakes import EXEC_LABEL_INFOS, FIXTURES, Store, install
 from _mi_issue_forge_github_fakes import FakeGitHub
 
 GOLDEN_HEAD = "3f9c2a7e5b1d48c0a6e2f7b9d1c3e5a7b9d0f2c4"  # the head sha of the golden examples
@@ -500,6 +504,20 @@ def golden_store(repo: str = "mi-bolt", number: int = 431, head: str = GOLDEN_HE
     return store
 
 
+def push_commit(gh: GhStore, repo: str = "mi-bolt", number: int = 431) -> str:
+    """Pixi pushes a commit to the pull request's branch: the head moves to a new sha, and the Actions runs of the old head
+    are the runs of the new one (a green CI on it). Returns the new head. D-51: a fix that says Fixed must have done this."""
+    import hashlib
+
+    raw = gh.prs[(repo, number)]
+    old = raw["head"]["sha"]
+    new = hashlib.sha1(old.encode()).hexdigest()
+    raw["head"]["sha"] = new
+    if (repo, old) in gh.runs:
+        gh.runs[(repo, new)] = gh.runs.pop((repo, old))
+    return new
+
+
 def exec_setup(monkeypatch, store: Store, gh: GhStore | None = None, **overrides):
     """Switch stage 2 on and route the clients to the fakes. Returns (clients, FakeGitHub)."""
     store.exec_labels_present = True
@@ -519,13 +537,18 @@ def todo_issue(
     state: str = "unstarted",
     execute: bool = True,
     age: int = 7200,
+    quiet: bool = True,
 ):
-    """An approved Todo issue: one code type label, pixi-execute put on by a person (a history entry)."""
+    """An approved Todo issue: one code type label, pixi-execute put on by a person (a history entry). With ``quiet``
+    (the default) the five quiet minutes of D-45 have passed since that change, so the first round starts it; a test of
+    the wait itself passes ``quiet=False`` and advances the clock on its own."""
     issue = store.add_issue(ident, state=state, labels_=[type_label] if type_label else [], age_seconds=age, team=team)
     for label in extra:
         issue.label_ids.add(label)
     if execute:
         store.human_change(issue, add=[EXE])
+        if quiet:
+            store.advance(HUMAN_QUIET)
     return issue
 
 

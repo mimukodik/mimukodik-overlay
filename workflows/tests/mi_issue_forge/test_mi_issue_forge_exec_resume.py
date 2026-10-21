@@ -669,11 +669,12 @@ def test_e19_after_the_send_back_the_same_situation_is_manual_only() -> None:
     assert decide_start(left, gh=gh_view(happy_store())).remove == frozenset({AWAITING_APPROVAL})
 
 
-@pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19")
+@pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19", "D-51")
 def test_b_e19_after_e4_after_a_fix_is_the_review_of_that_fix() -> None:
     """BER-980 (b) (user 2026-10-20): the PR check failed after a fix (E4_PR_CHECK_AFTER_FIX), a person fixed the
     pull request and removed pixi-needs-human: the next step is the review of that fix; no new fix, no round used."""
-    steps = [impl_step(), review_step(CHANGES), fix_step(fix_reply(), findings=(f(1),))]
+    # D-51: the fix pushed a commit (the pull request's head is not the one the review judged), else it goes back to Pixi
+    steps = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step(fix_reply(), findings=(f(1),))]
     s = returned(*steps, stop="E4_PR_CHECK", comment_body="Marked it ready.")
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) == "E19"
     d = decide_start(s, gh=gh_view(happy_store()))
@@ -686,10 +687,13 @@ def test_b_e19_after_e4_after_a_fix_is_the_review_of_that_fix() -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19")
+@pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19", "D-51")
 def test_b_the_review_of_the_fix_needs_no_fix_budget() -> None:
     # all three fix rounds are used and the third fix failed the PR check: still a review, not the M3 stop
-    steps = [*rounds_steps(2), fix_step(fix_reply([(3, "Fixed", "x")]), round=3, findings=(f(3),))]
+    # D-51: the third fix pushed a commit, so the review 3 judged an older head than the pull request has now
+    earlier = rounds_steps(2)
+    earlier[-1] = ("pr_review", earlier[-1][1], dataclasses.replace(earlier[-1][2], head_sha=OTHER_HEAD))
+    steps = [*earlier, fix_step(fix_reply([(3, "Fixed", "x")]), round=3, findings=(f(3),))]
     s = returned(*steps, stop="E4_PR_CHECK")
     v = view(s)
     assert v.rounds_used == 3 and v.rounds_used + 1 > v.budget
@@ -697,16 +701,17 @@ def test_b_the_review_of_the_fix_needs_no_fix_budget() -> None:
     assert (d.row, d.reason, d.send_back) == ("E19", "E19_RECHECK_TO_REVIEW", False)
 
 
-@pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19")
+@pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19", "D-51")
 def test_b_only_an_e4_stop_after_a_fix_reviews_the_fix() -> None:
-    steps = [impl_step(), review_step(CHANGES), fix_step(fix_reply(), findings=(f(1),))]
+    # D-51: the fix pushed a commit (the review judged OTHER_HEAD, the pull request has HEAD)
+    steps = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step(fix_reply(), findings=(f(1),))]
     # another stop reason (a person-handled question) is a continuation of the same fix (BER-980 D-34: its number)
     d = decide_start(returned(*steps, stop="E15_QUESTION"), gh=gh_view(happy_store()))
     assert (d.reason, d.prompt[0], d.prompt[1].round) == ("E19_TO_FIXING", "fix", 1)
     # BER-980 D-27: a stop whose comment is lost is decided again from the fix's reply, so it is the review as well
     assert decide_start(returned(*steps, stop=None), gh=gh_view(happy_store())).reason == "E19_RECHECK_TO_REVIEW"
     # a fix that asked a question has no result to review
-    asked = [impl_step(), review_step(CHANGES), fix_step("Needs human: I need the staging password", findings=(f(1),))]
+    asked = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step("Needs human: I need the staging password", findings=(f(1),))]
     assert decide_start(returned(*asked, stop="E4_PR_CHECK"), gh=gh_view(happy_store())).reason == "E19_TO_FIXING"
     # an E4 after the implement step is the first review, as before
     first = returned(impl_step(), stop="E4_PR_CHECK")
