@@ -84,6 +84,20 @@ class PrFile:
     previous_filename: str | None
     additions: int
     deletions: int
+    # BER-980 D-49: the file's diff as GitHub sends it, None when GitHub sends none (a large or binary file) or
+    # when the caller did not read it. ``parse_file`` fills it in (S2).
+    patch: str | None = None
+
+
+@dataclass(frozen=True)
+class GhComment:
+    """BER-980 D-54: one comment of a pull request's conversation: an issue comment, a review comment or a review body.
+    ``author`` is the login, None for a deleted user."""
+
+    author: str | None
+    created_at: str  # ISO-8601 UTC, as GitHub sends it
+    body: str
+    html_url: str
 
 
 @dataclass(frozen=True)
@@ -308,6 +322,30 @@ class GitHubClient:
             raise GitHubError(200, "unexpected repository answer")
         found = Repo(name=name, default_branch=body["default_branch"], archived=body.get("archived") is True)
         self._repos[name] = found
+        return found
+
+    async def pr_conversation(self, repo: str, number: int) -> list[GhComment]:
+        """BER-980 D-54: everything people wrote on the pull request: the issue comments, the review comments and the
+        review bodies, in this order. SKELETON (S0): the first page of each list (``per_page=100``) and nothing
+        else; the S2 slice pages it and fixes the field names. Nothing calls it yet."""
+        found: list[GhComment] = []
+        for tail in ("/issues/{n}/comments", "/pulls/{n}/comments", "/pulls/{n}/reviews"):
+            url = self._repo_url(repo, tail.format(n=int(number))) + f"?per_page={PER_PAGE}&page=1"
+            body = await self._get("pr_conversation", url)
+            if not isinstance(body, list):
+                raise GitHubError(200, "unexpected conversation answer")
+            for item in body:
+                if not isinstance(item, dict):
+                    raise GitHubError(200, "unexpected conversation entry")
+                user = item.get("user")
+                found.append(
+                    GhComment(
+                        author=_login(user),
+                        created_at=_text(item.get("created_at")) or _text(item.get("submitted_at")),
+                        body=_text(item.get("body")),
+                        html_url=_text(item.get("html_url")),
+                    )
+                )
         return found
 
     async def viewer_login(self) -> str:

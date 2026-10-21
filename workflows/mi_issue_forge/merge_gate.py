@@ -44,6 +44,8 @@ PENDING_CI = "ci"
 # reason (most berek pull requests legitimately have none: its 5 workflows are path-filtered). The review
 # prompt then asks the reviewer to run the repository's checks itself.
 CI_NONE_REASON = "no GitHub Actions runs for this change; checks run by the review"
+# The ``rounds`` reason of an issue that was sent back once (BER-980 D-47: ``merge_gate(sent_back_reason=...)``).
+SENT_BACK_ONCE_REASON = "sent back once: no automatic merge"
 
 # A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>" (spec 6.2).
 _RISK_BASIS_LINE = re.compile(r"^- `[^`]+` \(.+\) — .+$")
@@ -78,6 +80,9 @@ class GateResult:
     conditions: tuple[Condition, ...]
     pending: str | None  # None, or PENDING_MERGEABLE / PENDING_CI: the first pending condition, in gate order
     would_merge: bool  # not pending and every evaluated condition passed
+    # BER-980 D-49: the quoted Risk basis lines that are not in the diff (or cannot be checked). SKELETON (S0): always
+    # empty; the S3 slice fills it and the review is sent back on it (``auto_retry(..., "risk_quote")``).
+    risk_quote_missing: tuple[str, ...] = ()
 
     def condition(self, name: str) -> Condition:
         return next(c for c in self.conditions if c.name == name)
@@ -188,7 +193,7 @@ def _human_only(repo_name: str, cfg: Config) -> Condition:
 
 def _rounds(rounds_used: int, sent_back: bool, cfg: Config) -> Condition:
     if sent_back:
-        return Condition("rounds", False, "sent back once: no automatic merge")
+        return Condition("rounds", False, SENT_BACK_ONCE_REASON)
     if rounds_used > cfg.max_rounds:
         return Condition("rounds", False, f"{_plural(rounds_used, 'fix round')} used (limit {cfg.max_rounds})")
     return Condition(
@@ -356,11 +361,17 @@ def merge_gate(
     waited_seconds: float,
     cfg: Config,
     shadow: bool,
+    default_branch: str | None = None,
+    sent_back_reason: str | None = None,
 ) -> GateResult:
     """Every merge condition, in the fixed order of ``CONDITION_NAMES``.
 
     ``waited_seconds`` is the time since the end of the review session. ``shadow`` skips the
     ``auto_merge`` condition and nothing else.
+
+    BER-980 E19 redesign, SKELETON (S0): ``default_branch`` (D-43: the base condition) and ``sent_back_reason``
+    (D-47: why the pull request may not merge automatically, per pull request instead of per issue) are accepted and
+    not used yet; the gate decides as before from ``sent_back``. The S3 slice fills both in.
     """
     head, mergeable_pending, head_failed = _head_and_mergeable(pr, review_head_sha)
     # The answer is decided as soon as one condition has failed for good (spec E8: no wait once it is

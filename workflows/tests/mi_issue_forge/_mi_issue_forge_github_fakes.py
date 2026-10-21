@@ -20,6 +20,7 @@ Two fakes read the store:
 from __future__ import annotations
 
 import copy
+import dataclasses
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -27,6 +28,7 @@ from urllib.parse import parse_qs, urlparse
 
 from _mi_issue_forge_fakes import load_fixture
 from mi_issue_forge.github import (
+    GhComment,
     GitHubError,
     GitHubNotFound,
     MergeResult,
@@ -59,6 +61,27 @@ REAL = {
     ): ("s2_gh_pr_agentnative264_merged.json", "s2_gh_files_agentnative264.json", "s2_gh_runs_agentnative264.json"),
 }
 REPOS = {"mi-bolt": "s2_gh_repo_mibolt.json", "porta": "s2_gh_repo_porta.json"}
+
+
+# --- conversation and patch builders (BER-980 E19 redesign: D-49, D-54) ------------------------------------------
+
+
+def ghc(author: str | None, body: str, created_at: str = "2026-10-20T10:00:00Z", html_url: str = "") -> GhComment:
+    """A pull request comment as the program reads it (``GitHubClient.pr_conversation``)."""
+    return GhComment(author, created_at, body, html_url)
+
+
+def raw_comment(author: str | None, body: str, created_at: str = "2026-10-20T10:00:00Z", html_url: str = "") -> dict[str, Any]:
+    """A comment as GitHub sends it: an issue comment, a review comment or (with ``submitted_at``) a review."""
+    return {"user": {"login": author} if author else None, "created_at": created_at, "body": body, "html_url": html_url}
+
+
+def parse_file_with_patch(item: Any) -> PrFile:
+    """``parse_file`` plus the ``patch`` of the raw entry (D-49). The fakes use it, so they give a patch whether or not
+    the client's own ``parse_file`` reads one yet."""
+    found = parse_file(item)
+    patch = item.get("patch") if isinstance(item, dict) else None
+    return dataclasses.replace(found, patch=patch) if isinstance(patch, str) else found
 
 
 # --- derived fixtures ---------------------------------------------------------------------------
@@ -140,6 +163,10 @@ class GhStore:
     files: dict[tuple[str, int], list[Any]] = field(default_factory=dict)
     runs: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)  # (repo, head sha) -> payload
     repos: dict[str, Any] = field(default_factory=dict)
+    # BER-980 D-54: what people wrote on a pull request. ``conversations`` is what ``FakeGitHub.pr_conversation`` returns;
+    # ``conversation_raw`` ({"issue_comments", "review_comments", "reviews"} -> raw entries) is what the wire answers.
+    conversations: dict[tuple[str, int], list[GhComment]] = field(default_factory=dict)
+    conversation_raw: dict[tuple[str, int], dict[str, list[Any]]] = field(default_factory=dict)
     login: str = TOKEN_LOGIN
     allow_merge: bool = False
     merge_response: tuple[int, Any] = (200, {"sha": "6" * 40, "merged": True, "message": "Pull Request successfully merged"})
@@ -205,7 +232,13 @@ class FakeGitHub:
         self.calls.append(("pull_files", repo, number))
         if (repo, number) not in self.store.prs:
             raise GitHubNotFound("Not Found")
-        return [parse_file(item) for item in self.store.files.get((repo, number), [])]
+        return [parse_file_with_patch(item) for item in self.store.files.get((repo, number), [])]
+
+    async def pr_conversation(self, repo: str, number: int) -> list[GhComment]:
+        self.calls.append(("pr_conversation", repo, number))
+        if (repo, number) not in self.store.prs:
+            raise GitHubNotFound("Not Found")
+        return list(self.store.conversations.get((repo, number), []))
 
     async def workflow_runs(self, repo: str, sha: str) -> list[WorkflowRun]:
         self.calls.append(("workflow_runs", repo, sha))
@@ -238,6 +271,9 @@ class FakeGitHub:
 _PULL = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)$")
 _FILES = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/files$")
 _MERGE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/merge$")
+_ISSUE_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/issues/(\d+)/comments$")
+_REVIEW_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/comments$")
+_REVIEWS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/reviews$")
 _RUNS = re.compile(r"^/repos/mimukodik/([^/]+)/actions/runs$")
 _REPO = re.compile(r"^/repos/mimukodik/([^/]+)$")
 
@@ -274,6 +310,12 @@ class GhWireTransport:
             raise AssertionError(f"unexpected {method} {path}")
         if path == "/user":
             return 200, {"login": self.store.login}
+        for pattern, key in ((_ISSUE_COMMENTS, "issue_comments"), (_REVIEW_COMMENTS, "review_comments"), (_REVIEWS, "reviews")):
+            if match := pattern.match(path):
+                ref = (match.group(1), int(match.group(2)))
+                if ref not in self.store.prs:
+                    return 404, {"message": "Not Found"}
+                return 200, self.store.conversation_raw.get(ref, {}).get(key, [])[window]
         if match := _FILES.match(path):
             files = self.store.files.get((match.group(1), int(match.group(2))))
             return (200, files[window]) if files is not None else (404, {"message": "Not Found"})
@@ -311,5 +353,8 @@ __all__ = [
     "GhWireTransport",
     "GitHubError",
     "derive",
+    "ghc",
+    "parse_file_with_patch",
+    "raw_comment",
     "synthetic_merge",
 ]

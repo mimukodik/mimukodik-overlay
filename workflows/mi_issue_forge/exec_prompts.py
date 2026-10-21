@@ -142,6 +142,35 @@ class Request:
 
 
 @dataclass(frozen=True)
+class FixFirst:
+    """BER-980 K4 (D-28..D-32): the paragraph "Fix this first (try n of max)" at the end of a prompt that sends the same
+    step back to Pixi. SKELETON (S0): carried in ``ExecContext`` and ``PromptMeta``, rendered and read back by S1."""
+
+    try_no: int  # 2..max
+    max_tries: int
+    code: str  # draft_base | pr_link | format | draft_green | no_commit | risk_quote
+    text: str  # the finished "<failure> <what to do>" sentence(s), rendered by ``fix_first_text``
+
+
+@dataclass(frozen=True)
+class StopLine:
+    """BER-980 K5 (D-38): where and why the previous step stopped, the line before the requests of a continued step."""
+
+    step: str  # implement | pr_review | fix
+    reason: str  # one line, at most 500 characters
+    source: str  # pixi | review | program
+
+
+@dataclass(frozen=True)
+class ReplyProblem:
+    """BER-980 D-30: what exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` (added
+    by S1) and its parameters. SKELETON (S0): no reader sets it yet."""
+
+    code: str
+    params: Mapping[str, str]
+
+
+@dataclass(frozen=True)
 class ExecContext:
     kind: str
     requests: tuple[Request, ...] = ()
@@ -152,11 +181,19 @@ class ExecContext:
     previous_findings: tuple[PrevFinding, ...] = ()
     next_finding: int | None = None
     findings: tuple[Finding, ...] = ()
+    fix_first: FixFirst | None = None  # BER-980 K4: the send-back paragraph; not rendered yet (S1)
+    stopped: StopLine | None = None  # BER-980 K5: the stop line before the requests; not rendered yet (S1)
 
 
 def finding_line(f: Finding) -> str:
     """A finding exactly as the review reported it."""
     return f"- F{f.id} [{f.severity}] {f.location} — {f.text} — Evidence: {f.evidence}"
+
+
+def fix_first_text(code: str, kind: str, lang: str, **params: str) -> str:
+    """BER-980 K4: the "<failure> <what to do>" text of a send-back, for the failure ``code`` of the step ``kind`` in the
+    language ``lang`` (the sentences of the plan's chapter 5). SKELETON (S0): the empty text; S1 fills it in."""
+    return ""
 
 
 def human_request(lang: str, requests: tuple[Request, ...] | list[Request]) -> str:
@@ -342,6 +379,8 @@ class PromptMeta:
     previous_ids: frozenset[int]
     finding_ids: frozenset[int]
     has_request: bool
+    fix_first: FixFirst | None = None  # BER-980 K4: read back from the closing paragraph (S1)
+    stopped: StopLine | None = None  # BER-980 K5: read back from the stop line (S1)
 
 
 def _lang_of(kind: str, text: str) -> str:
@@ -441,6 +480,8 @@ class ImplementReply:
     preview: str | None = None  # a URL, or None when the reply says "None: <why>"
     preview_note: str | None = None
     needs_human: str | None = None
+    needs_human_pr_url: str | None = None  # BER-980 D-31: the pull request link in the Needs human text (S1)
+    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok (S1)
 
 
 @dataclass(frozen=True)
@@ -459,6 +500,7 @@ class ReviewReply:
     previous: tuple[PreviousResult, ...] = ()
     new_findings: tuple[Finding, ...] = ()
     blocked_by: str | None = None
+    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok (S1)
 
 
 @dataclass(frozen=True)
@@ -477,6 +519,8 @@ class FixReply:
     preview: str | None = None
     preview_note: str | None = None
     needs_human: str | None = None
+    needs_human_pr_url: str | None = None  # BER-980 D-31 (S1)
+    problem: ReplyProblem | None = None  # BER-980 D-30 (S1)
 
 
 def _visible_lines(body: str, ignore_fences: bool) -> list[str]:
@@ -728,7 +772,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
         "E4_PR_CHECK": (
             "mi-issue-forge: the pull request in Pixi's reply did not pass the check.\n"
             "\n"
-            "What happened: pull request {pr} {failed}.\n"
+            "What happened: pull request {pr} {failed}. Pixi's tries so far: {tries}.\n"
             "\n"
             "What I did: I did not start the review; the issue is now pixi-needs-human.\n"
             "\n"
@@ -780,6 +824,111 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What you can do:\n"
             "- take the pull request further by hand: fix, review and merge it yourself;\n"
             "- remove pixi-execute once you no longer need it on the issue."
+        ),
+        # DECISION (BER-980 E19 redesign, user 2026-10-20, D-27, D-37, D-39, D-40, D-44, D-46, D-54): the comments of the
+        # stops that ask a person for a new comment. The first line is the fixed recognition line; the body is the
+        # three-part text (D-22: the texts are ours to write).
+        "E5_NEEDS_HUMAN": (
+            "mi-issue-forge: Pixi stopped in the {step} step and needs a person.\n"
+            "\n"
+            "What happened: in the {step} step Pixi could not go on and replied with a Needs human line; its reply is in its session on this issue.\n"
+            "\n"
+            "What I did: I did not move the issue on; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- read Pixi's reply in its session, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the same step continues, and its prompt carries your comment and what Pixi stopped on;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E12_NEEDS_HUMAN": (
+            "mi-issue-forge: the review could not finish and needs a person.\n"
+            "\n"
+            "What happened: the reviewer gave the verdict Needs human, and its Blocked by line names what stopped it; the review is in its session on this issue.\n"
+            "\n"
+            "What I did: I did not start a fix; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- read the review, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the review runs again, and its prompt carries your comment and what the reviewer was blocked by;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E19_NEEDS_COMMENT": (
+            "mi-issue-forge: I need a new comment before I continue.\n"
+            "\n"
+            "What happened: you removed {label}, but there is no new comment from you on this issue since I stopped, so I do not know what to change.\n"
+            "\n"
+            "What I did: I put {label} back; nothing else changed.\n"
+            "\n"
+            "What you can do:\n"
+            "- write a new comment on this issue (not a reply in Pixi's thread), then remove {label} last; I act 5 minutes after your last change;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E21_NEEDS_COMMENT": (
+            "mi-issue-forge: I need a new comment before I send the pull request back.\n"
+            "\n"
+            "What happened: you removed pixi-awaiting-merge, but there is no new comment from you on this issue since the review approved the pull request, so I do not know what to change.\n"
+            "\n"
+            "What I did: I put pixi-awaiting-merge back; the pull request was not sent back.\n"
+            "\n"
+            "What you can do:\n"
+            "- to send it back: write a new comment on this issue (not a reply in Pixi's thread) with what you want, then remove pixi-awaiting-merge last; I act 5 minutes after your last change (once per issue);\n"
+            "- or merge the pull request yourself: next round I take pixi-awaiting-merge and pixi-execute off;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E21_HEAD_MOVED": (
+            "mi-issue-forge: the pull request changed after the review, so I did not send it back.\n"
+            "\n"
+            "What happened: the review looked at commit {judged} of pull request {pr}, but its head is now {head}: a commit arrived after the review.\n"
+            "\n"
+            "What I did: I put pixi-awaiting-merge back; Pixi got nothing.\n"
+            "\n"
+            "What you can do:\n"
+            "- to have the new commit reviewed: write a new comment on this issue (not a reply in Pixi's thread), then swap pixi-awaiting-merge for pixi-code-review; I act 5 minutes after your last change: a new review of the new head starts, with no fix round and no send-back used;\n"
+            "- or to send it back to Pixi: write a new comment with what you want, then swap pixi-awaiting-merge for pixi-fixing (the one send-back per issue);\n"
+            "- or merge the pull request yourself, or remove pixi-execute to stop execution."
+        ),
+        "E23_MANUAL_ONLY_BACK": (
+            "mi-issue-forge: pixi-manual-only stays on: tell me which way to go.\n"
+            "\n"
+            "What happened: you removed pixi-manual-only alone, but the rounds of this issue are used up, and the label alone does not say what Pixi should do.\n"
+            "\n"
+            "What I did: I put pixi-manual-only back; nothing else changed.\n"
+            "\n"
+            "What you can do:\n"
+            "- to have Pixi fix once more: write a new comment on this issue (not a reply in Pixi's thread), then swap pixi-manual-only for pixi-fixing; I act 5 minutes after your last change: one fix and its review run, and a person merges;\n"
+            "- or to start from the beginning: put the issue in Todo, then remove pixi-manual-only last (execution starts only from Todo);\n"
+            "- or take the pull request further by hand, and remove pixi-execute."
+        ),
+        "E26_PIXI_IN_PR": (
+            "mi-issue-forge: Pixi was asked in the pull request too, so I stopped: two Pixis would work at once.\n"
+            "\n"
+            "What happened: a comment on pull request {pr} mentions Pixi ({url}), and a mention on GitHub starts a second Pixi on the pull request while this step runs. Do not mention Pixi in the pull requests of mi-issue-forge; ask on the Linear issue.\n"
+            "\n"
+            "What I did: I stopped this step; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- ask on the Linear issue instead: write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the step continues from the issue;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E6_SWAP_NEEDS_COMMENT": (
+            "mi-issue-forge: I need a new comment before I start the step you chose.\n"
+            "\n"
+            "What happened: you put {label} on the issue, but there is no new comment from you on this issue since I stopped, so I do not know what to change.\n"
+            "\n"
+            "What I did: I took {label} off again and put the label I had stopped on back; nothing started.\n"
+            "\n"
+            "What you can do:\n"
+            "- write a new comment on this issue (not a reply in Pixi's thread), then put {label} on last; I act 5 minutes after your last change;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E6_SWAP_CHECK_FAILED": (
+            "mi-issue-forge: the step you chose cannot start yet.\n"
+            "\n"
+            "What happened: you put the label of a step on the issue, but {failed}.\n"
+            "\n"
+            "What I did: I did not start Pixi; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- fix what is listed, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues from the step Pixi stopped in;\n"
+            "- or remove pixi-execute to stop execution."
         ),
         "E15_THIRD_ERROR": (
             "mi-issue-forge: Pixi's run failed {runs} times in the {step} step, so I stopped.\n"
@@ -994,7 +1143,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
         "E4_PR_CHECK": (
             "mi-issue-forge: a Pixi válaszában szereplő pull request nem ment át az ellenőrzésen.\n"
             "\n"
-            "Mi történt: a(z) {pr} pull request: {failed}.\n"
+            "Mi történt: a(z) {pr} pull request: {failed}. Pixi próbái eddig: {tries}.\n"
             "\n"
             "Mit tettem: nem indítottam el a reviewt; az issue most pixi-needs-human.\n"
             "\n"
@@ -1046,6 +1195,109 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tehetsz:\n"
             "- vidd tovább a pull requestet kézzel: javítsd, nézd át, és merge-eld magad;\n"
             "- vedd le a pixi-execute címkét, ha már nem kell az issue-n."
+        ),
+        # DECISION (BER-980 E19 redesign, user 2026-10-20, D-27, D-37, D-39, D-40, D-44, D-46, D-54): the comments of the stops that ask a person for a new comment; LANGUAGE is "en", so these are not posted
+        "E5_NEEDS_HUMAN": (
+            "mi-issue-forge: Pixi megállt a(z) {step} lépésben, ember kell.\n"
+            "\n"
+            "Mi történt: a(z) {step} lépésben Pixi nem tudott továbbmenni, és Needs human sorral válaszolt; a válasza a sessionjében van ezen az issue-n.\n"
+            "\n"
+            "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- olvasd el Pixi válaszát a sessionjében, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: ugyanaz a lépés folytatódik, és a prompt viszi a kommentedet, meg azt, min Pixi megállt;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E12_NEEDS_HUMAN": (
+            "mi-issue-forge: a review nem tudott befejeződni, ember kell.\n"
+            "\n"
+            "Mi történt: a reviewer Needs human ítéletet adott, és a Blocked by sora megnevezi, mi állította meg; a review a sessionjében van ezen az issue-n.\n"
+            "\n"
+            "Mit tettem: nem indítottam javítást; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- olvasd el a reviewt, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a review újra lefut, és a prompt viszi a kommentedet, meg azt, min a reviewer elakadt;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E19_NEEDS_COMMENT": (
+            "mi-issue-forge: a folytatás előtt egy új kommentre van szükségem.\n"
+            "\n"
+            "Mi történt: levetted a(z) {label} címkét, de amióta megálltam, nincs tőled új komment ezen az issue-n, ezért nem tudom, mit változtassak.\n"
+            "\n"
+            "Mit tettem: visszatettem a(z) {label} címkét; mást nem változtattam.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a(z) {label} címkét; 5 perccel az utolsó változtatásod után lépek;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E21_NEEDS_COMMENT": (
+            "mi-issue-forge: a pull request visszaküldése előtt egy új kommentre van szükségem.\n"
+            "\n"
+            "Mi történt: levetted a pixi-awaiting-merge címkét, de amióta a review jóváhagyta a pull requestet, nincs tőled új komment ezen az issue-n, ezért nem tudom, mit változtassak.\n"
+            "\n"
+            "Mit tettem: visszatettem a pixi-awaiting-merge címkét; a pull requestet nem küldtem vissza.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- ha vissza akarod küldeni: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj) azzal, amit kérsz, és a végén vedd le a pixi-awaiting-merge címkét; 5 perccel az utolsó változtatásod után lépek (issue-nként egyszer);\n"
+            "- vagy merge-eld magad a pull requestet: a következő körben leveszem a pixi-awaiting-merge és a pixi-execute címkét;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E21_HEAD_MOVED": (
+            "mi-issue-forge: a pull request a review után megváltozott, ezért nem küldtem vissza.\n"
+            "\n"
+            "Mi történt: a review a(z) {pr} pull request {judged} commitját nézte, de a feje most {head}: a review után új commit érkezett.\n"
+            "\n"
+            "Mit tettem: visszatettem a pixi-awaiting-merge címkét; Pixi nem kapott semmit.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- ha az új commitot át kell nézni: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), aztán cseréld a pixi-awaiting-merge címkét pixi-code-review-ra; 5 perccel az utolsó változtatásod után lépek: az új fejre új review indul, javítási kör és visszaküldés fogyasztása nélkül;\n"
+            "- vagy ha vissza akarod küldeni Pixinek: írd meg kommentben, mit kérsz, aztán cseréld a pixi-awaiting-merge címkét pixi-fixing-re (az issue-nkénti egyetlen visszaküldés);\n"
+            "- vagy merge-eld magad a pull requestet, vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E23_MANUAL_ONLY_BACK": (
+            "mi-issue-forge: a pixi-manual-only rajta marad: írd meg, melyik úton menjek.\n"
+            "\n"
+            "Mi történt: a pixi-manual-only címkét egyedül vetted le, de az issue körei elfogytak, és a címke önmagában nem mondja meg, mit tegyen Pixi.\n"
+            "\n"
+            "Mit tettem: visszatettem a pixi-manual-only címkét; mást nem változtattam.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- ha még egyszer javíttatni akarod Pixivel: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), aztán cseréld a pixi-manual-only címkét pixi-fixing-re; 5 perccel az utolsó változtatásod után lépek: egy javítás és a review-ja fut le, a merge-et ember végzi;\n"
+            "- vagy ha elölről akarod kezdeni: tedd az issue-t Todo-ba, és a végén vedd le a pixi-manual-only címkét (a végrehajtás csak Todo-ból indul);\n"
+            "- vagy vidd tovább a pull requestet kézzel, és vedd le a pixi-execute címkét."
+        ),
+        "E26_PIXI_IN_PR": (
+            "mi-issue-forge: Pixit a pull requestben is megszólították, ezért megálltam: két Pixi dolgozna egyszerre.\n"
+            "\n"
+            "Mi történt: a(z) {pr} pull request egy kommentje megemlíti Pixit ({url}), és a GitHubon az említés második Pixit indít a pull requesten, amíg ez a lépés fut. A mi-issue-forge pull requestjeiben ne szólítsd meg Pixit; a Linear-issue-n kérj.\n"
+            "\n"
+            "Mit tettem: leállítottam ezt a lépést; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- kérj inkább a Linear-issue-n: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a lépés az issue-ról folytatódik;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E6_SWAP_NEEDS_COMMENT": (
+            "mi-issue-forge: a választott lépés előtt egy új kommentre van szükségem.\n"
+            "\n"
+            "Mi történt: feltetted a(z) {label} címkét az issue-ra, de amióta megálltam, nincs tőled új komment ezen az issue-n, ezért nem tudom, mit változtassak.\n"
+            "\n"
+            "Mit tettem: újra levettem a(z) {label} címkét, és visszatettem azt a címkét, amelyen megálltam; semmi nem indult el.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén told fel a(z) {label} címkét; 5 perccel az utolsó változtatásod után lépek;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E6_SWAP_CHECK_FAILED": (
+            "mi-issue-forge: a választott lépés még nem indulhat.\n"
+            "\n"
+            "Mi történt: feltetted egy lépés címkéjét az issue-ra, de {failed}.\n"
+            "\n"
+            "Mit tettem: nem indítottam el Pixit; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- hárítsd el, ami fent áll, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás abból a lépésből folytatódik, ahol Pixi megállt;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_THIRD_ERROR": (
             "mi-issue-forge: Pixi futása a(z) {step} lépésben {runs} alkalommal hibázott, ezért leálltam.\n"

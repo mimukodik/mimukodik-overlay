@@ -1030,6 +1030,9 @@ EXEC_CODES = {
     "E15_QUESTION", "E15_STOPPED", "E15_TRUNCATED", "E15_UNREADABLE", "E15_WRONG_STEP",
     "E10_ROUNDS_SEND_BACK_LEFT", "E11_MANUAL_ONLY", "SENT_BACK", "E8_NOT_MERGED", "E7_MERGED",
     "E25_GITHUB_UNREADABLE", "E25_GITHUB_UNAVAILABLE", "E25_GITHUB_UNREADABLE_GATE",
+    # BER-980 E19 redesign (S0): the comments of the stops that ask a person for a new comment
+    "E5_NEEDS_HUMAN", "E12_NEEDS_HUMAN", "E19_NEEDS_COMMENT", "E21_NEEDS_COMMENT", "E21_HEAD_MOVED",
+    "E23_MANUAL_ONLY_BACK", "E26_PIXI_IN_PR", "E6_SWAP_NEEDS_COMMENT", "E6_SWAP_CHECK_FAILED",
 }
 PARTS = {
     "en": ("What happened:", "What I did:", "What you can do:"),
@@ -1073,12 +1076,12 @@ def test_every_hand_over_has_the_three_part_form_and_no_mention(lang: str) -> No
 def test_the_agreed_e4_example_renders_exactly() -> None:
     text = ep.exec_program_text(
         "E4_PR_CHECK", "en", pr="mi-bolt#431", failed="is still a draft (check: not draft)", fix="mark it ready",
-        next=ep.NEXT_TEXT["en"]["review"],
+        next=ep.NEXT_TEXT["en"]["review"], tries="1",
     )
     assert text == (
         "mi-issue-forge: the pull request in Pixi's reply did not pass the check.\n"
         "\n"
-        "What happened: pull request mi-bolt#431 is still a draft (check: not draft).\n"
+        "What happened: pull request mi-bolt#431 is still a draft (check: not draft). Pixi's tries so far: 1.\n"
         "\n"
         "What I did: I did not start the review; the issue is now pixi-needs-human.\n"
         "\n"
