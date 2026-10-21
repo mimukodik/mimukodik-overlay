@@ -766,7 +766,9 @@ def test_branch_head_compare_file_text_parse_the_recorded_answers() -> None:
     assert call(client.branch_head("agent-native", "main")) == DRIFT_HEAD
     compared = call(client.compare("agent-native", "02570dca", DRIFT_HEAD))
     assert compared.status == "ahead" and compared.truncated is False and len(compared.files) == 25
-    assert compared.files[0] == gh.CompareFile(".changeset/fixed-model-note-number-locale.md", None, "added")
+    assert compared.files[0] == gh.CompareFile(
+        ".changeset/fixed-model-note-number-locale.md", None, "added", "5d17f91f20773f28b461026298aec3de9c4d9136"
+    )
     text = call(client.file_text("agent-native", DRIFT_FEATURE_FLAGS, DRIFT_HEAD))
     assert text.gone is False and text.too_large is False and 'key: "planReadMode"' in (text.text or "")
     urls = [r["url"] for r in wire.requests]
@@ -978,3 +980,175 @@ def test_compare_behind_a_refusal_is_a_github_error() -> None:
     with pytest.raises(GitHubError) as info:
         call(client.compare_behind("mi-bolt", "main", sha))
     assert info.value.status == 503
+
+
+# --- BER-985 D-91: the program's own queue: the update call and the reads that vouch for its result ---------------------------
+
+SHA_R = "1" * 40
+
+
+@pytest.mark.rule("D-91")
+def test_update_branch_puts_only_expected_head_sha() -> None:
+    records: list[tuple[str, dict]] = []
+    transport = FakeTransport()
+    transport.script("PUT", BASE, (202, {"message": "Updating pull request branch.", "url": "https://api.github.com/x"}))
+    result = call(GitHubClient(transport, CFG, log=lambda event, **f: records.append((event, f))).update_branch("mi-bolt", 431, SHA_R))
+    (request,) = transport.requests
+    assert request["method"] == "PUT" and request["url"] == f"{BASE}/mi-bolt/pulls/431/update-branch"
+    assert request["json"] == {"expected_head_sha": SHA_R}
+    assert request["headers"] == {**GitHubClient(transport, CFG).headers(), "Content-Type": "application/json"}
+    assert (result.status, result.accepted, result.message) == (202, True, "Updating pull request branch.")
+    assert records == [("mi_issue_forge_github_call", {"method": "PUT", "path_kind": "update_branch", "status": 202})]
+
+
+@pytest.mark.rule("D-91")
+@pytest.mark.parametrize(
+    "status, body, text",
+    [
+        (403, {"message": "Resource not accessible by personal access token"}, "Resource not accessible by personal access token"),
+        (404, {"message": "Not Found"}, "Not Found"),
+        (422, {"message": "Validation Failed", "errors": ["expected head sha didn't match current head ref."]}, "Validation Failed"),
+        (500, "<html>boom</html>", "<html>boom</html>"),
+        (200, {"message": "odd"}, "odd"),  # only the documented 202 counts as accepted
+    ],
+)
+def test_update_branch_never_raises_on_a_status(status, body, text) -> None:
+    transport = FakeTransport()
+    transport.script("PUT", BASE, (status, body))
+    result = call(GitHubClient(transport, CFG).update_branch("mi-bolt", 431, SHA_R))
+    assert (result.status, result.accepted, result.message) == (status, False, text)
+
+
+@pytest.mark.rule("D-91")
+def test_update_branch_message_is_cut_to_200() -> None:
+    transport = FakeTransport()
+    transport.script("PUT", BASE, (422, {"message": "x" * 500}))
+    assert len(call(GitHubClient(transport, CFG).update_branch("mi-bolt", 431, SHA_R)).message) == 200
+
+
+@pytest.mark.rule("D-91")
+def test_update_branch_transport_error_propagates() -> None:
+    class Down:
+        async def request(self, *a, **k):
+            raise clients.TransportError("down")
+
+    with pytest.raises(clients.TransportError):
+        call(GitHubClient(Down(), CFG).update_branch("mi-bolt", 431, SHA_R))
+
+
+@pytest.mark.rule("D-91")
+def test_update_branch_checks_repo_and_sha_first() -> None:
+    transport = FakeTransport()
+    client = GitHubClient(transport, CFG)
+    for repo, sha in (("..", SHA_R), ("mi-bolt/x", SHA_R), ("mi-bolt", "nope"), ("mi-bolt", SHA_R + "\n"), ("mi-bolt", "")):
+        with pytest.raises(ValueError):
+            call(client.update_branch(repo, 431, sha))
+    assert transport.requests == []
+
+
+@pytest.mark.rule("D-91")
+def test_commit_parents_reads_the_git_commit() -> None:
+    parent_b = "2" * 40
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"sha": "d" * 40, "parents": [{"sha": SHA_R, "url": "u"}, {"sha": parent_b}]}))
+    assert call(GitHubClient(transport, CFG).commit_parents("mi-bolt", "d" * 40)) == (SHA_R, parent_b)
+    assert transport.requests[0]["url"] == f"{BASE}/mi-bolt/git/commits/{'d' * 40}"
+    assert transport.requests[0]["method"] == "GET" and transport.requests[0]["json"] is None
+    for body in ({"parents": [{"sha": "x"}]}, {"parents": "no"}, {}, [], {"parents": [{"sha": SHA_R + "\n"}]}, {"parents": [None]}):
+        transport = FakeTransport()
+        transport.script("GET", BASE, (200, body))
+        with pytest.raises(GitHubError):
+            call(GitHubClient(transport, CFG).commit_parents("mi-bolt", "d" * 40))
+    with pytest.raises(ValueError):
+        call(GitHubClient(transport, CFG).commit_parents("mi-bolt", "d" * 40 + "\n"))
+
+
+@pytest.mark.rule("D-91")
+def test_on_branch_is_true_only_for_behind_by_zero() -> None:
+    sha = "b" * 40
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"behind_by": 0, "ahead_by": 3}), (200, {"behind_by": 2, "ahead_by": 0}))
+    client = GitHubClient(transport, CFG)
+    assert call(client.on_branch("mi-bolt", sha, "release/2026 10")) is True
+    assert call(client.on_branch("mi-bolt", sha, "main")) is False
+    assert transport.requests[0]["url"] == f"{BASE}/mi-bolt/compare/{sha}...release/2026%2010?per_page=1"
+    for body in ({"behind_by": "0"}, {}, {"behind_by": -1}, {"behind_by": True}, {"ahead_by": 0}, []):
+        transport = FakeTransport()
+        transport.script("GET", BASE, (200, body))
+        with pytest.raises(GitHubError):
+            call(GitHubClient(transport, CFG).on_branch("mi-bolt", sha, "main"))
+
+
+@pytest.mark.rule("D-91")
+def test_compare_keeps_blob_sha_merge_base_and_counts() -> None:
+    body = {
+        "status": "diverged", "ahead_by": 2, "behind_by": 3, "merge_base_commit": {"sha": "a" * 40},
+        "files": [
+            {"filename": "a.py", "status": "modified", "sha": "c" * 40},
+            {"filename": "b.py", "previous_filename": "old.py", "status": "renamed", "sha": "d" * 40},
+            {"filename": "gone.py", "status": "removed"},
+        ],
+    }
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, body))
+    found = call(GitHubClient(transport, CFG).compare("mi-bolt", "1" * 40, "2" * 40))
+    assert (found.merge_base, found.ahead_by, found.behind_by, found.truncated) == ("a" * 40, 2, 3, False)
+    assert found.files == (
+        gh.CompareFile("a.py", None, "modified", "c" * 40),
+        gh.CompareFile("b.py", "old.py", "renamed", "d" * 40),
+        gh.CompareFile("gone.py", None, "removed", None),
+    )
+    # an answer without the new fields keeps working (the drift reads): the fields are None
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"status": "ahead", "files": [{"filename": "a.py", "status": "added"}]}))
+    plain = call(GitHubClient(transport, CFG).compare("mi-bolt", "1" * 40, "2" * 40))
+    assert (plain.merge_base, plain.ahead_by, plain.behind_by) == (None, None, None) and plain.files[0].sha is None
+    # a bad count is None, not an error
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"status": "ahead", "files": [], "ahead_by": "2", "behind_by": True, "merge_base_commit": "x"}))
+    odd = call(GitHubClient(transport, CFG).compare("mi-bolt", "1" * 40, "2" * 40))
+    assert (odd.merge_base, odd.ahead_by, odd.behind_by) == (None, None, None)
+
+
+@pytest.mark.rule("D-91")
+def test_fake_github_and_the_wire_serve_a_simulated_update() -> None:
+    """The fakes: ``simulate_update`` writes the merge commit, its parents and the three comparisons; the real client reads
+    them over the wire fake, and the fake client records its calls like the client's."""
+    from _mi_issue_forge_github_fakes import UPDATE_BASE_TIP, UPDATE_MERGE_BASE, UPDATE_NEW_HEAD, blob, simulate_update
+
+    store = GhStore().happy()
+    reviewed = store.prs[("mi-bolt", 431)]["head"]["sha"]
+    new = simulate_update(store, "mi-bolt", 431)
+    assert new == UPDATE_NEW_HEAD and store.prs[("mi-bolt", 431)]["head"]["sha"] == new
+    client, wire, _ = real_client(store)
+    assert call(client.commit_parents("mi-bolt", new)) == (reviewed, UPDATE_BASE_TIP)
+    assert call(client.on_branch("mi-bolt", UPDATE_BASE_TIP, "main")) is True
+    added = call(client.compare("mi-bolt", reviewed, new))
+    gained = call(client.compare("mi-bolt", reviewed, UPDATE_BASE_TIP))
+    own = call(client.compare("mi-bolt", UPDATE_BASE_TIP, reviewed))
+    assert added.merge_base == reviewed and added.behind_by == 0 and added.files == gained.files
+    assert gained.merge_base == UPDATE_MERGE_BASE and [f.filename for f in own.files] == ["src/pr-change.py"]
+    assert gained.files[0].sha == blob("docs/base-change.md")
+    # the update call itself: refused unless allowed
+    fake = FakeGitHub(store)
+    with pytest.raises(AssertionError):
+        call(fake.update_branch("mi-bolt", 431, new))
+    store.allow_update = True
+    assert call(fake.update_branch("mi-bolt", 431, new)).accepted is True
+    assert store.update_calls == [("mi-bolt", 431, new)]
+    call(client.update_branch("mi-bolt", 431, new))
+    assert store.update_calls[-1] == ("mi-bolt", 431, new) and wire.methods[-1] == "PUT"
+    # an unknown commit is a 404; a failing read is a 503
+    with pytest.raises(GitHubNotFound):
+        call(client.commit_parents("mi-bolt", "9" * 40))
+    store.vouch_fail |= {"commit_parents", "on_branch", "compare"}
+    for coro in (client.commit_parents("mi-bolt", new), client.on_branch("mi-bolt", UPDATE_BASE_TIP, "main"), client.compare("mi-bolt", reviewed, new)):
+        with pytest.raises(GitHubError) as info:
+            call(coro)
+        assert info.value.status == 503
+
+
+@pytest.mark.rule("D-91")
+def test_fake_github_mirrors_the_new_client_methods() -> None:
+    for name in ("commit_parents", "on_branch", "update_branch"):
+        assert callable(getattr(FakeGitHub(GhStore()), name)) and callable(getattr(GitHubClient, name))

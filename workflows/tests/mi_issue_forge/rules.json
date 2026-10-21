@@ -1571,6 +1571,19 @@
         "D-71"
       ],
       "codes": []
+    },
+    {
+      "id": "D-91",
+      "kind": "decision",
+      "title": "a program saját merge-sora: a lemaradt pull request ágát a program frissíti (update-branch), a CI az új headen fut le, és csak olyan headet merge-el, amelyért kezeskedni tud",
+      "related": [
+        "E7",
+        "E8",
+        "E25",
+        "D-64",
+        "D-84"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

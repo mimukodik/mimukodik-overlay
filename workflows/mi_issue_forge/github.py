@@ -16,9 +16,14 @@ run in these repositories comes from GitHub Actions, so the decision is made fro
 (they need Actions: Read-only). A check written by another GitHub App is not seen; the later
 GitHub App token (D-23) can switch back to check runs.
 
-``merge_pull`` is the one and only call that writes. It is reached from one place in the program
+``merge_pull`` and ``update_branch`` are the only calls that write. Each is reached from one place in the program
 (``execute.py``, behind ``if cfg.auto_merge``), and a test checks that. The transport does not return
 the ``Link`` header, so lists are paged with ``per_page`` and ``page``.
+
+DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the program has its own merge queue. GitHub's merge queue
+is not available on the Free plan for private repositories (BER-988), so before a real merge the program updates a
+branch that is behind its base (``update_branch``), lets CI run on the new head and merges only a head it can vouch
+for. ``commit_parents``, ``on_branch`` and the three-dot ``compare`` are the reads that vouching needs.
 """
 
 from __future__ import annotations
@@ -152,16 +157,23 @@ class CompareFile:
     filename: str
     previous_filename: str | None
     status: str  # added | removed | modified | renamed | ...
+    # BER-985 D-91: the blob SHA GitHub computes from the file's bytes at the head of the comparison; None when GitHub
+    # sends none (a removed file may carry the old one) or the entry is synthetic
+    sha: str | None = None
 
 
 @dataclass(frozen=True)
 class Compare:
     """BER-985 D-71: the files that differ between two commits. ``truncated``: GitHub lists at most 300 files, so a
-    file the list does not hold may still have changed."""
+    file the list does not hold may still have changed. BER-985 D-91 adds what the update check reads: ``merge_base``
+    (the commit GitHub's three-dot compare starts from) and the two counts, None when GitHub does not send them."""
 
     status: str
     files: tuple[CompareFile, ...]
     truncated: bool
+    merge_base: str | None = None
+    ahead_by: int | None = None
+    behind_by: int | None = None
 
 
 @dataclass(frozen=True)
@@ -182,12 +194,26 @@ class MergeResult:
     message: str
 
 
+@dataclass(frozen=True)
+class UpdateResult:
+    """BER-985 D-91: GitHub's answer to ``update-branch``. ``accepted`` is only the documented 202; any other status
+    (403, 404, 422, ...) is ``accepted=False`` with GitHub's own message."""
+
+    status: int
+    accepted: bool
+    message: str
+
+
 def _text(value: Any, default: str = "") -> str:
     return value if isinstance(value, str) else default
 
 
 def _int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 def _login(user: Any) -> str | None:
@@ -269,7 +295,7 @@ def parse_workflow_run(item: Any) -> WorkflowRun:
 
 
 class GitHubClient:
-    """Typed GitHub calls through the shared transport. Reads raise ``GitHubError``; the merge call does not."""
+    """Typed GitHub calls through the shared transport. Reads raise ``GitHubError``; the two writes do not."""
 
     def __init__(
         self,
@@ -405,10 +431,25 @@ class GitHubClient:
             if not isinstance(item, dict) or not isinstance(item.get("filename"), str):
                 raise GitHubError(200, "unexpected compare file entry")
             previous = item.get("previous_filename")
+            blob = item.get("sha")
             files.append(
-                CompareFile(item["filename"], previous if isinstance(previous, str) else None, _text(item.get("status")))
+                CompareFile(
+                    item["filename"],
+                    previous if isinstance(previous, str) else None,
+                    _text(item.get("status")),
+                    blob if isinstance(blob, str) and blob else None,
+                )
             )
-        return Compare(body["status"], tuple(files), len(files) >= COMPARE_FILES_CAP)
+        base = body.get("merge_base_commit")
+        merge_base = base.get("sha") if isinstance(base, dict) and isinstance(base.get("sha"), str) else None
+        return Compare(
+            body["status"],
+            tuple(files),
+            len(files) >= COMPARE_FILES_CAP,
+            merge_base,
+            _count(body.get("ahead_by")),
+            _count(body.get("behind_by")),
+        )
 
     # DECISION (BER-985, owner 2026-10-21 18:29 Budapest, D-84): measured only, before AUTO_MERGE. How far behind its base
     # a pull request is goes into the shadow verdict; what to do about it (a merge queue, a branch update) is decided
@@ -424,6 +465,36 @@ class GitHubClient:
         if not isinstance(behind, int) or isinstance(behind, bool) or behind < 0:
             raise GitHubError(200, "unexpected compare answer")
         return behind
+
+    # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the two reads of the update check (``merge_gate.vouch_update``).
+    # Both are plain GETs; a failure is a read failure the caller treats like any other (never "cannot vouch").
+    async def commit_parents(self, repo: str, sha: str) -> tuple[str, ...]:
+        """The parent commits of a commit (``GET .../git/commits/{sha}``), in GitHub's order (first parent first)."""
+        if not _SHA_RE.fullmatch(sha):
+            raise ValueError(f"not a commit sha: {sha!r}")
+        body = await self._get("commit_parents", self._repo_url(repo, f"/git/commits/{sha}"))
+        parents = body.get("parents") if isinstance(body, dict) else None
+        if not isinstance(parents, list):
+            raise GitHubError(200, "unexpected commit answer")
+        found = []
+        for item in parents:
+            parent = item.get("sha") if isinstance(item, dict) else None
+            if not isinstance(parent, str) or not _SHA_RE.fullmatch(parent):
+                raise GitHubError(200, "unexpected commit answer")
+            found.append(parent)
+        return tuple(found)
+
+    async def on_branch(self, repo: str, sha: str, branch: str) -> bool:
+        """True when the commit is in the history of the branch: ``behind_by`` of ``GET .../compare/{sha}...{branch}`` is
+        0 (the commit has nothing the branch lacks). ``per_page=1`` keeps the commit list short."""
+        if not _SHA_RE.fullmatch(sha):
+            raise ValueError(f"not a commit sha: {sha!r}")
+        url = self._repo_url(repo, f"/compare/{sha}...{quote(branch, safe='/')}") + "?per_page=1"
+        body = await self._get("compare", url)
+        behind = body.get("behind_by") if isinstance(body, dict) else None
+        if not isinstance(behind, int) or isinstance(behind, bool) or behind < 0:
+            raise GitHubError(200, "unexpected compare answer")
+        return behind == 0
 
     async def file_text(self, repo: str, path: str, ref: str) -> FileText:
         """A file at a ref (``GET .../contents/{path}?ref=``, the JSON form). No such path, a directory, a link or a
@@ -493,7 +564,7 @@ class GitHubClient:
             raise GitHubError(200, "no login in answer")
         return login
 
-    # --- the one write ---------------------------------------------------------------------
+    # --- the writes ------------------------------------------------------------------------
 
     async def merge_pull(self, repo: str, number: int, sha: str, method: str) -> MergeResult:
         """``PUT .../pulls/{n}/merge`` with exactly ``{"merge_method": method, "sha": sha}``.
@@ -518,3 +589,21 @@ class GitHubClient:
         merged = status == 200 and isinstance(body, dict) and body.get("merged") is True
         merged_sha = body.get("sha") if isinstance(body, dict) and isinstance(body.get("sha"), str) else None
         return MergeResult(status=status, merged=merged, sha=merged_sha, message=_message(body))
+
+    # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the program's own merge queue. GitHub merges the base
+    # into the pull request branch; ``expected_head_sha`` makes it refuse (422) when the head is not the one the program
+    # saw. The call needs a proxy right (BER-986); a refusal comes back as a status, not as an exception.
+    async def update_branch(self, repo: str, number: int, expected_head_sha: str) -> UpdateResult:
+        """``PUT .../pulls/{n}/update-branch`` with exactly ``{"expected_head_sha": sha}``.
+
+        GitHub answers 202 when it starts the update. An HTTP status never raises: any other status (403, 404, 422, ...)
+        comes back as ``accepted=False`` with GitHub's message. ``TransportError`` propagates, like ``merge_pull``.
+        """
+        if not _SHA_RE.fullmatch(expected_head_sha):
+            raise ValueError(f"not a commit sha: {expected_head_sha!r}")
+        url = self._repo_url(repo, f"/pulls/{int(number)}/update-branch")
+        status, body = await self.transport.request(
+            "PUT", url, self.headers(with_body=True), {"expected_head_sha": expected_head_sha}, self.cfg.http_timeout_seconds
+        )
+        self._logged("PUT", "update_branch", status)
+        return UpdateResult(status=status, accepted=status == 202, message=_message(body))

@@ -1197,6 +1197,16 @@ def test_merge_pull_has_one_call_site() -> None:
         assert name == "execute.py" and any("auto_merge" in t for t in tests), (name, tests)
 
 
+@pytest.mark.rule("E7", "D-91")
+def test_update_branch_has_one_call_site_behind_auto_merge() -> None:
+    """BER-985 D-91: the second write has one call site too, in ``execute.py``, under an AUTO_MERGE test; no other module
+    of the package calls it, and the decision code (``exec_logic.py``) only hands a request over."""
+    sites = _calls_named("update_branch")
+    assert len(sites) <= 1, [(name, node.lineno) for name, node, _ in sites]
+    for name, _, tests in sites:
+        assert name == "execute.py" and any("auto_merge" in t for t in tests), (name, tests)
+
+
 @pytest.mark.rule("E7", "D-4")
 def test_only_merge_pull_writes_to_github() -> None:
     tree = ast.parse((PACKAGE_DIR / "github.py").read_text(encoding="utf-8"))
@@ -1209,11 +1219,12 @@ def test_only_merge_pull_writes_to_github() -> None:
                 first = node.args[0]
                 assert isinstance(first, ast.Constant), "the HTTP method is always a literal"
                 sent.append((fn.name, first.value))
-    assert sorted(sent) == [("_get", "GET"), ("merge_pull", "PUT")]
+    assert sorted(sent) == [("_get", "GET"), ("merge_pull", "PUT"), ("update_branch", "PUT")]  # BER-985 D-91: two writes
     # no other module of the package names a GitHub write path
     for path in PACKAGE_DIR.glob("*.py"):
         if path.name not in ("github.py", "workflow.py", "config.py", "execute.py"):
             assert "/merge" not in path.read_text(encoding="utf-8"), path.name
+            assert "/update-branch" not in path.read_text(encoding="utf-8"), path.name
 
 
 @pytest.mark.rule("E7", "D-4")
