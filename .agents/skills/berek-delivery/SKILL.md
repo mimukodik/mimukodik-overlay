@@ -76,6 +76,13 @@ After reading the task and repository guide, before substantial edits:
   current checkout. For an integration/fork gap, inspect relevant upstream
   behavior and configuration if the brief has not already established them.
   Reuse verified findings; do not repeat a broad investigation without cause.
+  An issue's file:line evidence, mapping or root cause counts as verified only
+  after you traced it yourself along the path your change rests on (the test
+  or user path); until then it is a hypothesis. If your trace differs only in
+  a fact (a wrong name or line) and the goal and scope stay the same, work by
+  the code and report the difference in the PR and in your reply; if it
+  changes the scope or the root cause, change nothing and stop with the
+  question (in mi-issue-forge prompts: Needs human).
 - Identify the narrowest useful checks and inspect their setup/skip gates.
   Run a cheap baseline when it materially distinguishes an existing failure;
   do not require a full suite before every edit. Confirm the needed tools and
