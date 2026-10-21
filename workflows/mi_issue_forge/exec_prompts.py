@@ -905,7 +905,7 @@ ExecReplyStatus = Literal["ok", "unreadable", "wrong_step", "truncated"]
 TRUNCATED_SUFFIX = "\n[truncated]"
 
 _KEYWORD_RE = re.compile(
-    r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Previous findings|New findings|Blocked by|Fixes|CI"
+    r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Needs a person|Previous findings|New findings|Blocked by|Fixes|CI"
     r"|Translation-only):"
 )
 # DECISION (BER-985, owner 2026-10-21, D-76): the Translation-only line is in all three formats, so it is never
@@ -914,7 +914,10 @@ _KEYWORD_RE = re.compile(
 _FORMAT_KEYS = {
     "implement": frozenset({"PR", "Preview", "Needs human", "Translation-only"}),
     "pr_review": frozenset(
-        {"Verdict", "Risk", "Risk basis", "Previous findings", "New findings", "Blocked by", "Translation-only"}
+        {
+            "Verdict", "Risk", "Risk basis", "Needs a person", "Previous findings", "New findings", "Blocked by",
+            "Translation-only",
+        }
     ),
     "fix": frozenset({"Fixes", "CI", "Preview", "Needs human", "Translation-only"}),
 }
@@ -932,6 +935,10 @@ _VERDICT_RE = re.compile(r"^Verdict:\s*(Approve|Changes requested|Needs human)\s
 _RISK_RE = re.compile(r"^Risk:\s*(LOW|HIGH)\s*$")
 _RISK_BASIS_RE = re.compile(r"^Risk basis:\s*$")
 _RISK_LINE_RE = re.compile(r"^- \S.*$")
+# DECISION (BER-985, owner 2026-10-21 18:17 Budapest, D-81): the second classifier. The review's ``Needs a person`` line is
+# ``yes`` or ``no``, then the one quoted diff line (with its file) and why, written as the reviewer wrote them. Both
+# values need the reason. The keyword and the values are English in both languages.
+_NEEDS_PERSON_RE = re.compile(r"^Needs a person:\s*(yes|no) — (`[^`]+` \(.+?\) — \S.*)$")
 _PREVIOUS_HEAD_RE = re.compile(r"^Previous findings:\s*$")
 _PREVIOUS_RE = re.compile(r"^- F(\d+): (Resolved|Open) — (\S.*)$")
 _NEW_HEAD_RE = re.compile(r"^New findings:\s*$")
@@ -983,6 +990,8 @@ class ReviewReply:
     blocked_by: str | None = None
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
     translation_only: str | None = None  # BER-985 D-76: "confirmed" or "not confirmed"; None when the line is missing
+    needs_person: str | None = None  # BER-985 D-81: "yes" or "no"; None only on a reply that is not ok
+    needs_person_basis: str | None = None  # the quoted diff line, its file and why, as the reviewer wrote them
 
 
 @dataclass(frozen=True)
@@ -1036,7 +1045,7 @@ def _keywords(lines: list[str]) -> list[tuple[int, str]]:
 # read (D-30), in the order of the format, so the same reply always gives the same problem.
 _FORMAT_ORDER = {
     "implement": ("PR", "Preview"),
-    "pr_review": ("Verdict", "Risk", "Risk basis", "Previous findings", "New findings", "Blocked by"),
+    "pr_review": ("Verdict", "Risk", "Risk basis", "Needs a person", "Previous findings", "New findings", "Blocked by"),
     "fix": ("Fixes", "CI", "Preview"),
 }
 
@@ -1204,6 +1213,10 @@ def parse_review_reply(
         if pos < len(lines) and not _KEYWORD_RE.match(lines[pos]):
             return bad("bad_line", line=_short(lines[pos]))
         return bad("risk_basis_empty")
+    m_person = _NEEDS_PERSON_RE.match(lines[pos]) if pos < len(lines) else None
+    if not m_person:
+        return _stray(bad, lines, pos, "Needs a person")
+    pos += 1
     if pos >= len(lines) or not _PREVIOUS_HEAD_RE.match(lines[pos]):
         return _stray(bad, lines, pos, "Previous findings")
     pos += 1
@@ -1257,7 +1270,7 @@ def parse_review_reply(
         return bad("verdict_mismatch", verdict=verdict)
     return ReviewReply(
         "ok", verdict, m_risk.group(1), tuple(basis), tuple(previous), tuple(new), blocked.group(1),
-        translation_only=translation,
+        translation_only=translation, needs_person=m_person.group(1), needs_person_basis=m_person.group(2),
     )
 
 

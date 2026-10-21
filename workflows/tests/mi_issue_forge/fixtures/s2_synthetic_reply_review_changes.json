@@ -17,7 +17,7 @@
       "sourceComment": null,
       "content": {
        "__typename": "AgentActivityResponseContent",
-       "body": "Verdict: Changes requested\nRisk: LOW\nRisk basis:\n- `+ width: 100%;` (frontend/src/cart/CartButton.tsx) — a style change in one component\nPrevious findings:\n- None\nNew findings:\n- F1 [blocking] frontend/src/cart/CartButton.tsx:42 — The checkout button overflows the card below 375 px width — Evidence: Chrome at 360×740 on the preview, screenshot cart-360.png\n- F2 [non-blocking] - — The cart page title is not translated — Evidence: opened /cart in the hu locale on the preview\nBlocked by: None"
+       "body": "Verdict: Changes requested\nRisk: LOW\nRisk basis:\n- `+ width: 100%;` (frontend/src/cart/CartButton.tsx) — a style change in one component\nNeeds a person: no — `+ width: 100%;` (frontend/src/cart/CartButton.tsx) — a style change in one component\nPrevious findings:\n- None\nNew findings:\n- F1 [blocking] frontend/src/cart/CartButton.tsx:42 — The checkout button overflows the card below 375 px width — Evidence: Chrome at 360×740 on the preview, screenshot cart-360.png\n- F2 [non-blocking] - — The cart page title is not translated — Evidence: opened /cart in the hu locale on the preview\nBlocked by: None"
       }
      },
      {

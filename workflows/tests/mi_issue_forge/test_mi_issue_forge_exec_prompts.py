@@ -1224,7 +1224,8 @@ def test_wrong_step_each_direction() -> None:
     assert ep.parse_implement_reply("Preview: https://x").status == "unreadable"
 
 
-REVIEW_HEAD = "Verdict: {v}\nRisk: LOW\nRisk basis:\n- `+ a` (f.py) — small\n"
+PERSON = "Needs a person: no — `+ a` (f.py) — a small edit\n"  # BER-985 D-81
+REVIEW_HEAD = "Verdict: {v}\nRisk: LOW\nRisk basis:\n- `+ a` (f.py) — small\n" + PERSON
 NEW1 = "- F1 [blocking] f.py:3 — wrong — Evidence: ran it"
 
 
@@ -1277,6 +1278,62 @@ def test_review_grammar_order() -> None:
 )
 def test_review_format_violations_are_unreadable(mutate) -> None:
     assert parse_review(mutate(review())).status == "unreadable"
+
+
+# BER-985 D-81: the second classifier's line, read strictly: yes or no, then `quote` (file) — reason, all required.
+GOOD_PERSON = "Needs a person: no — `+ a` (f.py) — a small edit"
+
+
+@pytest.mark.rule("D-81", "E15_UNREADABLE")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Needs a person: no",  # no reason
+        "Needs a person: no —",
+        "Needs a person: maybe — `+ a` (f.py) — a small edit",  # not yes or no
+        "Needs a person: no — + a (f.py) — a small edit",  # the quote has no backticks
+        "Needs a person: no — `+ a` — a small edit",  # no (file)
+        "Needs a person: no - `+ a` (f.py) - a small edit",  # hyphens instead of the dashes
+        "needs a person: no — `+ a` (f.py) — a small edit",  # the keyword is case-sensitive
+        "Needs a person: No — `+ a` (f.py) — a small edit",  # so are the values
+        "Needs a person: no — `` (f.py) — a small edit",  # an empty quote
+    ],
+)
+def test_needs_a_person_line_is_read_strictly(line: str) -> None:
+    assert parse_review(review()).status == "ok"
+    assert parse_review(review().replace(GOOD_PERSON, line)).status == "unreadable", line
+
+
+@pytest.mark.rule("D-81")
+def test_review_reads_needs_a_person() -> None:
+    no = parse_review(review())
+    assert no.status == "ok" and no.needs_person == "no" and no.needs_person_basis == "`+ a` (f.py) — a small edit"
+    yes_line = "Needs a person: yes — `- \"maxSeats\": 5,` (config/plans.json) — changes what every customer may buy"
+    yes = parse_review(review().replace(GOOD_PERSON, yes_line))
+    assert yes.status == "ok" and yes.needs_person == "yes"
+    assert yes.needs_person_basis == "`- \"maxSeats\": 5,` (config/plans.json) — changes what every customer may buy"
+    assert yes.risk == "LOW"  # the second classifier does not see, and does not change, the Risk line
+    # an unreadable reply carries no value
+    bad = parse_review(review().replace(GOOD_PERSON, ""))
+    assert bad.status == "unreadable" and bad.needs_person is None and bad.needs_person_basis is None
+
+
+@pytest.mark.rule("D-81", "E15_WRONG_STEP")
+def test_needs_a_person_in_an_implement_reply_is_wrong_step() -> None:
+    assert ep.parse_implement_reply(GOOD_PERSON).status == "wrong_step"
+    assert ep.parse_fix_reply(GOOD_PERSON, True, frozenset({1}), False).status == "wrong_step"
+
+
+@pytest.mark.rule("D-81", "E15_UNREADABLE")
+def test_format_retry_names_the_missing_needs_a_person_line() -> None:
+    params = {"problem": "missing", "problem_params": {"keyword": "Needs a person"}}
+    assert ep.fix_first_text("format", "pr_review", "en", **params) == (
+        "your previous reply could not be read: the Needs a person line is missing. "
+        "Reply again in exactly the format above."
+    )
+    assert ep.fix_first_text("format", "pr_review", "hu", **params) == (
+        "az előző válaszod nem olvasható: hiányzik a(z) Needs a person sor. Válaszolj újra, pontosan a fenti formában."
+    )
 
 
 @pytest.mark.rule("E15_UNREADABLE")
@@ -2021,7 +2078,7 @@ def review_fix_cases():
         ("empty_review", parse_review(""), "unreadable", "empty", {}),
         ("truncated", parse_review(good + "\n[truncated]"), "truncated", "truncated", {}),
         ("wrong_step", ep.parse_implement_reply(good), "wrong_step", "wrong_step",
-         {"keywords": "Verdict, Risk, Risk basis, Previous findings, New findings, Blocked by"}),
+         {"keywords": "Verdict, Risk, Risk basis, Needs a person, Previous findings, New findings, Blocked by"}),
         ("wrong_step_fix", parse_fix("Verdict: Approve"), "wrong_step", "wrong_step", {"keywords": "Verdict"}),
         ("missing", parse_review(good.replace("\nBlocked by: None", "")), "unreadable", "missing", {"keyword": "Blocked by"}),
         ("missing_pr", ep.parse_implement_reply("I opened it, thanks."), "unreadable", "missing", {"keyword": "PR"}),
@@ -2031,12 +2088,20 @@ def review_fix_cases():
         ("twice_pr", ep.parse_implement_reply(f"{PR}\n{PV}\n{PR}"), "unreadable", "twice", {"keyword": "PR"}),
         ("twice_human", ep.parse_implement_reply("Needs human: a\nNeeds human: b"), "unreadable", "twice", {"keyword": "Needs human"}),
         ("order", parse_review(swapped), "unreadable", "order",
-         {"expected": "Verdict, Risk, Risk basis, Previous findings, New findings, Blocked by"}),
+         {"expected": "Verdict, Risk, Risk basis, Needs a person, Previous findings, New findings, Blocked by"}),
         ("order_fix", parse_fix(f"CI: green\n{fix_body().split(chr(10), 1)[0]}\n- F1: Fixed — a\n{PV}"), "unreadable", "order",
          {"expected": "Fixes, CI, Preview"}),
         ("order_implement", ep.parse_implement_reply(f"{PR}\nOne line in between.\n{PV}"), "unreadable", "order",
          {"expected": "PR, Preview"}),
         ("risk_basis_empty", parse_review(good.replace("- `+ a` (f.py) — small\n", "")), "unreadable", "risk_basis_empty", {}),
+        # BER-985 D-81: the second classifier's line is required, once, right after the Risk basis
+        ("missing_needs_person", parse_review(good.replace(PERSON, "")), "unreadable", "missing", {"keyword": "Needs a person"}),
+        ("twice_needs_person", parse_review(good + "\n" + PERSON.strip()), "unreadable", "twice", {"keyword": "Needs a person"}),
+        ("needs_person_after_previous", parse_review(good.replace(PERSON, "").replace("Previous findings:\n- None\n", "Previous findings:\n- None\n" + PERSON)),
+         "unreadable", "order",
+         {"expected": "Verdict, Risk, Risk basis, Needs a person, Previous findings, New findings, Blocked by"}),
+        ("bad_needs_person", parse_review(good.replace(PERSON, "Needs a person: maybe\n")), "unreadable", "bad_line",
+         {"line": "Needs a person: maybe"}),
         ("bad_line", parse_review(good.replace("Verdict: Changes requested", "Verdict: Maybe")), "unreadable", "bad_line",
          {"line": "Verdict: Maybe"}),
         ("bad_line_finding", parse_review(good.replace("[blocking]", "[major]")), "unreadable", "bad_line",
@@ -2735,7 +2800,7 @@ def test_parse_review_finding_with_quoted_code_evidence() -> None:
     """A blocking finding's Evidence quotes the code in backticks: the line still parses, quotes included."""
     evidence = "src/cache.ts:42 `return cache.get(key) ?? fallback` — the function named in the comment is `load`, not `fetch`"
     body = (
-        "Verdict: Changes requested\nRisk: LOW\nRisk basis:\n- `return 1` (src/a.ts) — small\nPrevious findings:\n- None\n"
+        "Verdict: Changes requested\nRisk: LOW\nRisk basis:\n- `return 1` (src/a.ts) — small\nNeeds a person: no — `return 1` (src/a.ts) — a small edit\nPrevious findings:\n- None\n"
         f"New findings:\n- F1 [blocking] src/cache.ts:42 — the comment names the wrong function — Evidence: {evidence}\n"
         "Blocked by: None\n"
     )
@@ -2788,7 +2853,7 @@ def test_translation_only_prompt_lines(lang: str) -> None:
 PR_LINES = "PR: https://github.com/mimukodik/mi-bolt/pull/431\nPreview: https://p.example/431\n"
 FIX_LINES = "Fixes:\n- F1: Fixed — wrapped the label\nCI: green\nPreview: https://p.example/431\n"
 REVIEW_LINES = (
-    "Verdict: Approve\nRisk: LOW\nRisk basis:\n- `return 1` (src/a.ts) — small\nPrevious findings:\n- None\n"
+    "Verdict: Approve\nRisk: LOW\nRisk basis:\n- `return 1` (src/a.ts) — small\nNeeds a person: no — `return 1` (src/a.ts) — a small edit\nPrevious findings:\n- None\n"
     "New findings:\n- None\nBlocked by: None\n"
 )
 CHECK = "Translation-only: yes: pnpm test catalog-parity → 2 passed"

@@ -142,9 +142,11 @@ def review_reply(
     # because the merge gate checks every quoted line against the patch of its file (D-49).
     basis: Sequence[str] = ("- `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",),
     blocked: str = "None",
+    # BER-985 D-81: the second classifier's line; the default quote is a catalog.json line, like the Risk basis one
+    person: str = "no — `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",
 ) -> str:
     """``previous`` = (id, Resolved|Open, note); ``new`` = (id, severity, location, text, evidence)."""
-    lines = [f"Verdict: {verdict}", f"Risk: {risk}", "Risk basis:", *basis, "Previous findings:"]
+    lines = [f"Verdict: {verdict}", f"Risk: {risk}", "Risk basis:", *basis, f"Needs a person: {person}", "Previous findings:"]
     lines += [f"- F{i}: {state} — {note}" for i, state, note in previous] or ["- None"]
     lines.append("New findings:")
     lines += [f"- F{i} [{sev}] {loc} — {text} — Evidence: {ev}" for i, sev, loc, text, ev in new] or ["- None"]
