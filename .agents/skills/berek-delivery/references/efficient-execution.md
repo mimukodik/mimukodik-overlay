@@ -10,7 +10,7 @@ Select the model explicitly wherever the harness exposes it.
 
 | Role | Codex | Claude Code |
 | --- | --- | --- |
-| Coordinator | the session that received the task, Sol / medium | the session that received the task, Sonnet |
+| Coordinator | the session that received the task, Sol / medium | the session that received the task, Sonnet / medium (project-specific model overrides may apply) |
 | Implementation worker | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: sonnet`, fresh context; `opus` for a judgment-heavy slice |
 | Bounded lookup, log triage | `spawn_agent` Luna | `Agent` Explore with `model: haiku`; Explore inherits the session model unless told otherwise |
 | Independent reviewer | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
@@ -64,6 +64,18 @@ Select the model explicitly wherever the harness exposes it.
   contracts or files, independent review remains available, and the
   coordinator and machine can integrate both results. Simple tasks need no
   subagents.
+- Coordinate capacity across the whole delivery, including other harnesses
+  and sessions on the same machine. A lane is an ownership boundary, not an
+  allowance for another unrestricted builder/reviewer pool. Finish review,
+  repair and integration before opening more dependent units. Change a
+  concurrency limit from observed queues and accepted output, not a desire
+  to exhaust a subscription window. Per-session limits are not global limits.
+- Use medium effort for settled coordination, status reconciliation, briefing
+  and mechanical integration. Use high for a named unresolved cross-system
+  decision; return to the default after it is resolved. Reserve xhigh/max for
+  a bounded problem with evidence that the extra effort helps. General-purpose
+  children can inherit effort: choose it explicitly or use a defined worker.
+  Configuring a future default does not change an already-running session.
 - Delegate only an independently useful task. Give each worker a compact,
   fresh-context packet with its outcome, owned paths, acceptance checks,
   relevant evidence paths and stopping conditions. Give the independent
@@ -77,6 +89,31 @@ Select the model explicitly wherever the harness exposes it.
   changed path against the inputs the change claims to handle or reject —
   and to quote the tail of its output; at BER-150 reading alone passed two
   defects that the first probe caught.
+
+## Shared ownership and contracts
+
+- Before parallel implementation, record each unit's owner/worker, worktree,
+  base, owned files or functions, shared-interface dependencies, migration
+  claim and current state in the existing checkpoint or board. Do not create
+  another tracker. Give every shared mutable surface and pending decision
+  one owner, including PR repair/replacement work.
+- A consumer that finds a dependency defect sends the finding to that owner;
+  it does not patch the shared module concurrently. Freeze the interface
+  needed by dependants before their implementation, or explicitly accept
+  early integration with named conflict surfaces and one shared-code owner.
+  Recheck affected consumers when the contract changes; do not restart all
+  reviews merely because a base SHA changed.
+- An ownership transfer releases the previous worker only after it has
+  stopped and returned its state/artifacts; the new owner acknowledges the
+  transfer before writing. A hold names its decision owner and the dependent
+  work that must wait. Another lane must not independently build a replacement.
+- Before committing a multi-worker unit, check tracked, staged and untracked
+  paths against its declared scope. The portable helper works in Codex and
+  Claude Code:
+  `python3 <berek-delivery>/scripts/execution-guard.py --worktree <root> --allow 'owned/path/**' --allow 'other/file'`.
+  It catches file-level spillover; review still checks function-level ownership
+  and changes inherited from a stacked base. Use the correct unit base or
+  inspect inherited differences separately; do not widen ownership to hide one.
 
 ## Finish and verify
 
@@ -96,6 +133,11 @@ Select the model explicitly wherever the harness exposes it.
   without repeating the whole investigation. Reuse evidence only while source,
   dependencies, configuration and environment assumptions remain applicable.
   Hashes prove unchanged bytes, not unchanged runtime behavior.
+- Keep one accountable final independent review per unit, with finding/delta
+  addenda when needed. A design review does not replace it. Extra reviews
+  need a distinct unresolved risk or an explicit task requirement; ordinary
+  documentation and mechanical checks do not automatically need escalation.
+  Preserve project-specific security reviews and pre-merge guards.
 - Before handing evidence to a reviewer, apply the scoped
   [receipt preflight](receipt-preflight.md). Use the repository's checked
   runtime entry point for proof commands and their lifecycle subprocesses.
@@ -147,6 +189,11 @@ Select the model explicitly wherever the harness exposes it.
 
 - Filter structured output and keep full logs in files. Read failure excerpts
   and relevant source rather than whole logs.
+- Search within the checkout or the named installed dependency; never scan
+  the whole disk or home directory to locate a dependency. Do not loop whole
+  suites to hunt flakes: isolate the failing file, make a bounded reproduction,
+  then run the required final suite once. Share a heavy-job queue across all
+  sessions/harnesses on a constrained machine; do not give each lane a lock.
 - Record each active operation's ID, completion signal and inspection deadline.
   Use completion notifications or supported blocking waits. Poll only where
   signals are unavailable, with an interval appropriate to the operation and
@@ -161,6 +208,13 @@ Select the model explicitly wherever the harness exposes it.
   detailed receipts instead of copying them into every handoff or tracker
   update. A continuation prompt supplies task state and scope, not another
   copy of this policy.
+- Compact at a completed-unit boundary after saving that checkpoint rather
+  than carrying hundreds of thousands of tokens of obsolete logs into every
+  turn. Resume the same worker for relevant fix rounds; start fresh for an
+  unrelated unit. Long-running Claude Code children can lose five-minute
+  caches during tests/waits: read [local Claude controls](claude-code-local.md)
+  when configuring that runtime. This is not permission to edit configuration
+  during an ordinary delivery task.
 - After a representative completed change, compare elapsed time, retries,
   model choices and available usage against accepted output. Do not equate
   shorter replies with low cost, invent subscription savings, or claim equal
