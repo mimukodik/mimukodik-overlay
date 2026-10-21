@@ -23,6 +23,8 @@ from _mi_issue_forge_fakes import (
 )
 from _support import FakeContext
 
+from mi_issue_forge.clients import LinearInputError, TransportError
+
 import mi_issue_forge.logic as logic
 import mi_issue_forge.prompts as prompts
 from mi_issue_forge.logic import Decision
@@ -220,11 +222,11 @@ def test_the_hungarian_suffix_follows_the_last_vowel_of_the_name() -> None:
     assert prompts.hu_to("Üzem") == "Üzem-be" and prompts.hu_to("Új") == "Új-ba"
 
 
-# --- the round: label first, then one comment, then nothing more -----------------------------------------
+# --- the round: the comment first, then the label, then nothing more ----------------------------------------
 
 
 @pytest.mark.rule("D-61", "D-52")
-def test_round_label_comes_off_then_one_comment_and_the_next_round_is_silent(monkeypatch) -> None:
+def test_round_one_comment_then_the_label_comes_off_and_the_next_round_is_silent(monkeypatch) -> None:
     store = Store()
     issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
     store.human_change(issue, to_state="unstarted")  # the person moves it to Todo without pixi-execute
@@ -233,13 +235,56 @@ def test_round_label_comes_off_then_one_comment_and_the_next_round_is_silent(mon
     assert store.mutations() == []  # the quiet time: nothing written, no comment
     store.advance(QUIET)
     run_schedule(FakeContext())
-    assert store.mutations() == ["UpdateLabels", "CreateComment"]
+    assert store.mutations() == ["CreateComment", "UpdateLabels"]  # the comment goes first (below: why)
     assert issue.label_ids == set()
     (written,) = [c for c in issue.comments if c.user_id == PROGRAM_ID]
     assert written.body.startswith("mi-issue-forge: You moved this issue to Todo, but it has no pixi-execute label.")
     store.calls.clear()
     run_schedule(FakeContext())
     assert store.mutations() == []  # the label is off: the row does not run again
+
+
+def _fail_once(store, op: str, error: Exception) -> None:
+    """The first write ``op`` of the round raises ``error`` (the hook runs before the write is recorded)."""
+    def hook(_store, _args) -> None:
+        del store.hooks[op]
+        raise error
+    store.hooks[op] = hook
+
+
+@pytest.mark.rule("D-61", "D-52")
+def test_round_a_failed_comment_is_retried_because_the_label_is_still_on(monkeypatch) -> None:
+    """The comment is the person's only notice of the removal, and the row never runs again once the label is off. So it goes out
+    first: if it fails, the label stays and the next round tries again, instead of removing the label and losing the notice."""
+    store = Store()
+    issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
+    store.human_change(issue, to_state="unstarted")
+    store.advance(QUIET)
+    install(monkeypatch, store)
+    _fail_once(store, "CreateComment", TransportError("timeout"))
+    result = run_schedule(FakeContext())
+    assert issue.label_ids == {AW} and store.mutations() == []  # nothing was removed, nothing was written
+    assert [e["error"] for e in result["errors"]] == ["TransportError"]
+    store.advance(180)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["CreateComment", "UpdateLabels"] and issue.label_ids == set()
+    assert len([c for c in issue.comments if c.user_id == PROGRAM_ID]) == 1
+
+
+@pytest.mark.rule("D-61", "D-52")
+def test_round_a_failed_label_removal_does_not_write_a_second_comment(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
+    store.human_change(issue, to_state="unstarted")
+    store.advance(QUIET)
+    install(monkeypatch, store)
+    _fail_once(store, "UpdateLabels", LinearInputError("rejected"))
+    run_schedule(FakeContext())
+    assert store.mutations() == ["CreateComment"] and issue.label_ids == {AW}
+    store.advance(180)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["CreateComment", "UpdateLabels"] and issue.label_ids == set()
+    assert len([c for c in issue.comments if c.user_id == PROGRAM_ID]) == 1
 
 
 @pytest.mark.rule("D-61")
