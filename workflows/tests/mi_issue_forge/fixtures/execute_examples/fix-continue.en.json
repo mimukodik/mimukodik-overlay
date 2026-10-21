@@ -1,0 +1,29 @@
+{
+  "kind": "fix",
+  "lang": "en",
+  "pr_url": "https://github.com/mimukodik/mi-bolt/pull/431",
+  "round": 2,
+  "preview": "https://bolt-pr-431.mimukodik.hu",
+  "findings": [
+    {
+      "id": 3,
+      "severity": "blocking",
+      "location": "frontend/src/cart/CartButton.tsx:42",
+      "text": "The checkout button overflows the card below 375 px width",
+      "evidence": "Chrome at 360×740 on the preview, screenshot cart-360.png"
+    }
+  ],
+  "stopped": {
+    "step": "fix",
+    "source": "program",
+    "text": "Pixi's reply to the fix step could not be read, and it did not get better after 3 tries."
+  },
+  "requests": [
+    {
+      "name": "Gábor Harangozó",
+      "date": "2026-10-20",
+      "head": "answered",
+      "body": "Please fix only the overflow; leave the label alone."
+    }
+  ]
+}

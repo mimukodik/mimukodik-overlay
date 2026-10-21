@@ -13,16 +13,23 @@ substituted in one pass and the guard looks at the template, so a value is never
 The program keeps no state: ``parse_exec_prompt`` reads the PR, the commit, the round, the first new
 finding number, the passed finding ids and the "was there a request" bit back from the posted prompt
 body. The wording the patterns rely on is pinned by tests against the files.
+
+BER-980 E19 redesign (S1): two program paragraphs are written into the filled values and read back like the rest, so the
+program still keeps no state. The stop line (D-38) says where and why the previous step stopped, before the request
+blocks of a continued step (``ExecContext.stopped``, ``PromptMeta.stopped``). The send-back paragraph "Fix this first
+(try n of 3)" (D-28..D-32) closes a prompt that sends the same step back to Pixi (``ExecContext.fix_first``,
+``PromptMeta.fix_first``). The reply readers say what exactly is wrong with a reply (``problem``, D-30), and read the pull
+request link of a Needs human reply (D-31). The prompt files themselves do not change.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, normalize
 
@@ -69,6 +76,11 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "commit, using the repository's wait command where it has one."
         ),
         "verify_none": "This repository has no preview: run the app and the tests in your sandbox.",
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): the review prompt names Pixi's reason when the implement
+        # reply said "Preview: None: <why>" (TECH-B7 C, D-57). {why} is the reason as Pixi wrote it.
+        "verify_none_why": (
+            "There is no preview for this pull request (Pixi: {why}): run the app and the tests in your sandbox."
+        ),
         "rule_first": "Report every finding you have.",
         "rule_later": "This is not the first review: report a new finding only if it is blocking.",
         "request_head": (
@@ -82,6 +94,13 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
         "fix_answer": "Fix: {status} — {note}",
         "none": "- None",
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): where and why the previous step stopped (D-38).
+        "stopped_head": "The previous {step} step stopped on this: {reason}. The request below answers it.",
+        "stopped_pixi": 'Pixi replied "Needs human: {text}"',
+        "stopped_review": 'the reviewer replied "Blocked by: {text}"',
+        "stopped_program": 'the program wrote "{text}"',
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): the closing paragraph of a send-back (D-28..D-32).
+        "fix_first": "Fix this first (try {n} of {max}): {text}",
     },
     "hu": {
         "verify_preview": (
@@ -90,6 +109,9 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
         "verify_none": (
             "Ennek a repónak nincs preview-ja: a sandboxodban futtasd az alkalmazást és a teszteket."
+        ),
+        "verify_none_why": (
+            "Ehhez a pull requesthez nincs preview (Pixi: {why}): a sandboxodban futtasd az alkalmazást és a teszteket."
         ),
         "rule_first": "Minden hibát jelezz, amelyet találsz.",
         "rule_later": "Ez nem az első review: új hibát csak akkor jelezz, ha blokkoló.",
@@ -103,6 +125,11 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
         "fix_answer": "Javítás válasza: {status} — {note}",
         "none": "- Nincs",
+        "stopped_head": "Az előző {step} lépés ezen állt meg: {reason}. Az alábbi kérés erre válaszol.",
+        "stopped_pixi": "Pixi ezt válaszolta: „Needs human: {text}”",
+        "stopped_review": "a reviewer ezt válaszolta: „Blocked by: {text}”",
+        "stopped_program": "a program ezt írta: „{text}”",
+        "fix_first": "Ezt javítsd először ({n}/{max}. próba): {text}",
     },
 }
 PLACEHOLDERS = {
@@ -113,6 +140,140 @@ PLACEHOLDERS = {
     ),
     "fix": ("pr_url", "round", "human_request", "findings", "verify_on"),
 }
+
+# DECISION (BER-980 E19 redesign, user 2026-10-20): the step names in "The previous {step} step" (D-38).
+STEP_ADJ: dict[str, dict[str, str]] = {
+    "en": {"implement": "implement", "pr_review": "review", "fix": "fix"},
+    "hu": {"implement": "megvalósítási", "pr_review": "review", "fix": "javítási"},
+}
+STOP_SOURCES = ("pixi", "review", "program")
+STOP_REASON_MAX = 500  # characters of the reason in the stop line (K5)
+
+# DECISION (BER-980 E19 redesign, user 2026-10-20): what exactly is wrong with a reply that cannot be read: the value
+# of {problem} in the "format" send-back (D-30). Every key is set by one of the reply readers.
+REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
+    "en": {
+        "empty": "the reply is empty",
+        "truncated": "the reply is cut off (it ends with [truncated])",
+        "wrong_step": "it is the reply of another step (it has {keywords})",
+        "missing": "the {keyword} line is missing",
+        "twice": "the {keyword} line appears twice",
+        "order": "the lines are not in this order: {expected}",
+        "risk_basis_empty": "the Risk basis is empty",
+        "bad_line": "this line cannot be read: {line}",
+        "previous_ids": "the earlier findings must be {expected}, the reply has {got}",
+        "new_ids": "the new findings must be numbered on from {from}",
+        "verdict_mismatch": "the verdict {verdict} does not match the findings",
+        "fix_ids": "the fixed findings must be {expected}, the reply has {got}",
+        "request_line": "the Request: line must answer {expected}",
+        "pr_line": "the PR: line cannot be read",
+        "preview_line": "the Preview: line cannot be read",
+        "ci_line": "the CI: line cannot be read",
+    },
+    "hu": {
+        "empty": "a válasz üres",
+        "truncated": "a válasz csonka (a végén [truncated] áll)",
+        "wrong_step": "egy másik lépés válasza (ez áll benne: {keywords})",
+        "missing": "hiányzik a(z) {keyword} sor",
+        "twice": "a(z) {keyword} sor kétszer szerepel",
+        "order": "a sorok nem ebben a sorrendben állnak: {expected}",
+        "risk_basis_empty": "a Risk basis üres",
+        "bad_line": "ez a sor nem olvasható: {line}",
+        "previous_ids": "a korábbi hibák: {expected}, a válaszban: {got}",
+        "new_ids": "az új hibákat {from}-tól tovább kell számozni",
+        "verdict_mismatch": "a(z) {verdict} ítélet nem egyezik a hibákkal",
+        "fix_ids": "a javítandó hibák: {expected}, a válaszban: {got}",
+        "request_line": "a Request: sornak erre kell válaszolnia: {expected}",
+        "pr_line": "a PR: sor nem olvasható",
+        "preview_line": "a Preview: sor nem olvasható",
+        "ci_line": "a CI: sor nem olvasható",
+    },
+}
+# Parameter values the reply readers give as language-neutral keys; the texts show them in their own words.
+REPLY_PROBLEM_WORDS: dict[str, dict[str, str]] = {
+    "en": {"request": "the request above"},
+    "hu": {"request": "a fenti kérés"},
+}
+BAD_LINE_MAX = 200  # characters of the quoted line in a "bad_line" problem
+
+# DECISION (BER-980 E19 redesign, user 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
+# (D-28 draft_base, D-29 pr_link, D-30 format, D-31 draft_green, D-49 risk_quote, D-51 no_commit).
+# draft_base: {failed} and {fix} are the parts below, joined with "and" ("és").
+DRAFT_BASE_PARTS: dict[str, dict[str, object]] = {
+    "en": {
+        "and": " and ",
+        "failed": {"draft": "is a draft", "base": "targets {base}, not the default branch {default}"},
+        "fix": {"draft": "mark it ready for review", "base": "change its base to {default}"},
+    },
+    "hu": {
+        "and": " és ",
+        "failed": {"draft": "csak draft", "base": "alapága {base}, nem a repó alapága ({default})"},
+        "fix": {"draft": "állítsd ready for review-ra", "base": "állítsd át az alapágát erre: {default}"},
+    },
+}
+DRAFT_BASE: dict[tuple[str, str], str] = {
+    ("en", "implement"): (
+        "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again with the PR: and "
+        "Preview: lines; if CI is not green, reply Needs human."
+    ),
+    ("hu", "implement"): (
+        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a PR: és a "
+        "Preview: sorral; ha a CI nem zöld, válaszolj Needs human sorral."
+    ),
+    ("en", "fix"): (
+        "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again in the fix format "
+        "above; if CI is not green, reply Needs human."
+    ),
+    ("hu", "fix"): (
+        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a fenti "
+        "javítási formában; ha a CI nem zöld, válaszolj Needs human sorral."
+    ),
+}
+PR_LINK_FAILED: dict[str, dict[str, str]] = {
+    "en": {"url": "the PR: line is not a pull request URL: {got}", "not_found": "pull request {pr} does not exist"},
+    "hu": {"url": "a PR: sor nem pull request URL: {got}", "not_found": "a(z) {pr} pull request nem létezik"},
+}
+FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
+    "pr_link": {
+        "en": "{failed}. Reply again with the URL of this issue's open pull request in the PR: line.",
+        "hu": "{failed}. Válaszolj újra, és a PR: sorba ennek az issue-nak a nyitott pull requestjének URL-jét írd.",
+    },
+    "format": {
+        "en": "your previous reply could not be read: {problem}. Reply again in exactly the format above.",
+        "hu": "az előző válaszod nem olvasható: {problem}. Válaszolj újra, pontosan a fenti formában.",
+    },
+    "draft_green": {
+        "en": (
+            "you replied Needs human, but pull request {pr} is only a draft, and CI is green on its last commit "
+            "{sha}. Mark it ready for review, then reply in the format above."
+        ),
+        "hu": (
+            "Needs human választ adtál, de a(z) {pr} pull request csak draft, és az utolsó commitján ({sha}) a CI "
+            "zöld. Állítsd ready for review-ra, aztán válaszolj a fenti formában."
+        ),
+    },
+    "no_commit": {
+        "en": (
+            "your reply says Fixed, but no new commit arrived: the pull request's head is still {sha}, the commit "
+            "the last review checked. Push your fix to the pull request's branch, then reply again."
+        ),
+        "hu": (
+            "a válaszod szerint Fixed, de nem jött új commit: a pull request feje még mindig {sha}, az a commit, "
+            "amelyet az utolsó review ellenőrzött. Pushold a javítást a pull request ágára, aztán válaszolj újra."
+        ),
+    },
+    "risk_quote": {
+        "en": (
+            "the Risk basis quotes lines that are not in the pull request's changes: {lines}. Quote diff lines "
+            "exactly as they appear in the diff, each with its file."
+        ),
+        "hu": (
+            "a Risk basis olyan sorokat idéz, amelyek nincsenek a pull request változásai között: {lines}. A diff "
+            "sorait pontosan úgy idézd, ahogy a diffben állnak, mindegyiket a fájljával."
+        ),
+    },
+}
+FIX_FIRST_CODES = ("draft_base", "pr_link", "format", "draft_green", "no_commit", "risk_quote")
 
 
 @dataclass(frozen=True)
@@ -144,11 +305,11 @@ class Request:
 @dataclass(frozen=True)
 class FixFirst:
     """BER-980 K4 (D-28..D-32): the paragraph "Fix this first (try n of max)" at the end of a prompt that sends the same
-    step back to Pixi. SKELETON (S0): carried in ``ExecContext`` and ``PromptMeta``, rendered and read back by S1."""
+    step back to Pixi. ``exec_fill`` writes it, ``parse_exec_prompt`` reads it back (``PromptMeta.fix_first``)."""
 
     try_no: int  # 2..max
     max_tries: int
-    code: str  # draft_base | pr_link | format | draft_green | no_commit | risk_quote
+    code: str  # draft_base | pr_link | format | draft_green | no_commit | risk_quote ("" when a read-back cannot tell)
     text: str  # the finished "<failure> <what to do>" sentence(s), rendered by ``fix_first_text``
 
 
@@ -157,14 +318,14 @@ class StopLine:
     """BER-980 K5 (D-38): where and why the previous step stopped, the line before the requests of a continued step."""
 
     step: str  # implement | pr_review | fix
-    reason: str  # one line, at most 500 characters
+    reason: str  # one line, at most ``STOP_REASON_MAX`` characters: the text after "Needs human: " / "Blocked by: ", or the program's
     source: str  # pixi | review | program
 
 
 @dataclass(frozen=True)
 class ReplyProblem:
-    """BER-980 D-30: what exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` (added
-    by S1) and its parameters. SKELETON (S0): no reader sets it yet."""
+    """BER-980 D-30: what exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` and its
+    parameters (the placeholders of that text)."""
 
     code: str
     params: Mapping[str, str]
@@ -181,8 +342,10 @@ class ExecContext:
     previous_findings: tuple[PrevFinding, ...] = ()
     next_finding: int | None = None
     findings: tuple[Finding, ...] = ()
-    fix_first: FixFirst | None = None  # BER-980 K4: the send-back paragraph; not rendered yet (S1)
-    stopped: StopLine | None = None  # BER-980 K5: the stop line before the requests; not rendered yet (S1)
+    fix_first: FixFirst | None = None  # BER-980 K4: the closing send-back paragraph
+    stopped: StopLine | None = None  # BER-980 K5: the stop line before the requests (only with a request)
+    # BER-980 D-57: Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
+    preview_note: str | None = None
 
 
 def finding_line(f: Finding) -> str:
@@ -190,20 +353,118 @@ def finding_line(f: Finding) -> str:
     return f"- F{f.id} [{f.severity}] {f.location} — {f.text} — Evidence: {f.evidence}"
 
 
-def fix_first_text(code: str, kind: str, lang: str, **params: str) -> str:
+def _one_line(value: object) -> str:
+    """A value inside one paragraph: line breaks become one space (a blank line would split the paragraph)."""
+    return re.sub(r"\s*\n\s*", " ", str(value)).strip()
+
+
+def reply_problem_text(lang: str, problem: ReplyProblem | str, params: Mapping[str, object] | None = None) -> str:
+    """BER-980 D-30: the text of one reply problem (the value of ``{problem}``), from a ``ReplyProblem`` or a code
+    and its parameters."""
+    if isinstance(problem, ReplyProblem):
+        code, given = problem.code, problem.params
+    else:
+        code, given = problem, params or {}
+    if lang not in LANGUAGES:
+        raise ValueError(f"unknown language {lang!r}")
+    if code not in REPLY_PROBLEM_TEXT[lang]:
+        raise ValueError(f"unknown reply problem {code!r}")
+    words = REPLY_PROBLEM_WORDS[lang]
+    shown = {k: words.get(str(v), v) if code == "request_line" else v for k, v in given.items()}
+    try:
+        return REPLY_PROBLEM_TEXT[lang][code].format(**shown)
+    except KeyError as exc:
+        raise ValueError(f"reply problem {code!r} needs the parameter {exc.args[0]}") from exc
+
+
+def _failure_list(value: object) -> list[str]:
+    parts = value if isinstance(value, (list, tuple)) else re.split(r"[,+\s]+", str(value))
+    failures = [str(p) for p in parts if str(p)]
+    if not failures or any(f not in ("draft", "base") for f in failures):
+        raise ValueError(f"draft_base needs failures of draft and base, got {value!r}")
+    return list(dict.fromkeys(failures))
+
+
+def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
     """BER-980 K4: the "<failure> <what to do>" text of a send-back, for the failure ``code`` of the step ``kind`` in the
-    language ``lang`` (the sentences of the plan's chapter 5). SKELETON (S0): the empty text; S1 fills it in."""
-    return ""
+    language ``lang`` (the sentences of the plan's chapter 5, byte-equal to the spec ``tools/assemble.py``).
+
+    Parameters by code (``failures`` may also be one string such as ``"draft,base"``; ``problem`` is a ``ReplyProblem``
+    or a code of ``REPLY_PROBLEM_TEXT`` with ``problem_params``):
+    ``draft_base``: ``pr``, ``failures`` (draft, base), ``base`` and ``default`` where base fails (kind implement or fix);
+    ``pr_link``: ``failure`` (url | not_found), ``pr`` or ``got``; ``format``: ``problem``;
+    ``draft_green``: ``pr``, ``sha``; ``no_commit``: ``sha``; ``risk_quote``: ``lines``.
+    """
+    if lang not in LANGUAGES:
+        raise ValueError(f"unknown language {lang!r}")
+    text_params = {k: _one_line(v) for k, v in params.items() if k not in ("failures", "problem", "problem_params")}
+    try:
+        if code == "draft_base":
+            if kind not in ("implement", "fix"):
+                raise ValueError(f"draft_base is for the implement and fix steps, not {kind!r}")
+            parts = DRAFT_BASE_PARTS[lang]
+            failures = _failure_list(params["failures"])
+            failed = str(parts["and"]).join(parts["failed"][f].format(**text_params) for f in failures)  # type: ignore[index]
+            fix = str(parts["and"]).join(parts["fix"][f].format(**text_params) for f in failures)  # type: ignore[index]
+            return DRAFT_BASE[(lang, kind)].format(pr=text_params["pr"], failed=failed, fix=fix)
+        if code == "pr_link":
+            failure = str(params["failure"])
+            if failure not in PR_LINK_FAILED[lang]:
+                raise ValueError(f"pr_link needs a failure of url or not_found, got {failure!r}")
+            failed = PR_LINK_FAILED[lang][failure].format(**text_params)
+            return FIX_FIRST_SENTENCE["pr_link"][lang].format(failed=failed)
+        if code == "format":
+            problem = params["problem"]
+            if isinstance(problem, ReplyProblem):
+                shown = reply_problem_text(lang, problem)
+            else:
+                given = params.get("problem_params")
+                shown = reply_problem_text(lang, str(problem), given if isinstance(given, Mapping) else {})
+            return FIX_FIRST_SENTENCE["format"][lang].format(problem=_one_line(shown))
+        if code in FIX_FIRST_SENTENCE:
+            return FIX_FIRST_SENTENCE[code][lang].format(**text_params)
+    except KeyError as exc:
+        raise ValueError(f"fix_first_text({code!r}) needs the parameter {exc.args[0]}") from exc
+    raise ValueError(f"unknown fix-first code {code!r}")
 
 
-def human_request(lang: str, requests: tuple[Request, ...] | list[Request]) -> str:
+def _stop_reason(text: str) -> str:
+    """One line, at most ``STOP_REASON_MAX`` characters (K5)."""
+    one = " ".join(text.split())
+    return one if len(one) <= STOP_REASON_MAX else one[: STOP_REASON_MAX - 1].rstrip() + "…"
+
+
+def stop_line_paragraph(lang: str, stopped: StopLine) -> str:
+    """BER-980 K5 (D-38): the paragraph before the requests: where and why the previous step stopped."""
+    if stopped.step not in STEP_ADJ[lang]:
+        raise ValueError(f"unknown step {stopped.step!r}")
+    if stopped.source not in STOP_SOURCES:
+        raise ValueError(f"unknown stop source {stopped.source!r}")
+    t = ASSEMBLY_TEXT[lang]
+    reason = t["stopped_" + stopped.source].format(text=_stop_reason(stopped.reason))
+    return t["stopped_head"].format(step=STEP_ADJ[lang][stopped.step], reason=reason)
+
+
+def fix_first_paragraph(lang: str, fix_first: FixFirst) -> str:
+    """BER-980 K4: the closing paragraph of a send-back to Pixi."""
+    return ASSEMBLY_TEXT[lang]["fix_first"].format(
+        n=fix_first.try_no, max=fix_first.max_tries, text=_one_line(fix_first.text)
+    )
+
+
+def human_request(
+    lang: str, requests: tuple[Request, ...] | list[Request], stopped: StopLine | None = None
+) -> str:
     """Each person's comment: a heading, then the comment quoted (empty lines as ``>``). The heading is
-    "Sent back by" for a send-back and "Answered by" for a continuation (BER-980 M2)."""
+    "Sent back by" for a send-back and "Answered by" for a continuation (BER-980 M2). With ``stopped`` and at least
+    one request, the stop line is a paragraph of its own before the first block (BER-980 D-38)."""
     blocks = []
     for r in requests:
         quoted = "\n".join("> " + line if line else ">" for line in r.body.split("\n"))
         head = ASSEMBLY_TEXT[lang]["request_head" if r.sent_back else "answer_head"]
         blocks.append(head.format(name=r.name, date=r.date) + "\n\n" + quoted)
+    if stopped is not None and blocks:
+        blocks.insert(0, stop_line_paragraph(lang, stopped))
     return "\n\n".join(blocks)
 
 
@@ -214,14 +475,20 @@ def _need(value: object, name: str, kind: str) -> None:
 
 def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     t = ASSEMBLY_TEXT[lang]
-    v = {"human_request": human_request(lang, ctx.requests)}
+    v = {"human_request": human_request(lang, ctx.requests, ctx.stopped)}
     if kind == "implement":
         return v
     _need(ctx.pr_url, "pr_url", kind)
     _need(ctx.round, "round", kind)
     v["pr_url"] = str(ctx.pr_url)
     v["round"] = str(ctx.round)
-    v["verify_on"] = t["verify_preview"].format(preview=ctx.preview) if ctx.preview else t["verify_none"]
+    if ctx.preview:
+        v["verify_on"] = t["verify_preview"].format(preview=ctx.preview)
+    elif ctx.preview_note:
+        # D-57: Pixi's reason, unchanged; without one (an old reply) the sentence about the repository stays.
+        v["verify_on"] = t["verify_none_why"].format(why=ctx.preview_note)
+    else:
+        v["verify_on"] = t["verify_none"]
     if kind == "pr_review":
         _need(ctx.head_sha, "head_sha", kind)
         _need(ctx.next_finding, "next_finding", kind)
@@ -265,7 +532,12 @@ def exec_fill(texts: ExecTexts, kind: str, lang: str, ctx: ExecContext) -> str:
             raise ValueError(f"{kind}.{lang}: {{{{human_request}}}} must be followed by a blank line")
         source = source.replace(key, "")
         values = {k: v for k, v in values.items() if k != "human_request"}
-    return _PLACEHOLDER_RE.sub(lambda m: values[m.group(1)], source)
+    filled = _PLACEHOLDER_RE.sub(lambda m: values[m.group(1)], source)
+    if ctx.fix_first is not None:
+        # A send-back to Pixi: the closing paragraph names the failure and what to do (D-28..D-32). It is appended
+        # after the substitution, so its text is never read as a placeholder.
+        filled += "\n\n" + fix_first_paragraph(lang, ctx.fix_first)
+    return filled
 
 
 def exec_prompt_body(texts: ExecTexts, kind: str, lang: str, ctx: ExecContext) -> str:
@@ -369,6 +641,48 @@ REQUEST_PREFIXES: dict[str, tuple[str, ...]] = {
 }
 
 
+def _template_re(template: str, **patterns: str) -> re.Pattern[str]:
+    """A format template as a regular expression: every ``{name}`` is a group (``.+?`` unless ``patterns`` says more)."""
+    out = []
+    for i, part in enumerate(re.split(r"\{(\w+)\}", template)):
+        out.append(re.escape(part) if i % 2 == 0 else f"(?P<{part}>{patterns.get(part, '.+?')})")
+    return re.compile("".join(out), re.DOTALL)
+
+
+# DECISION (BER-980 E19 redesign, user 2026-10-20): the read-back of the stop line (D-38) and of the closing
+# send-back paragraph (D-28..D-32), from the same templates the prompt is written with.
+_STOP_HEAD_RE = {
+    lang: _template_re(
+        ASSEMBLY_TEXT[lang]["stopped_head"],
+        step="|".join(re.escape(w) for w in STEP_ADJ[lang].values()),
+        reason=".*",
+    )
+    for lang in LANGUAGES
+}
+_STOP_REASON_RES = {
+    lang: {src: _template_re(ASSEMBLY_TEXT[lang]["stopped_" + src], text=".*") for src in STOP_SOURCES}
+    for lang in LANGUAGES
+}
+_FIX_FIRST_RE = {
+    lang: _template_re(ASSEMBLY_TEXT[lang]["fix_first"], n=r"\d+", max=r"\d+", text=".*") for lang in LANGUAGES
+}
+_FIX_FIRST_CODE_RES = {
+    lang: tuple(
+        (code, _template_re(template))
+        for code, template in (
+            *((c, FIX_FIRST_SENTENCE[c][lang]) for c in FIX_FIRST_SENTENCE),
+            ("draft_base", DRAFT_BASE[(lang, "implement")]),
+            ("draft_base", DRAFT_BASE[(lang, "fix")]),
+        )
+    )
+    for lang in LANGUAGES
+}
+# The paragraphs the program writes start with these words; no prompt file has a paragraph that does (a test checks).
+PROGRAM_PARAGRAPH_PREFIXES: dict[str, tuple[str, ...]] = {
+    lang: tuple(ASSEMBLY_TEXT[lang][key].partition("{")[0] for key in ("stopped_head", "fix_first")) for lang in LANGUAGES
+}
+
+
 @dataclass(frozen=True)
 class PromptMeta:
     pr_url: str | None
@@ -379,8 +693,8 @@ class PromptMeta:
     previous_ids: frozenset[int]
     finding_ids: frozenset[int]
     has_request: bool
-    fix_first: FixFirst | None = None  # BER-980 K4: read back from the closing paragraph (S1)
-    stopped: StopLine | None = None  # BER-980 K5: read back from the stop line (S1)
+    fix_first: FixFirst | None = None  # BER-980 K4: read back from the closing paragraph
+    stopped: StopLine | None = None  # BER-980 K5: read back from the stop line
 
 
 def _lang_of(kind: str, text: str) -> str:
@@ -406,6 +720,30 @@ def _findings_section_ids(kind: str, lang: str, text: str) -> frozenset[int]:
     return frozenset(int(m.group(1)) for m in ids if m)
 
 
+def _read_stop_line(lang: str, paragraphs: list[str]) -> StopLine | None:
+    steps = {word: key for key, word in STEP_ADJ[lang].items()}
+    for paragraph in paragraphs:
+        head = _STOP_HEAD_RE[lang].fullmatch(paragraph.strip())
+        if not head:
+            continue
+        for source, pattern in _STOP_REASON_RES[lang].items():
+            reason = pattern.fullmatch(head.group("reason"))
+            if reason:
+                return StopLine(steps[head.group("step")], reason.group("text"), source)
+    return None
+
+
+def _read_fix_first(lang: str, paragraphs: list[str]) -> tuple[FixFirst | None, str | None]:
+    """The closing send-back paragraph (the last one that matches) and its text as posted."""
+    for paragraph in reversed(paragraphs):
+        text = paragraph.strip()
+        m = _FIX_FIRST_RE[lang].fullmatch(text)
+        if m:
+            code = next((c for c, pattern in _FIX_FIRST_CODE_RES[lang] if pattern.fullmatch(m.group("text"))), "")
+            return FixFirst(int(m.group("n")), int(m.group("max")), code, m.group("text")), text
+    return None, None
+
+
 def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     """Read the state back from a posted prompt body; never recompute it. Raises ValueError for a
     body that is not a prompt of this kind."""
@@ -415,22 +753,28 @@ def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     lang = _lang_of(kind, text)
     paragraphs = [p for p in re.split(r"\n\s*\n", text) if p.strip()]
     has_request = any(p.lstrip().startswith(REQUEST_PREFIXES[lang]) for p in paragraphs)
+    fix_first, closing = _read_fix_first(lang, paragraphs)
+    stopped = _read_stop_line(lang, paragraphs)
     if kind == "implement":
-        return PromptMeta(None, None, None, lang, None, frozenset(), frozenset(), has_request)
+        return PromptMeta(
+            None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped
+        )
     first = _first_paragraph_after_mention(text)
     pr = _PR_URL_RE.search(first)
     rnd = _ROUND_RE[(kind, lang)].search(first)
     if kind == "fix":
         return PromptMeta(
             pr.group(0) if pr else None, None, int(rnd.group(1)) if rnd else None, lang,
-            None, frozenset(), _findings_section_ids(kind, lang, text), has_request,
+            None, frozenset(), _findings_section_ids(kind, lang, text), has_request, fix_first, stopped,
         )
     commit = _COMMIT_RE[lang].search(first)
-    nxt = _NEXT_FINDING_RE[lang].findall(text)  # the format template is the last mention
+    # the format template is the last mention; the closing send-back paragraph can quote anything, so it is left out
+    template_part = text[: text.rindex(closing)] if closing else text
+    nxt = _NEXT_FINDING_RE[lang].findall(template_part)
     return PromptMeta(
         pr.group(0) if pr else None, commit.group(1) if commit else None,
         int(rnd.group(1)) if rnd else None, lang, int(nxt[-1]) if nxt else None,
-        _findings_section_ids(kind, lang, text), frozenset(), has_request,
+        _findings_section_ids(kind, lang, text), frozenset(), has_request, fix_first, stopped,
     )
 
 
@@ -480,8 +824,9 @@ class ImplementReply:
     preview: str | None = None  # a URL, or None when the reply says "None: <why>"
     preview_note: str | None = None
     needs_human: str | None = None
-    needs_human_pr_url: str | None = None  # BER-980 D-31: the pull request link in the Needs human text (S1)
-    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok (S1)
+    # BER-980 D-31: the first pull request link in the Needs human text, whatever its owner (the caller checks it)
+    needs_human_pr_url: str | None = None
+    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
 
 
 @dataclass(frozen=True)
@@ -500,7 +845,7 @@ class ReviewReply:
     previous: tuple[PreviousResult, ...] = ()
     new_findings: tuple[Finding, ...] = ()
     blocked_by: str | None = None
-    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok (S1)
+    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
 
 
 @dataclass(frozen=True)
@@ -519,8 +864,8 @@ class FixReply:
     preview: str | None = None
     preview_note: str | None = None
     needs_human: str | None = None
-    needs_human_pr_url: str | None = None  # BER-980 D-31 (S1)
-    problem: ReplyProblem | None = None  # BER-980 D-30 (S1)
+    needs_human_pr_url: str | None = None  # BER-980 D-31: as in ImplementReply
+    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
 
 
 def _visible_lines(body: str, ignore_fences: bool) -> list[str]:
@@ -548,54 +893,107 @@ def _keywords(lines: list[str]) -> list[tuple[int, str]]:
     return found
 
 
-def _start(body: str | None, ignore_fences: bool) -> tuple[ExecReplyStatus | None, list[str]]:
-    """Common start: a status when the reply is decided already (empty, truncated)."""
+# DECISION (BER-980 E19 redesign, user 2026-10-20): the readers name the exact problem of a reply that cannot be
+# read (D-30), in the order of the format, so the same reply always gives the same problem.
+_FORMAT_ORDER = {
+    "implement": ("PR", "Preview"),
+    "pr_review": ("Verdict", "Risk", "Risk basis", "Previous findings", "New findings", "Blocked by"),
+    "fix": ("Fixes", "CI", "Preview"),
+}
+
+
+def _start(
+    body: str | None, ignore_fences: bool
+) -> tuple[ExecReplyStatus | None, ReplyProblem | None, list[str]]:
+    """Common start: a status and its problem when the reply is decided already (empty, truncated)."""
     if not body or not body.strip():
-        return "unreadable", []
+        return "unreadable", ReplyProblem("empty", {}), []
     if body.rstrip().endswith(TRUNCATED_SUFFIX):
-        return "truncated", []
-    return None, _visible_lines(body, ignore_fences)
+        return "truncated", ReplyProblem("truncated", {}), []
+    return None, None, _visible_lines(body, ignore_fences)
 
 
-def _bad(kind: str, lines: list[str]) -> ExecReplyStatus:
-    """Why a reply that failed its own step's format is unreadable.
+def _bad(kind: str, lines: list[str], code: str, **params: str) -> tuple[ExecReplyStatus, ReplyProblem]:
+    """Why a reply that failed its own step's format is unreadable: the status and the exact problem.
 
     ``wrong_step`` when it carries a keyword that only another step's format has and none that only
-    this step's format has (for example ``Verdict:`` in an implement reply); otherwise ``unreadable``.
+    this step's format has (for example ``Verdict:`` in an implement reply); the problem names those keywords.
+    Otherwise ``unreadable``, with the problem ``code`` and its ``params``.
     ``Needs human:`` and ``Preview:`` are shared by two formats, so they never decide this alone.
     """
     present = {kw for _, kw in _keywords(lines)}
     others = frozenset().union(*(keys for k, keys in _EXCLUSIVE_KEYS.items() if k != kind))
     if not present & _EXCLUSIVE_KEYS[kind] and present & others:
-        return "wrong_step"
-    return "unreadable"
+        seen = list(dict.fromkeys(kw for _, kw in _keywords(lines) if kw in others))
+        return "wrong_step", ReplyProblem("wrong_step", {"keywords": ", ".join(seen)})
+    if code == "order" and "expected" not in params:
+        params = {**params, "expected": ", ".join(_FORMAT_ORDER[kind])}
+    return "unreadable", ReplyProblem(code, params)
+
+
+def _short(line: str) -> str:
+    """A line quoted in a problem: at most ``BAD_LINE_MAX`` characters."""
+    return line if len(line) <= BAD_LINE_MAX else line[: BAD_LINE_MAX - 1].rstrip() + "…"
+
+
+def _ids(ids: Iterable[int]) -> str:
+    return "[" + ", ".join(f"F{i}" for i in ids) + "]"
+
+
+def _first_pr_url(text: str) -> str | None:
+    m = _PR_URL_RE.search(text)
+    return m.group(0) if m else None
 
 
 def _count(keywords: list[tuple[int, str]], name: str) -> int:
     return sum(1 for _, kw in keywords if kw == name)
 
 
+def _stray(bad: Callable[..., Any], lines: list[str], pos: int, keyword: str) -> Any:
+    """The line at ``pos`` is not the ``keyword:`` head (or the entry) the format wants there: a line that cannot be
+    read when it is a malformed head or not a keyword line at all, a line out of order when it is another keyword."""
+    line = lines[pos] if pos < len(lines) else ""
+    if line and (line.startswith(keyword + ":") or not _KEYWORD_RE.match(line)):
+        return bad("bad_line", line=_short(line))
+    return bad("order")
+
+
 def parse_implement_reply(body: str | None, ignore_fences: bool = True) -> ImplementReply:
     """Exactly one block: ``PR:`` then ``Preview:`` on the next non-empty line, or one ``Needs human:``."""
-    status, lines = _start(body, ignore_fences)
+    status, problem, lines = _start(body, ignore_fences)
     if status:
-        return ImplementReply(status)
-    bad = ImplementReply(_bad("implement", lines))
+        return ImplementReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> ImplementReply:
+        why, found = _bad("implement", lines, code, **params)
+        return ImplementReply(why, problem=found)
+
     kws = _keywords(lines)
     prs, previews, humans = _count(kws, "PR"), _count(kws, "Preview"), _count(kws, "Needs human")
-    if humans == 1 and prs == 0 and previews == 0:
-        m = _NEEDS_HUMAN_RE.match(next(line for line in lines if line.startswith("Needs human:")))
-        return ImplementReply("ok", needs_human=m.group(1)) if m else bad
-    if prs == 1 and previews == 1 and humans == 0:
-        i = next(i for i, line in enumerate(lines) if line.startswith("PR:"))
-        pr = _PR_LINE_RE.match(lines[i])
-        nxt = lines[i + 1] if i + 1 < len(lines) else ""
-        url, none = _PREVIEW_URL_RE.match(nxt), _PREVIEW_NONE_RE.match(nxt)
-        if pr and url:
-            return ImplementReply("ok", pr_url=pr.group(1), preview=url.group(1))
-        if pr and none:
-            return ImplementReply("ok", pr_url=pr.group(1), preview_note=none.group(1))
-    return bad
+    if humans:
+        human_line = next(line for line in lines if line.startswith("Needs human:"))
+        if humans == 1 and prs == 0 and previews == 0:
+            m = _NEEDS_HUMAN_RE.match(human_line)
+            if not m:
+                return bad("bad_line", line=_short(human_line))
+            return ImplementReply("ok", needs_human=m.group(1), needs_human_pr_url=_first_pr_url(m.group(1)))
+        return bad("twice", keyword="Needs human") if prs == previews == 0 else bad("bad_line", line=_short(human_line))
+    for name, n in (("PR", prs), ("Preview", previews)):
+        if n == 0:
+            return bad("missing", keyword=name)
+        if n > 1:
+            return bad("twice", keyword=name)
+    i = next(i for i, line in enumerate(lines) if line.startswith("PR:"))
+    pr = _PR_LINE_RE.match(lines[i])
+    nxt = lines[i + 1] if i + 1 < len(lines) else ""
+    url, none = _PREVIEW_URL_RE.match(nxt), _PREVIEW_NONE_RE.match(nxt)
+    if not pr:
+        return bad("pr_line")
+    if url:
+        return ImplementReply("ok", pr_url=pr.group(1), preview=url.group(1))
+    if none:
+        return ImplementReply("ok", pr_url=pr.group(1), preview_note=none.group(1))
+    return bad("preview_line") if nxt.startswith("Preview:") else bad("order")
 
 
 def parse_review_reply(
@@ -609,29 +1007,42 @@ def parse_review_reply(
     ``expected_previous`` and ``next_finding`` come from the reply's own posted prompt
     (``PromptMeta``), never from a recomputation.
     """
-    status, lines = _start(body, ignore_fences)
+    status, problem, lines = _start(body, ignore_fences)
     if status:
-        return ReviewReply(status)
-    bad = ReviewReply(_bad("pr_review", lines))
+        return ReviewReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> ReviewReply:
+        why, found = _bad("pr_review", lines, code, **params)
+        return ReviewReply(why, problem=found)
+
     kws = _keywords(lines)
-    for name in _FORMAT_KEYS["pr_review"]:
-        if _count(kws, name) != 1:  # a keyword twice, or two blocks, or a missing line
-            return bad
+    for name in _FORMAT_ORDER["pr_review"]:  # a keyword twice, or two blocks, or a missing line
+        n = _count(kws, name)
+        if n == 0:
+            return bad("missing", keyword=name)
+        if n > 1:
+            return bad("twice", keyword=name)
     pos = next(i for i, kw in kws if kw == "Verdict")
     m_verdict = _VERDICT_RE.match(lines[pos])
+    if not m_verdict:
+        return bad("bad_line", line=_short(lines[pos]))
     m_risk = _RISK_RE.match(lines[pos + 1]) if pos + 1 < len(lines) else None
-    if not (m_verdict and m_risk):
-        return bad
+    if not m_risk:
+        return _stray(bad, lines, pos + 1, "Risk")
     pos += 2
     if pos >= len(lines) or not _RISK_BASIS_RE.match(lines[pos]):
-        return bad
+        return _stray(bad, lines, pos, "Risk basis")
     pos += 1
     basis: list[str] = []
     while pos < len(lines) and _RISK_LINE_RE.match(lines[pos]):
         basis.append(lines[pos])
         pos += 1
-    if not basis or pos >= len(lines) or not _PREVIOUS_HEAD_RE.match(lines[pos]):
-        return bad
+    if not basis:
+        if pos < len(lines) and not _KEYWORD_RE.match(lines[pos]):
+            return bad("bad_line", line=_short(lines[pos]))
+        return bad("risk_basis_empty")
+    if pos >= len(lines) or not _PREVIOUS_HEAD_RE.match(lines[pos]):
+        return _stray(bad, lines, pos, "Previous findings")
     pos += 1
     previous: list[PreviousResult] = []
     if pos < len(lines) and lines[pos] == _NONE_LINE:
@@ -641,9 +1052,9 @@ def parse_review_reply(
             previous.append(PreviousResult(int(m.group(1)), m.group(2), m.group(3)))
             pos += 1
         if not previous:
-            return bad
+            return _stray(bad, lines, pos, "Previous findings")
     if pos >= len(lines) or not _NEW_HEAD_RE.match(lines[pos]):
-        return bad
+        return _stray(bad, lines, pos, "New findings")
     pos += 1
     new: list[Finding] = []
     if pos < len(lines) and lines[pos] == _NONE_LINE:
@@ -653,23 +1064,23 @@ def parse_review_reply(
             new.append(Finding(int(m.group(1)), m.group(2), m.group(3), m.group(4), m.group(5)))
             pos += 1
         if not new:
-            return bad
+            return _stray(bad, lines, pos, "New findings")
     blocked = _BLOCKED_RE.match(lines[pos]) if pos < len(lines) else None
     if not blocked:
-        return bad
+        return _stray(bad, lines, pos, "Blocked by")
     # Consistency (spec 7). Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
-        return bad
+        return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))
     if [f.id for f in new] != list(range(next_finding, next_finding + len(new))):
-        return bad
+        return bad("new_ids", **{"from": f"F{next_finding}"})
     new_blocking = any(f.severity == "blocking" for f in new)
     open_previous = any(p.state == "Open" for p in previous)
     verdict = m_verdict.group(1)
-    if verdict == "Approve" and (new_blocking or open_previous):
-        return bad
-    if verdict == "Changes requested" and not (new_blocking or open_previous):
-        return bad
+    if (verdict == "Approve" and (new_blocking or open_previous)) or (
+        verdict == "Changes requested" and not (new_blocking or open_previous)
+    ):
+        return bad("verdict_mismatch", verdict=verdict)
     return ReviewReply(
         "ok", verdict, m_risk.group(1), tuple(basis), tuple(previous), tuple(new), blocked.group(1)
     )
@@ -685,44 +1096,63 @@ def parse_fix_reply(
 
     ``expected_ids`` and ``has_request`` come from the reply's own posted prompt (``PromptMeta``).
     """
-    status, lines = _start(body, ignore_fences)
+    status, problem, lines = _start(body, ignore_fences)
     if status:
-        return FixReply(status)
-    bad = FixReply(_bad("fix", lines))
+        return FixReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> FixReply:
+        why, found = _bad("fix", lines, code, **params)
+        return FixReply(why, problem=found)
+
     kws = _keywords(lines)
     fixes_n, ci_n, prev_n, human_n = (
         _count(kws, "Fixes"), _count(kws, "CI"), _count(kws, "Preview"), _count(kws, "Needs human"),
     )
-    if human_n == 1 and fixes_n == ci_n == prev_n == 0:
-        m = _NEEDS_HUMAN_RE.match(next(line for line in lines if line.startswith("Needs human:")))
-        return FixReply("ok", needs_human=m.group(1)) if m else bad
-    if not (fixes_n == ci_n == prev_n == 1 and human_n == 0):
-        return bad
+    if human_n:
+        human_line = next(line for line in lines if line.startswith("Needs human:"))
+        if human_n == 1 and fixes_n == ci_n == prev_n == 0:
+            m = _NEEDS_HUMAN_RE.match(human_line)
+            if not m:
+                return bad("bad_line", line=_short(human_line))
+            return FixReply("ok", needs_human=m.group(1), needs_human_pr_url=_first_pr_url(m.group(1)))
+        return bad("twice", keyword="Needs human") if fixes_n == ci_n == prev_n == 0 else bad("bad_line", line=_short(human_line))
+    for name, n in (("Fixes", fixes_n), ("CI", ci_n), ("Preview", prev_n)):
+        if n == 0:
+            return bad("missing", keyword=name)
+        if n > 1:
+            return bad("twice", keyword=name)
     i = next(i for i, kw in kws if kw == "Fixes")
     if not _FIXES_HEAD_RE.match(lines[i]):
-        return bad
+        return bad("bad_line", line=_short(lines[i]))
     i += 1
     results: list[FixResult] = []
     request: FixResult | None = None
+    request_text = ""
     while i < len(lines) and not _KEYWORD_RE.match(lines[i]):
         fx, rq = _FIX_LINE_RE.match(lines[i]), _FIX_REQUEST_RE.match(lines[i])
         if fx:
             results.append(FixResult(int(fx.group(1)), fx.group(2), fx.group(3)))
         elif rq and request is None:
-            request = FixResult(0, rq.group(1), rq.group(2))
+            request, request_text = FixResult(0, rq.group(1), rq.group(2)), lines[i]
         else:
-            return bad
+            return bad("bad_line", line=_short(lines[i]))
         i += 1
-    ci = _CI_RE.match(lines[i]) if i < len(lines) else None
+    if i >= len(lines) or not lines[i].startswith("CI:"):
+        return bad("order")
+    ci = _CI_RE.match(lines[i])
+    if not ci:
+        return bad("ci_line")
     nxt = lines[i + 1] if i + 1 < len(lines) else ""
     url, none = _PREVIEW_URL_RE.match(nxt), _PREVIEW_NONE_RE.match(nxt)
-    if not ci or not (url or none):
-        return bad
+    if not (url or none):
+        return bad("preview_line") if nxt.startswith("Preview:") else bad("order")
     ids = [r.id for r in results]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_ids:
-        return bad
-    if (request is not None) != has_request:
-        return bad
+        return bad("fix_ids", expected=_ids(sorted(expected_ids)), got=_ids(ids))
+    if request is not None and not has_request:
+        return bad("bad_line", line=_short(request_text))
+    if request is None and has_request:
+        return bad("request_line", expected="request")
     return FixReply(
         "ok", tuple(results), request, ci.group(1),
         url.group(1) if url else None, none.group(1) if none else None,
@@ -744,6 +1174,10 @@ def is_sent_back(body: str) -> bool:
 
 # Top-level comments written with the app credential. They never contain the mention of Pixi, and
 # every text starts with "mi-issue-forge:". The multi-line ones take their lists as parameters.
+# DECISION (BER-980 E19 redesign, user 2026-10-20): every comment that hands the issue to a person via pixi-needs-human or
+# pixi-awaiting-merge asks for a new top-level comment (not a reply in Pixi's thread), says the label is removed last and
+# names the 5 minutes of rest. Exceptions: E1_TYPE_LABEL and E2_RESEARCH before the first start need only the rest
+# (D-35), and a merged pull request needs no comment (D-36) (D-37, D-45).
 EXEC_TEXTS: dict[str, dict[str, str]] = {
     "en": {
         # DECISION (BER-980, 2026-10-20, D-16; the user delegated the approval of the texts, D-22): three-part texts
@@ -755,7 +1189,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not start Pixi; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- leave exactly one of pixi-bug, pixi-feature, pixi-improvement on the issue, then remove pixi-needs-human: execution starts next round;\n"
+            "- leave exactly one of pixi-bug, pixi-feature, pixi-improvement on the issue, then remove pixi-needs-human last; I act 5 minutes after your last change: execution starts;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E2_RESEARCH": (
@@ -767,7 +1201,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "What you can do:\n"
             "- remove pixi-execute: the issue leaves execution, and the next round takes pixi-needs-human off;\n"
-            "- or, if this is not a Research issue, swap pixi-research for one of pixi-bug, pixi-feature, pixi-improvement, then remove pixi-needs-human: execution starts next round."
+            "- or, if this is not a Research issue, swap pixi-research for one of pixi-bug, pixi-feature, pixi-improvement, then remove pixi-needs-human last; I act 5 minutes after your last change: execution starts (if Pixi already worked on this issue, also write a new comment on it, not a reply in Pixi's thread)."
         ),
         "E4_PR_CHECK": (
             "mi-issue-forge: the pull request in Pixi's reply did not pass the check.\n"
@@ -777,7 +1211,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not start the review; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- fix the pull request ({fix}), then remove pixi-needs-human: {next};\n"
+            "- fix the pull request ({fix}), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: {next};\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E4_NO_PR": (
@@ -788,7 +1222,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not start the {step} step; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- remove pixi-needs-human: next round Pixi gets the implement step again, and continues on this issue's open pull request or opens one;\n"
+            "- write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: Pixi gets the implement step again with your comment, and continues on this issue's open pull request or opens one;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E24_PR_NOT_OPEN": (
@@ -799,9 +1233,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not post the prompt; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- if it was merged: remove pixi-needs-human; next round I see the merge and take pixi-execute off;\n"
-            "- if it was closed by mistake: reopen it, then remove pixi-needs-human: execution continues next round;\n"
-            "- if it was closed on purpose: remove pixi-needs-human to have Pixi implement the issue again, or remove pixi-execute to stop execution."
+            "- if it was merged: remove pixi-needs-human (no comment needed); I act 5 minutes after your last change: I see the merge and take pixi-execute off;\n"
+            "- if it was closed by mistake: reopen it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
+            "- if it was closed on purpose: write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: Pixi implements the issue again; or remove pixi-execute to stop execution."
         ),
         "E19_MANUAL_ONLY": (
             "mi-issue-forge: this issue was already sent back once; execution has stopped for good.\n"
@@ -938,7 +1372,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not retry it; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- look at Pixi's sessions on this issue for the cause and fix it, then remove pixi-needs-human: execution continues next round;\n"
+            "- look at Pixi's sessions on this issue for the cause and fix it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_RUN_LIMIT": (
@@ -949,7 +1383,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not retry it; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- check what Pixi got done in that session; if the step is too big, narrow the issue's Scope or split the issue, then remove pixi-needs-human: execution continues next round;\n"
+            "- check what Pixi got done in that session; if the step is too big, narrow the issue's Scope or split the issue, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_TOO_MANY_ACTIVITIES": (
@@ -960,7 +1394,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not move the issue on; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- read Pixi's reply in the session yourself and act on it, then remove pixi-needs-human: execution continues next round;\n"
+            "- read Pixi's reply in the session yourself and act on it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_PIXI_MOVED": (
@@ -972,8 +1406,8 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "What you can do:\n"
             "- set the labels and the status the way you want them;\n"
-            "- to continue execution: put the issue in Todo or In Progress, then remove pixi-needs-human: execution continues next round;\n"
-            "- to have the description elaborated again: leave the issue in Triage and remove pixi-needs-human;\n"
+            "- to continue execution: put the issue in Todo or In Progress, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
+            "- to have the description elaborated again: leave the issue in Triage, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_QUESTION": (
@@ -984,7 +1418,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not move the issue on; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- answer the question in the issue's description or in a comment, then remove pixi-needs-human: execution continues next round, and the next prompt carries your comment;\n"
+            "- answer the question: write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues, and the next prompt carries your comment;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_STOPPED": (
@@ -995,7 +1429,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not retry it; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- if the stop was a mistake, remove pixi-needs-human: execution continues next round;\n"
+            "- if the stop was a mistake, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_TRUNCATED": (
@@ -1006,7 +1440,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not move the issue on; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- check what Pixi did (the pull request and the reply), then remove pixi-needs-human: execution continues next round;\n"
+            "- check what Pixi did (the pull request and the reply), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_UNREADABLE": (
@@ -1017,7 +1451,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not move the issue on; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- read Pixi's reply and act on it, then remove pixi-needs-human: execution continues next round;\n"
+            "- read Pixi's reply and act on it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_WRONG_STEP": (
@@ -1028,7 +1462,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not move the issue on; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- read Pixi's reply and act on it, then remove pixi-needs-human: execution continues next round;\n"
+            "- read Pixi's reply and act on it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
@@ -1040,7 +1474,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not start another fix; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- send it back once (+{extra} rounds, once per issue): comment what you want, then remove pixi-needs-human; the next prompt carries your comment;\n"
+            "- send it back once (+{extra} rounds, once per issue), saying what you want: write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the next prompt carries your comment;\n"
             "- or take the pull request further by hand, and remove pixi-execute;\n"
             "- or remove pixi-execute to stop execution."
         ),
@@ -1067,7 +1501,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "What you can do:\n"
             "- merge the pull request yourself: next round I take pixi-awaiting-merge and pixi-execute off;\n"
-            "- or comment what you want and remove pixi-awaiting-merge to send it back (once per issue);\n"
+            "- or send it back (once per issue), saying what you want: write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-awaiting-merge last; I act 5 minutes after your last change;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E25_GITHUB_UNREADABLE": (
@@ -1078,7 +1512,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I stopped this step; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- {fix}, then remove pixi-needs-human: execution continues next round;\n"
+            "- {fix}, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E25_GITHUB_UNAVAILABLE": (
@@ -1089,7 +1523,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I stopped this step; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- {fix}; once GitHub answers again, remove pixi-needs-human: execution continues next round;\n"
+            "- {fix}; once GitHub answers again, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E25_GITHUB_UNREADABLE_GATE": (
@@ -1126,7 +1560,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem indítottam el Pixit; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- hagyj az issue-n pontosan egyet a pixi-bug, pixi-feature, pixi-improvement közül, aztán vedd le a pixi-needs-human címkét: a végrehajtás a következő körben indul;\n"
+            "- hagyj az issue-n pontosan egyet a pixi-bug, pixi-feature, pixi-improvement közül, és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás elindul;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E2_RESEARCH": (
@@ -1138,7 +1572,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "Mit tehetsz:\n"
             "- vedd le a pixi-execute címkét: az issue kikerül a végrehajtásból, és a következő kör leveszi a pixi-needs-human címkét;\n"
-            "- vagy, ha ez nem Research issue, cseréld a pixi-research címkét a pixi-bug, pixi-feature, pixi-improvement egyikére, aztán vedd le a pixi-needs-human címkét: a végrehajtás a következő körben indul."
+            "- vagy, ha ez nem Research issue, cseréld a pixi-research címkét a pixi-bug, pixi-feature, pixi-improvement egyikére, és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás elindul (ha Pixi már dolgozott az issue-n, írj hozzá egy új kommentet is, ne Pixi szálába válaszolj)."
         ),
         "E4_PR_CHECK": (
             "mi-issue-forge: a Pixi válaszában szereplő pull request nem ment át az ellenőrzésen.\n"
@@ -1148,7 +1582,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem indítottam el a reviewt; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- javítsd a pull requestet ({fix}), aztán vedd le a pixi-needs-human címkét: {next};\n"
+            "- javítsd a pull requestet ({fix}), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: {next};\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E4_NO_PR": (
@@ -1159,7 +1593,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem indítottam el a(z) {step} lépést; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- vedd le a pixi-needs-human címkét: a következő körben Pixi újra megkapja a megvalósító lépést, és az issue nyitott pull requestjén folytatja, vagy nyit egyet;\n"
+            "- írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: Pixi újra megkapja a megvalósító lépést a kommenteddel, és az issue nyitott pull requestjén folytatja, vagy nyit egyet;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E24_PR_NOT_OPEN": (
@@ -1170,9 +1604,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem írtam ki a promptot; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- ha merge-elték: vedd le a pixi-needs-human címkét; a következő körben látom a merge-et, és leveszem a pixi-execute címkét;\n"
-            "- ha tévedésből zárták le: nyisd meg újra, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
-            "- ha szándékosan zárták le: vedd le a pixi-needs-human címkét, és Pixi újra megvalósítja az issue-t, vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+            "- ha merge-elték: vedd le a pixi-needs-human címkét (kommentre nincs szükség); 5 perccel az utolsó változtatásod után lépek: látom a merge-et, és leveszem a pixi-execute címkét;\n"
+            "- ha tévedésből zárták le: nyisd meg újra, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
+            "- ha szándékosan zárták le: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: Pixi újra megvalósítja az issue-t; vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E19_MANUAL_ONLY": (
             "mi-issue-forge: ezt az issue-t már egyszer visszadobták; a végrehajtás végleg leállt.\n"
@@ -1306,7 +1740,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem próbáltam újra; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- nézd meg Pixi sessionjeiben ezen az issue-n, mi volt az ok, és hárítsd el, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- nézd meg Pixi sessionjeiben ezen az issue-n, mi volt az ok, és hárítsd el, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_RUN_LIMIT": (
@@ -1317,7 +1751,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem próbáltam újra; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- nézd meg, mit végzett el Pixi abban a sessionben; ha a lépés túl nagy, szűkítsd az issue Hatókörét, vagy bontsd több issue-ra, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- nézd meg, mit végzett el Pixi abban a sessionben; ha a lépés túl nagy, szűkítsd az issue Hatókörét, vagy bontsd több issue-ra, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_TOO_MANY_ACTIVITIES": (
@@ -1328,7 +1762,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- olvasd el Pixi válaszát a sessionben, és járj el aszerint, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- olvasd el Pixi válaszát a sessionben, és járj el aszerint, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_PIXI_MOVED": (
@@ -1340,8 +1774,8 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "Mit tehetsz:\n"
             "- állítsd be a címkéket és a státuszt úgy, ahogy szeretnéd;\n"
-            "- ha folytatódjon a végrehajtás: tedd az issue-t Todo-ba vagy In Progressbe, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
-            "- ha a leírást újra ki kell dolgozni: hagyd az issue-t Triage-ben, és vedd le a pixi-needs-human címkét;\n"
+            "- ha folytatódjon a végrehajtás: tedd az issue-t Todo-ba vagy In Progressbe, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
+            "- ha a leírást újra ki kell dolgozni: hagyd az issue-t Triage-ben, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_QUESTION": (
@@ -1352,7 +1786,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- válaszolj a kérdésre az issue leírásában vagy egy kommentben, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás, és a következő prompt viszi a kommentedet;\n"
+            "- válaszolj a kérdésre: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik, és a következő prompt viszi a kommentedet;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_STOPPED": (
@@ -1363,7 +1797,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem próbáltam újra; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- ha a leállítás tévedés volt, vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- ha a leállítás tévedés volt, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_TRUNCATED": (
@@ -1374,7 +1808,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- nézd meg, mit csinált Pixi (a pull requestet és a választ), aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- nézd meg, mit csinált Pixi (a pull requestet és a választ), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_UNREADABLE": (
@@ -1385,7 +1819,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- olvasd el Pixi válaszát, és járj el aszerint, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- olvasd el Pixi válaszát, és járj el aszerint, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_WRONG_STEP": (
@@ -1396,7 +1830,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- olvasd el Pixi válaszát, és járj el aszerint, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- olvasd el Pixi válaszát, és járj el aszerint, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
@@ -1408,7 +1842,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem indítottam új javítást; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- dobd vissza egyszer (+{extra} kör, issue-nként egyszer): kommentben írd meg, mit kérsz, aztán vedd le a pixi-needs-human címkét; a következő prompt viszi a kommentedet;\n"
+            "- dobd vissza egyszer (+{extra} kör, issue-nként egyszer), írd meg, mit kérsz: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a következő prompt viszi a kommentedet;\n"
             "- vagy vidd tovább a pull requestet kézzel, és vedd le a pixi-execute címkét;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
@@ -1435,7 +1869,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "Mit tehetsz:\n"
             "- merge-eld magad a pull requestet: a következő körben leveszem a pixi-awaiting-merge és a pixi-execute címkét;\n"
-            "- vagy kommentben írd meg, mit kérsz, és vedd le a pixi-awaiting-merge címkét, hogy visszaküldd (issue-nként egyszer);\n"
+            "- vagy küldd vissza (issue-nként egyszer), írd meg, mit kérsz: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-awaiting-merge címkét; 5 perccel az utolsó változtatásod után lépek;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E25_GITHUB_UNREADABLE": (
@@ -1446,7 +1880,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: leállítottam ezt a lépést; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- {fix}, aztán vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- {fix}, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E25_GITHUB_UNAVAILABLE": (
@@ -1457,7 +1891,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: leállítottam ezt a lépést; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- {fix}; ha a GitHub újra válaszol, vedd le a pixi-needs-human címkét: a következő körben folytatódik a végrehajtás;\n"
+            "- {fix}; ha a GitHub újra válaszol, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E25_GITHUB_UNREADABLE_GATE": (
