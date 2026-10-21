@@ -1508,6 +1508,15 @@
       "codes": [
         "REVIEW_METHOD_UNREADABLE"
       ]
+    },
+    {
+      "id": "D-71",
+      "kind": "decision",
+      "title": "kódváltozás a kidolgozás és a végrehajtás között: az E1 prompt a hivatkozott fájlok változáslistáját és az idézetek újrakeresését adja, leállás nélkül",
+      "related": [
+        "E1"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

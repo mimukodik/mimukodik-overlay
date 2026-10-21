@@ -8,7 +8,8 @@ bodies are logged; the only log line is ``mi_issue_forge_github_call`` with the 
 and the status.
 
 The client reads the pull request, its files, the GitHub Actions workflow runs of the head commit,
-the repository and the token's own login. It never reads the combined status endpoint, which is
+the repository, the token's own login and, for the code-changes check at E1 (D-71), a branch's commit, a comparison
+of two commits and a file at a ref. It never reads the combined status endpoint, which is
 always ``pending`` with 0 entries in these repos (LIVE-17), nor the check runs endpoint: a
 fine-grained personal access token has no Checks permission (403, ``checks=read``), and every check
 run in these repositories comes from GitHub Actions, so the decision is made from workflow runs
@@ -22,10 +23,13 @@ the ``Link`` header, so lists are paged with ``per_page`` and ``page``.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 from mi_issue_forge.clients import Transport
 from mi_issue_forge.config import Config
@@ -37,6 +41,7 @@ FILES_MAX_PAGES = 30  # GitHub lists at most 3000 files of a pull request
 # DECISION (BER-980 E19 redesign, user 2026-10-20): D-54 reads the conversation of a pull request every round, so the
 # read is bounded: at most 10 pages (1000 entries) of each of the three lists. More is an error, not a partial list.
 CONVERSATION_MAX_PAGES = 10
+COMPARE_FILES_CAP = 300  # GitHub lists at most 300 files of a comparison
 WORKFLOW_RUNS_MAX_PAGES = 10  # 1000 runs, also GitHub's own cap for a head_sha search; the most seen is 9 (mi-bolt#423)
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -122,6 +127,33 @@ class Repo:
     name: str
     default_branch: str
     archived: bool
+
+
+@dataclass(frozen=True)
+class CompareFile:
+    filename: str
+    previous_filename: str | None
+    status: str  # added | removed | modified | renamed | ...
+
+
+@dataclass(frozen=True)
+class Compare:
+    """BER-985 D-71: the files that differ between two commits. ``truncated``: GitHub lists at most 300 files, so a
+    file the list does not hold may still have changed."""
+
+    status: str
+    files: tuple[CompareFile, ...]
+    truncated: bool
+
+
+@dataclass(frozen=True)
+class FileText:
+    """BER-985 D-71: one file of a repository at a ref. ``text`` is None when the file is gone (no such path, or a
+    directory, a link, a submodule) or too large for the contents answer (over 1 MB)."""
+
+    text: str | None
+    gone: bool = False
+    too_large: bool = False
 
 
 @dataclass(frozen=True)
@@ -330,6 +362,55 @@ class GitHubClient:
         found = Repo(name=name, default_branch=body["default_branch"], archived=body.get("archived") is True)
         self._repos[name] = found
         return found
+
+    # DECISION (BER-985 D-71, owner 2026-10-21 "Változáslista + idézetkeresés"): the reads of the code-changes check at
+    # E1. All three are reads; a failure is an error the caller lives with (the check is optional).
+    async def branch_head(self, repo: str, branch: str) -> str:
+        """The commit a branch points at (``GET .../commits/{branch}``)."""
+        body = await self._get("branch_head", self._repo_url(repo, "/commits/" + quote(branch, safe="/")))
+        sha = body.get("sha") if isinstance(body, dict) else None
+        if not isinstance(sha, str) or not _SHA_RE.match(sha):
+            raise GitHubError(200, "unexpected commit answer")
+        return sha
+
+    async def compare(self, repo: str, base: str, head: str) -> Compare:
+        """The files that differ between two commits (``GET .../compare/{base}...{head}``), one call."""
+        for sha in (base, head):
+            if not _SHA_RE.match(sha):
+                raise ValueError(f"not a commit sha: {sha!r}")
+        body = await self._get("compare", self._repo_url(repo, f"/compare/{base}...{head}"))
+        items = body.get("files") if isinstance(body, dict) else None
+        if not isinstance(body, dict) or not isinstance(items, list) or not isinstance(body.get("status"), str):
+            raise GitHubError(200, "unexpected compare answer")
+        files = []
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("filename"), str):
+                raise GitHubError(200, "unexpected compare file entry")
+            previous = item.get("previous_filename")
+            files.append(
+                CompareFile(item["filename"], previous if isinstance(previous, str) else None, _text(item.get("status")))
+            )
+        return Compare(body["status"], tuple(files), len(files) >= COMPARE_FILES_CAP)
+
+    async def file_text(self, repo: str, path: str, ref: str) -> FileText:
+        """A file at a ref (``GET .../contents/{path}?ref=``, the JSON form). No such path, a directory, a link or a
+        submodule is ``gone``; a file over 1 MB (``encoding`` "none") is ``too_large``. Never reads a header."""
+        url = self._repo_url(repo, "/contents/" + quote(path, safe="/")) + "?ref=" + quote(ref, safe="")
+        try:
+            body = await self._get("file_text", url)
+        except GitHubNotFound:
+            return FileText(None, gone=True)
+        if not isinstance(body, dict) or body.get("type") != "file":
+            return FileText(None, gone=True)
+        if body.get("encoding") == "none":
+            return FileText(None, too_large=True)
+        content = body.get("content")
+        if body.get("encoding") != "base64" or not isinstance(content, str):
+            raise GitHubError(200, "unexpected contents answer")
+        try:
+            return FileText(base64.b64decode(content).decode("utf-8", errors="replace"))
+        except binascii.Error as exc:
+            raise GitHubError(200, "the file content is not base64") from exc
 
     # DECISION (BER-980 E19 redesign, user 2026-10-20): two Pixis on one pull request (D-54). The program reads what
     # people wrote on the pull request to see an @-mention of Pixi. Three GET lists, each paged to a short page.

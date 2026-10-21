@@ -238,6 +238,27 @@ for `PUT /repos/{owner}/{repo}/pulls/{n}/merge`; no real merge has been made yet
 | `s2_synthetic_merge_409.json` | a real 409 answer ("Head branch was modified"), if probe 11.3 sees one |
 
 
+### The code-changes check (BER-985, D-71)
+
+Four fixtures for the check that runs at E1 (`drift.py`, `GitHubClient.branch_head`, `compare`, `file_text`). They were captured
+on 2026-10-21 with read-only `gh api` calls on `mimukodik/agent-native` (the repository of the issue whose description is the
+fixture `s2_linear_MIM-474_description.json`, see the Linear section). They are real answers with these cuts, and no
+other change: the commit answer keeps `sha`, `node_id`, `url`, `html_url` and `parents` (no author, no signature, no files);
+the comparison drops `commits`, `base_commit`, `merge_base_commit` and the `patch` of every file; a contents answer loses the
+`?token=` query of `download_url`. The recorded file contents are windows: of every cited file only the lines
+at the cited line numbers, plus two lines on each side, hold the real text, and every other line is blank, so line numbers are
+the real ones and the fixture stays small.
+
+| Fixture | Real source | Used for |
+| --- | --- | --- |
+| `s2_gh_commit_agentnative_main.json` | `GET /repos/mimukodik/agent-native/commits/main` | `branch_head`: `70359acb7104fc2062051f186196d8f3f595e3d6`, five commits after the description's Code read at |
+| `s2_gh_compare_agentnative_02570dca.json` | `GET .../compare/02570dcad9f7e2d5a474b430caaa03c602a0fbb6...main` | `compare`: status `ahead`, 25 files, none of them one of the 13 files the description cites |
+| `s2_gh_contents_agentnative_cited.json` | `GET .../contents/<path>?ref=70359acb...` for each of the 13 cited files, keyed by path | `file_text` over the wire fake, and the round tests; they edit these texts to make a line move or a quote disappear |
+| `s2_gh_contents_agentnative_feature_flags.json` | the same call for the smallest cited file, whole | The real shape of a file answer (`type`, `encoding: base64`, `content`), and the proof that a window is the real file with lines blanked |
+
+Run on this data, the program's matcher finds 27 of the description's 28 references "same place" and one "not checked: no quote to
+search for" (a test pins that): the check agrees with the real repository.
+
 ## Stage 2: Linear
 
 Real Linear `IssueHistory` payloads were captured on 2026-10-20 with read-only queries (`issue { history }`).

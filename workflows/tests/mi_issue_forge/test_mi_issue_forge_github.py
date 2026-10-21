@@ -741,3 +741,150 @@ def test_fake_github_hands_over_the_configured_conversation() -> None:
     store = GhStore.real().happy("mi-bolt", 431)
     store.conversations[("mi-bolt", 431)] = [ghc("anna", "one")]
     assert call(FakeGitHub(store).pr_conversation("mi-bolt", 431)) == [ghc("anna", "one")]
+
+
+# --- BER-985 D-71: the reads of the code-changes check -----------------------------------------------------------------
+
+DRIFT_FEATURE_FLAGS = "templates/plan/shared/feature-flags.ts"
+
+
+def drift_client(**kw):
+    from _mi_issue_forge_github_fakes import add_drift_data
+
+    store = add_drift_data(GhStore())
+    client, wire, _ = real_client(store)
+    return client, wire, store
+
+
+@pytest.mark.rule("D-71")
+def test_branch_head_compare_file_text_parse_the_recorded_answers() -> None:
+    import base64
+
+    from _mi_issue_forge_github_fakes import DRIFT_HEAD
+
+    client, wire, _ = drift_client()
+    assert call(client.branch_head("agent-native", "main")) == DRIFT_HEAD
+    compared = call(client.compare("agent-native", "02570dca", DRIFT_HEAD))
+    assert compared.status == "ahead" and compared.truncated is False and len(compared.files) == 25
+    assert compared.files[0] == gh.CompareFile(".changeset/fixed-model-note-number-locale.md", None, "added")
+    text = call(client.file_text("agent-native", DRIFT_FEATURE_FLAGS, DRIFT_HEAD))
+    assert text.gone is False and text.too_large is False and 'key: "planReadMode"' in (text.text or "")
+    urls = [r["url"] for r in wire.requests]
+    assert urls == [
+        f"{BASE}/agent-native/commits/main",
+        f"{BASE}/agent-native/compare/02570dca...{DRIFT_HEAD}",
+        f"{BASE}/agent-native/contents/{DRIFT_FEATURE_FLAGS}?ref={DRIFT_HEAD}",
+    ]
+    assert set(wire.methods) == {"GET"}
+    # the recorded window holds the real lines where it is not blank: the whole real file decodes to the same text there
+    real = json.loads((FIXTURES / "s2_gh_contents_agentnative_feature_flags.json").read_text(encoding="utf-8"))
+    whole = base64.b64decode(real["content"]).decode("utf-8").split("\n")
+    shown = (text.text or "").split("\n")
+    assert len(shown) == len(whole) and [l for l in shown if l] and all(a in ("", b) for a, b in zip(shown, whole))
+
+
+@pytest.mark.rule("D-71")
+def test_file_text_gone_too_large_and_wrong_shapes() -> None:
+    from _mi_issue_forge_github_fakes import DRIFT_HEAD
+
+    client, _wire, store = drift_client()
+    assert call(client.file_text("agent-native", "no/such/file.ts", DRIFT_HEAD)) == gh.FileText(None, gone=True)  # 404
+    for body in ([{"name": "a"}], {"type": "symlink"}, {"type": "submodule"}):  # a directory, a link, a submodule
+        transport = FakeTransport()
+        transport.script("GET", BASE, (200, body))
+        assert call(GitHubClient(transport, CFG).file_text("agent-native", "p", "r")) == gh.FileText(None, gone=True)
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"type": "file", "encoding": "none", "content": "", "size": 2_000_000}))
+    assert call(GitHubClient(transport, CFG).file_text("agent-native", "p", "r")) == gh.FileText(None, too_large=True)
+    for body in ({"type": "file", "encoding": "base64", "content": 5}, {"type": "file", "encoding": "utf-8", "content": "x"}):
+        transport = FakeTransport()
+        transport.script("GET", BASE, (200, body))
+        with pytest.raises(GitHubError):
+            call(GitHubClient(transport, CFG).file_text("agent-native", "p", "r"))
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"type": "file", "encoding": "base64", "content": "!!notbase64"}))
+    with pytest.raises(GitHubError):
+        call(GitHubClient(transport, CFG).file_text("agent-native", "p", "r"))
+    # bytes that are not UTF-8 are read with replacement characters: one binary file does not spoil the check
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"type": "file", "encoding": "base64", "content": "/9j/"}))
+    assert call(GitHubClient(transport, CFG).file_text("agent-native", "p", "r")).text is not None
+
+
+@pytest.mark.rule("D-71")
+def test_file_text_quotes_the_path_and_the_ref() -> None:
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"type": "file", "encoding": "base64", "content": "eA=="}))
+    assert call(GitHubClient(transport, CFG).file_text("agent-native", "dir with space/a#b?.ts", "feature/x")).text == "x"
+    assert transport.requests[0]["url"] == f"{BASE}/agent-native/contents/dir%20with%20space/a%23b%3F.ts?ref=feature%2Fx"
+
+
+@pytest.mark.rule("D-71")
+def test_branch_head_quotes_the_branch_name_and_keeps_its_slashes() -> None:
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"sha": "a" * 40}))
+    assert call(GitHubClient(transport, CFG).branch_head("agent-native", "release/v 1#2")) == "a" * 40
+    assert transport.requests[0]["url"] == f"{BASE}/agent-native/commits/release/v%201%232"
+
+
+@pytest.mark.rule("D-71")
+def test_compare_marks_a_full_list_as_possibly_cut_short_and_rejects_surprises() -> None:
+    entries = [{"filename": f"f{i}.ts", "status": "modified"} for i in range(300)]  # GitHub's own cap of a comparison's list
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"status": "ahead", "files": entries}))
+    full = call(GitHubClient(transport, CFG).compare("agent-native", "a" * 7, "b" * 40))
+    assert full.truncated is True
+    transport.script("GET", BASE, (200, {"status": "identical", "files": []}))
+    assert call(GitHubClient(transport, CFG).compare("agent-native", "a" * 7, "b" * 40)).truncated is False
+    renamed = {"status": "ahead", "files": [{"filename": "n.ts", "previous_filename": "o.ts", "status": "renamed"}]}
+    transport.script("GET", BASE, (200, renamed))
+    assert call(GitHubClient(transport, CFG).compare("agent-native", "a" * 7, "b" * 40)).files == (
+        gh.CompareFile("n.ts", "o.ts", "renamed"),
+    )
+    for body in ([], {"files": []}, {"status": "ahead"}, {"status": "ahead", "files": [1]}):
+        transport.script("GET", BASE, (200, body))
+        with pytest.raises(GitHubError):
+            call(GitHubClient(transport, CFG).compare("agent-native", "a" * 7, "b" * 40))
+    with pytest.raises(ValueError):
+        call(GitHubClient(transport, CFG).compare("agent-native", "../x", "b" * 40))
+    with pytest.raises(ValueError):
+        call(GitHubClient(transport, CFG).compare("agent-native", "a" * 7, "main"))
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("answer, exc", [((404, {"message": "Not Found"}), GitHubNotFound), ((502, "bad gateway"), GitHubError)])
+def test_branch_head_and_compare_errors_raise(answer, exc) -> None:
+    for name, args in (("branch_head", ("agent-native", "main")), ("compare", ("agent-native", "a" * 7, "b" * 40))):
+        transport = FakeTransport()
+        transport.script("GET", BASE, answer)
+        with pytest.raises(exc):
+            call(getattr(GitHubClient(transport, CFG), name)(*args))
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, {"sha": "not a sha"}))
+    with pytest.raises(GitHubError):
+        call(GitHubClient(transport, CFG).branch_head("agent-native", "main"))
+
+
+@pytest.mark.rule("D-71")
+def test_drift_reads_log_only_the_kind_and_the_status() -> None:
+    from _mi_issue_forge_github_fakes import DRIFT_HEAD
+
+    logged: list = []
+    client, _wire, _store = drift_client()
+    client.log = lambda event, **kw: logged.append((event, kw))
+    call(client.branch_head("agent-native", "main"))
+    call(client.compare("agent-native", "02570dca", DRIFT_HEAD))
+    call(client.file_text("agent-native", DRIFT_FEATURE_FLAGS, DRIFT_HEAD))
+    call(client.file_text("agent-native", "gone.ts", DRIFT_HEAD))
+    assert logged == [
+        ("mi_issue_forge_github_call", {"method": "GET", "path_kind": "branch_head", "status": 200}),
+        ("mi_issue_forge_github_call", {"method": "GET", "path_kind": "compare", "status": 200}),
+        ("mi_issue_forge_github_call", {"method": "GET", "path_kind": "file_text", "status": 200}),
+        ("mi_issue_forge_github_call", {"method": "GET", "path_kind": "file_text", "status": 404}),
+    ]
+
+
+@pytest.mark.no_rule("GitHub client plumbing (headers, paging, parsing, fakes, fixtures)")
+def test_fake_github_has_the_drift_reads_of_the_client() -> None:
+    for name in ("branch_head", "compare", "file_text"):
+        assert callable(getattr(FakeGitHub(GhStore()), name)) and callable(getattr(GitHubClient, name))

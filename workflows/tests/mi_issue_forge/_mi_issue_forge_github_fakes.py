@@ -24,7 +24,7 @@ import dataclasses
 import re
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from _mi_issue_forge_fakes import load_fixture
 from mi_issue_forge.github import (
@@ -167,6 +167,14 @@ class GhStore:
     # ``conversation_raw`` ({"issue_comments", "review_comments", "reviews"} -> raw entries) is what the wire answers.
     conversations: dict[tuple[str, int], list[GhComment]] = field(default_factory=dict)
     conversation_raw: dict[tuple[str, int], dict[str, list[Any]]] = field(default_factory=dict)
+    # BER-985 D-71: what the code-changes check of E1 reads. ``commits`` ({(repo, branch): raw}), ``compares``
+    # ({(repo, base sha, head sha): raw}; a request names the base by a prefix of it) and ``contents``
+    # ({(repo, ref, path): raw}); ``drift_errors`` ({"commit" | "compare" | "contents": (status, body)}) makes that
+    # read answer the given status instead.
+    commits: dict[tuple[str, str], Any] = field(default_factory=dict)
+    compares: dict[tuple[str, str, str], Any] = field(default_factory=dict)
+    contents: dict[tuple[str, str, str], Any] = field(default_factory=dict)
+    drift_errors: dict[str, tuple[int, Any]] = field(default_factory=dict)
     login: str = TOKEN_LOGIN
     allow_merge: bool = False
     merge_response: tuple[int, Any] = (200, {"sha": "6" * 40, "merged": True, "message": "Pull Request successfully merged"})
@@ -256,6 +264,27 @@ class FakeGitHub:
         self.calls.append(("viewer_login",))
         return self.store.login
 
+    # BER-985 D-71: the three reads of the code-changes check run through the real client over the wire fake, so the
+    # parsing of the answers is the program's own.
+    def _wire_client(self):
+        from _mi_issue_forge_fakes import make_cfg
+
+        from mi_issue_forge.github import GitHubClient
+
+        return GitHubClient(GhWireTransport(self.store), make_cfg())
+
+    async def branch_head(self, repo: str, branch: str) -> str:
+        self.calls.append(("branch_head", repo, branch))
+        return await self._wire_client().branch_head(repo, branch)
+
+    async def compare(self, repo: str, base: str, head: str):
+        self.calls.append(("compare", repo, base, head))
+        return await self._wire_client().compare(repo, base, head)
+
+    async def file_text(self, repo: str, path: str, ref: str):
+        self.calls.append(("file_text", repo, path, ref))
+        return await self._wire_client().file_text(repo, path, ref)
+
     async def merge_pull(self, repo: str, number: int, sha: str, method: str) -> MergeResult:
         self.calls.append(("merge_pull", repo, number, sha, method))
         if not self.store.allow_merge:
@@ -276,6 +305,9 @@ _REVIEW_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/comments$"
 _REVIEWS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/reviews$")
 _RUNS = re.compile(r"^/repos/mimukodik/([^/]+)/actions/runs$")
 _REPO = re.compile(r"^/repos/mimukodik/([^/]+)$")
+_COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/commits/(.+)$")
+_COMPARE = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]+)\.\.\.([0-9a-f]+)$")
+_CONTENTS = re.compile(r"^/repos/mimukodik/([^/]+)/contents/(.+)$")
 
 
 class GhWireTransport:
@@ -316,6 +348,24 @@ class GhWireTransport:
                 if ref not in self.store.prs:
                     return 404, {"message": "Not Found"}
                 return 200, self.store.conversation_raw.get(ref, {}).get(key, [])[window]
+        if match := _COMMIT.match(path):
+            if "commit" in self.store.drift_errors:
+                return self.store.drift_errors["commit"]
+            raw = self.store.commits.get((match.group(1), unquote(match.group(2))))
+            return (200, raw) if raw is not None else (404, {"message": "Not Found"})
+        if match := _COMPARE.match(path):
+            if "compare" in self.store.drift_errors:
+                return self.store.drift_errors["compare"]
+            repo, base, head = match.groups()
+            for (r, full_base, full_head), raw in self.store.compares.items():
+                if r == repo and full_base.startswith(base) and full_head.startswith(head):
+                    return 200, raw
+            return 404, {"message": "No common ancestor between the commits"}
+        if match := _CONTENTS.match(path):
+            if "contents" in self.store.drift_errors:
+                return self.store.drift_errors["contents"]
+            raw = self.store.contents.get((match.group(1), query["ref"][0], unquote(match.group(2))))
+            return (200, raw) if raw is not None else (404, {"message": "Not Found"})
         if match := _FILES.match(path):
             files = self.store.files.get((match.group(1), int(match.group(2))))
             return (200, files[window]) if files is not None else (404, {"message": "Not Found"})
@@ -329,6 +379,39 @@ class GhWireTransport:
             raw = self.store.repos.get(match.group(1))
             return (200, raw) if raw is not None else (404, {"message": "Not Found"})
         raise AssertionError(f"unexpected GET {path}")
+
+
+# --- BER-985 D-71: recorded data for the code-changes check ---------------------------------------------------------
+
+DRIFT_REPO = "agent-native"
+DRIFT_BASE = "02570dcad9f7e2d5a474b430caaa03c602a0fbb6"  # the commit the description was read at (full form)
+DRIFT_HEAD = "70359acb7104fc2062051f186196d8f3f595e3d6"  # main when it was recorded
+
+
+def add_drift_data(store: GhStore, repo: str = DRIFT_REPO) -> GhStore:
+    """The real commit, comparison and file answers of ``fixtures/README.md`` (Stage 2: the code-changes check)."""
+    store.repos[repo] = {"default_branch": "main", "archived": False}
+    store.commits[(repo, "main")] = load_fixture("s2_gh_commit_agentnative_main.json")
+    store.compares[(repo, DRIFT_BASE, DRIFT_HEAD)] = load_fixture("s2_gh_compare_agentnative_02570dca.json")
+    for path, raw in load_fixture("s2_gh_contents_agentnative_cited.json").items():
+        store.contents[(repo, DRIFT_HEAD, path)] = copy.deepcopy(raw)
+    return store
+
+
+def edit_file(store: GhStore, path: str, edit, repo: str = DRIFT_REPO) -> None:
+    """Change the text of a recorded file (``edit`` gets and returns the list of its lines)."""
+    import base64
+
+    raw = store.contents[(repo, DRIFT_HEAD, path)]
+    lines = edit(base64.b64decode(raw["content"]).decode("utf-8").split("\n"))
+    raw["content"] = base64.b64encode("\n".join(lines).encode("utf-8")).decode("ascii")
+
+
+def mark_changed(store: GhStore, *paths: str, repo: str = DRIFT_REPO) -> None:
+    """List ``paths`` among the files the comparison says changed."""
+    raw = store.compares[(repo, DRIFT_BASE, DRIFT_HEAD)]
+    for path in paths:
+        raw["files"].append({"sha": "0" * 40, "filename": path, "status": "modified", "additions": 1, "deletions": 1})
 
 
 # --- a small review for the gate -----------------------------------------------------------------
@@ -347,13 +430,19 @@ class FakeReview:
 
 
 __all__ = [
+    "DRIFT_BASE",
+    "DRIFT_HEAD",
+    "DRIFT_REPO",
     "FakeGitHub",
     "FakeReview",
     "GhStore",
     "GhWireTransport",
     "GitHubError",
+    "add_drift_data",
     "derive",
+    "edit_file",
     "ghc",
+    "mark_changed",
     "parse_file_with_patch",
     "raw_comment",
     "synthetic_merge",
