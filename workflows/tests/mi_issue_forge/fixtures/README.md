@@ -277,6 +277,8 @@ and build a stage-2 run around the real entries.
 | `s2_history_BER-978.json` | `linear/history_BER-978.json` | A real stage-1 finish: the program, Pixi and a person on the stage-1 labels, ending with `pixi-awaiting-approval` in Triage. The D-2 base: approved into Todo with `pixi-execute`, the label left on |
 | `s2_history_MIM-538.json` | `linear/history_MIM-538.json` | The issue stays In Review after the merge (no Done): E20 decides from the pull request, not from the status |
 
+| `s2_linear_MIM-474_description.json` | `issue { description }` of the issue the first trial runs on | The description the code-changes check reads (BER-985, D-71): the Context bullets (`* Repository:`, `* Code read at:`, in the `*` form Linear stores) and every section that holds `path:lines @ sha` references with quotes: a path in backticks, a reference without a path, two quotes joined with " / ", a list of lines, a reference in parentheses, one with no quote, a mention without `@ sha`. An excerpt: the sections without a reference and the signed upload links are left out, the kept lines are byte copies. It also appears under the repository's name in the GitHub fixtures above |
+
 Synthetic (each has a `_synthetic` key that says which real capture replaces it):
 
 | Fixture | Replaced by | Used for |
