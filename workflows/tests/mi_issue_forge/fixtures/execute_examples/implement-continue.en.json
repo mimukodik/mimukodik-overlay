@@ -1,0 +1,17 @@
+{
+  "kind": "implement",
+  "lang": "en",
+  "stopped": {
+    "step": "implement",
+    "source": "pixi",
+    "text": "I need the staging login to check the form."
+  },
+  "requests": [
+    {
+      "name": "Gábor Harangozó",
+      "date": "2026-10-20",
+      "head": "answered",
+      "body": "The staging login is qa@mimukodik.hu, the password is in the team vault under staging-qa."
+    }
+  ]
+}

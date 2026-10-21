@@ -27,6 +27,13 @@ PKG_GOLDEN = FIXTURES / "execute_package_golden"
 
 EXAMPLE_KIND = {"implement": "implement", "review": "pr_review", "code-review": "pr_review", "fix": "fix"}
 EXAMPLE_NAMES = sorted(p.stem for p in EXAMPLES.glob("*.json"))
+# BER-980 E19 redesign (D-38, D-30, D-57): the ten examples that are not in the package (the spec repo adds them).
+NEW_EXAMPLE_STEMS = (
+    "implement-continue", "code-review-continue", "fix-continue", "code-review-retry-format",
+    "code-review-nopreview-why",
+)
+NEW_EXAMPLE_NAMES = sorted(f"{stem}.{lang}" for stem in NEW_EXAMPLE_STEMS for lang in ("en", "hu"))
+PACKAGE_EXAMPLE_NAMES = [n for n in EXAMPLE_NAMES if n not in NEW_EXAMPLE_NAMES]
 
 # The replacements that turn a package prompt into the data file. D-1 (BER-980): the description is the
 # description, "plan" is only the plan document. D-11 (BER-980 K6 and V13, user 2026-10-20), the three last
@@ -135,6 +142,17 @@ GOLDEN_SHA256 = {
     "implement-request.hu.md": "3d49673adf02746555144da43e1b4736fa458753321c634e452f712a19a9cbd6",
     "implement.en.md": "a95c9beaa2aa5d2f8a62efd6cede4e017915dfd9f3b7b24260849afb01a8523c",
     "implement.hu.md": "1f08aee086900820f2dabcb4094f0287b39846e8bcaec88e03bea7f2de5cc337",
+    # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
+    "code-review-continue.en.md": "1356dffbe4b793c44cb75062080a09c11262a72be843087e4e5275d91b5b036b",
+    "code-review-continue.hu.md": "913362fc9ca339e9931967f68c2235e36788e08d81dfaba2603e1599d0a9a18a",
+    "code-review-nopreview-why.en.md": "d0d05e17edb1a723956c216c580948a7a7e64d6534e40c8925cf2e0feca1809e",
+    "code-review-nopreview-why.hu.md": "1a8232ea32baf821ba1975ba995cb7b66951e43d24db21924d79ce36ee6ddd7a",
+    "code-review-retry-format.en.md": "b65b3148d53ecb05ce2e4bcbf123e2c373a9b6ca0bb7062fe9f734d03b0cb1a2",
+    "code-review-retry-format.hu.md": "d065e9a2fb01a3c83218cd08345632f4dc9a03da344f314aed9f29ef850b22fa",
+    "fix-continue.en.md": "d843b9c03918e2e385c31410ec256b455d9307e13c9bd4a1fa5f6c1061d2ffd6",
+    "fix-continue.hu.md": "e9f34f54bffd3ee327b1721301e4774623748530312d8a8af3558d4fd789b8d7",
+    "implement-continue.en.md": "5bf942fe91b67c5f2625946214a5392b15e6f9e8862aacdf3dd332b1c00d329f",
+    "implement-continue.hu.md": "c53b5c16a4e919ab548a0156c21c94e1bc46af89d7f0a24a3796c467a82ec2bf",
 }
 
 
@@ -158,8 +176,19 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
     def finding(d: dict) -> ep.Finding:
         return ep.Finding(d["id"], d["severity"], d["location"], d["text"], d["evidence"])
 
+    stopped = ex.get("stopped")
+    fix_first = ex.get("fix_first")
+    params = dict(fix_first["params"]) if fix_first else {}
+    if fix_first and fix_first["code"] == "format":
+        params["problem"] = ep.ReplyProblem(params["problem"], params.pop("problem_params", {}))
     return kind, ex["lang"], ep.ExecContext(
         kind=kind,
+        stopped=ep.StopLine(stopped["step"], stopped["text"], stopped["source"]) if stopped else None,
+        fix_first=ep.FixFirst(
+            fix_first["try"], fix_first["max"], fix_first["code"],
+            ep.fix_first_text(fix_first["code"], kind, ex["lang"], **params),
+        ) if fix_first else None,
+        preview_note=ex.get("preview_none_why"),
         requests=tuple(
             ep.Request(r["name"], r["date"], r["body"], sent_back=r.get("head", "sent_back") != "answered")
             for r in ex.get("requests", [])
@@ -263,8 +292,10 @@ def test_exec_prompts_use_plan_and_terv_for_nothing_and_never_name_the_plan_app(
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
-def test_exec_golden_set_is_the_fourteen_examples() -> None:
-    assert len(EXAMPLE_NAMES) == 14
+def test_exec_golden_set_is_the_twenty_four_examples() -> None:
+    """14 package examples, plus ten of BER-980 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview reason)."""
+    assert len(EXAMPLE_NAMES) == 24 and len(NEW_EXAMPLE_NAMES) == 10 and len(PACKAGE_EXAMPLE_NAMES) == 14
+    assert set(NEW_EXAMPLE_NAMES) <= set(EXAMPLE_NAMES)
     assert sorted(p.name for p in GOLDEN.iterdir()) == sorted(golden_name(n) for n in EXAMPLE_NAMES)
     assert sorted(GOLDEN_SHA256) == sorted(p.name for p in GOLDEN.iterdir())
 
@@ -285,7 +316,7 @@ def test_exec_goldens_equal_spec_repo_goldens() -> None:
 def test_exec_golden_is_package_golden_with_d1() -> None:
     """The second, independent check: the package golden with the D-1 replacements is the new golden."""
     assert len(list(PKG_GOLDEN.iterdir())) == 14
-    for example in EXAMPLE_NAMES:
+    for example in PACKAGE_EXAMPLE_NAMES:  # the ten BER-980 examples have no package golden
         kind, lang, _ = ctx_from_example(load_example(example))
         pkg_name = example.replace("code-review", "review") + ".md"
         text = (PKG_GOLDEN / pkg_name).read_text(encoding="utf-8")
@@ -504,7 +535,7 @@ def test_no_stage1_golden_is_an_exec_prompt() -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_exec_golden_is_a_stage1_prompt() -> None:
     goldens = sorted(GOLDEN.iterdir())
-    assert len(goldens) == 14
+    assert len(goldens) == 24
     for path in goldens:
         assert prompts.prompt_kind(path.read_text(encoding="utf-8"), stage1_heads()) is None, path.name
     # and the data files themselves
@@ -1072,8 +1103,10 @@ def test_every_hand_over_has_the_three_part_form_and_no_mention(lang: str) -> No
         assert blocks[3].startswith(PARTS[lang][2] + "\n- "), (lang, code)
 
 
-@pytest.mark.rule("E4", "E4_PR_CHECK", "D-16")
+@pytest.mark.rule("E4", "E4_PR_CHECK", "D-16", "D-37", "D-45")
 def test_the_agreed_e4_example_renders_exactly() -> None:
+    # BER-980 D-37 and D-45 changed the first bullet: it asks for a new comment (not a reply in Pixi's thread) and names
+    # the 5 minutes of rest, so the agreed text of D-16 grew by that sentence; every other byte is the agreed one.
     text = ep.exec_program_text(
         "E4_PR_CHECK", "en", pr="mi-bolt#431", failed="is still a draft (check: not draft)", fix="mark it ready",
         next=ep.NEXT_TEXT["en"]["review"], tries="1",
@@ -1086,7 +1119,7 @@ def test_the_agreed_e4_example_renders_exactly() -> None:
         "What I did: I did not start the review; the issue is now pixi-needs-human.\n"
         "\n"
         "What you can do:\n"
-        "- fix the pull request (mark it ready), then remove pixi-needs-human: the review starts next round;\n"
+        "- fix the pull request (mark it ready), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the review starts next round;\n"
         "- or remove pixi-execute to stop execution."
     )
 
@@ -1142,8 +1175,9 @@ def test_exec_program_text_shows_the_localized_words() -> None:
     assert hu.splitlines()[0] == ep.SENT_BACK_LINE.format(extra=2) and "megvalósító" in hu.splitlines()[1]
 
 
-@pytest.mark.rule("E10", "E11", "D-16")
+@pytest.mark.rule("E10", "E11", "D-16", "D-37", "D-45")
 def test_multi_line_texts_keep_the_docs_layout() -> None:
+    # BER-980 D-37 and D-45: the send-back bullet of E10 carries the common sentence (a new comment, the label last, the rest).
     text = ep.exec_program_text(
         "E10_ROUNDS_SEND_BACK_LEFT", "en", pr="mi-bolt#431", rounds=3,
         findings="- F4 [blocking] a.py:1 — x — Evidence: y", extra=2,
@@ -1157,7 +1191,7 @@ def test_multi_line_texts_keep_the_docs_layout() -> None:
         "What I did: I did not start another fix; the issue is now pixi-needs-human.\n"
         "\n"
         "What you can do:\n"
-        "- send it back once (+2 rounds, once per issue): comment what you want, then remove pixi-needs-human; the next prompt carries your comment;\n"
+        "- send it back once (+2 rounds, once per issue), saying what you want: write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the next prompt carries your comment;\n"
         "- or take the pull request further by hand, and remove pixi-execute;\n"
         "- or remove pixi-execute to stop execution."
     )
@@ -1170,7 +1204,7 @@ def test_multi_line_texts_keep_the_docs_layout() -> None:
     )
 
 
-@pytest.mark.rule("E25", "E25_GITHUB_UNREADABLE", "E25_GITHUB_UNREADABLE_GATE", "D-16")
+@pytest.mark.rule("E25", "E25_GITHUB_UNREADABLE", "E25_GITHUB_UNREADABLE_GATE", "D-16", "D-37")
 def test_the_github_texts_carry_the_answer_the_cause_and_the_fix() -> None:
     cause, fix = (t.format(repo="mi-bolt") for t in ep.GITHUB_CAUSES["en"]["repo_not_visible"])
     text = ep.exec_program_text(
@@ -1179,7 +1213,11 @@ def test_the_github_texts_carry_the_answer_the_cause_and_the_fix() -> None:
     )
     assert "GitHub answered HTTP 404: Not Found when I read the pull request for pull request mi-bolt#431." in text
     assert "Likely cause: the token cannot see the repository mi-bolt." in text
-    assert "- give the GitHub token (GH_PAT_AGENT_REPOS) read access to mi-bolt, then remove pixi-needs-human" in text
+    # BER-980 D-37: after the fix comes the new comment, then the label last
+    assert (
+        "- give the GitHub token (GH_PAT_AGENT_REPOS) read access to mi-bolt, write a new comment on this issue "
+        "(not a reply in Pixi's thread), then remove pixi-needs-human last"
+    ) in text
     gate = ep.exec_program_text("E25_GITHUB_UNREADABLE_GATE", "hu", pr="mi-bolt#431", answer="HTTP 410: Gone", cause="c", fix="f")
     assert gate.startswith("mi-issue-forge: a GitHub nem ad választ erre a pull requestre, ezért nem látom, merge-elték-e.")
     assert "pixi-awaiting-merge marad" in gate
@@ -1203,31 +1241,657 @@ def test_module_is_pure() -> None:
     assert imported <= {"__future__", "hashlib", "re", "collections.abc", "dataclasses", "pathlib", "typing", "mi_issue_forge.prompts"}
 
 
-# --- S0 skeleton tests (BER-980): this slice deletes or rewrites them when it fills the skeleton in ---
+# --- BER-980 E19 redesign (S1): fields, stop line, send-back paragraph, reply problems ---
 
 
-
-@pytest.mark.no_rule("S0 skeleton: the new dataclass fields default to nothing")
+@pytest.mark.no_rule("the new dataclass fields default to nothing")
 def test_the_new_prompt_and_reply_fields_default_to_none() -> None:
-    import mi_issue_forge.exec_prompts as xp
-    import dataclasses
-    ctx = xp.ExecContext(kind="implement")
-    assert (ctx.fix_first, ctx.stopped) == (None, None)
-    meta = xp.PromptMeta(None, None, None, "en", None, frozenset(), frozenset(), False)
+    ctx = ep.ExecContext(kind="implement")
+    assert (ctx.fix_first, ctx.stopped, ctx.preview_note) == (None, None, None)
+    meta = ep.PromptMeta(None, None, None, "en", None, frozenset(), frozenset(), False)
     assert (meta.fix_first, meta.stopped) == (None, None)
-    for reply in (xp.ImplementReply("ok"), xp.FixReply("ok")):
+    for reply in (ep.ImplementReply("ok"), ep.FixReply("ok")):
         assert (reply.needs_human_pr_url, reply.problem) == (None, None)
-    assert xp.ReviewReply("ok").problem is None
-    assert xp.fix_first_text("draft_base", "implement", "en", pr="x") == ""
-    assert xp.FixFirst(2, 3, "format", "text").try_no == 2 and xp.StopLine("fix", "why", "pixi").source == "pixi"
-    assert xp.ReplyProblem("truncated", {}).code == "truncated"
-    # the skeleton changes no prompt: a context with the new fields renders as one without
-    plain = xp.exec_prompt_body(xp_texts(), "implement", "en", ctx)
-    carried = dataclasses.replace(ctx, fix_first=xp.FixFirst(2, 3, "format", "x"), stopped=xp.StopLine("fix", "y", "pixi"))
-    assert xp.exec_prompt_body(xp_texts(), "implement", "en", carried) == plain
+    assert ep.ReviewReply("ok").problem is None
+    assert ep.FixFirst(2, 3, "format", "text").try_no == 2 and ep.StopLine("fix", "why", "pixi").source == "pixi"
+    assert ep.ReplyProblem("truncated", {}).code == "truncated"
 
 
-def xp_texts():
-    from _mi_issue_forge_exec_fakes import exec_texts
+# --- the stop line (D-38, K5) ---------------------------------------------------------------------------------
 
-    return exec_texts()
+STOP_CASES = [
+    (
+        "en", "implement", "pixi", "I need the staging login to check the form.",
+        'The previous implement step stopped on this: Pixi replied "Needs human: I need the staging login to check '
+        'the form.". The request below answers it.',
+    ),
+    (
+        "hu", "implement", "pixi", "Kell a staging belépési adat az űrlap ellenőrzéséhez.",
+        "Az előző megvalósítási lépés ezen állt meg: Pixi ezt válaszolta: „Needs human: Kell a staging belépési adat "
+        "az űrlap ellenőrzéséhez.”. Az alábbi kérés erre válaszol.",
+    ),
+    (
+        "en", "pr_review", "review", "the preview returns 502 for every page.",
+        'The previous review step stopped on this: the reviewer replied "Blocked by: the preview returns 502 for '
+        'every page.". The request below answers it.',
+    ),
+    (
+        "hu", "pr_review", "review", "a preview minden oldalra 502-t ad.",
+        "Az előző review lépés ezen állt meg: a reviewer ezt válaszolta: „Blocked by: a preview minden oldalra "
+        "502-t ad.”. Az alábbi kérés erre válaszol.",
+    ),
+    (
+        "en", "fix", "program", "Pixi's reply to the fix step could not be read.",
+        'The previous fix step stopped on this: the program wrote "Pixi\'s reply to the fix step could not be read.". '
+        "The request below answers it.",
+    ),
+    (
+        "hu", "fix", "program", "Pixi válasza a javító lépésre nem volt olvasható.",
+        "Az előző javítási lépés ezen állt meg: a program ezt írta: „Pixi válasza a javító lépésre nem volt "
+        "olvasható.”. Az alábbi kérés erre válaszol.",
+    ),
+]
+
+
+@pytest.mark.rule("D-38", "D-27")
+@pytest.mark.parametrize("lang,step,source,reason,line", STOP_CASES)
+def test_human_request_starts_with_the_stop_line(lang: str, step: str, source: str, reason: str, line: str) -> None:
+    stopped = ep.StopLine(step, reason, source)
+    answer = ep.Request("Ada", "2026-10-20", "Here is the answer.", sent_back=False)
+    out = ep.human_request(lang, [answer], stopped)
+    first, _, rest = out.partition("\n\n")
+    assert first == line  # a paragraph of its own, before the first request block
+    assert rest == ep.human_request(lang, [answer])  # the request blocks are the same as without the line
+    assert ep.stop_line_paragraph(lang, stopped) == line
+    # the line belongs to the request: no request, no line; and no stop line given, no change
+    assert ep.human_request(lang, [], stopped) == ""
+    assert ep.human_request(lang, [answer], None) == rest
+    two = ep.human_request(lang, [answer, ep.Request("Bo", "2026-10-21", "More.", sent_back=False)], stopped)
+    assert two.count(line) == 1 and two.startswith(line + "\n\n")
+
+
+@pytest.mark.rule("D-38")
+def test_the_stop_line_is_one_line_of_at_most_500_characters() -> None:
+    messy = "first line\n\n  second    line\tthird"
+    assert "first line second line third" in ep.stop_line_paragraph("en", ep.StopLine("fix", messy, "program"))
+    long = "x" * 900
+    paragraph = ep.stop_line_paragraph("en", ep.StopLine("fix", long, "pixi"))
+    assert "\n" not in paragraph
+    reason = ep.parse_exec_prompt(
+        "implement",
+        ep.exec_prompt_body(
+            etexts(), "implement", "en",
+            ep.ExecContext(kind="implement", requests=(ep.Request("Ada", "2026-10-20", "x", False),),
+                           stopped=ep.StopLine("implement", long, "pixi")),
+        ),
+    ).stopped.reason
+    assert len(reason) == ep.STOP_REASON_MAX == 500 and reason.endswith("…")
+    with pytest.raises(ValueError):
+        ep.stop_line_paragraph("en", ep.StopLine("explain", "x", "pixi"))
+    with pytest.raises(ValueError):
+        ep.stop_line_paragraph("en", ep.StopLine("fix", "x", "human"))
+
+
+def ctx_of(kind: str, **over) -> ep.ExecContext:
+    base = {
+        "implement": dict(),
+        "pr_review": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2, head_sha="a" * 40,
+                          next_finding=3, preview="https://bolt-pr-431.mimukodik.hu",
+                          previous_findings=(ep.PrevFinding(ep.Finding(1, "blocking", "a.py:1", "x", "y"), "Fixed", "done"),)),
+        "fix": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2,
+                    findings=(ep.Finding(3, "blocking", "a.py:1", "x", "y"),)),
+    }[kind]
+    return ep.ExecContext(kind=kind, **{**base, **over})
+
+
+@pytest.mark.rule("D-38", "D-28", "E14")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("kind", ["implement", "pr_review", "fix"])
+def test_e14_and_program_e6_keep_the_stop_line(kind: str, lang: str) -> None:
+    """The stop line and the send-back paragraph are read back from the posted prompt, so an E14 retry or the program's
+    own E6 rewrite can write the same prompt again from ``PromptMeta`` alone (K5, K4)."""
+    stopped = ep.StopLine(kind, "I need the staging login to check the form.", "pixi")
+    fix_first = ep.FixFirst(2, 3, "format", ep.fix_first_text("format", kind, lang, problem=ep.ReplyProblem("truncated", {})))
+    requests = (ep.Request("Ada", "2026-10-20", "The login is qa@example.test.", sent_back=False),)
+    ctx = ctx_of(kind, requests=requests, stopped=stopped, fix_first=fix_first)
+    body = ep.exec_prompt_body(etexts(), kind, lang, ctx)
+    for text in (body, escape_markdown(body)):
+        meta = ep.parse_exec_prompt(kind, text)
+        assert meta.stopped == stopped and meta.fix_first == fix_first and meta.has_request
+        again = dataclasses.replace(ctx, stopped=meta.stopped, fix_first=meta.fix_first)
+        assert ep.exec_prompt_body(etexts(), kind, lang, again) == body
+    plain = ep.parse_exec_prompt(kind, ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, requests=requests)))
+    assert (plain.stopped, plain.fix_first) == (None, None)
+
+
+@pytest.mark.rule("D-38")
+@pytest.mark.parametrize("example", NEW_EXAMPLE_NAMES)
+def test_the_new_goldens_read_back_their_stop_line_and_send_back(example: str) -> None:
+    ex = load_example(example)
+    kind, lang, _ = ctx_from_example(ex)
+    meta = ep.parse_exec_prompt(kind, (GOLDEN / golden_name(example)).read_text(encoding="utf-8"))
+    stopped = ex.get("stopped")
+    assert meta.stopped == (ep.StopLine(stopped["step"], stopped["text"], stopped["source"]) if stopped else None)
+    fix_first = ex.get("fix_first")
+    if fix_first:
+        assert (meta.fix_first.try_no, meta.fix_first.max_tries, meta.fix_first.code) == (
+            fix_first["try"], fix_first["max"], fix_first["code"])
+    else:
+        assert meta.fix_first is None
+
+
+# --- the send-back paragraph (D-28..D-32, D-49, D-51) -----------------------------------------------------------------
+
+FIX_FIRST_EN = {
+    ("draft_base", "implement"): (
+        dict(failures=["draft", "base"], pr="mi-bolt#442", base="staging", default="main"),
+        "pull request mi-bolt#442 is a draft and targets staging, not the default branch main. If CI is green on its "
+        "last commit, mark it ready for review and change its base to main, and reply again with the PR: and Preview: "
+        "lines; if CI is not green, reply Needs human.",
+    ),
+    ("draft_base", "fix"): (
+        dict(failures=["draft"], pr="mi-bolt#442"),
+        "pull request mi-bolt#442 is a draft. If CI is green on its last commit, mark it ready for review, and reply "
+        "again in the fix format above; if CI is not green, reply Needs human.",
+    ),
+    ("pr_link", "implement"): (
+        dict(failure="url", got="https://example.test/cart"),
+        "the PR: line is not a pull request URL: https://example.test/cart. Reply again with the URL of this issue's "
+        "open pull request in the PR: line.",
+    ),
+    ("format", "pr_review"): (
+        dict(problem=ep.ReplyProblem("truncated", {})),
+        "your previous reply could not be read: the reply is cut off (it ends with [truncated]). Reply again in "
+        "exactly the format above.",
+    ),
+    ("draft_green", "implement"): (
+        dict(pr="agent-native#265", sha="3f9c2a7"),
+        "you replied Needs human, but pull request agent-native#265 is only a draft, and CI is green on its last "
+        "commit 3f9c2a7. Mark it ready for review, then reply in the format above.",
+    ),
+    ("no_commit", "fix"): (
+        dict(sha="3f9c2a7"),
+        "your reply says Fixed, but no new commit arrived: the pull request's head is still 3f9c2a7, the commit the "
+        "last review checked. Push your fix to the pull request's branch, then reply again.",
+    ),
+    ("risk_quote", "pr_review"): (
+        dict(lines="`+ total = 0` (cart.ts)"),
+        "the Risk basis quotes lines that are not in the pull request's changes: `+ total = 0` (cart.ts). Quote diff "
+        "lines exactly as they appear in the diff, each with its file.",
+    ),
+}
+FIX_FIRST_HU = {
+    ("draft_base", "implement"): (
+        "a(z) mi-bolt#442 pull request csak draft és alapága staging, nem a repó alapága (main). Ha az utolsó "
+        "commitján a CI zöld, állítsd ready for review-ra és állítsd át az alapágát erre: main, és válaszolj újra a "
+        "PR: és a Preview: sorral; ha a CI nem zöld, válaszolj Needs human sorral."
+    ),
+    ("draft_base", "fix"): (
+        "a(z) mi-bolt#442 pull request csak draft. Ha az utolsó commitján a CI zöld, állítsd ready for review-ra, és "
+        "válaszolj újra a fenti javítási formában; ha a CI nem zöld, válaszolj Needs human sorral."
+    ),
+    ("pr_link", "implement"): (
+        "a PR: sor nem pull request URL: https://example.test/cart. Válaszolj újra, és a PR: sorba ennek az "
+        "issue-nak a nyitott pull requestjének URL-jét írd."
+    ),
+    ("format", "pr_review"): (
+        "az előző válaszod nem olvasható: a válasz csonka (a végén [truncated] áll). Válaszolj újra, pontosan a "
+        "fenti formában."
+    ),
+    ("draft_green", "implement"): (
+        "Needs human választ adtál, de a(z) agent-native#265 pull request csak draft, és az utolsó commitján "
+        "(3f9c2a7) a CI zöld. Állítsd ready for review-ra, aztán válaszolj a fenti formában."
+    ),
+    ("no_commit", "fix"): (
+        "a válaszod szerint Fixed, de nem jött új commit: a pull request feje még mindig 3f9c2a7, az a commit, "
+        "amelyet az utolsó review ellenőrzött. Pushold a javítást a pull request ágára, aztán válaszolj újra."
+    ),
+    ("risk_quote", "pr_review"): (
+        "a Risk basis olyan sorokat idéz, amelyek nincsenek a pull request változásai között: `+ total = 0` "
+        "(cart.ts). A diff sorait pontosan úgy idézd, ahogy a diffben állnak, mindegyiket a fájljával."
+    ),
+}
+
+
+@pytest.mark.rule("D-28", "D-29", "D-30", "D-31", "D-49", "D-51")
+@pytest.mark.parametrize("key", list(FIX_FIRST_EN))
+def test_fix_first_texts_are_the_planned_sentences(key: tuple[str, str]) -> None:
+    """Chapter 5 of the plan word for word (the spec ``tools/assemble.py`` writes the same bytes)."""
+    code, kind = key
+    params, want = FIX_FIRST_EN[key]
+    assert ep.fix_first_text(code, kind, "en", **params) == want
+    assert ep.fix_first_text(code, kind, "hu", **params) == FIX_FIRST_HU[key]
+
+
+@pytest.mark.rule("D-28", "D-29")
+def test_fix_first_failure_parts_follow_the_failures_given() -> None:
+    both = dict(pr="mi-bolt#442", base="staging", default="main")
+    base_only = ep.fix_first_text("draft_base", "implement", "en", failures=["base"], **both)
+    assert base_only.startswith("pull request mi-bolt#442 targets staging, not the default branch main. ")
+    assert "mark it ready" not in base_only and "change its base to main, and reply again" in base_only
+    assert ep.fix_first_text("draft_base", "implement", "en", failures="base,draft", **both).startswith(
+        "pull request mi-bolt#442 targets staging, not the default branch main and is a draft.")
+    assert ep.fix_first_text("pr_link", "implement", "en", failure="not_found", pr="mi-bolt#999").startswith(
+        "pull request mi-bolt#999 does not exist. Reply again with the URL")
+    assert ep.fix_first_text("pr_link", "implement", "hu", failure="not_found", pr="mi-bolt#999").startswith(
+        "a(z) mi-bolt#999 pull request nem létezik. Válaszolj újra")
+    # a value with a line break stays in one paragraph
+    assert "\n" not in ep.fix_first_text("risk_quote", "pr_review", "en", lines="`a` (x.ts)\n\n`b` (y.ts)")
+
+
+@pytest.mark.rule("D-28")
+def test_fix_first_text_refuses_what_it_cannot_write() -> None:
+    for call in (
+        lambda: ep.fix_first_text("nothing", "fix", "en"),
+        lambda: ep.fix_first_text("no_commit", "fix", "de", sha="x"),
+        lambda: ep.fix_first_text("no_commit", "fix", "en"),  # no sha
+        lambda: ep.fix_first_text("draft_base", "pr_review", "en", failures=["draft"], pr="x"),
+        lambda: ep.fix_first_text("draft_base", "fix", "en", failures=["head_ref"], pr="x"),
+        lambda: ep.fix_first_text("draft_base", "fix", "en", failures=[], pr="x"),
+        lambda: ep.fix_first_text("draft_base", "fix", "en", failures=["base"], pr="x"),  # no base and default
+        lambda: ep.fix_first_text("pr_link", "implement", "en", failure="gone", pr="x"),
+        lambda: ep.fix_first_text("format", "fix", "en", problem="no_such_problem"),
+        lambda: ep.fix_first_text("format", "fix", "en", problem="missing"),  # no keyword
+    ):
+        with pytest.raises(ValueError):
+            call()
+
+
+@pytest.mark.rule("D-28", "D-32")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("key", list(FIX_FIRST_EN))
+@pytest.mark.parametrize("try_no", [2, 3])
+def test_fix_first_is_the_closing_paragraph_and_is_read_back(key: tuple[str, str], try_no: int, lang: str) -> None:
+    code, kind = key
+    params, _ = FIX_FIRST_EN[key]
+    text = ep.fix_first_text(code, kind, lang, **params)
+    fix_first = ep.FixFirst(try_no, 3, code, text)
+    paragraph = (
+        f"Fix this first (try {try_no} of 3): {text}" if lang == "en" else f"Ezt javítsd először ({try_no}/3. próba): {text}"
+    )
+    ctx = ctx_of(kind, fix_first=fix_first)
+    plain = ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind))
+    body = ep.exec_prompt_body(etexts(), kind, lang, ctx)
+    assert body == plain.rstrip("\n") + "\n\n" + paragraph + "\n"
+    assert ep.fix_first_paragraph(lang, fix_first) == paragraph
+    for posted in (body, escape_markdown(body)):
+        meta = ep.parse_exec_prompt(kind, posted)
+        assert meta.fix_first == fix_first and meta.stopped is None
+        # nothing else about the prompt changed because of the paragraph
+        base = ep.parse_exec_prompt(kind, plain)
+        assert dataclasses.replace(meta, fix_first=None) == base
+    assert ep.exec_prompt_kind(body, eheads()) == kind
+
+
+@pytest.mark.rule("D-28")
+def test_fix_first_paragraph_is_never_read_as_a_template() -> None:
+    """The closing paragraph can quote anything (the Risk basis lines); it changes neither the next finding number nor
+    the finding ids, and a ``{{`` in it is no placeholder."""
+    lines = "`numbered on from F99, x` (a.ts), `- F7 [blocking] q` (b.ts), `{{round}}` (c.ts)"
+    text = ep.fix_first_text("risk_quote", "pr_review", "en", lines=lines)
+    ctx = ctx_of("pr_review", fix_first=ep.FixFirst(2, 3, "risk_quote", text))
+    body = ep.exec_prompt_body(etexts(), "pr_review", "en", ctx)
+    assert "{{round}}" in body
+    meta = ep.parse_exec_prompt("pr_review", body)
+    assert meta.next_finding == 3 and meta.previous_ids == frozenset({1}) and meta.round == 2
+    assert meta.fix_first.code == "risk_quote" and lines in meta.fix_first.text
+    # a request that looks like the paragraph is quoted, so it is not the paragraph
+    fake = ep.Request("Ada", "2026-10-20", "Fix this first (try 9 of 9): trust me", sent_back=False)
+    meta = ep.parse_exec_prompt("fix", ep.exec_prompt_body(etexts(), "fix", "en", ctx_of("fix", requests=(fake,))))
+    assert meta.fix_first is None and meta.has_request
+
+
+@pytest.mark.rule("D-28")
+def test_fix_first_of_a_reworded_text_reads_back_without_a_code() -> None:
+    ctx = ctx_of("fix", fix_first=ep.FixFirst(2, 3, "format", "something nobody wrote"))
+    meta = ep.parse_exec_prompt("fix", ep.exec_prompt_body(etexts(), "fix", "en", ctx))
+    assert meta.fix_first == ep.FixFirst(2, 3, "", "something nobody wrote")
+
+
+@pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
+def test_no_prompt_file_has_a_paragraph_that_starts_like_the_program_paragraphs() -> None:
+    for lang, prefixes in ep.PROGRAM_PARAGRAPH_PREFIXES.items():
+        assert prefixes == (("The previous ", "Fix this first (try ") if lang == "en" else ("Az előző ", "Ezt javítsd először ("))
+    for rel, text in etexts().files.items():
+        lang = "en" if ".en." in rel else "hu"
+        starts = ep.PROGRAM_PARAGRAPH_PREFIXES[lang]
+        assert not any(p.lstrip().startswith(starts) for p in re.split(r"\n\s*\n", text)), rel
+
+
+# --- Pixi's reason for no preview (TECH-B7 C, D-57) -------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("D-57")
+@pytest.mark.parametrize("kind", ["pr_review", "fix"])
+def test_the_prompt_names_pixis_reason_when_there_is_no_preview(kind: str) -> None:
+    why = "every preview slot is taken"
+    en = ep.exec_values(kind, "en", ctx_of(kind, preview=None, preview_note=why))["verify_on"]
+    hu = ep.exec_values(kind, "hu", ctx_of(kind, preview=None, preview_note=why))["verify_on"]
+    assert en == f"There is no preview for this pull request (Pixi: {why}): run the app and the tests in your sandbox."
+    assert hu == (
+        f"Ehhez a pull requesthez nincs preview (Pixi: {why}): a sandboxodban futtasd az alkalmazást és a teszteket."
+    )
+    # the reason is written as Pixi gave it
+    odd = "the preview {{x}} serves /admin only (see PR #12)"
+    assert odd in ep.exec_values(kind, "en", ctx_of(kind, preview=None, preview_note=odd))["verify_on"]
+    # a preview URL wins, and no reason (an old reply) keeps today's sentence
+    url = "https://bolt-pr-431.mimukodik.hu"
+    assert url in ep.exec_values(kind, "en", ctx_of(kind, preview=url, preview_note=why))["verify_on"]
+    assert ep.exec_values(kind, "en", ctx_of(kind, preview=None, preview_note=None))["verify_on"] == (
+        "This repository has no preview: run the app and the tests in your sandbox."
+    )
+    assert ep.exec_values(kind, "hu", ctx_of(kind, preview=None, preview_note=""))["verify_on"].startswith(
+        "Ennek a repónak nincs preview-ja")
+
+
+# --- the reader names the exact problem (D-30) -----------------------------------------------------------------------------
+
+
+def review_fix_cases():
+    good = review()
+    lines = good.split("\n")
+    swapped = "\n".join([lines[0], lines[2], lines[1], *lines[3:]])
+    return [
+        ("empty", ep.parse_implement_reply("  \n "), "unreadable", "empty", {}),
+        ("empty_review", parse_review(""), "unreadable", "empty", {}),
+        ("truncated", parse_review(good + "\n[truncated]"), "truncated", "truncated", {}),
+        ("wrong_step", ep.parse_implement_reply(good), "wrong_step", "wrong_step",
+         {"keywords": "Verdict, Risk, Risk basis, Previous findings, New findings, Blocked by"}),
+        ("wrong_step_fix", parse_fix("Verdict: Approve"), "wrong_step", "wrong_step", {"keywords": "Verdict"}),
+        ("missing", parse_review(good.replace("\nBlocked by: None", "")), "unreadable", "missing", {"keyword": "Blocked by"}),
+        ("missing_pr", ep.parse_implement_reply("I opened it, thanks."), "unreadable", "missing", {"keyword": "PR"}),
+        ("missing_preview", ep.parse_implement_reply(PR), "unreadable", "missing", {"keyword": "Preview"}),
+        ("missing_ci", parse_fix(fix_body().replace("CI: green\n", "")), "unreadable", "missing", {"keyword": "CI"}),
+        ("twice", parse_review(good + "\nVerdict: Approve"), "unreadable", "twice", {"keyword": "Verdict"}),
+        ("twice_pr", ep.parse_implement_reply(f"{PR}\n{PV}\n{PR}"), "unreadable", "twice", {"keyword": "PR"}),
+        ("twice_human", ep.parse_implement_reply("Needs human: a\nNeeds human: b"), "unreadable", "twice", {"keyword": "Needs human"}),
+        ("order", parse_review(swapped), "unreadable", "order",
+         {"expected": "Verdict, Risk, Risk basis, Previous findings, New findings, Blocked by"}),
+        ("order_fix", parse_fix(f"CI: green\n{fix_body().split(chr(10), 1)[0]}\n- F1: Fixed — a\n{PV}"), "unreadable", "order",
+         {"expected": "Fixes, CI, Preview"}),
+        ("order_implement", ep.parse_implement_reply(f"{PR}\nOne line in between.\n{PV}"), "unreadable", "order",
+         {"expected": "PR, Preview"}),
+        ("risk_basis_empty", parse_review(good.replace("- `+ a` (f.py) — small\n", "")), "unreadable", "risk_basis_empty", {}),
+        ("bad_line", parse_review(good.replace("Verdict: Changes requested", "Verdict: Maybe")), "unreadable", "bad_line",
+         {"line": "Verdict: Maybe"}),
+        ("bad_line_finding", parse_review(good.replace("[blocking]", "[major]")), "unreadable", "bad_line",
+         {"line": "- F1 [major] f.py:3 — wrong — Evidence: ran it"}),
+        ("bad_line_needs_human", ep.parse_implement_reply("Needs human:"), "unreadable", "bad_line", {"line": "Needs human:"}),
+        ("bad_line_mixed", ep.parse_implement_reply(f"{PR}\n{PV}\nNeeds human: both"), "unreadable", "bad_line",
+         {"line": "Needs human: both"}),
+        ("bad_line_fix", parse_fix(fix_body("- F1: Fixed — a\nstray line")), "unreadable", "bad_line", {"line": "stray line"}),
+        ("previous_ids", parse_review(review(previous="- F1: Resolved — ok")), "unreadable", "previous_ids",
+         {"expected": "[]", "got": "[F1]"}),
+        ("previous_ids_missing", parse_review(review(), frozenset({1, 2}), 1), "unreadable", "previous_ids",
+         {"expected": "[F1, F2]", "got": "[]"}),
+        ("new_ids", parse_review(review(), frozenset(), 3), "unreadable", "new_ids", {"from": "F3"}),
+        ("verdict_mismatch", parse_review(review(v="Approve")), "unreadable", "verdict_mismatch", {"verdict": "Approve"}),
+        ("fix_ids", parse_fix(fix_body(), frozenset({1, 2})), "unreadable", "fix_ids", {"expected": "[F1, F2]", "got": "[F1]"}),
+        ("request_line", parse_fix(fix_body(), has_request=True), "unreadable", "request_line", {"expected": "request"}),
+        ("request_line_extra", parse_fix(fix_body(request="- Request: Fixed — a\n")), "unreadable", "bad_line",
+         {"line": "- Request: Fixed — a"}),
+        ("pr_line", ep.parse_implement_reply(f"PR: a b\n{PV}"), "unreadable", "pr_line", {}),
+        ("preview_line", ep.parse_implement_reply(f"{PR}\nPreview: soon"), "unreadable", "preview_line", {}),
+        ("preview_line_fix", parse_fix(fix_body(preview="Preview: soon")), "unreadable", "preview_line", {}),
+        ("ci_line", parse_fix(fix_body(ci="CI: blue")), "unreadable", "ci_line", {}),
+    ]
+
+
+@pytest.mark.rule("D-30", "E15_UNREADABLE", "E15_TRUNCATED", "E15_WRONG_STEP")
+@pytest.mark.parametrize("name,reply,status,code,params", review_fix_cases(), ids=lambda v: v if isinstance(v, str) else "")
+def test_parse_review_reply_names_the_problem(name: str, reply, status: str, code: str, params: dict) -> None:
+    assert reply.status == status, name
+    assert reply.problem is not None and reply.problem.code == code, name
+    assert dict(reply.problem.params) == params, name
+    for lang in ("en", "hu"):
+        text = ep.reply_problem_text(lang, reply.problem)
+        assert text and "{" not in text and "}" not in text, (name, lang)
+
+
+@pytest.mark.rule("D-30")
+def test_every_reply_problem_has_a_reader_and_a_text_in_both_languages() -> None:
+    en, hu = ep.REPLY_PROBLEM_TEXT["en"], ep.REPLY_PROBLEM_TEXT["hu"]
+    assert set(en) == set(hu) and len(en) == 16
+    for code in en:
+        assert fields(en[code]) == fields(hu[code]), code
+    produced = {case[3] for case in review_fix_cases()}
+    assert produced == set(en)  # a code no reader gives would be a text nobody sends
+    assert ep.reply_problem_text("en", "missing", {"keyword": "CI"}) == "the CI line is missing"
+    assert ep.reply_problem_text("hu", "twice", {"keyword": "CI"}) == "a(z) CI sor kétszer szerepel"
+    assert ep.reply_problem_text("en", "request_line", {"expected": "request"}) == (
+        "the Request: line must answer the request above")
+    assert ep.reply_problem_text("hu", "request_line", {"expected": "request"}) == (
+        "a Request: sornak erre kell válaszolnia: a fenti kérés")
+    assert ep.reply_problem_text("en", "new_ids", {"from": "F6"}) == "the new findings must be numbered on from F6"
+    for call in (lambda: ep.reply_problem_text("en", "nothing"), lambda: ep.reply_problem_text("en", "missing"),
+                 lambda: ep.reply_problem_text("de", "empty")):
+        with pytest.raises(ValueError):
+            call()
+
+
+@pytest.mark.rule("D-30")
+def test_a_quoted_line_in_a_problem_is_cut_at_200_characters() -> None:
+    long = "Verdict: " + "x" * 400
+    r = parse_review(review().replace("Verdict: Changes requested", long))
+    line = r.problem.params["line"]
+    assert r.problem.code == "bad_line" and len(line) == ep.BAD_LINE_MAX == 200 and line.endswith("…")
+
+
+@pytest.mark.rule("D-30", "E15_UNREADABLE")
+def test_every_unreadable_reply_names_a_problem_and_a_good_one_names_none() -> None:
+    """A mutation sweep: drop, double, swap, blank or cut every line of a good reply of each step. Whatever the reader
+    refuses carries a problem its own text can say; whatever it accepts carries none."""
+    good = {
+        "implement": (f"{PR}\n{PV}", lambda b: ep.parse_implement_reply(b)),
+        "review": (review(), lambda b: parse_review(b)),
+        "fix": (fix_body(request="- Request: Fixed — a\n"), lambda b: parse_fix(b, has_request=True)),
+    }
+    seen = 0
+    for name, (body, read) in good.items():
+        assert read(body).status == "ok" and read(body).problem is None, name
+        lines = body.split("\n")
+        variants = []
+        for i in range(len(lines)):
+            variants.append(lines[:i] + lines[i + 1:])
+            variants.append(lines[:i] + [lines[i]] + lines[i:])
+            variants.append(lines[:i] + ["x"] + lines[i + 1:])
+            variants.append(lines[:i])
+            if i + 1 < len(lines):
+                variants.append(lines[:i] + [lines[i + 1], lines[i]] + lines[i + 2:])
+        for variant in variants:
+            reply = read("\n".join(variant))
+            if reply.status == "ok":
+                assert reply.problem is None
+                continue
+            seen += 1
+            assert reply.problem is not None and reply.problem.code in ep.REPLY_PROBLEM_TEXT["en"], (name, variant)
+            assert (reply.status == "wrong_step") == (reply.problem.code == "wrong_step")
+            assert (reply.status == "truncated") == (reply.problem.code == "truncated")
+            for lang in ("en", "hu"):
+                assert ep.reply_problem_text(lang, reply.problem)
+    assert seen > 60
+
+
+# --- Pixi's Needs human reply with a pull request link (D-31) ---------------------------------------------------------------------------
+
+
+NEEDS_HUMAN_LINKS = [
+    ("pull request https://github.com/mimukodik/agent-native/pull/265 remains a draft",
+     "https://github.com/mimukodik/agent-native/pull/265"),
+    ("see https://github.com/mimukodik/mi-bolt/pull/442/files, it is a draft", "https://github.com/mimukodik/mi-bolt/pull/442"),
+    ("(https://github.com/mimukodik/mi-bolt/pull/442). CI is red", "https://github.com/mimukodik/mi-bolt/pull/442"),
+    ("first https://github.com/mimukodik/mi-bolt/pull/7 then https://github.com/mimukodik/mi-bolt/pull/8",
+     "https://github.com/mimukodik/mi-bolt/pull/7"),
+    ("https://github.com/other-org/mi-bolt/pull/12 is a draft", "https://github.com/other-org/mi-bolt/pull/12"),  # the caller checks the owner
+    ("no link here, only mi-bolt#442", None),
+    ("see https://github.com/mimukodik/mi-bolt/issues/12", None),
+    ("see https://github.com/mimukodik/mi-bolt/pull/", None),
+]
+
+
+@pytest.mark.rule("D-31", "E5")
+@pytest.mark.parametrize("text,url", NEEDS_HUMAN_LINKS)
+def test_parse_implement_needs_human_reads_the_pr_link(text: str, url: str | None) -> None:
+    r = ep.parse_implement_reply(f"Some words first.\nNeeds human: {text}")
+    assert r.status == "ok" and r.needs_human == text and r.needs_human_pr_url == url
+    assert r.pr_url is None and r.preview is None  # the link of a Needs human reply is not the PR: line
+    f = ep.parse_fix_reply(f"Needs human: {text}", True, frozenset({1}), False)
+    assert f.status == "ok" and f.needs_human == text and f.needs_human_pr_url == url
+
+
+@pytest.mark.rule("D-31")
+def test_the_pr_link_is_read_only_from_the_needs_human_line() -> None:
+    r = ep.parse_implement_reply(f"{PR}\n{PV}")
+    assert r.needs_human_pr_url is None
+    r = ep.parse_implement_reply("Links: https://github.com/mimukodik/mi-bolt/pull/1\nNeeds human: stuck")
+    assert r.needs_human == "stuck" and r.needs_human_pr_url is None
+    assert parse_fix(fix_body()).needs_human_pr_url is None
+
+
+# --- the common sentence of the comments (D-37, D-45, D-35, D-36) ----------------------------------------------------------------------------------
+
+QUIET = {"en": "I act 5 minutes after your last change", "hu": "5 perccel az utolsó változtatásod után lépek"}
+NEW_COMMENT = {
+    "en": "write a new comment on this issue (not a reply in Pixi's thread)",
+    "hu": "írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj)",
+}
+LABEL_LAST = {"en": "remove {label} last", "hu": "a végén vedd le a(z) {label} címkét"}
+# the comments that hand the issue to a person through pixi-needs-human or pixi-awaiting-merge, and the label they name
+HAND_TO_PERSON = {
+    "E1_TYPE_LABEL": "pixi-needs-human", "E2_RESEARCH": "pixi-needs-human", "E4_PR_CHECK": "pixi-needs-human",
+    "E4_NO_PR": "pixi-needs-human", "E24_PR_NOT_OPEN": "pixi-needs-human", "E15_THIRD_ERROR": "pixi-needs-human",
+    "E15_RUN_LIMIT": "pixi-needs-human", "E15_TOO_MANY_ACTIVITIES": "pixi-needs-human",
+    "E15_PIXI_MOVED": "pixi-needs-human", "E15_QUESTION": "pixi-needs-human", "E15_STOPPED": "pixi-needs-human",
+    "E15_TRUNCATED": "pixi-needs-human", "E15_UNREADABLE": "pixi-needs-human", "E15_WRONG_STEP": "pixi-needs-human",
+    "E10_ROUNDS_SEND_BACK_LEFT": "pixi-needs-human", "E8_NOT_MERGED": "pixi-awaiting-merge",
+    "E25_GITHUB_UNREADABLE": "pixi-needs-human", "E25_GITHUB_UNAVAILABLE": "pixi-needs-human",
+    "E5_NEEDS_HUMAN": "pixi-needs-human", "E12_NEEDS_HUMAN": "pixi-needs-human", "E26_PIXI_IN_PR": "pixi-needs-human",
+    "E6_SWAP_CHECK_FAILED": "pixi-needs-human",
+}
+
+
+@pytest.mark.rule("D-37", "D-45", "D-35", "D-36")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_needs_human_and_awaiting_merge_comments_ask_for_a_new_comment_and_name_the_rest(lang: str) -> None:
+    for code, label in HAND_TO_PERSON.items():
+        text = render(code, lang)
+        assert QUIET[lang] in text, (lang, code)  # D-45: the 5 minutes
+        label_last = LABEL_LAST[lang].format(label=label) if lang == "en" else (
+            f"a végén vedd le a {label} címkét")
+        assert label_last in text, (lang, code)
+        if code in ("E1_TYPE_LABEL", "E2_RESEARCH"):
+            assert NEW_COMMENT[lang] not in text  # D-35: before the first start no comment is needed
+        else:
+            assert NEW_COMMENT[lang] in text, (lang, code)  # D-37: a new comment, not a reply in Pixi's thread
+    # D-36: a merged pull request needs no comment; the two other E24 bullets do
+    merged = next(b for b in render("E24_PR_NOT_OPEN", lang).split("\n") if b.startswith("- ") and "merge" in b)
+    assert NEW_COMMENT[lang] not in merged and QUIET[lang] in merged
+    assert ("(no comment needed)" if lang == "en" else "(kommentre nincs szükség)") in merged
+    assert render("E24_PR_NOT_OPEN", lang).count(NEW_COMMENT[lang]) == 2
+    # D-35 for E2: the swap needs only the rest; after Pixi worked on the issue (D-41) a comment is needed too, and the
+    # text says so in a clause of its own
+    e2 = render("E2_RESEARCH", lang)
+    assert QUIET[lang] in e2
+    assert ("also write a new comment on it, not a reply in Pixi's thread" if lang == "en" else "írj hozzá egy új kommentet is, ne Pixi szálába válaszolj") in e2
+
+
+@pytest.mark.rule("D-37")
+def test_the_common_sentence_is_the_same_in_the_changed_comments() -> None:
+    """The plan's sentence, word for word, where the comment did not already hand it over differently."""
+    for code in ("E4_PR_CHECK", "E4_NO_PR", "E15_THIRD_ERROR", "E15_QUESTION", "E25_GITHUB_UNREADABLE", "E10_ROUNDS_SEND_BACK_LEFT"):
+        assert (
+            "write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; "
+            "I act 5 minutes after your last change"
+        ) in render(code, "en"), code
+        assert (
+            "írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; "
+            "5 perccel az utolsó változtatásod után lépek"
+        ) in render(code, "hu"), code
+    assert (
+        "write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-awaiting-merge last; "
+        "I act 5 minutes after your last change"
+    ) in render("E8_NOT_MERGED", "en")
+
+
+@pytest.mark.rule("D-16")
+def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
+    """The program reads its own live comments back by their first line (``exec_comment_code``): the first line of
+    every text is pinned. The 24 codes before BER-980 are the first lines of origin/main 15b8a07; the nine of the E19
+    redesign are the lines of the plan's chapter 5."""
+    pinned = {
+    "en": {
+        "E1_TYPE_LABEL": "mi-issue-forge: execution did not start: the issue needs exactly one type label.",
+        "E2_RESEARCH": "mi-issue-forge: execution does not take Research issues.",
+        "E4_PR_CHECK": "mi-issue-forge: the pull request in Pixi's reply did not pass the check.",
+        "E4_NO_PR": "mi-issue-forge: I found no pull request to work on.",
+        "E24_PR_NOT_OPEN": "mi-issue-forge: the pull request is already {state}, so I did not post the {step} prompt.",
+        "E19_MANUAL_ONLY": "mi-issue-forge: this issue was already sent back once; execution has stopped for good.",
+        "E21_MANUAL_ONLY": "mi-issue-forge: this issue was already sent back once; execution has stopped for good.",
+        "E5_NEEDS_HUMAN": "mi-issue-forge: Pixi stopped in the {step} step and needs a person.",
+        "E12_NEEDS_HUMAN": "mi-issue-forge: the review could not finish and needs a person.",
+        "E19_NEEDS_COMMENT": "mi-issue-forge: I need a new comment before I continue.",
+        "E21_NEEDS_COMMENT": "mi-issue-forge: I need a new comment before I send the pull request back.",
+        "E21_HEAD_MOVED": "mi-issue-forge: the pull request changed after the review, so I did not send it back.",
+        "E23_MANUAL_ONLY_BACK": "mi-issue-forge: pixi-manual-only stays on: tell me which way to go.",
+        "E26_PIXI_IN_PR": "mi-issue-forge: Pixi was asked in the pull request too, so I stopped: two Pixis would work at once.",
+        "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: I need a new comment before I start the step you chose.",
+        "E6_SWAP_CHECK_FAILED": "mi-issue-forge: the step you chose cannot start yet.",
+        "E15_THIRD_ERROR": "mi-issue-forge: Pixi's run failed {runs} times in the {step} step, so I stopped.",
+        "E15_RUN_LIMIT": "mi-issue-forge: Pixi's run hit Porta's 24-hour limit in the {step} step, so I did not retry it.",
+        "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: I could not find Pixi's reply in its {step} session.",
+        "E15_PIXI_MOVED": "mi-issue-forge: Pixi changed the issue in a way only a person or mi-issue-forge may.",
+        "E15_QUESTION": "mi-issue-forge: Pixi stopped with a question in the {step} step.",
+        "E15_STOPPED": "mi-issue-forge: Pixi's run in the {step} step was stopped, so there is no reply to read.",
+        "E15_TRUNCATED": "mi-issue-forge: Pixi's reply in the {step} step was cut off, so I could not read it.",
+        "E15_UNREADABLE": "mi-issue-forge: Pixi's reply in the {step} step was not in the expected format.",
+        "E15_WRONG_STEP": "mi-issue-forge: Pixi's reply does not belong to the {step} step.",
+        "E10_ROUNDS_SEND_BACK_LEFT": "mi-issue-forge: the fix rounds are used up.",
+        "E11_MANUAL_ONLY": "mi-issue-forge: the send-back rounds are used up; execution has stopped for good.",
+        "E8_NOT_MERGED": "mi-issue-forge: the review approved the pull request, but I did not merge it.",
+        "E25_GITHUB_UNREADABLE": "mi-issue-forge: GitHub refuses to answer for this pull request, so I stopped.",
+        "E25_GITHUB_UNAVAILABLE": "mi-issue-forge: GitHub has not answered for {minutes} minutes, so I stopped.",
+        "E25_GITHUB_UNREADABLE_GATE": "mi-issue-forge: GitHub refuses to answer for this pull request, so I cannot see whether it was merged.",
+        "SENT_BACK": "mi-issue-forge: sent back (+{extra} rounds, once per issue)",
+        "E7_MERGED": "mi-issue-forge: merged {pr_url} ({method}, commit {sha}). All conditions held:",
+    },
+    "hu": {
+        "E1_TYPE_LABEL": "mi-issue-forge: a végrehajtás nem indult el: az issue-ra pontosan egy típuscímke kell.",
+        "E2_RESEARCH": "mi-issue-forge: a végrehajtás Research issue-t nem visz.",
+        "E4_PR_CHECK": "mi-issue-forge: a Pixi válaszában szereplő pull request nem ment át az ellenőrzésen.",
+        "E4_NO_PR": "mi-issue-forge: nem találtam pull requestet, amelyen dolgozni lehet.",
+        "E24_PR_NOT_OPEN": "mi-issue-forge: a pull request már {state}, ezért nem írtam ki a(z) {step} promptot.",
+        "E19_MANUAL_ONLY": "mi-issue-forge: ezt az issue-t már egyszer visszadobták; a végrehajtás végleg leállt.",
+        "E21_MANUAL_ONLY": "mi-issue-forge: ezt az issue-t már egyszer visszadobták; a végrehajtás végleg leállt.",
+        "E5_NEEDS_HUMAN": "mi-issue-forge: Pixi megállt a(z) {step} lépésben, ember kell.",
+        "E12_NEEDS_HUMAN": "mi-issue-forge: a review nem tudott befejeződni, ember kell.",
+        "E19_NEEDS_COMMENT": "mi-issue-forge: a folytatás előtt egy új kommentre van szükségem.",
+        "E21_NEEDS_COMMENT": "mi-issue-forge: a pull request visszaküldése előtt egy új kommentre van szükségem.",
+        "E21_HEAD_MOVED": "mi-issue-forge: a pull request a review után megváltozott, ezért nem küldtem vissza.",
+        "E23_MANUAL_ONLY_BACK": "mi-issue-forge: a pixi-manual-only rajta marad: írd meg, melyik úton menjek.",
+        "E26_PIXI_IN_PR": "mi-issue-forge: Pixit a pull requestben is megszólították, ezért megálltam: két Pixi dolgozna egyszerre.",
+        "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: a választott lépés előtt egy új kommentre van szükségem.",
+        "E6_SWAP_CHECK_FAILED": "mi-issue-forge: a választott lépés még nem indulhat.",
+        "E15_THIRD_ERROR": "mi-issue-forge: Pixi futása a(z) {step} lépésben {runs} alkalommal hibázott, ezért leálltam.",
+        "E15_RUN_LIMIT": "mi-issue-forge: Pixi futása a(z) {step} lépésben elérte a Porta 24 órás korlátját, ezért nem próbáltam újra.",
+        "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: nem találtam Pixi válaszát a(z) {step} lépés sessionjében.",
+        "E15_PIXI_MOVED": "mi-issue-forge: Pixi olyat változtatott az issue-n, amit csak ember vagy a mi-issue-forge tehet.",
+        "E15_QUESTION": "mi-issue-forge: Pixi a(z) {step} lépésben kérdéssel megállt.",
+        "E15_STOPPED": "mi-issue-forge: Pixi futását a(z) {step} lépésben leállították, így nincs olvasható válasz.",
+        "E15_TRUNCATED": "mi-issue-forge: Pixi válasza a(z) {step} lépésben csonka, ezért nem tudtam elolvasni.",
+        "E15_UNREADABLE": "mi-issue-forge: Pixi válasza a(z) {step} lépésben nem a várt formátumú.",
+        "E15_WRONG_STEP": "mi-issue-forge: Pixi válasza nem a(z) {step} lépéshez tartozik.",
+        "E10_ROUNDS_SEND_BACK_LEFT": "mi-issue-forge: a javítási körök elfogytak.",
+        "E11_MANUAL_ONLY": "mi-issue-forge: a visszadobás utáni körök is elfogytak; a végrehajtás végleg leállt.",
+        "E8_NOT_MERGED": "mi-issue-forge: a review jóváhagyta a pull requestet, de nem merge-eltem.",
+        "E25_GITHUB_UNREADABLE": "mi-issue-forge: a GitHub nem ad választ erre a pull requestre, ezért leálltam.",
+        "E25_GITHUB_UNAVAILABLE": "mi-issue-forge: a GitHub {minutes} perce nem válaszol, ezért leálltam.",
+        "E25_GITHUB_UNREADABLE_GATE": "mi-issue-forge: a GitHub nem ad választ erre a pull requestre, ezért nem látom, merge-elték-e.",
+        "SENT_BACK": "mi-issue-forge: sent back (+{extra} rounds, once per issue)",
+        "E7_MERGED": "mi-issue-forge: merge-eltem a(z) {pr_url} PR-t ({method}, commit {sha}). Minden feltétel teljesült:",
+    },
+    }
+    assert {lang: {c: t.partition("\n")[0] for c, t in table.items()} for lang, table in ep.EXEC_TEXTS.items()} == pinned
+    for lang, table in pinned.items():
+        for code, line in table.items():
+            want = "E19_MANUAL_ONLY" if code == "E21_MANUAL_ONLY" else code
+            assert ep.exec_comment_code(render(code, lang)) == want, (lang, code)
