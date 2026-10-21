@@ -27,6 +27,7 @@ from mi_issue_forge.github import GitHubClient, GitHubError, GitHubNotFound
 
 CFG = make_cfg()
 BASE = "https://api.github.com/repos/mimukodik"
+PAGE_FULL = gh.PER_PAGE
 
 
 def call(coro):
@@ -601,41 +602,142 @@ def test_real_fixtures_hold_no_credential() -> None:
             assert marker not in text, (path.name, marker)
 
 
-# --- S0 skeleton tests (BER-980): this slice deletes or rewrites them when it fills the skeleton in ---
+# --- BER-980 E19 redesign: the patch of a file (D-49) and the conversation of a pull request (D-54) -------------------
 
 
+@pytest.mark.rule("D-49")
+def test_pull_files_keep_the_patch_and_none_when_github_sends_none() -> None:
+    patch = "@@ -1 +1 @@\n-a\n+b"
+    transport = FakeTransport()
+    transport.script(
+        "GET",
+        BASE,
+        (
+            200,
+            [
+                {"filename": "a.ts", "additions": 1, "deletions": 1, "patch": patch},
+                {"filename": "big.bin", "additions": 0, "deletions": 0},  # large or binary: GitHub sends no patch
+                {"filename": "x.ts", "additions": 0, "deletions": 0, "patch": 7},
+            ],
+        ),
+    )
+    files = call(GitHubClient(transport, CFG).pull_files("berek", 1))
+    assert [f.patch for f in files] == [patch, None, None]
+    assert gh.PrFile("a.ts", None, 1, 0).patch is None
 
-@pytest.mark.no_rule("S0 skeleton: PrFile.patch and GhComment")
-def test_pr_file_has_an_optional_patch_and_the_fake_hands_it_over() -> None:
-    from _mi_issue_forge_github_fakes import parse_file_with_patch
-    from mi_issue_forge.github import GhComment, PrFile
-    assert PrFile("a.ts", None, 1, 0).patch is None
-    item = {"filename": "a.ts", "additions": 1, "deletions": 0, "patch": "@@ -1 +1 @@\n-a\n+b"}
-    assert parse_file_with_patch(item).patch == "@@ -1 +1 @@\n-a\n+b"
-    assert parse_file_with_patch({"filename": "a.ts"}).patch is None
-    assert GhComment("someone", "2026-10-20T10:00:00Z", "hi", "https://github.com/x").author == "someone"
+
+@pytest.mark.rule("D-49")
+def test_real_files_answers_still_parse_with_their_patches() -> None:
+    store = GhStore.real()
+    client, _, _ = real_client(store)
+    for (repo, number) in REAL:
+        files = call(client.pull_files(repo, number))
+        raw = store.files[(repo, number)]
+        assert [f.patch for f in files] == [x.get("patch") if isinstance(x.get("patch"), str) else None for x in raw]
 
 
-@pytest.mark.no_rule("S0 skeleton: GitHubClient.pr_conversation reads the first page of the three lists")
-def test_pr_conversation_skeleton_reads_issue_comments_review_comments_and_reviews() -> None:
-    from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, GhWireTransport, ghc
-    from _mi_issue_forge_fakes import make_cfg
-    from mi_issue_forge.github import GitHubClient
+def _conversation_store(issue: list, review: list, reviews: list):
+    from _mi_issue_forge_github_fakes import GhStore
+
     store = GhStore.real().happy("mi-bolt", 431)
-    store.conversation_raw[("mi-bolt", 431)] = {
-        "issue_comments": [{"user": {"login": "anna"}, "created_at": "2026-10-20T10:00:00Z", "body": "one", "html_url": "u1"}],
-        "review_comments": [{"user": {"login": "bela"}, "created_at": "2026-10-20T10:01:00Z", "body": "two", "html_url": "u2"}],
-        "reviews": [{"user": None, "submitted_at": "2026-10-20T10:02:00Z", "body": "three", "html_url": "u3"}],
-    }
-    wire = GhWireTransport(store)
-    client = GitHubClient(wire, make_cfg())
-    found = asyncio.run(client.pr_conversation("mi-bolt", 431))
-    assert [(c.author, c.body, c.created_at) for c in found] == [
-        ("anna", "one", "2026-10-20T10:00:00Z"),
-        ("bela", "two", "2026-10-20T10:01:00Z"),
-        (None, "three", "2026-10-20T10:02:00Z"),
+    store.conversation_raw[("mi-bolt", 431)] = {"issue_comments": issue, "review_comments": review, "reviews": reviews}
+    return store
+
+
+@pytest.mark.rule("D-54")
+def test_github_pr_conversation_pages_three_lists() -> None:
+    from _mi_issue_forge_github_fakes import raw_comment
+
+    issue = [raw_comment("anna", f"c{i}", html_url=f"i{i}") for i in range(PAGE_FULL + 5)]  # 2 pages
+    review = [raw_comment("bela", f"r{i}") for i in range(PAGE_FULL)]  # exactly 1 full page: asks once more
+    reviews = [dict(raw_comment(None, "three"), submitted_at="2026-10-20T10:02:00Z", created_at=None)]
+    client, wire, _ = real_client(_conversation_store(issue, review, reviews))
+    found = call(client.pr_conversation("mi-bolt", 431))
+    assert [c.body for c in found] == [f"c{i}" for i in range(PAGE_FULL + 5)] + [f"r{i}" for i in range(PAGE_FULL)] + ["three"]
+    assert found[0].author == "anna" and found[0].html_url == "i0" and found[0].created_at == "2026-10-20T10:00:00Z"
+    assert (found[-1].author, found[-1].created_at) == (None, "2026-10-20T10:02:00Z")  # a review: submitted_at; deleted user
+    root = f"{BASE}/mi-bolt"
+    assert [r["url"] for r in wire.requests] == [
+        f"{root}/issues/431/comments?per_page=100&page=1",
+        f"{root}/issues/431/comments?per_page=100&page=2",
+        f"{root}/pulls/431/comments?per_page=100&page=1",
+        f"{root}/pulls/431/comments?per_page=100&page=2",
+        f"{root}/pulls/431/reviews?per_page=100&page=1",
     ]
-    assert [r["method"] for r in wire.requests] == ["GET", "GET", "GET"]
-    fake = FakeGitHub(store)
+
+
+@pytest.mark.rule("D-54")
+def test_pr_conversation_reads_only_with_get_under_the_repository() -> None:
+    from _mi_issue_forge_github_fakes import raw_comment
+
+    client, wire, _ = real_client(_conversation_store([raw_comment("anna", "hi")], [], []))
+    call(client.pr_conversation("mi-bolt", 431))
+    assert set(wire.methods) == {"GET"}
+    assert all(r["url"].startswith(f"{BASE}/mi-bolt/") for r in wire.requests)
+    assert all(r["headers"]["Authorization"] == "Bearer " + CFG.github_token_placeholder for r in wire.requests)
+
+
+@pytest.mark.rule("D-54")
+def test_pr_conversation_with_empty_lists_and_bodiless_reviews() -> None:
+    client, wire, _ = real_client(_conversation_store([], [], []))
+    assert call(client.pr_conversation("mi-bolt", 431)) == []
+    assert wire.methods == ["GET", "GET", "GET"]
+    transport = FakeTransport()
+    transport.script("GET", BASE, (200, []), (200, []), (200, [{"user": {"login": "bela"}, "submitted_at": "t", "body": None}]))
+    found = call(GitHubClient(transport, CFG).pr_conversation("berek", 3))
+    assert [(c.author, c.body, c.created_at, c.html_url) for c in found] == [("bela", "", "t", "")]
+
+
+@pytest.mark.rule("D-54")
+def test_pr_conversation_beyond_the_cap_is_an_error_not_a_partial_list() -> None:
+    transport = FakeTransport()
+    full = [{"user": {"login": "a"}, "created_at": "t", "body": "x", "html_url": "u"}] * PAGE_FULL
+    transport.script("GET", BASE, *[(200, full)] * gh.CONVERSATION_MAX_PAGES)
+    with pytest.raises(GitHubError, match="pages of conversation"):
+        call(GitHubClient(transport, CFG).pr_conversation("berek", 1))
+    assert len(transport.requests) == gh.CONVERSATION_MAX_PAGES
+
+
+@pytest.mark.rule("D-54")
+@pytest.mark.parametrize(
+    "answer, exc",
+    [((404, {"message": "Not Found"}), GitHubNotFound), ((500, "boom"), GitHubError), ((403, {"message": "rate"}), GitHubError)],
+)
+def test_pr_conversation_errors_raise_for_the_optional_caller(answer, exc) -> None:
+    transport = FakeTransport()
+    transport.script("GET", BASE, answer)
+    with pytest.raises(exc):
+        call(GitHubClient(transport, CFG).pr_conversation("berek", 1))
+
+
+@pytest.mark.rule("D-54")
+def test_pr_conversation_rejects_a_surprising_answer_and_a_bad_repository() -> None:
+    for answer in ({"message": "x"}, [1]):
+        transport = FakeTransport()
+        transport.script("GET", BASE, (200, answer))
+        with pytest.raises(GitHubError):
+            call(GitHubClient(transport, CFG).pr_conversation("berek", 1))
+    transport = FakeTransport()
+    with pytest.raises(ValueError):
+        call(GitHubClient(transport, CFG).pr_conversation("../x", 1))
+    assert transport.requests == []
+
+
+@pytest.mark.rule("D-54")
+def test_pr_conversation_logs_only_the_kind_and_the_status() -> None:
+    from _mi_issue_forge_github_fakes import raw_comment
+
+    logged: list = []
+    client, _, _ = real_client(_conversation_store([raw_comment("anna", "secret text")], [], []))
+    client.log = lambda event, **kw: logged.append((event, kw))
+    call(client.pr_conversation("mi-bolt", 431))
+    assert logged == [("mi_issue_forge_github_call", {"method": "GET", "path_kind": "pr_conversation", "status": 200})] * 3
+
+
+@pytest.mark.rule("D-54")
+def test_fake_github_hands_over_the_configured_conversation() -> None:
+    from _mi_issue_forge_github_fakes import FakeGitHub, ghc
+
+    store = GhStore.real().happy("mi-bolt", 431)
     store.conversations[("mi-bolt", 431)] = [ghc("anna", "one")]
-    assert asyncio.run(fake.pr_conversation("mi-bolt", 431)) == [ghc("anna", "one")]
+    assert call(FakeGitHub(store).pr_conversation("mi-bolt", 431)) == [ghc("anna", "one")]
