@@ -9,21 +9,24 @@ and so does Triage (D-5).
 from __future__ import annotations
 
 import copy
-import json
+import asyncio
+from types import SimpleNamespace
 
 import pytest
 from _mi_issue_forge_exec_fakes import (
-    AM, BUG, CR, EXE, FIX, IMPL, NH, XLABEL_ID, add_xprompt, ctx_for, impl_reply, program_labels, todo_issue, xprompts_of,
+    AM, BUG, CR, EXE, FIX, IMPL, NH, add_xprompt, ctx_for, impl_reply, program_labels, todo_issue,
 )
 from _mi_issue_forge_fakes import (
     FORMER_KEY_OWNER_ID, LABELS, OTHER_HUMAN_ID, PIXI_ID, PROGRAM_ID, FakePorta, Store, install, load_fixture,
     run_webhook_body,
 )
-from _mi_issue_forge_github_fakes import FakeGitHub, GhStore
+from _mi_issue_forge_exec_fetch_fakes import ConversationFailsGitHub, mention, store_with_conversation
+from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, ghc
 from _support import FakeContext
 
 import mi_issue_forge.execute as execute
 import mi_issue_forge.run as run_module
+from mi_issue_forge.exec_logic import ExecDecision, NeedGitHub
 from mi_issue_forge.prompts import PromptFilesError
 
 SKIP = LABELS.skip
@@ -249,8 +252,8 @@ def test_w_only_the_latest_stage2_prompt_is_interrupted(monkeypatch) -> None:
     store = Store()
     issue, first = running(store, status="complete")
     program_labels(store, issue, add=[CR], remove=[IMPL])
-    second = add_xprompt(store, issue, "pr_review", ctx_for("pr_review"), status="active")
-    third_other = add_xprompt(store, issue, "fix", ctx_for("fix"), status="complete", reply="x")
+    add_xprompt(store, issue, "pr_review", ctx_for("pr_review"), status="active")
+    add_xprompt(store, issue, "fix", ctx_for("fix"), status="complete", reply="x")
     # the newest prompt is a finished fix; make the review the active one by adding a newer active prompt
     newest = add_xprompt(store, issue, "fix", ctx_for("fix", round=2), status="active")
     result, porta, _ = webhook(monkeypatch, store, body_for(issue, old=[BUG, EXE, CR], new=[BUG, EXE, FIX]))
@@ -369,7 +372,146 @@ def test_w_the_stage_of_the_latest_prompt_decides_the_allowlist(monkeypatch) -> 
 def test_w_stage1_prompt_needs_the_stage1_allowlist(monkeypatch) -> None:
     store = Store()
     issue = store.add_issue("BER-1", labels_=[LABELS.elaborating])
-    prompt = store.add_prompt(issue, "elaborate", status="active")
+    store.add_prompt(issue, "elaborate", status="active")
     body = body_for(issue, old=[LABELS.elaborating], new=[LABELS.needs_human])
     result, porta, _ = webhook(monkeypatch, store, body, ONLY_ISSUE_IDS=frozenset({"x"}), EXECUTE_ONLY_ISSUE_IDS=frozenset({issue.id}))
     skipped(result, porta, "issue_not_allowed")  # passed the first filter on the execute list only
+
+
+# --- what the program puts back is no takeover (D-27, D-37) ----------------------------------------------------
+
+
+@pytest.mark.rule("D-27")
+def test_w_the_programs_own_put_back_never_interrupts(monkeypatch) -> None:
+    """BER-993: the program puts pixi-needs-human back (E19_NEEDS_COMMENT) on an issue whose last Pixi session
+    is still unfinished: that label change is the program's own, so Pixi is not interrupted."""
+    store = Store()
+    issue, prompt = running(store)
+    put_back = body_for(issue, old=[BUG, EXE], new=[BUG, EXE, NH], actor=PROGRAM_ID)
+    result, porta, _ = webhook(monkeypatch, store, put_back)
+    skipped(result, porta, "program_actor")
+
+
+# --- the fetch of the optional reads (D-54, D-50, TECH-26) ---------------------------------------------------
+
+
+def exec_for(github, *, login="pixi-mimukodik"):
+    ctx = FakeContext()
+    clients = SimpleNamespace(github=github)
+    return SimpleNamespace(rs=SimpleNamespace(clients=clients, ctx=ctx), cfg=SimpleNamespace(pixi_github_login=login)), ctx
+
+
+def fetch(github, need, prior=None, **kw):
+    ex, ctx = exec_for(github, **kw)
+    return asyncio.run(execute._fetch_view(ex, need, prior)), ctx
+
+
+@pytest.mark.rule("D-54")
+def test_mentions_are_read_and_only_pixi_mentions_are_kept() -> None:
+    """BER-1016, mi-bolt#524: an engineer writes @pixi-mimukodik on the pull request; Pixi's own comment, a lookalike
+    login and an e-mail address are no mentions."""
+    asked = mention("an-engineer", "please look again", login="PIXI-mimukodik")
+    pixis_own = ghc("pixi-mimukodik", "I see, @pixi-mimukodik will fix it")
+    lookalike = ghc("a-dev", "@pixi-mimukodik-bot is a different login")
+    email = ghc("a-dev", "write to name@pixi-mimukodik.example")
+    plain = ghc("a-dev", "looks good")
+    github = FakeGitHub(store_with_conversation(plain, asked, pixis_own, lookalike, email, repo="mi-bolt", number=524))
+    view, ctx = fetch(github, NeedGitHub("mi-bolt", 524, mentions=True, optional=True))
+    assert view.mentions == (asked,) and view.mentions_checked is True and view.unreadable is False
+    assert view.pr is not None and view.repo is not None
+    assert [c for c in github.calls if c[0] == "pr_conversation"] == [("pr_conversation", "mi-bolt", 524)]
+    assert ctx.logs == []
+
+
+@pytest.mark.rule("D-54")
+def test_mentions_are_read_once_and_a_gate_read_keeps_them() -> None:
+    github = FakeGitHub(store_with_conversation(mention(), repo="mi-bolt", number=524))
+    ex, _ = exec_for(github)
+    first = asyncio.run(execute._fetch_view(ex, NeedGitHub("mi-bolt", 524, mentions=True), None))
+    again = asyncio.run(execute._fetch_view(ex, NeedGitHub("mi-bolt", 524, gate=True, mentions=True), first))
+    assert again.mentions == first.mentions and again.gate_loaded is True
+    assert [c[0] for c in github.calls].count("pr_conversation") == 1
+    without = asyncio.run(execute._fetch_view(ex, NeedGitHub("mi-bolt", 524), None))
+    assert without.mentions_checked is False and without.mentions == ()
+
+
+@pytest.mark.rule("D-54")
+def test_mentions_read_failure_does_not_stop_the_step() -> None:
+    """BER-1016, mi-bolt#524: GitHub answers 502 on the conversation: only a log line, the view is marked unreadable
+    and keeps the pull request, no GhTransient (so no E25)."""
+    github = ConversationFailsGitHub(store_with_conversation(mention(), repo="mi-bolt", number=524))
+    view, ctx = fetch(github, NeedGitHub("mi-bolt", 524, mentions=True, optional=True))
+    assert view.unreadable is True and view.mentions_checked is False and view.mentions == ()
+    assert view.pr is not None and view.pr.number == 524
+    [(event, fields)] = ctx.logs
+    assert event == "mi_issue_forge_exec_mentions_unchecked"
+    assert (fields["read"], fields["status"], fields["number"]) == ("pr_conversation", 502, 524)
+
+
+@pytest.mark.rule("D-54")
+def test_a_required_conversation_read_failure_is_still_a_github_problem() -> None:
+    github = ConversationFailsGitHub(store_with_conversation(mention(), repo="mi-bolt", number=524))
+    with pytest.raises(execute.GhTransient) as caught:
+        fetch(github, NeedGitHub("mi-bolt", 524, mentions=True))
+    assert caught.value.problem.read == "pr_conversation"
+
+
+@pytest.mark.rule("D-50")
+def test_e18_optional_pull_read_failure_is_a_log_line_only() -> None:
+    """TECH-26: the would-merge check reads the pull request once; a GitHub failure there leaves the label."""
+
+    class PullFails(FakeGitHub):
+        async def pull(self, repo, number):
+            raise execute.GitHubError(503, "down")
+
+    view, ctx = fetch(PullFails(GhStore().happy("mi-bolt", 524)), NeedGitHub("mi-bolt", 524, optional=True))
+    assert view.unreadable is True and view.pr is None and view.mentions_checked is False
+    [(event, fields)] = ctx.logs
+    assert event == "mi_issue_forge_exec_would_merge_unchecked" and fields["status"] == 503
+
+
+@pytest.mark.rule("D-50")
+def test_an_optional_pull_404_is_still_no_pull_request() -> None:
+    view, ctx = fetch(FakeGitHub(GhStore().happy("mi-bolt", 524)), NeedGitHub("mi-bolt", 999, optional=True))
+    assert view.pr is None and view.unreadable is False and ctx.logs == []
+
+
+@pytest.mark.rule("D-54")
+def test_a_view_with_a_required_failure_before_keeps_what_was_read() -> None:
+    """An optional ask on a view that already holds the pull request: the failure marks it, nothing is lost."""
+    github = ConversationFailsGitHub(store_with_conversation(repo="mi-bolt", number=524))
+    ex, _ = exec_for(github)
+    first = asyncio.run(execute._fetch_view(ex, NeedGitHub("mi-bolt", 524, gate=True), None))
+    again = asyncio.run(execute._fetch_view(ex, NeedGitHub("mi-bolt", 524, mentions=True, optional=True), first))
+    assert again.unreadable is True and again.gate_loaded is True and again.pr == first.pr
+
+
+# --- a re-check without Pixi takes no running slot (TECH-18 i) ------------------------------------------------
+
+
+def _start_with(monkeypatch, decision, running):
+    async def decided(ex, snap, eprompts, decide):
+        return decision
+
+    async def applied(ex, snap, eprompts, d, budgeted=False):
+        return True, None
+
+    monkeypatch.setattr(execute, "_decide_or_stop", decided)
+    monkeypatch.setattr(execute, "apply_exec_decision", applied)
+    ex = SimpleNamespace(running=running, rs=SimpleNamespace(now=0))
+    cand = SimpleNamespace(snap=None, eprompts=[])
+    asyncio.run(execute._handle_start(ex, cand))
+    return ex.running
+
+
+@pytest.mark.rule("E19")
+def test_e19_recheck_that_writes_no_prompt_takes_no_slot(monkeypatch) -> None:
+    """BER-995, mi-bolt#452: every running slot is taken; the re-check puts pixi-needs-human back (no prompt)."""
+    put_back = ExecDecision("E19", "E4_PR_CHECK", add=frozenset({"nh"}))
+    assert _start_with(monkeypatch, put_back, running=3) == 3
+
+
+@pytest.mark.rule("E19")
+def test_e19_decision_that_writes_a_prompt_takes_a_slot(monkeypatch) -> None:
+    starts = ExecDecision("E19", "E19_TO_CODE_REVIEW", add=frozenset({"cr"}), prompt=SimpleNamespace())
+    assert _start_with(monkeypatch, starts, running=1) == 2
