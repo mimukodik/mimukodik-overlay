@@ -1327,8 +1327,8 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I put pixi-manual-only back; nothing else changed.\n"
             "\n"
             "What you can do:\n"
-            "- to have Pixi fix once more: write a new comment on this issue (not a reply in Pixi's thread), then swap pixi-manual-only for pixi-fixing; I act 5 minutes after your last change: one fix and its review run, and a person merges;\n"
-            "- or to start from the beginning: put the issue in Todo, then remove pixi-manual-only last (execution starts only from Todo);\n"
+            "- to have Pixi go on with this pull request: write a new comment on this issue (not a reply in Pixi's thread), then swap pixi-manual-only for the step you want, pixi-fixing or pixi-code-review; I act 5 minutes after your last change: with pixi-fixing one fix and its review run, with pixi-code-review a new review runs, and a person merges;\n"
+            "- or to start from the beginning: take pixi-manual-only and pixi-execute off, put the issue in Todo, then put pixi-execute back on (the counters start from zero; execution starts only from Todo);\n"
             "- or take the pull request further by hand, and remove pixi-execute."
         ),
         "E26_PIXI_IN_PR": (
@@ -1350,7 +1350,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I took {label} off again and put the label I had stopped on back; nothing started.\n"
             "\n"
             "What you can do:\n"
-            "- write a new comment on this issue (not a reply in Pixi's thread), then put {label} on last; I act 5 minutes after your last change;\n"
+            "- write a new comment on this issue (not a reply in Pixi's thread), then swap {gate} for {label} in one change (take {gate} off, put {label} on); I act 5 minutes after your last change;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E6_SWAP_CHECK_FAILED": (
@@ -1708,8 +1708,8 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: visszatettem a pixi-manual-only címkét; mást nem változtattam.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- ha még egyszer javíttatni akarod Pixivel: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), aztán cseréld a pixi-manual-only címkét pixi-fixing-re; 5 perccel az utolsó változtatásod után lépek: egy javítás és a review-ja fut le, a merge-et ember végzi;\n"
-            "- vagy ha elölről akarod kezdeni: tedd az issue-t Todo-ba, és a végén vedd le a pixi-manual-only címkét (a végrehajtás csak Todo-ból indul);\n"
+            "- ha Pixi menjen tovább ezen a pull requesten: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), aztán cseréld a pixi-manual-only címkét a kívánt lépés címkéjére, pixi-fixing-re vagy pixi-code-review-ra; 5 perccel az utolsó változtatásod után lépek: pixi-fixing-gel egy javítás és a review-ja fut le, pixi-code-review-val új review fut, a merge-et ember végzi;\n"
+            "- vagy ha elölről akarod kezdeni: vedd le a pixi-manual-only és a pixi-execute címkét, tedd az issue-t Todo-ba, aztán told vissza a pixi-execute címkét (a számlálók nulláról indulnak; a végrehajtás csak Todo-ból indul);\n"
             "- vagy vidd tovább a pull requestet kézzel, és vedd le a pixi-execute címkét."
         ),
         "E26_PIXI_IN_PR": (
@@ -1731,7 +1731,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: újra levettem a(z) {label} címkét, és visszatettem azt a címkét, amelyen megálltam; semmi nem indult el.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén tedd fel a(z) {label} címkét; 5 perccel az utolsó változtatásod után lépek;\n"
+            "- írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), aztán egyetlen változtatással cseréld a(z) {gate} címkét a(z) {label} címkére (vedd le a(z) {gate} címkét, tedd fel a(z) {label} címkét); 5 perccel az utolsó változtatásod után lépek;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E6_SWAP_CHECK_FAILED": (

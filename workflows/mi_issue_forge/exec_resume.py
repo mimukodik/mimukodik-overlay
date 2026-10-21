@@ -84,6 +84,7 @@ LABEL_NAMES = {
     "needs_human": "pixi-needs-human",
     "manual_only": "pixi-manual-only",
 }
+TYPE_GATE_STOP_CODES = frozenset({"E1_TYPE_LABEL", "E2_RESEARCH"})  # the checks of E1 / E2 on a return (type_gate)
 STOP_REASON_MAX = 500  # K5: the longest reason in the stop line
 NO_PR_FAILURES = frozenset({"url", "not_found", "no_pr"})
 RECHECK_PERSON = frozenset({"E4_PR_CHECK", "E4_PR_CHECK_AFTER_FIX"})  # a person fixed the pull request: K6 "person"
@@ -368,7 +369,7 @@ def decide_label_swap(v: ExecView, current: str, gh: GhView | None) -> ExecDecis
     if not first_start and not v.requests():
         return put_back(
             "E6", "E6_SWAP_NEEDS_COMMENT", info.removed, "E6_SWAP_NEEDS_COMMENT", frozenset({current}),
-            label=label_name(xl, current),
+            label=label_name(xl, current), gate=label_name(xl, info.removed),
         )
     step = xl.kind_of(current)
     stopped = None
@@ -667,7 +668,10 @@ def decide_exec_returning(
     if not v.requests():
         code = f"{row}_NEEDS_COMMENT"
         return put_back(row, code, info.removed, code, leftover, label=label_name(xl, info.removed))
-    carried = row == "E19" and sc.signal == "E21"  # the send-back a GitHub error (or a type label) held up
+    # DECISION (BER-980 E19 redesign): the send-back a GitHub error (or a type label) held up is carried; a stop that
+    # is only a failed swap out of pixi-awaiting-merge (E6_SWAP_CHECK_FAILED) is not: the person asked for a step, not
+    # for the once-per-issue send-back, and guessing it would be D-42 (D-39, D-42, D-60).
+    carried = row == "E19" and sc.signal == "E21" and _held_up_send_back(v, info)
     if (row == "E21" or carried) and v.sent_back_at is not None:
         return replace(manual_only(row, f"{row}_MANUAL_ONLY", xl), remove=leftover)  # the one send-back is used
     if row == "E21" or carried or sc.code == BUDGET_STOP_CODE:
@@ -683,6 +687,15 @@ def decide_exec_returning(
             send_back=True, prompt=(step, ctx),
         )
     return _continue_stop(v, sc, row, running, leftover, pr_url, pr, gh)
+
+
+def _held_up_send_back(v: ExecView, info: _Return) -> bool:
+    """True when the needs_human a person took off was the program's stop on a GitHub error or on the type gate:
+    only then the removal carries the send-back of an earlier pixi-awaiting-merge removal (D-39). Any other put-back
+    that the look-through reads past (a failed swap out of pixi-awaiting-merge, D-40) is not a send-back (D-42)."""
+    owner = _gate_owner(v.timeline, info.removal)
+    code = None if owner is None else program_comment_after(v.snap, owner.entry, v.cfg)
+    return code in GITHUB_STOP_CODES or code in TYPE_GATE_STOP_CODES
 
 
 def _continue_stop(

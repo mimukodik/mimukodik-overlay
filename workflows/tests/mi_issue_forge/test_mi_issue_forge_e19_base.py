@@ -136,7 +136,7 @@ def test_the_new_comment_codes_have_the_planned_first_lines_and_the_commented_pa
     assert xp.EXEC_TEXTS["en"][code].partition("\n")[0] == en
     assert xp.EXEC_TEXTS["hu"][code].partition("\n")[0] == hu
     params = {"step": "fix", "label": "pixi-needs-human", "pr": "mi-bolt#431", "judged": "f364e44", "head": "9999999",
-              "url": "https://github.com/mimukodik/mi-bolt/pull/431#issuecomment-1", "failed": "the review has no reply"}
+              "url": "https://github.com/mimukodik/mi-bolt/pull/431#issuecomment-1", "gate": "pixi-needs-human", "failed": "the review has no reply"}
     for lang, first in (("en", en), ("hu", hu)):
         body = xp.exec_program_text(code, lang, **params)
         assert xp.exec_comment_code(body) == code

@@ -1472,8 +1472,14 @@ def test_swap_without_comment_puts_the_gate_back() -> None:
                    comments=())
     d = decide(s, gh=gh_view(pr_store(498, "BER-992"), number=498))
     assert (d.row, d.reason, d.add, d.remove, d.prompt) == ("E6", "E6_SWAP_NEEDS_COMMENT", frozenset({NH}), frozenset({CR}), None)
-    assert d.comment == ("E6_SWAP_NEEDS_COMMENT", {"label": "pixi-code-review"})
+    assert d.comment == ("E6_SWAP_NEEDS_COMMENT", {"label": "pixi-code-review", "gate": "pixi-needs-human"})
     assert "pixi-code-review" in program_text(d)
+    # D-40: the gate label is back on, so the text says to swap it in one change (taking it off and putting the step on);
+    # "put the label on last" would leave two flow labels and nothing would happen
+    for lang, swap in (("en", "swap pixi-needs-human for pixi-code-review in one change"),
+                       ("hu", "egyetlen változtatással cseréld a(z) pixi-needs-human címkét a(z) pixi-code-review címkére")):
+        text = program_text(d, lang)
+        assert swap in text and "put pixi-code-review on last" not in text and "tedd fel a(z) pixi-code-review címkét." not in text
     # a swap out of an approved pull request puts pixi-awaiting-merge back
     am = swap_issue(*approved_steps(498), to=CR, gate=AM, comments=())
     assert decide(am, gh=gh_view(pr_store(498, "BER-992"), number=498)).add == frozenset({AM})
@@ -1676,6 +1682,15 @@ def test_manual_only_removed_alone_is_put_back_with_three_ways() -> None:
     assert d.comment == ("E23_MANUAL_ONLY_BACK", {})
     text = program_text(d)
     assert "pixi-fixing" in text and "pixi-execute" in text and "Todo" in text
+    # D-46 (22): the steps of each path, not single words. Path 1 names both swaps; path 2 takes pixi-manual-only and
+    # pixi-execute off and puts pixi-execute back (removing pixi-manual-only alone is what the program puts back again)
+    assert "swap pixi-manual-only for the step you want, pixi-fixing or pixi-code-review" in text
+    assert "take pixi-manual-only and pixi-execute off, put the issue in Todo, then put pixi-execute back on" in text
+    assert "remove pixi-manual-only last" not in text
+    hu_text = program_text(d, "hu")
+    assert "pixi-fixing-re vagy pixi-code-review-ra" in hu_text
+    assert "vedd le a pixi-manual-only és a pixi-execute címkét, tedd az issue-t Todo-ba, aztán told vissza a pixi-execute címkét" in hu_text
+    assert "a végén vedd le a pixi-manual-only" not in hu_text
     # a comment does not change it: the label alone does not say which way to go; no slot, a left-over label goes
     assert decide_start(manual_only_issue(comment_body="Continue, please."), running=99).reason == "E23_MANUAL_ONLY_BACK"
     left = dataclasses.replace(s, label_ids=s.label_ids | {AWAITING_APPROVAL})
@@ -1722,6 +1737,38 @@ def test_manual_only_put_back_is_looked_through_when_the_swap_check_failed() -> 
     assert (sc.label, sc.signal) == (MO, "MANUAL")
     d = decide_start(s, now=at(5800))
     assert (d.row, d.reason, d.add) == ("E23", "E23_MANUAL_ONLY_BACK", frozenset({MO}))
+
+
+def failed_swap_out_of_awaiting_merge(stop=None, removed_at=5400):
+    """The approval waits (``stop`` is the code of the approval's own comment, None = the shadow-mode comment); the
+    person swaps pixi-awaiting-merge for pixi-code-review with a comment, the pull request is a draft
+    (E6_SWAP_CHECK_FAILED: pixi-needs-human on); the person fixes it, comments and takes needs-human off."""
+    s = swap_issue(*approved_steps(498), to=CR, gate=AM, stop=stop, comments=(("Review it again, please.", 3),))
+    t = removal_time(s)
+    history = [*s.history, prog(t + 20, add=[NH], remove=[CR]), human(removed_at, remove=[NH])]
+    comments = (
+        *s.comments, pcomment("sw", t + 21, "E6_SWAP_CHECK_FAILED", failed="the pull request is a draft"),
+        comment("fixed", at(removed_at - 30), user_id=OTHER_HUMAN_ID, body="I marked it ready."),
+    )
+    return dataclasses.replace(s, label_ids=s.label_ids - {CR}, history=tuple(history), comments=comments)
+
+
+@pytest.mark.rule("D-42", "D-60", "D-39", "E19")
+@pytest.mark.parametrize("stop", [None, "E8_NOT_MERGED"])
+def test_e19_after_a_failed_swap_out_of_awaiting_merge_is_not_a_send_back(stop) -> None:
+    """D-42: the person asked for a review (D-60), not for the once-per-issue send-back (D-39 needs a comment and the
+    removal of pixi-awaiting-merge itself), so the failed swap is not a send-back and Pixi gets no fix. The stop that
+    is answered is still the approval (the look-through), and what runs is what that stop says: the approval is
+    decided again from the reply, or the review runs again. Which of these, or the step the person chose, or a put-back
+    asking to swap again is wanted, is an open point."""
+    s = failed_swap_out_of_awaiting_merge(stop)
+    assert xr_mod.stop_context(view(s)).signal == "E21"  # the look-through still reads the original approval
+    gh = gh_view(pr_store(498, "BER-992"), number=498, gate=True, viewer=True, mentions=[])
+    d = decide_start(s, gh=gh, now=at(5400 + 400))
+    assert d.send_back is False and d.reason != "E19_TO_FIXING" and (d.prompt is None or d.prompt[0] != "fix")
+    assert d.row in ("E8", "E19")
+    # the once-per-issue send-back is still unused: a person can still use it with a comment and the label removal
+    assert view(s).sent_back_at is None
 
 
 # --- M4: pixi-execute on an issue with no working label, closed by a person -------------------------------------------
