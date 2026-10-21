@@ -948,6 +948,21 @@ def test_e18_closed_by_a_person_removes_the_flow_label(monkeypatch) -> None:
     assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E18", "E18_TAKEOVER_CLOSED")]
 
 
+@pytest.mark.rule("E18", "D-48", "D-50")
+def test_e18_done_takes_would_merge_off_but_the_type_label_stays(monkeypatch) -> None:
+    """TECH-26 override (owner, 2026-10-21): BER-1 waits at pixi-awaiting-merge with pixi-would-merge, the pull request is
+    open, and a person moves the issue to Done. Every program label goes, the type label (pixi-bug) stays."""
+    store = Store()
+    issue = todo_issue(store, state="started")
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply("https://github.com/mimukodik/mi-bolt/pull/420"))
+    program_labels(store, issue, add=[AM, WOULD], remove=[IMPL])
+    store.human_change(issue, to_state="completed")
+    result, _ctx, _gh = go(monkeypatch, store, GhStore.real())
+    assert issue.label_ids == {BUG}
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E18", "E18_TAKEOVER_CLOSED")]
+
+
 @pytest.mark.rule("E18", "D-5", "D-52")
 def test_d5_back_to_triage_removes_the_label_and_stage_1_takes_the_issue_next_round(monkeypatch) -> None:
     store = Store()

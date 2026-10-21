@@ -2432,45 +2432,49 @@ def test_e18_backlog_keeps_execute() -> None:
 
 
 @pytest.mark.rule("D-48", "D-50", "E18")
-def test_e18_closing_alone_does_not_take_would_merge_off() -> None:
-    d = decide(closed_by_a_person(AM, labels=[WOULD]), gh=gh_view(happy_store()))
-    assert d.remove == frozenset({AM, EXE})  # pixi-would-merge is not among them: the pull request is not merged
-
-
-@pytest.mark.rule("D-50", "D-48", "E18")
-def test_e18_canceled_unmerged_keeps_would_merge() -> None:
-    s = closed_by_a_person(AM, "canceled", labels=[WOULD])
-    need = needs(decide, s)
-    assert (need.repo, need.number, need.optional, need.gate, need.mentions) == ("mi-bolt", 431, True, False, False)
-    d = decide(s, gh=gh_view(happy_store()))  # open: no merge, the label is a data point the person did not follow
-    assert (d.row, d.reason, d.remove, d.log_event) == ("E18", "E18_TAKEOVER_CLOSED", frozenset({AM, EXE}), None)
-
-
-@pytest.mark.rule("D-50", "D-48", "E18")
-def test_e18_done_with_another_commit_merged_takes_would_merge_off() -> None:
+def test_e18_done_takes_would_merge_off_with_the_work_label_and_execute() -> None:
+    # TECH-26 override (owner, 2026-10-21T08:40:20Z, "Minden címke lemegy"): a person closes the issue, the pull request
+    # is still open, nothing is merged: the label that says "would merge" goes all the same, and nothing is read from GitHub
     s = closed_by_a_person(AM, labels=[WOULD])
+    d = decide(s)  # no gh: a read would raise NeedGitHub
+    assert (d.row, d.reason, d.add, d.remove, d.comment, d.prompt) == ("E18", "E18_TAKEOVER_CLOSED", frozenset(), frozenset({AM, EXE, WOULD}), None, None)
+    assert (d.log_event, d.log) == (None, {})
+
+
+@pytest.mark.rule("D-50", "D-48", "E18")
+def test_e18_every_closed_state_takes_would_merge_off_whatever_was_merged() -> None:
     other = pr_store("BER-1", 431, state="closed", merged=True, head_sha="9" * 40, merge_commit_sha="c" * 40)
-    d = decide(s, gh=gh_view(other))
-    assert (d.row, d.remove) == ("E18", frozenset({AM, EXE, WOULD}))
-    assert d.log_event == "mi_issue_forge_merge_seen"
-    assert d.log == {"issue": "BER-1", "repo": "mi-bolt", "pr": 431, "judged_sha": HEAD, "merged_head_sha": "9" * 40,
-                     "merge_commit_sha": "c" * 40, "would_merge_removed": True}
-    # the judged commit itself was merged: the label stays, the line still says so
     same = pr_store("BER-1", 431, state="closed", merged=True, merge_commit_sha="c" * 40)
-    d = decide(s, gh=gh_view(same))
-    assert (d.remove, d.log["would_merge_removed"], d.log["merged_head_sha"]) == (frozenset({AM, EXE}), False, HEAD)
+    for state in ("completed", "canceled", "duplicate"):
+        s = closed_by_a_person(AM, state, labels=[WOULD])
+        for gh in (None, gh_view(happy_store()), gh_view(other), gh_view(same), GhView("mi-bolt", 431, None, unreadable=True)):
+            d = decide(s, gh=gh)
+            assert (d.row, d.reason, d.remove, d.log_event) == ("E18", "E18_TAKEOVER_CLOSED", frozenset({AM, EXE, WOULD}), None), (state, gh)
 
 
-@pytest.mark.rule("D-50", "D-48", "E18")
-def test_e18_a_failed_pull_request_read_keeps_the_label_and_says_so() -> None:
-    s = closed_by_a_person(AM, labels=[WOULD])
-    d = decide(s, gh=GhView("mi-bolt", 431, None, unreadable=True))
-    assert (d.row, d.remove, d.log_event) == ("E18", frozenset({AM, EXE}), "mi_issue_forge_exec_would_merge_unchecked")
-    assert d.log == {"issue": "BER-1", "repo": "mi-bolt", "pr": 431}
-    # a pull request that is gone, an issue without the label, one without a known pull request: no read matters
-    assert decide(s, gh=GhView("mi-bolt", 431, None)).log_event is None
-    assert decide(closed_by_a_person(AM)).log_event is None
-    assert decide(closed_by_a_person(IMPL, "canceled", labels=[WOULD])).remove == frozenset({IMPL, EXE})
+@pytest.mark.rule("D-48", "D-50", "E18")
+def test_e18_closed_without_the_would_merge_label_or_a_workspace_label_removes_no_more() -> None:
+    assert decide(closed_by_a_person(AM)).remove == frozenset({AM, EXE})
+    assert decide(closed_by_a_person(IMPL, "canceled")).remove == frozenset({IMPL, EXE})
+    no_label = dataclasses.replace(XL, would_merge=None)
+    assert decide(closed_by_a_person(AM, labels=[WOULD]), xl=no_label).remove == frozenset({AM, EXE})
+
+
+@pytest.mark.rule("D-48", "D-50", "E18")
+def test_e18_backlog_and_triage_keep_would_merge() -> None:
+    # the override is for Done, Canceled and Duplicate only
+    for state in ("backlog", "triage"):
+        d = decide(closed_by_a_person(AM, state, labels=[WOULD]))
+        assert (d.reason, d.remove) == ("E18_TAKEOVER_STATE", frozenset({AM})), state
+
+
+@pytest.mark.rule("D-48", "E18")
+def test_e18_never_takes_the_type_label_off() -> None:
+    # owner, 2026-10-21T09:10:49Z, "Maradjon": pixi-bug / pixi-feature / pixi-improvement / pixi-research stay on a closed issue
+    for state in ("completed", "canceled", "duplicate", "backlog", "triage"):
+        s = closed_by_a_person(AM, state, labels=[WOULD])
+        assert BUG in s.label_ids
+        assert BUG not in decide(s).remove, state
 
 
 # --- D-50: the would-merge label is fresh -------------------------------------------------------------------------------------------

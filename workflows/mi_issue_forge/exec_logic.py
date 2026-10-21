@@ -1068,7 +1068,7 @@ def last_review_head(v: ExecView, pr_url: str | None = None) -> str | None:
 
 
 def observed_merge(v: ExecView, pr: PullRequest, pr_url: str | None) -> tuple[frozenset[str], dict[str, Any]]:
-    """BER-980 D-50, TECH-26: a merged pull request has been seen (E20, V10, E18). Returns the labels to take off besides the
+    """BER-980 D-50, TECH-26: a merged pull request has been seen (E20, V10; E18 no longer reads it, TECH-26 override). Returns the labels to take off besides the
     flow label ((pixi-would-merge when the merged commit is not the one the review judged), and the fields of the
     ``mi_issue_forge_merge_seen`` line, which write every judgement with its commit and the merged commit."""
     judged = last_review_head(v, pr_url)
@@ -1275,26 +1275,16 @@ def _decide_takeover(
 ) -> ExecDecision:
     """E18: a person moved the issue to a closed, Backlog or Triage state. DECISION (BER-980 E19 redesign, user 2026-10-20):
     Done, Canceled and Duplicate take the working label and pixi-execute off, Backlog and Triage only the working label
-    (D-48). When pixi-would-merge is on, the pull request is read once (TECH-26): another commit merged than the judged one
-    takes the label off; no merge, or a read that fails, leaves it (the failure is only logged)."""
+    (D-48). TECH-26 override (owner, 2026-10-21T08:40:20Z, "Minden címke lemegy"): Done, Canceled and Duplicate take
+    pixi-would-merge off too, when it is on the issue, whether or not the merged commit is the judged one and whether or not
+    anything was merged; Pixi's verdict stays in the shadow comment. Nothing is read from GitHub for it. The type label is
+    never touched (owner, 2026-10-21T09:10:49Z, "Maradjon")."""
     if state_type not in CLOSED_STATE_TYPES:
         return ExecDecision(row="E18", reason="E18_TAKEOVER_STATE", remove=frozenset({current}))
-    d = ExecDecision(row="E18", reason="E18_TAKEOVER_CLOSED", remove=frozenset({current, xl.execute}))
-    if xl.would_merge is None or xl.would_merge not in snap.label_ids:
-        return d
-    v = ExecView.build(snap, labels, xl, eprompts, cfg, now)
-    pr_url = v.pr_url()
-    ref = parse_pr_url(pr_url, cfg)
-    if ref is None:
-        return d
-    view = _gh_view(gh, ref, optional=True)
-    if view.unreadable:
-        unchecked = {"issue": snap.identifier, "repo": ref[0], "pr": ref[1]}
-        return replace(d, log_event="mi_issue_forge_exec_would_merge_unchecked", log=unchecked)
-    if view.pr is None or not view.pr.merged:
-        return d
-    stale, fields = observed_merge(v, view.pr, pr_url)
-    return replace(d, remove=d.remove | stale, log_event="mi_issue_forge_merge_seen", log=fields)
+    remove = {current, xl.execute}
+    if xl.would_merge is not None and xl.would_merge in snap.label_ids:
+        remove.add(xl.would_merge)
+    return ExecDecision(row="E18", reason="E18_TAKEOVER_CLOSED", remove=frozenset(remove))
 
 
 def _mentions_pixi(body: str, login: str) -> bool:
