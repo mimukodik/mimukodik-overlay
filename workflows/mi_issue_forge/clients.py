@@ -280,7 +280,8 @@ class LinearClient:
             states = team["states"]["nodes"]
             triage = next((s["id"] for s in states if s["type"] == "triage"), None)
             duplicate = next((s["id"] for s in states if s["type"] == "duplicate"), None)
-            out.append(TeamInfo(team["id"], team["key"], triage, duplicate))
+            names = {s["id"]: (s["name"], s["type"]) for s in states}  # D-61: the names in the row-14 comments
+            out.append(TeamInfo(team["id"], team["key"], triage, duplicate, names))
         return out
 
     async def viewer_id(self) -> str:

@@ -24,6 +24,7 @@ The pieces that make it safe next to stage 1:
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -32,30 +33,28 @@ from typing import Any
 import mi_issue_forge.run as run_module
 from mi_issue_forge.clients import LinearError, LinearInputError, TransportError
 from mi_issue_forge.config import Config
-from mi_issue_forge.exec_logic import (
-    EXEC_TAKEOVER_STATE_TYPES,
+from mi_issue_forge.exec_base import (
     TOO_MANY,
-    ExecDecision,
     ExecLabels,
     ExecPrompt,
+    exec_prompts_of,
+    exec_session_state,
+)
+from mi_issue_forge.exec_logic import (
+    EXEC_TAKEOVER_STATE_TYPES,
+    ExecDecision,
     GhProblem,
     GhView,
     NeedGitHub,
     decide_exec_in_progress,
-    decide_exec_start,
     decide_github_stop,
     e8_after_failed_put,
     exec_decision_log_fields,
-    exec_in_scope,
-    exec_prompts_of,
-    exec_session_state,
-    exec_start_kind,
     github_transient_due,
-    latest_e1_at,
-    may_be_returning,
 )
+from mi_issue_forge.exec_resume import decide_exec_start, exec_start_kind, may_be_returning
+from mi_issue_forge.exec_timeline import exec_in_scope, latest_e1_at
 from mi_issue_forge.exec_prompts import (
-    EXEC_KINDS,
     ExecTexts,
     exec_heads,
     exec_program_text,
@@ -63,7 +62,7 @@ from mi_issue_forge.exec_prompts import (
     exec_prompt_kind,
     load_exec_texts,
 )
-from mi_issue_forge.github import GitHubError, GitHubNotFound
+from mi_issue_forge.github import GhComment, GitHubError, GitHubNotFound
 from mi_issue_forge.logic import (
     FINISHED_STATUSES,
     NO_SESSION_ERROR,
@@ -330,13 +329,56 @@ def _problem(repo: str, number: int, read: str, exc: Exception) -> GhProblem:
     return GhProblem(repo, number, read, status, str(message)[:200], permanent, _cause_key(status))
 
 
+def mentions_pixi(comments: Iterable[GhComment], login: str) -> tuple[GhComment, ...]:
+    """DECISION (BER-980 E19 redesign, user 2026-10-20): the comments of a pull request that mention Pixi (D-54). The
+    ``@login`` must stand on a word boundary (no letter, digit, ``_`` or ``-`` right after it, no word character
+    right before it, so an e-mail address is no mention), the case does not matter, and Pixi's own comments never
+    count (they would stop the step Pixi is working on)."""
+    pattern = re.compile(r"(?<![\w@])@" + re.escape(login) + r"(?![\w-])", re.IGNORECASE)
+    return tuple(c for c in comments if (c.author or "").lower() != login.lower() and pattern.search(c.body))
+
+
 async def _fetch_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhView:
-    """The GitHub data a decision asked for, adding to what ``prior`` already holds for the same PR."""
+    """The GitHub data a decision asked for, adding to what ``prior`` already holds for the same PR.
+
+    DECISION (BER-980 E19 redesign, user 2026-10-20): an ``optional`` ask (the would-merge check of E18, D-50, and the
+    mention read of D-54) never stops the step: when a read of it fails, the answer is a view with ``unreadable`` set
+    (what was read before stays), the reason goes to the log, and the decision goes on (no E25)."""
+    try:
+        return await _read_view(ex, need, prior)
+    except _OptionalUnread as unread:
+        problem = unread.problem
+        event = "mi_issue_forge_exec_mentions_unchecked" if need.mentions else "mi_issue_forge_exec_would_merge_unchecked"
+        ex.rs.ctx.log(
+            event, repo=need.repo, number=need.number, read=problem.read, status=problem.status, cause=problem.cause_key
+        )
+        return replace(unread.have, unreadable=True)
+
+
+class _OptionalUnread(Exception):
+    """An optional read failed: ``have`` is what was read before it (the view to mark ``unreadable``)."""
+
+    def __init__(self, have: GhView, problem: GhProblem) -> None:
+        super().__init__(problem.message)
+        self.have = have
+        self.problem = problem
+
+
+async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhView:
+    """The reads of ``_fetch_view``; a failure of an ``optional`` ask is raised as ``_OptionalUnread``."""
     gh = ex.rs.clients.github
     repo, number = need.repo, need.number
-    if gh is None:
-        raise GhTransient("no GitHub client", GhProblem(repo, number, "pull", 0, "no GitHub client", False, "no_client"))
     have = prior if prior is not None and (prior.repo_name, prior.number) == (repo, number) else None
+    if have is not None and have.unreadable and not need.optional:
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): a view that an optional read left unreadable (D-54, D-50) is
+        # no answer to a decision that needs the pull request for real: read it again, so the real read fails as it
+        # always did (E25) instead of the decision asking until MAX_GITHUB_ROUNDS.
+        have = None
+    if gh is None:
+        problem = GhProblem(repo, number, "pull", 0, "no GitHub client", False, "no_client")
+        if need.optional:
+            raise _OptionalUnread(have or GhView(repo, number, None), problem)
+        raise GhTransient("no GitHub client", problem)
     read = "pull"  # which read is running, for the comment of a failure
     try:
         if have is None:
@@ -372,11 +414,20 @@ async def _fetch_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVi
         if need.viewer and not have.viewer_checked:
             read = "user"
             have = replace(have, viewer_login=await gh.viewer_login(), viewer_checked=True)
+        if need.mentions and have.pr is not None and not have.mentions_checked:
+            read = "pr_conversation"
+            talk = await gh.pr_conversation(repo, number)
+            have = replace(have, mentions=mentions_pixi(talk, ex.cfg.pixi_github_login), mentions_checked=True)
         return have
-    except GhTransient:
+    except GhTransient as exc:
+        if need.optional:
+            raise _OptionalUnread(have or GhView(repo, number, None), exc.problem) from exc
         raise
     except (TransportError, GitHubError) as exc:
-        raise GhTransient(f"{type(exc).__name__}: {str(exc)[:120]}", _problem(repo, number, read, exc)) from exc
+        problem = _problem(repo, number, read, exc)
+        if need.optional:
+            raise _OptionalUnread(have or GhView(repo, number, None), problem) from exc
+        raise GhTransient(f"{type(exc).__name__}: {str(exc)[:120]}", problem) from exc
 
 
 async def _decide_with_github(ex: _Exec, decide: Callable[[GhView | None], ExecDecision]) -> ExecDecision:
@@ -720,7 +771,7 @@ async def _candidates(ex: _Exec, teams: Mapping[str, TeamInfo]) -> list[_Candida
 
 async def run_execute_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], started: float) -> dict[str, Any]:
     """The second pass of the schedule round. Never raises."""
-    ctx, cfg = rs.ctx, rs.cfg
+    ctx = rs.ctx
     try:
         return await _run_pass(rs, teams, started)
     except Exception as exc:  # noqa: BLE001 - stage 1 has run; nothing here may break the round

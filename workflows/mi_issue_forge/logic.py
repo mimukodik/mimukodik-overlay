@@ -39,7 +39,10 @@ from mi_issue_forge.prompts import (
     has_fix,
     heading_detail,
     heading_problem,
+    hu_from,
+    hu_to,
     parse_reply,
+    program_text,
     prompt_kind,
 )
 
@@ -69,6 +72,9 @@ class TeamInfo:
     key: str
     triage_id: str | None
     duplicate_id: str | None
+    # BER-980 D-61: the team's states as ``id -> (name, type)``, for the state names in the row-14 comments.
+    # Empty when a caller has no names: ``state_name`` then falls back to the default name of the type.
+    states: Mapping[str, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -451,6 +457,36 @@ def takeover_after(snap: IssueSnapshot, t: datetime, labels: Labels, cfg: Config
     return False
 
 
+def last_human_action_at(snap: IssueSnapshot, cfg: Config) -> datetime | None:
+    """The time of the newest action a person took on the issue, or None when there is none.
+
+    DECISION (BER-980 quiet time, user 2026-10-20): the actions are a history entry that changes a label or the
+    status and has a person as its actor (``actor_id`` set, neither the program nor Pixi); a top-level comment
+    whose author is neither the program nor Pixi, and is known; and the creation of the issue by a person.
+    An entry without an actor (the Linear automation, the GitHub integration's ``botActor`` status change) is
+    not a person's action: it must not restart the quiet time. This holds here only; ``classify_actor`` still
+    counts such an entry as human for the takeover rules. A reply in a comment's thread is never read (D-45,
+    D-52)."""
+    times: list[datetime] = []
+    for e in snap.history:
+        if e.actor_id is None or classify_actor(e.actor_id, e.bot_actor_id, cfg) != "human":
+            continue
+        if e.added or e.removed or e.to_state_type is not None:
+            times.append(e.at)
+    for c in snap.comments:
+        if c.parent_id is None and c.user_id is not None and c.user_id not in cfg.program_actor_ids | cfg.pixi_user_ids:
+            times.append(c.created_at)
+    if snap.creator_id is not None and classify_actor(snap.creator_id, snap.creator_bot_actor_id, cfg) == "human":
+        times.append(snap.created_at)
+    return max(times) if times else None
+
+
+def human_quiet(snap: IssueSnapshot, cfg: Config, now: datetime) -> bool:
+    """True when no person has acted on the issue for at least ``cfg.human_quiet_seconds`` (or ever)."""
+    last = last_human_action_at(snap, cfg)
+    return last is None or (now - last).total_seconds() >= cfg.human_quiet_seconds
+
+
 def pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool:
     """Pixi changed any label or the status after ``t`` (a violation, row 11)."""
     for e in snap.history:
@@ -630,16 +666,21 @@ def _noop(reason: str, row: str = "noop") -> Decision:
     return Decision(row=row, reason=reason)
 
 
+def stage2_would_take(snap: IssueSnapshot, cfg: Config) -> bool:
+    """Stage 2 is switched on and the issue is inside its allowlist (``EXECUTE_ONLY_ISSUE_IDS``, None = every issue):
+    once the issue is in Todo with ``pixi-execute``, stage 2 would take it."""
+    return cfg.execute_enabled and (cfg.execute_only_issue_ids is None or snap.id in cfg.execute_only_issue_ids)
+
+
 def stage2_swaps_awaiting(snap: IssueSnapshot, labels: Labels, cfg: Config) -> bool:
     """BER-980 K1a / D-2: stage 2's E1 will swap the left-over ``pixi-awaiting-approval`` for
     ``pixi-implementing`` in one label write: execution is on, the issue is in Todo with ``pixi-execute``
     and inside the stage-2 allowlist. In every other case stage 1 removes the label itself."""
     return (
-        cfg.execute_enabled
+        stage2_would_take(snap, cfg)
         and labels.execute is not None
         and labels.execute in snap.label_ids
         and snap.state_type == "unstarted"
-        and (cfg.execute_only_issue_ids is None or snap.id in cfg.execute_only_issue_ids)
     )
 
 
@@ -757,14 +798,141 @@ def _heading_gate(
     )
 
 
+# BER-980 D-61 (user decisions 37-39, TECH-38): an issue that a person took out of Triage without
+# ``pixi-execute`` gets a comment with the label removal, in an open state; in a closed one it does not.
+OPEN_STATE_TYPES = frozenset({"backlog", "unstarted", "started"})
+_DEFAULT_STATE_NAMES = {"triage": "Triage", "backlog": "Backlog", "unstarted": "Todo", "started": "In Progress"}
+
+
+def state_name_of_type(team: TeamInfo, state_type: str) -> str:
+    """The team's first state of this type (the Linear list order), or the type's default name."""
+    return next((n for n, t in team.states.values() if t == state_type), _DEFAULT_STATE_NAMES.get(state_type, state_type))
+
+
+def state_name(team: TeamInfo, snap: IssueSnapshot) -> str:
+    """The real name of the issue's state; the default name of its type when the team has no such id."""
+    known = team.states.get(snap.state_id)
+    return known[0] if known else _DEFAULT_STATE_NAMES.get(snap.state_type, snap.state_type)
+
+
+def outside_triage_comment(
+    snap: IssueSnapshot, labels: Labels, team: TeamInfo, awaiting: bool, cfg: Config
+) -> tuple[str, Mapping[str, str]] | None:
+    """BER-980 D-61: the comment text code and its parameters for the removal of the awaiting-approval label
+    (``awaiting``, R14a) or of ``pixi-needs-human`` (R14b) outside Triage, or None when no comment is due.
+
+    None for a closed state (decision 38 and 39), for a Todo issue that has ``pixi-execute`` but that stage 2
+    does not take over (TECH-38 (1)), and where ``pixi-execute`` cannot be told (ambiguous: the text would
+    state something the program does not know, D-42), and where stage 2 would not take the issue even in Todo with
+    ``pixi-execute`` (switch off or issue not on the trial list)."""
+    if snap.state_type not in OPEN_STATE_TYPES or labels.execute_ambiguous:
+        return None
+    # DECISION (BER-980 away decision 3, Claude, 2026-10-21; TECH-38 (1), D-42): the comments tell the person to add
+    # pixi-execute or to move the issue to Todo, which starts nothing unless stage 2 would take the issue. Where it would
+    # not (EXECUTE_ENABLED off, or the issue is not on EXECUTE_ONLY_ISSUE_IDS), the label goes without a comment,
+    # as before D-61, in every open state.
+    if not stage2_would_take(snap, cfg):
+        return None
+    execute = labels.execute is not None and labels.execute in snap.label_ids
+    unstarted = snap.state_type == "unstarted"
+    if awaiting:
+        if unstarted:
+            code = None if execute else "R14A_TODO_NO_EXECUTE"
+        else:
+            code = "R14A_OTHER_EXECUTE" if execute else "R14A_OTHER_NO_EXECUTE"
+    else:
+        # R14b is only reached without pixi-execute (with it the label is stage 2's, D-2).
+        code = "R14B_TODO" if unstarted else "R14B_OTHER"
+    if code is None:
+        return None
+    state, todo, triage = state_name(team, snap), state_name_of_type(team, "unstarted"), state_name_of_type(team, "triage")
+    return code, {
+        "state": state,
+        "state_to": hu_to(state),
+        "todo": todo,
+        "todo_to": hu_to(todo),
+        "todo_from": hu_from(todo),
+        "triage": triage,
+        "triage_to": hu_to(triage),
+    }
+
+
+def _own_removal_comment_exists(snap: IssueSnapshot, cfg: Config, label_id: str, text: str) -> bool:
+    """BER-980 D-61: the program already wrote exactly this comment since the label was last put on (the
+    label removal failed after it): no second one. Recognised from the comments stage 1 already reads."""
+    label_set = next((e.at for e in reversed(snap.history) if label_id in e.added), _MIN_TIME)
+    return any(
+        c.parent_id is None
+        and c.body == text
+        and c.created_at >= label_set
+        and classify_actor(c.user_id, None, cfg) == "program"
+        for c in snap.comments
+    )
+
+
+def needs_human_is_a_stage_1_question(snap: IssueSnapshot, labels: Labels, cfg: Config) -> bool:
+    """BER-980 D-61, D-42: whether the ``pixi-needs-human`` on the issue is Pixi's elaboration question, the one decision 39
+    writes about ("Pixi's question is still unanswered; move it back to Triage and the elaboration starts again").
+
+    That is the label the program put on while the issue was in Triage. One it put on outside Triage is stage 2's (E2, E5,
+    E12 and the other stops, whose question is for the execution step), and one a person put on is no question of Pixi's:
+    the text would say what is not true, and moving the issue to Triage would restart the elaboration of an issue that
+    already has a pull request. Without an entry in the history the origin is unknown and the label is not taken as the
+    question: only the removal, no comment."""
+    add = next((e for e in reversed(snap.history) if labels.needs_human in e.added), None)
+    if add is None:
+        # DECISION (BER-980 away decision 4, Claude, 2026-10-21; D-61 decision 39, D-42): the entry that put the label
+        # on is missing, so nobody knows whose it is; the conservative behaviour is the removal without a comment.
+        return False
+    if classify_actor(add.actor_id, add.bot_actor_id, cfg) != "program":
+        return False
+    # The state type when the label was put on: the first state change shows where the issue started from; an issue whose state
+    # never changed is where it is now (outside Triage here); a first change with no "from" type leaves it unknown, which
+    # counts as Triage (a comment, as decided).
+    first = next((e for e in snap.history if e.to_state_type), None)
+    state = snap.state_type if first is None else first.from_state_type
+    for e in snap.history:
+        if e.to_state_type:
+            state = e.to_state_type
+        if e is add:
+            break
+    return state is None or state == "triage"
+
+
+def _row14_removal(
+    reason: str, snap: IssueSnapshot, labels: Labels, team: TeamInfo, cfg: Config, label_id: str, awaiting: bool
+) -> Decision:
+    removal = Decision(row="14", reason=reason, remove=frozenset({label_id}))
+    comment = (
+        outside_triage_comment(snap, labels, team, awaiting, cfg)
+        if awaiting or needs_human_is_a_stage_1_question(snap, labels, cfg)
+        else None
+    )
+    if comment is None:
+        return removal
+    code, params = comment
+    if _own_removal_comment_exists(snap, cfg, label_id, program_text(code, cfg.language, **params)):
+        return removal
+    return replace(removal, program_comment=code, comment_params=params)
+
+
+
+def _waiting_for_quiet(snap: IssueSnapshot, cfg: Config, now: datetime | None) -> bool:
+    return now is not None and not human_quiet(snap, cfg, now)
+
+
 def decide_new(
     snap: IssueSnapshot,
     labels: Labels,
     cfg: Config,
     running: int,
     prompts: list[Prompt],
+    now: datetime | None = None,
 ) -> Decision:
-    """Row 1: a Triage issue without a flow label starts."""
+    """Row 1: a Triage issue without a flow label starts.
+
+    ``now`` is the round's clock for the quiet time (D-52); None skips that check (a caller with no clock,
+    for example a stage-2 test that only reads the flow-label rule). ``run.py`` always passes it."""
     if snap.state_type != "triage":
         return _noop("R1_NOT_TRIAGE")
     if snap.label_ids & (labels.flow | labels.other_flow):
@@ -782,6 +950,14 @@ def decide_new(
         for c in snap.comments
     ):
         return _noop("R1_UNFINISHED_SESSION")
+    # DECISION (BER-980 E19 redesign, user 2026-10-20) D-52 (extends D-45): every start that a person's signal
+    # causes (a new Triage issue, a re-elaboration "comment + label off", a wrong duplicate taken back to
+    # Triage) waits until the last human action is 5 minutes old (K3). The whole of that is row 1: the issue
+    # is in Triage with no flow label, so there is no separate row-13 start. Nothing is written and no
+    # running slot is held while it waits. The stops (pixi-skip, closing, leaving Triage) are checked above
+    # or in row 12 / 14 and stay immediate.
+    if now is not None and not human_quiet(snap, cfg, now):
+        return _noop("R1_WAIT_QUIET")
     if running >= cfg.max_running:
         return _noop("R1_LIMIT")
     return Decision(
@@ -824,11 +1000,14 @@ def decide_in_progress(
     cfg: Config,
     dup_target: DupTarget | None | _Missing = MISSING,
     templates: Templates | None = None,
+    now: datetime | None = None,
 ) -> Decision:
     """Rows 2-14 and case 13 for an issue that carries a flow label.
 
     ``templates`` feeds the description heading check (BER-973); None means the template files
     were unreadable, and a check point then stops the issue.
+    ``now`` is the round's clock for the quiet time of the two approval-part removals in row 14 (D-52);
+    None skips that wait.
     """
     flow = snap.label_ids & labels.flow
     if len(flow) > 1:
@@ -848,7 +1027,16 @@ def decide_in_progress(
                 return _noop("case13_outside_triage", "case13")
             # DECISION (BER-980 K1a, user 2026-10-20): approval is "Todo + pixi-execute"; a label found on
             # an issue outside Triage is the program's to remove, in any state, with no comment.
-            return Decision(row="14", reason="R14_AWAITING_OUTSIDE_TRIAGE", remove=frozenset({current}))
+            # DECISION (BER-980 E19 redesign, user 2026-10-20) D-52 + K3 (Claude): unlike the other row-14
+            # stops this one waits for the quiet time. The person put the issue in Todo and
+            # ``pixi-execute`` can follow minutes later (BER-1015: 90 seconds); an immediate removal would
+            # leave a later ``pixi-execute`` nothing to swap (D-2), and the order would not be free.
+            if _waiting_for_quiet(snap, cfg, now):
+                return Decision(row="wait", reason="R14_WAIT_QUIET")
+            # DECISION (BER-980 E19 redesign, user 2026-10-21) D-61 (decisions 37 and 38, TECH-38): the removal
+            # now carries a comment in an open state (overrides K1a "no comment"); a closed state and a
+            # Todo issue with pixi-execute that stage 2 does not take over stay without one.
+            return _row14_removal("R14_AWAITING_OUTSIDE_TRIAGE", snap, labels, states, cfg, current, True)
         if current == labels.needs_human:
             if labels.execute_ambiguous or (labels.execute is not None and labels.execute in snap.label_ids):
                 return _noop("case13_outside_triage", "case13")  # D-2 / stage 2: a person removes it
@@ -857,7 +1045,12 @@ def decide_in_progress(
             if closed_as_duplicate_by_program(snap, labels, cfg):
                 return _noop("case13_duplicate_by_program", "case13")
             # DECISION (BER-980 K1b, user 2026-10-20): without pixi-execute nobody waits for this label.
-            return Decision(row="14", reason="R14_NEEDS_HUMAN_OUTSIDE_TRIAGE", remove=frozenset({current}))
+            # D-52 + K3 (Claude): it waits for the quiet time for the same reason as the awaiting label above.
+            if _waiting_for_quiet(snap, cfg, now):
+                return Decision(row="wait", reason="R14_WAIT_QUIET")
+            # DECISION (BER-980 E19 redesign, user 2026-10-21) D-61 (decision 39, TECH-38 (3)): the same comment
+            # rule as above, with the text that tells Pixi's question is still unanswered.
+            return _row14_removal("R14_NEEDS_HUMAN_OUTSIDE_TRIAGE", snap, labels, states, cfg, current, False)
         return _noop("case13_outside_triage", "case13")
 
     # B: the human gate. Nothing is evaluated, also with pixi-skip (G20).

@@ -71,6 +71,11 @@ MAX_REVIEW_ROUNDS = 5
 # (they count toward MAX_REVIEW_ROUNDS) before the issue goes to a person.
 MAX_FIX_ROUNDS = 3
 MAX_RUNS_PER_STEP = 3
+# DECISION (BER-980 tries, user 2026-10-20): the tries a step gets before a person is asked, shared by
+# every kind of fixable failure of Pixi's reply (the pull request is a draft or on the wrong base, a bad
+# pull request link, an unreadable reply, a "Fixed" without a new commit): the program sends the same
+# step back to Pixi with the failure named, up to this many times in all (D-28..D-32).
+MAX_TRIES_PER_STEP = 3
 MAX_COMMENTS_PER_ROUND = 10  # spam guard: prompt and program comments per round
 ROUND_BUDGET_SECONDS = 300  # stop starting new issues after this (overlap guard)
 HTTP_TIMEOUT_SECONDS = 30
@@ -164,6 +169,15 @@ EXTRA_ROUNDS = 2
 # pixi-needs-human with a comment (E25). The program stores nothing: the time comes from the history and
 # the end of the latest stage-2 prompt's session.
 GITHUB_TRANSIENT_MAX_ROUNDS = 2
+# DECISION (BER-980 quiet time, user 2026-10-20): the program acts on a person's change only after this many
+# seconds without any further human change on the issue (a label or status change by a person, a person's
+# top-level comment, the issue's creation by a person), so a person can finish a comment and the label
+# changes in any order before the program starts (D-45, D-52).
+HUMAN_QUIET_SECONDS = 300
+# DECISION (BER-980 two Pixis, user 2026-10-20): the GitHub login of Pixi. A pull request comment that
+# mentions it (the mention goes to Pixi's webhook and starts a second Pixi on the same pull request) stops
+# the step and asks a person; Pixi's own comments are ignored (D-54).
+PIXI_GITHUB_LOGIN = "pixi-mimukodik"
 # DECISION (BER-980): upper limit for an automatic merge: added plus deleted lines.
 AUTO_MERGE_MAX_LINES = 400
 # DECISION (BER-980): upper limit for an automatic merge: changed files.

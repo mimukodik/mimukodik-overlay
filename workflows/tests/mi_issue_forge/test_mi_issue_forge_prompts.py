@@ -207,6 +207,8 @@ def test_texts_exist_for_both_languages() -> None:
     params = {
         "rounds": "5", "runs": "3", "expected": "Verdict", "target": "BER-1", "n": "0",
         "type": "Bug", "detail": 'missing "## Proof"',
+        "state": "In Review", "state_to": "In Review-be", "todo": "Todo", "todo_to": "Todo-ba",
+        "todo_from": "Todo-ból", "triage": "Triage", "triage_to": "Triage-be",
     }
     for lang in prompts.LANGUAGES:
         for code in prompts.TEXTS[lang]:

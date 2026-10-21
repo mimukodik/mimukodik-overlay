@@ -351,6 +351,10 @@ def _log_issue(rs: _Round, snap: IssueSnapshot, d: Decision, applied: bool, note
     )
 
 
+# The row 14 removals that carry the D-61 comment: their comment goes out before the label comes off.
+D61_COMMENT_FIRST_REASONS = frozenset({"R14_AWAITING_OUTSIDE_TRIAGE", "R14_NEEDS_HUMAN_OUTSIDE_TRIAGE"})
+
+
 async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt], d: Decision) -> bool:
     """Write one decision. Returns True when it was applied (or would be, in a dry run)."""
     ctx, cfg, clients = rs.ctx, rs.cfg, rs.clients
@@ -411,6 +415,24 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
             ctx.log("mi_issue_forge_issue_changed_skip", issue=snap.identifier, row=d.row)
             _log_issue(rs, snap, d, False, "issue_changed_skip")
             return False
+
+    async def write_comment() -> None:
+        assert comment_text is not None and d.program_comment is not None
+        code = d.program_comment
+        await ctx.step(
+            f"comment:{snap.identifier}:{code}",
+            lambda: _create_comment_json(app, snap.id, comment_text),
+        )
+        rs.comments_written += 1
+
+    # 2b. DECISION (BER-980 D-61, plan 8.3 "the comment is written once"; the write order is Claude's implementation choice of
+    # 2026-10-21, D-42, not a user decision): the comment of a row 14 removal outside Triage is written BEFORE the label comes
+    # off. After the removal the row never runs again, so a comment that failed to go out would be lost and the person would get
+    # no notice at all; written first, a failed removal is retried next round and the saved comment is not written twice
+    # (``logic._own_removal_comment_exists``). The other comments go after their labels (step 6).
+    comment_first = comment_text is not None and d.reason in D61_COMMENT_FIRST_REASONS
+    if comment_first:
+        await write_comment()
 
     # 3. Labels: one issueUpdate removes the old flow label and adds the new one (probe 9).
     if d.add or d.remove:
@@ -486,13 +508,8 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
             return True
 
     # 6. Program comment, with the app credential, after the labels.
-    if comment_text is not None and d.program_comment is not None:
-        code = d.program_comment
-        await ctx.step(
-            f"comment:{snap.identifier}:{code}",
-            lambda: _create_comment_json(app, snap.id, comment_text),
-        )
-        rs.comments_written += 1
+    if comment_text is not None and not comment_first:
+        await write_comment()
 
     _log_issue(rs, snap, d, True)
     return True
@@ -517,7 +534,7 @@ async def _decide_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo, p
     identifier = needs_duplicate_lookup(snap, rs.labels, team, prompts, rs.cfg)
     if identifier is not None:
         target = await rs.clients.app.issue_by_identifier(identifier)
-    return decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target, rs.templates)
+    return decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target, rs.templates, rs.now)
 
 
 async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -> int:
@@ -572,7 +589,7 @@ async def _handle_new(rs: _Round, ref: IssueRef, running: int) -> int:
     """Decide row 1 for one Triage issue. Returns the new number of running issues."""
     snap = await _snapshot(rs, ref.id)
     prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
-    d = decide_new(snap, rs.labels, rs.cfg, running, prompts)
+    d = decide_new(snap, rs.labels, rs.cfg, running, prompts, rs.now)
     applied = await apply_decision(rs, snap, prompts, d)
     # An unlabelled issue with an unfinished prompt occupies a slot as well.
     if applied or d.reason == "R1_UNFINISHED_PROMPT":

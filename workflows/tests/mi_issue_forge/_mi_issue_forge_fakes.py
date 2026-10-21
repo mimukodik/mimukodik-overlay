@@ -195,12 +195,21 @@ LABEL_NAME_BY_ID = {i.id: i.name for i in LABEL_INFOS} | {
 STATES = load_fixture("baseline_team.json")["data"]["team"]["states"]["nodes"]
 STATE_ID_BY_TYPE = {s["type"]: s["id"] for s in reversed(STATES)}
 STATE_TYPE_BY_ID = {s["id"]: s["type"] for s in STATES}
-TEAM = TeamInfo(BER_TEAM_ID, "BER", STATE_ID_BY_TYPE["triage"], STATE_ID_BY_TYPE["duplicate"])
+STATE_NAME_BY_ID = {s["id"]: (s["name"], s["type"]) for s in STATES}
+TEAM = TeamInfo(
+    BER_TEAM_ID, "BER", STATE_ID_BY_TYPE["triage"], STATE_ID_BY_TYPE["duplicate"], STATE_NAME_BY_ID
+)
 # The second team (a test asks for it with ``Store(team_keys=("BER", "MIM"))``): its own state ids,
 # one per BER state (synthetic), so a mix-up of the two teams' states shows.
 MIM_STATE_ID_BY_TYPE = {t: f"f2db7508-0000-4000-8000-{n:012d}" for n, t in enumerate(STATE_ID_BY_TYPE, 1)}
 STATE_TYPE_BY_ID |= {i: t for t, i in MIM_STATE_ID_BY_TYPE.items()}
-MIM_TEAM = TeamInfo(MIM_TEAM_ID, "MIM", MIM_STATE_ID_BY_TYPE["triage"], MIM_STATE_ID_BY_TYPE["duplicate"])
+MIM_TEAM = TeamInfo(
+    MIM_TEAM_ID,
+    "MIM",
+    MIM_STATE_ID_BY_TYPE["triage"],
+    MIM_STATE_ID_BY_TYPE["duplicate"],
+    {i: STATE_NAME_BY_ID[STATE_ID_BY_TYPE[t]] for t, i in MIM_STATE_ID_BY_TYPE.items()},
+)
 TEAMS_BY_KEY = {"BER": TEAM, "MIM": MIM_TEAM}
 STATE_ID_BY_TEAM = {BER_TEAM_ID: STATE_ID_BY_TYPE, MIM_TEAM_ID: MIM_STATE_ID_BY_TYPE}
 TEAM_ID_BY_KEY = {"BER": BER_TEAM_ID, "MIM": MIM_TEAM_ID}
