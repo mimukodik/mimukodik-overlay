@@ -87,6 +87,7 @@ LABEL_NAMES = {
 TYPE_GATE_STOP_CODES = frozenset({"E1_TYPE_LABEL", "E2_RESEARCH"})  # the checks of E1 / E2 on a return (type_gate)
 STOP_REASON_MAX = 500  # K5: the longest reason in the stop line
 NO_PR_FAILURES = frozenset({"url", "not_found", "no_pr"})
+UPDATE_STOP_CODES = frozenset({"E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED"})  # the stops of the branch update (D-91)
 RECHECK_PERSON = frozenset({"E4_PR_CHECK", "E4_PR_CHECK_AFTER_FIX"})  # a person fixed the pull request: K6 "person"
 
 # --- the stop a person is answering (BER-980 K1) --------------------------------------------------------
@@ -554,6 +555,10 @@ def _adopt(
     prompt carries the stop line, and only a prompt needs a free slot (a failed or waiting recheck takes none)."""
     if d.row == "wait":
         return ExecDecision(row="wait", reason="E19_WAIT_CI")
+    if d.update is not None or d.reason == "E7_UPDATE_REVIEW":
+        # BER-985 D-91: these two decisions carry no labels in the in-progress path (the working label is on the issue). After a
+        # stop it is not, so it goes back on: the update and the review it asks for run under the step's own working label.
+        d = replace(d, add=d.add | {work})
     if d.add or d.remove:
         d = replace(d, remove=(d.remove - {work}) | leftover)
     if d.reason in ("E3_REVIEW", "E13_REVIEW"):
@@ -730,6 +735,14 @@ def _continue_stop(
         # basis, the merge when it passes now, a wait while CI runs, a person (E8) for what Pixi cannot fix. A moved head
         # (the person pushed) falls through to the review below, under the next review number. A stop after a fix that
         # pushed nothing (E13_GATE_NO_COMMIT) has a fix prompt and keeps the same fix, the same number.
+        action = "continue"
+    elif (
+        code in UPDATE_STOP_CODES and p is not None and p.kind == "pr_review" and p is v.p
+        and isinstance(reply, ReviewReply) and reply.verdict == "Approve" and pr is not None and pr.state == "open"
+    ):
+        # BER-985 D-91: the stop of the branch update (the limit was reached, or GitHub refused the update). The person's answer
+        # starts the update count again (``person_boundary``) and the merge conditions are read again from the same approval:
+        # the update, the new review, the merge or a wait, whichever the pull request needs now.
         action = "continue"
     elif code in RECHECK_PERSON:
         action = "person"

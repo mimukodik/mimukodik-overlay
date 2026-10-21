@@ -2359,3 +2359,67 @@ def test_gate_stop_comment_names_what_each_cause_gets_and_its_first_line_still_p
         assert xr_mod._first_line_fields("E7_GATE_NEEDS_HUMAN", text) == {"tries": "3"}
     s = conflict_stop_after_review()
     assert xr_mod.stop_context(view(s, REAL)).fields == {"tries": "3"}
+
+
+# --- BER-985 D-91: a person answers the stop of the branch update ----------------------------------------------------------
+
+UPDATE_LIMIT_STOP = {"pr_url": PR_URL, "base": "main", "behind": "2 commits", "limit": 3}
+UPDATE_REFUSED_STOP = {
+    "pr_url": PR_URL, "base": "main", "behind": "2 commits", "owner": "mimukodik", "repo": "mi-bolt", "number": 431,
+    "answer": "HTTP 403: Resource not accessible",
+}
+
+
+def update_stopped(stop: str, params: dict, *, marks: int = 0):
+    """The approval of ``HEAD`` and the stop of the branch update (after ``marks`` updates); a person answered it."""
+    steps = (impl_step(), review_step(APPROVE))
+    t = removal_time(answered(*steps)) - 5
+    made = tuple(
+        pcomment(f"u{k}", t - 0.1 * (marks - k), "E7_BRANCH_UPDATED", pr_url=PR_URL, from_sha=f"{k + 1}" * 40, base="main",
+                 count=k + 1, limit=3, behind="2 commits")
+        for k in range(marks)
+    )
+    s = answered(*steps, stop=stop, stop_params=params, after=made)
+    return dataclasses.replace(s, comments=tuple(sorted(s.comments, key=lambda c: c.created_at)))  # the updates come before the stop, in the order of the thread
+
+
+def behind_by(n: int):
+    store = happy_store()
+    store.behind[("mi-bolt", HEAD)] = n
+    return store
+
+
+@pytest.mark.rule("D-91", "E7", "E19")
+def test_an_answer_to_the_update_limit_reads_the_merge_conditions_again() -> None:
+    # the limit stopped after three updates; the person answered: the count starts again, so the branch is updated once more
+    s = update_stopped("E7_UPDATE_LIMIT", UPDATE_LIMIT_STOP, marks=3)
+    assert xr_mod.stop_context(view(s, REAL)).code == "E7_UPDATE_LIMIT"
+    d = after_person(s, behind_by(1))
+    assert (d.row, d.reason, d.update, d.merge) == ("E7", "E7_UPDATE_BRANCH", ("mi-bolt", 431, HEAD), None)
+    assert d.comment[0] == "E7_BRANCH_UPDATED" and d.comment[1]["count"] == 1  # counted from the answer, not from the old three
+    # the person took pixi-needs-human off and the issue has no flow label: the review label goes back on for the update
+    assert (d.add, d.remove, d.prompt) == (frozenset({CR}), frozenset(), None)
+    # not behind any more (somebody updated it): the merge
+    assert after_person(s, happy_store()).reason == "E7_MERGE"
+
+
+@pytest.mark.rule("D-91", "E25", "E19")
+def test_an_answer_to_a_refused_update_asks_for_the_update_again() -> None:
+    s = update_stopped("E25_GITHUB_UPDATE_REFUSED", UPDATE_REFUSED_STOP)
+    assert xr_mod.stop_context(view(s, REAL)).code == "E25_GITHUB_UPDATE_REFUSED"
+    d = after_person(s, behind_by(2))
+    assert (d.row, d.reason, d.update) == ("E7", "E7_UPDATE_BRANCH", ("mi-bolt", 431, HEAD))
+    assert d.add == frozenset({CR}) and d.comment[1]["count"] == 1
+    assert d.refused is not None and d.refused.reason == "E25_GITHUB_UPDATE_REFUSED"  # refused again: the stop again
+
+
+@pytest.mark.rule("D-91", "E7", "E19")
+def test_a_continuation_that_gets_a_new_review_takes_the_working_label_too() -> None:
+    # E7_UPDATE_REVIEW and E7_UPDATE_BRANCH carry no labels in the step in progress; after a stop the label is not on the issue
+    s = update_stopped("E7_UPDATE_LIMIT", UPDATE_LIMIT_STOP)
+    v = view(s, REAL)
+    review = ExecDecision(row="E7", reason="E7_UPDATE_REVIEW", prompt=("pr_review", ctx_for("pr_review", round=2)))
+    d = xr_mod._adopt(review, CR, frozenset({NH}), None, 0, "E19", v)
+    assert (d.reason, d.add, d.remove) == ("E7_UPDATE_REVIEW", frozenset({CR}), frozenset({NH}))
+    other = ExecDecision(row="E7", reason="E7_MERGE")
+    assert xr_mod._adopt(other, CR, frozenset(), None, 0, "E19", v).add == frozenset()  # a decision with no labels stays so
