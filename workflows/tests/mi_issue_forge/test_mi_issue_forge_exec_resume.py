@@ -983,7 +983,7 @@ def test_stop_context_reads_the_fields_of_the_comment_in_either_language() -> No
         assert (sc.code, sc.fields) == ("E24_PR_NOT_OPEN", {"state": "closed", "step": "fix"}), (lang, state_word)
 
 
-@pytest.mark.rule("D-27", "D-37", "E19", "E19_NEEDS_COMMENT", "E5_NEEDS_HUMAN")
+@pytest.mark.rule("D-27", "D-37", "E19", "E5")
 def test_e19_without_a_new_comment_puts_needs_human_back() -> None:
     # BER-993: the person takes pixi-needs-human off and writes nothing
     s = answered(impl_step("Needs human: I need the staging login to check the form."), stop="E5_NEEDS_HUMAN",
@@ -1000,7 +1000,7 @@ def test_e19_without_a_new_comment_puts_needs_human_back() -> None:
     assert decide_start(s, running=99).reason == "E19_NEEDS_COMMENT"
 
 
-@pytest.mark.rule("D-27", "D-37", "E19", "E19_NEEDS_COMMENT")
+@pytest.mark.rule("D-27", "D-37", "E19")
 def test_a_reply_in_pixis_thread_is_not_the_comment() -> None:
     # BER-993: the person answers inside Pixi's thread (a reply, not a top-level comment): it does not count
     s = answered(impl_step("Needs human: I need the staging login."), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
@@ -1010,7 +1010,7 @@ def test_a_reply_in_pixis_thread_is_not_the_comment() -> None:
     assert decide_start(s).reason == "E19_NEEDS_COMMENT"
 
 
-@pytest.mark.rule("D-27", "D-38", "E19", "E5_NEEDS_HUMAN", "E19_TO_IMPLEMENTING")
+@pytest.mark.rule("D-27", "D-38", "E19", "E5")
 def test_e19_continues_implement_after_e5_with_the_comment() -> None:
     s = answered(impl_step("Needs human: I need the staging login to check the form."), stop="E5_NEEDS_HUMAN",
                  stop_params={"step": "implement"}, comments=(("The login is in the Staging vault.", 3),), ident="BER-993")
@@ -1024,7 +1024,7 @@ def test_e19_continues_implement_after_e5_with_the_comment() -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-27", "D-38", "E19", "E5_NEEDS_HUMAN")
+@pytest.mark.rule("D-27", "D-38", "E19", "E5")
 def test_e19_decision_carries_the_stop_line() -> None:
     # the reviewer's Blocked by line (E12), the program's own What happened line (E15), Pixi's line cut to one line
     blocked = review_reply("Needs human", blocked="the staging deploy   is down")
@@ -1046,7 +1046,7 @@ def test_e19_decision_carries_the_stop_line() -> None:
     assert decide_start(s).prompt[1].requests and decide_start(s).prompt[1].stopped is not None
 
 
-@pytest.mark.rule("D-27", "D-38", "E19", "E5_NEEDS_HUMAN")
+@pytest.mark.rule("D-27", "D-38", "E19", "E5")
 def test_e19_legacy_e5_without_comment() -> None:
     # a stop that was live before the redesign: the E5 write has no program comment; Pixi's reply tells the stop
     s = answered(impl_step("Needs human: no access to the repo"), comments=(("Use the deploy key.", 3),))
@@ -1059,7 +1059,7 @@ def test_e19_legacy_e5_without_comment() -> None:
     assert decide_start(answered(impl_step("Needs human: no access"), comments=())).reason == "E19_NEEDS_COMMENT"
 
 
-@pytest.mark.rule("D-27", "D-33", "E19", "E12_NEEDS_HUMAN", "E19_TO_CODE_REVIEW")
+@pytest.mark.rule("D-27", "D-33", "E19", "E12", "E19_TO_CODE_REVIEW")
 def test_e19_after_e12_runs_review_3_and_uses_no_round() -> None:
     # BER-997, mi-bolt#491: review 2 could not finish (Needs human); the person answers: review 3 runs, no fix, no round
     pr = pr_link(491)
@@ -1081,7 +1081,7 @@ def test_e19_after_e12_runs_review_3_and_uses_no_round() -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-27", "D-34", "E19", "E5_NEEDS_HUMAN")
+@pytest.mark.rule("D-27", "D-34", "E19", "E5")
 def test_e19_after_e5_in_fix_3_continues_fix_3_without_m3() -> None:
     # BER-996: Pixi stopped in fix 3 (the last round of MAX_ROUNDS=3); the answer continues fix 3, no budget stop
     steps = [*rounds_steps(2), fix_step("Needs human: I cannot save the cart on staging.", round=3, findings=(f(3),))]
@@ -1094,7 +1094,7 @@ def test_e19_after_e5_in_fix_3_continues_fix_3_without_m3() -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-27", "E19", "E19_TO_FIXING", "E19_NEEDS_COMMENT", "D-37")
+@pytest.mark.rule("D-27", "E19", "D-37")
 def test_e19_after_put_back_still_continues_the_original_step() -> None:
     steps = [impl_step(), review_step(CHANGES), fix_step("Needs human: I need the staging data.", findings=(f(1),))]
     s = answered(*steps, stop="E5_NEEDS_HUMAN", stop_params={"step": "fix"}, comments=(), ident="BER-993")
@@ -1128,7 +1128,7 @@ def draft_stop_issue(**kw):
                     comments=(("I marked it ready for review.", 3),), ident="BER-995", **kw)
 
 
-@pytest.mark.rule("D-27", "E19", "E19_RECHECK_TO_REVIEW", "E4_PR_CHECK")
+@pytest.mark.rule("D-27", "E19", "E4_PR_CHECK")
 def test_e19_recheck_passes_starts_the_review_with_the_comment() -> None:
     s = draft_stop_issue()
     need = needs(decide_start, s)
@@ -1154,7 +1154,7 @@ def test_e19_recheck_fails_puts_needs_human_back_with_the_failure() -> None:
     assert d.remove == frozenset({AWAITING_APPROVAL})
 
 
-@pytest.mark.rule("D-27", "E19", "E19_RECHECK_TO_REVIEW", "E4_PR_CHECK")
+@pytest.mark.rule("D-27", "E19", "E4_PR_CHECK")
 def test_e19_recheck_takes_no_slot_when_it_fails() -> None:
     # TECH-18 (i): only a prompt needs a free slot
     full = CFG.execution_concurrency
@@ -1171,7 +1171,7 @@ def approve_gate_issue(removal: float = 5, **kw):
                     comments=(("The token is fixed.", 3),), removal=removal, **kw)
 
 
-@pytest.mark.rule("D-27", "E19", "E19_WAIT_CI", "D-25")
+@pytest.mark.rule("D-27", "E19", "D-25")
 def test_e19_recheck_waiting_for_ci_writes_nothing() -> None:
     store = happy_store()
     store.set_runs("mi-bolt", HEAD, "s2_derived_runs_in_progress.json")
@@ -1184,7 +1184,7 @@ def test_e19_recheck_waiting_for_ci_writes_nothing() -> None:
     assert d.row == "wait"  # no working label comes back: the E6 of the next round would write a new prompt
 
 
-@pytest.mark.rule("D-27", "E19", "E19_WAIT_CI", "D-25")
+@pytest.mark.rule("D-27", "E19", "D-25")
 def test_e19_recheck_gate_ci_running_waits_not_fails() -> None:
     # the review session ended 3 hours before the person took the label off: the 60 minutes run from the removal
     store = happy_store()
@@ -1199,7 +1199,7 @@ def test_e19_recheck_gate_ci_running_waits_not_fails() -> None:
     assert d.add >= {AM} and d.remove == frozenset()
 
 
-@pytest.mark.rule("D-27", "E19", "E25", "E25_GITHUB_UNREADABLE", "E19_TO_FIXING")
+@pytest.mark.rule("D-27", "E19", "E25", "E25_GITHUB_UNREADABLE")
 def test_e19_after_e25_at_reply_rechecks_and_may_send_back() -> None:
     # the changes-requested review was read, then GitHub stopped the fix prompt: the answer decides the reply again
     s = answered(impl_step(), review_step(CHANGES), stop="E25_GITHUB_UNREADABLE", stop_params={"step": "review"},
@@ -1239,7 +1239,7 @@ def test_e19_e24_open_pr_posts_the_missing_step() -> None:
     assert (d.reason, d.prompt[0], d.prompt[1].round) == ("E19_TO_FIXING", "fix", 1)
 
 
-@pytest.mark.rule("D-27", "D-42", "E19", "E24_PR_NOT_OPEN", "E19_TO_IMPLEMENTING")
+@pytest.mark.rule("D-27", "D-42", "E19", "E24_PR_NOT_OPEN")
 def test_e19_e24_closed_pr_implements_again() -> None:
     e24 = {"state": "closed", "step": "review", "pr": "mi-bolt#431"}
     s = answered(impl_step(), review_step(CHANGES), fix_step(fix_reply(), findings=(f(1),)), stop="E24_PR_NOT_OPEN", stop_params=e24)
@@ -1249,7 +1249,7 @@ def test_e19_e24_closed_pr_implements_again() -> None:
     assert (merged.reason, merged.remove) == ("E19_PR_MERGED", frozenset({EXE}))
 
 
-@pytest.mark.rule("D-27", "E19", "E26", "E26_PIXI_IN_PR")
+@pytest.mark.rule("D-27", "E19", "D-54")
 def test_e19_after_e26_decides_a_readable_reply_again_and_asks_the_step_again_otherwise() -> None:
     e26 = {"pr": "mi-bolt#431", "url": "https://github.com/mimukodik/mi-bolt/pull/431#issuecomment-1"}
     s = answered(impl_step(), stop="E26_PIXI_IN_PR", stop_params=e26, comments=(("Ask me here, not on GitHub.", 3),))
@@ -1260,7 +1260,7 @@ def test_e19_after_e26_decides_a_readable_reply_again_and_asks_the_step_again_ot
     assert (d.reason, d.prompt[0]) == ("E19_TO_IMPLEMENTING", "implement")
 
 
-@pytest.mark.rule("D-27", "E19", "E4_NO_PR", "E19_TO_IMPLEMENTING")
+@pytest.mark.rule("D-27", "E19", "E4_NO_PR", "D-58")
 def test_e19_after_e4_no_pr_implements_again_with_the_comment() -> None:
     # M2: the third bad pull request link: no recheck (Pixi's wrong link cannot be repaired by a person)
     bad = impl_step(impl_reply("https://example.com/not-a-pull-request"))
@@ -1274,7 +1274,7 @@ def test_e19_after_e4_no_pr_implements_again_with_the_comment() -> None:
     assert d.reason == "E19_TO_IMPLEMENTING"
 
 
-@pytest.mark.rule("D-27", "D-36", "E19", "E19_PR_MERGED", "E21")
+@pytest.mark.rule("D-27", "D-36", "E19", "E21")
 def test_e19_merged_pr_closes_without_a_comment() -> None:
     # BER-999: the pull request was merged while the issue waited; no comment is asked for
     s = answered(impl_step(), review_step(CHANGES), comments=(), ident="BER-999")
@@ -1298,7 +1298,7 @@ def test_e19_after_e1_type_label_starts_without_a_comment() -> None:
     assert decide_start(s, now=at(8 + 10)).reason == "E19_WAIT_QUIET"
 
 
-@pytest.mark.rule("D-27", "E19", "E4_PR_CHECK", "E19_NEEDS_COMMENT")
+@pytest.mark.rule("D-27", "E19", "E4_PR_CHECK")
 def test_a_failed_recheck_and_every_put_back_keep_the_earlier_stop_as_the_one_answered() -> None:
     # the recheck failed (still a draft), the program put pixi-needs-human back; the person fixes it and answers again
     s = draft_stop_issue()
@@ -1328,7 +1328,7 @@ def approved_steps(n: int):
     return [impl_step(impl_reply(pr)), review_step(APPROVE, pr_url=pr)]
 
 
-@pytest.mark.rule("D-39", "E21", "E21_NEEDS_COMMENT")
+@pytest.mark.rule("D-39", "E21")
 def test_e21_without_a_comment_puts_awaiting_merge_back() -> None:
     # BER-995, mi-bolt#497: the approved pull request waits; the person takes the label off and writes nothing
     s = returned_gate_am(*approved_steps(497), comment_body=None, identifier="BER-995")
@@ -1339,7 +1339,7 @@ def test_e21_without_a_comment_puts_awaiting_merge_back() -> None:
     assert decide_start(s, running=99, gh=gh).reason == "E21_NEEDS_COMMENT"  # a put-back takes no slot
 
 
-@pytest.mark.rule("D-39", "E21", "E21_NEEDS_COMMENT", "D-13")
+@pytest.mark.rule("D-39", "E21", "D-13")
 def test_e21_put_back_keeps_the_send_back() -> None:
     s = returned_gate_am(*approved_steps(497), comment_body=None, identifier="BER-995")
     t = removal_time(s)
@@ -1357,7 +1357,7 @@ def test_e21_put_back_keeps_the_send_back() -> None:
     assert [(r.body, r.sent_back) for r in d.prompt[1].requests] == [("Please change the title.", True)]
 
 
-@pytest.mark.rule("D-39", "E21", "E21_NEEDS_COMMENT", "E21_MANUAL_ONLY")
+@pytest.mark.rule("D-39", "E21", "E21_MANUAL_ONLY")
 def test_e21_without_a_comment_after_a_send_back_is_put_back_not_manual_only() -> None:
     base = sent_back_issue(1, final="approve")
     history = [*base.history, prog(5000, add=[AM], remove=[CR]), human(5010, remove=[AM])]
@@ -1370,7 +1370,7 @@ def moved_head_issue(n: int = 513, ident: str = "BER-988", comment_body: str | N
     return returned_gate_am(*approved_steps(n), comment_body=comment_body, identifier=ident)
 
 
-@pytest.mark.rule("D-44", "D-42", "E21", "E21_HEAD_MOVED")
+@pytest.mark.rule("D-44", "D-42", "E21")
 def test_e21_head_moved_puts_awaiting_merge_back_with_two_ways() -> None:
     # BER-988, mi-bolt#513: someone pushed after the review, so a plain removal does not say what the person wants
     s = moved_head_issue()
@@ -1387,7 +1387,7 @@ def test_e21_head_moved_puts_awaiting_merge_back_with_two_ways() -> None:
     assert decide_start(s, gh=same).reason == "E21_TO_FIXING"
 
 
-@pytest.mark.rule("D-42", "E21", "E21_HEAD_MOVED")
+@pytest.mark.rule("D-42", "E21")
 def test_e21_head_moved_after_a_push_is_put_back() -> None:
     # BER-990, mi-bolt#511: the head moved, and the head of a pull request that is not open is not compared
     s = moved_head_issue(511, "BER-990")
@@ -1397,7 +1397,7 @@ def test_e21_head_moved_after_a_push_is_put_back() -> None:
     assert (d.reason, d.prompt[0], d.send_back) == ("E21_TO_IMPLEMENTING", "implement", True)
 
 
-@pytest.mark.rule("D-45", "E21", "E21_WAIT_QUIET")
+@pytest.mark.rule("D-45", "E21")
 def test_e21_waits_until_five_quiet_minutes() -> None:
     # BER-987, mi-bolt#514: the label came off, the comment follows 20 seconds later: the program waits for both
     s = returned_gate_am(*approved_steps(514), comment_body="Please change the title.", identifier="BER-987")
@@ -1411,7 +1411,7 @@ def test_e21_waits_until_five_quiet_minutes() -> None:
     assert (d.reason, [r.body for r in d.prompt[1].requests]) == ("E21_TO_FIXING", ["Please change the title.", "And the footer."])
 
 
-@pytest.mark.rule("D-45", "E1", "E1_WAIT_QUIET")
+@pytest.mark.rule("D-45", "E1")
 def test_e1_waits_for_quiet_after_pixi_execute() -> None:
     s = todo([], history=[human(100, add=[EXE], to_state="unstarted", from_state="triage")])
     assert decide_start(s, now=at(110)).reason == "E1_WAIT_QUIET"
@@ -1438,7 +1438,7 @@ def swap_issue(*steps, to, **kw):
     return swapped(*steps, to=to, **kw)
 
 
-@pytest.mark.rule("D-40", "E6", "E6_SWAP_CHECK_FAILED")
+@pytest.mark.rule("D-40", "E6")
 def test_swap_to_code_review_with_a_draft_pr_goes_back_to_needs_human() -> None:
     # BER-992, mi-bolt#498: the person swapped pixi-needs-human for pixi-code-review, but the pull request is still a draft
     s = swap_issue(impl_step(impl_reply(pr_link(498))), to=CR, stop="E4_PR_CHECK", stop_params={**E4_DRAFT, "pr": "mi-bolt#498"})
@@ -1454,7 +1454,7 @@ def test_swap_to_code_review_with_a_draft_pr_goes_back_to_needs_human() -> None:
     assert decide(nothing).comment[1]["failed"] == "no pull request is known for this issue"
 
 
-@pytest.mark.rule("D-40", "E6", "E6_SWAP_START")
+@pytest.mark.rule("D-40", "E6")
 def test_swap_to_code_review_with_comment_and_good_pr_starts_review() -> None:
     s = swap_issue(impl_step(impl_reply(pr_link(498))), to=CR, stop="E4_PR_CHECK", stop_params={**E4_DRAFT, "pr": "mi-bolt#498"},
                    comments=(("I marked it ready.", 3),))
@@ -1466,7 +1466,7 @@ def test_swap_to_code_review_with_comment_and_good_pr_starts_review() -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-40", "E6", "E6_SWAP_NEEDS_COMMENT")
+@pytest.mark.rule("D-40", "E6")
 def test_swap_without_comment_puts_the_gate_back() -> None:
     s = swap_issue(impl_step(impl_reply(pr_link(498))), to=CR, stop="E4_PR_CHECK", stop_params={**E4_DRAFT, "pr": "mi-bolt#498"},
                    comments=())
@@ -1509,7 +1509,7 @@ def test_swap_to_fixing_over_the_budget_is_e10() -> None:
     assert (d.row, d.reason, d.add, d.remove) == ("E11", "E11_MANUAL_ONLY", frozenset({MO}), frozenset({FIX}))
 
 
-@pytest.mark.rule("D-40", "E6", "E6_SWAP_START", "E19_TO_FIXING")
+@pytest.mark.rule("D-40", "E6", "E19")
 def test_swap_to_fixing_inside_the_budget_starts_the_fix_with_the_next_number() -> None:
     s = swap_issue(*rounds_steps(1), to=FIX, stop="E25_GITHUB_UNREADABLE", stop_params={"step": "review"}, ident="BER-996")
     d = decide(s, gh=gh_view(happy_store()))
@@ -1519,7 +1519,7 @@ def test_swap_to_fixing_inside_the_budget_starts_the_fix_with_the_next_number() 
     assert ctx.stopped.source == "program" and assemble(d)
 
 
-@pytest.mark.rule("D-40", "E6", "E6_SWAP_START", "E2")
+@pytest.mark.rule("D-40", "E6", "E2")
 def test_swap_to_implementing_runs_the_type_gate() -> None:
     s = swap_issue(impl_step("Needs human: x"), to=IMPL, stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
     d = decide(s)
@@ -1532,7 +1532,7 @@ def test_swap_to_implementing_runs_the_type_gate() -> None:
     assert decide(swap_issue(impl_step("Needs human: x"), to=IMPL, comments=())).reason == "E6_SWAP_NEEDS_COMMENT"
 
 
-@pytest.mark.rule("D-40", "E6", "E6_SWAP_START", "D-35")
+@pytest.mark.rule("D-40", "E6", "D-35")
 def test_swap_out_of_a_stop_before_the_first_start_needs_no_comment() -> None:
     s = xsnap([IMPL], state="started", code_type=BUG,
               history=[*E2_HISTORY, human(8, add=[IMPL], remove=[NH])], comments=[pcomment("e2", 6, "E1_TYPE_LABEL", n="0")])
@@ -1543,14 +1543,14 @@ def test_swap_out_of_a_stop_before_the_first_start_needs_no_comment() -> None:
     assert decide(review).reason == "E6_SWAP_CHECK_FAILED"
 
 
-@pytest.mark.rule("D-40", "D-45", "E6", "E6_WAIT_QUIET")
+@pytest.mark.rule("D-40", "D-45", "E6")
 def test_swap_waits_for_the_quiet_time_and_writes_nothing() -> None:
     s = swap_issue(impl_step(impl_reply(pr_link(498))), to=CR, stop="E4_PR_CHECK", stop_params={**E4_DRAFT, "pr": "mi-bolt#498"})
     d = decide(s, gh=gh_view(pr_store(498, "BER-992"), number=498), now=at(removal_time(s) + 20))
     assert (d.reason, d.add, d.remove, d.prompt, d.comment) == ("E6_WAIT_QUIET", frozenset(), frozenset(), None, None)
 
 
-@pytest.mark.rule("D-40", "E6", "E6_NO_PROMPT_SINCE_LABEL")
+@pytest.mark.rule("D-40", "E6")
 def test_program_e6_repair_is_unchanged() -> None:
     # the program wrote the working label (E19 after a person's answer) and stopped before the prompt: today's E6
     s = answered(impl_step("Needs human: no access"), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
@@ -1566,7 +1566,7 @@ def test_program_e6_repair_is_unchanged() -> None:
     assert decide(bare) == xr_mod.decide_label_swap(view(bare), IMPL, None)
 
 
-@pytest.mark.rule("D-44", "D-40", "E6", "E6_SWAP_START")
+@pytest.mark.rule("D-44", "D-40", "E6")
 def test_swap_awaiting_merge_to_code_review_reviews_the_new_head_without_send_back() -> None:
     # BER-988, mi-bolt#513: after the moved head, the person writes a comment and swaps for pixi-code-review (M5)
     s = swap_issue(*approved_steps(513), to=CR, gate=AM, comments=(("Look at the new commit.", 3),), ident="BER-988")
@@ -1580,7 +1580,21 @@ def test_swap_awaiting_merge_to_code_review_reviews_the_new_head_without_send_ba
     assert view(s).sent_back_at is None and "Answered by" in assemble(d)
 
 
-@pytest.mark.rule("D-44", "D-40", "E6", "E6_SWAP_START", "E21_MANUAL_ONLY")
+@pytest.mark.rule("D-60", "D-40", "E6")
+def test_swap_awaiting_merge_to_code_review_with_the_same_head_starts_a_new_review() -> None:
+    """D-60: the head did not move since the review, and the person asked for a second look: a new review with
+    the next review number, no round and no send-back."""
+    s = swap_issue(*approved_steps(513), to=CR, gate=AM, comments=(("Look at the VAT again.", 3),), ident="BER-988")
+    same = gh_view(pr_store(513, "BER-988"), number=513)  # the head of the approved review
+    d = decide(s, gh=same)
+    assert (d.row, d.reason, d.send_back, d.add) == ("E6", "E6_SWAP_START", False, frozenset())
+    kind, ctx = d.prompt
+    assert (kind, ctx.round) == ("pr_review", 2)  # the next review number although the head is the same
+    assert [(r.body, r.sent_back) for r in ctx.requests] == [("Look at the VAT again.", False)]
+    assert view(s).sent_back_at is None
+
+
+@pytest.mark.rule("D-44", "D-40", "E6", "E21_MANUAL_ONLY")
 def test_swap_awaiting_merge_to_fixing_is_the_send_back() -> None:
     s = swap_issue(*approved_steps(513), to=FIX, gate=AM, comments=(("Change the title.", 3),), ident="BER-988")
     moved = gh_view(pr_store(513, "BER-988", head_sha=OTHER_HEAD), number=513)
@@ -1596,7 +1610,7 @@ def test_swap_awaiting_merge_to_fixing_is_the_send_back() -> None:
     assert (d.row, d.reason, d.add, d.remove) == ("E21", "E21_MANUAL_ONLY", frozenset({MO}), frozenset({FIX}))
 
 
-@pytest.mark.rule("D-46", "D-40", "E6", "E6_SWAP_START", "E11")
+@pytest.mark.rule("D-46", "D-40", "E6", "E11", "D-55")
 def test_swap_manual_only_to_fixing_runs_one_more_fix_and_a_person_merges() -> None:
     # M1: the budget and the send-back are used up (that is why pixi-manual-only is on); the person's swap runs one fix
     base = sent_back_issue(2)
@@ -1652,7 +1666,7 @@ def manual_only_issue(*, execute_off_with=False, comment_body=None):
     return dataclasses.replace(base, label_ids=frozenset(labels), history=tuple(history), comments=tuple(comments))
 
 
-@pytest.mark.rule("D-46", "E23", "E23_MANUAL_ONLY_BACK")
+@pytest.mark.rule("D-46", "E23")
 def test_manual_only_removed_alone_is_put_back_with_three_ways() -> None:
     s = manual_only_issue()
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) == "MANUAL"
@@ -1695,7 +1709,7 @@ def test_manual_only_restart_needs_todo() -> None:
     assert xr_mod.exec_start_kind(cycled, LABELS, XL, eprompts(cycled), CFG) == "new"
 
 
-@pytest.mark.rule("D-46", "E23", "E23_MANUAL_ONLY_BACK")
+@pytest.mark.rule("D-46", "E23")
 def test_manual_only_put_back_is_looked_through_when_the_swap_check_failed() -> None:
     # the swap from pixi-manual-only to pixi-code-review failed (the pull request is not fit); then the person takes the
     # needs-human off: the stop that is answered is still pixi-manual-only, which goes back
@@ -1713,7 +1727,7 @@ def test_manual_only_put_back_is_looked_through_when_the_swap_check_failed() -> 
 # --- M4: pixi-execute on an issue with no working label, closed by a person -------------------------------------------
 
 
-@pytest.mark.rule("D-48", "E18", "E18_CLOSED_EXECUTE_OFF")
+@pytest.mark.rule("D-48", "E18", "D-59")
 @pytest.mark.parametrize("state", ["completed", "canceled", "duplicate"])
 def test_e18_closed_by_a_person_without_a_working_label_takes_pixi_execute_off(state: str) -> None:
     # BER-1011: nothing but pixi-execute on the issue; the final labels stay (E23: the program never touches them)
@@ -1726,7 +1740,7 @@ def test_e18_closed_by_a_person_without_a_working_label_takes_pixi_execute_off(s
     assert decide_start(s, now=at(11)).reason == "E18_CLOSED_EXECUTE_OFF"
 
 
-@pytest.mark.rule("D-48", "E18", "E18_CLOSED_EXECUTE_OFF")
+@pytest.mark.rule("D-48", "E18")
 def test_e18_closed_is_not_touched_when_pixi_or_the_program_closed_it_or_a_gate_label_is_on() -> None:
     closed = [human(10, to_state="completed", from_state="started")]
     by_pixi = xsnap([], state="completed", history=[pixi(10, to_state="completed")])
@@ -1846,7 +1860,7 @@ def test_a_send_back_and_a_first_start_carry_no_stop_line() -> None:
     assert decide_start(first).prompt[1].stopped is None
 
 
-@pytest.mark.rule("D-45", "E21", "E21_WAIT_QUIET")
+@pytest.mark.rule("D-45", "E21")
 def test_quiet_ignores_an_actorless_state_change() -> None:
     # the Linear GitHub integration moves the issue to In Review as a bot after the person's last change: that does not
     # start the five minutes again
@@ -1903,14 +1917,14 @@ def test_the_look_through_stops_at_a_step_that_ran() -> None:
     assert (d.reason, d.prompt[0]) == ("E19_RECHECK_TO_REVIEW", "pr_review")
 
 
-@pytest.mark.rule("D-40", "E6", "E6_NO_PROMPT_SINCE_LABEL")
+@pytest.mark.rule("D-40", "E6")
 def test_a_working_label_a_person_put_on_with_no_gate_removed_is_todays_e6() -> None:
     s = xsnap([IMPL], history=[human(5, add=[IMPL])])
     d = decide(s)
     assert (d.row, d.reason, d.prompt[0]) == ("E6", "E6_NO_PROMPT_SINCE_LABEL", "implement")
 
 
-@pytest.mark.rule("D-40", "E6", "E6_SWAP_CHECK_FAILED")
+@pytest.mark.rule("D-40", "E6")
 def test_swap_to_code_review_with_a_link_that_is_no_pull_request_fails_the_check() -> None:
     s = swap_issue(impl_step(impl_reply("https://example.com/not-a-pull-request")), to=CR)
     d = decide(s)
@@ -1920,7 +1934,7 @@ def test_swap_to_code_review_with_a_link_that_is_no_pull_request_fails_the_check
     assert "{" not in hu
 
 
-@pytest.mark.rule("D-44", "D-40", "E21", "E21_HEAD_MOVED", "E6")
+@pytest.mark.rule("D-44", "D-40", "E21", "E6")
 @pytest.mark.parametrize(("to", "reason_send_back"), [(CR, False), (FIX, True)])
 def test_swap_after_a_head_moved_put_back_answers_the_approval(to, reason_send_back) -> None:
     # BER-988: the program put pixi-awaiting-merge back because the head moved; the person swaps it for one of the two ways
@@ -1943,7 +1957,7 @@ def test_swap_after_a_head_moved_put_back_answers_the_approval(to, reason_send_b
     assert d.prompt[0] == ("fix" if reason_send_back else "pr_review")
 
 
-@pytest.mark.rule("D-46", "D-40", "E23", "E23_MANUAL_ONLY_BACK", "E6")
+@pytest.mark.rule("D-46", "D-40", "E23", "E6")
 def test_swap_after_a_manual_only_put_back_answers_the_original_stop() -> None:
     s = manual_only_issue(comment_body="Fix F6, please.")
     put = [prog(5020, add=[MO]), pcomment("mb", 5021, "E23_MANUAL_ONLY_BACK"),

@@ -71,7 +71,7 @@ def assert_fix_first(d, code: str, sentence: str, lang: str = "en") -> None:
 # --- K4: every send-back code, rendered and read back (the fix_first_text contract of S1 and S5a) ----------------
 
 
-@pytest.mark.rule("D-28", "D-32", "E4_RETRY")
+@pytest.mark.rule("D-28", "D-32", "E4")
 def test_draft_and_base_on_implement_are_the_sentence_of_the_plan_and_read_back() -> None:
     # BER-994 (mi-bolt#442): a draft that targets staging
     s = issue(impl_step(impl_reply(pr_url_of(442))), identifier="BER-994")
@@ -85,7 +85,7 @@ def test_draft_and_base_on_implement_are_the_sentence_of_the_plan_and_read_back(
     )
 
 
-@pytest.mark.rule("D-28", "D-32", "E4_RETRY")
+@pytest.mark.rule("D-28", "D-32", "E4")
 def test_only_a_wrong_base_on_implement_and_only_a_draft_after_a_fix() -> None:
     assert decide(issue(impl_step()), gh=gh_view(happy_store())).reason == "E3_REVIEW"  # nothing wrong: a review
     base = decide(issue(impl_step()), gh=gh_view(pr_store("BER-1", 431, base="release")))
@@ -104,7 +104,7 @@ def test_only_a_wrong_base_on_implement_and_only_a_draft_after_a_fix() -> None:
     )
 
 
-@pytest.mark.rule("D-28", "D-32", "E4_RETRY")
+@pytest.mark.rule("D-28", "D-32", "E4")
 def test_draft_and_base_in_hungarian_follow_the_language_of_the_issue() -> None:
     s = issue(impl_step(impl_reply(pr_url_of(442))), identifier="BER-994")
     d = decide(s, cfg=with_cfg(language="hu"), gh=gh_view(pr_store("BER-994", 442, draft=True, base="staging"), number=442))
@@ -117,7 +117,7 @@ def test_draft_and_base_in_hungarian_follow_the_language_of_the_issue() -> None:
     )
 
 
-@pytest.mark.rule("D-29", "D-32", "E4_RETRY")
+@pytest.mark.rule("D-29", "D-32", "E4")
 @pytest.mark.parametrize(
     ("reply_url", "gh", "sentence"),
     [
@@ -141,7 +141,7 @@ def test_a_wrong_pull_request_link_is_the_sentence_of_the_plan_and_read_back(rep
     assert_fix_first(d, "pr_link", sentence)
 
 
-@pytest.mark.rule("D-30", "D-32", "E15_RETRY_FORMAT")
+@pytest.mark.rule("D-30", "D-32", "E15")
 @pytest.mark.parametrize(
     ("lang", "problem_text"),
     [
@@ -162,7 +162,7 @@ def test_an_unreadable_reply_names_its_problem_through_the_real_reader(lang, pro
     assert_fix_first(d, "format", sentence, lang)
 
 
-@pytest.mark.rule("D-30", "D-32", "E15_RETRY_FORMAT")
+@pytest.mark.rule("D-30", "D-32", "E15")
 def test_a_missing_line_and_another_steps_reply_name_the_line_and_the_keywords() -> None:
     fix_without_ci = issue(
         impl_step(), review_step(CHANGES), fix_step("Fixes:\n- F1: Fixed — wrapped\nPreview: " + "https://p.example", findings=(f(1),))
@@ -182,7 +182,7 @@ def test_a_missing_line_and_another_steps_reply_name_the_line_and_the_keywords()
 MIM_482_LINK = pr_url_of(265, "agent-native")
 
 
-@pytest.mark.rule("D-31", "D-32", "E5_RETRY_DRAFT_GREEN")
+@pytest.mark.rule("D-31", "D-32", "E5")
 @pytest.mark.parametrize("after_fix", [False, True])
 def test_needs_human_on_a_draft_with_green_ci_is_the_sentence_of_the_plan_and_read_back(after_fix) -> None:
     # MIM-482 (agent-native#265): Pixi says Needs human because it cannot mark its own draft pull request ready
@@ -212,7 +212,7 @@ def test_needs_human_on_a_draft_with_green_ci_is_the_sentence_of_the_plan_and_re
 PR = pr_url_of(431)
 
 
-@pytest.mark.rule("D-51", "D-32", "E13_NO_COMMIT_RETRY")
+@pytest.mark.rule("D-51", "D-32", "E13")
 def test_fixed_without_a_new_commit_is_the_sentence_of_the_plan_and_read_back() -> None:
     # BER-1014 (mi-bolt#523): the reply says Fixed, the head is still the commit the review judged
     url = pr_url_of(523)
@@ -229,7 +229,7 @@ def test_fixed_without_a_new_commit_is_the_sentence_of_the_plan_and_read_back() 
     )
 
 
-@pytest.mark.rule("D-49", "D-32", "E7_RISK_QUOTE_RETRY")
+@pytest.mark.rule("D-49", "D-32", "E8")
 def test_a_risk_quote_not_in_the_diff_is_the_sentence_of_the_plan_and_read_back_through_the_real_gate() -> None:
     # BER-1012 (mi-bolt#521): AUTO_MERGE is on and the Risk basis quotes a line that no patch of the pull request has
     quote = "- `return cart.total();` (frontend/src/cart/cart.ts) — a rounding change in one function"
@@ -368,7 +368,7 @@ def test_after_an_e15_on_a_review_the_person_runs_the_same_review_number_again()
 # --- D-51: the third fix without a commit continues the same fix -------------------------------------------------------
 
 
-@pytest.mark.rule("D-27", "D-34", "D-51", "E13_NO_COMMIT")
+@pytest.mark.rule("D-27", "D-34", "D-51", "E13")
 def test_after_the_e13_no_commit_stop_the_person_continues_the_same_fix() -> None:
     url = pr_url_of(523)
     steps = [
@@ -445,7 +445,7 @@ def test_a_failed_conversation_read_names_the_comments_of_the_pull_request() -> 
         assert what in text
 
 
-@pytest.mark.rule("D-54", "E26")
+@pytest.mark.rule("D-54")
 def test_an_unreadable_optional_view_does_not_answer_a_decision_that_needs_the_pull_request() -> None:
     gh = xl_mod.GhView("mi-bolt", 431, None, unreadable=True)
     # the optional ask is answered (the step goes on), a real ask raises again so that the read is made for real

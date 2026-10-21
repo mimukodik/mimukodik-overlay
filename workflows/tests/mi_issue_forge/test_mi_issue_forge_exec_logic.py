@@ -1870,14 +1870,14 @@ def mentioned(store, *comments, number: int = 431, repo: str = "mi-bolt") -> GhV
 # --- K4: the try is counted in the prompt --------------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-32", "E4_RETRY")
+@pytest.mark.rule("D-32", "E4")
 def test_tries_of_reads_the_try_from_the_prompt() -> None:
     v = view(issue(impl_step()))
     assert xl_mod.tries_of(v.p) == 1  # a prompt without the paragraph is the first try
     assert xl_mod.tries_of(with_try(eprompts(issue(impl_step())), 3)[-1]) == 3
 
 
-@pytest.mark.rule("D-28", "D-32", "E4", "E4_RETRY")
+@pytest.mark.rule("D-28", "D-32", "E4")
 def test_auto_retry_posts_the_same_step_again_with_the_next_try_and_stops_at_the_limit(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     s = issue(impl_step())
@@ -1892,7 +1892,7 @@ def test_auto_retry_posts_the_same_step_again_with_the_next_try_and_stops_at_the
     assert len(calls) == 1  # no text for a try that is not posted
 
 
-@pytest.mark.rule("D-32", "E4_RETRY")
+@pytest.mark.rule("D-32", "E4")
 def test_auto_retry_asks_a_person_when_the_step_cannot_be_posted_again(monkeypatch) -> None:
     record_fix_first_text(monkeypatch)
     # a review whose pull request is closed (or gone) is no step to post again: the fallback decides
@@ -1910,7 +1910,7 @@ def test_auto_retry_asks_a_person_when_the_step_cannot_be_posted_again(monkeypat
 # --- D-28: a draft or a wrong base goes back to Pixi -----------------------------------------------------------------
 
 
-@pytest.mark.rule("D-28", "E4", "E4_RETRY")
+@pytest.mark.rule("D-28", "E4")
 def test_e04_draft_and_base_go_back_to_pixi_with_try_2(monkeypatch) -> None:
     # BER-994 (mi-bolt#442): the pull request is a draft and targets staging
     calls = record_fix_first_text(monkeypatch)
@@ -1922,7 +1922,7 @@ def test_e04_draft_and_base_go_back_to_pixi_with_try_2(monkeypatch) -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-28", "E4", "E4_RETRY")
+@pytest.mark.rule("D-28", "E4")
 def test_e04_only_a_wrong_base_goes_back_too(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     d = decide(issue(impl_step()), gh=gh_view(store_with(base="release")))
@@ -1930,7 +1930,7 @@ def test_e04_only_a_wrong_base_goes_back_too(monkeypatch) -> None:
     assert calls == [("draft_base", "implement", "en", {"pr": "mi-bolt#431", "failures": ["base"], "base": "release", "default": "main"})]
 
 
-@pytest.mark.rule("D-28", "D-34", "E4", "E4_RETRY", "E4_PR_CHECK_AFTER_FIX")
+@pytest.mark.rule("D-28", "D-34", "E4", "E4_PR_CHECK_AFTER_FIX")
 def test_e04_after_fix_draft_goes_back_with_the_same_round(monkeypatch) -> None:
     record_fix_first_text(monkeypatch)
     s = issue(impl_step(), review_step(CHANGES), fix_step(fix_reply([(1, "Fixed", "wrapped the label")]), findings=(f(1),)))
@@ -1970,7 +1970,7 @@ def test_e04_the_third_failure_asks_a_person_and_the_comment_counts_the_tries() 
 # --- D-29: a wrong or missing pull request link -----------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-29", "E4", "E4_RETRY")
+@pytest.mark.rule("D-29", "E4")
 def test_e04_url_form_goes_back_and_asks_for_the_link(monkeypatch) -> None:
     # BER-996 (the cart icon): the PR: line is an issue URL, not a pull request URL
     calls = record_fix_first_text(monkeypatch)
@@ -1981,7 +1981,7 @@ def test_e04_url_form_goes_back_and_asks_for_the_link(monkeypatch) -> None:
     assert calls == [("pr_link", "implement", "en", {"failure": "url", "got": link, "pr": link})]
 
 
-@pytest.mark.rule("D-29", "E4", "E4_RETRY")
+@pytest.mark.rule("D-29", "E4")
 def test_e04_not_found_goes_back(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     s = issue(impl_step(impl_reply(pr_url_of(999))))
@@ -2007,7 +2007,7 @@ def test_a_fix_never_asks_for_a_link() -> None:
 # --- D-30: a reply that cannot be read goes back with the exact problem ----------------------------------------------------
 
 
-@pytest.mark.rule("D-30", "E15", "E15_RETRY_FORMAT", "E15_TRUNCATED")
+@pytest.mark.rule("D-30", "E15", "E15_TRUNCATED")
 def test_e15_truncated_review_goes_back_with_the_reason(monkeypatch) -> None:
     # BER-996 (the product card): the review reply was cut off; the same review number goes back
     calls = record_fix_first_text(monkeypatch)
@@ -2023,7 +2023,7 @@ def test_e15_truncated_review_goes_back_with_the_reason(monkeypatch) -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-30", "D-34", "E15", "E15_RETRY_FORMAT", "E15_UNREADABLE")
+@pytest.mark.rule("D-30", "D-34", "E15", "E15_UNREADABLE")
 def test_e15_unreadable_fix_goes_back_and_keeps_the_round(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, problem=reply_problem("missing", keyword="CI"))
@@ -2039,7 +2039,7 @@ def test_e15_unreadable_fix_goes_back_and_keeps_the_round(monkeypatch) -> None:
     assert calls == [("format", "fix", "en", {"problem": xp.ReplyProblem("missing", {"keyword": "CI"})})]
 
 
-@pytest.mark.rule("D-30", "E15", "E15_RETRY_FORMAT", "E15_WRONG_STEP")
+@pytest.mark.rule("D-30", "E15", "E15_WRONG_STEP")
 def test_e15_wrong_step_goes_back_and_names_the_step(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, problem=reply_problem("wrong_step", keywords="Verdict:"))
@@ -2096,7 +2096,7 @@ def test_e14_and_program_e6_keep_the_stop_line() -> None:
     assert decide(review, gh=gh_view(happy_store()), stopped=line).prompt[1].stopped is None
 
 
-@pytest.mark.rule("D-32", "D-28", "D-30", "E4", "E4_RETRY", "E15_RETRY_FORMAT")
+@pytest.mark.rule("D-32", "D-28", "D-30", "E4", "E15")
 def test_the_try_counter_is_shared_across_failure_kinds(monkeypatch) -> None:
     # BER-994 (mi-bolt#442): draft (try 1) -> a reply that cannot be read (try 2) -> draft again (try 3) = a person
     calls = record_fix_first_text(monkeypatch)
@@ -2131,7 +2131,7 @@ def mim_482_issue(reply: str = MIM_482_NEEDS_HUMAN, **kw):
     return issue(impl_step(reply), identifier="MIM-482", **kw)
 
 
-@pytest.mark.rule("D-31", "E5", "E5_RETRY_DRAFT_GREEN")
+@pytest.mark.rule("D-31", "E5")
 def test_e05_draft_and_green_ci_goes_back_to_pixi(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
@@ -2146,7 +2146,7 @@ def test_e05_draft_and_green_ci_goes_back_to_pixi(monkeypatch) -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-31", "D-34", "E5", "E5_RETRY_DRAFT_GREEN")
+@pytest.mark.rule("D-31", "D-34", "E5")
 def test_e05_a_fix_that_stops_on_its_own_draft_pull_request_goes_back_in_the_same_round(monkeypatch) -> None:
     record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, needs_human_pr_url=PR_URL)
@@ -2161,7 +2161,7 @@ def test_e05_a_fix_that_stops_on_its_own_draft_pull_request_goes_back_in_the_sam
     assert decide(s).row == "E5" and decide(s).reason == "E5_NEEDS_HUMAN"
 
 
-@pytest.mark.rule("D-31", "E5", "E5_WAIT_CI")
+@pytest.mark.rule("D-31", "E5", "D-56")
 def test_e05_draft_with_running_ci_waits(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
     store, sha = mim_482()
@@ -2172,7 +2172,7 @@ def test_e05_draft_with_running_ci_waits(monkeypatch) -> None:
     assert (d.row, d.reason, d.add, d.remove, d.comment, d.prompt) == ("wait", "E5_WAIT_CI", frozenset(), frozenset(), None, None)
 
 
-@pytest.mark.rule("D-31", "E5", "E5_RETRY_DRAFT_GREEN")
+@pytest.mark.rule("D-31", "E5", "D-56")
 def test_e05_draft_running_ci_turns_green_goes_back_to_pixi(monkeypatch) -> None:
     record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
@@ -2187,7 +2187,7 @@ def test_e05_draft_running_ci_turns_green_goes_back_to_pixi(monkeypatch) -> None
     assert (d.row, d.reason) == ("E5", "E5_RETRY_DRAFT_GREEN")
 
 
-@pytest.mark.rule("D-31", "E5", "E5_NEEDS_HUMAN")
+@pytest.mark.rule("D-31", "E5", "D-56")
 def test_e05_draft_ci_still_running_after_the_limit_goes_to_a_person(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
     store, sha = mim_482()
@@ -2202,7 +2202,7 @@ def test_e05_draft_ci_still_running_after_the_limit_goes_to_a_person(monkeypatch
     )
 
 
-@pytest.mark.rule("D-31", "E5", "E5_NEEDS_HUMAN")
+@pytest.mark.rule("D-31", "E5")
 def test_e05_draft_with_red_ci_or_without_runs_goes_to_a_person(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
     store, sha = mim_482()
@@ -2214,7 +2214,7 @@ def test_e05_draft_with_red_ci_or_without_runs_goes_to_a_person(monkeypatch) -> 
     assert (d.reason, d.prompt) == ("E5_NEEDS_HUMAN", None)
 
 
-@pytest.mark.rule("D-31", "E5", "E5_NEEDS_HUMAN")
+@pytest.mark.rule("D-31", "E5")
 def test_e05_without_link_or_not_draft_stays_e05(monkeypatch) -> None:
     store, _ = mim_482()
     # no link in the text: no GitHub read at all
@@ -2232,7 +2232,7 @@ def test_e05_without_link_or_not_draft_stays_e05(monkeypatch) -> None:
     assert decide(mim_482_issue()).reason == "E5_NEEDS_HUMAN"
 
 
-@pytest.mark.rule("D-31", "D-32", "E5", "E5_NEEDS_HUMAN")
+@pytest.mark.rule("D-31", "D-32", "E5")
 def test_e05_third_draft_with_green_ci_asks_a_person_and_a_persons_recheck_never_sends_it_back(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
     store, _ = mim_482()
@@ -2259,7 +2259,7 @@ def test_needs_human_pr_link_is_not_the_pr_url(monkeypatch) -> None:
 # --- D-33, D-34: a review that stopped, a fix that stopped --------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-33", "E12", "E12_NEEDS_HUMAN")
+@pytest.mark.rule("D-33", "E12")
 def test_a_review_after_a_needs_human_review_gets_the_next_number_and_uses_no_round() -> None:
     # BER-997 (mi-bolt#491): review 2 stopped (Needs human); the person's answer runs review 3, no fix between
     url = pr_url_of(491)
@@ -2383,7 +2383,7 @@ def closed_by_a_person(label: str, state: str = "completed", **kw):
     return at_label(label, state=state, extra_history=[human(700, to_state=state)], **kw)
 
 
-@pytest.mark.rule("D-48", "E18", "E18_TAKEOVER_CLOSED")
+@pytest.mark.rule("D-48", "E18")
 def test_e18_done_by_a_person_takes_execute_off() -> None:
     # BER-1011 (mi-bolt#520): merged, and two minutes later a person moves the issue to Done: E18 runs instead of E20
     url = pr_url_of(520)
@@ -2393,7 +2393,7 @@ def test_e18_done_by_a_person_takes_execute_off() -> None:
     assert (d.row, d.reason, d.add, d.remove, d.comment, d.prompt) == ("E18", "E18_TAKEOVER_CLOSED", frozenset(), frozenset({AM, EXE}), None, None)
 
 
-@pytest.mark.rule("D-48", "E18", "E18_TAKEOVER_STATE")
+@pytest.mark.rule("D-48", "E18")
 def test_e18_backlog_keeps_execute() -> None:
     for label in (IMPL, CR, FIX, AM, NH):
         d = decide(closed_by_a_person(label, "backlog"))
@@ -2406,7 +2406,7 @@ def test_e18_closing_alone_does_not_take_would_merge_off() -> None:
     assert d.remove == frozenset({AM, EXE})  # pixi-would-merge is not among them: the pull request is not merged
 
 
-@pytest.mark.rule("D-50", "TECH-26", "E18")
+@pytest.mark.rule("D-50", "D-48", "E18")
 def test_e18_canceled_unmerged_keeps_would_merge() -> None:
     s = closed_by_a_person(AM, "canceled", labels=[WOULD])
     need = needs(decide, s)
@@ -2415,7 +2415,7 @@ def test_e18_canceled_unmerged_keeps_would_merge() -> None:
     assert (d.row, d.reason, d.remove, d.log_event) == ("E18", "E18_TAKEOVER_CLOSED", frozenset({AM, EXE}), None)
 
 
-@pytest.mark.rule("D-50", "TECH-26", "E18")
+@pytest.mark.rule("D-50", "D-48", "E18")
 def test_e18_done_with_another_commit_merged_takes_would_merge_off() -> None:
     s = closed_by_a_person(AM, labels=[WOULD])
     other = pr_store("BER-1", 431, state="closed", merged=True, head_sha="9" * 40, merge_commit_sha="c" * 40)
@@ -2430,7 +2430,7 @@ def test_e18_done_with_another_commit_merged_takes_would_merge_off() -> None:
     assert (d.remove, d.log["would_merge_removed"], d.log["merged_head_sha"]) == (frozenset({AM, EXE}), False, HEAD)
 
 
-@pytest.mark.rule("D-50", "TECH-26", "E18")
+@pytest.mark.rule("D-50", "D-48", "E18")
 def test_e18_a_failed_pull_request_read_keeps_the_label_and_says_so() -> None:
     s = closed_by_a_person(AM, labels=[WOULD])
     d = decide(s, gh=GhView("mi-bolt", 431, None, unreadable=True))
@@ -2445,7 +2445,7 @@ def test_e18_a_failed_pull_request_read_keeps_the_label_and_says_so() -> None:
 # --- D-50: the would-merge label is fresh -------------------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-50", "E8", "E8_SHADOW_NO")
+@pytest.mark.rule("D-50", "E8")
 def test_shadow_no_takes_would_merge_off() -> None:
     # BER-1013 (mi-bolt#522): an earlier "yes" is on the issue, the new gate says no
     url = pr_url_of(522)
@@ -2472,7 +2472,7 @@ def test_a_not_merged_stop_takes_would_merge_off() -> None:
     assert decide(s, cfg=with_cfg(auto_merge_shadow=False), gh=gh_view(happy_store(), gate=True)).remove == frozenset({CR, WOULD})
 
 
-@pytest.mark.rule("D-50", "E20", "E20_MERGED")
+@pytest.mark.rule("D-50", "E20")
 def test_e20_other_commit_merged_takes_would_merge_off() -> None:
     s = at_label(AM, labels=[WOULD])
     other = pr_store("BER-1", 431, state="closed", merged=True, head_sha="9" * 40, merge_commit_sha="c" * 40)
@@ -2482,7 +2482,7 @@ def test_e20_other_commit_merged_takes_would_merge_off() -> None:
     assert d.log["merged_head_sha"] == "9" * 40 and d.log["merge_commit_sha"] == "c" * 40
 
 
-@pytest.mark.rule("D-50", "E20", "E20_MERGED")
+@pytest.mark.rule("D-50", "E20")
 def test_e20_the_judged_commit_merged_keeps_would_merge() -> None:
     merged = store_with(state="closed", merged=True, merge_commit_sha="c" * 40)
     d = decide(at_label(AM, labels=[WOULD]), gh=gh_view(merged))
@@ -2548,7 +2548,7 @@ def test_real_mode_risk_quote_is_e8_when_it_is_not_the_only_failure_or_the_third
     assert xl_mod.decide_reply(v, CR, v.p, gh, recheck="person").row == "E8"
 
 
-@pytest.mark.rule("D-49", "E8", "E8_SHADOW_NO")
+@pytest.mark.rule("D-49", "E8")
 def test_shadow_risk_quote_is_only_the_reason_in_the_comment(monkeypatch) -> None:
     risk_quote_fails(monkeypatch)
     d = decide(approve_issue(), gh=gh_view(happy_store(), gate=True))
@@ -2567,7 +2567,7 @@ def fix_without_commit_issue(reply: str, **ctx):
     )
 
 
-@pytest.mark.rule("D-51", "E13", "E13_NO_COMMIT_RETRY")
+@pytest.mark.rule("D-51", "E13")
 def test_fix_with_fixed_but_no_new_commit_goes_back(monkeypatch) -> None:
     # BER-1014 (mi-bolt#523): the reply says Fixed and the head is still the commit the review judged
     calls = record_fix_first_text(monkeypatch)
@@ -2590,7 +2590,7 @@ def test_fix_all_not_fixed_without_commit_is_fine() -> None:
     assert (d.row, d.reason, d.prompt[0]) == ("E13", "E13_REVIEW", "pr_review")
 
 
-@pytest.mark.rule("D-51", "E13", "E13_NO_COMMIT_RETRY")
+@pytest.mark.rule("D-51", "E13")
 def test_fix_with_only_the_request_fixed_and_no_commit_goes_back_too() -> None:
     req = xp.Request("a person", "2026-10-20", "Also cover the empty cart.")
     s = fix_without_commit_issue(fix_reply([(1, "Not fixed", "intended"), ("Request", "Fixed", "covered")]), requests=(req,))
@@ -2598,7 +2598,7 @@ def test_fix_with_only_the_request_fixed_and_no_commit_goes_back_too() -> None:
     assert d.reason == "E13_NO_COMMIT_RETRY"
 
 
-@pytest.mark.rule("D-51", "D-32", "E13", "E13_NO_COMMIT")
+@pytest.mark.rule("D-51", "D-32", "E13")
 def test_fix_third_try_without_commit_asks_a_person_with_the_fix_round_kept() -> None:
     # the third try has a comment of its own (not the one of an unreadable reply): the tries, the pull request, the head
     s = fix_without_commit_issue(fix_reply([(1, "Fixed", "wrapped the label")]))
@@ -2624,7 +2624,7 @@ def test_the_retried_fix_carries_the_request_and_the_stop_line_of_the_first() ->
 # --- TECH-B4, TECH-B7 ------------------------------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("TECH-B4", "E4", "E4_PR_CHECK")
+@pytest.mark.rule("E4_PR_CHECK", "E4")
 @pytest.mark.parametrize(
     ("identifier", "head_ref", "accepted"),
     [
@@ -2646,7 +2646,7 @@ def test_head_ref_mim_48_does_not_accept_mim_482_branch(identifier, head_ref, ac
     assert ("head_ref" not in codes) is accepted, head_ref
 
 
-@pytest.mark.rule("TECH-B7", "E3", "E9")
+@pytest.mark.rule("D-57", "E3", "E9")
 def test_preview_comes_only_from_the_same_pull_request() -> None:
     old, new = pr_url_of(430), pr_url_of(431)
     s = issue(
@@ -2687,7 +2687,7 @@ def e26_view(*comments, **kw):
     return mentioned(pr_store("BER-1016", 524), *comments, number=524, **kw)
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
+@pytest.mark.rule("D-54")
 def test_e26_pixi_mentioned_in_the_pr_stops_the_step() -> None:
     s = e26_issue()
     need = xl_mod_need(s)
@@ -2708,7 +2708,7 @@ def xl_mod_need(s):
     return info.value
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
+@pytest.mark.rule("D-54")
 def test_e26_older_mention_or_pixis_own_comment_is_ignored() -> None:
     s = e26_issue()
     waits = ExecDecision(row="wait", reason="C2_UNFINISHED")
@@ -2723,7 +2723,7 @@ def test_e26_older_mention_or_pixis_own_comment_is_ignored() -> None:
     assert decide(s, gh=e26_view(ghc(None, "@pixi-mimukodik hi", iso(300)))).reason == "E26_PIXI_IN_PR"
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
+@pytest.mark.rule("D-54")
 def test_e26_after_continuation_old_mention_is_ignored() -> None:
     # the step was stopped by a mention at second 300 (the E26 comment at 310), a person continued; the old mention does
     # not stop the continued step again, a newer one does
@@ -2736,7 +2736,7 @@ def test_e26_after_continuation_old_mention_is_ignored() -> None:
     assert (d.row, d.comment[1]["url"]) == ("E26", MENTION_URL)
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
+@pytest.mark.rule("D-54")
 def test_e26_the_oldest_mention_since_the_border_is_named() -> None:
     s = e26_issue()
     first = ghc("greg", "@pixi-mimukodik one", iso(300), "https://github.com/mimukodik/mi-bolt/pull/524#issuecomment-1")
@@ -2744,7 +2744,7 @@ def test_e26_the_oldest_mention_since_the_border_is_named() -> None:
     assert decide(s, gh=e26_view(first, second)).comment[1]["url"].endswith("issuecomment-2")
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
+@pytest.mark.rule("D-54")
 def test_e26_an_unreadable_conversation_does_not_stop_the_step() -> None:
     # the optional read failed: the decision goes on as if nobody had mentioned Pixi (no E25, no stop)
     s = e26_issue()
@@ -2753,7 +2753,7 @@ def test_e26_an_unreadable_conversation_does_not_stop_the_step() -> None:
     assert decide(s, gh=gh_view(pr_store("BER-1016", 524), number=524)).reason == "C2_UNFINISHED"
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
+@pytest.mark.rule("D-54")
 def test_e26_asks_nothing_without_a_known_pull_request_and_at_a_gate() -> None:
     # no pull request yet: the implement step has nothing to be mentioned on
     s = issue(("implement", xsession("active")))
@@ -2769,7 +2769,7 @@ def test_e26_asks_nothing_without_a_known_pull_request_and_at_a_gate() -> None:
     assert xl_mod.decide_exec_in_progress(skipped, LABELS, XL, eprompts(skipped, CFG), CFG, NOW, None).row == "E16"
 
 
-@pytest.mark.rule("D-54", "E26")
+@pytest.mark.rule("D-54")
 def test_gh_view_answers_a_conversation_ask_with_any_view_of_the_pull_request_and_re_asks_after_an_unreadable_one() -> None:
     plain = gh_view(happy_store())
     assert xl_mod.gh_view(plain, ("mi-bolt", 431), mentions=True, optional=True) is plain
@@ -2787,7 +2787,7 @@ def test_gh_view_answers_a_conversation_ask_with_any_view_of_the_pull_request_an
 # --- K6: the reply decision run again ------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-27", "D-28", "E4", "E4_RETRY", "E4_PR_CHECK")
+@pytest.mark.rule("D-27", "D-28", "E4", "E4_PR_CHECK")
 def test_decide_reply_person_recheck_asks_a_person_instead_of_pixi(monkeypatch) -> None:
     record_fix_first_text(monkeypatch)
     s = issue(impl_step())
@@ -2805,7 +2805,7 @@ def test_decide_reply_person_recheck_asks_a_person_instead_of_pixi(monkeypatch) 
     assert {xl_mod.decide_reply(v, IMPL, v.p, ok, recheck=r).row for r in (None, "person", "technical")} == {"E3"}
 
 
-@pytest.mark.rule("D-27", "D-32", "E4", "E4_RETRY")
+@pytest.mark.rule("D-27", "D-32", "E4")
 def test_decide_reply_technical_recheck_goes_on_with_the_tries_of_the_prompt(monkeypatch) -> None:
     record_fix_first_text(monkeypatch)
     s = issue(impl_step())
@@ -2831,7 +2831,7 @@ def test_decide_reply_wait_since_moves_the_clock_of_the_ci_wait() -> None:
     assert xl_mod.decide_reply(v, CR, v.p, gh, recheck="technical", wait_since=NOW - timedelta(minutes=5)).reason == "E7_WAIT_CI"
 
 
-@pytest.mark.rule("D-27", "E5", "E5_WAIT_CI")
+@pytest.mark.rule("D-27", "E5", "D-56")
 def test_decide_reply_wait_since_moves_the_clock_of_the_draft_ci_wait(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
     store, sha = mim_482()

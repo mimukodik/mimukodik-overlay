@@ -154,7 +154,10 @@
       "title": "Az issue nincs Triage-ben, bármely státuszban (Todo pixi-execute-tal és nélküle…",
       "related": [],
       "codes": [
-        "R14_AWAITING_OUTSIDE_TRIAGE"
+        "R14_AWAITING_OUTSIDE_TRIAGE",
+        "R14A_TODO_NO_EXECUTE",
+        "R14A_OTHER_NO_EXECUTE",
+        "R14A_OTHER_EXECUTE"
       ]
     },
     {
@@ -163,7 +166,9 @@
       "title": "Az issue nincs Triage-ben, nincs rajta pixi-execute, és a címke nem az 1. szaka…",
       "related": [],
       "codes": [
-        "R14_NEEDS_HUMAN_OUTSIDE_TRIAGE"
+        "R14_NEEDS_HUMAN_OUTSIDE_TRIAGE",
+        "R14B_TODO",
+        "R14B_OTHER"
       ]
     },
     {
@@ -300,7 +305,8 @@
       "title": "A válasz: Fixes: (olvasható); a PR nyitott (különben E24); a PR-ellenőrzés átme…",
       "related": [],
       "codes": [
-        "E13_REVIEW"
+        "E13_REVIEW",
+        "E13_NO_COMMIT"
       ]
     },
     {
@@ -898,6 +904,390 @@
         "MF-6"
       ],
       "codes": []
+    },
+    {
+      "id": "D-27",
+      "kind": "decision",
+      "title": "ha ember leveszi a needs-human címkét, a program a megállt lépést folytatja, kötelező emberi kommenttel",
+      "related": [
+        "E19"
+      ],
+      "codes": [
+        "E19_NEEDS_COMMENT"
+      ]
+    },
+    {
+      "id": "D-28",
+      "kind": "decision",
+      "title": "ha a PR draft vagy rossz alapágú, Pixi megjavítja, utána ember",
+      "related": [
+        "E4"
+      ],
+      "codes": [
+        "E4_RETRY"
+      ]
+    },
+    {
+      "id": "D-29",
+      "kind": "decision",
+      "title": "rossz vagy nem létező PR-link: Pixi visszakapja a lépést, és megadja a jót",
+      "related": [
+        "E4_NO_PR"
+      ],
+      "codes": [
+        "E4_NO_PR"
+      ]
+    },
+    {
+      "id": "D-30",
+      "kind": "decision",
+      "title": "formátumhibás válasz: Pixi ugyanazt a lépést újra megkapja a pontos hibával",
+      "related": [
+        "E15"
+      ],
+      "codes": [
+        "E15_RETRY_FORMAT"
+      ]
+    },
+    {
+      "id": "D-31",
+      "kind": "decision",
+      "title": "Pixi „Needs human” válasza egy draft PR-ről zöld CI mellett: a program visszaküldi",
+      "related": [
+        "E5"
+      ],
+      "codes": [
+        "E5_RETRY_DRAFT_GREEN"
+      ]
+    },
+    {
+      "id": "D-32",
+      "kind": "decision",
+      "title": "minden automatikus visszaküldésnél 3 próbálkozás",
+      "related": [
+        "E4",
+        "E5",
+        "E13",
+        "E15"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-33",
+      "kind": "decision",
+      "title": "a review „Needs human” ítélete után az ember megoldja: az E19 újra review-t indít, nem javítást",
+      "related": [
+        "E12",
+        "E19"
+      ],
+      "codes": [
+        "E12_NEEDS_HUMAN"
+      ]
+    },
+    {
+      "id": "D-34",
+      "kind": "decision",
+      "title": "ha Pixi javítás közben megáll, a javítás ugyanazzal a sorszámmal folytatódik, kör nem fogy",
+      "related": [
+        "E19",
+        "E5"
+      ],
+      "codes": [
+        "E19_TO_FIXING"
+      ]
+    },
+    {
+      "id": "D-35",
+      "kind": "decision",
+      "title": "az első indítás előtti megállásnál (rossz típuscímke) nem kell kötelező komment",
+      "related": [
+        "E2",
+        "E19"
+      ],
+      "codes": [
+        "E19_E2_FIRST_START"
+      ]
+    },
+    {
+      "id": "D-36",
+      "kind": "decision",
+      "title": "merge-elt PR-nél az E19 nem kér kommentet, lezárja a munkát",
+      "related": [
+        "E19"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-37",
+      "kind": "decision",
+      "title": "csak az új, külön, felső szintű emberi komment számít az E19-ben",
+      "related": [
+        "E19"
+      ],
+      "codes": [
+        "E19_NEEDS_COMMENT"
+      ]
+    },
+    {
+      "id": "D-38",
+      "kind": "decision",
+      "title": "a folytatás promptja egy sorban leírja, hol és miért állt meg az előző lépés",
+      "related": [
+        "E19"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-39",
+      "kind": "decision",
+      "title": "ha az ember komment nélkül leveszi a pixi-awaiting-merge címkét, a program visszarakja",
+      "related": [
+        "E21"
+      ],
+      "codes": [
+        "E21_NEEDS_COMMENT"
+      ]
+    },
+    {
+      "id": "D-40",
+      "kind": "decision",
+      "title": "ha az ember a needs-human címkét munkacímkére cseréli, a lépés indul, de ellenőrzéssel",
+      "related": [
+        "E6"
+      ],
+      "codes": [
+        "E6_SWAP_START",
+        "E6_SWAP_NEEDS_COMMENT",
+        "E6_SWAP_CHECK_FAILED"
+      ]
+    },
+    {
+      "id": "D-41",
+      "kind": "decision",
+      "title": "típuscímke futás közben: ha a munka már futott, a számlálók megmaradnak",
+      "related": [
+        "E2"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-42",
+      "kind": "decision",
+      "title": "ELV: ahol a program nem tud egyértelműen dönteni, nem tippel, hanem visszadobja",
+      "related": [],
+      "codes": []
+    },
+    {
+      "id": "D-43",
+      "kind": "decision",
+      "title": "a merge-kapu a PR base ágát is nézi",
+      "related": [
+        "E8",
+        "MF-9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-44",
+      "kind": "decision",
+      "title": "ha a PR feje nem a review-zott commit, és az ember csak leveszi a pixi-awaiting-merge címkét, a program visszarakja",
+      "related": [
+        "E21"
+      ],
+      "codes": [
+        "E21_HEAD_MOVED"
+      ]
+    },
+    {
+      "id": "D-45",
+      "kind": "decision",
+      "title": "emberi jelzésre induló lépés csak 5 perc nyugalmi idő után indul",
+      "related": [
+        "E1",
+        "E6",
+        "E19",
+        "E21"
+      ],
+      "codes": [
+        "E1_WAIT_QUIET",
+        "E6_WAIT_QUIET"
+      ]
+    },
+    {
+      "id": "D-46",
+      "kind": "decision",
+      "title": "a pixi-manual-only sima levétele: a program visszarakja, opciókkal",
+      "related": [
+        "E23"
+      ],
+      "codes": [
+        "E23_MANUAL_ONLY_BACK"
+      ]
+    },
+    {
+      "id": "D-47",
+      "kind": "decision",
+      "title": "az újraindítás után is ugyanaz a PR: nincs automatikus merge",
+      "related": [
+        "E19",
+        "E23"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-48",
+      "kind": "decision",
+      "title": "ha ember Done, Canceled vagy Duplicate státuszba teszi az issue-t, a program leveszi a munkacímkét és a pixi-execute-ot",
+      "related": [
+        "E18"
+      ],
+      "codes": [
+        "E18_TAKEOVER_CLOSED",
+        "E18_CLOSED_EXECUTE_OFF"
+      ]
+    },
+    {
+      "id": "D-49",
+      "kind": "decision",
+      "title": "a merge-kapu a Risk basis idézetet a PR változásaival is összeveti",
+      "related": [
+        "E8"
+      ],
+      "codes": [
+        "E7_RISK_QUOTE_RETRY"
+      ]
+    },
+    {
+      "id": "D-50",
+      "kind": "decision",
+      "title": "a pixi-would-merge címke mindig friss",
+      "related": [
+        "E8",
+        "E20",
+        "E21"
+      ],
+      "codes": [
+        "E20_MERGED",
+        "E8_SHADOW_NO"
+      ]
+    },
+    {
+      "id": "D-51",
+      "kind": "decision",
+      "title": "ha a javítás után nincs új commit, a program visszaküldi Pixinek",
+      "related": [
+        "E13"
+      ],
+      "codes": [
+        "E13_NO_COMMIT_RETRY"
+      ]
+    },
+    {
+      "id": "D-52",
+      "kind": "decision",
+      "title": "az 5 perc nyugalmi idő az 1. szakasz emberi jelzéseire is érvényes",
+      "related": [
+        "S1-1",
+        "S1-14a",
+        "S1-14b"
+      ],
+      "codes": [
+        "R1_WAIT_QUIET",
+        "R14_WAIT_QUIET"
+      ]
+    },
+    {
+      "id": "D-54",
+      "kind": "decision",
+      "title": "két Pixi egy PR-en: a program észleli és megáll",
+      "related": [
+        "E3",
+        "E9"
+      ],
+      "codes": [
+        "E26_PIXI_IN_PR"
+      ]
+    },
+    {
+      "id": "D-55",
+      "kind": "decision",
+      "title": "a pixi-manual-only helyett pixi-fixing csere: elfogyott keretnél is indul egy javítás, ember merge-el",
+      "related": [
+        "E11"
+      ],
+      "codes": [
+        "E11_MANUAL_ONLY"
+      ]
+    },
+    {
+      "id": "D-56",
+      "kind": "decision",
+      "title": "Pixi „Needs human” válasza draft PR-ről, futó CI mellett: a program megvárja a CI-t",
+      "related": [
+        "E5"
+      ],
+      "codes": [
+        "E5_WAIT_CI"
+      ]
+    },
+    {
+      "id": "D-57",
+      "kind": "decision",
+      "title": "a review prompt preview nélkül Pixi okát írja",
+      "related": [
+        "E3"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-58",
+      "kind": "decision",
+      "title": "a 3. rossz PR-link után az ember kommentje folytatja a megvalósítást",
+      "related": [
+        "E4_NO_PR",
+        "E19"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-59",
+      "kind": "decision",
+      "title": "Done, Canceled, Duplicate: munkacímke nélküli issue-n is leveszi a pixi-execute-ot",
+      "related": [
+        "E18"
+      ],
+      "codes": [
+        "E18_CLOSED_EXECUTE_OFF"
+      ]
+    },
+    {
+      "id": "D-60",
+      "kind": "decision",
+      "title": "a pixi-awaiting-merge cseréje pixi-code-review címkére változatlan fejjel is új review-t indít",
+      "related": [
+        "E6"
+      ],
+      "codes": [
+        "E6_SWAP_START"
+      ]
+    },
+    {
+      "id": "D-61",
+      "kind": "decision",
+      "title": "ha az issue pixi-execute nélkül kikerül a Triage-ből, a program 5 perc csend után leveszi a jóváhagyási címkét, és kommentet ír",
+      "related": [
+        "S1-14a",
+        "S1-14b",
+        "D-7",
+        "D-52"
+      ],
+      "codes": [
+        "R14A_TODO_NO_EXECUTE",
+        "R14A_OTHER_NO_EXECUTE",
+        "R14A_OTHER_EXECUTE",
+        "R14B_TODO",
+        "R14B_OTHER"
+      ]
     }
   ],
   "aliases": {
@@ -927,6 +1317,10 @@
     {
       "id": "D-26",
       "why": "beállítás: a próba alatt 3 percenként fut a kör (ideiglenes)"
+    },
+    {
+      "id": "D-53",
+      "why": "külön Linear issue: a githubbot saját CI-javító útja, BER-983 (nem a program szabálya)"
     }
   ]
 }
