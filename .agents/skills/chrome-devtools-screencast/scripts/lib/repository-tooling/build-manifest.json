@@ -1,0 +1,233 @@
+{
+  "schema": 1,
+  "generator": "typed-esbuild",
+  "inputs": [
+    {
+      "path": ".gitignore",
+      "sha256": "406150e41b74ab0e23852b04f1c65593f1f675569309878c30346dc4ae2cbc63",
+      "lines": 5
+    },
+    {
+      "path": "bun.lock",
+      "sha256": "81590119e3f83d32c9b3232116cad4853ce6c5154680a72b9d0ee3f0e332030d",
+      "lines": 873
+    },
+    {
+      "path": "package.json",
+      "sha256": "5c857746b618ee25d1743c778afd1b19286ae477417402771f2a4b8a1db6cc5e",
+      "lines": 47
+    },
+    {
+      "path": "packages/contracts/package.json",
+      "sha256": "1f095b8a599d18ac75fea63b8d4a30bca02bded25081f469b89f8a57551d9be5",
+      "lines": 19
+    },
+    {
+      "path": "packages/contracts/src/core/index.ts",
+      "sha256": "5fb183711ee85f7ff6b085d5f1e02cfc97578d56874782a52c2e5807083e7c80",
+      "lines": 39
+    },
+    {
+      "path": "packages/contracts/tsconfig.json",
+      "sha256": "2fbd292cd1864b7f17b399f49e9e8ef465c26ce3117baf06e423921c33296aea",
+      "lines": 1
+    },
+    {
+      "path": "packages/repository-tooling/package.json",
+      "sha256": "02d89fd4f3fbcf850011ba24043c44b55a27490c6409934e1e6dd97e5863dc57",
+      "lines": 17
+    },
+    {
+      "path": "packages/repository-tooling/src/build/callable.ts",
+      "sha256": "39c0403d8d37fab8c2687b68210f5e2db00f84b0da197aed622ff1a234c1fbeb",
+      "lines": 33
+    },
+    {
+      "path": "packages/repository-tooling/src/build/cli.ts",
+      "sha256": "34312948a4da98fde86a3045e2f262f9222f9ab2d1cb627baac8ff2079f5c989",
+      "lines": 8
+    },
+    {
+      "path": "packages/repository-tooling/src/build/config-inputs.ts",
+      "sha256": "7cd3658bb2ecb4c13edd1dfda0f53d630956e3c43a7a3e147f14e7d44b76529e",
+      "lines": 51
+    },
+    {
+      "path": "packages/repository-tooling/src/build/digest.ts",
+      "sha256": "78bc029c6f6c2d4b598828f26b0f93700e073fdd57cbe9eed121772867dbf740",
+      "lines": 8
+    },
+    {
+      "path": "packages/repository-tooling/src/build/emitter.ts",
+      "sha256": "61e0f16b73c50ee550e835de441890638c45343d04ee8002f021b2a4120bdd32",
+      "lines": 301
+    },
+    {
+      "path": "packages/repository-tooling/src/build/imports.ts",
+      "sha256": "574c81a7627cbe8f723ebf2d518b9d716e6b307d8df690f76ca171147c68fe71",
+      "lines": 59
+    },
+    {
+      "path": "packages/repository-tooling/src/build/inspect-cli.ts",
+      "sha256": "77f25dec6eed92c72f21412628cf1ee0aaf096bf8222c25da3aa9d7d1a816794",
+      "lines": 21
+    },
+    {
+      "path": "packages/repository-tooling/src/build/manifest.ts",
+      "sha256": "a3da661e93e9364832fced1c7c38f0d237ecbc96201c12809b0768b5f9504d2e",
+      "lines": 61
+    },
+    {
+      "path": "packages/repository-tooling/src/build/programs.ts",
+      "sha256": "1ab74cf02b10f8f897de23b6836bfcae2fc3d4ccc5432a7dd0ba47960149b1f5",
+      "lines": 83
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry.ts",
+      "sha256": "54628df65df3a975f09a90ffdba3c8f7abd64fd548ca248bb49fbe6b2e3d6c12",
+      "lines": 55
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/browser-audit-node.ts",
+      "sha256": "c87b09d2cdf8602fab8c79652bdf7137b0e5c80437ec379174e3cdcfaaa9151f",
+      "lines": 55
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/catalog-browser.ts",
+      "sha256": "e03c18fccb14e057cfda7a0c7c71a4a9efb91eb627869243dd26f708022898c1",
+      "lines": 233
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/catalog-node.ts",
+      "sha256": "db9df75945400e614006a54614183e1eed02c2ade7d1efb59288f8b68d85c180",
+      "lines": 335
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/contract.ts",
+      "sha256": "851600daa80586cc56d6d980f55edafe5ec95a293e652c244f4400e305c204f4",
+      "lines": 22
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/contracts.ts",
+      "sha256": "8005f8db3c6d7ca1f14f5ed8a1cc8a138fc2d588df8e95f706fa026c13dc586b",
+      "lines": 85
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/effects-browser.ts",
+      "sha256": "177cd9631ceef3e1dcb89da0b9ee173f717fc715ccf57e5ced76e2d2c92c8514",
+      "lines": 78
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/fixture-browser.ts",
+      "sha256": "e995b14224f53e931e774f69ad83cabd92536bc7ade05a1fc433a4d8422f3514",
+      "lines": 11
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/media-node.ts",
+      "sha256": "09c31298fedb3b66b5afc9a89a59f19954c92912cb37e9fc2ab3d13384799b53",
+      "lines": 293
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/repository-tooling.ts",
+      "sha256": "26db04f2e21e9781d541a2a9fb63289effb6ece9652b8f46d657f2632b0e9fe7",
+      "lines": 55
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/story-browser.ts",
+      "sha256": "dad41f25d580d38723fa30839f365f80c3d69756f2b5a43e9766961883dd7d77",
+      "lines": 51
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/story-node.ts",
+      "sha256": "82d8850b0863ffa6cf395026f8f46fd63d3794c316a1454ec1c2c16fe099ca6c",
+      "lines": 297
+    },
+    {
+      "path": "packages/repository-tooling/src/changelog/cli.ts",
+      "sha256": "e046db2729e0c269aa6a5db6debeff6716f122200900d00587cc8a6dbc9c7cf5",
+      "lines": 46
+    },
+    {
+      "path": "packages/repository-tooling/src/changelog/dependency.ts",
+      "sha256": "4bf1dd5668a4fb48c2b339728975fd59ea96b010f1487efadefa5e7bfb43cbb2",
+      "lines": 55
+    },
+    {
+      "path": "packages/repository-tooling/src/changelog/parser.ts",
+      "sha256": "119b3fb7c049396183d52868bb55b9f0405ddc6fa5697042ee4867c92b1d2dbc",
+      "lines": 79
+    },
+    {
+      "path": "packages/repository-tooling/src/changelog/runtime.ts",
+      "sha256": "d4734da51288f1d093350fb2f237dd4d809d94c9c721487fd05779d7504d2c61",
+      "lines": 41
+    },
+    {
+      "path": "packages/repository-tooling/src/ci/changelog-guard.ts",
+      "sha256": "5f70b96ee5dbd6319d7b9689989b3c90c19a9ee4a705b02b6a252524305e52c6",
+      "lines": 30
+    },
+    {
+      "path": "packages/repository-tooling/src/ci/push-range.ts",
+      "sha256": "13649fc152f97555ec9db67e27ee597755ffd6acb179c0ab798b07fa8ba5a084",
+      "lines": 14
+    },
+    {
+      "path": "packages/repository-tooling/tsconfig.json",
+      "sha256": "d0408c6198f32146afe35445bdec208e8225982dc2fca58b43de3e8da3001b67",
+      "lines": 5
+    },
+    {
+      "path": "tsconfig.base.json",
+      "sha256": "6c032c5b49004dc61e89fc9e90ddae0897b356df370733763320eaaf6e01258c",
+      "lines": 20
+    },
+    {
+      "path": "turbo.json",
+      "sha256": "e359058f5964ae8a83b8e0033937eb082eb49e584781ac43b6c43d0dd79c566e",
+      "lines": 347
+    }
+  ],
+  "outputs": [
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/repository-tooling/digest.mjs",
+      "sha256": "210a9aab26d0fe157ecd4dc56629cdd79ab28bb55e3918f616e14943436c38ca",
+      "lines": 13
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/repository-tooling/manifest.mjs",
+      "sha256": "7df048cd4a31f6fe7030a6b9876074976d4c12c3f874d34119b682319a00d84a",
+      "lines": 34
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/tooling/check-manifest.mjs",
+      "sha256": "a3db8819b267b71401812ddc862a07115c2218d1d2aa25204191ca0eff01f775",
+      "lines": 25
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/repository-tooling/changelog/parser.mjs",
+      "sha256": "d4eed8050d5dfecf7eecf1c811a658b4381c60e715f976b1c96534c5e2d1b4c2",
+      "lines": 67
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/repository-tooling/changelog/runtime.mjs",
+      "sha256": "5a1698e1be6eaa1902d3d47811405f0202f136576775a1757b1c6ff52a6afb85",
+      "lines": 31
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/repository-tooling/changelog/dependency.mjs",
+      "sha256": "e3d8769644382c28dfea36ec4814d804ce21fa305d0dd9c9d94d19bc65ee4fce",
+      "lines": 53
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/tooling/changelog-guard.mjs",
+      "sha256": "8ec70b0172b0d76a07a1e4d0eae828aaeca4f8663f8f0b15dd348f6418fdf5ee",
+      "lines": 40
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/tooling/changelog-push.mjs",
+      "sha256": "abfb41c6f9e34f9f90222b9938139c180efbb066bd401b129c2bc965ba1b333f",
+      "lines": 40
+    }
+  ]
+}

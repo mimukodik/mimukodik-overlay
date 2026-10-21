@@ -13,17 +13,17 @@ Ordinary demos use the existing recording-script APIs. Usage distinguishes a loc
 
 ## Callable discovery
 
-Run from the skill folder; Python 3.9+ uses the standard library. Search and show are offline, metadata-only and never install anything. Use the bounded JSON commands rather than reading the full snapshot. English and Hungarian queries search the stored names/descriptions with the same `search --query ...` command, without a language switch:
+Run from the skill folder with Node.js 26.10.0 or newer. Search and show are offline, metadata-only and never install anything. Use the bounded JSON commands rather than reading the full snapshot. English and Hungarian queries search the stored names/descriptions with the same `search --query ...` command, without a language switch:
 
 ```sh
-python3 scripts/catalog.py search --query 'marker highlight text' --source hyperframes --used yes --limit 3
-python3 scripts/catalog.py search --query 'highlight' --limit 3
-python3 scripts/catalog.py search --query 'kiemelés' --limit 3
-python3 scripts/catalog.py search --role caption --license-access permissive --limit 5
-python3 scripts/catalog.py show hyperframes:component:inline-highlight
-python3 scripts/catalog.py sources
-python3 scripts/catalog.py validate
-python3 scripts/catalog.py check-usage --root /absolute/repository
+node scripts/catalog.mjs search --query 'marker highlight text' --source hyperframes --used yes --limit 3
+node scripts/catalog.mjs search --query 'highlight' --limit 3
+node scripts/catalog.mjs search --query 'kiemelés' --limit 3
+node scripts/catalog.mjs search --role caption --license-access permissive --limit 5
+node scripts/catalog.mjs show hyperframes:component:inline-highlight
+node scripts/catalog.mjs sources
+node scripts/catalog.mjs validate
+node scripts/catalog.mjs check-usage --root /absolute/repository
 ```
 
 Search emits one JSON object: `schema_version`, `command`, `ranking`, `query`, `filters`, `total`, `limit`, `truncated`, `results`. Default limit is 5; maximum is 50. Results contain stable `id`, `source`, `license`, descriptions, video roles/reason, compatibility, download/preview/catalog links, dependency/options metadata and `usage`. `integration_state` is `adapted`, `inspired` or `none`; `usage: []` means no local reference. `--used yes` finds any usage reference, including inspiration. `show` resolves one exact ID, including retired annotations. Exit 0 means success (empty search is success); 2 invalid arguments/data; 3 network/source failure. Errors are JSON on stdout, including malformed nested objects/scalars and invalid URL syntax; no traceback is emitted for invalid catalog data and error messages are capped at 1000 characters. `--help` is human-readable.
@@ -34,23 +34,23 @@ Reproducible recommendation: the first command returns locally adapted `inline-h
 
 ## Requested visual browser
 
-For a request to open or browse the catalog, such as “open the animation catalog” or “nyisd meg a katalogust nekem”, run this **Bash** entry point on macOS without recorder setup:
+For a request to open or browse the catalog, such as “open the animation catalog” or “nyisd meg a katalogust nekem”, run this **Node.js** entry point on macOS without recorder setup:
 
 ```sh
-bash scripts/catalog-browser.sh
-bash scripts/catalog-browser.sh --source hyperframes --out /tmp/animation-catalog.html
+node scripts/catalog-browser.mjs
+node scripts/catalog-browser.mjs --source hyperframes --out /tmp/animation-catalog.html
 ```
 
 It generates one self-contained dark HU/EN page from the saved snapshot. The collapsible video-role tree has real upstream tag/import/name subcategories under each source. Header search matches names, tags and English/Hungarian descriptions accent-insensitively (AND across words). Every available category/query match appears on the same view; there is no pagination. Query persists by default across category/subcategory navigation, language and grid/list changes; the opt-in switch clears it only on actual different category/subcategory navigation. Official names/IDs remain original; the full individual animation descriptions are stored in both languages and the original English source description is separately expandable. Missing/stale translations are labelled honestly.
 
-Cards and list rows show local-adaptation / idea-only / no-reference status, compact compatibility badges, a copyable stable ID and license. “Live-page adaptation” identifies a native composition needing adaptation, “CSS element” scopes CSS motion to an owned element, and “React port” requires a page-compatible port; these badges do not mark implementation. Grid/list preserves search, category, language and open tree groups. Source/metadata/license links open separate pages; preview buttons open a modal in this page. Only verified matching demos are labelled as animation demos; posters are labelled still images. Animate.css uses its named interactive picker; select the card's official name there. The user can request “use `hyperframes:component:inline-highlight`”. Generation/render/search/navigation performs no fetch or LLM call. Explicit preview clicks can load remote media or sandboxed demos; external source links access their websites. Default output is an owned temporary directory; delete it after use. On Linux, generate without GUI: `python3 scripts/catalog.py html --out /tmp/animation-catalog.html`. Bash calls macOS `open`; CI observes argv through a fake executable.
+Cards and list rows show local-adaptation / idea-only / no-reference status, compact compatibility badges, a copyable stable ID and license. “Live-page adaptation” identifies a native composition needing adaptation, “CSS element” scopes CSS motion to an owned element, and “React port” requires a page-compatible port; these badges do not mark implementation. Grid/list preserves search, category, language and open tree groups. Source/metadata/license links open separate pages; preview buttons open a modal in this page. Only verified matching demos are labelled as animation demos; posters are labelled still images. Animate.css uses its named interactive picker; select the card's official name there. The user can request “use `hyperframes:component:inline-highlight`”. Generation/render/search/navigation performs no fetch or LLM call. Explicit preview clicks can load remote media or sandboxed demos; external source links access their websites. Default output is an owned temporary directory; delete it after use. On Linux, generate without GUI: `node scripts/catalog.mjs html --out /tmp/animation-catalog.html`. The Node.js launcher calls macOS `open`; CI observes argv through a fake executable.
 
 ### Repeatable link audit
 
 ```sh
-python3 scripts/catalog-links.py --out /tmp/catalog-links.json --apply
+node scripts/catalog-links.mjs --out /tmp/catalog-links.json --apply
 node scripts/catalog-links-browser.mjs --catalog assets/catalog/catalog.json --audit /tmp/catalog-links.json --endpoint http://127.0.0.1:9222 --out /tmp/catalog-browser-links.json
-python3 scripts/catalog-links.py --import-report /tmp/catalog-browser-links.json --out /tmp/catalog-final-links.json --apply
+node scripts/catalog-links.mjs --import-report /tmp/catalog-browser-links.json --out /tmp/catalog-final-links.json --apply
 ```
 
 Use an **owned disposable Chrome** with remote debugging for the browser command; never connect it to the shared recorder/profile. The HTTP audit uses six workers, 15-second requests and at most 2 MiB per response; it checks actual MIME/container bytes, exact item titles and named interactive preview/picker markup. A homepage, soft404, raw metadata or wrong item is not a demo. Native live demos additionally require browser verification: two owned tabs, bounded polling, exact item/player payload, ready state, positive duration and advancing unpaused time. Tabs are closed even on errors. `--limit 1` permits a focused diagnostic. Audit commands emit bounded JSON summaries and export full details. `--apply` imports only current ID/revision/URL fingerprints and validates the complete report on a copy before publication; malformed imported reports are rejected even without `--apply`, before replacing either file; invalid/restricted/unverified targets are findings, not fake success claims. No audit media is installed or saved. Initial browsing/search/navigation remain offline; CI tests local fixtures rather than contacting hundreds of sites.
@@ -64,9 +64,9 @@ Verified posters use an image and verified video containers use a video element.
 Related human demos need **nested modal** evidence, not just successful top-level pages. Generate the current HTML, then audit its actual modal/sandbox:
 
 ```sh
-python3 scripts/catalog.py html --out /tmp/catalog.html
+node scripts/catalog.mjs html --out /tmp/catalog.html
 node scripts/catalog-links-browser.mjs --catalog assets/catalog/catalog.json --audit /tmp/catalog-browser-links.json --endpoint http://127.0.0.1:9222 --out /tmp/catalog-embed-links.json --mode embed --html /tmp/catalog.html
-python3 scripts/catalog-links.py --import-report /tmp/catalog-embed-links.json --out /tmp/catalog-final-links.json --apply
+node scripts/catalog-links.mjs --import-report /tmp/catalog-embed-links.json --out /tmp/catalog-final-links.json --apply
 ```
 
 The owned audit uses a disposable copy of that generated HTML, verifies the nested exact component/active example or named CSS picker, and observes animation progression at distinct times. It exports current revision/fingerprint-bound embed proof. Wrong items, soft errors, blocked frames and motionless examples get no verified embed marker. The producer fixes its owned audit viewport at 1440×1100 and uses a separate audit modal in a disposable copy, with a closure restricted to the matching catalog/generated-page ID, source, revision, recomputed fingerprint and canonical URL. This sandboxed measurement path can inspect fresh, already audited or stale records without fabricating verified evidence or granting a production-viewer bypass. Existing saved evidence is left intact until a new observation produces its report; failed remeasurement is honestly unverified. The temporary file/tab are removed.
@@ -76,7 +76,7 @@ The live cross-origin iframe cannot reliably expose its DOM/playback/CSP/XFO err
 ### Translations and computed color checks
 
 ```sh
-python3 scripts/catalog.py import-translations --file /tmp/catalog-hu.json
+node scripts/catalog.mjs import-translations --file /tmp/catalog-hu.json
 node scripts/catalog-contrast.mjs --endpoint http://127.0.0.1:9222 --url file:///tmp/catalog.html --out /tmp/catalog-colors.json
 ```
 
@@ -87,34 +87,34 @@ The owned-Chrome color command reports bounded counts and detailed computed fore
 ## Sources and refresh
 
 ```sh
-python3 scripts/catalog.py refresh
-python3 scripts/catalog.py refresh --source hyperframes
-python3 scripts/catalog.py refresh --source animate-css --source motion-primitives
+node scripts/catalog.mjs refresh
+node scripts/catalog.mjs refresh --source hyperframes
+node scripts/catalog.mjs refresh --source animate-css --source motion-primitives
 ```
 
 `--catalog /path/catalog.json` goes **before** the subcommand when working on another snapshot. Refresh obtains the source's current Git SHA, verifies its license marker, fetches only metadata at that revision, validates, then atomically replaces the snapshot. Any failed selected source leaves the whole file unchanged. It preserves authored `usage`/`notes`, keeps current source-hash-bound translations, and invalidates demo claims when targets or revisions change; removed used/annotated records remain `available: false` and are not recommended. Repeating against unchanged revisions produces identical data. No pagination is used: each supported upstream publishes a complete index. Exact duplicates collapse; conflicting identities fail.
 
-| Source | Acquisition and access | License and compatibility |
-| --- | --- | --- |
-| [HyperFrames](https://hyperframes.heygen.com) / [hyperframes.dev](https://www.hyperframes.dev) | [Official registry index](https://raw.githubusercontent.com/heygen-com/hyperframes/main/registry/registry.json), per-item `registry-item.json`, and [preview index](https://raw.githubusercontent.com/heygen-com/hyperframes/main/docs/public/catalog-index.json). hyperframes.dev's public JS fetches these same official files: these are two surfaces for one source. Public GitHub endpoints need no login; rate limits/network failure can block refresh. | [Apache-2.0](https://github.com/heygen-com/hyperframes/blob/main/LICENSE). Native HyperFrames compositions/snippets require live-page adaptation; inspect runtime/font/media licenses separately. |
-| [Animate.css](https://animate.style) | [CSS import index](https://raw.githubusercontent.com/animate-css/animate.css/main/source/animate.css); utility imports skipped. Descriptions are derived from animation/category names, explicitly labelled. Individual CSS paths are saved, never downloaded by refresh; its human demo is the interactive animate.style picker. Related CSS motions, not a native registry. | [Hippocratic-2.1](https://github.com/animate-css/animate.css/blob/main/LICENSE), conditional use; read the full terms before copying. CSS can animate owned page elements after naming/timing adaptation. |
-| [Motion Primitives](https://github.com/ibelick/motion-primitives) | [Public metadata registry](https://raw.githubusercontent.com/ibelick/motion-primitives/main/public/c/registry.json). Curated animation names cover text, statistics, emphasis and scene transitions; a pinned complete Git tree verifies item documentation routes as candidate documentation links; actual demo status still needs content audit. Other interactive UI/static utilities are excluded. Related React inspiration, not a native registry. | [MIT](https://github.com/ibelick/motion-primitives/blob/main/LICENCE.md). React/Motion/Tailwind components require a DOM/CSS/WAAPI port; inspect dependency licenses. |
+| Source                                                                                         | Acquisition and access                                                                                                                                                                                                                                                                                                                                                                                                                                         | License and compatibility                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [HyperFrames](https://hyperframes.heygen.com) / [hyperframes.dev](https://www.hyperframes.dev) | [Official registry index](https://raw.githubusercontent.com/heygen-com/hyperframes/main/registry/registry.json), per-item `registry-item.json`, and [preview index](https://raw.githubusercontent.com/heygen-com/hyperframes/main/docs/public/catalog-index.json). hyperframes.dev's public JS fetches these same official files: these are two surfaces for one source. Public GitHub endpoints need no login; rate limits/network failure can block refresh. | [Apache-2.0](https://github.com/heygen-com/hyperframes/blob/main/LICENSE). Native HyperFrames compositions/snippets require live-page adaptation; inspect runtime/font/media licenses separately.         |
+| [Animate.css](https://animate.style)                                                           | [CSS import index](https://raw.githubusercontent.com/animate-css/animate.css/main/source/animate.css); utility imports skipped. Descriptions are derived from animation/category names, explicitly labelled. Individual CSS paths are saved, never downloaded by refresh; its human demo is the interactive animate.style picker. Related CSS motions, not a native registry.                                                                                  | [Hippocratic-2.1](https://github.com/animate-css/animate.css/blob/main/LICENSE), conditional use; read the full terms before copying. CSS can animate owned page elements after naming/timing adaptation. |
+| [Motion Primitives](https://github.com/ibelick/motion-primitives)                              | [Public metadata registry](https://raw.githubusercontent.com/ibelick/motion-primitives/main/public/c/registry.json). Curated animation names cover text, statistics, emphasis and scene transitions; a pinned complete Git tree verifies item documentation routes as candidate documentation links; actual demo status still needs content audit. Other interactive UI/static utilities are excluded. Related React inspiration, not a native registry.       | [MIT](https://github.com/ibelick/motion-primitives/blob/main/LICENCE.md). React/Motion/Tailwind components require a DOM/CSS/WAAPI port; inspect dependency licenses.                                     |
 
 Searches also found hyperframes.app, skillsdocs.com and index.chele.bi as documentation/discovery surfaces, plus repository forks. No independently maintained native registry was verified there; they are not counted twice or scraped into invented APIs. Source homepages can reject automated access while public raw metadata remains available. Availability and licenses are evidence for discovery, not a compatibility guarantee. `assets/catalog/THIRD-PARTY-NOTICES.txt` carries the notices for included metadata.
 
 ## Shared schema and usage
 
-`catalog.py validate` owns the version-1 schema shared by every adapter/read/write. Snapshot keys: `schema_version`, `sources`, source `revisions` (40-character Git SHAs), `records`. Source configuration is mirrored in `assets/catalog/sources.json`; update both definitions when adding a source and validate their agreement in tests. Record identity is `source:kind:name`; URLs are HTTPS. Every record has title/description/origin, tags, download/source/metadata links, previews, dependencies, optional duration/dimensions/variables, availability, compatibility, `video_roles`, `video_reason`, local notes and usage. `localization` stores full HU/EN animation descriptions bound to a content hash; `visual_links` stores target/revision-bound audit status and evidence. Stale claims are suppressed from search/show/HTML. Roles are caption/title/opening/background/transition/highlight/callout/data/overlay/cursor/scene. Qualification is deterministic: motion described by native metadata or specifically inspected caption styles; CSS animation imports; a curated React video-motion map. Unknown/nonanimated utilities are excluded rather than assigned a generic video label.
+`catalog.mjs validate` owns the version-1 schema shared by every adapter/read/write. Snapshot keys: `schema_version`, `sources`, source `revisions` (40-character Git SHAs), `records`. Source configuration is mirrored in `assets/catalog/sources.json`; update both definitions when adding a source and validate their agreement in tests. Record identity is `source:kind:name`; URLs are HTTPS. Every record has title/description/origin, tags, download/source/metadata links, previews, dependencies, optional duration/dimensions/variables, availability, compatibility, `video_roles`, `video_reason`, local notes and usage. `localization` stores full HU/EN animation descriptions bound to a content hash; `visual_links` stores target/revision-bound audit status and evidence. Stale claims are suppressed from search/show/HTML. Roles are caption/title/opening/background/transition/highlight/callout/data/overlay/cursor/scene. Qualification is deterministic: motion described by native metadata or specifically inspected caption styles; CSS animation imports; a curated React video-motion map. Unknown/nonanimated utilities are excluded rather than assigned a generic video label.
 
 Existing usage is stored by file/function, never line number: `overlay.js` / `caption`, `showKey`, `highlight`, `circle`, `hash`, `wobbleEllipse`; `panels.js` / `netPaint`, `logPaint`, `badgePop`, `badgeBump`, `footer`; `intro.js` / `play`. The intro's `code-diff` and `strikethrough-replace` entries are **inspiration**, with no copied code. Other marked entries record local adaptations. The exact upstream demo is not implied to be implemented; ordinary recording uses only the existing file/function APIs. Inspired entries are labelled as ideas, and a new upstream look still needs a user request/permission and visual approval. `check-usage` confirms each named function still exists; it cannot prove visual equivalence.
 
 After implementing a selected effect and checking its real page output:
 
 ```sh
-python3 scripts/catalog.py mark-used hyperframes:component:inline-highlight --file skills/chrome-devtools-screencast/scripts/overlay.js --function highlight --relationship adapted --detail 'Wrapping live-page marker bands' --root /absolute/repository
+node scripts/catalog.mjs mark-used hyperframes:component:inline-highlight --file skills/chrome-devtools-screencast/scripts/overlay.js --function highlight --relationship adapted --detail 'Wrapping live-page marker bands' --root /absolute/repository
 ```
 
-This upserts a file/function reference, verifies the function exists, validates and writes atomically. Use `inspired` when only an idea is reused. Refresh keeps these authored references. Tests cover adapters, eligibility, errors, retention, ranking, CLI, usage, Bash/HTML, semantic links and state/render behavior: `python3 -m unittest discover -s tests/catalog` and `node --test 'tests/catalog/*.test.*'` from the repository root.
+This upserts a file/function reference, verifies the function exists, validates and writes atomically. Use `inspired` when only an idea is reused. Refresh keeps these authored references. Tests cover adapters, eligibility, errors, retention, ranking, CLI, usage, launcher/HTML, semantic links and state/render behavior: `bun run verify:catalog` from the repository root. The workspace uses Bun 1.4.2 and strict TypeScript 6; installed commands use Node.js 26.10.0 or newer.
 
 ## Integrate and extend
 

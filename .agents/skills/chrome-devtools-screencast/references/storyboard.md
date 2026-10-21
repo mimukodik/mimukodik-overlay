@@ -4,6 +4,7 @@ Read this when writing or fixing a storyboard, when the installer has to run on 
 
 ## Contents
 
+- [Structured bug and feature stories](#structured-bug-and-feature-stories)
 - [Steps](#steps)
 - [`run`, `validate`, `pending`, `resume`, `uninstall`](#run-validate-pending-resume-uninstall)
 - [Navigation](#navigation)
@@ -13,30 +14,121 @@ Read this when writing or fixing a storyboard, when the installer has to run on 
 - [Templates](#templates)
 - [A worked example](#a-worked-example)
 
+## Structured bug and feature stories
+
+Use `scripts/story-build.mjs` for a complete single-take bug reproduction or
+working feature demo. Supply creative text and verified app actions in small
+structured JSON; the compiler owns intro/end, section order, captions, reading
+holds and function assembly. It uses the existing pure storyboard validator and
+`assets/ui-elements.json`, without running app code. The script header owns the
+full API, error and file-handling contract.
+
+```sh
+node scripts/story-build.mjs example --type bug > /tmp/bug-data.json
+# Fill every TODO with verified recording-specific data; feature uses --type feature.
+node scripts/story-build.mjs build --input /tmp/bug-data.json
+node scripts/story-build.mjs build --input /tmp/bug-data.json --out /tmp/bug-packet.json
+```
+
+The default is a unique OS-temp work folder, outside the project and installed
+skill. Explicit project/skill preservation requires `--keep-project`; it never
+permits overwriting input aliases or installed source. Build validates before an
+atomic replacement. Invalid data/I/O keeps the source and previous good output.
+Exit 2 returns bounded JSON `{ok:false,error,path?}`; success says `syntax-valid`,
+with the artifact path, type, ID and step count. Identical data produces identical
+artifact bytes. Keep the final packet/video until its requested use is fulfilled.
+An abrupt kill before rename can leave only this build's disposable staging
+folder beside the output; it cannot publish a partial final packet.
+
+All fields below are required unless marked optional; unknown fields and TODO
+strings at any depth reject at a concrete input path. IDs, titles and text are
+separate recording data, never changes to the inventory.
+
+| Field                          | Contract                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema_version`, `type`, `id` | `1`, `bug` or `feature`, nonempty recording identifier                                                                                                                                                                                                                                                                                             |
+| `opening`                      | `{element,title,text}`; bug `opening.problem`, feature `opening.solution`; title and typed text nonempty                                                                                                                                                                                                                                           |
+| `starting`                     | `{text,checks}`: visible explanation and nonempty read-only check list                                                                                                                                                                                                                                                                             |
+| Check                          | `{selector,present?,text?,value?}`: nonempty selector and at least one assertion; exact `textContent`, exact `value` (including `""`), or boolean DOM presence. Absent checks cannot assert text/value. Presence alone does not imply visibility/readiness                                                                                         |
+| `actual`, `expected`           | Bug only: separate nonempty actual error and expected behavior explanations                                                                                                                                                                                                                                                                        |
+| `goal`, `result`               | Feature only: nonempty user goal and visible result explanation; bug fields reject                                                                                                                                                                                                                                                                 |
+| `actions`                      | Nonempty ordered wrappers `{step,caption?,effect?,effectCheck?,trusted?}`. `step` is an existing operational step: move/click/type/wait/waitFor/scroll/scrollBy/js/key/panels/navigate. Caption is optional nonempty explanatory text. No embedded intro/end or graphical section overrides                                                        |
+| `emphasis`                     | Bug `{element:"callout.circle",selector,label}`; feature `{element:"highlight.marker",selector,text}`. Nonempty target and label/exact result phrase, with no cross-type fields                                                                                                                                                                    |
+| `ending`                       | `{element:"ending.default",text}` with nonempty final text                                                                                                                                                                                                                                                                                         |
+| `navigation`                   | Required for navigate operations; otherwise absent/null. `{origin,destinations:[{actionIndex,url,effectIndex?}]}` with verified exact http(s) origin, absolute same-origin URLs exactly matching operations, ordered one-to-one coverage and 0-based indices. `effectIndex` is required only when that action's effect contains multiple navigates |
+
+`key` is a visual keycap, not an app keypress. Its wrapper requires exactly one
+of these preparation routes; the extensions never become runtime key options:
+
+- `effect`: nonempty supplied non-key operational steps, plus
+  `effectCheck:{selector,text,evidence}` with exact expected visible text and
+  nonempty live preparation evidence. The compiler places visual key, supplied
+  effects, then a read-only exact text check that rejects on failure. Verify the declared app operation from checked starting state and app source
+  before recording; use a native-key comparison when available. Syntax does not
+  establish app effects or native/trusted equivalence. Effects cannot contain nested keys,
+  wrapper extensions or extra intro/end.
+- `trusted:{evidence,plan}`: supplied unresolved route. Plan is
+  `{actions:[{tool,args,expected}],end:{function,holdMs}}`: nonempty actual
+  callable name/expected result/function, an argument object, and separately
+  verified direct end timing of at least 3700 ms. Build preserves this data;
+  it cannot verify tools, trusted semantics or end duration. Complete and verify
+  the existing [execution packet](execution.md) before using this route.
+  `requiresTrustedPacket:true` stays explicit; generated `runFunction` throws
+  rather than playing a visual-only story.
+
+Bug order: problem intro → starting explanation → original actions/captions →
+actual-result caption and circle → expected-behavior explanation → clear → end.
+Feature order: solution intro → separate goal/starting explanations → original
+use actions/captions → result caption and exact marker → clear → end. Captions
+use the existing pill at 2600 ms, explanation/result reading holds 1800 ms and
+`runOptions.endWait` 3700 ms. Click-only input adds no type/key. Sound placement
+continues to use the page's own event log, with no handwritten offsets.
+
+The single JSON artifact contains `storyboard`, `preparation`, `runOptions`,
+`preflightFunction`, `outcomeFunction` and `runFunction`. Submit read-only preflight/outcome functions unchanged. Before recording, pass
+the full artifact or raw array/file and original options to the shared `prepare`
+command in [execution.md](execution.md#preserve-the-used-story-and-capture-evidence).
+Playback uses its generated source-bound transfer/capture functions; no per-video
+array or tool-response transcription. Preflight checks starting DOM, raw pending storage (must be null)
+and declared navigation origin before installation. It returns booleans and
+bounded check errors, never page contents. Outcome checks target presence, exact
+feature phrase containment and declared key result texts on the actual page;
+key checks also occur immediately after each supplied effect. These functions
+establish only their DOM assertions, not full app reproduction or video success.
+If later actions intentionally replace an earlier key result, outcome failure
+must be assessed against the preserved packet; do not suppress the evidence.
+
+Navigation preparation preserves compiled and current-segment return indices,
+remaining count and exact stored `{steps,opts}` suffix for every destination.
+Follow [execution.md](execution.md)'s actual same-tab take/origin/epoch checks;
+never infer live recording identity from this fragment, rerun the whole story
+or start another take. All required starting/actual/expected/goal/result, opening,
+ending, key evidence and navigation data remain in `preparation`.
+
 ## Steps
 
 A step list is a JSON array. Every step is a plain object with **exactly one action key**; the step's other keys are that action's options. `C` is `window.__demoCursor` (overlay.js) and `I` is `window.__demoIntro` (intro.js).
 
-| Step | Options and defaults | What it does |
-| --- | --- | --- |
-| `{ "intro": { … } }` | none; the value is `play()`'s own object: `mode`, `issue`, `title`, `problem`, `solution`, `highlight`, `emoji`, `speed`, `hold` | `await I.play(value)`: default `mode: 'full'` types and strikes the red problem, then types the green solution; `'problem'` types only red and `'solution'` only green. Its backdrop snapping on in one frame is the sync mark the sounds are placed by, and `play()` starts a fresh event log, so the first step of a storyboard is always the intro |
-| `{ "end": { … } }` | none; the value is `end()`'s own object: `text`, `speed`, `hold` | `I.end(value)`, then holds until `endWait` ms is up, counted from the moment before `end()` was called. The card stays on screen |
-| `{ "caption": "text" }` | `ms`, `style`, `karaoke`, `msPerWord`; `null` removes the caption | `await C.caption(value, opts)` |
-| `{ "move": "<sel>" }` | `at` (an `[x, y]` pair), `ms`, `scroll` | `await C.moveTo(value, opts)`: glides the cursor to the element |
-| `{ "click": "<sel>" }` | `after` (ms) | `await C.click(value, opts)`: the glide, a 180 ms rest on the target, the ripple and a synthetic event sequence (`isTrusted` false); counted as one click in `run()`'s result |
-| `{ "select": "<sel>", "text": "…" }` | `text` required, `ms` | `await C.selectText({ within: value, text, ms })`: selects text inside the element |
-| `{ "highlight": "<sel>", "text": "…" }` | `text` required, `color`, `height`, `origin`, `ms`, `blend` | `await C.highlight(value, text, rest)`: the yellow marker behind an exact phrase |
-| `{ "circle": "<sel>" }` | `label`, `labelAt`, `seed`, `pad`, `color`, `ms`, `boil` (a boolean) | `await C.circle(value, opts)`: the hand-drawn callout |
-| `{ "clear": "circles" }` | the value is `'circles'`, `'highlights'`, `'caption'` or `'all'` | `clearCircles()`, `clearHighlights()`, `caption(null)`, or all three |
-| `{ "type": "<sel>", "text": "…" }` | `text` required, `msPerChar` (75), `voice` (`'problem'` or `'solution'`, `'solution'`), `sound` (`true`) | Focuses the element and types the text grapheme by grapheme, so the page sees a real `input` event per character and React works. Every non-space grapheme logs a `'key'` event, and the step waits for the frame that logs it, then sleeps `msPerChar` ms |
-| `{ "key": "Enter" }` | `ms` | `await C.key(value, opts)`: a 3D key cap that pops, presses and rings. A visual cap, no real keypress |
-| `{ "wait": 500 }` | the value is the number of ms, 0 or more | Sleeps |
-| `{ "waitFor": "<sel>" }` | `timeout` (3000 ms), a finite number >= 0 | Queries immediately, then polls for DOM presence, including hidden elements. A scheduled wake at or beyond the deadline rejects before querying. With timeout 0, the one immediate query succeeds if present and times out if absent |
-| `{ "scroll": "<sel>" }` | `block` (`'center'`) | `el.scrollIntoView({ behavior: 'smooth', block })`, then sleeps 600 ms |
-| `{ "scrollBy": "<container>", "y": 800 }` | `y` required, finite signed CSS pixels; `ms` (600), finite >= 0 | Animates the selected node's contents with elapsed-time cosine easing and instant writes, preserving its initial horizontal position; the final current legal position is written before the next action |
-| `{ "js": "return 1 + 1" }` | the value is a function body | Runs it as an async function and awaits it. For anything the vocabulary does not cover |
-| `{ "navigate": "https://…" }` | none | Starts the navigation; see [Navigation](#navigation) |
-| `{ "panels": "show" }` | the value is `'show'`, `'hide'` or `'clear'` | `await window.__demoPanels.show()`, `hide()` or `clear()`; see [The panels](#the-panels) |
+| Step                                      | Options and defaults                                                                                                             | What it does                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ "intro": { … } }`                      | none; the value is `play()`'s own object: `mode`, `issue`, `title`, `problem`, `solution`, `highlight`, `emoji`, `speed`, `hold` | `await I.play(value)`: default `mode: 'full'` types and strikes the red problem, then types the green solution; `'problem'` types only red and `'solution'` only green. Its backdrop snapping on in one frame is the sync mark the sounds are placed by, and `play()` starts a fresh event log, so the first step of a storyboard is always the intro |
+| `{ "end": { … } }`                        | none; the value is `end()`'s own object: `text`, `speed`, `hold`                                                                 | `I.end(value)`, then holds until `endWait` ms is up, counted from the moment before `end()` was called. The card stays on screen                                                                                                                                                                                                                      |
+| `{ "caption": "text" }`                   | `ms`, `style`, `karaoke`, `msPerWord`; `null` removes the caption                                                                | `await C.caption(value, opts)`                                                                                                                                                                                                                                                                                                                        |
+| `{ "move": "<sel>" }`                     | `at` (an `[x, y]` pair), `ms`, `scroll`                                                                                          | `await C.moveTo(value, opts)`: glides the cursor to the element                                                                                                                                                                                                                                                                                       |
+| `{ "click": "<sel>" }`                    | `after` (ms)                                                                                                                     | `await C.click(value, opts)`: the glide, a 180 ms rest on the target, the ripple and a synthetic event sequence (`isTrusted` false); counted as one click in `run()`'s result                                                                                                                                                                         |
+| `{ "select": "<sel>", "text": "…" }`      | `text` required, `ms`                                                                                                            | `await C.selectText({ within: value, text, ms })`: selects text inside the element                                                                                                                                                                                                                                                                    |
+| `{ "highlight": "<sel>", "text": "…" }`   | `text` required, `color`, `height`, `origin`, `ms`, `blend`                                                                      | `await C.highlight(value, text, rest)`: the yellow marker behind an exact phrase                                                                                                                                                                                                                                                                      |
+| `{ "circle": "<sel>" }`                   | `label`, `labelAt`, `seed`, `pad`, `color`, `ms`, `boil` (a boolean)                                                             | `await C.circle(value, opts)`: the hand-drawn callout                                                                                                                                                                                                                                                                                                 |
+| `{ "clear": "circles" }`                  | the value is `'circles'`, `'highlights'`, `'caption'` or `'all'`                                                                 | `clearCircles()`, `clearHighlights()`, `caption(null)`, or all three                                                                                                                                                                                                                                                                                  |
+| `{ "type": "<sel>", "text": "…" }`        | `text` required, `msPerChar` (75), `voice` (`'problem'` or `'solution'`, `'solution'`), `sound` (`true`)                         | Focuses the element and types the text grapheme by grapheme, so the page sees a real `input` event per character and React works. Every non-space grapheme logs a `'key'` event, and the step waits for the frame that logs it, then sleeps `msPerChar` ms                                                                                            |
+| `{ "key": "Enter" }`                      | `ms`                                                                                                                             | `await C.key(value, opts)`: a 3D key cap that pops, presses and rings. A visual cap, no real keypress                                                                                                                                                                                                                                                 |
+| `{ "wait": 500 }`                         | the value is the number of ms, 0 or more                                                                                         | Sleeps                                                                                                                                                                                                                                                                                                                                                |
+| `{ "waitFor": "<sel>" }`                  | `timeout` (3000 ms), a finite number >= 0                                                                                        | Queries immediately, then polls for DOM presence, including hidden elements. A scheduled wake at or beyond the deadline rejects before querying. With timeout 0, the one immediate query succeeds if present and times out if absent                                                                                                                  |
+| `{ "scroll": "<sel>" }`                   | `block` (`'center'`)                                                                                                             | `el.scrollIntoView({ behavior: 'smooth', block })`, then sleeps 600 ms                                                                                                                                                                                                                                                                                |
+| `{ "scrollBy": "<container>", "y": 800 }` | `y` required, finite signed CSS pixels; `ms` (600), finite >= 0                                                                  | Animates the selected node's contents with elapsed-time cosine easing and instant writes, preserving its initial horizontal position; the final current legal position is written before the next action                                                                                                                                              |
+| `{ "js": "return 1 + 1" }`                | the value is a function body                                                                                                     | Runs it as an async function and awaits it. For anything the vocabulary does not cover                                                                                                                                                                                                                                                                |
+| `{ "navigate": "https://…" }`             | none                                                                                                                             | Starts the navigation; see [Navigation](#navigation)                                                                                                                                                                                                                                                                                                  |
+| `{ "panels": "show" }`                    | the value is `'show'`, `'hide'` or `'clear'`                                                                                     | `await window.__demoPanels.show()`, `hide()` or `clear()`; see [The panels](#the-panels)                                                                                                                                                                                                                                                              |
 
 Choose the intro mode for the recording:
 
@@ -113,7 +205,7 @@ An older version found on the page is uninstalled when a newer one installs.
 
 ## Navigation
 
-A `navigate` step saves `{ steps: <the steps after this one>, opts }` as JSON in `sessionStorage['__demoStory']`, starts the navigation in a 50 ms timeout and resolves at once, so the `evaluate_script` call returns before the page unloads. Run the installer again on the page after the navigation: it calls `pending()` and `resume()`, and the storyboard goes on from the step after the `navigate`.
+A `navigate` step saves `{ steps: <the steps after this one>, opts }` as JSON in `sessionStorage['__demoStory']`, starts the navigation in a 50 ms timeout and resolves at once, so the `evaluate_script` call returns before the page unloads. After the actual destination and expected stored suffix check, use the shared generated `installer-<original suffix start>` capture once, or the direct whole-file installs and one generated resume capture. The original runtime still calls `pending()`/`resume()` and continues after the navigate. See [execution.md](execution.md#preserve-the-used-story-and-capture-evidence) for receipts and source binding.
 
 The screencast keeps recording across a navigation in the same tab, and the video's time stays in step with the page's clock: the original synchronization epoch and all 136 preceding events survive unchanged, with 139 final events. Click snaps before and after navigation are +1 ms and +3 ms (+2 ms difference); the three-action destination suffix runs once.
 
@@ -123,14 +215,29 @@ The panels are hidden again on the page after the navigation, since the document
 
 The page keeps `window.__demoEvents = { clock: 'epoch_ms', sync: { kind: 'step', t_ms } | null, events: [{ t_ms, kind, line? }] }`, mirrored to `sessionStorage['__demoEvents']` after every push. `t_ms` is `performance.timeOrigin` plus the `requestAnimationFrame` timestamp of the frame in which the change is painted, rounded to 0.1 ms.
 
-The storyboard writes one `'key'` event per typed grapheme, with `line: 'problem'` or `line: 'solution'`, so `trim.py sound` gives each line its own key voice. `overlay.js` writes `'click'`, `'arrive'` and `'key'` (line `'solution'`, for a real `press_key` and for `key()` alike), `intro.js` writes the sync mark, `'key'` and the end card's `'end'`. Each script's header comment documents its own events.
+The storyboard writes one `'key'` event per typed grapheme, with `line: 'problem'` or `line: 'solution'`, so `trim.mjs sound` gives each line its own key voice. `overlay.js` writes `'click'`, `'arrive'` and `'key'` (line `'solution'`, for a real `press_key` and for `key()` alike), `intro.js` writes the sync mark, `'key'` and the end card's `'end'`. Each script's header comment documents its own events.
 
 ## The installer and strict pages
 
-After `python3 scripts/trim.py serve` has printed its address, this one `evaluate_script` call installs all four scripts and resumes a saved storyboard:
+After `node scripts/trim.mjs serve` has printed its address and the generated new-take preflight proves empty storage, this `evaluate_script` call installs all four scripts. For an active navigation continuation use the shared generated installer capture instead, so its actual resume result is retained:
 
 ```js
-async () => { const base = 'http://127.0.0.1:8765/'; const load = async (f) => (0, eval)('(' + await (await fetch(base + f, { cache: 'no-store' })).text() + ')')({ base }); const r = { overlay: await load('overlay.js'), intro: await load('intro.js'), story: await load('storyboard.js'), panels: await load('panels.js') }; if (window.__demoStory.pending()) r.resumed = await window.__demoStory.resume(); return r; }
+async () => {
+  const base = "http://127.0.0.1:8765/";
+  const load = async (f) =>
+    (0, eval)(
+      "(" + (await (await fetch(base + f, { cache: "no-store" })).text()) + ")",
+    )({ base });
+  const r = {
+    overlay: await load("overlay.js"),
+    intro: await load("intro.js"),
+    story: await load("storyboard.js"),
+    panels: await load("panels.js"),
+  };
+  if (window.__demoStory.pending())
+    r.resumed = await window.__demoStory.resume();
+  return r;
+};
 ```
 
 It returns each script's `{ installed, version, reused }`. A fresh overlay uses the Mac cursor. To select the original white arrow, call `window.__demoCursor.setStyle('current')` after installation; `'mac'` switches back. Same-version reuse retains the choice. A fresh install after navigation defaults to Mac, so reapply a requested choice before the saved suffix resumes: put that call after the four installs and before the installer's `pending()`/`resume()` branch.
@@ -141,7 +248,7 @@ It returns each script's `{ installed, version, reused }`. A fresh overlay uses 
 
 Pass `panels.js` its optional `{ base }` only if the actual tool schema supports an object argument. An `args` array of DOM UID strings cannot carry that object; omit it and install with the file's default options instead. Without `base`, or when its footer-module fetch is blocked, the footer shows the wordmark alone: disclose that degradation.
 
-Separate direct installs do not auto-resume. For a verified active take after its same-origin navigation, follow [execution.md](execution.md)'s continuation identity/suffix checks, then call its `pending()`/`resume()` branch exactly once after all four installs. Do not resume unrelated saved work, start a second recording or rerun the entire storyboard. For a new take, follow that reference's empty-storage preflight before installation, then start and run once.
+Separate direct installs do not auto-resume. For a verified active take after its same-origin navigation, follow [execution.md](execution.md)'s continuation identity/suffix checks, then use its generated `resume-<original suffix start>` capture through the transfer helper exactly once after all four installs. Do not resume unrelated saved work, start a second recording or rerun the entire storyboard. For a new take, follow that reference's empty-storage preflight before installation, then start and run once.
 
 ## The panels
 
@@ -163,9 +270,9 @@ A reload or a navigation removes them with the document: install them again afte
 - **`assets/storyboards/two-pages.json`** — two pages, with a `navigate` step in the middle.
 - **`assets/storyboards/test-page.json`** — the test page: the three request buttons, the field, the key caps and the panels.
 
-Copy the fitting one and replace every `TODO`. A template **refuses to play** while a string still holds `TODO`: validation fails with `storyboard step <i>: replace the TODO placeholder in <key>`, naming the top-level key that holds it (`intro`, `caption`, `click`, …).
+For bug/feature stories use the compiler above. For other/custom step lists, copy the fitting raw template and replace every `TODO`. A template **refuses to play** while a string still holds `TODO`: validation fails with `storyboard step <i>: replace the TODO placeholder in <key>`, naming the top-level key that holds it (`intro`, `caption`, `click`, …).
 
-`tests/story/templates.test.mjs` keeps the templates valid: it installs `storyboard.js` in node and checks the exact five-file directory, that `test-page.json` validates as it stands, and that the four `TODO` templates throw while unfilled and validate once filled. The two single-mode templates also run their complete action sequence against helpers. A template added under `assets/storyboards/` needs a test of its own in that file, and its file name in that file's directory test.
+`packages/story-browser/test/templates.test.ts` keeps the templates valid: its Vitest jsdom harness installs emitted `storyboard.js` and checks the exact five-file directory, that `test-page.json` validates as it stands, and that the four `TODO` templates throw while unfilled and validate once filled. The two single-mode templates also run their complete action sequence against helpers. A template added under `assets/storyboards/` needs a test of its own in that file, and its file name in that file's directory test.
 
 ## A worked example
 
@@ -180,7 +287,7 @@ Copy the fitting one and replace every `TODO`. A template **refuses to play** wh
 { "wait": 400 }
 ```
 
-Played by one call, with the rest of the array after them:
+The runtime receives the complete array in one call, mechanically generated by the used-story capture helper:
 
 ```js
 async () => window.__demoStory.run([ …the steps… ])

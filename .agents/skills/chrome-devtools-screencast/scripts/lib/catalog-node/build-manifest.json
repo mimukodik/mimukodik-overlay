@@ -1,0 +1,778 @@
+{
+  "schema": 1,
+  "generator": "typed-esbuild",
+  "inputs": [
+    {
+      "path": ".gitignore",
+      "sha256": "406150e41b74ab0e23852b04f1c65593f1f675569309878c30346dc4ae2cbc63",
+      "lines": 5
+    },
+    {
+      "path": "bun.lock",
+      "sha256": "81590119e3f83d32c9b3232116cad4853ce6c5154680a72b9d0ee3f0e332030d",
+      "lines": 873
+    },
+    {
+      "path": "node_modules/.bun/dom-serializer@3.1.1/node_modules/dom-serializer/dist/foreign-names.js",
+      "sha256": "0dd864533becc828ad35ff1dff5d29aae3420e51c916ad013796932b843393a0",
+      "lines": 15
+    },
+    {
+      "path": "node_modules/.bun/dom-serializer@3.1.1/node_modules/dom-serializer/dist/index.js",
+      "sha256": "af12c0d016a9f062bffe17e6879274c3bda24c967da8deb4b88cc8fc9a9f7811",
+      "lines": 173
+    },
+    {
+      "path": "node_modules/.bun/domelementtype@3.0.0/node_modules/domelementtype/dist/index.js",
+      "sha256": "db54e30134f36dfd2841da8f7cd57cac532139434a729c05f95834e4226e9802",
+      "lines": 60
+    },
+    {
+      "path": "node_modules/.bun/domhandler@6.0.1/node_modules/domhandler/dist/index.js",
+      "sha256": "b0673f30b5e9b947a3d87137f65e4b0f07a1ee1585551f35983863bb36c3c057",
+      "lines": 155
+    },
+    {
+      "path": "node_modules/.bun/domhandler@6.0.1/node_modules/domhandler/dist/node.js",
+      "sha256": "f76455c2b1263761d98766c84ffdba453bdd9971488dc18be9cb0a029fa5d911",
+      "lines": 359
+    },
+    {
+      "path": "node_modules/.bun/domutils@4.0.2/node_modules/domutils/dist/feeds.js",
+      "sha256": "4cd462bcb05f17fd357ce488e2e3bfbef84acfa46d8f912c9d69f9807e638c9b",
+      "lines": 180
+    },
+    {
+      "path": "node_modules/.bun/domutils@4.0.2/node_modules/domutils/dist/helpers.js",
+      "sha256": "790376cb7907c671fd8c2b7a5f3910fd06d439161aa06ead576cacb14961bf0d",
+      "lines": 136
+    },
+    {
+      "path": "node_modules/.bun/domutils@4.0.2/node_modules/domutils/dist/index.js",
+      "sha256": "8833c2c735d646f1e60989bad8a9fb7fcfc482bafd0333a44b19763b112bc8fa",
+      "lines": 8
+    },
+    {
+      "path": "node_modules/.bun/domutils@4.0.2/node_modules/domutils/dist/legacy.js",
+      "sha256": "4d07c21630f2eace1cc4d72b3e6cfbbf1ed369e7698d0d5475297b090bb55a38",
+      "lines": 152
+    },
+    {
+      "path": "node_modules/.bun/domutils@4.0.2/node_modules/domutils/dist/manipulation.js",
+      "sha256": "94999d5ec2ae8836baa55411e952db9214e44b31bfec1101644f8fdc0e393667",
+      "lines": 138
+    },
+    {
+      "path": "node_modules/.bun/domutils@4.0.2/node_modules/domutils/dist/querying.js",
+      "sha256": "953e2744d9e67d5a8150aeb921670ac2df94c819e0e23b8084cd1b566dcd3c9a",
+      "lines": 129
+    },
+    {
+      "path": "node_modules/.bun/domutils@4.0.2/node_modules/domutils/dist/stringify.js",
+      "sha256": "356fd2711c3e4b585e7e2ef513d75969193e0c51dafee10036ef0f0530f7ddb4",
+      "lines": 81
+    },
+    {
+      "path": "node_modules/.bun/domutils@4.0.2/node_modules/domutils/dist/traversal.js",
+      "sha256": "49f79025756a8cb73eaed53e0921a860c7f47ebaf6c5808274b32791d0e003a8",
+      "lines": 105
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/decode-codepoint.js",
+      "sha256": "dddf76e72987697316e647f046b2755dafe16308fe83159969b3155e0ebf3beb",
+      "lines": 61
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/decode.js",
+      "sha256": "6ce0048039ae0f9dab6e21dd1309661bcfe7e3beabfab1f15cdd61adb91e20b7",
+      "lines": 1132
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/encode.js",
+      "sha256": "af4b217937b364425a6303b2febfda0a2d1282b73e1d7a3e6381ac2072b7d0ea",
+      "lines": 295
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/escape.js",
+      "sha256": "880426162e6e6a1c65cb67cca4824c529c37192b51b0571927a81d33074f7302",
+      "lines": 172
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/generated/decode-data-html.js",
+      "sha256": "1ff1226550125bb8976dd032b2dcfc37ba311863dbf9ae69b4b16922f5a38ead",
+      "lines": 5
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/generated/decode-data-xml.js",
+      "sha256": "e549a5fd573d540a4652c81fab6655f3418c34c1613a30ed245ca017d9a5b730",
+      "lines": 7
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/generated/encode-html.js",
+      "sha256": "b5fcf3d4d73f5bd5f6a49c9c9da3cc6b824b2e2e5068f74c108649b1185d0a1c",
+      "lines": 3
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/index.js",
+      "sha256": "4ce5bc47aa7a5f3958bc4d42e450d62156efdd043cbad6b7edbdf9604d85dc4f",
+      "lines": 87
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/internal/bin-trie-flags.js",
+      "sha256": "8bb285f9ab41b9fd2525c83902c99b36e7c36da7cb7fa3be574d68f328183de5",
+      "lines": 49
+    },
+    {
+      "path": "node_modules/.bun/entities@8.1.0/node_modules/entities/dist/internal/decode-shared.js",
+      "sha256": "cd26388e8ec3fdc2c4b212883e9ae460a4fe6dd37d80d0dacffd6b0087171b6b",
+      "lines": 195
+    },
+    {
+      "path": "node_modules/.bun/htmlparser2@12.0.0/node_modules/htmlparser2/dist/Parser.js",
+      "sha256": "b7bfa388ba057b2c41c899fb6375144b3ef86ce0967c047d7fe6bd37c1c4a45b",
+      "lines": 644
+    },
+    {
+      "path": "node_modules/.bun/htmlparser2@12.0.0/node_modules/htmlparser2/dist/Tokenizer.js",
+      "sha256": "a72bbfa5eafa92fdbfb5c3d7e73f7e327ea5a05843f0b2e2821504d433821749",
+      "lines": 1056
+    },
+    {
+      "path": "node_modules/.bun/htmlparser2@12.0.0/node_modules/htmlparser2/dist/index.js",
+      "sha256": "a87b86d915effe39edf97a54eed19b2d7d86b9d48fca2fd2d345e18307661429",
+      "lines": 46
+    },
+    {
+      "path": "package.json",
+      "sha256": "5c857746b618ee25d1743c778afd1b19286ae477417402771f2a4b8a1db6cc5e",
+      "lines": 47
+    },
+    {
+      "path": "packages/catalog-node/package.json",
+      "sha256": "76ce54639da4a4022427c30edafc4d3ed04155388cd9cf60b05edfbb53a2ef9a",
+      "lines": 24
+    },
+    {
+      "path": "packages/catalog-node/src/arguments.ts",
+      "sha256": "3c8b6693b27436b9929e5a4bafd7f0d28402f84f1e935dba5b9f50d4dd5e1a1c",
+      "lines": 50
+    },
+    {
+      "path": "packages/catalog-node/src/catalog.ts",
+      "sha256": "594dbff337f1b723b58f3e671594f5900f92fc8f4d6e981089197c51c88e3420",
+      "lines": 19
+    },
+    {
+      "path": "packages/catalog-node/src/cli.ts",
+      "sha256": "92a65324483132b1531b9625f13ccd433963c97b7de34cf759859849aafd87b2",
+      "lines": 252
+    },
+    {
+      "path": "packages/catalog-node/src/elements/api.ts",
+      "sha256": "301f57f7041e337a7cf4f0176b6041ee3713f3d7ce9768fa78bb8ad6e15a7d82",
+      "lines": 4
+    },
+    {
+      "path": "packages/catalog-node/src/elements/cli.ts",
+      "sha256": "214a396b00752693395dc87ee0fc6e433feb0a802962c14de2be85583ef475db",
+      "lines": 92
+    },
+    {
+      "path": "packages/catalog-node/src/elements/markdown.ts",
+      "sha256": "7459cc3c7473c0f01e40be68ad52d3ebf1b2a002f2236a4274eb3a399b251ebf",
+      "lines": 115
+    },
+    {
+      "path": "packages/catalog-node/src/elements/schema.ts",
+      "sha256": "68a93577720a5296311c2ecaba6793b1b34d2ce5a1baffd1277fb7e1b8ae6877",
+      "lines": 129
+    },
+    {
+      "path": "packages/catalog-node/src/entries/catalog.ts",
+      "sha256": "0346d0c328724c8a2ccfff14f44b5b195a50bc2e6f9bf6d4d1c86c0c152afc66",
+      "lines": 12
+    },
+    {
+      "path": "packages/catalog-node/src/entries/elements.ts",
+      "sha256": "d3a138cb442cfddfa2c0a67ab748521b13ba14e656d6c7cf1cd744ef9e0ede48",
+      "lines": 12
+    },
+    {
+      "path": "packages/catalog-node/src/entries/launch.ts",
+      "sha256": "bc5296419eeca16168c2ffe13f3b8c5e042d2dc9a0cd2e909e91b865f5b7f23c",
+      "lines": 10
+    },
+    {
+      "path": "packages/catalog-node/src/entries/links.ts",
+      "sha256": "4d3c5fd95e4fad131f70afef160513f58a31dad12bd940c1d571315f3356ac09",
+      "lines": 10
+    },
+    {
+      "path": "packages/catalog-node/src/errors.ts",
+      "sha256": "f7b4e7683db69196f61c9dd8f297a1832328df3a1b87201a731bb9ff4bc133da",
+      "lines": 9
+    },
+    {
+      "path": "packages/catalog-node/src/fields.ts",
+      "sha256": "f0110a5f8f3025badd01f0ecba70c262c76c213d76736c2735223b845e052a69",
+      "lines": 101
+    },
+    {
+      "path": "packages/catalog-node/src/help.ts",
+      "sha256": "2c1eaf12b568ecfa764507db1a267bbb93530d24b391f567d3428b0b06bdb51a",
+      "lines": 27
+    },
+    {
+      "path": "packages/catalog-node/src/html.ts",
+      "sha256": "f10d99c2c9309f1eca3ce15664297646d324fb96722b4fa307c9e308fda4ebcb",
+      "lines": 69
+    },
+    {
+      "path": "packages/catalog-node/src/http.ts",
+      "sha256": "b6776cc2c23761d33d6e7dfd8f9720783f9ae1779cfa5baf2eff96a98bceefc8",
+      "lines": 123
+    },
+    {
+      "path": "packages/catalog-node/src/io.ts",
+      "sha256": "32f9b31b56f6943b8b540c424fcd507452637a207d7c19ba974074481c48fe53",
+      "lines": 63
+    },
+    {
+      "path": "packages/catalog-node/src/json-order.ts",
+      "sha256": "2545705939078ee6435406821afb7b1729b7bbc87176f098a5d3ebf9cd9ea7ba",
+      "lines": 22
+    },
+    {
+      "path": "packages/catalog-node/src/json.ts",
+      "sha256": "3e0b37047e173348ddb329ff2739b92e4806aeb8d1c10d10e0199ffbee1cd8a8",
+      "lines": 173
+    },
+    {
+      "path": "packages/catalog-node/src/launch.ts",
+      "sha256": "84ff7e9e745503642d417020ea728bbd35e705adb82deae99891fa6da1e0b579",
+      "lines": 55
+    },
+    {
+      "path": "packages/catalog-node/src/links/api.ts",
+      "sha256": "b351ec8bb67d8a0bf9fe001f96b63bcdf7fd0467a46069f34c91a8c58d5274ac",
+      "lines": 4
+    },
+    {
+      "path": "packages/catalog-node/src/links/cli.ts",
+      "sha256": "4ca203f3b4b09b7fe57b50d7ade5aadda5ead62d653a57836daf5883c3e184f0",
+      "lines": 88
+    },
+    {
+      "path": "packages/catalog-node/src/links/document.ts",
+      "sha256": "61d90225620d595116b85d2b4e843f43c7a6311794bc70320e1836c987dee8f1",
+      "lines": 103
+    },
+    {
+      "path": "packages/catalog-node/src/links/http-audit.ts",
+      "sha256": "1af43ebabc57e54704d8382d7688230d87c1a715415039b3689ebcff62a7b545",
+      "lines": 248
+    },
+    {
+      "path": "packages/catalog-node/src/links/import.ts",
+      "sha256": "75761fa20a2b98c0aaa9833e22b9f42666c5babf670e93a5f213b6001c0bfe4e",
+      "lines": 60
+    },
+    {
+      "path": "packages/catalog-node/src/model.ts",
+      "sha256": "81445f77dd1c280f6f4f1556e129630033d0ecd11acd0ce19f4184dd973a1fbe",
+      "lines": 12
+    },
+    {
+      "path": "packages/catalog-node/src/presentation.ts",
+      "sha256": "0666661890e3d0b6dfc06ec3f5c257043cf33163263cd5ae570ca1b2ccbb9ad1",
+      "lines": 62
+    },
+    {
+      "path": "packages/catalog-node/src/proof.ts",
+      "sha256": "2ff81d407ffe3f586a532ba6f99faea22b823d86feb196681778439c13d14d12",
+      "lines": 162
+    },
+    {
+      "path": "packages/catalog-node/src/public-schema.ts",
+      "sha256": "af388a44752268ae2d277b2e2f1e5e6af90f057f8f7bf24296c54465612a2fe3",
+      "lines": 20
+    },
+    {
+      "path": "packages/catalog-node/src/refresh.ts",
+      "sha256": "a1c769c2bab5f088e24480d89633983fde2ca65b546d034f7125f6571d8fdf31",
+      "lines": 100
+    },
+    {
+      "path": "packages/catalog-node/src/schema.ts",
+      "sha256": "85d62a9c539913a8a729f5614639e6bb310bb8ad7a9cf48cb1ab8ae323aced73",
+      "lines": 206
+    },
+    {
+      "path": "packages/catalog-node/src/search.ts",
+      "sha256": "e1faefc07205bc347ae50c8900873059edb57086153bf4b1781c04741a5157ef",
+      "lines": 179
+    },
+    {
+      "path": "packages/catalog-node/src/translations.ts",
+      "sha256": "c3248e70200340fce4a7ed052343c1f39c20b8542520367c4d53ee59cfd63f53",
+      "lines": 41
+    },
+    {
+      "path": "packages/catalog-node/src/upstream/animate-css.ts",
+      "sha256": "8438ac4490003adbca828e1202b2887e72750d639a93e93cc574343afa2492b6",
+      "lines": 58
+    },
+    {
+      "path": "packages/catalog-node/src/upstream/hyperframes.ts",
+      "sha256": "8af83674f9b85130e864c2edec865cde4d1a54e0ed1c5a40390d368dd1382935",
+      "lines": 92
+    },
+    {
+      "path": "packages/catalog-node/src/upstream/motion-primitives.ts",
+      "sha256": "7ed88ae11de64a89de95c5b24f207683a9dda6a4dee81e203c7e68d1a9762bb2",
+      "lines": 65
+    },
+    {
+      "path": "packages/catalog-node/src/upstream/qualification.ts",
+      "sha256": "67e8f0f31bdb3eae50f31f6a84493d7492f61db0db52d51a37ceebb1056aaeb8",
+      "lines": 82
+    },
+    {
+      "path": "packages/catalog-node/src/upstream/records.ts",
+      "sha256": "d4de3b071dd7b168b840f1d8d4b4ec12ea931d0dea9983bc6b282d2c55727eb8",
+      "lines": 152
+    },
+    {
+      "path": "packages/catalog-node/src/usage.ts",
+      "sha256": "8f5c7b0621839603d6636aba4f273e56186246b14771fd46fd8ebecb712b20b3",
+      "lines": 97
+    },
+    {
+      "path": "packages/catalog-node/tsconfig.json",
+      "sha256": "28282abe534bce160861ed5c0798292c960cb61c7dfa5636d552a245c7223d09",
+      "lines": 7
+    },
+    {
+      "path": "packages/contracts/package.json",
+      "sha256": "1f095b8a599d18ac75fea63b8d4a30bca02bded25081f469b89f8a57551d9be5",
+      "lines": 19
+    },
+    {
+      "path": "packages/contracts/src/core/index.ts",
+      "sha256": "5fb183711ee85f7ff6b085d5f1e02cfc97578d56874782a52c2e5807083e7c80",
+      "lines": 39
+    },
+    {
+      "path": "packages/contracts/src/json/canonical.ts",
+      "sha256": "d1ae040b871b7120deb36edef59eb64aac5086e548a85c1eccf49c147e7be01b",
+      "lines": 191
+    },
+    {
+      "path": "packages/contracts/src/json/cursor.ts",
+      "sha256": "6ede76f16a2818a9833aacdb0b71a6d883ebe09658a41dc2e077ace785916c70",
+      "lines": 127
+    },
+    {
+      "path": "packages/contracts/src/json/index.ts",
+      "sha256": "4f7651a0d23d922198555654365d931a515a5a63e23785e2756abb39885b123f",
+      "lines": 47
+    },
+    {
+      "path": "packages/contracts/src/json/input.ts",
+      "sha256": "7a000496bb5fb88c40578986fc0b9eaf0e9adaad0f1728f46952d0c5fb090ea4",
+      "lines": 85
+    },
+    {
+      "path": "packages/contracts/src/json/parser.ts",
+      "sha256": "c9f98fb2b6eef9549bc7cc30738dda7658475c9310184982843be931fa847f7e",
+      "lines": 262
+    },
+    {
+      "path": "packages/contracts/src/json/projection.ts",
+      "sha256": "6aff3ebb0d6b0a87f85dceb2776f815b2e04767afe08b7ef38dd29315c91da38",
+      "lines": 93
+    },
+    {
+      "path": "packages/contracts/src/json/text.ts",
+      "sha256": "7334f937bc03d6b45ec536ea5133ecd9ea393e95132671a382a8d548c519b728",
+      "lines": 155
+    },
+    {
+      "path": "packages/contracts/src/json/utf16.ts",
+      "sha256": "3c40f0633a28e637f08fdaf1f6bfd96c211580d36cea6c35c05fa3594512b4b1",
+      "lines": 32
+    },
+    {
+      "path": "packages/contracts/src/json/utf32.ts",
+      "sha256": "8eeb0f8dd2a57acb69e39e8e603841b1c7af901ca8735bbb66ef31f6423efc08",
+      "lines": 34
+    },
+    {
+      "path": "packages/contracts/src/json/utf8.ts",
+      "sha256": "3b1ccc545b69420b6b967b2611a8795ec6b1d5b050f7f605c3085e7439604e01",
+      "lines": 84
+    },
+    {
+      "path": "packages/contracts/src/json/value.ts",
+      "sha256": "fdd0e71cf4acf6bf272850653ad0fa62c7c15d7b73bae5d934c830716fd4e4aa",
+      "lines": 56
+    },
+    {
+      "path": "packages/contracts/src/numbers/index.ts",
+      "sha256": "da299b8b8e19c63a0011b32e9561144268687e6e9706f1dc2f0c28ab481e8e64",
+      "lines": 117
+    },
+    {
+      "path": "packages/contracts/tsconfig.json",
+      "sha256": "2fbd292cd1864b7f17b399f49e9e8ef465c26ce3117baf06e423921c33296aea",
+      "lines": 1
+    },
+    {
+      "path": "packages/repository-tooling/package.json",
+      "sha256": "02d89fd4f3fbcf850011ba24043c44b55a27490c6409934e1e6dd97e5863dc57",
+      "lines": 17
+    },
+    {
+      "path": "packages/repository-tooling/src/build/callable.ts",
+      "sha256": "39c0403d8d37fab8c2687b68210f5e2db00f84b0da197aed622ff1a234c1fbeb",
+      "lines": 33
+    },
+    {
+      "path": "packages/repository-tooling/src/build/cli.ts",
+      "sha256": "34312948a4da98fde86a3045e2f262f9222f9ab2d1cb627baac8ff2079f5c989",
+      "lines": 8
+    },
+    {
+      "path": "packages/repository-tooling/src/build/config-inputs.ts",
+      "sha256": "7cd3658bb2ecb4c13edd1dfda0f53d630956e3c43a7a3e147f14e7d44b76529e",
+      "lines": 51
+    },
+    {
+      "path": "packages/repository-tooling/src/build/digest.ts",
+      "sha256": "78bc029c6f6c2d4b598828f26b0f93700e073fdd57cbe9eed121772867dbf740",
+      "lines": 8
+    },
+    {
+      "path": "packages/repository-tooling/src/build/emitter.ts",
+      "sha256": "61e0f16b73c50ee550e835de441890638c45343d04ee8002f021b2a4120bdd32",
+      "lines": 301
+    },
+    {
+      "path": "packages/repository-tooling/src/build/imports.ts",
+      "sha256": "574c81a7627cbe8f723ebf2d518b9d716e6b307d8df690f76ca171147c68fe71",
+      "lines": 59
+    },
+    {
+      "path": "packages/repository-tooling/src/build/manifest.ts",
+      "sha256": "a3da661e93e9364832fced1c7c38f0d237ecbc96201c12809b0768b5f9504d2e",
+      "lines": 61
+    },
+    {
+      "path": "packages/repository-tooling/src/build/programs.ts",
+      "sha256": "1ab74cf02b10f8f897de23b6836bfcae2fc3d4ccc5432a7dd0ba47960149b1f5",
+      "lines": 83
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry.ts",
+      "sha256": "54628df65df3a975f09a90ffdba3c8f7abd64fd548ca248bb49fbe6b2e3d6c12",
+      "lines": 55
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/browser-audit-node.ts",
+      "sha256": "c87b09d2cdf8602fab8c79652bdf7137b0e5c80437ec379174e3cdcfaaa9151f",
+      "lines": 55
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/catalog-browser.ts",
+      "sha256": "e03c18fccb14e057cfda7a0c7c71a4a9efb91eb627869243dd26f708022898c1",
+      "lines": 233
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/catalog-node.ts",
+      "sha256": "db9df75945400e614006a54614183e1eed02c2ade7d1efb59288f8b68d85c180",
+      "lines": 335
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/contract.ts",
+      "sha256": "851600daa80586cc56d6d980f55edafe5ec95a293e652c244f4400e305c204f4",
+      "lines": 22
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/contracts.ts",
+      "sha256": "8005f8db3c6d7ca1f14f5ed8a1cc8a138fc2d588df8e95f706fa026c13dc586b",
+      "lines": 85
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/effects-browser.ts",
+      "sha256": "177cd9631ceef3e1dcb89da0b9ee173f717fc715ccf57e5ced76e2d2c92c8514",
+      "lines": 78
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/fixture-browser.ts",
+      "sha256": "e995b14224f53e931e774f69ad83cabd92536bc7ade05a1fc433a4d8422f3514",
+      "lines": 11
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/media-node.ts",
+      "sha256": "09c31298fedb3b66b5afc9a89a59f19954c92912cb37e9fc2ab3d13384799b53",
+      "lines": 293
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/repository-tooling.ts",
+      "sha256": "26db04f2e21e9781d541a2a9fb63289effb6ece9652b8f46d657f2632b0e9fe7",
+      "lines": 55
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/story-browser.ts",
+      "sha256": "dad41f25d580d38723fa30839f365f80c3d69756f2b5a43e9766961883dd7d77",
+      "lines": 51
+    },
+    {
+      "path": "packages/repository-tooling/src/build/registry/story-node.ts",
+      "sha256": "82d8850b0863ffa6cf395026f8f46fd63d3794c316a1454ec1c2c16fe099ca6c",
+      "lines": 297
+    },
+    {
+      "path": "packages/repository-tooling/tsconfig.json",
+      "sha256": "d0408c6198f32146afe35445bdec208e8225982dc2fca58b43de3e8da3001b67",
+      "lines": 5
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/assets/catalog/THIRD-PARTY-NOTICES.txt",
+      "sha256": "1e0925aec3073bfc4125b994119625713a0d4855cd6013e5338c50ed7ea4e021",
+      "lines": 259
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/assets/catalog/catalog.json",
+      "sha256": "fa0417042882509bb410ec0dae173be7a0b9fcda53d505937f912b85ccf1b249",
+      "lines": 55318
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/assets/catalog/sources.json",
+      "sha256": "ac206b86766613b1238e8712aca183e15c2d851d0e7d2f84e85eb26a90ae77e6",
+      "lines": 60
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/assets/ui-elements.json",
+      "sha256": "1824b11eceb658351e101742eaa19f4a73a50ae264e389ea51c895a487f4ae5d",
+      "lines": 262
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/catalog-ui.css",
+      "sha256": "483cbe2c602910c305db5b694105dc70fc08ab206ef24fa41ec9e7a9809d8c86",
+      "lines": 125
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/catalog-ui.js",
+      "sha256": "af4da409c4acec07dd1078888e583bf724896d84c817b3e9b35cc6c4bf836085",
+      "lines": 1048
+    },
+    {
+      "path": "tsconfig.base.json",
+      "sha256": "6c032c5b49004dc61e89fc9e90ddae0897b356df370733763320eaaf6e01258c",
+      "lines": 20
+    },
+    {
+      "path": "turbo.json",
+      "sha256": "e359058f5964ae8a83b8e0033937eb082eb49e584781ac43b6c43d0dd79c566e",
+      "lines": 347
+    }
+  ],
+  "outputs": [
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/arguments.mjs",
+      "sha256": "40cc9782d3090552750e5bb39000da90728f6aee81397547b3c66f2b952a641a",
+      "lines": 35
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/catalog.mjs",
+      "sha256": "ee4c3ceaff8691bd40c429fc8d01a489f7b06e5b1a1c6262f7e1e04497c859b4",
+      "lines": 37
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/cli.mjs",
+      "sha256": "7fc32bfa0231ad25e94e843a761f5521297b8d0c43fd9a4708923cc9a9202fb6",
+      "lines": 229
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/elements/api.mjs",
+      "sha256": "fb16d6680dc4a3a7450edf5e8e395ab1e88b9f9f23ff2dbf120878950e0531dd",
+      "lines": 11
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/elements/cli.mjs",
+      "sha256": "ace173216c829054ecffb73fa391478af4e30a21575f59b77226790232f6b48e",
+      "lines": 78
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/elements/markdown.mjs",
+      "sha256": "27d4faac1b81eb1ce4d202681ecd1e479183999794bb385908fce601fca4711e",
+      "lines": 100
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/elements/schema.mjs",
+      "sha256": "a9d008dc716019e7ea23a96c67129cff0316bb2a5680307a74f882c6493289ec",
+      "lines": 101
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/catalog.mjs",
+      "sha256": "2b998e10ebf619d2006b695d757e3f52bbd292bbf7689608a5c090eba90e03b2",
+      "lines": 14
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/ui-elements.mjs",
+      "sha256": "29801bc981d7e8b1df602fb3b04adeae76bb515f0fabec39e4650299c9c93240",
+      "lines": 14
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/catalog-browser.mjs",
+      "sha256": "22b510debc93e65ff45a155bba8d17aeed7a821328d4462ab687226df44aee47",
+      "lines": 12
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/catalog-links.mjs",
+      "sha256": "604efdecc20b8dffbe487d1c2f6a73cca2478f190bb1153bc289c029b249cede",
+      "lines": 12
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/errors.mjs",
+      "sha256": "e9d0310f24ee13085e1b9877a63fb381ea1b892bf641be022ec2b5c9411e0271",
+      "lines": 15
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/fields.mjs",
+      "sha256": "f614e4cd4f7fa42186e6b114da1e016afc6445a9ab926003f822c05fa46d3bac",
+      "lines": 93
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/help.mjs",
+      "sha256": "1126482e7ff478ffabbca190f549a16edafd0e709f0af3ef5c824217cd07a2c9",
+      "lines": 28
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/html.mjs",
+      "sha256": "830f84b60ef62b54e77a2f5347d54a9fba8842718705040ccfc74eab78b7b893",
+      "lines": 48
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/http.mjs",
+      "sha256": "0d7328405e7aec7781820ba414286ff248a4be73607562f44e171186be9b9cb4",
+      "lines": 99
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/io.mjs",
+      "sha256": "c1934a7c2bcf4c0397c4d86d7ba5d2db3d3ba7b6863738a1d60b961e9a6e279a",
+      "lines": 60
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/json.mjs",
+      "sha256": "0e22df6384ee649ce49541d200a57bdedcbcd9c8d33fe97f83e945a9930e293c",
+      "lines": 150
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/launch.mjs",
+      "sha256": "f3e6af076c011f752de6d799ee64a3564109ea20b08a4f0b4b196089cb6035c3",
+      "lines": 52
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/links/api.mjs",
+      "sha256": "a2bba097a9baefb9bc7c514834e757b7a21b5d1fea31fb4d9ece48757e9f2215",
+      "lines": 12
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/links/cli.mjs",
+      "sha256": "4e5241e200f6050c6dbe0e3a373530acf53e4954c48d7130b5b5f771ffc68205",
+      "lines": 80
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/links/document.mjs",
+      "sha256": "1c40fc7c45bb6f5f94f88cc57594acb611416078fc06d44eabe2e92fa1ab85b3",
+      "lines": 2281
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/links/http-audit.mjs",
+      "sha256": "f660d469d679f1486971422e38b2454e6de94a7d7db388c34db7f744a30f2aa1",
+      "lines": 160
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/links/import.mjs",
+      "sha256": "c9a6a6e7653ded2c085e104e2a4fd9ef1317e10bd8800dfb3fa229320714a875",
+      "lines": 52
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/model.mjs",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "lines": 0
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/presentation.mjs",
+      "sha256": "ef0cd56d1411a024fc9b1259595bdf656b968a9abdb890968fb26f8ef0f8bc5c",
+      "lines": 53
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/proof.mjs",
+      "sha256": "47d7510835bd85bd33ae62ccac49813d859b60606f6fc63d7af0ac1cebb9e109",
+      "lines": 120
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/public-schema.mjs",
+      "sha256": "eeed45221470f4e90e6a072266d163eed82e9217fa27fcdad9a8d31acc557c87",
+      "lines": 24
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/refresh.mjs",
+      "sha256": "0a23aa56600e9d9025c7e213bcd87417b9ad38f54657d78988d1669315b8891b",
+      "lines": 85
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/schema.mjs",
+      "sha256": "8f8d1ed8f69db6734018a2e765e43113eddaee14570c170c2e0ad4617042207e",
+      "lines": 191
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/search.mjs",
+      "sha256": "796c2750bc274fe6f6df623143bacc72af51d0f5199fa25f1a11dfc6ba1695d6",
+      "lines": 119
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/translations.mjs",
+      "sha256": "af6041732dc5beeed48abbecb0a49a8fa69622d6353669fb2b3f17ad6630385e",
+      "lines": 38
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/upstream/animate-css.mjs",
+      "sha256": "da4de365be493031a7cebaf6faaf27410796fd90ed6deaf196b76036e9111a02",
+      "lines": 54
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/upstream/hyperframes.mjs",
+      "sha256": "850ea70f17851f1b80522e9356d9aff20ffd5ca5af280382ba044f1f416ed3d2",
+      "lines": 82
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/upstream/motion-primitives.mjs",
+      "sha256": "6551b2c4fb4695bced9ef8da84b5f49861221bc50020773c938b63c2d0ae72b8",
+      "lines": 53
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/upstream/qualification.mjs",
+      "sha256": "94795dfb6bbd443b3f4eae26ed7000946487ec312eeadfb143385197a6f52100",
+      "lines": 76
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/upstream/records.mjs",
+      "sha256": "1431f49597f8f90405b92a86940480d56453185e4daeeadd7a38f2df1ec8e8c6",
+      "lines": 119
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/usage.mjs",
+      "sha256": "017312a4dbff1bb2831b7d982c968c63f4cd8967509f3df194b2d344abcc0310",
+      "lines": 74
+    },
+    {
+      "path": "skills/chrome-devtools-screencast/scripts/lib/catalog-node/json-order.mjs",
+      "sha256": "961640fa49ca8e76104303f2e8508bedaa61a1fed826a68e63062cd33aae1d90",
+      "lines": 23
+    }
+  ]
+}

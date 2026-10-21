@@ -1,0 +1,85 @@
+// packages/effects-browser/src/constants.ts
+var MOVE_BASE_MS = 400;
+var MOVE_PER_PX_MS = 0.8;
+var MOVE_MIN_MS = 500;
+var MOVE_MAX_MS = 1500;
+var SELECT_BASE_MS = 300;
+var SELECT_PER_CHAR_MS = 25;
+var SELECT_MIN_MS = 600;
+var SELECT_MAX_MS = 2500;
+var CLICK_MS = 150;
+var CLICK_SCALE = 0.85;
+var RIPPLE_MS = 600;
+var FADE_MS = 200;
+var KEY_POP_MS = 360;
+var KEY_MS = 1400;
+var CLICK_DWELL_MS = 180;
+var SNAP_PX = 6;
+var KEY_GAP_PX = 6;
+var KEY_STAGGER_MS = 90;
+var KEY_PRESS_MS = 180;
+var KEY_RING_MS = 520;
+var KARAOKE_WORD_MS = 280;
+var KARAOKE_FADE_MS = 100;
+var KARAOKE_OFF = "#A6A6A6";
+var KARAOKE_ON = "#1C1E1D";
+var HL_MS = 550;
+var HL_STAGGER_MS = 120;
+var HL_HEIGHT = 0.38;
+var HL_MERGE_GAP_PX = 6;
+var DARK_LUMA = 0.179;
+var CIRCLE_MS = 700;
+var CIRCLE_PAD = 14;
+var CIRCLE_W = 5;
+var CONN_W = 4;
+var POP_MS = 300;
+var BOIL_MS = 100;
+var BOIL_AMP = 1.6;
+var BOIL_ROT = 0.5;
+var SIZE = 30;
+var TIP_X = 4 * SIZE / 24;
+var TIP_Y = 2 * SIZE / 24;
+var NS = "http://www.w3.org/2000/svg";
+export {
+  BOIL_AMP,
+  BOIL_MS,
+  BOIL_ROT,
+  CIRCLE_MS,
+  CIRCLE_PAD,
+  CIRCLE_W,
+  CLICK_DWELL_MS,
+  CLICK_MS,
+  CLICK_SCALE,
+  CONN_W,
+  DARK_LUMA,
+  FADE_MS,
+  HL_HEIGHT,
+  HL_MERGE_GAP_PX,
+  HL_MS,
+  HL_STAGGER_MS,
+  KARAOKE_FADE_MS,
+  KARAOKE_OFF,
+  KARAOKE_ON,
+  KARAOKE_WORD_MS,
+  KEY_GAP_PX,
+  KEY_MS,
+  KEY_POP_MS,
+  KEY_PRESS_MS,
+  KEY_RING_MS,
+  KEY_STAGGER_MS,
+  MOVE_BASE_MS,
+  MOVE_MAX_MS,
+  MOVE_MIN_MS,
+  MOVE_PER_PX_MS,
+  NS,
+  POP_MS,
+  RIPPLE_MS,
+  SELECT_BASE_MS,
+  SELECT_MAX_MS,
+  SELECT_MIN_MS,
+  SELECT_PER_CHAR_MS,
+  SIZE,
+  SNAP_PX,
+  TIP_X,
+  TIP_Y
+};

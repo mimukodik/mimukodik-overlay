@@ -1,0 +1,75 @@
+// packages/media-node/src/constants.ts
+var DEFAULT_MAX_HOLD = 2.5;
+var DEFAULT_NOISE = "-90dB";
+var EVEN_SIZE = "scale=trunc(iw/2)*2:trunc(ih/2)*2";
+var HOLD_MARGIN = 0.1;
+var MAX_FPS = 60;
+var DEFAULT_FPS = 30;
+var PROBE_TIMEOUT = 60;
+var FFMPEG_TIMEOUT = 900;
+var SAMPLE_RATE = 48e3;
+var STEP_MIN_DROP = 6;
+var STEP_MAX_RATIO = 0.8;
+var KEY_MIN_GAP = 0.06;
+var HEAD_KEEP = 0.5;
+var END_HOLD = 3.5;
+var END_MIN_S = 3;
+var QA_CLICK_LAG = 0.05;
+var END_IN_S = 0.3;
+var END_LAST_S = 0.2;
+var SNAP_LEAD = 0.07;
+var SNAP_TAIL = 0.4;
+var SNAP_BOX = 160;
+var SNAP_MIN_YDIF = 0.1;
+var SNAP_CONTEXT = 0.1;
+var SNAP_STILL_FRAMES = 4;
+var SNAP_RESUME_S = 0.1;
+var KEY_SNAP_LEAD = 0.12;
+var KEY_SNAP_TAIL = 0.4;
+var KEY_SNAP_CONTEXT = 0.1;
+var KEY_SETTLE_S = 0.1;
+var KEY_LUMA_STABLE = 4;
+var KEY_SEED = 20260930;
+var KEY_GAINS = Object.freeze([0.22, 0.36]);
+var CLICK_LEAD = 0.15;
+var CLICK_TAIL = 0.03;
+var CLICK_MIN_CUT = 0.2;
+var KEY_VOICES = { problem: [110, 2200], solution: [150, 3400] };
+export {
+  CLICK_LEAD,
+  CLICK_MIN_CUT,
+  CLICK_TAIL,
+  DEFAULT_FPS,
+  DEFAULT_MAX_HOLD,
+  DEFAULT_NOISE,
+  END_HOLD,
+  END_IN_S,
+  END_LAST_S,
+  END_MIN_S,
+  EVEN_SIZE,
+  FFMPEG_TIMEOUT,
+  HEAD_KEEP,
+  HOLD_MARGIN,
+  KEY_GAINS,
+  KEY_LUMA_STABLE,
+  KEY_MIN_GAP,
+  KEY_SEED,
+  KEY_SETTLE_S,
+  KEY_SNAP_CONTEXT,
+  KEY_SNAP_LEAD,
+  KEY_SNAP_TAIL,
+  KEY_VOICES,
+  MAX_FPS,
+  PROBE_TIMEOUT,
+  QA_CLICK_LAG,
+  SAMPLE_RATE,
+  SNAP_BOX,
+  SNAP_CONTEXT,
+  SNAP_LEAD,
+  SNAP_MIN_YDIF,
+  SNAP_RESUME_S,
+  SNAP_STILL_FRAMES,
+  SNAP_TAIL,
+  STEP_MAX_RATIO,
+  STEP_MIN_DROP
+};

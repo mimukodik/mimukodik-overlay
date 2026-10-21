@@ -12,6 +12,8 @@ Read this when the screencast tools cannot be found, when the server has to be a
 
 ## What it is
 
+Installed finishing, catalog and compiler commands use Node.js 26.10.0 or newer. Developing this repository requires Bun 1.4.2; shipped `.mjs` commands need no workspace dependencies. The optional test-page rehearsal uses the external Python standard-library HTTP server and preserves its POST 501 fixture response.
+
 `chrome-video-recorder` is chrome-devtools-mcp@1.10.1 started with its own Chrome profile and these flags:
 
 ```
@@ -23,7 +25,7 @@ The Codex plugin smoke recorded VP9 at 3810x2160 and 60 fps: the page's
 rest is doubled by the scale factor. Different scrollbar geometry can
 change the width. The 60 fps container rate is not the browser's paint
 rate or the number of distinct frames per second. The server encodes VP9
-whichever of `.webm` and `.mp4` it writes. `trim.py` keeps the 60 fps
+whichever of `.webm` and `.mp4` it writes. `trim.mjs` keeps the 60 fps
 through every step.
 
 The motion and sound-alignment figures in `pipeline.md` come from full
