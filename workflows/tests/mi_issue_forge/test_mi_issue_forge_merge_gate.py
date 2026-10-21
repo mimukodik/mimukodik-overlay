@@ -1722,6 +1722,19 @@ def test_vouch_refuses_a_file_both_sides_changed_even_with_the_base_bytes() -> N
 
 
 @pytest.mark.rule("D-91")
+def test_vouch_overlap_sees_the_old_name_of_a_rename_in_the_pull_requests_own_change() -> None:
+    """The pull request renamed a -> b; the base gained an edit of a. The base edit is on a path the pull request moved, so
+    it is a file both sides touched, even though its filename is not in the pull request's list of new names."""
+    gained_edit = cf("src/old_name.py")
+    v = vouch_for(
+        added=cmp_(gained_edit, merge_base=R),
+        gained=cmp_(gained_edit, merge_base=M, behind=1),
+        own=cmp_(cf("src/new_name.py", "renamed", previous="src/old_name.py"), merge_base=M, behind=2),
+    )
+    assert (v.ok, v.why, v.file) == (False, "overlap", "src/old_name.py")
+
+
+@pytest.mark.rule("D-91")
 def test_vouch_overlap_sees_the_old_name_of_a_rename() -> None:
     renamed = cf("src/new_name.py", "renamed", previous="src/old_name.py")
     v = vouch_for(
