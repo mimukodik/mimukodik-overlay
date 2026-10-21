@@ -3283,3 +3283,51 @@ def test_old_contiguous_rounds_count_as_before() -> None:
         assert (v.rounds_used, v.next_fix_number) == (n, n + 1)
     sb = view(sent_back_issue(1))
     assert (sb.rounds_used, sb.budget, sb.next_fix_number) == (4, 5, 5)
+
+
+# --- BER-985 (D-76): the Translation-only claim: Pixi said yes, the review confirmed, CI green ----------------------------------------------
+
+YES = "Translation-only: yes: the catalog check → 2 passed"
+CONFIRMED = APPROVE + "\nTranslation-only: confirmed"
+BIG = {"additions": 900}  # over the 400 lines of an ordinary pull request, inside the 1000 of a translation-only one
+
+
+@pytest.mark.rule("D-76", "MF-9", "E7", "E8")
+def test_translation_claim_reads_the_newest_reply_of_the_pr() -> None:
+    """The claim is Pixi's newest readable implement or fix reply for the pull request plus the review's confirmation:
+    an older yes does not count after a fix said no, a missing line is no, and a review that did not confirm is no."""
+    green = gate_store(**BIG)
+    yes_impl = impl_step(impl_reply() + "\n" + YES)
+    # all three: the larger limit holds and the pull request is merged
+    d = real_gate(green, issue(yes_impl, review_step(CONFIRMED)))
+    assert (d.row, d.reason) == ("E7", "E7_MERGE") and d.merge == ("mi-bolt", 431, HEAD)
+    # the same size without the claim: size fails, nobody can fix that
+    plain = real_gate(green, issue(impl_step(), review_step(APPROVE)))
+    assert (plain.row, plain.reason, plain.merge) == ("E8", "E8_NOT_MERGED", None) and "size" in plain.comment[1]["failed"]
+    # Pixi said yes and the review did not confirm (or wrote no line): no claim
+    for review in (APPROVE + "\nTranslation-only: not confirmed", APPROVE):
+        assert real_gate(green, issue(yes_impl, review_step(review))).reason == "E8_NOT_MERGED"
+    # the review confirmed what Pixi never claimed: no claim
+    for impl in (impl_reply(), impl_reply() + "\nTranslation-only: no"):
+        assert real_gate(green, issue(impl_step(impl), review_step(CONFIRMED))).reason == "E8_NOT_MERGED"
+    # a fix after the first review answers newest: its no cancels the implement reply's yes, its yes beats the implement's no
+    fix_no = fix_step(fix_reply() + "\nTranslation-only: no", findings=(f(1),))
+    changes = review_step(CHANGES)
+    later = review_step(review_reply("Approve", [(1, "Resolved", "ok")]) + "\nTranslation-only: confirmed", round=2, next_finding=3,
+                        previous_findings=(xp.PrevFinding(f(1), "Fixed", "x"),))
+    assert real_gate(green, issue(yes_impl, changes, fix_no, later)).reason == "E8_NOT_MERGED"
+    fix_yes = fix_step(fix_reply() + "\n" + YES, findings=(f(1),))
+    assert real_gate(green, issue(impl_step(), changes, fix_yes, later)).reason == "E7_MERGE"
+
+
+@pytest.mark.rule("D-76", "MF-9", "E8")
+def test_translation_claim_needs_a_green_ci_on_the_head() -> None:
+    """A yes that is confirmed is not enough: with no green CI on the head the ordinary limits stay, and the reason
+    says why the translation limits were not applied (the gate itself is ``merge_gate._size``)."""
+    s = issue(impl_step(impl_reply() + "\n" + YES), review_step(CONFIRMED))
+    d = real_gate(gate_store(runs="s2_derived_runs_failed.json", **BIG), s)
+    assert (d.row, d.reason) == ("E8", "E8_NOT_MERGED")
+    assert f"translation-only not applied: CI is not green on {HEAD[:7]}" in d.comment[1]["failed"]
+    # in shadow mode the same claim shows in the yes / no judgement
+    shadow = decide(s, cfg=with_cfg(auto_merge=False, auto_merge_shadow=True), gh=gh_view(gate_store(**BIG), gate=True))
+    assert shadow.reason == "E8_SHADOW_YES"

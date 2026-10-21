@@ -888,12 +888,18 @@ ExecReplyStatus = Literal["ok", "unreadable", "wrong_step", "truncated"]
 TRUNCATED_SUFFIX = "\n[truncated]"
 
 _KEYWORD_RE = re.compile(
-    r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Previous findings|New findings|Blocked by|Fixes|CI):"
+    r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Previous findings|New findings|Blocked by|Fixes|CI"
+    r"|Translation-only):"
 )
+# DECISION (BER-985, owner 2026-10-21, D-76): the Translation-only line is in all three formats, so it is never
+# exclusive to one step and never decides ``wrong_step``. It is optional (a reply to a prompt posted before this
+# line existed stays readable) and not part of ``_FORMAT_ORDER``: the "order" problem texts do not change.
 _FORMAT_KEYS = {
-    "implement": frozenset({"PR", "Preview", "Needs human"}),
-    "pr_review": frozenset({"Verdict", "Risk", "Risk basis", "Previous findings", "New findings", "Blocked by"}),
-    "fix": frozenset({"Fixes", "CI", "Preview", "Needs human"}),
+    "implement": frozenset({"PR", "Preview", "Needs human", "Translation-only"}),
+    "pr_review": frozenset(
+        {"Verdict", "Risk", "Risk basis", "Previous findings", "New findings", "Blocked by", "Translation-only"}
+    ),
+    "fix": frozenset({"Fixes", "CI", "Preview", "Needs human", "Translation-only"}),
 }
 # Keywords that belong to one step's format only; "Needs human" and "Preview" are shared by two.
 _EXCLUSIVE_KEYS = {
@@ -919,6 +925,11 @@ _FIXES_HEAD_RE = re.compile(r"^Fixes:\s*$")
 _FIX_LINE_RE = re.compile(r"^- F(\d+): (Fixed|Not fixed) — (\S.*)$")
 _FIX_REQUEST_RE = re.compile(r"^- Request: (Fixed|Not fixed) — (\S.*)$")
 _CI_RE = re.compile(r"^CI:\s*(green|red: \S.*?)\s*$")
+# Translation-only, the implement and fix reply: ``yes: <the check's command> → <its output>`` or ``no``; the review
+# reply: ``confirmed`` or ``not confirmed``. English words in both languages (the format paragraph of every prompt
+# says the keywords and values stay English). A bare ``yes`` is no claim: it needs the check's command and output.
+_TRANSLATION_PIXI_RE = re.compile(r"^Translation-only:\s*(?:(yes):\s*(\S.*?)|(no))\s*$")
+_TRANSLATION_REVIEW_RE = re.compile(r"^Translation-only:\s*(confirmed|not confirmed)\s*$")
 
 
 @dataclass(frozen=True)
@@ -931,6 +942,10 @@ class ImplementReply:
     # BER-980 D-31: the first pull request link in the Needs human text, whatever its owner (the caller checks it)
     needs_human_pr_url: str | None = None
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
+    # BER-985 D-76: the Translation-only line ("yes" or "no"; None when the reply has none, read as "no") and, with
+    # "yes", the check's command and output as Pixi wrote them
+    translation_only: str | None = None
+    translation_evidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -950,6 +965,7 @@ class ReviewReply:
     new_findings: tuple[Finding, ...] = ()
     blocked_by: str | None = None
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
+    translation_only: str | None = None  # BER-985 D-76: "confirmed" or "not confirmed"; None when the line is missing
 
 
 @dataclass(frozen=True)
@@ -970,6 +986,8 @@ class FixReply:
     needs_human: str | None = None
     needs_human_pr_url: str | None = None  # BER-980 D-31: as in ImplementReply
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
+    translation_only: str | None = None  # BER-985 D-76: as in ImplementReply
+    translation_evidence: str | None = None
 
 
 def _visible_lines(body: str, ignore_fences: bool) -> list[str]:
@@ -1062,6 +1080,25 @@ def _stray(bad: Callable[..., Any], lines: list[str], pos: int, keyword: str) ->
     return bad("order")
 
 
+def _pixi_translation(
+    bad: Callable[..., Any], lines: list[str], kws: list[tuple[int, str]], after: int
+) -> tuple[str | None, str | None] | Any:
+    """The optional Translation-only line of an implement or fix reply: it must be the line ``after`` (right after
+    ``Preview:``), appear once and read ``yes: <command> → <output>`` or ``no``. Returns (value, evidence), or the
+    ``bad(...)`` reply."""
+    n = _count(kws, "Translation-only")
+    if n == 0:
+        return None, None
+    if n > 1:
+        return bad("twice", keyword="Translation-only")
+    if after >= len(lines) or not lines[after].startswith("Translation-only:"):
+        return bad("order")
+    m = _TRANSLATION_PIXI_RE.match(lines[after])
+    if not m:
+        return bad("bad_line", line=_short(lines[after]))
+    return ("yes", m.group(2)) if m.group(1) else ("no", None)
+
+
 def parse_implement_reply(body: str | None, ignore_fences: bool = True) -> ImplementReply:
     """Exactly one block: ``PR:`` then ``Preview:`` on the next non-empty line, or one ``Needs human:``."""
     status, problem, lines = _start(body, ignore_fences)
@@ -1093,11 +1130,16 @@ def parse_implement_reply(body: str | None, ignore_fences: bool = True) -> Imple
     url, none = _PREVIEW_URL_RE.match(nxt), _PREVIEW_NONE_RE.match(nxt)
     if not pr:
         return bad("pr_line")
-    if url:
-        return ImplementReply("ok", pr_url=pr.group(1), preview=url.group(1))
-    if none:
-        return ImplementReply("ok", pr_url=pr.group(1), preview_note=none.group(1))
-    return bad("preview_line") if nxt.startswith("Preview:") else bad("order")
+    if not (url or none):
+        return bad("preview_line") if nxt.startswith("Preview:") else bad("order")
+    translation = _pixi_translation(bad, lines, kws, i + 2)
+    if isinstance(translation, ImplementReply):
+        return translation
+    value, evidence = translation
+    return ImplementReply(
+        "ok", pr_url=pr.group(1), preview=url.group(1) if url else None, preview_note=none.group(1) if none else None,
+        translation_only=value, translation_evidence=evidence,
+    )
 
 
 def parse_review_reply(
@@ -1172,6 +1214,17 @@ def parse_review_reply(
     blocked = _BLOCKED_RE.match(lines[pos]) if pos < len(lines) else None
     if not blocked:
         return _stray(bad, lines, pos, "Blocked by")
+    translation: str | None = None
+    translations = _count(kws, "Translation-only")
+    if translations > 1:
+        return bad("twice", keyword="Translation-only")
+    if translations == 1:  # D-76: optional, and then the line right after Blocked by
+        if pos + 1 >= len(lines) or not lines[pos + 1].startswith("Translation-only:"):
+            return bad("order")
+        confirmed = _TRANSLATION_REVIEW_RE.match(lines[pos + 1])
+        if not confirmed:
+            return bad("bad_line", line=_short(lines[pos + 1]))
+        translation = confirmed.group(1)
     # Consistency (spec 7). Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
@@ -1186,7 +1239,8 @@ def parse_review_reply(
     ):
         return bad("verdict_mismatch", verdict=verdict)
     return ReviewReply(
-        "ok", verdict, m_risk.group(1), tuple(basis), tuple(previous), tuple(new), blocked.group(1)
+        "ok", verdict, m_risk.group(1), tuple(basis), tuple(previous), tuple(new), blocked.group(1),
+        translation_only=translation,
     )
 
 
@@ -1250,6 +1304,10 @@ def parse_fix_reply(
     url, none = _PREVIEW_URL_RE.match(nxt), _PREVIEW_NONE_RE.match(nxt)
     if not (url or none):
         return bad("preview_line") if nxt.startswith("Preview:") else bad("order")
+    translation = _pixi_translation(bad, lines, kws, i + 2)
+    if isinstance(translation, FixReply):
+        return translation
+    value, evidence = translation
     ids = [r.id for r in results]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_ids:
         return bad("fix_ids", expected=_ids(sorted(expected_ids)), got=_ids(ids))
@@ -1260,6 +1318,7 @@ def parse_fix_reply(
     return FixReply(
         "ok", tuple(results), request, ci.group(1),
         url.group(1) if url else None, none.group(1) if none else None,
+        translation_only=value, translation_evidence=evidence,
     )
 
 

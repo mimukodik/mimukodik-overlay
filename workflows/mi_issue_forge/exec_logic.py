@@ -1319,6 +1319,15 @@ def gate_send_back(
     )
 
 
+def translation_claimed(v: ExecView, pr_url: str, reply: ReviewReply) -> bool:
+    """BER-985 D-76: Pixi's newest readable implement or fix reply for this pull request says ``Translation-only: yes``
+    (with the project's check, its command and output) and the review says ``confirmed``. A reply with no line, or any
+    other value, is no claim. This is only the claim: the merge gate still needs the CI of the head to be green before it
+    grants the translation limits (``merge_gate._size``), and a ``yes`` that is not true is a blocking finding."""
+    pixi = v.preview_reply(pr_url)
+    return pixi is not None and pixi.translation_only == "yes" and reply.translation_only == "confirmed"
+
+
 def _decide_approve(
     v: ExecView, current: str, p: ExecPrompt, reply: ReviewReply, ledger: Ledger, gh: GhView | None,
     recheck: str | None = None, wait_since: datetime | None = None,
@@ -1384,6 +1393,7 @@ def _decide_approve(
         waited_seconds=waited, cfg=cfg, shadow=shadow,
         default_branch=view.repo.default_branch if view.repo is not None else None,  # D-43
         sent_back_reason=sent_back_reason,  # D-47
+        translation_claimed=translation_claimed(v, pr_url, reply),  # D-76
     )
     if result.pending is not None:
         return _wait(CI_WAIT_REASONS[result.pending])

@@ -2639,3 +2639,65 @@ def test_translation_only_prompt_lines(lang: str) -> None:
         mine = [p for p in text.split("\n\n") if "Translation-only" in p]
         assert len(mine) >= 2
         assert not re.search(r"i18n|locale|catalog|\.json|\.ts\b|hu-HU|pnpm|npm|yarn|gettext", "\n".join(mine), re.IGNORECASE)
+
+
+# --- BER-985 U2: the Translation-only line of the three replies (D-76) -------------------------------------------
+
+PR_LINES = "PR: https://github.com/mimukodik/mi-bolt/pull/431\nPreview: https://p.example/431\n"
+FIX_LINES = "Fixes:\n- F1: Fixed — wrapped the label\nCI: green\nPreview: https://p.example/431\n"
+REVIEW_LINES = (
+    "Verdict: Approve\nRisk: LOW\nRisk basis:\n- `return 1` (src/a.ts) — small\nPrevious findings:\n- None\n"
+    "New findings:\n- None\nBlocked by: None\n"
+)
+CHECK = "Translation-only: yes: pnpm test catalog-parity → 2 passed"
+
+
+@pytest.mark.rule("D-76")
+def test_translation_only_lines_parse() -> None:
+    """The line is optional (a reply to a prompt posted before it existed is still readable and reads as no claim); when it
+    is there it is the line right after Preview: (Blocked by: for a review), once, and well formed. A yes without the
+    check's command and output is no claim but a format error."""
+    impl, fix = ep.parse_implement_reply, lambda b: ep.parse_fix_reply(b, expected_ids=frozenset({1}))
+    for parse, base in ((impl, PR_LINES), (fix, FIX_LINES)):
+        old = parse(base)
+        assert (old.status, old.translation_only, old.translation_evidence) == ("ok", None, None)  # a reply of an old prompt
+        yes = parse(base + CHECK + "\n")
+        assert (yes.status, yes.translation_only, yes.translation_evidence) == ("ok", "yes", "pnpm test catalog-parity → 2 passed")
+        no = parse(base + "Translation-only: no\n")
+        assert (no.status, no.translation_only, no.translation_evidence) == ("ok", "no", None)
+        assert parse(base + "Translation-only:no  \n").translation_only == "no"  # spaces around the value do not matter
+        for bad in ("Translation-only: yes", "Translation-only: yes:", "Translation-only: Yes: x → y", "Translation-only: maybe",
+                    "Translation-only: confirmed", "Translation-only:"):
+            r = parse(base + bad + "\n")
+            assert (r.status, r.problem.code, r.problem.params) == ("unreadable", "bad_line", {"line": bad}), bad
+        twice = parse(base + CHECK + "\nTranslation-only: no\n")
+        assert (twice.status, twice.problem.code, twice.problem.params) == ("unreadable", "twice", {"keyword": "Translation-only"})
+    # the line stands right after Preview: before the first keyword, or after a stray line it is out of order
+    before = impl(CHECK + "\n" + PR_LINES)
+    assert (before.status, before.problem.code) == ("unreadable", "order")
+    stray = fix(FIX_LINES + "Thanks!\n" + CHECK + "\n")
+    assert (stray.status, stray.problem.code) == ("unreadable", "order")
+    # a Needs human reply is not a claim, whatever the line
+    nh = impl("Needs human: no access to the repository\n")
+    assert (nh.status, nh.needs_human, nh.translation_only) == ("ok", "no access to the repository", None)
+    # the line never decides which step a reply belongs to: a review reply in an implement step is still wrong_step
+    wrong = impl(REVIEW_LINES + "Translation-only: confirmed\n")
+    assert (wrong.status, wrong.problem.code) == ("wrong_step", "wrong_step")
+    # review: confirmed | not confirmed, the line right after Blocked by:
+    review = ep.parse_review_reply
+    assert review(REVIEW_LINES).translation_only is None and review(REVIEW_LINES).status == "ok"
+    for value in ("confirmed", "not confirmed"):
+        r = review(REVIEW_LINES + f"Translation-only: {value}\n")
+        assert (r.status, r.translation_only, r.blocked_by) == ("ok", value, "None")
+    for bad in ("Translation-only: yes", "Translation-only: Confirmed", "Translation-only: confirmed: pnpm test"):
+        r = review(REVIEW_LINES + bad + "\n")
+        assert (r.status, r.problem.code, r.problem.params) == ("unreadable", "bad_line", {"line": bad}), bad
+    r = review(REVIEW_LINES + "Translation-only: confirmed\nTranslation-only: not confirmed\n")
+    assert (r.status, r.problem.code) == ("unreadable", "twice")
+    r = review(REVIEW_LINES.replace("Blocked by: None\n", "") + "Translation-only: confirmed\nBlocked by: None\n")
+    assert (r.status, r.problem.code) == ("unreadable", "order")
+    r = review(REVIEW_LINES + "A note.\nTranslation-only: confirmed\n")
+    assert (r.status, r.problem.code) == ("unreadable", "order")
+    # a Translation-only line in the middle of the review (before Risk basis) is out of order too
+    r = review(REVIEW_LINES.replace("Risk basis:", "Translation-only: confirmed\nRisk basis:"))
+    assert (r.status, r.problem.code) == ("unreadable", "order")
