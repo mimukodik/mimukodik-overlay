@@ -2022,3 +2022,27 @@ def test_swap_after_a_manual_only_put_back_answers_the_original_stop() -> None:
     d = decide(s, gh=gh_view(happy_store()))
     assert (d.row, d.reason, d.send_back, d.prompt[0]) == ("E6", "E6_SWAP_START", False, "fix")
     assert [r.body for r in d.prompt[1].requests] == ["Fix F6, please.", "Fix F6 and I merge it."]
+
+
+# --- BER-985 (D-64): a person answers the stop of the merge gate ------------------------------------------------------------
+
+
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_gate_needs_human_continuation_runs_the_same_step() -> None:
+    gate_text = xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#431", base="main")
+    stop_params = {"tries": 3, "pr_url": "https://github.com/mimukodik/mi-bolt/pull/431", "failed": "head_and_mergeable: not mergeable"}
+    # the gate fix pushed nothing three times: the person's answer runs the same gate fix again, under the same number
+    fix = fix_step(fix_reply([]), round=1, fix_first=xp.FixFirst(3, 3, "conflict", gate_text))
+    s = answered(impl_step(), review_step(APPROVE), fix, stop="E7_GATE_NEEDS_HUMAN", stop_params=stop_params)
+    d = decide_start(s, gh=gh_view(happy_store()))
+    assert (d.row, d.reason, d.add) == ("E19", "E19_TO_FIXING", frozenset({FIX}))
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.fix_first, ctx.findings) == ("fix", 1, None, ())  # a new count of tries, the same number
+    assert [r.body for r in ctx.requests] == ["It is done, please go on."]
+    assert assemble(d)
+    # the review that approved failed the gate (a Risk basis without a usable quote) three times: the review runs again
+    review = answered(impl_step(), review_step(APPROVE), stop="E7_GATE_NEEDS_HUMAN", stop_params=stop_params)
+    r = decide_start(review, gh=gh_view(happy_store()))
+    assert (r.row, r.reason, r.add) == ("E19", "E19_TO_CODE_REVIEW", frozenset({CR}))
+    assert (r.prompt[0], r.prompt[1].round, r.prompt[1].fix_first) == ("pr_review", 2, None)  # the next review number
+    assert assemble(r)

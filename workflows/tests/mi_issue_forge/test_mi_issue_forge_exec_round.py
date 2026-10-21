@@ -1940,3 +1940,45 @@ def test_a_stage_2_stop_loses_its_label_without_the_elaboration_comment_when_pix
     assert NH not in issue.label_ids
     assert [op for op, _ in store.calls[calls_before:] if op in ("CreateComment",)] == []
     assert all("elaboration starts again" not in c.body for c in program_comments(issue))
+
+
+# --- BER-985 D-64: a merge conflict goes back to Pixi, the whole loop ---------------------------------------------------
+
+
+@pytest.mark.rule("D-64", "E7", "E13")
+def test_story_d64_conflict_fix_review_merge(monkeypatch) -> None:
+    """The D-64 example (BER-1018, mi-bolt#526 in the spec; the golden pull request here): the review approves, the pull request has a merge conflict with main. With AUTO_MERGE on the program sends a gate
+    fix (try 2 of 3, fix number 1, no finding); Pixi brings the branch up to date and pushes; the review runs again as review 2;
+    the gate is green and the pull request is merged."""
+    store = Store()
+    gh = golden_store()
+    gh.allow()
+    issue = todo_issue(store)  # BER-1: the branch of the golden pull request names it
+    go(monkeypatch, store, gh, AUTO_MERGE=True)  # E1
+    answer(store, issue)
+    go(monkeypatch, store, gh, AUTO_MERGE=True)  # E3: review 1
+    answer(store, issue, verdict="Approve")
+    raw = gh.prs[("mi-bolt", 431)]
+    raw["mergeable"], raw["mergeable_state"] = False, "dirty"
+    result, _ctx, _github = go(monkeypatch, store, gh, AUTO_MERGE=True)  # E7: the gate fails on the conflict only
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E7", "E7_CONFLICT_FIX")]
+    assert issue.label_ids == {BUG, EXE, FIX}
+    assert gh.merge_calls == []
+    fix_prompt = xprompts_of(store, issue)[-1]
+    meta = xp.parse_exec_prompt("fix", fix_prompt.body)
+    assert (kind_of(fix_prompt), meta.round, meta.finding_ids) == ("fix", 1, frozenset())
+    assert (meta.fix_first.try_no, meta.fix_first.max_tries, meta.fix_first.code) == (2, 3, "conflict")
+    # Pixi updates the branch and pushes; GitHub computes the pull request as mergeable again
+    push_commit(gh)
+    raw["mergeable"], raw["mergeable_state"] = True, "clean"
+    answer(store, issue)
+    go(monkeypatch, store, gh, AUTO_MERGE=True)  # E13: review 2 of the new head
+    assert issue.label_ids == {BUG, EXE, CR}
+    review = xprompts_of(store, issue)[-1]
+    assert (kind_of(review), xp.parse_exec_prompt("pr_review", review.body).round) == ("pr_review", 2)
+    answer(store, issue, verdict="Approve")
+    result, ctx, _github = go(monkeypatch, store, gh, AUTO_MERGE=True)  # E7: the gate is green
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E7", "E7_MERGE")]
+    assert issue.label_ids == {BUG, AUTO, POST}
+    assert len(gh.merge_calls) == 1
+    assert kinds(store, issue) == ["implement", "pr_review", "fix", "pr_review"]

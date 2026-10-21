@@ -1440,7 +1440,12 @@
         "MF-5",
         "MF-6"
       ],
-      "codes": []
+      "codes": [
+        "E7_CONFLICT_FIX",
+        "E7_CI_RED_FIX",
+        "E7_GATE_NEEDS_HUMAN",
+        "E13_GATE_NO_COMMIT"
+      ]
     }
   ],
   "aliases": {

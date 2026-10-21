@@ -2542,7 +2542,9 @@ def risk_quote_fails(monkeypatch, *, also: tuple[str, ...] = ()) -> None:
         bad = {"risk": mg_module.Condition("risk", False, "Risk: LOW, but a quoted line is not in the diff")}
         bad |= {name: mg_module.Condition(name, False, f"{name} fails") for name in also}
         conditions = tuple(bad.get(c.name, c) for c in result.conditions)
-        return dataclasses.replace(result, conditions=conditions, would_merge=False, risk_quote_missing=QUOTE_MISSING)
+        return dataclasses.replace(
+            result, conditions=conditions, would_merge=False, risk_quote_missing=QUOTE_MISSING, pixi_fixable=("risk_quote",)
+        )
 
     monkeypatch.setattr(mg_module, "merge_gate", merge_gate)
 
@@ -2565,8 +2567,8 @@ def test_real_mode_risk_quote_reruns_the_review(monkeypatch) -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-49", "D-32", "E8", "E8_NOT_MERGED")
-def test_real_mode_risk_quote_is_e8_when_it_is_not_the_only_failure_or_the_third_try(monkeypatch) -> None:
+@pytest.mark.rule("D-49", "E8", "E8_NOT_MERGED")
+def test_real_mode_risk_quote_is_e8_when_it_is_not_the_only_failure(monkeypatch) -> None:
     record_fix_first_text(monkeypatch)
     s = approve_issue()
     gh = gh_view(happy_store(), gate=True)
@@ -2574,13 +2576,35 @@ def test_real_mode_risk_quote_is_e8_when_it_is_not_the_only_failure_or_the_third
     d = decide(s, cfg=with_cfg(auto_merge=True), gh=gh)
     assert (d.row, d.reason) == ("E8", "E8_NOT_MERGED") and d.prompt is None
     assert "risk: Risk: LOW, but a quoted line is not in the diff; size: size fails" == d.comment[1]["failed"]
-    risk_quote_fails(monkeypatch)
-    d = decide(s, cfg=with_cfg(auto_merge=True), gh=gh, tries=3, code="risk_quote")
-    assert (d.row, d.reason, d.prompt) == ("E8", "E8_NOT_MERGED", None)
-    # a person's recheck asks a person
-    risk_quote_fails(monkeypatch)
+    # a person's recheck asks a person: it goes to E8 as before, not back to Pixi
     v = view_of(s, cfg=with_cfg(auto_merge=True))
     assert xl_mod.decide_reply(v, CR, v.p, gh, recheck="person").row == "E8"
+
+
+@pytest.mark.rule("D-49", "D-64", "D-32", "E7")
+def test_real_mode_gate_third_try_asks_a_person(monkeypatch) -> None:
+    # the third failure of the gate is no E8 and no fourth try: pixi-needs-human with the E7_GATE_NEEDS_HUMAN comment
+    record_fix_first_text(monkeypatch)
+    risk_quote_fails(monkeypatch)
+    s = approve_issue()
+    gh = gh_view(happy_store(), gate=True)
+    d = decide(s, cfg=with_cfg(auto_merge=True), gh=gh, tries=3, code="risk_quote")
+    assert (d.row, d.reason, d.add, d.remove, d.prompt) == ("E7", "E7_GATE_NEEDS_HUMAN", frozenset({NH}), frozenset({CR}), None)
+    assert d.comment[0] == "E7_GATE_NEEDS_HUMAN"
+    assert d.comment[1]["tries"] == 3 and d.comment[1]["pr_url"] == PR_URL
+    assert d.comment[1]["failed"].startswith("risk: Risk: LOW, but a quoted line is not in the diff")
+    # the second try is still a send-back (try 3 of 3)
+    again = decide(s, cfg=with_cfg(auto_merge=True), gh=gh, tries=2, code="risk_quote")
+    assert (again.reason, again.prompt[1].fix_first.try_no) == ("E7_RISK_QUOTE_RETRY", 3)
+
+
+@pytest.mark.rule("D-49", "D-64", "D-50", "E7")
+def test_gate_stop_takes_a_stale_would_merge_off(monkeypatch) -> None:
+    record_fix_first_text(monkeypatch)
+    risk_quote_fails(monkeypatch)
+    s = approve_issue(labels=[WOULD])
+    d = decide(s, cfg=with_cfg(auto_merge=True), gh=gh_view(happy_store(), gate=True), tries=3, code="risk_quote")
+    assert (d.reason, d.remove) == ("E7_GATE_NEEDS_HUMAN", frozenset({CR, WOULD}))
 
 
 @pytest.mark.rule("D-49", "E8")
@@ -2962,3 +2986,267 @@ def test_the_e4_comment_carries_the_tries_parameter() -> None:
     assert d.comment[1]["tries"] == "1"
     for lang in ("en", "hu"):
         assert "{tries}" in xp.EXEC_TEXTS[lang]["E4_PR_CHECK"]
+
+
+# --- BER-985 (D-64, D-49, D-32): the merge gate sends a conflict, a red CI and a missing quote back ----------------------------------------
+
+
+CONFLICT_PR = {"mergeable": False, "mergeable_state": "dirty"}
+REAL_MODE = None  # (a placeholder for readers: the tests below use ``with_cfg(auto_merge=True)``)
+
+
+def gate_store(runs: str | None = None, **pr):
+    """The happy pull request mi-bolt#431 patched (raw GitHub keys), with other Actions runs of its head when given."""
+    store = store_with(**pr)
+    if runs is not None:
+        store.set_runs("mi-bolt", HEAD, runs)
+    return store
+
+
+def real_gate(store, s=None, **kw):
+    """The decision on the approved issue (or ``s``) in real mode, with the gate loaded from ``store``."""
+    return decide(s or approve_issue(), cfg=with_cfg(auto_merge=True), gh=gh_view(store, gate=True), **kw)
+
+
+@pytest.mark.rule("D-64", "E7", "MF-5")
+def test_real_mode_conflict_posts_a_gate_fix() -> None:
+    d = real_gate(gate_store(**CONFLICT_PR))
+    assert (d.row, d.reason, d.add, d.remove, d.send_back, d.comment) == ("E7", "E7_CONFLICT_FIX", frozenset({FIX}), frozenset({CR}), False, None)
+    kind, ctx = d.prompt
+    assert kind == "fix" and (ctx.round, ctx.pr_url, ctx.findings) == (1, PR_URL, ())  # a fix, not the review again (D-6)
+    assert ctx.fix_first.try_no == 2 and ctx.fix_first.max_tries == 3 and ctx.fix_first.code == "conflict"
+    assert "mi-bolt#431" in ctx.fix_first.text and "conflict with main" in ctx.fix_first.text
+    body = assemble(d)
+    assert body.endswith(f"Fix this first (try 2 of 3): {ctx.fix_first.text}\n")
+    assert xp.parse_exec_prompt("fix", body).fix_first.code == "conflict"
+
+
+@pytest.mark.rule("D-64", "E7", "MF-5", "MF-6")
+def test_conflict_with_running_ci_posts_a_fix() -> None:
+    # a conflicted branch never settles its CI: the send-back must not wait for it
+    d = real_gate(gate_store(runs="s2_derived_runs_in_progress.json", **CONFLICT_PR))
+    assert (d.row, d.reason) == ("E7", "E7_CONFLICT_FIX") and d.prompt[0] == "fix"
+
+
+@pytest.mark.rule("D-64", "E7", "MF-6")
+def test_real_mode_red_ci_posts_a_gate_fix() -> None:
+    d = real_gate(gate_store(runs="s2_derived_runs_failed.json"))
+    assert (d.row, d.reason, d.add, d.remove) == ("E7", "E7_CI_RED_FIX", frozenset({FIX}), frozenset({CR}))
+    kind, ctx = d.prompt
+    assert kind == "fix" and ctx.fix_first.code == "ci_red" and ctx.fix_first.try_no == 2
+    assert HEAD[:7] in ctx.fix_first.text and "failure" in ctx.fix_first.text  # the sha and the failed runs
+    assert assemble(d)
+
+
+@pytest.mark.rule("D-64", "E7")
+def test_conflict_and_red_ci_send_one_conflict_fix() -> None:
+    d = real_gate(gate_store(runs="s2_derived_runs_failed.json", **CONFLICT_PR))
+    assert (d.reason, d.prompt[1].fix_first.code) == ("E7_CONFLICT_FIX", "conflict")  # one prompt: the conflict text covers CI
+
+
+@pytest.mark.rule("D-64", "E8")
+def test_conflict_with_size_fail_is_e8() -> None:
+    # a send-back cannot make the pull request mergeable when it is also too big
+    d = real_gate(gate_store(additions=900, **CONFLICT_PR))
+    assert (d.row, d.reason, d.prompt) == ("E8", "E8_NOT_MERGED", None)
+    assert "head_and_mergeable" in d.comment[1]["failed"] and "size" in d.comment[1]["failed"]
+
+
+@pytest.mark.rule("D-64", "E8")
+def test_draft_and_moved_head_are_e8_not_a_send_back() -> None:
+    assert real_gate(gate_store(draft=True, **CONFLICT_PR)).reason == "E8_NOT_MERGED"
+    assert real_gate(gate_store(draft=True)).reason == "E8_NOT_MERGED"
+    moved = issue(impl_step(), review_step(APPROVE, head_sha=OTHER_HEAD))  # the head moved after the review
+    assert real_gate(gate_store(**CONFLICT_PR), moved).reason == "E8_NOT_MERGED"
+
+
+@pytest.mark.rule("D-64", "E8")
+def test_shadow_conflict_and_red_ci_stay_signals() -> None:
+    for store in (gate_store(**CONFLICT_PR), gate_store(runs="s2_derived_runs_failed.json")):
+        d = decide(approve_issue(), gh=gh_view(store, gate=True))
+        assert (d.row, d.reason, d.prompt) == ("E8", "E8_SHADOW_NO", None)
+
+
+@pytest.mark.rule("D-64", "D-49")
+def test_person_recheck_gate_failure_is_e8() -> None:
+    s = approve_issue()
+    v = view_of(s, cfg=with_cfg(auto_merge=True))
+    for store in (gate_store(**CONFLICT_PR), gate_store(runs="s2_derived_runs_failed.json")):
+        d = xl_mod.decide_reply(v, CR, v.p, gh_view(store, gate=True), recheck="person")
+        assert (d.row, d.reason, d.prompt) == ("E8", "E8_NOT_MERGED", None)
+        # the technical recheck is the whole decision, the send-back included
+        t = xl_mod.decide_reply(v, CR, v.p, gh_view(store, gate=True), recheck="technical")
+        assert t.row == "E7" and t.prompt is not None
+
+
+@pytest.mark.rule("D-49", "E7")
+def test_real_mode_zero_quote_reruns_the_review() -> None:
+    s = issue(impl_step(), review_step(review_reply("Approve", basis=("- None",))))
+    d = real_gate(happy_store(), s)
+    assert (d.row, d.reason, d.add, d.remove) == ("E7", "E7_RISK_QUOTE_RETRY", frozenset(), frozenset())
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.fix_first.code, ctx.fix_first.try_no) == ("pr_review", 1, "risk_quote_none", 2)  # same review number
+    assert "quotes no diff line" in ctx.fix_first.text
+    assert assemble(d)
+
+
+@pytest.mark.rule("D-64", "D-49", "D-32")
+def test_mixed_gate_and_risk_sendbacks_stop_at_three() -> None:
+    """One counter per pull request: a conflict (try 2), then a Risk basis without a quote (try 3), then a red CI is the third
+    failure and asks a person."""
+    url = PR_URL
+    gate_fix = fix_step(
+        fix_reply([]), round=1, pr_url=url,
+        fix_first=xp.FixFirst(2, 3, "conflict", xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#431", base="main")),
+    )
+    zero = review_reply("Approve", basis=("- None",))
+    # after the conflict fix, review 2 approves with no quote: the second failure is try 3
+    s = issue(impl_step(), review_step(APPROVE), gate_fix, review_step(zero, round=2))
+    d = real_gate(happy_store(), s)
+    assert (d.reason, d.prompt[1].fix_first.try_no, d.prompt[1].fix_first.code) == ("E7_RISK_QUOTE_RETRY", 3, "risk_quote_none")
+    # the review that answered that send-back approves, but CI is red: the third failure
+    retry_ctx = d.prompt[1]
+    s2 = issue(impl_step(), review_step(APPROVE), gate_fix, review_step(zero, round=2), ("pr_review", APPROVE, retry_ctx))
+    stop = real_gate(gate_store(runs="s2_derived_runs_failed.json"), s2)
+    assert (stop.row, stop.reason, stop.add, stop.remove) == ("E7", "E7_GATE_NEEDS_HUMAN", frozenset({NH}), frozenset({CR}))
+    assert stop.comment[1]["tries"] == 3 and stop.prompt is None
+
+
+@pytest.mark.rule("D-64", "D-32")
+def test_gate_counter_resets_after_a_person_answered() -> None:
+    """The tries count from the stop a person answered: the send-backs before that stop do not count after it, and without a
+    stop they do."""
+    old = fix_step(
+        fix_reply([]), round=1, pr_url=PR_URL,
+        fix_first=xp.FixFirst(3, 3, "conflict", xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#431", base="main")),
+    )
+    steps = (impl_step(), review_step(APPROVE), old, review_step(APPROVE, round=2))
+    assert xl_mod.gate_try_no(view(issue(*steps)), PR_URL) == 3
+    stopped = issue(*steps, gate=NH)  # the program stopped on pixi-needs-human after these prompts
+    assert xl_mod.gate_try_no(view(stopped), PR_URL) == 1
+    # another pull request has a counter of its own
+    other = "https://github.com/mimukodik/mi-bolt/pull/999"
+    assert xl_mod.gate_try_no(view(issue(*steps)), other) == 1
+
+
+# --- BER-985 (D-64): the reply to a gate fix, its retries, its number -------------------------------------------------------------------------------
+
+CONFLICT_TEXT = xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#431", base="main")
+
+
+def gate_fix(reply=None, *, round=1, try_no=2, text=CONFLICT_TEXT, code="conflict", **ctx):
+    """The fix step the merge gate sent: no finding, the gate paragraph at the end, the reply of Pixi."""
+    return fix_step(
+        fix_reply([]) if reply is None else reply, round=round, pr_url=PR_URL,
+        fix_first=xp.FixFirst(try_no, 3, code, text), **ctx,
+    )
+
+
+def gate_fix_issue(reply=None, *, before=(), **kw):
+    return issue(impl_step(), review_step(APPROVE), *before, gate_fix(reply, **kw))
+
+
+@pytest.mark.rule("D-64", "E13")
+def test_gate_fix_reply_with_empty_fixes_parses_and_goes_to_review() -> None:
+    s = gate_fix_issue()
+    v = view(s)
+    reply = v.reply(v.p)
+    assert reply.status == "ok" and reply.fixes == () and reply.request is None  # no F line: nothing to answer
+    d = decide(s, gh=gh_view(pushed_store(), number=431))
+    assert (d.row, d.reason, d.add, d.remove) == ("E13", "E13_REVIEW", frozenset({CR}), frozenset({FIX}))
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.pr_url) == ("pr_review", 2, PR_URL)  # the second review of the pull request
+    assert assemble(d)
+
+
+@pytest.mark.rule("D-64", "E13")
+def test_gate_fix_without_new_commit_retries() -> None:
+    # the reply claims nothing, so the Fixed check of D-51 would pass it: a gate fix needs a new head whatever it says
+    s = gate_fix_issue()
+    d = decide(s, gh=gh_view(happy_store(), number=431))
+    assert (d.row, d.reason, d.add, d.remove, d.comment) == ("E13", "E13_NO_COMMIT_RETRY", frozenset(), frozenset(), None)
+    kind, ctx = d.prompt
+    assert (kind, ctx.round) == ("fix", 1)
+    no_commit = xp.fix_first_text("gate_no_commit", "fix", "en", sha=HEAD[:7])
+    assert ctx.fix_first == xp.FixFirst(3, 3, "conflict", CONFLICT_TEXT + " Also: " + no_commit)
+    assert assemble(d).endswith(f"Fix this first (try 3 of 3): {CONFLICT_TEXT} Also: {no_commit}\n")
+
+
+@pytest.mark.rule("D-64", "D-32", "E13")
+def test_gate_fix_without_commit_third_try_asks_a_person() -> None:
+    s = gate_fix_issue(try_no=3)
+    d = decide(s, gh=gh_view(happy_store(), number=431))
+    assert (d.row, d.reason, d.add, d.remove, d.prompt) == ("E13", "E13_GATE_NO_COMMIT", frozenset({NH}), frozenset({FIX}), None)
+    assert d.comment[0] == "E7_GATE_NEEDS_HUMAN" and d.comment[1]["tries"] == 3
+    assert d.comment[1]["failed"] == f"no new commit after the fix: the head is still {HEAD[:7]}"
+    en = xp.exec_program_text(d.comment[0], "en", **d.comment[1])
+    assert "Said Fixed" not in en and "the merge gate still fails after 3 tries" in en  # not the comment of an unreadable fix
+
+
+@pytest.mark.rule("D-64", "D-30")
+def test_format_retry_of_gate_fix_keeps_the_conflict_text() -> None:
+    s = gate_fix_issue("done")  # a reply that cannot be read
+    d = decide(s, gh=gh_view(happy_store(), number=431))
+    assert (d.row, d.reason) == ("E15", "E15_RETRY_FORMAT")
+    kind, ctx = d.prompt
+    ff = ctx.fix_first
+    assert (kind, ctx.round, ff.try_no, ff.code) == ("fix", 1, 3, "conflict")  # the counter goes on under the gate's code
+    assert ff.text.startswith(CONFLICT_TEXT + " Also: your previous reply could not be read")
+    body = assemble(d)
+    meta = xp.parse_exec_prompt("fix", body)
+    assert (meta.fix_first.code, meta.fix_first.try_no) == ("conflict", 3)
+    assert xp.gate_base("en", meta.fix_first) == CONFLICT_TEXT
+    # the next unreadable reply is the gate's third failure: a person is asked, not a fourth try
+    again = issue(impl_step(), review_step(APPROVE), gate_fix("done", try_no=3, text=ff.text))
+    stop = decide(again, gh=gh_view(happy_store(), number=431))
+    assert (stop.row, stop.reason) == ("E15", "E15_UNREADABLE") and stop.prompt is None
+
+
+@pytest.mark.rule("D-64", "E14")
+def test_e14_retry_of_gate_fix_copies_the_paragraph() -> None:
+    s = issue(
+        impl_step(), review_step(APPROVE),
+        ("fix", xsession("error", body="Pixi stopped: silence timeout"),
+         ctx_for("fix", round=1, pr_url=PR_URL, fix_first=xp.FixFirst(2, 3, "conflict", CONFLICT_TEXT))),
+    )
+    d = decide(s, gh=gh_view(happy_store(), number=431))
+    assert (d.row, d.reason) == ("E14", "E14_RETRY")
+    kind, ctx = d.prompt
+    assert (kind, ctx.round, ctx.fix_first) == ("fix", 1, xp.FixFirst(2, 3, "conflict", CONFLICT_TEXT))  # no try is spent
+
+
+@pytest.mark.rule("D-64", "MF-3")
+def test_gate_fix_uses_no_round() -> None:
+    # three review fixes used the rounds; a gate fix after them is no fourth round and the budget stays
+    steps = rounds_steps(3, final="approve")
+    s = issue(*steps, gate_fix(round=4))
+    v = view(s)
+    assert v.rounds_used == 3 and v.budget == CFG.max_rounds and v.fix_awaits_review()
+    assert v.counts_as_round(v.p) is False
+    # the gate fix, answered, is reviewed again like any fix
+    d = decide(s, gh=gh_view(pushed_store(), number=431))
+    assert (d.reason, d.prompt[0], d.prompt[1].round) == ("E13_REVIEW", "pr_review", 5)
+
+
+@pytest.mark.rule("D-64", "D-34")
+def test_gate_fix_then_review_fix_have_distinct_numbers() -> None:
+    steps = rounds_steps(1, final="approve")  # impl, review 1 (F1), fix 1, review 2: approve
+    s = issue(*steps)
+    d = real_gate(gate_store(**CONFLICT_PR), s)
+    assert (d.reason, d.prompt[1].round) == ("E7_CONFLICT_FIX", 2)  # fix 1 is the review fix: the gate fix is number 2
+    after = issue(
+        *steps, gate_fix(round=2), review_step(review_reply("Changes requested", new=[finding(2)]), round=3, next_finding=2),
+    )
+    fix = decide(after, gh=gh_view(happy_store(), number=431))
+    assert (fix.row, fix.reason, fix.prompt[0], fix.prompt[1].round) == ("E9", "E9_FIX", "fix", 3)  # not 2 again
+    v = view(after)
+    assert v.rounds_used == 1 and v.next_fix_number == 3  # the gate fix did not count; the review fix did
+
+
+@pytest.mark.rule("D-34")
+def test_old_contiguous_rounds_count_as_before() -> None:
+    for n in range(4):
+        v = view(issue(*rounds_steps(n)))
+        assert (v.rounds_used, v.next_fix_number) == (n, n + 1)
+    sb = view(sent_back_issue(1))
+    assert (sb.rounds_used, sb.budget, sb.next_fix_number) == (4, 5, 5)

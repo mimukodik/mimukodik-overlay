@@ -62,8 +62,8 @@ spec repo's `tools/assemble.py` (the package's plus the M2 `head` key); `exec_pr
 
 | Folder | What it holds | Source and what changed |
 | --- | --- | --- |
-| `golden_execute/` | The 24 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, the 4 `fix-1` and `fix-request` files are byte-equal to the package goldens; the 10 `implement*` and `code-review*` files differ from them in the D-1 words, the K6/V13 sentences (`code-review*`) and the M2 heading (`implement-request`). The 10 added ones (BER-980 E19 redesign) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
-| `execute_examples/` | The 24 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
+| `golden_execute/` | The 30 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, the 4 `fix-1` and `fix-request` files are byte-equal to the package goldens; the 10 `implement*` and `code-review*` files differ from them in the D-1 words, the K6/V13 sentences (`code-review*`) and the M2 heading (`implement-request`). The 16 added ones (the 10 of the BER-980 E19 redesign and the 6 of BER-985, the merge gate's send-backs) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
+| `execute_examples/` | The 30 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
 | `execute_package_prompts/` | The 6 package prompt files, unchanged (`implement`, `review`, `fix`, en and hu) | Byte copies of `stage-2/prompts/`. They exist only for the D-1 diff test (`package.replace(...) == data/execute`) |
 | `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_d1` |
 
@@ -115,6 +115,13 @@ context for each and demands the golden:
 | `code-review-continue` | The same for a stopped review: the next review number, no round used | D-33, D-38 |
 | `code-review-retry-format` | The program sends a review back to Pixi with the exact format error and "Fix this first (try n of 3)" | D-30, D-32 (K4) |
 | `code-review-nopreview-why` | The review prompt names Pixi's own reason when the pull request has no preview | D-57 (TECH-B7 C) |
+| `fix-gate-conflict` | The merge gate sends a merge conflict back: a fix with no finding, "Fix this first (try 2 of 3)" | D-64 (BER-985) |
+| `fix-gate-retry-format` | The reply to that fix could not be read: the conflict sentence stays, the format sentence follows after " Also: " | D-64, D-30 (BER-985) |
+| `code-review-retry-risk-none` | The review approved with a Risk basis that quotes no diff line: the review again, same number | D-49 (BER-985) |
+
+BER-985 added the last three rows of the table (six files). They were made by a draft copy of the spec repo's `tools/assemble.py`
+(spec commit `aceb775` plus the merge-gate sentences and the `also` key of `fix_first`), never by `exec_prompts.py`; the same example
+and golden files go to the spec repo unchanged when its documentation is updated.
 
 `implement-request` stays, with its M2 heading ("Answered by"). The `-continue` prompts are what the program posts after
 a person's answer to a stop.

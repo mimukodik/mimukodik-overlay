@@ -379,7 +379,7 @@ class FixFirst:
 
     try_no: int  # 2..max
     max_tries: int
-    code: str  # draft_base | pr_link | format | draft_green | no_commit | risk_quote ("" when a read-back cannot tell)
+    code: str  # one of FIX_FIRST_CODES, or a merge-gate code that a retry keeps ("" when a read-back cannot tell)
     text: str  # the finished "<failure> <what to do>" sentence(s), rendered by ``fix_first_text``
 
 
@@ -463,7 +463,8 @@ def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
     or a code of ``REPLY_PROBLEM_TEXT`` with ``problem_params``):
     ``draft_base``: ``pr``, ``failures`` (draft, base), ``base`` and ``default`` where base fails (kind implement or fix);
     ``pr_link``: ``failure`` (url | not_found), ``pr`` or ``got``; ``format``: ``problem``;
-    ``draft_green``: ``pr``, ``sha``; ``no_commit``: ``sha``; ``risk_quote``: ``lines``.
+    ``draft_green``: ``pr``, ``sha``; ``no_commit``: ``sha``; ``risk_quote``: ``lines``. BER-985 (the merge gate): ``conflict``:
+    ``pr``, ``base``; ``ci_red``: ``sha``, ``failed``; ``risk_quote_none``: none; ``gate_no_commit``: ``sha``.
     """
     if lang not in LANGUAGES:
         raise ValueError(f"unknown language {lang!r}")
