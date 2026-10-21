@@ -2290,7 +2290,7 @@ def test_needs_human_pr_link_is_not_the_pr_url(monkeypatch) -> None:
 # --- D-33, D-34: a review that stopped, a fix that stopped --------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-33", "E12")
+@pytest.mark.rule("D-33", "E12", "E12_NEEDS_HUMAN")
 def test_a_review_after_a_needs_human_review_gets_the_next_number_and_uses_no_round() -> None:
     # BER-997 (mi-bolt#491): review 2 stopped (Needs human); the person's answer runs review 3, no fix between
     url = pr_url_of(491)
@@ -2629,7 +2629,7 @@ def test_fix_with_only_the_request_fixed_and_no_commit_goes_back_too() -> None:
     assert d.reason == "E13_NO_COMMIT_RETRY"
 
 
-@pytest.mark.rule("D-51", "D-32", "E13")
+@pytest.mark.rule("D-51", "D-32", "E13", "E13_NO_COMMIT")
 def test_fix_third_try_without_commit_asks_a_person_with_the_fix_round_kept() -> None:
     # the third try has a comment of its own (not the one of an unreadable reply): the tries, the pull request, the head
     s = fix_without_commit_issue(fix_reply([(1, "Fixed", "wrapped the label")]))
@@ -2718,7 +2718,7 @@ def e26_view(*comments, **kw):
     return mentioned(pr_store("BER-1016", 524), *comments, number=524, **kw)
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_pixi_mentioned_in_the_pr_stops_the_step() -> None:
     s = e26_issue()
     need = xl_mod_need(s)

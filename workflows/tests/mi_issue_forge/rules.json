@@ -228,7 +228,9 @@
       "codes": [
         "E6_NO_PROMPT_SINCE_LABEL",
         "E6_KIND_MISMATCH",
-        "E6_NO_PR"
+        "E6_NO_PR",
+        "E6_SWAP_CHECK_FAILED",
+        "E6_SWAP_NEEDS_COMMENT"
       ]
     },
     {
@@ -368,7 +370,8 @@
       "codes": [
         "E19_LIMIT",
         "E19_D2_FIRST_START",
-        "E19_MANUAL_ONLY"
+        "E19_MANUAL_ONLY",
+        "E19_NEEDS_COMMENT"
       ]
     },
     {
@@ -386,7 +389,9 @@
       "title": "Ember leveszi a címkét; kommentben leírhatja, mit kér. A futók korlátját betart…",
       "related": [],
       "codes": [
-        "E21_MANUAL_ONLY"
+        "E21_MANUAL_ONLY",
+        "E21_NEEDS_COMMENT",
+        "E21_HEAD_MOVED"
       ]
     },
     {
@@ -403,7 +408,9 @@
       "kind": "stage2_row",
       "title": "Ember leveszi a pixi-post-review címkét",
       "related": [],
-      "codes": []
+      "codes": [
+        "E23_MANUAL_ONLY_BACK"
+      ]
     },
     {
       "id": "E24",
@@ -423,6 +430,15 @@
         "E25_GITHUB_UNAVAILABLE",
         "E25_GITHUB_UNREADABLE",
         "E25_GITHUB_UNREADABLE_GATE"
+      ]
+    },
+    {
+      "id": "E26",
+      "kind": "stage2_row",
+      "title": "Az issue követ egy PR-t (a válasz PR: sorából), és a PR beszélgetésében (kommen…",
+      "related": [],
+      "codes": [
+        "E26_PIXI_IN_PR"
       ]
     },
     {
@@ -468,6 +484,42 @@
       "related": [],
       "codes": [
         "E4_PR_CHECK_AFTER_FIX"
+      ]
+    },
+    {
+      "id": "E6_SWAP_CHECK_FAILED",
+      "kind": "variant",
+      "title": "E6_SWAP_CHECK_FAILED",
+      "related": [],
+      "codes": [
+        "E6_SWAP_CHECK_FAILED"
+      ]
+    },
+    {
+      "id": "E6_SWAP_NEEDS_COMMENT",
+      "kind": "variant",
+      "title": "E6_SWAP_NEEDS_COMMENT",
+      "related": [],
+      "codes": [
+        "E6_SWAP_NEEDS_COMMENT"
+      ]
+    },
+    {
+      "id": "E12_NEEDS_HUMAN",
+      "kind": "variant",
+      "title": "E12_NEEDS_HUMAN",
+      "related": [],
+      "codes": [
+        "E12_NEEDS_HUMAN"
+      ]
+    },
+    {
+      "id": "E13_NO_COMMIT",
+      "kind": "variant",
+      "title": "E13_NO_COMMIT",
+      "related": [],
+      "codes": [
+        "E13_NO_COMMIT"
       ]
     },
     {
@@ -570,6 +622,15 @@
       ]
     },
     {
+      "id": "E19_NEEDS_COMMENT",
+      "kind": "variant",
+      "title": "E19_NEEDS_COMMENT",
+      "related": [],
+      "codes": [
+        "E19_NEEDS_COMMENT"
+      ]
+    },
+    {
       "id": "E19_ROUNDS_SEND_BACK_LEFT",
       "kind": "variant",
       "title": "E19_ROUNDS_SEND_BACK_LEFT",
@@ -587,12 +648,39 @@
       "note": "the reason is built as f\"{row}_TO_{target.upper()}\" in decide_exec_returning"
     },
     {
+      "id": "E21_HEAD_MOVED",
+      "kind": "variant",
+      "title": "E21_HEAD_MOVED",
+      "related": [],
+      "codes": [
+        "E21_HEAD_MOVED"
+      ]
+    },
+    {
       "id": "E21_MANUAL_ONLY",
       "kind": "variant",
       "title": "E21_MANUAL_ONLY",
       "related": [],
       "codes": [
         "E21_MANUAL_ONLY"
+      ]
+    },
+    {
+      "id": "E21_NEEDS_COMMENT",
+      "kind": "variant",
+      "title": "E21_NEEDS_COMMENT",
+      "related": [],
+      "codes": [
+        "E21_NEEDS_COMMENT"
+      ]
+    },
+    {
+      "id": "E23_MANUAL_ONLY_BACK",
+      "kind": "variant",
+      "title": "E23_MANUAL_ONLY_BACK",
+      "related": [],
+      "codes": [
+        "E23_MANUAL_ONLY_BACK"
       ]
     },
     {
@@ -620,6 +708,15 @@
       "related": [],
       "codes": [
         "E25_GITHUB_UNREADABLE_GATE"
+      ]
+    },
+    {
+      "id": "E26_PIXI_IN_PR",
+      "kind": "variant",
+      "title": "E26_PIXI_IN_PR",
+      "related": [],
+      "codes": [
+        "E26_PIXI_IN_PR"
       ]
     },
     {
@@ -693,6 +790,16 @@
       "related": [],
       "codes": [],
       "name": "size"
+    },
+    {
+      "id": "MF-10",
+      "kind": "merge_condition",
+      "title": "base",
+      "related": [
+        "D-43"
+      ],
+      "codes": [],
+      "name": "base"
     },
     {
       "id": "D-1",

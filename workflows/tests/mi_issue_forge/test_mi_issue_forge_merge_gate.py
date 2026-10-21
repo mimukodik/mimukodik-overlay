@@ -1092,7 +1092,7 @@ def test_a_run_id_listed_on_two_pages_counts_once() -> None:
 # --- E19 redesign (BER-980): D-43 base, D-47 sent-back reason, D-49 Risk basis quotes ---------------------------
 
 
-@pytest.mark.rule("D-43")
+@pytest.mark.rule("D-43", "MF-10")
 def test_gate_base_must_be_the_default_branch() -> None:
     """BER-989 (mi-bolt#512): a pull request that targets another branch than the repository's default one never merges."""
     result = evaluate(pr_patch={"base_ref": "release/2026-10"}, default_branch="main")
