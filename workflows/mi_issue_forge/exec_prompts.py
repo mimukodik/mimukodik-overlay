@@ -1686,9 +1686,6 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the cause is a conflict or a red CI, Pixi gets a fix with your comment; if you already fixed it yourself, I check the merge again; for a Risk basis the review runs again;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read the method file of the prompts
-        # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
-        # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md".
         # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
         # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
         # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
@@ -1736,6 +1733,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- nothing: the new review runs by itself;\n"
             "- or remove pixi-execute to stop execution."
         ),
+        # DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read the method file of the prompts
+        # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
+        # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md".
         "REVIEW_METHOD_UNREADABLE": (
             "mi-issue-forge: the review method file cannot be read, so I did not start the review.\n"
             "\n"
