@@ -222,18 +222,6 @@ not green.
 For work with no PR, move to In Review when the result is posted. Never set
 Done; human acceptance owns it.
 
-A task that needs the deployed app, such as a demo recording, a browser
-check on the preview or screenshots for a recap, deploys the PR's preview
-itself as soon as the PR exists, before the CI watch above, the way the
-repository documents it, and waits with the repository's wait command;
-never wait a fixed time. When the repository has no wait command of its
-own, wait for its preview deploy workflow with
-`scripts/ci-wait --repo mimukodik/<repo> <N> --workflow "<deploy workflow>"`
-before opening the preview URL: a 404 right after the label only means the
-deploy run is still going, not that the preview is broken. Report the URL
-the command returns, or its failure line. mi-bolt's and agent-native's
-commands are under "Repository facts" below.
-
 For a UI change, run `ux-verification` against the running app (the preview,
 or a local server) before `gh pr ready` and before asking a person to test it:
 fresh-context reviewers use the app in a browser, and you reproduce, fix and
@@ -393,17 +381,6 @@ requester credential routing and its deployed acceptance.
   PR removes it. Nothing expires; eight run at a time, so remove the label
   when one is no longer needed. A recording of what main already does
   needs no PR: the stable demo, `https://bolt.mimukodik.hu`, runs main.
-- agent-native: adding the `plan-preview` label deploys the PR's Plan at
-  `https://plan-pr-<N>.mimukodik.hu` (`AGENTS.md`, "Plan previews";
-  `deploy/preview/README.md`):
-  `gh pr edit <N> -R mimukodik/agent-native --add-label plan-preview`. The
-  repository has no wait command: wait for the deploy workflow with
-  `scripts/ci-wait --repo mimukodik/agent-native <N> --workflow "plan-preview deploy"`
-  (the run is named `plan-preview deploy`, file `plan-preview.yml`; seen on
-  #265), then open the URL. A push redeploys; removing the label or closing
-  the PR deletes the preview. At most `PLAN_PREVIEW_CAP` (default 3) run at
-  once; past that the workflow's PR comment says so, and the run still reads
-  green while the URL stays 404: read that comment when the URL does not open.
 - legroom: the commit-msg hook refuses conventional prefixes (plain
   imperative titles), pre-commit runs taplo, cargo fmt and typos, and a
   fresh worktree needs `mise trust` before any hook runs.
