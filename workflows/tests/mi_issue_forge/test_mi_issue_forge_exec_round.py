@@ -200,9 +200,11 @@ def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
         go(monkeypatch, store)
         assert NH not in issue.label_ids, how
         if how == "execute_removed":
-            # D-61 (decision 39, TECH-38 (3)): the Todo issue lost pixi-execute, so the removal comes with B1
-            assert writes(store) == ["UpdateLabels", "CreateComment"], how
-            assert "Pixi's question is still unanswered" in program_comments(issue)[-1].body
+            # D-61, D-42: the Todo issue lost pixi-execute, but this pixi-needs-human is stage 2's (E2 wrote it, outside Triage),
+            # not Pixi's elaboration question that decision 39 writes about: its text would be false and moving the issue to
+            # Triage would restart an elaboration, so the label goes without a comment (as before D-61)
+            assert writes(store) == ["UpdateLabels"], how
+            assert all("Pixi's question is still unanswered" not in c.body for c in program_comments(issue))
         else:
             assert writes(store) == ["UpdateLabels"], how  # pixi-skip / back in Triage: no comment
 
@@ -1856,3 +1858,24 @@ def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_s
     assert issue.label_ids == {BUG, EXE, NH}
     (comment,) = program_comments(issue)
     assert comment.body.splitlines()[0].startswith("mi-issue-forge: Pixi stopped")
+
+
+@pytest.mark.rule("D-61", "D-42", "E5")
+def test_a_stage_2_stop_loses_its_label_without_the_elaboration_comment_when_pixi_execute_goes(monkeypatch) -> None:
+    """The implement step asks a person (E5, pixi-needs-human outside Triage); the person takes pixi-execute off. Stage 1 removes
+    the label (K1b), but the question is the implement step's, not the elaboration question decision 39 writes about: no comment
+    that says "move it back to Triage, the elaboration starts again" on an issue that has a pull request."""
+    store = Store()
+    issue = todo_issue(store)
+    gh = golden_store()
+    go(monkeypatch, store, gh)  # E1
+    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: the label wording needs a decision")
+    go(monkeypatch, store, gh)  # E5
+    assert issue.label_ids == {BUG, EXE, NH}
+    store.human_change(issue, remove=[EXE])
+    store.advance(HUMAN_QUIET)
+    calls_before = len(store.calls)
+    go(monkeypatch, store, gh)
+    assert NH not in issue.label_ids
+    assert [op for op, _ in store.calls[calls_before:] if op in ("CreateComment",)] == []
+    assert all("elaboration starts again" not in c.body for c in program_comments(issue))

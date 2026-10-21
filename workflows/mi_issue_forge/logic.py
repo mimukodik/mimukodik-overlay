@@ -858,11 +858,41 @@ def _own_removal_comment_exists(snap: IssueSnapshot, cfg: Config, label_id: str,
     )
 
 
+def needs_human_is_a_stage_1_question(snap: IssueSnapshot, labels: Labels, cfg: Config) -> bool:
+    """BER-980 D-61, D-42: whether the ``pixi-needs-human`` on the issue is Pixi's elaboration question, the one decision 39
+    writes about ("Pixi's question is still unanswered; move it back to Triage and the elaboration starts again").
+
+    That is the label the program put on while the issue was in Triage. One it put on outside Triage is stage 2's (E2, E5,
+    E12 and the other stops, whose question is for the execution step), and one a person put on is no question of Pixi's:
+    the text would say what is not true, and moving the issue to Triage would restart the elaboration of an issue that
+    already has a pull request. Without an entry in the history the label is taken as the question (as decided)."""
+    add = next((e for e in reversed(snap.history) if labels.needs_human in e.added), None)
+    if add is None:
+        return True
+    if classify_actor(add.actor_id, add.bot_actor_id, cfg) != "program":
+        return False
+    # The state type when the label was put on: the first state change shows where the issue started from; an issue whose state
+    # never changed is where it is now (outside Triage here); a first change with no "from" type leaves it unknown, which
+    # counts as Triage (a comment, as decided).
+    first = next((e for e in snap.history if e.to_state_type), None)
+    state = snap.state_type if first is None else first.from_state_type
+    for e in snap.history:
+        if e.to_state_type:
+            state = e.to_state_type
+        if e is add:
+            break
+    return state is None or state == "triage"
+
+
 def _row14_removal(
     reason: str, snap: IssueSnapshot, labels: Labels, team: TeamInfo, cfg: Config, label_id: str, awaiting: bool
 ) -> Decision:
     removal = Decision(row="14", reason=reason, remove=frozenset({label_id}))
-    comment = outside_triage_comment(snap, labels, team, awaiting)
+    comment = (
+        outside_triage_comment(snap, labels, team, awaiting)
+        if awaiting or needs_human_is_a_stage_1_question(snap, labels, cfg)
+        else None
+    )
     if comment is None:
         return removal
     code, params = comment

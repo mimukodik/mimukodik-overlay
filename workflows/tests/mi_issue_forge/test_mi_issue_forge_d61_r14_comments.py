@@ -251,3 +251,31 @@ def test_round_a_closed_issue_loses_the_label_without_a_comment(monkeypatch) -> 
     install(monkeypatch, store)
     run_schedule(FakeContext())
     assert store.mutations() == ["UpdateLabels"] and issue.label_ids == set()
+
+
+# --- whose pixi-needs-human it is (D-42) -------------------------------------------------------------------
+
+
+@pytest.mark.rule("D-61", "D-42")
+def test_only_pixis_elaboration_question_gets_the_comment_not_a_stage_2_stop_or_a_person_s_label() -> None:
+    """Decision 39 is about Pixi's question of the elaboration (put on in Triage by the program). A pixi-needs-human the program
+    put on outside Triage is stage 2's, and one a person put on is no question: both leave without a comment."""
+    # put on in Triage by the program, then the person moved the issue to Todo: Pixi's question
+    asked = snap([NH], state="unstarted", history=[hist(10, PROGRAM_ID, add=[NH]), hist(20, OTHER_HUMAN_ID, to_state="unstarted", from_state="triage")])
+    assert decide(asked).program_comment == "R14B_TODO"
+    # the state never changed and the issue is outside Triage: the program wrote it for stage 2 (E2)
+    stage2 = snap([NH], state="unstarted", history=[hist(10, PROGRAM_ID, add=[NH])])
+    d = decide(stage2)
+    assert (d.row, d.remove, d.program_comment) == ("14", frozenset({NH}), None)
+    # put on after the issue left Triage (E5, E12, ...), and then pixi-execute went
+    later = snap([NH], state="started", history=[hist(20, OTHER_HUMAN_ID, to_state="started", from_state="triage"), hist(30, PROGRAM_ID, add=[NH])])
+    assert decide(later).program_comment is None
+    # a person put it on
+    person = snap([NH], state="unstarted", history=[hist(10, OTHER_HUMAN_ID, add=[NH])])
+    assert decide(person).program_comment is None
+    # the newest put-on counts: stage 2's stop after Pixi's old question was answered
+    again = snap([NH], state="started", history=[
+        hist(10, PROGRAM_ID, add=[NH]), hist(15, OTHER_HUMAN_ID, to_state="started", from_state="triage"),
+        hist(20, OTHER_HUMAN_ID, remove=[NH]), hist(30, PROGRAM_ID, add=[NH]),
+    ])
+    assert decide(again).program_comment is None
