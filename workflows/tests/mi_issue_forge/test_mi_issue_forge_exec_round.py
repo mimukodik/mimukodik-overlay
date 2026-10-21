@@ -1836,3 +1836,23 @@ def test_a_403_or_404_on_the_actions_runs_read_is_transient_then_e25_naming_the_
     (comment,) = program_comments(issue)
     assert "the GitHub Actions runs" in comment.body and f"HTTP {error.status}" in comment.body
     assert "was not found" not in comment.body  # never the E4 "pull request not found"
+
+
+@pytest.mark.rule("D-54", "D-31", "E5")
+def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_stops_the_step(monkeypatch) -> None:
+    """The mention read (D-54) asks for the pull request the issue follows (#431, the one an earlier implement reply opened);
+    the Needs-human check (D-31) asks for the pull request the reply names (#432, a later one). The view holds one pull
+    request, so the two asks must not chase each other until the rounds run out: the optional mention read gives way and the
+    step stops with the E5 comment."""
+    store = Store()
+    issue = todo_issue(store)
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply())  # opened mi-bolt#431
+    pixi_replies(store, add_xprompt(store, issue, "implement"), "Needs human: https://github.com/mimukodik/mi-bolt/pull/432 stays a draft")
+    gh = golden_store().happy("mi-bolt", 432)
+    result, ctx, _gh = go(monkeypatch, store, gh)
+    assert result["execute"]["errors"] == []
+    assert [i["reason"] for i in result["execute"]["issues"]] == ["E5_NEEDS_HUMAN"]
+    assert issue.label_ids == {BUG, EXE, NH}
+    (comment,) = program_comments(issue)
+    assert comment.body.splitlines()[0].startswith("mi-issue-forge: Pixi stopped")

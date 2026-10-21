@@ -1294,10 +1294,16 @@ def _pixi_mention(v: ExecView, gh: GhView | None) -> GhComment | None:
     """BER-980 D-54: the oldest comment of the pull request this issue follows that mentions Pixi, written since the border
     (the later of the latest E1 and the latest ``E26_PIXI_IN_PR`` comment) by anyone but Pixi itself; None when there is
     none, when the issue follows no pull request yet, or when the conversation could not be read (the step then goes on, as if
-    nobody had mentioned Pixi). The decision asks for the conversation only here, at a working label."""
+    nobody had mentioned Pixi), or when the view the decision holds is of another pull request (the Needs-human check named
+    one; see below). The decision asks for the conversation only here, at a working label."""
     cfg = v.cfg
     ref = parse_pr_url(v.pr_url(), cfg)
     if ref is None:
+        return None
+    if gh is not None and (gh.repo_name, gh.number) != ref:
+        # The one view the fetch keeps is of another pull request (the Needs-human check of D-31 asked for the pull request the
+        # reply names, not the one the issue follows). The mention read is optional (D-54): it gives way instead of asking
+        # again, else the two asks would chase each other until the rounds run out and the step would never stop.
         return None
     view = _gh_view(gh, ref, mentions=True, optional=True)
     if view.unreadable or not view.mentions_checked:
