@@ -16,9 +16,9 @@ The pieces that make it safe next to stage 1:
 - It has its own comment counter. Executions in progress run every round; the round's time budget and
   the comment budget only limit the new starts (E1, E19, E21).
 - It never sets an issue's status (spec: a person does that).
-- GitHub is read through ``GitHubClient``; the only write to GitHub is the merge call, which is reached
-  from exactly one place below, inside an ``if cfg.auto_merge``. In shadow mode (``AUTO_MERGE`` False)
-  that code is unreachable.
+- GitHub is read through ``GitHubClient``; the only writes to GitHub are the merge call and the branch update (BER-985
+  D-91), each reached from exactly one place below, inside an ``if cfg.auto_merge``. In shadow mode (``AUTO_MERGE``
+  False) that code is unreachable.
 - Every ``ctx.step`` name starts with ``exec:`` and its result is a plain JSON-compatible dict.
 """
 
@@ -31,6 +31,7 @@ from datetime import datetime
 from typing import Any
 
 import mi_issue_forge.drift as drift
+import mi_issue_forge.merge_gate as mg
 import mi_issue_forge.run as run_module
 from mi_issue_forge.clients import LinearError, LinearInputError, TransportError
 from mi_issue_forge.config import Config
@@ -47,6 +48,7 @@ from mi_issue_forge.exec_logic import (
     GhProblem,
     GhView,
     NeedGitHub,
+    after_failed_update,
     decide_exec_in_progress,
     decide_github_stop,
     e8_after_failed_put,
@@ -85,7 +87,7 @@ from mi_issue_forge.logic import (
 from mi_issue_forge.prompts import REVIEW_METHOD, PromptFilesError, ReviewMethod, TemplateFilesError, load_review_method
 from mi_issue_forge.run import RoundError, SnapshotIncomplete, _create_comment_json
 
-MAX_GITHUB_ROUNDS = 6  # a decision asks for the pull request, then its gate data, then the viewer (real mode) or the behind read (shadow, D-84), and once the pull request the issue follows for the mention read (D-54): never more
+MAX_GITHUB_ROUNDS = 8  # a decision asks for the pull request, then its gate data, the update check (D-91), the viewer (real mode) or the behind read (D-84, D-91), and once the pull request the issue follows for the mention read (D-54), plus one spare: never more
 # Notes of an applied-or-skipped start that may still have left a live Pixi session behind. They count
 # in the running total (the stage-1 rule): an unlisted skip (budget, assembly error, label error) wrote
 # nothing before it stopped.
@@ -130,6 +132,9 @@ class _Exec:
     running: int = 0
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
+    # BER-985 D-91: the repositories the program merged a pull request in during this round (memory of the round only, nothing
+    # is stored): at most one merge per repository per round
+    merged_repos: set[str] = field(default_factory=set)
 
     @property
     def cfg(self) -> Config:
@@ -368,6 +373,37 @@ class _OptionalUnread(Exception):
         self.problem = problem
 
 
+async def _read_vouch(gh: Any, repo: str, number: int, pr: Any, reviewed: str, ex: _Exec) -> mg.Vouch:
+    """BER-985 D-91: the reads that show what the pull request's head is made of after the program's own branch update, and the
+    verdict of ``merge_gate.vouch_update``. All GETs, in this order, each only when the check before it passed: the commit's
+    parents; whether the second parent is in the pull request's own base branch; what the head adds over the reviewed commit; what
+    the base gained since the merge base of the reviewed commit and that parent; what the pull request changed itself. A failed
+    read is a read failure (``GhTransient`` through ``_read_view``), never "cannot vouch"."""
+    head = pr.head_sha
+    parents = await gh.commit_parents(repo, head)
+    on_base = added = gained = own = None
+    try:
+        if len(parents) == 2:
+            on_base = await gh.on_branch(repo, parents[1], pr.base_ref)
+            if on_base:
+                added = await gh.compare(repo, reviewed, head)
+                if mg.reviewed_in_head(added, reviewed):
+                    gained = await gh.compare(repo, reviewed, parents[1])
+                    own = await gh.compare(repo, parents[1], reviewed)
+    except ValueError:  # a commit that is no sha cannot be compared: nothing can be vouched for
+        added = gained = own = None
+    vouch = mg.vouch_update(
+        reviewed=reviewed, head=head, parents=parents, base_parent_on_base=on_base, added=added, gained=gained, own=own
+    )
+    ex.rs.ctx.log(
+        "mi_issue_forge_exec_vouch",
+        repo=repo, number=number, reviewed_sha=reviewed, head_sha=head, base_parent=vouch.base_parent, ok=vouch.ok,
+        why=vouch.why, added=len(added.files) if added else None, gained=len(gained.files) if gained else None,
+        own=len(own.files) if own else None,
+    )
+    return vouch
+
+
 async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhView:
     """The reads of ``_fetch_view``; a failure of an ``optional`` ask is raised as ``_OptionalUnread``."""
     gh = ex.rs.clients.github
@@ -415,18 +451,28 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
             read = "workflow_runs"
             runs = await gh.workflow_runs(repo, have.pr.head_sha)
             have = replace(have, files=tuple(files), runs=tuple(runs), gate_loaded=True)
+        if need.vouch_from is not None and have.pr is not None and not have.vouch_checked:
+            read = "vouch"
+            have = replace(have, vouch=await _read_vouch(gh, repo, number, have.pr, need.vouch_from, ex), vouch_checked=True)
         if need.behind and have.pr is not None and not have.behind_checked:
-            # DECISION (BER-985, owner 2026-10-21, D-84): the behind read never fails the step. A failure is "unknown"
-            # (``behind_by`` None) and a line in the log; the view stays readable, so the decision does not read again.
-            try:
+            read = "compare"
+            if need.behind_required:
+                # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): a real merge or branch update decides on the lag, so
+                # a failed read is a GitHub read failure (the E25 grace as for every read), never "unknown": an unknown lag
+                # must not become a merge.
                 behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
-            except (TransportError, GitHubError, ValueError) as exc:
-                problem = _problem(repo, number, "compare", exc)
-                ex.rs.ctx.log(
-                    "mi_issue_forge_exec_behind_unread", repo=repo, number=number, status=problem.status,
-                    cause=problem.cause_key,
-                )
-                behind = None
+            else:
+                # DECISION (BER-985, owner 2026-10-21, D-84): the shadow behind read never fails the step. A failure is "unknown"
+                # (``behind_by`` None) and a line in the log; the view stays readable, so the decision does not read again.
+                try:
+                    behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
+                except (TransportError, GitHubError, ValueError) as exc:
+                    problem = _problem(repo, number, "compare", exc)
+                    ex.rs.ctx.log(
+                        "mi_issue_forge_exec_behind_unread", repo=repo, number=number, status=problem.status,
+                        cause=problem.cause_key,
+                    )
+                    behind = None
             have = replace(have, behind_by=behind, behind_checked=True)
         if need.viewer and not have.viewer_checked:
             read = "user"
@@ -467,7 +513,7 @@ async def _decide_with_github(ex: _Exec, decide: Callable[[GhView | None], ExecD
 
 
 def _idle(d: ExecDecision) -> bool:
-    return not (d.add or d.remove or d.prompt or d.comment or d.comment_text or d.merge or d.send_back)
+    return not (d.add or d.remove or d.prompt or d.comment or d.comment_text or d.merge or d.update or d.send_back)
 
 
 def _log_issue(ex: _Exec, snap: IssueSnapshot, d: ExecDecision, applied: bool, note: str | None = None) -> None:
@@ -529,6 +575,8 @@ async def apply_exec_decision(
             fb = d.fallback
             if fb.comment is not None:
                 exec_program_text(fb.comment[0], lang, **{**fb.comment[1], "failed": "merge call returned 0: x"})
+        if d.refused is not None and d.refused.comment is not None:  # the stop for a refused branch update (D-91)
+            exec_program_text(d.refused.comment[0], lang, **{**d.refused.comment[1], "answer": "HTTP 0: x"})
     except (ValueError, KeyError, IndexError) as exc:
         ex.errors.append({"issue": snap.identifier, "error": "exec_prompt_assembly", "detail": str(exc)[:200]})
         _log_issue(ex, snap, d, False, "exec_prompt_assembly")
@@ -571,6 +619,14 @@ async def apply_exec_decision(
     if cfg.auto_merge and d.merge is not None:
         repo, number, head_sha = d.merge
         github = rs.clients.github
+        # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest: "Repónként körönként legfeljebb egy merge mehet"): the program's
+        # own merges go in order. After a merge in this repository the next pull request of it waits for the next round, which
+        # reads its lag against the base as it is then (and updates the branch first when it is behind). The issues of a
+        # round are handled one after the other, so remembering the repository for the round is enough.
+        if repo in ex.merged_repos:
+            ctx.log("mi_issue_forge_exec_merge_next_round", issue=snap.identifier, repo=repo, pr=number)
+            _log_issue(ex, snap, d, False, "one_merge_per_repo")
+            return False, "one_merge_per_repo"
 
         async def _put() -> dict[str, Any]:
             result = await github.merge_pull(repo, number, head_sha, cfg.merge_method)
@@ -578,6 +634,7 @@ async def apply_exec_decision(
 
         outcome = await ctx.step(f"exec:merge:{ident}:{head_sha}", _put)
         if outcome["merged"] is True:
+            ex.merged_repos.add(repo)
             assert d.comment is not None
             code, params = d.comment
             d = replace(d, comment=(code, {**params, "sha": outcome["sha"] or head_sha}))
@@ -590,6 +647,37 @@ async def apply_exec_decision(
         ex.errors.append({"issue": ident, "error": "merge_while_auto_merge_off"})
         _log_issue(ex, snap, d, False, "merge_while_auto_merge_off")
         return False, "merge_while_auto_merge_off"
+
+    # 3b. E7: the branch update (BER-985 D-91), before the program's comment and instead of a merge. The ONLY place in the program
+    # that calls ``update_branch``, and only with AUTO_MERGE on: in shadow mode this code is unreachable (the verdict
+    # says what it would do).
+    if cfg.auto_merge and d.update is not None:
+        repo, number, head_sha = d.update
+        github = rs.clients.github
+
+        async def _put_update() -> dict[str, Any]:
+            result = await github.update_branch(repo, number, head_sha)
+            return {"status": result.status, "accepted": result.accepted, "message": result.message}
+
+        outcome = await ctx.step(f"exec:update:{ident}:{head_sha}:{n}", _put_update)
+        if outcome["accepted"] is not True:
+            d = after_failed_update(d, int(outcome["status"]), str(outcome["message"]))
+            if _idle(d):  # a refusal other than 403/404 writes nothing; the next round reads everything again
+                ctx.log("mi_issue_forge_exec_branch_update_not_accepted", issue=ident, repo=repo, pr=number, status=outcome["status"])
+                _log_issue(ex, snap, d, False, "update_not_accepted")
+                return False, "update_not_accepted"
+            if d.add or d.remove:  # the stop has labels, and the update decision had none: the re-read of step 2 now
+                fresh_core = await app.issue_core(snap.id)
+                if fresh_core.label_ids != snap.label_ids or fresh_core.state_id != snap.state_id:
+                    ctx.log("mi_issue_forge_issue_changed_skip", issue=snap.identifier, row=d.row, stage=2)
+                    _log_issue(ex, snap, d, False, "issue_changed_skip")
+                    return False, "issue_changed_skip"
+            comment_text = _comment_text(d, lang)
+    elif d.update is not None:  # never from exec_logic: an update decision in shadow mode would be a bug
+        ctx.log("mi_issue_forge_error", error="update_while_auto_merge_off", issue=ident)
+        ex.errors.append({"issue": ident, "error": "update_while_auto_merge_off"})
+        _log_issue(ex, snap, d, False, "update_while_auto_merge_off")
+        return False, "update_while_auto_merge_off"
 
     # 4. Labels: one issueUpdate removes the old flow label and adds the new one (probe 9).
     if d.add or d.remove:

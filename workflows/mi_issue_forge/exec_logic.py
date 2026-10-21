@@ -144,6 +144,10 @@ GATE_COVERS = {"risk_quote": "risk", "risk_quote_none": "risk", "conflict": "hea
 DRAFT_BASE_CODES = frozenset({"draft", "base"})  # the pull request failures Pixi fixes (D-28); anything else asks a person
 SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"  # D-47
 CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})  # D-48: a person closed the issue
+# DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest: "Legfeljebb 3 frissítés"): the program's own merge queue updates
+# the branch of an approved pull request that is behind its base at most this many times, counted from the program's own
+# E7_BRANCH_UPDATED comments since the latest E1 or the stop a person answered (``branch_updates``). Not a setting.
+MAX_BRANCH_UPDATES = 3
 
 
 # --- labels and read models -----------------------------------------------------------------------
@@ -177,6 +181,10 @@ class GhView:
     # compare read ran, whatever it answered (a failed read leaves ``behind_by`` None and does not make the view unreadable)
     behind_by: int | None = None
     behind_checked: bool = False
+    # BER-985 D-91: what the update check read about the head after the program's own branch update (``vouch`` is the answer of
+    # ``merge_gate.vouch_update``); ``vouch_checked``: the reads ran
+    vouch: mg.Vouch | None = None
+    vouch_checked: bool = False
     others: tuple[GhView, ...] = ()  # BER-980 D-54: the views of the other pull requests this decision read (execute.py)
 
 
@@ -185,7 +193,10 @@ class NeedGitHub(Exception):
     commit; ``viewer`` adds the token's own login (``GET /user``, real mode, an already merged PR); ``mentions``
     adds the pull request's conversation (D-54); ``optional`` marks a read whose failure does not stop the step
     (the caller sets ``GhView.unreadable`` and the decision goes on); ``behind`` (BER-985 D-84) adds how far the head is
-    behind its base, a read the caller never lets fail the step."""
+    behind its base, a read the caller never lets fail the step. BER-985 D-91: ``behind_required`` makes that read an ordinary
+    one (a failure is a GitHub read failure, never "unknown"): a real merge or branch update decides on it; ``vouch_from`` is the
+    reviewed commit of an approved pull request whose head moved after the program's own branch update: the caller reads what
+    the new head is made of (``GhView.vouch``)."""
 
     def __init__(
         self,
@@ -196,6 +207,8 @@ class NeedGitHub(Exception):
         mentions: bool = False,
         optional: bool = False,
         behind: bool = False,
+        behind_required: bool = False,
+        vouch_from: str | None = None,
     ) -> None:
         super().__init__(f"{repo}#{number}")
         self.repo = repo
@@ -205,6 +218,8 @@ class NeedGitHub(Exception):
         self.mentions = mentions
         self.optional = optional
         self.behind = behind
+        self.behind_required = behind_required
+        self.vouch_from = vouch_from
 
 
 @dataclass(frozen=True)
@@ -219,6 +234,11 @@ class ExecDecision:
     comment_text: str | None = None  # the comment already rendered (the merge-jelzes comment)
     merge: tuple[str, int, str] | None = None  # (repo, number, head_sha): E7 in real mode only
     fallback: ExecDecision | None = None  # E8, when the PUT answers other than 200 (``e8_after_failed_put``)
+    # BER-985 D-91: (repo, number, expected head sha): the call that updates the branch, real mode only, before the merge call's
+    # place; ``fallback`` is what a refusal other than 403/404 turns into, ``refused`` the stop for a 403/404
+    # (``after_failed_update``)
+    update: tuple[str, int, str] | None = None
+    refused: ExecDecision | None = None
     log_event: str | None = None  # an extra log line (mi_issue_forge_would_merge)
     log: Mapping[str, Any] = field(default_factory=dict)
 
@@ -233,6 +253,7 @@ def exec_decision_log_fields(d: ExecDecision) -> dict[str, Any]:
         "prompt": d.prompt[0] if d.prompt else None,
         "program_comment": d.comment[0] if d.comment else None,
         "merge": d.merge is not None,
+        "update": d.update is not None,
     }
 
 
@@ -652,9 +673,12 @@ def gh_view(
     mentions: bool = False,
     optional: bool = False,
     behind: bool = False,
+    behind_required: bool = False,
+    vouch_from: str | None = None,
 ) -> GhView:
     """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that. ``behind`` (BER-985 D-84)
-    asks for the compare read of the head with its base, once. ``mentions`` asks for the
+    asks for the compare read of the head with its base, once; ``behind_required`` (D-91) makes a failure of it a GitHub read
+    failure; ``vouch_from`` (D-91) asks for the reads that show what the head is made of, once. ``mentions`` asks for the
     conversation (D-54) and ``optional`` marks a read whose failure the decision lives with (``GhView.unreadable``); a view
     of the pull request answers both asks, and holds the conversation only when the caller read it (``mentions_checked``).
     A view that an optional read left unreadable answers only an optional ask: a decision that needs the pull request for
@@ -666,9 +690,13 @@ def gh_view(
         or (gate and not view.gate_loaded and view.pr is not None)
         or (viewer and not view.viewer_checked)
         or (behind and not view.behind_checked and view.pr is not None)
+        or (vouch_from is not None and not view.vouch_checked and view.pr is not None)
         or (view.unreadable and not optional)
     ):
-        raise NeedGitHub(repo, number, gate=gate, viewer=viewer, mentions=mentions, optional=optional, behind=behind)
+        raise NeedGitHub(
+            repo, number, gate=gate, viewer=viewer, mentions=mentions, optional=optional, behind=behind,
+            behind_required=behind_required, vouch_from=vouch_from,
+        )
     return view
 
 
@@ -801,7 +829,9 @@ def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, 
         comment=("REVIEW_METHOD_UNREADABLE", {"path": path}),
         comment_text=None,
         merge=None,
+        update=None,
         fallback=None,
+        refused=None,
         log_event=None,
         log={},
     )
@@ -813,6 +843,28 @@ def e8_after_failed_put(d: ExecDecision, status: int, message: str) -> ExecDecis
     code, params = d.fallback.comment
     failed = f"merge call returned {status}: {message}"
     return replace(d.fallback, comment=(code, {**params, "failed": failed}), log={**d.fallback.log, "merge_status": status})
+
+
+def after_failed_update(d: ExecDecision, status: int, message: str) -> ExecDecision:
+    """BER-985 D-91: what replaces an E7 branch update whose PUT did not answer 202. A 403 or 404 is a refusal that every round
+    would meet again (the token or the proxy lacks the right): the stop ``d.refused``, with GitHub's answer in it. Any other
+    status (422, 5xx, ...) writes nothing now and is tried again next round (``d.fallback``: a noop inside the clock, the E8
+    after it, ``mirrors e8_after_failed_put``)."""
+    if status in (403, 404):
+        assert d.refused is not None and d.refused.comment is not None
+        code, params = d.refused.comment
+        return replace(
+            d.refused, comment=(code, {**params, "answer": f"HTTP {status}: {message}"}),
+            log={**d.refused.log, "update_status": status},
+        )
+    assert d.fallback is not None
+    log = {**d.fallback.log, "update_status": status}
+    if d.fallback.comment is None:
+        return replace(d.fallback, log=log)
+    code, params = d.fallback.comment
+    return replace(
+        d.fallback, comment=(code, {**params, "failed": f"update-branch answered {status}: {message}"}), log=log
+    )
 
 
 # --- E1, E2, E19, E21: starts ---------------------------------------------------------------------
@@ -1258,6 +1310,49 @@ def gate_try_no(v: ExecView, pr_url: str) -> int:
     )
 
 
+@dataclass(frozen=True)
+class UpdateMark:
+    """One ``E7_BRANCH_UPDATED`` comment of the program for a pull request: when it was written and the commit the branch was
+    updated from (the head GitHub was asked to update)."""
+
+    created_at: datetime
+    from_sha: str | None
+
+
+_BACKTICKED_SHA = re.compile(r"`([0-9a-f]{40})`")
+
+
+def update_marks(v: ExecView, pr_url: str) -> list[UpdateMark]:
+    """BER-985 D-91: the program's own branch updates of this pull request since the latest E1, oldest first. The program
+    stores nothing: a mark is its ``E7_BRANCH_UPDATED`` comment on the Linear issue (top level, written by the program's app,
+    read back from its first line in either language), for this pull request (the link in the text), with the commit it was
+    updated from (the first backticked 40-hex word). A person's comment that copies the text is no mark."""
+    cfg = v.cfg
+    want = parse_pr_url(pr_url, cfg)
+    marks: list[UpdateMark] = []
+    for c in v.snap.comments:
+        if c.parent_id is not None or c.user_id not in cfg.program_actor_ids:
+            continue
+        if v.t1 is not None and c.created_at <= v.t1:
+            continue
+        if exec_comment_code(c.body) != "E7_BRANCH_UPDATED":
+            continue
+        if want is None or want not in {parse_pr_url(word.rstrip(".,;:)"), cfg) for word in c.body.split()}:
+            continue
+        found = _BACKTICKED_SHA.search(c.body)
+        marks.append(UpdateMark(c.created_at, found.group(1) if found else None))
+    return sorted(marks, key=lambda m: m.created_at)
+
+
+def branch_updates(v: ExecView, pr_url: str) -> int:
+    """BER-985 D-91 (Q2): how many branch updates the program made to this pull request since the latest E1 or the stop a person
+    answered (``ExecView.person_boundary``, the border ``gate_try_no`` counts from too). Not the D-64 counter: that one counts
+    Pixi's tries at what Pixi can fix (a conflict, a red CI, a Risk quote); an update is the base moving under the pull
+    request, which is other people's merges and not Pixi failing. One person's answer resets both."""
+    boundary = v.person_boundary
+    return sum(1 for m in update_marks(v, pr_url) if boundary is None or m.created_at > boundary)
+
+
 def _gate_fix_text(
     cfg: Config, code: str, result: mg.GateResult, pr: PullRequest, ref: tuple[str, int], pr_url: str
 ) -> str:
@@ -1390,9 +1485,23 @@ def _decide_approve(
             "E4", "E4_PR_CHECK", current, xl, cfg, [("not_found", {"pr": _pr_label(ref, pr_url)})],
             step="merge check", pr=_pr_label(ref, pr_url), after="review", tries=tries_of(p),
         )
+    # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the program's own queue updates a branch that is behind its base, so
+    # the head can be a commit the review never saw. It is the reviewed commit with the base merged in only when
+    # ``vouch_update`` can show it from GitHub's own answers; the reads are asked only when the head moved and the program
+    # updated this pull request (an ``E7_BRANCH_UPDATED`` comment of its own). A head that moved any other way is a moved head
+    # as before (the head condition fails). Never in shadow mode: the program updates nothing there.
+    reviewed = p.meta.head_sha or ""
+    marks = update_marks(v, pr_url)
+    vouch: mg.Vouch | None = None
+    if real and marks and pr.head_sha != reviewed:
+        vouch = _gh_view(gh, ref, gate=True, vouch_from=reviewed).vouch
     if real and pr.merged:
         view = _gh_view(gh, ref, gate=True, viewer=True)
-        if pr.head_sha == p.meta.head_sha and view.viewer_login is not None and pr.merged_by == view.viewer_login:
+        if (
+            (pr.head_sha == p.meta.head_sha or (vouch is not None and vouch.ok and vouch.head == pr.head_sha))
+            and view.viewer_login is not None
+            and pr.merged_by == view.viewer_login
+        ):
             # E7 again after a stop between the PUT and the labels: finish without the PUT.
             return ExecDecision(
                 row="E7",
@@ -1406,7 +1515,26 @@ def _decide_approve(
                      "risk_basis": "\n".join(reply.risk_basis)},
                 ),
             )
+    if vouch is not None and not vouch.ok and pr.state == "open" and not pr.merged and not pr.draft:
+        # Q1 (D-91): the program moved the head itself and cannot vouch for the result: the approval has to be given again, so
+        # the new head gets a new review at once (no person first). Each update costs at most one review, and updates stop at
+        # ``MAX_BRANCH_UPDATES``.
+        return ExecDecision(
+            row="E7",
+            reason="E7_UPDATE_REVIEW",
+            prompt=("pr_review", v.ctx_review(pr_url, pr)),
+            comment=(
+                "E7_UPDATE_NEW_REVIEW",
+                {"pr_url": pr_url, "reviewed": reviewed[:7], "head": pr.head_sha[:7], "base": pr.base_ref,
+                 "why": mg.vouch_why_text(vouch, pr.base_ref, lang)},
+            ),
+            log_event="mi_issue_forge_exec_update_review",
+            log={"issue": v.snap.identifier, "repo": pr.repo, "pr": pr.number, "reviewed_sha": reviewed,
+                 "head_sha": pr.head_sha, "why": vouch.why},
+        )
     since = wait_since or (p.session.ended_at if p.session is not None else None) or p.created_at
+    if marks:  # the CI of the updated head runs from the update, not from the review (D-91)
+        since = max(since, marks[-1].created_at)
     waited = (v.now - since).total_seconds()
     # DECISION (BER-980 E19 redesign, user 2026-10-20): the "sent back" mark belongs to the pull request, not to the issue,
     # and survives a restart (D-47).
@@ -1418,6 +1546,7 @@ def _decide_approve(
         default_branch=view.repo.default_branch if view.repo is not None else None,  # D-43
         sent_back_reason=sent_back_reason,  # D-47
         translation_claimed=translation_claimed(v, pr_url, reply),  # D-76
+        vouch=vouch if real else None,  # D-91
     )
     if result.pending is not None:
         return _wait(CI_WAIT_REASONS[result.pending])
@@ -1452,6 +1581,15 @@ def _decide_approve(
         if fixable and failed == {GATE_COVERS[c] for c in fixable}:
             return gate_send_back(v, current, p, fixable[0], result, pr, ref, pr_url, recheck, gh, not_merged)
         return not_merged(mg.failed_summary(result))
+    # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest, "A program saját queue-ja"): before a real merge the lag is read
+    # again (a required read: a failure is a GitHub read failure, never "unknown"). A branch that is behind is updated
+    # (GitHub merges the base into it, CI runs again on the new head); the merge comes only when the lag is 0, with the
+    # sha of the head that was vouched for.
+    behind = _gh_view(gh, ref, gate=True, behind=True, behind_required=True).behind_by
+    if behind is None:  # (cannot happen with a required read: a guard)
+        return _wait("E7_WAIT_BEHIND")
+    if behind > 0:
+        return _update_or_wait(v, current, pr, ref, pr_url, behind, marks, waited, stale, not_merged)
     fallback = not_merged("merge call returned {status}: {message}")
     return ExecDecision(
         row="E7",
@@ -1465,6 +1603,65 @@ def _decide_approve(
              "risk_basis": "\n".join(reply.risk_basis)},
         ),
         fallback=fallback,
+    )
+
+
+def _commits(lang: str, n: int) -> str:
+    return f"{n} commit" if lang == "hu" or n == 1 else f"{n} commits"
+
+
+def _update_or_wait(
+    v: ExecView, current: str, pr: PullRequest, ref: tuple[str, int], pr_url: str, behind: int, marks: Sequence[UpdateMark],
+    waited: float, stale: frozenset[str], not_merged: Any,
+) -> ExecDecision:
+    """BER-985 D-91: the approved pull request passes every merge condition but is ``behind`` commits behind its base.
+
+    - the newest update was asked from this very head and the head has not changed: GitHub has not done it yet, so wait
+      (``E7_WAIT_UPDATE``), and give up with E8 after ``CI_WAIT_MAX_SECONDS`` since that update;
+    - ``MAX_BRANCH_UPDATES`` updates are made already: a person (``E7_UPDATE_LIMIT``);
+    - otherwise ask GitHub to update the branch (``E7_UPDATE_BRANCH``): nothing but the call and a comment is written here,
+      the labels stay. A refusal (403, 404) is a stop that names the missing right; any other answer writes nothing and is
+      tried again next round, until the clock of the review (or the last update) runs out (``after_failed_update``)."""
+    xl, cfg = v.xl, v.cfg
+    lang = cfg.language
+    last = marks[-1] if marks else None
+    if last is not None and last.from_sha == pr.head_sha:
+        since_update = (v.now - last.created_at).total_seconds()
+        if since_update < cfg.ci_wait_max_seconds:
+            return _wait("E7_WAIT_UPDATE")
+        return not_merged(
+            f"the branch update was accepted, but the head is still {pr.head_sha[:7]} after {int(since_update // 60)} min"
+        )
+    done = branch_updates(v, pr_url)
+    if done >= MAX_BRANCH_UPDATES:
+        stop = to_needs_human(
+            "E7", "E7_UPDATE_LIMIT", current, xl, "E7_UPDATE_LIMIT", pr_url=pr_url, base=pr.base_ref,
+            behind=_commits(lang, behind), limit=MAX_BRANCH_UPDATES,
+        )
+        return replace(stop, remove=stop.remove | stale)  # a judgement that is not a yes takes a stale pixi-would-merge off (D-50)
+    fields = {
+        "pr_url": pr_url, "base": pr.base_ref, "behind": _commits(lang, behind), "from_sha": pr.head_sha,
+        "count": done + 1, "limit": MAX_BRANCH_UPDATES,
+    }
+    retry = (
+        noop("E7_UPDATE_RETRY", "E7")
+        if waited < cfg.ci_wait_max_seconds
+        else not_merged("update-branch answered {status}: {message}")
+    )
+    refused = to_needs_human(
+        "E25", "E25_GITHUB_UPDATE_REFUSED", current, xl, "E25_GITHUB_UPDATE_REFUSED", pr_url=pr_url, base=pr.base_ref,
+        behind=_commits(lang, behind), owner=cfg.github_owner, repo=ref[0], number=ref[1], answer="",
+    )
+    return ExecDecision(
+        row="E7",
+        reason="E7_UPDATE_BRANCH",
+        update=(ref[0], ref[1], pr.head_sha),
+        comment=("E7_BRANCH_UPDATED", fields),
+        fallback=retry,
+        refused=replace(refused, remove=refused.remove | stale),
+        log_event="mi_issue_forge_exec_branch_update",
+        log={"issue": v.snap.identifier, "repo": ref[0], "pr": ref[1], "from_sha": pr.head_sha, "base": pr.base_ref,
+             "behind_by": behind, "update_no": done + 1},
     )
 
 

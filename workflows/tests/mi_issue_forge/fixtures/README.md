@@ -263,6 +263,19 @@ the real ones and the fixture stays small.
 Run on this data, the program's matcher finds 27 of the description's 28 references "same place" and one "not checked: no quote to
 search for" (a test pins that): the check agrees with the real repository.
 
+### Stage 2: the program's merge queue (BER-985, D-91)
+
+No fixture file: the data of the program's own queue is synthetic and built in code, because it describes what GitHub does after
+`update-branch` (a merge commit, three comparisons), which the read-only captures above cannot show. `simulate_update` in
+`_mi_issue_forge_github_fakes.py` writes it into a `GhStore` for a pull request that is already in the store: the merge commit
+(its parents are the reviewed head and a base commit), whether that base commit is in the base branch (`on_base`), and the three
+comparisons the update check reads (`compares`: reviewed...new head, reviewed...base commit, base commit...reviewed), with blob
+shas made from the file names. The pull request's head becomes the new commit and has no workflow runs until the test sets them.
+Each keyword turns one thing into what an evil or odd merge looks like: `extra_file`, `other_bytes`, `left_out`, `reverted`,
+`on_base=False`, `parents="one" | "three" | "swapped"`, `reviewed_in_head=False`, `cut=True`. `GhStore.allow_update`,
+`update_response` and `update_calls` do for `update-branch` what `allow_merge` does for the merge call; `vouch_fail`
+makes one of the three reads answer 503.
+
 ## Stage 2: Linear
 
 Real Linear `IssueHistory` payloads were captured on 2026-10-20 with read-only queries (`issue { history }`).

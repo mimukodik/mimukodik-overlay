@@ -1555,6 +1555,7 @@ def test_exec_logic_is_pure(module) -> None:
     source = Path(module.__file__).read_text(encoding="utf-8")
     assert "datetime.now" not in source and "time.time" not in source  # the caller passes the clock
     assert "merge_pull" not in source  # the one merge call site is execute.py, behind `if cfg.auto_merge`
+    assert "update_branch" not in source  # and the one branch update call site too (BER-985 D-91)
 
 
 @pytest.mark.no_rule("a program comment never @-mentions Pixi: a text rule, not a row")
@@ -1698,7 +1699,7 @@ def test_a_decision_never_carries_a_state_change_or_a_pixi_mention() -> None:
     fields = {f.name for f in dataclasses.fields(ExecDecision)}
     assert fields == {
         "row", "reason", "add", "remove", "send_back", "prompt", "comment", "comment_text", "merge", "fallback",
-        "log_event", "log",
+        "log_event", "log", "update", "refused",
     }
 
 
@@ -3490,14 +3491,19 @@ def test_shadow_asks_behind_only_when_the_verdict_is_due() -> None:
         assert decide(s, gh=held).reason == "E8_SHADOW_YES"
 
 
-@pytest.mark.rule("D-84", "E7")
-def test_real_mode_never_asks_behind() -> None:
+@pytest.mark.rule("D-91", "E7")
+def test_real_mode_asks_behind_as_a_required_read_only_when_the_gate_passes() -> None:
+    """BER-985 D-91 (it replaces "real mode never asks behind", D-84): before a real merge the lag is read, as a read whose
+    failure is a GitHub read failure; a failing gate and a CI wait ask nothing."""
+    real = with_cfg(auto_merge=True)
     bare = gh_view(happy_store(), gate=True, behind_checked=False)
-    d = decide(approve_issue(), cfg=with_cfg(auto_merge=True), gh=bare)
-    assert (d.row, d.reason) == ("E7", "E7_MERGE") and d.merge == ("mi-bolt", 431, HEAD)
-    # and the person-failure path of real mode does not ask either
-    failing = decide(issue(*rounds_steps(0)[:1], review_step(review_reply("Approve", risk="HIGH"))), cfg=with_cfg(auto_merge=True), gh=bare)
-    assert failing.reason == "E8_NOT_MERGED"
+    ask = needs(decide, approve_issue(), cfg=real, gh=bare)
+    assert (ask.repo, ask.number, ask.gate, ask.behind, ask.behind_required, ask.vouch_from) == ("mi-bolt", 431, True, True, True, None)
+    failing = decide(issue(*rounds_steps(0)[:1], review_step(review_reply("Approve", risk="HIGH"))), cfg=real, gh=bare)
+    assert failing.reason == "E8_NOT_MERGED"  # a person's failure asks nothing
+    running = gh_view(gate_store(runs="s2_derived_runs_in_progress.json"), gate=True, behind_checked=False)
+    soon = view(approve_issue()).p.session.ended_at + timedelta(minutes=5)
+    assert decide(approve_issue(), cfg=real, gh=running, now=soon).reason == "E7_WAIT_CI"  # a wait asks nothing
 
 
 @pytest.mark.rule("D-84", "E8")
@@ -3523,3 +3529,292 @@ def test_shadow_no_verdict_carries_the_measured_behind() -> None:
     assert d.reason == "E8_SHADOW_NO"
     assert "Behind main: 2 commits (measured only; it does not change the verdict)" in d.comment_text.split("\n")
     assert d.log["behind_by"] == 2
+
+
+# --- BER-985 D-91: the program's own merge queue: update a branch that is behind, vouch for the new head, merge -----------------
+
+REAL_MODE_CFG = with_cfg(auto_merge=True)
+NEW_HEAD = "d" * 40  # the merge commit GitHub made on update-branch
+BASE_TIP = "b" * 40
+OLDER_FROM = "1" * 40  # an earlier head a branch update was asked from
+
+
+def behind_store(n: int, **pr):
+    store = gate_store(**pr)
+    store.behind[("mi-bolt", HEAD)] = n
+    return store
+
+
+def update_mark(cid: str, when: float, *, from_sha: str = OLDER_FROM, pr_url: str = PR_URL, lang: str = "en", **kw):
+    """The program's ``E7_BRANCH_UPDATED`` comment, as the update step writes it."""
+    return pcomment(
+        cid, when, "E7_BRANCH_UPDATED", lang, pr_url=pr_url, from_sha=from_sha, base="main", count=1, limit=3,
+        behind="2 commits" if lang == "en" else "2 commit", **kw,
+    )
+
+
+def updated_head_store(runs: str | None = "s2_gh_runs_mibolt424.json", behind: int = 0, **pr):
+    """The pull request after the update: its head is ``NEW_HEAD`` (the review judged ``HEAD``)."""
+    store = gate_store(**pr)
+    store.prs[("mi-bolt", 431)]["head"]["sha"] = NEW_HEAD
+    if runs is not None:
+        store.set_runs("mi-bolt", NEW_HEAD, runs)
+    store.behind[("mi-bolt", NEW_HEAD)] = behind
+    return store
+
+
+VOUCHED = mg_module.Vouch(HEAD, NEW_HEAD, BASE_TIP, True, "ok")
+
+
+def updated(*marks, **kw):
+    """The approved issue (review of ``HEAD``) with the program's update comments."""
+    return approve_issue(extra_comments=list(marks), **kw)
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_real_mode_merges_when_not_behind() -> None:
+    d = real_gate(happy_store())
+    assert (d.row, d.reason) == ("E7", "E7_MERGE") and d.merge == ("mi-bolt", 431, HEAD) and d.update is None
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_real_mode_updates_a_branch_that_is_behind() -> None:
+    d = real_gate(behind_store(3))
+    assert (d.row, d.reason) == ("E7", "E7_UPDATE_BRANCH")
+    assert d.update == ("mi-bolt", 431, HEAD) and d.merge is None
+    assert (d.add, d.remove, d.prompt, d.send_back) == (frozenset(), frozenset(), None, False)  # the labels stay
+    assert d.comment == (
+        "E7_BRANCH_UPDATED",
+        {"pr_url": PR_URL, "base": "main", "behind": "3 commits", "from_sha": HEAD, "count": 1, "limit": 3},
+    )
+    assert d.log_event == "mi_issue_forge_exec_branch_update"
+    assert d.log == {"issue": "BER-1", "repo": "mi-bolt", "pr": 431, "from_sha": HEAD, "base": "main", "behind_by": 3, "update_no": 1}
+    one = real_gate(behind_store(1))
+    assert one.comment[1]["behind"] == "1 commit"
+    hu = decide(approve_issue(), cfg=with_cfg(auto_merge=True, language="hu"), gh=gh_view(behind_store(2), gate=True))
+    assert hu.comment[1]["behind"] == "2 commit"
+    assert xp.exec_program_text(*[hu.comment[0], "hu"], **hu.comment[1]).startswith("mi-issue-forge: a pull request le volt maradva")
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_real_mode_unknown_behind_never_merges() -> None:
+    unknown = dataclasses.replace(gh_view(happy_store(), gate=True), behind_by=None)
+    d = decide(approve_issue(), cfg=REAL_MODE_CFG, gh=unknown)
+    assert (d.row, d.reason, d.merge, d.update) == ("wait", "E7_WAIT_BEHIND", None, None)
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_branch_updates_counts_only_this_pull_requests_marks_after_the_boundary_by_the_program() -> None:
+    other = "https://github.com/mimukodik/mi-bolt/pull/999"
+    copied = dataclasses.replace(update_mark("copy", 400), user_id=OTHER_HUMAN_ID)  # a person who copies the text
+    reply = dataclasses.replace(update_mark("reply", 410), parent_id="c1")  # a reply, not a top-level comment
+    s = updated(update_mark("u1", 200), update_mark("u2", 300), update_mark("u3", 350, pr_url=other), copied, reply)
+    v = view(s, REAL_MODE_CFG)
+    assert [m.created_at for m in xl_mod.update_marks(v, PR_URL)] == [at(200), at(300)]
+    assert xl_mod.branch_updates(v, PR_URL) == 2
+    assert xl_mod.branch_updates(v, other) == 1
+    # a mark from before the latest E1 is not this run's
+    after_e1 = updated(update_mark("old", 5), update_mark("new", 200))
+    assert xl_mod.branch_updates(view(after_e1, REAL_MODE_CFG), PR_URL) == 1
+    # the stop a person answered is a border: only the marks after it count
+    stopped = updated(
+        update_mark("u1", 200), update_mark("u2", 300),
+        extra_history=[prog(500, add=[NH], remove=[CR]), human(600, remove=[NH]), prog(601, add=[CR])],
+    )
+    assert xl_mod.branch_updates(view(stopped, REAL_MODE_CFG), PR_URL) == 0
+    again = updated(
+        update_mark("u1", 200), update_mark("u2", 300), update_mark("u3", 700),
+        extra_history=[prog(500, add=[NH], remove=[CR]), human(600, remove=[NH]), prog(601, add=[CR])],
+    )
+    assert xl_mod.branch_updates(view(again, REAL_MODE_CFG), PR_URL) == 1
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_the_marks_are_read_back_in_both_languages() -> None:
+    s = updated(update_mark("en", 200), update_mark("hu", 300, lang="hu"))
+    marks = xl_mod.update_marks(view(s, REAL_MODE_CFG), PR_URL)
+    assert [(m.created_at, m.from_sha) for m in marks] == [(at(200), OLDER_FROM), (at(300), OLDER_FROM)]
+    # the link may stand before a comma (Hungarian text); a text with no readable commit has no from_sha
+    assert xp.exec_program_text("E7_BRANCH_UPDATED", "hu", pr_url=PR_URL, from_sha="x", base="main", count=1, limit=3, behind="2 commit").count(PR_URL + ",") == 1
+    bad = update_mark("odd", 400, from_sha="not-a-sha")
+    assert xl_mod.update_marks(view(updated(bad), REAL_MODE_CFG), PR_URL)[0].from_sha is None
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_an_update_comment_is_not_the_stop_a_person_answers() -> None:
+    """The update comments are written with no label change: the stop that follows them is the one a person answers."""
+    s = updated(
+        update_mark("u1", 200), update_mark("u2", 300),
+        pcomment("stop", 501, "E7_UPDATE_LIMIT", pr_url=PR_URL, base="main", behind="2 commits", limit=3),
+        extra_history=[prog(500, add=[NH], remove=[CR])],
+    )
+    entry = next(e for e in s.history if NH in e.added)
+    assert xt_mod.program_comment_after(s, entry, CFG) == "E7_UPDATE_LIMIT"
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_the_third_update_is_the_last_then_a_person() -> None:
+    s = updated(update_mark("u1", 200), update_mark("u2", 300), update_mark("u3", 400))
+    d = real_gate(behind_store(2), s)
+    assert (d.row, d.reason, d.add, d.remove) == ("E7", "E7_UPDATE_LIMIT", frozenset({NH}), frozenset({CR}))
+    assert d.update is None and d.merge is None
+    assert d.comment == ("E7_UPDATE_LIMIT", {"pr_url": PR_URL, "base": "main", "behind": "2 commits", "limit": 3})
+    two = real_gate(behind_store(2), updated(update_mark("u1", 200), update_mark("u2", 300)))
+    assert (two.reason, two.comment[1]["count"]) == ("E7_UPDATE_BRANCH", 3)  # the third update is still made
+    # the stop takes a stale pixi-would-merge off (D-50)
+    stale = real_gate(behind_store(2), updated(update_mark("u1", 200), update_mark("u2", 300), update_mark("u3", 400), labels=[WOULD]))
+    assert stale.remove == frozenset({CR, WOULD})
+
+
+@pytest.mark.rule("D-91", "D-64", "E7")
+def test_the_update_counter_is_not_the_gate_counter() -> None:
+    marks = updated(update_mark("u1", 200), update_mark("u2", 300))
+    assert xl_mod.gate_try_no(view(marks, REAL_MODE_CFG), PR_URL) == 1  # two updates are no tries of Pixi
+    old = fix_step(
+        fix_reply([]), round=1, pr_url=PR_URL,
+        fix_first=xp.FixFirst(3, 3, "conflict", xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#431", base="main")),
+    )
+    tries = issue(impl_step(), review_step(APPROVE), old, review_step(APPROVE, round=2))
+    assert xl_mod.gate_try_no(view(tries, REAL_MODE_CFG), PR_URL) == 3 and xl_mod.branch_updates(view(tries, REAL_MODE_CFG), PR_URL) == 0
+    d = real_gate(behind_store(1), tries)
+    assert d.reason == "E7_UPDATE_BRANCH" and d.comment[1]["count"] == 1  # Pixi's tries do not use up the updates
+
+
+@pytest.mark.rule("D-91", "E7", "E7_E8_WAIT")
+def test_waits_while_github_has_not_done_the_update() -> None:
+    s = updated(update_mark("u1", 99_400, from_sha=HEAD))  # asked from this very head 10 minutes ago, the head is still it
+    d = real_gate(behind_store(2), s)
+    assert (d.row, d.reason, d.update, d.merge) == ("wait", "E7_WAIT_UPDATE", None, None)
+    late = updated(update_mark("u1", 100_000 - 7200, from_sha=HEAD))
+    d = real_gate(behind_store(2), late)
+    assert (d.row, d.reason) == ("E8", "E8_NOT_MERGED")
+    assert "the branch update was accepted, but the head is still f364e44 after 120 min" in d.comment[1]["failed"]
+    # another update after the head changed is fine: the newest mark is from an earlier head
+    other = updated(update_mark("u1", 99_400, from_sha=OLDER_FROM))
+    assert real_gate(behind_store(2), other).reason == "E7_UPDATE_BRANCH"
+
+
+@pytest.mark.rule("D-91", "E7", "E7_E8_WAIT")
+def test_a_vouched_head_waits_for_ci_from_the_update_then_merges() -> None:
+    s = updated(update_mark("u1", 10_000, from_sha=HEAD))  # the review ended long before: ~30 s after the start
+    soon = at(10_000 + 300)  # 5 minutes after the update
+    running = updated_head_store(runs="s2_derived_runs_in_progress.json")
+    d = decide(s, cfg=REAL_MODE_CFG, gh=gh_view(running, gate=True, vouch=VOUCHED), now=soon)
+    assert (d.row, d.reason) == ("wait", "E7_WAIT_CI")  # not "still running after 60 min": the clock starts at the update
+    green = updated_head_store()
+    d = decide(s, cfg=REAL_MODE_CFG, gh=gh_view(green, gate=True, vouch=VOUCHED), now=soon)
+    assert (d.row, d.reason) == ("E7", "E7_MERGE") and d.merge == ("mi-bolt", 431, NEW_HEAD)
+    assert "head ddddddd is the reviewed f364e44 with main merged in at bbbbbbb" in d.comment[1]["conditions"]
+    # still behind after the update: the next update, from the new head
+    again = decide(s, cfg=REAL_MODE_CFG, gh=gh_view(updated_head_store(behind=1), gate=True, vouch=VOUCHED), now=soon)
+    assert again.reason == "E7_UPDATE_BRANCH" and again.update == ("mi-bolt", 431, NEW_HEAD) and again.comment[1]["count"] == 2
+    # the clock from the review would have run out
+    old = decide(s, cfg=REAL_MODE_CFG, gh=gh_view(running, gate=True, vouch=VOUCHED), now=at(10_000 + 5000))
+    assert old.reason == "E8_NOT_MERGED"
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_vouch_is_asked_only_after_a_program_update() -> None:
+    moved = updated_head_store()
+    d = decide(approve_issue(), cfg=REAL_MODE_CFG, gh=gh_view(moved, gate=True))
+    assert d.reason == "E8_NOT_MERGED" and f"head {NEW_HEAD[:7]} is not the reviewed {HEAD[:7]}" in d.comment[1]["failed"]  # today
+    ask = needs(decide, updated(update_mark("u1", 200)), cfg=REAL_MODE_CFG, gh=gh_view(moved, gate=True))
+    assert (ask.repo, ask.number, ask.vouch_from, ask.gate) == ("mi-bolt", 431, HEAD, True)
+    # a head that did not move needs no vouch, with or without marks; shadow mode never asks
+    quiet = decide(updated(update_mark("u1", 200)), cfg=REAL_MODE_CFG, gh=gh_view(happy_store(), gate=True))
+    assert quiet.reason == "E7_MERGE"
+    shadow = decide(updated(update_mark("u1", 200)), gh=gh_view(moved, gate=True))
+    assert shadow.reason == "E8_SHADOW_NO"
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_an_unvouched_head_after_an_update_gets_a_new_review() -> None:
+    bad = mg_module.Vouch(HEAD, NEW_HEAD, BASE_TIP, False, "extra_change", "src/evil.ts")
+    s = updated(update_mark("u1", 200))
+    d = decide(s, cfg=REAL_MODE_CFG, gh=gh_view(updated_head_store(), gate=True, vouch=bad))
+    assert (d.row, d.reason) == ("E7", "E7_UPDATE_REVIEW")
+    assert (d.add, d.remove, d.merge, d.update) == (frozenset(), frozenset(), None, None)  # the labels stay
+    kind, ctx = d.prompt
+    assert kind == "pr_review" and ctx.head_sha == NEW_HEAD and ctx.round == view(s).reviews_done + 1 == 2
+    assert d.comment == (
+        "E7_UPDATE_NEW_REVIEW",
+        {"pr_url": PR_URL, "reviewed": HEAD[:7], "head": NEW_HEAD[:7], "base": "main",
+         "why": "it changes `src/evil.ts` differently from what main gained"},
+    )
+    assert assemble(d)  # the review prompt assembles
+    hu = decide(s, cfg=with_cfg(auto_merge=True, language="hu"), gh=gh_view(updated_head_store(), gate=True, vouch=bad))
+    assert hu.comment[1]["why"].startswith("a(z) `src/evil.ts` fájlt másként módosítja")
+    # a closed or draft pull request is not reviewed again
+    closed = updated_head_store()
+    closed.prs[("mi-bolt", 431)]["state"] = "closed"
+    assert decide(s, cfg=REAL_MODE_CFG, gh=gh_view(closed, gate=True, vouch=bad)).reason == "E8_NOT_MERGED"
+
+
+@pytest.mark.rule("D-91", "D-64", "E7")
+def test_red_ci_on_the_updated_head_goes_to_pixi() -> None:
+    d = decide(updated(update_mark("u1", 200)), cfg=REAL_MODE_CFG, gh=gh_view(updated_head_store(runs="s2_derived_runs_failed.json"), gate=True, vouch=VOUCHED))
+    assert (d.row, d.reason, d.add, d.prompt[0]) == ("E7", "E7_CI_RED_FIX", frozenset({FIX}), "fix")
+
+
+@pytest.mark.rule("D-91", "D-64", "E7")
+def test_a_conflict_on_the_updated_head_goes_to_pixi() -> None:
+    d = decide(updated(update_mark("u1", 200)), cfg=REAL_MODE_CFG, gh=gh_view(updated_head_store(**CONFLICT_PR), gate=True, vouch=VOUCHED))
+    assert (d.row, d.reason, d.prompt[0]) == ("E7", "E7_CONFLICT_FIX", "fix")
+
+
+@pytest.mark.rule("D-91", "E8")
+def test_shadow_never_updates_and_says_it_would() -> None:
+    store = behind_store(5)
+    d = decide(approve_issue(), gh=gh_view(store, gate=True))
+    assert (d.row, d.reason) == ("E8", "E8_SHADOW_YES") and d.update is None and d.merge is None
+    assert "Would update the branch first: behind main by 5 commits;" in d.comment_text
+    assert d.log["would_update"] is True
+    # what shadow asks: the behind read, optional; no update check
+    ask = needs(decide, approve_issue(), gh=gh_view(happy_store(), gate=True, behind_checked=False))
+    assert (ask.behind, ask.behind_required, ask.vouch_from) == (True, False, None)
+
+
+@pytest.mark.rule("D-91", "E7", "E25")
+def test_after_failed_update() -> None:
+    soon = view(approve_issue()).p.session.ended_at + timedelta(minutes=5)
+    d = decide(approve_issue(), cfg=REAL_MODE_CFG, gh=gh_view(behind_store(3), gate=True), now=soon)
+    assert d.reason == "E7_UPDATE_BRANCH" and d.fallback.reason == "E7_UPDATE_RETRY"
+    for status in (403, 404):
+        stop = xl_mod.after_failed_update(d, status, "Resource not accessible by personal access token")
+        assert (stop.row, stop.reason, stop.add, stop.remove) == ("E25", "E25_GITHUB_UPDATE_REFUSED", frozenset({NH}), frozenset({CR}))
+        assert stop.comment == (
+            "E25_GITHUB_UPDATE_REFUSED",
+            {"pr_url": PR_URL, "base": "main", "behind": "3 commits", "owner": "mimukodik", "repo": "mi-bolt", "number": 431,
+             "answer": f"HTTP {status}: Resource not accessible by personal access token"},
+        )
+    retry = xl_mod.after_failed_update(d, 422, "Validation Failed")
+    assert (retry.row, retry.reason, retry.comment, retry.add) == ("E7", "E7_UPDATE_RETRY", None, frozenset())  # nothing is written
+    # after the clock ran out the same answer is an E8 that says what happened
+    late = real_gate(behind_store(3))
+    out = xl_mod.after_failed_update(late, 422, "Validation Failed")
+    assert (out.row, out.reason) == ("E8", "E8_NOT_MERGED") and out.comment[1]["failed"] == "update-branch answered 422: Validation Failed"
+    assert xl_mod.after_failed_update(late, 500, "boom").comment[1]["failed"] == "update-branch answered 500: boom"
+    # the stop takes a stale pixi-would-merge off
+    stale = decide(approve_issue(labels=[WOULD]), cfg=REAL_MODE_CFG, gh=gh_view(behind_store(3), gate=True), now=soon)
+    assert xl_mod.after_failed_update(stale, 403, "x").remove == frozenset({CR, WOULD})
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_already_merged_after_an_update_finishes_without_a_put() -> None:
+    store = updated_head_store()
+    raw = store.prs[("mi-bolt", 431)]
+    raw.update({"merged": True, "state": "closed", "merged_by": {"login": store.login}, "merge_commit_sha": "6" * 40})
+    s = updated(update_mark("u1", 200))
+    d = decide(s, cfg=REAL_MODE_CFG, gh=gh_view(store, gate=True, viewer=True, vouch=VOUCHED))
+    assert (d.row, d.reason, d.merge, d.update) == ("E7", "E7_ALREADY_MERGED", None, None)
+    # a head the program cannot vouch for is no finished merge of the reviewed work
+    bad = mg_module.Vouch(HEAD, NEW_HEAD, BASE_TIP, False, "extra_change", "x")
+    d = decide(s, cfg=REAL_MODE_CFG, gh=gh_view(store, gate=True, viewer=True, vouch=bad))
+    assert d.reason == "E8_NOT_MERGED"
+    # the reviewed head itself (a merge with no update) is as before
+    plain = happy_store()
+    plain.prs[("mi-bolt", 431)].update({"merged": True, "state": "closed", "merged_by": {"login": plain.login}})
+    assert decide(approve_issue(), cfg=REAL_MODE_CFG, gh=gh_view(plain, gate=True, viewer=True)).reason == "E7_ALREADY_MERGED"
+    # and the merged update asks for the vouch first
+    ask = needs(decide, s, cfg=REAL_MODE_CFG, gh=gh_view(store, gate=True))
+    assert ask.vouch_from == HEAD

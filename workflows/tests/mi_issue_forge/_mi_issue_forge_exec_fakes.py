@@ -245,11 +245,12 @@ def gh_view(
     viewer: bool = False,
     mentions: Sequence[GhComment] | None = None,
     behind_checked: bool | None = None,
+    vouch=None,
 ) -> GhView:
     """The view of one pull request read from the fake store (what ``execute.py`` will fetch). With ``mentions``
     (even empty) the conversation counts as read (``mentions_checked``), and these are the comments that mention
     Pixi (BER-980 D-54). BER-985 D-84: a gate view also holds the behind read (``store.behind``, 0 when not set), unless
-    ``behind_checked`` says otherwise."""
+    ``behind_checked`` says otherwise. BER-985 D-91: a ready ``Vouch`` makes the update check count as read."""
     raw = store.prs.get((repo, number))
     if raw is None:
         return GhView(repo, number, None)
@@ -264,6 +265,7 @@ def gh_view(
         viewer_login=store.login if viewer else None, viewer_checked=viewer,
         mentions=tuple(mentions or ()), mentions_checked=mentions is not None,
         behind_by=store.behind.get((repo, pr.head_sha), 0) if checked else None, behind_checked=checked,
+        vouch=vouch, vouch_checked=vouch is not None,
     )
 
 

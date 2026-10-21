@@ -588,7 +588,7 @@ def test_every_stage_2_step_name_starts_with_exec() -> None:
             head = first.values[0]
             assert isinstance(head, ast.Constant) and head.value.startswith("exec:"), ast.unparse(first)
             names.append(ast.unparse(first))
-    assert len(names) == 5  # merge, labels, send-back comment, prompt, program comment (and one E8 variant)
+    assert len(names) == 6  # merge, branch update (BER-985 D-91), labels, send-back comment, prompt, program comment (and one E8 variant)
 
 
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")

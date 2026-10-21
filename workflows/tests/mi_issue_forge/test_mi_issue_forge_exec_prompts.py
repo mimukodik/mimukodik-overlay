@@ -1543,6 +1543,8 @@ EXEC_CODES = {
     "E7_GATE_NEEDS_HUMAN",
     # BER-985 (D-70): the review method file cannot be read, so no review prompt is posted
     "REVIEW_METHOD_UNREADABLE",
+    # BER-985 (D-91): the program's own merge queue
+    "E7_BRANCH_UPDATED", "E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED", "E7_UPDATE_NEW_REVIEW",
 }
 PARTS = {
     "en": ("What happened:", "What I did:", "What you can do:"),
@@ -1628,7 +1630,9 @@ def test_the_github_and_e4_building_blocks_cover_every_case() -> None:
     causes = {"repo_not_visible", "gone", "invalid", "refused", "network", "server", "auth", "forbidden", "timeout", "rate_limit", "not_found", "no_client"}
     for lang in ("en", "hu"):
         assert set(ep.GITHUB_CAUSES[lang]) == causes
-        assert set(ep.GITHUB_READS[lang]) == {"pull", "repo", "pull_files", "workflow_runs", "pr_conversation", "user"}
+        assert set(ep.GITHUB_READS[lang]) == {
+            "pull", "repo", "pull_files", "workflow_runs", "pr_conversation", "user", "vouch", "compare",
+        }
     assert ep.GITHUB_READS["en"]["workflow_runs"] == "the GitHub Actions runs"
     assert ep.GITHUB_READS["hu"]["workflow_runs"] == "a GitHub Actions-futásokat"
     for lang in ("en", "hu"):
@@ -2259,7 +2263,8 @@ HAND_TO_PERSON = {
     "E25_GITHUB_UNREADABLE": "pixi-needs-human", "E25_GITHUB_UNAVAILABLE": "pixi-needs-human",
     "E5_NEEDS_HUMAN": "pixi-needs-human", "E12_NEEDS_HUMAN": "pixi-needs-human", "E26_PIXI_IN_PR": "pixi-needs-human",
     "E6_SWAP_CHECK_FAILED": "pixi-needs-human", "E13_NO_COMMIT": "pixi-needs-human",
-    "E7_GATE_NEEDS_HUMAN": "pixi-needs-human",
+    "E7_GATE_NEEDS_HUMAN": "pixi-needs-human", "E7_UPDATE_LIMIT": "pixi-needs-human",
+    "E25_GITHUB_UPDATE_REFUSED": "pixi-needs-human",
 }
 
 
@@ -2332,6 +2337,10 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E13_NO_COMMIT": "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.",
         "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.",
         "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: the review method file cannot be read, so I did not start the review.",
+        "E7_BRANCH_UPDATED": "mi-issue-forge: the pull request was behind {base}, so I updated its branch (update {count} of {limit}).",
+        "E7_UPDATE_LIMIT": "mi-issue-forge: the pull request is still behind {base} after {limit} branch updates, so I stopped.",
+        "E25_GITHUB_UPDATE_REFUSED": "mi-issue-forge: GitHub refused to update the branch of this pull request, so I stopped.",
+        "E7_UPDATE_NEW_REVIEW": "mi-issue-forge: after the branch update I cannot vouch for the new head, so the review runs again.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi's run failed {runs} times in the {step} step, so I stopped.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi's run hit Porta's 24-hour limit in the {step} step, so I did not retry it.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: I could not find Pixi's reply in its {step} session.",
@@ -2370,6 +2379,10 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E13_NO_COMMIT": "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.",
         "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: a merge-kapu {tries} próba után is elbukik, ezért leálltam.",
         "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: a review módszerfájlja nem olvasható, ezért nem indítottam el a review-t.",
+        "E7_BRANCH_UPDATED": "mi-issue-forge: a pull request le volt maradva a(z) {base} ághoz képest, ezért frissítettem az ágát (frissítés: {count}/{limit}).",
+        "E7_UPDATE_LIMIT": "mi-issue-forge: a pull request {limit} ágfrissítés után is le van maradva a(z) {base} ághoz képest, ezért leálltam.",
+        "E25_GITHUB_UPDATE_REFUSED": "mi-issue-forge: a GitHub nem engedte frissíteni ennek a pull requestnek az ágát, ezért leálltam.",
+        "E7_UPDATE_NEW_REVIEW": "mi-issue-forge: az ágfrissítés után nem tudok kezeskedni az új headért, ezért a review újra lefut.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi futása a(z) {step} lépésben {runs} alkalommal hibázott, ezért leálltam.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi futása a(z) {step} lépésben elérte a Porta 24 órás korlátját, ezért nem próbáltam újra.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: nem találtam Pixi válaszát a(z) {step} lépés sessionjében.",
@@ -3028,3 +3041,103 @@ def test_the_programs_paragraph_is_the_text_the_spec_draft_wrote_by_hand(lang: s
     assert drift.render_failure(lang, "02570dca", "HTTP 502") == failure
     for text in (written, failure):
         assert text.startswith(drift.PREFIXES[lang]) and text in (GOLDEN / golden_name(f"implement-drift{'-unchecked' if text == failure else ''}.{lang}")).read_text(encoding="utf-8")
+
+
+# --- BER-985 D-91: the texts of the program's own merge queue ------------------------------------------------------------------
+
+QUEUE_PARAMS = {
+    "E7_BRANCH_UPDATED": dict(base="main", count=2, limit=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="3 commits", from_sha="a" * 40),
+    "E7_UPDATE_LIMIT": dict(base="main", limit=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="2 commits"),
+    "E25_GITHUB_UPDATE_REFUSED": dict(
+        base="main", pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="2 commits", owner="mimukodik", repo="mi-bolt",
+        number=526, answer="HTTP 403: Resource not accessible by personal access token",
+    ),
+    "E7_UPDATE_NEW_REVIEW": dict(
+        base="main", pr_url="https://github.com/mimukodik/mi-bolt/pull/526", reviewed="3f9c2a7", head="ddddddd",
+        why="it changes `src/x.ts` differently from what main gained",
+    ),
+}
+
+
+@pytest.mark.rule("D-91", "E7", "E25", "D-16")
+def test_the_queue_texts_are_exact_in_english() -> None:
+    got = {code: ep.exec_program_text(code, "en", **params) for code, params in QUEUE_PARAMS.items()}
+    assert got["E7_BRANCH_UPDATED"] == (
+        "mi-issue-forge: the pull request was behind main, so I updated its branch (update 2 of 3).\n"
+        "\n"
+        "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526 and every merge condition held, but the branch was 3 commits behind main.\n"
+        "\n"
+        f"What I did: I asked GitHub to merge main into the branch (update-branch, from commit `{'a' * 40}`). CI now runs again on the new head. When it is green and the branch is no longer behind, I merge it. The approval stays only if the new head adds nothing but what main gained; otherwise the review runs again.\n"
+        "\n"
+        "What you can do:\n"
+        "- nothing: this is a normal step;\n"
+        "- or remove pixi-execute to stop execution."
+    )
+    assert got["E7_UPDATE_LIMIT"] == (
+        "mi-issue-forge: the pull request is still behind main after 3 branch updates, so I stopped.\n"
+        "\n"
+        "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526 and every merge condition held. I updated its branch 3 times, but each time main moved on before I could merge; the branch is now 2 commits behind main.\n"
+        "\n"
+        "What I did: I did not merge it and did not update the branch again; the issue is now pixi-needs-human.\n"
+        "\n"
+        "What you can do:\n"
+        "- wait until main is quieter, or bring the branch up to date yourself; write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the branch is still behind, I update it again, up to 3 more times; if someone changed the branch in another way, the review runs again first;\n"
+        "- or remove pixi-execute to stop execution."
+    )
+    assert got["E25_GITHUB_UPDATE_REFUSED"] == (
+        "mi-issue-forge: GitHub refused to update the branch of this pull request, so I stopped.\n"
+        "\n"
+        "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526 and every merge condition held, but the branch was 2 commits behind main. When I asked GitHub to update the branch (PUT /repos/mimukodik/mi-bolt/pulls/526/update-branch), it answered HTTP 403: Resource not accessible by personal access token. Likely cause: the GitHub token, or the proxy in front of it, lacks the right to update a pull request's branch: the token needs Pull requests: Read and write for mi-bolt, and the proxy must let PUT …/pulls/526/update-branch through.\n"
+        "\n"
+        "What I did: I did not update or merge it; the issue is now pixi-needs-human.\n"
+        "\n"
+        "What you can do:\n"
+        "- give the GitHub token (GH_PAT_AGENT_REPOS) Pull requests: Read and write for mi-bolt and allow PUT …/pulls/…/update-branch in the proxy, or update the branch yourself; write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again;\n"
+        "- or remove pixi-execute to stop execution."
+    )
+    assert got["E7_UPDATE_NEW_REVIEW"] == (
+        "mi-issue-forge: after the branch update I cannot vouch for the new head, so the review runs again.\n"
+        "\n"
+        "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526 at commit 3f9c2a7. After I updated the branch, its head is ddddddd, and I cannot show that it adds nothing but what main gained: it changes `src/x.ts` differently from what main gained.\n"
+        "\n"
+        "What I did: I started a new review of the new head; I merge only after a review approves it.\n"
+        "\n"
+        "What you can do:\n"
+        "- nothing: the new review runs by itself;\n"
+        "- or remove pixi-execute to stop execution."
+    )
+    for code, text in got.items():
+        assert ep.exec_comment_code(text) == code and "@" not in text
+
+
+@pytest.mark.rule("D-91", "E7", "E25", "D-16")
+def test_the_queue_texts_are_exact_in_hungarian() -> None:
+    got = {code: ep.exec_program_text(code, "hu", **params) for code, params in QUEUE_PARAMS.items()}
+    assert got["E7_BRANCH_UPDATED"].split("\n\n")[0] == "mi-issue-forge: a pull request le volt maradva a(z) main ághoz képest, ezért frissítettem az ágát (frissítés: 2/3)."
+    assert got["E7_BRANCH_UPDATED"].split("\n\n")[1] == (
+        "Mi történt: a review jóváhagyta ezt: https://github.com/mimukodik/mi-bolt/pull/526, és minden merge-feltétel teljesült, de az ág 3 commits lemaradásban volt a(z) main ághoz képest."
+    )
+    assert f"(update-branch, a(z) `{'a' * 40}` commitból)" in got["E7_BRANCH_UPDATED"]
+    assert got["E7_UPDATE_LIMIT"].split("\n\n")[0] == "mi-issue-forge: a pull request 3 ágfrissítés után is le van maradva a(z) main ághoz képest, ezért leálltam."
+    assert "legfeljebb még 3-szor" in got["E7_UPDATE_LIMIT"] and "ha valaki másképp módosította az ágat, előbb a review fut újra" in got["E7_UPDATE_LIMIT"]
+    refused = got["E25_GITHUB_UPDATE_REFUSED"]
+    assert refused.split("\n\n")[0] == "mi-issue-forge: a GitHub nem engedte frissíteni ennek a pull requestnek az ágát, ezért leálltam."
+    assert "(PUT /repos/mimukodik/mi-bolt/pulls/526/update-branch), ezt válaszolta: HTTP 403: Resource not accessible by personal access token." in refused
+    assert "a tokennek Pull requests: Read and write jog kell a(z) mi-bolt repóhoz" in refused
+    assert "engedd át a proxyban a PUT …/pulls/…/update-branch hívást" in refused
+    review = got["E7_UPDATE_NEW_REVIEW"]
+    assert review.split("\n\n")[0] == "mi-issue-forge: az ágfrissítés után nem tudok kezeskedni az új headért, ezért a review újra lefut."
+    assert "a(z) 3f9c2a7 commitnál. Az ágfrissítés után a head ddddddd" in review
+    for code, text in got.items():
+        assert ep.exec_comment_code(text) == code and "@" not in text
+        assert text.split("\n\n")[-1].splitlines()[-1] == "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+
+
+@pytest.mark.rule("D-91", "E7")
+def test_the_queue_texts_have_the_same_slots_and_unique_first_lines() -> None:
+    for code in QUEUE_PARAMS:
+        assert fields(ep.EXEC_TEXTS["en"][code]) == fields(ep.EXEC_TEXTS["hu"][code]) == set(QUEUE_PARAMS[code]), code
+    for lang in ("en", "hu"):
+        mine = [ep.EXEC_FIRST_LINES[lang][code] for code in QUEUE_PARAMS]
+        others = {line for code, line in ep.EXEC_FIRST_LINES[lang].items() if code not in QUEUE_PARAMS}
+        assert len(set(mine)) == len(QUEUE_PARAMS) and not set(mine) & others, lang

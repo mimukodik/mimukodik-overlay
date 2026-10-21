@@ -362,6 +362,12 @@ def _incomplete(compare: Compare) -> bool:
     return compare.truncated or any(f.status != "removed" and not f.sha for f in compare.files)
 
 
+def reviewed_in_head(added: Compare | None, reviewed: str) -> bool:
+    """``added`` is ``compare reviewed...head``: the reviewed commit is in the history of the head when it is the merge base
+    and the head is not behind it. The caller reads the next comparisons only when this holds."""
+    return added is not None and added.merge_base == reviewed and added.behind_by == 0
+
+
 def vouch_update(
     *,
     reviewed: str,
@@ -405,7 +411,7 @@ def vouch_update(
     base_parent = parents[1]
     if base_parent_on_base is not True:
         return no(VOUCH_BASE_PARENT_NOT_ON_BASE, base=base_parent)
-    if added is None or added.merge_base != reviewed or added.behind_by != 0:
+    if added is None or not reviewed_in_head(added, reviewed):
         return no(VOUCH_REVIEWED_NOT_IN_HEAD, base=base_parent)
     if gained is None or own is None:
         raise ValueError("the update check needs the base's gain and the pull request's own change")

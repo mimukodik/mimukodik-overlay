@@ -1689,6 +1689,53 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
         # DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read the method file of the prompts
         # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
         # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md".
+        # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
+        # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
+        "E7_BRANCH_UPDATED": (
+            "mi-issue-forge: the pull request was behind {base}, so I updated its branch (update {count} of {limit}).\n"
+            "\n"
+            "What happened: the review approved {pr_url} and every merge condition held, but the branch was {behind} behind {base}.\n"
+            "\n"
+            "What I did: I asked GitHub to merge {base} into the branch (update-branch, from commit `{from_sha}`). CI now runs again on the new head. When it is green and the branch is no longer behind, I merge it. The approval stays only if the new head adds nothing but what {base} gained; otherwise the review runs again.\n"
+            "\n"
+            "What you can do:\n"
+            "- nothing: this is a normal step;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E7_UPDATE_LIMIT": (
+            "mi-issue-forge: the pull request is still behind {base} after {limit} branch updates, so I stopped.\n"
+            "\n"
+            "What happened: the review approved {pr_url} and every merge condition held. I updated its branch {limit} times, but each time {base} moved on before I could merge; the branch is now {behind} behind {base}.\n"
+            "\n"
+            "What I did: I did not merge it and did not update the branch again; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- wait until {base} is quieter, or bring the branch up to date yourself; write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the branch is still behind, I update it again, up to {limit} more times; if someone changed the branch in another way, the review runs again first;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E25_GITHUB_UPDATE_REFUSED": (
+            "mi-issue-forge: GitHub refused to update the branch of this pull request, so I stopped.\n"
+            "\n"
+            "What happened: the review approved {pr_url} and every merge condition held, but the branch was {behind} behind {base}. When I asked GitHub to update the branch (PUT /repos/{owner}/{repo}/pulls/{number}/update-branch), it answered {answer}. Likely cause: the GitHub token, or the proxy in front of it, lacks the right to update a pull request's branch: the token needs Pull requests: Read and write for {repo}, and the proxy must let PUT …/pulls/{number}/update-branch through.\n"
+            "\n"
+            "What I did: I did not update or merge it; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- give the GitHub token (GH_PAT_AGENT_REPOS) Pull requests: Read and write for {repo} and allow PUT …/pulls/…/update-branch in the proxy, or update the branch yourself; write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
+        "E7_UPDATE_NEW_REVIEW": (
+            "mi-issue-forge: after the branch update I cannot vouch for the new head, so the review runs again.\n"
+            "\n"
+            "What happened: the review approved {pr_url} at commit {reviewed}. After I updated the branch, its head is {head}, and I cannot show that it adds nothing but what {base} gained: {why}.\n"
+            "\n"
+            "What I did: I started a new review of the new head; I merge only after a review approves it.\n"
+            "\n"
+            "What you can do:\n"
+            "- nothing: the new review runs by itself;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
         "REVIEW_METHOD_UNREADABLE": (
             "mi-issue-forge: the review method file cannot be read, so I did not start the review.\n"
             "\n"
@@ -2090,6 +2137,53 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
+        # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
+        # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
+        "E7_BRANCH_UPDATED": (
+            "mi-issue-forge: a pull request le volt maradva a(z) {base} ághoz képest, ezért frissítettem az ágát (frissítés: {count}/{limit}).\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, és minden merge-feltétel teljesült, de az ág {behind} lemaradásban volt a(z) {base} ághoz képest.\n"
+            "\n"
+            "Mit tettem: megkértem a GitHubot, hogy merge-elje a(z) {base} ágat a pull request ágába (update-branch, a(z) `{from_sha}` commitból). A CI most újra lefut az új headen. Ha zöld, és az ág már nincs lemaradva, merge-elem. A jóváhagyás csak akkor marad érvényes, ha az új head semmi mást nem hoz, mint amit a(z) {base} ág kapott; különben a review újra lefut.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- semmit: ez a szokásos lépés;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E7_UPDATE_LIMIT": (
+            "mi-issue-forge: a pull request {limit} ágfrissítés után is le van maradva a(z) {base} ághoz képest, ezért leálltam.\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, és minden merge-feltétel teljesült. {limit}-szor frissítettem az ágát, de a(z) {base} ág minden alkalommal továbblépett, mielőtt merge-elhettem volna; az ág most {behind} lemaradásban van a(z) {base} ághoz képest.\n"
+            "\n"
+            "Mit tettem: nem merge-eltem, és nem frissítettem újra az ágat; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- várd meg, amíg a(z) {base} ágon csendesebb lesz, vagy hozd naprakészre az ágat magad; írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ág még le van maradva, újra frissítem, legfeljebb még {limit}-szor; ha valaki másképp módosította az ágat, előbb a review fut újra;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E25_GITHUB_UPDATE_REFUSED": (
+            "mi-issue-forge: a GitHub nem engedte frissíteni ennek a pull requestnek az ágát, ezért leálltam.\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, és minden merge-feltétel teljesült, de az ág {behind} lemaradásban volt a(z) {base} ághoz képest. Amikor megkértem a GitHubot, hogy frissítse az ágat (PUT /repos/{owner}/{repo}/pulls/{number}/update-branch), ezt válaszolta: {answer}. A valószínű ok: a GitHub-tokennek vagy az előtte álló proxynak nincs joga frissíteni a pull request ágát: a tokennek Pull requests: Read and write jog kell a(z) {repo} repóhoz, és a proxynak át kell engednie a PUT …/pulls/{number}/update-branch hívást.\n"
+            "\n"
+            "Mit tettem: nem frissítettem és nem merge-eltem; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- adj a GitHub-tokennek (GH_PAT_AGENT_REPOS) Pull requests: Read and write jogot a(z) {repo} repóhoz, és engedd át a proxyban a PUT …/pulls/…/update-branch hívást, vagy frissítsd az ágat magad; írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E7_UPDATE_NEW_REVIEW": (
+            "mi-issue-forge: az ágfrissítés után nem tudok kezeskedni az új headért, ezért a review újra lefut.\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, a(z) {reviewed} commitnál. Az ágfrissítés után a head {head}, és nem tudom kimutatni, hogy semmi mást nem hoz, mint amit a(z) {base} ág kapott: {why}.\n"
+            "\n"
+            "Mit tettem: új review-t indítottam az új headre; csak akkor merge-elek, ha egy review jóváhagyja.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- semmit: az új review magától lefut;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
         "REVIEW_METHOD_UNREADABLE": (
             "mi-issue-forge: a review módszerfájlja nem olvasható, ezért nem indítottam el a review-t.\n"
             "\n"
@@ -2247,6 +2341,8 @@ GITHUB_READS: dict[str, dict[str, str]] = {
         "workflow_runs": "the GitHub Actions runs",
         "pr_conversation": "the comments on the pull request",
         "user": "the token's own login",
+        "vouch": "the commits of the branch update",
+        "compare": "the comparison with the base branch",
     },
     "hu": {
         "pull": "a pull requestet",
@@ -2255,6 +2351,8 @@ GITHUB_READS: dict[str, dict[str, str]] = {
         "workflow_runs": "a GitHub Actions-futásokat",
         "pr_conversation": "a pull request kommentjeit",
         "user": "a token saját felhasználónevét",
+        "vouch": "a branch-frissítés commitjait",
+        "compare": "az alapággal való összevetést",
     },
 }
 

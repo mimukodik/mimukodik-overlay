@@ -1583,7 +1583,17 @@
         "D-64",
         "D-84"
       ],
-      "codes": []
+      "codes": [
+        "E7_UPDATE_BRANCH",
+        "E7_WAIT_UPDATE",
+        "E7_WAIT_BEHIND",
+        "E7_UPDATE_LIMIT",
+        "E7_UPDATE_REVIEW",
+        "E7_UPDATE_RETRY",
+        "E25_GITHUB_UPDATE_REFUSED",
+        "E7_BRANCH_UPDATED",
+        "E7_UPDATE_NEW_REVIEW"
+      ]
     }
   ],
   "aliases": {
