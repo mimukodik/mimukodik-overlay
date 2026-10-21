@@ -36,6 +36,9 @@ CONDITION_NAMES = (
     "no_rollout",
     "no_forbidden_path",
     "size",
+    # DECISION (BER-980 E19 redesign, user 2026-10-20) D-43: the pull request targets the repository's default
+    # branch. Appended last (MF-10), so the position of MF-1..9 does not move.
+    "base",
 )
 PENDING_MERGEABLE = "mergeable"
 PENDING_CI = "ci"
@@ -44,11 +47,16 @@ PENDING_CI = "ci"
 # reason (most berek pull requests legitimately have none: its 5 workflows are path-filtered). The review
 # prompt then asks the reviewer to run the repository's checks itself.
 CI_NONE_REASON = "no GitHub Actions runs for this change; checks run by the review"
-# The ``rounds`` reason of an issue that was sent back once (BER-980 D-47: ``merge_gate(sent_back_reason=...)``).
+# DECISION (BER-980 E19 redesign, user 2026-10-20) D-47: the ``rounds`` condition fails with the reason the caller
+# gives in ``merge_gate(sent_back_reason=...)``: the pull request was sent back once, or it was sent back before the
+# restart of the issue (the same pull request after a restart never merges by itself).
 SENT_BACK_ONCE_REASON = "sent back once: no automatic merge"
+SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"
 
 # A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>" (spec 6.2).
 _RISK_BASIS_LINE = re.compile(r"^- `[^`]+` \(.+\) — .+$")
+# The same line with the quote and the file captured (BER-980 D-49). The file is the shortest text before ") — ".
+_RISK_BASIS_PARTS = re.compile(r"^- `([^`]+)` \((.+?)\) — .+$")
 # A Rollout heading of any level (berek-delivery SKILL.md: a PR with a Rollout section waits for a person).
 _ROLLOUT_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+Rollout\b.*$", re.IGNORECASE)
 _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
@@ -80,8 +88,10 @@ class GateResult:
     conditions: tuple[Condition, ...]
     pending: str | None  # None, or PENDING_MERGEABLE / PENDING_CI: the first pending condition, in gate order
     would_merge: bool  # not pending and every evaluated condition passed
-    # BER-980 D-49: the quoted Risk basis lines that are not in the diff (or cannot be checked). SKELETON (S0): always
-    # empty; the S3 slice fills it and the review is sent back on it (``auto_retry(..., "risk_quote")``).
+    # DECISION (BER-980 E19 redesign, user 2026-10-20) D-49: the quoted Risk basis lines that are not in the diff, as
+    # "`<line>` (<file>)". The caller sends the review back on it (``auto_retry(..., "risk_quote")``) when this is the
+    # only failed condition. A quote that cannot be checked (GitHub sent no patch for its file) is not listed: the
+    # reviewer cannot fix that, so it only fails the ``risk`` condition.
     risk_quote_missing: tuple[str, ...] = ()
 
     def condition(self, name: str) -> Condition:
@@ -191,7 +201,10 @@ def _human_only(repo_name: str, cfg: Config) -> Condition:
     return Condition("human_only_repo", True, f"{repo_name} is not in HUMAN_ONLY_REPOS")
 
 
-def _rounds(rounds_used: int, sent_back: bool, cfg: Config) -> Condition:
+def _rounds(rounds_used: int, sent_back: bool, sent_back_reason: str | None, cfg: Config) -> Condition:
+    # D-47: the caller's reason (per pull request) wins; the bool alone keeps the older "sent back once" reason.
+    if sent_back_reason is not None:
+        return Condition("rounds", False, sent_back_reason)
     if sent_back:
         return Condition("rounds", False, SENT_BACK_ONCE_REASON)
     if rounds_used > cfg.max_rounds:
@@ -201,13 +214,70 @@ def _rounds(rounds_used: int, sent_back: bool, cfg: Config) -> Condition:
     )
 
 
-def _risk(review: ReviewView) -> Condition:
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _diff_lines(patch: str) -> list[str]:
+    """The lines of a file's patch, each with and without its +/-/space marker, whitespace squashed to one space."""
+    found = []
+    for line in patch.splitlines():
+        if line.startswith(("@@", "\\")):  # a hunk header or "\ No newline at end of file" is no diff line
+            continue
+        found.append(_squash(line))
+        found.append(_squash(line[1:]))
+    return found
+
+
+def _risk_quotes(review: ReviewView, files: Sequence[PrFile]) -> tuple[list[str], list[str]]:
+    """BER-980 D-49: (quotes that are not in the diff, files whose patch GitHub did not send).
+
+    A quote is in the diff when its text, whitespace squashed, is part of a line of the named file's patch, with or
+    without the +/-/space marker. A line of the Risk basis that is not in the quote form is not checked here."""
+    patches = {item.filename: item.patch for item in files}
+    missing: list[str] = []
+    unreadable: list[str] = []
+    for line in _risk_basis_lines(review.risk_basis):
+        parts = _RISK_BASIS_PARTS.match(line)
+        if parts is None:
+            continue
+        quote, name = parts.group(1), parts.group(2)
+        patch = patches.get(name)
+        if name in patches and patch is None:
+            if name not in unreadable:
+                unreadable.append(name)
+            continue
+        needle = _squash(quote)
+        if patch is None or not any(needle in text for text in _diff_lines(patch)):
+            entry = f"`{quote}` ({name})"
+            if entry not in missing:
+                missing.append(entry)
+    return missing, unreadable
+
+
+def _risk(review: ReviewView, files: Sequence[PrFile]) -> tuple[Condition, tuple[str, ...]]:
     if review.risk != "LOW":
-        return Condition("risk", False, f"Risk: {review.risk}")
+        return Condition("risk", False, f"Risk: {review.risk}"), ()
     quoted = sum(1 for line in _risk_basis_lines(review.risk_basis) if _RISK_BASIS_LINE.match(line))
     if quoted == 0:
-        return Condition("risk", False, "Risk: LOW, but no quoted diff line in Risk basis")
-    return Condition("risk", True, f"Risk: LOW, {_plural(quoted, 'quoted diff line')}")
+        return Condition("risk", False, "Risk: LOW, but no quoted diff line in Risk basis"), ()
+    missing, unreadable = _risk_quotes(review, files)
+    if missing or unreadable:
+        problems = []
+        if missing:
+            problems.append(f"{_plural(len(missing), 'quoted line')} not in the diff: {', '.join(missing)}")
+        problems.extend(f"cannot check the quote: GitHub sends no patch for {name}" for name in unreadable)
+        return Condition("risk", False, "Risk: LOW, but " + "; ".join(problems)), tuple(missing)
+    return Condition("risk", True, f"Risk: LOW, {_plural(quoted, 'quoted diff line')}"), ()
+
+
+def _base(pr: PullRequest, default_branch: str | None) -> Condition:
+    """D-43: the pull request's base is the repository's default branch; unknown default branch fails."""
+    if default_branch is None:
+        return Condition("base", False, "the repository's default branch could not be read")
+    if pr.base_ref != default_branch:
+        return Condition("base", False, f"base {pr.base_ref} is not the default branch {default_branch}")
+    return Condition("base", True, f"base {pr.base_ref} is the default branch")
 
 
 def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Condition, bool, bool]:
@@ -369,21 +439,24 @@ def merge_gate(
     ``waited_seconds`` is the time since the end of the review session. ``shadow`` skips the
     ``auto_merge`` condition and nothing else.
 
-    BER-980 E19 redesign, SKELETON (S0): ``default_branch`` (D-43: the base condition) and ``sent_back_reason``
-    (D-47: why the pull request may not merge automatically, per pull request instead of per issue) are accepted and
-    not used yet; the gate decides as before from ``sent_back``. The S3 slice fills both in.
+    BER-980 E19 redesign: ``default_branch`` (D-43) is the repository's default branch, None when it could not be
+    read (the ``base`` condition then fails). ``sent_back_reason`` (D-47) is why this pull request may not merge
+    automatically; when it is given the ``rounds`` condition fails with it, whatever ``sent_back`` says. The
+    ``risk`` condition also compares the Risk basis quotes with the patches in ``files`` (D-49).
     """
     head, mergeable_pending, head_failed = _head_and_mergeable(pr, review_head_sha)
+    risk, risk_quote_missing = _risk(review, files)
     # The answer is decided as soon as one condition has failed for good (spec E8: no wait once it is
     # decided): then neither CI nor ``mergeable`` is waited for. Only the conditions that need no clock count.
     others = (
         _auto_merge(cfg, shadow),
         _human_only(repo_name, cfg),
-        _rounds(rounds_used, sent_back, cfg),
-        _risk(review),
+        _rounds(rounds_used, sent_back, sent_back_reason, cfg),
+        risk,
         _no_rollout(pr),
         _no_forbidden(pr, files, cfg),
         _size(pr, cfg),
+        _base(pr, default_branch),
     )
     decided = head_failed or any(c.evaluated and not c.passed for c in others)
     if decided:
@@ -398,11 +471,13 @@ def merge_gate(
             f"mergeable is not computed yet (waited {_minutes(waited_seconds)} of {_limit_minutes(cfg)} min)",
         )
     ci, ci_pending = _ci(runs, pr.head_sha, waited_seconds, cfg, settled=not decided)
-    auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size = others
-    conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size)
+    auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size, base = others
+    conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size, base)
     pending = PENDING_MERGEABLE if mergeable_pending else PENDING_CI if ci_pending else None
     would_merge = pending is None and all(c.passed for c in conditions if c.evaluated)
-    return GateResult(conditions=conditions, pending=pending, would_merge=would_merge)
+    return GateResult(
+        conditions=conditions, pending=pending, would_merge=would_merge, risk_quote_missing=risk_quote_missing
+    )
 
 
 # --- texts ------------------------------------------------------------------------------------
