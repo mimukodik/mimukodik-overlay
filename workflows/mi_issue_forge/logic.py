@@ -451,6 +451,36 @@ def takeover_after(snap: IssueSnapshot, t: datetime, labels: Labels, cfg: Config
     return False
 
 
+def last_human_action_at(snap: IssueSnapshot, cfg: Config) -> datetime | None:
+    """The time of the newest action a person took on the issue, or None when there is none.
+
+    DECISION (BER-980 quiet time, user 2026-10-20): the actions are a history entry that changes a label or the
+    status and has a person as its actor (``actor_id`` set, neither the program nor Pixi); a top-level comment
+    whose author is neither the program nor Pixi, and is known; and the creation of the issue by a person.
+    An entry without an actor (the Linear automation, the GitHub integration's ``botActor`` status change) is
+    not a person's action: it must not restart the quiet time. This holds here only; ``classify_actor`` still
+    counts such an entry as human for the takeover rules. A reply in a comment's thread is never read (D-45,
+    D-52)."""
+    times: list[datetime] = []
+    for e in snap.history:
+        if e.actor_id is None or classify_actor(e.actor_id, e.bot_actor_id, cfg) != "human":
+            continue
+        if e.added or e.removed or e.to_state_type is not None:
+            times.append(e.at)
+    for c in snap.comments:
+        if c.parent_id is None and c.user_id is not None and c.user_id not in cfg.program_actor_ids | cfg.pixi_user_ids:
+            times.append(c.created_at)
+    if snap.creator_id is not None and classify_actor(snap.creator_id, snap.creator_bot_actor_id, cfg) == "human":
+        times.append(snap.created_at)
+    return max(times) if times else None
+
+
+def human_quiet(snap: IssueSnapshot, cfg: Config, now: datetime) -> bool:
+    """True when no person has acted on the issue for at least ``cfg.human_quiet_seconds`` (or ever)."""
+    last = last_human_action_at(snap, cfg)
+    return last is None or (now - last).total_seconds() >= cfg.human_quiet_seconds
+
+
 def pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool:
     """Pixi changed any label or the status after ``t`` (a violation, row 11)."""
     for e in snap.history:

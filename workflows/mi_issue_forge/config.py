@@ -112,6 +112,9 @@ class Config:
     github_token_placeholder: str
     github_transient_max_rounds: int  # BER-980 V12: rounds a transient GitHub error may last before E25
     schedule_interval_seconds: float  # SCHEDULE["interval_seconds"]: the round interval V12 counts in
+    human_quiet_seconds: float  # BER-980 D-45, D-52: the quiet time after a person's last change
+    max_tries_per_step: int  # BER-980 D-32: the shared tries a step gets before a person is asked
+    pixi_github_login: str  # BER-980 D-54: the GitHub login whose mention in a pull request stops the step
 
     data_dir: Path
     templates_dir: Path
@@ -200,6 +203,9 @@ def config_from_module(mod: Any) -> Config:
         github_token_placeholder=get("GITHUB_TOKEN_PLACEHOLDER"),
         github_transient_max_rounds=int(get("GITHUB_TRANSIENT_MAX_ROUNDS")),
         schedule_interval_seconds=float(get("SCHEDULE")["interval_seconds"]),
+        human_quiet_seconds=float(get("HUMAN_QUIET_SECONDS")),
+        max_tries_per_step=int(get("MAX_TRIES_PER_STEP")),
+        pixi_github_login=get("PIXI_GITHUB_LOGIN"),
         data_dir=DATA_DIR,
         templates_dir=TEMPLATES_DIR,
     )
