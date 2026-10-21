@@ -436,7 +436,9 @@
       "id": "E26",
       "kind": "stage2_row",
       "title": "Az issue követ egy PR-t (a válasz PR: sorából), és a PR beszélgetésében (kommen…",
-      "related": [],
+      "related": [
+        "D-54"
+      ],
       "codes": [
         "E26_PIXI_IN_PR"
       ]
@@ -1190,7 +1192,7 @@
       "title": "a merge-kapu a PR base ágát is nézi",
       "related": [
         "E8",
-        "MF-9"
+        "MF-10"
       ],
       "codes": []
     },
@@ -1308,12 +1310,11 @@
       "kind": "decision",
       "title": "két Pixi egy PR-en: a program észleli és megáll",
       "related": [
+        "E26",
         "E3",
         "E9"
       ],
-      "codes": [
-        "E26_PIXI_IN_PR"
-      ]
+      "codes": []
     },
     {
       "id": "D-55",

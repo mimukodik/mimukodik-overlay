@@ -1400,7 +1400,7 @@ def decide_exec_in_progress(
     mention = _pixi_mention(v, gh)
     if mention is not None:
         # DECISION (BER-980 E19 redesign, user 2026-10-20): Pixi mentioned in the pull request since the step began would start a
-        # second Pixi on it: stop and ask a person (D-54).
+        # second Pixi on it: stop and ask a person (E26, D-54).
         ref = parse_pr_url(v.pr_url(), cfg)
         return _to_needs_human(
             "E26", "E26_PIXI_IN_PR", current, xl, "E26_PIXI_IN_PR", pr=_pr_label(ref, v.pr_url()), url=mention.html_url

@@ -110,7 +110,7 @@ def test_all_pass_would_merge() -> None:
     assert result.pending is None and result.would_merge is True and result.failed == ()
 
 
-@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9", "D-43")
+@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9", "MF-10", "D-43")
 def test_the_ten_conditions_in_the_fixed_order() -> None:
     assert CONDITION_NAMES == (
         "auto_merge",
@@ -1104,7 +1104,7 @@ def test_gate_base_must_be_the_default_branch() -> None:
     assert evaluate(pr_patch={"base_ref": "develop"}, default_branch="develop").condition("base").passed
 
 
-@pytest.mark.rule("D-43")
+@pytest.mark.rule("D-43", "MF-10")
 def test_gate_base_unknown_default_branch_fails() -> None:
     result = evaluate(default_branch=None)
     c = result.condition("base")
@@ -1112,7 +1112,7 @@ def test_gate_base_unknown_default_branch_fails() -> None:
     assert result.would_merge is False
 
 
-@pytest.mark.rule("D-43")
+@pytest.mark.rule("D-43", "MF-10")
 def test_gate_base_is_decided_so_ci_is_not_waited_for() -> None:
     result = evaluate(
         runs="s2_derived_runs_in_progress.json", pr_patch={"base_ref": "release/2026-10"}, default_branch="main"
@@ -1121,13 +1121,13 @@ def test_gate_base_is_decided_so_ci_is_not_waited_for() -> None:
     assert "still running" in result.condition("ci").reason  # not waited for: the base already said no
 
 
-@pytest.mark.rule("D-43")
+@pytest.mark.rule("D-43", "MF-10")
 def test_base_is_the_last_condition_and_the_others_keep_their_place() -> None:
     assert CONDITION_NAMES[-1] == "base" and CONDITION_NAMES.index("size") == 8
     assert [c.name for c in evaluate().conditions] == list(CONDITION_NAMES)
 
 
-@pytest.mark.rule("D-43")
+@pytest.mark.rule("D-43", "MF-10")
 def test_shadow_comment_names_the_base_reason() -> None:
     pr = dataclasses.replace(doc_pr(), base_ref="release/2026-10")
     result = shadow_for(pr)

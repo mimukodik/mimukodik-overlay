@@ -445,7 +445,7 @@ def test_a_failed_conversation_read_names_the_comments_of_the_pull_request() -> 
         assert what in text
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26")
 def test_an_unreadable_optional_view_does_not_answer_a_decision_that_needs_the_pull_request() -> None:
     gh = xl_mod.GhView("mi-bolt", 431, None, unreadable=True)
     # the optional ask is answered (the step goes on), a real ask raises again so that the read is made for real

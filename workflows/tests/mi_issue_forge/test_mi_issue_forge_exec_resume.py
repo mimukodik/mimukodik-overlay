@@ -1249,7 +1249,7 @@ def test_e19_e24_closed_pr_implements_again() -> None:
     assert (merged.reason, merged.remove) == ("E19_PR_MERGED", frozenset({EXE}))
 
 
-@pytest.mark.rule("D-27", "E19", "D-54")
+@pytest.mark.rule("D-27", "E19", "E26", "E26_PIXI_IN_PR", "D-54")
 def test_e19_after_e26_decides_a_readable_reply_again_and_asks_the_step_again_otherwise() -> None:
     e26 = {"pr": "mi-bolt#431", "url": "https://github.com/mimukodik/mi-bolt/pull/431#issuecomment-1"}
     s = answered(impl_step(), stop="E26_PIXI_IN_PR", stop_params=e26, comments=(("Ask me here, not on GitHub.", 3),))

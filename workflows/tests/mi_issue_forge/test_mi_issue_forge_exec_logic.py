@@ -2739,7 +2739,7 @@ def xl_mod_need(s):
     return info.value
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_older_mention_or_pixis_own_comment_is_ignored() -> None:
     s = e26_issue()
     waits = ExecDecision(row="wait", reason="C2_UNFINISHED")
@@ -2754,7 +2754,7 @@ def test_e26_older_mention_or_pixis_own_comment_is_ignored() -> None:
     assert decide(s, gh=e26_view(ghc(None, "@pixi-mimukodik hi", iso(300)))).reason == "E26_PIXI_IN_PR"
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_after_continuation_old_mention_is_ignored() -> None:
     # the step was stopped by a mention at second 300 (the E26 comment at 310), a person continued; the old mention does
     # not stop the continued step again, a newer one does
@@ -2767,7 +2767,7 @@ def test_e26_after_continuation_old_mention_is_ignored() -> None:
     assert (d.row, d.comment[1]["url"]) == ("E26", MENTION_URL)
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_the_oldest_mention_since_the_border_is_named() -> None:
     s = e26_issue()
     first = ghc("greg", "@pixi-mimukodik one", iso(300), "https://github.com/mimukodik/mi-bolt/pull/524#issuecomment-1")
@@ -2775,7 +2775,7 @@ def test_e26_the_oldest_mention_since_the_border_is_named() -> None:
     assert decide(s, gh=e26_view(first, second)).comment[1]["url"].endswith("issuecomment-2")
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_an_unreadable_conversation_does_not_stop_the_step() -> None:
     # the optional read failed: the decision goes on as if nobody had mentioned Pixi (no E25, no stop)
     s = e26_issue()
@@ -2784,7 +2784,7 @@ def test_e26_an_unreadable_conversation_does_not_stop_the_step() -> None:
     assert decide(s, gh=gh_view(pr_store("BER-1016", 524), number=524)).reason == "C2_UNFINISHED"
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_asks_nothing_without_a_known_pull_request_and_at_a_gate() -> None:
     # no pull request yet: the implement step has nothing to be mentioned on
     s = issue(("implement", xsession("active")))
@@ -2800,7 +2800,7 @@ def test_e26_asks_nothing_without_a_known_pull_request_and_at_a_gate() -> None:
     assert xl_mod.decide_exec_in_progress(skipped, LABELS, XL, eprompts(skipped, CFG), CFG, NOW, None).row == "E16"
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26")
 def test_gh_view_answers_a_conversation_ask_with_any_view_of_the_pull_request_and_re_asks_after_an_unreadable_one() -> None:
     plain = gh_view(happy_store())
     assert xl_mod.gh_view(plain, ("mi-bolt", 431), mentions=True, optional=True) is plain
@@ -2815,7 +2815,7 @@ def test_gh_view_answers_a_conversation_ask_with_any_view_of_the_pull_request_an
     assert (info.value.number, info.value.mentions, info.value.optional) == (432, True, True)
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26")
 def test_gh_view_finds_the_view_of_another_pull_request_in_others() -> None:
     """BER-980 C2: a decision that needs two pull requests holds a view of each: ``gh`` and the ``others`` it carries."""
     followed = GhView("mi-bolt", 431, None)
@@ -2856,7 +2856,7 @@ def named_view(*others):
     return dataclasses.replace(gh_view(pr_store("BER-1016", NAMED), number=NAMED, gate=True), others=others)
 
 
-@pytest.mark.rule("D-54", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "D-31", "E5")
 def test_e26_the_mention_check_runs_on_the_followed_pull_request_when_the_reply_names_another(monkeypatch) -> None:
     s = two_pr_issue(monkeypatch)
     followed_store = pr_store("BER-1016", FOLLOWED)

@@ -1849,7 +1849,7 @@ def _two_pull_requests(store):
     return issue, golden_store().happy("mi-bolt", 432)
 
 
-@pytest.mark.rule("D-54", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "D-31", "E5")
 def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_stops_the_step(monkeypatch) -> None:
     """The mention read (D-54) asks for the pull request the issue follows (#431, the one an earlier implement reply opened);
     the Needs-human check (D-31) asks for the pull request the reply names (#432, a later one). BER-980 C2: the decision
@@ -1871,7 +1871,7 @@ def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_s
     assert logs(ctx, "mi_issue_forge_exec_mentions_unchecked") == []
 
 
-@pytest.mark.rule("D-54", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "D-31", "E5")
 def test_a_mention_in_the_followed_pull_request_stops_the_step_when_the_reply_names_another(monkeypatch) -> None:
     store = Store()
     issue, gh = _two_pull_requests(store)
@@ -1884,7 +1884,7 @@ def test_a_mention_in_the_followed_pull_request_stops_the_step_when_the_reply_na
     assert "mi-bolt#431" in comment.body and url in comment.body
 
 
-@pytest.mark.rule("D-54", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "D-31", "E5")
 def test_an_unreadable_conversation_of_the_followed_pull_request_does_not_stop_a_reply_naming_another(monkeypatch) -> None:
     store = Store()
     issue, gh = _two_pull_requests(store)
