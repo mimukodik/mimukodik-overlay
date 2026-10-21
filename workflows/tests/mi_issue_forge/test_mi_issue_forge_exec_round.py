@@ -2393,7 +2393,7 @@ def test_shadow_round_says_how_far_behind_the_pull_request_is(monkeypatch, wire)
     gh.behind[("mi-bolt", GOLDEN_HEAD)] = 3
     _result, ctx, github, transport = shadow_round_with(monkeypatch, store, gh, wire)
     (comment,) = program_comments(issue)
-    assert "Behind main: 3 commits (measured only; it does not change the verdict)" in comment.body.split("\n")
+    assert "Would update the branch first: behind main by 3 commits; then merge after CI passes on the updated head (shadow mode: no update is made)." in comment.body.split("\n")
     assert logs(ctx, "mi_issue_forge_would_merge")[0]["behind_by"] == 3
     if wire:
         urls = [r["url"] for r in transport.requests if "/compare/" in r["url"]]

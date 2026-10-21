@@ -656,7 +656,7 @@ def test_e08_shadow_yes_adds_would_merge_and_the_comment() -> None:
     assert d.log_event == "mi_issue_forge_would_merge"
     assert d.log == {
         "issue": "BER-1", "repo": "mi-bolt", "pr": 431, "head_sha": HEAD, "would": True, "failed": [], "method": "merge",
-        "behind_by": 0,
+        "behind_by": 0, "would_update": False,
     }
 
 
@@ -3506,8 +3506,8 @@ def test_shadow_comment_and_log_carry_the_measured_behind() -> None:
     store.behind[("mi-bolt", HEAD)] = 4
     d = decide(approve_issue(), gh=gh_view(store, gate=True))
     assert d.reason == "E8_SHADOW_YES"
-    assert "Behind main: 4 commits (measured only; it does not change the verdict)" in d.comment_text.split("\n")
-    assert d.log["behind_by"] == 4
+    assert "Would update the branch first: behind main by 4 commits; then merge after CI passes on the updated head (shadow mode: no update is made)." in d.comment_text.split("\n")
+    assert d.log["behind_by"] == 4 and d.log["would_update"] is True
     # unknown: the verdict is the same, and the line says so
     unknown = dataclasses.replace(gh_view(happy_store(), gate=True), behind_by=None)
     d = decide(approve_issue(), gh=unknown)

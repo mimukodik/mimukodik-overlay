@@ -10,6 +10,11 @@ GitHub Actions run of the head commit is still running, or GitHub has not comput
 below ``cfg.ci_wait_max_seconds`` the caller writes nothing and asks again next round; after that the
 same facts fail the condition ("still running after 60 min").
 
+DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the program's own merge queue updates a branch that is behind its
+base before it merges. The review approved the commit it read, so the new head needs a witness: ``vouch_update`` decides,
+from GitHub's own answers only, whether the new head adds nothing but what the base gained (see its docstring). A head
+it cannot vouch for is treated like any moved head: a new review, never a merge.
+
 This module does not import the review parser. ``review`` is any object with ``verdict``, ``risk``,
 ``risk_basis`` (the ``Risk basis`` lines), ``needs_person`` and ``needs_person_basis`` (the ``Needs a person`` line).
 """
@@ -23,7 +28,7 @@ from functools import lru_cache
 from typing import Any, Protocol
 
 from mi_issue_forge.config import Config
-from mi_issue_forge.github import PrFile, PullRequest, WorkflowRun
+from mi_issue_forge.github import Compare, CompareFile, PrFile, PullRequest, WorkflowRun
 
 RUN_PASSING = ("success", "neutral", "skipped")
 CONDITION_NAMES = (
@@ -316,11 +321,128 @@ def _needs_person(review: ReviewView) -> Condition:
     return Condition("needs_person", False, NEEDS_PERSON_MISSING_REASON)
 
 
-def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Condition, bool, bool, bool]:
+# --- the update check (BER-985 D-91) ----------------------------------------------------------
+
+# why ``vouch_update`` could not vouch; the texts (``VOUCH_WHY``) are in en and hu below
+VOUCH_OK = "ok"
+VOUCH_NOT_A_MERGE = "not_a_merge"
+VOUCH_BASE_PARENT_NOT_ON_BASE = "base_parent_not_on_base"
+VOUCH_REVIEWED_NOT_IN_HEAD = "reviewed_not_in_head"
+VOUCH_LIST_CUT = "list_cut"
+VOUCH_OVERLAP = "overlap"
+VOUCH_EXTRA_CHANGE = "extra_change"
+
+
+@dataclass(frozen=True)
+class Vouch:
+    """The answer of ``vouch_update``. ``ok`` is True only when the new head ``head`` adds nothing over the reviewed
+    commit ``reviewed`` but what the base gained; ``why`` is ``ok`` or the first reason it failed, ``file`` the first path
+    that shows it (overlap, extra_change), ``base_parent`` the second parent (the base commit that was merged in)."""
+
+    reviewed: str
+    head: str
+    base_parent: str | None
+    ok: bool
+    why: str
+    file: str | None = None
+
+
+def _names(f: CompareFile) -> tuple[str, ...]:
+    return (f.filename,) if f.previous_filename is None else (f.filename, f.previous_filename)
+
+
+def _key(f: CompareFile) -> tuple[str, str | None, str, str | None]:
+    """What a comparison says of one file: the path, the old path of a rename, the status and the blob sha (GitHub computes
+    it from the bytes). A removed file has no bytes, so its sha is not compared."""
+    return (f.filename, f.previous_filename, f.status, None if f.status == "removed" else f.sha)
+
+
+def _incomplete(compare: Compare) -> bool:
+    """A list that is cut short, or an entry that has bytes but no blob sha: nothing can be shown from it."""
+    return compare.truncated or any(f.status != "removed" and not f.sha for f in compare.files)
+
+
+def vouch_update(
+    *,
+    reviewed: str,
+    head: str,
+    parents: Sequence[str],
+    base_parent_on_base: bool | None,
+    added: Compare | None,
+    gained: Compare | None,
+    own: Compare | None,
+) -> Vouch:
+    """Can the program vouch for ``head``, the pull request's head after GitHub's ``update-branch``, as the reviewed commit
+    ``reviewed`` with the base merged in? Pure: the caller reads the answers, this decides. ``None`` is a read that was not
+    made because an earlier check had failed.
+
+    The pull request's own token can push any commit with any parents, author, date or signature, so none of those is
+    proof. What it cannot change is what GitHub computes from the content: a blob sha is the hash of the file's bytes,
+    and a comparison is computed from the trees. ``ok`` needs all of these:
+
+    - ``parents``: two, and the second (``B``) is in the history of the pull request's own base branch
+      (``base_parent_on_base``, read by ``compare B...base``);
+    - ``added`` (``compare reviewed...head``): the reviewed commit is in the history of ``head`` (its merge base is the
+      reviewed commit, and ``head`` is not behind it);
+    - no list is cut short, and every entry that has bytes has a blob sha;
+    - ``gained`` (``compare reviewed...B``, three dots: from the merge base ``M`` of the two to ``B``) is what the base
+      gained, and ``own`` (``compare B...reviewed``: ``M`` to the reviewed commit) is what the pull request changed. No path
+      of ``gained`` (or the old path of a rename) is in ``own``: a file both sides touched is never vouched for, even if git
+      merged it cleanly;
+    - ``added`` and ``gained`` hold exactly the same entries (path, old path, status, blob sha): every byte ``head``
+      differs from the reviewed commit in is already in ``B`` at the same path, and nothing else differs.
+
+    So an evil merge with the right parents fails: an extra edit (another blob or another file), a part of the base left out,
+    a reviewed change reverted, or the base's version written over the pull request's file. When nothing can be shown the
+    answer is not ``ok``; the caller then reviews again. Residual: a file mode change is not in a blob sha; and a push to the
+    base branch itself goes around every gate (the token's rights stop that, BER-986)."""
+
+    def no(why: str, file: str | None = None, base: str | None = None) -> Vouch:
+        return Vouch(reviewed, head, base, False, why, file)
+
+    if len(parents) != 2:
+        return no(VOUCH_NOT_A_MERGE)
+    base_parent = parents[1]
+    if base_parent_on_base is not True:
+        return no(VOUCH_BASE_PARENT_NOT_ON_BASE, base=base_parent)
+    if added is None or added.merge_base != reviewed or added.behind_by != 0:
+        return no(VOUCH_REVIEWED_NOT_IN_HEAD, base=base_parent)
+    if gained is None or own is None:
+        raise ValueError("the update check needs the base's gain and the pull request's own change")
+    if _incomplete(added) or _incomplete(gained) or _incomplete(own):
+        return no(VOUCH_LIST_CUT, base=base_parent)
+    mine = {name for f in own.files for name in _names(f)}
+    for f in gained.files:
+        clash = next((name for name in _names(f) if name in mine), None)
+        if clash is not None:
+            return no(VOUCH_OVERLAP, clash, base_parent)
+    extra = [f for f in added.files if _key(f) not in {_key(g) for g in gained.files}]
+    left_out = [g for g in gained.files if _key(g) not in {_key(f) for f in added.files}]
+    if extra or left_out:
+        return no(VOUCH_EXTRA_CHANGE, (extra or left_out)[0].filename, base_parent)
+    return Vouch(reviewed, head, base_parent, True, VOUCH_OK)
+
+
+def _vouched(pr: PullRequest, review_head_sha: str, vouch: Vouch | None) -> bool:
+    """BER-985 D-91: ``vouch`` says the pull request's head now is the reviewed commit with the base merged in."""
+    return (
+        vouch is not None
+        and vouch.ok
+        and vouch.reviewed == review_head_sha
+        and vouch.head == pr.head_sha
+        and pr.head_sha != review_head_sha
+    )
+
+
+def _head_and_mergeable(
+    pr: PullRequest, review_head_sha: str, vouch: Vouch | None = None
+) -> tuple[Condition, bool, bool, bool]:
     """The condition, whether it is pending (``mergeable`` unknown), whether it failed for good, and whether the only
-    problem is a merge conflict (a draft, a moved head, a closed or merged pull request are never that: D-64)."""
+    problem is a merge conflict (a draft, a moved head, a closed or merged pull request are never that: D-64).
+    BER-985 D-91: a head the program vouches for (``vouch``, ``vouch_update``) counts as the reviewed one."""
+    vouched = _vouched(pr, review_head_sha, vouch)
     problems = []
-    if pr.head_sha != review_head_sha:
+    if pr.head_sha != review_head_sha and not vouched:
         problems.append(f"head {_short(pr.head_sha)} is not the reviewed {_short(review_head_sha)}")
     if pr.merged:
         problems.append("the pull request is already merged")
@@ -331,16 +453,15 @@ def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Conditio
     if problems:
         return Condition("head_and_mergeable", False, "; ".join(problems)), False, True, False
     if pr.mergeable is True:
-        return (
-            Condition(
-                "head_and_mergeable",
-                True,
-                f"head {_short(pr.head_sha)} is the reviewed commit; open, not draft, mergeable",
-            ),
-            False,
-            False,
-            False,
-        )
+        if vouched:
+            assert vouch is not None and vouch.base_parent is not None
+            reason = (
+                f"head {_short(pr.head_sha)} is the reviewed {_short(review_head_sha)} with {pr.base_ref} merged in at "
+                f"{_short(vouch.base_parent)} (update-branch; it adds only what {pr.base_ref} gained)"
+            )
+        else:
+            reason = f"head {_short(pr.head_sha)} is the reviewed commit; open, not draft, mergeable"
+        return Condition("head_and_mergeable", True, reason), False, False, False
     if pr.mergeable is False:
         state = f" (mergeable_state: {pr.mergeable_state})" if pr.mergeable_state else ""
         return Condition("head_and_mergeable", False, f"not mergeable{state}"), False, True, True
@@ -559,6 +680,7 @@ def merge_gate(
     default_branch: str | None = None,
     sent_back_reason: str | None = None,
     translation_claimed: bool = False,
+    vouch: Vouch | None = None,
 ) -> GateResult:
     """Every merge condition, in the fixed order of ``CONDITION_NAMES``.
 
@@ -571,9 +693,10 @@ def merge_gate(
     ``risk`` condition also compares the Risk basis quotes with the patches in ``files`` (D-49). BER-985 D-75, D-76:
     ``translation_claimed`` is True when Pixi said ``Translation-only: yes`` and the review confirmed it; the ``size``
     condition then uses the translation limits where CI on the head is green. The caller decides what a claim is; this
-    function only applies it.
+    function only applies it. BER-985 D-91: ``vouch`` is the answer of ``vouch_update`` for a head the program's own branch
+    update made; an ``ok`` one for this head and this reviewed commit lets the head condition pass. It adds no condition.
     """
-    head, mergeable_pending, head_failed, conflict_only = _head_and_mergeable(pr, review_head_sha)
+    head, mergeable_pending, head_failed, conflict_only = _head_and_mergeable(pr, review_head_sha, vouch)
     risk, risk_quote_missing, risk_quote_none = _risk(review, files)
     # The answer is decided as soon as one condition has failed for good (spec E8: no wait once it is
     # decided): then neither CI nor ``mergeable`` is waited for. Only the conditions that need no clock count.
@@ -640,6 +763,10 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
         "conditions": "Conditions:",
         "behind": "Behind {base}: {count} (measured only; it does not change the verdict)",
         "behind_unknown": "Behind {base}: unknown (the comparison could not be read; it does not change the verdict)",
+        "would_update": (
+            "Would update the branch first: behind {base} by {count}; then merge after CI passes on the updated head "
+            "(shadow mode: no update is made)."
+        ),
         "pass": "pass",
         "fail": "fail",
         "not_evaluated": "not evaluated (shadow mode)",
@@ -662,6 +789,10 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
         "behind_unknown": (
             "Lemaradás a(z) {base} ághoz képest: ismeretlen (az összehasonlítás nem olvasható; az ítéletet nem változtatja)"
         ),
+        "would_update": (
+            "Előbb frissíteném az ágat: {count} a lemaradás a(z) {base} ághoz képest; utána a frissített headen zöld CI után "
+            "merge-elnék (merge-jelzés: frissítés nem történik)."
+        ),
         "pass": "teljesül",
         "fail": "nem teljesül",
         "not_evaluated": "nincs kiértékelve (merge-jelzés)",
@@ -683,6 +814,35 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
 
 def _texts(lang: str) -> Mapping[str, str]:
     return _TEXT.get(lang, _TEXT["en"])
+
+
+# BER-985 D-91: why the program could not vouch for a head its own branch update made, for the comment that says the review
+# runs again. ``{file}`` is the first path that shows it (as GitHub wrote it); ``{base}`` the pull request's base branch.
+VOUCH_WHY: Mapping[str, Mapping[str, str]] = {
+    "en": {
+        VOUCH_NOT_A_MERGE: "the new head is not a merge commit with two parents",
+        VOUCH_BASE_PARENT_NOT_ON_BASE: "its second parent is not a commit of {base}",
+        VOUCH_REVIEWED_NOT_IN_HEAD: "the reviewed commit is not in its history",
+        VOUCH_LIST_CUT: "GitHub listed too many files to compare (over 300)",
+        VOUCH_OVERLAP: "the base and the pull request changed the same file: {file}",
+        VOUCH_EXTRA_CHANGE: "it changes {file} differently from what {base} gained",
+    },
+    "hu": {
+        VOUCH_NOT_A_MERGE: "az új head nem kétszülős merge-commit",
+        VOUCH_BASE_PARENT_NOT_ON_BASE: "a második szülője nem a(z) {base} ág commitja",
+        VOUCH_REVIEWED_NOT_IN_HEAD: "a review-zott commit nincs a történetében",
+        VOUCH_LIST_CUT: "a GitHub túl sok fájlt listázott az összevetéshez (300 fölött)",
+        VOUCH_OVERLAP: "az alapág és a pull request ugyanazt a fájlt módosította: {file}",
+        VOUCH_EXTRA_CHANGE: "a(z) {file} fájlt másként módosítja, mint ahogy a(z) {base} ágon változott",
+    },
+}
+
+
+def vouch_why_text(vouch: Vouch, base: str, lang: str = "en") -> str:
+    """The reason a head could not be vouched for, in ``lang``; the path is shown in backticks."""
+    table = VOUCH_WHY.get(lang, VOUCH_WHY["en"])
+    file = f"`{vouch.file}`" if vouch.file else "?"
+    return table[vouch.why].format(base=base, file=file)
 
 
 def condition_line(c: Condition, lang: str = "en") -> str:
@@ -725,7 +885,7 @@ def shadow_comment(
         SHADOW_FIRST_LINE.format(verdict="yes" if result.would_merge else "no"),
         text["not_real"],
         text["pull_request"].format(url=pr.html_url, sha=_short(pr.head_sha), method=method),
-        _behind_line(text, lang, pr.base_ref, behind_by),
+        _behind_line(text, lang, pr.base_ref, behind_by, result.would_merge),
         text["conditions"],
         *condition_lines(result, lang),
         text["non_blocking"],
@@ -739,11 +899,17 @@ def shadow_comment(
     return "\n".join(lines)
 
 
-def _behind_line(text: Mapping[str, str], lang: str, base: str, behind_by: int | None) -> str:
-    """D-84: "Behind main: 3 commits (...)", or "unknown" when the comparison could not be read."""
+def _behind_line(
+    text: Mapping[str, str], lang: str, base: str, behind_by: int | None, would_merge: bool = False
+) -> str:
+    """D-84: "Behind main: 3 commits (...)", or "unknown" when the comparison could not be read. BER-985 D-91: on a yes
+    verdict with a branch that is behind, the line says what real mode would do first (update the branch); nothing is
+    done in shadow mode."""
     if behind_by is None:
         return text["behind_unknown"].format(base=base)
     count = f"{behind_by} commit" if lang == "hu" else _plural(behind_by, "commit")
+    if would_merge and behind_by > 0:
+        return text["would_update"].format(base=base, count=count)
     return text["behind"].format(base=base, count=count)
 
 
@@ -751,7 +917,8 @@ def would_merge_log_fields(
     result: GateResult, *, issue: str, pr: PullRequest, method: str, behind_by: int | None = None
 ) -> dict[str, Any]:
     """Fields of the ``mi_issue_forge_would_merge`` line (spec 2.4): no text, no body, only identifiers. BER-985 D-84:
-    ``behind_by`` (commits behind the base branch, None when unknown) is a number, not text."""
+    ``behind_by`` (commits behind the base branch, None when unknown) is a number, not text. BER-985 D-91:
+    ``would_update`` is whether real mode would update the branch first (None when ``behind_by`` is unknown)."""
     return {
         "issue": issue,
         "repo": pr.repo,
@@ -761,4 +928,5 @@ def would_merge_log_fields(
         "failed": [c.name for c in result.failed],
         "method": method,
         "behind_by": behind_by,
+        "would_update": (result.would_merge and behind_by > 0) if behind_by is not None else None,
     }

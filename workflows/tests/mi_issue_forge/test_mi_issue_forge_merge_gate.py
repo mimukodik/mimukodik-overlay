@@ -20,7 +20,7 @@ from _mi_issue_forge_github_fakes import (
 )
 
 import mi_issue_forge.merge_gate as mg
-from mi_issue_forge.github import GitHubClient, PrFile, parse_pull, parse_workflow_run
+from mi_issue_forge.github import Compare, CompareFile, GitHubClient, PrFile, parse_pull, parse_workflow_run
 from mi_issue_forge.merge_gate import (
     CONDITION_NAMES,
     PENDING_CI,
@@ -73,6 +73,7 @@ def evaluate(
     cfg=REAL_CFG,
     pr_patch=None,
     translation_claimed=False,
+    vouch=None,
 ):
     """Run the gate on fixture names. The review head defaults to the PR head (the happy case)."""
     pr_obj = parse_pull(repo, derive(pr))
@@ -95,6 +96,7 @@ def evaluate(
         default_branch=default_branch,
         sent_back_reason=sent_back_reason,
         translation_claimed=translation_claimed,
+        vouch=vouch,
     )
 
 
@@ -1085,7 +1087,7 @@ def test_shadow_log_line_fields() -> None:
     yes = mg.would_merge_log_fields(shadow_for(pr), issue="BER-990", pr=pr, method="merge")
     assert yes == {
         "issue": "BER-990", "repo": "mi-bolt", "pr": 431, "head_sha": "3f9c2a7" + "0" * 33,
-        "would": True, "failed": [], "method": "merge", "behind_by": None,
+        "would": True, "failed": [], "method": "merge", "behind_by": None, "would_update": None,
     }
     no = mg.would_merge_log_fields(shadow_for(pr, review=FakeReview(risk="HIGH"), sent_back=True), issue="BER-990", pr=pr, method="merge")
     assert no["would"] is False and no["failed"] == ["rounds", "risk"]
@@ -1583,10 +1585,11 @@ def test_failed_summary_names_needs_person() -> None:
     [
         (0, "Behind main: 0 commits (measured only; it does not change the verdict)",
          "Lemaradás a(z) main ághoz képest: 0 commit (csak mérés, az ítéletet nem változtatja)"),
-        (1, "Behind main: 1 commit (measured only; it does not change the verdict)",
-         "Lemaradás a(z) main ághoz képest: 1 commit (csak mérés, az ítéletet nem változtatja)"),
-        (5, "Behind main: 5 commits (measured only; it does not change the verdict)",
-         "Lemaradás a(z) main ághoz képest: 5 commit (csak mérés, az ítéletet nem változtatja)"),
+        # BER-985 D-91: on a yes verdict a branch that is behind says what real mode would do first
+        (1, "Would update the branch first: behind main by 1 commit; then merge after CI passes on the updated head (shadow mode: no update is made).",
+         "Előbb frissíteném az ágat: 1 commit a lemaradás a(z) main ághoz képest; utána a frissített headen zöld CI után merge-elnék (merge-jelzés: frissítés nem történik)."),
+        (5, "Would update the branch first: behind main by 5 commits; then merge after CI passes on the updated head (shadow mode: no update is made).",
+         "Előbb frissíteném az ágat: 5 commit a lemaradás a(z) main ághoz képest; utána a frissített headen zöld CI után merge-elnék (merge-jelzés: frissítés nem történik)."),
         (None, "Behind main: unknown (the comparison could not be read; it does not change the verdict)",
          "Lemaradás a(z) main ághoz képest: ismeretlen (az összehasonlítás nem olvasható; az ítéletet nem változtatja)"),
     ],
@@ -1611,6 +1614,12 @@ def test_shadow_comment_behind_line_names_the_base_of_the_pull_request() -> None
     pr = dataclasses.replace(doc_pr(), base_ref="release/2026-10")
     text = mg.shadow_comment(shadow_for(pr), pr=pr, method="merge", non_blocking=[], behind_by=3)
     assert "Behind release/2026-10: 3 commits (measured only; it does not change the verdict)" in text.split("\n")
+    assert text.startswith("mi-issue-forge: would have merged: no\n")  # the base is not the default branch: a no verdict
+    # BER-985 D-91: on a yes verdict the update line names the base too
+    yes_result = evaluate(shadow=True, cfg=SHADOW_CFG, default_branch="release/2026-10", pr_patch={"base_ref": "release/2026-10"})
+    assert yes_result.would_merge is True
+    yes = mg.shadow_comment(yes_result, pr=pr, method="merge", non_blocking=[], behind_by=3)
+    assert "Would update the branch first: behind release/2026-10 by 3 commits; then merge after CI passes on the updated head (shadow mode: no update is made)." in yes.split("\n")
 
 
 @pytest.mark.rule("D-84", "E8")
@@ -1620,6 +1629,277 @@ def test_would_merge_log_fields_carry_behind_by() -> None:
     plain = mg.would_merge_log_fields(result, issue="BER-990", pr=pr, method="merge")
     with_three = mg.would_merge_log_fields(result, issue="BER-990", pr=pr, method="merge", behind_by=3)
     assert plain["behind_by"] is None and with_three["behind_by"] == 3
-    assert {k: v for k, v in with_three.items() if k != "behind_by"} == {k: v for k, v in plain.items() if k != "behind_by"}
-    assert set(plain) == {"issue", "repo", "pr", "head_sha", "would", "failed", "method", "behind_by"}
+    assert {k: v for k, v in with_three.items() if k not in ("behind_by", "would_update")} == {
+        k: v for k, v in plain.items() if k not in ("behind_by", "would_update")
+    }
+    assert set(plain) == {"issue", "repo", "pr", "head_sha", "would", "failed", "method", "behind_by", "would_update"}
     assert json.dumps(plain)  # a number or null: JSON-compatible
+
+
+# --- BER-985 D-91: the update check (vouch_update) and the head it lets pass -----------------------------------------------------
+
+R = "1" * 40  # the reviewed head
+N = "2" * 40  # the head after GitHub's update-branch
+B = "3" * 40  # the base commit it merged in (the second parent)
+M = "4" * 40  # where the reviewed head and the base diverged
+
+
+def cf(name: str, status: str = "modified", tag: str = "", previous: str | None = None, sha: str | None = "") -> CompareFile:
+    blob = f"blob-{name}-{tag}" if sha == "" else sha
+    return CompareFile(name, previous, status, blob)
+
+
+def cmp_(*files: CompareFile, merge_base: str | None = None, behind: int | None = 0, truncated: bool = False) -> Compare:
+    return Compare("ahead", tuple(files), truncated, merge_base, 1, behind)
+
+
+def vouch_for(
+    *,
+    parents=(R, B),
+    on_base=True,
+    added=None,
+    gained=None,
+    own=None,
+    default=True,
+):
+    """A clean update unless a keyword changes one answer: the base gained two files, the pull request changed one other."""
+    base_gain = (cf("docs/base.md"), cf("src/base.py"))
+    return mg.vouch_update(
+        reviewed=R, head=N, parents=parents, base_parent_on_base=on_base,
+        added=added if added is not None else cmp_(*base_gain, merge_base=R, behind=0),
+        gained=gained if gained is not None else cmp_(*base_gain, merge_base=M, behind=1),
+        own=own if own is not None else cmp_(cf("src/pr.py"), merge_base=M, behind=2),
+    )
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_accepts_a_clean_update() -> None:
+    v = vouch_for()
+    assert v == mg.Vouch(R, N, B, True, "ok", None)
+    # the first parent need not be the reviewed commit (the 2nd and 3rd update): the reviewed one is in the history
+    assert vouch_for(parents=("5" * 40, B)).ok is True
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_refuses_an_extra_file() -> None:
+    base_gain = (cf("docs/base.md"), cf("src/base.py"))
+    v = vouch_for(added=cmp_(*base_gain, cf("src/evil.py"), merge_base=R))
+    assert (v.ok, v.why, v.file, v.base_parent) == (False, "extra_change", "src/evil.py", B)
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_refuses_the_same_file_with_other_bytes() -> None:
+    v = vouch_for(added=cmp_(cf("docs/base.md", tag="evil"), cf("src/base.py"), merge_base=R))
+    assert (v.ok, v.why, v.file) == (False, "extra_change", "docs/base.md")
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_refuses_a_left_out_base_change() -> None:
+    v = vouch_for(added=cmp_(cf("docs/base.md"), merge_base=R))
+    assert (v.ok, v.why, v.file) == (False, "extra_change", "src/base.py")
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_refuses_a_reverted_reviewed_change() -> None:
+    """The merge undoes the review's own change: the pull request's file shows in what the head adds, and the base did
+    not gain it."""
+    v = vouch_for(added=cmp_(cf("docs/base.md"), cf("src/base.py"), cf("src/pr.py"), merge_base=R))
+    assert (v.ok, v.why, v.file) == (False, "extra_change", "src/pr.py")
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_refuses_a_file_both_sides_changed_even_with_the_base_bytes() -> None:
+    """The head carries the base's bytes for a file the pull request changed too: what it adds equals what the base
+    gained, and it is still refused (git merged it cleanly, but the reviewer never saw that content)."""
+    shared = cf("src/shared.py")
+    v = vouch_for(
+        added=cmp_(cf("docs/base.md"), shared, merge_base=R),
+        gained=cmp_(cf("docs/base.md"), shared, merge_base=M, behind=1),
+        own=cmp_(cf("src/shared.py", tag="mine"), merge_base=M, behind=2),
+    )
+    assert (v.ok, v.why, v.file) == (False, "overlap", "src/shared.py")
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_overlap_sees_the_old_name_of_a_rename() -> None:
+    renamed = cf("src/new_name.py", "renamed", previous="src/old_name.py")
+    v = vouch_for(
+        added=cmp_(renamed, merge_base=R),
+        gained=cmp_(renamed, merge_base=M, behind=1),
+        own=cmp_(cf("src/old_name.py"), merge_base=M, behind=2),
+    )
+    assert (v.ok, v.why, v.file) == (False, "overlap", "src/old_name.py")
+    # the same rename on both lists, no clash: fine
+    assert vouch_for(added=cmp_(renamed, merge_base=R), gained=cmp_(renamed, merge_base=M, behind=1)).ok is True
+    # a rename that differs in its old path is an extra change
+    other = cf("src/new_name.py", "renamed", previous="src/elsewhere.py", sha=renamed.sha)
+    assert vouch_for(added=cmp_(other, merge_base=R), gained=cmp_(renamed, merge_base=M, behind=1)).why == "extra_change"
+
+
+@pytest.mark.rule("D-91")
+@pytest.mark.parametrize("parents", [(), (R,), (R, B, "5" * 40)])
+def test_vouch_refuses_one_or_three_parents(parents) -> None:
+    v = vouch_for(parents=parents)
+    assert (v.ok, v.why, v.base_parent) == (False, "not_a_merge", None)
+
+
+@pytest.mark.rule("D-91")
+@pytest.mark.parametrize("on_base", [False, None])
+def test_vouch_refuses_a_second_parent_off_the_base(on_base) -> None:
+    v = vouch_for(on_base=on_base)
+    assert (v.ok, v.why, v.base_parent) == (False, "base_parent_not_on_base", B)
+
+
+@pytest.mark.rule("D-91")
+@pytest.mark.parametrize(
+    "added",
+    [
+        cmp_(cf("docs/base.md"), cf("src/base.py"), merge_base=M),  # the reviewed commit is not the merge base
+        cmp_(cf("docs/base.md"), cf("src/base.py"), merge_base=R, behind=1),  # the head is behind the reviewed commit
+        cmp_(cf("docs/base.md"), cf("src/base.py"), merge_base=None),
+        cmp_(cf("docs/base.md"), cf("src/base.py"), merge_base=R, behind=None),
+    ],
+)
+def test_vouch_refuses_a_head_without_the_reviewed_commit(added) -> None:
+    v = vouch_for(added=added)
+    assert (v.ok, v.why) == (False, "reviewed_not_in_head")
+    assert mg.vouch_update(
+        reviewed=R, head=N, parents=(R, B), base_parent_on_base=True, added=None, gained=None, own=None
+    ).why == "reviewed_not_in_head"
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_refuses_a_cut_list_or_an_entry_without_a_blob_sha() -> None:
+    base_gain = (cf("docs/base.md"), cf("src/base.py"))
+    for which in ("added", "gained", "own"):
+        cut = {
+            "added": cmp_(*base_gain, merge_base=R, truncated=True),
+            "gained": cmp_(*base_gain, merge_base=M, behind=1, truncated=True),
+            "own": cmp_(cf("src/pr.py"), merge_base=M, behind=2, truncated=True),
+        }
+        assert vouch_for(**{which: cut[which]}).why == "list_cut", which
+    nosha = cmp_(cf("docs/base.md", sha=None), cf("src/base.py"), merge_base=R)
+    assert vouch_for(added=nosha).why == "list_cut"
+    assert vouch_for(own=cmp_(cf("src/pr.py", sha=None), merge_base=M, behind=2)).why == "list_cut"
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_compares_a_removed_file_by_status_not_by_sha() -> None:
+    gone_a = CompareFile("docs/gone.md", None, "removed", "x" * 40)
+    gone_b = CompareFile("docs/gone.md", None, "removed", None)
+    v = vouch_for(
+        added=cmp_(gone_a, cf("src/base.py"), merge_base=R),
+        gained=cmp_(gone_b, cf("src/base.py"), merge_base=M, behind=1),
+    )
+    assert v.ok is True
+    # the same name as a modification is not a removal
+    v = vouch_for(added=cmp_(cf("docs/gone.md"), cf("src/base.py"), merge_base=R), gained=cmp_(gone_b, cf("src/base.py"), merge_base=M, behind=1))
+    assert (v.ok, v.why) == (False, "extra_change")
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_with_nothing_gained_and_nothing_added_is_ok() -> None:
+    assert vouch_for(added=cmp_(merge_base=R), gained=cmp_(merge_base=M, behind=1)).ok is True
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_needs_the_other_two_reads_once_the_first_checks_pass() -> None:
+    with pytest.raises(ValueError):
+        mg.vouch_update(
+            reviewed=R, head=N, parents=(R, B), base_parent_on_base=True, added=cmp_(merge_base=R), gained=None, own=None
+        )
+
+
+@pytest.mark.rule("D-91")
+def test_vouch_why_texts_say_the_same_in_both_languages() -> None:
+    assert set(mg.VOUCH_WHY["en"]) == set(mg.VOUCH_WHY["hu"]) == {
+        "not_a_merge", "base_parent_not_on_base", "reviewed_not_in_head", "list_cut", "overlap", "extra_change",
+    }
+    for lang in ("en", "hu"):
+        for why in mg.VOUCH_WHY[lang]:
+            assert {n for n in ("{base}", "{file}") if n in mg.VOUCH_WHY[lang][why]} == {
+                n for n in ("{base}", "{file}") if n in mg.VOUCH_WHY["en"][why]
+            }
+    v = mg.Vouch(R, N, B, False, "overlap", "src/shared.py")
+    assert mg.vouch_why_text(v, "main", "en") == "the base and the pull request changed the same file: `src/shared.py`"
+    assert mg.vouch_why_text(v, "main", "hu") == "az alapág és a pull request ugyanazt a fájlt módosította: `src/shared.py`"
+    v = mg.Vouch(R, N, B, False, "extra_change", "src/evil.py")
+    assert mg.vouch_why_text(v, "main", "en") == "it changes `src/evil.py` differently from what main gained"
+    assert mg.vouch_why_text(v, "main", "hu") == "a(z) `src/evil.py` fájlt másként módosítja, mint ahogy a(z) main ágon változott"
+    v = mg.Vouch(R, N, B, False, "base_parent_not_on_base")
+    assert mg.vouch_why_text(v, "release", "en") == "its second parent is not a commit of release"
+    assert mg.vouch_why_text(mg.Vouch(R, N, None, False, "not_a_merge"), "main", "hu") == "az új head nem kétszülős merge-commit"
+
+
+def vouched_pr(**patch):
+    return {"head_sha": N, **patch}
+
+
+@pytest.mark.rule("D-91", "E7", "MF-5")
+def test_head_passes_on_a_vouched_head() -> None:
+    v = mg.Vouch(R, N, B, True, "ok")
+    result = evaluate(pr_patch=vouched_pr(), review_head=R, vouch=v)
+    head = result.condition("head_and_mergeable")
+    assert head.passed is True
+    assert head.reason == f"head {N[:7]} is the reviewed {R[:7]} with main merged in at {B[:7]} (update-branch; it adds only what main gained)"
+    assert result.would_merge is True and [c.name for c in result.conditions] == list(CONDITION_NAMES)
+    # the pull request's own base branch is named, not a literal
+    other = evaluate(pr_patch=vouched_pr(base_ref="release/2026-10"), review_head=R, vouch=v, default_branch="release/2026-10")
+    assert "with release/2026-10 merged in" in other.condition("head_and_mergeable").reason
+    # the rest of the head condition is checked as before: a draft, a conflict, a pending mergeable
+    assert evaluate(pr_patch=vouched_pr(draft=True), review_head=R, vouch=v).condition("head_and_mergeable").passed is False
+    conflict = evaluate(pr_patch=vouched_pr(mergeable=False, mergeable_state="dirty"), review_head=R, vouch=v)
+    assert conflict.pixi_fixable == ("conflict",)
+    assert evaluate(pr_patch=vouched_pr(mergeable=None), review_head=R, vouch=v).pending == PENDING_MERGEABLE
+
+
+@pytest.mark.rule("D-91", "E7", "MF-5")
+def test_head_ignores_a_vouch_that_is_not_ok_or_for_another_head() -> None:
+    not_moved = f"head {N[:7]} is not the reviewed {R[:7]}"
+    for v in (
+        mg.Vouch(R, N, B, False, "extra_change", "x"),  # not ok
+        mg.Vouch(R, "9" * 40, B, True, "ok"),  # another head
+        mg.Vouch("9" * 40, N, B, True, "ok"),  # another reviewed commit
+        None,
+    ):
+        result = evaluate(pr_patch=vouched_pr(), review_head=R, vouch=v)
+        assert result.condition("head_and_mergeable").reason == not_moved, v
+        assert result.would_merge is False
+    # a head that did not move keeps today's text, with or without a vouch
+    same = evaluate(vouch=mg.Vouch(R, R, B, True, "ok"), review_head=None)
+    assert same.condition("head_and_mergeable").reason.endswith("is the reviewed commit; open, not draft, mergeable")
+
+
+@pytest.mark.rule("D-91", "E8")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_shadow_comment_would_update_line_only_on_a_yes_verdict_that_is_behind(lang) -> None:
+    pr = doc_pr()
+    yes = shadow_for(pr)
+    no = shadow_for(pr, review=FakeReview(risk="HIGH"))
+    update = {
+        "en": "Would update the branch first: behind main by {n}; then merge after CI passes on the updated head (shadow mode: no update is made).",
+        "hu": "Előbb frissíteném az ágat: {n} a lemaradás a(z) main ághoz képest; utána a frissített headen zöld CI után merge-elnék (merge-jelzés: frissítés nem történik).",
+    }[lang]
+    old = {
+        "en": "Behind main: {n} (measured only; it does not change the verdict)",
+        "hu": "Lemaradás a(z) main ághoz képest: {n} (csak mérés, az ítéletet nem változtatja)",
+    }[lang]
+    count = {"en": "3 commits", "hu": "3 commit"}[lang]
+    lines = mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=3).split("\n")
+    assert update.format(n=count) in lines and old.format(n=count) not in lines
+    # a yes verdict that is not behind, or unknown, and every no verdict keep the D-84 lines
+    assert old.format(n={"en": "0 commits", "hu": "0 commit"}[lang]) in mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=0).split("\n")
+    assert "Would update" not in mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=None)
+    lines = mg.shadow_comment(no, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=3).split("\n")
+    assert old.format(n=count) in lines and update.format(n=count) not in lines
+    assert mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang="en", behind_by=1).count(
+        "behind main by 1 commit;"
+    ) == 1
+
+
+@pytest.mark.rule("D-91", "E8")
+def test_would_merge_log_fields_carry_would_update() -> None:
+    pr = doc_pr()
+    yes, no = shadow_for(pr), shadow_for(pr, review=FakeReview(risk="HIGH"))
+    field = lambda result, behind: mg.would_merge_log_fields(result, issue="BER-1", pr=pr, method="merge", behind_by=behind)["would_update"]  # noqa: E731
+    assert (field(yes, 3), field(yes, 0), field(yes, None), field(no, 3), field(no, 0)) == (True, False, None, False, False)
