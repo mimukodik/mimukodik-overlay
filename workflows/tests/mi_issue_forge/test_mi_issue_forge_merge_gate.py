@@ -9,10 +9,17 @@ from pathlib import Path
 
 import pytest
 from _mi_issue_forge_fakes import make_cfg
-from _mi_issue_forge_github_fakes import FakeGitHub, FakeReview, GhStore, GhWireTransport, derive
+from _mi_issue_forge_github_fakes import (
+    FakeGitHub,
+    FakeReview,
+    GhStore,
+    GhWireTransport,
+    derive,
+    parse_file_with_patch,
+)
 
 import mi_issue_forge.merge_gate as mg
-from mi_issue_forge.github import GitHubClient, PrFile, parse_file, parse_pull, parse_workflow_run
+from mi_issue_forge.github import GitHubClient, PrFile, parse_pull, parse_workflow_run
 from mi_issue_forge.merge_gate import (
     CONDITION_NAMES,
     PENDING_CI,
@@ -26,11 +33,28 @@ from mi_issue_forge.merge_gate import (
 PACKAGE_DIR = Path(mg.__file__).resolve().parent
 REAL_CFG = make_cfg(auto_merge=True)  # AUTO_MERGE on: real mode
 SHADOW_CFG = make_cfg()  # as shipped: AUTO_MERGE False, shadow True
+# D-49: the Risk basis of the happy case quotes lines that are in the patches of the clean files fixture.
+GOOD_BASIS = (
+    "- `id: 0015-halloween-preview-campaign` (backend/services/commerce/src/main/resources/seed/"
+    "0015-halloween-preview-campaign.yaml) — a seed entry, no behaviour",
+    '- `"enabled": true,` (data/catalog/catalog.json) — catalogue data only',
+)
 HAPPY = {
     "pr": "s2_derived_pr_open_ready.json",
     "files": "s2_derived_files_clean.json",
     "runs": "s2_gh_runs_mibolt424.json",
 }
+
+
+def good_review(**kwargs):
+    """A review whose Risk basis quotes lines that are really in the happy-case patches (D-49)."""
+    return FakeReview(risk_basis=kwargs.pop("risk_basis", GOOD_BASIS), **kwargs)
+
+
+def with_patches(files, repo="mi-bolt", number=431):
+    """Files as the real client reads them today (no ``patch`` yet, S2 fills it in) get the patch of the raw entry."""
+    raw = {item["filename"]: item for item in derive("s2_derived_files_clean.json")}
+    return [dataclasses.replace(f, patch=raw[f.filename].get("patch")) if f.filename in raw else f for f in files]
 
 
 def call(coro):
@@ -47,6 +71,8 @@ def evaluate(
     review_head=None,
     rounds_used=0,
     sent_back=False,
+    sent_back_reason=None,
+    default_branch="main",
     waited=0.0,
     shadow=False,
     cfg=REAL_CFG,
@@ -56,13 +82,13 @@ def evaluate(
     pr_obj = parse_pull(repo, derive(pr))
     if pr_patch:
         pr_obj = dataclasses.replace(pr_obj, **pr_patch)
-    file_list = [parse_file(f) for f in derive(files)] if isinstance(files, str) else files
+    file_list = [parse_file_with_patch(f) for f in derive(files)] if isinstance(files, str) else files
     run_list = [parse_workflow_run(c) for c in derive(runs)["workflow_runs"]] if isinstance(runs, str) else runs
     return merge_gate(
         pr=pr_obj,
         files=file_list,
         runs=run_list,
-        review=review or FakeReview(),
+        review=review or good_review(),
         review_head_sha=review_head or pr_obj.head_sha,
         rounds_used=rounds_used,
         sent_back=sent_back,
@@ -70,6 +96,8 @@ def evaluate(
         waited_seconds=waited,
         cfg=cfg,
         shadow=shadow,
+        default_branch=default_branch,
+        sent_back_reason=sent_back_reason,
     )
 
 
@@ -88,8 +116,8 @@ def test_all_pass_would_merge() -> None:
     assert result.pending is None and result.would_merge is True and result.failed == ()
 
 
-@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9")
-def test_the_nine_conditions_in_the_fixed_order() -> None:
+@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9", "MF-10", "D-43")
+def test_the_ten_conditions_in_the_fixed_order() -> None:
     assert CONDITION_NAMES == (
         "auto_merge",
         "human_only_repo",
@@ -100,13 +128,14 @@ def test_the_nine_conditions_in_the_fixed_order() -> None:
         "no_rollout",
         "no_forbidden_path",
         "size",
+        "base",
     )
 
 
 @pytest.mark.rule("E8", "E7")
 def test_every_condition_is_reported_even_when_the_first_fails() -> None:
     result = evaluate(cfg=make_cfg(auto_merge=False), review=FakeReview(risk="HIGH"), sent_back=True)
-    assert len(result.conditions) == 9
+    assert len(result.conditions) == 10
     assert [c.name for c in result.failed] == ["auto_merge", "rounds", "risk"]
     assert result.would_merge is False
 
@@ -199,7 +228,7 @@ def test_rounds_over_max() -> None:
 def test_risk_low_with_quoted_lines_passes() -> None:
     result = evaluate()
     assert result.condition("risk").reason == "Risk: LOW, 2 quoted diff lines"
-    one = FakeReview(risk_basis=("- `a = 1` (src/a.py) — trivial",))
+    one = FakeReview(risk_basis=('- `"enabled": true,` (data/catalog/catalog.json) — trivial',))
     assert evaluate(review=one).condition("risk").reason == "Risk: LOW, 1 quoted diff line"
 
 
@@ -225,9 +254,9 @@ def test_risk_basis_without_quote() -> None:
 
 @pytest.mark.rule("MF-4", "D-11")
 def test_risk_basis_one_quoted_line_is_enough_and_the_dash_is_optional() -> None:
-    mixed = FakeReview(risk_basis=("- looks fine", "- `x = 1` (a.py) — trivial"))
+    mixed = FakeReview(risk_basis=("- looks fine", '- `"enabled": true,` (data/catalog/catalog.json) — trivial'))
     assert passed(evaluate(review=mixed), "risk")
-    bare = FakeReview(risk_basis=("`x = 1` (a.py) — trivial",))  # a parser that drops the leading "- "
+    bare = FakeReview(risk_basis=('`"enabled": true,` (data/catalog/catalog.json) — trivial',))  # a parser that drops the leading "- "
     assert passed(evaluate(review=bare), "risk")
 
 
@@ -315,11 +344,13 @@ def test_zero_workflow_runs_berek235() -> None:
     pr = dataclasses.replace(
         parse_pull("berek", derive("s2_gh_pr_berek235_merged.json")), state="open", merged=False, mergeable=True
     )
-    files = [parse_file(f) for f in derive("s2_gh_files_berek235.json")]
+    files = [parse_file_with_patch(f) for f in derive("s2_gh_files_berek235.json")]
     runs = [parse_workflow_run(c) for c in derive("s2_gh_runs_berek235.json")["workflow_runs"]]
     result = merge_gate(
-        pr=pr, files=files, runs=runs, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
-        sent_back=False, repo_name="berek", waited_seconds=0, cfg=REAL_CFG, shadow=False,
+        pr=pr, files=files, runs=runs,
+        review=FakeReview(risk_basis=("- `enabled: true` (apps/berek/values.yaml) — a cache setting, no behaviour",)),
+        review_head_sha=pr.head_sha, rounds_used=0,
+        sent_back=False, repo_name="berek", waited_seconds=0, cfg=REAL_CFG, shadow=False, default_branch=pr.base_ref,
     )
     c = result.condition("ci")
     assert mg.CI_NONE_REASON == "no GitHub Actions runs for this change; checks run by the review"
@@ -663,7 +694,7 @@ def test_real_clean_files_pass() -> None:
         "s2_gh_files_porta206.json": "s2_gh_pr_porta206_merged.json",
     }
     for files, pr_fixture in cases.items():
-        file_list = [parse_file(f) for f in derive(files)]
+        file_list = [parse_file_with_patch(f) for f in derive(files)]
         assert forbidden_match([f.filename for f in file_list], SHADOW_CFG.forbidden_paths) == [], files
         assert len(file_list) == parse_pull("x", derive(pr_fixture)).changed_files, files
 
@@ -773,6 +804,7 @@ Conditions:
 - no_rollout: pass — no Rollout section in the description
 - no_forbidden_path: pass — none of 4 files matches
 - size: pass — 92 lines (limit 400), 4 files (limit 20)
+- base: pass — base main is the default branch
 Non-blocking findings:
 - None"""
 
@@ -789,6 +821,7 @@ Feltételek:
 - no_rollout: teljesül — no Rollout section in the description
 - no_forbidden_path: teljesül — none of 4 files matches
 - size: teljesül — 92 lines (limit 400), 4 files (limit 20)
+- base: teljesül — base main is the default branch
 Nem blokkoló hibák:
 - Nincs"""
 
@@ -803,9 +836,9 @@ def doc_pr(number: int = 431):
 def shadow_for(pr, **kwargs):
     return merge_gate(
         pr=pr,
-        files=[parse_file(f) for f in derive("s2_derived_files_clean.json")],
+        files=[parse_file_with_patch(f) for f in derive("s2_derived_files_clean.json")],
         runs=[parse_workflow_run(c) for c in derive("s2_gh_runs_mibolt424.json")["workflow_runs"]],
-        review=kwargs.pop("review", FakeReview()),
+        review=kwargs.pop("review", good_review()),
         review_head_sha=pr.head_sha,
         rounds_used=kwargs.pop("rounds_used", 0),
         sent_back=kwargs.pop("sent_back", False),
@@ -813,6 +846,7 @@ def shadow_for(pr, **kwargs):
         waited_seconds=0,
         cfg=SHADOW_CFG,
         shadow=True,
+        default_branch="main",
     )
 
 
@@ -829,9 +863,9 @@ def test_shadow_comment_shows_the_no_ci_reason_in_both_languages() -> None:
     """BER-980 K6b / V13: the shadow comment keeps its form; only the ci reason is new."""
     pr = doc_pr()
     result = merge_gate(
-        pr=pr, files=[parse_file(f) for f in derive("s2_derived_files_clean.json")], runs=[], review=FakeReview(),
+        pr=pr, files=[parse_file_with_patch(f) for f in derive("s2_derived_files_clean.json")], runs=[], review=good_review(),
         review_head_sha=pr.head_sha, rounds_used=0, sent_back=False, repo_name="mi-bolt", waited_seconds=0,
-        cfg=SHADOW_CFG, shadow=True,
+        cfg=SHADOW_CFG, shadow=True, default_branch="main",
     )
     assert result.would_merge is True and result.pending is None
     en = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[])
@@ -896,8 +930,9 @@ def test_shadow_never_calls_merge_pull() -> None:
         files = await gh.pull_files("mi-bolt", 431)
         runs = await gh.workflow_runs("mi-bolt", pr.head_sha)
         result = merge_gate(
-            pr=pr, files=files, runs=runs, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=with_patches(files), runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=SHADOW_CFG, shadow=True,
+            default_branch="main",
         )
         return pr, result, mg.shadow_comment(result, pr=pr, method=SHADOW_CFG.merge_method, non_blocking=[])
 
@@ -922,8 +957,9 @@ def test_shadow_wire_has_no_put() -> None:
         runs = await client.workflow_runs("mi-bolt", pr.head_sha)
         await client.repo("mi-bolt")
         return merge_gate(
-            pr=pr, files=files, runs=runs, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=with_patches(files), runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=SHADOW_CFG, shadow=True,
+            default_branch="main",
         )
 
     result = call(chain())
@@ -943,8 +979,9 @@ def test_real_mode_wire_writes_only_the_merge() -> None:
         files = await client.pull_files("mi-bolt", 431)
         runs = await client.workflow_runs("mi-bolt", pr.head_sha)
         result = merge_gate(
-            pr=pr, files=files, runs=runs, review=FakeReview(), review_head_sha=pr.head_sha, rounds_used=0,
+            pr=pr, files=with_patches(files), runs=runs, review=good_review(), review_head_sha=pr.head_sha, rounds_used=0,
             sent_back=False, repo_name="mi-bolt", waited_seconds=0, cfg=REAL_CFG, shadow=False,
+            default_branch="main",
         )
         assert result.would_merge
         return await client.merge_pull("mi-bolt", 431, pr.head_sha, REAL_CFG.merge_method)
@@ -1026,28 +1063,170 @@ def test_a_run_id_listed_on_two_pages_counts_once() -> None:
     assert "2 GitHub Actions runs" in result.condition("ci").reason and "older" not in result.condition("ci").reason
 
 
-# --- S0 skeleton tests (BER-980): this slice deletes or rewrites them when it fills the skeleton in ---
+# --- E19 redesign (BER-980): D-43 base, D-47 sent-back reason, D-49 Risk basis quotes ---------------------------
 
 
+@pytest.mark.rule("MF-10", "D-43")
+def test_gate_base_must_be_the_default_branch() -> None:
+    """BER-989 (mi-bolt#512): a pull request that targets another branch than the repository's default one never merges."""
+    result = evaluate(pr_patch={"base_ref": "release/2026-10"}, default_branch="main")
+    c = result.condition("base")
+    assert (c.passed, c.reason) == (False, "base release/2026-10 is not the default branch main")
+    assert result.would_merge is False and [x.name for x in result.failed] == ["base"]
+    ok = evaluate(default_branch="main").condition("base")
+    assert (ok.passed, ok.reason) == (True, "base main is the default branch")
+    assert evaluate(pr_patch={"base_ref": "develop"}, default_branch="develop").condition("base").passed
 
-@pytest.mark.no_rule("S0 skeleton: merge_gate accepts default_branch and sent_back_reason and decides as before")
-def test_merge_gate_accepts_the_new_parameters_without_changing_its_answer() -> None:
-    from _mi_issue_forge_exec_fakes import gh_view, happy_store
-    from _mi_issue_forge_fakes import make_cfg
-    import mi_issue_forge.merge_gate as mg
-    from _mi_issue_forge_github_fakes import FakeReview
 
-    store = happy_store()
-    gv = gh_view(store, gate=True)
-    cfg = make_cfg()
-    base = dict(
-        pr=gv.pr, files=gv.files, runs=gv.runs, review=FakeReview(), review_head_sha=gv.pr.head_sha,
-        rounds_used=0, sent_back=False, repo_name="mi-bolt", waited_seconds=0.0, cfg=cfg, shadow=True,
+@pytest.mark.rule("MF-10", "D-43")
+def test_gate_base_unknown_default_branch_fails() -> None:
+    result = evaluate(default_branch=None)
+    c = result.condition("base")
+    assert (c.passed, c.reason) == (False, "the repository's default branch could not be read")
+    assert result.would_merge is False
+
+
+@pytest.mark.rule("MF-10", "D-43")
+def test_gate_base_is_decided_so_ci_is_not_waited_for() -> None:
+    result = evaluate(
+        runs="s2_derived_runs_in_progress.json", pr_patch={"base_ref": "release/2026-10"}, default_branch="main"
     )
-    plain = mg.merge_gate(**base)
-    assert mg.merge_gate(**base, default_branch="main", sent_back_reason=None) == plain
-    assert mg.merge_gate(**base, default_branch=None) == plain  # the base condition comes with S3
-    assert plain.risk_quote_missing == ()
-    assert mg.CONDITION_NAMES[-1] == "size"  # MF-10 is appended by S3
-    sent = mg.merge_gate(**{**base, "sent_back": True}, sent_back_reason=mg.SENT_BACK_ONCE_REASON)
-    assert sent.condition("rounds").reason == mg.SENT_BACK_ONCE_REASON and not sent.condition("rounds").passed
+    assert result.pending is None and result.would_merge is False
+    assert "still running" in result.condition("ci").reason  # not waited for: the base already said no
+
+
+@pytest.mark.rule("MF-10", "D-43")
+def test_base_is_the_last_condition_and_the_others_keep_their_place() -> None:
+    assert CONDITION_NAMES[-1] == "base" and CONDITION_NAMES.index("size") == 8
+    assert [c.name for c in evaluate().conditions] == list(CONDITION_NAMES)
+
+
+@pytest.mark.rule("MF-10", "D-43")
+def test_shadow_comment_names_the_base_reason() -> None:
+    pr = dataclasses.replace(doc_pr(), base_ref="release/2026-10")
+    result = shadow_for(pr)
+    for lang, word in (("en", "fail"), ("hu", "nem teljesül")):
+        lines = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang=lang).split("\n")
+        assert f"- base: {word} — base release/2026-10 is not the default branch main" in lines
+    assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[]).startswith("mi-issue-forge: would have merged: no")
+
+
+@pytest.mark.rule("MF-3", "D-47")
+def test_gate_rounds_fails_for_a_pr_sent_back_before_the_restart() -> None:
+    """BER-985 (mi-bolt#516): the same pull request after a restart never merges by itself."""
+    result = evaluate(sent_back_reason=mg.SENT_BACK_BEFORE_RESTART_REASON)
+    c = result.condition("rounds")
+    assert (c.passed, c.reason) == (False, "this pull request was sent back before the restart")
+    assert result.would_merge is False
+    assert evaluate(sent_back_reason=mg.SENT_BACK_ONCE_REASON).condition("rounds").reason == "sent back once: no automatic merge"
+
+
+@pytest.mark.rule("MF-3", "D-47")
+def test_the_sent_back_reason_wins_over_the_bool_and_none_leaves_the_old_behaviour() -> None:
+    both = evaluate(sent_back=True, sent_back_reason=mg.SENT_BACK_BEFORE_RESTART_REASON)
+    assert both.condition("rounds").reason == mg.SENT_BACK_BEFORE_RESTART_REASON
+    assert evaluate(sent_back=True, sent_back_reason=None).condition("rounds").reason == mg.SENT_BACK_ONCE_REASON
+    assert evaluate(sent_back_reason=None).condition("rounds").passed
+
+
+@pytest.mark.rule("MF-3", "D-47")
+def test_a_new_pr_after_the_restart_may_merge() -> None:
+    """The gate only reads the reason it is given: a new pull request has none, so the rounds condition passes."""
+    result = evaluate(sent_back_reason=None, rounds_used=1)
+    assert result.condition("rounds").passed and result.would_merge is True
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_gate_risk_quote_not_in_the_diff_fails() -> None:
+    """BER-1012 (mi-bolt#521): the reviewer quoted a line of cart.ts that the pull request does not have."""
+    files = with_patches([PrFile("src/cart.ts", None, 1, 0, "@@ -1,2 +1,3 @@\n const a = 1;\n+const b = 2;\n const c = 3;\n")])
+    review = FakeReview(risk_basis=("- `const total = items.length;` (src/cart.ts) — a rename, no behaviour",))
+    result = evaluate(files=files, review=review, pr_patch={"changed_files": 1})
+    c = result.condition("risk")
+    assert c.passed is False
+    assert c.reason == "Risk: LOW, but 1 quoted line not in the diff: `const total = items.length;` (src/cart.ts)"
+    assert result.risk_quote_missing == ("`const total = items.length;` (src/cart.ts)",)
+    assert result.would_merge is False
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_gate_risk_quote_in_the_diff_passes_with_or_without_the_marker_and_spacing() -> None:
+    files = with_patches([PrFile("src/cart.ts", None, 1, 1, "@@ -1,2 +1,2 @@\n-const a  =  1;\n+const b =   2;\n const c = 3;\n")])
+    for quote in ("const b = 2;", "+const b = 2;", "const a = 1;", "const c = 3;"):
+        review = FakeReview(risk_basis=(f"- `{quote}` (src/cart.ts) — trivial",))
+        result = evaluate(files=files, review=review, pr_patch={"changed_files": 1})
+        assert passed(result, "risk"), quote
+        assert result.risk_quote_missing == ()
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_gate_risk_quote_of_another_file_or_a_hunk_header_fails() -> None:
+    files = with_patches([PrFile("src/a.ts", None, 1, 0, "@@ -1,1 +1,2 @@\n+const x = 1;\n"), PrFile("src/b.ts", None, 1, 0, "@@ -1 +1,2 @@\n+const y = 2;\n")])
+    wrong_file = FakeReview(risk_basis=("- `const x = 1;` (src/b.ts) — trivial",))
+    header = FakeReview(risk_basis=("- `@@ -1,1 +1,2 @@` (src/a.ts) — trivial",))
+    for review in (wrong_file, header):
+        result = evaluate(files=files, review=review, pr_patch={"changed_files": 2})
+        assert not passed(result, "risk") and len(result.risk_quote_missing) == 1
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_gate_risk_quote_lists_every_missing_line_once() -> None:
+    files = with_patches([PrFile("src/a.ts", None, 1, 0, "@@ -1 +1,2 @@\n+const x = 1;\n")])
+    review = FakeReview(
+        risk_basis=(
+            "- `const x = 1;` (src/a.ts) — present",
+            "- `gone();` (src/a.ts) — absent",
+            "- `gone();` (src/a.ts) — absent again",
+            "- `other();` (src/zz.ts) — a file the pull request does not change",
+        )
+    )
+    result = evaluate(files=files, review=review, pr_patch={"changed_files": 1})
+    assert result.risk_quote_missing == ("`gone();` (src/a.ts)", "`other();` (src/zz.ts)")
+    assert "2 quoted lines not in the diff" in result.condition("risk").reason
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_gate_risk_quote_without_patch_fails() -> None:
+    """A large or binary file has no patch from GitHub: the quote cannot be checked, so the gate says no."""
+    files = [PrFile("assets/big.json", None, 900, 0, None)]
+    review = FakeReview(risk_basis=('- `"a": 1` (assets/big.json) — data only',))
+    result = evaluate(files=files, review=review, pr_patch={"changed_files": 1})
+    assert not passed(result, "risk")
+    assert result.condition("risk").reason == "Risk: LOW, but cannot check the quote: GitHub sends no patch for assets/big.json"
+    assert result.risk_quote_missing == ()  # the reviewer cannot fix that: the caller must not send the review back
+    assert result.would_merge is False
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_gate_risk_not_low_or_without_quotes_has_nothing_missing() -> None:
+    assert evaluate(review=FakeReview(risk="HIGH")).risk_quote_missing == ()
+    assert evaluate(review=FakeReview(risk_basis=())).risk_quote_missing == ()
+    assert evaluate().risk_quote_missing == ()
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_gate_risk_quote_is_the_only_failed_condition_for_a_retry() -> None:
+    """What ``_decide_approve`` (S5a) needs for ``auto_retry(..., "risk_quote")``: risk the only failure, quotes listed."""
+    review = FakeReview(risk_basis=("- `not in the diff` (data/catalog/catalog.json) — hmm",))
+    result = evaluate(review=review)
+    assert [c.name for c in result.failed] == ["risk"] and result.risk_quote_missing
+    other = evaluate(review=review, rounds_used=9)
+    assert [c.name for c in other.failed] == ["rounds", "risk"]
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_real_mode_risk_quote_reruns_the_review() -> None:
+    """In real mode (AUTO_MERGE on) the missing quotes are in the result, so the caller can rerun the review."""
+    review = FakeReview(risk_basis=("- `not in the diff` (data/catalog/catalog.json) — hmm",))
+    result = evaluate(review=review, cfg=REAL_CFG, shadow=False)
+    assert result.risk_quote_missing == ("`not in the diff` (data/catalog/catalog.json)",)
+    assert [c.name for c in result.failed] == ["risk"]
+    assert mg.failed_summary(result).startswith("risk: Risk: LOW, but 1 quoted line not in the diff")
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_shadow_comment_names_the_risk_quote_reason() -> None:
+    pr = doc_pr()
+    result = shadow_for(pr, review=FakeReview(risk_basis=("- `nope` (data/catalog/catalog.json) — hmm",)))
+    en = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[]).split("\n")
+    assert "- risk: fail — Risk: LOW, but 1 quoted line not in the diff: `nope` (data/catalog/catalog.json)" in en
