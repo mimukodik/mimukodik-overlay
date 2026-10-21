@@ -148,6 +148,9 @@ EXECUTE_ONLY_ISSUE_IDS: frozenset[str] | None = frozenset(
         "f94efd6a-61d7-4b9a-81f2-d9b518f80d6c",  # first wave
         "77635d78-6c58-4043-93bb-b3f73361c80f",  # second wave
         "c726541c-05f4-4663-aa03-448d9b15224d",  # second wave
+        # DECISION (BER-980, owner 2026-10-22 01:5x): "irjunk ki egy issue-t(triage) hogy e2e tesztekbol ami bukik
+        # azt csinaljuk meg vagy rakjuk skip-re. Az issue szamat irjuk bele a configba hogy megcsinalja a rendszer".
+        "946ff9c3-471e-44ca-a0cb-b796279cdf76",  # the failing Plan e2e test: fix it or skip it
     }
 )
 # DECISION (BER-980, D-4): the program does not merge. The package default was True; the user

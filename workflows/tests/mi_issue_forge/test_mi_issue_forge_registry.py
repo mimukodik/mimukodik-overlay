@@ -187,6 +187,7 @@ EXEC_CONSTANTS = {
             "f94efd6a-61d7-4b9a-81f2-d9b518f80d6c",
             "77635d78-6c58-4043-93bb-b3f73361c80f",
             "c726541c-05f4-4663-aa03-448d9b15224d",
+            "946ff9c3-471e-44ca-a0cb-b796279cdf76",  # the owner's e2e-fix issue (2026-10-22)
         }
     ),
     "AUTO_MERGE": False,
@@ -217,7 +218,7 @@ EXEC_CONSTANTS = {
 @pytest.mark.shipped_switches
 @pytest.mark.rule("D-4", "D-3", "D-8")
 def test_exec_constants_and_decision_comments() -> None:
-    """Stage 2 ships on for the four trial issues (BER-980, D-24): every constant has its value and a DECISION comment."""
+    """Stage 2 ships on for the four trial issues and the owner's e2e-fix issue (BER-980, D-24): every constant has its value and a DECISION comment."""
     lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
     for name, value in EXEC_CONSTANTS.items():
         assert getattr(entry, name) == value, name
@@ -482,7 +483,7 @@ def test_fixtures_readme_lists_every_fixture() -> None:
 def test_default_config_matches_the_module() -> None:
     cfg = config_from_module(entry)
     assert cfg.language == "en" and cfg.max_running == 2 and make_cfg().teams == ("BER",)
-    # stage 2 (BER-980): every new field reads its module constant; the shipped switch is on for the four trial
+    # stage 2 (BER-980): every new field reads its module constant; the shipped switch is on for the five allowlisted
     # issues (D-24), the program still does not merge
     assert cfg.execute_enabled is True and cfg.execute_only_issue_ids == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"]
     assert cfg.auto_merge is False and cfg.auto_merge_shadow is True
@@ -542,7 +543,7 @@ def test_the_shipped_stage_2_constants_are_in_the_source() -> None:
     ):
         assert re.search(rf"^{re.escape(line)}\b", source, re.MULTILINE), line
     assert entry.EXECUTE_ENABLED is True and entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True
-    assert entry.EXECUTE_ONLY_ISSUE_IDS == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"] and len(entry.EXECUTE_ONLY_ISSUE_IDS) == 4
+    assert entry.EXECUTE_ONLY_ISSUE_IDS == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"] and len(entry.EXECUTE_ONLY_ISSUE_IDS) == 5
 
 
 @pytest.mark.rule("D-4", "E7")
