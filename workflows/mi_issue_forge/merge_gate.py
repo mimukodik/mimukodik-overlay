@@ -490,10 +490,10 @@ def _size_wait(
 ) -> tuple[Condition, bool]:
     """D-75 (MF-9): the lines of the product files and the number of all files against the limits.
 
-    Test files (``cfg.test_paths``) do not count as lines; every file counts as a file. The lines not to count are read from the file list, so a list that is not complete cannot be counted. D-76: a pull
-    request that Pixi and the review both called translation-only, with a green CI on the head, gets the translation
-    limits. They are named in the reason (and applied) only when the normal limits would not hold, so the reason of an
-    ordinary pull request never changes.
+    Test files (``cfg.test_paths``) do not count as lines; every file counts as a file. The lines not to count are read
+    from the file list, so a list that is not complete cannot be counted. D-76: a pull request that Pixi and the review
+    both called translation-only, with a green CI on the head, gets the translation limits. They are named in the reason
+    (and applied) only when the normal limits would not hold, so the reason of an ordinary pull request never changes.
 
     The second value is True when only a CI that is still running keeps the translation limits from applying: the pull
     request would fit them, so ``size`` is pending like CI (the gate waits) and not decided."""
