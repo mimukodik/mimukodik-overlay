@@ -2355,6 +2355,15 @@ def test_a_review_after_a_needs_human_review_gets_the_next_number_and_uses_no_ro
     assert (d.row, d.reason, d.comment) == ("E12", "E12_NEEDS_HUMAN", ("E12_NEEDS_HUMAN", {}))
 
 
+def test_the_stage_2_review_context_takes_its_owner_from_the_configured_setting() -> None:
+    # BER-985: a wrong owner (not only a missing one) must show up here, through ExecView.ctx_review
+    url = pr_url_of(491)
+    s = issue(impl_step(impl_reply(url)), identifier="BER-985")
+    other = dataclasses.replace(CFG, github_owner="example-org")
+    ctx = view(s, other).ctx_review(url, pr_stub(url))
+    assert ctx.github_owner == "example-org"
+
+
 def pr_stub(url: str):
     """A pull request object for the contexts that only read its head (the happy one under another number)."""
     return gh_view(pr_store("BER-1", int(url.rsplit("/", 1)[1])), number=int(url.rsplit("/", 1)[1])).pr
