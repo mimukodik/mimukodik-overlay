@@ -379,6 +379,31 @@ def test_review_prompt_stops_the_issue_when_the_method_file_is_unreadable(monkey
     assert "The method file is on live now." in review.body
 
 
+@pytest.mark.rule("D-70", "E19", "E19_TO_CODE_REVIEW", "E13")
+def test_review_method_stop_on_the_start_path_stops_again_while_the_file_is_unreadable(monkeypatch, tmp_path) -> None:
+    """A person answers the stop for the unreadable method file, but the file is still unreadable. The continuation (E19,
+    the start path) would post the review prompt: it posts nothing, asks again with the same comment, and the issue holds
+    one flow label (pixi-needs-human) and no pixi-code-review."""
+    store = Store()
+    issue = todo_issue(store)
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply())
+    exec_setup(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", _templates_without_method(tmp_path))
+    run_schedule(FakeContext())
+    assert issue.label_ids == {BUG, EXE, NH} and len(program_comments(issue)) == 1
+    store.advance(HUMAN_QUIET)
+    store.add_comment(issue, OTHER_HUMAN_ID, "I fixed the method file.", name="Ada")
+    store.human_change(issue, remove=[NH])
+    store.advance(HUMAN_QUIET)
+    ctx = FakeContext()
+    result = run_schedule(ctx)  # the file is still missing
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"] if i["applied"]] == [("E19", "REVIEW_METHOD_UNREADABLE")]
+    assert len(xprompts_of(store, issue)) == 1  # the implement prompt only: no review prompt on the start path
+    assert issue.label_ids == {BUG, EXE, NH}  # one flow label: pixi-needs-human
+    assert [xp.exec_comment_code(c.body) for c in program_comments(issue)] == ["REVIEW_METHOD_UNREADABLE"] * 2
+
+
 @pytest.mark.rule("E4", "D-29", "D-32")
 def test_e04_pr_not_found_goes_back_to_pixi_twice_and_then_to_a_person(monkeypatch) -> None:
     """BER-996: Pixi answers with a pull request link that does not exist. The program sends the implement step back to

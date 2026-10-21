@@ -364,6 +364,23 @@ def test_review_prompt_stops_when_the_method_is_unreadable() -> None:
         xl_mod.without_review_method(ExecDecision(row="E1", reason="E1_START"), XL, None, "en/code-review.md")
 
 
+@pytest.mark.rule("D-70", "E7", "E15")
+def test_same_label_review_retry_stopped_by_the_method_takes_the_flow_label_off(monkeypatch) -> None:
+    """A retry of the review (a Risk basis without a quote, a reply that cannot be read) posts the prompt under the label the
+    issue already holds, so its ``remove`` is empty. Stopped for the unreadable method file, the issue must still lose that
+    flow label, or it would hold pixi-code-review and pixi-needs-human together."""
+    zero = issue(impl_step(), review_step(review_reply("Approve", basis=("- None",))))
+    risk_retry = real_gate(happy_store(), zero)
+    with_reply_facts(monkeypatch, problem=reply_problem("truncated"))
+    format_retry = decide(issue(impl_step(), review_step(review_reply("Approve") + "\n[truncated]")), gh=gh_view(happy_store()))
+    for retry, reason in ((risk_retry, "E7_RISK_QUOTE_RETRY"), (format_retry, "E15_RETRY_FORMAT")):
+        assert (retry.reason, retry.add, retry.remove) == (reason, frozenset(), frozenset())
+        assert retry.prompt is not None and retry.prompt[0] == "pr_review"
+        stop = xl_mod.without_review_method(retry, XL, CR, "en/code-review.md")
+        assert (stop.reason, stop.add, stop.remove) == ("REVIEW_METHOD_UNREADABLE", frozenset({NH}), frozenset({CR}))
+        assert stop.prompt is None and stop.comment == ("REVIEW_METHOD_UNREADABLE", {"path": "en/code-review.md"})
+
+
 @pytest.mark.rule("E3")
 def test_e03_head_sha_from_github_not_from_reply() -> None:
     store = store_with()
