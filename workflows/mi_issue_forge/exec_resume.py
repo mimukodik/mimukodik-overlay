@@ -39,8 +39,10 @@ from mi_issue_forge.exec_logic import (
     manual_only,
     needs_human_pr_url,
     noop,
+    observed_merge,
     pr_check_failures,
     pr_label,
+    stale_would_merge,
     start_blocker,
     to_needs_human,
     type_gate,
@@ -390,7 +392,9 @@ def decide_label_swap(v: ExecView, current: str, gh: GhView | None) -> ExecDecis
     if step == "pr_review":
         # M5: after pixi-awaiting-merge and after any other gate: the next review, no round and no send-back
         ctx = _answered(v.ctx_review(pr_url, pr))
-        return ExecDecision(row="E6", reason="E6_SWAP_START", prompt=("pr_review", _with_stop(ctx, stopped)))
+        # D-50: a new review of the head makes the old "would merge" judgement stale
+        stale = stale_would_merge(v) if sc.label == xl.awaiting_merge else frozenset()
+        return ExecDecision(row="E6", reason="E6_SWAP_START", remove=stale, prompt=("pr_review", _with_stop(ctx, stopped)))
     # a fix: the budget and the send-back
     send_back = False
     if sc.label == xl.awaiting_merge or sc.code == BUDGET_STOP_CODE:
@@ -413,6 +417,7 @@ def decide_label_swap(v: ExecView, current: str, gh: GhView | None) -> ExecDecis
     ctx = v.ctx_fix(pr_url)
     return ExecDecision(
         row="E6", reason="E6_SWAP_START", send_back=send_back,
+        remove=stale_would_merge(v) if sc.label == xl.awaiting_merge else frozenset(),  # D-50
         prompt=("fix", ctx if send_back else _with_stop(ctx, stopped)),
     )
 
@@ -644,7 +649,13 @@ def decide_exec_returning(
         # D-36 (V10): the pull request is merged already, so there is nothing to implement, review or fix, and no
         # comment is needed. Take pixi-execute off like E20 (and a left-over stage-1 awaiting-approval); a person
         # restarts it.
-        return ExecDecision(row=row, reason=f"{row}_PR_MERGED", remove=frozenset({xl.execute}) | leftover)
+        # D-50, K8: when the commit that was merged is not the one the review judged, pixi-would-merge goes with them, and
+        # the line mi_issue_forge_merge_seen writes both commits.
+        stale, fields = observed_merge(v, pr, pr_url)
+        return ExecDecision(
+            row=row, reason=f"{row}_PR_MERGED", remove=frozenset({xl.execute}) | leftover | stale,
+            log_event="mi_issue_forge_merge_seen", log=fields,
+        )
     if row == "E21" and pr is not None and pr.state == "open":
         judged = _judged_head(v, sc)
         if judged and pr.head_sha != judged:
@@ -667,8 +678,9 @@ def decide_exec_returning(
         # again.
         step, ctx, work = _step_prompt(v, "fix", pr_url, pr)
         return ExecDecision(
-            row=row, reason=f"{row}_TO_{TARGET_NAME[step]}", add=frozenset({work}), remove=leftover, send_back=True,
-            prompt=(step, ctx),
+            row=row, reason=f"{row}_TO_{TARGET_NAME[step]}", add=frozenset({work}),
+            remove=leftover | stale_would_merge(v),  # D-50: a send-back makes the "would merge" judgement stale
+            send_back=True, prompt=(step, ctx),
         )
     return _continue_stop(v, sc, row, running, leftover, pr_url, pr, gh)
 
@@ -708,6 +720,10 @@ def _continue_stop(
         step = "pr_review"
     elif p is not None and p.kind == "fix" and step == "fix":
         round_ = p.meta.round  # E5, E15 or a stop with no reason: the same fix, the same number (D-34)
+    elif p is not None and p.kind == "pr_review" and step == "pr_review" and p is v.p and reply is None:
+        # E15: the review's session ended but its reply could not be read. ``reviews_done`` counts that review, so the
+        # default would number the next one on; the person's answer runs the same review number again (D-30, D-33).
+        round_ = p.meta.round
     if isinstance(reply, (ImplementReply, FixReply)) and reply.needs_human is not None:
         action = "same"  # Pixi asked for a person: a question has no result to decide again
     if action != "same" and pr_url is not None and (pr is None or pr.state != "open"):
@@ -721,7 +737,7 @@ def _continue_stop(
             return _adopt(d, work, leftover, stopped, running, row, v)
     if running >= v.cfg.execution_concurrency:
         return noop(f"{row}_LIMIT")
-    step, ctx, work = _step_prompt(v, step, pr_url, pr, round_ if step == "fix" else None)
+    step, ctx, work = _step_prompt(v, step, pr_url, pr, round_ if step in ("fix", "pr_review") else None)
     return ExecDecision(
         row=row, reason=f"{row}_TO_{TARGET_NAME[step]}", add=frozenset({work}), remove=leftover,
         prompt=(step, _with_stop(ctx, stopped)),

@@ -1064,6 +1064,8 @@ EXEC_CODES = {
     # BER-980 E19 redesign (S0): the comments of the stops that ask a person for a new comment
     "E5_NEEDS_HUMAN", "E12_NEEDS_HUMAN", "E19_NEEDS_COMMENT", "E21_NEEDS_COMMENT", "E21_HEAD_MOVED",
     "E23_MANUAL_ONLY_BACK", "E26_PIXI_IN_PR", "E6_SWAP_NEEDS_COMMENT", "E6_SWAP_CHECK_FAILED",
+    # BER-980 E19 redesign (S7, D-51): the stop after the third fix that says Fixed with no new commit
+    "E13_NO_COMMIT",
 }
 PARTS = {
     "en": ("What happened:", "What I did:", "What you can do:"),
@@ -1149,7 +1151,7 @@ def test_the_github_and_e4_building_blocks_cover_every_case() -> None:
     causes = {"repo_not_visible", "gone", "invalid", "refused", "network", "server", "auth", "forbidden", "timeout", "rate_limit", "not_found", "no_client"}
     for lang in ("en", "hu"):
         assert set(ep.GITHUB_CAUSES[lang]) == causes
-        assert set(ep.GITHUB_READS[lang]) == {"pull", "repo", "pull_files", "workflow_runs", "user"}
+        assert set(ep.GITHUB_READS[lang]) == {"pull", "repo", "pull_files", "workflow_runs", "pr_conversation", "user"}
     assert ep.GITHUB_READS["en"]["workflow_runs"] == "the GitHub Actions runs"
     assert ep.GITHUB_READS["hu"]["workflow_runs"] == "a GitHub Actions-futásokat"
     for lang in ("en", "hu"):
@@ -1766,7 +1768,7 @@ HAND_TO_PERSON = {
     "E10_ROUNDS_SEND_BACK_LEFT": "pixi-needs-human", "E8_NOT_MERGED": "pixi-awaiting-merge",
     "E25_GITHUB_UNREADABLE": "pixi-needs-human", "E25_GITHUB_UNAVAILABLE": "pixi-needs-human",
     "E5_NEEDS_HUMAN": "pixi-needs-human", "E12_NEEDS_HUMAN": "pixi-needs-human", "E26_PIXI_IN_PR": "pixi-needs-human",
-    "E6_SWAP_CHECK_FAILED": "pixi-needs-human",
+    "E6_SWAP_CHECK_FAILED": "pixi-needs-human", "E13_NO_COMMIT": "pixi-needs-human",
 }
 
 
@@ -1817,7 +1819,7 @@ def test_the_common_sentence_is_the_same_in_the_changed_comments() -> None:
 def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
     """The program reads its own live comments back by their first line (``exec_comment_code``): the first line of
     every text is pinned. The 24 codes before BER-980 are the first lines of origin/main 15b8a07; the nine of the E19
-    redesign are the lines of the plan's chapter 5."""
+    redesign are the lines of the plan's chapter 5; E13_NO_COMMIT (D-51) is Claude-written."""
     pinned = {
     "en": {
         "E1_TYPE_LABEL": "mi-issue-forge: execution did not start: the issue needs exactly one type label.",
@@ -1836,6 +1838,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E26_PIXI_IN_PR": "mi-issue-forge: Pixi was asked in the pull request too, so I stopped: two Pixis would work at once.",
         "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: I need a new comment before I start the step you chose.",
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: the step you chose cannot start yet.",
+        "E13_NO_COMMIT": "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi's run failed {runs} times in the {step} step, so I stopped.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi's run hit Porta's 24-hour limit in the {step} step, so I did not retry it.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: I could not find Pixi's reply in its {step} session.",
@@ -1871,6 +1874,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E26_PIXI_IN_PR": "mi-issue-forge: Pixit a pull requestben is megszólították, ezért megálltam: két Pixi dolgozna egyszerre.",
         "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: a választott lépés előtt egy új kommentre van szükségem.",
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: a választott lépés még nem indulhat.",
+        "E13_NO_COMMIT": "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi futása a(z) {step} lépésben {runs} alkalommal hibázott, ezért leálltam.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi futása a(z) {step} lépésben elérte a Porta 24 órás korlátját, ezért nem próbáltam újra.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: nem találtam Pixi válaszát a(z) {step} lépés sessionjében.",

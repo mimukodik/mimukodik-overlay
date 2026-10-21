@@ -544,6 +544,7 @@ class ExecView:
             pr_url=pr_url,
             round=round_ if round_ is not None else self.reviews_done + 1,
             preview=self.preview(pr_url),
+            preview_note=self.preview_note(pr_url),  # TECH-B7 (C), D-57: Pixi's reason when there is no preview
             head_sha=pr.head_sha,
             previous_findings=self.previous_findings(pr_url),
             next_finding=self.ledger().next_finding,
@@ -556,6 +557,7 @@ class ExecView:
             pr_url=pr_url,
             round=round_ if round_ is not None else self.rounds_used + 1,
             preview=self.preview(pr_url),
+            preview_note=self.preview_note(pr_url),
             findings=self.ledger(pr_url).open_blocking,
         )
 
@@ -800,9 +802,10 @@ def auto_retry(
     The decision posts the prompt ``p`` again (``retry_context``) with a closing paragraph "Fix this first (try n of max)": the
     label stays, nothing else is written. The try is counted in the prompt itself (``tries_of``), one counter for every failure
     kind of the step (the E14 technical retry copies the paragraph and does not count). ``params`` are the facts of the failure,
-    handed to ``fix_first_text``: ``draft_base``: ``pr``, ``draft`` ("1" when it is a draft), ``base`` and ``default`` (when the
-    base is wrong); ``pr_link``: ``reason`` (``url`` | ``not_found``), ``got`` (the PR: line) and ``pr``; ``format``:
-    ``problem`` (the ``ReplyProblem`` code) and its parameters; ``draft_green``: ``pr`` and ``sha``; ``no_commit``: ``sha``;
+    handed to ``fix_first_text`` under the names its renderer reads (``exec_prompts.fix_first_text``, byte-equal to the spec
+    goldens): ``draft_base``: ``pr``, ``failures`` (``["draft", "base"]`` in the order they failed), ``base`` and ``default``
+    (when the base is wrong); ``pr_link``: ``failure`` (``url`` | ``not_found``), ``got`` (the PR: line) and ``pr``;
+    ``format``: ``problem`` (the ``ReplyProblem`` of the reply); ``draft_green``: ``pr`` and ``sha``; ``no_commit``: ``sha``;
     ``risk_quote``: ``lines``. ``gh`` is the pull request of a review or fix prompt (read again, as the E14 retry does).
     DECISION (BER-980 E19 redesign, user 2026-10-20): three tries, then a person (D-32)."""
     cfg = v.cfg
@@ -813,7 +816,8 @@ def auto_retry(
     if ctx is None:
         return fallback
     row, reason = RETRY_ROWS[code]
-    text = fix_first_text(code, p.kind, cfg.language, **{k: str(val) for k, val in params.items()})
+    structured = ("failures", "problem", "problem_params")  # a list and a ReplyProblem go to the renderer as they are
+    text = fix_first_text(code, p.kind, cfg.language, **{k: val if k in structured else str(val) for k, val in params.items()})
     fix = FixFirst(n + 1, cfg.max_tries_per_step, code, text)
     return ExecDecision(row=row, reason=reason, prompt=(p.kind, replace(ctx, fix_first=fix)))
 
@@ -838,7 +842,10 @@ def needs_human_pr_url(v: ExecView) -> str | None:
             return None
         reply = v.reply(p)
         assert isinstance(reply, (ImplementReply, FixReply))
-        return reply.needs_human_pr_url if reply.status == "ok" and reply.needs_human is not None else None
+        link = reply.needs_human_pr_url if reply.status == "ok" and reply.needs_human is not None else None
+        # D-31, D-42: the reader takes the first pull request URL of any owner; only one of the issue's repository owner
+        # counts (``parse_pr_url``), anything else is no link and a person decides
+        return link if parse_pr_url(link, v.cfg) is not None else None
     return None
 
 
@@ -859,7 +866,7 @@ def _reply_error(
     problem = reply.problem
     if problem is None:
         return stop
-    return _auto(v, current, p, "format", stop, recheck, gh, problem=problem.code, **problem.params)
+    return _auto(v, current, p, "format", stop, recheck, gh, problem=problem)
 
 
 def _send_back_missing(v: ExecView, current: str) -> bool:
@@ -994,13 +1001,11 @@ def _pr_check_stop(
     codes = {code for code, _ in failed}
     if p.kind == "implement" and codes <= {"url", "not_found"}:
         got = "url" if "url" in codes else "not_found"
-        return _auto(v, current, p, "pr_link", stop, recheck, gh, reason=got, got=url or "(none)", pr=_pr_label(ref, url))
+        return _auto(v, current, p, "pr_link", stop, recheck, gh, failure=got, got=url or "(none)", pr=_pr_label(ref, url))
     if codes <= DRAFT_BASE_CODES:
-        params: dict[str, str] = {"pr": _pr_label(ref, url)}
+        params: dict[str, Any] = {"pr": _pr_label(ref, url), "failures": [code for code, _ in failed]}
         for code, facts in failed:
-            if code == "draft":
-                params["draft"] = "1"
-            else:
+            if code == "base":
                 params.update(base=facts["base"], default=facts["default"])
         return _auto(v, current, p, "draft_base", stop, recheck, gh, **params)
     return stop
@@ -1027,9 +1032,12 @@ def _decide_fix(
     # pull request goes back to Pixi in the same round: the fix has to be pushed (D-51). Only Not fixed lines need no commit.
     claimed = [r for r in (*reply.fixes, reply.request) if r is not None and r.status == "Fixed"]
     if claimed and view.pr.head_sha == last_review_head(v, pr_url):
-        # (no comment of its own yet: the stop after the third try uses the one of an unreadable reply, which names what was
-        # expected)
-        stop = _e15("E15_UNREADABLE", current, xl, expected="a new commit on the pull request's branch for the Fixed lines")
+        # The stop after the third try has a comment of its own (E13_NO_COMMIT, en + hu): it says what is missing and what a
+        # person can do (the text is Claude-written, D-22).
+        stop = to_needs_human(
+            "E13", "E13_NO_COMMIT", current, xl, "E13_NO_COMMIT",
+            tries=tries_of(p), pr=_pr_label(ref, pr_url), sha=view.pr.head_sha[:7],
+        )
         return _auto(v, current, p, "no_commit", stop, recheck, gh, sha=view.pr.head_sha)
     return ExecDecision(
         row="E13",
@@ -1205,7 +1213,7 @@ def _decide_approve(
         # E8 (D-49).
         if result.risk_quote_missing and [c.name for c in result.failed] == ["risk"]:
             return _auto(
-                v, current, p, "risk_quote", fallback, recheck, gh, lines="\n".join(result.risk_quote_missing)
+                v, current, p, "risk_quote", fallback, recheck, gh, lines="; ".join(result.risk_quote_missing)
             )
         return fallback
     fallback = not_merged("merge call returned {status}: {message}")
@@ -1434,7 +1442,7 @@ class GhProblem:
 
     repo: str
     number: int
-    read: str  # pull | repo | pull_files | workflow_runs | user
+    read: str  # pull | repo | pull_files | workflow_runs | pr_conversation | user
     status: int
     message: str
     permanent: bool

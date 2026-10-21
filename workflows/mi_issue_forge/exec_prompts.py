@@ -1465,6 +1465,19 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- read Pixi's reply and act on it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
+        # DECISION (BER-980 E19 redesign, user 2026-10-20, D-51): the stop after the third fix that says Fixed with no new
+        # commit on the pull request (the comment is Claude-written, D-22: the texts are ours to write).
+        "E13_NO_COMMIT": (
+            "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.\n"
+            "\n"
+            "What happened: in {tries} tries the fix reply said Fixed, but the head of pull request {pr} is still {sha}, the commit the last review checked, so there is nothing new to review.\n"
+            "\n"
+            "What I did: I did not start the review; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- look at the pull request and at Pixi's reply, push the fix to the pull request's branch yourself or say in your comment what Pixi should do, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the same fix continues with your comment;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
             "mi-issue-forge: the fix rounds are used up.\n"
             "\n"
@@ -1833,6 +1846,17 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- olvasd el Pixi válaszát, és járj el aszerint, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
+        "E13_NO_COMMIT": (
+            "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.\n"
+            "\n"
+            "Mi történt: {tries} próbában a javítás válasza Fixed volt, de a(z) {pr} pull request feje még mindig {sha}, az a commit, amelyet az utolsó review ellenőrzött, így nincs mit újra megnézni.\n"
+            "\n"
+            "Mit tettem: nem indítottam el a review-t; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- nézd meg a pull requestet és Pixi válaszát, told fel a javítást a pull request ágára magad, vagy a kommentedben írd meg, mit csináljon Pixi, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: ugyanaz a javítás folytatódik, és a prompt viszi a kommentedet;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
             "mi-issue-forge: a javítási körök elfogytak.\n"
             "\n"
@@ -1977,6 +2001,7 @@ GITHUB_READS: dict[str, dict[str, str]] = {
         "repo": "the repository",
         "pull_files": "the file list",
         "workflow_runs": "the GitHub Actions runs",
+        "pr_conversation": "the comments on the pull request",
         "user": "the token's own login",
     },
     "hu": {
@@ -1984,6 +2009,7 @@ GITHUB_READS: dict[str, dict[str, str]] = {
         "repo": "a repót",
         "pull_files": "a fájllistát",
         "workflow_runs": "a GitHub Actions-futásokat",
+        "pr_conversation": "a pull request kommentjeit",
         "user": "a token saját felhasználónevét",
     },
 }

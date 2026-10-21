@@ -369,6 +369,11 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
     gh = ex.rs.clients.github
     repo, number = need.repo, need.number
     have = prior if prior is not None and (prior.repo_name, prior.number) == (repo, number) else None
+    if have is not None and have.unreadable and not need.optional:
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): a view that an optional read left unreadable (D-54, D-50) is
+        # no answer to a decision that needs the pull request for real: read it again, so the real read fails as it
+        # always did (E25) instead of the decision asking until MAX_GITHUB_ROUNDS.
+        have = None
     if gh is None:
         problem = GhProblem(repo, number, "pull", 0, "no GitHub client", False, "no_client")
         if need.optional:
