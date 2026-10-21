@@ -1561,6 +1561,16 @@
         "E8"
       ],
       "codes": []
+    },
+    {
+      "id": "D-92",
+      "kind": "decision",
+      "title": "a kódváltozás-ellenőrzés nem olvas olyan fájlútból és repónévből, amely kilépne a repóból: „nincs ellenőrizve” tétel, nem megállás",
+      "related": [
+        "E1",
+        "D-71"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

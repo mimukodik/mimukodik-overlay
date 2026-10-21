@@ -819,6 +819,48 @@ def test_file_text_quotes_the_path_and_the_ref() -> None:
     assert transport.requests[0]["url"] == f"{BASE}/agent-native/contents/dir%20with%20space/a%23b%3F.ts?ref=feature%2Fx"
 
 
+@pytest.mark.rule("D-92")
+def test_safe_repo_path_table() -> None:
+    safe = ["a/b.py", ".github/workflows/ci.yml", "src/x-y_z@2.ts", "dir with space/a.ts", "a..b/c", "..a/b", "a/b.."]
+    unsafe = [
+        "", "/etc/passwd", "../x", "a/../b", "a/./b", "a//b", "a/", "a\\b", "a%2e%2e/b", "a\nb", "a\u202eb", "a\x7fb", "..", ".",
+        "a/..", "a\tb", "a\u2028b", "a\u200bb",
+    ]
+    assert all(gh.safe_repo_path(p) for p in safe)
+    assert not any(gh.safe_repo_path(p) for p in unsafe)
+    assert all(gh.safe_repo_name(n) for n in ("mi-bolt", "a.b", "...", ".github"))
+    assert not any(gh.safe_repo_name(n) for n in ("", ".", "..", "a/b", "x%2Fy", "mi-bolt\n", "a b"))
+
+
+@pytest.mark.rule("D-92")
+def test_file_text_refuses_an_unsafe_path_before_any_request() -> None:
+    transport = FakeTransport()
+    client = GitHubClient(transport, CFG)
+    for bad in ("../../etc/passwd", "a/../b", "/abs", "a//b", "a%2e%2e/b", "a\\b", "a\nb", ""):
+        with pytest.raises(ValueError):
+            call(client.file_text("agent-native", bad, "main"))
+    assert transport.requests == []
+
+
+@pytest.mark.rule("D-92")
+def test_repo_and_sha_checks_are_full_matches() -> None:
+    """A ``$`` anchor matches before a final line break, so ``mi-bolt\\n`` and a sha with a trailing line break got through."""
+    transport = FakeTransport()
+    client = GitHubClient(transport, CFG)
+    with pytest.raises(ValueError):
+        call(client.pull("mi-bolt\n", 1))
+    for bad_sha in ("a" * 40 + "\n", "a" * 40 + " "):
+        with pytest.raises(ValueError):
+            call(client.workflow_runs("mi-bolt", bad_sha))
+        with pytest.raises(ValueError):
+            call(client.compare("mi-bolt", bad_sha, "b" * 40))
+        with pytest.raises(ValueError):
+            call(client.compare_behind("mi-bolt", "main", bad_sha))
+        with pytest.raises(ValueError):
+            call(client.merge_pull("mi-bolt", 1, bad_sha, "merge"))
+    assert transport.requests == []
+
+
 @pytest.mark.rule("D-71")
 def test_branch_head_quotes_the_branch_name_and_keeps_its_slashes() -> None:
     transport = FakeTransport()

@@ -2321,6 +2321,55 @@ def test_e1_drift_a_file_gone_or_renamed_on_main(monkeypatch) -> None:
     assert found["not_found"] == 1 and found["moved"] == 2  # the rename: both references of the file
 
 
+@pytest.mark.rule("D-92", "D-71", "E1")
+def test_drift_never_reads_an_unsafe_cited_path(monkeypatch) -> None:
+    store = Store()
+    description = DRIFT_DESCRIPTION + "\n- `../../etc/passwd:1 @ 02570dca` `root`\n- `a/./b.ts:3 @ 02570dca` `x`\n"
+    issue = drift_issue(store, description)
+    _result, ctx, github = go(monkeypatch, store, add_drift_data(GhStore()))
+    reads = [c for c in github.calls if c[0] == "file_text"]
+    assert reads and not any(".." in c[2] or "/./" in c[2] for c in reads)
+    lines = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes.split("\n")
+    assert "- `../../etc/passwd:1 @ 02570dca` — not checked: the path is not a plain path inside the repository" in lines
+    assert "- `a/./b.ts:3 @ 02570dca` — not checked: the path is not a plain path inside the repository" in lines
+    assert "of the 13 files it cites" in lines[0]  # the unsafe paths are no cited files
+    assert logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
+
+
+@pytest.mark.rule("D-92", "D-71", "E1")
+def test_drift_never_reads_an_unsafe_renamed_path(monkeypatch) -> None:
+    data = add_drift_data(GhStore())
+    raw = data.compares[("agent-native", "02570dcad9f7e2d5a474b430caaa03c602a0fbb6", DRIFT_HEAD)]
+    raw["files"].append({"sha": "0" * 40, "filename": "../moved.ts", "status": "renamed", "previous_filename": TOGGLE})
+    store = Store()
+    issue = drift_issue(store)
+    _result, ctx, github = go(monkeypatch, store, data)
+    reads = [c[2] for c in github.calls if c[0] == "file_text"]
+    assert reads and TOGGLE not in reads and "../moved.ts" not in reads
+    lines = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes.split("\n")
+    assert f"- `{TOGGLE}:11-12 @ 02570dca` — not checked: the path is not a plain path inside the repository" in lines
+    assert logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []  # no failure sentence: one item is not checked
+
+
+@pytest.mark.rule("D-92", "D-71", "E1")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("name", ["..", ".", "a/b", "x%2Fy", "mi-bolt%0A"])
+def test_a_bad_repository_line_builds_no_url(monkeypatch, name, lang) -> None:
+    store = Store()
+    description = DRIFT_DESCRIPTION.replace("* Repository: mimukodik/agent-native", f"* Repository: mimukodik/{name}")
+    assert description != DRIFT_DESCRIPTION
+    issue = drift_issue(store, description)
+    result, ctx, github = go(monkeypatch, store, add_drift_data(GhStore()), LANGUAGE=lang)
+    assert github.calls == []  # not even the repository read
+    sentence = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes
+    reason = {"en": "the Repository line does not name a repository", "hu": "a Repó sor nem repónevet ad meg"}[lang]
+    start = {"en": "The program could not compare the code since 02570dca (", "hu": "A program nem tudta összevetni a kódot a(z) 02570dca óta ("}[lang]
+    assert sentence.startswith(start + reason + ")")
+    (unchecked,) = logs(ctx, "mi_issue_forge_exec_drift_unchecked")
+    assert unchecked["step"] == "repo_name"
+    assert IMPL in issue.label_ids and [i["reason"] for i in result["execute"]["issues"]] == ["E1_START"]  # the start went on
+
+
 # --- BER-985 D-84: the behind-base measure in a round ---------------------------------------------------------------------------
 
 

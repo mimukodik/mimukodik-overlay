@@ -44,9 +44,27 @@ CONVERSATION_MAX_PAGES = 10
 COMPARE_FILES_CAP = 300  # GitHub lists at most 300 files of a comparison
 WORKFLOW_RUNS_MAX_PAGES = 10  # 1000 runs, also GitHub's own cap for a head_sha search; the most seen is 9 (mi-bolt#423)
 
-_REPO_RE = re.compile(r"^[A-Za-z0-9._-]+$")
-_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+_REPO_RE = re.compile(r"[A-Za-z0-9._-]+")
+_SHA_RE = re.compile(r"[0-9a-fA-F]{7,64}")
 _MERGE_METHODS = ("merge", "squash", "rebase")
+
+
+def safe_repo_name(name: str) -> bool:
+    """BER-985 D-86 (task #121): a repository name is only letters, digits, ``.``, ``_`` and ``-``, and not ``.`` or
+    ``..``. A full match: a ``$`` anchor would let a final line break through."""
+    return _REPO_RE.fullmatch(name) is not None and name not in (".", "..")
+
+
+def safe_repo_path(path: str) -> bool:
+    """BER-985 D-86 (task #121): a path inside a repository, as the contents endpoint takes it. Refused: an empty path,
+    a leading ``/``, a ``\\`` or ``%`` anywhere, a character that is not printable (control, format, bidi and line
+    separators; a plain space stays), and any segment that is empty, ``.`` or ``..`` (so ``a//b`` and a trailing ``/``
+    too). A leading ``.`` in a name (``.github``) is a normal file name and passes."""
+    if not path or path.startswith("/") or "\\" in path or "%" in path:
+        return False
+    if not all(ch.isprintable() for ch in path):
+        return False
+    return all(segment not in ("", ".", "..") for segment in path.split("/"))
 
 
 class GitHubError(RuntimeError):
@@ -278,7 +296,7 @@ class GitHubClient:
         return headers
 
     def _repo_url(self, repo: str, tail: str = "") -> str:
-        if not _REPO_RE.match(repo) or repo in (".", ".."):
+        if not safe_repo_name(repo):
             raise ValueError(f"not a repository name: {repo!r}")
         base = self.cfg.github_api_url.rstrip("/")
         return f"{base}/repos/{self.cfg.github_owner}/{repo}{tail}"
@@ -336,7 +354,7 @@ class GitHubClient:
         incomplete list. The client returns every run; keeping the newest run of each workflow is the
         gate's job (``merge_gate.newest_per_workflow``).
         """
-        if not _SHA_RE.match(sha):
+        if not _SHA_RE.fullmatch(sha):
             raise ValueError(f"not a commit sha: {sha!r}")
         runs: list[WorkflowRun] = []
         for page in range(1, WORKFLOW_RUNS_MAX_PAGES + 1):
@@ -369,14 +387,14 @@ class GitHubClient:
         """The commit a branch points at (``GET .../commits/{branch}``)."""
         body = await self._get("branch_head", self._repo_url(repo, "/commits/" + quote(branch, safe="/")))
         sha = body.get("sha") if isinstance(body, dict) else None
-        if not isinstance(sha, str) or not _SHA_RE.match(sha):
+        if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
             raise GitHubError(200, "unexpected commit answer")
         return sha
 
     async def compare(self, repo: str, base: str, head: str) -> Compare:
         """The files that differ between two commits (``GET .../compare/{base}...{head}``), one call."""
         for sha in (base, head):
-            if not _SHA_RE.match(sha):
+            if not _SHA_RE.fullmatch(sha):
                 raise ValueError(f"not a commit sha: {sha!r}")
         body = await self._get("compare", self._repo_url(repo, f"/compare/{base}...{head}"))
         items = body.get("files") if isinstance(body, dict) else None
@@ -398,7 +416,7 @@ class GitHubClient:
     async def compare_behind(self, repo: str, base: str, head_sha: str) -> int:
         """How many commits ``base`` has that ``head_sha`` lacks: ``behind_by`` of ``GET .../compare/{base}...{head}``.
         ``per_page=1`` keeps the commit list short; ``behind_by`` does not depend on it."""
-        if not _SHA_RE.match(head_sha):
+        if not _SHA_RE.fullmatch(head_sha):
             raise ValueError(f"not a commit sha: {head_sha!r}")
         url = self._repo_url(repo, f"/compare/{quote(base, safe='/')}...{head_sha}") + "?per_page=1"
         body = await self._get("compare", url)
@@ -410,6 +428,11 @@ class GitHubClient:
     async def file_text(self, repo: str, path: str, ref: str) -> FileText:
         """A file at a ref (``GET .../contents/{path}?ref=``, the JSON form). No such path, a directory, a link or a
         submodule is ``gone``; a file over 1 MB (``encoding`` "none") is ``too_large``. Never reads a header."""
+        # DECISION (BER-985 D-86, task #121): defence in depth. The code-changes check already refuses such a path; the
+        # client refuses it again, because ``quote(path, safe="/")`` keeps ``..`` segments and the URL would leave the
+        # repository's contents.
+        if not safe_repo_path(path):
+            raise ValueError(f"not a repository path: {path!r}")
         url = self._repo_url(repo, "/contents/" + quote(path, safe="/")) + "?ref=" + quote(ref, safe="")
         try:
             body = await self._get("file_text", url)
@@ -481,7 +504,7 @@ class GitHubClient:
         """
         if method not in _MERGE_METHODS:
             raise ValueError(f"not a merge method: {method!r}")
-        if not _SHA_RE.match(sha):
+        if not _SHA_RE.fullmatch(sha):
             raise ValueError(f"not a commit sha: {sha!r}")
         url = self._repo_url(repo, f"/pulls/{int(number)}/merge")
         status, body = await self.transport.request(

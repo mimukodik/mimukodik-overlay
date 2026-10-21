@@ -19,7 +19,12 @@ idézetkeresés", Q10 every cited file, Q12 at most ``DRIFT_MAX_FILES`` files):
 - ``moved_file``: the file was renamed; searched in the new path;
 - ``not_found``: a quote has no hit (``quote`` names the first missing one when the reference has more than one);
 - ``gone``: the file is not on the branch any more;
-- ``not_checked``: ``why`` says why (an older commit, too many cited files, no quote, a file too large to read).
+- ``not_checked``: ``why`` says why (an older commit, too many cited files, no quote, a file too large to read, a path
+  that is not a plain path inside the repository: ``bad_path``).
+
+DECISION (BER-985 D-86, task #121): a cited path, a renamed path and the repository name become part of a GitHub URL, so
+the module refuses what could leave the repository (``safe_path``, ``safe_repo_name``). The client refuses it again
+(``github.safe_repo_path``); the two copies are on purpose, because this module stays import-pure.
 """
 
 from __future__ import annotations
@@ -43,6 +48,22 @@ _REF_RE = re.compile(
 _QUOTE_RE = re.compile(r"\s*(?:/\s*)?`([^`\n]+)`")
 _NEXT_REF_RE = re.compile(r"\s*@ [0-9a-f]{7,40}\b")
 _ELLIPSIS_RE = re.compile(r"…|\.\.\.")
+_REPO_NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
+
+
+def safe_path(path: str) -> bool:
+    """A plain path inside a repository: not empty, no leading ``/``, no ``\\`` or ``%``, no character that is not
+    printable (control, format, bidi and line separators), and no segment that is empty, ``.`` or ``..``."""
+    if not path or path.startswith("/") or "\\" in path or "%" in path:
+        return False
+    if not all(ch.isprintable() for ch in path):
+        return False
+    return all(segment not in ("", ".", "..") for segment in path.split("/"))
+
+
+def safe_repo_name(name: str) -> bool:
+    """A repository name: letters, digits, ``.``, ``_`` and ``-``, and not ``.`` or ``..``."""
+    return _REPO_NAME_RE.fullmatch(name) is not None and name not in (".", "..")
 
 
 @dataclass(frozen=True)
@@ -55,6 +76,7 @@ class Ref:
     sha: str
     quotes: tuple[str, ...]
     inherited: bool  # the path was not written, it is the previous reference's
+    bad_path: bool = False  # the path is not a plain path inside the repository (``safe_path``): never read, never checked
 
 
 @dataclass(frozen=True)
@@ -67,6 +89,7 @@ class FileState:
     text: str | None = None  # the file now (the new path's after a rename); None when it was not read
     gone: bool = False
     too_large: bool = False
+    bad_path: bool = False  # the renamed path is not a plain path inside the repository: nothing was read
 
 
 @dataclass(frozen=True)
@@ -77,7 +100,7 @@ class Outcome:
     also: tuple[int, ...] = ()
     new_path: str | None = None
     quote: str | None = None  # not_found with more than one quote: the first missing one
-    why: str | None = None  # not_checked: older_commit | too_many | no_quote | too_large
+    why: str | None = None  # not_checked: older_commit | too_many | no_quote | too_large | bad_path
 
 
 @dataclass(frozen=True)
@@ -140,7 +163,10 @@ def parse_refs(description: str) -> list[Ref]:
                     break  # no quote, or what looks like one is the path of the next reference
                 quotes.append(q.group(1))
                 pos = q.end()
-            ref = Ref(path, _line_ranges(m.group("lines")), m.group("lines"), m.group("sha"), tuple(quotes), inherited)
+            ref = Ref(
+                path, _line_ranges(m.group("lines")), m.group("lines"), m.group("sha"), tuple(quotes), inherited,
+                bad_path=not safe_path(path),
+            )
             key = (ref.path, ref.lines_text, ref.sha, ref.quotes)
             if key not in seen:
                 seen.add(key)
@@ -155,8 +181,8 @@ def same_commit(a: str, b: str) -> bool:
 
 
 def cited_paths(refs: Sequence[Ref]) -> list[str]:
-    """The distinct cited files in the order of their first reference."""
-    return list(dict.fromkeys(r.path for r in refs))
+    """The distinct cited files in the order of their first reference. A reference with an unsafe path is left out."""
+    return list(dict.fromkeys(r.path for r in refs if not r.bad_path))
 
 
 def _checkable(ref: Ref, code_read_at: str) -> bool:
@@ -222,6 +248,8 @@ def _nearest(ref: Ref, hits: Sequence[int]) -> tuple[int, tuple[int, ...]]:
 
 
 def _check_one(ref: Ref, state: FileState) -> Outcome:
+    if state.bad_path:
+        return Outcome(ref, "not_checked", why="bad_path")
     if state.gone:
         return Outcome(ref, "gone")
     if state.too_large:
@@ -251,7 +279,9 @@ def check(
     allowed = set(cited_paths(refs)[:max_files])
     out: list[Outcome] = []
     for ref in refs:
-        if not same_commit(ref.sha, code_read_at):
+        if ref.bad_path:
+            out.append(Outcome(ref, "not_checked", why="bad_path"))
+        elif not same_commit(ref.sha, code_read_at):
             out.append(Outcome(ref, "not_checked", why="older_commit"))
         elif ref.path not in allowed:
             out.append(Outcome(ref, "not_checked", why="too_many"))
@@ -312,7 +342,9 @@ TEXT = {
             "too_many": "too many cited files",
             "no_quote": "no quote to search for",
             "too_large": "the file is too large to read",
+            "bad_path": "the path is not a plain path inside the repository",
         },
+        "bad_repo": "the Repository line does not name a repository",
     },
     "hu": {
         "head": (
@@ -347,7 +379,9 @@ TEXT = {
             "too_many": "túl sok hivatkozott fájl",
             "no_quote": "nincs keresendő idézet",
             "too_large": "a fájl túl nagy az olvasáshoz",
+            "bad_path": "a fájlút nem egyszerű, repón belüli útvonal",
         },
+        "bad_repo": "a Repó sor nem repónevet ad meg",
     },
 }
 
