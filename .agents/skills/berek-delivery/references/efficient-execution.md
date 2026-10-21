@@ -30,7 +30,11 @@ Select the model explicitly wherever the harness exposes it.
   `--haiku`, `--fable` select Claude Code for a turn; the default is Codex).
   If the requested model is unavailable or the parent cannot switch, report
   that once and state the actual model or uncertainty; never claim a switch.
-- The session that receives the task is the coordinator. Do not spawn a
+- The session that receives the whole outcome is the coordinator. A separately
+  opened session assigned a bounded implementation lane remains a worker;
+  it does not need another coordinator merely because it is a top-level session.
+  It can implement directly and obtain the required independent review.
+  Do not spawn a
   second coordinator or an orchestrator that only relays progress; spawn
   workers for bounded work and wait for them with the harness's blocking
   wait or completion notification, never a sleep loop. Judge delegation by
@@ -76,6 +80,11 @@ Select the model explicitly wherever the harness exposes it.
   a bounded problem with evidence that the extra effort helps. General-purpose
   children can inherit effort: choose it explicitly or use a defined worker.
   Configuring a future default does not change an already-running session.
+  After a requested switch, verify the next actual turn's model/effort through
+  runtime metadata when available; a picker/footer alone is insufficient.
+  If an active turn retains the old effort, save its live operation handles,
+  finish at a safe boundary and resume the same session with explicit settings.
+  Do not interrupt or restart running checks just to change effort.
 - Delegate only an independently useful task. Give each worker a compact,
   fresh-context packet with its outcome, owned paths, acceptance checks,
   relevant evidence paths and stopping conditions. Give the independent
@@ -121,6 +130,10 @@ Select the model explicitly wherever the harness exposes it.
   Give each slice its own finish condition; finishing a child task or first-wave
   pilot does not finish the parent goal. After a slice merges, reconcile the
   parent acceptance inventory and continue with the next eligible work.
+  At each lane completion or changed blocker, the coordinator assigns the next
+  eligible bounded task or records the exact prerequisite, its owner and the
+  event that resumes work. Reassess independent work before leaving a lane idle;
+  do not manufacture work, duplicate checks or poll an unchanged blocker.
 - Prefer finishing a reviewable change through its authorized delivery gates
   before opening more slices. When CI blocks acceptance, bound additional
   work in progress and address the shared blocker instead of accumulating

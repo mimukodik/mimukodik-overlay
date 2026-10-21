@@ -127,6 +127,11 @@ and merge bookkeeping stay at medium; xhigh/max need a bounded reason.
 - Own capacity across all lanes, including Codex. One implementation worker
   and one reviewer per lane is a ceiling to start from, not a target to fill.
   Do not open another dependent build while its contract is changing in review.
+- Use one integration coordinator across separately opened lane sessions.
+  A lane assigned implementation can build directly; it need not add another
+  relay layer. At unit completion or a changed blocker, assign its next eligible
+  unit or name the prerequisite, owner and resumption signal. Keep detailed
+  evidence in linked receipts rather than repeated checkpoint prose.
 
 **Builder briefs**
 
