@@ -8,10 +8,9 @@ bodies are logged; the only log line is ``mi_issue_forge_github_call`` with the 
 and the status.
 
 The client reads the pull request, its files, the GitHub Actions workflow runs of the head commit,
-the repository, the token's own login and, for the code-changes check at E1 (D-71), a branch's commit, a comparison
-of two commits and a file at a ref. It never reads the combined status endpoint, which is
-always ``pending`` with 0 entries in these repos (LIVE-17), nor the check runs endpoint: a
-fine-grained personal access token has no Checks permission (403, ``checks=read``), and every check
+the repository, the token's own login and a comparison of two commits (the merge gate's vouching, D-90). It never
+reads the combined status endpoint, which is always ``pending`` with 0 entries in these repos (LIVE-17), nor the
+check runs endpoint: a fine-grained personal access token has no Checks permission (403, ``checks=read``), and every check
 run in these repositories comes from GitHub Actions, so the decision is made from workflow runs
 (they need Actions: Read-only). A check written by another GitHub App is not seen; the later
 GitHub App token (D-23) can switch back to check runs.
@@ -28,8 +27,6 @@ for. ``commit_parents``, ``on_branch`` and the three-dot ``compare`` are the rea
 
 from __future__ import annotations
 
-import base64
-import binascii
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -58,18 +55,6 @@ def safe_repo_name(name: str) -> bool:
     """BER-985 D-91 (task #121): a repository name is only letters, digits, ``.``, ``_`` and ``-``, and not ``.`` or
     ``..``. A full match: a ``$`` anchor would let a final line break through."""
     return _REPO_RE.fullmatch(name) is not None and name not in (".", "..")
-
-
-def safe_repo_path(path: str) -> bool:
-    """BER-985 D-91 (task #121): a path inside a repository, as the contents endpoint takes it. Refused: an empty path,
-    a leading ``/``, a ``\\`` or ``%`` anywhere, a character that is not printable (control, format, bidi and line
-    separators; a plain space stays), and any segment that is empty, ``.`` or ``..`` (so ``a//b`` and a trailing ``/``
-    too). A leading ``.`` in a name (``.github``) is a normal file name and passes."""
-    if not path or path.startswith("/") or "\\" in path or "%" in path:
-        return False
-    if not all(ch.isprintable() for ch in path):
-        return False
-    return all(segment not in ("", ".", "..") for segment in path.split("/"))
 
 
 class GitHubError(RuntimeError):
@@ -164,7 +149,7 @@ class CompareFile:
 
 @dataclass(frozen=True)
 class Compare:
-    """BER-985 D-71: the files that differ between two commits. ``truncated``: GitHub lists at most 300 files, so a
+    """The files that differ between two commits. ``truncated``: GitHub lists at most 300 files, so a
     file the list does not hold may still have changed. BER-985 D-90 adds what the update check reads: ``merge_base``
     (the commit GitHub's three-dot compare starts from) and the two counts, None when GitHub does not send them."""
 
@@ -174,16 +159,6 @@ class Compare:
     merge_base: str | None = None
     ahead_by: int | None = None
     behind_by: int | None = None
-
-
-@dataclass(frozen=True)
-class FileText:
-    """BER-985 D-71: one file of a repository at a ref. ``text`` is None when the file is gone (no such path, or a
-    directory, a link, a submodule) or too large for the contents answer (over 1 MB)."""
-
-    text: str | None
-    gone: bool = False
-    too_large: bool = False
 
 
 @dataclass(frozen=True)
@@ -407,16 +382,6 @@ class GitHubClient:
         self._repos[name] = found
         return found
 
-    # DECISION (BER-985 D-71, owner 2026-10-21 "Változáslista + idézetkeresés"): the reads of the code-changes check at
-    # E1. All three are reads; a failure is an error the caller lives with (the check is optional).
-    async def branch_head(self, repo: str, branch: str) -> str:
-        """The commit a branch points at (``GET .../commits/{branch}``)."""
-        body = await self._get("branch_head", self._repo_url(repo, "/commits/" + quote(branch, safe="/")))
-        sha = body.get("sha") if isinstance(body, dict) else None
-        if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
-            raise GitHubError(200, "unexpected commit answer")
-        return sha
-
     async def compare(self, repo: str, base: str, head: str) -> Compare:
         """The files that differ between two commits (``GET .../compare/{base}...{head}``), one call."""
         for sha in (base, head):
@@ -495,31 +460,6 @@ class GitHubClient:
         if not isinstance(behind, int) or isinstance(behind, bool) or behind < 0:
             raise GitHubError(200, "unexpected compare answer")
         return behind == 0
-
-    async def file_text(self, repo: str, path: str, ref: str) -> FileText:
-        """A file at a ref (``GET .../contents/{path}?ref=``, the JSON form). No such path, a directory, a link or a
-        submodule is ``gone``; a file over 1 MB (``encoding`` "none") is ``too_large``. Never reads a header."""
-        # DECISION (BER-985 D-91, task #121): defence in depth. The code-changes check already refuses such a path; the
-        # client refuses it again, because ``quote(path, safe="/")`` keeps ``..`` segments and the URL would leave the
-        # repository's contents.
-        if not safe_repo_path(path):
-            raise ValueError(f"not a repository path: {path!r}")
-        url = self._repo_url(repo, "/contents/" + quote(path, safe="/")) + "?ref=" + quote(ref, safe="")
-        try:
-            body = await self._get("file_text", url)
-        except GitHubNotFound:
-            return FileText(None, gone=True)
-        if not isinstance(body, dict) or body.get("type") != "file":
-            return FileText(None, gone=True)
-        if body.get("encoding") == "none":
-            return FileText(None, too_large=True)
-        content = body.get("content")
-        if body.get("encoding") != "base64" or not isinstance(content, str):
-            raise GitHubError(200, "unexpected contents answer")
-        try:
-            return FileText(base64.b64decode(content).decode("utf-8", errors="replace"))
-        except binascii.Error as exc:
-            raise GitHubError(200, "the file content is not base64") from exc
 
     # DECISION (BER-980 E19 redesign, user 2026-10-20): two Pixis on one pull request (D-54). The program reads what
     # people wrote on the pull request to see an @-mention of Pixi. Three GET lists, each paged to a short page.

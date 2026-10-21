@@ -22,7 +22,6 @@ from _mi_issue_forge_exec_fakes import (
     assemble,
     decide_start,
     errored,
-    exec_texts,
     f,
     fix_step,
     impl_step,
@@ -3361,66 +3360,6 @@ def test_translation_claim_needs_a_green_ci_on_the_head() -> None:
     # in shadow mode the same claim shows in the yes / no judgement
     shadow = decide(s, cfg=with_cfg(auto_merge=False, auto_merge_shadow=True), gh=gh_view(gate_store(**BIG), gate=True))
     assert shadow.reason == "E8_SHADOW_YES"
-
-
-# --- BER-985 D-71: the code-changes paragraph stays on every implement prompt posted again -------------------------------
-
-
-def _drift_ctx(lang: str = "en") -> xp.ExecContext:
-    text = json.loads((FIXTURES / "execute_examples" / f"implement-drift.{lang}.json").read_text(encoding="utf-8"))["code_changes"]
-    return xp.ExecContext(kind="implement", code_changes=text)
-
-
-DRIFT_CC = _drift_ctx().code_changes
-
-
-@pytest.mark.rule("D-71", "D-30", "E14")
-def test_implement_retry_keeps_code_changes_after_an_error() -> None:
-    """The technical retry (E14) posts the same prompt again: the list is read back from the posted prompt."""
-    d = decide(issue(errored("implement", _drift_ctx(), sid="a")))
-    assert (d.row, d.reason, d.prompt) == ("E14", "E14_RETRY", ("implement", _drift_ctx()))
-    d = decide(issue(errored("implement", _drift_ctx(), sid="a"), errored("implement", _drift_ctx(), sid="b")))
-    assert d.reason == "E14_RETRY" and d.prompt[1].code_changes == DRIFT_CC
-
-
-@pytest.mark.rule("D-71", "D-30", "D-32")
-def test_implement_retry_keeps_code_changes_after_an_unreadable_reply() -> None:
-    """A reply that cannot be read sends the step back (D-30): the new prompt has the closing paragraph and the list."""
-    d = decide(issue(("implement", "I opened a pull request.", _drift_ctx())))
-    assert d.reason == "E15_RETRY_FORMAT" and d.prompt[0] == "implement"
-    assert d.prompt[1].code_changes == DRIFT_CC and d.prompt[1].fix_first.try_no == 2
-    body = xp.exec_prompt_body(exec_texts(), "implement", "en", d.prompt[1])
-    assert body.count(DRIFT_CC) == 1 and body.endswith(d.prompt[1].fix_first.text + "\n")
-    assert xp.parse_exec_prompt("implement", body).code_changes == DRIFT_CC  # and it reads back again for the next repost
-
-
-@pytest.mark.rule("D-71", "D-30", "E14", "E6")
-def test_e14_and_program_e6_keep_code_changes_and_a_prompt_without_one_stays_without() -> None:
-    history, comments, _ = story(impl_step(ctx=_drift_ctx()))
-    s = xsnap([IMPL], history=[*history, human(500, remove=[IMPL]), human(501, add=[IMPL])], comments=comments)
-    e6 = decide(s)
-    assert (e6.row, e6.prompt[0], e6.prompt[1].code_changes) == ("E6", "implement", DRIFT_CC)
-    plain = issue(errored("implement", sid="a"))
-    assert decide(plain).prompt[1].code_changes is None
-
-
-@pytest.mark.rule("D-71", "E19")
-def test_e19_continuation_of_the_implement_step_keeps_code_changes() -> None:
-    s = returned(impl_step("Needs human: no access to the repo", ctx=_drift_ctx()))
-    d = decide_start(s)
-    assert (d.row, d.reason, d.prompt[0]) == ("E19", "E19_TO_IMPLEMENTING", "implement")
-    assert d.prompt[1].code_changes == DRIFT_CC and [r.body for r in d.prompt[1].requests] == ["Please look again."]
-    # also when the implement step starts again after a later step went wrong: the newest implement prompt's list
-    s = returned(impl_step(ctx=_drift_ctx()), review_step(review_reply("Needs human", blocked="x")))
-    d = decide_start(s, gh=gh_view(store_with(state="closed")))
-    assert (d.row, d.reason, d.prompt[0], d.prompt[1].code_changes) == ("E19", "E19_TO_IMPLEMENTING", "implement", DRIFT_CC)
-
-
-@pytest.mark.rule("D-71", "E19")
-def test_the_newest_implement_prompts_list_is_the_one_copied() -> None:
-    older, newer = _drift_ctx("en"), xp.ExecContext(kind="implement", code_changes=DRIFT_CC.replace("3 of the 6", "1 of the 6"))
-    s = returned(impl_step("Needs human: x", ctx=older), impl_step("Needs human: y", ctx=newer))
-    assert decide_start(s).prompt[1].code_changes == newer.code_changes != older.code_changes
 
 
 # --- BER-985 D-85 (MF-11): the second classifier ----------------------------------------------------------------------------------

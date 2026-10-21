@@ -1,5 +1,0 @@
-{
-  "kind": "implement",
-  "lang": "en",
-  "code_changes": "Code changes since the description was read (Code read at 02570dca, now main at 70359acb): 3 of the 6 files it cites changed on main. Each quoted reference, searched for on main now:\n- `templates/plan/app/pages/PlansPage.tsx:6941 @ 02570dca` — moved, now line 6953 (also 7102, 7330)\n- `templates/plan/app/components/plan/PlanVisualSurface.tsx:120-159 @ 02570dca` — same place\n- `templates/plan/app/components/plan/read/ReadEditToggle.tsx:11-12 @ 02570dca` — the description's line number is wrong, correct: 14\n- `templates/plan/app/components/plan/read/PlanReadModeRoute.tsx:674-676 @ 02570dca` — not found\n- `.github/workflows/ci.yml:76,167,411,723,931 @ 02570dca` — not found: `name: Security guards`\n- `templates/plan/app/components/plan/read/PlanStaticReadView.tsx:484-538 @ 02570dca` — not checked: no quote to search for\nResolve every \"not found\" item again on the current code before you rely on it; where the result changes what the description says, step 1 decides what you do."
-}
