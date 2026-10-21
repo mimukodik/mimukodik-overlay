@@ -207,7 +207,7 @@ EXEC_CONSTANTS = {
         "**/*.spec.*", "**/*.test.*", "**/test_*.py", "**/*_test.py", "**/*_test.go", "**/tests/**", "**/__tests__/**",
         "**/e2e/**", "**/__snapshots__/**",
     ],
-    "GENERATED_PATHS": ["**/*.generated.*", "**/*.snap"],
+    "GENERATED_PATHS": ["**/*.snap"],
     "AUTO_MERGE_TRANSLATION_MAX_LINES": 1000,
     "AUTO_MERGE_TRANSLATION_MAX_FILES": 40,
     "CI_WAIT_MAX_SECONDS": 3600,
@@ -494,7 +494,7 @@ def test_default_config_matches_the_module() -> None:
     assert (cfg.auto_merge_max_lines, cfg.auto_merge_max_files, cfg.merge_method) == (400, 20, "merge")
     assert cfg.human_only_repos == frozenset() and cfg.ci_wait_max_seconds == 3600.0
     assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 29
-    assert cfg.test_paths == tuple(EXEC_CONSTANTS["TEST_PATHS"]) and cfg.generated_paths == ("**/*.generated.*", "**/*.snap")
+    assert cfg.test_paths == tuple(EXEC_CONSTANTS["TEST_PATHS"]) and cfg.generated_paths == ("**/*.snap",)
     assert (cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files) == (1000, 40)
     assert cfg.github_api_url == "https://api.github.com" and cfg.github_owner == "mimukodik"
     assert cfg.github_token_placeholder == "GITHUB_TOKEN"

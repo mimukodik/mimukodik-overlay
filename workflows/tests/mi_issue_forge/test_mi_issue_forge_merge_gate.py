@@ -799,15 +799,23 @@ def test_size_rename_into_tests_still_counts() -> None:
 
 
 @pytest.mark.rule("MF-9", "D-75")
-def test_size_generated_and_snapshot_lines_not_counted() -> None:
+def test_size_snapshot_lines_not_counted() -> None:
     files = [
-        PrFile("api/client.generated.ts", None, 500, 0),
         PrFile("web/__snapshots__/view.snap", None, 300, 0),
         PrFile("web/view.snap", None, 100, 0),
         PrFile("web/view.ts", None, 10, 0),
     ]
     c = size_of(files)
-    assert (c.passed, c.reason) == (True, "10 lines (limit 400; 900 test or generated lines not counted), 4 files (limit 20)")
+    assert (c.passed, c.reason) == (True, "10 lines (limit 400; 400 test or generated lines not counted), 3 files (limit 20)")
+
+
+@pytest.mark.rule("MF-9", "D-75")
+def test_size_generated_named_file_counts_toward_the_limit() -> None:
+    # away decision 1: the agent picks the file name, so a large foo.generated.ts is product code and counts
+    c = size_of([PrFile("api/foo.generated.ts", None, 500, 0), PrFile("web/view.ts", None, 10, 0)])
+    assert (c.passed, c.reason) == (False, "510 lines (limit 400)")
+    small = size_of([PrFile("api/foo.generated.ts", None, 30, 0)])
+    assert (small.passed, small.reason) == (True, "30 lines (limit 400), 1 files (limit 20)")
 
 
 @pytest.mark.rule("MF-9", "D-75")

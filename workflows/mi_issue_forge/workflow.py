@@ -236,8 +236,12 @@ TEST_PATHS = [
     "**/e2e/**",
     "**/__snapshots__/**",
 ]
-# DECISION (BER-985, owner 2026-10-21 14:49:52 Budapest, 5/7, D-75): generated files and snapshots do not count as lines either.
-GENERATED_PATHS = ["**/*.generated.*", "**/*.snap"]
+# DECISION (BER-985, owner 2026-10-21 14:49:52 Budapest, 5/7, D-75; away decision 1, 2026-10-21): snapshot files do not count
+# as lines either. The list is "**/*.snap" only: "**/*.generated.*" was taken out because the agent picks the file names in
+# this flow, so a name proves nothing and an "x.generated.ts" that ships and runs must count toward the line limit. No
+# repository has a generated file that the gate weighs (the two that exist sit on a forbidden path). A repository that
+# commits real generator output can put the pattern back with one line.
+GENERATED_PATHS = ["**/*.snap"]
 # DECISION (BER-985, owner 2026-10-21 14:58:22 Budapest, 6/7, D-76): the limits of a pull request that Pixi called
 # translation-only, the review confirmed, and whose CI on the head is green.
 AUTO_MERGE_TRANSLATION_MAX_LINES = 1000
