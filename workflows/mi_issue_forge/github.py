@@ -20,7 +20,7 @@ GitHub App token (D-23) can switch back to check runs.
 (``execute.py``, behind ``if cfg.auto_merge``), and a test checks that. The transport does not return
 the ``Link`` header, so lists are paged with ``per_page`` and ``page``.
 
-DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the program has its own merge queue. GitHub's merge queue
+DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): the program has its own merge queue. GitHub's merge queue
 is not available on the Free plan for private repositories (BER-988), so before a real merge the program updates a
 branch that is behind its base (``update_branch``), lets CI run on the new head and merges only a head it can vouch
 for. ``commit_parents``, ``on_branch`` and the three-dot ``compare`` are the reads that vouching needs.
@@ -55,13 +55,13 @@ _MERGE_METHODS = ("merge", "squash", "rebase")
 
 
 def safe_repo_name(name: str) -> bool:
-    """BER-985 D-92 (task #121): a repository name is only letters, digits, ``.``, ``_`` and ``-``, and not ``.`` or
+    """BER-985 D-91 (task #121): a repository name is only letters, digits, ``.``, ``_`` and ``-``, and not ``.`` or
     ``..``. A full match: a ``$`` anchor would let a final line break through."""
     return _REPO_RE.fullmatch(name) is not None and name not in (".", "..")
 
 
 def safe_repo_path(path: str) -> bool:
-    """BER-985 D-92 (task #121): a path inside a repository, as the contents endpoint takes it. Refused: an empty path,
+    """BER-985 D-91 (task #121): a path inside a repository, as the contents endpoint takes it. Refused: an empty path,
     a leading ``/``, a ``\\`` or ``%`` anywhere, a character that is not printable (control, format, bidi and line
     separators; a plain space stays), and any segment that is empty, ``.`` or ``..`` (so ``a//b`` and a trailing ``/``
     too). A leading ``.`` in a name (``.github``) is a normal file name and passes."""
@@ -157,7 +157,7 @@ class CompareFile:
     filename: str
     previous_filename: str | None
     status: str  # added | removed | modified | renamed | ...
-    # BER-985 D-91: the blob SHA GitHub computes from the file's bytes at the head of the comparison; None when GitHub
+    # BER-985 D-90: the blob SHA GitHub computes from the file's bytes at the head of the comparison; None when GitHub
     # sends none (a removed file may carry the old one) or the entry is synthetic
     sha: str | None = None
 
@@ -165,7 +165,7 @@ class CompareFile:
 @dataclass(frozen=True)
 class Compare:
     """BER-985 D-71: the files that differ between two commits. ``truncated``: GitHub lists at most 300 files, so a
-    file the list does not hold may still have changed. BER-985 D-91 adds what the update check reads: ``merge_base``
+    file the list does not hold may still have changed. BER-985 D-90 adds what the update check reads: ``merge_base``
     (the commit GitHub's three-dot compare starts from) and the two counts, None when GitHub does not send them."""
 
     status: str
@@ -196,7 +196,7 @@ class MergeResult:
 
 @dataclass(frozen=True)
 class UpdateResult:
-    """BER-985 D-91: GitHub's answer to ``update-branch``. ``accepted`` is only the documented 202; any other status
+    """BER-985 D-90: GitHub's answer to ``update-branch``. ``accepted`` is only the documented 202; any other status
     (403, 404, 422, ...) is ``accepted=False`` with GitHub's own message."""
 
     status: int
@@ -451,7 +451,7 @@ class GitHubClient:
             _count(body.get("behind_by")),
         )
 
-    # DECISION (BER-985, owner 2026-10-21 18:29 Budapest, D-84): measured only, before AUTO_MERGE. How far behind its base
+    # DECISION (BER-985, owner 2026-10-21 18:29 Budapest, D-90): measured only, before AUTO_MERGE. How far behind its base
     # a pull request is goes into the shadow verdict; what to do about it (a merge queue, a branch update) is decided
     # later (18:33 override: the final solution is a later unit). The read is one call, and a caller lives without it.
     async def compare_behind(self, repo: str, base: str, head_sha: str) -> int:
@@ -466,7 +466,7 @@ class GitHubClient:
             raise GitHubError(200, "unexpected compare answer")
         return behind
 
-    # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the two reads of the update check (``merge_gate.vouch_update``).
+    # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): the two reads of the update check (``merge_gate.vouch_update``).
     # Both are plain GETs; a failure is a read failure the caller treats like any other (never "cannot vouch").
     async def commit_parents(self, repo: str, sha: str) -> tuple[str, ...]:
         """The parent commits of a commit (``GET .../git/commits/{sha}``), in GitHub's order (first parent first)."""
@@ -499,7 +499,7 @@ class GitHubClient:
     async def file_text(self, repo: str, path: str, ref: str) -> FileText:
         """A file at a ref (``GET .../contents/{path}?ref=``, the JSON form). No such path, a directory, a link or a
         submodule is ``gone``; a file over 1 MB (``encoding`` "none") is ``too_large``. Never reads a header."""
-        # DECISION (BER-985 D-92, task #121): defence in depth. The code-changes check already refuses such a path; the
+        # DECISION (BER-985 D-91, task #121): defence in depth. The code-changes check already refuses such a path; the
         # client refuses it again, because ``quote(path, safe="/")`` keeps ``..`` segments and the URL would leave the
         # repository's contents.
         if not safe_repo_path(path):
@@ -590,7 +590,7 @@ class GitHubClient:
         merged_sha = body.get("sha") if isinstance(body, dict) and isinstance(body.get("sha"), str) else None
         return MergeResult(status=status, merged=merged, sha=merged_sha, message=_message(body))
 
-    # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the program's own merge queue. GitHub merges the base
+    # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): the program's own merge queue. GitHub merges the base
     # into the pull request branch; ``expected_head_sha`` makes it refuse (422) when the head is not the one the program
     # saw. The call needs a proxy right (BER-986); a refusal comes back as a status, not as an exception.
     async def update_branch(self, repo: str, number: int, expected_head_sha: str) -> UpdateResult:

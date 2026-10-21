@@ -176,7 +176,7 @@ class GhStore:
     compares: dict[tuple[str, str, str], Any] = field(default_factory=dict)
     contents: dict[tuple[str, str, str], Any] = field(default_factory=dict)
     drift_errors: dict[str, tuple[int, Any]] = field(default_factory=dict)
-    # BER-985 D-84: the commits a head is behind its base ({(repo, head sha): n}, 0 when not set) and the heads whose compare
+    # BER-985 D-90: the commits a head is behind its base ({(repo, head sha): n}, 0 when not set) and the heads whose compare
     # read answers 503 ({(repo, head sha)})
     behind: dict[tuple[str, str], int] = field(default_factory=dict)
     compare_fail: set[tuple[str, str]] = field(default_factory=set)
@@ -184,7 +184,7 @@ class GhStore:
     allow_merge: bool = False
     merge_response: tuple[int, Any] = (200, {"sha": "6" * 40, "merged": True, "message": "Pull Request successfully merged"})
     merge_calls: list[tuple[str, int, str, str]] = field(default_factory=list)
-    # BER-985 D-91: the program's own queue. ``git_commits`` ({(repo, sha): parent shas}) is what ``GET .../git/commits/{sha}``
+    # BER-985 D-90: the program's own queue. ``git_commits`` ({(repo, sha): parent shas}) is what ``GET .../git/commits/{sha}``
     # answers; ``on_base`` ({(repo, sha): bool}, False when not set) is whether a commit is in the base branch's history
     # (``on_branch``); the raw compares the update check reads (R...N, R...B, B...R) are in ``compares``. ``update_response``
     # is the answer of ``update-branch``; ``allow_update`` lets it through, ``update_calls`` records (repo, number, sha).
@@ -338,17 +338,17 @@ class FakeGitHub:
 _PULL = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)$")
 _FILES = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/files$")
 _MERGE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/merge$")
-_UPDATE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/update-branch$")  # BER-985 D-91
+_UPDATE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/update-branch$")  # BER-985 D-90
 _ISSUE_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/issues/(\d+)/comments$")
 _REVIEW_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/comments$")
 _REVIEWS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/reviews$")
 _RUNS = re.compile(r"^/repos/mimukodik/([^/]+)/actions/runs$")
 _REPO = re.compile(r"^/repos/mimukodik/([^/]+)$")
-_GIT_COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/git/commits/([0-9a-fA-F]+)$")  # BER-985 D-91: the parents of a commit
+_GIT_COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/git/commits/([0-9a-fA-F]+)$")  # BER-985 D-90: the parents of a commit
 _COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/commits/(.+)$")
-_ON_BRANCH = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]{40})\.\.\.(.+)$")  # BER-985 D-91: a sha, then a branch name
+_ON_BRANCH = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]{40})\.\.\.(.+)$")  # BER-985 D-90: a sha, then a branch name
 _COMPARE = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]+)\.\.\.([0-9a-f]+)$")
-_COMPARE_BEHIND = re.compile(r"^/repos/mimukodik/([^/]+)/compare/(.+)\.\.\.([0-9a-fA-F]+)$")  # BER-985 D-84: a branch name as base
+_COMPARE_BEHIND = re.compile(r"^/repos/mimukodik/([^/]+)/compare/(.+)\.\.\.([0-9a-fA-F]+)$")  # BER-985 D-90: a branch name as base
 _CONTENTS = re.compile(r"^/repos/mimukodik/([^/]+)/contents/(.+)$")
 
 
@@ -485,7 +485,7 @@ def mark_changed(store: GhStore, *paths: str, repo: str = DRIFT_REPO) -> None:
         raw["files"].append({"sha": "0" * 40, "filename": path, "status": "modified", "additions": 1, "deletions": 1})
 
 
-# --- BER-985 D-91: the program's own queue (an updated branch) -----------------------------------------------------------------
+# --- BER-985 D-90: the program's own queue (an updated branch) -----------------------------------------------------------------
 
 UPDATE_BASE_TIP = "b" * 40  # the base branch's tip the update merged in (the second parent)
 UPDATE_MERGE_BASE = "a" * 40  # where the reviewed head and the base tip diverged
@@ -579,7 +579,7 @@ class FakeReview:
         "- `status: draft` (frontend/src/app/x.ts) — a label change, no behaviour",
         "- `+2 lines` (backend/README.md) — documentation only",
     )
-    # BER-985 D-81: the second classifier's value and its quote (the default is a clean "no")
+    # BER-985 D-85: the second classifier's value and its quote (the default is a clean "no")
     needs_person: str | None = "no"
     needs_person_basis: str | None = "`\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only"
 

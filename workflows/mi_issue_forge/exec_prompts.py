@@ -935,7 +935,7 @@ _VERDICT_RE = re.compile(r"^Verdict:\s*(Approve|Changes requested|Needs human)\s
 _RISK_RE = re.compile(r"^Risk:\s*(LOW|HIGH)\s*$")
 _RISK_BASIS_RE = re.compile(r"^Risk basis:\s*$")
 _RISK_LINE_RE = re.compile(r"^- \S.*$")
-# DECISION (BER-985, owner 2026-10-21 18:17 Budapest, D-81): the second classifier. The review's ``Needs a person`` line is
+# DECISION (BER-985, owner 2026-10-21 18:17 Budapest, D-85): the second classifier. The review's ``Needs a person`` line is
 # ``yes`` or ``no``, then the one quoted diff line (with its file) and why, written as the reviewer wrote them. Both
 # values need the reason. The keyword and the values are English in both languages.
 _NEEDS_PERSON_RE = re.compile(r"^Needs a person:\s*(yes|no) — (`[^`]+` \(.+?\) — \S.*)$")
@@ -990,7 +990,7 @@ class ReviewReply:
     blocked_by: str | None = None
     problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
     translation_only: str | None = None  # BER-985 D-76: "confirmed" or "not confirmed"; None when the line is missing
-    needs_person: str | None = None  # BER-985 D-81: "yes" or "no"; None only on a reply that is not ok
+    needs_person: str | None = None  # BER-985 D-85: "yes" or "no"; None only on a reply that is not ok
     needs_person_basis: str | None = None  # the quoted diff line, its file and why, as the reviewer wrote them
 
 
@@ -1689,7 +1689,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
         # DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read the method file of the prompts
         # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
         # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md".
-        # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
         # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
         # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
         "E7_BRANCH_UPDATED": (
@@ -2137,7 +2137,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
-        # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
         # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
         # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
         "E7_BRANCH_UPDATED": (

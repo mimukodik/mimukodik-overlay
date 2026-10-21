@@ -115,7 +115,7 @@ def test_all_pass_would_merge() -> None:
     assert result.pending is None and result.would_merge is True and result.failed == ()
 
 
-@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9", "MF-10", "D-43", "MF-11", "D-81")
+@pytest.mark.rule("MF-1", "MF-2", "MF-3", "MF-4", "MF-5", "MF-6", "D-25", "MF-7", "MF-8", "MF-9", "MF-10", "D-43", "MF-11", "D-85")
 def test_the_eleven_conditions_in_the_fixed_order() -> None:
     assert CONDITION_NAMES == (
         "auto_merge",
@@ -1199,9 +1199,9 @@ def test_merge_pull_has_one_call_site() -> None:
         assert name == "execute.py" and any("auto_merge" in t for t in tests), (name, tests)
 
 
-@pytest.mark.rule("E7", "D-91")
+@pytest.mark.rule("E7", "D-90")
 def test_update_branch_has_one_call_site_behind_auto_merge() -> None:
-    """BER-985 D-91: the second write has one call site too, in ``execute.py``, under an AUTO_MERGE test; no other module
+    """BER-985 D-90: the second write has one call site too, in ``execute.py``, under an AUTO_MERGE test; no other module
     of the package calls it, and the decision code (``exec_logic.py``) only hands a request over."""
     sites = _calls_named("update_branch")
     assert len(sites) <= 1, [(name, node.lineno) for name, node, _ in sites]
@@ -1221,7 +1221,7 @@ def test_only_merge_pull_writes_to_github() -> None:
                 first = node.args[0]
                 assert isinstance(first, ast.Constant), "the HTTP method is always a literal"
                 sent.append((fn.name, first.value))
-    assert sorted(sent) == [("_get", "GET"), ("merge_pull", "PUT"), ("update_branch", "PUT")]  # BER-985 D-91: two writes
+    assert sorted(sent) == [("_get", "GET"), ("merge_pull", "PUT"), ("update_branch", "PUT")]  # BER-985 D-90: two writes
     # no other module of the package names a GitHub write path
     for path in PACKAGE_DIR.glob("*.py"):
         if path.name not in ("github.py", "workflow.py", "config.py", "execute.py"):
@@ -1490,7 +1490,7 @@ def test_fixable_codes_keep_the_order_risk_conflict_ci() -> None:
     assert result.pixi_fixable == ("risk_quote_none", "conflict", "ci_red")
 
 
-# --- 11 needs_person (BER-985 D-81, MF-11): the second classifier ------------------------------------------------------
+# --- 11 needs_person (BER-985 D-85, MF-11): the second classifier ------------------------------------------------------
 
 YES_BASIS = '`- "maxSeats": 5,` (config/plans.json) — changes what every customer may buy'
 
@@ -1499,21 +1499,21 @@ def yes_review(**kwargs):
     return good_review(needs_person="yes", needs_person_basis=YES_BASIS, **kwargs)
 
 
-@pytest.mark.rule("MF-11", "D-81")
+@pytest.mark.rule("MF-11", "D-85")
 def test_needs_person_is_last_and_the_others_keep_their_place() -> None:
     assert CONDITION_NAMES[-1] == "needs_person" and len(CONDITION_NAMES) == 11
     assert CONDITION_NAMES.index("base") == 9 and CONDITION_NAMES.index("size") == 8
     assert [c.name for c in evaluate().conditions][:10] == list(CONDITION_NAMES[:10])
 
 
-@pytest.mark.rule("MF-11", "D-81")
+@pytest.mark.rule("MF-11", "D-85")
 def test_needs_person_no_passes_with_its_quote() -> None:
     c = evaluate().condition("needs_person")
     assert (c.passed, c.evaluated) == (True, True)
     assert c.reason == 'Needs a person: no — `"enabled": true,` (data/catalog/catalog.json) — catalogue data only'
 
 
-@pytest.mark.rule("MF-11", "D-81")
+@pytest.mark.rule("MF-11", "D-85")
 def test_needs_person_yes_fails_even_with_risk_low() -> None:
     """Escalation only: Risk is LOW and everything else passes, and the change still waits for a person."""
     result = evaluate(review=yes_review())
@@ -1524,7 +1524,7 @@ def test_needs_person_yes_fails_even_with_risk_low() -> None:
     assert result.pixi_fixable == ()  # a person's: it is never sent back to Pixi
 
 
-@pytest.mark.rule("MF-11", "D-81")
+@pytest.mark.rule("MF-11", "D-85")
 def test_needs_person_without_a_value_fails_safe() -> None:
     for value in (None, "", "maybe", "YES"):
         result = evaluate(review=good_review(needs_person=value))
@@ -1542,7 +1542,7 @@ def test_needs_person_without_a_value_fails_safe() -> None:
     assert not evaluate(review=Old()).condition("needs_person").passed
 
 
-@pytest.mark.rule("MF-11", "D-81")
+@pytest.mark.rule("MF-11", "D-85")
 def test_needs_person_never_loosens_the_gate() -> None:
     """A "no" adds nothing: every other failure still fails."""
     assert evaluate(review=good_review(risk="HIGH")).would_merge is False
@@ -1550,7 +1550,7 @@ def test_needs_person_never_loosens_the_gate() -> None:
     assert evaluate().would_merge is True
 
 
-@pytest.mark.rule("MF-11", "D-81", "E7_E8_WAIT")
+@pytest.mark.rule("MF-11", "D-85", "E7_E8_WAIT")
 def test_needs_person_yes_is_decided_so_ci_is_not_waited_for() -> None:
     result = evaluate(review=yes_review(), runs="s2_derived_runs_in_progress.json")
     assert result.pending is None and result.would_merge is False
@@ -1559,7 +1559,7 @@ def test_needs_person_yes_is_decided_so_ci_is_not_waited_for() -> None:
     assert evaluate(runs="s2_derived_runs_in_progress.json").pending == PENDING_CI
 
 
-@pytest.mark.rule("MF-11", "D-81", "E8")
+@pytest.mark.rule("MF-11", "D-85", "E8")
 def test_shadow_comment_names_the_needs_person_reason() -> None:
     pr = doc_pr()
     result = shadow_for(pr, review=yes_review())
@@ -1571,22 +1571,22 @@ def test_shadow_comment_names_the_needs_person_reason() -> None:
     assert log["would"] is False and log["failed"] == ["needs_person"]
 
 
-@pytest.mark.rule("MF-11", "D-81", "E8")
+@pytest.mark.rule("MF-11", "D-85", "E8")
 def test_failed_summary_names_needs_person() -> None:
     result = evaluate(review=yes_review())
     assert mg.failed_summary(result) == f"needs_person: Needs a person: yes — {YES_BASIS}"
 
 
-# --- BER-985 D-84: the behind-base measure in the shadow verdict -------------------------------------------------------------------
+# --- BER-985 D-90: the behind-base measure in the shadow verdict -------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 @pytest.mark.parametrize(
     ("behind_by", "en", "hu"),
     [
         (0, "Behind main: 0 commits (measured only; it does not change the verdict)",
          "Lemaradás a(z) main ághoz képest: 0 commit (csak mérés, az ítéletet nem változtatja)"),
-        # BER-985 D-91: on a yes verdict a branch that is behind says what real mode would do first
+        # BER-985 D-90: on a yes verdict a branch that is behind says what real mode would do first
         (1, "Would update the branch first: behind main by 1 commit; then merge after CI passes on the updated head (shadow mode: no update is made).",
          "Előbb frissíteném az ágat: 1 commit a lemaradás a(z) main ághoz képest; utána a frissített headen zöld CI után merge-elnék (merge-jelzés: frissítés nem történik)."),
         (5, "Would update the branch first: behind main by 5 commits; then merge after CI passes on the updated head (shadow mode: no update is made).",
@@ -1610,20 +1610,20 @@ def test_shadow_comment_behind_line(behind_by, en: str, hu: str) -> None:
     )
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_shadow_comment_behind_line_names_the_base_of_the_pull_request() -> None:
     pr = dataclasses.replace(doc_pr(), base_ref="release/2026-10")
     text = mg.shadow_comment(shadow_for(pr), pr=pr, method="merge", non_blocking=[], behind_by=3)
     assert "Behind release/2026-10: 3 commits (measured only; it does not change the verdict)" in text.split("\n")
     assert text.startswith("mi-issue-forge: would have merged: no\n")  # the base is not the default branch: a no verdict
-    # BER-985 D-91: on a yes verdict the update line names the base too
+    # BER-985 D-90: on a yes verdict the update line names the base too
     yes_result = evaluate(shadow=True, cfg=SHADOW_CFG, default_branch="release/2026-10", pr_patch={"base_ref": "release/2026-10"})
     assert yes_result.would_merge is True
     yes = mg.shadow_comment(yes_result, pr=pr, method="merge", non_blocking=[], behind_by=3)
     assert "Would update the branch first: behind release/2026-10 by 3 commits; then merge after CI passes on the updated head (shadow mode: no update is made)." in yes.split("\n")
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_would_merge_log_fields_carry_behind_by() -> None:
     pr = doc_pr()
     result = shadow_for(pr)
@@ -1637,7 +1637,7 @@ def test_would_merge_log_fields_carry_behind_by() -> None:
     assert json.dumps(plain)  # a number or null: JSON-compatible
 
 
-# --- BER-985 D-91: the update check (vouch_update) and the head it lets pass -----------------------------------------------------
+# --- BER-985 D-90: the update check (vouch_update) and the head it lets pass -----------------------------------------------------
 
 R = "1" * 40  # the reviewed head
 N = "2" * 40  # the head after GitHub's update-branch
@@ -1673,7 +1673,7 @@ def vouch_for(
     )
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_accepts_a_clean_update() -> None:
     v = vouch_for()
     assert v == mg.Vouch(R, N, B, True, "ok", None)
@@ -1681,26 +1681,26 @@ def test_vouch_accepts_a_clean_update() -> None:
     assert vouch_for(parents=("5" * 40, B)).ok is True
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_refuses_an_extra_file() -> None:
     base_gain = (cf("docs/base.md"), cf("src/base.py"))
     v = vouch_for(added=cmp_(*base_gain, cf("src/evil.py"), merge_base=R))
     assert (v.ok, v.why, v.file, v.base_parent) == (False, "extra_change", "src/evil.py", B)
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_refuses_the_same_file_with_other_bytes() -> None:
     v = vouch_for(added=cmp_(cf("docs/base.md", tag="evil"), cf("src/base.py"), merge_base=R))
     assert (v.ok, v.why, v.file) == (False, "extra_change", "docs/base.md")
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_refuses_a_left_out_base_change() -> None:
     v = vouch_for(added=cmp_(cf("docs/base.md"), merge_base=R))
     assert (v.ok, v.why, v.file) == (False, "extra_change", "src/base.py")
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_refuses_a_reverted_reviewed_change() -> None:
     """The merge undoes the review's own change: the pull request's file shows in what the head adds, and the base did
     not gain it."""
@@ -1708,7 +1708,7 @@ def test_vouch_refuses_a_reverted_reviewed_change() -> None:
     assert (v.ok, v.why, v.file) == (False, "extra_change", "src/pr.py")
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_refuses_a_file_both_sides_changed_even_with_the_base_bytes() -> None:
     """The head carries the base's bytes for a file the pull request changed too: what it adds equals what the base
     gained, and it is still refused (git merged it cleanly, but the reviewer never saw that content)."""
@@ -1721,7 +1721,7 @@ def test_vouch_refuses_a_file_both_sides_changed_even_with_the_base_bytes() -> N
     assert (v.ok, v.why, v.file) == (False, "overlap", "src/shared.py")
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_overlap_sees_the_old_name_of_a_rename_in_the_pull_requests_own_change() -> None:
     """The pull request renamed a -> b; the base gained an edit of a. The base edit is on a path the pull request moved, so
     it is a file both sides touched, even though its filename is not in the pull request's list of new names."""
@@ -1734,7 +1734,7 @@ def test_vouch_overlap_sees_the_old_name_of_a_rename_in_the_pull_requests_own_ch
     assert (v.ok, v.why, v.file) == (False, "overlap", "src/old_name.py")
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_overlap_sees_the_old_name_of_a_rename() -> None:
     renamed = cf("src/new_name.py", "renamed", previous="src/old_name.py")
     v = vouch_for(
@@ -1750,21 +1750,21 @@ def test_vouch_overlap_sees_the_old_name_of_a_rename() -> None:
     assert vouch_for(added=cmp_(other, merge_base=R), gained=cmp_(renamed, merge_base=M, behind=1)).why == "extra_change"
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 @pytest.mark.parametrize("parents", [(), (R,), (R, B, "5" * 40)])
 def test_vouch_refuses_one_or_three_parents(parents) -> None:
     v = vouch_for(parents=parents)
     assert (v.ok, v.why, v.base_parent) == (False, "not_a_merge", None)
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 @pytest.mark.parametrize("on_base", [False, None])
 def test_vouch_refuses_a_second_parent_off_the_base(on_base) -> None:
     v = vouch_for(on_base=on_base)
     assert (v.ok, v.why, v.base_parent) == (False, "base_parent_not_on_base", B)
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 @pytest.mark.parametrize(
     "added",
     [
@@ -1782,7 +1782,7 @@ def test_vouch_refuses_a_head_without_the_reviewed_commit(added) -> None:
     ).why == "reviewed_not_in_head"
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_refuses_a_cut_list_or_an_entry_without_a_blob_sha() -> None:
     base_gain = (cf("docs/base.md"), cf("src/base.py"))
     for which in ("added", "gained", "own"):
@@ -1797,7 +1797,7 @@ def test_vouch_refuses_a_cut_list_or_an_entry_without_a_blob_sha() -> None:
     assert vouch_for(own=cmp_(cf("src/pr.py", sha=None), merge_base=M, behind=2)).why == "list_cut"
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_compares_a_removed_file_by_status_not_by_sha() -> None:
     gone_a = CompareFile("docs/gone.md", None, "removed", "x" * 40)
     gone_b = CompareFile("docs/gone.md", None, "removed", None)
@@ -1811,12 +1811,12 @@ def test_vouch_compares_a_removed_file_by_status_not_by_sha() -> None:
     assert (v.ok, v.why) == (False, "extra_change")
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_with_nothing_gained_and_nothing_added_is_ok() -> None:
     assert vouch_for(added=cmp_(merge_base=R), gained=cmp_(merge_base=M, behind=1)).ok is True
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_needs_the_other_two_reads_once_the_first_checks_pass() -> None:
     with pytest.raises(ValueError):
         mg.vouch_update(
@@ -1824,7 +1824,7 @@ def test_vouch_needs_the_other_two_reads_once_the_first_checks_pass() -> None:
         )
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_vouch_why_texts_say_the_same_in_both_languages() -> None:
     assert set(mg.VOUCH_WHY["en"]) == set(mg.VOUCH_WHY["hu"]) == {
         "not_a_merge", "base_parent_not_on_base", "reviewed_not_in_head", "list_cut", "overlap", "extra_change",
@@ -1849,7 +1849,7 @@ def vouched_pr(**patch):
     return {"head_sha": N, **patch}
 
 
-@pytest.mark.rule("D-91", "E7", "MF-5")
+@pytest.mark.rule("D-90", "E7", "MF-5")
 def test_head_passes_on_a_vouched_head() -> None:
     v = mg.Vouch(R, N, B, True, "ok")
     result = evaluate(pr_patch=vouched_pr(), review_head=R, vouch=v)
@@ -1867,7 +1867,7 @@ def test_head_passes_on_a_vouched_head() -> None:
     assert evaluate(pr_patch=vouched_pr(mergeable=None), review_head=R, vouch=v).pending == PENDING_MERGEABLE
 
 
-@pytest.mark.rule("D-91", "E7", "MF-5")
+@pytest.mark.rule("D-90", "E7", "MF-5")
 def test_head_ignores_a_vouch_that_is_not_ok_or_for_another_head() -> None:
     not_moved = f"head {N[:7]} is not the reviewed {R[:7]}"
     for v in (
@@ -1884,7 +1884,7 @@ def test_head_ignores_a_vouch_that_is_not_ok_or_for_another_head() -> None:
     assert same.condition("head_and_mergeable").reason.endswith("is the reviewed commit; open, not draft, mergeable")
 
 
-@pytest.mark.rule("D-91", "E8")
+@pytest.mark.rule("D-90", "E8")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_shadow_comment_would_update_line_only_on_a_yes_verdict_that_is_behind(lang) -> None:
     pr = doc_pr()
@@ -1901,7 +1901,7 @@ def test_shadow_comment_would_update_line_only_on_a_yes_verdict_that_is_behind(l
     count = {"en": "3 commits", "hu": "3 commit"}[lang]
     lines = mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=3).split("\n")
     assert update.format(n=count) in lines and old.format(n=count) not in lines
-    # a yes verdict that is not behind, or unknown, and every no verdict keep the D-84 lines
+    # a yes verdict that is not behind, or unknown, and every no verdict keep the D-90 lines
     assert old.format(n={"en": "0 commits", "hu": "0 commit"}[lang]) in mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=0).split("\n")
     assert "Would update" not in mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=None)
     lines = mg.shadow_comment(no, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=3).split("\n")
@@ -1911,7 +1911,7 @@ def test_shadow_comment_would_update_line_only_on_a_yes_verdict_that_is_behind(l
     ) == 1
 
 
-@pytest.mark.rule("D-91", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_would_merge_log_fields_carry_would_update() -> None:
     pr = doc_pr()
     yes, no = shadow_for(pr), shadow_for(pr, review=FakeReview(risk="HIGH"))

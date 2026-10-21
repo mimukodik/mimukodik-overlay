@@ -1519,7 +1519,7 @@
       "codes": []
     },
     {
-      "id": "D-81",
+      "id": "D-85",
       "kind": "decision",
       "title": "a második osztályozó: a review Needs a person soráról dönt, hogy kell-e ember a merge-hez",
       "related": [
@@ -1530,16 +1530,9 @@
       "codes": []
     },
     {
-      "id": "D-82",
+      "id": "D-86",
       "kind": "decision",
       "title": "külön biztonsági subagent a review-ban, magas reasoning efforttal",
-      "related": [],
-      "codes": []
-    },
-    {
-      "id": "D-83",
-      "kind": "decision",
-      "title": "a Code subagent a diffből és a kódból indul, a leírást és Pixi válaszait a végén olvassa",
       "related": [],
       "codes": []
     },
@@ -1548,40 +1541,27 @@
       "kind": "merge_condition",
       "title": "needs_person",
       "related": [
-        "D-81"
+        "D-85"
       ],
       "codes": [],
       "name": "needs_person"
     },
     {
-      "id": "D-84",
+      "id": "D-89",
       "kind": "decision",
-      "title": "a merge-jelzés megmondja, hány commitot késik a pull request az alapágához képest (csak mérés)",
-      "related": [
-        "E8"
-      ],
+      "title": "a Code subagent a diffből és a kódból indul, a leírást és Pixi válaszait a végén olvassa",
+      "related": [],
       "codes": []
     },
     {
-      "id": "D-92",
+      "id": "D-90",
       "kind": "decision",
-      "title": "a kódváltozás-ellenőrzés nem olvas olyan fájlútból és repónévből, amely kilépne a repóból: „nincs ellenőrizve” tétel, nem megállás",
-      "related": [
-        "E1",
-        "D-71"
-      ],
-      "codes": []
-    },
-    {
-      "id": "D-91",
-      "kind": "decision",
-      "title": "a program saját merge-sora: a lemaradt pull request ágát a program frissíti (update-branch), a CI az új headen fut le, és csak olyan headet merge-el, amelyért kezeskedni tud",
+      "title": "a program saját merge-sora: a merge-jelzés megmondja, hány commitot késik a pull request az alapágához képest; a lemaradt pull request ágát a program frissíti (update-branch), a CI az új headen fut le, és csak olyan headet merge-el, amelyért kezeskedni tud",
       "related": [
         "E7",
         "E8",
         "E25",
-        "D-64",
-        "D-84"
+        "D-64"
       ],
       "codes": [
         "E7_UPDATE_BRANCH",
@@ -1594,6 +1574,16 @@
         "E7_BRANCH_UPDATED",
         "E7_UPDATE_NEW_REVIEW"
       ]
+    },
+    {
+      "id": "D-91",
+      "kind": "decision",
+      "title": "a kódváltozás-ellenőrzés nem olvas olyan fájlútból és repónévből, amely kilépne a repóból: „nincs ellenőrizve” tétel, nem megállás",
+      "related": [
+        "E1",
+        "D-71"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

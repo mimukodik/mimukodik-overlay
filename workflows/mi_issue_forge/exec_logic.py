@@ -144,7 +144,7 @@ GATE_COVERS = {"risk_quote": "risk", "risk_quote_none": "risk", "conflict": "hea
 DRAFT_BASE_CODES = frozenset({"draft", "base"})  # the pull request failures Pixi fixes (D-28); anything else asks a person
 SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"  # D-47
 CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})  # D-48: a person closed the issue
-# DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest: "Legfeljebb 3 frissítés"): the program's own merge queue updates
+# DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "Legfeljebb 3 frissítés"): the program's own merge queue updates
 # the branch of an approved pull request that is behind its base at most this many times, counted from the program's own
 # E7_BRANCH_UPDATED comments since the latest E1 or the stop a person answered (``branch_updates``). Not a setting.
 MAX_BRANCH_UPDATES = 3
@@ -177,11 +177,11 @@ class GhView:
     mentions: tuple[GhComment, ...] = ()  # BER-980 D-54: pull request comments that mention Pixi (not Pixi's own)
     mentions_checked: bool = False  # the conversation was read
     unreadable: bool = False  # an optional read failed (D-50 E18, D-54): the decision goes on without it
-    # BER-985 D-84: how many commits the pull request is behind its base branch (None = unknown); ``behind_checked``: the
+    # BER-985 D-90: how many commits the pull request is behind its base branch (None = unknown); ``behind_checked``: the
     # compare read ran, whatever it answered (a failed read leaves ``behind_by`` None and does not make the view unreadable)
     behind_by: int | None = None
     behind_checked: bool = False
-    # BER-985 D-91: what the update check read about the head after the program's own branch update (``vouch`` is the answer of
+    # BER-985 D-90: what the update check read about the head after the program's own branch update (``vouch`` is the answer of
     # ``merge_gate.vouch_update``); ``vouch_checked``: the reads ran
     vouch: mg.Vouch | None = None
     vouch_checked: bool = False
@@ -192,8 +192,8 @@ class NeedGitHub(Exception):
     """The decision needs this pull request. ``gate`` adds the file list and the GitHub Actions runs of the head
     commit; ``viewer`` adds the token's own login (``GET /user``, real mode, an already merged PR); ``mentions``
     adds the pull request's conversation (D-54); ``optional`` marks a read whose failure does not stop the step
-    (the caller sets ``GhView.unreadable`` and the decision goes on); ``behind`` (BER-985 D-84) adds how far the head is
-    behind its base, a read the caller never lets fail the step. BER-985 D-91: ``behind_required`` makes that read an ordinary
+    (the caller sets ``GhView.unreadable`` and the decision goes on); ``behind`` (BER-985 D-90) adds how far the head is
+    behind its base, a read the caller never lets fail the step. BER-985 D-90: ``behind_required`` makes that read an ordinary
     one (a failure is a GitHub read failure, never "unknown"): a real merge or branch update decides on it; ``vouch_from`` is the
     reviewed commit of an approved pull request whose head moved after the program's own branch update: the caller reads what
     the new head is made of (``GhView.vouch``)."""
@@ -234,7 +234,7 @@ class ExecDecision:
     comment_text: str | None = None  # the comment already rendered (the merge-jelzes comment)
     merge: tuple[str, int, str] | None = None  # (repo, number, head_sha): E7 in real mode only
     fallback: ExecDecision | None = None  # E8, when the PUT answers other than 200 (``e8_after_failed_put``)
-    # BER-985 D-91: (repo, number, expected head sha): the call that updates the branch, real mode only, before the merge call's
+    # BER-985 D-90: (repo, number, expected head sha): the call that updates the branch, real mode only, before the merge call's
     # place; ``fallback`` is what a refusal other than 403/404 turns into, ``refused`` the stop for a 403/404
     # (``after_failed_update``)
     update: tuple[str, int, str] | None = None
@@ -676,9 +676,9 @@ def gh_view(
     behind_required: bool = False,
     vouch_from: str | None = None,
 ) -> GhView:
-    """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that. ``behind`` (BER-985 D-84)
-    asks for the compare read of the head with its base, once; ``behind_required`` (D-91) makes a failure of it a GitHub read
-    failure; ``vouch_from`` (D-91) asks for the reads that show what the head is made of, once. ``mentions`` asks for the
+    """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that. ``behind`` (BER-985 D-90)
+    asks for the compare read of the head with its base, once; ``behind_required`` (D-90) makes a failure of it a GitHub read
+    failure; ``vouch_from`` (D-90) asks for the reads that show what the head is made of, once. ``mentions`` asks for the
     conversation (D-54) and ``optional`` marks a read whose failure the decision lives with (``GhView.unreadable``); a view
     of the pull request answers both asks, and holds the conversation only when the caller read it (``mentions_checked``).
     A view that an optional read left unreadable answers only an optional ask: a decision that needs the pull request for
@@ -846,7 +846,7 @@ def e8_after_failed_put(d: ExecDecision, status: int, message: str) -> ExecDecis
 
 
 def after_failed_update(d: ExecDecision, status: int, message: str) -> ExecDecision:
-    """BER-985 D-91: what replaces an E7 branch update whose PUT did not answer 202. A 403 or 404 is a refusal that every round
+    """BER-985 D-90: what replaces an E7 branch update whose PUT did not answer 202. A 403 or 404 is a refusal that every round
     would meet again (the token or the proxy lacks the right): the stop ``d.refused``, with GitHub's answer in it. Any other
     status (422, 5xx, ...) writes nothing now and is tried again next round (``d.fallback``: a noop inside the clock, the E8
     after it, ``mirrors e8_after_failed_put``)."""
@@ -1323,7 +1323,7 @@ _BACKTICKED_SHA = re.compile(r"`([0-9a-f]{40})`")
 
 
 def update_marks(v: ExecView, pr_url: str) -> list[UpdateMark]:
-    """BER-985 D-91: the program's own branch updates of this pull request since the latest E1, oldest first. The program
+    """BER-985 D-90: the program's own branch updates of this pull request since the latest E1, oldest first. The program
     stores nothing: a mark is its ``E7_BRANCH_UPDATED`` comment on the Linear issue (top level, written by the program's app,
     read back from its first line in either language), for this pull request (the link in the text), with the commit it was
     updated from (the first backticked 40-hex word). A person's comment that copies the text is no mark."""
@@ -1345,7 +1345,7 @@ def update_marks(v: ExecView, pr_url: str) -> list[UpdateMark]:
 
 
 def branch_updates(v: ExecView, pr_url: str) -> int:
-    """BER-985 D-91 (Q2): how many branch updates the program made to this pull request since the latest E1 or the stop a person
+    """BER-985 D-90 (Q2): how many branch updates the program made to this pull request since the latest E1 or the stop a person
     answered (``ExecView.person_boundary``, the border ``gate_try_no`` counts from too). Not the D-64 counter: that one counts
     Pixi's tries at what Pixi can fix (a conflict, a red CI, a Risk quote); an update is the base moving under the pull
     request, which is other people's merges and not Pixi failing. One person's answer resets both."""
@@ -1485,7 +1485,7 @@ def _decide_approve(
             "E4", "E4_PR_CHECK", current, xl, cfg, [("not_found", {"pr": _pr_label(ref, pr_url)})],
             step="merge check", pr=_pr_label(ref, pr_url), after="review", tries=tries_of(p),
         )
-    # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): the program's own queue updates a branch that is behind its base, so
+    # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): the program's own queue updates a branch that is behind its base, so
     # the head can be a commit the review never saw. It is the reviewed commit with the base merged in only when
     # ``vouch_update`` can show it from GitHub's own answers; the reads are asked only when the head moved and the program
     # updated this pull request (an ``E7_BRANCH_UPDATED`` comment of its own). A head that moved any other way is a moved head
@@ -1518,7 +1518,7 @@ def _decide_approve(
                 ),
             )
     if vouch is not None and not vouch.ok and pr.state == "open" and not pr.merged and not pr.draft:
-        # Q1 (D-91): the program moved the head itself and cannot vouch for the result: the approval has to be given again, so
+        # Q1 (D-90): the program moved the head itself and cannot vouch for the result: the approval has to be given again, so
         # the new head gets a new review at once (no person first). Each update costs at most one review, and updates stop at
         # ``MAX_BRANCH_UPDATES``.
         return ExecDecision(
@@ -1535,7 +1535,7 @@ def _decide_approve(
                  "head_sha": pr.head_sha, "why": vouch.why},
         )
     since = wait_since or (p.session.ended_at if p.session is not None else None) or p.created_at
-    if marks:  # the CI of the updated head runs from the update, not from the review (D-91)
+    if marks:  # the CI of the updated head runs from the update, not from the review (D-90)
         since = max(since, marks[-1].created_at)
     waited = (v.now - since).total_seconds()
     # DECISION (BER-980 E19 redesign, user 2026-10-20): the "sent back" mark belongs to the pull request, not to the issue,
@@ -1548,12 +1548,12 @@ def _decide_approve(
         default_branch=view.repo.default_branch if view.repo is not None else None,  # D-43
         sent_back_reason=sent_back_reason,  # D-47
         translation_claimed=translation_claimed(v, pr_url, reply),  # D-76
-        vouch=vouch if real else None,  # D-91
+        vouch=vouch if real else None,  # D-90
     )
     if result.pending is not None:
         return _wait(CI_WAIT_REASONS[result.pending])
     if shadow:
-        # DECISION (BER-985, owner 2026-10-21, D-84): the verdict says how far the pull request is behind its base. One
+        # DECISION (BER-985, owner 2026-10-21, D-90): the verdict says how far the pull request is behind its base. One
         # compare read, asked only now that the verdict is due (never in the CI wait), only in shadow mode; it changes
         # nothing, and a read that failed leaves ``behind_by`` None ("unknown").
         behind_by = _gh_view(gh, ref, gate=True, behind=True).behind_by
@@ -1583,7 +1583,7 @@ def _decide_approve(
         if fixable and failed == {GATE_COVERS[c] for c in fixable}:
             return gate_send_back(v, current, p, fixable[0], result, pr, ref, pr_url, recheck, gh, not_merged)
         return not_merged(mg.failed_summary(result))
-    # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest, "A program saját queue-ja"): before a real merge the lag is read
+    # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest, "A program saját queue-ja"): before a real merge the lag is read
     # again (a required read: a failure is a GitHub read failure, never "unknown"). A branch that is behind is updated
     # (GitHub merges the base into it, CI runs again on the new head); the merge comes only when the lag is 0, with the
     # sha of the head that was vouched for.
@@ -1616,7 +1616,7 @@ def _update_or_wait(
     v: ExecView, current: str, pr: PullRequest, ref: tuple[str, int], pr_url: str, behind: int, marks: Sequence[UpdateMark],
     waited: float, stale: frozenset[str], not_merged: Any,
 ) -> ExecDecision:
-    """BER-985 D-91: the approved pull request passes every merge condition but is ``behind`` commits behind its base.
+    """BER-985 D-90: the approved pull request passes every merge condition but is ``behind`` commits behind its base.
 
     - the newest update was asked from this very head and the head has not changed: GitHub has not done it yet, so wait
       (``E7_WAIT_UPDATE``), and give up with E8 after ``CI_WAIT_MAX_SECONDS`` since that update;

@@ -2321,7 +2321,7 @@ def test_e1_drift_a_file_gone_or_renamed_on_main(monkeypatch) -> None:
     assert found["not_found"] == 1 and found["moved"] == 2  # the rename: both references of the file
 
 
-@pytest.mark.rule("D-92", "D-71", "E1")
+@pytest.mark.rule("D-91", "D-71", "E1")
 def test_drift_never_reads_an_unsafe_cited_path(monkeypatch) -> None:
     store = Store()
     description = DRIFT_DESCRIPTION + "\n- `../../etc/passwd:1 @ 02570dca` `root`\n- `a/./b.ts:3 @ 02570dca` `x`\n"
@@ -2336,7 +2336,7 @@ def test_drift_never_reads_an_unsafe_cited_path(monkeypatch) -> None:
     assert logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
 
 
-@pytest.mark.rule("D-92", "D-71", "E1")
+@pytest.mark.rule("D-91", "D-71", "E1")
 def test_drift_never_reads_an_unsafe_renamed_path(monkeypatch) -> None:
     data = add_drift_data(GhStore())
     raw = data.compares[("agent-native", "02570dcad9f7e2d5a474b430caaa03c602a0fbb6", DRIFT_HEAD)]
@@ -2351,7 +2351,7 @@ def test_drift_never_reads_an_unsafe_renamed_path(monkeypatch) -> None:
     assert logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []  # no failure sentence: one item is not checked
 
 
-@pytest.mark.rule("D-92", "D-71", "E1")
+@pytest.mark.rule("D-91", "D-71", "E1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 @pytest.mark.parametrize("name", ["..", ".", "a/b", "x%2Fy", "mi-bolt%0A"])
 def test_a_bad_repository_line_builds_no_url(monkeypatch, name, lang) -> None:
@@ -2370,7 +2370,7 @@ def test_a_bad_repository_line_builds_no_url(monkeypatch, name, lang) -> None:
     assert IMPL in issue.label_ids and [i["reason"] for i in result["execute"]["issues"]] == ["E1_START"]  # the start went on
 
 
-# --- BER-985 D-84: the behind-base measure in a round ---------------------------------------------------------------------------
+# --- BER-985 D-90: the behind-base measure in a round ---------------------------------------------------------------------------
 
 
 def shadow_round_with(monkeypatch, store, gh, wire: bool):
@@ -2384,7 +2384,7 @@ def shadow_round_with(monkeypatch, store, gh, wire: bool):
     return run_schedule(ctx), ctx, github, transport
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 @pytest.mark.parametrize("wire", [False, True], ids=["fake_client", "wire"])
 def test_shadow_round_says_how_far_behind_the_pull_request_is(monkeypatch, wire) -> None:
     store = Store()
@@ -2402,7 +2402,7 @@ def test_shadow_round_says_how_far_behind_the_pull_request_is(monkeypatch, wire)
         assert [c for c in github.calls if c[0] == "compare_behind"] == [("compare_behind", "mi-bolt", "main", GOLDEN_HEAD)]
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 @pytest.mark.parametrize("wire", [False, True], ids=["fake_client", "wire"])
 def test_behind_read_failure_is_unknown_and_never_fails(monkeypatch, wire) -> None:
     store = Store()
@@ -2423,7 +2423,7 @@ def test_behind_read_failure_is_unknown_and_never_fails(monkeypatch, wire) -> No
     assert not logs(ctx, "mi_issue_forge_exec_would_merge_unchecked") and not logs(ctx, "mi_issue_forge_exec_mentions_unchecked")
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_shadow_round_reads_compare_once_and_not_while_ci_runs(monkeypatch) -> None:
     store = Store()
     approved_issue(store)
@@ -2439,7 +2439,7 @@ def test_shadow_round_reads_compare_once_and_not_while_ci_runs(monkeypatch) -> N
     assert store.calls == []
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_behind_is_measured_against_the_pull_requests_own_base_branch(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)
@@ -2452,7 +2452,7 @@ def test_behind_is_measured_against_the_pull_requests_own_base_branch(monkeypatc
     assert "Behind develop: 5 commits (measured only; it does not change the verdict)" in comment.body.split("\n")
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_behind_is_measured_on_a_no_verdict_too(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)
@@ -2468,7 +2468,7 @@ def test_behind_is_measured_on_a_no_verdict_too(monkeypatch) -> None:
     assert [c[0] for c in github.calls].count("compare_behind") == 1
 
 
-# --- BER-985 D-91: the program's own merge queue, in rounds ---------------------------------------------------------------------
+# --- BER-985 D-90: the program's own merge queue, in rounds ---------------------------------------------------------------------
 
 from _mi_issue_forge_github_fakes import UPDATE_BASE_TIP, simulate_update  # noqa: E402
 
@@ -2494,7 +2494,7 @@ def requests_after(wire, start: int) -> list[tuple[str, str]]:
     return [(r["method"], r["url"]) for r in wire.requests[start:]]
 
 
-@pytest.mark.rule("D-91", "E7", "E7_E8_WAIT")
+@pytest.mark.rule("D-90", "E7", "E7_E8_WAIT")
 def test_real_round_updates_then_merges(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)
@@ -2549,7 +2549,7 @@ def test_real_round_updates_then_merges(monkeypatch) -> None:
     assert result["execute"]["errors"] == []
 
 
-@pytest.mark.rule("D-91", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_shadow_round_never_calls_update_branch(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)
@@ -2587,7 +2587,7 @@ def two_pull_requests(repo2: str) -> GhStore:
     return gh
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_one_merge_per_repository_per_round(monkeypatch) -> None:
     """The owner: "Repónként körönként legfeljebb egy merge mehet". The second pull request of a repository waits for the
     next round (which reads its lag against the base as it is then); another repository merges in the same round."""
@@ -2618,7 +2618,7 @@ def test_one_merge_per_repository_per_round(monkeypatch) -> None:
     assert sorted(c[:2] for c in gh.merge_calls) == [("mi-bolt", 431), ("mi-lab", 432)]
 
 
-@pytest.mark.rule("D-91", "E7", "E25")
+@pytest.mark.rule("D-90", "E7", "E25")
 def test_update_branch_refused_by_the_proxy_stops_with_the_right_named(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)
@@ -2646,7 +2646,7 @@ def test_update_branch_refused_by_the_proxy_stops_with_the_right_named(monkeypat
     assert issue.label_ids == {BUG, EXE, NH} and "HTTP 404: Not Found" in program_comments(issue)[0].body
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_update_branch_422_writes_nothing_and_tries_next_round(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store, ended=None)
@@ -2673,7 +2673,7 @@ def test_update_branch_422_writes_nothing_and_tries_next_round(monkeypatch) -> N
     assert "update-branch answered 422: Validation Failed" in program_comments(issue)[0].body
 
 
-@pytest.mark.rule("D-91", "E7", "E25", "D-10")
+@pytest.mark.rule("D-90", "E7", "E25", "D-10")
 def test_real_behind_read_failure_is_a_github_read_error(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)
@@ -2688,7 +2688,7 @@ def test_real_behind_read_failure_is_a_github_read_error(monkeypatch) -> None:
     assert issue.label_ids == {BUG, EXE, CR} and program_comments(issue) == []  # the E25 grace: no stop yet
 
 
-@pytest.mark.rule("D-91", "E7", "E25", "D-10")
+@pytest.mark.rule("D-90", "E7", "E25", "D-10")
 @pytest.mark.parametrize("failing", ["commit_parents", "on_branch", "compare"])
 def test_a_vouch_read_failure_never_merges_or_reviews(monkeypatch, failing) -> None:
     store = Store()
@@ -2710,7 +2710,7 @@ def test_a_vouch_read_failure_never_merges_or_reviews(monkeypatch, failing) -> N
     assert logs(ctx, "mi_issue_forge_exec_github_transient") and not logs(ctx, "mi_issue_forge_exec_vouch")
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_dry_run_never_updates(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)
@@ -2724,7 +2724,7 @@ def test_dry_run_never_updates(monkeypatch) -> None:
     assert logs(ctx, "mi_issue_forge_exec_branch_update")  # the line of the update decision is logged in a dry run too
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_a_head_the_program_cannot_vouch_for_gets_a_new_review_in_a_round(monkeypatch) -> None:
     store = Store()
     issue, _ = approved_issue(store)

@@ -821,7 +821,7 @@ def test_file_text_quotes_the_path_and_the_ref() -> None:
     assert transport.requests[0]["url"] == f"{BASE}/agent-native/contents/dir%20with%20space/a%23b%3F.ts?ref=feature%2Fx"
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_safe_repo_path_table() -> None:
     safe = ["a/b.py", ".github/workflows/ci.yml", "src/x-y_z@2.ts", "dir with space/a.ts", "a..b/c", "..a/b", "a/b.."]
     unsafe = [
@@ -834,7 +834,7 @@ def test_safe_repo_path_table() -> None:
     assert not any(gh.safe_repo_name(n) for n in ("", ".", "..", "a/b", "x%2Fy", "mi-bolt\n", "a b"))
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_file_text_refuses_an_unsafe_path_before_any_request() -> None:
     transport = FakeTransport()
     client = GitHubClient(transport, CFG)
@@ -844,7 +844,7 @@ def test_file_text_refuses_an_unsafe_path_before_any_request() -> None:
     assert transport.requests == []
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_repo_and_sha_checks_are_full_matches() -> None:
     """A ``$`` anchor matches before a final line break, so ``mi-bolt\\n`` and a sha with a trailing line break got through."""
     transport = FakeTransport()
@@ -934,10 +934,10 @@ def test_fake_github_has_the_drift_reads_of_the_client() -> None:
         assert callable(getattr(FakeGitHub(GhStore()), name)) and callable(getattr(GitHubClient, name))
 
 
-# --- BER-985 D-84: how far a pull request is behind its base ---------------------------------------------------------------------
+# --- BER-985 D-90: how far a pull request is behind its base ---------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-84")
+@pytest.mark.rule("D-90")
 def test_compare_behind_reads_behind_by() -> None:
     sha = "a1b2c3d4" * 5
     records: list[tuple[str, dict]] = []
@@ -951,7 +951,7 @@ def test_compare_behind_reads_behind_by() -> None:
     assert call(client.compare_behind("mi-bolt", "main", "b" * 40)) == 0
 
 
-@pytest.mark.rule("D-84")
+@pytest.mark.rule("D-90")
 def test_compare_behind_quotes_the_base() -> None:
     sha = "a1b2c3d4" * 5
     client, wire, _ = real_client()
@@ -959,7 +959,7 @@ def test_compare_behind_quotes_the_base() -> None:
     assert wire.requests[0]["url"] == f"{BASE}/mi-bolt/compare/release/2026%2010...{sha}?per_page=1"
 
 
-@pytest.mark.rule("D-84")
+@pytest.mark.rule("D-90")
 @pytest.mark.parametrize("answer", [{"behind_by": "3"}, {}, {"behind_by": -1}, {"behind_by": True}, {"behind_by": 2.5}, ["behind_by"]])
 def test_compare_behind_odd_answer_raises(answer) -> None:
     sha = "a1b2c3d4" * 5
@@ -972,7 +972,7 @@ def test_compare_behind_odd_answer_raises(answer) -> None:
     assert len(transport.requests) == 1  # the bad sha asked nothing
 
 
-@pytest.mark.rule("D-84")
+@pytest.mark.rule("D-90")
 def test_compare_behind_a_refusal_is_a_github_error() -> None:
     sha = "a1b2c3d4" * 5
     client, _wire, store = real_client()
@@ -982,12 +982,12 @@ def test_compare_behind_a_refusal_is_a_github_error() -> None:
     assert info.value.status == 503
 
 
-# --- BER-985 D-91: the program's own queue: the update call and the reads that vouch for its result ---------------------------
+# --- BER-985 D-90: the program's own queue: the update call and the reads that vouch for its result ---------------------------
 
 SHA_R = "1" * 40
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_update_branch_puts_only_expected_head_sha() -> None:
     records: list[tuple[str, dict]] = []
     transport = FakeTransport()
@@ -1001,7 +1001,7 @@ def test_update_branch_puts_only_expected_head_sha() -> None:
     assert records == [("mi_issue_forge_github_call", {"method": "PUT", "path_kind": "update_branch", "status": 202})]
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 @pytest.mark.parametrize(
     "status, body, text",
     [
@@ -1019,14 +1019,14 @@ def test_update_branch_never_raises_on_a_status(status, body, text) -> None:
     assert (result.status, result.accepted, result.message) == (status, False, text)
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_update_branch_message_is_cut_to_200() -> None:
     transport = FakeTransport()
     transport.script("PUT", BASE, (422, {"message": "x" * 500}))
     assert len(call(GitHubClient(transport, CFG).update_branch("mi-bolt", 431, SHA_R)).message) == 200
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_update_branch_transport_error_propagates() -> None:
     class Down:
         async def request(self, *a, **k):
@@ -1036,7 +1036,7 @@ def test_update_branch_transport_error_propagates() -> None:
         call(GitHubClient(Down(), CFG).update_branch("mi-bolt", 431, SHA_R))
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_update_branch_checks_repo_and_sha_first() -> None:
     transport = FakeTransport()
     client = GitHubClient(transport, CFG)
@@ -1046,7 +1046,7 @@ def test_update_branch_checks_repo_and_sha_first() -> None:
     assert transport.requests == []
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_commit_parents_reads_the_git_commit() -> None:
     parent_b = "2" * 40
     transport = FakeTransport()
@@ -1063,7 +1063,7 @@ def test_commit_parents_reads_the_git_commit() -> None:
         call(GitHubClient(transport, CFG).commit_parents("mi-bolt", "d" * 40 + "\n"))
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_on_branch_is_true_only_for_behind_by_zero() -> None:
     sha = "b" * 40
     transport = FakeTransport()
@@ -1081,7 +1081,7 @@ def test_on_branch_is_true_only_for_behind_by_zero() -> None:
             call(GitHubClient(transport, CFG).on_branch("mi-bolt", sha, "main"))
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_compare_keeps_blob_sha_merge_base_and_counts() -> None:
     body = {
         "status": "diverged", "ahead_by": 2, "behind_by": 3, "merge_base_commit": {"sha": "a" * 40},
@@ -1112,7 +1112,7 @@ def test_compare_keeps_blob_sha_merge_base_and_counts() -> None:
     assert (odd.merge_base, odd.ahead_by, odd.behind_by) == (None, None, None)
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_fake_github_and_the_wire_serve_a_simulated_update() -> None:
     """The fakes: ``simulate_update`` writes the merge commit, its parents and the three comparisons; the real client reads
     them over the wire fake, and the fake client records its calls like the client's."""
@@ -1150,7 +1150,7 @@ def test_fake_github_and_the_wire_serve_a_simulated_update() -> None:
         assert info.value.status == 503
 
 
-@pytest.mark.rule("D-91")
+@pytest.mark.rule("D-90")
 def test_fake_github_mirrors_the_new_client_methods() -> None:
     for name in ("commit_parents", "on_branch", "update_branch"):
         assert callable(getattr(FakeGitHub(GhStore()), name)) and callable(getattr(GitHubClient, name))

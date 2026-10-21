@@ -142,7 +142,7 @@ def review_reply(
     # because the merge gate checks every quoted line against the patch of its file (D-49).
     basis: Sequence[str] = ("- `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",),
     blocked: str = "None",
-    # BER-985 D-81: the second classifier's line; the default quote is a catalog.json line, like the Risk basis one
+    # BER-985 D-85: the second classifier's line; the default quote is a catalog.json line, like the Risk basis one
     person: str = "no — `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",
 ) -> str:
     """``previous`` = (id, Resolved|Open, note); ``new`` = (id, severity, location, text, evidence)."""
@@ -249,8 +249,8 @@ def gh_view(
 ) -> GhView:
     """The view of one pull request read from the fake store (what ``execute.py`` will fetch). With ``mentions``
     (even empty) the conversation counts as read (``mentions_checked``), and these are the comments that mention
-    Pixi (BER-980 D-54). BER-985 D-84: a gate view also holds the behind read (``store.behind``, 0 when not set), unless
-    ``behind_checked`` says otherwise. BER-985 D-91: a ready ``Vouch`` makes the update check count as read."""
+    Pixi (BER-980 D-54). BER-985 D-90: a gate view also holds the behind read (``store.behind``, 0 when not set), unless
+    ``behind_checked`` says otherwise. BER-985 D-90: a ready ``Vouch`` makes the update check count as read."""
     raw = store.prs.get((repo, number))
     if raw is None:
         return GhView(repo, number, None)

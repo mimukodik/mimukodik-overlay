@@ -67,7 +67,7 @@ the five BER-980 D-1 replacements per language, so the words "plan" and "terv" o
 document (and, since 2026-10-20, K6, V13 and M2), and the 17 BER-985 U2 pairs per language (implement 5, review 10,
 fix 2: the code check of step 1 and the Trace in step 4 (D-66, D-67, D-68), the review method file, the blocking
 definition and the code line in Evidence (D-69, D-70), the review without the running app for a comment-only diff
-(Q18), and the Translation-only lines (D-76)), then the 5 review pairs per language of BER-985 D-81..D-83 (the second classifier's
+(Q18), and the Translation-only lines (D-76)), then the 5 review pairs per language of BER-985 D-85, D-86, D-89 (the second classifier's
 `Needs a person` subagent and reply line, the separate Security subagent, the Code subagent reading the code first; the 14
 `code-review*` goldens were regenerated for them); they are `PROMPT_REPLACEMENTS` in
 `test_mi_issue_forge_exec_prompts.py`. Every other byte is the package's. The assembly script is the
@@ -263,7 +263,7 @@ the real ones and the fixture stays small.
 Run on this data, the program's matcher finds 27 of the description's 28 references "same place" and one "not checked: no quote to
 search for" (a test pins that): the check agrees with the real repository.
 
-### Stage 2: the program's merge queue (BER-985, D-91)
+### Stage 2: the program's merge queue (BER-985, D-90)
 
 No fixture file: the data of the program's own queue is synthetic and built in code, because it describes what GitHub does after
 `update-branch` (a merge commit, three comparisons), which the read-only captures above cannot show. `simulate_update` in

@@ -22,7 +22,7 @@ idézetkeresés", Q10 every cited file, Q12 at most ``DRIFT_MAX_FILES`` files):
 - ``not_checked``: ``why`` says why (an older commit, too many cited files, no quote, a file too large to read, a path
   that is not a plain path inside the repository: ``bad_path``).
 
-DECISION (BER-985 D-92, task #121): a cited path, a renamed path and the repository name become part of a GitHub URL, so
+DECISION (BER-985 D-91, task #121): a cited path, a renamed path and the repository name become part of a GitHub URL, so
 the module refuses what could leave the repository (``safe_path``, ``safe_repo_name``). The client refuses it again
 (``github.safe_repo_path``); the two copies are on purpose, because this module stays import-pure.
 """

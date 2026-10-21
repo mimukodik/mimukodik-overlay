@@ -1555,7 +1555,7 @@ def test_exec_logic_is_pure(module) -> None:
     source = Path(module.__file__).read_text(encoding="utf-8")
     assert "datetime.now" not in source and "time.time" not in source  # the caller passes the clock
     assert "merge_pull" not in source  # the one merge call site is execute.py, behind `if cfg.auto_merge`
-    assert "update_branch" not in source  # and the one branch update call site too (BER-985 D-91)
+    assert "update_branch" not in source  # and the one branch update call site too (BER-985 D-90)
 
 
 @pytest.mark.no_rule("a program comment never @-mentions Pixi: a text rule, not a row")
@@ -3413,7 +3413,7 @@ def test_the_newest_implement_prompts_list_is_the_one_copied() -> None:
     assert decide_start(s).prompt[1].code_changes == newer.code_changes != older.code_changes
 
 
-# --- BER-985 D-81 (MF-11): the second classifier ----------------------------------------------------------------------------------
+# --- BER-985 D-85 (MF-11): the second classifier ----------------------------------------------------------------------------------
 
 YES_PERSON = "yes — `- \"maxSeats\": 5,` (config/plans.json) — changes what every customer may buy"
 
@@ -3422,7 +3422,7 @@ def person_review_issue(person: str = YES_PERSON, **kw):
     return issue(*rounds_steps(0)[:1], review_step(review_reply("Approve", person=person)), **kw)
 
 
-@pytest.mark.rule("E8", "D-81", "MF-11")
+@pytest.mark.rule("E8", "D-85", "MF-11")
 def test_shadow_needs_person_yes_is_shadow_no() -> None:
     """Risk: LOW, and everything else passes, but the second classifier said yes: a signal, no would-merge label."""
     d = decide(person_review_issue(labels=[WOULD]), gh=gh_view(happy_store(), gate=True))
@@ -3437,7 +3437,7 @@ def test_shadow_needs_person_yes_is_shadow_no() -> None:
     assert ok.reason == "E8_SHADOW_YES" and "- needs_person: pass — Needs a person: no — `x` (a.txt) — fine" in ok.comment_text
 
 
-@pytest.mark.rule("E8", "E8_NOT_MERGED", "D-81", "MF-11")
+@pytest.mark.rule("E8", "E8_NOT_MERGED", "D-85", "MF-11")
 def test_real_needs_person_yes_waits_for_a_person() -> None:
     d = real_gate(gate_store(), person_review_issue())
     assert (d.row, d.reason, d.merge, d.prompt) == ("E8", "E8_NOT_MERGED", None, None)
@@ -3445,7 +3445,7 @@ def test_real_needs_person_yes_waits_for_a_person() -> None:
     assert d.add == frozenset({AM})
 
 
-@pytest.mark.rule("D-64", "D-81", "MF-11", "E8")
+@pytest.mark.rule("D-64", "D-85", "MF-11", "E8")
 def test_needs_person_yes_beside_a_conflict_is_not_sent_back() -> None:
     """The conflict is Pixi's to fix, but the change waits for a person anyway: sending it back would be a loop."""
     d = real_gate(gate_store(**CONFLICT_PR), person_review_issue())
@@ -3456,7 +3456,7 @@ def test_needs_person_yes_beside_a_conflict_is_not_sent_back() -> None:
     assert xl_mod.GATE_COVERS and "needs_person" not in xl_mod.GATE_COVERS
 
 
-@pytest.mark.rule("E15_UNREADABLE", "D-81", "D-30", "E15")
+@pytest.mark.rule("E15_UNREADABLE", "D-85", "D-30", "E15")
 def test_review_reply_without_needs_a_person_is_retried() -> None:
     body = "\n".join(line for line in review_reply("Approve").split("\n") if not line.startswith("Needs a person:"))
     d = decide(issue(impl_step(), review_step(body)), gh=gh_view(happy_store()))
@@ -3468,10 +3468,10 @@ def test_review_reply_without_needs_a_person_is_retried() -> None:
     assert decide(issue(impl_step(), review_step(body)), tries=3, code="format").reason == "E15_UNREADABLE"
 
 
-# --- BER-985 D-84: the behind-base measure is asked once, when the shadow verdict is due ---------------------------------------
+# --- BER-985 D-90: the behind-base measure is asked once, when the shadow verdict is due ---------------------------------------
 
 
-@pytest.mark.rule("D-84", "E8", "E7_E8_WAIT")
+@pytest.mark.rule("D-90", "E8", "E7_E8_WAIT")
 def test_shadow_asks_behind_only_when_the_verdict_is_due() -> None:
     s = approve_issue()
     # CI still running: a wait, and the behind read is not asked for
@@ -3491,9 +3491,9 @@ def test_shadow_asks_behind_only_when_the_verdict_is_due() -> None:
         assert decide(s, gh=held).reason == "E8_SHADOW_YES"
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_real_mode_asks_behind_as_a_required_read_only_when_the_gate_passes() -> None:
-    """BER-985 D-91 (it replaces "real mode never asks behind", D-84): before a real merge the lag is read, as a read whose
+    """BER-985 D-90 (it replaces the first form, "real mode never asks behind"): before a real merge the lag is read, as a read whose
     failure is a GitHub read failure; a failing gate and a CI wait ask nothing."""
     real = with_cfg(auto_merge=True)
     bare = gh_view(happy_store(), gate=True, behind_checked=False)
@@ -3506,7 +3506,7 @@ def test_real_mode_asks_behind_as_a_required_read_only_when_the_gate_passes() ->
     assert decide(approve_issue(), cfg=real, gh=running, now=soon).reason == "E7_WAIT_CI"  # a wait asks nothing
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_shadow_comment_and_log_carry_the_measured_behind() -> None:
     store = happy_store()
     store.behind[("mi-bolt", HEAD)] = 4
@@ -3521,7 +3521,7 @@ def test_shadow_comment_and_log_carry_the_measured_behind() -> None:
     assert "Behind main: unknown (the comparison could not be read; it does not change the verdict)" in d.comment_text.split("\n")
 
 
-@pytest.mark.rule("D-84", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_shadow_no_verdict_carries_the_measured_behind() -> None:
     store = happy_store()
     store.behind[("mi-bolt", HEAD)] = 2
@@ -3531,7 +3531,7 @@ def test_shadow_no_verdict_carries_the_measured_behind() -> None:
     assert d.log["behind_by"] == 2
 
 
-# --- BER-985 D-91: the program's own merge queue: update a branch that is behind, vouch for the new head, merge -----------------
+# --- BER-985 D-90: the program's own merge queue: update a branch that is behind, vouch for the new head, merge -----------------
 
 REAL_MODE_CFG = with_cfg(auto_merge=True)
 NEW_HEAD = "d" * 40  # the merge commit GitHub made on update-branch
@@ -3571,13 +3571,13 @@ def updated(*marks, **kw):
     return approve_issue(extra_comments=list(marks), **kw)
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_real_mode_merges_when_not_behind() -> None:
     d = real_gate(happy_store())
     assert (d.row, d.reason) == ("E7", "E7_MERGE") and d.merge == ("mi-bolt", 431, HEAD) and d.update is None
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_real_mode_updates_a_branch_that_is_behind() -> None:
     d = real_gate(behind_store(3))
     assert (d.row, d.reason) == ("E7", "E7_UPDATE_BRANCH")
@@ -3596,14 +3596,14 @@ def test_real_mode_updates_a_branch_that_is_behind() -> None:
     assert xp.exec_program_text(*[hu.comment[0], "hu"], **hu.comment[1]).startswith("mi-issue-forge: a pull request le volt maradva")
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_real_mode_unknown_behind_never_merges() -> None:
     unknown = dataclasses.replace(gh_view(happy_store(), gate=True), behind_by=None)
     d = decide(approve_issue(), cfg=REAL_MODE_CFG, gh=unknown)
     assert (d.row, d.reason, d.merge, d.update) == ("wait", "E7_WAIT_BEHIND", None, None)
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_branch_updates_counts_only_this_pull_requests_marks_after_the_boundary_by_the_program() -> None:
     other = "https://github.com/mimukodik/mi-bolt/pull/999"
     copied = dataclasses.replace(update_mark("copy", 400), user_id=OTHER_HUMAN_ID)  # a person who copies the text
@@ -3629,7 +3629,7 @@ def test_branch_updates_counts_only_this_pull_requests_marks_after_the_boundary_
     assert xl_mod.branch_updates(view(again, REAL_MODE_CFG), PR_URL) == 1
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_the_marks_are_read_back_in_both_languages() -> None:
     s = updated(update_mark("en", 200), update_mark("hu", 300, lang="hu"))
     marks = xl_mod.update_marks(view(s, REAL_MODE_CFG), PR_URL)
@@ -3640,7 +3640,7 @@ def test_the_marks_are_read_back_in_both_languages() -> None:
     assert xl_mod.update_marks(view(updated(bad), REAL_MODE_CFG), PR_URL)[0].from_sha is None
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_an_update_comment_is_not_the_stop_a_person_answers() -> None:
     """The update comments are written with no label change: the stop that follows them is the one a person answers."""
     s = updated(
@@ -3652,7 +3652,7 @@ def test_an_update_comment_is_not_the_stop_a_person_answers() -> None:
     assert xt_mod.program_comment_after(s, entry, CFG) == "E7_UPDATE_LIMIT"
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_the_third_update_is_the_last_then_a_person() -> None:
     s = updated(update_mark("u1", 200), update_mark("u2", 300), update_mark("u3", 400))
     d = real_gate(behind_store(2), s)
@@ -3666,7 +3666,7 @@ def test_the_third_update_is_the_last_then_a_person() -> None:
     assert stale.remove == frozenset({CR, WOULD})
 
 
-@pytest.mark.rule("D-91", "D-64", "E7")
+@pytest.mark.rule("D-90", "D-64", "E7")
 def test_the_update_counter_is_not_the_gate_counter() -> None:
     marks = updated(update_mark("u1", 200), update_mark("u2", 300))
     assert xl_mod.gate_try_no(view(marks, REAL_MODE_CFG), PR_URL) == 1  # two updates are no tries of Pixi
@@ -3680,7 +3680,7 @@ def test_the_update_counter_is_not_the_gate_counter() -> None:
     assert d.reason == "E7_UPDATE_BRANCH" and d.comment[1]["count"] == 1  # Pixi's tries do not use up the updates
 
 
-@pytest.mark.rule("D-91", "E7", "E7_E8_WAIT")
+@pytest.mark.rule("D-90", "E7", "E7_E8_WAIT")
 def test_waits_while_github_has_not_done_the_update() -> None:
     s = updated(update_mark("u1", 99_400, from_sha=HEAD))  # asked from this very head 10 minutes ago, the head is still it
     d = real_gate(behind_store(2), s)
@@ -3694,7 +3694,7 @@ def test_waits_while_github_has_not_done_the_update() -> None:
     assert real_gate(behind_store(2), other).reason == "E7_UPDATE_BRANCH"
 
 
-@pytest.mark.rule("D-91", "E7", "E7_E8_WAIT")
+@pytest.mark.rule("D-90", "E7", "E7_E8_WAIT")
 def test_a_vouched_head_waits_for_ci_from_the_update_then_merges() -> None:
     s = updated(update_mark("u1", 10_000, from_sha=HEAD))  # the review ended long before: ~30 s after the start
     soon = at(10_000 + 300)  # 5 minutes after the update
@@ -3713,7 +3713,7 @@ def test_a_vouched_head_waits_for_ci_from_the_update_then_merges() -> None:
     assert old.reason == "E8_NOT_MERGED"
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_vouch_is_asked_only_after_a_program_update() -> None:
     moved = updated_head_store()
     d = decide(approve_issue(), cfg=REAL_MODE_CFG, gh=gh_view(moved, gate=True))
@@ -3727,7 +3727,7 @@ def test_vouch_is_asked_only_after_a_program_update() -> None:
     assert shadow.reason == "E8_SHADOW_NO"
 
 
-@pytest.mark.rule("D-91", "E7", "E8")
+@pytest.mark.rule("D-90", "E7", "E8")
 def test_a_push_after_the_review_that_followed_an_update_is_a_moved_head_for_a_person() -> None:
     """update -> new review of the updated head approves it -> someone else pushes: no vouch, no third review, E8."""
     foreign = "e" * 40
@@ -3746,7 +3746,7 @@ def test_a_push_after_the_review_that_followed_an_update_is_a_moved_head_for_a_p
     assert f"head {foreign[:7]} is not the reviewed {NEW_HEAD[:7]}" in d.comment[1]["failed"]
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_an_unvouched_head_after_an_update_gets_a_new_review() -> None:
     bad = mg_module.Vouch(HEAD, NEW_HEAD, BASE_TIP, False, "extra_change", "src/evil.ts")
     s = updated(update_mark("u1", 200))
@@ -3769,19 +3769,19 @@ def test_an_unvouched_head_after_an_update_gets_a_new_review() -> None:
     assert decide(s, cfg=REAL_MODE_CFG, gh=gh_view(closed, gate=True, vouch=bad)).reason == "E8_NOT_MERGED"
 
 
-@pytest.mark.rule("D-91", "D-64", "E7")
+@pytest.mark.rule("D-90", "D-64", "E7")
 def test_red_ci_on_the_updated_head_goes_to_pixi() -> None:
     d = decide(updated(update_mark("u1", 200)), cfg=REAL_MODE_CFG, gh=gh_view(updated_head_store(runs="s2_derived_runs_failed.json"), gate=True, vouch=VOUCHED))
     assert (d.row, d.reason, d.add, d.prompt[0]) == ("E7", "E7_CI_RED_FIX", frozenset({FIX}), "fix")
 
 
-@pytest.mark.rule("D-91", "D-64", "E7")
+@pytest.mark.rule("D-90", "D-64", "E7")
 def test_a_conflict_on_the_updated_head_goes_to_pixi() -> None:
     d = decide(updated(update_mark("u1", 200)), cfg=REAL_MODE_CFG, gh=gh_view(updated_head_store(**CONFLICT_PR), gate=True, vouch=VOUCHED))
     assert (d.row, d.reason, d.prompt[0]) == ("E7", "E7_CONFLICT_FIX", "fix")
 
 
-@pytest.mark.rule("D-91", "E8")
+@pytest.mark.rule("D-90", "E8")
 def test_shadow_never_updates_and_says_it_would() -> None:
     store = behind_store(5)
     d = decide(approve_issue(), gh=gh_view(store, gate=True))
@@ -3793,7 +3793,7 @@ def test_shadow_never_updates_and_says_it_would() -> None:
     assert (ask.behind, ask.behind_required, ask.vouch_from) == (True, False, None)
 
 
-@pytest.mark.rule("D-91", "E7", "E25")
+@pytest.mark.rule("D-90", "E7", "E25")
 def test_after_failed_update() -> None:
     soon = view(approve_issue()).p.session.ended_at + timedelta(minutes=5)
     d = decide(approve_issue(), cfg=REAL_MODE_CFG, gh=gh_view(behind_store(3), gate=True), now=soon)
@@ -3818,7 +3818,7 @@ def test_after_failed_update() -> None:
     assert xl_mod.after_failed_update(stale, 403, "x").remove == frozenset({CR, WOULD})
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_already_merged_after_an_update_finishes_without_a_put() -> None:
     store = updated_head_store()
     raw = store.prs[("mi-bolt", 431)]

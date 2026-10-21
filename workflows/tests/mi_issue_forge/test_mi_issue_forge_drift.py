@@ -241,7 +241,7 @@ def test_the_recorded_repository_agrees_with_the_description() -> None:
     assert drift.paths_to_read(refs, SHA, 30) == drift.cited_paths(refs)
 
 
-# --- BER-985 D-92 (task #121): a path or repository name that could leave the repository --------------------------------
+# --- BER-985 D-91 (task #121): a path or repository name that could leave the repository --------------------------------
 
 
 SAFE_PATHS = ["a/b.py", ".github/workflows/ci.yml", "src/x-y_z@2.ts", "dir with space/a.ts", "a..b/c", "..a/b", "a/b.."]
@@ -251,19 +251,19 @@ UNSAFE_PATHS = [
 ]
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_safe_path_table() -> None:
     assert [drift.safe_path(p) for p in SAFE_PATHS] == [True] * len(SAFE_PATHS)
     assert [drift.safe_path(p) for p in UNSAFE_PATHS] == [False] * len(UNSAFE_PATHS)
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_safe_repo_name_table() -> None:
     assert all(drift.safe_repo_name(n) for n in ("mi-bolt", "agent_native", "a.b", "...", "x1", ".github"))
     assert not any(drift.safe_repo_name(n) for n in ("", ".", "..", "a/b", "x%2Fy", "a b", "mi-bolt\n", "a?x=1", "a#b", "a\\b"))
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_parse_refs_marks_an_unsafe_path_and_it_is_not_checked() -> None:
     text = f"`../../etc/passwd:1 @ {SHA}` `root`\n`a/./b.py:3 @ {SHA}` `x`\n`ok/c.py:5 @ {SHA}` `y`\n"
     bad1, bad2, good = refs_of(text)
@@ -281,14 +281,14 @@ def test_parse_refs_marks_an_unsafe_path_and_it_is_not_checked() -> None:
         assert lines[1].startswith("- `../../etc/passwd:1 @ ")
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_an_inherited_reference_of_an_unsafe_path_is_unsafe_too() -> None:
     first, second = refs_of(f"`../x.py:1 @ {SHA}` `a`; `:2 @ {SHA}` `b`")
     assert (first.inherited, second.inherited) == (False, True)
     assert second.path == "../x.py" and first.bad_path and second.bad_path
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_cited_paths_and_paths_to_read_skip_unsafe_paths() -> None:
     refs = refs_of(f"`../x.py:1 @ {SHA}` `a`\n`a/b.py:2 @ {SHA}` `b`\n")
     assert drift.cited_paths(refs) == ["a/b.py"]
@@ -298,7 +298,7 @@ def test_cited_paths_and_paths_to_read_skip_unsafe_paths() -> None:
     assert [o.why for o in rep.outcomes] == ["bad_path", None]
 
 
-@pytest.mark.rule("D-92")
+@pytest.mark.rule("D-91")
 def test_a_renamed_path_that_is_unsafe_is_not_checked() -> None:
     (ref,) = refs_of(f"`a/b.py:2 @ {SHA}` `b`")
     outcome = drift.check([ref], SHA, {"a/b.py": FileState("a/b.py", True, None, bad_path=True)}, 30)[0]

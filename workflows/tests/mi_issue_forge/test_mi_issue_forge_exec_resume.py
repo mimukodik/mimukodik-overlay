@@ -2361,7 +2361,7 @@ def test_gate_stop_comment_names_what_each_cause_gets_and_its_first_line_still_p
     assert xr_mod.stop_context(view(s, REAL)).fields == {"tries": "3"}
 
 
-# --- BER-985 D-91: a person answers the stop of the branch update ----------------------------------------------------------
+# --- BER-985 D-90: a person answers the stop of the branch update ----------------------------------------------------------
 
 UPDATE_LIMIT_STOP = {"pr_url": PR_URL, "base": "main", "behind": "2 commits", "limit": 3}
 UPDATE_REFUSED_STOP = {
@@ -2389,7 +2389,7 @@ def behind_by(n: int):
     return store
 
 
-@pytest.mark.rule("D-91", "E7", "E19")
+@pytest.mark.rule("D-90", "E7", "E19")
 def test_an_answer_to_the_update_limit_reads_the_merge_conditions_again() -> None:
     # the limit stopped after three updates; the person answered: the count starts again, so the branch is updated once more
     s = update_stopped("E7_UPDATE_LIMIT", UPDATE_LIMIT_STOP, marks=3)
@@ -2403,7 +2403,7 @@ def test_an_answer_to_the_update_limit_reads_the_merge_conditions_again() -> Non
     assert after_person(s, happy_store()).reason == "E7_MERGE"
 
 
-@pytest.mark.rule("D-91", "E25", "E19")
+@pytest.mark.rule("D-90", "E25", "E19")
 def test_an_answer_to_a_refused_update_asks_for_the_update_again() -> None:
     s = update_stopped("E25_GITHUB_UPDATE_REFUSED", UPDATE_REFUSED_STOP)
     assert xr_mod.stop_context(view(s, REAL)).code == "E25_GITHUB_UPDATE_REFUSED"
@@ -2413,7 +2413,7 @@ def test_an_answer_to_a_refused_update_asks_for_the_update_again() -> None:
     assert d.refused is not None and d.refused.reason == "E25_GITHUB_UPDATE_REFUSED"  # refused again: the stop again
 
 
-@pytest.mark.rule("D-91", "E7", "E19")
+@pytest.mark.rule("D-90", "E7", "E19")
 def test_a_continuation_that_gets_a_new_review_takes_the_working_label_too() -> None:
     # E7_UPDATE_REVIEW and E7_UPDATE_BRANCH carry no labels in the step in progress; after a stop the label is not on the issue
     s = update_stopped("E7_UPDATE_LIMIT", UPDATE_LIMIT_STOP)

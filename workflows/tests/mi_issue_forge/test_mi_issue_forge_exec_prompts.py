@@ -231,7 +231,7 @@ PROMPT_REPLACEMENTS = {
                     "<confirmed | not confirmed>"
                 ),
             ),
-            # BER-985 D-81..D-83 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            # BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
             (
                 'the Acceptance, Code and Previous findings subagents below follow it, the Risk subagent does not.',
                 'the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.',
@@ -450,7 +450,7 @@ PROMPT_REPLACEMENTS = {
                     "<confirmed | not confirmed>"
                 ),
             ),
-            # BER-985 D-81..D-83 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            # BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
             (
                 'a lenti Elfogadás, Kód és Korábbi hibák subagent ezt követi, a Kockázat subagent nem.',
                 'a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.',
@@ -689,7 +689,7 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_d1_set_is_complete(lang: str) -> None:
-    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-81..D-83 (review)
+    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-85, D-86, D-89 (review)
     assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5
 
 
@@ -1224,7 +1224,7 @@ def test_wrong_step_each_direction() -> None:
     assert ep.parse_implement_reply("Preview: https://x").status == "unreadable"
 
 
-PERSON = "Needs a person: no — `+ a` (f.py) — a small edit\n"  # BER-985 D-81
+PERSON = "Needs a person: no — `+ a` (f.py) — a small edit\n"  # BER-985 D-85
 REVIEW_HEAD = "Verdict: {v}\nRisk: LOW\nRisk basis:\n- `+ a` (f.py) — small\n" + PERSON
 NEW1 = "- F1 [blocking] f.py:3 — wrong — Evidence: ran it"
 
@@ -1280,11 +1280,11 @@ def test_review_format_violations_are_unreadable(mutate) -> None:
     assert parse_review(mutate(review())).status == "unreadable"
 
 
-# BER-985 D-81: the second classifier's line, read strictly: yes or no, then `quote` (file) — reason, all required.
+# BER-985 D-85: the second classifier's line, read strictly: yes or no, then `quote` (file) — reason, all required.
 GOOD_PERSON = "Needs a person: no — `+ a` (f.py) — a small edit"
 
 
-@pytest.mark.rule("D-81", "E15_UNREADABLE")
+@pytest.mark.rule("D-85", "E15_UNREADABLE")
 @pytest.mark.parametrize(
     "line",
     [
@@ -1306,7 +1306,7 @@ def test_needs_a_person_line_is_read_strictly(line: str) -> None:
     assert parse_review(review().replace(GOOD_PERSON, line)).status == "unreadable", line
 
 
-@pytest.mark.rule("D-81")
+@pytest.mark.rule("D-85")
 def test_review_reads_needs_a_person() -> None:
     no = parse_review(review())
     assert no.status == "ok" and no.needs_person == "no" and no.needs_person_basis == "`+ a` (f.py) — a small edit"
@@ -1320,13 +1320,13 @@ def test_review_reads_needs_a_person() -> None:
     assert bad.status == "unreadable" and bad.needs_person is None and bad.needs_person_basis is None
 
 
-@pytest.mark.rule("D-81", "E15_WRONG_STEP")
+@pytest.mark.rule("D-85", "E15_WRONG_STEP")
 def test_needs_a_person_in_an_implement_reply_is_wrong_step() -> None:
     assert ep.parse_implement_reply(GOOD_PERSON).status == "wrong_step"
     assert ep.parse_fix_reply(GOOD_PERSON, True, frozenset({1}), False).status == "wrong_step"
 
 
-@pytest.mark.rule("D-81", "E15_UNREADABLE")
+@pytest.mark.rule("D-85", "E15_UNREADABLE")
 def test_format_retry_names_the_missing_needs_a_person_line() -> None:
     params = {"problem": "missing", "problem_params": {"keyword": "Needs a person"}}
     assert ep.fix_first_text("format", "pr_review", "en", **params) == (
@@ -1543,7 +1543,7 @@ EXEC_CODES = {
     "E7_GATE_NEEDS_HUMAN",
     # BER-985 (D-70): the review method file cannot be read, so no review prompt is posted
     "REVIEW_METHOD_UNREADABLE",
-    # BER-985 (D-91): the program's own merge queue
+    # BER-985 (D-90): the program's own merge queue
     "E7_BRANCH_UPDATED", "E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED", "E7_UPDATE_NEW_REVIEW",
 }
 PARTS = {
@@ -2100,7 +2100,7 @@ def review_fix_cases():
         ("order_implement", ep.parse_implement_reply(f"{PR}\nOne line in between.\n{PV}"), "unreadable", "order",
          {"expected": "PR, Preview"}),
         ("risk_basis_empty", parse_review(good.replace("- `+ a` (f.py) — small\n", "")), "unreadable", "risk_basis_empty", {}),
-        # BER-985 D-81: the second classifier's line is required, once, right after the Risk basis
+        # BER-985 D-85: the second classifier's line is required, once, right after the Risk basis
         ("missing_needs_person", parse_review(good.replace(PERSON, "")), "unreadable", "missing", {"keyword": "Needs a person"}),
         ("twice_needs_person", parse_review(good + "\n" + PERSON.strip()), "unreadable", "twice", {"keyword": "Needs a person"}),
         ("needs_person_after_previous", parse_review(good.replace(PERSON, "").replace("Previous findings:\n- None\n", "Previous findings:\n- None\n" + PERSON)),
@@ -2705,14 +2705,14 @@ def test_code_review_reads_the_method_file_first(lang: str, line: str, other: st
         assert line in body
 
 
-# BER-985 D-81..D-83 (owner 2026-10-21, "Legyen, most épül"): the second classifier, the security pass, code-first reading.
+# BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier, the security pass, code-first reading.
 SUBAGENT_STARTS = {
     "en": ("- Acceptance:", "- Code (", "- Previous findings:", "- Risk:", "- Needs a person:", "- Security ("),
     "hu": ("- Elfogadás:", "- Kód (", "- Korábbi hibák:", "- Kockázat:", "- Ember kell:", "- Biztonság ("),
 }
 
 
-@pytest.mark.rule("D-81", "D-82")
+@pytest.mark.rule("D-85", "D-86")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_review_prompt_names_six_subagents_in_order(lang: str) -> None:
     """The Needs a person subagent is the 5th and the Security subagent the 6th, after Risk (the owner's numbering)."""
@@ -2723,7 +2723,7 @@ def test_review_prompt_names_six_subagents_in_order(lang: str) -> None:
     assert found == list(range(found[0], found[0] + 6))  # one bullet each, in a row
 
 
-@pytest.mark.rule("D-81")
+@pytest.mark.rule("D-85")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_needs_a_person_subagent_sees_only_the_diff(lang: str) -> None:
     en = lang == "en"
@@ -2740,7 +2740,7 @@ def test_needs_a_person_subagent_sees_only_the_diff(lang: str) -> None:
         assert part in bullet, part
 
 
-@pytest.mark.rule("D-82")
+@pytest.mark.rule("D-86")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_security_subagent_is_high_effort_and_blocking(lang: str) -> None:
     en = lang == "en"
@@ -2755,7 +2755,7 @@ def test_security_subagent_is_high_effort_and_blocking(lang: str) -> None:
         assert part in bullet, part
 
 
-@pytest.mark.rule("D-83")
+@pytest.mark.rule("D-89")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_code_subagent_reads_the_code_before_the_description(lang: str) -> None:
     en = lang == "en"
@@ -2768,7 +2768,7 @@ def test_code_subagent_reads_the_code_before_the_description(lang: str) -> None:
     assert ("start from the diff and the code" if en else "a diffből és a kódból indulj") in code
 
 
-@pytest.mark.rule("D-81")
+@pytest.mark.rule("D-85")
 def test_needs_a_person_keyword_is_english_in_both_languages() -> None:
     """The program reads the keyword and its values, so they stay English; the Hungarian prompt explains them."""
     for lang, why in (("en", "<why this change does or does not need a person>"),
@@ -3043,7 +3043,7 @@ def test_the_programs_paragraph_is_the_text_the_spec_draft_wrote_by_hand(lang: s
         assert text.startswith(drift.PREFIXES[lang]) and text in (GOLDEN / golden_name(f"implement-drift{'-unchecked' if text == failure else ''}.{lang}")).read_text(encoding="utf-8")
 
 
-# --- BER-985 D-91: the texts of the program's own merge queue ------------------------------------------------------------------
+# --- BER-985 D-90: the texts of the program's own merge queue ------------------------------------------------------------------
 
 QUEUE_PARAMS = {
     "E7_BRANCH_UPDATED": dict(base="main", count=2, limit=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="3 commits", from_sha="a" * 40),
@@ -3059,7 +3059,7 @@ QUEUE_PARAMS = {
 }
 
 
-@pytest.mark.rule("D-91", "E7", "E25", "D-16")
+@pytest.mark.rule("D-90", "E7", "E25", "D-16")
 def test_the_queue_texts_are_exact_in_english() -> None:
     got = {code: ep.exec_program_text(code, "en", **params) for code, params in QUEUE_PARAMS.items()}
     assert got["E7_BRANCH_UPDATED"] == (
@@ -3110,7 +3110,7 @@ def test_the_queue_texts_are_exact_in_english() -> None:
         assert ep.exec_comment_code(text) == code and "@" not in text
 
 
-@pytest.mark.rule("D-91", "E7", "E25", "D-16")
+@pytest.mark.rule("D-90", "E7", "E25", "D-16")
 def test_the_queue_texts_are_exact_in_hungarian() -> None:
     got = {code: ep.exec_program_text(code, "hu", **params) for code, params in QUEUE_PARAMS.items()}
     assert got["E7_BRANCH_UPDATED"].split("\n\n")[0] == "mi-issue-forge: a pull request le volt maradva a(z) main ághoz képest, ezért frissítettem az ágát (frissítés: 2/3)."
@@ -3133,7 +3133,7 @@ def test_the_queue_texts_are_exact_in_hungarian() -> None:
         assert text.split("\n\n")[-1].splitlines()[-1] == "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
 
 
-@pytest.mark.rule("D-91", "E7")
+@pytest.mark.rule("D-90", "E7")
 def test_the_queue_texts_have_the_same_slots_and_unique_first_lines() -> None:
     for code in QUEUE_PARAMS:
         assert fields(ep.EXEC_TEXTS["en"][code]) == fields(ep.EXEC_TEXTS["hu"][code]) == set(QUEUE_PARAMS[code]), code

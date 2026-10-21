@@ -17,7 +17,7 @@ The pieces that make it safe next to stage 1:
   the comment budget only limit the new starts (E1, E19, E21).
 - It never sets an issue's status (spec: a person does that).
 - GitHub is read through ``GitHubClient``; the only writes to GitHub are the merge call and the branch update (BER-985
-  D-91), each reached from exactly one place below, inside an ``if cfg.auto_merge``. In shadow mode (``AUTO_MERGE``
+  D-90), each reached from exactly one place below, inside an ``if cfg.auto_merge``. In shadow mode (``AUTO_MERGE``
   False) that code is unreachable.
 - Every ``ctx.step`` name starts with ``exec:`` and its result is a plain JSON-compatible dict.
 """
@@ -87,7 +87,7 @@ from mi_issue_forge.logic import (
 from mi_issue_forge.prompts import REVIEW_METHOD, PromptFilesError, ReviewMethod, TemplateFilesError, load_review_method
 from mi_issue_forge.run import RoundError, SnapshotIncomplete, _create_comment_json
 
-MAX_GITHUB_ROUNDS = 8  # a decision asks for the pull request, then its gate data, the update check (D-91), the viewer (real mode) or the behind read (D-84, D-91), and once the pull request the issue follows for the mention read (D-54), plus one spare: never more
+MAX_GITHUB_ROUNDS = 8  # a decision asks for the pull request, then its gate data, the update check (D-90), the viewer (real mode) or the behind read (D-90), and once the pull request the issue follows for the mention read (D-54), plus one spare: never more
 # Notes of an applied-or-skipped start that may still have left a live Pixi session behind. They count
 # in the running total (the stage-1 rule): an unlisted skip (budget, assembly error, label error) wrote
 # nothing before it stopped.
@@ -132,7 +132,7 @@ class _Exec:
     running: int = 0
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
-    # BER-985 D-91: the repositories the program merged a pull request in during this round (memory of the round only, nothing
+    # BER-985 D-90: the repositories the program merged a pull request in during this round (memory of the round only, nothing
     # is stored): at most one merge per repository per round
     merged_repos: set[str] = field(default_factory=set)
 
@@ -374,7 +374,7 @@ class _OptionalUnread(Exception):
 
 
 async def _read_vouch(gh: Any, repo: str, number: int, pr: Any, reviewed: str, ex: _Exec) -> mg.Vouch:
-    """BER-985 D-91: the reads that show what the pull request's head is made of after the program's own branch update, and the
+    """BER-985 D-90: the reads that show what the pull request's head is made of after the program's own branch update, and the
     verdict of ``merge_gate.vouch_update``. All GETs, in this order, each only when the check before it passed: the commit's
     parents; whether the second parent is in the pull request's own base branch; what the head adds over the reviewed commit; what
     the base gained since the merge base of the reviewed commit and that parent; what the pull request changed itself. A failed
@@ -457,12 +457,12 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
         if need.behind and have.pr is not None and not have.behind_checked:
             read = "compare"
             if need.behind_required:
-                # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest): a real merge or branch update decides on the lag, so
+                # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): a real merge or branch update decides on the lag, so
                 # a failed read is a GitHub read failure (the E25 grace as for every read), never "unknown": an unknown lag
                 # must not become a merge.
                 behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
             else:
-                # DECISION (BER-985, owner 2026-10-21, D-84): the shadow behind read never fails the step. A failure is "unknown"
+                # DECISION (BER-985, owner 2026-10-21, D-90): the shadow behind read never fails the step. A failure is "unknown"
                 # (``behind_by`` None) and a line in the log; the view stays readable, so the decision does not read again.
                 try:
                     behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
@@ -575,7 +575,7 @@ async def apply_exec_decision(
             fb = d.fallback
             if fb.comment is not None:
                 exec_program_text(fb.comment[0], lang, **{**fb.comment[1], "failed": "merge call returned 0: x"})
-        if d.refused is not None and d.refused.comment is not None:  # the stop for a refused branch update (D-91)
+        if d.refused is not None and d.refused.comment is not None:  # the stop for a refused branch update (D-90)
             exec_program_text(d.refused.comment[0], lang, **{**d.refused.comment[1], "answer": "HTTP 0: x"})
     except (ValueError, KeyError, IndexError) as exc:
         ex.errors.append({"issue": snap.identifier, "error": "exec_prompt_assembly", "detail": str(exc)[:200]})
@@ -619,7 +619,7 @@ async def apply_exec_decision(
     if cfg.auto_merge and d.merge is not None:
         repo, number, head_sha = d.merge
         github = rs.clients.github
-        # DECISION (BER-985 D-91, owner 2026-10-21 18:44 Budapest: "Repónként körönként legfeljebb egy merge mehet"): the program's
+        # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "Repónként körönként legfeljebb egy merge mehet"): the program's
         # own merges go in order. After a merge in this repository the next pull request of it waits for the next round, which
         # reads its lag against the base as it is then (and updates the branch first when it is behind). The issues of a
         # round are handled one after the other, so remembering the repository for the round is enough.
@@ -648,7 +648,7 @@ async def apply_exec_decision(
         _log_issue(ex, snap, d, False, "merge_while_auto_merge_off")
         return False, "merge_while_auto_merge_off"
 
-    # 3b. E7: the branch update (BER-985 D-91), before the program's comment and instead of a merge. The ONLY place in the program
+    # 3b. E7: the branch update (BER-985 D-90), before the program's comment and instead of a merge. The ONLY place in the program
     # that calls ``update_branch``, and only with AUTO_MERGE on: in shadow mode this code is unreachable (the verdict
     # says what it would do).
     if cfg.auto_merge and d.update is not None:
@@ -857,7 +857,7 @@ async def _drift_paragraph(ex: _Exec, snap: IssueSnapshot) -> str | None:
     refs = drift.parse_refs(text)
     if owner != cfg.github_owner or not refs:
         return None
-    # DECISION (BER-985 D-92, task #121): the repository name of the description becomes part of every URL below, so
+    # DECISION (BER-985 D-91, task #121): the repository name of the description becomes part of every URL below, so
     # it is checked before any is built. A bad name is not a stop: the paragraph says the program could not compare.
     if not drift.safe_repo_name(repo):
         ctx.log(
@@ -883,7 +883,7 @@ async def _drift_paragraph(ex: _Exec, snap: IssueSnapshot) -> str | None:
             if removed:
                 states[path] = drift.FileState(path, True, gone=True)
             elif new_path is not None and not drift.safe_path(new_path):
-                states[path] = drift.FileState(path, changed, None, bad_path=True)  # the compare's renamed path (D-92)
+                states[path] = drift.FileState(path, changed, None, bad_path=True)  # the compare's renamed path (D-91)
             elif path in wanted:
                 read = await gh.file_text(repo, new_path or path, head)
                 states[path] = drift.FileState(
