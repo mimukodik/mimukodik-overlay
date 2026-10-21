@@ -72,7 +72,7 @@ def stop_context(v: ExecView) -> StopContext | None:
 
 
 def put_back(
-    row: str, reason: str, label: str, code: str, leftover: frozenset[str], /, **params: str
+    row: str, reason: str, label: str, code: str, leftover: frozenset[str] = frozenset(), /, **params: str
 ) -> ExecDecision:
     """BER-980 K7 (D-39, D-44, D-46): put the gate ``label`` (an id) back with the comment ``code`` and no prompt, and
     take ``leftover`` off. The program asks the person for what is missing instead of guessing. The parameters are

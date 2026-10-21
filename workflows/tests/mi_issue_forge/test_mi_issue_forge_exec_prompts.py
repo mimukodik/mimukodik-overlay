@@ -1201,3 +1201,33 @@ def test_module_is_pure() -> None:
         a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
     }
     assert imported <= {"__future__", "hashlib", "re", "collections.abc", "dataclasses", "pathlib", "typing", "mi_issue_forge.prompts"}
+
+
+# --- S0 skeleton tests (BER-980): this slice deletes or rewrites them when it fills the skeleton in ---
+
+
+
+@pytest.mark.no_rule("S0 skeleton: the new dataclass fields default to nothing")
+def test_the_new_prompt_and_reply_fields_default_to_none() -> None:
+    import mi_issue_forge.exec_prompts as xp
+    import dataclasses
+    ctx = xp.ExecContext(kind="implement")
+    assert (ctx.fix_first, ctx.stopped) == (None, None)
+    meta = xp.PromptMeta(None, None, None, "en", None, frozenset(), frozenset(), False)
+    assert (meta.fix_first, meta.stopped) == (None, None)
+    for reply in (xp.ImplementReply("ok"), xp.FixReply("ok")):
+        assert (reply.needs_human_pr_url, reply.problem) == (None, None)
+    assert xp.ReviewReply("ok").problem is None
+    assert xp.fix_first_text("draft_base", "implement", "en", pr="x") == ""
+    assert xp.FixFirst(2, 3, "format", "text").try_no == 2 and xp.StopLine("fix", "why", "pixi").source == "pixi"
+    assert xp.ReplyProblem("truncated", {}).code == "truncated"
+    # the skeleton changes no prompt: a context with the new fields renders as one without
+    plain = xp.exec_prompt_body(xp_texts(), "implement", "en", ctx)
+    carried = dataclasses.replace(ctx, fix_first=xp.FixFirst(2, 3, "format", "x"), stopped=xp.StopLine("fix", "y", "pixi"))
+    assert xp.exec_prompt_body(xp_texts(), "implement", "en", carried) == plain
+
+
+def xp_texts():
+    from _mi_issue_forge_exec_fakes import exec_texts
+
+    return exec_texts()

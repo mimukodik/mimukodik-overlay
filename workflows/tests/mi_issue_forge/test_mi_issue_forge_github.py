@@ -599,3 +599,43 @@ def test_real_fixtures_hold_no_credential() -> None:
         text = path.read_text(encoding="utf-8")
         for marker in ("ghp_", "github_pat_", "ghs_", "gho_", "BEGIN PRIVATE KEY"):
             assert marker not in text, (path.name, marker)
+
+
+# --- S0 skeleton tests (BER-980): this slice deletes or rewrites them when it fills the skeleton in ---
+
+
+
+@pytest.mark.no_rule("S0 skeleton: PrFile.patch and GhComment")
+def test_pr_file_has_an_optional_patch_and_the_fake_hands_it_over() -> None:
+    from _mi_issue_forge_github_fakes import parse_file_with_patch
+    from mi_issue_forge.github import GhComment, PrFile
+    assert PrFile("a.ts", None, 1, 0).patch is None
+    item = {"filename": "a.ts", "additions": 1, "deletions": 0, "patch": "@@ -1 +1 @@\n-a\n+b"}
+    assert parse_file_with_patch(item).patch == "@@ -1 +1 @@\n-a\n+b"
+    assert parse_file_with_patch({"filename": "a.ts"}).patch is None
+    assert GhComment("someone", "2026-10-20T10:00:00Z", "hi", "https://github.com/x").author == "someone"
+
+
+@pytest.mark.no_rule("S0 skeleton: GitHubClient.pr_conversation reads the first page of the three lists")
+def test_pr_conversation_skeleton_reads_issue_comments_review_comments_and_reviews() -> None:
+    from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, GhWireTransport, ghc
+    from _mi_issue_forge_fakes import make_cfg
+    from mi_issue_forge.github import GitHubClient
+    store = GhStore.real().happy("mi-bolt", 431)
+    store.conversation_raw[("mi-bolt", 431)] = {
+        "issue_comments": [{"user": {"login": "anna"}, "created_at": "2026-10-20T10:00:00Z", "body": "one", "html_url": "u1"}],
+        "review_comments": [{"user": {"login": "bela"}, "created_at": "2026-10-20T10:01:00Z", "body": "two", "html_url": "u2"}],
+        "reviews": [{"user": None, "submitted_at": "2026-10-20T10:02:00Z", "body": "three", "html_url": "u3"}],
+    }
+    wire = GhWireTransport(store)
+    client = GitHubClient(wire, make_cfg())
+    found = asyncio.run(client.pr_conversation("mi-bolt", 431))
+    assert [(c.author, c.body, c.created_at) for c in found] == [
+        ("anna", "one", "2026-10-20T10:00:00Z"),
+        ("bela", "two", "2026-10-20T10:01:00Z"),
+        (None, "three", "2026-10-20T10:02:00Z"),
+    ]
+    assert [r["method"] for r in wire.requests] == ["GET", "GET", "GET"]
+    fake = FakeGitHub(store)
+    store.conversations[("mi-bolt", 431)] = [ghc("anna", "one")]
+    assert asyncio.run(fake.pr_conversation("mi-bolt", 431)) == [ghc("anna", "one")]

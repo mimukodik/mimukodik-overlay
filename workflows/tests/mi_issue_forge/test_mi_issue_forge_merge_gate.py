@@ -1024,3 +1024,30 @@ def test_a_run_id_listed_on_two_pages_counts_once() -> None:
     assert [r.run_id for r in kept] == [1, 2] and older == 0
     result = evaluate(runs=[a, b, _run("W", 1, workflow_id=7, started_at="a")])
     assert "2 GitHub Actions runs" in result.condition("ci").reason and "older" not in result.condition("ci").reason
+
+
+# --- S0 skeleton tests (BER-980): this slice deletes or rewrites them when it fills the skeleton in ---
+
+
+
+@pytest.mark.no_rule("S0 skeleton: merge_gate accepts default_branch and sent_back_reason and decides as before")
+def test_merge_gate_accepts_the_new_parameters_without_changing_its_answer() -> None:
+    from _mi_issue_forge_exec_fakes import gh_view, happy_store
+    from _mi_issue_forge_fakes import make_cfg
+    import mi_issue_forge.merge_gate as mg
+    from _mi_issue_forge_github_fakes import FakeReview
+
+    store = happy_store()
+    gv = gh_view(store, gate=True)
+    cfg = make_cfg()
+    base = dict(
+        pr=gv.pr, files=gv.files, runs=gv.runs, review=FakeReview(), review_head_sha=gv.pr.head_sha,
+        rounds_used=0, sent_back=False, repo_name="mi-bolt", waited_seconds=0.0, cfg=cfg, shadow=True,
+    )
+    plain = mg.merge_gate(**base)
+    assert mg.merge_gate(**base, default_branch="main", sent_back_reason=None) == plain
+    assert mg.merge_gate(**base, default_branch=None) == plain  # the base condition comes with S3
+    assert plain.risk_quote_missing == ()
+    assert mg.CONDITION_NAMES[-1] == "size"  # MF-10 is appended by S3
+    sent = mg.merge_gate(**{**base, "sent_back": True}, sent_back_reason=mg.SENT_BACK_ONCE_REASON)
+    assert sent.condition("rounds").reason == mg.SENT_BACK_ONCE_REASON and not sent.condition("rounds").passed

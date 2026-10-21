@@ -825,9 +825,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- take the pull request further by hand: fix, review and merge it yourself;\n"
             "- remove pixi-execute once you no longer need it on the issue."
         ),
-        # DECISION (BER-980 E19 redesign, user 2026-10-20, D-27, D-37, D-39, D-40, D-44, D-46, D-54): the comments of the
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): the comments of the
         # stops that ask a person for a new comment. The first line is the fixed recognition line; the body is the
-        # three-part text (D-22: the texts are ours to write).
+        # three-part text (D-22: the texts are ours to write) (D-27, D-37, D-39, D-40, D-44, D-46, D-54).
         "E5_NEEDS_HUMAN": (
             "mi-issue-forge: Pixi stopped in the {step} step and needs a person.\n"
             "\n"
@@ -1196,7 +1196,6 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- vidd tovább a pull requestet kézzel: javítsd, nézd át, és merge-eld magad;\n"
             "- vedd le a pixi-execute címkét, ha már nem kell az issue-n."
         ),
-        # DECISION (BER-980 E19 redesign, user 2026-10-20, D-27, D-37, D-39, D-40, D-44, D-46, D-54): the comments of the stops that ask a person for a new comment; LANGUAGE is "en", so these are not posted
         "E5_NEEDS_HUMAN": (
             "mi-issue-forge: Pixi megállt a(z) {step} lépésben, ember kell.\n"
             "\n"
@@ -1205,7 +1204,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- olvasd el Pixi válaszát a sessionjében, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: ugyanaz a lépés folytatódik, és a prompt viszi a kommentedet, meg azt, min Pixi megállt;\n"
+            "- olvasd el Pixi válaszát a sessionjében, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: ugyanaz a lépés folytatódik, és a prompt viszi a kommentedet, és azt, amin Pixi megállt;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E12_NEEDS_HUMAN": (
@@ -1216,7 +1215,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem indítottam javítást; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- olvasd el a reviewt, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a review újra lefut, és a prompt viszi a kommentedet, meg azt, min a reviewer elakadt;\n"
+            "- olvasd el a reviewt, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a review újra lefut, és a prompt viszi a kommentedet, és azt, amin a reviewer elakadt;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E19_NEEDS_COMMENT": (
@@ -1250,7 +1249,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: visszatettem a pixi-awaiting-merge címkét; Pixi nem kapott semmit.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- ha az új commitot át kell nézni: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), aztán cseréld a pixi-awaiting-merge címkét pixi-code-review-ra; 5 perccel az utolsó változtatásod után lépek: az új fejre új review indul, javítási kör és visszaküldés fogyasztása nélkül;\n"
+            "- ha az új commitot át kell nézni: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), aztán cseréld a pixi-awaiting-merge címkét pixi-code-review-ra; 5 perccel az utolsó változtatásod után lépek: az új fejre új review indul, úgy, hogy nem fogy javítási kör, és visszaküldés sem;\n"
             "- vagy ha vissza akarod küldeni Pixinek: írd meg kommentben, mit kérsz, aztán cseréld a pixi-awaiting-merge címkét pixi-fixing-re (az issue-nkénti egyetlen visszaküldés);\n"
             "- vagy merge-eld magad a pull requestet, vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
@@ -1285,7 +1284,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: újra levettem a(z) {label} címkét, és visszatettem azt a címkét, amelyen megálltam; semmi nem indult el.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén told fel a(z) {label} címkét; 5 perccel az utolsó változtatásod után lépek;\n"
+            "- írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén tedd fel a(z) {label} címkét; 5 perccel az utolsó változtatásod után lépek;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E6_SWAP_CHECK_FAILED": (

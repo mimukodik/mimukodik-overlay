@@ -901,3 +901,43 @@ def test_the_e2_first_start_request_says_answered() -> None:
     assert [r.sent_back for r in v.requests()] == [False]
     d = decide_start(s)
     assert d.reason == "E19_E2_FIRST_START" and "Answered by" in assemble(d)
+
+
+# --- S0 skeleton tests (BER-980): this slice deletes or rewrites them when it fills the skeleton in ---
+
+
+
+@pytest.mark.no_rule("S0 skeleton: stop_context finds nothing until S5b fills it")
+def test_stop_context_is_a_skeleton_that_finds_nothing() -> None:
+    from _mi_issue_forge_exec_fakes import NH, impl_step, issue, view
+    import dataclasses
+    import mi_issue_forge.exec_resume as xr_mod
+    s = issue(impl_step("Needs human: no access"), gate=NH)
+    assert xr_mod.stop_context(view(s)) is None
+    assert {f.name for f in dataclasses.fields(xr_mod.StopContext)} == {
+        "gate", "label", "step", "code", "fields", "prompt", "prerun", "signal",
+    }
+
+
+@pytest.mark.no_rule("S0 skeleton: put_back (K7) is final in shape")
+def test_put_back_adds_the_gate_takes_the_leftover_off_and_writes_a_comment_without_a_prompt() -> None:
+    from _mi_issue_forge_exec_fakes import NH
+    from _mi_issue_forge_fakes import LABELS
+    import mi_issue_forge.exec_resume as xr_mod
+    d = xr_mod.put_back("E19", "E19_NEEDS_COMMENT", NH, "E19_NEEDS_COMMENT", frozenset({LABELS.awaiting}), label="pixi-needs-human")
+    assert (d.row, d.reason, d.add, d.remove, d.prompt, d.send_back) == (
+        "E19", "E19_NEEDS_COMMENT", frozenset({NH}), frozenset({LABELS.awaiting}), None, False,
+    )
+    assert d.comment == ("E19_NEEDS_COMMENT", {"label": "pixi-needs-human"})
+
+
+@pytest.mark.no_rule("S0 skeleton: decide_label_swap is today's E6 until S5b fills it")
+def test_decide_label_swap_is_todays_e6_and_the_hook_in_exec_logic_reaches_it() -> None:
+    from _mi_issue_forge_exec_fakes import IMPL, XL, eprompts, prog, view, xcfg, xsnap
+    from _mi_issue_forge_fakes import LABELS, at
+    import mi_issue_forge.exec_logic as xl_mod
+    import mi_issue_forge.exec_resume as xr_mod
+    s = xsnap([IMPL], history=[prog(5, add=[IMPL])])  # a working label and no prompt since it
+    d = xl_mod.decide_exec_in_progress(s, LABELS, XL, eprompts(s), xcfg(), at(100), None)
+    assert (d.row, d.reason) == ("E6", "E6_NO_PROMPT_SINCE_LABEL")
+    assert d == xr_mod.decide_label_swap(view(s), IMPL, None)

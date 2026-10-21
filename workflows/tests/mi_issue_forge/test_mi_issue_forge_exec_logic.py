@@ -1814,3 +1814,66 @@ def test_a_needs_human_or_final_label_is_not_a_github_step() -> None:
     assert stop(xsnap([MO]), problem()) is None
 
 
+
+
+# --- S0 skeleton tests (BER-980): this slice deletes or rewrites them when it fills the skeleton in ---
+
+
+
+@pytest.mark.no_rule("S0 skeleton: auto_retry gives the fallback until S5a fills it")
+def test_auto_retry_gives_the_fallback_and_needs_human_pr_url_is_none() -> None:
+    from _mi_issue_forge_exec_fakes import IMPL, XL, impl_step, issue, view
+    import mi_issue_forge.exec_logic as xl_mod
+    s = issue(impl_step())
+    v = view(s)
+    fallback = xl_mod.to_needs_human("E4", "E4_PR_CHECK", IMPL, XL, "E4_PR_CHECK")
+    assert xl_mod.auto_retry(v, IMPL, v.p, "draft_base", fallback, pr="mi-bolt#431") is fallback
+    assert xl_mod.needs_human_pr_url(v) is None
+    assert v.pr_sent_back_before("https://github.com/mimukodik/mi-bolt/pull/431") is False
+
+
+@pytest.mark.no_rule("S0 skeleton: decide_reply's keywords have no effect yet")
+def test_decide_reply_with_recheck_and_wait_since_decides_as_before() -> None:
+    from _mi_issue_forge_exec_fakes import IMPL, gh_view, happy_store, impl_step, issue, view
+    from _mi_issue_forge_fakes import at
+    import mi_issue_forge.exec_logic as xl_mod
+    s = issue(impl_step())
+    gh = gh_view(happy_store())
+    v = view(s)
+    plain = xl_mod.decide_reply(v, IMPL, v.p, gh)
+    assert plain.row == "E3"
+    assert xl_mod.decide_reply(v, IMPL, v.p, gh, recheck="person", wait_since=at(1)) == plain
+    assert xl_mod.decide_reply(v, IMPL, v.p, gh, recheck="technical") == plain
+
+
+@pytest.mark.no_rule("S0 skeleton: the new fields of GhView and NeedGitHub default to today's behaviour")
+def test_gh_view_and_need_github_new_fields_default_off() -> None:
+    from _mi_issue_forge_exec_fakes import gh_view, happy_store
+    from _mi_issue_forge_github_fakes import ghc
+    import mi_issue_forge.exec_logic as xl_mod
+    gv = xl_mod.GhView("mi-bolt", 431, None)
+    assert (gv.mentions, gv.mentions_checked, gv.unreadable) == ((), False, False)
+    n = xl_mod.NeedGitHub("mi-bolt", 431)
+    assert (n.gate, n.viewer, n.mentions, n.optional) == (False, False, False, False)
+    n2 = xl_mod.NeedGitHub("mi-bolt", 431, mentions=True, optional=True)
+    assert (n2.mentions, n2.optional) == (True, True)
+    mentioned = gh_view(happy_store(), mentions=[ghc("someone", "@pixi-mimukodik hi")])
+    assert mentioned.mentions_checked is True and len(mentioned.mentions) == 1
+    assert gh_view(happy_store()).mentions_checked is False
+
+
+@pytest.mark.no_rule("S0 skeleton: the E4_PR_CHECK comment carries the tries (D-28) from the first one")
+def test_the_e4_comment_carries_the_tries_parameter() -> None:
+    from _mi_issue_forge_exec_fakes import IMPL, XL, eprompts, gh_view, happy_store, impl_step, issue, xcfg
+    from _mi_issue_forge_fakes import LABELS, at
+    import mi_issue_forge.exec_logic as xl_mod
+    import mi_issue_forge.exec_prompts as xp
+    s = issue(impl_step())
+    d = xl_mod.decide_exec_in_progress(s, LABELS, XL, eprompts(s), xcfg(), at(100_000), gh_view(happy_store(), number=431))
+    assert d.row == "E3"  # the happy pull request passes
+    store = happy_store()
+    store.prs[("mi-bolt", 431)]["draft"] = True
+    d = xl_mod.decide_exec_in_progress(s, LABELS, XL, eprompts(s), xcfg(), at(100_000), gh_view(store))
+    assert d.comment is not None and d.comment[0] == "E4_PR_CHECK" and d.comment[1]["tries"] == "1"
+    for lang in ("en", "hu"):
+        assert "{tries}" in xp.EXEC_TEXTS[lang]["E4_PR_CHECK"]
