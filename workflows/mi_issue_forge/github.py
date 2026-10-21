@@ -55,13 +55,13 @@ _MERGE_METHODS = ("merge", "squash", "rebase")
 
 
 def safe_repo_name(name: str) -> bool:
-    """BER-985 D-86 (task #121): a repository name is only letters, digits, ``.``, ``_`` and ``-``, and not ``.`` or
+    """BER-985 D-92 (task #121): a repository name is only letters, digits, ``.``, ``_`` and ``-``, and not ``.`` or
     ``..``. A full match: a ``$`` anchor would let a final line break through."""
     return _REPO_RE.fullmatch(name) is not None and name not in (".", "..")
 
 
 def safe_repo_path(path: str) -> bool:
-    """BER-985 D-86 (task #121): a path inside a repository, as the contents endpoint takes it. Refused: an empty path,
+    """BER-985 D-92 (task #121): a path inside a repository, as the contents endpoint takes it. Refused: an empty path,
     a leading ``/``, a ``\\`` or ``%`` anywhere, a character that is not printable (control, format, bidi and line
     separators; a plain space stays), and any segment that is empty, ``.`` or ``..`` (so ``a//b`` and a trailing ``/``
     too). A leading ``.`` in a name (``.github``) is a normal file name and passes."""
@@ -499,7 +499,7 @@ class GitHubClient:
     async def file_text(self, repo: str, path: str, ref: str) -> FileText:
         """A file at a ref (``GET .../contents/{path}?ref=``, the JSON form). No such path, a directory, a link or a
         submodule is ``gone``; a file over 1 MB (``encoding`` "none") is ``too_large``. Never reads a header."""
-        # DECISION (BER-985 D-86, task #121): defence in depth. The code-changes check already refuses such a path; the
+        # DECISION (BER-985 D-92, task #121): defence in depth. The code-changes check already refuses such a path; the
         # client refuses it again, because ``quote(path, safe="/")`` keeps ``..`` segments and the URL would leave the
         # repository's contents.
         if not safe_repo_path(path):

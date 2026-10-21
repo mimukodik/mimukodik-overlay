@@ -857,7 +857,7 @@ async def _drift_paragraph(ex: _Exec, snap: IssueSnapshot) -> str | None:
     refs = drift.parse_refs(text)
     if owner != cfg.github_owner or not refs:
         return None
-    # DECISION (BER-985 D-86, task #121): the repository name of the description becomes part of every URL below, so
+    # DECISION (BER-985 D-92, task #121): the repository name of the description becomes part of every URL below, so
     # it is checked before any is built. A bad name is not a stop: the paragraph says the program could not compare.
     if not drift.safe_repo_name(repo):
         ctx.log(
@@ -883,7 +883,7 @@ async def _drift_paragraph(ex: _Exec, snap: IssueSnapshot) -> str | None:
             if removed:
                 states[path] = drift.FileState(path, True, gone=True)
             elif new_path is not None and not drift.safe_path(new_path):
-                states[path] = drift.FileState(path, changed, None, bad_path=True)  # the compare's renamed path (D-86)
+                states[path] = drift.FileState(path, changed, None, bad_path=True)  # the compare's renamed path (D-92)
             elif path in wanted:
                 read = await gh.file_text(repo, new_path or path, head)
                 states[path] = drift.FileState(
