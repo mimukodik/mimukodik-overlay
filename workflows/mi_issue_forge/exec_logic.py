@@ -1258,7 +1258,7 @@ def _gate_continue(
       it good: the review runs again under the next review number, with the person's comment;
     - a conflict or a red CI (in that order, as everywhere) is for Pixi: a fix step with the person's comment as the
       request. Its number is a gate-fix number, so it eats no review round and keeps the no-commit check (D-64): the last
-      gate fix's number again, and when there is none, a new number that the gate paragraph below puts in ``gate_rounds``.
+      gate fix's number of this pull request again, and when there is none, a new number that the gate paragraph below puts in ``gate_rounds``.
       The paragraph is always carried: it is the try counter, which starts again after the person (``gate_try_no``), so this
       fix is try 2 of 3 (the first reading counted as try 1, as everywhere else), it uses that try, and the third failure
       after it stops again."""
@@ -1274,7 +1274,8 @@ def _gate_continue(
         return not_merged(mg.failed_summary(result))
     last = next(
         (q.meta.round for q in reversed(v.ep)
-         if q.kind == "fix" and q.meta.round is not None and q.meta.fix_first is not None and q.meta.fix_first.code in GATE_FIX_CODES),
+         if q.kind == "fix" and q.meta.round is not None and q.meta.fix_first is not None and q.meta.fix_first.code in GATE_FIX_CODES
+         and v.same_pr(q.meta.pr_url, pr_url)),
         None,
     )
     fix = FixFirst(n + 1, cfg.max_tries_per_step, code, _gate_fix_text(cfg, code, result, pr, ref, pr_url))

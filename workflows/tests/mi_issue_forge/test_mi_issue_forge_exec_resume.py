@@ -2243,6 +2243,48 @@ def test_third_failure_with_no_earlier_gate_fix_numbers_the_fix_into_gate_rounds
     assert (v.gate_rounds, v.rounds_used, v.next_fix_number) == (frozenset({1}), 0, 2)  # no review round used
 
 
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_third_failure_after_an_ordinary_fix_round_and_no_gate_fix_takes_the_next_number() -> None:
+    # a review fix round (counts), then risk, risk, conflict: no gate fix yet, so the continuation fix takes the next fix
+    # number (2), not number 1, which the review fix already used, and it eats no review round
+    text = xp.fix_first_text("risk_quote_none", "pr_review", "en")
+    no_quote = review_reply("Approve", [(1, "Resolved", "ok")], basis=("- None",))
+    steps = (
+        *rounds_steps(1)[:-1],
+        review_step(no_quote, round=2, next_finding=2, previous_findings=(xp.PrevFinding(f(1), "Fixed", "x"),)),
+        review_step(no_quote, round=2, fix_first=xp.FixFirst(2, 3, "risk_quote_none", text)),
+        review_step(APPROVE, round=2, fix_first=xp.FixFirst(3, 3, "risk_quote_none", text)),
+    )
+    s = gate_stopped(*steps)
+    v = view(s, REAL)
+    assert (v.gate_rounds, v.rounds_used, v.next_fix_number) == (frozenset(), 1, 2)
+    d = after_person(s, conflict_store())
+    ctx = gate_fix_of(d, round=2, try_no=2, code="conflict")
+    v2 = view(gate_stopped(*steps, ("fix", fix_reply([]), ctx)), REAL)
+    assert (v2.gate_rounds, v2.rounds_used, v2.next_fix_number) == (frozenset({2}), 1, 3)  # rounds_used unchanged
+
+
+@pytest.mark.rule("D-64", "E19", "D-34", "E13")
+def test_an_older_pull_requests_gate_fix_does_not_lend_its_number() -> None:
+    # a conflict fix (number 1) was sent for an older pull request of the issue; the stop is about pull request 431, which
+    # has no gate fix yet: its continuation fix takes the next number (2), never number 1 of the other pull request
+    older = fix_step(
+        fix_reply([]), round=1, pr_url=pr_link(491),
+        fix_first=xp.FixFirst(2, 3, "conflict", xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#491", base="main")),
+    )
+    s = gate_stopped(impl_step(), review_step(APPROVE), older, review_step(APPROVE, round=2))
+    assert view(s, REAL).gate_rounds == frozenset({1})
+    d = after_person(s, conflict_store())
+    gate_fix_of(d, round=2, try_no=2, code="conflict")
+    # the same pull request does lend its number: the last gate fix of 431 again (see the test above for 431 with one)
+    same = fix_step(
+        fix_reply([]), round=1, pr_url=PR_URL,
+        fix_first=xp.FixFirst(2, 3, "conflict", CONFLICT_TEXT),
+    )
+    s2 = gate_stopped(impl_step(), review_step(APPROVE), same, review_step(APPROVE, round=2))
+    gate_fix_of(after_person(s2, conflict_store()), round=1, try_no=2, code="conflict")
+
+
 def continued(s, d, *more, t):
     """``s`` after the program started ``d``'s prompt (the gate fix of the continuation) and went on: the prompt, its reply,
     the review label and an approving review of the same head; ``more`` are ``(kind, reply, ctx)`` steps in between."""
