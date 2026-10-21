@@ -93,6 +93,16 @@ class GateResult:
     # only failed condition. A quote that cannot be checked (GitHub sent no patch for its file) is not listed: the
     # reviewer cannot fix that, so it only fails the ``risk`` condition.
     risk_quote_missing: tuple[str, ...] = ()
+    # DECISION (BER-985, owner 2026-10-21, D-64, D-49): the failures Pixi can fix, in the order the caller sends them back:
+    # ``risk_quote`` (the Risk basis quotes lines that are not in the diff), ``risk_quote_none`` (it quotes no diff line),
+    # ``conflict`` (the pull request has a merge conflict and nothing else is wrong with its head) and ``ci_red`` (a
+    # workflow run of the head ended without success). A draft, a moved head, a closed or merged pull request, a timeout
+    # of CI and everything else are a person's. The names a condition may take back with it are in ``exec_logic``.
+    pixi_fixable: tuple[str, ...] = ()
+    # Conditions that failed only because nothing was waited for: a CI that still runs under a lone merge conflict (the
+    # conflict is decided, so CI is not waited for, and a conflict fix must not wait for a CI that cannot settle).
+    neutral: tuple[str, ...] = ()
+    risk_quote_none: bool = False  # Risk: LOW with no quoted diff line at all (D-49)
 
     def condition(self, name: str) -> Condition:
         return next(c for c in self.conditions if c.name == name)
@@ -255,20 +265,21 @@ def _risk_quotes(review: ReviewView, files: Sequence[PrFile]) -> tuple[list[str]
     return missing, unreadable
 
 
-def _risk(review: ReviewView, files: Sequence[PrFile]) -> tuple[Condition, tuple[str, ...]]:
+def _risk(review: ReviewView, files: Sequence[PrFile]) -> tuple[Condition, tuple[str, ...], bool]:
+    """The condition, the quotes that are not in the diff, and whether Risk is LOW with no quoted diff line at all."""
     if review.risk != "LOW":
-        return Condition("risk", False, f"Risk: {review.risk}"), ()
+        return Condition("risk", False, f"Risk: {review.risk}"), (), False
     quoted = sum(1 for line in _risk_basis_lines(review.risk_basis) if _RISK_BASIS_LINE.match(line))
     if quoted == 0:
-        return Condition("risk", False, "Risk: LOW, but no quoted diff line in Risk basis"), ()
+        return Condition("risk", False, "Risk: LOW, but no quoted diff line in Risk basis"), (), True
     missing, unreadable = _risk_quotes(review, files)
     if missing or unreadable:
         problems = []
         if missing:
             problems.append(f"{_plural(len(missing), 'quoted line')} not in the diff: {', '.join(missing)}")
         problems.extend(f"cannot check the quote: GitHub sends no patch for {name}" for name in unreadable)
-        return Condition("risk", False, "Risk: LOW, but " + "; ".join(problems)), tuple(missing)
-    return Condition("risk", True, f"Risk: LOW, {_plural(quoted, 'quoted diff line')}"), ()
+        return Condition("risk", False, "Risk: LOW, but " + "; ".join(problems)), tuple(missing), False
+    return Condition("risk", True, f"Risk: LOW, {_plural(quoted, 'quoted diff line')}"), (), False
 
 
 def _base(pr: PullRequest, default_branch: str | None) -> Condition:
@@ -280,8 +291,9 @@ def _base(pr: PullRequest, default_branch: str | None) -> Condition:
     return Condition("base", True, f"base {pr.base_ref} is the default branch")
 
 
-def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Condition, bool, bool]:
-    """The condition, whether it is pending (``mergeable`` unknown), and whether it failed for good."""
+def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Condition, bool, bool, bool]:
+    """The condition, whether it is pending (``mergeable`` unknown), whether it failed for good, and whether the only
+    problem is a merge conflict (a draft, a moved head, a closed or merged pull request are never that: D-64)."""
     problems = []
     if pr.head_sha != review_head_sha:
         problems.append(f"head {_short(pr.head_sha)} is not the reviewed {_short(review_head_sha)}")
@@ -292,7 +304,7 @@ def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Conditio
     if pr.draft:
         problems.append("the pull request is a draft")
     if problems:
-        return Condition("head_and_mergeable", False, "; ".join(problems)), False, True
+        return Condition("head_and_mergeable", False, "; ".join(problems)), False, True, False
     if pr.mergeable is True:
         return (
             Condition(
@@ -302,11 +314,12 @@ def _head_and_mergeable(pr: PullRequest, review_head_sha: str) -> tuple[Conditio
             ),
             False,
             False,
+            False,
         )
     if pr.mergeable is False:
         state = f" (mergeable_state: {pr.mergeable_state})" if pr.mergeable_state else ""
-        return Condition("head_and_mergeable", False, f"not mergeable{state}"), False, True
-    return Condition("head_and_mergeable", False, "mergeable is not computed yet"), True, False
+        return Condition("head_and_mergeable", False, f"not mergeable{state}"), False, True, True
+    return Condition("head_and_mergeable", False, "mergeable is not computed yet"), True, False, False
 
 
 def newest_per_workflow(runs: Sequence[WorkflowRun]) -> tuple[list[WorkflowRun], int]:
@@ -350,33 +363,36 @@ def newest_per_workflow(runs: Sequence[WorkflowRun]) -> tuple[list[WorkflowRun],
     return kept, len(runs) - len(kept)
 
 
-def _ci(runs: Sequence[WorkflowRun], head_sha: str, waited: float, cfg: Config, settled: bool) -> tuple[Condition, bool]:
-    """The condition, and whether it is pending. ``settled`` is False when the head condition already failed
-    for good: waiting for CI would not change the answer, so a running run then simply is not success."""
+def _ci(
+    runs: Sequence[WorkflowRun], head_sha: str, waited: float, cfg: Config, settled: bool
+) -> tuple[Condition, bool, bool]:
+    """The condition, whether it is pending, and whether it is red (a run ended without success: D-64). ``settled`` is
+    False when the head condition already failed for good: waiting for CI would not change the answer, so a running
+    run then simply is not success."""
     sha = _short(head_sha)
     runs, older = newest_per_workflow(runs)
     if not runs:
-        return Condition("ci", True, CI_NONE_REASON), False
+        return Condition("ci", True, CI_NONE_REASON), False, False
     noun = "GitHub Actions run"
     running = [c for c in runs if c.status != "completed"]
     bad = [c for c in runs if c.status == "completed" and c.conclusion not in RUN_PASSING]
     if bad:
         shown = ", ".join(f"{c.name}: {c.conclusion}" for c in bad[:5])
         more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
-        return Condition("ci", False, shown + more), False
+        return Condition("ci", False, shown + more), False, True
     if running:
         names = ", ".join(c.name for c in running[:5]) + (f" (+{len(running) - 5} more)" if len(running) > 5 else "")
         if not settled:
-            return Condition("ci", False, f"{len(running)} of {_plural(len(runs), noun)} still running: {names}"), False
+            return Condition("ci", False, f"{len(running)} of {_plural(len(runs), noun)} still running: {names}"), False, False
         if waited < cfg.ci_wait_max_seconds:
             reason = (
                 f"{len(running)} of {_plural(len(runs), noun)} on {sha} still running: {names} "
                 f"(waited {_minutes(waited)} of {_limit_minutes(cfg)} min)"
             )
-            return Condition("ci", False, reason), True
-        return Condition("ci", False, f"still running after {_limit_minutes(cfg)} min"), False
+            return Condition("ci", False, reason), True, False
+        return Condition("ci", False, f"still running after {_limit_minutes(cfg)} min"), False, False
     suffix = f" ({_plural(older, 'older run')} of the same workflows not counted)" if older else ""
-    return Condition("ci", True, f"{_plural(len(runs), noun)} on {sha}, all success, neutral or skipped{suffix}"), False
+    return Condition("ci", True, f"{_plural(len(runs), noun)} on {sha}, all success, neutral or skipped{suffix}"), False, False
 
 
 def _no_rollout(pr: PullRequest) -> Condition:
@@ -511,8 +527,8 @@ def merge_gate(
     condition then uses the translation limits where CI on the head is green. The caller decides what a claim is; this
     function only applies it.
     """
-    head, mergeable_pending, head_failed = _head_and_mergeable(pr, review_head_sha)
-    risk, risk_quote_missing = _risk(review, files)
+    head, mergeable_pending, head_failed, conflict_only = _head_and_mergeable(pr, review_head_sha)
+    risk, risk_quote_missing, risk_quote_none = _risk(review, files)
     # The answer is decided as soon as one condition has failed for good (spec E8: no wait once it is
     # decided): then neither CI nor ``mergeable`` is waited for. Only the conditions that need no clock count.
     others = (
@@ -525,7 +541,8 @@ def merge_gate(
         _size(pr, files, cfg, translation_claimed, runs),
         _base(pr, default_branch),
     )
-    decided = head_failed or any(c.evaluated and not c.passed for c in others)
+    others_failed = any(c.evaluated and not c.passed for c in others)
+    decided = head_failed or others_failed
     if decided:
         mergeable_pending = False
     if mergeable_pending and waited_seconds >= cfg.ci_wait_max_seconds:
@@ -537,13 +554,28 @@ def merge_gate(
             False,
             f"mergeable is not computed yet (waited {_minutes(waited_seconds)} of {_limit_minutes(cfg)} min)",
         )
-    ci, ci_pending = _ci(runs, pr.head_sha, waited_seconds, cfg, settled=not decided)
+    ci, ci_pending, ci_red = _ci(runs, pr.head_sha, waited_seconds, cfg, settled=not decided)
     auto_merge, human_only, rounds, risk, no_rollout, no_forbidden, size, base = others
     conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size, base)
     pending = PENDING_MERGEABLE if mergeable_pending else PENDING_CI if ci_pending else None
     would_merge = pending is None and all(c.passed for c in conditions if c.evaluated)
+    # D-64: under a lone merge conflict a CI that still runs is neutral (it was not waited for, so it must not hold back the
+    # send-back of the conflict); a red CI is not.
+    neutral = ("ci",) if conflict_only and not others_failed and not ci_red and not ci.passed else ()
+    fixable = {
+        "risk_quote": bool(risk_quote_missing),
+        "risk_quote_none": risk_quote_none,
+        "conflict": conflict_only,
+        "ci_red": ci_red,
+    }
     return GateResult(
-        conditions=conditions, pending=pending, would_merge=would_merge, risk_quote_missing=risk_quote_missing
+        conditions=conditions,
+        pending=pending,
+        would_merge=would_merge,
+        risk_quote_missing=risk_quote_missing,
+        pixi_fixable=tuple(name for name, on in fixable.items() if on),
+        neutral=neutral,
+        risk_quote_none=risk_quote_none,
     )
 
 

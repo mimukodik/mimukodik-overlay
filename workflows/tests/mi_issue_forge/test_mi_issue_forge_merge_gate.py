@@ -1352,3 +1352,75 @@ def test_shadow_comment_names_the_risk_quote_reason() -> None:
     result = shadow_for(pr, review=FakeReview(risk_basis=("- `nope` (data/catalog/catalog.json) — hmm",)))
     en = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[]).split("\n")
     assert "- risk: fail — Risk: LOW, but 1 quoted line not in the diff: `nope` (data/catalog/catalog.json)" in en
+
+
+# --- BER-985 (D-64, D-49): what Pixi can fix --------------------------------------------------------------------
+
+CONFLICT = {"mergeable": False, "mergeable_state": "dirty"}
+
+
+@pytest.mark.rule("MF-5", "D-64")
+def test_conflict_is_pixi_fixable() -> None:
+    result = evaluate(pr_patch=CONFLICT)
+    assert [c.name for c in result.failed] == ["head_and_mergeable"]
+    assert result.pixi_fixable == ("conflict",) and result.neutral == () and result.pending is None
+
+
+@pytest.mark.rule("MF-5", "D-64")
+def test_draft_moved_head_closed_are_not_pixi_fixable() -> None:
+    assert evaluate(pr_patch={"draft": True}).pixi_fixable == ()  # a person's choice
+    assert evaluate(review_head="0" * 40).pixi_fixable == ()  # the head moved after the review
+    assert evaluate(pr_patch={"state": "closed"}).pixi_fixable == ()
+    assert evaluate(pr_patch={"merged": True, "state": "closed"}).pixi_fixable == ()
+    # a draft that also has a conflict is still a person's: the draft is the problem the program must not touch
+    assert evaluate(pr_patch={**CONFLICT, "draft": True}).pixi_fixable == ()
+
+
+@pytest.mark.rule("MF-6", "D-64")
+def test_red_ci_is_pixi_fixable_running_is_pending() -> None:
+    red = evaluate(runs="s2_derived_runs_failed.json")
+    assert [c.name for c in red.failed] == ["ci"] and red.pixi_fixable == ("ci_red",)
+    running = evaluate(runs="s2_derived_runs_in_progress.json")
+    assert running.pending == PENDING_CI and running.pixi_fixable == ()
+
+
+@pytest.mark.rule("MF-6", "D-64")
+def test_running_ci_is_neutral_only_under_a_lone_conflict() -> None:
+    running = "s2_derived_runs_in_progress.json"
+    lone = evaluate(pr_patch=CONFLICT, runs=running)
+    assert lone.pending is None and not passed(lone, "ci")  # CI is not waited for
+    assert lone.pixi_fixable == ("conflict",) and lone.neutral == ("ci",)
+    # a size failure besides the conflict: nothing is neutral, and the caller sees a second failed condition
+    size = evaluate(pr_patch={**CONFLICT, "additions": 900}, runs=running)
+    assert size.neutral == () and "size" in {c.name for c in size.failed}
+    # a red CI under the conflict is not neutral
+    both = evaluate(pr_patch=CONFLICT, runs="s2_derived_runs_failed.json")
+    assert both.neutral == () and both.pixi_fixable == ("conflict", "ci_red")
+    # a draft is not a lone conflict
+    assert evaluate(pr_patch={**CONFLICT, "draft": True}, runs=running).neutral == ()
+
+
+@pytest.mark.rule("MF-6", "D-64")
+def test_ci_timeout_is_not_fixable() -> None:
+    result = evaluate(runs="s2_derived_runs_in_progress.json", waited=3600.0)
+    assert result.condition("ci").reason == "still running after 60 min"
+    assert result.pixi_fixable == () and result.neutral == ()
+
+
+@pytest.mark.rule("MF-4", "D-49")
+def test_zero_quote_sets_risk_quote_none() -> None:
+    result = evaluate(review=FakeReview(risk_basis=()))
+    assert result.risk_quote_none is True and result.pixi_fixable == ("risk_quote_none",)
+    assert result.condition("risk").reason == "Risk: LOW, but no quoted diff line in Risk basis"
+    other = evaluate(review=FakeReview(risk="HIGH", risk_basis=()))
+    assert other.risk_quote_none is False and other.pixi_fixable == ()
+    missing = evaluate(review=FakeReview(risk_basis=("- `nope` (data/catalog/catalog.json) — hmm",)))
+    assert missing.risk_quote_none is False and missing.pixi_fixable == ("risk_quote",)
+
+
+@pytest.mark.rule("MF-4", "MF-5", "MF-6", "D-64", "D-49")
+def test_fixable_codes_keep_the_order_risk_conflict_ci() -> None:
+    result = evaluate(
+        pr_patch=CONFLICT, runs="s2_derived_runs_failed.json", review=FakeReview(risk_basis=())
+    )
+    assert result.pixi_fixable == ("risk_quote_none", "conflict", "ci_red")

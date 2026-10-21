@@ -1427,6 +1427,20 @@
         "MF-9"
       ],
       "codes": []
+    },
+    {
+      "id": "D-64",
+      "kind": "decision",
+      "title": "a merge-kapu konfliktus és piros CI esetén visszaküldi Pixinek, a draft PR emberre vár",
+      "related": [
+        "E7",
+        "E8",
+        "E13",
+        "MF-4",
+        "MF-5",
+        "MF-6"
+      ],
+      "codes": []
     }
   ],
   "aliases": {
