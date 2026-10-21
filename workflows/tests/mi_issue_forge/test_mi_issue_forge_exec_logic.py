@@ -3028,6 +3028,15 @@ def test_conflict_with_running_ci_posts_a_fix() -> None:
     assert (d.row, d.reason) == ("E7", "E7_CONFLICT_FIX") and d.prompt[0] == "fix"
 
 
+@pytest.mark.rule("D-64", "D-50", "E7")
+def test_gate_fix_takes_a_stale_would_merge_off() -> None:
+    # a send-back is not a yes: pixi-would-merge from an earlier judgement goes off with the review label
+    for kwargs in (CONFLICT_PR, {"runs": "s2_derived_runs_failed.json"}):
+        d = real_gate(gate_store(**kwargs), approve_issue(labels=[WOULD]))
+        assert d.prompt[0] == "fix" and d.remove == frozenset({CR, WOULD})
+    assert real_gate(gate_store(**CONFLICT_PR)).remove == frozenset({CR})  # without the label nothing extra is removed
+
+
 @pytest.mark.rule("D-64", "E7", "MF-6")
 def test_real_mode_red_ci_posts_a_gate_fix() -> None:
     d = real_gate(gate_store(runs="s2_derived_runs_failed.json"))
