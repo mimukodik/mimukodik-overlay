@@ -517,7 +517,7 @@ async def _decide_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo, p
     identifier = needs_duplicate_lookup(snap, rs.labels, team, prompts, rs.cfg)
     if identifier is not None:
         target = await rs.clients.app.issue_by_identifier(identifier)
-    return decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target, rs.templates)
+    return decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target, rs.templates, rs.now)
 
 
 async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -> int:
@@ -572,7 +572,7 @@ async def _handle_new(rs: _Round, ref: IssueRef, running: int) -> int:
     """Decide row 1 for one Triage issue. Returns the new number of running issues."""
     snap = await _snapshot(rs, ref.id)
     prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
-    d = decide_new(snap, rs.labels, rs.cfg, running, prompts)
+    d = decide_new(snap, rs.labels, rs.cfg, running, prompts, rs.now)
     applied = await apply_decision(rs, snap, prompts, d)
     # An unlabelled issue with an unfinished prompt occupies a slot as well.
     if applied or d.reason == "R1_UNFINISHED_PROMPT":

@@ -55,14 +55,17 @@ ELAB_DONE = session("complete", body="Summary: done\nType: Bug")
 _DEFAULT = object()
 
 
-def decide(s, cfg=CFG, dup=MISSING, now=None, tpl=_DEFAULT, labels=LABELS):
+def decide(s, cfg=CFG, dup=MISSING, now=None, tpl=_DEFAULT, labels=LABELS, quiet_now=None):
+    """``quiet_now`` is the clock of the quiet time (D-52); None leaves the quiet-time wait out."""
     prompts = logic.prompts_of(s, heads(), cfg, now)
-    return logic.decide_in_progress(s, labels, TEAM, prompts, cfg, dup, templates() if tpl is _DEFAULT else tpl)
+    return logic.decide_in_progress(
+        s, labels, TEAM, prompts, cfg, dup, templates() if tpl is _DEFAULT else tpl, quiet_now
+    )
 
 
-def decide_new(s, running=0, cfg=CFG, now=None):
+def decide_new(s, running=0, cfg=CFG, now=None, quiet_now=None):
     prompts = logic.prompts_of(s, heads(), cfg, now)
-    return logic.decide_new(s, LABELS, cfg, running, prompts)
+    return logic.decide_new(s, LABELS, cfg, running, prompts, quiet_now)
 
 
 def program_label(label_id: str, when: float):
@@ -1631,3 +1634,100 @@ def test_decision_log_fields_do_not_carry_the_fix_text() -> None:
     d = decide(with_description(in_review("Verdict: Fixed"), NO_PROOF))
     fields = logic.decision_log_fields(d)
     assert fields["prompt_fix"] is True and "Proof" not in str(fields)
+
+
+# --- BER-980 D-52 (extends D-45): the 5 quiet minutes in stage 1 -------------------------------------------------
+# The rule markers D-52 / MF-10 are not in rules.json yet (the S7 slice adds them), so these are no_rule.
+
+QUIET = CFG.human_quiet_seconds  # 300 s
+WAIT_NEW = Decision(row="noop", reason="R1_WAIT_QUIET")
+WAIT_R14 = Decision(row="wait", reason="R14_WAIT_QUIET")
+EXE = XLABEL_ID["pixi-execute"]
+
+
+@pytest.mark.no_rule("S4 D-52: stage 1 quiet time (rule markers come with the S7 slice)")
+def test_row1_waits_five_minutes_after_a_new_triage_issue() -> None:
+    s = snap(created_at=at(1000))  # a person created it at 1000
+    assert decide_new(s, quiet_now=at(1000 + QUIET - 1)) == WAIT_NEW
+    started = decide_new(s, quiet_now=at(1000 + QUIET))
+    assert (started.row, started.reason) == ("1", "R1_START")
+    # a wait holds no running slot and writes nothing: it comes before the limit check
+    assert decide_new(s, running=CFG.max_running, quiet_now=at(1001)) == WAIT_NEW
+    assert decide_new(s, running=CFG.max_running, quiet_now=at(1000 + QUIET)).reason == "R1_LIMIT"
+    # the other noops keep their own reason while the quiet time runs
+    assert decide_new(snap(created_at=at(1000), labels_=[NH]), quiet_now=at(1001)).reason == "R1_HAS_FLOW_LABEL"
+
+
+@pytest.mark.no_rule("S4 D-52: stage 1 quiet time (rule markers come with the S7 slice)")
+def test_row1_without_a_clock_does_not_wait() -> None:
+    assert decide_new(snap(created_at=at(1000))).row == "1"
+
+
+@pytest.mark.no_rule("S4 D-52: stage 1 quiet time (rule markers come with the S7 slice)")
+def test_reelaboration_waits_five_minutes() -> None:
+    # the person asked for a change in a comment (990) and then took the needs-human label off (1000): the issue
+    # has no flow label again and row 1 starts it only 5 minutes after the later of the two
+    s = snap(
+        created_at=at(-10_000),
+        history=[program_label(NH, 0), hist(1000, OTHER_HUMAN_ID, remove=[NH])],
+        comments=[comment("c-ask", at(990), body="please change the plan")],
+    )
+    assert decide_new(s, quiet_now=at(1000 + QUIET - 1)) == WAIT_NEW
+    assert decide_new(s, quiet_now=at(1000 + QUIET)).reason == "R1_START"
+    # a later comment restarts the five minutes
+    later = dataclasses.replace(s, comments=(*s.comments, comment("c-more", at(1200), body="one more thing")))
+    assert decide_new(later, quiet_now=at(1000 + QUIET)) == WAIT_NEW
+    assert decide_new(later, quiet_now=at(1200 + QUIET)).reason == "R1_START"
+
+
+@pytest.mark.no_rule("S4 D-52: stage 1 quiet time (rule markers come with the S7 slice)")
+def test_duplicate_revoke_waits_five_minutes() -> None:
+    # the program closed it as a duplicate; a person put it back to Triage and took the label off (1000)
+    s = snap(
+        created_at=at(-10_000),
+        history=[
+            program_label(NH, 100),
+            hist(1000, OTHER_HUMAN_ID, remove=[NH], to_state="triage", from_state="duplicate"),
+        ],
+    )
+    assert decide_new(s, quiet_now=at(1000 + QUIET - 1)) == WAIT_NEW
+    assert decide_new(s, quiet_now=at(1000 + QUIET)).reason == "R1_START"
+
+
+@pytest.mark.no_rule("S4 D-52 + K3: an entry without an actor does not restart the quiet time")
+def test_row1_quiet_ignores_an_actorless_state_change() -> None:
+    s = snap(created_at=at(-10_000), history=[hist(1000, None, to_state="triage", bot="integration")])
+    assert decide_new(s, quiet_now=at(1001)).reason == "R1_START"
+
+
+@pytest.mark.no_rule("S4 D-52: the approval and the stops (rule markers come with the S7 slice)")
+def test_row14_waits_for_quiet_after_the_todo_move() -> None:
+    # BER-1015: the person moves the issue to Todo at 1000; pixi-execute follows 90 seconds later. Nothing is
+    # removed in between, so the later pixi-execute can still swap the label (D-2) and the order is free.
+    todo = hist(1000, OTHER_HUMAN_ID, to_state="unstarted", from_state="triage")
+    s = snap([AW], state="unstarted", history=[program_label(AW, 10), todo])
+    assert decide(s, labels=LABELS_X, quiet_now=at(1089)) == WAIT_R14
+    with_execute = snap([AW, EXE], state="unstarted", history=[program_label(AW, 10), todo, hist(1090, OTHER_HUMAN_ID, add=[EXE])])
+    assert decide(with_execute, cfg=ON, labels=LABELS_X, quiet_now=at(1100)) == OUTSIDE  # E1 swaps it
+    # execution off: stage 1 removes the label, but only 5 minutes after the last action (the execute add, 1090)
+    assert decide(with_execute, cfg=OFF, labels=LABELS_X, quiet_now=at(1090 + QUIET - 1)) == WAIT_R14
+    assert decide(with_execute, cfg=OFF, labels=LABELS_X, quiet_now=at(1090 + QUIET)) == AWAITING_REMOVED
+    # the same for the needs-human that nobody waits on
+    nh = snap([NH], state="started", history=[program_label(NH, 10), hist(1000, OTHER_HUMAN_ID, to_state="started")])
+    assert decide(nh, labels=LABELS_X, quiet_now=at(1000 + QUIET - 1)) == WAIT_R14
+    assert decide(nh, labels=LABELS_X, quiet_now=at(1000 + QUIET)) == NEEDS_HUMAN_REMOVED
+
+
+@pytest.mark.no_rule("S4 D-52: the approval and the stops (rule markers come with the S7 slice)")
+def test_row12_skip_and_row14_not_triage_are_immediate() -> None:
+    just_now = at(1001)
+    # a person puts pixi-skip on a running issue at 1000: row 12 removes the flow label at once
+    skipped = snap([EL, SKIP], history=[program_label(EL, 0), hist(1000, OTHER_HUMAN_ID, add=[SKIP])])
+    assert decide(skipped, quiet_now=just_now) == Decision(row="12", reason="R12_SKIP", remove=frozenset({EL}))
+    # a person takes a running issue out of Triage at 1000: the running label goes at once
+    moved = snap([EL], state="started", history=[program_label(EL, 0), hist(1000, OTHER_HUMAN_ID, to_state="started")])
+    assert decide(moved, quiet_now=just_now) == Decision(row="14", reason="R14_NOT_TRIAGE", remove=frozenset({EL}))
+    # and a new Triage issue with pixi-skip is a skip, not a wait
+    assert decide_new(snap(created_at=at(1000), labels_=[SKIP]), quiet_now=just_now).reason == "R1_SKIP"
+    # the gate labels in Triage are not touched by the quiet time either
+    assert decide(snap([NH]), labels=LABELS_X, quiet_now=just_now) == Decision(row="case13", reason="case13_gate")

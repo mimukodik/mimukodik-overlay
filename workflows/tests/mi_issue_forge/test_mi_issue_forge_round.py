@@ -145,7 +145,8 @@ def test_allowlist_does_not_count_other_running_issues(monkeypatch) -> None:
     store = Store()
     start(store, "BER-1", "Type: Bug", age=9000)  # running, but not on the list
     start(store, "BER-2", "Type: Bug", age=8000)  # running, not on the list
-    store.add_issue("BER-3", age_seconds=100)
+    # D-52: a new Triage issue starts only after 5 quiet minutes, so BER-3 is older than that (it was 100 s).
+    store.add_issue("BER-3", age_seconds=400)
     result, _ = run(monkeypatch, store, ONLY_ISSUE_IDS=frozenset({"issue-BER-3"}))
     # The two other running issues hold no slot (MAX_RUNNING=2), so BER-3 may start.
     assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-3"]
@@ -673,6 +674,10 @@ def test_a_the_needs_human_of_the_programs_own_duplicate_close_survives_the_next
     other = store.add_issue("BER-7", age_seconds=99999)
     store.human_change(other, add=[NH], actor=PROGRAM_ID)
     store.human_change(other, to_state="duplicate")
+    # D-52 + K3: the removal waits for 5 quiet minutes after the person's move (it was immediate before).
+    run(monkeypatch, store)
+    assert other.label_ids == {NH}
+    store.advance(300)
     run(monkeypatch, store)
     assert other.label_ids == set()
 
@@ -1066,7 +1071,6 @@ def test_the_team_label_removal_is_not_a_takeover_and_a_later_re_add_is_left_alo
     assert [i["row"] for i in result["issues"]] == ["3", "5"]
     assert issue.label_ids == {PR, FEATURE}
     calls_before = len(store.calls)
-    base = len([r for r in store.reads if r == "IssueComments"])
     # A person adds the label back: the program does not remove it again, and it is no takeover.
     store.advance(60)
     store.human_change(issue, add=[TEAM_BUG_LABEL_ID], actor=OTHER_HUMAN_ID)
@@ -1303,3 +1307,30 @@ def test_row2_duplicate_on_a_second_team_uses_that_teams_duplicate_state(monkeyp
     assert [a["state_id"] for op, a in store.calls if op == "SetState"] == [MIM_TEAM.duplicate_id]
     assert issue.state_id == MIM_TEAM.duplicate_id != TEAM.duplicate_id
     assert issue.state_type == "duplicate"
+
+
+# --- BER-980 D-52: the 5 quiet minutes in stage 1 ---------------------------------------------------------------------
+
+
+@pytest.mark.no_rule("S4 D-52: stage 1 quiet time (rule markers come with the S7 slice)")
+def test_a_new_triage_issue_starts_only_after_five_quiet_minutes(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1", age_seconds=100)  # a person created it 100 s ago
+    result, _ = run(monkeypatch, store)
+    assert ops(store) == []  # nothing is written while it waits
+    assert issue.label_ids == set() and result["running"] == 0
+    store.advance(200)  # 300 s after the creation
+    run(monkeypatch, store)
+    assert issue.label_ids == {EL}
+
+
+@pytest.mark.no_rule("S4 D-52 + K3: the approval part of row 14 waits, the stops do not")
+def test_row14_leftover_awaiting_label_is_removed_only_after_five_quiet_minutes(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
+    store.human_change(issue, to_state="unstarted")  # the person moves it to Todo
+    run(monkeypatch, store)
+    assert issue.label_ids == {AW} and "UpdateLabels" not in ops(store)
+    store.advance(300)
+    run(monkeypatch, store)
+    assert issue.label_ids == set()

@@ -787,14 +787,22 @@ def _heading_gate(
     )
 
 
+def _waiting_for_quiet(snap: IssueSnapshot, cfg: Config, now: datetime | None) -> bool:
+    return now is not None and not human_quiet(snap, cfg, now)
+
+
 def decide_new(
     snap: IssueSnapshot,
     labels: Labels,
     cfg: Config,
     running: int,
     prompts: list[Prompt],
+    now: datetime | None = None,
 ) -> Decision:
-    """Row 1: a Triage issue without a flow label starts."""
+    """Row 1: a Triage issue without a flow label starts.
+
+    ``now`` is the round's clock for the quiet time (D-52); None skips that check (a caller with no clock,
+    for example a stage-2 test that only reads the flow-label rule). ``run.py`` always passes it."""
     if snap.state_type != "triage":
         return _noop("R1_NOT_TRIAGE")
     if snap.label_ids & (labels.flow | labels.other_flow):
@@ -812,6 +820,14 @@ def decide_new(
         for c in snap.comments
     ):
         return _noop("R1_UNFINISHED_SESSION")
+    # DECISION (BER-980 E19 redesign, user 2026-10-20) D-52 (extends D-45): every start that a person's signal
+    # causes (a new Triage issue, a re-elaboration "comment + label off", a wrong duplicate taken back to
+    # Triage) waits until the last human action is 5 minutes old (K3). The whole of that is row 1: the issue
+    # is in Triage with no flow label, so there is no separate row-13 start. Nothing is written and no
+    # running slot is held while it waits. The stops (pixi-skip, closing, leaving Triage) are checked above
+    # or in row 12 / 14 and stay immediate.
+    if now is not None and not human_quiet(snap, cfg, now):
+        return _noop("R1_WAIT_QUIET")
     if running >= cfg.max_running:
         return _noop("R1_LIMIT")
     return Decision(
@@ -854,11 +870,14 @@ def decide_in_progress(
     cfg: Config,
     dup_target: DupTarget | None | _Missing = MISSING,
     templates: Templates | None = None,
+    now: datetime | None = None,
 ) -> Decision:
     """Rows 2-14 and case 13 for an issue that carries a flow label.
 
     ``templates`` feeds the description heading check (BER-973); None means the template files
     were unreadable, and a check point then stops the issue.
+    ``now`` is the round's clock for the quiet time of the two approval-part removals in row 14 (D-52);
+    None skips that wait.
     """
     flow = snap.label_ids & labels.flow
     if len(flow) > 1:
@@ -878,6 +897,12 @@ def decide_in_progress(
                 return _noop("case13_outside_triage", "case13")
             # DECISION (BER-980 K1a, user 2026-10-20): approval is "Todo + pixi-execute"; a label found on
             # an issue outside Triage is the program's to remove, in any state, with no comment.
+            # DECISION (BER-980 E19 redesign, user 2026-10-20) D-52 + K3 (Claude): unlike the other row-14
+            # stops this one waits for the quiet time. The person put the issue in Todo and
+            # ``pixi-execute`` can follow minutes later (BER-1015: 90 seconds); an immediate removal would
+            # leave a later ``pixi-execute`` nothing to swap (D-2), and the order would not be free.
+            if _waiting_for_quiet(snap, cfg, now):
+                return Decision(row="wait", reason="R14_WAIT_QUIET")
             return Decision(row="14", reason="R14_AWAITING_OUTSIDE_TRIAGE", remove=frozenset({current}))
         if current == labels.needs_human:
             if labels.execute_ambiguous or (labels.execute is not None and labels.execute in snap.label_ids):
@@ -887,6 +912,9 @@ def decide_in_progress(
             if closed_as_duplicate_by_program(snap, labels, cfg):
                 return _noop("case13_duplicate_by_program", "case13")
             # DECISION (BER-980 K1b, user 2026-10-20): without pixi-execute nobody waits for this label.
+            # D-52 + K3 (Claude): it waits for the quiet time for the same reason as the awaiting label above.
+            if _waiting_for_quiet(snap, cfg, now):
+                return Decision(row="wait", reason="R14_WAIT_QUIET")
             return Decision(row="14", reason="R14_NEEDS_HUMAN_OUTSIDE_TRIAGE", remove=frozenset({current}))
         return _noop("case13_outside_triage", "case13")
 
