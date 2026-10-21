@@ -1517,6 +1517,30 @@
         "E1"
       ],
       "codes": []
+    },
+    {
+      "id": "D-81",
+      "kind": "decision",
+      "title": "a második osztályozó: a review Needs a person soráról dönt, hogy kell-e ember a merge-hez",
+      "related": [
+        "E8",
+        "E15_UNREADABLE"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-82",
+      "kind": "decision",
+      "title": "külön biztonsági subagent a review-ban, magas reasoning efforttal",
+      "related": [],
+      "codes": []
+    },
+    {
+      "id": "D-83",
+      "kind": "decision",
+      "title": "a Code subagent a diffből és a kódból indul, a leírást és Pixi válaszait a végén olvassa",
+      "related": [],
+      "codes": []
     }
   ],
   "aliases": {

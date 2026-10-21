@@ -231,6 +231,27 @@ PROMPT_REPLACEMENTS = {
                     "<confirmed | not confirmed>"
                 ),
             ),
+            # BER-985 D-81..D-83 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            (
+                'the Acceptance, Code and Previous findings subagents below follow it, the Risk subagent does not.',
+                'the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.',
+            ),
+            (
+                '- Code (run this subagent at high reasoning effort): read the whole diff against the base branch as the method says, for correctness, regressions outside the change, security, and whether it stays within Scope.',
+                "- Code (run this subagent at high reasoning effort): start from the diff and the code. Read the whole diff against the base branch as the method says, for correctness, regressions outside the change and security, and write down your own findings first; only then read the issue's Scope and check that the change stays within it; read the pull request's description and Pixi's implement and fix replies on this issue last, only to compare them with what you found.",
+            ),
+            (
+                'and whenever it is unsure. LOW otherwise.',
+                "and whenever it is unsure. LOW otherwise.\n- Needs a person: this subagent sees only the diff against the base branch, nothing else, not even the Risk subagent's decision, and decides only whether this particular change needs a person before it merges even where the Risk rules above would call it LOW: whether something in it that those rules do not name should be seen by a person before it goes in. It first quotes the one diff line its decision rests on most, then decides: yes if it needs a person, and whenever it is unsure; no otherwise.\n- Security (run this subagent at high reasoning effort): read the whole diff against the base branch as the method says, with the code it touches, only for security: permissions and authentication, secrets, input handling and injection, data exposure, and whether a limit, check or guard can be bypassed. A security problem it finds is a blocking finding like any other, with the code line it rests on quoted in its Evidence.",
+            ),
+            (
+                "Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk basis. Your verdict doesn't change them.",
+                "Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk basis; write the Needs a person subagent's decision, with the diff line it quoted, into the Needs a person line. Your verdict doesn't change them.",
+            ),
+            (
+                '- `<quoted diff line>` (<file>) — <what it means for the risk>, one per line\nPrevious findings:',
+                '- `<quoted diff line>` (<file>) — <what it means for the risk>, one per line\nNeeds a person: <yes | no> — `<quoted diff line>` (<file>) — <why this change does or does not need a person>\nPrevious findings:',
+            ),
         ],
         "fix": [
             # BER-985 U2 (D-76): the Translation-only line in the fix reply.
@@ -429,6 +450,27 @@ PROMPT_REPLACEMENTS = {
                     "<confirmed | not confirmed>"
                 ),
             ),
+            # BER-985 D-81..D-83 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            (
+                'a lenti Elfogadás, Kód és Korábbi hibák subagent ezt követi, a Kockázat subagent nem.',
+                'a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.',
+            ),
+            (
+                '- Kód (ezt a subagentet magas reasoning efforttal futtasd): olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja: helyesség, regresszió a változáson kívül, biztonság, és hogy a Hatókörön belül marad-e.',
+                '- Kód (ezt a subagentet magas reasoning efforttal futtasd): a diffből és a kódból indulj. Olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja: helyesség, regresszió a változáson kívül és biztonság, és előbb írd le a saját hibáidat; csak utána olvasd el az issue Hatókörét, és ellenőrizd, hogy a változás azon belül marad-e; a pull request leírását és Pixi megvalósító és javító válaszait ezen az issue-n a végén olvasd el, csak összevetésre azzal, amit találtál.',
+            ),
+            (
+                'Egyébként LOW.',
+                'Egyébként LOW.\n- Ember kell: ez a subagent csak a diffet látja az alapághoz képest, mást nem, a Kockázat subagent döntését sem, és csak azt dönti el, kell-e ehhez a változáshoz ember a merge előtt akkor is, ha a fenti Kockázat-szabályok szerint LOW volna: van-e benne olyan, amit ezek a szabályok nem neveznek meg, de egy embernek látnia kell, mielőtt bekerül. Előbb idézi a diff azt az egy sorát, amelyre a döntése leginkább épül, és csak utána dönt: yes (kell ember), ha kell, és minden olyan esetben, amikor bizonytalan; egyébként no (nem kell).\n- Biztonság (ezt a subagentet magas reasoning efforttal futtasd): olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja, a kóddal együtt, amelyet érint, csak biztonsági szemmel: jogosultság és hitelesítés, titkok, bemenetkezelés és injekció, adatszivárgás, és hogy megkerülhető-e egy korlát, ellenőrzés vagy védelem. Az általa talált biztonsági probléma ugyanúgy blokkoló hiba, mint a többi: az Evidence mezője idézi azt a kódsort, amelyre épül.',
+            ),
+            (
+                'A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk basis alá. A verdikted ezeken nem változtat.',
+                'A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk basis alá; az Ember kell subagent döntését az általa idézett diff-sorral együtt a Needs a person sorba. A verdikted ezeken nem változtat.',
+            ),
+            (
+                '- `<idézett diff-sor>` (<fájl>) — <mit jelent a kockázatra nézve>, soronként egy\nPrevious findings:',
+                '- `<idézett diff-sor>` (<fájl>) — <mit jelent a kockázatra nézve>, soronként egy\nNeeds a person: <yes | no> — `<idézett diff-sor>` (<fájl>) — <miért kell vagy nem kell ehhez a változáshoz ember>\nPrevious findings:',
+            ),
         ],
         "fix": [
             # BER-985 U2 (D-76): the Translation-only line in the fix reply.
@@ -476,12 +518,12 @@ HEADER_REPLACEMENTS = {
 # renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the Q19 later-review rule),
 # the same files go to the spec repo.
 GOLDEN_SHA256 = {
-    "code-review-1.en.md": "e0107644ef87f20ca6b7ca024310a59c0791fde5f4c1540ee17a97c788f5cad9",
-    "code-review-1.hu.md": "89445c87e4df75c85f217360ea8fb6357b488f36bf226ce6a425c7fefcc36ce1",
-    "code-review-2.en.md": "15512822172874c359652604686de2c3306817d57e7bcf7c4471f316ef49d8ee",
-    "code-review-2.hu.md": "10d14dd9d85dc3d06c81f0f2def89a1943cf436e2f80191128e8e712cdbf6a17",
-    "code-review-request-nopreview.en.md": "549eb906c25e974ba31abe65d4d4de2e38d3e3213e76663a4e92e971fc39e382",
-    "code-review-request-nopreview.hu.md": "1c78c6994a0fd53df3f6a6df5e97f12ee433301c57a81ecc2d93627ba9e43f46",
+    "code-review-1.en.md": "bf33786fb2d3e724cd52bd7b0dcb2e4c911258f0aceb95a12a0f5f1462ce6db7",
+    "code-review-1.hu.md": "06a64f1951e656756139a0a683236c2041394cba7b99407d13594daa94a6bc6d",
+    "code-review-2.en.md": "be0f1d8928fd24ede6cb819e384273b58f6baf5afe5405469bca32d9470a61cc",
+    "code-review-2.hu.md": "5358dfb3b3d30f85436afec294632d192865f8f28145aa915b1dad41b75fbb70",
+    "code-review-request-nopreview.en.md": "332e9c58da0bc0b5d8cb22a55747f169a271d0ff074fea840a039b0840ab468e",
+    "code-review-request-nopreview.hu.md": "43830b2406cd4548a1745e0e6c1180884f08cc8292299cdad659ab2810ec7d55",
     "fix-1.en.md": "477694a6eb7cafd7082cd9af30cb626aef4db6d92088972a20798fa97bf6a104",
     "fix-1.hu.md": "9ec2f73d8980c367bd0ae36d45bc46e86072e83c397ba86a1d82707947bce950",
     "fix-request.en.md": "511f656fe33c56a8ee03aee676a71fa161725a0d2bc7f65e40b7f31fc33235a1",
@@ -491,20 +533,20 @@ GOLDEN_SHA256 = {
     "implement.en.md": "9967f76fcbedbd2ee161b0d573b01b95ff1397998c02c6f87a4cf78ddbc1c37a",
     "implement.hu.md": "62fdcf02c93d67f59bf4023a34d3b773fff8c6be7b66367c0b7cefa3852b7cad",
     # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
-    "code-review-continue.en.md": "96d4407763cb0dc4b49bad628b0bec1990abf3f949f53096955464ea7334693e",
-    "code-review-continue.hu.md": "572863a93455c4f11a085b8679df132305906408b2d67fd248eb4e33b4d572b9",
-    "code-review-nopreview-why.en.md": "d38fb28aacfdd18e4cff0a59f05ca18a5eb11183ce8a95dfb51f70f7053e561c",
-    "code-review-nopreview-why.hu.md": "d7e11b9d9a906d4c084641c33e36a5b233bf0d53a674e8d376affae91ae8f380",
-    "code-review-retry-format.en.md": "3c3178f5131f039c77249ad779566ad7d412e26366d0510f6106db0f76b97364",
-    "code-review-retry-format.hu.md": "18672db67744f779b1879eba2f72c91c0ad894aaf41ef553b2985d41b26b8491",
+    "code-review-continue.en.md": "123b85082693758ca8e47538e94322abee65eb1564fcfc9b5b874b06fe193f7c",
+    "code-review-continue.hu.md": "4a71806ba0b87ebce2b7028b6b425295790baeae54ccaf1e59566d49d753b328",
+    "code-review-nopreview-why.en.md": "13ffa046f82d68a0808c6c04e4e4c5c6897a31ed1a88808c3fcf71119af10224",
+    "code-review-nopreview-why.hu.md": "fb8b35462653015817da40b09591354fabd261048d8b062ba88beb3088d58cdb",
+    "code-review-retry-format.en.md": "e5398c2b2b99b7d2982c76e262860ebc0570dec4a5443ff9ae47c7969615fa29",
+    "code-review-retry-format.hu.md": "69c2b481b30d4cabbccce3de81390659ab010898b5813097207aa6a74cf2d82a",
     "fix-continue.en.md": "58f59a1c191608ff046e55fb88d0dbdf6c61c0f9eabb1e0504d04cf128c2c85e",
     "fix-continue.hu.md": "e88ead48497b3996feaa8abde08e23c5a7cadbc0f33ce23ee4adfbf682f081f5",
     "implement-continue.en.md": "22ca00d7227f964b89059e517d8773244400f61540ac6f79e7bac5befb3ece5f",
     "implement-continue.hu.md": "a74bc3b4bae84933423a9cff6e63782283d21793ce9f9acdea0984720d9459da",
     # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
-    "code-review-retry-risk-none.en.md": "7d5752d94d584689b1e5203f108bde6f01daedb24afc8d4525f5d477396d78ed",
-    "code-review-retry-risk-none.hu.md": "789c77665aea21712304b1b9be534e01aab74b2cbe35fd6462e359d8b4968b17",
+    "code-review-retry-risk-none.en.md": "4635bb098e725edb080b8f6620f8879128edc9f05f2b5130532cd5f0fc318107",
+    "code-review-retry-risk-none.hu.md": "78ecfe1be07cd7f0ce4ae0783d49a0bc4e3db98fbf43d5d1eb448402c8bd9be1",
     "fix-gate-conflict.en.md": "2e085b49ebb6f7f7f72c744398c582cc0d6e7f5fdf09cea4e9c512e842bff189",
     "fix-gate-conflict.hu.md": "8adb58ac345e6a16a578d598713cf1cffccce162e911f5ce36fb84397b528e57",
     "fix-gate-retry-format.en.md": "d90b6435fe745f2af66457eb8c2311a15c407a8d0452cc77cd7ac6cc6d340d70",
@@ -647,8 +689,8 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_d1_set_is_complete(lang: str) -> None:
-    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2)
-    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17
+    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-81..D-83 (review)
+    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5
 
 
 @pytest.mark.rule("D-1")
@@ -2524,8 +2566,8 @@ def test_code_review_acceptance_and_approve_without_app_for_comment_only(lang: s
 
 @pytest.mark.rule("D-68")
 @pytest.mark.parametrize(("lang", "effort"), [
-    ("en", "- Code (run this subagent at high reasoning effort): read the whole diff against the base branch as the method says"),
-    ("hu", "- Kód (ezt a subagentet magas reasoning efforttal futtasd): olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja"),
+    ("en", "- Code (run this subagent at high reasoning effort): start from the diff and the code. Read the whole diff against the base branch as the method says"),
+    ("hu", "- Kód (ezt a subagentet magas reasoning efforttal futtasd): a diffből és a kódból indulj. Olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja"),
 ])
 def test_code_review_code_subagent_runs_high(lang: str, effort: str) -> None:
     code = line_of(prompt_text("code-review", lang), "- Code" if lang == "en" else "- Kód")
@@ -2563,10 +2605,10 @@ def test_code_review_false_comment_is_blocking_with_quote(lang: str) -> None:
 @pytest.mark.rule("D-70")
 @pytest.mark.parametrize(("lang", "line", "other"), [
     ("en", "Read ~/github/mimukodik/mi-issue-forge-prompts/en/code-review.md first: it is the method of this review; "
-           "the Acceptance, Code and Previous findings subagents below follow it, the Risk subagent does not.",
+           "the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.",
      "hu/code-review.md"),
     ("hu", "Először olvasd el a ~/github/mimukodik/mi-issue-forge-prompts/hu/code-review.md fájlt: ez ennek a reviewnak a "
-           "módszere; a lenti Elfogadás, Kód és Korábbi hibák subagent ezt követi, a Kockázat subagent nem.",
+           "módszere; a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.",
      "en/code-review.md"),
 ])
 def test_code_review_reads_the_method_file_first(lang: str, line: str, other: str) -> None:
@@ -2581,6 +2623,82 @@ def test_code_review_reads_the_method_file_first(lang: str, line: str, other: st
     for requests in ((), (ep.Request("Ada", "2026-10-21", "please look at the cache"),)):
         body = ep.exec_prompt_body(etexts(), "pr_review", lang, review_ctx(requests=requests))
         assert line in body
+
+
+# BER-985 D-81..D-83 (owner 2026-10-21, "Legyen, most épül"): the second classifier, the security pass, code-first reading.
+SUBAGENT_STARTS = {
+    "en": ("- Acceptance:", "- Code (", "- Previous findings:", "- Risk:", "- Needs a person:", "- Security ("),
+    "hu": ("- Elfogadás:", "- Kód (", "- Korábbi hibák:", "- Kockázat:", "- Ember kell:", "- Biztonság ("),
+}
+
+
+@pytest.mark.rule("D-81", "D-82")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_review_prompt_names_six_subagents_in_order(lang: str) -> None:
+    """The Needs a person subagent is the 5th and the Security subagent the 6th, after Risk (the owner's numbering)."""
+    text = prompt_text("code-review", lang)
+    lines = text.split("\n")
+    found = [i for start in SUBAGENT_STARTS[lang] for i, line in enumerate(lines) if line.startswith(start)]
+    assert len(found) == 6 and found == sorted(found)
+    assert found == list(range(found[0], found[0] + 6))  # one bullet each, in a row
+
+
+@pytest.mark.rule("D-81")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_needs_a_person_subagent_sees_only_the_diff(lang: str) -> None:
+    en = lang == "en"
+    bullet = line_of(prompt_text("code-review", lang), "- Needs a person:" if en else "- Ember kell:")
+    for part in (
+        "sees only the diff against the base branch, nothing else, not even the Risk subagent's decision" if en
+        else "csak a diffet látja az alapághoz képest, mást nem, a Kockázat subagent döntését sem",
+        "even where the Risk rules above would call it LOW" if en else "akkor is, ha a fenti Kockázat-szabályok szerint LOW volna",
+        "first quotes the one diff line its decision rests on most" if en
+        else "Előbb idézi a diff azt az egy sorát, amelyre a döntése leginkább épül",
+        "yes if it needs a person, and whenever it is unsure; no otherwise" if en
+        else "yes (kell ember), ha kell, és minden olyan esetben, amikor bizonytalan; egyébként no (nem kell)",
+    ):
+        assert part in bullet, part
+
+
+@pytest.mark.rule("D-82")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_security_subagent_is_high_effort_and_blocking(lang: str) -> None:
+    en = lang == "en"
+    bullet = line_of(prompt_text("code-review", lang), "- Security (" if en else "- Biztonság (")
+    for part in (
+        "run this subagent at high reasoning effort" if en else "ezt a subagentet magas reasoning efforttal futtasd",
+        "permissions and authentication, secrets, input handling and injection, data exposure, and whether a limit, check or guard can be bypassed"
+        if en else "jogosultság és hitelesítés, titkok, bemenetkezelés és injekció, adatszivárgás, és hogy megkerülhető-e egy korlát, ellenőrzés vagy védelem",
+        "a blocking finding like any other, with the code line it rests on quoted in its Evidence" if en
+        else "ugyanúgy blokkoló hiba, mint a többi: az Evidence mezője idézi azt a kódsort, amelyre épül",
+    ):
+        assert part in bullet, part
+
+
+@pytest.mark.rule("D-83")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_code_subagent_reads_the_code_before_the_description(lang: str) -> None:
+    en = lang == "en"
+    code = line_of(prompt_text("code-review", lang), "- Code (" if en else "- Kód (")
+    own, scope, last = (
+        ("write down your own findings first", "only then read the issue's Scope", "Pixi's implement and fix replies on this issue last")
+        if en else ("előbb írd le a saját hibáidat", "csak utána olvasd el az issue Hatókörét", "a végén olvasd el, csak összevetésre")
+    )
+    assert code.index(own) < code.index(scope) < code.index(last)
+    assert ("start from the diff and the code" if en else "a diffből és a kódból indulj") in code
+
+
+@pytest.mark.rule("D-81")
+def test_needs_a_person_keyword_is_english_in_both_languages() -> None:
+    """The program reads the keyword and its values, so they stay English; the Hungarian prompt explains them."""
+    for lang, why in (("en", "<why this change does or does not need a person>"),
+                      ("hu", "<miért kell vagy nem kell ehhez a változáshoz ember>")):
+        text = prompt_text("code-review", lang)
+        quote = "<quoted diff line>" if lang == "en" else "<idézett diff-sor>"
+        assert line_of(text, "Needs a person:") == f"Needs a person: <yes | no> — `{quote}` (<{'file' if lang == 'en' else 'fájl'}>) — {why}"
+    hu = prompt_text("code-review", "hu")
+    assert "yes (kell ember)" in hu and "no (nem kell)" in hu
+    assert "a kulcsszavak és az értékek angolul maradnak" in hu
 
 
 @pytest.mark.rule("D-70", "D-6")
