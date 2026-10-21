@@ -2388,3 +2388,32 @@ def test_shadow_round_reads_compare_once_and_not_while_ci_runs(monkeypatch) -> N
     _result, _ctx, github, _t = shadow_round_with(monkeypatch, store, gh, False)
     assert "compare_behind" not in [c[0] for c in github.calls]
     assert store.calls == []
+
+
+@pytest.mark.rule("D-84", "E8")
+def test_behind_is_measured_against_the_pull_requests_own_base_branch(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.prs[("mi-bolt", 431)]["base"]["ref"] = "develop"
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 5
+    _result, _ctx, github, _t = shadow_round_with(monkeypatch, store, gh, False)
+    assert [c for c in github.calls if c[0] == "compare_behind"] == [("compare_behind", "mi-bolt", "develop", GOLDEN_HEAD)]
+    (comment,) = program_comments(issue)
+    assert "Behind develop: 5 commits (measured only; it does not change the verdict)" in comment.body.split("\n")
+
+
+@pytest.mark.rule("D-84", "E8")
+def test_behind_is_measured_on_a_no_verdict_too(monkeypatch) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.prs[("mi-bolt", 431)]["body"] = "Fix.\n\n## Rollout\nSwitch the flag after the deploy."
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 2
+    _result, ctx, github, _t = shadow_round_with(monkeypatch, store, gh, False)
+    (comment,) = program_comments(issue)
+    assert comment.body.splitlines()[0] == "mi-issue-forge: would have merged: no"
+    assert "Behind main: 2 commits (measured only; it does not change the verdict)" in comment.body.split("\n")
+    (line,) = logs(ctx, "mi_issue_forge_would_merge")
+    assert line["would"] is False and line["behind_by"] == 2
+    assert [c[0] for c in github.calls].count("compare_behind") == 1

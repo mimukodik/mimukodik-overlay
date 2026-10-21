@@ -1297,6 +1297,8 @@ GOOD_PERSON = "Needs a person: no — `+ a` (f.py) — a small edit"
         "needs a person: no — `+ a` (f.py) — a small edit",  # the keyword is case-sensitive
         "Needs a person: No — `+ a` (f.py) — a small edit",  # so are the values
         "Needs a person: no — `` (f.py) — a small edit",  # an empty quote
+        "Needs a person: no — `+ a` (f.py) — ",  # an empty reason after the last dash
+        "Needs a person: no — `+ a` (f.py) —   x",  # a reason that starts with blank space only
     ],
 )
 def test_needs_a_person_line_is_read_strictly(line: str) -> None:

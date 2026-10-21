@@ -3513,3 +3513,13 @@ def test_shadow_comment_and_log_carry_the_measured_behind() -> None:
     d = decide(approve_issue(), gh=unknown)
     assert d.reason == "E8_SHADOW_YES" and d.log["behind_by"] is None
     assert "Behind main: unknown (the comparison could not be read; it does not change the verdict)" in d.comment_text.split("\n")
+
+
+@pytest.mark.rule("D-84", "E8")
+def test_shadow_no_verdict_carries_the_measured_behind() -> None:
+    store = happy_store()
+    store.behind[("mi-bolt", HEAD)] = 2
+    d = decide(person_review_issue(), gh=gh_view(store, gate=True))
+    assert d.reason == "E8_SHADOW_NO"
+    assert "Behind main: 2 commits (measured only; it does not change the verdict)" in d.comment_text.split("\n")
+    assert d.log["behind_by"] == 2
