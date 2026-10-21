@@ -1,0 +1,16 @@
+{
+  "kind": "fix",
+  "lang": "en",
+  "pr_url": "https://github.com/mimukodik/mi-bolt/pull/526",
+  "round": 2,
+  "preview": "https://bolt-pr-526.mimukodik.hu",
+  "fix_first": {
+    "try": 2,
+    "max": 3,
+    "code": "conflict",
+    "params": {
+      "pr": "mi-bolt#526",
+      "base": "main"
+    }
+  }
+}

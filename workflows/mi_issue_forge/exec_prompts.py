@@ -101,6 +101,9 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "stopped_program": 'the program wrote "{text}"',
         # DECISION (BER-980 E19 redesign, user 2026-10-20): the closing paragraph of a send-back (D-28..D-32).
         "fix_first": "Fix this first (try {n} of {max}): {text}",
+        # DECISION (BER-985, D-64): a retry of a merge-gate send-back keeps the gate sentence and adds the retry's own
+        # sentence after it, so the prompt names both and the program still reads the gate code back from it.
+        "fix_first_also": " Also: {text}",
     },
     "hu": {
         "verify_preview": (
@@ -130,6 +133,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "stopped_review": "a reviewer ezt válaszolta: „Blocked by: {text}”",
         "stopped_program": "a program ezt írta: „{text}”",
         "fix_first": "Ezt javítsd először ({n}/{max}. próba): {text}",
+        "fix_first_also": " Továbbá: {text}",
     },
 }
 PLACEHOLDERS = {
@@ -273,7 +277,73 @@ FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
         ),
     },
 }
-FIX_FIRST_CODES = ("draft_base", "pr_link", "format", "draft_green", "no_commit", "risk_quote")
+FIX_FIRST_SENTENCE.update(
+    {
+        # DECISION (BER-985, owner 2026-10-21, D-64): the merge gate sends a conflict, a red CI and a Risk basis without any
+        # quoted line back to Pixi. The two fix texts tell Pixi to write no F line (there is no finding to answer): the program
+        # checks that the head moved. The texts are ours.
+        "conflict": {
+            "en": (
+                "pull request {pr} cannot be merged: it has a merge conflict with {base}. Bring its branch up to date "
+                "with {base} as your drill does and resolve the conflicts within the description's Scope; push, and "
+                "wait for CI on the new last commit; if it is red, find the cause and fix it within the Scope. Reply in "
+                "the fix format above, with no F line under Fixes: (there is no finding to answer); the program checks "
+                "that the head moved."
+            ),
+            "hu": (
+                "a(z) {pr} pull request nem merge-elhető: merge-konfliktusa van a(z) {base} ággal. Hozd naprakészre az "
+                "ágát a(z) {base} ághoz a szállítási rended szerint, és a konfliktusokat a leírás Hatókörén belül oldd "
+                "fel; pusholj, és várd meg a CI-t az új utolsó commiton; ha piros, keresd meg az okát, és javítsd a "
+                "Hatókörön belül. A fenti javítási formában válaszolj, a Fixes: alatt F-sor nélkül (nincs "
+                "megválaszolandó hiba); a program ellenőrzi, hogy a fej elmozdult."
+            ),
+        },
+        "ci_red": {
+            "en": (
+                "CI is red on the pull request's last commit {sha}: {failed}. Find the cause and fix it within the "
+                "description's Scope; push, and wait for CI on the new last commit. Reply in the fix format above, with "
+                "no F line under Fixes: (there is no finding to answer); the program checks that the head moved."
+            ),
+            "hu": (
+                "a pull request utolsó commitján ({sha}) piros a CI: {failed}. Keresd meg az okát, és javítsd a leírás "
+                "Hatókörén belül; pusholj, és várd meg a CI-t az új utolsó commiton. A fenti javítási formában "
+                "válaszolj, a Fixes: alatt F-sor nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej "
+                "elmozdult."
+            ),
+        },
+        "risk_quote_none": {
+            "en": (
+                "the Risk basis quotes no diff line. Under Risk basis, quote the diff lines the risk judgement rests "
+                "on, exactly as they appear in the diff, each with its file, one per line as "
+                "- `<line>` (<file>) — <reason>."
+            ),
+            "hu": (
+                "a Risk basis egyetlen diff-sort sem idéz. A Risk basis alá idézd a diff azon sorait, amelyekre a "
+                "kockázati ítélet épül, pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, soronként így: "
+                "- `<sor>` (<fájl>) — <ok>."
+            ),
+        },
+        # The fix reply claimed nothing to check, so a gate fix needs a new head whatever the reply says.
+        "gate_no_commit": {
+            "en": (
+                "no new commit arrived: the pull request's head is still {sha}, the commit the merge gate checked. "
+                "Push to the pull request's branch, then reply again."
+            ),
+            "hu": (
+                "nem jött új commit: a pull request feje még mindig {sha}, az a commit, amelyet a merge-kapu ellenőrzött. "
+                "Pusholj a pull request ágára, aztán válaszolj újra."
+            ),
+        },
+    }
+)
+FIX_FIRST_CODES = (
+    "draft_base", "pr_link", "format", "draft_green", "no_commit", "risk_quote",
+    "conflict", "ci_red", "risk_quote_none", "gate_no_commit",
+)
+# DECISION (BER-985, D-64, D-49): the failures of the merge gate, all counted by one counter per pull request. A conflict and a
+# red CI go back as a fix step, the two Risk basis failures as the review again.
+GATE_CODES = frozenset({"risk_quote", "risk_quote_none", "conflict", "ci_red"})
+GATE_FIX_CODES = frozenset({"conflict", "ci_red"})
 
 
 @dataclass(frozen=True)
@@ -644,8 +714,15 @@ REQUEST_PREFIXES: dict[str, tuple[str, ...]] = {
 def _template_re(template: str, **patterns: str) -> re.Pattern[str]:
     """A format template as a regular expression: every ``{name}`` is a group (``.+?`` unless ``patterns`` says more)."""
     out = []
+    seen: set[str] = set()
     for i, part in enumerate(re.split(r"\{(\w+)\}", template)):
-        out.append(re.escape(part) if i % 2 == 0 else f"(?P<{part}>{patterns.get(part, '.+?')})")
+        if i % 2 == 0:
+            out.append(re.escape(part))
+        elif part in seen:  # a name that occurs again (``{base}`` twice) is the same text
+            out.append(f"(?P={part})")
+        else:
+            seen.add(part)
+            out.append(f"(?P<{part}>{patterns.get(part, '.+?')})")
     return re.compile("".join(out), re.DOTALL)
 
 
@@ -666,9 +743,17 @@ _STOP_REASON_RES = {
 _FIX_FIRST_RE = {
     lang: _template_re(ASSEMBLY_TEXT[lang]["fix_first"], n=r"\d+", max=r"\d+", text=".*") for lang in LANGUAGES
 }
+def _fix_first_code_re(code: str, template: str, lang: str) -> re.Pattern[str]:
+    """The read-back pattern of a send-back sentence. A merge-gate sentence may be followed by " Also: <retry sentence>"
+    (a retry keeps the gate sentence), which is its ``also`` group."""
+    if code not in GATE_CODES:
+        return _template_re(template)
+    return _template_re(template + "{also}", also=f"(?:{re.escape(ASSEMBLY_TEXT[lang]['fix_first_also'].partition('{')[0])}.*)?")
+
+
 _FIX_FIRST_CODE_RES = {
     lang: tuple(
-        (code, _template_re(template))
+        (code, _fix_first_code_re(code, template, lang))
         for code, template in (
             *((c, FIX_FIRST_SENTENCE[c][lang]) for c in FIX_FIRST_SENTENCE),
             ("draft_base", DRAFT_BASE[(lang, "implement")]),
@@ -742,6 +827,17 @@ def _read_fix_first(lang: str, paragraphs: list[str]) -> tuple[FixFirst | None, 
             code = next((c for c, pattern in _FIX_FIRST_CODE_RES[lang] if pattern.fullmatch(m.group("text"))), "")
             return FixFirst(int(m.group("n")), int(m.group("max")), code, m.group("text")), text
     return None, None
+
+
+def gate_base(lang: str, fix_first: FixFirst) -> str:
+    """BER-985 D-64: the merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
+    appended. A text that is not a merge-gate sentence comes back as it is."""
+    if fix_first.code in GATE_CODES:
+        pattern = dict(_FIX_FIRST_CODE_RES[lang]).get(fix_first.code)
+        match = pattern.fullmatch(fix_first.text) if pattern is not None else None
+        if match is not None and match.group("also"):
+            return fix_first.text[: match.start("also")]
+    return fix_first.text
 
 
 def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
@@ -1478,6 +1574,19 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- look at the pull request and at Pixi's reply, push the fix to the pull request's branch yourself or say in your comment what Pixi should do, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the same fix continues with your comment;\n"
             "- or remove pixi-execute to stop execution."
         ),
+        # DECISION (BER-985, owner 2026-10-21, D-64, D-32): the stop after the third failure of the merge gate (a conflict, a red CI
+        # or a Risk basis without a usable quote). The comment is Claude-written (D-22).
+        "E7_GATE_NEEDS_HUMAN": (
+            "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.\n"
+            "\n"
+            "What happened: the review approved {pr_url}, but after {tries} tries this merge condition still fails: {failed}.\n"
+            "\n"
+            "What I did: I did not merge it and did not send it back to Pixi again; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the step that stopped (the fix, or for a Risk basis the review) runs again with your comment;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
             "mi-issue-forge: the fix rounds are used up.\n"
             "\n"
@@ -1855,6 +1964,17 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "Mit tehetsz:\n"
             "- nézd meg a pull requestet és Pixi válaszát, told fel a javítást a pull request ágára magad, vagy a kommentedben írd meg, mit csináljon Pixi, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: ugyanaz a javítás folytatódik, és a prompt viszi a kommentedet;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "E7_GATE_NEEDS_HUMAN": (
+            "mi-issue-forge: a merge-kapu {tries} próba után is elbukik, ezért leálltam.\n"
+            "\n"
+            "Mi történt: a review jóváhagyta ezt: {pr_url}, de {tries} próba után ez a merge-feltétel még mindig nem teljesül: {failed}.\n"
+            "\n"
+            "Mit tettem: nem merge-eltem, és nem küldtem vissza újra Pixinek; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a megállt lépés (a javítás, a Risk basis esetén a review) a kommentedet viszi, és újra fut;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (

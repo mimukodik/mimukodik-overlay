@@ -27,10 +27,12 @@ PKG_GOLDEN = FIXTURES / "execute_package_golden"
 
 EXAMPLE_KIND = {"implement": "implement", "review": "pr_review", "code-review": "pr_review", "fix": "fix"}
 EXAMPLE_NAMES = sorted(p.stem for p in EXAMPLES.glob("*.json"))
-# BER-980 E19 redesign (D-38, D-30, D-57): the ten examples that are not in the package (the spec repo adds them).
+# BER-980 E19 redesign (D-38, D-30, D-57) and BER-985 (D-64, D-49): the examples that are not in the package (the spec repo adds them).
 NEW_EXAMPLE_STEMS = (
     "implement-continue", "code-review-continue", "fix-continue", "code-review-retry-format",
     "code-review-nopreview-why",
+    # BER-985 (D-64, D-49): the merge gate sends a conflict and a missing quote back
+    "fix-gate-conflict", "fix-gate-retry-format", "code-review-retry-risk-none",
 )
 NEW_EXAMPLE_NAMES = sorted(f"{stem}.{lang}" for stem in NEW_EXAMPLE_STEMS for lang in ("en", "hu"))
 PACKAGE_EXAMPLE_NAMES = [n for n in EXAMPLE_NAMES if n not in NEW_EXAMPLE_NAMES]
@@ -153,6 +155,14 @@ GOLDEN_SHA256 = {
     "fix-continue.hu.md": "e9f34f54bffd3ee327b1721301e4774623748530312d8a8af3558d4fd789b8d7",
     "implement-continue.en.md": "5bf942fe91b67c5f2625946214a5392b15e6f9e8862aacdf3dd332b1c00d329f",
     "implement-continue.hu.md": "c53b5c16a4e919ab548a0156c21c94e1bc46af89d7f0a24a3796c467a82ec2bf",
+    # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
+    # files go to the spec repo
+    "code-review-retry-risk-none.en.md": "3bb96507e23f7b166380b3e69356652b3929cba77001ae79eb1c596764268d50",
+    "code-review-retry-risk-none.hu.md": "710deba40dc267fa67a966c470b65bda63b4709e19a27af9f9c0ceba94a7607e",
+    "fix-gate-conflict.en.md": "2e33a2614f917e6d9bb7068441a23bda89e9fdebe045469d6ba20eaf84aee829",
+    "fix-gate-conflict.hu.md": "d851c9c53b227fb438fed4124affaaa4dee67b43bde0e47ffed43c952b8658cb",
+    "fix-gate-retry-format.en.md": "20f618eab6879ca31aa280159f738ed6d0cc24321e3ad87773dc38af3d71df9f",
+    "fix-gate-retry-format.hu.md": "a8eda4ac58248c917418aa1478aec5fb4d049531b7db4b2a1b466abba310c659",
 }
 
 
@@ -181,13 +191,18 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
     params = dict(fix_first["params"]) if fix_first else {}
     if fix_first and fix_first["code"] == "format":
         params["problem"] = ep.ReplyProblem(params["problem"], params.pop("problem_params", {}))
+    text = ep.fix_first_text(fix_first["code"], kind, ex["lang"], **params) if fix_first else ""
+    also = fix_first.get("also") if fix_first else None
+    if also:  # BER-985 D-64: a retry of a merge-gate send-back keeps the gate sentence and adds its own
+        also_params = dict(also["params"])
+        also_params["problem"] = ep.ReplyProblem(also_params["problem"], also_params.pop("problem_params", {}))
+        text += ep.ASSEMBLY_TEXT[ex["lang"]]["fix_first_also"].format(
+            text=ep.fix_first_text(also["code"], kind, ex["lang"], **also_params)
+        )
     return kind, ex["lang"], ep.ExecContext(
         kind=kind,
         stopped=ep.StopLine(stopped["step"], stopped["text"], stopped["source"]) if stopped else None,
-        fix_first=ep.FixFirst(
-            fix_first["try"], fix_first["max"], fix_first["code"],
-            ep.fix_first_text(fix_first["code"], kind, ex["lang"], **params),
-        ) if fix_first else None,
+        fix_first=ep.FixFirst(fix_first["try"], fix_first["max"], fix_first["code"], text) if fix_first else None,
         preview_note=ex.get("preview_none_why"),
         requests=tuple(
             ep.Request(r["name"], r["date"], r["body"], sent_back=r.get("head", "sent_back") != "answered")
@@ -292,9 +307,10 @@ def test_exec_prompts_use_plan_and_terv_for_nothing_and_never_name_the_plan_app(
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
-def test_exec_golden_set_is_the_twenty_four_examples() -> None:
-    """14 package examples, plus ten of BER-980 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview reason)."""
-    assert len(EXAMPLE_NAMES) == 24 and len(NEW_EXAMPLE_NAMES) == 10 and len(PACKAGE_EXAMPLE_NAMES) == 14
+def test_exec_golden_set_is_every_example() -> None:
+    """14 package examples, plus sixteen of BER-980 and BER-985 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview
+    reason, D-64 and D-49 merge-gate send-backs x3)."""
+    assert len(EXAMPLE_NAMES) == 30 and len(NEW_EXAMPLE_NAMES) == 16 and len(PACKAGE_EXAMPLE_NAMES) == 14
     assert set(NEW_EXAMPLE_NAMES) <= set(EXAMPLE_NAMES)
     assert sorted(p.name for p in GOLDEN.iterdir()) == sorted(golden_name(n) for n in EXAMPLE_NAMES)
     assert sorted(GOLDEN_SHA256) == sorted(p.name for p in GOLDEN.iterdir())
@@ -316,7 +332,7 @@ def test_exec_goldens_equal_spec_repo_goldens() -> None:
 def test_exec_golden_is_package_golden_with_d1() -> None:
     """The second, independent check: the package golden with the D-1 replacements is the new golden."""
     assert len(list(PKG_GOLDEN.iterdir())) == 14
-    for example in PACKAGE_EXAMPLE_NAMES:  # the ten BER-980 examples have no package golden
+    for example in PACKAGE_EXAMPLE_NAMES:  # the BER-980 and BER-985 examples have no package golden
         kind, lang, _ = ctx_from_example(load_example(example))
         pkg_name = example.replace("code-review", "review") + ".md"
         text = (PKG_GOLDEN / pkg_name).read_text(encoding="utf-8")
@@ -535,7 +551,7 @@ def test_no_stage1_golden_is_an_exec_prompt() -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_exec_golden_is_a_stage1_prompt() -> None:
     goldens = sorted(GOLDEN.iterdir())
-    assert len(goldens) == 24
+    assert len(goldens) == 30
     for path in goldens:
         assert prompts.prompt_kind(path.read_text(encoding="utf-8"), stage1_heads()) is None, path.name
     # and the data files themselves
@@ -1066,6 +1082,8 @@ EXEC_CODES = {
     "E23_MANUAL_ONLY_BACK", "E26_PIXI_IN_PR", "E6_SWAP_NEEDS_COMMENT", "E6_SWAP_CHECK_FAILED",
     # BER-980 E19 redesign (S7, D-51): the stop after the third fix that says Fixed with no new commit
     "E13_NO_COMMIT",
+    # BER-985 (D-64, D-32): the stop after the third failure of the merge gate
+    "E7_GATE_NEEDS_HUMAN",
 }
 PARTS = {
     "en": ("What happened:", "What I did:", "What you can do:"),
@@ -1769,6 +1787,7 @@ HAND_TO_PERSON = {
     "E25_GITHUB_UNREADABLE": "pixi-needs-human", "E25_GITHUB_UNAVAILABLE": "pixi-needs-human",
     "E5_NEEDS_HUMAN": "pixi-needs-human", "E12_NEEDS_HUMAN": "pixi-needs-human", "E26_PIXI_IN_PR": "pixi-needs-human",
     "E6_SWAP_CHECK_FAILED": "pixi-needs-human", "E13_NO_COMMIT": "pixi-needs-human",
+    "E7_GATE_NEEDS_HUMAN": "pixi-needs-human",
 }
 
 
@@ -1839,6 +1858,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: I need a new comment before I start the step you chose.",
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: the step you chose cannot start yet.",
         "E13_NO_COMMIT": "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.",
+        "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi's run failed {runs} times in the {step} step, so I stopped.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi's run hit Porta's 24-hour limit in the {step} step, so I did not retry it.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: I could not find Pixi's reply in its {step} session.",
@@ -1875,6 +1895,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: a választott lépés előtt egy új kommentre van szükségem.",
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: a választott lépés még nem indulhat.",
         "E13_NO_COMMIT": "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.",
+        "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: a merge-kapu {tries} próba után is elbukik, ezért leálltam.",
         "E15_THIRD_ERROR": "mi-issue-forge: Pixi futása a(z) {step} lépésben {runs} alkalommal hibázott, ezért leálltam.",
         "E15_RUN_LIMIT": "mi-issue-forge: Pixi futása a(z) {step} lépésben elérte a Porta 24 órás korlátját, ezért nem próbáltam újra.",
         "E15_TOO_MANY_ACTIVITIES": "mi-issue-forge: nem találtam Pixi válaszát a(z) {step} lépés sessionjében.",
@@ -1899,3 +1920,113 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         for code, line in table.items():
             want = "E19_MANUAL_ONLY" if code == "E21_MANUAL_ONLY" else code
             assert ep.exec_comment_code(render(code, lang)) == want, (lang, code)
+
+
+# --- BER-985: the merge gate sends a conflict, a red CI and a missing quote back (D-64, D-49) ---------------------------
+
+GATE_SENTENCES = (
+    ("conflict", "fix", dict(pr="mi-bolt#526", base="main")),
+    ("ci_red", "fix", dict(sha="8d41b6c", failed="CI: failure")),
+    ("risk_quote_none", "pr_review", {}),
+    ("risk_quote", "pr_review", dict(lines="`+ total = 0` (cart.ts)")),
+    ("gate_no_commit", "fix", dict(sha="8d41b6c")),
+)
+
+
+@pytest.mark.rule("D-64", "D-49")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("code,kind,params", GATE_SENTENCES)
+def test_gate_fix_first_codes_have_en_and_hu_and_read_back(code: str, kind: str, params: dict, lang: str) -> None:
+    """Every merge-gate sentence exists in both languages, closes a prompt, and is read back from the posted prompt as its
+    own code (a read-back of ``""`` would let the program lose the counter)."""
+    assert code in ep.FIX_FIRST_CODES
+    text = ep.fix_first_text(code, kind, lang, **params)
+    assert text and "{" not in text and "\n" not in text
+    assert not re.search(r"\bplan\b|\bterv\w*", text, re.IGNORECASE), text  # stage-2 prompt words (D-1)
+    ctx = ctx_of(kind, fix_first=ep.FixFirst(2, 3, code, text))
+    body = ep.exec_prompt_body(etexts(), kind, lang, ctx)
+    for variant in (body, escape_markdown(body)):
+        meta = ep.parse_exec_prompt(kind, variant)
+        assert meta.fix_first == ep.FixFirst(2, 3, code, text)
+        assert ep.gate_base(lang, meta.fix_first) == text
+
+
+@pytest.mark.rule("D-64")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_gate_fix_texts_tell_pixi_to_write_no_f_line(lang: str) -> None:
+    for code in ("conflict", "ci_red"):
+        text = ep.fix_first_text(code, "fix", lang, pr="x#1", base="main", sha="abc1234", failed="CI: failure")
+        assert ("no F line under Fixes:" in text) if lang == "en" else ("F-sor nélkül" in text)
+
+
+@pytest.mark.rule("D-64")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("code,kind,params", [g for g in GATE_SENTENCES if g[0] in ep.GATE_CODES])
+def test_combined_gate_paragraph_reads_back_as_the_gate_code(code: str, kind: str, params: dict, lang: str) -> None:
+    """A retry keeps the gate sentence and adds " Also: <retry sentence>": the code read back is still the gate's, and the
+    gate sentence is what ``gate_base`` gives back."""
+    gate = ep.fix_first_text(code, kind, lang, **params)
+    retry = ep.fix_first_text("format", kind, lang, problem=ep.ReplyProblem("missing", {"keyword": "CI"}))
+    combined = gate + ep.ASSEMBLY_TEXT[lang]["fix_first_also"].format(text=retry)
+    assert combined.startswith(gate) and combined.endswith(retry) and combined != gate
+    body = ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, fix_first=ep.FixFirst(3, 3, code, combined)))
+    meta = ep.parse_exec_prompt(kind, body)
+    assert (meta.fix_first.try_no, meta.fix_first.code, meta.fix_first.text) == (3, code, combined)
+    assert ep.gate_base(lang, meta.fix_first) == gate
+    # the plain retry sentence alone is still the format code
+    plain = ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, fix_first=ep.FixFirst(2, 3, "format", retry)))
+    assert ep.parse_exec_prompt(kind, plain).fix_first.code == "format"
+
+
+@pytest.mark.rule("D-64")
+def test_gate_base_leaves_other_texts_alone() -> None:
+    other = ep.FixFirst(2, 3, "format", ep.fix_first_text("format", "fix", "en", problem=ep.ReplyProblem("truncated", {})))
+    assert ep.gate_base("en", other) == other.text
+    odd = ep.FixFirst(2, 3, "conflict", "something nobody wrote")
+    assert ep.gate_base("en", odd) == odd.text
+
+
+@pytest.mark.rule("D-64")
+def test_the_same_base_twice_in_the_conflict_sentence_is_one_text() -> None:
+    """{base} occurs twice in the sentence; the read-back pattern must treat it as one value, not two."""
+    text = ep.fix_first_text("conflict", "fix", "en", pr="mi-bolt#526", base="main")
+    assert text.count("main") == 2
+    wrong = text.replace("with main as your drill", "with develop as your drill")
+    ctx = ctx_of("fix", fix_first=ep.FixFirst(2, 3, "conflict", wrong))
+    meta = ep.parse_exec_prompt("fix", ep.exec_prompt_body(etexts(), "fix", "en", ctx))
+    assert meta.fix_first.code == ""
+
+
+E7_GATE_NEEDS_HUMAN_EN = (
+    "mi-issue-forge: the merge gate still fails after 3 tries, so I stopped.\n"
+    "\n"
+    "What happened: the review approved https://github.com/mimukodik/mi-bolt/pull/526, but after 3 tries this merge condition still fails: head_and_mergeable: not mergeable (mergeable_state: dirty).\n"
+    "\n"
+    "What I did: I did not merge it and did not send it back to Pixi again; the issue is now pixi-needs-human.\n"
+    "\n"
+    "What you can do:\n"
+    "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the step that stopped (the fix, or for a Risk basis the review) runs again with your comment;\n"
+    "- or remove pixi-execute to stop execution."
+)
+E7_GATE_NEEDS_HUMAN_HU = (
+    "mi-issue-forge: a merge-kapu 3 próba után is elbukik, ezért leálltam.\n"
+    "\n"
+    "Mi történt: a review jóváhagyta ezt: https://github.com/mimukodik/mi-bolt/pull/526, de 3 próba után ez a merge-feltétel még mindig nem teljesül: head_and_mergeable: not mergeable (mergeable_state: dirty).\n"
+    "\n"
+    "Mit tettem: nem merge-eltem, és nem küldtem vissza újra Pixinek; az issue most pixi-needs-human.\n"
+    "\n"
+    "Mit tehetsz:\n"
+    "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a megállt lépés (a javítás, a Risk basis esetén a review) a kommentedet viszi, és újra fut;\n"
+    "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+)
+
+
+@pytest.mark.rule("D-64", "D-32", "D-37", "D-45")
+@pytest.mark.parametrize("lang,want", [("en", E7_GATE_NEEDS_HUMAN_EN), ("hu", E7_GATE_NEEDS_HUMAN_HU)])
+def test_e7_gate_needs_human_text_is_exact(lang: str, want: str) -> None:
+    got = ep.exec_program_text(
+        "E7_GATE_NEEDS_HUMAN", lang, tries=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526",
+        failed="head_and_mergeable: not mergeable (mergeable_state: dirty)",
+    )
+    assert got == want
+    assert ep.exec_comment_code(got) == "E7_GATE_NEEDS_HUMAN"  # the stop is read back from its first line
