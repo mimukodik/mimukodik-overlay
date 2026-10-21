@@ -242,7 +242,7 @@ PROMPT_REPLACEMENTS = {
             ),
             (
                 'and whenever it is unsure. LOW otherwise.',
-                "and whenever it is unsure. LOW otherwise.\n- Needs a person: this subagent sees only the diff against the base branch, nothing else, not even the Risk subagent's decision, and decides only whether this particular change needs a person before it merges even where the Risk rules above would call it LOW: whether something in it that those rules do not name should be seen by a person before it goes in. It first quotes the one diff line its decision rests on most, then decides: yes if it needs a person, and whenever it is unsure; no otherwise.\n- Security (run this subagent at high reasoning effort): read the whole diff against the base branch as the method says, with the code it touches, only for security: permissions and authentication, secrets, input handling and injection, data exposure, and whether a limit, check or guard can be bypassed. A security problem it finds is a blocking finding like any other, with the code line it rests on quoted in its Evidence.",
+                "and whenever it is unsure. LOW otherwise.\n- Needs a person: this subagent sees only the diff against the base branch, nothing else, not even the Risk subagent's decision, and decides only whether this particular change needs a person before it merges even where the Risk rules above would call it LOW. It first quotes the one diff line its decision rests on most, then decides: yes if it needs a person, and whenever it is unsure; no otherwise.\n- Security (run this subagent at high reasoning effort): read the whole diff against the base branch as the method says, with the code it touches, only for security: permissions and authentication, secrets, input handling and injection, data exposure, and whether a limit, check or guard can be bypassed. A security problem it finds is a blocking finding like any other, with the code line it rests on quoted in its Evidence.",
             ),
             (
                 "Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk basis. Your verdict doesn't change them.",
@@ -457,11 +457,11 @@ PROMPT_REPLACEMENTS = {
             ),
             (
                 '- Kód (ezt a subagentet magas reasoning efforttal futtasd): olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja: helyesség, regresszió a változáson kívül, biztonság, és hogy a Hatókörön belül marad-e.',
-                '- Kód (ezt a subagentet magas reasoning efforttal futtasd): a diffből és a kódból indulj. Olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja: helyesség, regresszió a változáson kívül és biztonság, és előbb írd le a saját hibáidat; csak utána olvasd el az issue Hatókörét, és ellenőrizd, hogy a változás azon belül marad-e; a pull request leírását és Pixi megvalósító és javító válaszait ezen az issue-n a végén olvasd el, csak összevetésre azzal, amit találtál.',
+                '- Kód (ezt a subagentet magas reasoning efforttal futtasd): a diffből és a kódból indulj. Olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja: helyesség, regresszió a változáson kívül és biztonság, és előbb írd le az általad talált hibákat; csak utána olvasd el az issue Hatókörét, és ellenőrizd, hogy a változás azon belül marad-e; a pull request leírását és Pixi megvalósító és javító válaszait ezen az issue-n a végén olvasd el, csak összevetésre azzal, amit találtál.',
             ),
             (
                 'Egyébként LOW.',
-                'Egyébként LOW.\n- Ember kell: ez a subagent csak a diffet látja az alapághoz képest, mást nem, a Kockázat subagent döntését sem, és csak azt dönti el, kell-e ehhez a változáshoz ember a merge előtt akkor is, ha a fenti Kockázat-szabályok szerint LOW volna: van-e benne olyan, amit ezek a szabályok nem neveznek meg, de egy embernek látnia kell, mielőtt bekerül. Előbb idézi a diff azt az egy sorát, amelyre a döntése leginkább épül, és csak utána dönt: yes (kell ember), ha kell, és minden olyan esetben, amikor bizonytalan; egyébként no (nem kell).\n- Biztonság (ezt a subagentet magas reasoning efforttal futtasd): olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja, a kóddal együtt, amelyet érint, csak biztonsági szemmel: jogosultság és hitelesítés, titkok, bemenetkezelés és injekció, adatszivárgás, és hogy megkerülhető-e egy korlát, ellenőrzés vagy védelem. Az általa talált biztonsági probléma ugyanúgy blokkoló hiba, mint a többi: az Evidence mezője idézi azt a kódsort, amelyre épül.',
+                'Egyébként LOW.\n- Ember kell: ez a subagent csak a diffet látja az alapághoz képest, mást nem, a Kockázat subagent döntését sem, és csak azt dönti el, kell-e ehhez a változáshoz ember a merge előtt akkor is, ha a fenti Kockázat-szabályok szerint LOW volna. Előbb idézi a diff azt az egy sorát, amelyre a döntése leginkább épül, és csak utána dönt: yes (kell ember), ha kell, és minden olyan esetben, amikor bizonytalan; egyébként no (nem kell).\n- Biztonság (ezt a subagentet magas reasoning efforttal futtasd): olvasd végig a teljes diffet az alapághoz képest, ahogy a módszer mondja, a kóddal együtt, amelyet érint, csak biztonsági szemmel: jogosultság és hitelesítés, titkok, bemenetkezelés és injekció, adatszivárgás, és hogy megkerülhető-e egy korlát, ellenőrzés vagy védelem. Az általa talált biztonsági probléma ugyanúgy blokkoló hiba, mint a többi: az Evidence mezője idézi azt a kódsort, amelyre épül.',
             ),
             (
                 'A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk basis alá. A verdikted ezeken nem változtat.',
@@ -518,12 +518,12 @@ HEADER_REPLACEMENTS = {
 # renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the Q19 later-review rule),
 # the same files go to the spec repo.
 GOLDEN_SHA256 = {
-    "code-review-1.en.md": "bf33786fb2d3e724cd52bd7b0dcb2e4c911258f0aceb95a12a0f5f1462ce6db7",
-    "code-review-1.hu.md": "06a64f1951e656756139a0a683236c2041394cba7b99407d13594daa94a6bc6d",
-    "code-review-2.en.md": "be0f1d8928fd24ede6cb819e384273b58f6baf5afe5405469bca32d9470a61cc",
-    "code-review-2.hu.md": "5358dfb3b3d30f85436afec294632d192865f8f28145aa915b1dad41b75fbb70",
-    "code-review-request-nopreview.en.md": "332e9c58da0bc0b5d8cb22a55747f169a271d0ff074fea840a039b0840ab468e",
-    "code-review-request-nopreview.hu.md": "43830b2406cd4548a1745e0e6c1180884f08cc8292299cdad659ab2810ec7d55",
+    "code-review-1.en.md": "554d9d2f8f6f4b5ebf6bb3489c89f498c6ad50153874679b050d98019d7e816e",
+    "code-review-1.hu.md": "f8d06666c74ca4860bc98bdd6435ae6cbd04d18810ea66b0667a0cd73d0e94f1",
+    "code-review-2.en.md": "93ed6fa59b43c748241ec0de5def325239954d260b842e62b65de636314d5774",
+    "code-review-2.hu.md": "be5b7e87043b989422388fa3f2d243bbebd42ffdd4c4e3dfda13fe77830aa21d",
+    "code-review-request-nopreview.en.md": "1c5e27984636d2d58f99e20f7088228bc265a61f2f10f967c3a698086a243d95",
+    "code-review-request-nopreview.hu.md": "9ce9747dd56c1c7971572204acd8610605929ab0e7c4be42c38157a4879cb433",
     "fix-1.en.md": "477694a6eb7cafd7082cd9af30cb626aef4db6d92088972a20798fa97bf6a104",
     "fix-1.hu.md": "9ec2f73d8980c367bd0ae36d45bc46e86072e83c397ba86a1d82707947bce950",
     "fix-request.en.md": "511f656fe33c56a8ee03aee676a71fa161725a0d2bc7f65e40b7f31fc33235a1",
@@ -533,20 +533,20 @@ GOLDEN_SHA256 = {
     "implement.en.md": "9967f76fcbedbd2ee161b0d573b01b95ff1397998c02c6f87a4cf78ddbc1c37a",
     "implement.hu.md": "62fdcf02c93d67f59bf4023a34d3b773fff8c6be7b66367c0b7cefa3852b7cad",
     # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
-    "code-review-continue.en.md": "123b85082693758ca8e47538e94322abee65eb1564fcfc9b5b874b06fe193f7c",
-    "code-review-continue.hu.md": "4a71806ba0b87ebce2b7028b6b425295790baeae54ccaf1e59566d49d753b328",
-    "code-review-nopreview-why.en.md": "13ffa046f82d68a0808c6c04e4e4c5c6897a31ed1a88808c3fcf71119af10224",
-    "code-review-nopreview-why.hu.md": "fb8b35462653015817da40b09591354fabd261048d8b062ba88beb3088d58cdb",
-    "code-review-retry-format.en.md": "e5398c2b2b99b7d2982c76e262860ebc0570dec4a5443ff9ae47c7969615fa29",
-    "code-review-retry-format.hu.md": "69c2b481b30d4cabbccce3de81390659ab010898b5813097207aa6a74cf2d82a",
+    "code-review-continue.en.md": "c3fcd48ce755d2344f1a394d8992c71c07b06b5c81df39df0e8030e25053536c",
+    "code-review-continue.hu.md": "a20e4055c215e6e2c60154050288ae91f9d837e029aa42f3648a33b0289db4df",
+    "code-review-nopreview-why.en.md": "5577a674455f322006354a00346ab36e5f7daff18439f26d1f75312e07542d01",
+    "code-review-nopreview-why.hu.md": "087720b56c5d6b0bc997a8268b3e68b652975f18e2dbaa877ea53c6c0edad196",
+    "code-review-retry-format.en.md": "dcd4f67d39447a9d2c9f4e53a62266a8b961aceaf625acee34606bec4e3ca8b7",
+    "code-review-retry-format.hu.md": "9bf8eea278d9017b36414b5c18595bca6b859ac86b49c4d369208fca366eb8a9",
     "fix-continue.en.md": "58f59a1c191608ff046e55fb88d0dbdf6c61c0f9eabb1e0504d04cf128c2c85e",
     "fix-continue.hu.md": "e88ead48497b3996feaa8abde08e23c5a7cadbc0f33ce23ee4adfbf682f081f5",
     "implement-continue.en.md": "22ca00d7227f964b89059e517d8773244400f61540ac6f79e7bac5befb3ece5f",
     "implement-continue.hu.md": "a74bc3b4bae84933423a9cff6e63782283d21793ce9f9acdea0984720d9459da",
     # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
-    "code-review-retry-risk-none.en.md": "4635bb098e725edb080b8f6620f8879128edc9f05f2b5130532cd5f0fc318107",
-    "code-review-retry-risk-none.hu.md": "78ecfe1be07cd7f0ce4ae0783d49a0bc4e3db98fbf43d5d1eb448402c8bd9be1",
+    "code-review-retry-risk-none.en.md": "4413489c1226d7bff88122665b0d8a9598bc5e453a2a22c48173651e5f3a0d08",
+    "code-review-retry-risk-none.hu.md": "fc4fdacaf3f964543dd167419243e3f6bb1c525e47ea9c283dfedafcf7ecb757",
     "fix-gate-conflict.en.md": "2e085b49ebb6f7f7f72c744398c582cc0d6e7f5fdf09cea4e9c512e842bff189",
     "fix-gate-conflict.hu.md": "8adb58ac345e6a16a578d598713cf1cffccce162e911f5ce36fb84397b528e57",
     "fix-gate-retry-format.en.md": "d90b6435fe745f2af66457eb8c2311a15c407a8d0452cc77cd7ac6cc6d340d70",
@@ -2747,7 +2747,7 @@ def test_code_subagent_reads_the_code_before_the_description(lang: str) -> None:
     code = line_of(prompt_text("code-review", lang), "- Code (" if en else "- Kód (")
     own, scope, last = (
         ("write down your own findings first", "only then read the issue's Scope", "Pixi's implement and fix replies on this issue last")
-        if en else ("előbb írd le a saját hibáidat", "csak utána olvasd el az issue Hatókörét", "a végén olvasd el, csak összevetésre")
+        if en else ("előbb írd le az általad talált hibákat", "csak utána olvasd el az issue Hatókörét", "a végén olvasd el, csak összevetésre")
     )
     assert code.index(own) < code.index(scope) < code.index(last)
     assert ("start from the diff and the code" if en else "a diffből és a kódból indulj") in code
