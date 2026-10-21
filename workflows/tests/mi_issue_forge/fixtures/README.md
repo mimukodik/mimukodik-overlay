@@ -59,12 +59,16 @@ form with the review prompt). The heading check tests read them through `TEMPLAT
 
 The prompt files in `data/execute/` are the stage-2 package prompts (`stage-2/prompts/`) with exactly
 the five BER-980 D-1 replacements per language, so the words "plan" and "terv" only ever mean the plan
-document (and, since 2026-10-20, K6, V13 and M2). Every other byte is the package's. The assembly script is the
+document (and, since 2026-10-20, K6, V13 and M2), and the 17 BER-985 U2 pairs per language (implement 5, review 10,
+fix 2: the code check of step 1 and the Trace in step 4 (D-66, D-67, D-68), the review method file, the blocking
+definition and the code line in Evidence (D-69, D-70), the review without the running app for a comment-only diff
+(Q18), and the Translation-only lines (D-76)); they are `PROMPT_REPLACEMENTS` in
+`test_mi_issue_forge_exec_prompts.py`. Every other byte is the package's. The assembly script is the
 spec repo's `tools/assemble.py` (the package's plus the M2 `head` key); `exec_prompts.py` never produces a golden.
 
 | Folder | What it holds | Source and what changed |
 | --- | --- | --- |
-| `golden_execute/` | The 30 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, the 4 `fix-1` and `fix-request` files are byte-equal to the package goldens; the 10 `implement*` and `code-review*` files differ from them in the D-1 words, the K6/V13 sentences (`code-review*`) and the M2 heading (`implement-request`). The 16 added ones (the 10 of the BER-980 E19 redesign and the 6 of BER-985, the merge gate's send-backs) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
+| `golden_execute/` | The 30 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, none is byte-equal to the package golden any more: they differ in the D-1 words, the K6/V13 sentences (`code-review*`), the M2 heading (`implement-request`), the BER-985 U2 pairs (all) and, in the round 2 review, the Q19 later-review rule (`ASSEMBLY_REPLACEMENTS` in the test). The 16 added ones (the 10 of the BER-980 E19 redesign and the 6 of BER-985, the merge gate's send-backs) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
 | `execute_examples/` | The 30 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
 | `execute_package_prompts/` | The 6 package prompt files, unchanged (`implement`, `review`, `fix`, en and hu) | Byte copies of `stage-2/prompts/`. They exist only for the D-1 diff test (`package.replace(...) == data/execute`) |
 | `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_d1` |

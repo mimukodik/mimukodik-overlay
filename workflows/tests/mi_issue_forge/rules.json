@@ -1466,6 +1466,46 @@
         "E3"
       ],
       "codes": []
+    },
+    {
+      "id": "D-66",
+      "kind": "decision",
+      "title": "a megvalósítás és a review a kódot is nézi, nem csak a leírást; eltérésnél a kód dönt",
+      "related": [
+        "E1",
+        "E3"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-68",
+      "kind": "decision",
+      "title": "szertartás helyett bizonyítás: komment-változásnál bizonyító parancs, a kód-részfeladat high effort",
+      "related": [
+        "E3",
+        "E9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-69",
+      "kind": "decision",
+      "title": "a review-ban blokkoló, ami félrevezet: az új vagy módosított komment, doksi vagy üzenet hamis állítása",
+      "related": [
+        "E3",
+        "E9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-70",
+      "kind": "decision",
+      "title": "a Claude Code /code-review módszerének átvétele saját szavakkal, --fix nélkül",
+      "related": [
+        "E3",
+        "E6"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

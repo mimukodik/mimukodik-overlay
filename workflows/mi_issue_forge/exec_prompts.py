@@ -82,7 +82,11 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "There is no preview for this pull request (Pixi: {why}): run the app and the tests in your sandbox."
         ),
         "rule_first": "Report every finding you have.",
-        "rule_later": "This is not the first review: report a new finding only if it is blocking.",
+        # DECISION (BER-985, owner answer to Q19 of the build round, 2026-10-21): a later review reports every new finding; only a blocking one starts a round.
+        "rule_later": (
+            "This is not the first review: report every new finding, as blocking or non-blocking; "
+            "only a blocking finding starts a new round."
+        ),
         "request_head": (
             "Sent back by {name} on {date}, with the request below. Follow it; where it conflicts "
             "with the description, the request wins:"
@@ -117,7 +121,10 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "Ehhez a pull requesthez nincs preview (Pixi: {why}): a sandboxodban futtasd az alkalmazást és a teszteket."
         ),
         "rule_first": "Minden hibát jelezz, amelyet találsz.",
-        "rule_later": "Ez nem az első review: új hibát csak akkor jelezz, ha blokkoló.",
+        "rule_later": (
+            "Ez nem az első review: minden új hibát jelezz, blokkolóként vagy nem blokkolóként; "
+            "új kört csak a blokkoló indít."
+        ),
         "request_head": (
             "Visszaküldte: {name}, {date}. A kérése az alábbi; kövesd, és ahol ellentmond a leírásnak, "
             "a kérés az irányadó:"

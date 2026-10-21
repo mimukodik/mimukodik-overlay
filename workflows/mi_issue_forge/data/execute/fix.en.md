@@ -14,6 +14,8 @@ Findings to resolve:
 
 Reply in exactly one of these formats, and end the reply with the format's last line, without a Linear-Status line: the program reads the format to move the issue on. Post no other comment on this issue: Linear posts your reply as a comment.
 
+In the Translation-only line, write yes only if every changed file of the pull request, after your fix, changes only translated text, followed by the command of the project's own check that every key exists in every language and the placeholders match, and its output; if anything else changed, or the project has no such check, write no.
+
 If you pushed your fix, or everything turned out to need no change, reply:
 
 Fixes:
@@ -21,6 +23,7 @@ Fixes:
 - Request: <Fixed | Not fixed> — <what you changed, or why not>, only if there is a request above
 CI: <green | red: <the failing checks>>
 Preview: <preview URL | None: <why this repository has no preview>>
+Translation-only: <yes: <the check's command> → <its output> | no>
 
 In every other case, reply:
 
