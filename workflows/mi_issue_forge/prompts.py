@@ -364,6 +364,34 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: the review needs exactly one of pixi-bug, pixi-feature, "
             "pixi-improvement, pixi-research on the issue; found {n}."
         ),
+        # DECISION (BER-980 E19 redesign, user 2026-10-21) D-61 (decisions 37-39, TECH-38): the comments that go
+        # with the removal of the approval label (R14a) and of pixi-needs-human (R14b) outside Triage.
+        "R14A_TODO_NO_EXECUTE": (
+            "mi-issue-forge: You moved this issue to {state}, but it has no pixi-execute label. "
+            "If Pixi should do it, add the pixi-execute label. If you do it by hand, there is nothing to do."
+        ),
+        "R14A_OTHER_NO_EXECUTE": (
+            "mi-issue-forge: You moved this issue to {state}, so I removed the approval label. "
+            "Pixi only starts from {todo}: if Pixi should do it, move it to {todo} and add the pixi-execute label. "
+            "If you do it by hand, there is nothing to do."
+        ),
+        "R14A_OTHER_EXECUTE": (
+            "mi-issue-forge: You moved this issue to {state}, so I removed the approval label. "
+            "Pixi only starts from {todo}: if Pixi should do it, move it to {todo} (pixi-execute is already on it). "
+            "If you do it by hand, there is nothing to do."
+        ),
+        "R14B_TODO": (
+            "mi-issue-forge: You moved this issue to {state}, so I removed the pixi-needs-human label. "
+            "Pixi's question is still unanswered. If Pixi should do it, add the pixi-execute label. "
+            "If you want to answer Pixi first, move it back to {triage} and write the answer in a new comment: "
+            "the elaboration starts again. If you do it by hand, there is nothing to do."
+        ),
+        "R14B_OTHER": (
+            "mi-issue-forge: You moved this issue to {state}, so I removed the pixi-needs-human label. "
+            "Pixi's question is still unanswered. If Pixi should do it, move it to {todo} and add the pixi-execute label. "
+            "If you want to answer Pixi first, move it back to {triage} and write the answer in a new comment: "
+            "the elaboration starts again. If you do it by hand, there is nothing to do."
+        ),
         "R_HEADINGS": (
             "mi-issue-forge: the saved description does not follow the {type} template ({detail}), "
             "so I stopped. A person decides next."
@@ -415,6 +443,32 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: az ellenőrzéshez pontosan egy kell a pixi-bug, pixi-feature, "
             "pixi-improvement, pixi-research címkék közül; talált: {n}."
         ),
+        "R14A_TODO_NO_EXECUTE": (
+            "mi-issue-forge: {state_to} tetted, de nincs rajta pixi-execute. "
+            "Ha Pixi csinálja meg, tedd fel a pixi-execute címkét. Ha kézzel csinálod, nincs teendőd."
+        ),
+        "R14A_OTHER_NO_EXECUTE": (
+            "mi-issue-forge: {state_to} tetted, ezért levettem a jóváhagyási címkét. "
+            "Pixi csak {todo_from} indul: ha Pixi csinálja meg, tedd {todo_to}, és tedd fel a pixi-execute címkét. "
+            "Ha kézzel csinálod, nincs teendőd."
+        ),
+        "R14A_OTHER_EXECUTE": (
+            "mi-issue-forge: {state_to} tetted, ezért levettem a jóváhagyási címkét. "
+            "Pixi csak {todo_from} indul: ha Pixi csinálja meg, tedd {todo_to} (a pixi-execute már rajta van). "
+            "Ha kézzel csinálod, nincs teendőd."
+        ),
+        "R14B_TODO": (
+            "mi-issue-forge: {state_to} tetted, ezért levettem a pixi-needs-human címkét. "
+            "Pixi kérdése válasz nélkül maradt. Ha Pixi csinálja meg, tedd fel a pixi-execute címkét. "
+            "Ha előbb válaszolsz Pixinek, tedd vissza {triage_to}, és írd meg a választ egy új kommentben: "
+            "a kidolgozás újraindul. Ha kézzel csinálod, nincs teendőd."
+        ),
+        "R14B_OTHER": (
+            "mi-issue-forge: {state_to} tetted, ezért levettem a pixi-needs-human címkét. "
+            "Pixi kérdése válasz nélkül maradt. Ha Pixi csinálja meg: tedd {todo_to}, és tedd fel a pixi-execute címkét. "
+            "Ha előbb válaszolsz Pixinek, tedd vissza {triage_to}, és írd meg a választ egy új kommentben: "
+            "a kidolgozás újraindul. Ha kézzel csinálod, nincs teendőd."
+        ),
         "R_HEADINGS": (
             "mi-issue-forge: a mentett leírás nem követi a(z) {type} sablont ({detail}), "
             "ezért leálltam. Ember dönt a folytatásról."
@@ -425,6 +479,27 @@ TEXTS: dict[str, dict[str, str]] = {
         ),
     },
 }
+
+
+_BACK_VOWELS = "aáoóuú"
+_VOWELS = _BACK_VOWELS + "eéiíöőüű"
+
+
+def _hu_suffix(name: str, back: str, front: str) -> str:
+    """BER-980 D-61 (TECH-38 (4)): the Hungarian case suffix by the last vowel of the name, joined with a hyphen.
+    The last vowel a, á, o, ó, u, ú takes the back form, any other vowel (and a name with none) the front form."""
+    last = next((ch for ch in reversed(name.lower()) if ch in _VOWELS), "")
+    return f"{name}-{back if last in _BACK_VOWELS and last else front}"
+
+
+def hu_to(name: str) -> str:
+    """``Todo-ba``, ``Backlog-ba``, ``In Progress-be``, ``In Review-be`` (the "to" suffix)."""
+    return _hu_suffix(name, "ba", "be")
+
+
+def hu_from(name: str) -> str:
+    """``Todo-ból``, ``In Progress-ből`` (the "from" suffix)."""
+    return _hu_suffix(name, "ból", "ből")
 
 
 def program_text(code: str, lang: str, **params: object) -> str:

@@ -182,7 +182,7 @@ def test_e02_comment_after_label(monkeypatch) -> None:
     assert result["execute"]["running"] == 0
 
 
-@pytest.mark.rule("E2", "E16", "D-5", "D-52")
+@pytest.mark.rule("E2", "E16", "D-5", "D-52", "D-61")
 def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
     for how in ("execute_removed", "skip", "triage"):
         store = Store()
@@ -199,7 +199,12 @@ def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
         store.calls.clear()
         go(monkeypatch, store)
         assert NH not in issue.label_ids, how
-        assert writes(store) == ["UpdateLabels"], how
+        if how == "execute_removed":
+            # D-61 (decision 39, TECH-38 (3)): the Todo issue lost pixi-execute, so the removal comes with B1
+            assert writes(store) == ["UpdateLabels", "CreateComment"], how
+            assert "Pixi's question is still unanswered" in program_comments(issue)[-1].body
+        else:
+            assert writes(store) == ["UpdateLabels"], how  # pixi-skip / back in Triage: no comment
 
 
 @pytest.mark.rule("E2", "D-35", "D-45")

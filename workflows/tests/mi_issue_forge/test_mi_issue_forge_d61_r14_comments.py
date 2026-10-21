@@ -1,0 +1,253 @@
+"""BER-980 D-61 (user decisions 37, 38, 39; Claude derivation TECH-38): the comment that goes with the removal of
+``pixi-awaiting-approval`` (R14a) or ``pixi-needs-human`` (R14b) when a person took the issue out of Triage."""
+
+from __future__ import annotations
+
+import dataclasses
+
+import pytest
+from _mi_issue_forge_fakes import (
+    LABELS,
+    OTHER_HUMAN_ID,
+    PROGRAM_ID,
+    TEAM,
+    XLABEL_ID,
+    Store,
+    at,
+    comment,
+    hist,
+    install,
+    make_cfg,
+    run_schedule,
+    snap,
+)
+from _support import FakeContext
+
+import mi_issue_forge.logic as logic
+import mi_issue_forge.prompts as prompts
+from mi_issue_forge.logic import Decision
+
+AW, NH = LABELS.awaiting, LABELS.needs_human
+EXE = XLABEL_ID["pixi-execute"]
+LABELS_X = dataclasses.replace(LABELS, execute=EXE)
+QUIET = 300
+EN = make_cfg(execute_enabled=False)
+HU = dataclasses.replace(EN, language="hu")
+ON = make_cfg(execute_enabled=True)
+
+# The state names of the fixture team (tests/mi_issue_forge/fixtures/baseline_team.json): the first state of
+# each type is the one the fakes use.
+STATE_OF = {"unstarted": "Todo", "backlog": "Backlog", "started": "Ongoing"}
+
+
+def decide(s, cfg=EN, labels=LABELS_X, quiet_now=None) -> Decision:
+    return logic.decide_in_progress(s, labels, TEAM, [], cfg, logic.MISSING, None, quiet_now)
+
+
+def text_of(d: Decision, cfg=EN) -> str:
+    assert d.program_comment is not None
+    return prompts.program_text(d.program_comment, cfg.language, **dict(d.comment_params))
+
+
+# --- the five texts, word for word (plan 8.3), both languages -------------------------------------------
+
+
+@pytest.mark.rule("D-61")
+@pytest.mark.parametrize(
+    ("awaiting", "state", "execute", "code", "en", "hu"),
+    [
+        (
+            True, "unstarted", False, "R14A_TODO_NO_EXECUTE",
+            "mi-issue-forge: You moved this issue to Todo, but it has no pixi-execute label. If Pixi should do it, "
+            "add the pixi-execute label. If you do it by hand, there is nothing to do.",
+            "mi-issue-forge: Todo-ba tetted, de nincs rajta pixi-execute. Ha Pixi csinálja meg, tedd fel a "
+            "pixi-execute címkét. Ha kézzel csinálod, nincs teendőd.",
+        ),
+        (
+            True, "backlog", False, "R14A_OTHER_NO_EXECUTE",
+            "mi-issue-forge: You moved this issue to Backlog, so I removed the approval label. Pixi only starts from "
+            "Todo: if Pixi should do it, move it to Todo and add the pixi-execute label. If you do it by hand, "
+            "there is nothing to do.",
+            "mi-issue-forge: Backlog-ba tetted, ezért levettem a jóváhagyási címkét. Pixi csak Todo-ból indul: "
+            "ha Pixi csinálja meg, tedd Todo-ba, és tedd fel a pixi-execute címkét. Ha kézzel csinálod, nincs teendőd.",
+        ),
+        (
+            True, "started", True, "R14A_OTHER_EXECUTE",
+            "mi-issue-forge: You moved this issue to Ongoing, so I removed the approval label. Pixi only starts from "
+            "Todo: if Pixi should do it, move it to Todo (pixi-execute is already on it). If you do it by hand, "
+            "there is nothing to do.",
+            "mi-issue-forge: Ongoing-be tetted, ezért levettem a jóváhagyási címkét. Pixi csak Todo-ból indul: "
+            "ha Pixi csinálja meg, tedd Todo-ba (a pixi-execute már rajta van). Ha kézzel csinálod, nincs teendőd.",
+        ),
+        (
+            False, "unstarted", False, "R14B_TODO",
+            "mi-issue-forge: You moved this issue to Todo, so I removed the pixi-needs-human label. Pixi's question "
+            "is still unanswered. If Pixi should do it, add the pixi-execute label. If you want to answer Pixi "
+            "first, move it back to Triage and write the answer in a new comment: the elaboration starts again. "
+            "If you do it by hand, there is nothing to do.",
+            "mi-issue-forge: Todo-ba tetted, ezért levettem a pixi-needs-human címkét. Pixi kérdése válasz nélkül "
+            "maradt. Ha Pixi csinálja meg, tedd fel a pixi-execute címkét. Ha előbb válaszolsz Pixinek, tedd "
+            "vissza Triage-be, és írd meg a választ egy új kommentben: a kidolgozás újraindul. "
+            "Ha kézzel csinálod, nincs teendőd.",
+        ),
+        (
+            False, "backlog", False, "R14B_OTHER",
+            "mi-issue-forge: You moved this issue to Backlog, so I removed the pixi-needs-human label. Pixi's "
+            "question is still unanswered. If Pixi should do it, move it to Todo and add the pixi-execute label. "
+            "If you want to answer Pixi first, move it back to Triage and write the answer in a new comment: "
+            "the elaboration starts again. If you do it by hand, there is nothing to do.",
+            "mi-issue-forge: Backlog-ba tetted, ezért levettem a pixi-needs-human címkét. Pixi kérdése válasz "
+            "nélkül maradt. Ha Pixi csinálja meg: tedd Todo-ba, és tedd fel a pixi-execute címkét. Ha előbb "
+            "válaszolsz Pixinek, tedd vissza Triage-be, és írd meg a választ egy új kommentben: a kidolgozás "
+            "újraindul. Ha kézzel csinálod, nincs teendőd.",
+        ),
+    ],
+)
+def test_the_five_comments_in_both_languages(awaiting, state, execute, code, en, hu) -> None:
+    labels = [AW if awaiting else NH] + ([EXE] if execute else [])
+    d = decide(snap(labels, state=state))
+    assert d.program_comment == code
+    assert d.remove == frozenset({AW if awaiting else NH}) and d.row == "14"
+    assert text_of(d, EN) == en
+    assert text_of(d, HU) == hu
+
+
+@pytest.mark.rule("D-61")
+def test_the_comment_names_the_real_status_of_the_issue() -> None:
+    """Decision 38: the real status name, not the type: the fixture team has "Ongoing" first among the started ones."""
+    d = decide(snap([AW], state="started"))
+    assert "moved this issue to Ongoing" in text_of(d)
+    d = decide(snap([AW], state="started"), cfg=HU)
+    assert text_of(d, HU).startswith("mi-issue-forge: Ongoing-be tetted")
+
+
+@pytest.mark.rule("D-61")
+def test_the_status_name_comes_from_the_team_and_falls_back_to_the_type() -> None:
+    bare = dataclasses.replace(TEAM, states={})
+    s = snap([AW], state="started")
+    d = logic.decide_in_progress(s, LABELS_X, bare, [], EN, logic.MISSING, None, None)
+    assert "moved this issue to In Progress," in text_of(d)  # no name known: the default name of the type
+    renamed = dataclasses.replace(TEAM, states={**TEAM.states, s.state_id: ("Doing", "started")})
+    d = logic.decide_in_progress(s, LABELS_X, renamed, [], EN, logic.MISSING, None, None)
+    assert "moved this issue to Doing," in text_of(d)
+
+
+# --- where no comment is due ------------------------------------------------------------------------
+
+
+@pytest.mark.rule("D-61")
+@pytest.mark.parametrize("state", ["completed", "canceled", "duplicate"])
+def test_a_closed_state_removes_the_label_without_a_comment(state: str) -> None:
+    for label in (AW, NH):
+        d = decide(snap([label], state=state))
+        assert d.remove == frozenset({label}) and d.program_comment is None and d.comment_params == {}
+
+
+@pytest.mark.rule("D-61", "D-2")
+def test_todo_with_execute_that_stage_2_does_not_take_over_gets_no_comment() -> None:
+    """TECH-38 (1): the switch is off, or the issue is not on the trial list. The label goes, nothing is written."""
+    todo = snap([AW, EXE], state="unstarted")
+    off = decide(todo, cfg=EN)
+    assert off.remove == frozenset({AW}) and off.program_comment is None
+    elsewhere = make_cfg(execute_enabled=True, execute_only_issue_ids=frozenset({"issue-other"}))
+    assert decide(todo, cfg=elsewhere).program_comment is None
+    # stage 2 takes it over (E1 swaps the label): not row 14 at all
+    assert decide(todo, cfg=ON).row == "case13"
+
+
+@pytest.mark.rule("D-61", "D-18")
+def test_needs_human_with_execute_or_from_a_duplicate_closing_is_not_touched() -> None:
+    assert decide(snap([NH, EXE], state="unstarted")).row == "case13"
+    closed = snap(
+        [NH],
+        state="duplicate",
+        history=[hist(10, PROGRAM_ID, add=[NH]), hist(11, None, to_state="duplicate")],
+    )
+    assert decide(closed).row == "case13"
+
+
+@pytest.mark.rule("D-61", "D-42")
+def test_an_ambiguous_execute_label_removes_the_awaiting_label_without_a_comment() -> None:
+    """Not decided by D-61: the text would state "no pixi-execute" or "already on it" without knowing, so the
+    removal stays as it was (open point)."""
+    ambiguous = dataclasses.replace(LABELS_X, execute=None, execute_ambiguous=True)
+    d = decide(snap([AW], state="unstarted"), labels=ambiguous)
+    assert d.remove == frozenset({AW}) and d.program_comment is None
+
+
+@pytest.mark.rule("D-61", "D-52")
+def test_nothing_is_written_while_the_quiet_time_runs() -> None:
+    """The comment comes with the removal, after the five minutes (R14_WAIT_QUIET writes neither)."""
+    for label, state in ((AW, "unstarted"), (AW, "backlog"), (NH, "unstarted"), (NH, "started")):
+        s = snap([label], state=state, history=[hist(1000, OTHER_HUMAN_ID, to_state=state)])
+        waiting = decide(s, quiet_now=at(1000 + QUIET - 1))
+        assert waiting == Decision(row="wait", reason="R14_WAIT_QUIET")
+        assert decide(s, quiet_now=at(1000 + QUIET)).program_comment is not None
+
+
+# --- once only --------------------------------------------------------------------------------------
+
+
+@pytest.mark.rule("D-61")
+def test_an_earlier_own_comment_since_the_label_was_put_on_is_not_written_again() -> None:
+    """The comment went out but the label removal failed: the next round removes the label, no second comment."""
+    base = snap([AW], state="unstarted", history=[hist(10, PROGRAM_ID, add=[AW])])
+    first = decide(base)
+    assert first.program_comment == "R14A_TODO_NO_EXECUTE"
+    written = comment("c1", at(500), PROGRAM_ID, text_of(first))
+    again = decide(dataclasses.replace(base, comments=(written,)))
+    assert again == dataclasses.replace(first, program_comment=None, comment_params={})
+    # a person's comment with the same words, or a reply, is not the program's comment
+    by_person = comment("c2", at(500), OTHER_HUMAN_ID, text_of(first))
+    assert decide(dataclasses.replace(base, comments=(by_person,))).program_comment is not None
+    # the label put on again later (a new cycle) gets a new comment
+    relabelled = dataclasses.replace(base, history=(*base.history, hist(900, OTHER_HUMAN_ID, add=[AW])), comments=(written,))
+    assert decide(relabelled).program_comment == "R14A_TODO_NO_EXECUTE"
+
+
+# --- the Hungarian suffix ---------------------------------------------------------------------------
+
+
+@pytest.mark.rule("D-61")
+def test_the_hungarian_suffix_follows_the_last_vowel_of_the_name() -> None:
+    """TECH-38 (4): a, á, o, ó, u, ú take -ba / -ból; every other vowel -be / -ből; joined with a hyphen."""
+    assert [prompts.hu_to(n) for n in ("Todo", "Backlog", "In Progress", "In Review")] == [
+        "Todo-ba", "Backlog-ba", "In Progress-be", "In Review-be",
+    ]
+    assert [prompts.hu_from(n) for n in ("Todo", "In Progress")] == ["Todo-ból", "In Progress-ből"]
+    assert prompts.hu_to("Kész") == "Kész-be" and prompts.hu_to("Folyamatban") == "Folyamatban-ba"
+    assert prompts.hu_to("Duplikátum") == "Duplikátum-ba" and prompts.hu_to("Wait / Blocked") == "Wait / Blocked-be"
+    assert prompts.hu_to("Üzem") == "Üzem-be" and prompts.hu_to("Új") == "Új-ba"
+
+
+# --- the round: label first, then one comment, then nothing more -----------------------------------------
+
+
+@pytest.mark.rule("D-61", "D-52")
+def test_round_label_comes_off_then_one_comment_and_the_next_round_is_silent(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1", labels_=[AW], age_seconds=100_000)
+    store.human_change(issue, to_state="unstarted")  # the person moves it to Todo without pixi-execute
+    install(monkeypatch, store)
+    run_schedule(FakeContext())
+    assert store.mutations() == []  # the quiet time: nothing written, no comment
+    store.advance(QUIET)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["UpdateLabels", "CreateComment"]
+    assert issue.label_ids == set()
+    (written,) = [c for c in issue.comments if c.user_id == PROGRAM_ID]
+    assert written.body.startswith("mi-issue-forge: You moved this issue to Todo, but it has no pixi-execute label.")
+    store.calls.clear()
+    run_schedule(FakeContext())
+    assert store.mutations() == []  # the label is off: the row does not run again
+
+
+@pytest.mark.rule("D-61")
+def test_round_a_closed_issue_loses_the_label_without_a_comment(monkeypatch) -> None:
+    store = Store()
+    issue = store.add_issue("BER-1", labels_=[NH], age_seconds=100_000)
+    store.human_change(issue, to_state="completed")
+    store.advance(QUIET)
+    install(monkeypatch, store)
+    run_schedule(FakeContext())
+    assert store.mutations() == ["UpdateLabels"] and issue.label_ids == set()

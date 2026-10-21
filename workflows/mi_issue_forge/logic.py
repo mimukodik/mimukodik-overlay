@@ -39,7 +39,10 @@ from mi_issue_forge.prompts import (
     has_fix,
     heading_detail,
     heading_problem,
+    hu_from,
+    hu_to,
     parse_reply,
+    program_text,
     prompt_kind,
 )
 
@@ -69,6 +72,9 @@ class TeamInfo:
     key: str
     triage_id: str | None
     duplicate_id: str | None
+    # BER-980 D-61: the team's states as ``id -> (name, type)``, for the state names in the row-14 comments.
+    # Empty when a caller has no names: ``state_name`` then falls back to the default name of the type.
+    states: Mapping[str, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -787,6 +793,85 @@ def _heading_gate(
     )
 
 
+# BER-980 D-61 (user decisions 37-39, TECH-38): an issue that a person took out of Triage without
+# ``pixi-execute`` gets a comment with the label removal, in an open state; in a closed one it does not.
+OPEN_STATE_TYPES = frozenset({"backlog", "unstarted", "started"})
+_DEFAULT_STATE_NAMES = {"triage": "Triage", "backlog": "Backlog", "unstarted": "Todo", "started": "In Progress"}
+
+
+def state_name_of_type(team: TeamInfo, state_type: str) -> str:
+    """The team's first state of this type (the Linear list order), or the type's default name."""
+    return next((n for n, t in team.states.values() if t == state_type), _DEFAULT_STATE_NAMES.get(state_type, state_type))
+
+
+def state_name(team: TeamInfo, snap: IssueSnapshot) -> str:
+    """The real name of the issue's state; the default name of its type when the team has no such id."""
+    known = team.states.get(snap.state_id)
+    return known[0] if known else _DEFAULT_STATE_NAMES.get(snap.state_type, snap.state_type)
+
+
+def outside_triage_comment(
+    snap: IssueSnapshot, labels: Labels, team: TeamInfo, awaiting: bool
+) -> tuple[str, Mapping[str, str]] | None:
+    """BER-980 D-61: the comment text code and its parameters for the removal of the awaiting-approval label
+    (``awaiting``, R14a) or of ``pixi-needs-human`` (R14b) outside Triage, or None when no comment is due.
+
+    None for a closed state (decision 38 and 39), for a Todo issue that has ``pixi-execute`` but that stage 2
+    does not take over (TECH-38 (1)), and where ``pixi-execute`` cannot be told (ambiguous: the text would
+    state something the program does not know, D-42)."""
+    if snap.state_type not in OPEN_STATE_TYPES or labels.execute_ambiguous:
+        return None
+    execute = labels.execute is not None and labels.execute in snap.label_ids
+    unstarted = snap.state_type == "unstarted"
+    if awaiting:
+        if unstarted:
+            code = None if execute else "R14A_TODO_NO_EXECUTE"
+        else:
+            code = "R14A_OTHER_EXECUTE" if execute else "R14A_OTHER_NO_EXECUTE"
+    else:
+        # R14b is only reached without pixi-execute (with it the label is stage 2's, D-2).
+        code = "R14B_TODO" if unstarted else "R14B_OTHER"
+    if code is None:
+        return None
+    state, todo, triage = state_name(team, snap), state_name_of_type(team, "unstarted"), state_name_of_type(team, "triage")
+    return code, {
+        "state": state,
+        "state_to": hu_to(state),
+        "todo": todo,
+        "todo_to": hu_to(todo),
+        "todo_from": hu_from(todo),
+        "triage": triage,
+        "triage_to": hu_to(triage),
+    }
+
+
+def _own_removal_comment_exists(snap: IssueSnapshot, cfg: Config, label_id: str, text: str) -> bool:
+    """BER-980 D-61: the program already wrote exactly this comment since the label was last put on (the
+    label removal failed after it): no second one. Recognised from the comments stage 1 already reads."""
+    label_set = next((e.at for e in reversed(snap.history) if label_id in e.added), _MIN_TIME)
+    return any(
+        c.parent_id is None
+        and c.body == text
+        and c.created_at >= label_set
+        and classify_actor(c.user_id, None, cfg) == "program"
+        for c in snap.comments
+    )
+
+
+def _row14_removal(
+    reason: str, snap: IssueSnapshot, labels: Labels, team: TeamInfo, cfg: Config, label_id: str, awaiting: bool
+) -> Decision:
+    removal = Decision(row="14", reason=reason, remove=frozenset({label_id}))
+    comment = outside_triage_comment(snap, labels, team, awaiting)
+    if comment is None:
+        return removal
+    code, params = comment
+    if _own_removal_comment_exists(snap, cfg, label_id, program_text(code, cfg.language, **params)):
+        return removal
+    return replace(removal, program_comment=code, comment_params=params)
+
+
+
 def _waiting_for_quiet(snap: IssueSnapshot, cfg: Config, now: datetime | None) -> bool:
     return now is not None and not human_quiet(snap, cfg, now)
 
@@ -903,7 +988,10 @@ def decide_in_progress(
             # leave a later ``pixi-execute`` nothing to swap (D-2), and the order would not be free.
             if _waiting_for_quiet(snap, cfg, now):
                 return Decision(row="wait", reason="R14_WAIT_QUIET")
-            return Decision(row="14", reason="R14_AWAITING_OUTSIDE_TRIAGE", remove=frozenset({current}))
+            # DECISION (BER-980 E19 redesign, user 2026-10-21) D-61 (decisions 37 and 38, TECH-38): the removal
+            # now carries a comment in an open state (overrides K1a "no comment"); a closed state and a
+            # Todo issue with pixi-execute that stage 2 does not take over stay without one.
+            return _row14_removal("R14_AWAITING_OUTSIDE_TRIAGE", snap, labels, states, cfg, current, True)
         if current == labels.needs_human:
             if labels.execute_ambiguous or (labels.execute is not None and labels.execute in snap.label_ids):
                 return _noop("case13_outside_triage", "case13")  # D-2 / stage 2: a person removes it
@@ -915,7 +1003,9 @@ def decide_in_progress(
             # D-52 + K3 (Claude): it waits for the quiet time for the same reason as the awaiting label above.
             if _waiting_for_quiet(snap, cfg, now):
                 return Decision(row="wait", reason="R14_WAIT_QUIET")
-            return Decision(row="14", reason="R14_NEEDS_HUMAN_OUTSIDE_TRIAGE", remove=frozenset({current}))
+            # DECISION (BER-980 E19 redesign, user 2026-10-21) D-61 (decision 39, TECH-38 (3)): the same comment
+            # rule as above, with the text that tells Pixi's question is still unanswered.
+            return _row14_removal("R14_NEEDS_HUMAN_OUTSIDE_TRIAGE", snap, labels, states, cfg, current, False)
         return _noop("case13_outside_triage", "case13")
 
     # B: the human gate. Nothing is evaluated, also with pixi-skip (G20).
