@@ -1413,7 +1413,7 @@
     {
       "id": "D-75",
       "kind": "decision",
-      "title": "a merge-kapu méretszámítása: a tesztek és a generált fájlok sorai nem számítanak, a fájlok igen",
+      "title": "a merge-kapu méretszámítása: a tesztek sorai nem számítanak, a fájlok igen",
       "related": [
         "MF-9"
       ],

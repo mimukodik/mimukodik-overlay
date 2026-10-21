@@ -437,7 +437,7 @@ def _matches_any(path: str, patterns: Sequence[str]) -> bool:
 
 
 def _not_counted(filename: str, previous: str | None, patterns: Sequence[str]) -> bool:
-    """A test or generated file: its path matches, and, for a rename, so does the old path (a product file moved into a
+    """A test file: its path matches, and, for a rename, so does the old path (a product file moved into a
     test folder still counts)."""
     return _matches_any(filename, patterns) and (previous is None or _matches_any(previous, patterns))
 
@@ -465,8 +465,7 @@ def _size_wait(
 ) -> tuple[Condition, bool]:
     """D-75 (MF-9): the lines of the product files and the number of all files against the limits.
 
-    Test and generated files (``cfg.test_paths``, ``cfg.generated_paths``) do not count as lines; every file counts as a
-    file. The lines not to count are read from the file list, so a list that is not complete cannot be counted. D-76: a pull
+    Test files (``cfg.test_paths``) do not count as lines; every file counts as a file. The lines not to count are read from the file list, so a list that is not complete cannot be counted. D-76: a pull
     request that Pixi and the review both called translation-only, with a green CI on the head, gets the translation
     limits. They are named in the reason (and applied) only when the normal limits would not hold, so the reason of an
     ordinary pull request never changes.
@@ -478,7 +477,7 @@ def _size_wait(
         too_many = [f"{pr.changed_files} files (limit {cfg.auto_merge_max_files})"] if pr.changed_files > cfg.auto_merge_max_files else []
         incomplete = f"cannot count lines: file list incomplete: {len(files)} of {pr.changed_files}"
         return Condition("size", False, "; ".join([*too_many, incomplete])), False
-    patterns = (*cfg.test_paths, *cfg.generated_paths)
+    patterns = cfg.test_paths
     skipped = sum(
         item.additions + item.deletions for item in files if _not_counted(item.filename, item.previous_filename, patterns)
     )
@@ -502,7 +501,7 @@ def _size_wait(
                 and count <= cfg.auto_merge_translation_max_files
             )
     inside = "".join(
-        (f"; {skipped} test or generated lines not counted" if skipped else "", f", {TRANSLATION_NOTE}" if applied else "")
+        (f"; {skipped} test lines not counted" if skipped else "", f", {TRANSLATION_NOTE}" if applied else "")
     )
     over = []
     if lines > max_lines:
@@ -512,7 +511,7 @@ def _size_wait(
     if over:
         extra = []
         if lines <= max_lines and skipped:  # the count of skipped lines is shown once, with the lines when they are over
-            extra.append(f"{skipped} test or generated lines not counted")
+            extra.append(f"{skipped} test lines not counted")
         if refused:
             extra.append(refused)
         return Condition("size", False, "; ".join([*over, *extra])), waits

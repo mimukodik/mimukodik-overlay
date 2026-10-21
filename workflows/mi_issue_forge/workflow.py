@@ -223,8 +223,10 @@ FORBIDDEN_PATHS = [
     "**/SKILL.md",
 ]
 # DECISION (BER-985, owner 2026-10-21 14:49:52 Budapest, 5/7, D-75): test files do not count as lines in the size limit (they
-# still count as files). General conventions only: no pattern names a project or a repository. A rename counts as a test
-# file only when the old and the new path both match. Lock files stay in FORBIDDEN_PATHS and fail that condition first.
+# still count as files). General test-tool conventions only: no pattern names a project or a repository. A rename counts as a
+# test file only when the old and the new path both match. Lock files stay in FORBIDDEN_PATHS and fail that condition first.
+# DECISION (BER-985, owner 2026-10-21 17:30:16 Budapest, away walk 1/3, #108): the program knows no generated file. No
+# name pattern decides that lines do not count: every line counts except the lines of the TEST_PATHS files above.
 TEST_PATHS = [
     "**/*.spec.*",
     "**/*.test.*",
@@ -236,12 +238,6 @@ TEST_PATHS = [
     "**/e2e/**",
     "**/__snapshots__/**",
 ]
-# DECISION (BER-985, owner 2026-10-21 14:49:52 Budapest, 5/7, D-75; away decision 1, 2026-10-21): snapshot files do not count
-# as lines either. The list is "**/*.snap" only: "**/*.generated.*" was taken out because the agent picks the file names in
-# this flow, so a name proves nothing and an "x.generated.ts" that ships and runs must count toward the line limit. No
-# repository has a generated file that the gate weighs (the two that exist sit on a forbidden path). A repository that
-# commits real generator output can put the pattern back with one line.
-GENERATED_PATHS = ["**/*.snap"]
 # DECISION (BER-985, owner 2026-10-21 14:58:22 Budapest, 6/7, D-76): the limits of a pull request that Pixi called
 # translation-only, the review confirmed, and whose CI on the head is green.
 AUTO_MERGE_TRANSLATION_MAX_LINES = 1000

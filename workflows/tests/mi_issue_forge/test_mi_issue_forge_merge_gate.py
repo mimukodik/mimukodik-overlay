@@ -733,14 +733,14 @@ def test_forbidden_paths_come_from_the_config() -> None:
 def test_size_lines_real_mibolt420_612() -> None:
     # 612 lines in the pull request; with the test files not counted (D-75) the product part is under the limit
     pr = {"state": "open", "merged": False, "mergeable": True}
-    old_reading = make_cfg(auto_merge=True, test_paths=(), generated_paths=())
+    old_reading = make_cfg(auto_merge=True, test_paths=())
     result = evaluate(
         "s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json", pr_patch=pr, cfg=old_reading
     )
     c = result.condition("size")
     assert (c.passed, c.reason) == (False, "612 lines (limit 400)")
     now = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json", pr_patch=pr)
-    assert now.condition("size").passed and "test or generated lines not counted" in now.condition("size").reason
+    assert now.condition("size").passed and "test lines not counted" in now.condition("size").reason
 
 
 @pytest.mark.rule("MF-9")
@@ -753,7 +753,7 @@ def test_size_files_derived_21() -> None:
 
 @pytest.mark.rule("MF-9")
 def test_size_limits_are_inclusive_and_from_the_config() -> None:
-    plain = [PrFile(f"src/f{i}.py", None, 1, 0) for i in range(4)]  # four product files (no test or generated path)
+    plain = [PrFile(f"src/f{i}.py", None, 1, 0) for i in range(4)]  # four product files (no test path)
     assert passed(evaluate(files=plain, pr_patch={"additions": 400, "deletions": 0, "changed_files": 4}), "size")
     assert not passed(evaluate(files=plain, pr_patch={"additions": 300, "deletions": 101, "changed_files": 4}), "size")
     assert passed(evaluate(files=[PrFile("a.py", None, 1, 1)] * 20, pr_patch={"changed_files": 20}), "size")
@@ -783,12 +783,12 @@ def test_size_real_agentnative265_counts_52_lines_24_files() -> None:
         repo="agent-native", pr_patch=pr,
     )
     c = result.condition("size")
-    assert (c.passed, c.reason) == (False, "24 files (limit 20); 491 test or generated lines not counted")
+    assert (c.passed, c.reason) == (False, "24 files (limit 20); 491 test lines not counted")
     wide = evaluate(
         "s2_gh_pr_agentnative265_merged.json", "s2_gh_files_agentnative265.json", "s2_gh_runs_agentnative264.json",
         repo="agent-native", pr_patch=pr, cfg=make_cfg(auto_merge=True, auto_merge_max_files=30),
     )
-    assert wide.condition("size").reason == "52 lines (limit 400; 491 test or generated lines not counted), 24 files (limit 30)"
+    assert wide.condition("size").reason == "52 lines (limit 400; 491 test lines not counted), 24 files (limit 30)"
 
 
 @pytest.mark.rule("MF-9", "D-75")
@@ -796,24 +796,27 @@ def test_size_rename_into_tests_still_counts() -> None:
     moved = PrFile("tests/app.py", "src/app.py", 30, 30)  # product code moved into tests/: both paths must be tests
     test_only = PrFile("tests/b.py", "tests/a.py", 10, 10)
     c = size_of([moved, test_only])
-    assert c.reason == "60 lines (limit 400; 20 test or generated lines not counted), 2 files (limit 20)"
+    assert c.reason == "60 lines (limit 400; 20 test lines not counted), 2 files (limit 20)"
     assert size_of([moved]).reason == "60 lines (limit 400), 1 files (limit 20)"
 
 
 @pytest.mark.rule("MF-9", "D-75")
-def test_size_snapshot_lines_not_counted() -> None:
+def test_size_snap_file_lines_count_unless_a_test_path_covers_them() -> None:
+    # #108: the program knows no generated file, so a .snap file counts like any other file; only the test-tool folder
+    # "__snapshots__" (a TEST_PATHS convention) keeps its lines out
     files = [
         PrFile("web/__snapshots__/view.snap", None, 300, 0),
         PrFile("web/view.snap", None, 100, 0),
         PrFile("web/view.ts", None, 10, 0),
     ]
     c = size_of(files)
-    assert (c.passed, c.reason) == (True, "10 lines (limit 400; 400 test or generated lines not counted), 3 files (limit 20)")
+    assert (c.passed, c.reason) == (True, "110 lines (limit 400; 300 test lines not counted), 3 files (limit 20)")
+    assert not size_of([PrFile("web/view.snap", None, 450, 0)]).passed
 
 
 @pytest.mark.rule("MF-9", "D-75")
 def test_size_generated_named_file_counts_toward_the_limit() -> None:
-    # away decision 1: the agent picks the file name, so a large foo.generated.ts is product code and counts
+    # #108: the program knows no generated file, and the agent picks the file name, so a large foo.generated.ts counts
     c = size_of([PrFile("api/foo.generated.ts", None, 500, 0), PrFile("web/view.ts", None, 10, 0)])
     assert (c.passed, c.reason) == (False, "510 lines (limit 400)")
     small = size_of([PrFile("api/foo.generated.ts", None, 30, 0)])

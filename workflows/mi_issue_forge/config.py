@@ -107,7 +107,6 @@ class Config:
     human_only_repos: frozenset[str]
     forbidden_paths: tuple[str, ...]
     test_paths: tuple[str, ...]  # BER-985 D-75: test files do not count as lines in the size limit
-    generated_paths: tuple[str, ...]  # BER-985 D-75: generated files and snapshots neither
     auto_merge_translation_max_lines: int  # BER-985 D-76: the limits of a confirmed translation-only pull request
     auto_merge_translation_max_files: int
     ci_wait_max_seconds: float
@@ -202,7 +201,6 @@ def config_from_module(mod: Any) -> Config:
         human_only_repos=frozenset(_str_collection(get("HUMAN_ONLY_REPOS"), "HUMAN_ONLY_REPOS")),
         forbidden_paths=tuple(_str_collection(get("FORBIDDEN_PATHS"), "FORBIDDEN_PATHS")),
         test_paths=tuple(_str_collection(get("TEST_PATHS"), "TEST_PATHS")),
-        generated_paths=tuple(_str_collection(get("GENERATED_PATHS"), "GENERATED_PATHS")),
         auto_merge_translation_max_lines=int(get("AUTO_MERGE_TRANSLATION_MAX_LINES")),
         auto_merge_translation_max_files=int(get("AUTO_MERGE_TRANSLATION_MAX_FILES")),
         ci_wait_max_seconds=float(get("CI_WAIT_MAX_SECONDS")),
