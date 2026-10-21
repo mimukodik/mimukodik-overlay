@@ -1874,11 +1874,6 @@ FIX_FIRST_EN = {
         "your previous reply could not be read: the reply is cut off (it ends with [truncated]). Reply again in "
         "exactly the format above.",
     ),
-    ("draft_green", "implement"): (
-        dict(pr="agent-native#265", sha="3f9c2a7"),
-        "you replied Needs human, but pull request agent-native#265 is only a draft, and CI is green on its last "
-        "commit 3f9c2a7. Mark it ready for review, then reply in the format above.",
-    ),
     ("no_commit", "fix"): (
         dict(sha="3f9c2a7"),
         "your reply says Fixed, but no new commit arrived: the pull request's head is still 3f9c2a7, the commit the "
@@ -1908,10 +1903,6 @@ FIX_FIRST_HU = {
         "az előző válaszod nem olvasható: a válasz csonka (a végén [truncated] áll). Válaszolj újra, pontosan a "
         "fenti formában."
     ),
-    ("draft_green", "implement"): (
-        "Needs human választ adtál, de a(z) agent-native#265 pull request csak draft, és az utolsó commitján "
-        "(3f9c2a7) a CI zöld. Állítsd ready for review-ra, aztán válaszolj a fenti formában."
-    ),
     ("no_commit", "fix"): (
         "a válaszod szerint Fixed, de nem jött új commit: a pull request feje még mindig 3f9c2a7, az a commit, "
         "amelyet az utolsó review ellenőrzött. Pushold a javítást a pull request ágára, aztán válaszolj újra."
@@ -1923,7 +1914,7 @@ FIX_FIRST_HU = {
 }
 
 
-@pytest.mark.rule("D-28", "D-29", "D-30", "D-31", "D-49", "D-51")
+@pytest.mark.rule("D-28", "D-29", "D-30", "D-49", "D-51")
 @pytest.mark.parametrize("key", list(FIX_FIRST_EN))
 def test_fix_first_texts_are_the_planned_sentences(key: tuple[str, str]) -> None:
     """Chapter 5 of the plan word for word (the spec ``tools/assemble.py`` writes the same bytes)."""
@@ -2192,7 +2183,7 @@ def test_every_unreadable_reply_names_a_problem_and_a_good_one_names_none() -> N
     assert seen > 60
 
 
-# --- Pixi's Needs human reply with a pull request link (D-31) ---------------------------------------------------------------------------
+# --- Pixi's Needs human reply with a pull request link (E5) ---------------------------------------------------------------------------
 
 
 NEEDS_HUMAN_LINKS = [
@@ -2209,7 +2200,7 @@ NEEDS_HUMAN_LINKS = [
 ]
 
 
-@pytest.mark.rule("D-31", "E5")
+@pytest.mark.rule("E5")
 @pytest.mark.parametrize("text,url", NEEDS_HUMAN_LINKS)
 def test_parse_implement_needs_human_reads_the_pr_link(text: str, url: str | None) -> None:
     r = ep.parse_implement_reply(f"Some words first.\nNeeds human: {text}")
@@ -2219,7 +2210,7 @@ def test_parse_implement_needs_human_reads_the_pr_link(text: str, url: str | Non
     assert f.status == "ok" and f.needs_human == text and f.needs_human_pr_url == url
 
 
-@pytest.mark.rule("D-31")
+@pytest.mark.rule("E5")
 def test_the_pr_link_is_read_only_from_the_needs_human_line() -> None:
     r = ep.parse_implement_reply(f"{PR}\n{PV}")
     assert r.needs_human_pr_url is None

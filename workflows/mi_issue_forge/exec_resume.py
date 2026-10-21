@@ -283,7 +283,7 @@ def _work_label(xl: ExecLabels, step: str) -> str:
 
 
 def _pr_of(v: ExecView, gh: GhView | None) -> tuple[str | None, tuple[str, int] | None, PullRequest | None]:
-    """The pull request the issue follows (``pr_url()``, or the link of Pixi's Needs human reply, D-31), its
+    """The pull request the issue follows (``pr_url()``, or the link of Pixi's Needs human reply, D-36), its
     reference and its GitHub state (``NeedGitHub`` when the view is missing)."""
     pr_url = v.pr_url() or needs_human_pr_url(v)
     ref = parse_pr_url(pr_url, v.cfg)
