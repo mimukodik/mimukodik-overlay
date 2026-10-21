@@ -82,7 +82,7 @@ from mi_issue_forge.logic import (
 from mi_issue_forge.prompts import PromptFilesError
 from mi_issue_forge.run import RoundError, SnapshotIncomplete, _create_comment_json
 
-MAX_GITHUB_ROUNDS = 6  # a decision asks for the pull request, then its gate data, then the viewer: never more
+MAX_GITHUB_ROUNDS = 6  # a decision asks for the pull request, then its gate data, then the viewer, and once the pull request the issue follows for the mention read (D-54): never more
 # Notes of an applied-or-skipped start that may still have left a live Pixi session behind. They count
 # in the running total (the stage-1 rule): an unlisted skip (budget, assembly error, label error) wrote
 # nothing before it stopped.
@@ -431,13 +431,18 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
 
 
 async def _decide_with_github(ex: _Exec, decide: Callable[[GhView | None], ExecDecision]) -> ExecDecision:
-    """Call a pure decision; whenever it asks for a pull request, fetch it and call again."""
+    """Call a pure decision; whenever it asks for a pull request, fetch it and call again. DECISION (BER-980 D-54, C2): one view
+    per pull request is kept for the decision, so the mention read of the followed pull request and the read of a pull request
+    a reply names do not evict each other; the decision gets the last fetched view with the others in ``GhView.others``."""
+    views: dict[tuple[str, int], GhView] = {}
     view: GhView | None = None
     for _ in range(MAX_GITHUB_ROUNDS):
         try:
             return decide(view)
         except NeedGitHub as need:
-            view = await _fetch_view(ex, need, view)
+            ref = (need.repo, need.number)
+            views[ref] = await _fetch_view(ex, need, views.get(ref))
+            view = replace(views[ref], others=tuple(v for k, v in views.items() if k != ref))
     raise RuntimeError("the decision kept asking for GitHub")
 
 

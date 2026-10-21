@@ -144,7 +144,9 @@ class GhView:
     Actions workflow runs of the head commit) are read only when ``gate_loaded``; ``viewer_login``
     (``GET /user``) only when ``viewer_checked``. ``mentions`` are the pull request comments that mention Pixi,
     read only when ``mentions_checked`` (D-54); ``unreadable`` is set when an optional read (``NeedGitHub.optional``)
-    failed, so the decision goes on without it."""
+    failed, so the decision goes on without it. ``others`` are the views of the other pull requests read for the same decision
+    (BER-980 D-54, ``execute._decide_with_github``): a decision that needs two pull requests, the one the issue follows and
+    the one a reply names, holds both; a view in ``others`` has ``others == ()``."""
 
     repo_name: str
     number: int
@@ -158,6 +160,7 @@ class GhView:
     mentions: tuple[GhComment, ...] = ()  # BER-980 D-54: pull request comments that mention Pixi (not Pixi's own)
     mentions_checked: bool = False  # the conversation was read
     unreadable: bool = False  # an optional read failed (D-50 E18, D-54): the decision goes on without it
+    others: tuple[GhView, ...] = ()  # BER-980 D-54: the views of the other pull requests this decision read (execute.py)
 
 
 class NeedGitHub(Exception):
@@ -566,6 +569,13 @@ class ExecView:
 # --- GitHub ---------------------------------------------------------------------------------------
 
 
+def view_of(gh: GhView | None, ref: tuple[str, int]) -> GhView | None:
+    """The view of the pull request ``ref`` among ``gh`` and ``gh.others``, or None."""
+    if gh is None:
+        return None
+    return next((v for v in (gh, *gh.others) if (v.repo_name, v.number) == ref), None)
+
+
 def gh_view(
     gh: GhView | None,
     ref: tuple[str, int],
@@ -581,15 +591,15 @@ def gh_view(
     A view that an optional read left unreadable answers only an optional ask: a decision that needs the pull request for
     real asks again."""
     repo, number = ref
+    view = view_of(gh, ref)
     if (
-        gh is None
-        or (gh.repo_name, gh.number) != (repo, number)
-        or (gate and not gh.gate_loaded and gh.pr is not None)
-        or (viewer and not gh.viewer_checked)
-        or (gh.unreadable and not optional)
+        view is None
+        or (gate and not view.gate_loaded and view.pr is not None)
+        or (viewer and not view.viewer_checked)
+        or (view.unreadable and not optional)
     ):
         raise NeedGitHub(repo, number, gate=gate, viewer=viewer, mentions=mentions, optional=optional)
-    return gh
+    return view
 
 
 _gh_view = gh_view  # the old name stays
@@ -1295,16 +1305,11 @@ def _pixi_mention(v: ExecView, gh: GhView | None) -> GhComment | None:
     """BER-980 D-54: the oldest comment of the pull request this issue follows that mentions Pixi, written since the border
     (the later of the latest E1 and the latest ``E26_PIXI_IN_PR`` comment) by anyone but Pixi itself; None when there is
     none, when the issue follows no pull request yet, or when the conversation could not be read (the step then goes on, as if
-    nobody had mentioned Pixi), or when the view the decision holds is of another pull request (the Needs-human check named
-    one; see below). The decision asks for the conversation only here, at a working label."""
+    nobody had mentioned Pixi). The decision asks for the conversation only here, at a working label. The check always runs
+    on the pull request the issue follows, also when a reply names another one (the decision holds a view of each)."""
     cfg = v.cfg
     ref = parse_pr_url(v.pr_url(), cfg)
     if ref is None:
-        return None
-    if gh is not None and (gh.repo_name, gh.number) != ref:
-        # The one view the fetch keeps is of another pull request (the Needs-human check of D-31 asked for the pull request the
-        # reply names, not the one the issue follows). The mention read is optional (D-54): it gives way instead of asking
-        # again, else the two asks would chase each other until the rounds run out and the step would never stop.
         return None
     view = _gh_view(gh, ref, mentions=True, optional=True)
     if view.unreadable or not view.mentions_checked:

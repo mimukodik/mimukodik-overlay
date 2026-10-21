@@ -2815,6 +2815,68 @@ def test_gh_view_answers_a_conversation_ask_with_any_view_of_the_pull_request_an
     assert (info.value.number, info.value.mentions, info.value.optional) == (432, True, True)
 
 
+@pytest.mark.rule("D-54")
+def test_gh_view_finds_the_view_of_another_pull_request_in_others() -> None:
+    """BER-980 C2: a decision that needs two pull requests holds a view of each: ``gh`` and the ``others`` it carries."""
+    followed = GhView("mi-bolt", 431, None)
+    named = dataclasses.replace(gh_view(happy_store(), number=432), others=(followed,))
+    assert xl_mod.gh_view(named, ("mi-bolt", 431)) is followed
+    assert xl_mod.gh_view(named, ("mi-bolt", 432)) is named
+    assert xl_mod.view_of(named, ("mi-bolt", 431)) is followed and xl_mod.view_of(None, ("mi-bolt", 431)) is None
+    with pytest.raises(NeedGitHub) as info:
+        xl_mod.gh_view(named, ("mi-bolt", 433), mentions=True, optional=True)
+    assert (info.value.number, info.value.mentions, info.value.optional) == (433, True, True)
+    # the conditions apply to the view that is found
+    plain = gh_view(happy_store(), number=431)
+    held = dataclasses.replace(named, others=(plain,))
+    with pytest.raises(NeedGitHub):
+        xl_mod.gh_view(held, ("mi-bolt", 431), gate=True)
+    with pytest.raises(NeedGitHub):
+        xl_mod.gh_view(held, ("mi-bolt", 431), viewer=True)
+    unreadable = dataclasses.replace(named, others=(GhView("mi-bolt", 431, None, unreadable=True),))
+    with pytest.raises(NeedGitHub):
+        xl_mod.gh_view(unreadable, ("mi-bolt", 431))
+    assert xl_mod.gh_view(unreadable, ("mi-bolt", 431), optional=True).unreadable
+
+
+FOLLOWED, NAMED = 431, 432
+
+
+def two_pr_issue(monkeypatch):
+    """BER-1016: an earlier implement reply opened mi-bolt#431; the later one is Needs human and names mi-bolt#432."""
+    with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(NAMED))
+    return issue(
+        impl_step(impl_reply(pr_url_of(FOLLOWED))),
+        impl_step(f"Needs human: {pr_url_of(NAMED)} stays a draft for me"),
+        identifier="BER-1016",
+    )
+
+
+def named_view(*others):
+    return dataclasses.replace(gh_view(pr_store("BER-1016", NAMED), number=NAMED, gate=True), others=others)
+
+
+@pytest.mark.rule("D-54", "D-31", "E5")
+def test_e26_the_mention_check_runs_on_the_followed_pull_request_when_the_reply_names_another(monkeypatch) -> None:
+    s = two_pr_issue(monkeypatch)
+    followed_store = pr_store("BER-1016", FOLLOWED)
+    mention = ghc("greg", "@pixi-mimukodik please also fix the footer", iso(300), MENTION_URL)
+    # a mention in the followed pull request stops the step, though the held view is the named one
+    d = decide(s, gh=named_view(mentioned(followed_store, mention, number=FOLLOWED)))
+    assert (d.row, d.reason) == ("E26", "E26_PIXI_IN_PR")
+    assert d.comment == ("E26_PIXI_IN_PR", {"pr": "mi-bolt#431", "url": MENTION_URL})
+    # no mention there: the reply decides as before (the named pull request is not a draft: a person)
+    d = decide(s, gh=named_view(mentioned(followed_store, number=FOLLOWED)))
+    assert (d.row, d.reason) == ("E5", "E5_NEEDS_HUMAN")
+    # the followed pull request was not read yet: the check asks for it (no longer a silent skip)
+    with pytest.raises(NeedGitHub) as info:
+        xl_mod.decide_exec_in_progress(s, LABELS, XL, eprompts(s, CFG), CFG, NOW, named_view())
+    need = info.value
+    assert (need.repo, need.number, need.mentions, need.optional) == ("mi-bolt", FOLLOWED, True, True)
+    # and the test helper that answers that ask as an unreadable read keeps the named view: the reply still decides
+    assert (decide(s, gh=named_view()).row, decide(s, gh=named_view()).reason) == ("E5", "E5_NEEDS_HUMAN")
+
+
 # --- K6: the reply decision run again ------------------------------------------------------------------------------------------------
 
 
@@ -2880,7 +2942,7 @@ def test_decide_reply_wait_since_moves_the_clock_of_the_draft_ci_wait(monkeypatc
 @pytest.mark.no_rule("the new fields of GhView and NeedGitHub default to the behaviour before D-54")
 def test_gh_view_and_need_github_new_fields_default_off() -> None:
     gv = xl_mod.GhView("mi-bolt", 431, None)
-    assert (gv.mentions, gv.mentions_checked, gv.unreadable) == ((), False, False)
+    assert (gv.mentions, gv.mentions_checked, gv.unreadable, gv.others) == ((), False, False, ())
     n = xl_mod.NeedGitHub("mi-bolt", 431)
     assert (n.gate, n.viewer, n.mentions, n.optional) == (False, False, False, False)
     n2 = xl_mod.NeedGitHub("mi-bolt", 431, mentions=True, optional=True)
