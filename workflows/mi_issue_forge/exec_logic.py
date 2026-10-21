@@ -1,4 +1,4 @@
-"""Pure stage-2 (execution) decisions for mi-issue-forge, transitions E1-E25 (BER-980). No I/O, no clock.
+"""Pure stage-2 (execution) decisions for mi-issue-forge, transitions E1-E26 (BER-980). No I/O, no clock.
 
 The normative text is the stage-2 part of ``docs/02-allapotgep.md`` (cases 15-26 and the "Részletek"
 sheet) of the spec repository, and ``docs/04-specifikacio.md``. This module is the decision half of
@@ -27,6 +27,7 @@ call upwards, the E6 hook in ``decide_exec_in_progress``, is a function-level im
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -57,6 +58,7 @@ from mi_issue_forge.exec_prompts import (
     PR_CHECK_TEXT,
     ExecContext,
     Finding,
+    FixFirst,
     FixReply,
     ImplementReply,
     PrevFinding,
@@ -64,6 +66,8 @@ from mi_issue_forge.exec_prompts import (
     ReviewReply,
     exec_comment_code,
     finding_line,
+    fix_first_text,
+    is_sent_back,
 )
 from mi_issue_forge.exec_timeline import (
     FlowEvent,
@@ -106,11 +110,26 @@ EXPECTED_REPLY = {
     "pr_review": "Verdict:",
     "fix": "Fixes:, CI: and Preview:, or Needs human:",
 }
-CI_WAIT_REASONS = {mg.PENDING_CI: "E7_WAIT_CI", mg.PENDING_MERGEABLE: "E7_WAIT_MERGEABLE"}
+# DECISION (BER-980 E19 redesign, user 2026-10-21): "e5" is the wait of a Needs human reply from a draft pull request whose
+# CI still runs: like the merge gate's wait, it writes nothing and holds no label (D-31, M3).
+CI_WAIT_REASONS = {mg.PENDING_CI: "E7_WAIT_CI", mg.PENDING_MERGEABLE: "E7_WAIT_MERGEABLE", "e5": "E5_WAIT_CI"}
 LEFTOVER_REASON = "no fix has been made for this finding since the review"
 # The word of a prompt kind in a comment (``EXEC_WORDS`` shows it in the language of the text).
 STEP_WORD = {"implement": "implement", "pr_review": "review", "fix": "fix"}
 NO_PR_CODES = frozenset({"url", "not_found", "no_pr"})  # the E4 failures that mean "no readable pull request"
+# DECISION (BER-980 E19 redesign, user 2026-10-20): the row and the reason of the decision that sends the same step back to
+# Pixi, by the code of the failure (D-28, D-29, D-30, D-31, D-49, D-51).
+RETRY_ROWS = {
+    "draft_base": ("E4", "E4_RETRY"),  # D-28
+    "pr_link": ("E4", "E4_RETRY"),  # D-29
+    "format": ("E15", "E15_RETRY_FORMAT"),  # D-30
+    "draft_green": ("E5", "E5_RETRY_DRAFT_GREEN"),  # D-31
+    "no_commit": ("E13", "E13_NO_COMMIT_RETRY"),  # D-51
+    "risk_quote": ("E7", "E7_RISK_QUOTE_RETRY"),  # D-49
+}
+DRAFT_BASE_CODES = frozenset({"draft", "base"})  # the pull request failures Pixi fixes (D-28); anything else asks a person
+SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"  # D-47
+CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})  # D-48: a person closed the issue
 
 
 # --- labels and read models -----------------------------------------------------------------------
@@ -336,11 +355,20 @@ class ExecView:
 
     # -- rounds and budget
 
+    def counts_as_round(self, ep: ExecPrompt) -> bool:
+        """A fix step that is a round: it finished, its reply is readable and it did not stop on a question. DECISION
+        (BER-980 E19 redesign, user 2026-10-20): a fix that ended in Needs human (or that could not be read) uses no
+        round, so the person's answer continues it under the same number (D-34)."""
+        if ep.kind != "fix" or not self.finished_ok(ep):
+            return False
+        reply = self.reply(ep)
+        return isinstance(reply, FixReply) and reply.status == "ok" and reply.needs_human is None
+
     @property
     def rounds_used(self) -> int:
-        """Fix steps done: the highest round of the fix prompts whose session finished. A retry reuses
-        its round, and an errored step a person continues (E19) is done again under the same number."""
-        return max((p.meta.round or 0 for p in self.ep if p.kind == "fix" and self.finished_ok(p)), default=0)
+        """Fix steps done: the highest round of the fix prompts that count as a round (``counts_as_round``). A retry
+        reuses its round, and a step a person continues (E19) is done again under the same number."""
+        return max((p.meta.round or 0 for p in self.ep if self.counts_as_round(p)), default=0)
 
     @property
     def reviews_done(self) -> int:
@@ -351,21 +379,50 @@ class ExecView:
         """The newest send-back comment of the program since the latest E1."""
         return sent_back_at_of(self.snap, self.cfg, self.t1)
 
+    def pr_sent_back_reason(self, pr_url: str | None) -> str | None:
+        """BER-980 D-47: why this pull request may not be merged automatically because it was sent back, or None. A
+        send-back comment or a manual-only add of the program counts when the issue followed this pull request then
+        (the pull request of the newest earlier review or fix prompt; the reply of an implement step is not read: the
+        terminals are filled only since the latest E1). A marker that cannot be placed counts for every pull request.
+        The reason differs for a send-back in this run and one before the restart. DECISION (BER-980 E19 redesign, user
+        2026-10-20): the mark belongs to the pull request and stays after a restart (D-47)."""
+        if pr_url is None:
+            return None
+        cfg = self.cfg
+        markers = [
+            c.created_at
+            for c in self.snap.comments
+            if c.parent_id is None and c.user_id in cfg.program_actor_ids and is_sent_back(c.body)
+        ]
+        markers += [
+            e.created_at for e in self.snap.history if self.xl.manual_only in e.added and actor_of(e, cfg) == "program"
+        ]
+        with_pr = [p for p in self.all_prompts if p.meta.pr_url]
+        reason: str | None = None
+        for t in markers:
+            followed = next((p.meta.pr_url for p in reversed(with_pr) if p.created_at < t), None)
+            if followed is not None and not self.same_pr(followed, pr_url):
+                continue
+            if self.t1 is None or t > self.t1:
+                return mg.SENT_BACK_ONCE_REASON
+            reason = SENT_BACK_BEFORE_RESTART_REASON
+        return reason
+
     def pr_sent_back_before(self, pr_url: str | None) -> bool:
-        """BER-980 D-47: whether this pull request was sent back before (the merge gate's ``rounds`` condition
-        then fails for good). SKELETON (S0): the issue-level answer of today, whatever the pull request; the S5a
-        slice reads it per pull request from the prompts and comments."""
-        return self.sent_back_at is not None
+        """BER-980 D-47: whether this pull request was sent back before, in this run or before a restart (the merge
+        gate's ``rounds`` condition then fails for good)."""
+        return self.pr_sent_back_reason(pr_url) is not None
+
+    def same_pr(self, a: str | None, b: str | None) -> bool:
+        ra, rb = parse_pr_url(a, self.cfg), parse_pr_url(b, self.cfg)
+        return ra == rb if ra is not None and rb is not None else a == b
 
     @property
     def budget(self) -> int:
         sb = self.sent_back_at
         if sb is None:
             return self.cfg.max_rounds
-        before = max(
-            (p.meta.round or 0 for p in self.ep if p.kind == "fix" and self.finished_ok(p) and p.created_at < sb),
-            default=0,
-        )
+        before = max((p.meta.round or 0 for p in self.ep if self.counts_as_round(p) and p.created_at < sb), default=0)
         return before + self.cfg.extra_rounds
 
     # -- findings
@@ -393,10 +450,7 @@ class ExecView:
         """The newest prompt since the latest E1 is a fix that finished with a readable reply and no question:
         its result has not been reviewed yet (BER-980 (b))."""
         p = self.p
-        if p is None or p.kind != "fix" or not self.finished_ok(p):
-            return False
-        reply = self.reply(p)
-        return isinstance(reply, FixReply) and reply.status == "ok" and reply.needs_human is None
+        return p is not None and self.counts_as_round(p)
 
     def previous_findings(self, pr_url: str) -> tuple[PrevFinding, ...]:
         """The open blocking findings of the pull request, each with the answer of the newest fix reply
@@ -442,15 +496,32 @@ class ExecView:
                 return p.meta.pr_url
         return None
 
-    def preview(self) -> str | None:
-        """``Preview:`` of the newest readable implement or fix reply (a URL), None for "None: <why>"."""
+    def preview_reply(self, pr_url: str | None = None) -> ImplementReply | FixReply | None:
+        """The newest readable implement or fix reply without a question. BER-980 TECH-B7 (B): with ``pr_url`` only the
+        replies of that pull request count (the implement reply that opened it, the fix prompts that name it)."""
         for p in reversed(self.ep):
-            if p.kind in ("implement", "fix") and self.finished_ok(p):
-                reply = self.reply(p)
-                assert isinstance(reply, (ImplementReply, FixReply))
-                if reply.status == "ok" and reply.needs_human is None:
-                    return reply.preview
+            if p.kind not in ("implement", "fix") or not self.finished_ok(p):
+                continue
+            reply = self.reply(p)
+            assert isinstance(reply, (ImplementReply, FixReply))
+            if reply.status != "ok" or reply.needs_human is not None:
+                continue
+            of = reply.pr_url if isinstance(reply, ImplementReply) else p.meta.pr_url
+            if pr_url is not None and not self.same_pr(of, pr_url):
+                continue
+            return reply
         return None
+
+    def preview(self, pr_url: str | None = None) -> str | None:
+        """``Preview:`` of the newest readable implement or fix reply (a URL), None for "None: <why>" (and, with
+        ``pr_url``, for a pull request no reply speaks of)."""
+        reply = self.preview_reply(pr_url)
+        return reply.preview if reply is not None else None
+
+    def preview_note(self, pr_url: str | None = None) -> str | None:
+        """The ``<why>`` of the newest reply's ``Preview: None: <why>``, else None (BER-980 TECH-B7 (C), Q2)."""
+        reply = self.preview_reply(pr_url)
+        return reply.preview_note if reply is not None and reply.preview is None else None
 
     # -- the human request
 
@@ -472,7 +543,7 @@ class ExecView:
             requests=self.requests(),
             pr_url=pr_url,
             round=round_ if round_ is not None else self.reviews_done + 1,
-            preview=self.preview(),
+            preview=self.preview(pr_url),
             head_sha=pr.head_sha,
             previous_findings=self.previous_findings(pr_url),
             next_finding=self.ledger().next_finding,
@@ -484,7 +555,7 @@ class ExecView:
             requests=self.requests(),
             pr_url=pr_url,
             round=round_ if round_ is not None else self.rounds_used + 1,
-            preview=self.preview(),
+            preview=self.preview(pr_url),
             findings=self.ledger(pr_url).open_blocking,
         )
 
@@ -493,17 +564,28 @@ class ExecView:
 
 
 def gh_view(
-    gh: GhView | None, ref: tuple[str, int], *, gate: bool = False, viewer: bool = False
+    gh: GhView | None,
+    ref: tuple[str, int],
+    *,
+    gate: bool = False,
+    viewer: bool = False,
+    mentions: bool = False,
+    optional: bool = False,
 ) -> GhView:
-    """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that."""
+    """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that. ``mentions`` asks for the
+    conversation (D-54) and ``optional`` marks a read whose failure the decision lives with (``GhView.unreadable``); a view
+    of the pull request answers both asks, and holds the conversation only when the caller read it (``mentions_checked``).
+    A view that an optional read left unreadable answers only an optional ask: a decision that needs the pull request for
+    real asks again."""
     repo, number = ref
     if (
         gh is None
         or (gh.repo_name, gh.number) != (repo, number)
         or (gate and not gh.gate_loaded and gh.pr is not None)
         or (viewer and not gh.viewer_checked)
+        or (gh.unreadable and not optional)
     ):
-        raise NeedGitHub(repo, number, gate=gate, viewer=viewer)
+        raise NeedGitHub(repo, number, gate=gate, viewer=viewer, mentions=mentions, optional=optional)
     return gh
 
 
@@ -543,7 +625,9 @@ def pr_check_failures(
         failed.append(("base_unknown", {}))
     elif pr.base_ref != default:
         failed.append(("base", {"base": pr.base_ref, "default": default}))
-    if identifier.lower() not in pr.head_ref.lower():
+    # BER-980 TECH-B4: the identifier is a whole word of the branch name (MIM-48 is not in a mim-482 branch): no letter
+    # or digit before it, no digit after it.
+    if not re.search(rf"(?<![A-Za-z0-9]){re.escape(identifier)}(?![0-9])", pr.head_ref, re.IGNORECASE):
         failed.append(("head_ref", {"head": pr.head_ref, "identifier": identifier}))
     return failed
 
@@ -559,10 +643,11 @@ def _e4(
     step: str,
     pr: str,
     after: str,
+    tries: int = 1,
 ) -> ExecDecision:
     """E4 / E6: the pull request cannot be worked on. Needs-human, with the three-part comment: ``E4_NO_PR``
     when no pull request could be read (``step`` is the step that was not started), else ``E4_PR_CHECK``
-    (``after``: ``review`` after implement, ``continue`` after a fix)."""
+    (``after``: ``review`` after implement, ``continue`` after a fix). ``tries`` is how many times Pixi tried the step (D-28)."""
     lang = cfg.language
     table = PR_CHECK_TEXT[lang]
     if any(code in NO_PR_CODES for code, _ in failures):
@@ -573,7 +658,7 @@ def _e4(
     fix = ", ".join(dict.fromkeys(fix for _, _, fix in shown))
     return _to_needs_human(
         row, reason, current, xl, "E4_PR_CHECK", pr=pr, failed=failed, fix=fix, next=NEXT_TEXT[lang][after],
-        tries="1",  # BER-980 D-28: how many times Pixi tried; the S5a slice counts them, until then it is the first
+        tries=str(tries),
     )
 
 
@@ -680,28 +765,101 @@ _manual_only = manual_only
 # --- in progress: E3-E18, E20, E22, E24 ------------------------------------------------------------
 
 
+def tries_of(p: ExecPrompt) -> int:
+    """BER-980 K4: which try of its step the prompt ``p`` is: the number in its "Fix this first (try n of max)" paragraph,
+    1 for a prompt without one. The program stores no counter; the number lives in the posted prompt (``PromptMeta``)."""
+    return p.meta.fix_first.try_no if p.meta.fix_first is not None else 1
+
+
+def retry_context(v: ExecView, p: ExecPrompt, gh: GhView | None) -> ExecContext | None:
+    """The context that posts the prompt ``p`` again: the same kind, round, review number, requests and stop line, with the
+    state of the findings and of the preview as they were when ``p`` was written (the view without ``p`` and what came
+    after it, so a readable reply of ``p`` itself is not counted twice). None when the step cannot be posted again: the pull
+    request is gone or not open (the caller then asks a person)."""
+    before = replace(v, ep=tuple(q for q in v.ep if q.created_at < p.created_at))
+    if p.kind == "implement":
+        ctx = before.ctx_implement()
+    else:
+        pr_url = p.meta.pr_url
+        ref = parse_pr_url(pr_url, v.cfg)
+        if ref is None or pr_url is None:
+            return None
+        pr = _gh_view(gh, ref).pr
+        if pr is None or pr.state != "open":
+            return None
+        ctx = before.ctx_review(pr_url, pr, p.meta.round) if p.kind == "pr_review" else before.ctx_fix(pr_url, p.meta.round)
+    return replace(ctx, stopped=p.meta.stopped)
+
+
 def auto_retry(
-    v: ExecView, current: str, p: ExecPrompt, code: str, fallback: ExecDecision, **params: Any
+    v: ExecView, current: str, p: ExecPrompt, code: str, fallback: ExecDecision, *, gh: GhView | None = None, **params: Any
 ) -> ExecDecision:
-    """BER-980 K4 (D-28..D-32): send the same step back to Pixi with the failure ``code`` named, while it has tries left;
-    else ``fallback``, the decision that asks a person. SKELETON (S0): there is no automatic send-back yet, so this
-    gives the ``fallback`` and every caller behaves as before; the S5a slice fills it in."""
-    return fallback
+    """BER-980 K4 (D-28..D-32, D-49, D-51): send the same step back to Pixi with the failure ``code`` named, while it has tries
+    left; else ``fallback``, the decision that asks a person.
+
+    The decision posts the prompt ``p`` again (``retry_context``) with a closing paragraph "Fix this first (try n of max)": the
+    label stays, nothing else is written. The try is counted in the prompt itself (``tries_of``), one counter for every failure
+    kind of the step (the E14 technical retry copies the paragraph and does not count). ``params`` are the facts of the failure,
+    handed to ``fix_first_text``: ``draft_base``: ``pr``, ``draft`` ("1" when it is a draft), ``base`` and ``default`` (when the
+    base is wrong); ``pr_link``: ``reason`` (``url`` | ``not_found``), ``got`` (the PR: line) and ``pr``; ``format``:
+    ``problem`` (the ``ReplyProblem`` code) and its parameters; ``draft_green``: ``pr`` and ``sha``; ``no_commit``: ``sha``;
+    ``risk_quote``: ``lines``. ``gh`` is the pull request of a review or fix prompt (read again, as the E14 retry does).
+    DECISION (BER-980 E19 redesign, user 2026-10-20): three tries, then a person (D-32)."""
+    cfg = v.cfg
+    n = tries_of(p)
+    if n >= cfg.max_tries_per_step:
+        return fallback
+    ctx = retry_context(v, p, gh)
+    if ctx is None:
+        return fallback
+    row, reason = RETRY_ROWS[code]
+    text = fix_first_text(code, p.kind, cfg.language, **{k: str(val) for k, val in params.items()})
+    fix = FixFirst(n + 1, cfg.max_tries_per_step, code, text)
+    return ExecDecision(row=row, reason=reason, prompt=(p.kind, replace(ctx, fix_first=fix)))
+
+
+def _auto(
+    v: ExecView, current: str, p: ExecPrompt, code: str, fallback: ExecDecision, recheck: str | None, gh: GhView | None,
+    **params: Any,
+) -> ExecDecision:
+    """``auto_retry``, except for a person's recheck (K6): a person fixed what the check found, so a failure asks a person."""
+    if recheck == "person":
+        return fallback
+    return auto_retry(v, current, p, code, fallback, gh=gh, **params)
 
 
 def needs_human_pr_url(v: ExecView) -> str | None:
-    """BER-980 D-31, D-36: the pull request URL in the newest ``Needs human:`` reply of the implement or fix
-    prompt, when there is one (``ExecView.pr_url()`` never sees it). SKELETON (S0): None until the S1 reader
-    (``ImplementReply.needs_human_pr_url``) and the S5a slice fill it in."""
+    """BER-980 D-31, D-36: the pull request URL in the newest implement or fix prompt's ``Needs human:`` reply, when there is
+    one (``ExecView.pr_url()`` never sees it: that URL feeds the review, the awaiting-merge gate and the E14 retry)."""
+    for p in reversed(v.ep):
+        if p.kind == "pr_review":
+            continue
+        if not v.finished_ok(p):
+            return None
+        reply = v.reply(p)
+        assert isinstance(reply, (ImplementReply, FixReply))
+        return reply.needs_human_pr_url if reply.status == "ok" and reply.needs_human is not None else None
     return None
 
 
-def _reply_error(status: str, current: str, xl: ExecLabels, kind: str) -> ExecDecision:
+def _reply_error(
+    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply | ReviewReply | FixReply, gh: GhView | None,
+    recheck: str | None = None,
+) -> ExecDecision:
+    """E15 for a reply that cannot be read. DECISION (BER-980 E19 redesign, user 2026-10-20): while the step has tries left it
+    goes back to Pixi with the exact problem (D-30); the third failure is the E15 stop. A reply without a named problem asks
+    a person at once."""
+    status, kind = reply.status, p.kind
     if status == "truncated":
-        return _e15("E15_TRUNCATED", current, xl)
-    if status == "wrong_step":
-        return _e15("E15_WRONG_STEP", current, xl, expected=EXPECTED_REPLY[kind])
-    return _e15("E15_UNREADABLE", current, xl, expected=EXPECTED_REPLY[kind])
+        stop = _e15("E15_TRUNCATED", current, v.xl)
+    elif status == "wrong_step":
+        stop = _e15("E15_WRONG_STEP", current, v.xl, expected=EXPECTED_REPLY[kind])
+    else:
+        stop = _e15("E15_UNREADABLE", current, v.xl, expected=EXPECTED_REPLY[kind])
+    problem = reply.problem
+    if problem is None:
+        return stop
+    return _auto(v, current, p, "format", stop, recheck, gh, problem=problem.code, **problem.params)
 
 
 def _send_back_missing(v: ExecView, current: str) -> bool:
@@ -715,9 +873,19 @@ def build_label_prompt(v: ExecView, current: str, gh: GhView | None, row: str, r
     send_back = False
     if row == "E6":
         send_back = _send_back_missing(v, current)
-    if kind == "implement":
-        return ExecDecision(row=row, reason=reason, send_back=send_back, prompt=("implement", v.ctx_implement()))
     p = v.p
+    # DECISION (BER-980 E19 redesign, user 2026-10-20): a prompt posted again carries what the posted one carried: the E14 retry
+    # the try of its "Fix this first" paragraph (it does not count as a try, so the loop is closed, D-30) and the stop line
+    # (D-38); the program's own E6 the stop line when it posts the step of the prompt it repairs.
+    keep = p is not None and (row == "E14" or p.kind == kind)
+
+    def again(ctx: ExecContext) -> ExecContext:
+        if not keep or p is None:
+            return ctx
+        return replace(ctx, stopped=p.meta.stopped, fix_first=p.meta.fix_first if row == "E14" else None)
+
+    if kind == "implement":
+        return ExecDecision(row=row, reason=reason, send_back=send_back, prompt=("implement", again(v.ctx_implement())))
     pr_url = (p.meta.pr_url if row == "E14" and p is not None else None) or v.pr_url()
     ref = parse_pr_url(pr_url, v.cfg)
     step = "review" if kind == "pr_review" else "fix"
@@ -731,7 +899,7 @@ def build_label_prompt(v: ExecView, current: str, gh: GhView | None, row: str, r
         ctx = v.ctx_review(pr_url, pr, round_)
     else:
         ctx = v.ctx_fix(pr_url, round_)
-    return ExecDecision(row=row, reason=reason, send_back=send_back, prompt=(kind, ctx))
+    return ExecDecision(row=row, reason=reason, send_back=send_back, prompt=(kind, again(ctx)))
 
 
 _build_label_prompt = build_label_prompt  # the old name stays
@@ -741,16 +909,66 @@ def _text_list(lines: Sequence[str], lang: str) -> str:
     return "\n".join(lines) if lines else ASSEMBLY_TEXT.get(lang, ASSEMBLY_TEXT["en"])["none"]
 
 
-def _decide_implement(v: ExecView, current: str, reply: ImplementReply, gh: GhView | None) -> ExecDecision:
+def _ci_state(runs: Sequence[WorkflowRun]) -> str:
+    """The GitHub Actions runs of a head commit, as the merge gate reads them: ``none`` (no run), ``red`` (the newest run of a
+    workflow ended without success), ``running`` (the rest are not all done), or ``green``."""
+    kept, _ = mg.newest_per_workflow(runs)
+    if not kept:
+        return "none"
+    if any(r.status == "completed" and r.conclusion not in mg.RUN_PASSING for r in kept):
+        return "red"
+    if any(r.status != "completed" for r in kept):
+        return "running"
+    return "green"
+
+
+def _decide_needs_human(
+    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply | FixReply, gh: GhView | None,
+    recheck: str | None, wait_since: datetime | None,
+) -> ExecDecision:
+    """E5: Pixi replied ``Needs human:``. DECISION (BER-980 E19 redesign, user 2026-10-20): when its text names a pull request
+    that is a draft and whose CI is green on the last commit, Pixi gets the step back to mark it ready; a CI that still
+    runs is waited for (at most ``CI_WAIT_MAX_SECONDS`` from the end of the session, M3); everything else is the stop for a
+    person, which now says so in a comment (D-31, D-37)."""
+    xl, cfg = v.xl, v.cfg
+    stop = ExecDecision(
+        row="E5", reason="E5_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}),
+        comment=("E5_NEEDS_HUMAN", {"step": STEP_WORD[p.kind]}),
+    )
+    link = reply.needs_human_pr_url
+    ref = parse_pr_url(link, cfg)
+    if ref is None or link is None:
+        return stop
+    if p.kind == "fix" and not v.same_pr(link, p.meta.pr_url):
+        return stop  # a fix only counts the pull request it was sent to
+    view = _gh_view(gh, ref, gate=True)
+    pr = view.pr
+    if pr is None or pr.state != "open" or not pr.draft:
+        return stop
+    state = _ci_state(view.runs)
+    if state == "running":
+        since = wait_since or (p.session.ended_at if p.session is not None else None) or p.created_at
+        if (v.now - since).total_seconds() < cfg.ci_wait_max_seconds:
+            return _wait(CI_WAIT_REASONS["e5"])
+        return stop
+    if state != "green":
+        return stop
+    return _auto(v, current, p, "draft_green", stop, recheck, gh, pr=_pr_label(ref, link), sha=pr.head_sha)
+
+
+def _decide_implement(
+    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply, gh: GhView | None,
+    recheck: str | None = None, wait_since: datetime | None = None,
+) -> ExecDecision:
     xl, cfg = v.xl, v.cfg
     if reply.needs_human is not None:
-        return ExecDecision(row="E5", reason="E5_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}))
+        return _decide_needs_human(v, current, p, reply, gh, recheck, wait_since)
     ref = parse_pr_url(reply.pr_url, cfg)
     view = _gh_view(gh, ref) if ref is not None else None
     failed = pr_check_failures(v.snap.identifier, reply.pr_url, view, cfg)
     if failed:
-        return _e4(
-            "E4", "E4_PR_CHECK", current, xl, cfg, failed, step="review", pr=_pr_label(ref, reply.pr_url), after="review"
+        return _pr_check_stop(
+            v, current, p, failed, ref, reply.pr_url, "E4_PR_CHECK", "review", gh, recheck
         )
     assert view is not None and view.pr is not None and reply.pr_url is not None
     return ExecDecision(
@@ -762,12 +980,39 @@ def _decide_implement(v: ExecView, current: str, reply: ImplementReply, gh: GhVi
     )
 
 
-def _decide_fix(v: ExecView, current: str, reply: FixReply, gh: GhView | None) -> ExecDecision:
+def _pr_check_stop(
+    v: ExecView, current: str, p: ExecPrompt, failed: Sequence[tuple[str, dict[str, str]]],
+    ref: tuple[str, int] | None, url: str | None, reason: str, after: str, gh: GhView | None, recheck: str | None,
+) -> ExecDecision:
+    """E4: the pull request of a reply failed the check. DECISION (BER-980 E19 redesign, user 2026-10-20): Pixi gets the same
+    step back when it is only a draft and a wrong base (D-28) or a link that is not a pull request or not found after an
+    implement (D-29); any other failure, alone or with those, asks a person with every failure in the comment."""
+    stop = _e4(
+        "E4", reason, current, v.xl, v.cfg, failed, step="review", pr=_pr_label(ref, url), after=after,
+        tries=tries_of(p),
+    )
+    codes = {code for code, _ in failed}
+    if p.kind == "implement" and codes <= {"url", "not_found"}:
+        got = "url" if "url" in codes else "not_found"
+        return _auto(v, current, p, "pr_link", stop, recheck, gh, reason=got, got=url or "(none)", pr=_pr_label(ref, url))
+    if codes <= DRAFT_BASE_CODES:
+        params: dict[str, str] = {"pr": _pr_label(ref, url)}
+        for code, facts in failed:
+            if code == "draft":
+                params["draft"] = "1"
+            else:
+                params.update(base=facts["base"], default=facts["default"])
+        return _auto(v, current, p, "draft_base", stop, recheck, gh, **params)
+    return stop
+
+
+def _decide_fix(
+    v: ExecView, current: str, p: ExecPrompt, reply: FixReply, gh: GhView | None,
+    recheck: str | None = None, wait_since: datetime | None = None,
+) -> ExecDecision:
     xl, cfg = v.xl, v.cfg
     if reply.needs_human is not None:
-        return ExecDecision(row="E5", reason="E5_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}))
-    p = v.p
-    assert p is not None
+        return _decide_needs_human(v, current, p, reply, gh, recheck, wait_since)
     pr_url = p.meta.pr_url or v.pr_url()
     ref = parse_pr_url(pr_url, cfg)
     if ref is None or pr_url is None:
@@ -777,9 +1022,15 @@ def _decide_fix(v: ExecView, current: str, reply: FixReply, gh: GhView | None) -
         return _e24(current, xl, view.pr, "review", _pr_label(ref, pr_url))
     failed = [f for f in pr_check_failures(v.snap.identifier, pr_url, view, cfg) if f[0] != "not_open"]
     if failed:
-        return _e4(
-            "E4", "E4_PR_CHECK_AFTER_FIX", current, xl, cfg, failed, step="review", pr=_pr_label(ref, pr_url), after="continue"
-        )
+        return _pr_check_stop(v, current, p, failed, ref, pr_url, "E4_PR_CHECK_AFTER_FIX", "continue", gh, recheck)
+    # DECISION (BER-980 E19 redesign, user 2026-10-20): a reply with a Fixed line (the request's too) and no new commit on the
+    # pull request goes back to Pixi in the same round: the fix has to be pushed (D-51). Only Not fixed lines need no commit.
+    claimed = [r for r in (*reply.fixes, reply.request) if r is not None and r.status == "Fixed"]
+    if claimed and view.pr.head_sha == last_review_head(v, pr_url):
+        # (no comment of its own yet: the stop after the third try uses the one of an unreadable reply, which names what was
+        # expected)
+        stop = _e15("E15_UNREADABLE", current, xl, expected="a new commit on the pull request's branch for the Fixed lines")
+        return _auto(v, current, p, "no_commit", stop, recheck, gh, sha=view.pr.head_sha)
     return ExecDecision(
         row="E13",
         reason="E13_REVIEW",
@@ -789,14 +1040,52 @@ def _decide_fix(v: ExecView, current: str, reply: FixReply, gh: GhView | None) -
     )
 
 
+def last_review_head(v: ExecView, pr_url: str | None = None) -> str | None:
+    """BER-980 K8, D-51: the commit the newest review prompt of the pull request judged (its ``head_sha``); None without one."""
+    for q in reversed(v.ep):
+        if q.kind == "pr_review" and q.meta.head_sha and (pr_url is None or v.same_pr(q.meta.pr_url, pr_url)):
+            return q.meta.head_sha
+    return None
+
+
+def observed_merge(v: ExecView, pr: PullRequest, pr_url: str | None) -> tuple[frozenset[str], dict[str, Any]]:
+    """BER-980 D-50, TECH-26: a merged pull request has been seen (E20, V10, E18). Returns the labels to take off besides the
+    flow label ((pixi-would-merge when the merged commit is not the one the review judged), and the fields of the
+    ``mi_issue_forge_merge_seen`` line, which write every judgement with its commit and the merged commit."""
+    judged = last_review_head(v, pr_url)
+    xl = v.xl
+    stale = xl.would_merge is not None and xl.would_merge in v.snap.label_ids and judged != pr.head_sha
+    fields = {
+        "issue": v.snap.identifier,
+        "repo": pr.repo,
+        "pr": pr.number,
+        "judged_sha": judged,
+        "merged_head_sha": pr.head_sha,
+        "merge_commit_sha": pr.merge_commit_sha,
+        "would_merge_removed": stale,
+    }
+    return (frozenset({xl.would_merge}) if stale and xl.would_merge is not None else frozenset()), fields
+
+
+def stale_would_merge(v: ExecView) -> frozenset[str]:
+    """BER-980 D-50: ``{pixi-would-merge}`` when the label is on the issue (a new judgement or a send-back makes it stale),
+    else nothing. ``ExecLabels.would_merge`` may be None."""
+    would = v.xl.would_merge
+    return frozenset({would}) if would is not None and would in v.snap.label_ids else frozenset()
+
+
 def _decide_review(
-    v: ExecView, current: str, reply: ReviewReply, gh: GhView | None, wait_since: datetime | None = None
+    v: ExecView, current: str, p: ExecPrompt, reply: ReviewReply, gh: GhView | None,
+    recheck: str | None = None, wait_since: datetime | None = None,
 ) -> ExecDecision:
     xl, cfg = v.xl, v.cfg
-    p = v.p
-    assert p is not None
     if reply.verdict == "Needs human":
-        return ExecDecision(row="E12", reason="E12_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}))
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): the stop of a review says so in a comment, as every stop that
+        # waits for a person does (D-37); a person's answer runs the review again (D-33).
+        return ExecDecision(
+            row="E12", reason="E12_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}),
+            comment=("E12_NEEDS_HUMAN", {}),
+        )
     pr_url = p.meta.pr_url
     ref = parse_pr_url(pr_url, cfg)
     ledger = v.ledger(pr_url)
@@ -824,29 +1113,31 @@ def _decide_review(
             remove=frozenset({current}),
             prompt=("fix", v.ctx_fix(pr_url)),
         )
-    return _decide_approve(v, current, reply, ledger, gh, wait_since)
+    return _decide_approve(v, current, p, reply, ledger, gh, recheck, wait_since)
 
 
 def _decide_approve(
-    v: ExecView, current: str, reply: ReviewReply, ledger: Ledger, gh: GhView | None, wait_since: datetime | None = None
+    v: ExecView, current: str, p: ExecPrompt, reply: ReviewReply, ledger: Ledger, gh: GhView | None,
+    recheck: str | None = None, wait_since: datetime | None = None,
 ) -> ExecDecision:
     """E7 (real merge), E8 (not merged, or the merge-jelzes), or a wait for CI / mergeable. ``wait_since`` (K6) is
     the time the CI wait is counted from; None = the end of the review session."""
     xl, cfg = v.xl, v.cfg
-    p = v.p
-    assert p is not None
     pr_url = p.meta.pr_url or ""
     lang = cfg.language
     shadow = (not cfg.auto_merge) and cfg.auto_merge_shadow
     real = cfg.auto_merge is True
     non_blocking = [finding_line(f) for f in ledger.non_blocking]
+    # DECISION (BER-980 E19 redesign, user 2026-10-20): a judgement that is not a "yes" takes a stale pixi-would-merge off
+    # (D-50).
+    stale = stale_would_merge(v)
 
     def not_merged(failed: str) -> ExecDecision:
         return ExecDecision(
             row="E8",
             reason="E8_NOT_MERGED",
             add=frozenset({xl.awaiting_merge}),
-            remove=frozenset({current}),
+            remove=frozenset({current}) | stale,
             comment=("E8_NOT_MERGED", {"pr_url": pr_url, "failed": failed, "non_blocking": _text_list(non_blocking, lang)}),
         )
 
@@ -861,7 +1152,7 @@ def _decide_approve(
     if pr is None:
         return _e4(
             "E4", "E4_PR_CHECK", current, xl, cfg, [("not_found", {"pr": _pr_label(ref, pr_url)})],
-            step="merge check", pr=_pr_label(ref, pr_url), after="review",
+            step="merge check", pr=_pr_label(ref, pr_url), after="review", tries=tries_of(p),
         )
     if real and pr.merged:
         view = _gh_view(gh, ref, gate=True, viewer=True)
@@ -881,13 +1172,15 @@ def _decide_approve(
             )
     since = wait_since or (p.session.ended_at if p.session is not None else None) or p.created_at
     waited = (v.now - since).total_seconds()
-    sent_back = v.sent_back_at is not None
+    # DECISION (BER-980 E19 redesign, user 2026-10-20): the "sent back" mark belongs to the pull request, not to the issue,
+    # and survives a restart (D-47).
+    sent_back_reason = v.pr_sent_back_reason(pr_url)
     result = mg.merge_gate(
         pr=pr, files=view.files, runs=view.runs, review=reply, review_head_sha=p.meta.head_sha or "",
-        rounds_used=v.rounds_used, sent_back=sent_back, repo_name=ref[0],
+        rounds_used=v.rounds_used, sent_back=sent_back_reason is not None, repo_name=ref[0],
         waited_seconds=waited, cfg=cfg, shadow=shadow,
-        default_branch=view.repo.default_branch if view.repo is not None else None,  # D-43 (S3 fills the gate)
-        sent_back_reason=mg.SENT_BACK_ONCE_REASON if sent_back else None,  # D-47 (S5a: per pull request)
+        default_branch=view.repo.default_branch if view.repo is not None else None,  # D-43
+        sent_back_reason=sent_back_reason,  # D-47
     )
     if result.pending is not None:
         return _wait(CI_WAIT_REASONS[result.pending])
@@ -899,14 +1192,22 @@ def _decide_approve(
             row="E8",
             reason="E8_SHADOW_YES" if result.would_merge else "E8_SHADOW_NO",
             add=frozenset(add),
-            remove=frozenset({current}),
+            remove=frozenset({current}) | (frozenset() if result.would_merge else stale),
             comment=("E8_SHADOW", {}),
             comment_text=mg.shadow_comment(result, pr=pr, method=cfg.merge_method, non_blocking=non_blocking, lang=lang),
             log_event="mi_issue_forge_would_merge",
             log=mg.would_merge_log_fields(result, issue=v.snap.identifier, pr=pr, method=cfg.merge_method),
         )
     if not result.would_merge:
-        return not_merged(mg.failed_summary(result))
+        fallback = not_merged(mg.failed_summary(result))
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): with AUTO_MERGE on, a Risk basis that quotes lines that are not in
+        # the diff, as the only failed condition, sends the review back to Pixi (the same review number); anything else is
+        # E8 (D-49).
+        if result.risk_quote_missing and [c.name for c in result.failed] == ["risk"]:
+            return _auto(
+                v, current, p, "risk_quote", fallback, recheck, gh, lines="\n".join(result.risk_quote_missing)
+            )
+        return fallback
     fallback = not_merged("merge call returned {status}: {message}")
     return ExecDecision(
         row="E7",
@@ -936,18 +1237,78 @@ def decide_reply(
     the implement, fix or review branch (E3-E13). ``decide_exec_in_progress`` ends here.
 
     BER-980 K6 (D-27 addition): ``exec_resume`` runs it again for a stopped step with ``recheck`` ("person": a
-    person fixed what the check found, so a failure asks a person instead of Pixi; "technical": the stop was not
-    the reply's fault) and ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate).
-    SKELETON (S0): ``recheck`` has no effect yet, and nobody passes ``wait_since``."""
-    kind = p.kind
+    person fixed what the check found, so a failure asks a person instead of sending the step back to Pixi;
+    "technical": the stop was not the reply's fault, so the whole decision, the automatic send-back too, runs) and
+    ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate and to the wait for a draft's CI)."""
     reply = v.reply(p)
     if reply.status != "ok":
-        return _reply_error(reply.status, current, v.xl, kind)
+        return _reply_error(v, current, p, reply, gh, recheck)
     if isinstance(reply, ImplementReply):
-        return _decide_implement(v, current, reply, gh)
+        return _decide_implement(v, current, p, reply, gh, recheck, wait_since)
     if isinstance(reply, FixReply):
-        return _decide_fix(v, current, reply, gh)
-    return _decide_review(v, current, reply, gh, wait_since)
+        return _decide_fix(v, current, p, reply, gh, recheck, wait_since)
+    return _decide_review(v, current, p, reply, gh, recheck, wait_since)
+
+
+def _decide_takeover(
+    snap: IssueSnapshot, labels: Labels, xl: ExecLabels, eprompts: Sequence[ExecPrompt], cfg: Config, now: datetime,
+    gh: GhView | None, current: str, state_type: str,
+) -> ExecDecision:
+    """E18: a person moved the issue to a closed, Backlog or Triage state. DECISION (BER-980 E19 redesign, user 2026-10-20):
+    Done, Canceled and Duplicate take the working label and pixi-execute off, Backlog and Triage only the working label
+    (D-48). When pixi-would-merge is on, the pull request is read once (TECH-26): another commit merged than the judged one
+    takes the label off; no merge, or a read that fails, leaves it (the failure is only logged)."""
+    if state_type not in CLOSED_STATE_TYPES:
+        return ExecDecision(row="E18", reason="E18_TAKEOVER_STATE", remove=frozenset({current}))
+    d = ExecDecision(row="E18", reason="E18_TAKEOVER_CLOSED", remove=frozenset({current, xl.execute}))
+    if xl.would_merge is None or xl.would_merge not in snap.label_ids:
+        return d
+    v = ExecView.build(snap, labels, xl, eprompts, cfg, now)
+    pr_url = v.pr_url()
+    ref = parse_pr_url(pr_url, cfg)
+    if ref is None:
+        return d
+    view = _gh_view(gh, ref, optional=True)
+    if view.unreadable:
+        unchecked = {"issue": snap.identifier, "repo": ref[0], "pr": ref[1]}
+        return replace(d, log_event="mi_issue_forge_exec_would_merge_unchecked", log=unchecked)
+    if view.pr is None or not view.pr.merged:
+        return d
+    stale, fields = observed_merge(v, view.pr, pr_url)
+    return replace(d, remove=d.remove | stale, log_event="mi_issue_forge_merge_seen", log=fields)
+
+
+def _mentions_pixi(body: str, login: str) -> bool:
+    return re.search(rf"(?<![A-Za-z0-9_-])@{re.escape(login)}(?![A-Za-z0-9_-])", body, re.IGNORECASE) is not None
+
+
+def _pixi_mention(v: ExecView, gh: GhView | None) -> GhComment | None:
+    """BER-980 D-54: the oldest comment of the pull request this issue follows that mentions Pixi, written since the border
+    (the later of the latest E1 and the latest ``E26_PIXI_IN_PR`` comment) by anyone but Pixi itself; None when there is
+    none, when the issue follows no pull request yet, or when the conversation could not be read (the step then goes on, as if
+    nobody had mentioned Pixi). The decision asks for the conversation only here, at a working label."""
+    cfg = v.cfg
+    ref = parse_pr_url(v.pr_url(), cfg)
+    if ref is None:
+        return None
+    view = _gh_view(gh, ref, mentions=True, optional=True)
+    if view.unreadable or not view.mentions_checked:
+        return None
+    border = v.t1
+    for c in v.snap.comments:
+        if c.parent_id is None and c.user_id in cfg.program_actor_ids and exec_comment_code(c.body) == "E26_PIXI_IN_PR":
+            border = c.created_at if border is None else max(border, c.created_at)
+    login = cfg.pixi_github_login
+    for c in sorted(view.mentions, key=lambda c: c.created_at):
+        if (c.author or "").lower() == login.lower() or not _mentions_pixi(c.body, login):
+            continue
+        try:
+            when = datetime.fromisoformat(c.created_at.replace("Z", "+00:00"))
+        except ValueError:
+            return c  # a time that cannot be read cannot be shown to be old
+        if border is None or when > border:
+            return c
+    return None
 
 
 def decide_exec_in_progress(
@@ -988,7 +1349,7 @@ def decide_exec_in_progress(
         if not moved_into_by_pixi(snap, st, cfg):
             if not put_here:
                 return _noop("leftover_needs_human")
-            return ExecDecision(row="E18", reason="E18_TAKEOVER_STATE", remove=frozenset({current}))
+            return _decide_takeover(snap, labels, xl, eprompts, cfg, now, gh, current, st)
     if needs_human:
         return _noop("leftover_needs_human" if not put_here else "gate_needs_human")  # E22 needs no read
     v = ExecView.build(snap, labels, xl, eprompts, cfg, now)
@@ -1002,7 +1363,13 @@ def decide_exec_in_progress(
         if pr.merged:
             # J1 (user 2026-10-20): the work is done, so pixi-execute goes with the flow label, in one write.
             # Restart = a person puts pixi-execute on again (E1, the rounds start from zero).
-            return ExecDecision(row="E20", reason="E20_MERGED", remove=frozenset({current, xl.execute}))
+            # DECISION (BER-980 E19 redesign, user 2026-10-20): when another commit was merged than the one the review judged,
+            # pixi-would-merge goes too, and the line writes both commits (D-50).
+            stale, fields = observed_merge(v, pr, v.pr_url())
+            return ExecDecision(
+                row="E20", reason="E20_MERGED", remove=frozenset({current, xl.execute}) | stale,
+                log_event="mi_issue_forge_merge_seen", log=fields,
+            )
         if pr.state == "closed":
             return _noop("E22_PR_CLOSED", "E22")
         return _noop("gate_waiting")
@@ -1010,6 +1377,14 @@ def decide_exec_in_progress(
     # --- a working label
     p = v.p
     state = v.state
+    mention = _pixi_mention(v, gh)
+    if mention is not None:
+        # DECISION (BER-980 E19 redesign, user 2026-10-20): Pixi mentioned in the pull request since the step began would start a
+        # second Pixi on it: stop and ask a person (D-54).
+        ref = parse_pr_url(v.pr_url(), cfg)
+        return _to_needs_human(
+            "E26", "E26_PIXI_IN_PR", current, xl, "E26_PIXI_IN_PR", pr=_pr_label(ref, v.pr_url()), url=mention.html_url
+        )
     if p is not None and state == "unfinished":
         return _wait("C2_UNFINISHED")
     tl = label_set_at(snap, current)
