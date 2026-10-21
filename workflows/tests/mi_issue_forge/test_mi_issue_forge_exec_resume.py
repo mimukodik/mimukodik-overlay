@@ -1783,6 +1783,12 @@ def test_e18_closed_by_a_person_without_a_working_label_takes_pixi_execute_off(s
     assert (d.row, d.reason, d.add, d.remove, d.prompt, d.comment) == ("E18", "E18_CLOSED_EXECUTE_OFF", frozenset(), frozenset({EXE}), None, None)
     with_final = xsnap([MO], state=state, history=[human(10, to_state=state, from_state="started")])
     assert decide_start(with_final).remove == frozenset({EXE})
+    # D-59: a stale pixi-would-merge goes with pixi-execute (it is the label of a verdict nobody will act on now); without it
+    # only pixi-execute goes
+    with_would = xsnap([WOULD], state=state, history=[human(10, to_state=state, from_state="started")])
+    d_would = decide_start(with_would)
+    assert (d_would.reason, d_would.remove) == ("E18_CLOSED_EXECUTE_OFF", frozenset({EXE, WOULD}))
+    assert decide_start(s).remove == frozenset({EXE})
     # no wait: closing is an immediate stop (D-45)
     assert decide_start(s, now=at(11)).reason == "E18_CLOSED_EXECUTE_OFF"
 

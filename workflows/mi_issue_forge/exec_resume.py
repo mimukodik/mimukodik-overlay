@@ -784,7 +784,11 @@ def decide_exec_start(
     DECISION (BER-980 E19 redesign, user 2026-10-20): an issue with pixi-execute and no working or gate label that a
     person closed (Done, Canceled, Duplicate) loses pixi-execute too, and keeps a final label (M4, D-48)."""
     if _closed_by_a_person(snap, xl, cfg):
-        return ExecDecision(row="E18", reason="E18_CLOSED_EXECUTE_OFF", remove=frozenset({xl.execute}))
+        # DECISION (BER-985, owner 2026-10-21, D-59): a stale pixi-would-merge goes with pixi-execute, as in the in-progress E18.
+        remove = {xl.execute}
+        if xl.would_merge is not None and xl.would_merge in snap.label_ids:
+            remove.add(xl.would_merge)
+        return ExecDecision(row="E18", reason="E18_CLOSED_EXECUTE_OFF", remove=frozenset(remove))
     kind = exec_start_kind(snap, labels, xl, eprompts, cfg)
     if kind is None:
         return noop("NOT_A_CANDIDATE")
