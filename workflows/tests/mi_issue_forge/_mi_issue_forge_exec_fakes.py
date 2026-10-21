@@ -106,7 +106,10 @@ def ctx_for(kind: str, **kw: Any) -> xp.ExecContext:
     """A prompt context with sensible defaults for the kind; ``kw`` overrides any field."""
     base: dict[str, Any] = {"kind": kind}
     if kind == "pr_review":
-        base |= {"pr_url": PR_URL, "head_sha": HEAD, "round": 1, "preview": PREVIEW, "next_finding": 1}
+        base |= {
+            "pr_url": PR_URL, "head_sha": HEAD, "round": 1, "preview": PREVIEW, "next_finding": 1,
+            "github_owner": make_cfg().github_owner,  # the review prompt names the owner's prompts repository (task #124)
+        }
     elif kind == "fix":
         base |= {"pr_url": PR_URL, "round": 1, "preview": PREVIEW}
     return xp.ExecContext(**(base | kw))

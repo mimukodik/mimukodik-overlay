@@ -149,7 +149,7 @@ PROMPT_REPLACEMENTS = {
             (
                 "\n\nThe issue's description is the contract: its Scope",
                 (
-                    "\n\nRead ~/github/mimukodik/mi-issue-forge-prompts/en/code-review.md first: "
+                    "\n\nRead {{review_method}} first: "
                     "it is the method of this review; "
                     "the Acceptance, Code and Previous findings subagents below follow it, the Risk subagent does not.\n\nThe issue's description is the contract: "
                     "its Scope"
@@ -368,7 +368,7 @@ PROMPT_REPLACEMENTS = {
             (
                 "\n\nAz issue leírása a szerződés:",
                 (
-                    "\n\nElőször olvasd el a ~/github/mimukodik/mi-issue-forge-prompts/hu/code-review.md fájlt: "
+                    "\n\nElőször olvasd el a {{review_method}} fájlt: "
                     "ez ennek a reviewnak a módszere; "
                     "a lenti Elfogadás, Kód és Korábbi hibák subagent ezt követi, a Kockázat subagent nem.\n\nAz issue leírása a szerződés:"
                 ),
@@ -605,6 +605,7 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
         round=ex.get("round"),
         preview=ex.get("preview"),
         head_sha=ex.get("head_sha"),
+        github_owner=ex.get("github_owner"),
         previous_findings=tuple(
             ep.PrevFinding(finding(f), f["fix_status"], f["fix_note"]) for f in ex.get("previous_findings", [])
         ),
@@ -732,12 +733,15 @@ def test_exec_golden_is_package_golden_with_d1() -> None:
     assert len(list(PKG_GOLDEN.iterdir())) == 14
     for example in PACKAGE_EXAMPLE_NAMES:  # the BER-980 and BER-985 examples have no package golden
         kind, lang, _ = ctx_from_example(load_example(example))
+        owner = load_example(example).get("github_owner")
         pkg_name = example.replace("code-review", "review") + ".md"
         text = (PKG_GOLDEN / pkg_name).read_text(encoding="utf-8")
         stem = {"implement": "implement", "pr_review": "review", "fix": "fix"}[kind]
         for old, new in PROMPT_REPLACEMENTS[lang][stem]:
             assert text.count(old) == 1, (example, old)
             text = text.replace(old, new)
+        if kind == "pr_review":  # task #124: the method file's path is built from the example's owner, as the assembler does
+            text = text.replace("{{review_method}}", f"~/github/{owner}/mi-issue-forge-prompts/{lang}/code-review.md")
         if example.startswith("implement-request"):  # M2: the continuation heading
             old, new = HEADER_REPLACEMENTS[lang]
             assert text.count(old) == 1, (example, old)
@@ -765,7 +769,7 @@ def test_examples_are_the_package_examples_but_for_the_review_name() -> None:
 def review_ctx(**overrides) -> ep.ExecContext:
     base = dict(
         kind="pr_review", pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=1, preview=None,
-        head_sha="a" * 40, next_finding=1,
+        head_sha="a" * 40, next_finding=1, github_owner="mimukodik",
     )
     base.update(overrides)
     return ep.ExecContext(**base)
@@ -1819,7 +1823,7 @@ def ctx_of(kind: str, **over) -> ep.ExecContext:
     base = {
         "implement": dict(),
         "pr_review": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2, head_sha="a" * 40,
-                          next_finding=3, preview="https://bolt-pr-431.mimukodik.hu",
+                          next_finding=3, github_owner="mimukodik", preview="https://bolt-pr-431.mimukodik.hu",
                           previous_findings=(ep.PrevFinding(ep.Finding(1, "blocking", "a.py:1", "x", "y"), "Fixed", "done"),)),
         "fix": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2,
                     findings=(ep.Finding(3, "blocking", "a.py:1", "x", "y"),)),
@@ -2684,10 +2688,10 @@ def test_code_review_false_comment_is_blocking_with_quote(lang: str) -> None:
 
 @pytest.mark.rule("D-70")
 @pytest.mark.parametrize(("lang", "line", "other"), [
-    ("en", "Read ~/github/mimukodik/mi-issue-forge-prompts/en/code-review.md first: it is the method of this review; "
+    ("en", "Read {{review_method}} first: it is the method of this review; "
            "the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.",
      "hu/code-review.md"),
-    ("hu", "Először olvasd el a ~/github/mimukodik/mi-issue-forge-prompts/hu/code-review.md fájlt: ez ennek a reviewnak a "
+    ("hu", "Először olvasd el a {{review_method}} fájlt: ez ennek a reviewnak a "
            "módszere; a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.",
      "en/code-review.md"),
 ])
@@ -2702,7 +2706,8 @@ def test_code_review_reads_the_method_file_first(lang: str, line: str, other: st
     # the same sentence is in every posted review, with and without a request
     for requests in ((), (ep.Request("Ada", "2026-10-21", "please look at the cache"),)):
         body = ep.exec_prompt_body(etexts(), "pr_review", lang, review_ctx(requests=requests))
-        assert line in body
+        assert line.replace("{{review_method}}", f"~/github/mimukodik/mi-issue-forge-prompts/{lang}/code-review.md") in body
+        assert other not in body
 
 
 # BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier, the security pass, code-first reading.
@@ -2789,7 +2794,7 @@ def test_code_review_never_asks_the_reviewer_to_fix(lang: str) -> None:
     text = prompt_text("code-review", lang)
     head = line_of(text, "Review pull request" if lang == "en" else "Nézd át")
     assert ("Don't change code and don't push" if lang == "en" else "Ne változtass kódot, és ne pusholj") in head
-    method = next(p for p in text.split("\n\n") if "code-review.md" in p)
+    method = next(p for p in text.split("\n\n") if "{{review_method}}" in p)
     assert not re.search(r"\b(fix|push|commit|change the code)\b|javíts|pusholj|commitolj", method, re.IGNORECASE)
 
 
@@ -3141,3 +3146,25 @@ def test_the_queue_texts_have_the_same_slots_and_unique_first_lines() -> None:
         mine = [ep.EXEC_FIRST_LINES[lang][code] for code in QUEUE_PARAMS]
         others = {line for code, line in ep.EXEC_FIRST_LINES[lang].items() if code not in QUEUE_PARAMS}
         assert len(set(mine)) == len(QUEUE_PARAMS) and not set(mine) & others, lang
+
+
+# --- BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the owner comes from GITHUB_OWNER only ---
+
+
+@pytest.mark.rule("D-70")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_review_prompt_names_the_method_file_of_the_configured_owner(lang: str) -> None:
+    ctx = review_ctx(pr_url="https://github.com/example-org/some-repo/pull/7", preview=None, github_owner="example-org")
+    body = ep.exec_prompt_body(etexts(), "pr_review", lang, ctx)
+    assert f"~/github/example-org/mi-issue-forge-prompts/{lang}/code-review.md" in body
+    assert "mimukodik" not in body
+    # the same context with the shipped owner reads as before (the goldens hold it byte for byte)
+    shipped = ep.exec_prompt_body(etexts(), "pr_review", lang, dataclasses.replace(ctx, github_owner="mimukodik"))
+    assert shipped == body.replace("~/github/example-org/", "~/github/mimukodik/")
+    assert f"~/github/mimukodik/mi-issue-forge-prompts/{lang}/code-review.md" in shipped
+
+
+@pytest.mark.rule("D-70")
+def test_a_review_prompt_without_an_owner_is_not_built() -> None:
+    with pytest.raises(ValueError, match="github_owner"):
+        ep.exec_prompt_body(etexts(), "pr_review", "en", review_ctx(github_owner=None))

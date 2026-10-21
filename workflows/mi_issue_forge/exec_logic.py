@@ -638,6 +638,7 @@ class ExecView:
             preview=self.preview(pr_url),
             preview_note=self.preview_note(pr_url),  # TECH-B7 (C), D-57: Pixi's reason when there is no preview
             head_sha=pr.head_sha,
+            github_owner=self.cfg.github_owner,
             previous_findings=self.previous_findings(pr_url),
             next_finding=self.ledger().next_finding,
         )

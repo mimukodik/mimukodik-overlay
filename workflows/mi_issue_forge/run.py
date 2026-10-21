@@ -378,7 +378,7 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
     if d.post_prompt is not None:
         kind, type_ = d.post_prompt
         try:
-            body = prompt_body(rs.texts, kind, cfg.language, type_, d.prompt_fix)
+            body = prompt_body(rs.texts, kind, cfg.language, type_, d.prompt_fix, owner=cfg.github_owner)
         except ValueError as exc:
             rs.errors.append({"issue": snap.identifier, "error": "prompt_assembly", "detail": str(exc)[:200]})
             _log_issue(rs, snap, d, False, "prompt_assembly")

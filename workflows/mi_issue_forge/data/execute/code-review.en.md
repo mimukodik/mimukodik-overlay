@@ -4,7 +4,7 @@ Review pull request {{pr_url}} (commit {{head_sha}}) for this issue; this is rev
 
 {{human_request}}
 
-Read ~/github/mimukodik/mi-issue-forge-prompts/en/code-review.md first: it is the method of this review; the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.
+Read {{review_method}} first: it is the method of this review; the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.
 
 The issue's description is the contract: its Scope, Acceptance criteria and Proof, together with any request above. What it says about the code is a claim to check, not a fact: where the description and the code disagree, the code decides, and the difference is a finding. Check these in parallel with subagents, each with a fresh context:
 - Acceptance: every acceptance criterion holds, checked the way its "Verified by" says; for a Trace, follow the named path in the code yourself and quote file:line for every step of it. Decide from the diff yourself whether the change has a runtime effect: if it changes only comments or docs, prove every changed claim with a command you run and its output, without the running app; otherwise check on the running app. {{verify_on}} For a change to an API, make real requests; for a change to the UI, test it in a browser. Produce your own evidence; don't rely on the author's.

@@ -10,6 +10,8 @@ from _mi_issue_forge_fakes import ALL_SECTIONS, FIXTURES, TEMPLATES_FIXTURE, mak
 import mi_issue_forge.exec_prompts as xp
 import mi_issue_forge.prompts as prompts
 
+OWNER = "mimukodik"  # the value of GITHUB_OWNER that the goldens were written with
+
 GOLDEN_CASES = [
     ("elaborate", "en", None),
     ("elaborate", "hu", None),
@@ -40,7 +42,7 @@ def test_data_files_equal_spec_package_names() -> None:
 @pytest.mark.parametrize(("kind", "lang", "type_"), GOLDEN_CASES)
 def test_golden(kind: str, lang: str, type_: str | None) -> None:
     golden = (FIXTURES / "golden" / golden_name(kind, lang, type_)).read_bytes()
-    body = prompts.prompt_body(texts(), kind, lang, type_)
+    body = prompts.prompt_body(texts(), kind, lang, type_, owner=OWNER)
     assert body.encode("utf-8") == golden
 
 
@@ -84,17 +86,17 @@ def test_placeholder_count_guard() -> None:
     )
     broken = dataclasses.replace(loaded, files=files)
     with pytest.raises(ValueError):
-        prompts.fill(broken, "elaborate", "en")
+        prompts.fill(broken, "elaborate", "en", owner=OWNER)
     with pytest.raises(ValueError):
-        prompts.fill(broken, "review", "en", "Bug")
+        prompts.fill(broken, "review", "en", "Bug", owner=OWNER)
 
 
 @pytest.mark.rule("S1-6")
 def test_review_needs_one_of_the_four_types() -> None:
     with pytest.raises(ValueError):
-        prompts.fill(texts(), "review", "en", None)
+        prompts.fill(texts(), "review", "en", None, owner=OWNER)
     with pytest.raises(ValueError):
-        prompts.fill(texts(), "review", "en", "Chore")
+        prompts.fill(texts(), "review", "en", "Chore", owner=OWNER)
 
 
 @pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
@@ -106,7 +108,7 @@ def test_heads_recognise_all_four_prompts_and_reject_manual_mention() -> None:
         body = (FIXTURES / "golden" / golden_name(kind, lang, type_)).read_text(encoding="utf-8")
         assert prompts.prompt_kind(body, heads) == kind
     # Linear may store markdown escapes for characters such as "<".
-    escaped = prompts.prompt_body(texts(), "elaborate", "en").replace("<", "\\<")
+    escaped = prompts.prompt_body(texts(), "elaborate", "en", owner=OWNER).replace("<", "\\<")
     assert prompts.prompt_kind(escaped, heads) == "elaborate"
     # A manual mention with another first line, and a prompt that is not ours.
     assert prompts.prompt_kind("@pixi -rsn=low\n\nBER-961 prototype check 4. Reply OK 4\n", heads) is None
@@ -391,7 +393,7 @@ def test_load_templates_needs_the_placeholder_exactly_once(tmp_path, copies: int
 def test_prompt_body_with_a_fix_appends_one_blank_line_and_the_sentence(lang: str, type_: str) -> None:
     golden = (FIXTURES / "golden" / golden_name("review", lang, type_)).read_bytes()
     sentence = prompts.fix_sentence(lang, type_, prompts.HeadingProblem("missing", "## Proof"))
-    body = prompts.prompt_body(texts(), "review", lang, type_, sentence)
+    body = prompts.prompt_body(texts(), "review", lang, type_, sentence, owner=OWNER)
     assert body.encode("utf-8") == golden[:-1] + b"\n\n" + sentence.encode("utf-8") + b"\n"
     assert prompts.prompt_kind(body, prompts.prompt_heads(texts())) == "review"
     assert prompts.has_fix(body) and not prompts.has_fix(golden.decode("utf-8"))
@@ -426,7 +428,7 @@ def test_stop_comment_code_reads_every_stop_text_in_both_languages(code: str, la
 def test_stop_comment_code_ignores_other_texts() -> None:
     other = [text for lang in prompts.LANGUAGES for code, text in prompts.TEXTS[lang].items() if code.startswith("R14")]
     other += [_filled(text) for lang in xp.EXEC_TEXTS for text in xp.EXEC_TEXTS[lang].values()]
-    other += [prompts.prompt_body(texts(), "elaborate", "en"), "hello", ""]
+    other += [prompts.prompt_body(texts(), "elaborate", "en", owner=OWNER), "hello", ""]
     assert [body for body in other if prompts.stop_comment_code(body) is not None] == []
 
 
@@ -557,3 +559,29 @@ def test_review_method_fixture_has_the_reviewer_report_and_never_fix(lang: str) 
         assert "Do not change code, push, or fix anything yourself" in tail[0]
     else:
         assert "Ne változtass kódot, ne pusholj, és magad ne javíts semmit" in tail[0]
+
+
+# --- BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the owner comes from GITHUB_OWNER only ---
+
+
+OTHER_OWNER = "example-org"
+
+
+@pytest.mark.no_rule("the one setting GITHUB_OWNER decides every path and text that names the owner (task #124)")
+@pytest.mark.parametrize(("kind", "lang", "type_"), GOLDEN_CASES)
+def test_the_prompts_repository_of_a_stage_1_prompt_is_the_owners(kind: str, lang: str, type_: str | None) -> None:
+    body = prompts.prompt_body(texts(), kind, lang, type_, owner=OTHER_OWNER)
+    assert f"~/github/{OTHER_OWNER}/mi-issue-forge-prompts" in body and "mimukodik" not in body
+    # nothing else changes: with the shipped owner it is the golden, byte for byte
+    golden = (FIXTURES / "golden" / golden_name(kind, lang, type_)).read_bytes()
+    assert body.replace(OTHER_OWNER, OWNER).encode("utf-8") == golden
+
+
+@pytest.mark.rule("D-70")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_review_prompt_path_and_the_checked_and_logged_path_are_one_path(lang: str) -> None:
+    """The path in the review prompt, the file the program checks and the path it logs come from ``REVIEW_METHOD``."""
+    method = prompts.load_review_method(TEMPLATES_FIXTURE, lang)
+    assert method.path == prompts.REVIEW_METHOD[lang] == f"{lang}/code-review.md"
+    for owner in (OWNER, OTHER_OWNER):
+        assert prompts.review_method_path(owner, lang) == f"~/github/{owner}/mi-issue-forge-prompts/{method.path}"

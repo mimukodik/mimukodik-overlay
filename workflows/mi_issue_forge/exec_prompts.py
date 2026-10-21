@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mi_issue_forge.drift import PREFIXES as DRIFT_PREFIXES
-from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, first_line_re, normalize
+from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, first_line_re, normalize, review_method_path
 
 EXEC_KINDS = ("implement", "pr_review", "fix")
 FILE_STEM = {"implement": "implement", "pr_review": "code-review", "fix": "fix"}
@@ -147,7 +147,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
 PLACEHOLDERS = {
     "implement": ("human_request", "code_changes"),
     "pr_review": (
-        "pr_url", "head_sha", "round", "human_request", "verify_on",
+        "pr_url", "head_sha", "round", "human_request", "review_method", "verify_on",
         "previous_findings", "new_findings_rule", "next_finding",
     ),
     "fix": ("pr_url", "round", "human_request", "findings", "verify_on"),
@@ -427,6 +427,9 @@ class ExecContext:
     # BER-985 D-71: the paragraph of the code changes since the description was read (``drift.render``), written once at
     # E1 and copied into every implement prompt posted again; only the implement prompt has the placeholder
     code_changes: str | None = None
+    # BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
+    # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
+    github_owner: str | None = None
 
 
 def finding_line(f: Finding) -> str:
@@ -575,7 +578,9 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     if kind == "pr_review":
         _need(ctx.head_sha, "head_sha", kind)
         _need(ctx.next_finding, "next_finding", kind)
+        _need(ctx.github_owner, "github_owner", kind)
         v["head_sha"] = str(ctx.head_sha)
+        v["review_method"] = review_method_path(str(ctx.github_owner), lang)
         lines: list[str] = []
         for p in ctx.previous_findings:
             lines.append(finding_line(p.finding))

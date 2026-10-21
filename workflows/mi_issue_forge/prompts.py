@@ -24,11 +24,22 @@ PROMPT_KINDS = ("elaborate", "review")
 ISSUE_TYPES = ("Bug", "Feature", "Improvement", "Research")
 
 F = "```"
-REPO = "~/github/mimukodik/mi-issue-forge-prompts"
-INTRO = {
-    "en": f"Read these files in {REPO} and follow them",
-    "hu": f"Olvasd el ezeket a fájlokat a {REPO} mappában, és kövesd őket",
-}
+PROMPTS_REPO_NAME = "mi-issue-forge-prompts"
+
+
+def prompts_repo(owner: str) -> str:
+    """The checkout of the prompts repository in Pixi's sandbox, which every prompt names. The owner is the one setting
+    ``GITHUB_OWNER`` (BER-985, owner 2026-10-21 19:5x Budapest: "Egy beállításból"); no text of the program names it."""
+    return f"~/github/{owner}/{PROMPTS_REPO_NAME}"
+
+
+def _intro(lang: str, owner: str) -> str:
+    return {
+        "en": f"Read these files in {prompts_repo(owner)} and follow them",
+        "hu": f"Olvasd el ezeket a fájlokat a {prompts_repo(owner)} mappában, és kövesd őket",
+    }[lang]
+
+
 ORDER = {
     "en": ". Read en/common.md first; once you have decided the type, read only that type's files:",
     "hu": ". Először a hu/common.md-t, majd ha eldöntötted a típust, csak annak a típusnak a fájljait:",
@@ -76,39 +87,39 @@ def _files(lang: str, type_: str) -> list[str]:
     return [f"{lang}/{name}.md" for name in names]
 
 
-def _templates(lang: str) -> str:
-    out = [INTRO[lang] + ORDER[lang]]
+def _templates(lang: str, owner: str) -> str:
+    out = [_intro(lang, owner) + ORDER[lang]]
     out += [f"- {t}: {', '.join(_files(lang, t))}" for t in ISSUE_TYPES]
     return "\n".join(out)
 
 
-def _type_template(lang: str, type_: str) -> str:
-    return f"{INTRO[lang]}: {', '.join([f'{lang}/common.md'] + _files(lang, type_))}"
+def _type_template(lang: str, type_: str, owner: str) -> str:
+    return f"{_intro(lang, owner)}: {', '.join([f'{lang}/common.md'] + _files(lang, type_))}"
 
 
-def fill(texts: Texts, kind: str, lang: str, type_: str | None = None) -> str:
+def fill(texts: Texts, kind: str, lang: str, type_: str | None = None, *, owner: str) -> str:
     if lang not in LANGUAGES:
         raise ValueError(f"unknown language {lang!r}")
     if kind == "elaborate":
         source = _read(texts, "prompts", f"elaborate.{lang}.md")
         if source.count("{{templates}}") != 1:
             raise ValueError("elaborate prompt needs exactly one {{templates}} placeholder")
-        return source.replace("{{templates}}", _templates(lang))
+        return source.replace("{{templates}}", _templates(lang, owner))
     if kind == "review":
         if type_ not in ISSUE_TYPES:
             raise ValueError(f"review needs one of {ISSUE_TYPES}, got {type_!r}")
         source = _read(texts, "prompts", f"review.{lang}.md")
         if source.count("{{type_template}}") != 1:
             raise ValueError("review prompt needs exactly one {{type_template}} placeholder")
-        return source.replace("{{type_template}}", _type_template(lang, type_))
+        return source.replace("{{type_template}}", _type_template(lang, type_, owner))
     raise ValueError(f"unknown prompt kind {kind!r}")
 
 
 def prompt_body(
-    texts: Texts, kind: str, lang: str, type_: str | None = None, fix: str | None = None
+    texts: Texts, kind: str, lang: str, type_: str | None = None, fix: str | None = None, *, owner: str
 ) -> str:
     """The posted comment. ``fix`` is the BER-973 fix sentence: one blank line after the file list."""
-    out = fill(texts, kind, lang, type_)
+    out = fill(texts, kind, lang, type_, owner=owner)
     if fix:
         out += "\n\n" + fix
     return out + "\n"
@@ -292,6 +303,13 @@ def load_templates(templates_dir: Path, lang: str) -> Templates:
 # prompts repository first. The program holds no part of that method; it only checks that the file can be read and
 # logs its hash, so a run can be traced to the exact text the reviewer was told to follow.
 REVIEW_METHOD = {lang: f"{lang}/code-review.md" for lang in LANGUAGES}
+
+
+def review_method_path(owner: str, lang: str) -> str:
+    """The file the review prompt tells the reviewer to read, in Pixi's sandbox (BER-985, task #124). It is built from the
+    same ``REVIEW_METHOD`` path the program checks (``load_review_method``) and logs (``ReviewMethod.path``), under the
+    prompts repository of the configured owner."""
+    return f"{prompts_repo(owner)}/{REVIEW_METHOD[lang]}"
 
 
 @dataclass(frozen=True)

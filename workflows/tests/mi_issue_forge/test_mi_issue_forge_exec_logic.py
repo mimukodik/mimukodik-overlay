@@ -3837,3 +3837,14 @@ def test_already_merged_after_an_update_finishes_without_a_put() -> None:
     # and the merged update asks for the vouch first
     ask = needs(decide, s, cfg=REAL_MODE_CFG, gh=gh_view(store, gate=True))
     assert ask.vouch_from == HEAD
+
+
+# --- BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the owner comes from the setting ---
+
+
+@pytest.mark.rule("D-70", "E3")
+def test_the_review_prompt_context_carries_the_owner_of_the_configuration() -> None:
+    d = decide(issue(impl_step()), gh=gh_view(happy_store()))
+    assert d.prompt is not None
+    assert d.prompt[1].github_owner == CFG.github_owner  # the review prompt is built for the configured owner
+    assert f"~/github/{CFG.github_owner}/mi-issue-forge-prompts/en/code-review.md" in assemble(d)

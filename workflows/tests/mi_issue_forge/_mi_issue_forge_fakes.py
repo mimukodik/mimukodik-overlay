@@ -252,7 +252,7 @@ def prompt_comment(
     lang: str = "en",
     fix: str | None = None,
 ) -> Comment:
-    body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None, fix)
+    body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None, fix, owner=make_cfg().github_owner)
     return Comment(cid, at(when), None, user_id, body, sess)
 
 
@@ -442,7 +442,7 @@ class Store:
     ) -> _CommentRec:
         """``terminal`` is (status, kind, body) of the program's answer when it differs from the
         raw ``status`` in the comment listing (a human wrote into the thread)."""
-        body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None, fix)
+        body = prompt_body(texts(), kind, lang, type_ if kind == "review" else None, fix, owner=make_cfg().github_owner)
         rec = self.add_comment(issue, user_id, body)
         if status is not None:
             rec.session = Session(f"session-{rec.id}", status, terminal_kind, terminal_body)
