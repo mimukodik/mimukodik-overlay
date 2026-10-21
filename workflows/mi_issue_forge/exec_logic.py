@@ -144,7 +144,9 @@ class GhView:
     Actions workflow runs of the head commit) are read only when ``gate_loaded``; ``viewer_login``
     (``GET /user``) only when ``viewer_checked``. ``mentions`` are the pull request comments that mention Pixi,
     read only when ``mentions_checked`` (D-54); ``unreadable`` is set when an optional read (``NeedGitHub.optional``)
-    failed, so the decision goes on without it."""
+    failed, so the decision goes on without it. ``others`` are the views of the other pull requests read for the same decision
+    (BER-980 D-54, ``execute._decide_with_github``): a decision that needs two pull requests, the one the issue follows and
+    the one a reply names, holds both; a view in ``others`` has ``others == ()``."""
 
     repo_name: str
     number: int
@@ -158,6 +160,7 @@ class GhView:
     mentions: tuple[GhComment, ...] = ()  # BER-980 D-54: pull request comments that mention Pixi (not Pixi's own)
     mentions_checked: bool = False  # the conversation was read
     unreadable: bool = False  # an optional read failed (D-50 E18, D-54): the decision goes on without it
+    others: tuple[GhView, ...] = ()  # BER-980 D-54: the views of the other pull requests this decision read (execute.py)
 
 
 class NeedGitHub(Exception):
@@ -566,6 +569,13 @@ class ExecView:
 # --- GitHub ---------------------------------------------------------------------------------------
 
 
+def view_of(gh: GhView | None, ref: tuple[str, int]) -> GhView | None:
+    """The view of the pull request ``ref`` among ``gh`` and ``gh.others``, or None."""
+    if gh is None:
+        return None
+    return next((v for v in (gh, *gh.others) if (v.repo_name, v.number) == ref), None)
+
+
 def gh_view(
     gh: GhView | None,
     ref: tuple[str, int],
@@ -581,15 +591,15 @@ def gh_view(
     A view that an optional read left unreadable answers only an optional ask: a decision that needs the pull request for
     real asks again."""
     repo, number = ref
+    view = view_of(gh, ref)
     if (
-        gh is None
-        or (gh.repo_name, gh.number) != (repo, number)
-        or (gate and not gh.gate_loaded and gh.pr is not None)
-        or (viewer and not gh.viewer_checked)
-        or (gh.unreadable and not optional)
+        view is None
+        or (gate and not view.gate_loaded and view.pr is not None)
+        or (viewer and not view.viewer_checked)
+        or (view.unreadable and not optional)
     ):
         raise NeedGitHub(repo, number, gate=gate, viewer=viewer, mentions=mentions, optional=optional)
-    return gh
+    return view
 
 
 _gh_view = gh_view  # the old name stays
@@ -1058,7 +1068,7 @@ def last_review_head(v: ExecView, pr_url: str | None = None) -> str | None:
 
 
 def observed_merge(v: ExecView, pr: PullRequest, pr_url: str | None) -> tuple[frozenset[str], dict[str, Any]]:
-    """BER-980 D-50, TECH-26: a merged pull request has been seen (E20, V10, E18). Returns the labels to take off besides the
+    """BER-980 D-50, TECH-26: a merged pull request has been seen (E20, V10; E18 no longer reads it, TECH-26 override). Returns the labels to take off besides the
     flow label ((pixi-would-merge when the merged commit is not the one the review judged), and the fields of the
     ``mi_issue_forge_merge_seen`` line, which write every judgement with its commit and the merged commit."""
     judged = last_review_head(v, pr_url)
@@ -1265,26 +1275,16 @@ def _decide_takeover(
 ) -> ExecDecision:
     """E18: a person moved the issue to a closed, Backlog or Triage state. DECISION (BER-980 E19 redesign, user 2026-10-20):
     Done, Canceled and Duplicate take the working label and pixi-execute off, Backlog and Triage only the working label
-    (D-48). When pixi-would-merge is on, the pull request is read once (TECH-26): another commit merged than the judged one
-    takes the label off; no merge, or a read that fails, leaves it (the failure is only logged)."""
+    (D-48). TECH-26 override (owner, 2026-10-21T08:40:20Z, "Minden címke lemegy"): Done, Canceled and Duplicate take
+    pixi-would-merge off too, when it is on the issue, whether or not the merged commit is the judged one and whether or not
+    anything was merged; Pixi's verdict stays in the shadow comment. Nothing is read from GitHub for it. The type label is
+    never touched (owner, 2026-10-21T09:10:49Z, "Maradjon")."""
     if state_type not in CLOSED_STATE_TYPES:
         return ExecDecision(row="E18", reason="E18_TAKEOVER_STATE", remove=frozenset({current}))
-    d = ExecDecision(row="E18", reason="E18_TAKEOVER_CLOSED", remove=frozenset({current, xl.execute}))
-    if xl.would_merge is None or xl.would_merge not in snap.label_ids:
-        return d
-    v = ExecView.build(snap, labels, xl, eprompts, cfg, now)
-    pr_url = v.pr_url()
-    ref = parse_pr_url(pr_url, cfg)
-    if ref is None:
-        return d
-    view = _gh_view(gh, ref, optional=True)
-    if view.unreadable:
-        unchecked = {"issue": snap.identifier, "repo": ref[0], "pr": ref[1]}
-        return replace(d, log_event="mi_issue_forge_exec_would_merge_unchecked", log=unchecked)
-    if view.pr is None or not view.pr.merged:
-        return d
-    stale, fields = observed_merge(v, view.pr, pr_url)
-    return replace(d, remove=d.remove | stale, log_event="mi_issue_forge_merge_seen", log=fields)
+    remove = {current, xl.execute}
+    if xl.would_merge is not None and xl.would_merge in snap.label_ids:
+        remove.add(xl.would_merge)
+    return ExecDecision(row="E18", reason="E18_TAKEOVER_CLOSED", remove=frozenset(remove))
 
 
 def _mentions_pixi(body: str, login: str) -> bool:
@@ -1295,16 +1295,11 @@ def _pixi_mention(v: ExecView, gh: GhView | None) -> GhComment | None:
     """BER-980 D-54: the oldest comment of the pull request this issue follows that mentions Pixi, written since the border
     (the later of the latest E1 and the latest ``E26_PIXI_IN_PR`` comment) by anyone but Pixi itself; None when there is
     none, when the issue follows no pull request yet, or when the conversation could not be read (the step then goes on, as if
-    nobody had mentioned Pixi), or when the view the decision holds is of another pull request (the Needs-human check named
-    one; see below). The decision asks for the conversation only here, at a working label."""
+    nobody had mentioned Pixi). The decision asks for the conversation only here, at a working label. The check always runs
+    on the pull request the issue follows, also when a reply names another one (the decision holds a view of each)."""
     cfg = v.cfg
     ref = parse_pr_url(v.pr_url(), cfg)
     if ref is None:
-        return None
-    if gh is not None and (gh.repo_name, gh.number) != ref:
-        # The one view the fetch keeps is of another pull request (the Needs-human check of D-31 asked for the pull request the
-        # reply names, not the one the issue follows). The mention read is optional (D-54): it gives way instead of asking
-        # again, else the two asks would chase each other until the rounds run out and the step would never stop.
         return None
     view = _gh_view(gh, ref, mentions=True, optional=True)
     if view.unreadable or not view.mentions_checked:
@@ -1395,7 +1390,7 @@ def decide_exec_in_progress(
     mention = _pixi_mention(v, gh)
     if mention is not None:
         # DECISION (BER-980 E19 redesign, user 2026-10-20): Pixi mentioned in the pull request since the step began would start a
-        # second Pixi on it: stop and ask a person (D-54).
+        # second Pixi on it: stop and ask a person (E26, D-54).
         ref = parse_pr_url(v.pr_url(), cfg)
         return _to_needs_human(
             "E26", "E26_PIXI_IN_PR", current, xl, "E26_PIXI_IN_PR", pr=_pr_label(ref, v.pr_url()), url=mention.html_url

@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, normalize
+from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, first_line_re, normalize
 
 EXEC_KINDS = ("implement", "pr_review", "fix")
 FILE_STEM = {"implement": "implement", "pr_review": "code-review", "fix": "fix"}
@@ -2057,13 +2057,8 @@ EXEC_FIRST_LINES: dict[str, dict[str, str]] = {
 }
 
 
-def _first_line_re(line: str) -> re.Pattern[str]:
-    parts = re.split(r"\{\w+\}", line)
-    return re.compile(".+?".join(re.escape(part) for part in parts))
-
-
 _FIRST_LINE_RES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
-    (code, _first_line_re(line))
+    (code, first_line_re(line))
     for lang in EXEC_FIRST_LINES
     for code, line in EXEC_FIRST_LINES[lang].items()
 )

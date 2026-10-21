@@ -2290,7 +2290,7 @@ def test_needs_human_pr_link_is_not_the_pr_url(monkeypatch) -> None:
 # --- D-33, D-34: a review that stopped, a fix that stopped --------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-33", "E12")
+@pytest.mark.rule("D-33", "E12", "E12_NEEDS_HUMAN")
 def test_a_review_after_a_needs_human_review_gets_the_next_number_and_uses_no_round() -> None:
     # BER-997 (mi-bolt#491): review 2 stopped (Needs human); the person's answer runs review 3, no fix between
     url = pr_url_of(491)
@@ -2432,45 +2432,49 @@ def test_e18_backlog_keeps_execute() -> None:
 
 
 @pytest.mark.rule("D-48", "D-50", "E18")
-def test_e18_closing_alone_does_not_take_would_merge_off() -> None:
-    d = decide(closed_by_a_person(AM, labels=[WOULD]), gh=gh_view(happy_store()))
-    assert d.remove == frozenset({AM, EXE})  # pixi-would-merge is not among them: the pull request is not merged
-
-
-@pytest.mark.rule("D-50", "D-48", "E18")
-def test_e18_canceled_unmerged_keeps_would_merge() -> None:
-    s = closed_by_a_person(AM, "canceled", labels=[WOULD])
-    need = needs(decide, s)
-    assert (need.repo, need.number, need.optional, need.gate, need.mentions) == ("mi-bolt", 431, True, False, False)
-    d = decide(s, gh=gh_view(happy_store()))  # open: no merge, the label is a data point the person did not follow
-    assert (d.row, d.reason, d.remove, d.log_event) == ("E18", "E18_TAKEOVER_CLOSED", frozenset({AM, EXE}), None)
-
-
-@pytest.mark.rule("D-50", "D-48", "E18")
-def test_e18_done_with_another_commit_merged_takes_would_merge_off() -> None:
+def test_e18_done_takes_would_merge_off_with_the_work_label_and_execute() -> None:
+    # TECH-26 override (owner, 2026-10-21T08:40:20Z, "Minden címke lemegy"): a person closes the issue, the pull request
+    # is still open, nothing is merged: the label that says "would merge" goes all the same, and nothing is read from GitHub
     s = closed_by_a_person(AM, labels=[WOULD])
+    d = decide(s)  # no gh: a read would raise NeedGitHub
+    assert (d.row, d.reason, d.add, d.remove, d.comment, d.prompt) == ("E18", "E18_TAKEOVER_CLOSED", frozenset(), frozenset({AM, EXE, WOULD}), None, None)
+    assert (d.log_event, d.log) == (None, {})
+
+
+@pytest.mark.rule("D-50", "D-48", "E18")
+def test_e18_every_closed_state_takes_would_merge_off_whatever_was_merged() -> None:
     other = pr_store("BER-1", 431, state="closed", merged=True, head_sha="9" * 40, merge_commit_sha="c" * 40)
-    d = decide(s, gh=gh_view(other))
-    assert (d.row, d.remove) == ("E18", frozenset({AM, EXE, WOULD}))
-    assert d.log_event == "mi_issue_forge_merge_seen"
-    assert d.log == {"issue": "BER-1", "repo": "mi-bolt", "pr": 431, "judged_sha": HEAD, "merged_head_sha": "9" * 40,
-                     "merge_commit_sha": "c" * 40, "would_merge_removed": True}
-    # the judged commit itself was merged: the label stays, the line still says so
     same = pr_store("BER-1", 431, state="closed", merged=True, merge_commit_sha="c" * 40)
-    d = decide(s, gh=gh_view(same))
-    assert (d.remove, d.log["would_merge_removed"], d.log["merged_head_sha"]) == (frozenset({AM, EXE}), False, HEAD)
+    for state in ("completed", "canceled", "duplicate"):
+        s = closed_by_a_person(AM, state, labels=[WOULD])
+        for gh in (None, gh_view(happy_store()), gh_view(other), gh_view(same), GhView("mi-bolt", 431, None, unreadable=True)):
+            d = decide(s, gh=gh)
+            assert (d.row, d.reason, d.remove, d.log_event) == ("E18", "E18_TAKEOVER_CLOSED", frozenset({AM, EXE, WOULD}), None), (state, gh)
 
 
-@pytest.mark.rule("D-50", "D-48", "E18")
-def test_e18_a_failed_pull_request_read_keeps_the_label_and_says_so() -> None:
-    s = closed_by_a_person(AM, labels=[WOULD])
-    d = decide(s, gh=GhView("mi-bolt", 431, None, unreadable=True))
-    assert (d.row, d.remove, d.log_event) == ("E18", frozenset({AM, EXE}), "mi_issue_forge_exec_would_merge_unchecked")
-    assert d.log == {"issue": "BER-1", "repo": "mi-bolt", "pr": 431}
-    # a pull request that is gone, an issue without the label, one without a known pull request: no read matters
-    assert decide(s, gh=GhView("mi-bolt", 431, None)).log_event is None
-    assert decide(closed_by_a_person(AM)).log_event is None
-    assert decide(closed_by_a_person(IMPL, "canceled", labels=[WOULD])).remove == frozenset({IMPL, EXE})
+@pytest.mark.rule("D-48", "D-50", "E18")
+def test_e18_closed_without_the_would_merge_label_or_a_workspace_label_removes_no_more() -> None:
+    assert decide(closed_by_a_person(AM)).remove == frozenset({AM, EXE})
+    assert decide(closed_by_a_person(IMPL, "canceled")).remove == frozenset({IMPL, EXE})
+    no_label = dataclasses.replace(XL, would_merge=None)
+    assert decide(closed_by_a_person(AM, labels=[WOULD]), xl=no_label).remove == frozenset({AM, EXE})
+
+
+@pytest.mark.rule("D-48", "D-50", "E18")
+def test_e18_backlog_and_triage_keep_would_merge() -> None:
+    # the override is for Done, Canceled and Duplicate only
+    for state in ("backlog", "triage"):
+        d = decide(closed_by_a_person(AM, state, labels=[WOULD]))
+        assert (d.reason, d.remove) == ("E18_TAKEOVER_STATE", frozenset({AM})), state
+
+
+@pytest.mark.rule("D-48", "E18")
+def test_e18_never_takes_the_type_label_off() -> None:
+    # owner, 2026-10-21T09:10:49Z, "Maradjon": pixi-bug / pixi-feature / pixi-improvement / pixi-research stay on a closed issue
+    for state in ("completed", "canceled", "duplicate", "backlog", "triage"):
+        s = closed_by_a_person(AM, state, labels=[WOULD])
+        assert BUG in s.label_ids
+        assert BUG not in decide(s).remove, state
 
 
 # --- D-50: the would-merge label is fresh -------------------------------------------------------------------------------------------
@@ -2629,7 +2633,7 @@ def test_fix_with_only_the_request_fixed_and_no_commit_goes_back_too() -> None:
     assert d.reason == "E13_NO_COMMIT_RETRY"
 
 
-@pytest.mark.rule("D-51", "D-32", "E13")
+@pytest.mark.rule("D-51", "D-32", "E13", "E13_NO_COMMIT")
 def test_fix_third_try_without_commit_asks_a_person_with_the_fix_round_kept() -> None:
     # the third try has a comment of its own (not the one of an unreadable reply): the tries, the pull request, the head
     s = fix_without_commit_issue(fix_reply([(1, "Fixed", "wrapped the label")]))
@@ -2718,7 +2722,7 @@ def e26_view(*comments, **kw):
     return mentioned(pr_store("BER-1016", 524), *comments, number=524, **kw)
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_pixi_mentioned_in_the_pr_stops_the_step() -> None:
     s = e26_issue()
     need = xl_mod_need(s)
@@ -2739,7 +2743,7 @@ def xl_mod_need(s):
     return info.value
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_older_mention_or_pixis_own_comment_is_ignored() -> None:
     s = e26_issue()
     waits = ExecDecision(row="wait", reason="C2_UNFINISHED")
@@ -2754,7 +2758,7 @@ def test_e26_older_mention_or_pixis_own_comment_is_ignored() -> None:
     assert decide(s, gh=e26_view(ghc(None, "@pixi-mimukodik hi", iso(300)))).reason == "E26_PIXI_IN_PR"
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_after_continuation_old_mention_is_ignored() -> None:
     # the step was stopped by a mention at second 300 (the E26 comment at 310), a person continued; the old mention does
     # not stop the continued step again, a newer one does
@@ -2767,7 +2771,7 @@ def test_e26_after_continuation_old_mention_is_ignored() -> None:
     assert (d.row, d.comment[1]["url"]) == ("E26", MENTION_URL)
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_the_oldest_mention_since_the_border_is_named() -> None:
     s = e26_issue()
     first = ghc("greg", "@pixi-mimukodik one", iso(300), "https://github.com/mimukodik/mi-bolt/pull/524#issuecomment-1")
@@ -2775,7 +2779,7 @@ def test_e26_the_oldest_mention_since_the_border_is_named() -> None:
     assert decide(s, gh=e26_view(first, second)).comment[1]["url"].endswith("issuecomment-2")
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_an_unreadable_conversation_does_not_stop_the_step() -> None:
     # the optional read failed: the decision goes on as if nobody had mentioned Pixi (no E25, no stop)
     s = e26_issue()
@@ -2784,7 +2788,7 @@ def test_e26_an_unreadable_conversation_does_not_stop_the_step() -> None:
     assert decide(s, gh=gh_view(pr_store("BER-1016", 524), number=524)).reason == "C2_UNFINISHED"
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR")
 def test_e26_asks_nothing_without_a_known_pull_request_and_at_a_gate() -> None:
     # no pull request yet: the implement step has nothing to be mentioned on
     s = issue(("implement", xsession("active")))
@@ -2800,7 +2804,7 @@ def test_e26_asks_nothing_without_a_known_pull_request_and_at_a_gate() -> None:
     assert xl_mod.decide_exec_in_progress(skipped, LABELS, XL, eprompts(skipped, CFG), CFG, NOW, None).row == "E16"
 
 
-@pytest.mark.rule("D-54")
+@pytest.mark.rule("D-54", "E26")
 def test_gh_view_answers_a_conversation_ask_with_any_view_of_the_pull_request_and_re_asks_after_an_unreadable_one() -> None:
     plain = gh_view(happy_store())
     assert xl_mod.gh_view(plain, ("mi-bolt", 431), mentions=True, optional=True) is plain
@@ -2813,6 +2817,68 @@ def test_gh_view_answers_a_conversation_ask_with_any_view_of_the_pull_request_an
     with pytest.raises(NeedGitHub) as info:
         xl_mod.gh_view(plain, ("mi-bolt", 432), mentions=True, optional=True)
     assert (info.value.number, info.value.mentions, info.value.optional) == (432, True, True)
+
+
+@pytest.mark.rule("D-54", "E26")
+def test_gh_view_finds_the_view_of_another_pull_request_in_others() -> None:
+    """BER-980 C2: a decision that needs two pull requests holds a view of each: ``gh`` and the ``others`` it carries."""
+    followed = GhView("mi-bolt", 431, None)
+    named = dataclasses.replace(gh_view(happy_store(), number=432), others=(followed,))
+    assert xl_mod.gh_view(named, ("mi-bolt", 431)) is followed
+    assert xl_mod.gh_view(named, ("mi-bolt", 432)) is named
+    assert xl_mod.view_of(named, ("mi-bolt", 431)) is followed and xl_mod.view_of(None, ("mi-bolt", 431)) is None
+    with pytest.raises(NeedGitHub) as info:
+        xl_mod.gh_view(named, ("mi-bolt", 433), mentions=True, optional=True)
+    assert (info.value.number, info.value.mentions, info.value.optional) == (433, True, True)
+    # the conditions apply to the view that is found
+    plain = gh_view(happy_store(), number=431)
+    held = dataclasses.replace(named, others=(plain,))
+    with pytest.raises(NeedGitHub):
+        xl_mod.gh_view(held, ("mi-bolt", 431), gate=True)
+    with pytest.raises(NeedGitHub):
+        xl_mod.gh_view(held, ("mi-bolt", 431), viewer=True)
+    unreadable = dataclasses.replace(named, others=(GhView("mi-bolt", 431, None, unreadable=True),))
+    with pytest.raises(NeedGitHub):
+        xl_mod.gh_view(unreadable, ("mi-bolt", 431))
+    assert xl_mod.gh_view(unreadable, ("mi-bolt", 431), optional=True).unreadable
+
+
+FOLLOWED, NAMED = 431, 432
+
+
+def two_pr_issue(monkeypatch):
+    """BER-1016: an earlier implement reply opened mi-bolt#431; the later one is Needs human and names mi-bolt#432."""
+    with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(NAMED))
+    return issue(
+        impl_step(impl_reply(pr_url_of(FOLLOWED))),
+        impl_step(f"Needs human: {pr_url_of(NAMED)} stays a draft for me"),
+        identifier="BER-1016",
+    )
+
+
+def named_view(*others):
+    return dataclasses.replace(gh_view(pr_store("BER-1016", NAMED), number=NAMED, gate=True), others=others)
+
+
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "D-31", "E5")
+def test_e26_the_mention_check_runs_on_the_followed_pull_request_when_the_reply_names_another(monkeypatch) -> None:
+    s = two_pr_issue(monkeypatch)
+    followed_store = pr_store("BER-1016", FOLLOWED)
+    mention = ghc("greg", "@pixi-mimukodik please also fix the footer", iso(300), MENTION_URL)
+    # a mention in the followed pull request stops the step, though the held view is the named one
+    d = decide(s, gh=named_view(mentioned(followed_store, mention, number=FOLLOWED)))
+    assert (d.row, d.reason) == ("E26", "E26_PIXI_IN_PR")
+    assert d.comment == ("E26_PIXI_IN_PR", {"pr": "mi-bolt#431", "url": MENTION_URL})
+    # no mention there: the reply decides as before (the named pull request is not a draft: a person)
+    d = decide(s, gh=named_view(mentioned(followed_store, number=FOLLOWED)))
+    assert (d.row, d.reason) == ("E5", "E5_NEEDS_HUMAN")
+    # the followed pull request was not read yet: the check asks for it (no longer a silent skip)
+    with pytest.raises(NeedGitHub) as info:
+        xl_mod.decide_exec_in_progress(s, LABELS, XL, eprompts(s, CFG), CFG, NOW, named_view())
+    need = info.value
+    assert (need.repo, need.number, need.mentions, need.optional) == ("mi-bolt", FOLLOWED, True, True)
+    # and the test helper that answers that ask as an unreadable read keeps the named view: the reply still decides
+    assert (decide(s, gh=named_view()).row, decide(s, gh=named_view()).reason) == ("E5", "E5_NEEDS_HUMAN")
 
 
 # --- K6: the reply decision run again ------------------------------------------------------------------------------------------------
@@ -2880,7 +2946,7 @@ def test_decide_reply_wait_since_moves_the_clock_of_the_draft_ci_wait(monkeypatc
 @pytest.mark.no_rule("the new fields of GhView and NeedGitHub default to the behaviour before D-54")
 def test_gh_view_and_need_github_new_fields_default_off() -> None:
     gv = xl_mod.GhView("mi-bolt", 431, None)
-    assert (gv.mentions, gv.mentions_checked, gv.unreadable) == ((), False, False)
+    assert (gv.mentions, gv.mentions_checked, gv.unreadable, gv.others) == ((), False, False, ())
     n = xl_mod.NeedGitHub("mi-bolt", 431)
     assert (n.gate, n.viewer, n.mentions, n.optional) == (False, False, False, False)
     n2 = xl_mod.NeedGitHub("mi-bolt", 431, mentions=True, optional=True)

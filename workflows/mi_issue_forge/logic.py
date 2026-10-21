@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -44,6 +44,7 @@ from mi_issue_forge.prompts import (
     parse_reply,
     program_text,
     prompt_kind,
+    stop_comment_code,
 )
 
 UNFINISHED_STATUSES = frozenset({"pending", "active", "stale"})
@@ -870,15 +871,56 @@ def _own_removal_comment_exists(snap: IssueSnapshot, cfg: Config, label_id: str,
     )
 
 
-def needs_human_is_a_stage_1_question(snap: IssueSnapshot, labels: Labels, cfg: Config) -> bool:
-    """BER-980 D-61, D-42: whether the ``pixi-needs-human`` on the issue is Pixi's elaboration question, the one decision 39
-    writes about ("Pixi's question is still unanswered; move it back to Triage and the elaboration starts again").
+def first_program_comment(
+    snap: IssueSnapshot, entry: HistoryEntry, cfg: Config, code_of: Callable[[str], str | None]
+) -> Comment | None:
+    """The first top-level program comment written at or after the history ``entry`` (its ``created_at``) and not after the
+    next history entry that changes a label, whose text ``code_of`` recognises; None when there is none. The program writes
+    a stop's label first and its comment right after it, so this reads back which comment a label write went with."""
+    later = [e.created_at for e in snap.history if e.created_at > entry.created_at and (e.added | e.removed)]
+    until = min(later) if later else None
+    for c in sorted(snap.comments, key=lambda c: c.created_at):
+        if c.parent_id is not None or c.user_id not in cfg.program_actor_ids or c.created_at < entry.created_at:
+            continue
+        if until is not None and c.created_at > until:
+            break
+        if code_of(c.body) is not None:
+            return c
+    return None
 
-    That is the label the program put on while the issue was in Triage. One it put on outside Triage is stage 2's (E2, E5,
-    E12 and the other stops, whose question is for the execution step), and one a person put on is no question of Pixi's:
-    the text would say what is not true, and moving the issue to Triage would restart the elaboration of an issue that
+
+def _reply_was_needs_human(prompts: Sequence[Prompt], add: HistoryEntry, cfg: Config) -> bool:
+    """BER-980 D-61, D-42: the last stage-1 prompt written before the label write (``add.at``) has a finished session whose
+    reply is the "Needs human" answer: ``Needs human:`` of the elaboration (row 4) or ``Verdict: Needs human`` (row 9)."""
+    before = [p for p in prompts if p.created_at <= add.at]
+    if not before or session_state(before[-1].session) != "ok":
+        return False
+    p = before[-1]
+    reply = parse_reply(p.kind, p.session.terminal_body if p.session is not None else None, cfg.reply_ignore_code_fences)
+    if reply.status != "ok":
+        return False
+    return reply.keyword == "Needs human" if p.kind == "elaborate" else reply.value == "Needs human"
+
+
+def needs_human_is_a_stage_1_question(
+    snap: IssueSnapshot, labels: Labels, cfg: Config, prompts: Sequence[Prompt]
+) -> bool:
+    """BER-980 D-61, D-42: whether the ``pixi-needs-human`` on the issue is Pixi's question, the one decision 39 writes about
+    ("Pixi's question is still unanswered; move it back to Triage and the elaboration starts again").
+
+    "Pixi's question" is the stop of row 4 (``Needs human:`` of the elaboration), of row 9 (``Verdict: Needs human``) and
+    ``R11_QUESTION`` (the session asked a question). Every other stage-1 stop is no question: only the removal, no comment.
+    That includes the ``pixi-needs-human`` of row 2 (a duplicate) on an issue a person later moved out of Duplicate.
+
+    First the label must be the one the program put on while the issue was in Triage. One it put on outside Triage is stage 2's
+    (E2, E5, E12 and the other stops, whose question is for the execution step), and one a person put on is no question of
+    Pixi's: the text would say what is not true, and moving the issue to Triage would restart the elaboration of an issue that
     already has a pull request. Without an entry in the history the origin is unknown and the label is not taken as the
-    question: only the removal, no comment."""
+    question: only the removal, no comment.
+
+    Then the stop is read back: the program comment written with the label (its first line, either language) says which stop
+    it was; R4 and R9 write none, so without a stop comment the label counts as a question only when the last prompt before
+    the write was answered "Needs human". Nothing found: no comment."""
     add = next((e for e in reversed(snap.history) if labels.needs_human in e.added), None)
     if add is None:
         # DECISION (BER-980 away decision 4, Claude, 2026-10-21; D-61 decision 39, D-42): the entry that put the label
@@ -896,16 +938,29 @@ def needs_human_is_a_stage_1_question(snap: IssueSnapshot, labels: Labels, cfg: 
             state = e.to_state_type
         if e is add:
             break
-    return state is None or state == "triage"
+    if not (state is None or state == "triage"):
+        return False
+    # DECISION (BER-980 away decision 5 reversed by the owner, 2026-10-21: "miert nem lehet most javitani ?"; D-61 decision 39,
+    # D-42): only Pixi's question gets the "Pixi's question is still unanswered" text: R4 (Needs human), R9 (Verdict: Needs
+    # human) and R11_QUESTION. The other stage-1 stops are no question: only the removal. The stop is read back from the
+    # program comment written with the label (its first line, en or hu); R4 and R9 write none, so without a stop comment
+    # the label counts as a question only on positive evidence: the last prompt before the write was answered "Needs human".
+    # A lost R11_QUESTION comment therefore gives no comment (conservative; the session state alone cannot tell
+    # R11_QUESTION from R11_PIXI_MOVED or R11_TAKEOVER on a question session).
+    stop = first_program_comment(snap, add, cfg, stop_comment_code)
+    if stop is not None:
+        return stop_comment_code(stop.body) == "R11_QUESTION"
+    return _reply_was_needs_human(prompts, add, cfg)
 
 
 def _row14_removal(
-    reason: str, snap: IssueSnapshot, labels: Labels, team: TeamInfo, cfg: Config, label_id: str, awaiting: bool
+    reason: str, snap: IssueSnapshot, labels: Labels, team: TeamInfo, cfg: Config, label_id: str, awaiting: bool,
+    prompts: Sequence[Prompt],
 ) -> Decision:
     removal = Decision(row="14", reason=reason, remove=frozenset({label_id}))
     comment = (
         outside_triage_comment(snap, labels, team, awaiting, cfg)
-        if awaiting or needs_human_is_a_stage_1_question(snap, labels, cfg)
+        if awaiting or needs_human_is_a_stage_1_question(snap, labels, cfg, prompts)
         else None
     )
     if comment is None:
@@ -1036,7 +1091,7 @@ def decide_in_progress(
             # DECISION (BER-980 E19 redesign, user 2026-10-21) D-61 (decisions 37 and 38, TECH-38): the removal
             # now carries a comment in an open state (overrides K1a "no comment"); a closed state and a
             # Todo issue with pixi-execute that stage 2 does not take over stay without one.
-            return _row14_removal("R14_AWAITING_OUTSIDE_TRIAGE", snap, labels, states, cfg, current, True)
+            return _row14_removal("R14_AWAITING_OUTSIDE_TRIAGE", snap, labels, states, cfg, current, True, prompts)
         if current == labels.needs_human:
             if labels.execute_ambiguous or (labels.execute is not None and labels.execute in snap.label_ids):
                 return _noop("case13_outside_triage", "case13")  # D-2 / stage 2: a person removes it
@@ -1050,7 +1105,7 @@ def decide_in_progress(
                 return Decision(row="wait", reason="R14_WAIT_QUIET")
             # DECISION (BER-980 E19 redesign, user 2026-10-21) D-61 (decision 39, TECH-38 (3)): the same comment
             # rule as above, with the text that tells Pixi's question is still unanswered.
-            return _row14_removal("R14_NEEDS_HUMAN_OUTSIDE_TRIAGE", snap, labels, states, cfg, current, False)
+            return _row14_removal("R14_NEEDS_HUMAN_OUTSIDE_TRIAGE", snap, labels, states, cfg, current, False, prompts)
         return _noop("case13_outside_triage", "case13")
 
     # B: the human gate. Nothing is evaluated, also with pixi-skip (G20).

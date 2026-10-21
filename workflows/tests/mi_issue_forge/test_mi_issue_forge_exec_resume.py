@@ -983,7 +983,7 @@ def test_stop_context_reads_the_fields_of_the_comment_in_either_language() -> No
         assert (sc.code, sc.fields) == ("E24_PR_NOT_OPEN", {"state": "closed", "step": "fix"}), (lang, state_word)
 
 
-@pytest.mark.rule("D-27", "D-37", "E19", "E5")
+@pytest.mark.rule("D-27", "D-37", "E19", "E5", "E19_NEEDS_COMMENT")
 def test_e19_without_a_new_comment_puts_needs_human_back() -> None:
     # BER-993: the person takes pixi-needs-human off and writes nothing
     s = answered(impl_step("Needs human: I need the staging login to check the form."), stop="E5_NEEDS_HUMAN",
@@ -1249,7 +1249,7 @@ def test_e19_e24_closed_pr_implements_again() -> None:
     assert (merged.reason, merged.remove) == ("E19_PR_MERGED", frozenset({EXE}))
 
 
-@pytest.mark.rule("D-27", "E19", "D-54")
+@pytest.mark.rule("D-27", "E19", "E26", "E26_PIXI_IN_PR", "D-54")
 def test_e19_after_e26_decides_a_readable_reply_again_and_asks_the_step_again_otherwise() -> None:
     e26 = {"pr": "mi-bolt#431", "url": "https://github.com/mimukodik/mi-bolt/pull/431#issuecomment-1"}
     s = answered(impl_step(), stop="E26_PIXI_IN_PR", stop_params=e26, comments=(("Ask me here, not on GitHub.", 3),))
@@ -1328,7 +1328,7 @@ def approved_steps(n: int):
     return [impl_step(impl_reply(pr)), review_step(APPROVE, pr_url=pr)]
 
 
-@pytest.mark.rule("D-39", "E21")
+@pytest.mark.rule("D-39", "E21", "E21_NEEDS_COMMENT")
 def test_e21_without_a_comment_puts_awaiting_merge_back() -> None:
     # BER-995, mi-bolt#497: the approved pull request waits; the person takes the label off and writes nothing
     s = returned_gate_am(*approved_steps(497), comment_body=None, identifier="BER-995")
@@ -1370,7 +1370,7 @@ def moved_head_issue(n: int = 513, ident: str = "BER-988", comment_body: str | N
     return returned_gate_am(*approved_steps(n), comment_body=comment_body, identifier=ident)
 
 
-@pytest.mark.rule("D-44", "D-42", "E21")
+@pytest.mark.rule("D-44", "D-42", "E21", "E21_HEAD_MOVED")
 def test_e21_head_moved_puts_awaiting_merge_back_with_two_ways() -> None:
     # BER-988, mi-bolt#513: someone pushed after the review, so a plain removal does not say what the person wants
     s = moved_head_issue()
@@ -1438,7 +1438,7 @@ def swap_issue(*steps, to, **kw):
     return swapped(*steps, to=to, **kw)
 
 
-@pytest.mark.rule("D-40", "E6")
+@pytest.mark.rule("D-40", "E6", "E6_SWAP_CHECK_FAILED")
 def test_swap_to_code_review_with_a_draft_pr_goes_back_to_needs_human() -> None:
     # BER-992, mi-bolt#498: the person swapped pixi-needs-human for pixi-code-review, but the pull request is still a draft
     s = swap_issue(impl_step(impl_reply(pr_link(498))), to=CR, stop="E4_PR_CHECK", stop_params={**E4_DRAFT, "pr": "mi-bolt#498"})
@@ -1466,7 +1466,7 @@ def test_swap_to_code_review_with_comment_and_good_pr_starts_review() -> None:
     assert assemble(d)
 
 
-@pytest.mark.rule("D-40", "E6")
+@pytest.mark.rule("D-40", "E6", "E6_SWAP_NEEDS_COMMENT")
 def test_swap_without_comment_puts_the_gate_back() -> None:
     s = swap_issue(impl_step(impl_reply(pr_link(498))), to=CR, stop="E4_PR_CHECK", stop_params={**E4_DRAFT, "pr": "mi-bolt#498"},
                    comments=())
@@ -1672,7 +1672,7 @@ def manual_only_issue(*, execute_off_with=False, comment_body=None):
     return dataclasses.replace(base, label_ids=frozenset(labels), history=tuple(history), comments=tuple(comments))
 
 
-@pytest.mark.rule("D-46", "E23")
+@pytest.mark.rule("D-46", "E23", "E23_MANUAL_ONLY_BACK")
 def test_manual_only_removed_alone_is_put_back_with_three_ways() -> None:
     s = manual_only_issue()
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) == "MANUAL"

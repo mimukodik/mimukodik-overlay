@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import string
 
 import pytest
 from _mi_issue_forge_fakes import ALL_SECTIONS, FIXTURES, TEMPLATES_FIXTURE, make_cfg, templates, texts
 
+import mi_issue_forge.exec_prompts as xp
 import mi_issue_forge.prompts as prompts
 
 GOLDEN_CASES = [
@@ -399,3 +401,37 @@ def test_prompt_body_with_a_fix_appends_one_blank_line_and_the_sentence(lang: st
 def test_has_fix_is_false_for_every_golden_file() -> None:
     for case in GOLDEN_CASES:
         assert not prompts.has_fix((FIXTURES / "golden" / golden_name(*case)).read_text(encoding="utf-8"))
+
+
+# --- BER-980 D-61: the read-back of the stage-1 stop comments -------------------------------------------
+
+
+def _filled(template: str) -> str:
+    fields = {name for _, name, _, _ in string.Formatter().parse(template) if name}
+    return template.format(**{name: f"x-{name}" for name in fields})
+
+
+@pytest.mark.rule("D-61")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("code", sorted(prompts.STAGE1_STOP_CODES))
+def test_stop_comment_code_reads_every_stop_text_in_both_languages(code: str, lang: str) -> None:
+    body = _filled(prompts.TEXTS[lang][code])
+    assert prompts.stop_comment_code(body) == code
+    assert prompts.stop_comment_code(body + "\nA second line.") == code  # only the first line counts
+    escaped = body.replace("'", "\\'").replace("-", "\\-")  # a Markdown-escaped copy, normalised like the exec reader
+    assert prompts.stop_comment_code(escaped) == code
+
+
+@pytest.mark.rule("D-61")
+def test_stop_comment_code_ignores_other_texts() -> None:
+    other = [text for lang in prompts.LANGUAGES for code, text in prompts.TEXTS[lang].items() if code.startswith("R14")]
+    other += [_filled(text) for lang in xp.EXEC_TEXTS for text in xp.EXEC_TEXTS[lang].values()]
+    other += [prompts.prompt_body(texts(), "elaborate", "en"), "hello", ""]
+    assert [body for body in other if prompts.stop_comment_code(body) is not None] == []
+
+
+@pytest.mark.rule("D-61")
+def test_stage1_stop_codes_are_the_texts_that_are_not_r14() -> None:
+    """A new stage-1 stop text must be added to ``STAGE1_STOP_CODES``, or the comment after a move out of Triage would not know it."""
+    for lang in prompts.LANGUAGES:
+        assert {k for k in prompts.TEXTS[lang] if not k.startswith("R14")} == prompts.STAGE1_STOP_CODES

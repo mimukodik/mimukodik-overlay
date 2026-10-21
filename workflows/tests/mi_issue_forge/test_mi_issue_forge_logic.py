@@ -965,9 +965,11 @@ def test_k1b_needs_human_outside_triage_without_pixi_execute_is_removed(state: s
     # D-61 decision 39: an open state gets the B1 / B2 comment, a closed one none
     # BER-980 away decision 3 (TECH-38 (1), D-42): only where stage 2 would take the issue (switch on); with it off, none.
     # Away decision 4 (D-42): the comment is for Pixi's question, put on by the program in Triage; origin unknown, none.
+    # BER-980 D-61 (away decision 5 reversed): and only for the question stops; here R11_QUESTION, with its comment.
     asked = [hist(10, PROGRAM_ID, add=[NH]), hist(20, OTHER_HUMAN_ID, to_state=state, from_state="triage")]
+    question = [comment("stop", at(11), PROGRAM_ID, prompts.program_text("R11_QUESTION", "en"))]
     for labels in (LABELS_X, LABELS):  # while the label does not exist yet, no issue can carry it
-        d = decide(snap([NH], state=state, history=asked), cfg=cfg, labels=labels)
+        d = decide(snap([NH], state=state, history=asked, comments=question), cfg=cfg, labels=labels)
         assert plain(d) == NEEDS_HUMAN_REMOVED
         assert d.program_comment == (B_NO_EXECUTE.get(state) if cfg.execute_enabled else None)
         assert decide(snap([NH], state=state), cfg=cfg, labels=labels) == NEEDS_HUMAN_REMOVED  # no history entry: no comment

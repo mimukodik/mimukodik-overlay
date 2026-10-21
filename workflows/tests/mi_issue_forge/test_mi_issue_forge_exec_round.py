@@ -17,7 +17,7 @@ from _mi_issue_forge_exec_fakes import (
 from _mi_issue_forge_fakes import (
     LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
 )
-from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, GhWireTransport
+from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, GhWireTransport, ghc
 from _support import FakeContext
 
 import mi_issue_forge.exec_prompts as xp
@@ -948,6 +948,21 @@ def test_e18_closed_by_a_person_removes_the_flow_label(monkeypatch) -> None:
     assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E18", "E18_TAKEOVER_CLOSED")]
 
 
+@pytest.mark.rule("E18", "D-48", "D-50")
+def test_e18_done_takes_would_merge_off_but_the_type_label_stays(monkeypatch) -> None:
+    """TECH-26 override (owner, 2026-10-21): BER-1 waits at pixi-awaiting-merge with pixi-would-merge, the pull request is
+    open, and a person moves the issue to Done. Every program label goes, the type label (pixi-bug) stays."""
+    store = Store()
+    issue = todo_issue(store, state="started")
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply("https://github.com/mimukodik/mi-bolt/pull/420"))
+    program_labels(store, issue, add=[AM, WOULD], remove=[IMPL])
+    store.human_change(issue, to_state="completed")
+    result, _ctx, _gh = go(monkeypatch, store, GhStore.real())
+    assert issue.label_ids == {BUG}
+    assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E18", "E18_TAKEOVER_CLOSED")]
+
+
 @pytest.mark.rule("E18", "D-5", "D-52")
 def test_d5_back_to_triage_removes_the_label_and_stage_1_takes_the_issue_next_round(monkeypatch) -> None:
     store = Store()
@@ -1840,24 +1855,70 @@ def test_a_403_or_404_on_the_actions_runs_read_is_transient_then_e25_naming_the_
     assert "was not found" not in comment.body  # never the E4 "pull request not found"
 
 
-@pytest.mark.rule("D-54", "D-31", "E5")
-def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_stops_the_step(monkeypatch) -> None:
-    """The mention read (D-54) asks for the pull request the issue follows (#431, the one an earlier implement reply opened);
-    the Needs-human check (D-31) asks for the pull request the reply names (#432, a later one). The view holds one pull
-    request, so the two asks must not chase each other until the rounds run out: the optional mention read gives way and the
-    step stops with the E5 comment."""
-    store = Store()
+def _two_pull_requests(store):
+    """An implement reply opened mi-bolt#431; the later Needs-human reply names mi-bolt#432 (a draft it cannot change)."""
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply())  # opened mi-bolt#431
     pixi_replies(store, add_xprompt(store, issue, "implement"), "Needs human: https://github.com/mimukodik/mi-bolt/pull/432 stays a draft")
-    gh = golden_store().happy("mi-bolt", 432)
-    result, ctx, _gh = go(monkeypatch, store, gh)
+    return issue, golden_store().happy("mi-bolt", 432)
+
+
+@pytest.mark.rule("D-54", "E26", "D-31", "E5")
+def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_stops_the_step(monkeypatch) -> None:
+    """The mention read (D-54) asks for the pull request the issue follows (#431, the one an earlier implement reply opened);
+    the Needs-human check (D-31) asks for the pull request the reply names (#432, a later one). BER-980 C2: the decision
+    holds a view of each, so the two reads do not evict each other and the mention check runs on #431; the step stops with the
+    E5 comment."""
+    store = Store()
+    issue, gh = _two_pull_requests(store)
+    result, ctx, github = go(monkeypatch, store, gh)
     assert result["execute"]["errors"] == []
     assert [i["reason"] for i in result["execute"]["issues"]] == ["E5_NEEDS_HUMAN"]
     assert issue.label_ids == {BUG, EXE, NH}
     (comment,) = program_comments(issue)
     assert comment.body.splitlines()[0].startswith("mi-issue-forge: Pixi stopped")
+    # #431: the pull request and its conversation once; #432: the pull request once; nothing read twice
+    assert github.calls.count(("pull", "mi-bolt", 431)) == 1 and github.calls.count(("pr_conversation", "mi-bolt", 431)) == 1
+    assert github.calls.count(("pull", "mi-bolt", 432)) == 1
+    reads = [c for c in github.calls if c[0] != "repo"]  # the repository is read with each pull request
+    assert len(reads) == len(set(reads))
+    assert logs(ctx, "mi_issue_forge_exec_mentions_unchecked") == []
+
+
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "D-31", "E5")
+def test_a_mention_in_the_followed_pull_request_stops_the_step_when_the_reply_names_another(monkeypatch) -> None:
+    store = Store()
+    issue, gh = _two_pull_requests(store)
+    url = "https://github.com/mimukodik/mi-bolt/pull/431#issuecomment-7"
+    gh.conversations[("mi-bolt", 431)] = [ghc("greg", "@pixi-mimukodik please also fix the footer", "2099-01-01T00:00:00Z", url)]
+    result, _ctx, _github = go(monkeypatch, store, gh)
+    assert [i["reason"] for i in result["execute"]["issues"]] == ["E26_PIXI_IN_PR"]
+    assert issue.label_ids == {BUG, EXE, NH}
+    (comment,) = program_comments(issue)
+    assert "mi-bolt#431" in comment.body and url in comment.body
+
+
+@pytest.mark.rule("D-54", "E26", "D-31", "E5")
+def test_an_unreadable_conversation_of_the_followed_pull_request_does_not_stop_a_reply_naming_another(monkeypatch) -> None:
+    store = Store()
+    issue, gh = _two_pull_requests(store)
+    _clients, github = exec_setup(monkeypatch, store, gh)
+    real = github.pr_conversation
+
+    async def conversation(repo, number):
+        if number == 431:
+            raise GitHubError(500, "boom")
+        return await real(repo, number)
+
+    monkeypatch.setattr(github, "pr_conversation", conversation)
+    ctx = FakeContext()
+    result = run_schedule(ctx)
+    assert result["execute"]["errors"] == []
+    assert [i["reason"] for i in result["execute"]["issues"]] == ["E5_NEEDS_HUMAN"]
+    assert issue.label_ids == {BUG, EXE, NH}
+    (event,) = logs(ctx, "mi_issue_forge_exec_mentions_unchecked")
+    assert (event["repo"], event["number"], event["status"]) == ("mi-bolt", 431, 500)
 
 
 @pytest.mark.rule("D-61", "D-42", "E5")

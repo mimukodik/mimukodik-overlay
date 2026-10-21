@@ -73,13 +73,15 @@ def answer_mentions(call: Callable[[GhView | None], Any], gh: GhView | None = No
     optional=True)``, the first thing a working label with a known pull request asks): when it comes, answer that
     optional read as one that failed (``GhView.unreadable``), so the step goes on as if nobody had mentioned Pixi, and
     any later ask of the pull request for real raises as it did before D-54. The view ``gh`` a test passes answers the ask
-    itself when it is the right pull request."""
+    itself when it is the right pull request. As ``execute._decide_with_github`` does (BER-980 C2), the view the test passed
+    stays among the ``others`` of the unreadable one, so a decision that names another pull request still finds it."""
     try:
         return call(gh)
     except NeedGitHub as need:
         if not (need.mentions and need.optional):
             raise
-        return call(GhView(need.repo, need.number, None, unreadable=True))
+        held = () if gh is None else (gh, *gh.others)
+        return call(GhView(need.repo, need.number, None, unreadable=True, others=held))
 
 
 def with_try(prompts, n: int, code: str = "draft_base", index: int = -1):
