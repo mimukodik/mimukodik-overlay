@@ -174,13 +174,10 @@ def test_every_decision_default_carries_a_decision_comment() -> None:
 
 
 EXEC_FORBIDDEN_PATHS = [
-    ".github/**", "**/migrations/**", "**/db/**", "deploy/**", "**/helm/**", "**/chart/**", "**/charts/**",
-    "contracts/**", "**/Dockerfile*",
+    ".github/**", "**/Dockerfile*",
     "**/package.json", "**/package-lock.json", "**/pnpm-lock.yaml", "**/yarn.lock", "**/pyproject.toml",
     "**/uv.lock", "**/requirements*.txt", "**/Cargo.toml", "**/Cargo.lock", "**/go.mod", "**/go.sum",
     "**/pom.xml", "**/build.gradle*",
-    "workflows/**", ".agents/**", ".claude/**", "services/sandbox/**", "**/AGENTS.md", "**/CLAUDE.md",
-    "**/SKILL.md",
 ]
 EXEC_CONSTANTS = {
     "EXECUTE_ENABLED": True,  # setup step 27 (D-24)
@@ -234,7 +231,7 @@ def test_exec_constants_and_decision_comments() -> None:
         assert any(l.startswith(("# DECISION (BER-980", "# DECISION (BER-985")) for l in block), name
     # the user's decisions D-3 and D-4 over the package defaults ("squash", True)
     assert entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True and entry.MERGE_METHOD == "merge"
-    assert len(set(entry.FORBIDDEN_PATHS)) == len(entry.FORBIDDEN_PATHS) == 29
+    assert len(set(entry.FORBIDDEN_PATHS)) == len(entry.FORBIDDEN_PATHS) == 15
     # stage 1 is untouched: its switches keep their values
     assert entry.ENABLED is True and entry.DRY_RUN is False and entry.ONLY_ISSUE_IDS is None
     assert "stage 2" in (entry.__doc__ or "").lower()
@@ -492,7 +489,7 @@ def test_default_config_matches_the_module() -> None:
     assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (2, 3, 2)
     assert (cfg.auto_merge_max_lines, cfg.auto_merge_max_files, cfg.merge_method) == (400, 20, "merge")
     assert cfg.human_only_repos == frozenset() and cfg.ci_wait_max_seconds == 3600.0
-    assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 29
+    assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 15
     assert cfg.test_paths == tuple(EXEC_CONSTANTS["TEST_PATHS"])
     assert (cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files) == (1000, 40)
     assert cfg.github_api_url == "https://api.github.com" and cfg.github_owner == "mimukodik"

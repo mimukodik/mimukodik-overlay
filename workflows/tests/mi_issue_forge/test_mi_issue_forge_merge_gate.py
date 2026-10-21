@@ -579,13 +579,6 @@ def test_rollout_is_a_heading_not_a_word() -> None:
 # pattern -> (a path it matches, a near miss it must not match)
 PATTERN_CASES = {
     ".github/**": (".github/workflows/ci.yml", "sub/.github/workflows/ci.yml"),
-    "**/migrations/**": ("backend/app/migrations/0001.sql", "backend/app/migrationsold/0001.sql"),
-    "**/db/**": ("backend/src/main/resources/db/changelog/x.yaml", "backend/src/main/resources/dbx/changelog/x.yaml"),
-    "deploy/**": ("deploy/candidate/README.md", "deployment/candidate/README.md"),
-    "**/helm/**": ("ops/helm/values.yaml", "ops/helmet/values.yaml"),
-    "**/chart/**": ("ops/chart/Chart.yaml", "ops/chartx/Chart.yaml"),
-    "**/charts/**": ("apps/charts/a/Chart.yaml", "apps/chartsx/a/Chart.yaml"),
-    "contracts/**": ("contracts/api.yaml", "src/contracts/api.yaml"),
     "**/Dockerfile*": ("services/x/Dockerfile.prod", "services/x/Dockerfiles/readme"),
     "**/package.json": ("frontend/package.json", "frontend/package.json.bak"),
     "**/package-lock.json": ("web/package-lock.json", "web/my-package-lock.json"),
@@ -600,19 +593,12 @@ PATTERN_CASES = {
     "**/go.sum": ("go.sum", "go.sums"),
     "**/pom.xml": ("backend/pom.xml", "backend/pom.xml.orig"),
     "**/build.gradle*": ("app/build.gradle.kts", "app/build.gradl"),
-    "workflows/**": ("workflows/mi_issue_forge/workflow.py", "src/workflows/x.py"),
-    ".agents/**": (".agents/skills/x/SKILL.md", "docs/.agents/x.md"),
-    ".claude/**": (".claude/settings.json", "docs/.claude/settings.json"),
-    "services/sandbox/**": ("services/sandbox/Dockerfile", "services/sandboxes/x"),
-    "**/AGENTS.md": ("backend/AGENTS.md", "docs/AGENTS.mdx"),
-    "**/CLAUDE.md": ("backend/CLAUDE.md", "backend/claude.md"),
-    "**/SKILL.md": ("any/skills/x/SKILL.md", "any/skills/x/SKILL.mdx"),
 }
 
 
 @pytest.mark.rule("MF-8")
-def test_the_cases_cover_exactly_the_29_shipped_patterns() -> None:
-    assert list(PATTERN_CASES) == list(SHADOW_CFG.forbidden_paths) and len(PATTERN_CASES) == 29
+def test_the_cases_cover_exactly_the_15_shipped_patterns() -> None:
+    assert list(PATTERN_CASES) == list(SHADOW_CFG.forbidden_paths) and len(PATTERN_CASES) == 15
 
 
 @pytest.mark.rule("MF-8")
@@ -636,7 +622,7 @@ def test_root_dockerfile() -> None:
     for path in ("Dockerfile", "Dockerfile.dev", "docker/Dockerfile", "a/b/c/Dockerfile.prod"):
         assert path_matches("**/Dockerfile*", path), path
     assert not path_matches("**/Dockerfile*", "dockerfile")  # case-sensitive
-    assert path_matches("**/package.json", "package.json") and path_matches("**/db/**", "db/x")
+    assert path_matches("**/package.json", "package.json")
 
 
 @pytest.mark.rule("MF-8")
@@ -654,31 +640,34 @@ def test_star_stays_within_one_segment() -> None:
 
 
 @pytest.mark.rule("MF-8")
-def test_real_mibolt424_db_changelog() -> None:
+def test_real_mibolt424_db_changelog_is_not_a_tool_name() -> None:
+    # #109: "db" or "migrations" is a guessed name, not one a tool fixes, so these real paths no longer fail the check
     result = evaluate(files="s2_gh_files_mibolt424.json")  # real paths under db/changelog
     c = result.condition("no_forbidden_path")
-    assert not c.passed
-    assert c.reason == (
-        "backend/services/commerce/src/main/resources/db/changelog/changes/0015-halloween-preview-campaign.yaml "
-        "matches **/db/** (+1 more)"
-    )
+    assert (c.passed, c.reason) == (True, "none of 4 files matches")
 
 
 @pytest.mark.rule("MF-8")
-def test_real_mibolt420_agents_dir() -> None:
+def test_real_mibolt420_github_dir_only() -> None:
+    # the .agents, SKILL.md and deploy paths of the pull request are not restricted; only the .github ones are
     pr = {"state": "open", "merged": False, "mergeable": True}
     result = evaluate("s2_gh_pr_mibolt420_merged.json", "s2_gh_files_mibolt420.json", "s2_gh_runs_mibolt420.json", pr_patch=pr)
     paths = [f["filename"] for f in derive("s2_gh_files_mibolt420.json")]
-    assert path_matches(".agents/**", ".agents/skills/mibolt-verification/SKILL.md")
+    assert path_matches(".github/**", ".github/workflows/candidate.yml")
     assert not passed(result, "no_forbidden_path")
-    assert result.condition("no_forbidden_path").reason.startswith(".agents/skills/mibolt-project-map/references/coverage-register.md matches .agents/**")
-    assert len(forbidden_match(paths, SHADOW_CFG.forbidden_paths)) == 14  # .agents, SKILL.md, .github, deploy
+    assert result.condition("no_forbidden_path").reason == ".github/workflows/candidate.yml matches .github/** (+2 more)"
+    assert [path for path, _pattern in forbidden_match(paths, SHADOW_CFG.forbidden_paths)] == [
+        ".github/workflows/candidate.yml", ".github/workflows/preview-deployment.yml", ".github/workflows/preview-label.yml",
+    ]
 
 
 @pytest.mark.rule("MF-8")
-def test_real_overlay92_workflows_dir() -> None:
+def test_real_overlay92_prompt_and_test_files_are_not_restricted() -> None:
+    # prompt and instruction files (and a workflows folder) are not restricted: no tool fixes those names
     result = evaluate("s2_gh_pr_overlay92_merged.json", "s2_gh_files_overlay92.json", "s2_gh_runs_overlay92.json", repo="mimukodik-overlay")
-    assert result.condition("no_forbidden_path").reason.endswith("matches workflows/** (+13 more)")
+    c = result.condition("no_forbidden_path")
+    assert (c.passed, c.reason) == (True, "none of 14 files matches")
+    assert forbidden_match(["AGENTS.md", "docs/CLAUDE.md", ".agents/skills/x/SKILL.md", ".claude/settings.json"], SHADOW_CFG.forbidden_paths) == []
 
 
 @pytest.mark.rule("MF-8")
@@ -697,10 +686,10 @@ def test_real_clean_files_pass() -> None:
 
 @pytest.mark.rule("MF-8")
 def test_previous_filename_counts() -> None:
-    files = [PrFile("docs/notes.md", "deploy/old-notes.md", 1, 1)]
+    files = [PrFile("docs/notes.md", ".github/old-notes.md", 1, 1)]
     result = evaluate(files=files, pr_patch={"changed_files": 1})
     assert not passed(result, "no_forbidden_path")
-    assert result.condition("no_forbidden_path").reason == "deploy/old-notes.md matches deploy/**"
+    assert result.condition("no_forbidden_path").reason == ".github/old-notes.md matches .github/**"
 
 
 @pytest.mark.rule("MF-8")

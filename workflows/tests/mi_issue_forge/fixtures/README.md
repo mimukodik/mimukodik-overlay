@@ -164,10 +164,10 @@ token has no Checks permission, BER-980 option A), and every one of their 110 ch
 | Fixture | Real source (capture file) | Used for |
 | --- | --- | --- |
 | `s2_gh_pr_mibolt424_open_draft.json` | `pr_mibolt424_open_draft.json` | An open draft PR, `mergeable: true`, 90 + 2 lines in 4 files; the head of the derived happy path |
-| `s2_gh_files_mibolt424.json` | `files_mibolt424_open_draft.json` | Real `db/changelog` paths (`no_forbidden_path` fails) |
+| `s2_gh_files_mibolt424.json` | `files_mibolt424_open_draft.json` | Real `db/changelog` paths (no tool fixes that name: `no_forbidden_path` passes) |
 | `s2_gh_checks_mibolt424.json` | `checks_mibolt424_open_draft.json` | Evidence only: 19 check runs, all `success` or `skipped`, all from the `github-actions` app |
 | `s2_gh_pr_mibolt420_merged.json` | `pr_mibolt420_merged.json` | Merged, `## Rollout` in the body, 568 + 44 = 612 lines in 16 files, `merged_by` a person |
-| `s2_gh_files_mibolt420.json` | `files_mibolt420_merged.json` | `.agents/**`, `.github/**` and `deploy/**` paths |
+| `s2_gh_files_mibolt420.json` | `files_mibolt420_merged.json` | `.agents/**`, `.github/**` and `deploy/**` paths (only `.github/**` is forbidden) |
 | `s2_gh_checks_mibolt420.json` | `checks_mibolt420_merged.json` | Evidence only: 20 check runs |
 | `s2_gh_pr_mibolt423_closed_unmerged.json` | `pr_mibolt423_closed_unmerged.json` | Closed, not merged (a draft that was closed) |
 | `s2_gh_files_mibolt423.json` | `files_mibolt423_closed_unmerged.json` | An empty file list (`[]`) |
@@ -175,7 +175,7 @@ token has no Checks permission, BER-980 option A), and every one of their 110 ch
 | `s2_gh_files_berek235.json` | `files_berek235_merged_nochecks.json` | One file, `apps/berek/values.yaml` |
 | `s2_gh_checks_berek235.json` | `checks_berek235_merged_nochecks.json` | Evidence only: `{"total_count":0,"check_runs":[]}` (0 check runs) |
 | `s2_gh_pr_overlay92_merged.json` | `pr_overlay92_merged.json` | Merged, one `tests` run, 14 + 14 lines in 14 files |
-| `s2_gh_files_overlay92.json` | `files_overlay92_merged.json` | `workflows/**` paths (forbidden) |
+| `s2_gh_files_overlay92.json` | `files_overlay92_merged.json` | Prompt, golden and test paths under `workflows/` (not restricted: `no_forbidden_path` passes) |
 | `s2_gh_checks_overlay92.json` | `checks_overlay92_merged.json` | Evidence only: one check run, `success` |
 | `s2_gh_pr_porta206_merged.json` | `pr_porta206_merged.json` | Base `deploy`, the default branch of porta |
 | `s2_gh_files_porta206.json` | `files_porta206_merged.json` | Two Rust files under `services/api-rs/` |
@@ -221,7 +221,7 @@ one or another derived one), `_changed` says in words what it changes, and the o
 | `s2_derived_runs_queued_newest.json` | `s2_gh_runs_mibolt423.json` | The newest Preview Deployment run (#9) is `queued`, conclusion null; the older runs stay |
 | `s2_derived_runs_mibolt423_page1.json` | `s2_gh_runs_mibolt423.json` | The first 5 of the 9 runs, `total_count` still 9 |
 | `s2_derived_runs_mibolt423_page2.json` | `s2_gh_runs_mibolt423.json` | Runs 5 to 8 (4 runs) |
-| `s2_derived_files_clean.json` | `s2_gh_files_mibolt424.json` | The two `db/changelog` paths renamed to `.../resources/seed/...`: no forbidden path; the spec file renamed to a plain source file (BER-985, D-75: no test path), same 4 files and 92 lines |
+| `s2_derived_files_clean.json` | `s2_gh_files_mibolt424.json` | The two `db/changelog` paths renamed to `.../resources/seed/...`; the spec file renamed to a plain source file (BER-985, D-75: no test path), same 4 files and 92 lines |
 | `s2_derived_files_forbidden.json` | `s2_derived_files_clean.json` | The first path renamed to `.github/workflows/ci.yml` |
 | `s2_derived_files_multipage_page1.json` | `s2_gh_files_mibolt420.json` | `patch` removed, the 16 files repeated to 112 entries, entries 0 to 99 (a full page) |
 | `s2_derived_files_multipage_page2.json` | `s2_gh_files_mibolt420.json` | The same 112 entries, entries 100 to 111 (a short last page) |

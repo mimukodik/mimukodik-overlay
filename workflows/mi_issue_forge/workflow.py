@@ -187,19 +187,12 @@ MERGE_METHOD = "merge"
 # DECISION (BER-980): repo names (without the owner) where there is never an automatic merge.
 # Starts empty; a person fills it in when needed.
 HUMAN_ONLY_REPOS: list[str] = []
-# DECISION (BER-980): a pull request that touches a path matching any of these (general patterns, not
-# tied to a repo) is never merged automatically. Spec 6.7, in the spec's order: CI and deploy,
-# migrations and databases, charts, contracts, Dockerfiles, dependency files, then what changes
-# the program or Pixi itself.
+# DECISION (BER-985, owner 2026-10-21 17:46:06 Budapest, #109; first BER-980, spec 6.7): a pull request that touches a path
+# matching any of these is never merged automatically. Only names that a tool fixes: GitHub (.github), Docker (Dockerfile)
+# and the dependency manifests and lock files of the package managers. No repository path and no guessed name is in the
+# list; prompt and instruction files are not restricted.
 FORBIDDEN_PATHS = [
     ".github/**",
-    "**/migrations/**",
-    "**/db/**",
-    "deploy/**",
-    "**/helm/**",
-    "**/chart/**",
-    "**/charts/**",
-    "contracts/**",
     "**/Dockerfile*",
     "**/package.json",
     "**/package-lock.json",
@@ -214,13 +207,6 @@ FORBIDDEN_PATHS = [
     "**/go.sum",
     "**/pom.xml",
     "**/build.gradle*",
-    "workflows/**",
-    ".agents/**",
-    ".claude/**",
-    "services/sandbox/**",
-    "**/AGENTS.md",
-    "**/CLAUDE.md",
-    "**/SKILL.md",
 ]
 # DECISION (BER-985, owner 2026-10-21 14:49:52 Budapest, 5/7, D-75): test files do not count as lines in the size limit (they
 # still count as files). General test-tool conventions only: no pattern names a project or a repository. A rename counts as a
