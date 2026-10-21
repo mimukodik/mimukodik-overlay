@@ -2355,6 +2355,7 @@ def test_a_review_after_a_needs_human_review_gets_the_next_number_and_uses_no_ro
     assert (d.row, d.reason, d.comment) == ("E12", "E12_NEEDS_HUMAN", ("E12_NEEDS_HUMAN", {}))
 
 
+@pytest.mark.rule("D-70", "E3")
 def test_the_stage_2_review_context_takes_its_owner_from_the_configured_setting() -> None:
     # BER-985: a wrong owner (not only a missing one) must show up here, through ExecView.ctx_review
     url = pr_url_of(491)
