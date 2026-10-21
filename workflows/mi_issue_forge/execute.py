@@ -30,6 +30,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
+import mi_issue_forge.drift as drift
 import mi_issue_forge.run as run_module
 from mi_issue_forge.clients import LinearError, LinearInputError, TransportError
 from mi_issue_forge.config import Config
@@ -62,6 +63,7 @@ from mi_issue_forge.exec_prompts import (
     exec_prompt_body,
     exec_prompt_kind,
     load_exec_texts,
+    unescape_markdown,
 )
 from mi_issue_forge.github import GhComment, GitHubError, GitHubNotFound
 from mi_issue_forge.logic import (
@@ -727,6 +729,81 @@ async def _handle_in_progress(ex: _Exec, snap: IssueSnapshot, eprompts: list[Exe
     return exec_slot_delta(snap, d, ex.xl) if applied else 0
 
 
+def _drift_reason(exc: Exception, step: str) -> str:
+    """The short English reason of a failed code-changes check, for the log and the prompt's sentence. It names no
+    header, URL or body."""
+    if isinstance(exc, GitHubNotFound):
+        return "the Code read at commit is not on GitHub" if step == "compare" else "the repository cannot be read"
+    if isinstance(exc, GitHubError):
+        return f"HTTP {exc.status}"
+    return "no answer from GitHub"
+
+
+async def _drift_paragraph(ex: _Exec, snap: IssueSnapshot) -> str | None:
+    """BER-985 D-71 (owner 2026-10-21, "Változáslista + idézetkeresés", Q10 every cited file, Q12 ``DRIFT_MAX_FILES``): the
+    paragraph of the code changes since the description was read, or None when the description has no repository of
+    the configured owner, no Code read at commit or no reference to check.
+
+    Reads only: the repository, the branch's commit, one comparison and each cited file (up to the limit). The check is an
+    optional read in the sense of D-50 and D-54: any failure is logged (``mi_issue_forge_exec_drift_unchecked``), the
+    prompt gets one sentence that says the program could not compare, and the start goes on. Nothing here stops an issue."""
+    cfg, ctx = ex.cfg, ex.rs.ctx
+    text = unescape_markdown(snap.description)
+    full_name, code_read_at = drift.parse_context(text)
+    if full_name is None or code_read_at is None:
+        return None
+    owner, _, repo = full_name.partition("/")
+    refs = drift.parse_refs(text)
+    if owner != cfg.github_owner or not refs:
+        return None
+    gh = ex.rs.clients.github
+    step = "repo"
+    try:
+        if gh is None:
+            raise TransportError("no GitHub client")
+        branch = (await gh.repo(repo)).default_branch
+        step = "branch"
+        head = await gh.branch_head(repo, branch)
+        step = "compare"
+        compare = await gh.compare(repo, code_read_at, head)
+        step = "files"
+        entries = [(f.filename, f.previous_filename, f.status) for f in compare.files]
+        wanted = set(drift.paths_to_read(refs, code_read_at, cfg.drift_max_files))
+        states: dict[str, drift.FileState] = {}
+        for path in drift.cited_paths(refs):
+            changed, new_path, removed = drift.change_of(path, entries, compare.truncated)
+            if removed:
+                states[path] = drift.FileState(path, True, gone=True)
+            elif path in wanted:
+                read = await gh.file_text(repo, new_path or path, head)
+                states[path] = drift.FileState(
+                    path, changed, new_path, read.text, gone=read.gone, too_large=read.too_large
+                )
+            else:
+                states[path] = drift.FileState(path, changed, new_path)
+    except (GitHubError, TransportError, ValueError) as exc:
+        reason = _drift_reason(exc, step)
+        ctx.log("mi_issue_forge_exec_drift_unchecked", issue=snap.identifier, step=step, reason=reason)
+        return drift.render_failure(cfg.language, code_read_at, reason)
+    rep = drift.report(refs, code_read_at, branch, head[:8], states, cfg.drift_max_files)  # the 8 characters the issue template uses
+    ctx.log(
+        "mi_issue_forge_exec_drift",
+        issue=snap.identifier, repo=repo, base=code_read_at, head=head, cited=rep.cited, changed=rep.changed,
+        **rep.counts(),
+    )
+    return drift.render(cfg.language, rep)
+
+
+async def _with_drift(ex: _Exec, snap: IssueSnapshot, d: ExecDecision) -> ExecDecision:
+    """Add the code-changes paragraph to the implement prompt of an E1 start (only E1_START, owner Q11)."""
+    if d.reason != "E1_START" or d.prompt is None or d.prompt[0] != "implement":
+        return d
+    paragraph = await _drift_paragraph(ex, snap)
+    if paragraph is None:
+        return d
+    return replace(d, prompt=("implement", replace(d.prompt[1], code_changes=paragraph)))
+
+
 async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
     """Decide and apply one new start (E1, E2, E19, E21)."""
     rs = ex.rs
@@ -738,6 +815,7 @@ async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
         lambda view: decide_exec_start(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, ex.running, view),
     )
     d = _review_needs_method(ex, d, None)
+    d = await _with_drift(ex, snap, d)
     applied, note = await apply_exec_decision(ex, snap, eprompts, d, budgeted=True)
     # A start occupies a slot, applied or not: a skipped one may still be a live session (stage-1 rule);
     # an unfinished prompt on an unlabelled issue occupies one as well.

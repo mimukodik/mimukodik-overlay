@@ -2068,3 +2068,254 @@ def test_story_d64_conflict_fix_review_merge(monkeypatch) -> None:
     assert issue.label_ids == {BUG, AUTO, POST}
     assert len(gh.merge_calls) == 1
     assert kinds(store, issue) == ["implement", "pr_review", "fix", "pr_review"]
+
+
+# --- BER-985 D-71: the code-changes check at E1 ---------------------------------------------------------------------------
+
+from _mi_issue_forge_github_fakes import DRIFT_HEAD, add_drift_data, edit_file, mark_changed  # noqa: E402
+
+DRIFT_DESCRIPTION = json.loads((FIXTURES / "s2_linear_MIM-474_description.json").read_text(encoding="utf-8"))["description"]
+PLANS_PAGE = "templates/plan/app/pages/PlansPage.tsx"
+TOGGLE = "templates/plan/app/components/plan/read/ReadEditToggle.tsx"
+READ_ROUTE = "templates/plan/app/components/plan/read/PlanReadModeRoute.tsx"
+
+
+def drift_issue(store, description: str = DRIFT_DESCRIPTION):
+    issue = todo_issue(store)
+    issue.description = description
+    return issue
+
+
+def drift_prompt(store, issue) -> str:
+    (prompt,) = xprompts_of(store, issue)
+    return prompt.body
+
+
+def drifted_data():
+    """The recorded repository after a change: PlansPage.tsx grew twelve lines at the top (so its references moved),
+    ReadEditToggle.tsx is unchanged but its quote stands three lines lower than the description says, and
+    PlanReadModeRoute.tsx lost the quote of its reference."""
+    data = add_drift_data(GhStore())
+    edit_file(data, PLANS_PAGE, lambda lines: [""] * 12 + lines)
+    mark_changed(data, PLANS_PAGE, READ_ROUTE)
+    edit_file(data, TOGGLE, lambda lines: [""] * 3 + lines)
+    edit_file(data, READ_ROUTE, lambda lines: [l.replace("inert={showRead}", "inert={hidden}") for l in lines])
+    return data
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_start_gets_the_drift_paragraph(monkeypatch) -> None:
+    store = Store()
+    issue = drift_issue(store)
+    result, ctx, github = go(monkeypatch, store, drifted_data())
+    body = drift_prompt(store, issue)
+    paragraph = next(p for p in body.split("\n\n") if p.startswith("Code changes since the description was read ("))
+    lines = paragraph.split("\n")
+    assert lines[0] == (
+        f"Code changes since the description was read (Code read at 02570dca, now main at {DRIFT_HEAD[:8]}): "
+        "2 of the 13 files it cites changed on main. Each quoted reference, searched for on main now:"
+    )
+    assert f"- `{PLANS_PAGE}:6941 @ 02570dca` — moved, now line 6953" in "\n".join(lines)  # 12 lines down
+    assert f"- `{TOGGLE}:11-12 @ 02570dca` — the description's line number is wrong, correct: 15" in lines
+    assert f"- `{READ_ROUTE}:674-676 @ 02570dca` — not found" in lines
+    assert f"- `{PLANS_PAGE}:7064 @ 02570dca` — moved, now line 7076" in lines
+    assert "- `templates/plan/app/components/plan/read/PlanStaticReadView.tsx:484-538 @ 02570dca` — not checked: no quote to search for" in lines
+    assert sum(l.endswith("— same place") for l in lines) == 17 and len(lines) == 2 + 28
+    assert lines[-1].startswith('Resolve every "not found" item again')
+    # the paragraph stands between the request paragraph place and step 1, and the rest of the prompt is the golden's
+    assert body.index(paragraph) < body.index("\n1. Before you change anything")
+    assert body.replace(paragraph + "\n\n", "").encode() == golden("implement")
+    assert [c[0] for c in github.calls] == ["repo", "branch_head", "compare"] + ["file_text"] * 13
+    assert github.calls[1:3] == [("branch_head", "agent-native", "main"), ("compare", "agent-native", "02570dca", DRIFT_HEAD)]
+    assert all(c[3] == DRIFT_HEAD for c in github.calls[3:])
+    (found,) = logs(ctx, "mi_issue_forge_exec_drift")
+    assert found == {
+        "issue": "BER-1", "repo": "agent-native", "base": "02570dca", "head": DRIFT_HEAD, "cited": 13, "changed": 2,
+        "same": 17, "moved": 7, "wrong_line": 2, "not_found": 1, "not_checked": 1,
+    }
+    assert logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
+    assert IMPL in issue.label_ids
+    assert result["execute"]["running"] == 1
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_drift_paragraph_is_read_back_and_says_it_in_hungarian(monkeypatch) -> None:
+    store = Store()
+    issue = drift_issue(store)
+    go(monkeypatch, store, drifted_data(), LANGUAGE="hu")
+    body = drift_prompt(store, issue)
+    meta = xp.parse_exec_prompt("implement", body)
+    assert meta.lang == "hu" and meta.code_changes is not None
+    assert meta.code_changes.startswith("Kódváltozás a leírás olvasása óta (Kód olvasva: 02570dca, most: main, 70359acb): a leírás 13 hivatkozott fájljából 2 változott")
+    assert f"- `{READ_ROUTE}:674-676 @ 02570dca` — nem található" in meta.code_changes.split("\n")
+    assert f"- `{TOGGLE}:11-12 @ 02570dca` — a leírás sorszáma rossz, helyesen: 15" in meta.code_changes.split("\n")
+    assert body.count(meta.code_changes) == 1
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_nothing_changed_and_every_reference_in_place_is_one_sentence(monkeypatch) -> None:
+    store = Store()
+    # the one reference with no quote after its SHA is turned into prose, so every reference can be searched
+    description = DRIFT_DESCRIPTION.replace("(`:484-538` @ 02570dca — toolbar renders `<PlanShareControl`, `<ReviewMarkupToolbar`", "(toolbar renders `<PlanShareControl`, `<ReviewMarkupToolbar`")
+    assert description != DRIFT_DESCRIPTION
+    issue = drift_issue(store, description)
+    go(monkeypatch, store, add_drift_data(GhStore()))
+    meta = xp.parse_exec_prompt("implement", drift_prompt(store, issue))
+    assert meta.code_changes == (
+        f"Code changes since the description was read (Code read at 02570dca, now main at {DRIFT_HEAD[:8]}): "
+        "none of the 13 files it cites changed, and every quoted reference is at its line."
+    )
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_drift_reads_at_most_drift_max_files_files(monkeypatch) -> None:
+    store = Store()
+    issue = drift_issue(store)
+    _result, ctx, github = go(monkeypatch, store, add_drift_data(GhStore()), DRIFT_MAX_FILES=2)
+    assert [c[0] for c in github.calls] == ["repo", "branch_head", "compare", "file_text", "file_text"]
+    assert [c[2] for c in github.calls[3:]] == [
+        "templates/plan/shared/feature-flags.ts", "templates/plan/e2e/vitest-plan-app.ts",
+    ]  # the first two cited files, in the order of their first reference
+    lines = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes.split("\n")
+    assert sum(l.endswith("not checked: too many cited files") for l in lines) == 28 - 4 - 1  # the four refs of the two files and the one with no quote
+
+
+@pytest.mark.rule("D-71", "E1")
+@pytest.mark.parametrize(
+    "error, reason",
+    [
+        ("compare_502", "HTTP 502"),
+        ("compare_404", "the Code read at commit is not on GitHub"),
+        ("commit_404", "the repository cannot be read"),
+        ("contents_502", "HTTP 502"),
+        ("transport", "no answer from GitHub"),
+    ],
+)
+def test_e1_drift_failure_is_logged_and_never_stops(monkeypatch, error, reason) -> None:
+    from mi_issue_forge.clients import TransportError
+
+    data = add_drift_data(GhStore())
+    if error == "compare_502":
+        data.drift_errors["compare"] = (502, "bad gateway")
+    elif error == "compare_404":
+        data.drift_errors["compare"] = (404, {"message": "Not Found"})
+    elif error == "commit_404":
+        data.drift_errors["commit"] = (404, {"message": "Not Found"})
+    elif error == "contents_502":
+        data.drift_errors["contents"] = (502, "bad gateway")
+    else:
+        async def no_answer(self, repo, base, head):
+            raise TransportError("timeout")
+
+        monkeypatch.setattr(FakeGitHub, "compare", no_answer)
+    store = Store()
+    issue = drift_issue(store)
+    result, ctx, _github = go(monkeypatch, store, data)
+    assert IMPL in issue.label_ids and result["execute"]["running"] == 1  # the start went on
+    meta = xp.parse_exec_prompt("implement", drift_prompt(store, issue))
+    assert meta.code_changes == (
+        f"The program could not compare the code since 02570dca ({reason}): "
+        "resolve every reference the description cites on the current code yourself."
+    )
+    (unchecked,) = logs(ctx, "mi_issue_forge_exec_drift_unchecked")
+    assert unchecked["issue"] == "BER-1" and unchecked["reason"] == reason
+    assert logs(ctx, "mi_issue_forge_exec_drift") == [] and logs(ctx, "mi_issue_forge_error") == []
+    assert [i["reason"] for i in result["execute"]["issues"]] == ["E1_START"]  # no E25 stop, no comment
+    assert program_comments(issue) == []
+
+
+@pytest.mark.rule("D-71", "E1")
+@pytest.mark.parametrize(
+    "description",
+    [
+        DRIFT_DESCRIPTION.replace("* Code read at: 02570dca\n", ""),  # no Code read at
+        DRIFT_DESCRIPTION.replace("* Repository: mimukodik/agent-native", "* Repository: someone-else/agent-native"),
+        DRIFT_DESCRIPTION.replace("* Repository: mimukodik/agent-native\n", ""),
+        "* Repository: mimukodik/agent-native\n* Code read at: 02570dca\n\nNothing cited with an at sign here.",
+    ],
+    ids=["no-sha", "other-owner", "no-repository", "no-references"],
+)
+def test_e1_without_a_checkable_description_reads_nothing_and_adds_no_paragraph(monkeypatch, description) -> None:
+    store = Store()
+    issue = drift_issue(store, description)
+    _result, ctx, github = go(monkeypatch, store, add_drift_data(GhStore()))
+    assert github.calls == []
+    assert xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes is None
+    assert drift_prompt(store, issue).encode() == golden("implement")
+    assert logs(ctx, "mi_issue_forge_exec_drift") == [] and logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_the_drift_check_only_runs_for_the_e1_start(monkeypatch) -> None:
+    """A second round on the same issue (the prompt is posted, Pixi is working) reads nothing from GitHub again."""
+    store = Store()
+    issue = drift_issue(store)
+    data = drifted_data()
+    _result, _ctx, github = go(monkeypatch, store, data)
+    first = list(github.calls)
+    assert first and len(xprompts_of(store, issue)) == 1
+    store.advance(60)
+    _result, _ctx, github = go(monkeypatch, store, data)
+    assert github.calls == [] and len(xprompts_of(store, issue)) == 1
+
+
+@pytest.mark.rule("D-71", "E1", "E19")
+def test_a_continuation_after_a_stop_keeps_the_list_and_reads_nothing_again(monkeypatch) -> None:
+    """E1 reads and writes the list; the E19 that continues the same step copies it from the posted prompt (Pixi's answer
+    may rest on it) and asks GitHub nothing: only the E1 start runs the check."""
+    store = Store()
+    issue = drift_issue(store)
+    data = drifted_data()
+    _result, _ctx, first_read = go(monkeypatch, store, data)  # E1
+    assert first_read.calls
+    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: I need the staging login to check the form.")
+    go(monkeypatch, store, data)  # E5
+    person_comments(store, issue, "The staging login is qa@mimukodik.hu.")
+    person_removes(store, issue, remove=[NH])
+    result, ctx, github = go(monkeypatch, store, data)
+    assert [i["row"] for i in result["execute"]["issues"]] == ["E19"]
+    first, second = (xp.parse_exec_prompt("implement", p.body) for p in xprompts_of(store, issue))
+    assert first.code_changes is not None and second.code_changes == first.code_changes
+    assert second.has_request and github.calls == []
+    assert logs(ctx, "mi_issue_forge_exec_drift") == [] and logs(ctx, "mi_issue_forge_exec_drift_unchecked") == []
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_drift_reads_an_escaped_description_as_the_person_wrote_it(monkeypatch) -> None:
+    """A Markdown store may backslash-escape punctuation (``_``, ``*``, ``-``, ``.``); the references are read unescaped."""
+    from test_mi_issue_forge_exec_prompts import escape_markdown
+
+    store = Store()
+    plain = drift_issue(store)
+    go(monkeypatch, store, drifted_data())
+    expected = xp.parse_exec_prompt("implement", drift_prompt(store, plain)).code_changes
+    store = Store()
+    escaped = drift_issue(store, escape_markdown(DRIFT_DESCRIPTION))
+    assert "\\_" in escaped.description and "\\*" in escaped.description
+    go(monkeypatch, store, drifted_data())
+    assert xp.parse_exec_prompt("implement", drift_prompt(store, escaped)).code_changes == expected
+
+
+@pytest.mark.rule("D-71", "E1")
+def test_e1_drift_a_file_gone_or_renamed_on_main(monkeypatch) -> None:
+    data = add_drift_data(GhStore())
+    raw = data.compares[("agent-native", "02570dcad9f7e2d5a474b430caaa03c602a0fbb6", DRIFT_HEAD)]
+    raw["files"] += [
+        {"sha": "0" * 40, "filename": "templates/plan/e2e/hosted-plan-fixture.ts", "status": "removed"},
+        {"sha": "0" * 40, "filename": "app/renamed/ReadEditToggle.tsx", "status": "renamed", "previous_filename": TOGGLE},
+    ]
+    old = data.contents.pop(("agent-native", DRIFT_HEAD, TOGGLE))
+    data.contents[("agent-native", DRIFT_HEAD, "app/renamed/ReadEditToggle.tsx")] = old
+    edit_file(data, "app/renamed/ReadEditToggle.tsx", lambda lines: [""] * 2 + lines)
+    store = Store()
+    issue = drift_issue(store)
+    _result, ctx, github = go(monkeypatch, store, data)
+    lines = xp.parse_exec_prompt("implement", drift_prompt(store, issue)).code_changes.split("\n")
+    assert "2 of the 13 files it cites changed on main" in lines[0]
+    assert "- `templates/plan/e2e/hosted-plan-fixture.ts:13-21 @ 02570dca` — not found: the file is gone on main" in lines
+    assert f"- `{TOGGLE}:11-12 @ 02570dca` — moved to app/renamed/ReadEditToggle.tsx, line 14" in lines
+    reads = [c[2] for c in github.calls if c[0] == "file_text"]
+    assert "templates/plan/e2e/hosted-plan-fixture.ts" not in reads  # a removed file is not asked for
+    assert "app/renamed/ReadEditToggle.tsx" in reads and TOGGLE not in reads  # a renamed one is read where it is now
+    (found,) = logs(ctx, "mi_issue_forge_exec_drift")
+    assert found["not_found"] == 1 and found["moved"] == 2  # the rename: both references of the file

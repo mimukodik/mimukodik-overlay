@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from mi_issue_forge.drift import PREFIXES as DRIFT_PREFIXES
 from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, first_line_re, normalize
 
 EXEC_KINDS = ("implement", "pr_review", "fix")
@@ -144,7 +145,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
     },
 }
 PLACEHOLDERS = {
-    "implement": ("human_request",),
+    "implement": ("human_request", "code_changes"),
     "pr_review": (
         "pr_url", "head_sha", "round", "human_request", "verify_on",
         "previous_findings", "new_findings_rule", "next_finding",
@@ -423,6 +424,9 @@ class ExecContext:
     stopped: StopLine | None = None  # BER-980 K5: the stop line before the requests (only with a request)
     # BER-980 D-57: Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
     preview_note: str | None = None
+    # BER-985 D-71: the paragraph of the code changes since the description was read (``drift.render``), written once at
+    # E1 and copied into every implement prompt posted again; only the implement prompt has the placeholder
+    code_changes: str | None = None
 
 
 def finding_line(f: Finding) -> str:
@@ -555,6 +559,7 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     t = ASSEMBLY_TEXT[lang]
     v = {"human_request": human_request(lang, ctx.requests, ctx.stopped)}
     if kind == "implement":
+        v["code_changes"] = ctx.code_changes or ""
         return v
     _need(ctx.pr_url, "pr_url", kind)
     _need(ctx.round, "round", kind)
@@ -603,13 +608,14 @@ def exec_fill(texts: ExecTexts, kind: str, lang: str, ctx: ExecContext) -> str:
     ):
         raise ValueError(f"{kind}.{lang}: unknown placeholder left in the file")
     values = exec_values(kind, lang, ctx)
-    if not values["human_request"]:
-        # No request: the placeholder's paragraph goes, with the blank line after it.
-        key = "{{human_request}}\n\n"
-        if source.count(key) != 1:
-            raise ValueError(f"{kind}.{lang}: {{{{human_request}}}} must be followed by a blank line")
-        source = source.replace(key, "")
-        values = {k: v for k, v in values.items() if k != "human_request"}
+    for optional in ("human_request", "code_changes"):
+        if optional in values and not values[optional]:
+            # Nothing to say: the placeholder's paragraph goes, with the blank line after it.
+            key = "{{" + optional + "}}\n\n"
+            if source.count(key) != 1:
+                raise ValueError(f"{kind}.{lang}: {{{{{optional}}}}} must be followed by a blank line")
+            source = source.replace(key, "")
+            values = {k: v for k, v in values.items() if k != optional}
     filled = _PLACEHOLDER_RE.sub(lambda m: values[m.group(1)], source)
     if ctx.fix_first is not None:
         # A send-back to Pixi: the closing paragraph names the failure and what to do (D-28..D-32). It is appended
@@ -634,6 +640,11 @@ _URL_AFTER_HEAD_RE = re.compile(
 def _unescape(s: str) -> str:
     """Drop Markdown backslash escapes but keep every line break (``normalize`` also joins lines)."""
     return _ESCAPE_RE.sub(r"\1", s)
+
+
+def unescape_markdown(s: str) -> str:
+    """A text as a Markdown store may have changed it, with the backslash escapes dropped and every line break kept."""
+    return _unescape(s)
 
 
 def _first_paragraph_after_mention(source: str) -> str:
@@ -772,7 +783,11 @@ _FIX_FIRST_CODE_RES = {
 }
 # The paragraphs the program writes start with these words; no prompt file has a paragraph that does (a test checks).
 PROGRAM_PARAGRAPH_PREFIXES: dict[str, tuple[str, ...]] = {
-    lang: tuple(ASSEMBLY_TEXT[lang][key].partition("{")[0] for key in ("stopped_head", "fix_first")) for lang in LANGUAGES
+    lang: (
+        *(ASSEMBLY_TEXT[lang][key].partition("{")[0] for key in ("stopped_head", "fix_first")),
+        *DRIFT_PREFIXES[lang],  # BER-985 D-71: the code-changes paragraph of an implement prompt
+    )
+    for lang in LANGUAGES
 }
 
 
@@ -788,6 +803,7 @@ class PromptMeta:
     has_request: bool
     fix_first: FixFirst | None = None  # BER-980 K4: read back from the closing paragraph
     stopped: StopLine | None = None  # BER-980 K5: read back from the stop line
+    code_changes: str | None = None  # BER-985 D-71: the code-changes paragraph of an implement prompt, as posted
 
 
 def _lang_of(kind: str, text: str) -> str:
@@ -860,8 +876,9 @@ def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     fix_first, closing = _read_fix_first(lang, paragraphs)
     stopped = _read_stop_line(lang, paragraphs)
     if kind == "implement":
+        drift = next((p.strip() for p in paragraphs if p.lstrip().startswith(DRIFT_PREFIXES[lang])), None)
         return PromptMeta(
-            None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped
+            None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped, drift
         )
     first = _first_paragraph_after_mention(text)
     pr = _PR_URL_RE.search(first)

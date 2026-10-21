@@ -17,6 +17,7 @@ from functools import lru_cache
 import pytest
 from _mi_issue_forge_fakes import FIXTURES, heads as stage1_heads, make_cfg
 
+import mi_issue_forge.drift as drift
 import mi_issue_forge.exec_prompts as ep
 import mi_issue_forge.prompts as prompts
 
@@ -33,9 +34,18 @@ NEW_EXAMPLE_STEMS = (
     "code-review-nopreview-why",
     # BER-985 (D-64, D-49): the merge gate sends a conflict and a missing quote back
     "fix-gate-conflict", "fix-gate-retry-format", "code-review-retry-risk-none",
+    # BER-985 (D-71): the implement prompt with the code-changes paragraph, and with the sentence for a failed check
+    "implement-drift", "implement-drift-unchecked",
 )
 NEW_EXAMPLE_NAMES = sorted(f"{stem}.{lang}" for stem in NEW_EXAMPLE_STEMS for lang in ("en", "hu"))
 PACKAGE_EXAMPLE_NAMES = [n for n in EXAMPLE_NAMES if n not in NEW_EXAMPLE_NAMES]
+
+# BER-985 D-71: the placeholder of the code-changes paragraph in the implement prompt. The goldens never hold it (it is
+# filled, or dropped with its blank line), so only the data-file test applies this pair, after PROMPT_REPLACEMENTS.
+PROMPT_ONLY_REPLACEMENTS = {
+    lang: {"implement": [("{{human_request}}\n\n1.", "{{human_request}}\n\n{{code_changes}}\n\n1.")]}
+    for lang in ("en", "hu")
+}
 
 # The replacements that turn a package prompt into the data file. D-1 (BER-980): the description is the
 # description, "plan" is only the plan document. D-11 (BER-980 K6 and V13, user 2026-10-20), the three last
@@ -499,6 +509,11 @@ GOLDEN_SHA256 = {
     "fix-gate-conflict.hu.md": "8adb58ac345e6a16a578d598713cf1cffccce162e911f5ce36fb84397b528e57",
     "fix-gate-retry-format.en.md": "d90b6435fe745f2af66457eb8c2311a15c407a8d0452cc77cd7ac6cc6d340d70",
     "fix-gate-retry-format.hu.md": "26e7a92bb9f2bc063c9308598f1f7753578620f8ee020e0b3ba5d527a08e0049",
+    # BER-985 (D-71): made by the spec draft assembler, then the same files go to the spec repo
+    "implement-drift.en.md": "7094c1d5a2629ccc5e0f3ca5e3501a28b18802cd43b2e5e4636b75f7f8b8a244",
+    "implement-drift.hu.md": "af7519e4acc3f269df549dba1e8ddf8021626df6ee97b5fe40b2a8ab2042a319",
+    "implement-drift-unchecked.en.md": "1d0a99e11c3e0a1de08dacc17afd938e9950d66263f40f6b475dd9869f1fef59",
+    "implement-drift-unchecked.hu.md": "910178e5d5b8440904daf0d0d320b22e384e0ead0c3d584c9ca7582e112015b7",
 }
 
 
@@ -553,6 +568,7 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
         ),
         next_finding=ex.get("next_finding"),
         findings=tuple(finding(f) for f in ex.get("findings", [])),
+        code_changes=ex.get("code_changes"),
     )
 
 
@@ -621,6 +637,9 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
     for old, new in PROMPT_REPLACEMENTS[lang][stem]:
         assert expected.count(old) == 1, old
         expected = expected.replace(old, new)
+    for old, new in PROMPT_ONLY_REPLACEMENTS[lang].get(stem, []):
+        assert expected.count(old) == 1, old
+        expected = expected.replace(old, new)
     assert expected == data
     assert package != data  # every prompt now differs from the package (BER-985 U2 changed the fix prompts too)
 
@@ -645,9 +664,9 @@ def test_exec_prompts_use_plan_and_terv_for_nothing_and_never_name_the_plan_app(
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_exec_golden_set_is_every_example() -> None:
-    """14 package examples, plus sixteen of BER-980 and BER-985 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview
-    reason, D-64 and D-49 merge-gate send-backs x3)."""
-    assert len(EXAMPLE_NAMES) == 30 and len(NEW_EXAMPLE_NAMES) == 16 and len(PACKAGE_EXAMPLE_NAMES) == 14
+    """14 package examples, plus twenty of BER-980 and BER-985 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview
+    reason, D-64 and D-49 merge-gate send-backs x3, D-71 code-changes paragraph x2)."""
+    assert len(EXAMPLE_NAMES) == 34 and len(NEW_EXAMPLE_NAMES) == 20 and len(PACKAGE_EXAMPLE_NAMES) == 14
     assert set(NEW_EXAMPLE_NAMES) <= set(EXAMPLE_NAMES)
     assert sorted(p.name for p in GOLDEN.iterdir()) == sorted(golden_name(n) for n in EXAMPLE_NAMES)
     assert sorted(GOLDEN_SHA256) == sorted(p.name for p in GOLDEN.iterdir())
@@ -888,7 +907,7 @@ def test_no_stage1_golden_is_an_exec_prompt() -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_exec_golden_is_a_stage1_prompt() -> None:
     goldens = sorted(GOLDEN.iterdir())
-    assert len(goldens) == 30
+    assert len(goldens) == 34
     for path in goldens:
         assert prompts.prompt_kind(path.read_text(encoding="utf-8"), stage1_heads()) is None, path.name
     # and the data files themselves
@@ -1597,7 +1616,7 @@ def test_module_is_pure() -> None:
     imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
         a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names
     }
-    assert imported <= {"__future__", "hashlib", "re", "collections.abc", "dataclasses", "pathlib", "typing", "mi_issue_forge.prompts"}
+    assert imported <= {"__future__", "hashlib", "re", "collections.abc", "dataclasses", "pathlib", "typing", "mi_issue_forge.prompts", "mi_issue_forge.drift"}
 
 
 # --- BER-980 E19 redesign (S1): fields, stop line, send-back paragraph, reply problems ---
@@ -1910,7 +1929,12 @@ def test_fix_first_of_a_reworded_text_reads_back_without_a_code() -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_prompt_file_has_a_paragraph_that_starts_like_the_program_paragraphs() -> None:
     for lang, prefixes in ep.PROGRAM_PARAGRAPH_PREFIXES.items():
-        assert prefixes == (("The previous ", "Fix this first (try ") if lang == "en" else ("Az előző ", "Ezt javítsd először ("))
+        # D-71: the two starts of the code-changes paragraph (the check's result and its failure sentence) follow
+        assert prefixes == (
+            ("The previous ", "Fix this first (try ", "Code changes since the description was read (", "The program could not compare the code since ")
+            if lang == "en"
+            else ("Az előző ", "Ezt javítsd először (", "Kódváltozás a leírás olvasása óta (", "A program nem tudta összevetni a kódot")
+        )
     for rel, text in etexts().files.items():
         lang = "en" if ".en." in rel else "hu"
         starts = ep.PROGRAM_PARAGRAPH_PREFIXES[lang]
@@ -2701,3 +2725,121 @@ def test_translation_only_lines_parse() -> None:
     # a Translation-only line in the middle of the review (before Risk basis) is out of order too
     r = review(REVIEW_LINES.replace("Risk basis:", "Translation-only: confirmed\nRisk basis:"))
     assert (r.status, r.problem.code) == ("unreadable", "order")
+
+
+# --- BER-985 D-71: the code-changes paragraph of the implement prompt -------------------------------------------------
+
+
+def drift_text(lang: str) -> str:
+    return json.loads((EXAMPLES / f"implement-drift.{lang}.json").read_text(encoding="utf-8"))["code_changes"]
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_an_empty_code_changes_paragraph_is_dropped_with_its_blank_line(lang: str) -> None:
+    """The old implement goldens never held the placeholder: without a paragraph the prompt is byte for byte as before."""
+    for example in (f"implement.{lang}", f"implement-request.{lang}", f"implement-continue.{lang}"):
+        kind, lang_, ctx = ctx_from_example(load_example(example))
+        for empty in (None, ""):
+            body = ep.exec_prompt_body(etexts(), kind, lang_, dataclasses.replace(ctx, code_changes=empty))
+            assert body.encode("utf-8") == (GOLDEN / golden_name(example)).read_bytes()
+            assert "{{" not in body
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_code_changes_come_after_the_request_and_before_step_1(lang: str) -> None:
+    kind, lang_, ctx = ctx_from_example(load_example(f"implement-request.{lang}"))
+    paragraph = drift_text(lang)
+    body = ep.exec_prompt_body(etexts(), kind, lang_, dataclasses.replace(ctx, code_changes=paragraph))
+    request_at = body.index(ctx.requests[0].body.split("\n")[0])
+    assert request_at < body.index(paragraph) < body.index("\n1. ")
+    assert body.count(paragraph) == 1 and "\n\n" + paragraph + "\n\n1. " in body
+    meta = ep.parse_exec_prompt("implement", body)
+    assert meta.has_request and meta.code_changes == paragraph
+    # only the implement prompt has the paragraph: a review or fix context never prints one
+    for other in ("pr_review", "fix"):
+        o_kind, o_lang, o_ctx = ctx_from_example(load_example(f"{'code-review' if other == 'pr_review' else 'fix'}-1.{lang}"))
+        assert ep.exec_prompt_body(etexts(), o_kind, o_lang, dataclasses.replace(o_ctx, code_changes=paragraph)).encode() == (
+            GOLDEN / golden_name(f"{'code-review' if other == 'pr_review' else 'fix'}-1.{lang}")
+        ).read_bytes()
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("escaped", [False, True])
+def test_the_code_changes_paragraph_reads_back_as_posted(lang: str, escaped: bool) -> None:
+    """The posted body can come back with Markdown escapes; the paragraph is read back unescaped, whole, one paragraph."""
+    for example in (f"implement-drift.{lang}", f"implement-drift-unchecked.{lang}"):
+        body = (GOLDEN / golden_name(example)).read_text(encoding="utf-8")
+        body = escape_markdown(body) if escaped else body
+        meta = ep.parse_exec_prompt("implement", body)
+        assert meta.code_changes == load_example(example)["code_changes"], example
+        assert meta.lang == lang and not meta.has_request and meta.fix_first is None and meta.stopped is None
+    for name in (f"implement.{lang}", f"implement-request.{lang}", f"implement-continue.{lang}"):
+        assert ep.parse_exec_prompt("implement", (GOLDEN / golden_name(name)).read_text(encoding="utf-8")).code_changes is None
+
+
+@pytest.mark.rule("D-71")
+def test_a_request_that_starts_like_the_code_changes_paragraph_is_not_the_paragraph() -> None:
+    """The paragraph is found by its start: a person's quoted comment (each line starts with ``> ``) never is."""
+    kind, lang, ctx = ctx_from_example(load_example("implement-request.en"))
+    quoted = dataclasses.replace(
+        ctx, requests=(dataclasses.replace(ctx.requests[0], body="Code changes since the description was read (the old list)"),)
+    )
+    meta = ep.parse_exec_prompt("implement", ep.exec_prompt_body(etexts(), kind, lang, quoted))
+    assert meta.code_changes is None and meta.has_request
+
+
+@pytest.mark.rule("D-71")
+def test_exec_fill_needs_the_blank_line_after_the_code_changes_placeholder() -> None:
+    texts = etexts()
+    broken = dataclasses.replace(
+        texts,
+        files={**texts.files, "execute/implement.en.md": texts.files["execute/implement.en.md"].replace("{{code_changes}}\n\n", "{{code_changes}}\n")},
+    )
+    with pytest.raises(ValueError, match="code_changes"):
+        ep.exec_fill(broken, "implement", "en", ep.ExecContext(kind="implement"))
+
+
+@pytest.mark.rule("D-71")
+def test_the_code_changes_paragraph_is_read_back_without_the_whitespace_a_store_may_add() -> None:
+    body = (GOLDEN / golden_name("implement-drift.en")).read_text(encoding="utf-8")
+    paragraph = drift_text("en")
+    padded = body.replace(paragraph + "\n\n", "   " + paragraph + "  \n  \n")
+    assert padded != body and ep.parse_exec_prompt("implement", padded).code_changes == paragraph
+
+
+def example_drift_report() -> drift.Report:
+    """The report behind ``implement-drift``: written by hand from the example's six references."""
+
+    def ref(path: str, lines: str, *quotes: str) -> drift.Ref:
+        return drift.Ref(path, drift._line_ranges(lines), lines, "02570dca", quotes, False)
+
+    base = "templates/plan/app/components/plan/read"
+    return drift.Report(
+        "02570dca", "main", "70359acb", 6, 3,
+        (
+            drift.Outcome(ref("templates/plan/app/pages/PlansPage.tsx", "6941", "q"), "moved", 6953, (7102, 7330)),
+            drift.Outcome(ref("templates/plan/app/components/plan/PlanVisualSurface.tsx", "120-159", "q"), "same"),
+            drift.Outcome(ref(f"{base}/ReadEditToggle.tsx", "11-12", "q"), "wrong_line", 14),
+            drift.Outcome(ref(f"{base}/PlanReadModeRoute.tsx", "674-676", "q"), "not_found"),
+            drift.Outcome(
+                ref(".github/workflows/ci.yml", "76,167,411,723,931", "a", "b"), "not_found", quote="name: Security guards"
+            ),
+            drift.Outcome(ref(f"{base}/PlanStaticReadView.tsx", "484-538"), "not_checked", why="no_quote"),
+        ),
+    )
+
+
+@pytest.mark.rule("D-71")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_programs_paragraph_is_the_text_the_spec_draft_wrote_by_hand(lang: str) -> None:
+    """Two independent writers: ``drift.render`` and the example the spec assembler fills in, which was typed by hand."""
+    written = drift_text(lang)
+    assert drift.render(lang, example_drift_report()) == written
+    assert "\n\n" not in written  # one paragraph: the posted prompt is read back by its blank lines
+    failure = load_example(f"implement-drift-unchecked.{lang}")["code_changes"]
+    assert drift.render_failure(lang, "02570dca", "HTTP 502") == failure
+    for text in (written, failure):
+        assert text.startswith(drift.PREFIXES[lang]) and text in (GOLDEN / golden_name(f"implement-drift{'-unchecked' if text == failure else ''}.{lang}")).read_text(encoding="utf-8")

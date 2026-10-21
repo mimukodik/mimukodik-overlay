@@ -4,6 +4,8 @@ Implement this issue: deliver the change its description describes as one pull r
 
 {{human_request}}
 
+{{code_changes}}
+
 1. Before you change anything, check the description against the code. What it says about the code (what a line refers to, which function runs, the root cause) is a hypothesis: trace everything your change rests on yourself, along the path the test or the user actually takes, on the current default branch. Check as well the repository under Context › Repository, every decision under Assumptions, and the recommended option of every open question. If your trace differs only in a fact (a wrong function name or line) and the goal and the Scope stay the same, work by the code, and name every difference in the pull request's description and in your reply, above its last lines. If it changes the Scope or the root cause, or the description contradicts itself, needs more than the one repository it names, or needs access you don't have, don't improvise: change nothing, and reply Needs human.
 2. If an open pull request for this issue already exists, continue on its branch instead of opening another one.
 3. Implement exactly the Scope, with the tests the description names.

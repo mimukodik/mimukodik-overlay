@@ -587,8 +587,19 @@ class ExecView:
 
     # -- contexts of the three prompts
 
-    def ctx_implement(self, *, requests: tuple[Request, ...] | None = None) -> ExecContext:
-        return ExecContext(kind="implement", requests=self.requests() if requests is None else requests)
+    def code_changes(self) -> str | None:
+        """BER-985 D-71: the code-changes paragraph of the newest implement prompt since the latest E1, read back from
+        the posted prompt (the program writes it once, at E1, and every implement prompt posted again copies it)."""
+        return next((q.meta.code_changes for q in reversed(self.ep) if q.kind == "implement"), None)
+
+    def ctx_implement(
+        self, *, requests: tuple[Request, ...] | None = None, code_changes: str | None = None
+    ) -> ExecContext:
+        return ExecContext(
+            kind="implement",
+            requests=self.requests() if requests is None else requests,
+            code_changes=code_changes if code_changes is not None else self.code_changes(),
+        )
 
     def ctx_review(self, pr_url: str, pr: PullRequest, round_: int | None = None) -> ExecContext:
         return ExecContext(
@@ -864,7 +875,8 @@ def retry_context(v: ExecView, p: ExecPrompt, gh: GhView | None) -> ExecContext 
     request is gone or not open (the caller then asks a person)."""
     before = replace(v, ep=tuple(q for q in v.ep if q.created_at < p.created_at))
     if p.kind == "implement":
-        ctx = before.ctx_implement()
+        # D-71: the code-changes paragraph of the prompt itself (the view without it no longer holds it)
+        ctx = before.ctx_implement(code_changes=p.meta.code_changes)
     else:
         pr_url = p.meta.pr_url
         ref = parse_pr_url(pr_url, v.cfg)

@@ -73,8 +73,8 @@ spec repo's `tools/assemble.py` (the package's plus the M2 `head` key); `exec_pr
 
 | Folder | What it holds | Source and what changed |
 | --- | --- | --- |
-| `golden_execute/` | The 30 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, none is byte-equal to the package golden any more: they differ in the D-1 words, the K6/V13 sentences (`code-review*`), the M2 heading (`implement-request`), the BER-985 U2 pairs (all) and, in the round 2 review, the Q19 later-review rule (`ASSEMBLY_REPLACEMENTS` in the test). The 16 added ones (the 10 of the BER-980 E19 redesign and the 6 of BER-985, the merge gate's send-backs) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
-| `execute_examples/` | The 30 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
+| `golden_execute/` | The 34 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, none is byte-equal to the package golden any more: they differ in the D-1 words, the K6/V13 sentences (`code-review*`), the M2 heading (`implement-request`), the BER-985 U2 pairs (all) and, in the round 2 review, the Q19 later-review rule (`ASSEMBLY_REPLACEMENTS` in the test). The 20 added ones (the 10 of the BER-980 E19 redesign, the 6 of BER-985, the merge gate's send-backs, and the 4 of the code-changes paragraph, D-71) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
+| `execute_examples/` | The 34 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
 | `execute_package_prompts/` | The 6 package prompt files, unchanged (`implement`, `review`, `fix`, en and hu) | Byte copies of `stage-2/prompts/`. They exist only for the D-1 diff test (`package.replace(...) == data/execute`) |
 | `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_d1` |
 
@@ -129,8 +129,10 @@ context for each and demands the golden:
 | `fix-gate-conflict` | The merge gate sends a merge conflict back: a fix with no finding, "Fix this first (try 2 of 3)" | D-64 (BER-985) |
 | `fix-gate-retry-format` | The reply to that fix could not be read: the conflict sentence stays, the format sentence follows after " Also: " | D-64, D-30 (BER-985) |
 | `code-review-retry-risk-none` | The review approved with a Risk basis that quotes no diff line: the review again, same number | D-49 (BER-985) |
+| `implement-drift` | The implement prompt of an E1 start with the code-changes paragraph: six references with the outcomes "moved, now line M (also ...)", "same place", "the description's line number is wrong, correct: M", "not found" (twice, one with the missing quote) and "not checked: no quote to search for". The paragraph is the example's `code_changes` key, typed by hand in the spec draft; a test makes the program's own `drift.render` write it | D-71 (BER-985) |
+| `implement-drift-unchecked` | The same prompt when the comparison failed: the one sentence that says the program could not compare, with the reason `HTTP 502` | D-71 (BER-985) |
 
-BER-985 added the last three rows of the table (six files). They were made by a draft copy of the spec repo's `tools/assemble.py`
+BER-985 added the last five rows of the table (ten files). They were made by a draft copy of the spec repo's `tools/assemble.py`
 (spec commit `aceb775` plus the merge-gate sentences and the `also` key of `fix_first`), never by `exec_prompts.py`; the same example
 and golden files go to the spec repo unchanged when its documentation is updated.
 
