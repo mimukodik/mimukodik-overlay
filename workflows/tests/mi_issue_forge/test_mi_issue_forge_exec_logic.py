@@ -643,7 +643,10 @@ def test_e08_shadow_lists_non_blocking_findings_since_e1() -> None:
                     previous_findings=(xp.PrevFinding(f(1), "Fixed", "x"),)),
     ]
     d = decide(issue(*steps), gh=gh_view(happy_store(), gate=True))
-    assert d.comment_text.endswith("Non-blocking findings:\n- F2 [non-blocking] - — A title is not translated — Evidence: hu locale")
+    # D-37, D-45: the "What you can do" block follows the findings
+    head, _, block = d.comment_text.partition("\n\nWhat you can do:\n")
+    assert head.endswith("Non-blocking findings:\n- F2 [non-blocking] - — A title is not translated — Evidence: hu locale")
+    assert "remove pixi-awaiting-merge last" in block
     assert "- rounds: pass — approved after 1 fix round (limit 3), not sent back" in d.comment_text
 
 

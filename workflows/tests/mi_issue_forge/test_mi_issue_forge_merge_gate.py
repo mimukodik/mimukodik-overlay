@@ -782,11 +782,12 @@ def test_a_pending_gate_never_reaches_would_merge_even_if_the_rest_passes() -> N
 
 # --- shadow mode: texts, log, and never a PUT -------------------------------------------------------
 
-# DOC_EXAMPLE is byte-equal to the English example of case 20 in docs/02-allapotgep.md of the spec repo (checked by hand
-# against it, BER-980); the single source of this comment is merge_gate.shadow_comment. The ci line (BER-980 option A,
-# GitHub Actions runs) equals the spec example only after the spec repo is updated to the same line.
+# DOC_EXAMPLE is the English example of case 20 in docs/02-allapotgep.md of the spec repo; the single source of this
+# comment is merge_gate.shadow_comment. It equals the spec example only after the spec repo is updated to the same ci
+# line (BER-980 option A, GitHub Actions runs) and to the "What you can do" block at the end (D-37, D-45: the comment
+# that puts pixi-awaiting-merge on tells how to send the pull request back).
 DOC_EXAMPLE = """mi-issue-forge: would have merged: yes
-Not a real merge: shadow mode, AUTO_MERGE is off. A person merges the pull request, or comments and removes pixi-awaiting-merge to send it back.
+Not a real merge: shadow mode, AUTO_MERGE is off.
 Pull request: https://github.com/mimukodik/mi-bolt/pull/431, commit 3f9c2a7, method: merge
 Conditions:
 - auto_merge: not evaluated (shadow mode)
@@ -800,10 +801,15 @@ Conditions:
 - size: pass — 92 lines (limit 400), 4 files (limit 20)
 - base: pass — base main is the default branch
 Non-blocking findings:
-- None"""
+- None
+
+What you can do:
+- merge the pull request yourself: next round I take pixi-awaiting-merge and pixi-execute off;
+- or send it back (once per issue), saying what you want: write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-awaiting-merge last; I act 5 minutes after your last change;
+- or remove pixi-execute to stop execution."""
 
 DOC_EXAMPLE_HU = """mi-issue-forge: would have merged: yes
-Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva. A pull requestet ember merge-eli, vagy kommentel, és leveszi a pixi-awaiting-merge címkét, hogy visszaküldje.
+Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva.
 Pull request: https://github.com/mimukodik/mi-bolt/pull/431, commit 3f9c2a7, mód: merge
 Feltételek:
 - auto_merge: nincs kiértékelve (merge-jelzés)
@@ -817,7 +823,12 @@ Feltételek:
 - size: teljesül — 92 lines (limit 400), 4 files (limit 20)
 - base: teljesül — base main is the default branch
 Nem blokkoló hibák:
-- Nincs"""
+- Nincs
+
+Mit tehetsz:
+- merge-eld magad a pull requestet: a következő körben leveszem a pixi-awaiting-merge és a pixi-execute címkét;
+- vagy küldd vissza (issue-nként egyszer), írd meg, mit kérsz: írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-awaiting-merge címkét; 5 perccel az utolsó változtatásod után lépek;
+- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."""
 
 
 def doc_pr(number: int = 431):
@@ -852,6 +863,27 @@ def test_shadow_comment_exact_bytes() -> None:
     assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang="hu") == DOC_EXAMPLE_HU
 
 
+@pytest.mark.rule("D-37", "D-39", "D-45", "E8")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_shadow_comment_tells_how_to_send_the_pull_request_back(lang: str) -> None:
+    """The shadow comment puts pixi-awaiting-merge on, so it carries the shared "What you can do" block of plan chapter 5
+    (a new top-level comment first, the label removal last, 5 minutes), like E8_NOT_MERGED. Shadow mode is today's setting
+    (AUTO_MERGE off), so this is the most common awaiting-merge comment: without the block a person who wants to send the
+    pull request back is told nothing until the program puts the label back."""
+    pr = doc_pr()
+    text = mg.shadow_comment(shadow_for(pr), pr=pr, method="merge", non_blocking=[], lang=lang)
+    first = {"en": "- or send it back", "hu": "- vagy küldd vissza"}[lang]
+    line = next(x for x in text.split("\n") if x.startswith(first))
+    markers = {
+        "en": ("new comment on this issue", "not a reply in Pixi's thread", "remove pixi-awaiting-merge last", "5 minutes"),
+        "hu": ("új kommentet az issue-ra", "ne Pixi szálába válaszolj", "a végén vedd le a pixi-awaiting-merge címkét", "5 perccel"),
+    }[lang]
+    assert all(m in line for m in markers) and line.index(markers[0]) < line.index(markers[2])
+    # the same sentence as the one of E8_NOT_MERGED, in the same language
+    from mi_issue_forge.exec_prompts import EXEC_TEXTS
+    assert line in EXEC_TEXTS[lang]["E8_NOT_MERGED"].split("\n")
+
+
 @pytest.mark.rule("E8", "D-4")
 def test_shadow_comment_shows_the_no_ci_reason_in_both_languages() -> None:
     """BER-980 K6b / V13: the shadow comment keeps its form; only the ci reason is new."""
@@ -879,7 +911,7 @@ def test_shadow_comment_no_and_non_blocking_findings() -> None:
     assert "- rounds: fail — 4 fix rounds used (limit 3)" in lines
     assert "- risk: fail — Risk: HIGH" in lines
     assert "- auto_merge: not evaluated (shadow mode)" in lines
-    assert lines[-2:] == ["Non-blocking findings:", finding]
+    assert lines[lines.index("Non-blocking findings:") + 1] == finding
     assert mg.failed_summary(result) == "rounds: 4 fix rounds used (limit 3); risk: Risk: HIGH"
 
 

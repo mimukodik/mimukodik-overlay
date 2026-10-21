@@ -487,10 +487,7 @@ def merge_gate(
 SHADOW_FIRST_LINE = "mi-issue-forge: would have merged: {verdict}"
 _TEXT: Mapping[str, Mapping[str, str]] = {
     "en": {
-        "not_real": (
-            "Not a real merge: shadow mode, AUTO_MERGE is off. A person merges the pull request, "
-            "or comments and removes pixi-awaiting-merge to send it back."
-        ),
+        "not_real": "Not a real merge: shadow mode, AUTO_MERGE is off.",
         "pull_request": "Pull request: {url}, commit {sha}, method: {method}",
         "conditions": "Conditions:",
         "pass": "pass",
@@ -498,12 +495,17 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
         "not_evaluated": "not evaluated (shadow mode)",
         "non_blocking": "Non-blocking findings:",
         "none": "- None",
+        "you_can": "What you can do:",
+        "merge_yourself": "- merge the pull request yourself: next round I take pixi-awaiting-merge and pixi-execute off;",
+        "send_back": (
+            "- or send it back (once per issue), saying what you want: write a new comment on this issue "
+            "(not a reply in Pixi's thread), then remove pixi-awaiting-merge last; "
+            "I act 5 minutes after your last change;"
+        ),
+        "stop": "- or remove pixi-execute to stop execution.",
     },
     "hu": {
-        "not_real": (
-            "Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva. A pull requestet "
-            "ember merge-eli, vagy kommentel, és leveszi a pixi-awaiting-merge címkét, hogy visszaküldje."
-        ),
+        "not_real": "Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva.",
         "pull_request": "Pull request: {url}, commit {sha}, mód: {method}",
         "conditions": "Feltételek:",
         "pass": "teljesül",
@@ -511,6 +513,16 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
         "not_evaluated": "nincs kiértékelve (merge-jelzés)",
         "non_blocking": "Nem blokkoló hibák:",
         "none": "- Nincs",
+        "you_can": "Mit tehetsz:",
+        "merge_yourself": (
+            "- merge-eld magad a pull requestet: a következő körben leveszem a pixi-awaiting-merge és a pixi-execute címkét;"
+        ),
+        "send_back": (
+            "- vagy küldd vissza (issue-nként egyszer), írd meg, mit kérsz: írj egy új kommentet az issue-ra "
+            "(ne Pixi szálába válaszolj), és a végén vedd le a pixi-awaiting-merge címkét; "
+            "5 perccel az utolsó változtatásod után lépek;"
+        ),
+        "stop": "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll.",
     },
 }
 
@@ -544,7 +556,11 @@ def shadow_comment(
     non_blocking: Sequence[str],
     lang: str = "en",
 ) -> str:
-    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines."""
+    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines.
+
+    DECISION (BER-980 E19 redesign, user 2026-10-20): a comment that puts pixi-awaiting-merge on carries the shared
+    "What you can do" block like E8_NOT_MERGED: merge it, or send it back with a new comment first and the label
+    removal last (the program acts 5 minutes after the last change), or stop (D-37, D-39, D-45)."""
     if result.pending is not None:
         raise ValueError("a pending gate has no verdict yet")
     text = _texts(lang)
@@ -556,6 +572,11 @@ def shadow_comment(
         *condition_lines(result, lang),
         text["non_blocking"],
         *(list(non_blocking) or [text["none"]]),
+        "",
+        text["you_can"],
+        text["merge_yourself"],
+        text["send_back"],
+        text["stop"],
     ]
     return "\n".join(lines)
 
