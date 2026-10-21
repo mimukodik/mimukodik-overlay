@@ -397,10 +397,6 @@ STOP_PARAMS = {
     "R_HEADINGS": {"type": "Bug", "detail": "missing: ## Proof"},
     "R_TYPE_LABEL": {"n": "0"},
 }
-STOP_RULES = {
-    "R8_ROUNDS": "S1-8", "R_HEADINGS": "S1-8", "R_TEMPLATES_UNREADABLE": "S1-8", "R_TYPE_LABEL": "S1-6",
-    "R11_BAD_DUPLICATE": "S1-2",
-}
 
 
 def pr(kind: str, when: float, sess, type_: str | None = None, cid: str = "p1") -> logic.Prompt:
@@ -417,7 +413,26 @@ NEEDS_HUMAN_ANSWER = "Needs human: which API should it use?"
 
 @pytest.mark.rule("D-61", "D-42", "S1-11")
 @pytest.mark.parametrize("lang", ["en", "hu"])
-@pytest.mark.parametrize("code", sorted(prompts.STAGE1_STOP_CODES))
+@pytest.mark.parametrize(
+    "code",
+    # each stop also carries the stage-1 row of its own (the rule registry reads these literals from the source): the
+    # round and heading stops row 8, the type label row 6, the duplicate row 2; the other stops row 11 (the marker above)
+    [
+        pytest.param("R11_BAD_DUPLICATE", marks=pytest.mark.rule("S1-2")),
+        "R11_PIXI_MOVED",
+        "R11_QUESTION",
+        "R11_RUN_LIMIT",
+        "R11_STOPPED",
+        "R11_TAKEOVER",
+        "R11_THIRD_ERROR",
+        "R11_UNREADABLE",
+        "R11_WRONG_STEP",
+        pytest.param("R8_ROUNDS", marks=pytest.mark.rule("S1-8")),
+        pytest.param("R_HEADINGS", marks=pytest.mark.rule("S1-8")),
+        "R_TEMPLATES_UNREADABLE",
+        pytest.param("R_TYPE_LABEL", marks=pytest.mark.rule("S1-6")),
+    ],
+)
 def test_each_stop_code_in_both_languages_decides_the_comment(code: str, lang: str) -> None:
     """Only R11_QUESTION gets the "Pixi's question is still unanswered" comment; every other stop gets the removal alone. The
     stop is read back from the comment written with the label, in either language (cfg stays English), and it wins over the
@@ -432,6 +447,16 @@ def test_each_stop_code_in_both_languages_decides_the_comment(code: str, lang: s
 
 
 @pytest.mark.rule("D-61", "D-42", "S1-11")
+def test_the_stop_code_cases_list_every_stage_1_stop() -> None:
+    """The cases above are literals (the rule registry reads their row markers from the source); a new stop code must
+    be added there, or this fails."""
+    (cases,) = [m.args[1] for m in test_each_stop_code_in_both_languages_decides_the_comment.pytestmark
+                if m.name == "parametrize" and m.args[0] == "code"]
+    listed = {c.values[0] if hasattr(c, "values") else c for c in cases}
+    assert listed == set(prompts.STAGE1_STOP_CODES)
+
+
+@pytest.mark.rule("D-61", "D-42", "S1-11")
 def test_the_stop_comment_wins_in_todo_too() -> None:
     stopped = snap([NH], state="unstarted", **stopped_in_triage("unstarted", "R11_STOPPED"))
     assert decide(stopped).program_comment is None
@@ -439,24 +464,25 @@ def test_the_stop_comment_wins_in_todo_too() -> None:
     assert decide(asked).program_comment == "R14B_TODO"
 
 
-LOST_COMMENT_CASES = [
-    ("R11_STOPPED", lambda: pr("elaborate", 5, session("complete", body=logic.STOPPED_TEXT))),
-    ("R11_PIXI_MOVED", lambda: pr("elaborate", 5, session("awaitingInput"))),
-    ("R11_TAKEOVER", lambda: answered("elaborate", 5, "Type: Bug")),
-    ("R11_THIRD_ERROR", lambda: pr("elaborate", 5, logic.NO_SESSION_ERROR)),
-    ("R11_RUN_LIMIT", lambda: pr("elaborate", 5, session("error", body=RUN_LIMIT_BODY))),
-    ("R11_UNREADABLE", lambda: answered("elaborate", 5, "I think it is a bug")),
-    ("R11_WRONG_STEP", lambda: answered("elaborate", 5, "Verdict: Ready")),
-    ("R8_ROUNDS", lambda: answered("review", 5, "Verdict: Fixed")),
-    ("R_HEADINGS", lambda: answered("review", 5, "Verdict: Fixed")),
-    ("R_TYPE_LABEL", lambda: answered("review", 5, "Verdict: Fixed")),
-    ("R_TEMPLATES_UNREADABLE", lambda: answered("elaborate", 5, "Type: Bug")),
-    ("no prompt at all", lambda: None),
-]
-
-
 @pytest.mark.rule("D-61", "D-42", "S1-11")
-@pytest.mark.parametrize(("name", "make_prompt"), LOST_COMMENT_CASES, ids=[c[0] for c in LOST_COMMENT_CASES])
+@pytest.mark.parametrize(
+    ("name", "make_prompt"),
+    # the stop of each case also carries its own stage-1 row (see the stop-code test above)
+    [
+        pytest.param("R11_STOPPED", lambda: pr("elaborate", 5, session("complete", body=logic.STOPPED_TEXT)), id="R11_STOPPED"),
+        pytest.param("R11_PIXI_MOVED", lambda: pr("elaborate", 5, session("awaitingInput")), id="R11_PIXI_MOVED"),
+        pytest.param("R11_TAKEOVER", lambda: answered("elaborate", 5, "Type: Bug"), id="R11_TAKEOVER"),
+        pytest.param("R11_THIRD_ERROR", lambda: pr("elaborate", 5, logic.NO_SESSION_ERROR), id="R11_THIRD_ERROR"),
+        pytest.param("R11_RUN_LIMIT", lambda: pr("elaborate", 5, session("error", body=RUN_LIMIT_BODY)), id="R11_RUN_LIMIT"),
+        pytest.param("R11_UNREADABLE", lambda: answered("elaborate", 5, "I think it is a bug"), id="R11_UNREADABLE"),
+        pytest.param("R11_WRONG_STEP", lambda: answered("elaborate", 5, "Verdict: Ready"), id="R11_WRONG_STEP"),
+        pytest.param("R8_ROUNDS", lambda: answered("review", 5, "Verdict: Fixed"), id="R8_ROUNDS", marks=pytest.mark.rule("S1-8")),
+        pytest.param("R_HEADINGS", lambda: answered("review", 5, "Verdict: Fixed"), id="R_HEADINGS", marks=pytest.mark.rule("S1-8")),
+        pytest.param("R_TYPE_LABEL", lambda: answered("review", 5, "Verdict: Fixed"), id="R_TYPE_LABEL", marks=pytest.mark.rule("S1-6")),
+        pytest.param("R_TEMPLATES_UNREADABLE", lambda: answered("elaborate", 5, "Type: Bug"), id="R_TEMPLATES_UNREADABLE"),
+        pytest.param("no prompt at all", lambda: None, id="no prompt at all"),
+    ],
+)
 def test_the_lost_comment_of_a_non_question_stop_gives_no_comment(name: str, make_prompt) -> None:
     """The stop comment is gone (written after the label, the write failed): without positive evidence of a "Needs human"
     answer the label counts as no question, so only the removal (D-42, conservative)."""
