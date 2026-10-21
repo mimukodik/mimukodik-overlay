@@ -1212,16 +1212,67 @@ def gate_try_no(v: ExecView, pr_url: str) -> int:
     )
 
 
+def _gate_fix_text(
+    cfg: Config, code: str, result: mg.GateResult, pr: PullRequest, ref: tuple[str, int], pr_url: str
+) -> str:
+    """The gate sentence of a fix step for a conflict or a red CI (the closing paragraph of the fix prompt)."""
+    if code == "conflict":
+        return fix_first_text(code, "fix", cfg.language, pr=_pr_label(ref, pr_url), base=pr.base_ref)
+    return fix_first_text(code, "fix", cfg.language, sha=pr.head_sha[:7], failed=result.condition("ci").reason)
+
+
+def _gate_continue(
+    v: ExecView, current: str, code: str, result: mg.GateResult, pr: PullRequest, ref: tuple[str, int], pr_url: str,
+    not_merged: Any,
+) -> ExecDecision:
+    """BER-985 (away decision 3, 2026-10-21): a person answered the stop after the third failure of the merge gate, the pull
+    request head did not move, and the gate was read again (``recheck == "continue"``, from ``exec_resume``). The gate has
+    failed on something Pixi can fix, so the step that can fix it runs, not the step that stopped: the comment does not tell
+    why the gate stopped (its ``{failed}`` is free text), the gate read now does.
+
+    - a Risk basis (no quote, or quotes that are not in the diff) is the reviewer's own output, and only a review can make
+      it good: the review runs again under the next review number, with the person's comment;
+    - a conflict or a red CI (in that order, as everywhere) is for Pixi: a fix step with the person's comment as the
+      request. Its number is a gate-fix number, so it eats no review round and keeps the no-commit check (D-64): the last
+      gate fix's number again, and when there is none, a new number that the gate paragraph below puts in ``gate_rounds``.
+      The paragraph is always carried: it is the try counter, which starts again after the person (``gate_try_no``), so this
+      fix is try 2 of 3 (the first reading counted as try 1, as everywhere else), it uses that try, and the third failure
+      after it stops again."""
+    xl, cfg = v.xl, v.cfg
+    stale = stale_would_merge(v)  # a send-back is not a yes (D-50)
+    if code in ("risk_quote", "risk_quote_none"):
+        return ExecDecision(
+            row="E19", reason="E19_TO_CODE_REVIEW", add=frozenset({xl.code_review}), remove=frozenset({current}) | stale,
+            prompt=("pr_review", v.ctx_review(pr_url, pr)),
+        )
+    n = gate_try_no(v, pr_url)
+    if n >= cfg.max_tries_per_step:  # (cannot happen after a person, who resets the count; a guard for a tiny limit)
+        return not_merged(mg.failed_summary(result))
+    last = next(
+        (q.meta.round for q in reversed(v.ep)
+         if q.kind == "fix" and q.meta.round is not None and q.meta.fix_first is not None and q.meta.fix_first.code in GATE_FIX_CODES),
+        None,
+    )
+    fix = FixFirst(n + 1, cfg.max_tries_per_step, code, _gate_fix_text(cfg, code, result, pr, ref, pr_url))
+    return ExecDecision(
+        row="E19", reason="E19_TO_FIXING", add=frozenset({xl.fixing}), remove=frozenset({current}) | stale,
+        prompt=("fix", replace(v.ctx_fix(pr_url, round_=last if last is not None else v.next_fix_number), fix_first=fix)),
+    )
+
+
 def gate_send_back(
     v: ExecView, current: str, p: ExecPrompt, code: str, result: mg.GateResult, pr: PullRequest,
     ref: tuple[str, int], pr_url: str, recheck: str | None, gh: GhView | None, not_merged: Any,
 ) -> ExecDecision:
     """BER-985 D-64, D-49, D-32: the approved pull request fails the merge gate on something Pixi can fix. The Risk basis
     failures send the review back (the same review number), a conflict and a red CI start a fix step; the third failure asks
-    a person (``E7_GATE_NEEDS_HUMAN``). A person's recheck (K6) goes to E8 as before: a person has just looked at it."""
+    a person (``E7_GATE_NEEDS_HUMAN``). A person's recheck (K6) goes to E8 as before: a person has just looked at it. The continuation after the stop
+    (``recheck == "continue"``) has its own route, ``_gate_continue``."""
     xl, cfg = v.xl, v.cfg
     if recheck == "person":
         return not_merged(mg.failed_summary(result))
+    if recheck == "continue":
+        return _gate_continue(v, current, code, result, pr, ref, pr_url, not_merged)
     stale = stale_would_merge(v)
     n = max(gate_try_no(v, pr_url), tries_of(p) if code in ("risk_quote", "risk_quote_none") else 1)
     stop = to_needs_human(
@@ -1236,11 +1287,7 @@ def gate_send_back(
     if code == "risk_quote_none":
         return auto_retry(v, current, p, code, stop, gh=gh, try_no=n)
     # a conflict or a red CI: the fix step, with a number of its own that answers no finding
-    if code == "conflict":
-        text = fix_first_text(code, "fix", cfg.language, pr=_pr_label(ref, pr_url), base=pr.base_ref)
-    else:
-        text = fix_first_text(code, "fix", cfg.language, sha=pr.head_sha[:7], failed=result.condition("ci").reason)
-    fix = FixFirst(n + 1, cfg.max_tries_per_step, code, text)
+    fix = FixFirst(n + 1, cfg.max_tries_per_step, code, _gate_fix_text(cfg, code, result, pr, ref, pr_url))
     return ExecDecision(
         row=RETRY_ROWS[code][0], reason=RETRY_ROWS[code][1], add=frozenset({xl.fixing}),
         remove=frozenset({current}) | stale,
@@ -1361,7 +1408,7 @@ def decide_reply(
     p: ExecPrompt,
     gh: GhView | None,
     *,
-    recheck: Literal["person", "technical"] | None = None,
+    recheck: Literal["person", "technical", "continue"] | None = None,
     wait_since: datetime | None = None,
 ) -> ExecDecision:
     """The decision on Pixi's reply to the prompt ``p`` of the working label ``current``: the reply error (E15), or
@@ -1370,7 +1417,8 @@ def decide_reply(
     BER-980 K6 (D-27 addition): ``exec_resume`` runs it again for a stopped step with ``recheck`` ("person": a
     person fixed what the check found, so a failure asks a person instead of sending the step back to Pixi;
     "technical": the stop was not the reply's fault, so the whole decision, the automatic send-back too, runs) and
-    ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate and to the wait for a draft's CI)."""
+    ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate and to the wait for a draft's CI).
+    BER-985: "continue" is the answer to the stop of the merge gate after a review that approved (``_gate_continue``)."""
     reply = v.reply(p)
     if reply.status != "ok":
         return _reply_error(v, current, p, reply, gh, recheck)

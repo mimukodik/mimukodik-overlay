@@ -2005,7 +2005,7 @@ E7_GATE_NEEDS_HUMAN_EN = (
     "What I did: I did not merge it and did not send it back to Pixi again; the issue is now pixi-needs-human.\n"
     "\n"
     "What you can do:\n"
-    "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the step that stopped (the fix, or for a Risk basis the review) runs again with your comment;\n"
+    "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the cause is a conflict or a red CI, Pixi gets a fix with your comment; if you already fixed it yourself, I check the merge again; for a Risk basis the review runs again;\n"
     "- or remove pixi-execute to stop execution."
 )
 E7_GATE_NEEDS_HUMAN_HU = (
@@ -2016,7 +2016,7 @@ E7_GATE_NEEDS_HUMAN_HU = (
     "Mit tettem: nem merge-eltem, és nem küldtem vissza újra Pixinek; az issue most pixi-needs-human.\n"
     "\n"
     "Mit tehetsz:\n"
-    "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a megállt lépés (a javítás, a Risk basis esetén a review) a kommentedet viszi, és újra fut;\n"
+    "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
     "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
 )
 

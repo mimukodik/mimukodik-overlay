@@ -1576,7 +1576,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- or remove pixi-execute to stop execution."
         ),
         # DECISION (BER-985, owner 2026-10-21, D-64, D-32): the stop after the third failure of the merge gate (a conflict, a red CI
-        # or a Risk basis without a usable quote). The comment is Claude-written (D-22).
+        # or a Risk basis without a usable quote). The comment is Claude-written (D-22). Away decision 3 (2026-10-21): the program
+        # reads the merge gate again when the person answers and starts the step that fits the cause, so the text says that (a fix
+        # with the comment for a conflict or a red CI, the merge check again if the person fixed it, the review for a Risk basis).
         "E7_GATE_NEEDS_HUMAN": (
             "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.\n"
             "\n"
@@ -1585,7 +1587,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "What I did: I did not merge it and did not send it back to Pixi again; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the step that stopped (the fix, or for a Risk basis the review) runs again with your comment;\n"
+            "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the cause is a conflict or a red CI, Pixi gets a fix with your comment; if you already fixed it yourself, I check the merge again; for a Risk basis the review runs again;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
@@ -1975,7 +1977,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "Mit tettem: nem merge-eltem, és nem küldtem vissza újra Pixinek; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a megállt lépés (a javítás, a Risk basis esetén a review) a kommentedet viszi, és újra fut;\n"
+            "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
