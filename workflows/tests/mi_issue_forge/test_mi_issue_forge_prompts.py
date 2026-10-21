@@ -435,3 +435,77 @@ def test_stage1_stop_codes_are_the_texts_that_are_not_r14() -> None:
     """A new stage-1 stop text must be added to ``STAGE1_STOP_CODES``, or the comment after a move out of Triage would not know it."""
     for lang in prompts.LANGUAGES:
         assert {k for k in prompts.TEXTS[lang] if not k.startswith("R14")} == prompts.STAGE1_STOP_CODES
+
+
+# --- stage 1 evidence rules (BER-985 U2: D-65, D-67) -----------------------------------------------------
+
+
+def _stage1_text(kind: str, lang: str) -> str:
+    return texts().files[f"prompts/{kind}.{lang}.md"]
+
+
+def _bullet(text: str, start: str) -> str:
+    """The one line of ``text`` that starts (after its indent) with ``start``."""
+    lines = [line.strip() for line in text.split("\n") if line.strip().startswith(start)]
+    assert len(lines) == 1, start
+    return lines[0]
+
+
+@pytest.mark.rule("D-65")
+@pytest.mark.parametrize(("lang", "start", "must_have"), [
+    ("en", "- Find the repository and the code involved.", (
+        "resolve it at its own commit first", "`git log -S '<text>'`", "`git show <commit>:<path>`",
+        "giving both SHAs", "A function name in an old comment is no evidence of what runs.")),
+    ("hu", "- Keresd meg a repót és az érintett kódot.", (
+        "előbb a saját commitján oldd fel", "`git log -S '<szöveg>'`", "`git show <commit>:<útvonal>`",
+        "mindkét SHA-val", "Egy régi komment függvényneve nem bizonyítja, hogy az a függvény fut.")),
+])
+def test_elaborate_resolves_old_lines_at_their_own_commit(lang: str, start: str, must_have: tuple[str, ...]) -> None:
+    """A line number written for an older version is read at the commit it was written for, and then mapped to the
+    Code read at commit; an old function name proves nothing about what runs now (MIM-481)."""
+    line = _bullet(_stage1_text("elaborate", lang), start)
+    for part in must_have:
+        assert part in line, part
+
+
+@pytest.mark.rule("D-65")
+@pytest.mark.parametrize(("lang", "label", "given_as", "rederive"), [
+    ("en", "- Facts:", "given as ", "first work the conclusion out from the code yourself"),
+    ("hu", "- Tények:", "amely így áll: ", "előbb magad számold ki a kódból"),
+])
+def test_review_facts_rederives_and_accepts_the_two_sha_form(lang: str, label: str, given_as: str, rederive: str) -> None:
+    """The review accepts exactly the older-SHA form the template shows (common.md, Code read at), and it works the
+    description's conclusion out from the code before it compares."""
+    facts = _bullet(_stage1_text("review", lang), label)
+    common = (TEMPLATES_FIXTURE / lang / "common.md").read_text(encoding="utf-8").split("\n")
+    code_read = next(line for line in common if line.startswith(("- Code read at:", "- Kód olvasva:")))
+    form = code_read.partition(given_as)[2].rstrip(">")
+    assert form.count("`") == 4 and " -> " in form and "→" not in form  # renders, and the Trace arrow
+    sha_names = ("Code read at SHA", "Kód olvasva SHA")
+    in_prompt = form.replace("<this SHA>", "<" + sha_names[0] + ">").replace("<ez a SHA>", "<" + sha_names[1] + ">")
+    assert in_prompt in facts, in_prompt
+    assert rederive in facts
+    assert "not resolved at its own commit" in facts or "saját commitján oldottak fel" in facts
+
+
+@pytest.mark.rule("D-67")
+@pytest.mark.parametrize(("lang", "trace", "limit"), [
+    ("en", "(a test, or a Trace)", "Target measurement stands only where the measurement alone decides the criterion."),
+    ("hu", "(teszt vagy Követés)", "a Cél mérése csak ott állhat, ahol a mérés egymagában eldönti a feltételt."),
+])
+def test_review_solution_requires_a_failing_check(lang: str, trace: str, limit: str) -> None:
+    solution = _bullet(_stage1_text("review", lang), "- Solution:" if lang == "en" else "- Megoldás:")
+    assert trace in solution and limit in solution
+    template = (TEMPLATES_FIXTURE / lang / "common.md").read_text(encoding="utf-8")
+    assert ("Trace:" if lang == "en" else "Követés:") in template  # the template offers the value the review names
+
+
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
+@pytest.mark.parametrize(("lang", "kind", "start"), [
+    ("en", "elaborate", "- Find the repository"), ("hu", "elaborate", "- Keresd meg a repót"),
+    ("en", "review", "- Facts:"), ("hu", "review", "- Tények:"),
+])
+def test_stage1_new_text_uses_plan_only_for_the_plan_document(lang: str, kind: str, start: str) -> None:
+    """The evidence rules talk about code, commits and lines: no "plan" or "terv…" sneaks into them in a new sense."""
+    line = _bullet(_stage1_text(kind, lang), start)
+    assert not re.search(r"\bplan\b|\bterv[a-zé]*\b", line, re.IGNORECASE), line

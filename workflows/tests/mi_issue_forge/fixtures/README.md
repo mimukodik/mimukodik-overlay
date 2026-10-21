@@ -50,7 +50,9 @@ marks them `-text` so no checkout changes their line endings.
 ## `templates/`
 
 Byte copies of `{en,hu}/{common,bug,feature,improvement}.md` from the `mimukodik/mi-issue-forge-prompts`
-repo at commit `9ea923e`. The heading check tests read them through `TEMPLATES_DIR`
+repo: `bug`, `feature` and `improvement` at commit `9ea923e`, `common.md` at commit `d2455c4` of the BER-980
+code-review-method branch (the older-SHA line of Code read at, BER-985 U2; the stage-1 review test compares its
+form with the review prompt). The heading check tests read them through `TEMPLATES_DIR`
 (`_mi_issue_forge_fakes.install` points the config at this folder). Research has no type file.
 
 ## Stage 2: prompts

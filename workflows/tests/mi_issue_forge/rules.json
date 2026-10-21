@@ -1446,6 +1446,26 @@
         "E7_GATE_NEEDS_HUMAN",
         "E13_GATE_NO_COMMIT"
       ]
+    },
+    {
+      "id": "D-65",
+      "kind": "decision",
+      "title": "az 1. szakasz promptjai: a régi hivatkozást a saját commitján kell feloldani, a következtetést a kódból újraszámolni",
+      "related": [
+        "S1-3",
+        "S1-6"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-67",
+      "kind": "decision",
+      "title": "az issue-sablon „Verified by” mezője új értéket kap: Trace",
+      "related": [
+        "S1-6",
+        "E3"
+      ],
+      "codes": []
     }
   ],
   "aliases": {
