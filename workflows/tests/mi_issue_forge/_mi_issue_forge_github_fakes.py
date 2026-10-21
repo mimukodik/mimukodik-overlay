@@ -175,6 +175,10 @@ class GhStore:
     compares: dict[tuple[str, str, str], Any] = field(default_factory=dict)
     contents: dict[tuple[str, str, str], Any] = field(default_factory=dict)
     drift_errors: dict[str, tuple[int, Any]] = field(default_factory=dict)
+    # BER-985 D-84: the commits a head is behind its base ({(repo, head sha): n}, 0 when not set) and the heads whose compare
+    # read answers 503 ({(repo, head sha)})
+    behind: dict[tuple[str, str], int] = field(default_factory=dict)
+    compare_fail: set[tuple[str, str]] = field(default_factory=set)
     login: str = TOKEN_LOGIN
     allow_merge: bool = False
     merge_response: tuple[int, Any] = (200, {"sha": "6" * 40, "merged": True, "message": "Pull Request successfully merged"})
@@ -281,6 +285,12 @@ class FakeGitHub:
         self.calls.append(("compare", repo, base, head))
         return await self._wire_client().compare(repo, base, head)
 
+    async def compare_behind(self, repo: str, base: str, head_sha: str) -> int:
+        self.calls.append(("compare_behind", repo, base, head_sha))
+        if (repo, head_sha) in self.store.compare_fail:
+            raise GitHubError(503, "Service Unavailable")
+        return self.store.behind.get((repo, head_sha), 0)
+
     async def file_text(self, repo: str, path: str, ref: str):
         self.calls.append(("file_text", repo, path, ref))
         return await self._wire_client().file_text(repo, path, ref)
@@ -307,6 +317,7 @@ _RUNS = re.compile(r"^/repos/mimukodik/([^/]+)/actions/runs$")
 _REPO = re.compile(r"^/repos/mimukodik/([^/]+)$")
 _COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/commits/(.+)$")
 _COMPARE = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]+)\.\.\.([0-9a-f]+)$")
+_COMPARE_BEHIND = re.compile(r"^/repos/mimukodik/([^/]+)/compare/(.+)\.\.\.([0-9a-fA-F]+)$")  # BER-985 D-84: a branch name as base
 _CONTENTS = re.compile(r"^/repos/mimukodik/([^/]+)/contents/(.+)$")
 
 
@@ -361,6 +372,15 @@ class GhWireTransport:
                 if r == repo and full_base.startswith(base) and full_head.startswith(head):
                     return 200, raw
             return 404, {"message": "No common ancestor between the commits"}
+        if match := _COMPARE_BEHIND.match(path):
+            repo, head = match.group(1), match.group(3)
+            if (repo, head) in self.store.compare_fail:
+                return 503, {"message": "Service Unavailable"}
+            n = self.store.behind.get((repo, head), 0)
+            return 200, {
+                "status": "behind" if n else "identical", "ahead_by": 0, "behind_by": n, "total_commits": 0, "commits": [],
+                "files": [],
+            }
         if match := _CONTENTS.match(path):
             if "contents" in self.store.drift_errors:
                 return self.store.drift_errors["contents"]

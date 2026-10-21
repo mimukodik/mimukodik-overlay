@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import dataclasses
+import json
 from pathlib import Path
 
 import pytest
@@ -930,6 +931,7 @@ def test_a_pending_gate_never_reaches_would_merge_even_if_the_rest_passes() -> N
 DOC_EXAMPLE = """mi-issue-forge: would have merged: yes
 Not a real merge: shadow mode, AUTO_MERGE is off.
 Pull request: https://github.com/mimukodik/mi-bolt/pull/431, commit 3f9c2a7, method: merge
+Behind main: 0 commits (measured only; it does not change the verdict)
 Conditions:
 - auto_merge: not evaluated (shadow mode)
 - human_only_repo: pass — mi-bolt is not in HUMAN_ONLY_REPOS
@@ -953,6 +955,7 @@ What you can do:
 DOC_EXAMPLE_HU = """mi-issue-forge: would have merged: yes
 Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva.
 Pull request: https://github.com/mimukodik/mi-bolt/pull/431, commit 3f9c2a7, mód: merge
+Lemaradás a(z) main ághoz képest: 0 commit (csak mérés, az ítéletet nem változtatja)
 Feltételek:
 - auto_merge: nincs kiértékelve (merge-jelzés)
 - human_only_repo: teljesül — mi-bolt is not in HUMAN_ONLY_REPOS
@@ -1002,8 +1005,8 @@ def shadow_for(pr, **kwargs):
 def test_shadow_comment_exact_bytes() -> None:
     pr = doc_pr()
     result = shadow_for(pr)
-    assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[]) == DOC_EXAMPLE
-    assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang="hu") == DOC_EXAMPLE_HU
+    assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], behind_by=0) == DOC_EXAMPLE
+    assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang="hu", behind_by=0) == DOC_EXAMPLE_HU
 
 
 @pytest.mark.rule("D-37", "D-39", "D-45", "E8")
@@ -1037,8 +1040,8 @@ def test_shadow_comment_shows_the_no_ci_reason_in_both_languages() -> None:
         cfg=SHADOW_CFG, shadow=True, default_branch="main",
     )
     assert result.would_merge is True and result.pending is None
-    en = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[])
-    hu = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang="hu")
+    en = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], behind_by=0)
+    hu = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang="hu", behind_by=0)
     assert "- ci: pass — no GitHub Actions runs for this change; checks run by the review" in en.split("\n")
     assert "- ci: teljesül — no GitHub Actions runs for this change; checks run by the review" in hu.split("\n")
     assert en.replace("- ci: pass — no GitHub Actions runs for this change; checks run by the review", "- ci: pass — 3 GitHub Actions runs on 3f9c2a7, all success, neutral or skipped") == DOC_EXAMPLE
@@ -1082,7 +1085,7 @@ def test_shadow_log_line_fields() -> None:
     yes = mg.would_merge_log_fields(shadow_for(pr), issue="BER-990", pr=pr, method="merge")
     assert yes == {
         "issue": "BER-990", "repo": "mi-bolt", "pr": 431, "head_sha": "3f9c2a7" + "0" * 33,
-        "would": True, "failed": [], "method": "merge",
+        "would": True, "failed": [], "method": "merge", "behind_by": None,
     }
     no = mg.would_merge_log_fields(shadow_for(pr, review=FakeReview(risk="HIGH"), sent_back=True), issue="BER-990", pr=pr, method="merge")
     assert no["would"] is False and no["failed"] == ["rounds", "risk"]
@@ -1558,3 +1561,54 @@ def test_shadow_comment_names_the_needs_person_reason() -> None:
 def test_failed_summary_names_needs_person() -> None:
     result = evaluate(review=yes_review())
     assert mg.failed_summary(result) == f"needs_person: Needs a person: yes — {YES_BASIS}"
+
+
+# --- BER-985 D-84: the behind-base measure in the shadow verdict -------------------------------------------------------------------
+
+
+@pytest.mark.rule("D-84", "E8")
+@pytest.mark.parametrize(
+    ("behind_by", "en", "hu"),
+    [
+        (0, "Behind main: 0 commits (measured only; it does not change the verdict)",
+         "Lemaradás a(z) main ághoz képest: 0 commit (csak mérés, az ítéletet nem változtatja)"),
+        (1, "Behind main: 1 commit (measured only; it does not change the verdict)",
+         "Lemaradás a(z) main ághoz képest: 1 commit (csak mérés, az ítéletet nem változtatja)"),
+        (5, "Behind main: 5 commits (measured only; it does not change the verdict)",
+         "Lemaradás a(z) main ághoz képest: 5 commit (csak mérés, az ítéletet nem változtatja)"),
+        (None, "Behind main: unknown (the comparison could not be read; it does not change the verdict)",
+         "Lemaradás a(z) main ághoz képest: ismeretlen (az összehasonlítás nem olvasható; az ítéletet nem változtatja)"),
+    ],
+)
+def test_shadow_comment_behind_line(behind_by, en: str, hu: str) -> None:
+    pr = doc_pr()
+    result = shadow_for(pr)
+    for lang, line in (("en", en), ("hu", hu)):
+        lines = mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=behind_by).split("\n")
+        assert line in lines
+        at = lines.index(line)
+        assert lines[at - 1].startswith(("Pull request:")) and lines[at + 1] == {"en": "Conditions:", "hu": "Feltételek:"}[lang]
+    # it is no condition: the verdict and the conditions are the same whatever it says
+    assert result.would_merge is True and [c.name for c in result.conditions] == list(CONDITION_NAMES)
+    assert mg.shadow_comment(result, pr=pr, method="merge", non_blocking=[], behind_by=99).startswith(
+        "mi-issue-forge: would have merged: yes\n"
+    )
+
+
+@pytest.mark.rule("D-84", "E8")
+def test_shadow_comment_behind_line_names_the_base_of_the_pull_request() -> None:
+    pr = dataclasses.replace(doc_pr(), base_ref="release/2026-10")
+    text = mg.shadow_comment(shadow_for(pr), pr=pr, method="merge", non_blocking=[], behind_by=3)
+    assert "Behind release/2026-10: 3 commits (measured only; it does not change the verdict)" in text.split("\n")
+
+
+@pytest.mark.rule("D-84", "E8")
+def test_would_merge_log_fields_carry_behind_by() -> None:
+    pr = doc_pr()
+    result = shadow_for(pr)
+    plain = mg.would_merge_log_fields(result, issue="BER-990", pr=pr, method="merge")
+    with_three = mg.would_merge_log_fields(result, issue="BER-990", pr=pr, method="merge", behind_by=3)
+    assert plain["behind_by"] is None and with_three["behind_by"] == 3
+    assert {k: v for k, v in with_three.items() if k != "behind_by"} == {k: v for k, v in plain.items() if k != "behind_by"}
+    assert set(plain) == {"issue", "repo", "pr", "head_sha", "would", "failed", "method", "behind_by"}
+    assert json.dumps(plain)  # a number or null: JSON-compatible

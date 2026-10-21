@@ -638,6 +638,8 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
         "not_real": "Not a real merge: shadow mode, AUTO_MERGE is off.",
         "pull_request": "Pull request: {url}, commit {sha}, method: {method}",
         "conditions": "Conditions:",
+        "behind": "Behind {base}: {count} (measured only; it does not change the verdict)",
+        "behind_unknown": "Behind {base}: unknown (the comparison could not be read; it does not change the verdict)",
         "pass": "pass",
         "fail": "fail",
         "not_evaluated": "not evaluated (shadow mode)",
@@ -656,6 +658,10 @@ _TEXT: Mapping[str, Mapping[str, str]] = {
         "not_real": "Nem valódi merge: merge-jelzés (próbaidő), az AUTO_MERGE ki van kapcsolva.",
         "pull_request": "Pull request: {url}, commit {sha}, mód: {method}",
         "conditions": "Feltételek:",
+        "behind": "Lemaradás a(z) {base} ághoz képest: {count} (csak mérés, az ítéletet nem változtatja)",
+        "behind_unknown": (
+            "Lemaradás a(z) {base} ághoz képest: ismeretlen (az összehasonlítás nem olvasható; az ítéletet nem változtatja)"
+        ),
         "pass": "teljesül",
         "fail": "nem teljesül",
         "not_evaluated": "nincs kiértékelve (merge-jelzés)",
@@ -703,8 +709,11 @@ def shadow_comment(
     method: str,
     non_blocking: Sequence[str],
     lang: str = "en",
+    behind_by: int | None = None,
 ) -> str:
-    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines.
+    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines. BER-985 D-84:
+    ``behind_by`` is how many commits the pull request lacks from its base branch (None: unknown); it is a line of the
+    comment and nothing else, it is no condition.
 
     DECISION (BER-980 E19 redesign, user 2026-10-20): a comment that puts pixi-awaiting-merge on carries the shared
     "What you can do" block like E8_NOT_MERGED: merge it, or send it back with a new comment first and the label
@@ -716,6 +725,7 @@ def shadow_comment(
         SHADOW_FIRST_LINE.format(verdict="yes" if result.would_merge else "no"),
         text["not_real"],
         text["pull_request"].format(url=pr.html_url, sha=_short(pr.head_sha), method=method),
+        _behind_line(text, lang, pr.base_ref, behind_by),
         text["conditions"],
         *condition_lines(result, lang),
         text["non_blocking"],
@@ -729,8 +739,19 @@ def shadow_comment(
     return "\n".join(lines)
 
 
-def would_merge_log_fields(result: GateResult, *, issue: str, pr: PullRequest, method: str) -> dict[str, Any]:
-    """Fields of the ``mi_issue_forge_would_merge`` line (spec 2.4): no text, no body, only identifiers."""
+def _behind_line(text: Mapping[str, str], lang: str, base: str, behind_by: int | None) -> str:
+    """D-84: "Behind main: 3 commits (...)", or "unknown" when the comparison could not be read."""
+    if behind_by is None:
+        return text["behind_unknown"].format(base=base)
+    count = f"{behind_by} commit" if lang == "hu" else _plural(behind_by, "commit")
+    return text["behind"].format(base=base, count=count)
+
+
+def would_merge_log_fields(
+    result: GateResult, *, issue: str, pr: PullRequest, method: str, behind_by: int | None = None
+) -> dict[str, Any]:
+    """Fields of the ``mi_issue_forge_would_merge`` line (spec 2.4): no text, no body, only identifiers. BER-985 D-84:
+    ``behind_by`` (commits behind the base branch, None when unknown) is a number, not text."""
     return {
         "issue": issue,
         "repo": pr.repo,
@@ -739,4 +760,5 @@ def would_merge_log_fields(result: GateResult, *, issue: str, pr: PullRequest, m
         "would": result.would_merge,
         "failed": [c.name for c in result.failed],
         "method": method,
+        "behind_by": behind_by,
     }

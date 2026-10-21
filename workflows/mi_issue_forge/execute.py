@@ -85,7 +85,7 @@ from mi_issue_forge.logic import (
 from mi_issue_forge.prompts import REVIEW_METHOD, PromptFilesError, ReviewMethod, TemplateFilesError, load_review_method
 from mi_issue_forge.run import RoundError, SnapshotIncomplete, _create_comment_json
 
-MAX_GITHUB_ROUNDS = 6  # a decision asks for the pull request, then its gate data, then the viewer, and once the pull request the issue follows for the mention read (D-54): never more
+MAX_GITHUB_ROUNDS = 6  # a decision asks for the pull request, then its gate data, then the viewer (real mode) or the behind read (shadow, D-84), and once the pull request the issue follows for the mention read (D-54): never more
 # Notes of an applied-or-skipped start that may still have left a live Pixi session behind. They count
 # in the running total (the stage-1 rule): an unlisted skip (budget, assembly error, label error) wrote
 # nothing before it stopped.
@@ -415,6 +415,19 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
             read = "workflow_runs"
             runs = await gh.workflow_runs(repo, have.pr.head_sha)
             have = replace(have, files=tuple(files), runs=tuple(runs), gate_loaded=True)
+        if need.behind and have.pr is not None and not have.behind_checked:
+            # DECISION (BER-985, owner 2026-10-21, D-84): the behind read never fails the step. A failure is "unknown"
+            # (``behind_by`` None) and a line in the log; the view stays readable, so the decision does not read again.
+            try:
+                behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
+            except (TransportError, GitHubError, ValueError) as exc:
+                problem = _problem(repo, number, "compare", exc)
+                ex.rs.ctx.log(
+                    "mi_issue_forge_exec_behind_unread", repo=repo, number=number, status=problem.status,
+                    cause=problem.cause_key,
+                )
+                behind = None
+            have = replace(have, behind_by=behind, behind_checked=True)
         if need.viewer and not have.viewer_checked:
             read = "user"
             have = replace(have, viewer_login=await gh.viewer_login(), viewer_checked=True)

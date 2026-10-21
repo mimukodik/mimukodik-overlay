@@ -888,3 +888,51 @@ def test_drift_reads_log_only_the_kind_and_the_status() -> None:
 def test_fake_github_has_the_drift_reads_of_the_client() -> None:
     for name in ("branch_head", "compare", "file_text"):
         assert callable(getattr(FakeGitHub(GhStore()), name)) and callable(getattr(GitHubClient, name))
+
+
+# --- BER-985 D-84: how far a pull request is behind its base ---------------------------------------------------------------------
+
+
+@pytest.mark.rule("D-84")
+def test_compare_behind_reads_behind_by() -> None:
+    sha = "a1b2c3d4" * 5
+    records: list[tuple[str, dict]] = []
+    client, wire, store = real_client(log=lambda event, **fields: records.append((event, fields)))
+    store.behind[("mi-bolt", sha)] = 4
+    assert call(client.compare_behind("mi-bolt", "main", sha)) == 4
+    assert [r["url"] for r in wire.requests] == [f"{BASE}/mi-bolt/compare/main...{sha}?per_page=1"]
+    assert wire.requests[0]["method"] == "GET" and wire.requests[0]["json"] is None
+    assert records == [("mi_issue_forge_github_call", {"method": "GET", "path_kind": "compare", "status": 200})]
+    # a head that is not behind is 0, not an error
+    assert call(client.compare_behind("mi-bolt", "main", "b" * 40)) == 0
+
+
+@pytest.mark.rule("D-84")
+def test_compare_behind_quotes_the_base() -> None:
+    sha = "a1b2c3d4" * 5
+    client, wire, _ = real_client()
+    call(client.compare_behind("mi-bolt", "release/2026 10", sha))
+    assert wire.requests[0]["url"] == f"{BASE}/mi-bolt/compare/release/2026%2010...{sha}?per_page=1"
+
+
+@pytest.mark.rule("D-84")
+@pytest.mark.parametrize("answer", [{"behind_by": "3"}, {}, {"behind_by": -1}, {"behind_by": True}, {"behind_by": 2.5}, ["behind_by"]])
+def test_compare_behind_odd_answer_raises(answer) -> None:
+    sha = "a1b2c3d4" * 5
+    transport = FakeTransport()
+    transport.script("GET", f"{BASE}/mi-bolt/compare/main...{sha}?per_page=1", (200, answer))
+    with pytest.raises(GitHubError):
+        call(GitHubClient(transport, CFG).compare_behind("mi-bolt", "main", sha))
+    with pytest.raises(ValueError):
+        call(GitHubClient(transport, CFG).compare_behind("mi-bolt", "main", "not a sha"))
+    assert len(transport.requests) == 1  # the bad sha asked nothing
+
+
+@pytest.mark.rule("D-84")
+def test_compare_behind_a_refusal_is_a_github_error() -> None:
+    sha = "a1b2c3d4" * 5
+    client, _wire, store = real_client()
+    store.compare_fail.add(("mi-bolt", sha))
+    with pytest.raises(GitHubError) as info:
+        call(client.compare_behind("mi-bolt", "main", sha))
+    assert info.value.status == 503

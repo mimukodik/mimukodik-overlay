@@ -244,14 +244,17 @@ def gh_view(
     gate: bool = False,
     viewer: bool = False,
     mentions: Sequence[GhComment] | None = None,
+    behind_checked: bool | None = None,
 ) -> GhView:
     """The view of one pull request read from the fake store (what ``execute.py`` will fetch). With ``mentions``
     (even empty) the conversation counts as read (``mentions_checked``), and these are the comments that mention
-    Pixi (BER-980 D-54)."""
+    Pixi (BER-980 D-54). BER-985 D-84: a gate view also holds the behind read (``store.behind``, 0 when not set), unless
+    ``behind_checked`` says otherwise."""
     raw = store.prs.get((repo, number))
     if raw is None:
         return GhView(repo, number, None)
     pr = parse_pull(repo, raw)
+    checked = gate if behind_checked is None else behind_checked
     files = tuple(parse_file_with_patch(f) for f in store.files.get((repo, number), []))
     payload = store.runs.get((repo, pr.head_sha))
     runs = tuple(parse_workflow_run(r) for r in payload["workflow_runs"]) if payload else ()
@@ -260,6 +263,7 @@ def gh_view(
         files if gate else (), runs if gate else (), gate_loaded=gate,
         viewer_login=store.login if viewer else None, viewer_checked=viewer,
         mentions=tuple(mentions or ()), mentions_checked=mentions is not None,
+        behind_by=store.behind.get((repo, pr.head_sha), 0) if checked else None, behind_checked=checked,
     )
 
 

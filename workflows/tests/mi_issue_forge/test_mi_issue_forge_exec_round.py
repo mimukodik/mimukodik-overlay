@@ -2319,3 +2319,72 @@ def test_e1_drift_a_file_gone_or_renamed_on_main(monkeypatch) -> None:
     assert "app/renamed/ReadEditToggle.tsx" in reads and TOGGLE not in reads  # a renamed one is read where it is now
     (found,) = logs(ctx, "mi_issue_forge_exec_drift")
     assert found["not_found"] == 1 and found["moved"] == 2  # the rename: both references of the file
+
+
+# --- BER-985 D-84: the behind-base measure in a round ---------------------------------------------------------------------------
+
+
+def shadow_round_with(monkeypatch, store, gh, wire: bool):
+    """The shadow round of the approved issue BER-1, over the fake client or over the real client on the wire fake."""
+    clients, github = exec_setup(monkeypatch, store, gh)
+    transport = None
+    if wire:
+        transport = GhWireTransport(gh)
+        clients.github = GitHubClient(transport, config_from_module(entry.__dict__))
+    ctx = FakeContext()
+    return run_schedule(ctx), ctx, github, transport
+
+
+@pytest.mark.rule("D-84", "E8")
+@pytest.mark.parametrize("wire", [False, True], ids=["fake_client", "wire"])
+def test_shadow_round_says_how_far_behind_the_pull_request_is(monkeypatch, wire) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.behind[("mi-bolt", GOLDEN_HEAD)] = 3
+    _result, ctx, github, transport = shadow_round_with(monkeypatch, store, gh, wire)
+    (comment,) = program_comments(issue)
+    assert "Behind main: 3 commits (measured only; it does not change the verdict)" in comment.body.split("\n")
+    assert logs(ctx, "mi_issue_forge_would_merge")[0]["behind_by"] == 3
+    if wire:
+        urls = [r["url"] for r in transport.requests if "/compare/" in r["url"]]
+        assert urls == [f"https://api.github.com/repos/mimukodik/mi-bolt/compare/main...{GOLDEN_HEAD}?per_page=1"]
+    else:
+        assert [c for c in github.calls if c[0] == "compare_behind"] == [("compare_behind", "mi-bolt", "main", GOLDEN_HEAD)]
+
+
+@pytest.mark.rule("D-84", "E8")
+@pytest.mark.parametrize("wire", [False, True], ids=["fake_client", "wire"])
+def test_behind_read_failure_is_unknown_and_never_fails(monkeypatch, wire) -> None:
+    store = Store()
+    issue, _ = approved_issue(store)
+    gh = golden_store()
+    gh.compare_fail.add(("mi-bolt", GOLDEN_HEAD))
+    result, ctx, _github, _transport = shadow_round_with(monkeypatch, store, gh, wire)
+    assert result["execute"]["errors"] == [] and "error" not in result["execute"]
+    # the verdict is the one it would have been: a "yes", the label, one comment, no read-failure comment (E25)
+    assert issue.label_ids == {BUG, EXE, AM, WOULD}
+    (comment,) = program_comments(issue)
+    assert comment.body.splitlines()[0] == "mi-issue-forge: would have merged: yes"
+    assert "Behind main: unknown (the comparison could not be read; it does not change the verdict)" in comment.body.split("\n")
+    (line,) = logs(ctx, "mi_issue_forge_would_merge")
+    assert line["would"] is True and line["behind_by"] is None
+    (unread,) = logs(ctx, "mi_issue_forge_exec_behind_unread")
+    assert (unread["repo"], unread["number"], unread["status"]) == ("mi-bolt", 431, 503)
+    assert not logs(ctx, "mi_issue_forge_exec_would_merge_unchecked") and not logs(ctx, "mi_issue_forge_exec_mentions_unchecked")
+
+
+@pytest.mark.rule("D-84", "E8")
+def test_shadow_round_reads_compare_once_and_not_while_ci_runs(monkeypatch) -> None:
+    store = Store()
+    approved_issue(store)
+    _result, _ctx, github, _t = shadow_round_with(monkeypatch, store, golden_store(), False)
+    assert [c[0] for c in github.calls].count("compare_behind") == 1
+    # CI still running: the round waits and the compare read is not made
+    store = Store()
+    approved_issue(store)
+    gh = golden_store()
+    gh.set_runs("mi-bolt", GOLDEN_HEAD, "s2_derived_runs_in_progress.json")
+    _result, _ctx, github, _t = shadow_round_with(monkeypatch, store, gh, False)
+    assert "compare_behind" not in [c[0] for c in github.calls]
+    assert store.calls == []

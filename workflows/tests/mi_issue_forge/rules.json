@@ -1552,6 +1552,15 @@
       ],
       "codes": [],
       "name": "needs_person"
+    },
+    {
+      "id": "D-84",
+      "kind": "decision",
+      "title": "a merge-jelzés megmondja, hány commitot késik a pull request az alapágához képest (csak mérés)",
+      "related": [
+        "E8"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

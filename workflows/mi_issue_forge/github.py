@@ -392,6 +392,21 @@ class GitHubClient:
             )
         return Compare(body["status"], tuple(files), len(files) >= COMPARE_FILES_CAP)
 
+    # DECISION (BER-985, owner 2026-10-21 18:29 Budapest, D-84): measured only, before AUTO_MERGE. How far behind its base
+    # a pull request is goes into the shadow verdict; what to do about it (a merge queue, a branch update) is decided
+    # later (18:33 override: the final solution is a later unit). The read is one call, and a caller lives without it.
+    async def compare_behind(self, repo: str, base: str, head_sha: str) -> int:
+        """How many commits ``base`` has that ``head_sha`` lacks: ``behind_by`` of ``GET .../compare/{base}...{head}``.
+        ``per_page=1`` keeps the commit list short; ``behind_by`` does not depend on it."""
+        if not _SHA_RE.match(head_sha):
+            raise ValueError(f"not a commit sha: {head_sha!r}")
+        url = self._repo_url(repo, f"/compare/{quote(base, safe='/')}...{head_sha}") + "?per_page=1"
+        body = await self._get("compare", url)
+        behind = body.get("behind_by") if isinstance(body, dict) else None
+        if not isinstance(behind, int) or isinstance(behind, bool) or behind < 0:
+            raise GitHubError(200, "unexpected compare answer")
+        return behind
+
     async def file_text(self, repo: str, path: str, ref: str) -> FileText:
         """A file at a ref (``GET .../contents/{path}?ref=``, the JSON form). No such path, a directory, a link or a
         submodule is ``gone``; a file over 1 MB (``encoding`` "none") is ``too_large``. Never reads a header."""

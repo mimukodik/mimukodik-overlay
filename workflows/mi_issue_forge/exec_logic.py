@@ -173,6 +173,10 @@ class GhView:
     mentions: tuple[GhComment, ...] = ()  # BER-980 D-54: pull request comments that mention Pixi (not Pixi's own)
     mentions_checked: bool = False  # the conversation was read
     unreadable: bool = False  # an optional read failed (D-50 E18, D-54): the decision goes on without it
+    # BER-985 D-84: how many commits the pull request is behind its base branch (None = unknown); ``behind_checked``: the
+    # compare read ran, whatever it answered (a failed read leaves ``behind_by`` None and does not make the view unreadable)
+    behind_by: int | None = None
+    behind_checked: bool = False
     others: tuple[GhView, ...] = ()  # BER-980 D-54: the views of the other pull requests this decision read (execute.py)
 
 
@@ -180,7 +184,8 @@ class NeedGitHub(Exception):
     """The decision needs this pull request. ``gate`` adds the file list and the GitHub Actions runs of the head
     commit; ``viewer`` adds the token's own login (``GET /user``, real mode, an already merged PR); ``mentions``
     adds the pull request's conversation (D-54); ``optional`` marks a read whose failure does not stop the step
-    (the caller sets ``GhView.unreadable`` and the decision goes on)."""
+    (the caller sets ``GhView.unreadable`` and the decision goes on); ``behind`` (BER-985 D-84) adds how far the head is
+    behind its base, a read the caller never lets fail the step."""
 
     def __init__(
         self,
@@ -190,6 +195,7 @@ class NeedGitHub(Exception):
         viewer: bool = False,
         mentions: bool = False,
         optional: bool = False,
+        behind: bool = False,
     ) -> None:
         super().__init__(f"{repo}#{number}")
         self.repo = repo
@@ -198,6 +204,7 @@ class NeedGitHub(Exception):
         self.viewer = viewer
         self.mentions = mentions
         self.optional = optional
+        self.behind = behind
 
 
 @dataclass(frozen=True)
@@ -644,8 +651,10 @@ def gh_view(
     viewer: bool = False,
     mentions: bool = False,
     optional: bool = False,
+    behind: bool = False,
 ) -> GhView:
-    """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that. ``mentions`` asks for the
+    """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that. ``behind`` (BER-985 D-84)
+    asks for the compare read of the head with its base, once. ``mentions`` asks for the
     conversation (D-54) and ``optional`` marks a read whose failure the decision lives with (``GhView.unreadable``); a view
     of the pull request answers both asks, and holds the conversation only when the caller read it (``mentions_checked``).
     A view that an optional read left unreadable answers only an optional ask: a decision that needs the pull request for
@@ -656,9 +665,10 @@ def gh_view(
         view is None
         or (gate and not view.gate_loaded and view.pr is not None)
         or (viewer and not view.viewer_checked)
+        or (behind and not view.behind_checked and view.pr is not None)
         or (view.unreadable and not optional)
     ):
-        raise NeedGitHub(repo, number, gate=gate, viewer=viewer, mentions=mentions, optional=optional)
+        raise NeedGitHub(repo, number, gate=gate, viewer=viewer, mentions=mentions, optional=optional, behind=behind)
     return view
 
 
@@ -1412,6 +1422,10 @@ def _decide_approve(
     if result.pending is not None:
         return _wait(CI_WAIT_REASONS[result.pending])
     if shadow:
+        # DECISION (BER-985, owner 2026-10-21, D-84): the verdict says how far the pull request is behind its base. One
+        # compare read, asked only now that the verdict is due (never in the CI wait), only in shadow mode; it changes
+        # nothing, and a read that failed leaves ``behind_by`` None ("unknown").
+        behind_by = _gh_view(gh, ref, gate=True, behind=True).behind_by
         add = {xl.awaiting_merge}
         if result.would_merge and xl.would_merge is not None:
             add.add(xl.would_merge)
@@ -1421,9 +1435,13 @@ def _decide_approve(
             add=frozenset(add),
             remove=frozenset({current}) | (frozenset() if result.would_merge else stale),
             comment=("E8_SHADOW", {}),
-            comment_text=mg.shadow_comment(result, pr=pr, method=cfg.merge_method, non_blocking=non_blocking, lang=lang),
+            comment_text=mg.shadow_comment(
+                result, pr=pr, method=cfg.merge_method, non_blocking=non_blocking, lang=lang, behind_by=behind_by
+            ),
             log_event="mi_issue_forge_would_merge",
-            log=mg.would_merge_log_fields(result, issue=v.snap.identifier, pr=pr, method=cfg.merge_method),
+            log=mg.would_merge_log_fields(
+                result, issue=v.snap.identifier, pr=pr, method=cfg.merge_method, behind_by=behind_by
+            ),
         )
     if not result.would_merge:
         # DECISION (BER-985, owner 2026-10-21, D-64, D-49): with AUTO_MERGE on, a failure that only Pixi can fix (a Risk basis that

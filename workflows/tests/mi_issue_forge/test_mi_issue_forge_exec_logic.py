@@ -656,6 +656,7 @@ def test_e08_shadow_yes_adds_would_merge_and_the_comment() -> None:
     assert d.log_event == "mi_issue_forge_would_merge"
     assert d.log == {
         "issue": "BER-1", "repo": "mi-bolt", "pr": 431, "head_sha": HEAD, "would": True, "failed": [], "method": "merge",
+        "behind_by": 0,
     }
 
 
@@ -3464,3 +3465,51 @@ def test_review_reply_without_needs_a_person_is_retried() -> None:
     assert "the Needs a person line is missing" in ctx.fix_first.text
     # the third try is a person's
     assert decide(issue(impl_step(), review_step(body)), tries=3, code="format").reason == "E15_UNREADABLE"
+
+
+# --- BER-985 D-84: the behind-base measure is asked once, when the shadow verdict is due ---------------------------------------
+
+
+@pytest.mark.rule("D-84", "E8", "E7_E8_WAIT")
+def test_shadow_asks_behind_only_when_the_verdict_is_due() -> None:
+    s = approve_issue()
+    # CI still running: a wait, and the behind read is not asked for
+    running = gate_store(runs="s2_derived_runs_in_progress.json")
+    soon = view(s).p.session.ended_at + timedelta(minutes=5)
+    d = decide(s, gh=gh_view(running, gate=True, behind_checked=False), now=soon)
+    assert (d.row, d.reason) == ("wait", "E7_WAIT_CI")
+    # first the pull request with its gate data, no behind read yet
+    first = needs_pr(s)
+    assert (first.gate, first.behind) == (True, False)
+    # the verdict is due (CI green) and the view holds no behind read: the decision asks for it, once
+    ask = needs_pr(s, gh=gh_view(happy_store(), gate=True, behind_checked=False))
+    assert (ask.repo, ask.number, ask.gate, ask.behind) == ("mi-bolt", 431, True, True)
+    # a view that holds it (whatever it answered) is the answer
+    for behind_by in (0, 7, None):
+        held = dataclasses.replace(gh_view(happy_store(), gate=True), behind_by=behind_by, behind_checked=True)
+        assert decide(s, gh=held).reason == "E8_SHADOW_YES"
+
+
+@pytest.mark.rule("D-84", "E7")
+def test_real_mode_never_asks_behind() -> None:
+    bare = gh_view(happy_store(), gate=True, behind_checked=False)
+    d = decide(approve_issue(), cfg=with_cfg(auto_merge=True), gh=bare)
+    assert (d.row, d.reason) == ("E7", "E7_MERGE") and d.merge == ("mi-bolt", 431, HEAD)
+    # and the person-failure path of real mode does not ask either
+    failing = decide(issue(*rounds_steps(0)[:1], review_step(review_reply("Approve", risk="HIGH"))), cfg=with_cfg(auto_merge=True), gh=bare)
+    assert failing.reason == "E8_NOT_MERGED"
+
+
+@pytest.mark.rule("D-84", "E8")
+def test_shadow_comment_and_log_carry_the_measured_behind() -> None:
+    store = happy_store()
+    store.behind[("mi-bolt", HEAD)] = 4
+    d = decide(approve_issue(), gh=gh_view(store, gate=True))
+    assert d.reason == "E8_SHADOW_YES"
+    assert "Behind main: 4 commits (measured only; it does not change the verdict)" in d.comment_text.split("\n")
+    assert d.log["behind_by"] == 4
+    # unknown: the verdict is the same, and the line says so
+    unknown = dataclasses.replace(gh_view(happy_store(), gate=True), behind_by=None)
+    d = decide(approve_issue(), gh=unknown)
+    assert d.reason == "E8_SHADOW_YES" and d.log["behind_by"] is None
+    assert "Behind main: unknown (the comparison could not be read; it does not change the verdict)" in d.comment_text.split("\n")
