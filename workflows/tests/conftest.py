@@ -16,7 +16,7 @@ def pytest_configure(config) -> None:
     config.addinivalue_line(
         "markers",
         'rule(*ids): the behaviour rule(s) the test protects: a stage-1 row ("S1-14b"), a stage-2 row ("E20"), '
-        'a variant ("E15_QUESTION"), a merge condition ("MF-4") or a decision ("D-9"); see mi_issue_forge/rules.json',
+        'a variant ("E15_QUESTION"), a merge condition ("MF-4") or a decision ("D-<number>"); see mi_issue_forge/rules.json',
     )
     config.addinivalue_line(
         "markers",

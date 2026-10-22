@@ -2,7 +2,7 @@
 
 The registry ``rules.json`` lists the rules of the documentation (stage-1 rows, stage-2 rows E1-E25 and their
 variants, the merge conditions, the decisions D-n). Each test in this folder carries
-``@pytest.mark.rule("E20", "D-9")`` with the rule(s) it protects, or ``@pytest.mark.no_rule("why")`` when it
+``@pytest.mark.rule("E20", "D-<number>")`` with the rule(s) it protects, or ``@pytest.mark.no_rule("why")`` when it
 protects no rule of the registry (plumbing, fakes, document hashes). This file reads the test sources (AST, so
 the result does not depend on which tests pytest selected) and fails, naming every hit:
 
