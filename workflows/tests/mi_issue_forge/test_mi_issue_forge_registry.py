@@ -193,7 +193,7 @@ EXEC_CONSTANTS = {
     ),
     "AUTO_MERGE": False,
     "AUTO_MERGE_SHADOW": True,
-    "EXECUTION_CONCURRENCY": 2,
+    "EXECUTION_CONCURRENCY": 3,
     "MAX_ROUNDS": 3,
     "EXTRA_ROUNDS": 2,
     "AUTO_MERGE_MAX_LINES": 400,
@@ -488,7 +488,7 @@ def test_default_config_matches_the_module() -> None:
     # issues (D-24), the program still does not merge
     assert cfg.execute_enabled is True and cfg.execute_only_issue_ids == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"]
     assert cfg.auto_merge is False and cfg.auto_merge_shadow is True
-    assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (2, 3, 2)
+    assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (3, 3, 2)
     assert (cfg.auto_merge_max_lines, cfg.auto_merge_max_files, cfg.merge_method) == (400, 20, "merge")
     assert cfg.human_only_repos == frozenset() and cfg.ci_wait_max_seconds == 3600.0
     assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 15
@@ -539,7 +539,7 @@ def _source(name: str) -> str:
 def test_the_shipped_stage_2_constants_are_in_the_source() -> None:
     source = _source("workflow.py")
     for line in (
-        "EXECUTE_ENABLED = True", "AUTO_MERGE = False", "AUTO_MERGE_SHADOW = True", "EXECUTION_CONCURRENCY = 2",
+        "EXECUTE_ENABLED = True", "AUTO_MERGE = False", "AUTO_MERGE_SHADOW = True", "EXECUTION_CONCURRENCY = 3",
         "MAX_ROUNDS = 3", "EXTRA_ROUNDS = 2", "GITHUB_TRANSIENT_MAX_ROUNDS = 2",
     ):
         assert re.search(rf"^{re.escape(line)}\b", source, re.MULTILINE), line
