@@ -125,16 +125,16 @@ def test_e01_limit_counts_every_team_first(monkeypatch) -> None:
 
 
 @pytest.mark.rule("E1")
-def test_concurrency_2_with_3_candidates_starts_two(monkeypatch) -> None:
+def test_concurrency_3_with_4_candidates_starts_three(monkeypatch) -> None:
     store = Store()
-    issues = [todo_issue(store, f"BER-{n}") for n in (1, 2, 3)]
-    result, ctx, _gh = go(monkeypatch, store)  # EXECUTION_CONCURRENCY is 2
+    issues = [todo_issue(store, f"BER-{n}") for n in (1, 2, 3, 4)]
+    result, ctx, _gh = go(monkeypatch, store)  # EXECUTION_CONCURRENCY is 3
     started = [i for i in issues if IMPL in i.label_ids]
-    assert [i.identifier for i in started] == ["BER-1", "BER-2"]
+    assert [i.identifier for i in started] == ["BER-1", "BER-2", "BER-3"]
     rows = {i["issue"]: (i["row"], i["reason"]) for i in result["execute"]["issues"]}
-    assert rows["BER-3"] == ("noop", "E1_LIMIT")
-    assert result["execute"]["running"] == 2
-    assert len(logs(ctx, "mi_issue_forge_exec_issue")) == 3
+    assert rows["BER-4"] == ("noop", "E1_LIMIT")
+    assert result["execute"]["running"] == 3
+    assert len(logs(ctx, "mi_issue_forge_exec_issue")) == 4
 
 
 @pytest.mark.rule("E1")

@@ -162,7 +162,7 @@ AUTO_MERGE = False
 # "would have merged: yes|no" comment and a pixi-would-merge label on "yes". No merge call is reachable.
 AUTO_MERGE_SHADOW = True
 # DECISION (BER-980): at most this many executions run at once, independent of MAX_RUNNING.
-EXECUTION_CONCURRENCY = 2
+EXECUTION_CONCURRENCY = 3
 # DECISION (BER-980): fix rounds (a fix, then its review) allowed after the first review.
 MAX_ROUNDS = 3
 # DECISION (BER-980): extra rounds after a human send-back, once per issue.
