@@ -44,4 +44,4 @@ Pontosan ebben a formátumban válaszolj, egyetlen ```json blokkban a válaszod 
 }
 ```
 
-Ezt javítsd először (2/3. próba): az előző válaszod nem olvasható: a válasz csonka (a végén [truncated] áll). Válaszolj újra, pontosan a fenti formában.
+Ezt javítsd először (2/3. próba): az előző válaszod nem olvasható: a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti). Válaszolj újra, pontosan a fenti formában.

@@ -868,8 +868,8 @@ GOLDEN_SHA256 = {
     "code-review-continue.hu.md": "7579c367397187965cbdebbe97c7eb8bd99ec6c7fca75ab7268a200832a06c96",
     "code-review-nopreview-why.en.md": "445b8957162a6e47d4896abb4d02c6fd575e7f7e42d2997abc9b9824d83b675a",
     "code-review-nopreview-why.hu.md": "b54bdafc039f90131710e7c0630640bcc35f48bdf5d66e0ffeab4b329dc0c776",
-    "code-review-retry-format.en.md": "57c731814ac02921851312d85119499a1bc77d1cde176370bba92ce9dcc0ad86",
-    "code-review-retry-format.hu.md": "2630183cd9bf2012bc9459d83755ceaae87d8f78f46f662da0310a71f1d2c311",
+    "code-review-retry-format.en.md": "eca12a04c2c0881e88344d5fda694a42a7b071340fe68a61239cffc06b3a2e84",
+    "code-review-retry-format.hu.md": "dbaea3c1e2ec05d3294a0e761ebe98e1fd043e910e86ab01dc4fe7cc95be151a",
     "fix-continue.en.md": "fd59636ef6443839f826d75a4b999e85592a01f50ad27b4f46d47d010ee5036d",
     "fix-continue.hu.md": "f313cfb6e91c5cfb7e87b54abab6424b6c5ace7fa6424c45650f857915ecbb7e",
     "implement-continue.en.md": "14c498f817e087bae9f525f6363ce95e43da979745a42d7366f9bc92d3350470",
@@ -1291,6 +1291,16 @@ def test_every_golden_is_recognised_as_its_own_kind(example: str) -> None:
     kind, _, _ = ctx_from_example(load_example(example))
     body = (GOLDEN / golden_name(example)).read_text(encoding="utf-8")
     assert ep.exec_prompt_kind(body, eheads()) == kind
+
+
+@pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
+@pytest.mark.parametrize("example", EXAMPLE_NAMES)
+def test_an_already_posted_prompt_with_the_old_first_line_is_still_recognised(example: str) -> None:
+    kind, _, _ = ctx_from_example(load_example(example))
+    body = (GOLDEN / golden_name(example)).read_text(encoding="utf-8")
+    old = "@pixi -rsn=high" + body[len("@pixi") :]
+    assert old != body
+    assert ep.exec_prompt_kind(old, eheads()) == kind
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
@@ -2239,7 +2249,7 @@ FIX_FIRST_EN = {
     ),
     ("format", "pr_review"): (
         dict(problem=ep.ReplyProblem("truncated", {})),
-        "your previous reply could not be read: the reply is cut off (it ends with [truncated]). Reply again in "
+        "your previous reply could not be read: the reply is too large to be read whole (over 1 MiB). Reply again in "
         "exactly the format above.",
     ),
     ("no_commit", "fix"): (
@@ -2268,7 +2278,7 @@ FIX_FIRST_HU = {
         "issue-nak a nyitott pull requestjének URL-je legyen."
     ),
     ("format", "pr_review"): (
-        "az előző válaszod nem olvasható: a válasz csonka (a végén [truncated] áll). Válaszolj újra, pontosan a "
+        "az előző válaszod nem olvasható: a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti). Válaszolj újra, pontosan a "
         "fenti formában."
     ),
     ("no_commit", "fix"): (
@@ -2691,7 +2701,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E15_PIXI_MOVED": "mi-issue-forge: Pixi changed the issue in a way only a person or mi-issue-forge may.",
         "E15_QUESTION": "mi-issue-forge: Pixi stopped with a question in the {step} step.",
         "E15_STOPPED": "mi-issue-forge: Pixi's run in the {step} step was stopped, so there is no reply to read.",
-        "E15_TRUNCATED": "mi-issue-forge: Pixi's reply in the {step} step was cut off, so I could not read it.",
+        "E15_TRUNCATED": "mi-issue-forge: Pixi's reply in the {step} step was too large, so I could not read it.",
         "E15_UNREADABLE": "mi-issue-forge: Pixi's reply in the {step} step was not in the expected format.",
         "E15_WRONG_STEP": "mi-issue-forge: Pixi's reply does not belong to the {step} step.",
         "E10_ROUNDS_SEND_BACK_LEFT": "mi-issue-forge: the fix rounds are used up.",
@@ -2733,7 +2743,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E15_PIXI_MOVED": "mi-issue-forge: Pixi olyat változtatott az issue-n, amit csak ember vagy a mi-issue-forge tehet.",
         "E15_QUESTION": "mi-issue-forge: Pixi a(z) {step} lépésben kérdéssel megállt.",
         "E15_STOPPED": "mi-issue-forge: Pixi futását a(z) {step} lépésben leállították, így nincs olvasható válasz.",
-        "E15_TRUNCATED": "mi-issue-forge: Pixi válasza a(z) {step} lépésben csonka, ezért nem tudtam elolvasni.",
+        "E15_TRUNCATED": "mi-issue-forge: Pixi válasza a(z) {step} lépésben túl nagy, ezért nem tudtam elolvasni.",
         "E15_UNREADABLE": "mi-issue-forge: Pixi válasza a(z) {step} lépésben nem a várt formátumú.",
         "E15_WRONG_STEP": "mi-issue-forge: Pixi válasza nem a(z) {step} lépéshez tartozik.",
         "E10_ROUNDS_SEND_BACK_LEFT": "mi-issue-forge: a javítási körök elfogytak.",
