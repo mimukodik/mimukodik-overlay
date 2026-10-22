@@ -86,11 +86,12 @@ def test_stage_1_porta_text_that_is_unreadable_is_the_unreadable_row_even_if_the
 @pytest.mark.parametrize(
     ("kind", "status", "body"),
     [("response", "complete", STOPPED), ("error", "error", RUN_LIMIT_BODY), ("elicitation", "awaitingInput", "Which one?"),
-     ("error", "error", "some other error")],
-    ids=["stopped", "run-limit", "question", "error"],
+     ("error", "error", "some other error"), ("error", "complete", "Type: Bug"), (None, "complete", None)],
+    ids=["stopped", "run-limit", "question", "error", "complete-with-error-activity", "complete-without-activity"],
 )
 def test_stage_1_asks_porta_only_for_a_finished_answer(monkeypatch, kind, status, body) -> None:
-    """A stop, a run-limit error, a question and an error have nothing to read from porta: no call, and the row is the one it was."""
+    """A stop, a run-limit error, a question and an error have nothing to read from porta: no call, and the row is the one it was.
+    A complete session whose picked terminal activity is an error, or that has none, is not a finished response either."""
     store, porta = Store(), FakePorta()
     started(store, body, status=status, kind=kind)
     porta.default_result = ExecutionResult(500, None, None, None)  # would skip the issue if it were asked
@@ -136,12 +137,13 @@ def test_stage_1_porta_unavailable_keeps_the_issue_in_the_running_count(monkeypa
 
 @pytest.mark.rule("D-99", "S1-11")
 def test_stage_1_a_413_is_todays_handling_of_a_cut_body(monkeypatch) -> None:
-    """Text over porta's cap: no skip. The Linear body was cut at 50 000 characters too, and is read as it was before the porta read."""
+    """Text over porta's cap: no skip and no decision on the Linear body. Even when that body holds a valid keyword line
+    (the first lines of a cut answer), the reply is unreadable, as a cut Linear body is."""
     store, porta = Store(), FakePorta()
-    started(store, "no keyword in the first 50 000 characters")
+    started(store, "Type: Bug")
     porta.default_result = ExecutionResult(413, None, None, None)
     _result, ctx = round1(monkeypatch, store, porta)
-    assert store.mutations() == ["UpdateLabels", "CreateComment"]  # the unreadable-reply stop, as for the cut Linear body
+    assert store.mutations() == ["UpdateLabels", "CreateComment"]  # the unreadable-reply stop, not the Bug triage the Linear body reads as
     assert logs(ctx, "mi_issue_forge_porta_unavailable") == []
 
 
@@ -205,8 +207,9 @@ def test_stage_2_parses_porta_text_not_the_linear_body(monkeypatch) -> None:
 @pytest.mark.rule("D-99", "E15")
 @pytest.mark.parametrize(
     ("kind", "status", "body"),
-    [("response", "complete", STOPPED), ("error", "error", RUN_LIMIT_BODY), ("elicitation", "awaitingInput", "Which one?")],
-    ids=["stopped", "run-limit", "question"],
+    [("response", "complete", STOPPED), ("error", "error", RUN_LIMIT_BODY), ("elicitation", "awaitingInput", "Which one?"),
+     ("error", "complete", impl_reply())],
+    ids=["stopped", "run-limit", "question", "complete-with-error-activity"],
 )
 def test_stage_2_asks_porta_only_for_a_finished_answer(monkeypatch, kind, status, body) -> None:
     store, porta = Store(), FakePorta()
@@ -255,12 +258,14 @@ def reasons_of(monkeypatch, linear_reply: str, scripted: ExecutionResult | None)
 
 @pytest.mark.rule("D-99", "E15", "E15_TRUNCATED")
 def test_stage_2_a_413_is_the_truncated_handling(monkeypatch) -> None:
-    """Text over porta's cap: no skip. The Linear body, cut at 50 000 characters, ends in the cut marker; the decision is
-    exactly the one a truncated Linear body had before the porta read (the first one is a format retry)."""
+    """Text over porta's cap: no skip. The decision is exactly the one a truncated Linear body had before the porta read
+    (the first one is a format retry), whatever the Linear body is: here it is a valid implement reply that does not end
+    in the cut marker, and it is not used."""
     cut = impl_reply() + "\n[truncated]"
     before = reasons_of(monkeypatch, cut, None)
-    after = reasons_of(monkeypatch, cut, ExecutionResult(413, None, None, None))
+    after = reasons_of(monkeypatch, impl_reply(), ExecutionResult(413, None, None, None))
     assert after == before == (["E15_RETRY_FORMAT"], [])
+    assert reasons_of(monkeypatch, impl_reply(), None) != before  # the same Linear body, read as it is, decides otherwise
 
 
 @pytest.mark.rule("D-99", "E15")

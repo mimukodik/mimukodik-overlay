@@ -149,8 +149,9 @@ class Session:
     id: str
     status: str  # pending | active | stale | awaitingInput | complete | error | other
     terminal_kind: str | None = None  # response | error | elicitation
-    # The text the readers parse. Linear's terminal activity body, except that it is replaced with porta's
-    # exact final answer for a complete/response session (run.porta_final_answer).
+    # The text the readers parse. Linear's terminal activity body, except for a complete/response session:
+    # there it is porta's exact final answer, or only the truncation marker when porta's text is over its cap
+    # (run.porta_final_answer). The Linear body of such a session is never parsed.
     terminal_body: str | None = None
     ended_at: datetime | None = None  # BER-980 (stage 2): ``endedAt``, the clock of the 60-minute CI wait
 

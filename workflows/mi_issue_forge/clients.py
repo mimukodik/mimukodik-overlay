@@ -473,8 +473,8 @@ class LinearClient:
         terminal agent activity in Linear, never the comment.
 
         This body is what Linear shows, so it can be rewritten (a reply with uploads) and is cut at 50 000
-        characters. The text the program parses is not read here: for a ``complete``/``response`` session the callers
-        take Pixi's exact final answer from porta (``PortaClient.execution_result``, ``run.porta_final_answer``).
+        characters. The program never parses it for a ``complete``/``response`` session: the callers replace it with
+        Pixi's exact final answer from porta (``PortaClient.execution_result``, ``run.porta_final_answer``).
         What this read still gives alone: the status, the kind, ``ended_at``, the stop text, the run-limit error body and
         ``awaitingInput``.
 

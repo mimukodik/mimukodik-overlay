@@ -21,6 +21,7 @@ from typing import Any
 
 from mi_issue_forge.config import Config
 from mi_issue_forge.exec_logic import ExecLabels
+from mi_issue_forge.exec_prompts import TRUNCATED_SUFFIX
 from mi_issue_forge.github import GitHubClient
 from mi_issue_forge.clients import (
     LinearClient,
@@ -280,8 +281,10 @@ async def porta_final_answer(
     In every outcome but the two below there is no answer, and the caller skips the issue this round: a network error, a 5xx, a 404 or 403 (route not deployed, or unknown key), a 200
     with queued, running, failed or cancelled. Nothing is posted, no try is spent, the Linear body is never the
     fallback, and one ``mi_issue_forge_porta_unavailable`` event says why. Two answers are permanent, so they follow
-    today's rules instead of looping: a 413 (the text is over porta's cap) keeps the Linear body, which is cut at
-    50 000 characters too and reads as today's truncated body; a completed turn without text is today's empty body.
+    today's rules instead of looping: a 413 (the text is over porta's cap) gets a body that holds nothing of the
+    Linear text and only the truncation marker, so stage 2 reads it as truncated and stage 1 as unreadable, exactly as
+    for a Linear body cut at 50 000 characters, and no decision rests on text porta never confirmed; a completed
+    turn without text is today's empty body.
 
     The call is not lazy: both snapshot readers call it for every
     ``complete``/``response`` session they fetch, whether or not the decision then parses it. That is one GET per fetched
@@ -300,7 +303,7 @@ async def porta_final_answer(
         result = None
     if result is not None:
         if status_code == 413:
-            return terminal
+            return replace(terminal, terminal_body=TRUNCATED_SUFFIX)
         if status_code == 200 and porta_status == "completed":
             return replace(terminal, terminal_body=result.result_text)
     rs.ctx.log(
