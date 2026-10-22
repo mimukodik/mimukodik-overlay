@@ -30,25 +30,7 @@ Elaborate this issue: rewrite its description so the work can be implemented fro
    - You can't complete the description, because a section can't be filled even with an assumption or an open question (for example, you can't open the repository), or because the request contradicts itself in a way no assumption bridges: leave the description and the links as they are.
    Then read the issue back; if your save didn't apply (Linear may add a blank line before a code block; that alone is not a failed save), repeat it once. If it still didn't apply, reply {"Needs human": "<what didn't save>"}.
 
-7. Reply in exactly one of these formats, as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. The keys stay in English. Post no other comment: Linear posts your reply as a comment on the issue.
-
-   If you saved the complete description, reply:
-
-   ```json
-   {"Type": "<Bug | Feature | Improvement | Research>", "Summary": "<one sentence on what the issue is now>", "Assumptions": <number>, "Open questions": <number>}
-   ```
-
-   If this issue is a duplicate, reply:
-
-   ```json
-   {"Duplicate of": "<the original issue's identifier, such as BER-123, and nothing else>"}
-   ```
-
-   In every other case, reply:
-
-   ```json
-   {"Needs human": "<what is missing, and why you couldn't get past it>"}
-   ```
+7. Reply in exactly one of the formats in {{reply_format}}: read that file before you reply. Reply as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. Post no other comment: Linear posts your reply as a comment on the issue.
 
 Issue description templates (common skeleton, sections per type, filled examples):
 {{templates}}

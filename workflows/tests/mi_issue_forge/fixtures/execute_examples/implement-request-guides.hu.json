@@ -1,6 +1,7 @@
 {
   "kind": "implement",
   "lang": "hu",
+  "github_owner": "mimukodik",
   "requests": [
     {
       "name": "Gábor Harangozó",

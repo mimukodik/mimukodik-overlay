@@ -400,6 +400,7 @@ STOP_PARAMS = {
     "R11_BAD_DUPLICATE": {"target": "BER-0"},
     "R_HEADINGS": {"type": "Bug", "detail": "missing: ## Proof"},
     "R_TYPE_LABEL": {"n": "0"},
+    "R_REPLY_FORMAT_UNREADABLE": {"detail": "a key the program does not read: X"},
 }
 
 
@@ -434,6 +435,7 @@ NEEDS_HUMAN_ANSWER = j_human("which API should it use?")
         pytest.param("R8_ROUNDS", marks=pytest.mark.rule("S1-8")),
         pytest.param("R_HEADINGS", marks=pytest.mark.rule("S1-8")),
         "R_TEMPLATES_UNREADABLE",
+        "R_REPLY_FORMAT_UNREADABLE",
         pytest.param("R_TYPE_LABEL", marks=pytest.mark.rule("S1-6")),
     ],
 )

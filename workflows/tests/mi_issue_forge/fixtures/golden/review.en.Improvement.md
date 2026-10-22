@@ -26,15 +26,7 @@ Your verdict:
 
 Save your fixes. Re-read the issue first. If the pixi-plan-review label is no longer on it, the pixi-skip label is, or the issue is no longer in Triage, someone else has taken it over: save none of your fixes, and reply with "Verdict": "Needs human", [] in Changed and ["Taken over while I worked; nothing saved"] in Unresolved. Otherwise save all your fixes in the description; with Ready there is nothing to save. Then read the issue back; if your save didn't apply (Linear may add a blank line before a code block; that alone is not a failed save), repeat it once. If it still didn't apply, reply with "Verdict": "Needs human" and list what didn't save in Unresolved. Review the description once: a new review in a new thread checks your fixes.
 
-Reply in exactly this format, as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. The keys and the verdict stay in English. Post no other comment: Linear posts your reply as a comment on the issue.
-
-```json
-{
-  "Verdict": "<Ready | Fixed | Needs human>",
-  "Changed": ["<what you changed, one per item>", or [] if there is none],
-  "Unresolved": ["<what you could not fix, and why, one per item>", or [] if there is none]
-}
-```
+Reply in exactly the format in ~/github/mimukodik/mi-issue-forge-prompts/en/reply-review.md: read that file before you reply. Reply as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. Post no other comment: Linear posts your reply as a comment on the issue.
 
 Template for this issue's type; measure the description's format against it (common skeleton, the type's sections, a filled example if there is one):
 Read these files in ~/github/mimukodik/mi-issue-forge-prompts and follow them: en/common.md, en/improvement.md, en/improvement-example.md

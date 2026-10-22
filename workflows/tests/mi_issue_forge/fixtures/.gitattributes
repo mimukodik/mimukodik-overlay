@@ -6,3 +6,5 @@ execute_package_golden/** -text
 execute_package_prompts/** -text
 # The prompts as the program posted them before the reply became one json block: a reply to one of these is read by the line reader.
 golden_before_json/** -text
+# The prompts as the program posted them with the reply formats inside the prompt: a reply to one of these is still read.
+golden_inline_format/** -text

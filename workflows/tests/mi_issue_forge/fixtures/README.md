@@ -60,6 +60,12 @@ Plus `{en,hu}/code-review.md`, byte copies from the BER-980 code-review-method b
 the program checks that it can read it and logs its sha256 (BER-985, D-70), so without these two files every
 review decision in the execute tests would stop with `REVIEW_METHOD_UNREADABLE`.
 
+Plus `{en,hu}/reply-{elaborate,review,implement,code-review,fix}.md`, ten byte copies of the reply format files from the
+`mimukodik/mi-issue-forge-prompts` repo (draft PR mimukodik/mi-issue-forge-prompts#4, commit `28bcfbb`; after the merge, the
+merge commit). Every prompt names its step's file; the program reads the file before it posts the prompt and checks that its
+keys are the keys of its reader (`load_reply_format`), so without these ten files no prompt would be posted. A test checks that
+every copy passes that check. After the prompts repository PR is merged, the copies must be byte copies of the merge commit.
+
 ## Stage 2: prompts
 
 The prompt files in `data/execute/` are the stage-2 package prompts (`stage-2/prompts/`) with exactly
@@ -174,6 +180,20 @@ applies to the package text; the spec repo's `tools/assemble.py` has not been br
 review in both languages for one type, and the implement, review and fix prompts in both languages). They are the proof
 that a reply to such a prompt is still read with the line reader: the tests read the reader off these bytes, not off a
 setting. `.gitattributes` marks the folder `-text` like the other golden folders.
+
+## The formats left the prompts (`golden/`, `golden_execute/`, `golden_inline_format/`)
+
+The `json` formats of the five replies moved to the prompts repository (`templates/*/reply-*.md`, above). Each prompt now has one
+paragraph that names its step's file, the code-review prompt a sentence that numbers the new findings, and the implement and
+fix prompts the Preview rule (`{{preview_rule}}`) in place of the Preview line inside the format. All 16 stage-1 and 44 stage-2
+goldens were regenerated from the program, and the 26 example contexts without an owner got `"github_owner": "mimukodik"` (every
+prompt names the owner's prompts repository now). The goldens are byte copies of what the spec repo's assembler must produce
+once it is brought up to this change; until then they are the program's own output, and the second, independent checks are
+the package chain (`with_reply_format_file` in `test_mi_issue_forge_exec_prompts.py`) and the guide pairs.
+
+`golden_inline_format/` holds ten of the prompts as the program posted them with the formats inside (the prompts of the
+state before this change): they are the proof that such a prompt is still recognised, that everything read back from it is the
+same as from the new one, and that a reply to it is still read.
 
 Synthetic reply fixtures (terminal activity shape of `p4_session_final.json`, one `AgentActivityResponseContent`
 with the reply body; each has a `_synthetic` key). The reply tests parse them with the values the matching

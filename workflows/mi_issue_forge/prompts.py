@@ -197,22 +197,34 @@ def fill(
         source = _read(texts, "prompts", f"elaborate.{lang}.md")
         if source.count("{{templates}}") != 1:
             raise ValueError("elaborate prompt needs exactly one {{templates}} placeholder")
-        return _substitute(source, {"templates": _templates(lang, owner), "test_guide": guide})
+        return _substitute(
+            source,
+            {"templates": _templates(lang, owner), "test_guide": guide, "reply_format": reply_format_path(owner, kind, lang)},
+        )
     if kind == "review":
         if type_ not in ISSUE_TYPES:
             raise ValueError(f"review needs one of {ISSUE_TYPES}, got {type_!r}")
         source = _read(texts, "prompts", f"review.{lang}.md")
         if source.count("{{type_template}}") != 1:
             raise ValueError("review prompt needs exactly one {{type_template}} placeholder")
-        return _substitute(source, {"type_template": _type_template(lang, type_, owner), "test_guide": guide})
+        return _substitute(
+            source,
+            {
+                "type_template": _type_template(lang, type_, owner),
+                "test_guide": guide,
+                "reply_format": reply_format_path(owner, kind, lang),
+            },
+        )
     raise ValueError(f"unknown prompt kind {kind!r}")
 
 
 def _substitute(source: str, values: Mapping[str, str]) -> str:
     """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template. BER-980 D-96: the
-    ``{{test_guide}}`` placeholder must occur exactly once (its value is "" for a repository that is not on the list)."""
-    if source.count("{{test_guide}}") != 1:
-        raise ValueError("stage-1 prompt needs exactly one {{test_guide}} placeholder")
+    ``{{test_guide}}`` placeholder must occur exactly once (its value is "" for a repository that is not on the list), and
+    so must ``{{reply_format}}``, the file that holds the reply formats."""
+    for name in ("test_guide", "reply_format"):
+        if source.count("{{" + name + "}}") != 1:
+            raise ValueError("stage-1 prompt needs exactly one {{" + name + "}} placeholder")
     return re.sub(r"\{\{(" + "|".join(values) + r")\}\}", lambda m: values[m.group(1)], source)
 
 
@@ -422,6 +434,8 @@ def one_line(value: str) -> str:
 
 _ELABORATE_KEYS = frozenset({"Type", "Summary", "Assumptions", "Open questions", "Duplicate of", "Needs human"})
 _REVIEW_KEYS = frozenset({"Verdict", "Changed", "Unresolved"})
+# The keys the reply-format file of each stage-1 step holds (``load_reply_format``); the stage-2 steps are in ``exec_prompts``.
+STAGE1_REPLY_KEYS = {"elaborate": _ELABORATE_KEYS, "review": _REVIEW_KEYS}
 _TYPE_KEYS = frozenset({"Type", "Summary", "Assumptions", "Open questions"})
 
 
@@ -604,6 +618,88 @@ def load_review_method(templates_dir: Path, lang: str) -> ReviewMethod:
     return ReviewMethod(path=rel, sha256=hashlib.sha256(raw).hexdigest())
 
 
+# The json reply formats of the five Pixi steps are not in the prompts: each prompt names its step's file in the prompts
+# repository and tells Pixi to read it before it replies, so a step's context holds only its own format. The program does
+# not hold the format text. Before it posts a prompt it reads the file from the host's checkout of the live branch and
+# checks that the keys the file quotes are exactly the keys its own reader of that step knows (``load_reply_format``): a
+# file that is missing, empty, or newer or older than the reader stops the step before a prompt is posted, not after a
+# whole Pixi run. The file names carry the step names of the data files (``code-review`` is the pull request review).
+REPLY_FORMAT_STEM = {
+    "elaborate": "elaborate",
+    "review": "review",
+    "implement": "implement",
+    "pr_review": "code-review",
+    "fix": "fix",
+}
+REPLY_FORMAT = {kind: "{lang}/reply-" + stem + ".md" for kind, stem in REPLY_FORMAT_STEM.items()}
+
+
+def reply_format_rel(kind: str, lang: str) -> str:
+    """The file of the step's reply formats inside the prompts repository, such as ``en/reply-fix.md``."""
+    return REPLY_FORMAT[kind].format(lang=lang)
+
+
+def reply_format_path(owner: str, kind: str, lang: str) -> str:
+    """The file the prompt tells Pixi to read, in Pixi's sandbox. It is built from the same relative path the program
+    checks (``load_reply_format``) and logs (``ReplyFormat.path``), under the prompts repository of the configured owner."""
+    return f"{prompts_repo(owner)}/{reply_format_rel(kind, lang)}"
+
+
+@dataclass(frozen=True)
+class ReplyFormat:
+    path: str  # "en/reply-fix.md"
+    sha256: str  # of the file's bytes
+
+
+_JSON_STRING_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"(\s*:)?')
+
+
+def reply_format_keys(text: str) -> frozenset[str]:
+    """Every quoted key (``"Name":``) inside the ``json`` blocks of a reply-format file. The strings are read one by one,
+    so a quoted word inside a value is never taken for a key."""
+    keys: set[str] = set()
+    inside = False
+    for line in text.split("\n"):
+        stripped = line.strip()
+        if stripped.startswith(F):
+            if inside:
+                inside = False
+            elif stripped[len(F):].strip().lower() == "json":
+                inside = True
+            continue
+        if inside:
+            keys.update(m.group(1) for m in _JSON_STRING_RE.finditer(line) if m.group(2))
+    return frozenset(keys)
+
+
+def load_reply_format(templates_dir: Path, kind: str, lang: str, keys: Iterable[str]) -> ReplyFormat:
+    """Read the step's reply-format file as bytes, decode UTF-8, and check its keys against ``keys``, the keys the
+    program's reader of that step knows.
+
+    Raises ``TemplateFilesError`` for a missing or undecodable file, for an empty one, for a file with no ``json`` block, and
+    for a file whose keys differ from ``keys``: the message names the key the reader does not know, or the key the file
+    lacks. Values are not compared; a reader rejects an unknown value itself.
+    """
+    rel = reply_format_rel(kind, lang)
+    try:
+        raw = (templates_dir / rel).read_bytes()
+        text = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise TemplateFilesError(f"{rel}: cannot be read ({type(exc).__name__})") from exc
+    if not text.strip():
+        raise TemplateFilesError(f"{rel}: the file is empty")
+    found = reply_format_keys(text)
+    if not found:
+        raise TemplateFilesError(f"{rel}: no json block with keys")
+    known = frozenset(keys)
+    extra, missing = sorted(found - known), sorted(known - found)
+    if extra:
+        raise TemplateFilesError(f"{rel}: a key the program does not read: {', '.join(extra)}")
+    if missing:
+        raise TemplateFilesError(f"{rel}: a key the program needs is missing: {', '.join(missing)}")
+    return ReplyFormat(path=rel, sha256=hashlib.sha256(raw).hexdigest())
+
+
 def heading_problem(expected: Iterable[str], description: str) -> HeadingProblem | None:
     """The first expected heading that is missing or out of order, or None.
 
@@ -716,6 +812,10 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: I could not read the template files to check the description, "
             "so I stopped. A person decides next."
         ),
+        "R_REPLY_FORMAT_UNREADABLE": (
+            "mi-issue-forge: I could not use the reply format file of this step ({detail}), "
+            "so I did not post the prompt and stopped. A person decides next."
+        ),
     },
     "hu": {  # DECISION Q6: placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
         "R8_ROUNDS": (
@@ -793,6 +893,10 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: nem tudtam elolvasni a sablonfájlokat a leírás ellenőrzéséhez, "
             "ezért leálltam. Ember dönt a folytatásról."
         ),
+        "R_REPLY_FORMAT_UNREADABLE": (
+            "mi-issue-forge: nem tudtam használni a lépés válaszformátum-fájlját ({detail}), "
+            "ezért nem írtam ki a promptot, és leálltam. Ember dönt a folytatásról."
+        ),
     },
 }
 
@@ -802,7 +906,7 @@ TEXTS: dict[str, dict[str, str]] = {
 STAGE1_STOP_CODES = frozenset({
     "R8_ROUNDS", "R11_THIRD_ERROR", "R11_RUN_LIMIT", "R11_UNREADABLE", "R11_WRONG_STEP", "R11_QUESTION",
     "R11_PIXI_MOVED", "R11_BAD_DUPLICATE", "R11_STOPPED", "R11_TAKEOVER", "R_TYPE_LABEL", "R_HEADINGS",
-    "R_TEMPLATES_UNREADABLE",
+    "R_TEMPLATES_UNREADABLE", "R_REPLY_FORMAT_UNREADABLE",
 })
 
 

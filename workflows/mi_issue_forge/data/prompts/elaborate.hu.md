@@ -30,25 +30,7 @@ Dolgozd ki ezt az issue-t: írd át a leírását úgy, hogy pusztán ebből meg
    - Nem tudod befejezni a leírást, mert egy szakaszt feltételezéssel vagy nyitott kérdéssel sem lehet kitölteni (például nem tudod megnyitni a repót), vagy mert a kérés olyan ellentmondást tartalmaz, amit semmilyen feltételezés nem hidal át: a leírást és a kapcsolatokat hagyd úgy, ahogy vannak.
    Utána olvasd vissza az issue-t; ha a mentésed nem ment át (a Linear egy üres sort tehet a kódblokk elé; ez magában nem sikertelen mentés), ismételd meg egyszer. Ha másodszorra sem ment át, ezt válaszold: {"Needs human": "<mi nem ment át>"}.
 
-7. Pontosan az egyik alábbi formátumban válaszolj, egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t, ezért a kulcsok angolul maradnak. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
-
-   Ha a kész leírást elmentetted, ezt válaszold:
-
-   ```json
-   {"Type": "<Bug | Feature | Improvement | Research>", "Summary": "<egy mondat arról, miről szól most az issue>", "Assumptions": <szám>, "Open questions": <szám>}
-   ```
-
-   Ha ez az issue duplikátum, ezt válaszold:
-
-   ```json
-   {"Duplicate of": "<az eredeti issue azonosítója, például BER-123, más nélkül>"}
-   ```
-
-   Minden más esetben ezt válaszold:
-
-   ```json
-   {"Needs human": "<mi hiányzik, és miért nem tudtál továbblépni>"}
-   ```
+7. Pontosan a(z) {{reply_format}} fájl egyik formátumában válaszolj: válasz előtt olvasd el. Válaszolj egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
 Issue-leírás sablonok (közös váz, típusonkénti szakaszok, kitöltött példák):
 {{templates}}

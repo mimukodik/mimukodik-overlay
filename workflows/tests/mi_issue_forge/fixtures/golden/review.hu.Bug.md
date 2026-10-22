@@ -26,15 +26,7 @@ A verdikted:
 
 Mentsd a javításaidat. Előbb olvasd el újra az issue-t. Ha már nincs rajta a pixi-plan-review címke, rajta van a pixi-skip, vagy már nincs Triage-ben, valaki más átvette: a javításaidból ne ments semmit, és ezt válaszold: "Verdict": "Needs human", a Changed üres lista ([]), az Unresolved pedig ["Menet közben átvették; semmit nem mentettem"]. Különben mentsd az összes javításodat a leírásba; Ready verdiktnél nincs mit menteni. Utána olvasd vissza az issue-t; ha a mentésed nem ment át (a Linear egy üres sort tehet a kódblokk elé; ez magában nem sikertelen mentés), ismételd meg egyszer. Ha másodszorra sem ment át, "Verdict": "Needs human" értéket válaszolj, és az Unresolved listában sorold fel, mi nem ment át. A leírást egyszer nézd át: a javításaidat egy új szálban induló új ellenőrzés nézi meg.
 
-Pontosan ebben a formátumban válaszolj, egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t, ezért a kulcsok és a verdikt angolul maradnak. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
-
-```json
-{
-  "Verdict": "<Ready | Fixed | Needs human>",
-  "Changed": ["<mit javítottál>", elemenként egy, vagy üres lista: []],
-  "Unresolved": ["<mit nem tudtál kijavítani, és miért>", elemenként egy, vagy üres lista: []]
-}
-```
+Pontosan a(z) ~/github/mimukodik/mi-issue-forge-prompts/hu/reply-review.md fájl formátumában válaszolj: válasz előtt olvasd el. Válaszolj egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
 Az issue típusának sablonja; ehhez mérd a leírás formátumát (közös váz, a típus szakaszai, kitöltött példa, ha van):
 Olvasd el ezeket a fájlokat a ~/github/mimukodik/mi-issue-forge-prompts mappában, és kövesd őket: hu/common.md, hu/bug.md, hu/bug-example.md

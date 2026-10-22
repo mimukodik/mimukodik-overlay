@@ -1160,7 +1160,13 @@ def test_unreadable_templates_do_not_stop_a_round_with_nothing_to_check(monkeypa
     store = Store()
     store.add_issue("BER-1")
     install(monkeypatch, store)
-    monkeypatch.setattr(config_module, "TEMPLATES_DIR", tmp_path / "missing")
+    # the template files are unreadable; the reply format files, which every prompt needs, are there
+    for lang in ("en", "hu"):
+        (tmp_path / lang).mkdir()
+        for step in ("elaborate", "review"):
+            name = f"{lang}/reply-{step}.md"
+            (tmp_path / name).write_bytes((FIXTURES / "templates" / name).read_bytes())
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", tmp_path)
     result = run_schedule(FakeContext())
     assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
     assert [i["row"] for i in result["issues"]] == ["1"]
@@ -1404,3 +1410,100 @@ def test_an_empty_list_posts_the_prompts_of_today_for_a_listed_looking_descripti
     issue.description = f"{fakes.ALL_SECTIONS[lang]}\n- Repository: mimukodik/agent-native\n"
     run(monkeypatch, store, LANGUAGE=lang, GUIDES_REPOS=[])
     assert posted_prompt(store).encode("utf-8") == golden("review", lang, "Bug")
+
+
+# --- the reply format file of the two stage-1 steps -------------------------------------------------------------------------
+
+
+def _templates_with(tmp_path, **files):
+    """A copy of the templates fixture where the named reply format files (``elaborate``, ``review``) are replaced by the
+    given text, or removed when it is None."""
+    import shutil
+
+    root = tmp_path / "prompts-repo"
+    shutil.copytree(FIXTURES / "templates", root)
+    for step, text in files.items():
+        target = root / "en" / f"reply-{step}.md"
+        if text is None:
+            target.unlink()
+        else:
+            target.write_text(text, encoding="utf-8")
+    return root
+
+
+def _run_with(monkeypatch, store, root, **overrides):
+    """One round with the prompts repository's checkout at ``root`` (``install`` first: it resets the setting)."""
+    install(monkeypatch, store, **overrides)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", root)
+    ctx = FakeContext()
+    return run_schedule(ctx), ctx
+
+
+def _comments(issue):
+    """The program's stop comments on the issue (its prompts are not among them)."""
+    return [c for c in issue.comments if c.user_id == PROGRAM_ID and prompts.stop_comment_code(c.body)]
+
+
+@pytest.mark.rule("D-100")
+def test_the_round_start_logs_the_reply_format_hashes(monkeypatch) -> None:
+    import hashlib
+
+    store = Store()
+    store.add_issue("BER-1")
+    _result, ctx = run(monkeypatch, store)
+    (start_log,) = [f for event, f in ctx.logs if event == "mi_issue_forge_round_start"]
+    for step in ("elaborate", "review"):
+        raw = (FIXTURES / "templates" / "en" / f"reply-{step}.md").read_bytes()
+        assert start_log["reply_formats"][step] == {"path": f"en/reply-{step}.md", "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+@pytest.mark.rule("D-100", "S1-1", "S1-11")
+def test_the_elaboration_is_not_posted_while_its_reply_format_file_is_missing(monkeypatch, tmp_path) -> None:
+    """Row 1 with a missing elaborate format file: no prompt, pixi-needs-human instead of pixi-elaborating, one comment
+    that says what is wrong with the file; the error is logged and the review's file is still logged as read."""
+    store = Store()
+    issue = store.add_issue("BER-1", age_seconds=5000)
+    second = store.add_issue("BER-2", age_seconds=4000)
+    # a start that became a stop holds no running slot: with room for one, the second issue is stopped in the same round
+    result, ctx = _run_with(monkeypatch, store, _templates_with(tmp_path, elaborate=None), MAX_RUNNING=1)
+    assert store.mutations() == ["UpdateLabels", "CreateComment"] * 2
+    assert issue.label_ids == {NH} and second.label_ids == {NH}
+    (comment,) = _comments(issue)
+    assert prompts.stop_comment_code(comment.body) == "R_REPLY_FORMAT_UNREADABLE"
+    assert "en/reply-elaborate.md" not in comment.body and "cannot be read (FileNotFoundError)" in comment.body
+    assert [(i["row"], i["reason"]) for i in result["issues"]] == [("11", "R_REPLY_FORMAT_UNREADABLE")] * 2
+    (error,) = [f for e, f in ctx.logs if e == "mi_issue_forge_error" and f.get("error") == "reply_format_unreadable"]
+    assert error["kind"] == "elaborate" and error["detail"].startswith("en/reply-elaborate.md: cannot be read")
+    (start_log,) = [f for event, f in ctx.logs if event == "mi_issue_forge_round_start"]
+    assert sorted(start_log["reply_formats"]) == ["review"]
+
+
+@pytest.mark.rule("D-100", "S1-3", "S1-11")
+def test_the_review_is_not_posted_while_its_reply_format_file_has_another_key(monkeypatch, tmp_path) -> None:
+    """Row 3 would post the description review. Its file names a key the program does not read, so the review is not posted:
+    the type label the reply set stays, the elaboration label goes, pixi-needs-human comes, and the comment names the key."""
+    text = (FIXTURES / "templates" / "en" / "reply-review.md").read_text(encoding="utf-8").replace('"Unresolved"', '"Open items"')
+    store = Store()
+    issue, _prompt = start(store, "BER-1", j_type("Bug"))
+    result, _ctx = _run_with(monkeypatch, store, _templates_with(tmp_path, review=text))
+    assert issue.label_ids == {BUG, NH}
+    assert prompt_bodies(store) == []
+    (comment,) = _comments(issue)
+    assert prompts.stop_comment_code(comment.body) == "R_REPLY_FORMAT_UNREADABLE"
+    assert "a key the program does not read: Open items" in comment.body
+    # the reply is read (row 3: the labels), then the review that would follow (row 5) is the stop
+    assert [(i["row"], i["reason"]) for i in result["issues"]] == [("3", "R3_TYPE"), ("11", "R_REPLY_FORMAT_UNREADABLE")]
+
+
+@pytest.mark.rule("D-100", "S1-7", "S1-11")
+def test_a_second_review_round_is_not_posted_either_while_the_file_is_unusable(monkeypatch, tmp_path) -> None:
+    """Row 7 (Fixed) posts the review again under the label the issue already holds: that label comes off with the stop."""
+    store = Store()
+    scenario_row7(store)
+    issue = store.issues["issue-BER-1"]
+    before = len(issue.comments)
+    result, _ctx = _run_with(monkeypatch, store, _templates_with(tmp_path, review="no format here\n"))
+    assert issue.label_ids == {BUG, NH}
+    assert prompt_bodies(store) == []
+    assert len(issue.comments) == before + 1  # the program comment only
+    assert [(i["row"], i["reason"]) for i in result["issues"]] == [("11", "R_REPLY_FORMAT_UNREADABLE")]

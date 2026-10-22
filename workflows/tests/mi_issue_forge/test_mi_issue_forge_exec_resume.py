@@ -224,7 +224,7 @@ def test_the_requests_stay_in_every_later_prompt_until_the_next_gate() -> None:
 def test_e01_starts() -> None:
     d = decide_start(todo())
     assert d == ExecDecision(
-        row="E1", reason="E1_START", add=frozenset({IMPL}), prompt=("implement", xp.ExecContext(kind="implement"))
+        row="E1", reason="E1_START", add=frozenset({IMPL}), prompt=("implement", ctx_for("implement"))
     )
 
 
@@ -551,7 +551,7 @@ def test_e19_d2_stage1_leftover_needs_human_returns_without_request() -> None:
     assert xr_mod.exec_start_kind(s, LABELS, XL, [], CFG) == "E19"
     d = decide_start(s)
     assert (d.row, d.reason, d.add, d.send_back) == ("E19", "E19_D2_FIRST_START", frozenset({IMPL}), False)
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement"))  # no human request
+    assert d.prompt == ("implement", ctx_for("implement"))  # no human request
     # E1's checks run too: the type labels, the limit
     assert decide_start(dataclasses.replace(s, label_ids=s.label_ids - {BUG})).reason == "E1_TYPE_LABEL"
     assert decide_start(s, running=CFG.execution_concurrency).reason == "E19_LIMIT"
@@ -1318,7 +1318,7 @@ def test_e19_after_e1_type_label_starts_without_a_comment() -> None:
     s = xsnap([], state="unstarted", code_type=BUG, history=history, comments=[pcomment("e1", 6, "E1_TYPE_LABEL", n="2")],
               identifier="BER-998")
     d = decide_start(s)
-    assert (d.row, d.reason, d.add, d.prompt) == ("E19", "E19_E2_FIRST_START", frozenset({IMPL}), ("implement", xp.ExecContext(kind="implement")))
+    assert (d.row, d.reason, d.add, d.prompt) == ("E19", "E19_E2_FIRST_START", frozenset({IMPL}), ("implement", ctx_for("implement")))
     # the quiet time holds here as everywhere
     assert decide_start(s, now=at(8 + 10)).reason == "E19_WAIT_QUIET"
 

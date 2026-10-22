@@ -1,6 +1,7 @@
 {
   "kind": "implement",
   "lang": "en",
+  "github_owner": "mimukodik",
   "stopped": {
     "step": "implement",
     "source": "pixi",

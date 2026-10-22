@@ -29,19 +29,6 @@ A verdikted:
 - Changes requested: legalább egy blokkoló hiba nyitott.
 - Needs human: nem tudod befejezni a reviewt (például nem indul el az alkalmazás, vagy nincs hozzáférésed), vagy maga a leírás hibás.
 
-Translation-only: confirmed csak akkor, ha az issue megvalósító vagy javító válasza "Translation-only": "yes: …", a diff minden megváltozott fájljában csak fordított szöveg változott, és a projekt saját kulcs- és helyőrző-ellenőrzését magad futtattad, és átment; egyébként not confirmed.
+Pontosan a(z) ~/github/mimukodik/mi-issue-forge-prompts/hu/reply-code-review.md fájl formátumában válaszolj: válasz előtt olvasd el. Válaszolj egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
-Pontosan ebben a formátumban válaszolj, egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t, ezért a kulcsok és az értékek angolul maradnak. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
-
-```json
-{
-  "Verdict": "<Approve | Changes requested | Needs human>",
-  "Risk": "<LOW | HIGH>",
-  "Risk basis": ["`<idézett diff-sor>` (<fájl>) — <mit jelent a kockázatra nézve>", elemenként egy],
-  "Needs a person": "<yes | no> — `<idézett diff-sor>` (<fájl>) — <miért kell vagy nem kell ehhez a változáshoz ember>",
-  "Previous findings": [{"id": "F<n>", "state": "<Resolved | Open>", "note": "<mit ellenőriztél, és mit láttál; Resolved, ha javítva van, vagy kiderült, hogy nem hiba>"}, elemenként egy, vagy üres lista: []],
-  "New findings": [{"id": "F<n>", "severity": "<blocking | non-blocking>", "location": "<fájl>:<sor> | <fájl> | -", "problem": "<mi a hiba>", "Evidence": "<mit futtattál vagy láttál; blokkoló hibánál az idézett kódsor fájl:sor `kód` alakban, vagy az elbukó parancs és a kimenete>"}, elemenként egy, F6-tól tovább számozva, vagy üres lista: []],
-  "Blocked by": "<Needs human esetén: mi akadályozza a reviewt; egyébként None>",
-  "Translation-only": "<confirmed | not confirmed>"
-}
-```
+A New findings azonosítói F6-tól tovább számozva következnek, hibánként egy.

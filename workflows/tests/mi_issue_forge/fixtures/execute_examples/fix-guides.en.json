@@ -1,6 +1,7 @@
 {
   "kind": "fix",
   "lang": "en",
+  "github_owner": "mimukodik",
   "pr_url": "https://github.com/mimukodik/agent-native/pull/270",
   "round": 1,
   "preview": null,

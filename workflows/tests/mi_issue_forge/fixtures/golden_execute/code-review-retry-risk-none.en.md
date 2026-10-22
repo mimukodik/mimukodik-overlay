@@ -24,21 +24,8 @@ Your verdict:
 - Changes requested: at least one blocking finding is open.
 - Needs human: you can't finish the review (for example the app doesn't start, or you lack access), or the description itself is wrong.
 
-Translation-only: write confirmed only if the implement or fix reply on this issue says "Translation-only": "yes: …", every changed file in the diff changes only translated text, and you ran the project's own key and placeholder check yourself and it passed; otherwise write not confirmed.
+Reply in exactly the format in ~/github/mimukodik/mi-issue-forge-prompts/en/reply-code-review.md: read that file before you reply. Reply as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. Post no other comment: Linear posts your reply as a comment on the issue.
 
-Reply in exactly this format, as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. The keys and values stay in English. Post no other comment: Linear posts your reply as a comment on the issue.
-
-```json
-{
-  "Verdict": "<Approve | Changes requested | Needs human>",
-  "Risk": "<LOW | HIGH>",
-  "Risk basis": ["`<quoted diff line>` (<file>) — <what it means for the risk>", one per item],
-  "Needs a person": "<yes | no> — `<quoted diff line>` (<file>) — <why this change does or does not need a person>",
-  "Previous findings": [{"id": "F<n>", "state": "<Resolved | Open>", "note": "<what you checked and saw; Resolved if it is fixed or turned out not to be a problem>"}, one per item, or [] if there is none],
-  "New findings": [{"id": "F<n>", "severity": "<blocking | non-blocking>", "location": "<file>:<line> | <file> | -", "problem": "<what is wrong>", "Evidence": "<what you ran or saw; for a blocking finding the quoted code line as file:line `code`, or the failing command and its output>"}, one per item, numbered on from F1, or [] if there is none],
-  "Blocked by": "<with Needs human, what stops the review; otherwise None>",
-  "Translation-only": "<confirmed | not confirmed>"
-}
-```
+In New findings, the ids are numbered on from F1, one per finding.
 
 Fix this first (try 2 of 3): the Risk basis quotes no diff line. In Risk basis, quote the diff lines the risk judgement rests on, exactly as they appear in the diff, each with its file, one entry per line as `<line>` (<file>) — <reason>.

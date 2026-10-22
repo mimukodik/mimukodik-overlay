@@ -720,6 +720,10 @@ def _continue_stop(
     step = sc.step or (p.kind if p is not None else None) or "implement"
     if code == "REVIEW_METHOD_UNREADABLE":
         step = "pr_review"  # D-70: the review that could not start (no review prompt was posted): it is the step that stopped
+    elif code == "REPLY_FORMAT_UNREADABLE":
+        # the prompt that could not be posted is the step that stopped: the comment names it ({step}), and the working
+        # label the stop took off may be the one of the step before
+        step = STEP_OF_WORD.get(sc.fields.get("step", ""), step)
     stopped = _stop_line(v, sc, code, step)
     action = "same"
     round_: int | None = None

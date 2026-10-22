@@ -56,11 +56,14 @@ from mi_issue_forge.exec_logic import (
     exec_decision_log_fields,
     forward_status_move,
     github_transient_due,
+    without_reply_format,
     without_review_method,
 )
 from mi_issue_forge.exec_resume import decide_exec_start, exec_start_kind, may_be_returning
 from mi_issue_forge.exec_timeline import exec_in_scope, latest_e1_at
 from mi_issue_forge.exec_prompts import (
+    EXEC_KINDS,
+    EXEC_REPLY_KEYS,
     ExecTexts,
     exec_heads,
     exec_program_text,
@@ -85,7 +88,16 @@ from mi_issue_forge.logic import (
     label_set_at,
     with_session,
 )
-from mi_issue_forge.prompts import REVIEW_METHOD, PromptFilesError, ReviewMethod, TemplateFilesError, load_review_method
+from mi_issue_forge.prompts import (
+    REVIEW_METHOD,
+    PromptFilesError,
+    ReplyFormat,
+    ReviewMethod,
+    TemplateFilesError,
+    load_reply_format,
+    load_review_method,
+    reply_format_rel,
+)
 from mi_issue_forge.run import RoundError, SnapshotIncomplete, _create_comment_json
 
 MAX_GITHUB_ROUNDS = 8  # a decision asks for the pull request, then its gate data, the update check (D-90), the viewer (real mode) or the behind read (D-90), and once the pull request the issue follows for the mention read (D-54), plus one spare: never more
@@ -130,6 +142,9 @@ class _Exec:
     texts: ExecTexts
     heads: Mapping[tuple[str, str], str]
     review_method: ReviewMethod | None = None  # BER-985 D-70: None when the file cannot be read
+    # The reply format file of each step (``EXEC_KINDS``): the loaded file, or in ``reply_format_problems`` why it cannot be used
+    reply_formats: dict[str, ReplyFormat] = field(default_factory=dict)
+    reply_format_problems: dict[str, str] = field(default_factory=dict)
     running: int = 0
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
@@ -866,6 +881,18 @@ def _review_needs_method(ex: _Exec, d: ExecDecision, current: str | None) -> Exe
     return without_review_method(d, ex.xl, current, REVIEW_METHOD[ex.cfg.language], ex.cfg.github_owner)
 
 
+def _prompt_needs_reply_format(ex: _Exec, d: ExecDecision, current: str | None) -> ExecDecision:
+    """A decision that would post a prompt becomes a stop when the reply format file that prompt names cannot be used
+    (the problem was logged once, at the start of the pass). ``current`` is the flow label the issue holds (None for a
+    start)."""
+    if d.prompt is None or not ex.reply_format_problems or d.prompt[0] not in ex.reply_format_problems:
+        return d
+    kind = d.prompt[0]
+    return without_reply_format(
+        d, ex.xl, current, reply_format_rel(kind, ex.cfg.language), ex.cfg.github_owner, ex.reply_format_problems[kind]
+    )
+
+
 async def _handle_in_progress(ex: _Exec, snap: IssueSnapshot, eprompts: list[ExecPrompt]) -> int:
     """Decide and apply one issue in progress. Returns the change in running issues."""
     rs = ex.rs
@@ -873,7 +900,8 @@ async def _handle_in_progress(ex: _Exec, snap: IssueSnapshot, eprompts: list[Exe
         ex, snap, eprompts, lambda view: decide_exec_in_progress(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, view)
     )
     held = snap.label_ids & ex.xl.flow
-    d = _review_needs_method(ex, d, next(iter(held)) if len(held) == 1 else None)
+    current = next(iter(held)) if len(held) == 1 else None
+    d = _prompt_needs_reply_format(ex, _review_needs_method(ex, d, current), current)
     applied, _note = await apply_exec_decision(ex, snap, eprompts, d)
     return exec_slot_delta(snap, d, ex.xl) if applied else 0
 
@@ -888,7 +916,7 @@ async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
         eprompts,
         lambda view: decide_exec_start(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, ex.running, view),
     )
-    d = _review_needs_method(ex, d, None)
+    d = _prompt_needs_reply_format(ex, _review_needs_method(ex, d, None), None)
     # DECISION (BER-985 D-71, withdrawn in BER-980, owner 2026-10-21 about 22:40 Budapest, "A) Az egész D-71 ki + prompt"): the program does not
     # compare the code the description cites with the default branch, and the E1 prompt carries no list of changes.
     # The first live run found no changed file, 27 same-place lines and one false "not found". The implement prompt asks the
@@ -973,6 +1001,13 @@ async def _run_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], starte
         ex.review_method = load_review_method(cfg.templates_dir, cfg.language)
     except TemplateFilesError as exc:
         ctx.log("mi_issue_forge_error", error="review_method_unreadable", detail=str(exc)[:200])
+    for kind in EXEC_KINDS:  # every prompt names the reply format file of its step; only a decision that posts one needs it
+        try:
+            ex.reply_formats[kind] = load_reply_format(cfg.templates_dir, kind, cfg.language, EXEC_REPLY_KEYS[kind])
+        except TemplateFilesError as exc:
+            rel = reply_format_rel(kind, cfg.language)
+            ex.reply_format_problems[kind] = str(exc).removeprefix(f"{rel}: ")[:200]
+            ctx.log("mi_issue_forge_error", error="reply_format_unreadable", kind=kind, detail=str(exc)[:200])
     github = rs.clients.github
     if github is not None and hasattr(github, "log"):
         github.log = ctx.log  # mi_issue_forge_github_call lines
@@ -982,6 +1017,7 @@ async def _run_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], starte
         review_method=(
             {"path": ex.review_method.path, "sha256": ex.review_method.sha256} if ex.review_method is not None else None
         ),
+        reply_formats={kind: {"path": f.path, "sha256": f.sha256} for kind, f in ex.reply_formats.items()},
         auto_merge=cfg.auto_merge,
         shadow=(not cfg.auto_merge) and cfg.auto_merge_shadow,
         dry_run=cfg.dry_run,

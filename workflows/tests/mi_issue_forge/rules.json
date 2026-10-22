@@ -1592,6 +1592,24 @@
         "E15"
       ],
       "codes": []
+    },
+    {
+      "id": "D-100",
+      "kind": "decision",
+      "title": "Pixi öt válaszformátuma (a JSON-blokkok) a prompt-repóban él, lépésenként és nyelvenként egy fájlban; a prompt csak a fájl útját nevezi meg, Pixi csak azt olvassa be; a program minden kiírás előtt ellenőrzi, hogy a fájl olvasható-e és a kulcsai egyeznek-e az olvasójáéval, különben nem ír ki promptot, hanem emberhez fordul",
+      "related": [
+        "S1-1",
+        "S1-3",
+        "S1-7",
+        "S1-11",
+        "E1",
+        "E3",
+        "E9"
+      ],
+      "codes": [
+        "REPLY_FORMAT_UNREADABLE",
+        "R_REPLY_FORMAT_UNREADABLE"
+      ]
     }
   ],
   "aliases": {

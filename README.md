@@ -499,6 +499,20 @@ answer, the exact text from Porta's execution-result route. The state machine is
   format (it does not say "as one json block at the end of the reply") still has its reply read by the old line reader,
   so a run that is open across the upgrade finishes under the format it was asked in. In stage 2 a reply that cannot be read goes
   back to Pixi with the exact problem, as before; in stage 1 it stops the issue at once (`R11_UNREADABLE`), with no retry.
+- The formats themselves are not in the prompts. They are in the prompts repository, one file per step and language
+  (`{en,hu}/reply-{elaborate,review,implement,code-review,fix}.md`), and each prompt names its step's file and tells Pixi to
+  read it before it replies, so a step's context holds only its own format. The program holds no format text, but before it
+  posts a prompt it reads the file from its checkout of the live branch (`TEMPLATES_DIR`) and checks that the keys the file
+  quotes in its `json` blocks are exactly the keys its reader of that step knows (the nested keys of the findings and fixes
+  included; the values are not compared). If the file is missing, empty, has no `json` block, or has a key the reader does not
+  read or lacks one it needs, the program posts no prompt: stage 2 puts `pixi-needs-human` on with the comment
+  `REPLY_FORMAT_UNREADABLE`, stage 1 with `R_REPLY_FORMAT_UNREADABLE`, and the comment names the step, the file and what is wrong.
+  A person checks the file on the live branch of the prompts repository, writes a new comment (stage 2) and takes the label off:
+  the step starts. So a key change in the prompts repository and in the reader go in together, the prompts repository first;
+  between the two merges the program stops cleanly, it never posts a prompt without a format. Both loads are logged with the
+  file's sha256 (`reply_formats` in `mi_issue_forge_round_start` and `mi_issue_forge_execute_start`). The tests read byte
+  copies of the files in `workflows/tests/mi_issue_forge/fixtures/templates/`. A reply is read with the reader its prompt asked
+  for and never opens the file, so a prompt posted with the formats inside it (`golden_inline_format/`) is still read.
 - The module never raises: an error comes back as `{"error": ...}` so the
   platform does not retry the run five times at once. The next round is the retry.
 - Layout: the entry is `workflows/mi_issue_forge/workflow.py` (constants,

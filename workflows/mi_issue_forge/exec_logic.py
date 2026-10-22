@@ -708,7 +708,10 @@ class ExecView:
 
     def ctx_implement(self, *, requests: tuple[Request, ...] | None = None) -> ExecContext:
         return ExecContext(
-            kind="implement", requests=self.requests() if requests is None else requests, guides=self.guides()
+            kind="implement",
+            requests=self.requests() if requests is None else requests,
+            github_owner=self.cfg.github_owner,
+            guides=self.guides(),
         )
 
     def ctx_review(self, pr_url: str, pr: PullRequest, round_: int | None = None) -> ExecContext:
@@ -735,6 +738,7 @@ class ExecView:
             preview=self.preview(pr_url),
             preview_note=self.preview_note(pr_url),
             findings=self.ledger(pr_url).open_blocking,
+            github_owner=self.cfg.github_owner,
             guides=self.guides(pr_url),
         )
 
@@ -896,22 +900,21 @@ def _e15(code: str, current: str, xl: ExecLabels, **params: Any) -> ExecDecision
     return _to_needs_human("E15", code, current, xl, code, **params)
 
 
-def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, path: str, owner: str) -> ExecDecision:
-    """A decision that would post a review prompt, when the review method file cannot be read (BER-985, D-70): the
-    prompt tells the reviewer to read that file first, so the program posts nothing, takes the flow label ``current``
-    (None for a start, whose ``remove`` already holds the label a person took off) off, and asks a person with
-    pixi-needs-human and a comment. The continuation of that stop runs the review (``exec_resume._continue_stop``).
-
-    The label and comment parts of ``d`` that belonged to the review (its flow label, SENT_BACK, a merge) are dropped."""
-    assert d.prompt is not None and d.prompt[0] == "pr_review"
+def _stop_before_prompt(
+    d: ExecDecision, xl: ExecLabels, current: str | None, reason: str, comment: tuple[str, dict[str, Any]]
+) -> ExecDecision:
+    """The decision ``d`` that would post a prompt, turned into a stop that posts nothing: the flow label ``current`` (None
+    for a start, whose ``remove`` already holds the label a person took off) comes off, pixi-needs-human goes on, and the
+    program comment ``comment`` asks a person. The label and comment parts of ``d`` that belonged to the step (its flow
+    label, SENT_BACK, a merge) are dropped."""
     return replace(
         d,
-        reason="REVIEW_METHOD_UNREADABLE",
+        reason=reason,
         add=frozenset({xl.needs_human}),
         remove=d.remove | (frozenset({current}) if current else frozenset()),
         send_back=False,
         prompt=None,
-        comment=("REVIEW_METHOD_UNREADABLE", {"path": path, "owner": owner}),
+        comment=comment,
         comment_text=None,
         merge=None,
         update=None,
@@ -920,6 +923,28 @@ def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, 
         log_event=None,
         log={},
     )
+
+
+def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, path: str, owner: str) -> ExecDecision:
+    """A decision that would post a review prompt, when the review method file cannot be read: the
+    prompt tells the reviewer to read that file first, so the program posts nothing, takes the flow label ``current``
+    (None for a start, whose ``remove`` already holds the label a person took off) off, and asks a person with
+    pixi-needs-human and a comment. The continuation of that stop runs the review (``exec_resume._continue_stop``)."""
+    assert d.prompt is not None and d.prompt[0] == "pr_review"
+    return _stop_before_prompt(d, xl, current, "REVIEW_METHOD_UNREADABLE", ("REVIEW_METHOD_UNREADABLE", {"path": path, "owner": owner}))
+
+
+def without_reply_format(
+    d: ExecDecision, xl: ExecLabels, current: str | None, path: str, owner: str, detail: str
+) -> ExecDecision:
+    """A decision that would post a prompt of any step, when the reply format file that prompt names cannot be used (it
+    cannot be read, or its keys differ from what the program's reader of the step knows): the program posts nothing,
+    takes the flow label ``current`` off, and asks a person with pixi-needs-human and a comment that names the step, the
+    file and what is wrong with it. The continuation of that stop runs the step the comment names
+    (``exec_resume._continue_stop``)."""
+    assert d.prompt is not None
+    params = {"step": STEP_WORD[d.prompt[0]], "path": path, "owner": owner, "detail": detail}
+    return _stop_before_prompt(d, xl, current, "REPLY_FORMAT_UNREADABLE", ("REPLY_FORMAT_UNREADABLE", params))
 
 
 def e8_after_failed_put(d: ExecDecision, status: int, message: str) -> ExecDecision:

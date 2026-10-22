@@ -646,7 +646,64 @@ def keys_of(reply: str) -> list[str]:
     ("name", "reply"),
     [("implement", impl_reply()), ("fix-1", fix_reply([(1, "Fixed", "x")])), ("code-review-1", review_reply("Approve"))],
 )
-def test_the_template_in_the_prompt_names_the_keys_the_reader_wants(name: str, lang: str, reply: str) -> None:
-    body = (GOLDEN_EXEC / f"{name}.{lang}.md").read_text(encoding="utf-8")
+def test_the_reply_format_file_names_the_keys_the_reader_wants(name: str, lang: str, reply: str) -> None:
+    """The formats are in the prompts repository (the fixture copy), not in the prompt; the prompt names the file."""
+    step = {"implement": "implement", "fix-1": "fix", "code-review-1": "code-review"}[name]
+    body = (FIXTURES / "templates" / lang / f"reply-{step}.md").read_text(encoding="utf-8")
     for key in keys_of(reply):
         assert f'"{key}"' in body, key
+    prompt = (GOLDEN_EXEC / f"{name}.{lang}.md").read_text(encoding="utf-8")
+    assert f"/{lang}/reply-{step}.md" in prompt and "```json\n{" not in prompt
+
+
+# --- prompts posted with the formats inside them stay readable (the formats moved to the prompts repository) ------------------
+
+INLINE = FIXTURES / "golden_inline_format"
+
+
+@pytest.mark.rule("D-100", "S1-3", "S1-9")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize(
+    ("kind", "reply", "row"), [("elaborate", j_type("Bug"), "3"), ("review", j_verdict("Needs human"), "9")]
+)
+def test_a_stage_1_prompt_with_the_format_inside_is_still_recognised_and_its_reply_read(lang, kind, reply, row) -> None:
+    name = f"{kind}.{lang}.md" if kind == "elaborate" else f"review.{lang}.Bug.md"
+    body = (INLINE / name).read_text(encoding="utf-8")
+    new = (GOLDEN / name).read_text(encoding="utf-8")
+    assert prompts.json_reply_prompt(body) and prompts.json_reply_prompt(new)
+    assert "reply-" in new and "reply-" not in body  # the new one names a file, the old one holds the formats
+    assert stage1_decision(body, reply, kind).row == row
+
+
+@pytest.mark.rule("D-100", "E15_UNREADABLE")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize(
+    ("kind", "name", "json_text"),
+    [
+        ("implement", "implement", impl_reply()),
+        ("fix", "fix-1", fix_reply([(1, "Fixed", "x"), (2, "Fixed", "y")])),
+        ("pr_review", "code-review-1", review_reply("Approve")),
+    ],
+)
+def test_a_stage_2_prompt_with_the_formats_inside_is_still_read_back_and_its_reply_read(kind, name, json_text, lang) -> None:
+    inline = (INLINE / f"{name}.{lang}.md").read_text(encoding="utf-8")
+    new = (GOLDEN_EXEC / f"{name}.{lang}.md").read_text(encoding="utf-8")
+    meta_inline, meta_new = xp.parse_exec_prompt(kind, inline), xp.parse_exec_prompt(kind, new)
+    assert meta_inline.json_reply and meta_new.json_reply
+    assert meta_inline == meta_new  # the pull request, the round, the commit, the findings and the next number: all unchanged
+    assert reply_of(exec_prompt_of(kind, inline, json_text), XCFG).status == "ok"
+    assert reply_of(exec_prompt_of(kind, new, json_text), XCFG).status == "ok"
+
+
+@pytest.mark.rule("D-100", "E15_UNREADABLE")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize("kind", ["implement", "pr_review", "fix"])
+def test_a_send_back_appended_to_a_prompt_that_names_a_file_is_read_back(kind: str, lang: str) -> None:
+    """The send-back paragraph is read from the end of the posted prompt: it still is, after the formats left the prompt."""
+    from _mi_issue_forge_exec_fakes import ctx_for
+
+    sent = xp.FixFirst(2, 3, "format", xp.fix_first_text("format", kind, lang, problem=xp.ReplyProblem("no_block", {})))
+    body = xp.exec_prompt_body(xl_texts(), kind, lang, ctx_for(kind, fix_first=sent))
+    meta = xp.parse_exec_prompt(kind, body)
+    assert meta.json_reply and meta.fix_first is not None
+    assert (meta.fix_first.try_no, meta.fix_first.max_tries) == (2, 3)

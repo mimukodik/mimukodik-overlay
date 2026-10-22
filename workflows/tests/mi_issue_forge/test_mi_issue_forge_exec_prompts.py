@@ -796,11 +796,10 @@ PREVIEW_LINK_OLD = {
     "en": ", with the preview link added once the preview runs",
     "hu": ", és tedd bele a preview linkjét, amint a preview fut",
 }
-# The text of the Preview placeholder for every other repository is now the key and the value, with the comma
-# that the Translation-only key after it needs.
-PREVIEW_LINE_OLD = {
-    "en": '"Preview": "<preview URL | None: <why this repository has no preview>>",',
-    "hu": '"Preview": "<a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>",',
+# The text of the Preview rule (the last placeholder of the implement and fix prompts) for every other repository.
+PREVIEW_RULE_OLD = {
+    "en": 'In Preview, write the preview URL, or "None: <why this repository has no preview>".',
+    "hu": 'A Preview értékébe a preview URL-jét írd, vagy azt, hogy "None: <miért nincs ennek a repónak preview-ja>".',
 }
 GUIDE_PLACEHOLDERS = {
     "en": {
@@ -809,7 +808,6 @@ GUIDE_PLACEHOLDERS = {
             (VERIFY_OLD["en"], "{{verify_on}}"),
             (IMPLEMENT_STOP_OLD["en"], "{{verify_stop}}"),
             ("written when you open it" + PREVIEW_LINK_OLD["en"] + ";", "written when you open it{{preview_link}};"),
-            (PREVIEW_LINE_OLD["en"], "{{preview_line}}"),
         ],
         "review": [
             (
@@ -820,7 +818,6 @@ GUIDE_PLACEHOLDERS = {
         "fix": [
             ("2. Fix it with the smallest change", "2. {{develop_guide}}Fix it with the smallest change"),
             ("{{verify_on}} " + FIX_STOP_OLD["en"], "{{verify_on}} {{verify_stop}}"),
-            (PREVIEW_LINE_OLD["en"], "{{preview_line}}"),
         ],
     },
     "hu": {
@@ -829,7 +826,6 @@ GUIDE_PLACEHOLDERS = {
             (VERIFY_OLD["hu"], "{{verify_on}}"),
             (IMPLEMENT_STOP_OLD["hu"], "{{verify_stop}}"),
             ("megnyitásakor írd meg" + PREVIEW_LINK_OLD["hu"] + ";", "megnyitásakor írd meg{{preview_link}};"),
-            (PREVIEW_LINE_OLD["hu"], "{{preview_line}}"),
         ],
         "review": [
             (
@@ -840,65 +836,114 @@ GUIDE_PLACEHOLDERS = {
         "fix": [
             ("2. A lehető legkisebb változtatással", "2. {{develop_guide}}A lehető legkisebb változtatással"),
             ("{{verify_on}} " + FIX_STOP_OLD["hu"], "{{verify_on}} {{verify_stop}}"),
-            (PREVIEW_LINE_OLD["hu"], "{{preview_line}}"),
         ],
     },
 }
+
+# The prompt of the era when the reply formats were inside it, turned into today's: the format section (from the Translation-only
+# paragraph of the review, or the paragraph that opens the formats of implement and fix, to the end) is replaced by the
+# paragraph that names the step's reply format file, and then by the Preview rule (implement, fix) or the sentence that numbers
+# the new findings (review). The texts are written out here on purpose, a second copy of the data files'.
+REPLY_SECTION_START = {
+    "en": {"implement": "Reply in exactly one of these formats", "fix": "Reply in exactly one of these formats", "review": "Translation-only: write confirmed"},
+    "hu": {"implement": "Pontosan az alábbi formátumok egyikében", "fix": "Pontosan az alábbi formátumok egyikében", "review": "Translation-only: confirmed csak"},
+}
+REPLY_PARAGRAPH = {
+    "en": {
+        "one of": (
+            "Reply in exactly one of the formats in {path}: read that file before you reply. Reply as one ```json block at the end "
+            "of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. "
+            "Anything you want a person to read goes before the block. Post no other comment: Linear posts your reply as a comment on the issue."
+        ),
+        "the": (
+            "Reply in exactly the format in {path}: read that file before you reply. Reply as one ```json block at the end "
+            "of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. "
+            "Anything you want a person to read goes before the block. Post no other comment: Linear posts your reply as a comment on the issue."
+        ),
+    },
+    "hu": {
+        "one of": (
+            "Pontosan a(z) {path} fájl egyik formátumában válaszolj: válasz előtt olvasd el. Válaszolj egyetlen ```json blokkban a "
+            "válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t. "
+            "Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra."
+        ),
+        "the": (
+            "Pontosan a(z) {path} fájl formátumában válaszolj: válasz előtt olvasd el. Válaszolj egyetlen ```json blokkban a "
+            "válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t. "
+            "Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra."
+        ),
+    },
+}
+NEXT_FINDING_SENTENCE = {
+    "en": "In New findings, the ids are numbered on from F{number}, one per finding.",
+    "hu": "A New findings azonosítói F{number}-tól tovább számozva következnek, hibánként egy.",
+}
+
+
+def with_reply_format_file(stem: str, lang: str, text: str, *, path: str, preview_rule: str, number: str) -> str:
+    """``text`` (the era with the formats inside the prompt) as today's prompt; ``path`` is the file's path as the prompt
+    names it (``{{reply_format}}`` for a template), ``number`` the number the new findings go on from."""
+    start = REPLY_SECTION_START[lang][stem]
+    assert text.count(start) == 1 and text.endswith("```\n"), (stem, lang)
+    paragraph = REPLY_PARAGRAPH[lang]["the" if stem == "review" else "one of"].format(path=path)
+    tail = NEXT_FINDING_SENTENCE[lang].format(number=number) if stem == "review" else preview_rule
+    return text[: text.index(start)] + paragraph + "\n\n" + tail + "\n"
+
 
 # Checked once by hand against the spec repo ``golden/`` (no cross-repo read at test time). BER-985 U2: every hash was
 # renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the Q19 later-review rule),
 # the same files go to the spec repo.
 GOLDEN_SHA256 = {
-    "code-review-1.en.md": "a5e89e90f667ad7cd305d1a3fa2222913b030e27faecd5db718a9bba9bd01601",
-    "code-review-1.hu.md": "37b2d1c7afa20ed28d8da272a3d98e9a826056916e0d66efb927dc695a6d98b2",
-    "code-review-2.en.md": "08f01a2322345a82c2c1adf2f5122b9dac1ff93904f8a6cd0e7834df70cbcbc5",
-    "code-review-2.hu.md": "c058fb363f9f76a47528e0f4e2f878c1c2d8fe3854e7d6a99b2d6fef9e546d55",
-    "code-review-request-nopreview.en.md": "25cc23eb1eab8d83d4d1c40a644279b2f12d670aed07f2210bda9336e5451bf1",
-    "code-review-request-nopreview.hu.md": "7ef6f41dacd1ea397b5b3ec5686672b19cb3481dceeacaf991cec37dff3abbb8",
-    "fix-1.en.md": "4c949a5382de6bda3d61dd03c3fc393280fd4490a36da4dfb0b69f401e67fd88",
-    "fix-1.hu.md": "dfc51dc83960154c21291263ac91328917a72bdaefd204e0f968e46272bad4cf",
-    "fix-request.en.md": "4c0161be07e76e08f999b012b002df26af4784d40e825d88acaa760be9e0265f",
-    "fix-request.hu.md": "f67367260c7ffff2a7bf261f4c0cef55af59d34424707962c7c359474863d846",
-    "implement-request.en.md": "50421d720542847791045849cd4ee30c3c6d93baac965215fa446769098f8c9e",
-    "implement-request.hu.md": "5ff68e393d4cf760d35d2126a7d68d3735fa4aacd991390248a0f2b0de874db2",
-    "implement.en.md": "f2ca5f3c9c06aeb2da5d3a8f8771965c9d257151dbd8867219e0fafde446caf3",
-    "implement.hu.md": "90d292c63a7cbd03e024d0e6584822cf513f6694def8b28a362b0a1fbc1bc7fd",
+    "code-review-1.en.md": "bc7379d85ee048ad544a0a6e89ce8387c60d76d95cd18a0f627f722826d9f3d4",
+    "code-review-1.hu.md": "90010ee93eb3f51f35f5ca10ab4793ca4a5b49f982124319e03745680a5110c8",
+    "code-review-2.en.md": "967f523ceb8b12a688c0ce9574e028219a3e705396b4f27fb92c99b1c4920cba",
+    "code-review-2.hu.md": "a77ec6eb1a92dad6183f11ffa47d0e8b71c0757d4babbc189c448f212dca53d0",
+    "code-review-request-nopreview.en.md": "0fe3bdab785363256054801c7765b271b04f5b03a385c46e6b09a78bcf4d78df",
+    "code-review-request-nopreview.hu.md": "780230b46cd60f29c6733f2f43fe5b2af809c02a85205d294d3d19516c8abe19",
+    "fix-1.en.md": "b2412fcdefc4d44952dca8680bedd7715aa242d88bf454c7e99c8f24abdf4ce2",
+    "fix-1.hu.md": "2a78962d161f9e23d761cf9cfe67489c1307df622a4b196855ad10027b566176",
+    "fix-request.en.md": "cb58d88def82868f24328a41e42079a7a34ce7c9a39e7ef5619a2d3011d5c45b",
+    "fix-request.hu.md": "ed504ffb58bf3610a8d049e307e4b7ee02a6c85dccc0049459e0229d61901e23",
+    "implement-request.en.md": "2ffa216400b44357456d861dd35d076abe541a849f72c8a41020b428fbde88c6",
+    "implement-request.hu.md": "211224b2aa10a4989418e5a4bcf414f9ecb4fc74ecfe7238257995ca67e4edd8",
+    "implement.en.md": "7818e31eecf83315189def343dd86ab18e2a4ed6c843861e97468e4b25976ec1",
+    "implement.hu.md": "35cc56c554ad69484624d929d3befcf0c98f9244b3eb477bee14c1e3ef1a8390",
     # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
-    "code-review-continue.en.md": "80b3ec2ff741acbe2dff7d1247f866bb4dad9f5df7d116ccedab2433af849892",
-    "code-review-continue.hu.md": "82bc8d7554fa90b9d16546548f4cd106bbffd6736456f674364e81bcfe936db2",
-    "code-review-nopreview-why.en.md": "5aac3bc899dee66c968386acbaef3bd76d6b2d912f9eaa4972968cca428fbc13",
-    "code-review-nopreview-why.hu.md": "75224da43fccbc66d939a4686fd92892a4ecfc18c461ca14a09a25b5086ca5a4",
-    "code-review-retry-format.en.md": "ef23384adca4f34fa34f05cff2c8cc23f90ee263052a1033ff257827b6fa54dc",
-    "code-review-retry-format.hu.md": "41b5bd208e8f0ff4996f1c9f8f32d8e5ccc0e38c7467fdf7e2187b04c7cbe458",
-    "fix-continue.en.md": "0e57a6316c0430a28634efc331bf734cc430ba0f1e5b028b6a8acbf837141941",
-    "fix-continue.hu.md": "2ffa05bf8a0cda72120cb247e3f6ecb69411a606bcc2557772f0f86002a0049c",
-    "implement-continue.en.md": "abcd5f61df8dabced2155a6a1bf4eaf6daad2e79b62fe676c1b19dfb8ea46be6",
-    "implement-continue.hu.md": "3093f251aced480c9e1958d61cfb165393cbd165b7585fd76113215b0704ba83",
+    "code-review-continue.en.md": "d509222e25eb1c960888c674a7504f0241677726daaef927ab21b00704d1bcbb",
+    "code-review-continue.hu.md": "3086ab323683a8e5daa46ce8b7d463a62302a70cab1b17e0f3210acee302fc08",
+    "code-review-nopreview-why.en.md": "e62dd9c4bcebf7d0c2a42f6885b1f322754dd0395f113cb1cc89d221e95be971",
+    "code-review-nopreview-why.hu.md": "ba0019abd88bcf34bef67bfc1b26acf6c151e30b7b6bb6368b98b7a233ca117a",
+    "code-review-retry-format.en.md": "43435d4fdc17aa197c500886ef6eebd40c885121244ab26aa55101b7ab4c0bb8",
+    "code-review-retry-format.hu.md": "ff2ca6307948268ce9a904fa272cf9150bcd718dbd832de29bf5a770dbfbfcdb",
+    "fix-continue.en.md": "5cf6a34a6f613f42d201004f47394f37829015654d2a3cf66fdc4f684b95a1a6",
+    "fix-continue.hu.md": "76c85b9253f6a94c850fc6468595a0dc1bd4c8f67c02c0e41c229776afd337cf",
+    "implement-continue.en.md": "2bd04078686ad9c595fe6a6c94f2076be42562f6cdb0b1fb09131ba28bd1033f",
+    "implement-continue.hu.md": "3a4441683939583d87c3d1a457c4ad242cba223e9e3bf87dbefe6cc425bc57cc",
     # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
-    "code-review-retry-risk-none.en.md": "2f43e9931c51749818d2f54035f2e54637b3a07e80d96a9c4f5d35f705f65c66",
-    "code-review-retry-risk-none.hu.md": "4fe31d0dd7d3685a06d26aac962d147bea55af31d8ac9f63e3539969c92ab8a1",
-    "fix-gate-conflict.en.md": "faca32a19c3960081c85ffe42aae6ec2bc2df5233ad78955134a19d592961994",
-    "fix-gate-conflict.hu.md": "26b3d240278e27c3aa9dbd1c3f27e2cc58c0f8514c14c1b6dc691fd51da23376",
-    "fix-gate-retry-format.en.md": "81b62740fbc3c92cb1cb225400c48f5ed12499ba574d8a9fea91deace57e9fd3",
-    "fix-gate-retry-format.hu.md": "e3a799fb63bcc743ce9dafdf25d480ed77f35065cbfb1defacf58035f38f22ca",
+    "code-review-retry-risk-none.en.md": "19e8945c8166178cf58788395999b1170dc7cd28542ad660f4d1decfff1b503e",
+    "code-review-retry-risk-none.hu.md": "414e27e428bcef519a7f3f222309be1618787013bb2584a9a97bdf263777d7b5",
+    "fix-gate-conflict.en.md": "4f133b99ce8c387573b1a9c5b8663a29b464fcca4d9b50abc727f98c9d5e76dc",
+    "fix-gate-conflict.hu.md": "5a037a0286ed27c67bcbb2557a229dec85521777940a82a2c05a9c3e779667fd",
+    "fix-gate-retry-format.en.md": "3a80a4b335bcf73d6952d464f61499d9ea74909e9757293eabdbeaa2650b369b",
+    "fix-gate-retry-format.hu.md": "a25ad5f727914a361d367c9e106da5e09349b35142ae9fb63dabb7bc2895d5db",
     # BER-980 D-96 (temporary): not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
-    "code-review-guides-preview.en.md": "a5e03b0e9332ee600838d138a6231b894f04eed364ff0f6531ede58caeb8195c",
-    "code-review-guides-preview.hu.md": "8d8701b8d8d9f401fea171569549704aa43a94e0eba83125a1210c348050b08b",
-    "code-review-guides.en.md": "a5e03b0e9332ee600838d138a6231b894f04eed364ff0f6531ede58caeb8195c",
-    "code-review-guides.hu.md": "8d8701b8d8d9f401fea171569549704aa43a94e0eba83125a1210c348050b08b",
-    "fix-guides.en.md": "49662b792914e53ceef7871b894e7c252803cef2496d5a8c96c47c3f92f125eb",
-    "fix-guides.hu.md": "01676d826b7bafd1b3559688d755f8efe75bc6b3056b4bea1dbceb8435beb0e5",
-    "fix-request-guides.en.md": "5e8d87f2e760309d7fe662a1297ba92de8df8fb0db892de215ec379a738d9348",
-    "fix-request-guides.hu.md": "2c3cc209e2093b1417a93c649f899dfd7483f7d34df87191aec1fa75929ffe57",
-    "implement-continue-guides.en.md": "54a2792b68917cdfc35cefb2ce12962172ba632ce67a8ee99f0e37c877c42af1",
-    "implement-continue-guides.hu.md": "18b4924cf67cd934a5890cbe818193d8fe1ba28996df814586f3065d69249baf",
-    "implement-guides.en.md": "ee8684df8391840001146e0037468afb78e73c0286a71f2e3a636a5c2367fb88",
-    "implement-guides.hu.md": "3102544b74b5a3ae7cf9165a493ae6695622f6f7c28f65a571cba49cadd76efd",
-    "implement-request-guides.en.md": "245171c58421e85957b90c3a65ed789bacd32f24a6ebb424ae9a6bb34726cd4d",
-    "implement-request-guides.hu.md": "65251d0782e0974d9260cdcccabecb8c99fc270bf5d938f4107a77215ee97abb",
+    "code-review-guides-preview.en.md": "78d3677a5c3076b6cd03071ffbc84be9791d6132dc096664b23e62ef7eb91e44",
+    "code-review-guides-preview.hu.md": "9e0cc4ebe4d292d688dba0515838b42761fe5f25322d7b9b40d8b4820a97111f",
+    "code-review-guides.en.md": "78d3677a5c3076b6cd03071ffbc84be9791d6132dc096664b23e62ef7eb91e44",
+    "code-review-guides.hu.md": "9e0cc4ebe4d292d688dba0515838b42761fe5f25322d7b9b40d8b4820a97111f",
+    "fix-guides.en.md": "8962d1e8a49d1f1dc0bba5338f6e1a7c172d6fced736457a6fb9cd57045d9284",
+    "fix-guides.hu.md": "b292aa193ef8d96f9a799fbb12f386cfb1f851e7b15847b50c7fc5dd7296748b",
+    "fix-request-guides.en.md": "2f8e88fb135407fef113cd9e17348b6f111b3800899de1ccc9a96ad07852bc66",
+    "fix-request-guides.hu.md": "192291d8be3f05f6c8e4468f713dd5b20da93525c114d43795e8d42edfb5bfc6",
+    "implement-continue-guides.en.md": "53182ce1b6114748d466eee1ea7956d1cfe9d35e03603114f8ca0eb07e90acf0",
+    "implement-continue-guides.hu.md": "a596a78447c2d6d8fff05acb2180ed670eb483da307c5d10debef29b061b52e1",
+    "implement-guides.en.md": "b5a6a6cfa7b846e1c7660bdd31f7881814df67a7ad6255e84c4a6f0f63cb7464",
+    "implement-guides.hu.md": "728799c6175b503fd1c21dbfcae2c4daf1f53ae954e666fb468285aac976f9ea",
+    "implement-request-guides.en.md": "132b309e90aa637c757c7c0d4ec950123aa1fd4c0b6eea63d8f1e5e578f0242f",
+    "implement-request-guides.hu.md": "b55dc2e04b321bce9f34be7d9228582892f006822003787929ea2c392bc5cf53",
 }
 
 
@@ -1029,6 +1074,10 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
     for old, new in GUIDE_PLACEHOLDERS[lang][stem]:  # D-96: the placeholders of a repository on GUIDES_REPOS
         assert expected.count(old) == 1, old
         expected = expected.replace(old, new)
+    # the reply formats are in the prompts repository: the prompt names the file ({{next_finding}} stays a placeholder)
+    expected = with_reply_format_file(
+        stem, lang, expected, path="{{reply_format}}", preview_rule="{{preview_rule}}", number="{{next_finding}}"
+    )
     assert expected == data
     assert package != data  # every prompt now differs from the package (BER-985 U2 changed the fix prompts too)
 
@@ -1100,6 +1149,11 @@ def test_exec_golden_is_package_golden_with_d1() -> None:
             old, new = old.replace("{{next_finding}}", number), new.replace("{{next_finding}}", number)
             assert text.count(old) == 1, (example, old)
             text = text.replace(old, new)
+        file_stem = {"implement": "implement", "review": "code-review", "fix": "fix"}[stem]
+        text = with_reply_format_file(
+            stem, lang, text, path=f"~/github/{owner}/mi-issue-forge-prompts/{lang}/reply-{file_stem}.md",
+            preview_rule=PREVIEW_RULE_OLD[lang], number=str(load_example(example).get("next_finding")),
+        )
         for stem_other, pairs in PROMPT_REPLACEMENTS[lang].items():
             if stem_other != stem:
                 assert all(old not in text for old, _ in pairs), (example, stem_other)
@@ -1128,7 +1182,7 @@ def review_ctx(**overrides) -> ep.ExecContext:
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_request_drops_the_paragraph_and_its_blank_line() -> None:
-    body = ep.exec_prompt_body(etexts(), "implement", "en", ep.ExecContext(kind="implement"))
+    body = ep.exec_prompt_body(etexts(), "implement", "en", ep.ExecContext(kind="implement", github_owner="mimukodik"))
     assert "{{" not in body and "Sent back by" not in body
     assert "\n\n\n" not in body
     assert body.endswith("\n") and not body.endswith("\n\n")
@@ -1161,10 +1215,10 @@ def test_the_request_heading_follows_the_situation(lang: str, sent: str, answere
     assert ep.human_request(lang, (ep.Request("Ada", "2026-10-20", "x", sent_back=False),)).splitlines()[0] == answered
     for flag in (True, False):
         body = ep.exec_prompt_body(etexts(), "implement", lang, ep.ExecContext(
-            kind="implement", requests=(ep.Request("Ada", "2026-10-20", "x", sent_back=flag),)))
+            kind="implement", github_owner="mimukodik", requests=(ep.Request("Ada", "2026-10-20", "x", sent_back=flag),)))
         assert ep.parse_exec_prompt("implement", body).has_request
         assert ep.parse_exec_prompt("implement", escape_markdown(body)).has_request
-    plain = ep.exec_prompt_body(etexts(), "implement", lang, ep.ExecContext(kind="implement"))
+    plain = ep.exec_prompt_body(etexts(), "implement", lang, ep.ExecContext(kind="implement", github_owner="mimukodik"))
     assert not ep.parse_exec_prompt("implement", plain).has_request
 
 
@@ -1178,8 +1232,8 @@ def test_round_one_gets_the_first_rule_and_later_rounds_the_later_one() -> None:
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_preview_sentence_or_the_none_sentence() -> None:
-    with_preview = ep.exec_fill(etexts(), "fix", "hu", ep.ExecContext(kind="fix", pr_url="u", round=1, preview="https://p"))
-    without = ep.exec_fill(etexts(), "fix", "hu", ep.ExecContext(kind="fix", pr_url="u", round=1))
+    with_preview = ep.exec_fill(etexts(), "fix", "hu", ep.ExecContext(kind="fix", github_owner="mimukodik", pr_url="u", round=1, preview="https://p"))
+    without = ep.exec_fill(etexts(), "fix", "hu", ep.ExecContext(kind="fix", github_owner="mimukodik", pr_url="u", round=1))
     assert "A preview-n ellenőrizz: https://p;" in with_preview
     assert ep.ASSEMBLY_TEXT["hu"]["verify_none"] in without
 
@@ -1191,9 +1245,9 @@ def test_missing_context_value_raises_value_error() -> None:
     with pytest.raises(ValueError):
         ep.exec_fill(etexts(), "pr_review", "en", review_ctx(next_finding=None))
     with pytest.raises(ValueError):
-        ep.exec_fill(etexts(), "fix", "en", ep.ExecContext(kind="fix", round=1))
+        ep.exec_fill(etexts(), "fix", "en", ep.ExecContext(kind="fix", github_owner="mimukodik", round=1))
     with pytest.raises(ValueError):
-        ep.exec_fill(etexts(), "fix", "en", ep.ExecContext(kind="fix", pr_url="u"))
+        ep.exec_fill(etexts(), "fix", "en", ep.ExecContext(kind="fix", github_owner="mimukodik", pr_url="u"))
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
@@ -1201,13 +1255,13 @@ def test_unknown_kind_or_language_raises() -> None:
     with pytest.raises(ValueError):
         ep.exec_fill(etexts(), "elaborate", "en", ep.ExecContext(kind="elaborate"))
     with pytest.raises(ValueError):
-        ep.exec_fill(etexts(), "implement", "de", ep.ExecContext(kind="implement"))
+        ep.exec_fill(etexts(), "implement", "de", ep.ExecContext(kind="implement", github_owner="mimukodik"))
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_placeholder_guards() -> None:
     loaded = etexts()
-    ctx = ep.ExecContext(kind="implement")
+    ctx = ep.ExecContext(kind="implement", github_owner="mimukodik")
     for broken, why in (
         (loaded.files["execute/implement.en.md"] + "\n{{human_request}}\n", "twice"),
         (loaded.files["execute/implement.en.md"].replace("{{human_request}}", "gone"), "missing"),
@@ -1224,7 +1278,7 @@ def test_placeholder_guards() -> None:
 def test_a_value_is_never_read_as_a_template() -> None:
     """The reference script would stop on a request that contains ``{{``, or substitute inside it."""
     request = ep.Request("Ada", "2026-10-20", "use {{round}} and {{verify_on}} literally")
-    body = ep.exec_fill(etexts(), "fix", "en", ep.ExecContext(kind="fix", pr_url="u", round=7, requests=(request,)))
+    body = ep.exec_fill(etexts(), "fix", "en", ep.ExecContext(kind="fix", github_owner="mimukodik", pr_url="u", round=7, requests=(request,)))
     assert "> use {{round}} and {{verify_on}} literally" in body
     assert "this is fix 7" in body
 
@@ -1860,7 +1914,7 @@ def test_replies_are_checked_against_the_values_read_back_from_their_prompt() ->
     assert ep.parse_review_reply(reply_body("review_approve"), True, meta.previous_ids, meta.next_finding).status == "ok"
     fix_prompt = ep.exec_prompt_body(
         etexts(), "fix", "hu",
-        ep.ExecContext(kind="fix", pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=1,
+        ep.ExecContext(kind="fix", github_owner="mimukodik", pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=1,
                        findings=(ep.Finding(1, "blocking", "a.py:1", "x", "y"),)),
     )
     fmeta = ep.parse_exec_prompt("fix", fix_prompt)
@@ -1898,6 +1952,8 @@ EXEC_CODES = {
     "E7_GATE_NEEDS_HUMAN",
     # BER-985 (D-70): the review method file cannot be read, so no review prompt is posted
     "REVIEW_METHOD_UNREADABLE",
+    # the reply format file of a step cannot be used, so no prompt of that step is posted
+    "REPLY_FORMAT_UNREADABLE",
     # BER-985 (D-90): the program's own merge queue
     "E7_BRANCH_UPDATED", "E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED", "E7_UPDATE_NEW_REVIEW",
 }
@@ -2084,7 +2140,7 @@ def test_module_is_pure() -> None:
 
 @pytest.mark.no_rule("the new dataclass fields default to nothing")
 def test_the_new_prompt_and_reply_fields_default_to_none() -> None:
-    ctx = ep.ExecContext(kind="implement")
+    ctx = ep.ExecContext(kind="implement", github_owner="mimukodik")
     assert (ctx.fix_first, ctx.stopped, ctx.preview_note) == (None, None, None)
     meta = ep.PromptMeta(None, None, None, "en", None, frozenset(), frozenset(), False)
     assert (meta.fix_first, meta.stopped) == (None, None)
@@ -2159,7 +2215,7 @@ def test_the_stop_line_is_one_line_of_at_most_500_characters() -> None:
         "implement",
         ep.exec_prompt_body(
             etexts(), "implement", "en",
-            ep.ExecContext(kind="implement", requests=(ep.Request("Ada", "2026-10-20", "x", False),),
+            ep.ExecContext(kind="implement", github_owner="mimukodik", requests=(ep.Request("Ada", "2026-10-20", "x", False),),
                            stopped=ep.StopLine("implement", long, "pixi")),
         ),
     ).stopped.reason
@@ -2172,11 +2228,11 @@ def test_the_stop_line_is_one_line_of_at_most_500_characters() -> None:
 
 def ctx_of(kind: str, **over) -> ep.ExecContext:
     base = {
-        "implement": dict(),
+        "implement": dict(github_owner="mimukodik"),
         "pr_review": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2, head_sha="a" * 40,
                           next_finding=3, github_owner="mimukodik", preview="https://bolt-pr-431.mimukodik.hu",
                           previous_findings=(ep.PrevFinding(ep.Finding(1, "blocking", "a.py:1", "x", "y"), "Fixed", "done"),)),
-        "fix": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2,
+        "fix": dict(pr_url="https://github.com/mimukodik/mi-bolt/pull/431", round=2, github_owner="mimukodik",
                     findings=(ep.Finding(3, "blocking", "a.py:1", "x", "y"),)),
     }[kind]
     return ep.ExecContext(kind=kind, **{**base, **over})
@@ -2681,6 +2737,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E13_NO_COMMIT": "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.",
         "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.",
         "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: the review method file cannot be read, so I did not start the review.",
+        "REPLY_FORMAT_UNREADABLE": "mi-issue-forge: the reply format file of the {step} step cannot be used, so I did not post the {step} prompt.",
         "E7_BRANCH_UPDATED": "mi-issue-forge: the pull request was behind {base}, so I updated its branch (update {count} of {limit}).",
         "E7_UPDATE_LIMIT": "mi-issue-forge: the pull request is still behind {base} after {limit} branch updates, so I stopped.",
         "E25_GITHUB_UPDATE_REFUSED": "mi-issue-forge: GitHub refused to update the branch of this pull request, so I stopped.",
@@ -2723,6 +2780,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E13_NO_COMMIT": "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.",
         "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: a merge-kapu {tries} próba után is elbukik, ezért leálltam.",
         "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: a review módszerfájlja nem olvasható, ezért nem indítottam el a review-t.",
+        "REPLY_FORMAT_UNREADABLE": "mi-issue-forge: a(z) {step} lépés válaszformátum-fájlja nem használható, ezért nem írtam ki a(z) {step} promptot.",
         "E7_BRANCH_UPDATED": "mi-issue-forge: a pull request le volt maradva a(z) {base} ághoz képest, ezért frissítettem az ágát (frissítés: {count}/{limit}).",
         "E7_UPDATE_LIMIT": "mi-issue-forge: a pull request {limit} ágfrissítés után is le van maradva a(z) {base} ághoz képest, ezért leálltam.",
         "E25_GITHUB_UPDATE_REFUSED": "mi-issue-forge: a GitHub nem engedte frissíteni ennek a pull requestnek az ágát, ezért leálltam.",
@@ -2871,6 +2929,11 @@ def prompt_text(stem: str, lang: str) -> str:
     return etexts().files[f"execute/{stem}.{lang}.md"]
 
 
+def reply_file(step: str, lang: str) -> str:
+    """The reply format file of a step in the prompts repository (the fixture copy): the formats are not in the prompts."""
+    return (FIXTURES / "templates" / lang / f"reply-{step}.md").read_text(encoding="utf-8")
+
+
 def line_of(text: str, start: str) -> str:
     lines = [line for line in text.split("\n") if line.startswith(start)]
     assert len(lines) == 1, start
@@ -2960,8 +3023,8 @@ def test_implement_step4_trace_and_no_runtime_effect(lang: str) -> None:
     ):
         assert part in step4, part
     assert ("Otherwise" if en else "Egyébként") not in step4
-    ready = line_of(prompt_text("implement", lang), "If the pull request is ready for review" if en else "Ha a pull request reviewra kész")
-    assert ("verified as step 4 says" if en else "a 4. lépés szerint ellenőrizve") in ready
+    ready = line_of(reply_file("implement", lang), "If the pull request is ready for review" if en else "Ha a pull request reviewra kész")
+    assert ("verified as step 4 of the prompt says" if en else "a prompt 4. lépése szerint ellenőrizve") in ready
     assert ("on the running app" if en else "a futó alkalmazáson") not in ready
 
 
@@ -3022,7 +3085,7 @@ def test_code_review_false_comment_is_blocking_with_quote(lang: str) -> None:
         assert part in definition, part
     assert definition.index("Every other finding is non-blocking." if en else "Minden más hiba nem blokkoló.") > definition.index("Translation-only")
     assert "{{new_findings_rule}}" in definition
-    fmt = line_of(prompt_text("code-review", lang), '  "New findings":')
+    fmt = line_of(reply_file("code-review", lang), '  "New findings":')
     assert ("the quoted code line as file:line `code`" if en else "az idézett kódsor fájl:sor `kód` alakban") in fmt
 
 
@@ -3121,14 +3184,14 @@ def test_needs_a_person_keyword_is_english_in_both_languages() -> None:
     """The program reads the keyword and its values, so they stay English; the Hungarian prompt explains them."""
     for lang, why in (("en", "<why this change does or does not need a person>"),
                       ("hu", "<miért kell vagy nem kell ehhez a változáshoz ember>")):
-        text = prompt_text("code-review", lang)
+        text = reply_file("code-review", lang)
         quote = "<quoted diff line>" if lang == "en" else "<idézett diff-sor>"
         assert line_of(text, '  "Needs a person":') == (
             f'  "Needs a person": "<yes | no> — `{quote}` (<{"file" if lang == "en" else "fájl"}>) — {why}",'
         )
     hu = prompt_text("code-review", "hu")
     assert "yes (kell ember)" in hu and "no (nem kell)" in hu
-    assert "a kulcsok és az értékek angolul maradnak" in hu
+    assert "kulcsok és az értékek angolul maradnak" in reply_file("code-review", "hu")
 
 
 @pytest.mark.rule("D-70", "D-6")
@@ -3179,22 +3242,23 @@ def test_parse_review_finding_with_quoted_code_evidence() -> None:
 @pytest.mark.rule("D-76")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_translation_only_prompt_lines(lang: str) -> None:
-    """The three prompts name the Translation-only line in English in both languages; the implement and fix
+    """The three reply format files name the Translation-only line in English in both languages; the implement and fix
     replies say yes only with the project's own check, its command and its output; the review confirms only after
-    running that check itself. The prompt names no project, file type or tool."""
+    running that check itself. The format files name no project, file type or tool. The prompts hold none of it: they
+    name the file, and the Preview rule of implement and fix is the last placeholder."""
     en = lang == "en"
-    implement, fix, review = (prompt_text(s, lang) for s in ("implement", "fix", "code-review"))
+    implement, fix, review = (reply_file(s, lang) for s in ("implement", "fix", "code-review"))
     pixi_format = '  "Translation-only": "<yes: <the check\'s command> → <its output> | no>"' if en \
         else '  "Translation-only": "<yes: <az ellenőrzés parancsa> → <a kimenete> | no>"'
     for text in (implement, fix):
         lines = text.split("\n")
         i = next(i for i, line in enumerate(lines) if line == pixi_format)
-        assert lines[i - 1] == "  {{preview_line}}" and lines[i + 1] == "}"  # the Preview line is a placeholder
+        assert lines[i - 1].startswith('  "') and lines[i + 1] == "}"
         paragraph = next(p for p in text.split("\n\n") if p.startswith("In Translation-only" if en else "A Translation-only értékébe"))
         assert ("write yes only if every changed file of the pull request" if en else "yes csak akkor kerül, ha a pull request minden megváltozott fájljában") in paragraph
         assert ("the project's own check" if en else "a projekt saját ellenőrzésének parancsa") in paragraph
         assert paragraph.endswith("write no." if en else "no.")
-        assert text.index(paragraph) < text.index("{{preview_line}}")
+        assert text.index(paragraph) < text.index(pixi_format)
     assert ("after your fix" if en else "a javításod után is") in fix
     last = review.rstrip("\n").split("\n")[-4:-2]
     assert last == [
@@ -3211,6 +3275,10 @@ def test_translation_only_prompt_lines(lang: str) -> None:
         mine = [p for p in text.split("\n\n") if "Translation-only" in p]
         assert len(mine) >= 2
         assert not re.search(r"i18n|locale|catalog|\.json|\.ts\b|hu-HU|pnpm|npm|yarn|gettext", "\n".join(mine), re.IGNORECASE)
+    for stem in ("implement", "fix", "code-review"):  # the prompts themselves no longer carry the line
+        assert "Translation-only" not in prompt_text(stem, lang).replace('"Translation-only": "yes: …"', "")
+    for stem in ("implement", "fix"):
+        assert prompt_text(stem, lang).rstrip("\n").endswith("{{preview_rule}}")
 
 
 # --- BER-985 U2: the Translation-only line of the three replies (D-76) -------------------------------------------
@@ -3412,7 +3480,11 @@ def test_the_method_unreadable_comment_names_the_prompts_repository_of_the_owner
 
 GUIDE = {"develop": ".agents/guides/HOW_TO_DEVELOP.md", "review": ".agents/guides/HOW_TO_REVIEW.md", "test": ".agents/guides/HOW_TO_TEST.md"}
 LISTED_NOTE = "verified locally as HOW_TO_TEST says"
-LISTED_PREVIEW_LINE = '"Preview": "None: ' + LISTED_NOTE + '",'
+# The Preview rule of a listed repository; the format keywords and values stay English in both languages.
+LISTED_PREVIEW_RULE = {
+    "en": 'In Preview, write "None: ' + LISTED_NOTE + '".',
+    "hu": 'A Preview értékébe ezt írd: "None: ' + LISTED_NOTE + '".',
+}
 # The owner's texts (decisions of 2026-10-22), word for word; no clause says which text wins over which.
 GUIDE_TEXTS = {
     "en": {
@@ -3435,7 +3507,7 @@ GUIDE_TEXTS = {
             ".agents/guides/HOW_TO_TEST.md says."
         ),
         "guide_verify_stop": "If .agents/guides/HOW_TO_TEST.md is missing, or the app does not start as it says, reply Needs human.",
-        "guide_preview_line": LISTED_PREVIEW_LINE,
+        "guide_preview_rule": LISTED_PREVIEW_RULE["en"],
         "implement_verify_guide": "Verify as .agents/guides/HOW_TO_TEST.md says.",
         "guide_verify": "Verify without a preview: start and check the app, in a browser too, as .agents/guides/HOW_TO_TEST.md says.",
     },
@@ -3462,7 +3534,7 @@ GUIDE_TEXTS = {
             "Ha a .agents/guides/HOW_TO_TEST.md nincs meg, vagy az alkalmazás nem indul el úgy, ahogy leírja, Needs human "
             "választ adj."
         ),
-        "guide_preview_line": LISTED_PREVIEW_LINE,
+        "guide_preview_rule": LISTED_PREVIEW_RULE["hu"],
         "implement_verify_guide": "Úgy ellenőrizz, ahogy a .agents/guides/HOW_TO_TEST.md mondja.",
         "guide_verify": (
             "Preview nélkül ellenőrizz: az alkalmazást úgy indítsd és ellenőrizd, böngészőben is, ahogy a "
@@ -3496,7 +3568,7 @@ def guided_pairs(kind: str, lang: str) -> list[tuple[str, str]]:
             (VERIFY_OLD[lang], g["implement_verify_guide"]),
             (IMPLEMENT_STOP_OLD[lang], g["guide_verify_stop"]),
             (PREVIEW_LINK_OLD[lang] + ";", ";"),
-            (PREVIEW_LINE_OLD[lang], g["guide_preview_line"]),
+            (PREVIEW_RULE_OLD[lang], g["guide_preview_rule"]),
         ]
     if kind == "fix":
         return [
@@ -3504,7 +3576,7 @@ def guided_pairs(kind: str, lang: str) -> list[tuple[str, str]]:
              "2. " + g["develop_guide"] + ("Fix it with the smallest change" if en else "A lehető legkisebb változtatással")),
             (PREVIEW_SENTENCE[lang], g["guide_verify"]),
             (FIX_STOP_OLD[lang], g["guide_verify_stop"]),
-            (PREVIEW_LINE_OLD[lang], g["guide_preview_line"]),
+            (PREVIEW_RULE_OLD[lang], g["guide_preview_rule"]),
             (BOLT_PR, AN_PR),
         ]
     return [
@@ -3567,8 +3639,9 @@ def test_the_guide_texts_are_the_owners_words_and_carry_no_precedence_clause(lan
         if key in GUIDE_TEXTS[lang]:
             for word in ("wins", "conflict", "irányadó", "ellentmond"):
                 assert word not in text, (key, word)
-    # the Preview line is English in both languages (the format keywords and values stay English)
-    assert ep.ASSEMBLY_TEXT["hu"]["guide_preview_line"] == ep.ASSEMBLY_TEXT["en"]["guide_preview_line"] == LISTED_PREVIEW_LINE
+    # the value in the rule is English in both languages (the format keywords and values stay English)
+    assert ep.ASSEMBLY_TEXT["hu"]["guide_preview_rule"].endswith(f'"None: {LISTED_NOTE}".')
+    assert ep.ASSEMBLY_TEXT["en"]["guide_preview_rule"].endswith(f'"None: {LISTED_NOTE}".')
 
 
 @pytest.mark.rule("D-96")
@@ -3581,25 +3654,25 @@ def test_guide_placeholders_hold_the_old_text_for_other_repositories(lang: str) 
     assert t["implement_verify_stop"] == IMPLEMENT_STOP_OLD[lang]
     assert t["fix_verify_stop"] == FIX_STOP_OLD[lang]
     assert t["implement_preview_link"] == PREVIEW_LINK_OLD[lang]
-    assert t["preview_line"] == PREVIEW_LINE_OLD[lang]
+    assert t["preview_rule"] == PREVIEW_RULE_OLD[lang]
     for kind, ctx in (
-        ("implement", ep.ExecContext(kind="implement")),
-        ("fix", ep.ExecContext(kind="fix", pr_url=BOLT_PR, round=1)),
+        ("implement", ep.ExecContext(kind="implement", github_owner="mimukodik")),
+        ("fix", ep.ExecContext(kind="fix", github_owner="mimukodik", pr_url=BOLT_PR, round=1)),
         ("pr_review", review_ctx()),
     ):
         values = ep.exec_values(kind, lang, ctx)
         for key in ("develop_guide", "review_guide"):
             assert values.get(key, "") == ""
         assert not any(GUIDE["test"] in v or GUIDE["develop"] in v or GUIDE["review"] in v for v in values.values())
-    assert ep.ExecContext(kind="implement").guides is False
+    assert ep.ExecContext(kind="implement", github_owner="mimukodik").guides is False
 
 
 @pytest.mark.rule("D-96")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_a_listed_implement_needs_no_pull_request_and_a_review_needs_no_preview_reason(lang: str) -> None:
-    body = ep.exec_prompt_body(etexts(), "implement", lang, ep.ExecContext(kind="implement", guides=True))
-    assert GUIDE["develop"] in body and GUIDE["test"] in body and LISTED_PREVIEW_LINE in body
-    assert PREVIEW_LINK_OLD[lang] not in body and PREVIEW_LINE_OLD[lang] not in body and VERIFY_OLD[lang] not in body
+    body = ep.exec_prompt_body(etexts(), "implement", lang, ep.ExecContext(kind="implement", github_owner="mimukodik", guides=True))
+    assert GUIDE["develop"] in body and GUIDE["test"] in body and LISTED_PREVIEW_RULE[lang] in body
+    assert PREVIEW_LINK_OLD[lang] not in body and PREVIEW_RULE_OLD[lang] not in body and VERIFY_OLD[lang] not in body
     review = ep.exec_prompt_body(etexts(), "pr_review", lang, review_ctx(guides=True, preview_note="no preview slot"))
     assert GUIDE["review"] in review and "no preview slot" not in review
 

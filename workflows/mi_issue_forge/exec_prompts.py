@@ -45,6 +45,7 @@ from mi_issue_forge.prompts import (
     json_reply_prompt,
     normalize,
     one_line,
+    reply_format_path,
     review_method_path,
 )
 
@@ -133,7 +134,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "implement_verify_stop": "If the preview can't be deployed (for example every preview slot is taken), reply Needs human.",
         "fix_verify_stop": "If the preview can't be deployed, reply Needs human.",
         "implement_preview_link": ", with the preview link added once the preview runs",
-        "preview_line": '"Preview": "<preview URL | None: <why this repository has no preview>>",',
+        "preview_rule": 'In Preview, write the preview URL, or "None: <why this repository has no preview>".',
         # The listed repository's values (owner 2026-10-22, no precedence clause: the repository tells how to work).
         "develop_guide": f"Read {GUIDE_FILES['develop']} first and work as it says. ",
         "implement_verify_guide": f"Verify as {GUIDE_FILES['test']} says.",
@@ -143,7 +144,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "guide_verify_stop": (
             f"If {GUIDE_FILES['test']} is missing, or the app does not start as it says, reply Needs human."
         ),
-        "guide_preview_line": '"Preview": "None: verified locally as HOW_TO_TEST says",',
+        "guide_preview_rule": 'In Preview, write "None: verified locally as HOW_TO_TEST says".',
         # DECISION (BER-980, D-96, 2026-10-22): the review puts the whole guides folder back as it is on the pull request's base
         # branch before any subagent reads or runs a file in it: the HOW_TO files may point to other files and scripts in the
         # folder, which would otherwise come from the pull request's own checkout, and a pull request must not be able to
@@ -209,7 +210,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "implement_verify_stop": "Ha a preview nem telepíthető (például minden preview-hely foglalt), Needs human választ adj.",
         "fix_verify_stop": "Ha a preview nem telepíthető, Needs human választ adj.",
         "implement_preview_link": ", és tedd bele a preview linkjét, amint a preview fut",
-        "preview_line": '"Preview": "<a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>",',
+        "preview_rule": 'A Preview értékébe a preview URL-jét írd, vagy azt, hogy "None: <miért nincs ennek a repónak preview-ja>".',
         "develop_guide": f"Előbb olvasd el a {GUIDE_FILES['develop']} fájlt, és aszerint dolgozz. ",
         "implement_verify_guide": f"Úgy ellenőrizz, ahogy a {GUIDE_FILES['test']} mondja.",
         "guide_verify": (
@@ -221,7 +222,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "választ adj."
         ),
         # The hu prompts keep the format keywords and values in English.
-        "guide_preview_line": '"Preview": "None: verified locally as HOW_TO_TEST says",',
+        "guide_preview_rule": 'A Preview értékébe ezt írd: "None: verified locally as HOW_TO_TEST says".',
         # DECISION (BER-980, D-96, 2026-10-22): see the en text: the whole guides folder comes from the base branch.
         "review_guide": (
             " Utána, mielőtt bármelyik subagent olvasna vagy futtatna egy fájlt a .agents/guides mappából, állítsd vissza a "
@@ -245,12 +246,17 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
 # BER-980 D-96: develop_guide, verify_stop, preview_link, preview_line and review_guide are the placeholders that a repository
 # in GUIDES_REPOS changes; verify_on is new in the implement prompt. Every other repository gets the old bytes.
 PLACEHOLDERS = {
-    "implement": ("human_request", "develop_guide", "verify_on", "verify_stop", "preview_link", "preview_line"),
+    "implement": (
+        "human_request", "reply_format", "develop_guide", "verify_on", "verify_stop", "preview_link", "preview_rule"
+    ),
     "pr_review": (
-        "pr_url", "head_sha", "round", "human_request", "review_method", "review_guide", "verify_on",
+        "pr_url", "head_sha", "round", "human_request", "review_method", "reply_format", "review_guide", "verify_on",
         "previous_findings", "new_findings_rule", "next_finding",
     ),
-    "fix": ("pr_url", "round", "human_request", "develop_guide", "findings", "verify_on", "verify_stop", "preview_line"),
+    "fix": (
+        "pr_url", "round", "human_request", "reply_format", "develop_guide", "findings", "verify_on", "verify_stop",
+        "preview_rule",
+    ),
 }
 
 # DECISION (BER-980 E19 redesign, user 2026-10-20): the step names in "The previous {step} step" (D-38).
@@ -580,8 +586,8 @@ class ExecContext:
     stopped: StopLine | None = None  # BER-980 K5: the stop line before the requests (only with a request)
     # BER-980 D-57: Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
     preview_note: str | None = None
-    # BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
-    # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
+    # The one setting GITHUB_OWNER: every prompt names its reply format file in the prompts repository of that owner, and the
+    # review prompt names the review method file there too.
     github_owner: str | None = None
     # BER-980 D-96 (temporary): the repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
     # verification replaces the preview (``ExecView.guides``). Only the prompt reads it.
@@ -717,11 +723,13 @@ def _need(value: object, name: str, kind: str) -> None:
 def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     t = ASSEMBLY_TEXT[lang]
     v = {"human_request": human_request(lang, ctx.requests, ctx.stopped)}
+    _need(ctx.github_owner, "github_owner", kind)
+    v["reply_format"] = reply_format_path(str(ctx.github_owner), kind, lang)
     g = ctx.guides
     if kind != "pr_review":
         v["develop_guide"] = t["develop_guide"] if g else ""
         v["verify_stop"] = t["guide_verify_stop"] if g else t[f"{kind}_verify_stop"]
-        v["preview_line"] = t["guide_preview_line"] if g else t["preview_line"]
+        v["preview_rule"] = t["guide_preview_rule"] if g else t["preview_rule"]
     if kind == "implement":
         v["verify_on"] = t["implement_verify_guide"] if g else t["implement_verify_on"]
         v["preview_link"] = "" if g else t["implement_preview_link"]
@@ -744,7 +752,6 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     if kind == "pr_review":
         _need(ctx.head_sha, "head_sha", kind)
         _need(ctx.next_finding, "next_finding", kind)
-        _need(ctx.github_owner, "github_owner", kind)
         v["head_sha"] = str(ctx.head_sha)
         v["review_guide"] = t["review_guide"] if g else ""
         v["review_method"] = review_method_path(str(ctx.github_owner), lang)
@@ -1544,6 +1551,13 @@ _TRANSLATION_PIXI_VALUE_RE = re.compile(r"^(?:(yes):\s*(\S.*?)|(no))$")
 _PREVIOUS_KEYS = ("id", "state", "note")
 _NEW_KEYS = ("id", "severity", "location", "problem", "Evidence")
 _FIX_KEYS = ("id", "status", "note")
+# Every quoted key the reply-format file of a step holds: the step's block keys, and for the review and the fix the keys of
+# their entries. ``prompts.load_reply_format`` compares the file with these before a prompt is posted.
+EXEC_REPLY_KEYS = {
+    "implement": _FORMAT_KEYS["implement"],
+    "pr_review": _FORMAT_KEYS["pr_review"] | frozenset(_PREVIOUS_KEYS) | frozenset(_NEW_KEYS),
+    "fix": _FORMAT_KEYS["fix"] | frozenset(_FIX_KEYS),
+}
 
 
 def _json_problem(
@@ -2242,6 +2256,20 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- check that {path} is on the live branch of {owner}/mi-issue-forge-prompts (CI promotes main to live), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the review starts;\n"
             "- or remove pixi-execute to stop execution."
         ),
+        # The reply format file of a step cannot be used (missing, empty, or its keys differ from what the program reads): the
+        # prompt tells Pixi to reply in a format from that file, so the program posts nothing. {step} is implement, review or
+        # fix, {path} the file, {owner} the setting GITHUB_OWNER, {detail} what is wrong with the file.
+        "REPLY_FORMAT_UNREADABLE": (
+            "mi-issue-forge: the reply format file of the {step} step cannot be used, so I did not post the {step} prompt.\n"
+            "\n"
+            "What happened: the {step} prompt tells Pixi to read {path} in mi-issue-forge-prompts and to reply in a format from it, and the file cannot be used: {detail}.\n"
+            "\n"
+            "What I did: I did not post the prompt; the issue is now pixi-needs-human.\n"
+            "\n"
+            "What you can do:\n"
+            "- check that {path} is on the live branch of {owner}/mi-issue-forge-prompts (CI promotes main to live) and that its keys are the ones this program reads, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the {step} prompt is posted;\n"
+            "- or remove pixi-execute to stop execution."
+        ),
         "E10_ROUNDS_SEND_BACK_LEFT": (
             "mi-issue-forge: the fix rounds are used up.\n"
             "\n"
@@ -2688,6 +2716,17 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "Mit tehetsz:\n"
             "- nézd meg, hogy a {path} rajta van-e a {owner}/mi-issue-forge-prompts live ágán (a CI emeli a mainről a live-ra), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a review elindul;\n"
+            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
+        ),
+        "REPLY_FORMAT_UNREADABLE": (
+            "mi-issue-forge: a(z) {step} lépés válaszformátum-fájlja nem használható, ezért nem írtam ki a(z) {step} promptot.\n"
+            "\n"
+            "Mi történt: a(z) {step} prompt előírja, hogy Pixi olvassa el a mi-issue-forge-prompts {path} fájlját, és annak egy formátumában válaszoljon, de a fájl nem használható: {detail}.\n"
+            "\n"
+            "Mit tettem: nem tettem ki a promptot; az issue most pixi-needs-human.\n"
+            "\n"
+            "Mit tehetsz:\n"
+            "- nézd meg, hogy a {path} rajta van-e a {owner}/mi-issue-forge-prompts live ágán (a CI emeli a mainről a live-ra), és a kulcsai egyeznek-e azokkal, amelyeket ez a program olvas, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a(z) {step} prompt kikerül;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E10_ROUNDS_SEND_BACK_LEFT": (

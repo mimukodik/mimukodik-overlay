@@ -1,6 +1,7 @@
 {
   "kind": "fix",
   "lang": "hu",
+  "github_owner": "mimukodik",
   "pr_url": "https://github.com/mimukodik/mi-bolt/pull/526",
   "round": 2,
   "preview": "https://bolt-pr-526.mimukodik.hu",

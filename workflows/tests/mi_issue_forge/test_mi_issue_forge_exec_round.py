@@ -2546,3 +2546,121 @@ def test_the_method_stop_of_the_round_names_the_prompts_repository_of_the_config
     assert stop.reason == "REVIEW_METHOD_UNREADABLE" and stop.comment is not None
     text = xp.exec_program_text(stop.comment[0], "en", **stop.comment[1])
     assert "example-org/mi-issue-forge-prompts" in text and "mimukodik" not in text
+
+
+# --- the reply format file of every step ---------------------------------------------------------------------
+
+
+def _templates_with(tmp_path, lang: str = "en", **files):
+    """A copy of the templates fixture where the named reply format files (``implement``, ``code-review``, ``fix``) are
+    replaced by the given text, or removed when the text is None."""
+    import shutil
+
+    root = tmp_path / "prompts-repo"
+    shutil.copytree(FIXTURES / "templates", root)
+    for step, text in files.items():
+        target = root / lang / f"reply-{step}.md"
+        if text is None:
+            target.unlink()
+        else:
+            target.write_text(text, encoding="utf-8")
+    return root
+
+
+@pytest.mark.rule("D-100")
+def test_execute_start_logs_the_reply_format_hashes(monkeypatch) -> None:
+    """The log line that opens the stage-2 pass names the reply format file of each step and the hash of its bytes."""
+    import hashlib
+
+    store = Store()
+    todo_issue(store)
+    _result, ctx, _gh = go(monkeypatch, store)
+    (start,) = logs(ctx, "mi_issue_forge_execute_start")
+    for kind, step in (("implement", "implement"), ("pr_review", "code-review"), ("fix", "fix")):
+        raw = (FIXTURES / "templates" / "en" / f"reply-{step}.md").read_bytes()
+        assert start["reply_formats"][kind] == {"path": f"en/reply-{step}.md", "sha256": hashlib.sha256(raw).hexdigest()}
+    assert not [f for f in logs(ctx, "mi_issue_forge_error") if f.get("error") == "reply_format_unreadable"]
+
+
+@pytest.mark.rule("D-100", "E1")
+def test_a_start_posts_no_implement_prompt_while_its_reply_format_file_is_missing(monkeypatch, tmp_path) -> None:
+    """E1 with a missing implement format file: no prompt, one flow label (pixi-needs-human), one comment that names the
+    step, the file and what is wrong; the error is logged. After the file is back and a person answered, the implement
+    prompt is posted."""
+    store = Store()
+    issue = todo_issue(store)
+    exec_setup(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", _templates_with(tmp_path, implement=None))
+    ctx = FakeContext()
+    result = run_schedule(ctx)
+    assert issue.label_ids == {BUG, EXE, NH}
+    assert xprompts_of(store, issue) == []  # nothing posted
+    (comment,) = program_comments(issue)
+    assert xp.exec_comment_code(comment.body) == "REPLY_FORMAT_UNREADABLE"
+    assert "the reply format file of the implement step cannot be used" in comment.body
+    assert "read en/reply-implement.md in mi-issue-forge-prompts" in comment.body and "cannot be read (FileNotFoundError)" in comment.body
+    assert "mimukodik/mi-issue-forge-prompts" in comment.body
+    (error,) = [f for f in logs(ctx, "mi_issue_forge_error") if f.get("error") == "reply_format_unreadable"]
+    assert error["kind"] == "implement" and error["detail"].startswith("en/reply-implement.md: cannot be read")
+    assert "implement" not in logs(ctx, "mi_issue_forge_execute_start")[0]["reply_formats"]
+    assert [i["reason"] for i in result["execute"]["issues"] if i["applied"]] == ["REPLY_FORMAT_UNREADABLE"]
+    # the file is on live: a person answers with a comment and takes the label off
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", FIXTURES / "templates")
+    store.advance(HUMAN_QUIET)
+    store.add_comment(issue, OTHER_HUMAN_ID, "The format file is on live now.", name="Ada")
+    store.human_change(issue, remove=[NH])
+    store.advance(HUMAN_QUIET)
+    run_schedule(FakeContext())
+    assert issue.label_ids == {BUG, EXE, IMPL}
+    (prompt,) = xprompts_of(store, issue)
+    assert kind_of(prompt) == "implement" and "reply-implement.md" in prompt.body
+
+
+@pytest.mark.rule("D-100", "E3")
+def test_a_review_with_a_key_the_program_does_not_read_is_not_posted(monkeypatch, tmp_path) -> None:
+    """The prompts repository renamed "Risk basis" to "Risk evidence": the program reads the file before it posts, stops,
+    and names the key. The review method file and the other steps' files are fine, so only the review is held."""
+    text = (FIXTURES / "templates" / "en" / "reply-code-review.md").read_text(encoding="utf-8").replace('"Risk basis"', '"Risk evidence"')
+    store = Store()
+    issue = todo_issue(store)
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply())
+    exec_setup(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", _templates_with(tmp_path, **{"code-review": text}))
+    ctx = FakeContext()
+    run_schedule(ctx)
+    assert issue.label_ids == {BUG, EXE, NH}
+    assert len(xprompts_of(store, issue)) == 1  # the implement prompt only
+    (comment,) = program_comments(issue)
+    assert xp.exec_comment_code(comment.body) == "REPLY_FORMAT_UNREADABLE"
+    assert "the reply format file of the review step cannot be used" in comment.body
+    assert "a key the program does not read: Risk evidence" in comment.body
+    start = logs(ctx, "mi_issue_forge_execute_start")[0]["reply_formats"]
+    assert sorted(start) == ["fix", "implement"]
+
+
+@pytest.mark.rule("D-100", "E9")
+def test_a_fix_after_a_review_waits_for_its_format_file_and_runs_when_a_person_answers(monkeypatch, tmp_path) -> None:
+    """E9 with a missing fix format file: the review's reply is read, but the fix prompt is not posted. The comment names
+    the fix step, so the person's answer continues with the fix, not with a review."""
+    store = Store()
+    issue = todo_issue(store)
+    program_labels(store, issue, add=[CR])
+    add_xprompt(store, issue, "implement", reply=impl_reply())
+    add_xprompt(store, issue, "pr_review", ctx_for_review(1), reply=GOLDEN_REVIEW_1)
+    exec_setup(monkeypatch, store)
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", _templates_with(tmp_path, fix="not a format\n"))
+    run_schedule(FakeContext())
+    assert issue.label_ids == {BUG, EXE, NH}
+    assert [kind_of(p) for p in xprompts_of(store, issue)] == ["implement", "pr_review"]  # no fix prompt
+    (comment,) = program_comments(issue)
+    assert "the reply format file of the fix step cannot be used" in comment.body
+    assert "the file cannot be used: no json block with keys." in comment.body
+    monkeypatch.setattr(config_module, "TEMPLATES_DIR", FIXTURES / "templates")
+    store.advance(HUMAN_QUIET)
+    store.add_comment(issue, OTHER_HUMAN_ID, "Fixed the format file.", name="Ada")
+    store.human_change(issue, remove=[NH])
+    store.advance(HUMAN_QUIET)
+    run_schedule(FakeContext())
+    assert [kind_of(p) for p in xprompts_of(store, issue)] == ["implement", "pr_review", "fix"]
+    assert issue.label_ids == {BUG, EXE, FIX}

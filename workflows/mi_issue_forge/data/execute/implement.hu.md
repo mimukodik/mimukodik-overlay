@@ -10,22 +10,6 @@ Valósítsd meg ezt az issue-t: a leírásában szereplő változást egyetlen, 
 4. Ellenőrizd, hogy minden elfogadási feltétel teljesül, úgy, ahogy az „Igazolja” mezője mondja; Követésnél a megnevezett utat magad kövesd végig a kódban, és minden lépéséhez idézz fájl:sort. Ha a változásnak nincs futási hatása (csak komment vagy doksi), a preview és a böngésző elmarad: minden megváltoztatott állításhoz mutasd meg azt a parancsot, amelynek a kimenete bizonyítja (például egy keresést, amely megtalálja a megnevezett függvényt, vagy egy tesztfuttatást ideiglenes naplózással, amely megmutatja, hogy a megnevezett függvény fut), és az ideiglenes naplózást pusholás előtt vedd ki. Minden más változást a futó alkalmazáson ellenőrizz. {{verify_on}} API-változásnál valódi kéréseket küldj, és minden kérést a válaszával együtt őrizz meg. UI-változásnál böngészőben teszteld: képernyőkép előtte és utána, ugyanakkora ablakméretben, és minden megváltozott folyamatról egy 10–30 másodperces videó. Ha a változás egyik sem, mutasd meg, hogy az alkalmazás elindul, és az érintett oldalak vagy végpontok működnek. A képernyőképeket és a videókat csatolmányként tedd fel ehhez az issue-hoz, ne kommentben, mindegyiket azzal a feltétellel címezve, amelyet igazol. {{verify_stop}}
 5. A pull requestet úgy fejezd be, ahogy a szállítási rended előírja: a leírását a megnyitásakor írd meg{{preview_link}}; zöld CI az utolsó commitján; a belső, tiszta kontextusú review; végül reviewra kész állapot. A pull requestre ne írj vizuális összefoglaló (visual recap) kommentet. Ha már reviewra kész, ne kommentelj a pull requestre, és ne változtasd a leírását.
 
-Pontosan az alábbi formátumok egyikében válaszolj, egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t, ezért a kulcsok és az értékek angolul maradnak. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj ide: a válaszodat a Linear kommentként teszi ki az issue-ra.
+Pontosan a(z) {{reply_format}} fájl egyik formátumában válaszolj: válasz előtt olvasd el. Válaszolj egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
-A Translation-only értékébe yes csak akkor kerül, ha a pull request minden megváltozott fájljában csak fordított szöveg változott, utána a projekt saját ellenőrzésének parancsa (minden kulcs minden nyelven megvan, a helyőrzők egyeznek) és a kimenete; ha bármi más is változott, vagy a projektnek nincs ilyen ellenőrzése, no.
-
-Ha a pull request reviewra kész, és minden elfogadási feltétel teljesült, a 4. lépés szerint ellenőrizve, ezt válaszold:
-
-```json
-{
-  "PR": "<a pull request URL-je>",
-  {{preview_line}}
-  "Translation-only": "<yes: <az ellenőrzés parancsa> → <a kimenete> | no>"
-}
-```
-
-Minden más esetben, akkor is, ha a pull request draft maradt, ezt válaszold:
-
-```json
-{"Needs human": "<mi akadályoz, a pull request URL-jével, ha van>"}
-```
+{{preview_rule}}

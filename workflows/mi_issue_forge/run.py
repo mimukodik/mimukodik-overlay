@@ -58,17 +58,22 @@ from mi_issue_forge.logic import (
     webhook_age_seconds,
     webhook_stale_reason,
     with_session,
+    without_reply_format,
 )
 from mi_issue_forge.prompts import (
+    STAGE1_REPLY_KEYS,
     PromptFilesError,
+    ReplyFormat,
     TemplateFilesError,
     Templates,
     Texts,
+    load_reply_format,
     load_templates,
     load_texts,
     program_text,
     prompt_body,
     prompt_heads,
+    reply_format_rel,
     stage1_test_guide,
 )
 
@@ -131,6 +136,9 @@ class _Round:
     labels: Labels
     now: datetime  # the round's clock, read once at the top of run_round
     templates: Templates | None = None  # None: the template files were unreadable (BER-973)
+    # The reply format file of each stage-1 step: the loaded file, or in ``reply_format_problems`` why it cannot be used
+    reply_formats: dict[str, ReplyFormat] = field(default_factory=dict)
+    reply_format_problems: dict[str, str] = field(default_factory=dict)
     comments_written: int = 0
     halted: bool = False  # set when a write came out as the wrong identity: no more writes this round
     issues: list[dict[str, Any]] = field(default_factory=list)
@@ -594,12 +602,23 @@ async def _guarded(rs: _Round, identifier: str, work: Callable[[], Awaitable[Any
         return None
 
 
+def _prompt_needs_reply_format(rs: _Round, snap: IssueSnapshot, d: Decision) -> Decision:
+    """A decision that would post a prompt becomes a stop when the reply format file that prompt names cannot be used (the
+    problem was logged once, at the start of the round)."""
+    if d.post_prompt is None or d.post_prompt[0] not in rs.reply_format_problems:
+        return d
+    held = snap.label_ids & rs.labels.flow
+    current = next(iter(held)) if len(held) == 1 else None
+    return without_reply_format(d, rs.labels, current, rs.reply_format_problems[d.post_prompt[0]])
+
+
 async def _decide_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo, prompts: list[Prompt]) -> Decision:
     target: Any = MISSING
     identifier = needs_duplicate_lookup(snap, rs.labels, team, prompts, rs.cfg)
     if identifier is not None:
         target = await rs.clients.app.issue_by_identifier(identifier)
-    return decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target, rs.templates, rs.now)
+    d = decide_in_progress(snap, rs.labels, team, prompts, rs.cfg, target, rs.templates, rs.now)
+    return _prompt_needs_reply_format(rs, snap, d)
 
 
 async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -> int:
@@ -658,10 +677,10 @@ async def _handle_new(rs: _Round, ref: IssueRef, running: int) -> int:
     if snap.id in rs.porta_skipped:  # porta gave no answer: nothing is decided this round
         return running
     prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
-    d = decide_new(snap, rs.labels, rs.cfg, running, prompts, rs.now)
+    d = _prompt_needs_reply_format(rs, snap, decide_new(snap, rs.labels, rs.cfg, running, prompts, rs.now))
     applied = await apply_decision(rs, snap, prompts, d)
-    # An unlabelled issue with an unfinished prompt occupies a slot as well.
-    if applied or d.reason == "R1_UNFINISHED_PROMPT":
+    # An unlabelled issue with an unfinished prompt occupies a slot as well. A start that became a stop (no prompt) holds none.
+    if (applied and d.post_prompt is not None) or d.reason == "R1_UNFINISHED_PROMPT":
         running += 1
     return running
 
@@ -719,10 +738,18 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
     rs = _Round(
         ctx, cfg, clients, texts, prompt_heads(texts), labels, now, templates=templates, label_infos=label_infos
     )
+    for kind, keys in STAGE1_REPLY_KEYS.items():  # each stage-1 prompt names the reply format file of its step
+        try:
+            rs.reply_formats[kind] = load_reply_format(cfg.templates_dir, kind, cfg.language, keys)
+        except TemplateFilesError as exc:
+            rel = reply_format_rel(kind, cfg.language)
+            rs.reply_format_problems[kind] = str(exc).removeprefix(f"{rel}: ")[:200]
+            ctx.log("mi_issue_forge_error", error="reply_format_unreadable", kind=kind, detail=str(exc)[:200])
     ctx.log(
         "mi_issue_forge_round_start",
         task_id=getattr(ctx, "task_id", None),
         files=dict(texts.sha256),
+        reply_formats={kind: {"path": f.path, "sha256": f.sha256} for kind, f in rs.reply_formats.items()},
         dry_run=cfg.dry_run,
         only_issues=None if cfg.only_issue_ids is None else len(cfg.only_issue_ids),
     )

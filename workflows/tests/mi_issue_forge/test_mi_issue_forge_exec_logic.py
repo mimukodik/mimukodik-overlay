@@ -367,6 +367,30 @@ def test_review_prompt_stops_when_the_method_is_unreadable() -> None:
         xl_mod.without_review_method(ExecDecision(row="E1", reason="E1_START"), XL, None, "en/code-review.md", "mimukodik")
 
 
+@pytest.mark.rule("D-100", "E3", "E9")
+def test_a_prompt_of_any_step_stops_when_its_reply_format_file_cannot_be_used() -> None:
+    """The decision that would post any prompt becomes one stop: the flow label comes off, pixi-needs-human goes on, nothing is
+    posted, and the comment carries the step word, the path, the owner and what is wrong with the file."""
+    d = decide(issue(impl_step()), gh=gh_view(happy_store()))
+    assert d.reason == "E3_REVIEW" and d.prompt is not None
+    stop = xl_mod.without_reply_format(d, XL, IMPL, "en/reply-code-review.md", "mimukodik", "a key the program does not read: X")
+    assert (stop.reason, stop.add, stop.remove) == ("REPLY_FORMAT_UNREADABLE", frozenset({NH}), frozenset({IMPL}))
+    assert (stop.prompt, stop.send_back, stop.merge, stop.fallback, stop.comment_text) == (None, False, None, None, None)
+    assert stop.comment == (
+        "REPLY_FORMAT_UNREADABLE",
+        {"step": "review", "path": "en/reply-code-review.md", "owner": "mimukodik", "detail": "a key the program does not read: X"},
+    )
+    # a start holds no flow label: what a person took off is already in remove, and stays
+    start = ExecDecision(row="E19", reason="E19_TO_CODE_REVIEW", add=frozenset({CR}), remove=frozenset({NH}), prompt=d.prompt, send_back=True)
+    stopped = xl_mod.without_reply_format(start, XL, None, "hu/reply-code-review.md", "mimukodik", "x")
+    assert (stopped.add, stopped.remove, stopped.send_back) == (frozenset({NH}), frozenset({NH}), False)
+    # the step word is the step of the prompt, not the label the issue holds
+    fix = ExecDecision(row="E9", reason="E9_FIX", add=frozenset({"fix-label"}), prompt=("fix", ctx_for("fix")))
+    assert xl_mod.without_reply_format(fix, XL, CR, "en/reply-fix.md", "mimukodik", "x").comment[1]["step"] == "fix"
+    with pytest.raises(AssertionError):  # only a decision that posts a prompt is changed
+        xl_mod.without_reply_format(ExecDecision(row="E1", reason="E1_START"), XL, None, "en/reply-fix.md", "mimukodik", "x")
+
+
 @pytest.mark.rule("D-70", "E7", "E15")
 def test_same_label_review_retry_stopped_by_the_method_takes_the_flow_label_off(monkeypatch) -> None:
     """A retry of the review (a Risk basis without a quote, a reply that cannot be read) posts the prompt under the label the
@@ -516,7 +540,7 @@ def test_e06_no_prompt_since_label_posts_it_implement() -> None:
     s = xsnap([IMPL], history=[prog(10, add=[IMPL])])
     d = decide(s)
     assert (d.row, d.reason, d.add, d.remove, d.send_back) == ("E6", "E6_NO_PROMPT_SINCE_LABEL", frozenset(), frozenset(), False)
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement"))
+    assert d.prompt == ("implement", ctx_for("implement"))
 
 
 @pytest.mark.rule("E6")
@@ -995,7 +1019,7 @@ def test_e14_first_and_second_error_repost_same_round_implement() -> None:
         s = issue(*[errored("implement", sid=f"e{i}") for i in range(n)])
         d = decide(s)
         assert (d.row, d.reason, d.add, d.remove, d.send_back) == ("E14", "E14_RETRY", frozenset(), frozenset(), False)
-        assert d.prompt == ("implement", xp.ExecContext(kind="implement"))
+        assert d.prompt == ("implement", ctx_for("implement"))
 
 
 @pytest.mark.rule("E14")
@@ -1468,7 +1492,7 @@ def test_a_person_putting_pixi_execute_on_again_after_e20_is_a_new_start_with_th
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s, CFG), CFG) == "new"
     d = decide_start(s)
     assert (d.row, d.reason, d.add) == ("E1", "E1_START", frozenset({IMPL}))
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement"))  # no earlier request, no earlier rounds
+    assert d.prompt == ("implement", ctx_for("implement"))  # no earlier request, no earlier rounds
 
 
 @pytest.mark.rule("E16", "E18", "D-9")
@@ -1962,7 +1986,7 @@ def test_auto_retry_posts_the_same_step_again_with_the_next_try_and_stops_at_the
     fallback = xl_mod.to_needs_human("E4", "E4_PR_CHECK", IMPL, XL, "E4_PR_CHECK")
     d = xl_mod.auto_retry(v, IMPL, v.p, "draft_base", fallback, pr="mi-bolt#431", failures=["draft"])
     assert (d.row, d.reason, d.add, d.remove, d.comment, d.send_back) == ("E4", "E4_RETRY", frozenset(), frozenset(), None, False)
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement", fix_first=xp.FixFirst(2, 3, "draft_base", "<draft_base>")))
+    assert d.prompt == ("implement", ctx_for("implement", fix_first=xp.FixFirst(2, 3, "draft_base", "<draft_base>")))
     assert calls == [("draft_base", "implement", "en", {"pr": "mi-bolt#431", "failures": ["draft"]})]
     third = view_of(s, tries=3)
     assert xl_mod.auto_retry(third, IMPL, third.p, "draft_base", fallback, pr="mi-bolt#431") is fallback
@@ -1994,7 +2018,7 @@ def test_e04_draft_and_base_go_back_to_pixi_with_try_2(monkeypatch) -> None:
     s = issue(impl_step(impl_reply(pr_url_of(442))), identifier="BER-994")
     d = decide(s, gh=gh_view(pr_store("BER-994", 442, draft=True, base="staging"), number=442))
     assert (d.row, d.reason, d.add, d.remove, d.comment, d.send_back) == ("E4", "E4_RETRY", frozenset(), frozenset(), None, False)
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement", fix_first=xp.FixFirst(2, 3, "draft_base", "<draft_base>")))
+    assert d.prompt == ("implement", ctx_for("implement", fix_first=xp.FixFirst(2, 3, "draft_base", "<draft_base>")))
     assert calls == [("draft_base", "implement", "en", {"pr": "mi-bolt#442", "failures": ["draft", "base"], "base": "staging", "default": "main"})]
     assert assemble(d)
 
@@ -2054,7 +2078,7 @@ def test_e04_url_form_goes_back_and_asks_for_the_link(monkeypatch) -> None:
     link = "https://github.com/mimukodik/mi-bolt/issues/431"
     d = decide(issue(impl_step(impl_reply(link)), identifier="BER-996"))
     assert (d.row, d.reason, d.add, d.remove, d.comment) == ("E4", "E4_RETRY", frozenset(), frozenset(), None)
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement", fix_first=xp.FixFirst(2, 3, "pr_link", "<pr_link>")))
+    assert d.prompt == ("implement", ctx_for("implement", fix_first=xp.FixFirst(2, 3, "pr_link", "<pr_link>")))
     assert calls == [("pr_link", "implement", "en", {"failure": "url", "got": link, "pr": link})]
 
 
@@ -2149,7 +2173,7 @@ def test_e14_retry_keeps_the_fix_first_try(monkeypatch) -> None:
     s = issue(errored("implement", sid="a"))
     d = decide(s, tries=2, code="format")
     assert (d.row, d.reason, d.add, d.remove) == ("E14", "E14_RETRY", frozenset(), frozenset())
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement", fix_first=xp.FixFirst(2, 3, "format", "x")))
+    assert d.prompt == ("implement", ctx_for("implement", fix_first=xp.FixFirst(2, 3, "format", "x")))
     # the E14 counter is its own: three errored runs of the second try stop it, whatever the tries
     s3 = issue(*[errored("implement", sid=f"e{i}") for i in range(3)])
     assert decide(s3, tries=2, code="format").reason == "E15_THIRD_ERROR"
