@@ -490,8 +490,8 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
         )
         rs.comments_written += 1
 
-    # 2b. DECISION (the comment is written once; the write order is Claude's implementation choice of
-    # 2026-10-21, not an owner decision): the comment of a row 14 removal outside Triage is written BEFORE the label comes
+    # 2b. DECISION (Claude, 2026-10-21; the plan says "the comment is written once", the write order is Claude's implementation
+    # choice, not an owner decision): the comment of a row 14 removal outside Triage is written BEFORE the label comes
     # off. After the removal the row never runs again, so a comment that failed to go out would be lost and the person would get
     # no notice at all; written first, a failed removal is retried next round and the saved comment is not written twice
     # (``logic._own_removal_comment_exists``). The other comments go after their labels (step 6).

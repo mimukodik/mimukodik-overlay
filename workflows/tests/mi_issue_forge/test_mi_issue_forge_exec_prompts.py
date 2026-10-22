@@ -764,7 +764,7 @@ JSON_REPLY_REPLACEMENTS = {
     },
 }
 
-# the package assembler knows only the send-back heading. The implement-request
+# Decision of the owner, 2026-10-20: the package assembler knows only the send-back heading. The implement-request
 # example is a continuation after pixi-needs-human, so its golden carries the "answered" heading instead.
 HEADER_REPLACEMENTS = {
     "en": ("Sent back by ", "Answered by "),
@@ -1155,7 +1155,7 @@ def test_request_blocks_are_quoted_with_empty_lines_and_joined_by_a_blank_line()
      "Válaszolt: Ada, 2026-10-20. A kérése az alábbi; kövesd, és ahol ellentmond a leírásnak, a kérés az irányadó:"),
 ])
 def test_the_request_heading_follows_the_situation(lang: str, sent: str, answered: str) -> None:
-    """a send-back says "Sent back by", a continuation after pixi-needs-human "Answered by"; the
+    """A send-back says "Sent back by", a continuation after pixi-needs-human "Answered by"; the
     default is the send-back, and the read-back recognises both."""
     assert ep.human_request(lang, (ep.Request("Ada", "2026-10-20", "x"),)).splitlines()[0] == sent
     assert ep.human_request(lang, (ep.Request("Ada", "2026-10-20", "x", sent_back=True),)).splitlines()[0] == sent
@@ -1939,7 +1939,7 @@ def test_exec_texts_exist_for_both_languages_with_the_same_parameters() -> None:
 @pytest.mark.rule("D-16", "E10", "E15")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_every_hand_over_has_the_three_part_form_and_no_mention(lang: str) -> None:
-    """what happened, what the program did, what you can do; no text asks Pixi (no ``@``)."""
+    """What happened, what the program did, what you can do; no text asks Pixi (no ``@``)."""
     for code in HAND_OVERS:
         text = render(code, lang)
         assert text.startswith("mi-issue-forge:") and "@" not in text, (lang, code)
@@ -1952,8 +1952,8 @@ def test_every_hand_over_has_the_three_part_form_and_no_mention(lang: str) -> No
 
 @pytest.mark.rule("E4", "E4_PR_CHECK", "D-16", "D-37", "D-45")
 def test_the_agreed_e4_example_renders_exactly() -> None:
-    # and changed the first bullet: it asks for a new comment (not a reply in Pixi's thread) and names
-    # the 5 minutes of rest, so the agreed text of grew by that sentence; every other byte is the agreed one.
+    # The new-comment rule and the quiet time changed the first bullet: it asks for a new comment (not a reply in Pixi's thread) and names
+    # the 5 minutes of rest, so the agreed three-part text grew by that sentence; every other byte is the agreed one.
     text = ep.exec_program_text(
         "E4_PR_CHECK", "en", pr="mi-bolt#431", failed="is still a draft (check: not draft)", fix="mark it ready",
         next=ep.NEXT_TEXT["en"]["review"], tries="1",
@@ -2026,7 +2026,7 @@ def test_exec_program_text_shows_the_localized_words() -> None:
 
 @pytest.mark.rule("E10", "E11", "D-16", "D-37", "D-45")
 def test_multi_line_texts_keep_the_docs_layout() -> None:
-    # and: the send-back bullet of E10 carries the common sentence (a new comment, the label last, the rest).
+    # The send-back bullet of E10 carries the common sentence (a new comment, the label last, the rest).
     text = ep.exec_program_text(
         "E10_ROUNDS_SEND_BACK_LEFT", "en", pr="mi-bolt#431", rounds=3,
         findings="- F4 [blocking] a.py:1 — x — Evidence: y", extra=2,
@@ -2979,7 +2979,7 @@ def test_implement_step4_trace_and_no_runtime_effect(lang: str) -> None:
 @pytest.mark.rule("D-68", "D-67")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_code_review_acceptance_and_approve_without_app_for_comment_only(lang: str) -> None:
-    """the reviewer decides from the diff whether the change has a runtime effect; a comment-only diff is proved
+    """The reviewer decides from the diff whether the change has a runtime effect; a comment-only diff is proved
     by a command and approved without the running app."""
     text = prompt_text("code-review", lang)
     en = lang == "en"
@@ -3009,7 +3009,7 @@ def test_code_review_code_subagent_runs_high(lang: str, effort: str) -> None:
     assert code.startswith(effort)
     assert ("from the test to the code it runs" if lang == "en" else "a teszttől a kódig, amelyet futtatnak") in code
     assert ("must be true to the code" if lang == "en" else "igaznak kell lennie a kódra") in code
-    assert ("CI is green on the last commit" if lang == "en" else "a CI zöld az utolsó commiton") in code  # stays
+    assert ("CI is green on the last commit" if lang == "en" else "a CI zöld az utolsó commiton") in code  # the CI sentence of the review stays
 
 
 @pytest.mark.rule("D-69")
@@ -3157,7 +3157,7 @@ def test_code_review_never_asks_the_reviewer_to_fix(lang: str) -> None:
 @pytest.mark.rule("D-69", "D-70")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_rule_later_reports_every_finding(lang: str) -> None:
-    """from the second review on, a non-blocking finding is reported too; only a blocking one starts a round."""
+    """From the second review on, a non-blocking finding is reported too; only a blocking one starts a round."""
     later = ep.ASSEMBLY_TEXT[lang]["rule_later"]
     assert later == {
         "en": "This is not the first review: report every new finding, as blocking or non-blocking; "
@@ -3630,7 +3630,7 @@ def test_both_reply_parsers_read_the_listed_repositorys_preview_line() -> None:
 @pytest.mark.rule("D-96")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_a_listed_review_restores_the_guides_folder_from_the_base_branch_and_the_fix_does_not(lang: str) -> None:
-    """the HOW_TO files may point to other files and scripts in the folder, so the listed code-review prompt first
+    """The HOW_TO files may point to other files and scripts in the folder, so the listed code-review prompt first
     checks that the base branch has the guides folder (git restore exits 0 and deletes the folder when it has not), then puts
     the whole folder back as it is on the base branch (a no-overlay restore: files the pull request added go too) before
     any subagent reads or runs a file in it, replies Needs human when the check prints nothing or the restore fails, tells

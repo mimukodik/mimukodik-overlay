@@ -19,7 +19,7 @@ GitHub App token can switch back to check runs.
 (``execute.py``, behind ``if cfg.auto_merge``), and a test checks that. The transport does not return
 the ``Link`` header, so lists are paged with ``per_page`` and ``page``.
 
-DECISION (owner 2026-10-21 18:44 Budapest): the program has its own merge queue. GitHub's merge queue
+DECISION (the owner, 2026-10-21 18:44 Budapest): the program has its own merge queue. GitHub's merge queue
 is not available on the Free plan for private repositories, so before a real merge the program updates a
 branch that is behind its base (``update_branch``), lets CI run on the new head and merges only a head it can vouch
 for. ``commit_parents``, ``on_branch`` and the three-dot ``compare`` are the reads that vouching needs.
@@ -416,7 +416,7 @@ class GitHubClient:
             _count(body.get("behind_by")),
         )
 
-    # DECISION (owner 2026-10-21 18:29 Budapest): measured only, before AUTO_MERGE. How far behind its base
+    # DECISION (the owner, 2026-10-21 18:29 Budapest): measured only, before AUTO_MERGE. How far behind its base
     # a pull request is goes into the shadow verdict; what to do about it (a merge queue, a branch update) is decided
     # later (18:33 override: the final solution is a later unit). The read is one call, and a caller lives without it.
     async def compare_behind(self, repo: str, base: str, head_sha: str) -> int:
@@ -431,7 +431,7 @@ class GitHubClient:
             raise GitHubError(200, "unexpected compare answer")
         return behind
 
-    # DECISION (owner 2026-10-21 18:44 Budapest): the two reads of the update check (``merge_gate.vouch_update``).
+    # DECISION (the owner, 2026-10-21 18:44 Budapest): the two reads of the update check (``merge_gate.vouch_update``).
     # Both are plain GETs; a failure is a read failure the caller treats like any other (never "cannot vouch").
     async def commit_parents(self, repo: str, sha: str) -> tuple[str, ...]:
         """The parent commits of a commit (``GET .../git/commits/{sha}``), in GitHub's order (first parent first)."""
@@ -530,7 +530,7 @@ class GitHubClient:
         merged_sha = body.get("sha") if isinstance(body, dict) and isinstance(body.get("sha"), str) else None
         return MergeResult(status=status, merged=merged, sha=merged_sha, message=_message(body))
 
-    # DECISION (owner 2026-10-21 18:44 Budapest): the program's own merge queue. GitHub merges the base
+    # DECISION (the owner, 2026-10-21 18:44 Budapest): the program's own merge queue. GitHub merges the base
     # into the pull request branch; ``expected_head_sha`` makes it refuse (422) when the head is not the one the program
     # saw. The call needs a proxy right; a refusal comes back as a status, not as an exception.
     async def update_branch(self, repo: str, number: int, expected_head_sha: str) -> UpdateResult:

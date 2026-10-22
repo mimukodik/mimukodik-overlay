@@ -465,7 +465,7 @@ def test_e19_continuation_after_an_errored_review_is_the_first_review_again() ->
 
 @pytest.mark.rule("E19", "D-9")
 def test_e19_merged_pr_takes_pixi_execute_off_and_starts_nothing() -> None:
-    """the pull request is merged already, so there is nothing to implement, review or fix; the
+    """The pull request is merged already, so there is nothing to implement, review or fix; the
     program takes pixi-execute off like E20 (a person restarts the issue by putting it on again)."""
     s = returned(impl_step(), review_step(CHANGES))
     d = decide_start(s, gh=gh_view(store_with(state="closed", merged=True)))
@@ -599,7 +599,7 @@ def test_a_human_removing_the_approval_label_is_not_returning() -> None:
 
 @pytest.mark.rule("E19", "E19_ROUNDS_SEND_BACK_LEFT", "D-13")
 def test_e19_next_step_a_fix_over_the_budget_is_the_budget_stop() -> None:
-    """a continuation whose next step is a fix beyond the budget is like E10:
+    """Decision of the owner, 2026-10-20: a continuation whose next step is a fix beyond the budget is like E10:
     no send-back yet -> pixi-needs-human with the E10 comment (one send-back gives +EXTRA_ROUNDS)."""
     # a needs-human verdict at round 3 (E12), a person removes it: the next step would be fix 4
     s = returned(*rounds_steps(3, "changes"), comment_body="Try again.", stop=None)
@@ -674,7 +674,7 @@ def test_e19_after_the_send_back_the_same_situation_is_manual_only() -> None:
 
 @pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19", "D-51")
 def test_e19_after_e4_after_a_fix_is_the_review_of_that_fix() -> None:
-    """(user 2026-10-20): the PR check failed after a fix (E4_PR_CHECK_AFTER_FIX), a person fixed the
+    """Decision of the owner, 2026-10-20: the PR check failed after a fix (E4_PR_CHECK_AFTER_FIX), a person fixed the
     pull request and removed pixi-needs-human: the next step is the review of that fix; no new fix, no round used."""
     # the fix pushed a commit (the pull request's head is not the one the review judged), else it goes back to Pixi
     steps = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step(fix_reply(), findings=(f(1),))]
@@ -727,7 +727,7 @@ def test_only_an_e4_stop_after_a_fix_reviews_the_fix() -> None:
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E25_GITHUB_UNAVAILABLE", "E25_GITHUB_UNREADABLE")
 @pytest.mark.parametrize("code", ["E25_GITHUB_UNREADABLE", "E25_GITHUB_UNAVAILABLE"])
 def test_a_send_back_stopped_only_by_github_is_carried_over(code) -> None:
-    """(user 2026-10-20): the request counts from the send-back (its comments and the later human
+    """Decision of the owner, 2026-10-20: the request counts from the send-back (its comments and the later human
     comments), with the "Sent back by" header, and the send-back counts (SENT_BACK comment, +EXTRA_ROUNDS)."""
     s = github_stopped_send_back(code)
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) == "E19"
@@ -909,7 +909,7 @@ def test_program_comment_after_reads_the_comment_written_with_a_label_write() ->
     [("e21", True), ("e10", True), ("m3", True), ("e15", False), ("e5", False)],
 )
 def test_a_human_request_says_sent_back_or_answered(scenario: str, sent_back: bool) -> None:
-    """E21, and E19 after the E10 / budget stop, are send-backs; every other continuation is an
+    """E21, and E19 after the E10 budget stop, are send-backs; every other continuation is an
     answer, and so is the first start after an E2 (E19_E2_FIRST_START)."""
     if scenario == "e21":
         s = returned_gate_am(*rounds_steps(0, "approve"))
@@ -1148,7 +1148,7 @@ E4_DRAFT = {"pr": "mi-bolt#452", "failed": "is still a draft (check: not draft)"
 
 
 def draft_stop_issue(**kw):
-    """the pull request mi-bolt#452 was a draft, E4 stopped the review, and the person answers."""
+    """The pull request mi-bolt#452 was a draft, E4 stopped the review, and the person answers."""
     return answered(impl_step(impl_reply(pr_link(452))), stop="E4_PR_CHECK", stop_params=E4_DRAFT,
                     comments=(("I marked it ready for review.", 3),), ident="BER-995", **kw)
 
@@ -1613,7 +1613,7 @@ def test_swap_awaiting_merge_to_code_review_reviews_the_new_head_without_send_ba
 
 @pytest.mark.rule("D-60", "D-40", "E6")
 def test_swap_awaiting_merge_to_code_review_with_the_same_head_starts_a_new_review() -> None:
-    """the head did not move since the review, and the person asked for a second look: a new review with
+    """The head did not move since the review, and the person asked for a second look: a new review with
     the next review number, no round and no send-back."""
     s = swap_issue(*approved_steps(513), to=CR, gate=AM, comments=(("Look at the VAT again.", 3),), ident="BER-988")
     same = gh_view(pr_store(513, "BER-988"), number=513)  # the head of the approved review
@@ -1685,7 +1685,7 @@ def test_a_review_that_finds_something_after_the_manual_only_fix_puts_manual_onl
 
 
 def manual_only_issue(*, execute_off_with=False, comment_body=None):
-    """the send-back rounds are used up (E11) and pixi-manual-only is on; the person takes it off."""
+    """Seen on mi-bolt#515: the send-back rounds are used up (E11) and pixi-manual-only is on; the person takes it off."""
     base = sent_back_issue(2)
     history = [*base.history, prog(5000, add=[MO], remove=[CR]), human(5010, remove=[MO, EXE] if execute_off_with else [MO])]
     comments = list(base.comments)

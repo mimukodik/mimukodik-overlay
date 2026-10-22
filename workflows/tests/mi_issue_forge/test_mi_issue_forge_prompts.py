@@ -586,7 +586,7 @@ def test_review_method_fixture_has_the_reviewer_report_and_never_fix(lang: str) 
 OTHER_OWNER = "example-org"
 
 
-@pytest.mark.no_rule("the one setting GITHUB_OWNER decides every path and text that names the owner (task #124)")
+@pytest.mark.no_rule("the one setting GITHUB_OWNER decides every path and text that names the owner")
 @pytest.mark.parametrize(("kind", "lang", "type_"), GOLDEN_CASES)
 def test_the_prompts_repository_of_a_stage_1_prompt_is_the_owners(kind: str, lang: str, type_: str | None) -> None:
     body = prompts.prompt_body(texts(), kind, lang, type_, owner=OTHER_OWNER)

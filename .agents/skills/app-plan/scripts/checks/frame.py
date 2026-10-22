@@ -124,7 +124,7 @@ _KIND_PHRASES = sorted(
 # SKILL.md:25: an issue key stays in a title, so it is never a kind word.
 _ISSUE_KEY_RE = re.compile(r"^[A-Z][A-Z0-9]*-\d+$")
 
-# the separators of a title's word groups (plan 07, "Notes for this unit")
+# the separators of a title's word groups ("Notes for this unit" of the plan)
 _TITLE_SPLIT_RE = re.compile(r" · |:| — | - ")
 _WORD_STRIP = ".,;:!?()[]{}\"'"
 

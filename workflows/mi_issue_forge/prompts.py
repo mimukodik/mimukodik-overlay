@@ -98,7 +98,7 @@ def _type_template(lang: str, type_: str, owner: str) -> str:
     return f"{_intro(lang, owner)}: {', '.join([f'{lang}/common.md'] + _files(lang, type_))}"
 
 
-# DECISION (TEMPORARY, owner 2026-10-21 23:50:16, 23:55:43 and 2026-10-22 00:07:12 Budapest): the repository's own
+# DECISION (the owner, 2026-10-21 23:50:16, 23:55:43 and 2026-10-22 00:07:12 Budapest, TEMPORARY): the repository's own
 # guides, which the prompts of a repository in ``GUIDES_REPOS`` point at. The paths are the convention the owner set; the
 # program never checks that the files exist.
 GUIDE_FILES = {
@@ -569,7 +569,7 @@ def load_templates(templates_dir: Path, lang: str) -> Templates:
     return Templates(expected=expected)
 
 
-# DECISION (the owner 2026-10-21): the review prompt tells the reviewer to read <lang>/code-review.md of the
+# DECISION (the owner, 2026-10-21): the review prompt tells the reviewer to read <lang>/code-review.md of the
 # prompts repository first. The program holds no part of that method; it only checks that the file can be read and
 # logs its hash, so a run can be traced to the exact text the reviewer was told to follow.
 REVIEW_METHOD = {lang: f"{lang}/code-review.md" for lang in LANGUAGES}
@@ -639,7 +639,7 @@ def has_fix(body: str) -> bool:
 # Top-level comments written with the app credential. They never contain the
 # mention of Pixi (a test checks every text), and the first line names the program.
 TEXTS: dict[str, dict[str, str]] = {
-    "en": {  # DECISION: user-approved 2026-10-18
+    "en": {  # DECISION (the owner, 2026-10-18): approved
         "R8_ROUNDS": (
             "mi-issue-forge: the description was still not clean after {rounds} review rounds, "
             "so I stopped. A person decides next."
@@ -680,7 +680,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: the review needs exactly one of pixi-bug, pixi-feature, "
             "pixi-improvement, pixi-research on the issue; found {n}."
         ),
-        # DECISION (the owner 2026-10-21): the comments that go
+        # DECISION (the owner, 2026-10-21): the comments that go
         # with the removal of the approval label (R14a) and of pixi-needs-human (R14b) outside Triage.
         "R14A_TODO_NO_EXECUTE": (
             "mi-issue-forge: You moved this issue to {state}, but it has no pixi-execute label. "
@@ -717,7 +717,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "so I stopped. A person decides next."
         ),
     },
-    "hu": {  # DECISION: placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
+    "hu": {  # DECISION (the owner, 2026-10-18): placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
         "R8_ROUNDS": (
             "mi-issue-forge: {rounds} ellenőrzési kör után sem lett tiszta a leírás, "
             "ezért leálltam. Ember dönt a folytatásról."
@@ -798,7 +798,8 @@ TEXTS: dict[str, dict[str, str]] = {
 
 
 # The stage-1 stops that write a program comment with the
-# pixi-needs-human they put on (logic._to_needs_human / _row11). R4 and R9 write none. The R14a / R14b texts are not stops.
+# pixi-needs-human they put on (logic._to_needs_human / _row11; decided while the owner was away, reversed by the owner on
+# 2026-10-21). R4 and R9 write none. The R14a / R14b texts are not stops.
 STAGE1_STOP_CODES = frozenset({
     "R8_ROUNDS", "R11_THIRD_ERROR", "R11_RUN_LIMIT", "R11_UNREADABLE", "R11_WRONG_STEP", "R11_QUESTION",
     "R11_PIXI_MOVED", "R11_BAD_DUPLICATE", "R11_STOPPED", "R11_TAKEOVER", "R_TYPE_LABEL", "R_HEADINGS",

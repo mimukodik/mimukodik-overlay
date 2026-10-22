@@ -11,6 +11,7 @@ import dataclasses
 from pathlib import Path
 
 import pytest
+from _mi_issue_forge_decision_comment import DECISION_LINE
 from _mi_issue_forge_fakes import (
     LABELS,
     OTHER_HUMAN_ID,
@@ -30,7 +31,7 @@ from mi_issue_forge.config import config_from_module
 
 
 @pytest.mark.shipped_switches
-@pytest.mark.no_rule("S0 base: the new settings with their shipped values")
+@pytest.mark.no_rule("base slice: the new settings with their shipped values")
 def test_the_new_settings_ship_with_the_planned_values_and_the_switches_do_not_change() -> None:
     cfg = config_from_module(entry)
     assert (cfg.human_quiet_seconds, cfg.max_tries_per_step, cfg.pixi_github_login) == (300.0, 3, "pixi-mimukodik")
@@ -44,7 +45,7 @@ def test_the_new_settings_ship_with_the_planned_values_and_the_switches_do_not_c
         while j >= 0 and lines[j].startswith("#"):
             block.append(lines[j])
             j -= 1
-        assert any("# DECISION (" in line for line in block), name
+        assert any(DECISION_LINE.search(line) for line in block), name
 
 
 # --- the quiet time (final) --------------------------------------------------------------------------------------
@@ -69,7 +70,7 @@ def quiet_snap(history=(), comments=(), creator=None, created=-100_000):
     return snap([], state="started", history=history, comments=comments, creator=creator, created_at=at(created))
 
 
-@pytest.mark.no_rule("S0 base: K3 helper (rule markers D-45, D-52 come with the S7 slice)")
+@pytest.mark.no_rule("base slice: the quiet-time helper (rule markers come with the last, rules slice)")
 def test_last_human_action_is_the_newest_label_or_status_change_by_a_person() -> None:
     cfg = xcfg()
     s = quiet_snap(history=[human(10, add=[IMPL]), human(30, to_state="started"), prog(50, add=[CR])])
@@ -77,7 +78,7 @@ def test_last_human_action_is_the_newest_label_or_status_change_by_a_person() ->
     assert logic.last_human_action_at(quiet_snap(), cfg) is None
 
 
-@pytest.mark.no_rule("S0 base: K3 helper (rule markers D-45, D-52 come with the S7 slice)")
+@pytest.mark.no_rule("base slice: the quiet-time helper (rule markers come with the last, rules slice)")
 def test_last_human_action_counts_a_top_level_comment_of_a_person_not_the_programs_or_pixis_or_an_unknown_authors() -> None:
     cfg = xcfg()
     s = quiet_snap(
@@ -92,7 +93,7 @@ def test_last_human_action_counts_a_top_level_comment_of_a_person_not_the_progra
     assert logic.last_human_action_at(s, cfg) == at(20)
 
 
-@pytest.mark.no_rule("S0 base: K3 helper (rule markers D-45, D-52 come with the S7 slice)")
+@pytest.mark.no_rule("base slice: the quiet-time helper (rule markers come with the last, rules slice)")
 def test_last_human_action_ignores_an_entry_without_an_actor_but_the_takeover_rules_still_see_a_human() -> None:
     """The Linear automation and the GitHub integration's ``botActor`` change the status without an actor: not a
     person's action here (it must not restart the five minutes); ``classify_actor`` still reads it as human."""
@@ -105,7 +106,7 @@ def test_last_human_action_ignores_an_entry_without_an_actor_but_the_takeover_ru
     assert logic.last_human_action_at(quiet_snap(history=[prog(5, add=[CR]), human(7, add=[NH], actor=PIXI_ID)]), cfg) is None
 
 
-@pytest.mark.no_rule("S0 base: K3 helper (rule markers D-45, D-52 come with the S7 slice)")
+@pytest.mark.no_rule("base slice: the quiet-time helper (rule markers come with the last, rules slice)")
 def test_last_human_action_counts_the_creation_of_the_issue_by_a_person() -> None:
     cfg = xcfg()
     assert logic.last_human_action_at(quiet_snap(creator=OTHER_HUMAN_ID, created=-50), cfg) == at(-50)
@@ -114,7 +115,7 @@ def test_last_human_action_counts_the_creation_of_the_issue_by_a_person() -> Non
     assert logic.last_human_action_at(quiet_snap(creator=PIXI_ID, created=-50), cfg) is None
 
 
-@pytest.mark.no_rule("S0 base: K3 helper (rule markers D-45, D-52 come with the S7 slice)")
+@pytest.mark.no_rule("base slice: the quiet-time helper (rule markers come with the last, rules slice)")
 def test_human_quiet_is_true_from_five_quiet_minutes_on() -> None:
     cfg = xcfg()
     s = quiet_snap(history=[human(1000, remove=[NH])])

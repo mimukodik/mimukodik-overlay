@@ -91,13 +91,13 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "commit, using the repository's wait command where it has one."
         ),
         "verify_none": "This repository has no preview: run the app and the tests in your sandbox.",
-        # DECISION (the owner 2026-10-20): the review prompt names Pixi's reason when the implement
+        # DECISION (the owner, 2026-10-20): the review prompt names Pixi's reason when the implement
         # reply said "Preview: None: <why>". {why} is the reason as Pixi wrote it.
         "verify_none_why": (
             "There is no preview for this pull request (Pixi: {why}): run the app and the tests in your sandbox."
         ),
         "rule_first": "Report every finding you have.",
-        # DECISION (the owner's answer in the build round, 2026-10-21): a later review reports every new finding; only a blocking one starts a round.
+        # DECISION (the owner, 2026-10-21; the answer in the build round): a later review reports every new finding; only a blocking one starts a round.
         "rule_later": (
             "This is not the first review: report every new finding, as blocking or non-blocking; "
             "only a blocking finding starts a new round."
@@ -106,24 +106,24 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "Sent back by {name} on {date}, with the request below. Follow it; where it conflicts "
             "with the description, the request wins:"
         ),
-        # DECISION (the owner 2026-10-20): a continuation after pixi-needs-human is no send-back.
+        # DECISION (the owner, 2026-10-20): a continuation after pixi-needs-human is no send-back.
         "answer_head": (
             "Answered by {name} on {date}, with the request below. Follow it; where it conflicts "
             "with the description, the request wins:"
         ),
         "fix_answer": "Fix: {status} — {note}",
         "none": "- None",
-        # DECISION (the owner 2026-10-20): where and why the previous step stopped.
+        # DECISION (the owner, 2026-10-20): where and why the previous step stopped.
         "stopped_head": "The previous {step} step stopped on this: {reason}. The request below answers it.",
         "stopped_pixi": 'Pixi replied "Needs human: {text}"',
         "stopped_review": 'the reviewer replied "Blocked by: {text}"',
         "stopped_program": 'the program wrote "{text}"',
-        # DECISION (the owner 2026-10-20): the closing paragraph of a send-back.
+        # DECISION (the owner, 2026-10-20): the closing paragraph of a send-back.
         "fix_first": "Fix this first (try {n} of {max}): {text}",
-        # DECISION: a retry of a merge-gate send-back keeps the gate sentence and adds the retry's own
+        # DECISION (the owner, 2026-10-21): a retry of a merge-gate send-back keeps the gate sentence and adds the retry's own
         # sentence after it, so the prompt names both and the program still reads the gate code back from it.
         "fix_first_also": " Also: {text}",
-        # DECISION (TEMPORARY, owner 2026-10-22 00:07:12 Budapest): the values of the placeholders that a
+        # DECISION (the owner, 2026-10-22 00:07:12 Budapest, TEMPORARY): the values of the placeholders that a
         # repository in GUIDES_REPOS changes. The first five are what the prompt files said before the setting, byte for byte,
         # and what every other repository still gets.
         "implement_verify_on": (
@@ -144,7 +144,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             f"If {GUIDE_FILES['test']} is missing, or the app does not start as it says, reply Needs human."
         ),
         "guide_preview_line": '"Preview": "None: verified locally as HOW_TO_TEST says",',
-        # DECISION (2026-10-22): the review puts the whole guides folder back as it is on the pull request's base
+        # DECISION (the owner, 2026-10-22): the review puts the whole guides folder back as it is on the pull request's base
         # branch before any subagent reads or runs a file in it: the HOW_TO files may point to other files and scripts in the
         # folder, which would otherwise come from the pull request's own checkout, and a pull request must not be able to
         # rewrite the method or the scripts of its own review. A no-overlay restore (git restore --source ... --staged
@@ -222,7 +222,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
         # The hu prompts keep the format keywords and values in English.
         "guide_preview_line": '"Preview": "None: verified locally as HOW_TO_TEST says",',
-        # DECISION (2026-10-22): see the en text: the whole guides folder comes from the base branch.
+        # DECISION (the owner, 2026-10-22): see the en text: the whole guides folder comes from the base branch.
         "review_guide": (
             " Utána, mielőtt bármelyik subagent olvasna vagy futtatna egy fájlt a .agents/guides mappából, állítsd vissza a "
             "mappát úgy, ahogy a pull request alapágán van. Előbb nézd meg, hogy az alapágon megvan-e: a git ls-tree -d "
@@ -253,7 +253,7 @@ PLACEHOLDERS = {
     "fix": ("pr_url", "round", "human_request", "develop_guide", "findings", "verify_on", "verify_stop", "preview_line"),
 }
 
-# DECISION (the owner 2026-10-20): the step names in "The previous {step} step".
+# DECISION (the owner, 2026-10-20): the step names in "The previous {step} step".
 STEP_ADJ: dict[str, dict[str, str]] = {
     "en": {"implement": "implement", "pr_review": "review", "fix": "fix"},
     "hu": {"implement": "megvalósítási", "pr_review": "review", "fix": "javítási"},
@@ -261,7 +261,7 @@ STEP_ADJ: dict[str, dict[str, str]] = {
 STOP_SOURCES = ("pixi", "review", "program")
 STOP_REASON_MAX = 500  # characters of the reason in the stop line
 
-# DECISION (the owner 2026-10-20): what exactly is wrong with a reply that cannot be read: the value
+# DECISION (the owner, 2026-10-20): what exactly is wrong with a reply that cannot be read: the value
 # of {problem} in the "format" send-back. Every key is set by one of the reply readers.
 REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
     "en": {
@@ -318,7 +318,7 @@ REPLY_PROBLEM_WORDS: dict[str, dict[str, str]] = {
     "hu": {"request": "a fenti kérés"},
 }
 
-# DECISION (the owner 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
+# DECISION (the owner, 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
 # (draft_base, pr_link, format, risk_quote, no_commit).
 # draft_base: {failed} and {fix} are the parts below, joined with "and" ("és").
 DRAFT_BASE_PARTS: dict[str, dict[str, object]] = {
@@ -387,7 +387,7 @@ FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
 }
 FIX_FIRST_SENTENCE.update(
     {
-        # DECISION (the owner 2026-10-21): the merge gate sends a conflict, a red CI and a Risk basis without any
+        # DECISION (the owner, 2026-10-21): the merge gate sends a conflict, a red CI and a Risk basis without any
         # quoted line back to Pixi. The two fix texts tell Pixi to write no F line (there is no finding to answer): the program
         # checks that the head moved. The texts are ours.
         "conflict": {
@@ -513,7 +513,7 @@ FIX_FIRST_CODES = (
     "draft_base", "pr_link", "format", "no_commit", "risk_quote",
     "conflict", "ci_red", "risk_quote_none", "gate_no_commit",
 )
-# DECISION: the failures of the merge gate, all counted by one counter per pull request. A conflict and a
+# DECISION (the owner, 2026-10-21): the failures of the merge gate, all counted by one counter per pull request. A conflict and a
 # red CI go back as a fix step, the two Risk basis failures as the review again.
 GATE_CODES = frozenset({"risk_quote", "risk_quote_none", "conflict", "ci_red"})
 GATE_FIX_CODES = frozenset({"conflict", "ci_red"})
@@ -540,14 +540,14 @@ class Request:
     name: str
     date: str  # "YYYY-MM-DD", UTC
     body: str
-    # True = the heading says "Sent back by" (E21, or E19 after the budget stop of E10 /);
+    # True = the heading says "Sent back by" (E21, or E19 after the budget stop of E10);
     # False = "Answered by" (a continuation after any other pixi-needs-human, E19_E2_FIRST_START too).
     sent_back: bool = True
 
 
 @dataclass(frozen=True)
 class FixFirst:
-    """the paragraph "Fix this first (try n of max)" at the end of a prompt that sends the same
+    """The paragraph "Fix this first (try n of max)" at the end of a prompt that sends the same
     step back to Pixi. ``exec_fill`` writes it, ``parse_exec_prompt`` reads it back (``PromptMeta.fix_first``)."""
 
     try_no: int  # 2..max
@@ -558,7 +558,7 @@ class FixFirst:
 
 @dataclass(frozen=True)
 class StopLine:
-    """where and why the previous step stopped, the line before the requests of a continued step."""
+    """Where and why the previous step stopped, the line before the requests of a continued step."""
 
     step: str  # implement | pr_review | fix
     reason: str  # one line, at most ``STOP_REASON_MAX`` characters: the text after "Needs human: " / "Blocked by: ", or the program's
@@ -580,7 +580,7 @@ class ExecContext:
     stopped: StopLine | None = None  # the stop line before the requests (only with a request)
     # Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
     preview_note: str | None = None
-    # (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
+    # DECISION (the owner, 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
     # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
     github_owner: str | None = None
     # the repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
@@ -599,7 +599,7 @@ def _one_line(value: object) -> str:
 
 
 def reply_problem_text(lang: str, problem: ReplyProblem | str, params: Mapping[str, object] | None = None) -> str:
-    """the text of one reply problem (the value of ``{problem}``), from a ``ReplyProblem`` or a code
+    """The text of one reply problem (the value of ``{problem}``), from a ``ReplyProblem`` or a code
     and its parameters."""
     if isinstance(problem, ReplyProblem):
         code, given = problem.code, problem.params
@@ -626,7 +626,7 @@ def _failure_list(value: object) -> list[str]:
 
 
 def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
-    """the "<failure> <what to do>" text of a send-back, for the failure ``code`` of the step ``kind`` in the
+    """The "<failure> <what to do>" text of a send-back, for the failure ``code`` of the step ``kind`` in the
     language ``lang`` (the sentences of the plan's chapter 5, byte-equal to the spec ``tools/assemble.py``).
 
     Parameters by code (``failures`` may also be one string such as ``"draft,base"``; ``problem`` is a ``ReplyProblem``
@@ -676,7 +676,7 @@ def _stop_reason(text: str) -> str:
 
 
 def stop_line_paragraph(lang: str, stopped: StopLine) -> str:
-    """the paragraph before the requests: where and why the previous step stopped."""
+    """The paragraph before the requests: where and why the previous step stopped."""
     if stopped.step not in STEP_ADJ[lang]:
         raise ValueError(f"unknown step {stopped.step!r}")
     if stopped.source not in STOP_SOURCES:
@@ -687,7 +687,7 @@ def stop_line_paragraph(lang: str, stopped: StopLine) -> str:
 
 
 def fix_first_paragraph(lang: str, fix_first: FixFirst) -> str:
-    """the closing paragraph of a send-back to Pixi."""
+    """The closing paragraph of a send-back to Pixi."""
     return ASSEMBLY_TEXT[lang]["fix_first"].format(
         n=fix_first.try_no, max=fix_first.max_tries, text=_one_line(fix_first.text)
     )
@@ -911,7 +911,7 @@ def _template_re(template: str, **patterns: str) -> re.Pattern[str]:
     return re.compile("".join(out), re.DOTALL)
 
 
-# DECISION (the owner 2026-10-20): the read-back of the stop line and of the closing
+# DECISION (the owner, 2026-10-20): the read-back of the stop line and of the closing
 # send-back paragraph, from the same templates the prompt is written with.
 _STOP_HEAD_RE = {
     lang: _template_re(
@@ -1024,7 +1024,7 @@ def _read_fix_first(lang: str, paragraphs: list[str]) -> tuple[FixFirst | None, 
 
 
 def gate_base(lang: str, fix_first: FixFirst) -> str:
-    """the merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
+    """The merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
     appended. A text that is not a merge-gate sentence comes back as it is."""
     if fix_first.code in GATE_CODES:
         for code, pattern in _FIX_FIRST_CODE_RES[lang]:  # the current wording first, then the one before the JSON block
@@ -1077,7 +1077,7 @@ _KEYWORD_RE = re.compile(
     r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Needs a person|Previous findings|New findings|Blocked by|Fixes|CI"
     r"|Translation-only):"
 )
-# DECISION (the owner 2026-10-21): the Translation-only line is in all three formats, so it is never
+# DECISION (the owner, 2026-10-21): the Translation-only line is in all three formats, so it is never
 # exclusive to one step and never decides ``wrong_step``. It is optional (a reply to a prompt posted before this
 # line existed stays readable) and not part of ``_FORMAT_ORDER``: the "order" problem texts do not change.
 _FORMAT_KEYS = {
@@ -1104,7 +1104,7 @@ _VERDICT_RE = re.compile(r"^Verdict:\s*(Approve|Changes requested|Needs human)\s
 _RISK_RE = re.compile(r"^Risk:\s*(LOW|HIGH)\s*$")
 _RISK_BASIS_RE = re.compile(r"^Risk basis:\s*$")
 _RISK_LINE_RE = re.compile(r"^- \S.*$")
-# DECISION (the owner 2026-10-21 18:17 Budapest): the second classifier. The review's ``Needs a person`` line is
+# DECISION (the owner, 2026-10-21 18:17 Budapest): the second classifier. The review's ``Needs a person`` line is
 # ``yes`` or ``no``, then the one quoted diff line (with its file) and why, written as the reviewer wrote them. Both
 # values need the reason. The keyword and the values are English in both languages.
 _NEEDS_PERSON_RE = re.compile(r"^Needs a person:\s*(yes|no) — (`[^`]+` \(.+?\) — \S.*)$")
@@ -1210,7 +1210,7 @@ def _keywords(lines: list[str]) -> list[tuple[int, str]]:
     return found
 
 
-# DECISION (the owner 2026-10-20): the readers name the exact problem of a reply that cannot be
+# DECISION (the owner, 2026-10-20): the readers name the exact problem of a reply that cannot be
 # read, in the order of the format, so the same reply always gives the same problem.
 _FORMAT_ORDER = {
     "implement": ("PR", "Preview"),
@@ -1861,13 +1861,13 @@ def is_sent_back(body: str) -> bool:
 
 # Top-level comments written with the app credential. They never contain the mention of Pixi, and
 # every text starts with "mi-issue-forge:". The multi-line ones take their lists as parameters.
-# DECISION (the owner 2026-10-20): every comment that hands the issue to a person via pixi-needs-human or
+# DECISION (the owner, 2026-10-20): every comment that hands the issue to a person via pixi-needs-human or
 # pixi-awaiting-merge asks for a new top-level comment (not a reply in Pixi's thread), says the label is removed last and
 # names the 5 minutes of rest. Exceptions: E1_TYPE_LABEL and E2_RESEARCH before the first start need only the rest
 # and a merged pull request needs no comment.
 EXEC_TEXTS: dict[str, dict[str, str]] = {
     "en": {
-        # DECISION (2026-10-20; the user delegated the approval of the texts): three-part texts
+        # DECISION (the owner, 2026-10-20; the owner delegated the approval of the texts): three-part texts
         "E1_TYPE_LABEL": (
             "mi-issue-forge: execution did not start: the issue needs exactly one type label.\n"
             "\n"
@@ -1946,7 +1946,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- take the pull request further by hand: fix, review and merge it yourself;\n"
             "- remove pixi-execute once you no longer need it on the issue."
         ),
-        # DECISION (the owner 2026-10-20): the comments of the
+        # DECISION (the owner, 2026-10-20): the comments of the
         # stops that ask a person for a new comment. The first line is the fixed recognition line; the body is the
         # three-part text: the texts are ours to write.
         "E5_NEEDS_HUMAN": (
@@ -2152,7 +2152,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- read Pixi's reply and act on it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (the owner 2026-10-20): the stop after the third fix that says Fixed with no new
+        # DECISION (the owner, 2026-10-20): the stop after the third fix that says Fixed with no new
         # commit on the pull request (the comment is Claude-written: the texts are ours to write).
         "E13_NO_COMMIT": (
             "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.\n"
@@ -2165,7 +2165,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- look at the pull request and at Pixi's reply, push the fix to the pull request's branch yourself or say in your comment what Pixi should do, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the same fix continues with your comment;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (the owner 2026-10-21): the stop after the third failure of the merge gate (a conflict, a red CI
+        # DECISION (the owner, 2026-10-21): the stop after the third failure of the merge gate (a conflict, a red CI
         # or a Risk basis without a usable quote). The comment is Claude-written. Decided while the owner was away (2026-10-21): the program
         # reads the merge gate again when the person answers and starts the step that fits the cause, so the text says that (a fix
         # with the comment for a conflict or a red CI, the merge check again if the person fixed it, the review for a Risk basis).
@@ -2180,7 +2180,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the cause is a conflict or a red CI, Pixi gets a fix with your comment; if you already fixed it yourself, I check the merge again; for a Risk basis the review runs again;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # DECISION (the owner, 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
         # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
         # person does. The comments are Claude-written; the English and the Hungarian say the same thing.
         "E7_BRANCH_UPDATED": (
@@ -2227,7 +2227,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- nothing: the new review runs by itself;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (the owner 2026-10-21): the review prompt tells the reviewer to read the method file of the prompts
+        # DECISION (the owner, 2026-10-21): the review prompt tells the reviewer to read the method file of the prompts
         # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
         # comment is Claude-written. {path} is the file, "en/code-review.md" or "hu/code-review.md"; {owner} is the setting
         # GITHUB_OWNER, the owner of the prompts repository.
@@ -2328,7 +2328,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
         ),
     },
     "hu": {
-        # DECISION (2026-10-20; the user delegated the approval of the texts): three-part texts; LANGUAGE is "en", so these are not posted
+        # DECISION (the owner, 2026-10-20; the owner delegated the approval of the texts): three-part texts; LANGUAGE is "en", so these are not posted
         "E1_TYPE_LABEL": (
             "mi-issue-forge: a végrehajtás nem indult el: az issue-ra pontosan egy típuscímke kell.\n"
             "\n"
@@ -2632,7 +2632,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
-        # DECISION (owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # DECISION (the owner, 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
         # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
         # person does. The comments are Claude-written; the English and the Hungarian say the same thing.
         "E7_BRANCH_UPDATED": (

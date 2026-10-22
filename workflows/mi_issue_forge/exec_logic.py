@@ -149,7 +149,7 @@ RETRY_ROWS = {
     "format": ("E15", "E15_RETRY_FORMAT"),
     "no_commit": ("E13", "E13_NO_COMMIT_RETRY"),
     "risk_quote": ("E7", "E7_RISK_QUOTE_RETRY"),
-    # DECISION (owner 2026-10-21): the merge gate sends a zero quote, a conflict and a red CI back, and a
+    # DECISION (the owner, 2026-10-21): the merge gate sends a zero quote, a conflict and a red CI back, and a
     # gate fix that pushed nothing goes back too.
     "risk_quote_none": ("E7", "E7_RISK_QUOTE_RETRY"),
     "conflict": ("E7", "E7_CONFLICT_FIX"),
@@ -162,7 +162,7 @@ GATE_COVERS = {"risk_quote": "risk", "risk_quote_none": "risk", "conflict": "hea
 DRAFT_BASE_CODES = frozenset({"draft", "base"})  # the pull request failures Pixi fixes; anything else asks a person
 SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"
 CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})  # A person closed the issue
-# DECISION (owner 2026-10-21 18:44 Budapest: "Legfeljebb 3 frissítés"): the program's own merge queue updates
+# DECISION (the owner, 2026-10-21 18:44 Budapest: "Legfeljebb 3 frissítés"): the program's own merge queue updates
 # the branch of an approved pull request that is behind its base at most this many times, counted from the program's own
 # E7_BRANCH_UPDATED comments since the latest E1 or the stop a person answered (``branch_updates``). Not a setting.
 MAX_BRANCH_UPDATES = 3
@@ -468,9 +468,9 @@ class ExecView:
         return isinstance(reply, FixReply) and reply.status == "ok" and reply.needs_human is None
 
     def counts_as_round(self, ep: ExecPrompt) -> bool:
-        """A fix step that is a round: it finished, its reply is readable and it did not stop on a question. DECISION
-        (the owner, 2026-10-20): a fix that ended in Needs human (or that could not be read) uses no
-        round, so the person's answer continues it under the same number. DECISION: a fix the
+        """A fix step that is a round: it finished, its reply is readable and it did not stop on a question.
+        DECISION (the owner, 2026-10-20): a fix that ended in Needs human (or that could not be read) uses no
+        round, so the person's answer continues it under the same number. DECISION (the owner, 2026-10-21): a fix the
         merge gate sent (a conflict, a red CI), its retries and a person's continuation of it under the same number
         are no round either: they answer no finding."""
         return self.fix_done(ep) and ep.meta.round not in self.gate_rounds
@@ -525,8 +525,8 @@ class ExecView:
         send-back comment or a manual-only add of the program counts when the issue followed this pull request then
         (the pull request of the newest earlier review or fix prompt; the reply of an implement step is not read: the
         terminals are filled only since the latest E1). A marker that cannot be placed counts for every pull request.
-        The reason differs for a send-back in this run and one before the restart. DECISION (the owner,
-        2026-10-20): the mark belongs to the pull request and stays after a restart."""
+        The reason differs for a send-back in this run and one before the restart.
+        DECISION (the owner, 2026-10-20): the mark belongs to the pull request and stays after a restart."""
         if pr_url is None:
             return None
         cfg = self.cfg
@@ -1037,7 +1037,7 @@ def auto_retry(
     request of a review or fix prompt (read again, as the E14 retry does). DECISION (the owner, 2026-10-20):
     three tries, then a person.
 
-    DECISION: ``try_no`` is the tries so far when the caller counts them itself (the merge gate counts them
+    DECISION (the owner, 2026-10-21): ``try_no`` is the tries so far when the caller counts them itself (the merge gate counts them
     per pull request, ``gate_try_no``). A retry of a prompt that carries a merge-gate paragraph (a gate fix whose reply
     could not be read, or pushed nothing) keeps the gate sentence and adds its own after it (" Also: "), under the gate's
     code, so the counter goes on and the prompt still says what the gate wants."""
@@ -1156,7 +1156,7 @@ def _text_list(lines: Sequence[str], lang: str) -> str:
 
 
 def _decide_needs_human(v: ExecView, current: str, p: ExecPrompt) -> ExecDecision:
-    """E5: Pixi replied ``Needs human:``. DECISION (owner 2026-10-22): "pixi szabalyosan ahogy elvarjuk
+    """E5: Pixi replied ``Needs human:``. DECISION (the owner, 2026-10-22): "pixi szabalyosan ahogy elvarjuk
     needs human -t kert, ezt fel tudjuk ismerni, nem? ilyenkor nem kene automatanak rogton needs human cimket raknia ra es
     varnia emberre?" The stop for a person is the only answer, whatever the pull request the text names: sending a draft with a
     green CI back to Pixi to be marked ready, and waiting for a CI that still runs, are withdrawn. The stop says
@@ -1234,7 +1234,7 @@ def _decide_fix(
     # DECISION (the owner, 2026-10-20): a reply with a Fixed line (the request's too) and no new commit on the
     # pull request goes back to Pixi in the same round: the fix has to be pushed. Only Not fixed lines need no commit.
     claimed = [r for r in (*reply.fixes, reply.request) if r is not None and r.status == "Fixed"]
-    # DECISION (owner 2026-10-21): a fix the merge gate sent (a conflict, a red CI) answers no finding, so its
+    # DECISION (the owner, 2026-10-21): a fix the merge gate sent (a conflict, a red CI) answers no finding, so its
     # reply claims nothing; it always needs a new head, whatever the reply says. The step is a gate fix by its number, so a
     # person's continuation of it counts too.
     if p.meta.round in v.gate_rounds and view.pr.head_sha == last_review_head(v, pr_url):
@@ -1409,7 +1409,7 @@ def _gate_continue(
     v: ExecView, current: str, code: str, result: mg.GateResult, pr: PullRequest, ref: tuple[str, int], pr_url: str,
     not_merged: Any,
 ) -> ExecDecision:
-    """A person answered the stop after the third failure of the merge gate, the pull
+    """Decided while the owner was away (2026-10-21): a person answered the stop after the third failure of the merge gate, the pull
     request head did not move, and the gate was read again (``recheck == "continue"``, from ``exec_resume``). The gate has
     failed on something Pixi can fix, so the step that can fix it runs, not the step that stopped: the comment does not tell
     why the gate stopped (its ``{failed}`` is free text), the gate read now does.
@@ -1527,7 +1527,7 @@ def _decide_approve(
             "E4", "E4_PR_CHECK", current, xl, cfg, [("not_found", {"pr": _pr_label(ref, pr_url)})],
             step="merge check", pr=_pr_label(ref, pr_url), after="review", tries=tries_of(p),
         )
-    # DECISION (owner 2026-10-21 18:44 Budapest): the program's own queue updates a branch that is behind its base, so
+    # DECISION (the owner, 2026-10-21 18:44 Budapest): the program's own queue updates a branch that is behind its base, so
     # the head can be a commit the review never saw. It is the reviewed commit with the base merged in only when
     # ``vouch_update`` can show it from GitHub's own answers; the reads are asked only when the head moved and the program
     # updated this pull request (an ``E7_BRANCH_UPDATED`` comment of its own). A head that moved any other way is a moved head
@@ -1595,7 +1595,7 @@ def _decide_approve(
     if result.pending is not None:
         return _wait(CI_WAIT_REASONS[result.pending])
     if shadow:
-        # DECISION (owner 2026-10-21): the verdict says how far the pull request is behind its base. One
+        # DECISION (the owner, 2026-10-21): the verdict says how far the pull request is behind its base. One
         # compare read, asked only now that the verdict is due (never in the CI wait), only in shadow mode; it changes
         # nothing, and a read that failed leaves ``behind_by`` None ("unknown").
         behind_by = _gh_view(gh, ref, gate=True, behind=True).behind_by
@@ -1617,7 +1617,7 @@ def _decide_approve(
             ),
         )
     if not result.would_merge:
-        # DECISION (owner 2026-10-21): with AUTO_MERGE on, a failure that only Pixi can fix (a Risk basis that
+        # DECISION (the owner, 2026-10-21): with AUTO_MERGE on, a failure that only Pixi can fix (a Risk basis that
         # quotes no line or lines that are not in the diff, a merge conflict, a red CI), when it is the only thing that failed,
         # goes back to Pixi; anything else is E8. A CI that was not waited for under a lone conflict does not count.
         failed = {c.name for c in result.failed} - set(result.neutral)
@@ -1625,7 +1625,7 @@ def _decide_approve(
         if fixable and failed == {GATE_COVERS[c] for c in fixable}:
             return gate_send_back(v, current, p, fixable[0], result, pr, ref, pr_url, recheck, gh, not_merged)
         return not_merged(mg.failed_summary(result))
-    # DECISION (owner 2026-10-21 18:44 Budapest, "A program saját queue-ja"): before a real merge the lag is read
+    # DECISION (the owner, 2026-10-21 18:44 Budapest, "A program saját queue-ja"): before a real merge the lag is read
     # again (a required read: a failure is a GitHub read failure, never "unknown"). A branch that is behind is updated
     # (GitHub merges the base into it, CI runs again on the new head); the merge comes only when the lag is 0, with the
     # sha of the head that was vouched for.
@@ -1837,7 +1837,7 @@ def decide_exec_in_progress(
         if pr is None:
             return _noop("gate_pr_not_found")
         if pr.merged:
-            # The work is done, so pixi-execute goes with the flow label, in one write.
+            # DECISION (the owner, 2026-10-20): the work is done, so pixi-execute goes with the flow label, in one write.
             # Restart = a person puts pixi-execute on again (E1, the rounds start from zero).
             # DECISION (the owner, 2026-10-20): when another commit was merged than the one the review judged,
             # pixi-would-merge goes too, and the line writes both commits.
@@ -1871,10 +1871,10 @@ def decide_exec_in_progress(
             and exec_takeover_after(snap, p.created_at, labels, xl, cfg) is None
         ):
             return _e15("E15_PIXI_MOVED", current, xl)
-        # DECISION (label swap, the owner, 2026-10-20): a working label a person put on a stopped issue is
+        # DECISION (the owner, 2026-10-20; label swap): a working label a person put on a stopped issue is
         # checked before its step starts. The checks live in ``exec_resume`` (imported here, inside the
-        # function: ``exec_resume`` imports this module). ``decide_label_swap`` was first today's E6 for every label; it
-        # now runs the checks for a person's swap and leaves the program's own E6 (a repair after a crash) as it is.
+        # function: ``exec_resume`` imports this module). ``decide_label_swap`` runs the checks for a person's swap and
+        # leaves the program's own E6 (a repair after a crash) as it is.
         from mi_issue_forge.exec_resume import decide_label_swap
 
         return decide_label_swap(v, current, gh)
@@ -1899,7 +1899,7 @@ def decide_exec_in_progress(
     return decide_reply(v, current, p, gh)
 
 
-# --- E25: GitHub answers that stop a step --------------------------
+# --- E25: GitHub answers that stop a step (the owner, 2026-10-20) --------------------------
 
 
 @dataclass(frozen=True)

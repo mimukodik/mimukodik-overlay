@@ -466,7 +466,7 @@ def takeover_after(snap: IssueSnapshot, t: datetime, labels: Labels, cfg: Config
 def last_human_action_at(snap: IssueSnapshot, cfg: Config) -> datetime | None:
     """The time of the newest action a person took on the issue, or None when there is none.
 
-    DECISION (quiet time, the owner, 2026-10-20): the actions are a history entry that changes a label or the
+    DECISION (the owner, 2026-10-20; quiet time): the actions are a history entry that changes a label or the
     status and has a person as its actor (``actor_id`` set, neither the program nor Pixi); a top-level comment
     whose author is neither the program nor Pixi, and is known; and the creation of the issue by a person.
     An entry without an actor (the Linear automation, the GitHub integration's ``botActor`` status change) is
@@ -803,7 +803,7 @@ def _heading_gate(
     )
 
 
-# An issue that a person took out of Triage without
+# DECISION (the owner, 2026-10-21): an issue that a person took out of Triage without
 # ``pixi-execute`` gets a comment with the label removal, in an open state; in a closed one it does not.
 OPEN_STATE_TYPES = frozenset({"backlog", "unstarted", "started"})
 _DEFAULT_STATE_NAMES = {"triage": "Triage", "backlog": "Backlog", "unstarted": "Todo", "started": "In Progress"}
@@ -832,7 +832,7 @@ def outside_triage_comment(
     ``pixi-execute`` (switch off or issue not on the trial list)."""
     if snap.state_type not in OPEN_STATE_TYPES or labels.execute_ambiguous:
         return None
-    # DECISION (Claude, 2026-10-21): the comments tell the person to add
+    # DECISION (Claude, while the owner was away, 2026-10-21): the comments tell the person to add
     # pixi-execute or to move the issue to Todo, which starts nothing unless stage 2 would take the issue. Where it would
     # not (EXECUTE_ENABLED off, or the issue is not on EXECUTE_ONLY_ISSUE_IDS), the label goes without a comment,
     # in every open state.
@@ -937,7 +937,7 @@ def needs_human_is_a_stage_1_question(
     the write was answered "Needs human". Nothing found: no comment."""
     add = next((e for e in reversed(snap.history) if labels.needs_human in e.added), None)
     if add is None:
-        # DECISION (Claude, 2026-10-21): the entry that put the label
+        # DECISION (Claude, while the owner was away, 2026-10-21): the entry that put the label
         # on is missing, so nobody knows whose it is; the conservative behaviour is the removal without a comment.
         return False
     if classify_actor(add.actor_id, add.bot_actor_id, cfg) != "program":
@@ -954,8 +954,9 @@ def needs_human_is_a_stage_1_question(
             break
     if not (state is None or state == "triage"):
         return False
-    # DECISION (the owner, 2026-10-21, after first deciding against a comment: "miert nem lehet most javitani ?"):
-    # only Pixi's question gets the "Pixi's question is still unanswered" text: R4 (Needs human), R9 (Verdict: Needs
+    # DECISION (the owner, 2026-10-21, "miert nem lehet most javitani ?"): while the owner was away, Claude had accepted as a
+    # known limit that the "Pixi's question is still unanswered" comment is also written for a stage-1 stop that is no question
+    # (a run failure), and the owner overrode that. Only Pixi's question gets the "Pixi's question is still unanswered" text: R4 (Needs human), R9 (Verdict: Needs
     # human) and R11_QUESTION. The other stage-1 stops are no question: only the removal. The stop is read back from the
     # program comment written with the label (its first line, en or hu); R4 and R9 write none, so without a stop comment
     # the label counts as a question only on positive evidence: the last prompt before the write was answered "Needs human".
@@ -1109,7 +1110,7 @@ def decide_in_progress(
         if current == labels.needs_human:
             if labels.execute_ambiguous or (labels.execute is not None and labels.execute in snap.label_ids):
                 return _noop("case13_outside_triage", "case13")  # stage 2: a person removes it
-            # DECISION (exception, the owner, 2026-10-20): the needs-human that row 2 put on when the program
+            # DECISION (the owner, 2026-10-20; exception): the needs-human that row 2 put on when the program
             # closed the issue as a duplicate stays until a person removes it (see closed_as_duplicate_by_program).
             if closed_as_duplicate_by_program(snap, labels, cfg):
                 return _noop("case13_duplicate_by_program", "case13")
@@ -1154,7 +1155,7 @@ def decide_in_progress(
 
     # C4: a human changed the issue during the run, the label is unchanged.
     if takeover_after(snap, p.created_at, labels, cfg):
-        if cfg.takeover_same_label == "needs_human":  # DECISION: alternative branch (setting TAKEOVER_SAME_LABEL)
+        if cfg.takeover_same_label == "needs_human":  # DECISION (the owner, 2026-10-18): alternative branch (setting TAKEOVER_SAME_LABEL)
             return _row11("R11_TAKEOVER", current, labels)
         return _post(snap, labels, current, "5r", "R5R_TAKEOVER_REPOST", kind)
 

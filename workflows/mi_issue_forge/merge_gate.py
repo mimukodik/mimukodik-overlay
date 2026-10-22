@@ -10,7 +10,7 @@ GitHub Actions run of the head commit is still running, or GitHub has not comput
 below ``cfg.ci_wait_max_seconds`` the caller writes nothing and asks again next round; after that the
 same facts fail the condition ("still running after 60 min").
 
-DECISION (owner 2026-10-21 18:44 Budapest): the program's own merge queue updates a branch that is behind its
+DECISION (the owner, 2026-10-21 18:44 Budapest): the program's own merge queue updates a branch that is behind its
 base before it merges. The review approved the commit it read, so the new head needs a witness: ``vouch_update`` decides,
 from GitHub's own answers only, whether the new head adds nothing but what the base gained (see its docstring). A head
 it cannot vouch for is treated like any moved head: a new review, never a merge.
@@ -44,7 +44,7 @@ CONDITION_NAMES = (
     # DECISION (the owner, 2026-10-20): the pull request targets the repository's default
     # branch. Appended last (MF-10), so the position of MF-1..9 does not move.
     "base",
-    # DECISION (owner 2026-10-21 18:17 Budapest): the second classifier: a review whose Needs a person
+    # DECISION (the owner, 2026-10-21 18:17 Budapest): the second classifier: a review whose Needs a person
     # subagent says yes never merges by itself. Appended last (MF-11), so MF-1..10 keep their places.
     "needs_person",
 )
@@ -60,7 +60,7 @@ CI_NONE_REASON = "no GitHub Actions runs for this change; checks run by the revi
 # restart of the issue (the same pull request after a restart never merges by itself).
 SENT_BACK_ONCE_REASON = "sent back once: no automatic merge"
 SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"
-# DECISION (owner 2026-10-21): a review without a usable Needs a person value fails the condition (the
+# DECISION (the owner, 2026-10-21): a review without a usable Needs a person value fails the condition (the
 # gate fails safe). The reply parser makes a review without the line unreadable, so only a caller that is not the parser
 # can get here.
 NEEDS_PERSON_MISSING_REASON = "no Needs a person line in the review"
@@ -111,7 +111,7 @@ class GateResult:
     # only failed condition. A quote that cannot be checked (GitHub sent no patch for its file) is not listed: the
     # reviewer cannot fix that, so it only fails the ``risk`` condition.
     risk_quote_missing: tuple[str, ...] = ()
-    # DECISION (owner 2026-10-21): the failures Pixi can fix, in the order the caller sends them back:
+    # DECISION (the owner, 2026-10-21): the failures Pixi can fix, in the order the caller sends them back:
     # ``risk_quote`` (the Risk basis quotes lines that are not in the diff), ``risk_quote_none`` (it quotes no diff line),
     # ``conflict`` (the pull request has a merge conflict and nothing else is wrong with its head) and ``ci_red`` (a
     # workflow run of the head ended without success). A draft, a moved head, a closed or merged pull request, a timeout

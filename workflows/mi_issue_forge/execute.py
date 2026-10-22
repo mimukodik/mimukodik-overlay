@@ -464,12 +464,12 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
         if need.behind and have.pr is not None and not have.behind_checked:
             read = "compare"
             if need.behind_required:
-                # DECISION (owner 2026-10-21 18:44 Budapest): a real merge or branch update decides on the lag, so
+                # DECISION (the owner, 2026-10-21 18:44 Budapest): a real merge or branch update decides on the lag, so
                 # a failed read is a GitHub read failure (the E25 grace as for every read), never "unknown": an unknown lag
                 # must not become a merge.
                 behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
             else:
-                # DECISION (owner 2026-10-21): the shadow behind read never fails the step. A failure is "unknown"
+                # DECISION (the owner, 2026-10-21): the shadow behind read never fails the step. A failure is "unknown"
                 # (``behind_by`` None) and a line in the log; the view stays readable, so the decision does not read again.
                 try:
                     behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
@@ -501,7 +501,7 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
 
 
 async def _decide_with_github(ex: _Exec, decide: Callable[[GhView | None], ExecDecision]) -> ExecDecision:
-    """Call a pure decision; whenever it asks for a pull request, fetch it and call again. DECISION: one view
+    """Call a pure decision; whenever it asks for a pull request, fetch it and call again. DECISION (the owner, 2026-10-20): one view
     per pull request is kept for the decision, so the mention read of the followed pull request and the read of a pull request
     a reply names do not evict each other; the decision gets the last fetched view with the others in ``GhView.others``."""
     views: dict[tuple[str, int], GhView] = {}
@@ -655,7 +655,7 @@ async def apply_exec_decision(
     if cfg.auto_merge and d.merge is not None:
         repo, number, head_sha = d.merge
         github = rs.clients.github
-        # DECISION (owner 2026-10-21 18:44 Budapest: "Repónként körönként legfeljebb egy merge mehet"): the program's
+        # DECISION (the owner, 2026-10-21 18:44 Budapest: "Repónként körönként legfeljebb egy merge mehet"): the program's
         # own merges go in order. After a merge in this repository the next pull request of it waits for the next round, which
         # reads its lag against the base as it is then (and updates the branch first when it is behind). The issues of a
         # round are handled one after the other, so remembering the repository for the round is enough.
@@ -885,7 +885,8 @@ async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
         lambda view: decide_exec_start(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, ex.running, view),
     )
     d = _review_needs_method(ex, d, None)
-    # DECISION (owner 2026-10-21 about 22:40 Budapest): the comparison was withdrawn and the prompt asks the agent instead. The program does not
+    # DECISION (the owner, 2026-10-21 about 22:40 Budapest): "A) Az egész D-71 ki + prompt", that is, the whole code comparison
+    # (a feature of the first build) goes out and the prompt asks the agent instead. The program does not
     # compare the code the description cites with the default branch, and the E1 prompt carries no list of changes.
     # The first live run found no changed file, 27 same-place lines and one false "not found". The implement prompt asks the
     # agent instead: its step 1 says to open every cited file on the default branch now and work from where the quotes are.

@@ -670,7 +670,7 @@ def decide_exec_returning(
     if not v.requests():
         code = f"{row}_NEEDS_COMMENT"
         return put_back(row, code, info.removed, code, leftover, label=label_name(xl, info.removed))
-    # DECISION: the send-back a GitHub error (or a type label) held up is carried; a stop that
+    # DECISION (the owner, 2026-10-20): the send-back a GitHub error (or a type label) held up is carried; a stop that
     # is only a failed swap out of pixi-awaiting-merge (E6_SWAP_CHECK_FAILED) is not: the person asked for a step, not
     # for the once-per-issue send-back, and the program does not guess it.
     carried = row == "E19" and sc.signal == "E21" and _held_up_send_back(v, info)
@@ -808,7 +808,7 @@ def decide_exec_start(
     DECISION (the owner, 2026-10-20): an issue with pixi-execute and no working or gate label that a
     person closed (Done, Canceled, Duplicate) loses pixi-execute too, and keeps a final label."""
     if _closed_by_a_person(snap, xl, cfg):
-        # DECISION (owner 2026-10-21): a stale pixi-would-merge goes with pixi-execute, as in the in-progress E18.
+        # DECISION (the owner, 2026-10-21): a stale pixi-would-merge goes with pixi-execute, as in the in-progress E18.
         remove = {xl.execute}
         if xl.would_merge is not None and xl.would_merge in snap.label_ids:
             remove.add(xl.would_merge)

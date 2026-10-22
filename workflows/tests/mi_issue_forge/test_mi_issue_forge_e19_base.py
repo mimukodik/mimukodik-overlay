@@ -37,7 +37,7 @@ def _imports(path: Path) -> set[str]:
     return {n.module for n in tree.body if isinstance(n, ast.ImportFrom) and n.module}
 
 
-@pytest.mark.no_rule("S0 base: the import direction exec_resume -> exec_logic -> exec_timeline -> exec_base")
+@pytest.mark.no_rule("base slice: the import direction exec_resume -> exec_logic -> exec_timeline -> exec_base")
 def test_the_modules_import_only_downwards_and_exec_logic_calls_up_only_inside_a_function() -> None:
     names = ("exec_base", "exec_timeline", "exec_logic", "exec_resume")
     rank = {f"mi_issue_forge.{n}": i for i, n in enumerate(names)}
@@ -54,7 +54,7 @@ def test_the_modules_import_only_downwards_and_exec_logic_calls_up_only_inside_a
     )
 
 
-@pytest.mark.no_rule("S0 base: the names the modules moved keep their identity")
+@pytest.mark.no_rule("base slice: the names the modules moved keep their identity")
 def test_exec_logic_re_exports_exec_base_and_the_old_private_names_are_aliases() -> None:
     for name in ("ExecLabels", "ExecPrompt", "actor_of", "parse_pr_url", "exec_session_state", "exec_prompts_of", "reply_of",
                  "TOO_MANY", "BUDGET_STOP_CODE", "GATE_STOP_CODE", "GITHUB_STOP_CODES", "START_STATE_TYPES"):
@@ -74,7 +74,7 @@ def test_exec_logic_re_exports_exec_base_and_the_old_private_names_are_aliases()
         assert not hasattr(xl_mod, name), name  # the starts live in exec_resume only
 
 
-@pytest.mark.no_rule("S0 base: the common builders gate_removed and stop_write read back through program_comment_after")
+@pytest.mark.no_rule("base slice: the common builders gate_removed and stop_write read back through program_comment_after")
 def test_the_common_builders_write_a_stop_and_a_removal_that_the_timeline_reads_back() -> None:
     cfg = xcfg()
     entry_, stop_comment = stop_write(10, NH, "E5_NEEDS_HUMAN", remove=[IMPL], step="implement")
@@ -108,7 +108,7 @@ def test_the_common_builders_write_a_stop_and_a_removal_that_the_timeline_reads_
 
 
 
-@pytest.mark.no_rule("S0: the first lines of the new program comments, word for word (plan chapter 5)")
+@pytest.mark.no_rule("base slice: the first lines of the new program comments, word for word")
 @pytest.mark.parametrize(
     "code, en, hu",
     [
@@ -144,7 +144,7 @@ def test_the_new_comment_codes_have_the_planned_first_lines_and_the_commented_pa
         assert "{" not in body
 
 
-@pytest.mark.no_rule("S0: the common sentence of the new needs-human comments (D-37, D-45)")
+@pytest.mark.no_rule("base slice: the common sentence of the new needs-human comments")
 def test_the_new_comments_that_ask_for_a_comment_carry_the_common_sentence() -> None:
     en = "write a new comment on this issue (not a reply in Pixi's thread), then remove"
     hu = "írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le"

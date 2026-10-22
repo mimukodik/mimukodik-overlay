@@ -6,12 +6,15 @@ import ast
 import builtins
 import copy
 import importlib.util
+import io
 import re
 import socket
 import sys
+import tokenize
 from pathlib import Path
 
 import pytest
+from _mi_issue_forge_decision_comment import DECISION_HEAD, DECISION_LINE
 from _mi_issue_forge_fakes import BER_TEAM_ID, FIXTURES, make_cfg
 
 import mi_issue_forge.workflow as entry
@@ -168,8 +171,38 @@ def test_every_decision_default_carries_a_decision_comment() -> None:
     )
     for name in required:
         line = next(l for l in lines if re.match(rf"{name}\b", l))
-        assert "# DECISION:" in line, name
-    assert any('"filter"' in l and "# DECISION:" in l for l in lines)
+        assert DECISION_LINE.search(line), name
+    assert any('"filter"' in l and DECISION_LINE.search(l) for l in lines)
+
+
+def _decision_mentions(path: Path) -> list[tuple[int, str]]:
+    """The line and text of every comment and docstring of ``path``."""
+    source = path.read_text(encoding="utf-8")
+    found = [
+        (token.start[0], token.string)
+        for token in tokenize.generate_tokens(io.StringIO(source).readline)
+        if token.type == tokenize.COMMENT
+    ]
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            doc = ast.get_docstring(node, clean=False)
+            if doc is not None:
+                found.append((node.body[0].lineno, doc))
+    return found
+
+
+@pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
+def test_every_decision_comment_names_who_decided_and_when() -> None:
+    """A decision comment in the package or its tests starts as ``DECISION (the owner, 2026-10-20`` or
+    ``DECISION (Claude, 2026-10-21``: a bare one, or one with an issue key or a decision number, fails."""
+    paths = sorted(PACKAGE_DIR.glob("*.py")) + sorted(Path(__file__).resolve().parent.glob("*.py"))
+    bad = []
+    for path in paths:
+        for line, text in _decision_mentions(path):
+            for match in re.finditer(r"\bDECISION\b", text):
+                if not DECISION_HEAD.match(text, match.start()):
+                    bad.append(f"{path.name}:{line}: {text[match.start():match.start() + 60]!r}")
+    assert not bad, bad
 
 
 EXEC_FORBIDDEN_PATHS = [
@@ -219,7 +252,7 @@ EXEC_CONSTANTS = {
 @pytest.mark.shipped_switches
 @pytest.mark.rule("D-4", "D-3", "D-8")
 def test_exec_constants_and_decision_comments() -> None:
-    """Stage 2 ships on for the four trial issues and the owner's e2e-fix issue: every constant has its value and a DECISION comment."""
+    """Stage 2 ships on for the four trial issues and the owner's e2e-fix issue: every constant has its value and a decision comment."""
     lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
     for name, value in EXEC_CONSTANTS.items():
         assert getattr(entry, name) == value, name
@@ -230,7 +263,7 @@ def test_exec_constants_and_decision_comments() -> None:
         while j >= 0 and lines[j].startswith("#"):  # the comment lines directly above
             block.append(lines[j])
             j -= 1
-        assert any(l.startswith("# DECISION") for l in block), name
+        assert any(DECISION_LINE.match(l) for l in block), name
     # the owner's decisions over the package defaults ("squash", True)
     assert entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True and entry.MERGE_METHOD == "merge"
     assert len(set(entry.FORBIDDEN_PATHS)) == len(entry.FORBIDDEN_PATHS) == 15
