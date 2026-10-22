@@ -2615,7 +2615,7 @@ def test_shadow_risk_quote_is_only_the_reason_in_the_comment(monkeypatch) -> Non
     assert "- risk: fail — Risk: LOW, but a quoted line is not in the diff" in d.comment_text
 
 
-# --- D-51: Fixed, but no new commit ---------------------------------------------------------------------------------------------------
+# --- a fix reply goes on to the new review whether or not the head moved ----------------------------------------------------------
 
 
 def fix_without_commit_issue(reply: str, **ctx):
@@ -2626,57 +2626,42 @@ def fix_without_commit_issue(reply: str, **ctx):
     )
 
 
-@pytest.mark.rule("D-51", "E13")
-def test_fix_with_fixed_but_no_new_commit_goes_back(monkeypatch) -> None:
-    # BER-1014 (mi-bolt#523): the reply says Fixed and the head is still the commit the review judged
-    calls = record_fix_first_text(monkeypatch)
-    s = fix_without_commit_issue(fix_reply([(1, "Fixed", "wrapped the label")]))
+@pytest.mark.rule("E13")
+def test_fix_with_fixed_and_an_unchanged_head_goes_to_the_new_review() -> None:
+    # the reply says Fixed and the head is still the commit the review judged (a fix that changed only the description):
+    # the new review decides whether the finding is fixed
+    s = fix_without_commit_issue(fix_reply([(1, "Fixed", "corrected the path in the description")]))
     d = decide(s, gh=gh_view(pr_store("BER-1014", 523), number=523))
-    assert (d.row, d.reason, d.add, d.remove, d.comment) == ("E13", "E13_NO_COMMIT_RETRY", frozenset(), frozenset(), None)
+    assert (d.row, d.reason, d.add, d.remove) == ("E13", "E13_REVIEW", frozenset({CR}), frozenset({FIX}))
     kind, ctx = d.prompt
-    assert (kind, ctx.round, [x.id for x in ctx.findings], ctx.fix_first) == ("fix", 1, [1], xp.FixFirst(2, 3, "no_commit", "<no_commit>"))
-    assert calls == [("no_commit", "fix", "en", {"sha": HEAD})]
-    assert view(s).rounds_used == 1  # no new round: the same fix is posted again
+    assert (kind, ctx.round, ctx.head_sha) == ("pr_review", 2, HEAD)
     assert assemble(d)
-    # a new commit makes it the review
-    assert decide(s, gh=gh_view(pr_store("BER-1014", 523, head_sha="9" * 40), number=523)).reason == "E13_REVIEW"
+    # a new commit makes it the same review, on the new head
+    d = decide(s, gh=gh_view(pr_store("BER-1014", 523, head_sha="9" * 40), number=523))
+    assert (d.reason, d.prompt[0], d.prompt[1].head_sha) == ("E13_REVIEW", "pr_review", "9" * 40)
 
 
-@pytest.mark.rule("D-51", "E13")
-def test_fix_all_not_fixed_without_commit_is_fine() -> None:
+@pytest.mark.rule("E13")
+def test_fix_all_not_fixed_without_commit_goes_to_the_review_too() -> None:
     s = fix_without_commit_issue(fix_reply([(1, "Not fixed", "this is intended: the button wraps on purpose")]))
     d = decide(s, gh=gh_view(pr_store("BER-1014", 523), number=523))
     assert (d.row, d.reason, d.prompt[0]) == ("E13", "E13_REVIEW", "pr_review")
 
 
-@pytest.mark.rule("D-51", "E13")
-def test_fix_with_only_the_request_fixed_and_no_commit_goes_back_too() -> None:
+@pytest.mark.rule("E13")
+def test_fix_with_only_the_request_fixed_and_an_unchanged_head_goes_to_the_review() -> None:
     req = xp.Request("a person", "2026-10-20", "Also cover the empty cart.")
     s = fix_without_commit_issue(fix_reply([(1, "Not fixed", "intended"), ("Request", "Fixed", "covered")]), requests=(req,))
     d = decide(s, gh=gh_view(pr_store("BER-1014", 523), number=523))
-    assert d.reason == "E13_NO_COMMIT_RETRY"
+    assert (d.reason, d.prompt[0]) == ("E13_REVIEW", "pr_review")
 
 
-@pytest.mark.rule("D-51", "D-32", "E13", "E13_NO_COMMIT")
-def test_fix_third_try_without_commit_asks_a_person_with_the_fix_round_kept() -> None:
-    # the third try has a comment of its own (not the one of an unreadable reply): the tries, the pull request, the head
-    s = fix_without_commit_issue(fix_reply([(1, "Fixed", "wrapped the label")]))
-    d = decide(s, gh=gh_view(pr_store("BER-1014", 523), number=523), tries=3, code="no_commit")
-    assert (d.row, d.reason, d.add, d.remove, d.prompt) == ("E13", "E13_NO_COMMIT", frozenset({NH}), frozenset({FIX}), None)
-    assert d.comment == ("E13_NO_COMMIT", {"tries": 3, "pr": "mi-bolt#523", "sha": HEAD[:7]})
-    en = xp.exec_program_text(*d.comment[:1], "en", **d.comment[1])
-    assert en.splitlines()[0] == "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped."
-    assert "in 3 tries the fix reply said Fixed" in en and "mi-bolt#523 is still f364e44" in en
-    hu = xp.exec_program_text(*d.comment[:1], "hu", **d.comment[1])
-    assert "3 próbában" in hu and "pixi-needs-human" in hu
-
-
-@pytest.mark.rule("D-51", "D-28", "E13")
+@pytest.mark.rule("D-28", "E4")
 def test_the_retried_fix_carries_the_request_and_the_stop_line_of_the_first() -> None:
     line = xp.StopLine("fix", "I need the staging login.", "pixi")
     s = sent_back_issue(1, end_with="fix")  # fix 4 answered the request
-    d = decide(s, gh=gh_view(happy_store()), stopped=line)
-    assert (d.reason, d.prompt[0], d.prompt[1].round) == ("E13_NO_COMMIT_RETRY", "fix", 4)
+    d = decide(s, gh=gh_view(store_with(draft=True)), stopped=line)  # the pull request is a draft: the fix goes back
+    assert (d.reason, d.prompt[0], d.prompt[1].round) == ("E4_RETRY", "fix", 4)
     assert [r.body for r in d.prompt[1].requests] == ["Please also cover the empty cart."] and d.prompt[1].stopped == line
 
 
@@ -3156,7 +3141,7 @@ def test_gate_fix_reply_with_empty_fixes_parses_and_goes_to_review() -> None:
 
 @pytest.mark.rule("D-64", "E13")
 def test_gate_fix_without_new_commit_retries() -> None:
-    # the reply claims nothing, so the Fixed check of D-51 would pass it: a gate fix needs a new head whatever it says
+    # the reply claims nothing and would go to the review: a gate fix needs a new head whatever it says
     s = gate_fix_issue()
     d = decide(s, gh=gh_view(happy_store(), number=431))
     assert (d.row, d.reason, d.add, d.remove, d.comment) == ("E13", "E13_NO_COMMIT_RETRY", frozenset(), frozenset(), None)

@@ -319,7 +319,7 @@ REPLY_PROBLEM_WORDS: dict[str, dict[str, str]] = {
 }
 
 # DECISION (BER-980 E19 redesign, user 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
-# (D-28 draft_base, D-29 pr_link, D-30 format, D-49 risk_quote, D-51 no_commit).
+# (D-28 draft_base, D-29 pr_link, D-30 format, D-49 risk_quote).
 # draft_base: {failed} and {fix} are the parts below, joined with "and" ("és").
 DRAFT_BASE_PARTS: dict[str, dict[str, object]] = {
     "en": {
@@ -363,16 +363,6 @@ FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
     "format": {
         "en": "your previous reply could not be read: {problem}. Reply again in exactly the format above.",
         "hu": "az előző válaszod nem olvasható: {problem}. Válaszolj újra, pontosan a fenti formában.",
-    },
-    "no_commit": {
-        "en": (
-            "your reply says Fixed, but no new commit arrived: the pull request's head is still {sha}, the commit "
-            "the last review checked. Push your fix to the pull request's branch, then reply again."
-        ),
-        "hu": (
-            "a válaszod szerint Fixed, de nem jött új commit: a pull request feje még mindig {sha}, az a commit, "
-            "amelyet az utolsó review ellenőrzött. Pushold a javítást a pull request ágára, aztán válaszolj újra."
-        ),
     },
     "risk_quote": {
         "en": (
@@ -510,7 +500,7 @@ LEGACY_DRAFT_BASE: dict[tuple[str, str], str] = {
     ),
 }
 FIX_FIRST_CODES = (
-    "draft_base", "pr_link", "format", "no_commit", "risk_quote",
+    "draft_base", "pr_link", "format", "risk_quote",
     "conflict", "ci_red", "risk_quote_none", "gate_no_commit",
 )
 # DECISION (BER-985, D-64, D-49): the failures of the merge gate, all counted by one counter per pull request. A conflict and a
@@ -633,7 +623,7 @@ def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
     or a code of ``REPLY_PROBLEM_TEXT`` with ``problem_params``):
     ``draft_base``: ``pr``, ``failures`` (draft, base), ``base`` and ``default`` where base fails (kind implement or fix);
     ``pr_link``: ``failure`` (url | not_found), ``pr`` or ``got``; ``format``: ``problem``;
-    ``no_commit``: ``sha``; ``risk_quote``: ``lines``. BER-985 (the merge gate): ``conflict``:
+    ``risk_quote``: ``lines``. BER-985 (the merge gate): ``conflict``:
     ``pr``, ``base``; ``ci_red``: ``sha``, ``failed``; ``risk_quote_none``: none; ``gate_no_commit``: ``sha``.
     """
     if lang not in LANGUAGES:
@@ -2152,19 +2142,6 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- read Pixi's reply and act on it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (BER-980 E19 redesign, user 2026-10-20, D-51): the stop after the third fix that says Fixed with no new
-        # commit on the pull request (the comment is Claude-written, D-22: the texts are ours to write).
-        "E13_NO_COMMIT": (
-            "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.\n"
-            "\n"
-            "What happened: in {tries} tries the fix reply said Fixed, but the head of pull request {pr} is still {sha}, the commit the last review checked, so there is nothing new to review.\n"
-            "\n"
-            "What I did: I did not start the review; the issue is now pixi-needs-human.\n"
-            "\n"
-            "What you can do:\n"
-            "- look at the pull request and at Pixi's reply, push the fix to the pull request's branch yourself or say in your comment what Pixi should do, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the same fix continues with your comment;\n"
-            "- or remove pixi-execute to stop execution."
-        ),
         # DECISION (BER-985, owner 2026-10-21, D-64, D-32): the stop after the third failure of the merge gate (a conflict, a red CI
         # or a Risk basis without a usable quote). The comment is Claude-written (D-22). Away decision 3 (2026-10-21): the program
         # reads the merge gate again when the person answers and starts the step that fits the cause, so the text says that (a fix
@@ -2608,17 +2585,6 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "\n"
             "Mit tehetsz:\n"
             "- olvasd el Pixi válaszát, és járj el aszerint, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
-            "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
-        ),
-        "E13_NO_COMMIT": (
-            "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.\n"
-            "\n"
-            "Mi történt: {tries} próbában a javítás válasza Fixed volt, de a(z) {pr} pull request feje még mindig {sha}, az a commit, amelyet az utolsó review ellenőrzött, így nincs mit újra megnézni.\n"
-            "\n"
-            "Mit tettem: nem indítottam el a review-t; az issue most pixi-needs-human.\n"
-            "\n"
-            "Mit tehetsz:\n"
-            "- nézd meg a pull requestet és Pixi válaszát, told fel a javítást a pull request ágára magad, vagy a kommentedben írd meg, mit csináljon Pixi, írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: ugyanaz a javítás folytatódik, és a prompt viszi a kommentedet;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E7_GATE_NEEDS_HUMAN": (

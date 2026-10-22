@@ -14,7 +14,6 @@ import pytest
 from _mi_issue_forge_exec_fakes import (
     CFG,
     CHANGES,
-    HEAD,
     NH,
     OTHER_HEAD,
     XL,
@@ -187,23 +186,6 @@ def test_a_missing_line_and_another_steps_reply_name_the_line_and_the_keywords()
 PR = pr_url_of(431)
 
 
-@pytest.mark.rule("D-51", "D-32", "E13")
-def test_fixed_without_a_new_commit_is_the_sentence_of_the_plan_and_read_back() -> None:
-    # BER-1014 (mi-bolt#523): the reply says Fixed, the head is still the commit the review judged
-    url = pr_url_of(523)
-    s = issue(
-        impl_step(impl_reply(url)), review_step(CHANGES, pr_url=url),
-        fix_step(fix_reply([(1, "Fixed", "wrapped the label")]), pr_url=url, findings=(f(1),)), identifier="BER-1014",
-    )
-    d = decide(s, gh=gh_view(pr_store("BER-1014", 523), number=523))
-    assert d.reason == "E13_NO_COMMIT_RETRY"
-    assert_fix_first(
-        d, "no_commit",
-        f"your reply says Fixed, but no new commit arrived: the pull request's head is still {HEAD}, the commit the last "
-        "review checked. Push your fix to the pull request's branch, then reply again.",
-    )
-
-
 @pytest.mark.rule("D-49", "D-32", "E8")
 def test_a_risk_quote_not_in_the_diff_is_the_sentence_of_the_plan_and_read_back_through_the_real_gate() -> None:
     # BER-1012 (mi-bolt#521): AUTO_MERGE is on and the Risk basis quotes a line that no patch of the pull request has
@@ -338,22 +320,6 @@ def test_after_an_e15_on_a_review_the_person_runs_the_same_review_number_again()
     assert xl_mod.ExecView.build(s, LABELS, XL, xl_mod.exec_prompts_of(s, exec_heads(), CFG), CFG, at(100_000)).reviews_done == 2
     d = decide_start(s, gh=gh_view(happy_store()))
     assert (d.row, d.reason, d.prompt[0], d.prompt[1].round) == ("E19", "E19_TO_CODE_REVIEW", "pr_review", 2)
-
-
-# --- D-51: the third fix without a commit continues the same fix -------------------------------------------------------
-
-
-@pytest.mark.rule("D-27", "D-34", "D-51", "E13")
-def test_after_the_e13_no_commit_stop_the_person_continues_the_same_fix() -> None:
-    url = pr_url_of(523)
-    steps = [
-        impl_step(impl_reply(url)), review_step(CHANGES, pr_url=url, head_sha=HEAD),
-        fix_step(fix_reply([(1, "Fixed", "wrapped the label")]), pr_url=url, findings=(f(1),)),
-    ]
-    s = returned(*steps, comment_body="I pushed it myself, check again.", stop="E13_NO_COMMIT", identifier="BER-1014")
-    d = decide_start(s, gh=gh_view(pr_store("BER-1014", 523), number=523))
-    assert (d.row, d.reason, d.prompt[0], d.prompt[1].round) == ("E19", "E19_TO_FIXING", "fix", 1)
-    assert [r.body for r in d.prompt[1].requests] == ["I pushed it myself, check again."]
 
 
 # --- D-57, TECH-B7 (C): Pixi's reason for "no preview" reaches the review prompt ---------------------------------------

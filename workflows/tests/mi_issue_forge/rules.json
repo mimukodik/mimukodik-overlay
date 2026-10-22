@@ -307,8 +307,7 @@
       "title": "A válasz: Fixes: (olvasható); a PR nyitott (különben E24); a PR-ellenőrzés átme…",
       "related": [],
       "codes": [
-        "E13_REVIEW",
-        "E13_NO_COMMIT"
+        "E13_REVIEW"
       ]
     },
     {
@@ -513,15 +512,6 @@
       "related": [],
       "codes": [
         "E12_NEEDS_HUMAN"
-      ]
-    },
-    {
-      "id": "E13_NO_COMMIT",
-      "kind": "variant",
-      "title": "E13_NO_COMMIT",
-      "related": [],
-      "codes": [
-        "E13_NO_COMMIT"
       ]
     },
     {

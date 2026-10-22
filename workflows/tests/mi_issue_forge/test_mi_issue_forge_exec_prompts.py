@@ -249,6 +249,15 @@ PROMPT_REPLACEMENTS = {
         ],
         "fix": [
             # BER-985 U2 (D-76): the Translation-only line in the fix reply.
+            # The fix pushes only when it changed the code: a fix that changes only the description has nothing to push.
+            (
+                "Resolve the findings below on the pull request's existing branch and push to it.",
+                "Resolve the findings below; if you change the code, push to the pull request's existing branch.",
+            ),
+            (
+                "4. Push, and wait for CI on the new last commit as your drill does.",
+                "4. If you changed the code, push, and wait for CI on the new last commit as your drill does.",
+            ),
             # The fix may correct the part of the pull request description a finding is about, and comments for it.
             (
                 "Don't open another branch or pull request, don't comment on the pull request or change its description, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix.",
@@ -474,6 +483,15 @@ PROMPT_REPLACEMENTS = {
         ],
         "fix": [
             # BER-985 U2 (D-76): the Translation-only line in the fix reply.
+            # The fix pushes only when it changed the code: a fix that changes only the description has nothing to push.
+            (
+                "A lenti hibákat a pull request meglévő branchén javítsd, és oda pusholj.",
+                "A lenti hibákat javítsd; ha megváltoztatod a kódot, pusholj a pull request meglévő branchére.",
+            ),
+            (
+                "4. Pusholj, és várd meg a CI-t az új utolsó commiton, ahogy a szállítási rended előírja.",
+                "4. Ha megváltoztattad a kódot, pusholj, és várd meg a CI-t az új utolsó commiton, ahogy a szállítási rended előírja.",
+            ),
             # The fix may correct the part of the pull request description a finding is about, and comments for it.
             (
                 "Ne nyiss új branchet vagy pull requestet, ne kommentelj a pull requestre, és ne változtasd a leírását, ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a válaszod alapján, a javításodat pedig egy új szálban induló új review nézi meg.",
@@ -865,10 +883,10 @@ GOLDEN_SHA256 = {
     "code-review-2.hu.md": "3ea2f47e234e98ccd69ce8a1fb7a137d28ad618d0d865ac288b97e7fb2201c41",
     "code-review-request-nopreview.en.md": "99c801a5d9f2fa168eacd2a0d9bea8be55f06161e9029662e3ae6514fcebedfb",
     "code-review-request-nopreview.hu.md": "d503a139b4824787c5e72470fc9216403c5f863dc6c90c69ef986db8cf7ff243",
-    "fix-1.en.md": "233649cacca02ec1763eb1d93f5f08e4e9b897519de2573fdc6e3a3b2a6b890f",
-    "fix-1.hu.md": "c820076a34fdf603fee650ee9835286c6746706f5b96654abea4abc117bfc886",
-    "fix-request.en.md": "35a7a27cf4d4920d2453b51e636572d53389df4c84b742f773ac5c63b5b5e612",
-    "fix-request.hu.md": "55091d438ffd2f4017a7fb9eb8514790e218d0550c77937ef3fa0ecda77b7cd0",
+    "fix-1.en.md": "54210796614246369e15219ada4f2a6f777757fb03fb250e2c434cf593a2e8a3",
+    "fix-1.hu.md": "ecc1bd1c6b84adafdbfa432d335e4d3f4ee5834ed9f38a1d84c76feaff973ff9",
+    "fix-request.en.md": "4418bd0e70b3cb3b5d8408de3691f618203f70accce30c279cad14e104362661",
+    "fix-request.hu.md": "884568995a1215e8fad2858d26d77bb7767456bbbe6fc54798bc58b027ced784",
     "implement-request.en.md": "45fad78346940b6470b20513be8aa2d06857fb810ebb218b154188f6c8146b92",
     "implement-request.hu.md": "305d55a76853d385e19e2d2a84cd631db305edfdc9a2498426e11c777bdb23f5",
     "implement.en.md": "8be865cb4f2228d4e7dedcd8b6fb0b78e985cc6c0680ff2bdb2dda449f5a92dc",
@@ -880,18 +898,18 @@ GOLDEN_SHA256 = {
     "code-review-nopreview-why.hu.md": "b54bdafc039f90131710e7c0630640bcc35f48bdf5d66e0ffeab4b329dc0c776",
     "code-review-retry-format.en.md": "eca12a04c2c0881e88344d5fda694a42a7b071340fe68a61239cffc06b3a2e84",
     "code-review-retry-format.hu.md": "dbaea3c1e2ec05d3294a0e761ebe98e1fd043e910e86ab01dc4fe7cc95be151a",
-    "fix-continue.en.md": "091da8d699eb726d5cedfed5fdaaee010d33b93808220f385a8817cb83d0ad0f",
-    "fix-continue.hu.md": "aafc66eb165a8a90fc62329f8bb5d84689113f930b46b8ab547f2976d61cfcc8",
+    "fix-continue.en.md": "fd399ce510a404beeeccde38ec1180243c330cfaa0065d822b9a158d85a078cc",
+    "fix-continue.hu.md": "3d7926a6013d5c588c9ae2cd9658e84e80b35d0c660f3bf8a39085944aa03fbd",
     "implement-continue.en.md": "14c498f817e087bae9f525f6363ce95e43da979745a42d7366f9bc92d3350470",
     "implement-continue.hu.md": "c88610843dc2ce6f4566f79724951c1c5f255fd7cf84305d999e13715db00d21",
     # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
     "code-review-retry-risk-none.en.md": "b0baf3285d537b38aa9c717e16bae825f9d9c1c2ff19ab524474d7e91ebe9979",
     "code-review-retry-risk-none.hu.md": "9aabca31a099b47ef669ae31a1f2692cc3e9d4197aef96953a9ce918750ff37e",
-    "fix-gate-conflict.en.md": "0b131b29c2c9c0e2911b9df5a394d29bb5b57661a80cff1bd9bfa82db45ab1d3",
-    "fix-gate-conflict.hu.md": "a25de78bcebd6bbc22345a7e203d70e5278f3cbc0dcf980eb42cc08d0864f474",
-    "fix-gate-retry-format.en.md": "d056017a387c87aa59dc9c86dd50d8dd0dbf7aa9cefbd4f9bf983464a7be828b",
-    "fix-gate-retry-format.hu.md": "0452c72460b8ff83c2089cba6d9ab9993362facda98a644fa5095d593795bb27",
+    "fix-gate-conflict.en.md": "948b5e6f5ac9b6d9144c7dbf8bc3b9325c0abf67858b346f76824bb152d63cec",
+    "fix-gate-conflict.hu.md": "1f2089e7d4992a01224d93ba93aa5f845e9b7b926179d360694a5b7280d4b73d",
+    "fix-gate-retry-format.en.md": "6ab480d0a50cefa772eee4cd3f86338bbc064e73ceccb6a30792c7b89061ad3a",
+    "fix-gate-retry-format.hu.md": "dec7bcb5ec71cc44935e2e5512e3e4c33e22f3036c36545bbea49507a7c5931f",
     # BER-980 D-96 (temporary): not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
@@ -899,10 +917,10 @@ GOLDEN_SHA256 = {
     "code-review-guides-preview.hu.md": "324c9fd93b93d6dd0cbb5b5ba373eea2dcd3094cbebaa585f2ece774a9fa04e9",
     "code-review-guides.en.md": "b2279209897186e3125f0b1311c8dd4534de32fea184b07a86d77c1cf6c4221c",
     "code-review-guides.hu.md": "324c9fd93b93d6dd0cbb5b5ba373eea2dcd3094cbebaa585f2ece774a9fa04e9",
-    "fix-guides.en.md": "de3af48019793fcba98548007c2c1ddf587afdce69d61a16364cbc3beaea10d5",
-    "fix-guides.hu.md": "38a59fffdc2b3e004b268b8e9ab550428baf35aa11910dffc23a207e2a77e4d4",
-    "fix-request-guides.en.md": "0d56f8b4d35e5c8b6c415b55f39f05cc09c4287f0b3c69d0ca3c40d308938741",
-    "fix-request-guides.hu.md": "c0565bcfe2070eb068f810dc66c3e824d2ef1b37eb5db2d391e7f89f941313dc",
+    "fix-guides.en.md": "83de94c799d7ea89d0a4e3f87a6c35317783aa48dbc180d8348dce89f32116dc",
+    "fix-guides.hu.md": "a709dd49ddccb391dcbca91de6f1dbc451877ba1acb8bfe7d18c994a77223d22",
+    "fix-request-guides.en.md": "ebb0a4c691549a7b55f714e571916d3f545e87958df650879de68d4a79018e78",
+    "fix-request-guides.hu.md": "7b25280b8a7aa57fd2ec967440ddcab8c6f3c911d0e869ce8f6e129ad70b80a4",
     "implement-continue-guides.en.md": "7fb08b565a1b4fa1808c58aea59dc5200ba89506087120fbbea9533e441ca199",
     "implement-continue-guides.hu.md": "c404757cd0eba7f622f11f44ab1afcf0477e3cff2006b98e8b88c70ae9756a55",
     "implement-guides.en.md": "45efc85820894c13c717cb2755e3a3f6b324be89f3eb6c92effabbae665201c7",
@@ -1047,7 +1065,7 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_d1_set_is_complete(lang: str) -> None:
     # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-85, D-86, D-89 (review)
-    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5 + 1
+    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5 + 1 + 2
 
 
 @pytest.mark.rule("D-1")
@@ -1912,8 +1930,6 @@ EXEC_CODES = {
     # BER-980 E19 redesign (S0): the comments of the stops that ask a person for a new comment
     "E5_NEEDS_HUMAN", "E12_NEEDS_HUMAN", "E19_NEEDS_COMMENT", "E21_NEEDS_COMMENT", "E21_HEAD_MOVED",
     "E23_MANUAL_ONLY_BACK", "E26_PIXI_IN_PR", "E6_SWAP_NEEDS_COMMENT", "E6_SWAP_CHECK_FAILED",
-    # BER-980 E19 redesign (S7, D-51): the stop after the third fix that says Fixed with no new commit
-    "E13_NO_COMMIT",
     # BER-985 (D-64, D-32): the stop after the third failure of the merge gate
     "E7_GATE_NEEDS_HUMAN",
     # BER-985 (D-70): the review method file cannot be read, so no review prompt is posted
@@ -2238,7 +2254,7 @@ def test_the_new_goldens_read_back_their_stop_line_and_send_back(example: str) -
         assert meta.fix_first is None
 
 
-# --- the send-back paragraph (D-28..D-32, D-49, D-51) -----------------------------------------------------------------
+# --- the send-back paragraph (D-28..D-32, D-49) -----------------------------------------------------------------
 
 FIX_FIRST_EN = {
     ("draft_base", "implement"): (
@@ -2261,11 +2277,6 @@ FIX_FIRST_EN = {
         dict(problem=ep.ReplyProblem("truncated", {})),
         "your previous reply could not be read: the reply is too large to be read whole (over 1 MiB). Reply again in "
         "exactly the format above.",
-    ),
-    ("no_commit", "fix"): (
-        dict(sha="3f9c2a7"),
-        "your reply says Fixed, but no new commit arrived: the pull request's head is still 3f9c2a7, the commit the "
-        "last review checked. Push your fix to the pull request's branch, then reply again.",
     ),
     ("risk_quote", "pr_review"): (
         dict(lines="`+ total = 0` (cart.ts)"),
@@ -2291,10 +2302,6 @@ FIX_FIRST_HU = {
         "az előző válaszod nem olvasható: a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti). Válaszolj újra, pontosan a "
         "fenti formában."
     ),
-    ("no_commit", "fix"): (
-        "a válaszod szerint Fixed, de nem jött új commit: a pull request feje még mindig 3f9c2a7, az a commit, "
-        "amelyet az utolsó review ellenőrzött. Pushold a javítást a pull request ágára, aztán válaszolj újra."
-    ),
     ("risk_quote", "pr_review"): (
         "a Risk basis olyan sorokat idéz, amelyek nincsenek a pull request változásai között: `+ total = 0` "
         "(cart.ts). A diff sorait pontosan úgy idézd, ahogy a diffben állnak, mindegyiket a fájljával."
@@ -2302,7 +2309,7 @@ FIX_FIRST_HU = {
 }
 
 
-@pytest.mark.rule("D-28", "D-29", "D-30", "D-49", "D-51")
+@pytest.mark.rule("D-28", "D-29", "D-30", "D-49")
 @pytest.mark.parametrize("key", list(FIX_FIRST_EN))
 def test_fix_first_texts_are_the_planned_sentences(key: tuple[str, str]) -> None:
     """Chapter 5 of the plan word for word (the spec ``tools/assemble.py`` writes the same bytes)."""
@@ -2332,8 +2339,8 @@ def test_fix_first_failure_parts_follow_the_failures_given() -> None:
 def test_fix_first_text_refuses_what_it_cannot_write() -> None:
     for call in (
         lambda: ep.fix_first_text("nothing", "fix", "en"),
-        lambda: ep.fix_first_text("no_commit", "fix", "de", sha="x"),
-        lambda: ep.fix_first_text("no_commit", "fix", "en"),  # no sha
+        lambda: ep.fix_first_text("gate_no_commit", "fix", "de", sha="x"),
+        lambda: ep.fix_first_text("gate_no_commit", "fix", "en"),  # no sha
         lambda: ep.fix_first_text("draft_base", "pr_review", "en", failures=["draft"], pr="x"),
         lambda: ep.fix_first_text("draft_base", "fix", "en", failures=["head_ref"], pr="x"),
         lambda: ep.fix_first_text("draft_base", "fix", "en", failures=[], pr="x"),
@@ -2626,7 +2633,7 @@ HAND_TO_PERSON = {
     "E10_ROUNDS_SEND_BACK_LEFT": "pixi-needs-human", "E8_NOT_MERGED": "pixi-awaiting-merge",
     "E25_GITHUB_UNREADABLE": "pixi-needs-human", "E25_GITHUB_UNAVAILABLE": "pixi-needs-human",
     "E5_NEEDS_HUMAN": "pixi-needs-human", "E12_NEEDS_HUMAN": "pixi-needs-human", "E26_PIXI_IN_PR": "pixi-needs-human",
-    "E6_SWAP_CHECK_FAILED": "pixi-needs-human", "E13_NO_COMMIT": "pixi-needs-human",
+    "E6_SWAP_CHECK_FAILED": "pixi-needs-human",
     "E7_GATE_NEEDS_HUMAN": "pixi-needs-human", "E7_UPDATE_LIMIT": "pixi-needs-human",
     "E25_GITHUB_UPDATE_REFUSED": "pixi-needs-human",
 }
@@ -2679,7 +2686,7 @@ def test_the_common_sentence_is_the_same_in_the_changed_comments() -> None:
 def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
     """The program reads its own live comments back by their first line (``exec_comment_code``): the first line of
     every text is pinned. The 24 codes before BER-980 are the first lines of origin/main 15b8a07; the nine of the E19
-    redesign are the lines of the plan's chapter 5; E13_NO_COMMIT (D-51) is Claude-written."""
+    redesign are the lines of the plan's chapter 5."""
     pinned = {
     "en": {
         "E1_TYPE_LABEL": "mi-issue-forge: execution did not start: the issue needs exactly one type label.",
@@ -2698,7 +2705,6 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E26_PIXI_IN_PR": "mi-issue-forge: Pixi was asked in the pull request too, so I stopped: two Pixis would work at once.",
         "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: I need a new comment before I start the step you chose.",
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: the step you chose cannot start yet.",
-        "E13_NO_COMMIT": "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.",
         "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: the merge gate still fails after {tries} tries, so I stopped.",
         "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: the review method file cannot be read, so I did not start the review.",
         "E7_BRANCH_UPDATED": "mi-issue-forge: the pull request was behind {base}, so I updated its branch (update {count} of {limit}).",
@@ -2740,7 +2746,6 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E26_PIXI_IN_PR": "mi-issue-forge: Pixit a pull requestben is megszólították, ezért megálltam: két Pixi dolgozna egyszerre.",
         "E6_SWAP_NEEDS_COMMENT": "mi-issue-forge: a választott lépés előtt egy új kommentre van szükségem.",
         "E6_SWAP_CHECK_FAILED": "mi-issue-forge: a választott lépés még nem indulhat.",
-        "E13_NO_COMMIT": "mi-issue-forge: Pixi szerint kész a javítás, de nem jött új commit, ezért leálltam.",
         "E7_GATE_NEEDS_HUMAN": "mi-issue-forge: a merge-kapu {tries} próba után is elbukik, ezért leálltam.",
         "REVIEW_METHOD_UNREADABLE": "mi-issue-forge: a review módszerfájlja nem olvasható, ezért nem indítottam el a review-t.",
         "E7_BRANCH_UPDATED": "mi-issue-forge: a pull request le volt maradva a(z) {base} ághoz képest, ezért frissítettem az ágát (frissítés: {count}/{limit}).",
@@ -3743,6 +3748,8 @@ def test_fix_prompt_lets_the_fix_change_only_the_part_a_finding_is_about_and_com
         "every other part stays word for word",
         "post one comment on the pull request that names the finding and gives the old text and the new text",
         "Comment on the pull request for nothing else.",
+        "if you change the code, push to the pull request's existing branch",
+        "4. If you changed the code, push, and wait for CI on the new last commit",
         "don't merge, and leave the issue's labels as they are",
     ):
         assert needle in en, needle
@@ -3751,6 +3758,8 @@ def test_fix_prompt_lets_the_fix_change_only_the_part_a_finding_is_about_and_com
         "minden más rész szóról szóra marad",
         "írj egy kommentet a pull requestre, amely megnevezi a hibát, és megadja a régi és az új szöveget",
         "Más miatt ne kommentelj a pull requestre.",
+        "ha megváltoztatod a kódot, pusholj a pull request meglévő branchére",
+        "4. Ha megváltoztattad a kódot, pusholj, és várd meg a CI-t",
         "ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak",
     ):
         assert needle in hu, needle

@@ -142,12 +142,11 @@ LEFTOVER_REASON = "no fix has been made for this finding since the review"
 STEP_WORD = {"implement": "implement", "pr_review": "review", "fix": "fix"}
 NO_PR_CODES = frozenset({"url", "not_found", "no_pr"})  # the E4 failures that mean "no readable pull request"
 # DECISION (BER-980 E19 redesign, user 2026-10-20): the row and the reason of the decision that sends the same step back to
-# Pixi, by the code of the failure (D-28, D-29, D-30, D-49, D-51).
+# Pixi, by the code of the failure (D-28, D-29, D-30, D-49).
 RETRY_ROWS = {
     "draft_base": ("E4", "E4_RETRY"),  # D-28
     "pr_link": ("E4", "E4_RETRY"),  # D-29
     "format": ("E15", "E15_RETRY_FORMAT"),  # D-30
-    "no_commit": ("E13", "E13_NO_COMMIT_RETRY"),  # D-51
     "risk_quote": ("E7", "E7_RISK_QUOTE_RETRY"),  # D-49
     # DECISION (BER-985, owner 2026-10-21, D-64, D-49): the merge gate sends a zero quote, a conflict and a red CI back, and a
     # gate fix that pushed nothing goes back too.
@@ -1033,7 +1032,7 @@ def auto_retry(
     goldens): ``draft_base``: ``pr`` (the pull request as ``repo#number``), ``failures`` (``["draft", "base"]`` in the order they
     failed), ``base`` and ``default`` (when the base is wrong); ``pr_link``: ``failure`` (``url`` | ``not_found``), ``got`` (the
     PR: line) and ``pr``; ``format``: ``problem`` (the ``ReplyProblem`` of the reply);
-    ``no_commit`` and ``gate_no_commit``: ``sha``; ``risk_quote``: ``lines``; ``risk_quote_none``: none. ``gh`` is the pull
+    ``gate_no_commit``: ``sha``; ``risk_quote``: ``lines``; ``risk_quote_none``: none. ``gh`` is the pull
     request of a review or fix prompt (read again, as the E14 retry does). DECISION (BER-980 E19 redesign, user 2026-10-20):
     three tries, then a person (D-32).
 
@@ -1231,12 +1230,11 @@ def _decide_fix(
     failed = [f for f in pr_check_failures(v.snap.identifier, pr_url, view, cfg) if f[0] != "not_open"]
     if failed:
         return _pr_check_stop(v, current, p, failed, ref, pr_url, "E4_PR_CHECK_AFTER_FIX", "continue", gh, recheck)
-    # DECISION (BER-980 E19 redesign, user 2026-10-20): a reply with a Fixed line (the request's too) and no new commit on the
-    # pull request goes back to Pixi in the same round: the fix has to be pushed (D-51). Only Not fixed lines need no commit.
-    claimed = [r for r in (*reply.fixes, reply.request) if r is not None and r.status == "Fixed"]
-    # DECISION (BER-985, owner 2026-10-21, D-64): a fix the merge gate sent (a conflict, a red CI) answers no finding, so its
-    # reply claims nothing; it always needs a new head, whatever the reply says. The step is a gate fix by its number, so a
-    # person's continuation of it counts too.
+    # A fix for a finding needs no new commit: it may change only the description, so every valid reply goes on to the new
+    # review, which decides whether the finding is fixed (a fix that was not pushed is found again and counts as a round).
+    # DECISION (BER-985, owner 2026-10-21, D-64): a fix the merge gate sent (a conflict, a red CI) answers no finding; it
+    # always needs a new head, whatever the reply says. The step is a gate fix by its number, so a person's continuation of
+    # it counts too.
     if p.meta.round in v.gate_rounds and view.pr.head_sha == last_review_head(v, pr_url):
         # The {failed} slot of the stop comment is English in en and hu alike: every gate reason (``merge_gate`` conditions,
         # ``failed_summary``) is English by design, because it carries names, numbers and paths. This sentence follows them.
@@ -1245,14 +1243,6 @@ def _decide_fix(
             failed=f"no new commit after the fix: the head is still {view.pr.head_sha[:7]}",
         )
         return _auto(v, current, p, "gate_no_commit", stop, recheck, gh, sha=view.pr.head_sha[:7])
-    if claimed and view.pr.head_sha == last_review_head(v, pr_url):
-        # The stop after the third try has a comment of its own (E13_NO_COMMIT, en + hu): it says what is missing and what a
-        # person can do (the text is Claude-written, D-22).
-        stop = to_needs_human(
-            "E13", "E13_NO_COMMIT", current, xl, "E13_NO_COMMIT",
-            tries=tries_of(p), pr=_pr_label(ref, pr_url), sha=view.pr.head_sha[:7],
-        )
-        return _auto(v, current, p, "no_commit", stop, recheck, gh, sha=view.pr.head_sha)
     return ExecDecision(
         row="E13",
         reason="E13_REVIEW",
@@ -1263,7 +1253,7 @@ def _decide_fix(
 
 
 def last_review_head(v: ExecView, pr_url: str | None = None) -> str | None:
-    """BER-980 K8, D-51: the commit the newest review prompt of the pull request judged (its ``head_sha``); None without one."""
+    """The commit the newest review prompt of the pull request judged (its ``head_sha``); None without one."""
     for q in reversed(v.ep):
         if q.kind == "pr_review" and q.meta.head_sha and (pr_url is None or v.same_pr(q.meta.pr_url, pr_url)):
             return q.meta.head_sha
