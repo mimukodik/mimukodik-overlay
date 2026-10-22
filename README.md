@@ -435,6 +435,31 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   a listed repository, nothing for another one, and the conditional sentence when the line
   cannot be read. An empty list, or any other repository, gets the prompts byte for byte
   as before. A bad entry (not `owner/name`) fails the configuration.
+  The code-review prompt of a listed repository (BER-980) makes the reviewer put the whole
+  `.agents/guides` folder back as it is on the pull request's base branch
+  (`git restore --source=origin/<base branch> --staged --worktree .agents/guides`, a restore
+  without overlay: files the pull request added to the folder are removed too) before any
+  subagent reads or runs a file in it, because the HOW_TO files may point to other files and
+  scripts in the folder that would otherwise come from the pull request's own checkout. The
+  restore is not a change to the pull request and is not committed. It leaves the pull request's
+  commits as they are, so every subagent reads the diff from the commits
+  (`git diff origin/<base branch>...HEAD`): the pull request's own changes to the folder stay in
+  it and are reviewed like any other change (a working-tree diff would hide them after the
+  restore). At the end the reviewer puts the pull request's copy back
+  (`git restore --source=HEAD --staged --worktree .agents/guides`). Known limit: files
+  outside `.agents/guides` that the guide's scripts call (package scripts, build entry points)
+  still come from the pull request, as any code under review does; and the repository's own
+  checks a subagent runs see the base branch's guides while the restore is in place.
+  If the base branch has no `.agents/guides`, the review replies `Needs human` and the issue gets
+  `pixi-needs-human` with the program's comment (`E12_NEEDS_HUMAN`). What the person does then,
+  step by step: a pull request in a listed repository whose base branch is not `main` (for
+  example a release branch) and has no `.agents/guides` stops this way; (1) read the review in
+  its session on the issue (its Blocked by line names the missing folder); (2) either point the
+  pull request at a base branch that has the folder, or decide to review that pull request by
+  hand; (3) write a new comment on the issue (not a reply in Pixi's thread) saying what you did;
+  (4) remove `pixi-needs-human` last: 5 minutes after the last change the review runs again, and
+  its prompt carries your comment and what the reviewer was blocked by; or remove
+  `pixi-execute` to stop execution.
 - Credentials are never in code. The program writes everything as its own Linear
   app (labels, prompts and its own comments), with the Console's oauth_token
   inject on `api.linear.app`; Linearbot then opens Pixi's agent session on the

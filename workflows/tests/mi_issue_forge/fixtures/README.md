@@ -149,7 +149,7 @@ Their hashes are in `GOLDEN_SHA256` all the same.
 | --- | --- |
 | `implement-guides` | The first implement prompt of a listed repository: HOW_TO_DEVELOP first, HOW_TO_TEST instead of the preview, no preview link, `Preview: None: verified locally as HOW_TO_TEST says`, and a stop when HOW_TO_TEST is missing |
 | `implement-request-guides`, `implement-continue-guides` | The same with a person's request, and the continuation after a stop |
-| `code-review-guides` | The review of a pull request in a listed repository: HOW_TO_REVIEW for the four method subagents, verification without a preview as HOW_TO_TEST says (the reply gave the note `verified locally as HOW_TO_TEST says`) |
+| `code-review-guides` | The review of a pull request in a listed repository: the whole `.agents/guides` folder is put back as it is on the base branch before any subagent reads or runs a file in it (`git restore --source=origin/<base branch> --staged --worktree .agents/guides`, not committed; every subagent reads the diff from the commits, `git diff origin/<base branch>...HEAD`; no folder on the base branch: `Needs human`; the pull request's copy is put back at the end with `git restore --source=HEAD --staged --worktree .agents/guides`), HOW_TO_REVIEW for the four method subagents, verification without a preview as the base branch's HOW_TO_TEST says (the reply gave the note `verified locally as HOW_TO_TEST says`) |
 | `code-review-guides-preview` | The same, but the reply gave a preview URL anyway: the prompt is byte-equal to `code-review-guides` (the URL is not used) |
 | `fix-guides`, `fix-request-guides` | The fix prompt of a listed repository: HOW_TO_DEVELOP, verification without a preview, the stop, the Preview line |
 

@@ -621,10 +621,10 @@ GOLDEN_SHA256 = {
     # BER-980 D-96 (temporary): not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
-    "code-review-guides-preview.en.md": "c14dc93582c44811c7ead5d61af2df0643bef992b260cf0446305d7f9b2dab39",
-    "code-review-guides-preview.hu.md": "95e8e79d1bb778d749ce0737f74e7f8c424b1e5e9ef1f0f629fff88c243cd20b",
-    "code-review-guides.en.md": "c14dc93582c44811c7ead5d61af2df0643bef992b260cf0446305d7f9b2dab39",
-    "code-review-guides.hu.md": "95e8e79d1bb778d749ce0737f74e7f8c424b1e5e9ef1f0f629fff88c243cd20b",
+    "code-review-guides-preview.en.md": "85272f128924be924a02f5f4116e60008a551cfb26c55ef6e434d12711b1407f",
+    "code-review-guides-preview.hu.md": "d300a6377139a09865089bf8aa599a6b4e0ac2f41036dfda5d6f503e0c358d5e",
+    "code-review-guides.en.md": "85272f128924be924a02f5f4116e60008a551cfb26c55ef6e434d12711b1407f",
+    "code-review-guides.hu.md": "d300a6377139a09865089bf8aa599a6b4e0ac2f41036dfda5d6f503e0c358d5e",
     "fix-guides.en.md": "eee12e43e081fad09be3ba8b481662845286de71e934e28522103fc6df602fe1",
     "fix-guides.hu.md": "cc133f9e68aff40dc4eec7fd61a71473e80e590ea7c3ec53f0daa55587549f2d",
     "fix-request-guides.en.md": "aaab38a4621df3ae0fc512c960d7c15e47442f70c7e074ec66549c56617fa088",
@@ -3143,10 +3143,15 @@ GUIDE_TEXTS = {
     "en": {
         "develop_guide": "Read .agents/guides/HOW_TO_DEVELOP.md first and work as it says. ",
         "review_guide": (
-            " Then read .agents/guides/HOW_TO_REVIEW.md as it is on the pull request's base branch "
-            "(git show origin/<base branch>:.agents/guides/HOW_TO_REVIEW.md), not the pull request's copy: the same four "
-            "subagents follow it too. Every subagent that runs the app starts and checks it as the base branch's "
-            ".agents/guides/HOW_TO_TEST.md says."
+            " Then, before any subagent reads or runs a file in .agents/guides, put that folder back as it is on the pull "
+            "request's base branch: git restore --source=origin/<base branch> --staged --worktree .agents/guides. This is "
+            "not a change to the pull request: don't commit it. It leaves the pull request's commits as they are, so every "
+            "subagent reads the diff from the commits, git diff origin/<base branch>...HEAD, where the pull request's own "
+            "changes to the folder stay and are reviewed like any other change. If the base branch has no .agents/guides, "
+            "reply Needs human. Read .agents/guides/HOW_TO_REVIEW.md: the same four subagents follow it too, with the files "
+            "it points to. Every subagent that runs the app starts and checks it as the base branch's "
+            ".agents/guides/HOW_TO_TEST.md says. When the review is done, put the pull request's copy back: "
+            "git restore --source=HEAD --staged --worktree .agents/guides."
         ),
         "review_guide_verify": (
             "Verify without a preview: start and check the app, in a browser too, as the base branch's "
@@ -3160,10 +3165,15 @@ GUIDE_TEXTS = {
     "hu": {
         "develop_guide": "Előbb olvasd el a .agents/guides/HOW_TO_DEVELOP.md fájlt, és aszerint dolgozz. ",
         "review_guide": (
-            " Utána olvasd el a .agents/guides/HOW_TO_REVIEW.md fájlt úgy, ahogy a pull request alapágán van "
-            "(git show origin/<alapág>:.agents/guides/HOW_TO_REVIEW.md), ne a pull request saját példányát: ugyanez a négy "
-            "subagent ezt is követi. Minden subagent, amely futtatja az alkalmazást, úgy indítja és ellenőrzi, ahogy az "
-            "alapág .agents/guides/HOW_TO_TEST.md fájlja mondja."
+            " Utána, mielőtt bármelyik subagent olvasna vagy futtatna egy fájlt a .agents/guides mappából, állítsd vissza a "
+            "mappát úgy, ahogy a pull request alapágán van: git restore --source=origin/<alapág> --staged --worktree "
+            ".agents/guides. Ez nem a pull request változtatása: ne commitold. A pull request commitjait nem érinti, ezért "
+            "minden subagent a commitokból olvassa a diffet (git diff origin/<alapág>...HEAD): a pull request saját "
+            "változásai a mappában ott maradnak, ott nézd át őket, mint bármely más változást. Ha az alapágon nincs "
+            ".agents/guides, Needs human választ adj. Olvasd el a .agents/guides/HOW_TO_REVIEW.md fájlt: ugyanez a négy "
+            "subagent ezt is követi, a benne hivatkozott fájlokkal együtt. Minden subagent, amely futtatja az alkalmazást, "
+            "úgy indítja és ellenőrzi, ahogy az alapág .agents/guides/HOW_TO_TEST.md fájlja mondja. A review végén tedd "
+            "vissza a pull request példányát: git restore --source=HEAD --staged --worktree .agents/guides."
         ),
         "review_guide_verify": (
             "Preview nélkül ellenőrizz: az alkalmazást úgy indítsd és ellenőrizd, böngészőben is, ahogy az alapág "
@@ -3329,17 +3339,32 @@ def test_both_reply_parsers_read_the_listed_repositorys_preview_line() -> None:
 
 @pytest.mark.rule("D-96")
 @pytest.mark.parametrize("lang", ["en", "hu"])
-def test_a_listed_review_reads_the_guides_from_the_base_branch_and_the_fix_does_not(lang: str) -> None:
-    """BER-980: a pull request must not rewrite the instructions of its own review, so the listed code-review prompt names
-    the base branch for both guide files; the fix prompt (Pixi's own branch) does not."""
-    base = "base branch" if lang == "en" else "alapág"
+def test_a_listed_review_restores_the_guides_folder_from_the_base_branch_and_the_fix_does_not(lang: str) -> None:
+    """BER-980: the HOW_TO files may point to other files and scripts in the folder, so the listed code-review prompt puts
+    the whole guides folder back as it is on the base branch (a no-overlay restore: files the pull request added go too)
+    before any subagent reads or runs a file in it, tells the reviewer not to commit that, has every subagent read the
+    diff from the commits, replies Needs human when the base branch has no folder, and puts the pull request's copy back at
+    the end; the fix prompt (Pixi's own branch) does none of this."""
+    en = lang == "en"
+    base = "base branch" if en else "alapág"
     review = (GOLDEN / f"code-review-guides.{lang}.md").read_text(encoding="utf-8")
-    assert f"origin/<{base}>:{GUIDE['review']}" in review
-    assert review.count(GUIDE["test"]) == 2 and review.count(GUIDE["review"]) == 2
+    restore = f"git restore --source=origin/<{base}> --staged --worktree .agents/guides"
+    put_back = "git restore --source=HEAD --staged --worktree .agents/guides"
+    commit_diff = f"git diff origin/<{base}>...HEAD"
+    no_commit = "don't commit it" if en else "ne commitold"
+    needs_human = ("If the base branch has no .agents/guides, reply Needs human" if en
+                   else "Ha az alapágon nincs .agents/guides, Needs human választ adj")
+    for part in (restore, put_back, commit_diff, no_commit, needs_human):
+        assert review.count(part) == 1, part
+    assert "git checkout" not in review and "git show origin" not in review
+    # the order: restore, do not commit, the diff from the commits, Needs human, the guide is read, the put-back
+    positions = [review.index(x) for x in (restore, no_commit, commit_diff, needs_human, GUIDE["review"], put_back)]
+    assert positions == sorted(positions), positions
+    assert review.count(GUIDE["test"]) == 2 and review.count(GUIDE["review"]) == 1
     for name in (GUIDE["review"], GUIDE["test"]):
         for line in review.splitlines():
             if name in line:
-                assert ("base branch" if lang == "en" else "alapág") in line, (name, line)
+                assert base in line, (name, line)
     fix = (GOLDEN / f"fix-guides.{lang}.md").read_text(encoding="utf-8")
     assert GUIDE["test"] in fix and "base branch" not in fix and "alapág" not in fix
     assert ep.ASSEMBLY_TEXT[lang]["guide_verify"] == GUIDE_TEXTS[lang]["guide_verify"]
