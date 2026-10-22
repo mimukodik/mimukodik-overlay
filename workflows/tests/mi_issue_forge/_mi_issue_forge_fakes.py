@@ -43,7 +43,6 @@ from mi_issue_forge.logic import (
     IssueCore,
     IssueRef,
     IssueSnapshot,
-    GitAutomationRule,
     LabelInfo,
     Labels,
     Session,
@@ -199,7 +198,7 @@ STATE_ID_BY_TYPE = {s["type"]: s["id"] for s in reversed(STATES)}
 STATE_TYPE_BY_ID = {s["id"]: s["type"] for s in STATES}
 STATE_NAME_BY_ID = {s["id"]: (s["name"], s["type"]) for s in STATES}
 STATE_ID_BY_NAME = {s["name"]: s["id"] for s in STATES}
-IN_PROGRESS_ID, IN_REVIEW_ID, DONE_ID = (STATE_ID_BY_NAME[n] for n in ("In Progress", "In Review", "Done"))  # BER-980 D-62
+IN_PROGRESS_ID, IN_REVIEW_ID, DONE_ID = (STATE_ID_BY_NAME[n] for n in ("In Progress", "In Review", "Done"))
 TEAM = TeamInfo(
     BER_TEAM_ID, "BER", STATE_ID_BY_TYPE["triage"], STATE_ID_BY_TYPE["duplicate"], STATE_NAME_BY_ID
 )
@@ -215,24 +214,6 @@ MIM_TEAM = TeamInfo(
     {i: STATE_NAME_BY_ID[STATE_ID_BY_TYPE[t]] for t, i in MIM_STATE_ID_BY_TYPE.items()},
 )
 TEAMS_BY_KEY = {"BER": TEAM, "MIM": MIM_TEAM}
-# BER-980 D-62: the Git automation rules the fake gives the teams (Team.gitAutomationStates). The baseline team: the default rules name
-# In Progress (start), In Review (review) and Done (merge); a rule bound to a target branch names other states and must be ignored;
-# draft and mergeable rules exist too. The second team has one state per type, so its start and review rules name the same state.
-def _rule(event: str, state_id: str, branch: bool = False) -> GitAutomationRule:
-    return GitAutomationRule(event, state_id, STATE_TYPE_BY_ID[state_id], branch)
-
-
-DEFAULT_GIT_RULES = {
-    BER_TEAM_ID: [
-        _rule("draft", STATE_ID_BY_NAME["Ongoing"]), _rule("start", STATE_ID_BY_NAME["Ongoing"], branch=True),
-        _rule("start", IN_PROGRESS_ID), _rule("review", IN_REVIEW_ID), _rule("mergeable", IN_REVIEW_ID),
-        _rule("merge", STATE_ID_BY_NAME["Wait / Blocked"], branch=True), _rule("merge", DONE_ID),
-    ],
-    MIM_TEAM_ID: [
-        _rule("start", MIM_STATE_ID_BY_TYPE["started"]), _rule("review", MIM_STATE_ID_BY_TYPE["started"]),
-        _rule("merge", MIM_STATE_ID_BY_TYPE["completed"]),
-    ],
-}
 STATE_ID_BY_TEAM = {BER_TEAM_ID: STATE_ID_BY_TYPE, MIM_TEAM_ID: MIM_STATE_ID_BY_TYPE}
 TEAM_ID_BY_KEY = {"BER": BER_TEAM_ID, "MIM": MIM_TEAM_ID}
 
@@ -387,7 +368,6 @@ class Store:
         self.credential_present = True
         self.comment_author: str | None = PROGRAM_ID  # who a new comment is attributed to
         self.viewer: str = PROGRAM_ID  # who ``viewer { id }`` says the credential acts as
-        self.git_rules: dict[str, list[GitAutomationRule]] = {k: list(v) for k, v in DEFAULT_GIT_RULES.items()}  # BER-980 D-62
         self.exec_labels_present = False  # BER-980: the stage-2 workspace labels exist (setup step S1)
         self.hidden_labels: set[str] = set()  # label names the Labels answer leaves out (a missing label)
         self.auto_session_status: str | None = "active"
@@ -569,10 +549,6 @@ class FakeLinear:
     async def teams(self, keys: list[str]) -> list[TeamInfo]:
         self._read("Teams")
         return [TEAMS_BY_KEY[k] for k in keys if k in self.store.team_keys]
-
-    async def git_automation_rules(self, team_id: str) -> list[GitAutomationRule]:
-        self._read("GitAutomationStates", team_id=team_id)
-        return list(self.store.git_rules[team_id])
 
     async def viewer_id(self) -> str:
         self._read("Viewer")

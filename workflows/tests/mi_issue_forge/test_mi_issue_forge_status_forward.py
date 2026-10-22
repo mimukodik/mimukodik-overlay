@@ -1,19 +1,21 @@
-"""BER-980 D-62: the program moves the status of an issue only forward (owner, 2026-10-21 03:41 Budapest).
+"""The program moves the status of an issue only forward (the owner's rule, 2026-10-21 03:41 Budapest).
 
 The rule, word for word: "Nem kell tul komplex csak elore haladas van, tehat ha pixi elindul a vegrehajtassal inprogress-be kell
 rakni, ebbol csak user rakhatja visszafele barmelyik statuszba. Ha elkezdodott a review akkor review-ba keruljon az issue es
 visszafele csak a user rakhatja. Ha auto-merg(majd ha be lesz kotve) merge-i akkor done-ba keruljon es csak user mozgathatja
 vissza."
 
-Three events move it: the implement prompt (the state of the team's default Git automation rule for the event "start"), the review
-prompt (the default rule for "review"), the program's own merge (the default rule for "merge", only with AUTO_MERGE on). Linear
-itself names these states per team (Team.gitAutomationStates); the program never picks a state by its position or its name. A person's
-state, a started state no rule names, and every state at or after the event are left alone; a person moving the issue back is moved
-forward again at the next event.
+Three events move it: the implement prompt (the team state named "In Progress"), the review prompt ("In Review") and the program's
+own merge ("Done", only with AUTO_MERGE on). The names are the setting STATUS_STATE_NAMES; the program looks for a state of exactly
+that name in the issue's own team. A person's state, a started state no event names, and every state at or after the event are
+left alone; a person moving the issue back is moved forward again at the next event.
 """
 
 from __future__ import annotations
 
+import dataclasses
+
+import _mi_issue_forge_fakes as fakes
 import pytest
 from _mi_issue_forge_exec_fakes import (
     AM, AUTO, BUG, CR, EXE, IMPL, POST, WOULD, XL, add_xprompt, decide_start, gh_view, golden_store, happy_store, human,
@@ -21,29 +23,32 @@ from _mi_issue_forge_exec_fakes import (
 )
 from _mi_issue_forge_exec_reply_fakes import at_label, decide
 from _mi_issue_forge_fakes import (
-    BER_TEAM_ID, DONE_ID, IN_PROGRESS_ID, IN_REVIEW_ID, STATE_ID_BY_NAME, STATE_TYPE_BY_ID, Store,
+    DONE_ID, IN_PROGRESS_ID, IN_REVIEW_ID, MIM_STATE_ID_BY_TYPE, MIM_TEAM, STATE_ID_BY_NAME, STATE_TYPE_BY_ID, TEAM, Store,
 )
 from test_mi_issue_forge_exec_round import go
 
-from mi_issue_forge.exec_logic import default_event_states, forward_status_move
-from mi_issue_forge.logic import GitAutomationRule
+from mi_issue_forge import workflow
+from mi_issue_forge.config import config_from_module
+from mi_issue_forge.exec_logic import forward_status_move
 
 pytestmark = pytest.mark.rule("D-62")
 
-# A team's Git automation rules as Linear gives them: (event, state id, state type, bound to a target branch).
-def rule(event: str, state_id: str, state_type: str = "started", branch: bool = False) -> GitAutomationRule:
-    return GitAutomationRule(event, state_id, state_type, branch)
+# The owner's names, and a team's states as ``id -> (name, type)``: both teams of the workspace have these.
+NAMES = {"start": "In Progress", "review": "In Review", "merge": "Done"}
+STATES = {
+    "triage": ("Triage", "triage"), "backlog": ("Backlog", "backlog"), "todo": ("Todo", "unstarted"),
+    "ongoing": ("Ongoing", "started"), "wait": ("Wait / Blocked", "started"), "ip": ("In Progress", "started"),
+    "ir": ("In Review", "started"), "done": ("Done", "completed"), "canceled": ("Canceled", "canceled"),
+    "dup": ("Duplicate", "duplicate"),
+}
 
 
-# The states: (id, type). "wait" is a started state no rule names (a person's, like Wait / Blocked).
-TODO, BACKLOG, TRIAGE = ("todo", "unstarted"), ("backlog", "backlog"), ("triage", "triage")
-IN_PROGRESS, IN_REVIEW, WAIT = ("ip", "started"), ("ir", "started"), ("wait", "started")
-DONE, CANCELED, DUPLICATE = ("done", "completed"), ("canceled", "canceled"), ("dup", "duplicate")
-RULES = [rule("start", "ip"), rule("review", "ir"), rule("merge", "done", "completed")]
+def here(state_id: str) -> tuple[str, str]:
+    return state_id, STATES[state_id][1]
 
 
-def move(rules, here, event) -> str | None:
-    return forward_status_move(rules, here[0], here[1], event).state_id
+def move(state_id: str, event: str, states=STATES, names=NAMES) -> str | None:
+    return forward_status_move(states, names, *here(state_id), event).state_id
 
 
 def put_state(store: Store, issue, state_id: str, actor: str | None = None) -> None:
@@ -61,91 +66,120 @@ def set_states(store: Store) -> list[str]:
     return [a["state_id"] for op, a in store.calls if op == "SetState"]
 
 
+def without_states(monkeypatch, *names: str) -> None:
+    """The baseline team has no state of the given names."""
+    kept = {i: v for i, v in TEAM.states.items() if v[0] not in names}
+    monkeypatch.setitem(fakes.TEAMS_BY_KEY, "BER", dataclasses.replace(TEAM, states=kept))
+
+
+def none_logs(ctx) -> list[dict]:
+    return [f for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_none"]
+
+
+# --- the setting ---------------------------------------------------------------------------------------------------------------
+
+
+def test_the_setting_holds_the_owners_words_and_the_config_reads_it() -> None:
+    assert workflow.STATUS_STATE_NAMES == NAMES
+    assert config_from_module(workflow).status_state_names == NAMES
+
+
+@pytest.mark.parametrize("bad", [{"start": "In Progress", "review": "In Review"}, {**NAMES, "merge": ""}, {**NAMES, "extra": "x"}])
+def test_a_setting_without_a_name_for_each_event_fails_the_configuration(monkeypatch, bad) -> None:
+    monkeypatch.setattr(workflow, "STATUS_STATE_NAMES", bad)
+    with pytest.raises(ValueError):
+        config_from_module(workflow)
+
+
 # --- the order of the events, and the state of each (forward_status_move) ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("here", "event", "goes_to"),
+    ("state", "event", "goes_to"),
     [
-        (TODO, "start", "ip"), (TODO, "review", "ir"), (TODO, "merge", "done"),
-        (IN_PROGRESS, "start", None), (IN_PROGRESS, "review", "ir"), (IN_PROGRESS, "merge", "done"),
-        (IN_REVIEW, "start", None), (IN_REVIEW, "review", None), (IN_REVIEW, "merge", "done"),
-        (DONE, "start", None), (DONE, "review", None), (DONE, "merge", None),
+        ("todo", "start", "ip"), ("todo", "review", "ir"), ("todo", "merge", "done"),
+        ("ip", "start", None), ("ip", "review", "ir"), ("ip", "merge", "done"),
+        ("ir", "start", None), ("ir", "review", None), ("ir", "merge", "done"),
+        ("done", "start", None), ("done", "review", None), ("done", "merge", None),
     ],
 )
-def test_the_event_moves_the_issue_only_when_it_is_later_than_the_present_state(here, event, goes_to) -> None:
-    assert move(RULES, here, event) == goes_to
+def test_the_event_moves_the_issue_only_when_it_is_later_than_the_present_state(state, event, goes_to) -> None:
+    assert move(state, event) == goes_to
 
 
-@pytest.mark.parametrize("here", [TRIAGE, BACKLOG, CANCELED, DUPLICATE, DONE])
+@pytest.mark.parametrize(("state", "event"), [("ir", "start"), ("ir", "review"), ("ip", "start"), ("done", "review")])
+def test_the_program_never_moves_an_issue_backwards(state, event) -> None:
+    assert move(state, event) is None
+
+
+def test_a_state_at_or_after_the_event_says_why_it_stays() -> None:
+    assert forward_status_move(STATES, NAMES, "ip", "started", "start").why == "already"
+    assert forward_status_move(STATES, NAMES, "ir", "started", "start").why == "behind_current"
+    assert forward_status_move(STATES, NAMES, "todo", "unstarted", "start").why == "moved"
+
+
+@pytest.mark.parametrize("state", ["triage", "backlog", "canceled", "dup", "done"])
 @pytest.mark.parametrize("event", ["start", "review", "merge"])
-def test_triage_backlog_canceled_duplicate_and_done_are_never_touched(here, event) -> None:
-    assert forward_status_move(RULES, here[0], here[1], event).state_id is None
+def test_triage_backlog_canceled_duplicate_and_done_are_never_touched(state, event) -> None:
+    got = forward_status_move(STATES, NAMES, *here(state), event)
+    assert got.state_id is None and got.why in ("not_movable", "already")
+
+
+@pytest.mark.parametrize("state", ["ongoing", "wait"])
+@pytest.mark.parametrize("event", ["start", "review", "merge"])
+def test_a_started_state_no_event_names_counts_as_before_start(state, event) -> None:
+    got = forward_status_move(STATES, NAMES, *here(state), event)
+    assert (got.state_id, got.why) == ({"start": "ip", "review": "ir", "merge": "done"}[event], "moved")
 
 
 @pytest.mark.parametrize("event", ["start", "review", "merge"])
-def test_a_started_state_no_rule_names_is_a_persons_and_is_left(event) -> None:
-    got = forward_status_move(RULES, WAIT[0], WAIT[1], event)
-    assert got.state_id is None and got.why == "unnamed_started"
+def test_a_team_without_the_named_state_is_left_and_the_reason_is_no_state(event) -> None:
+    states = {i: v for i, v in STATES.items() if v[0] != NAMES[event]}
+    got = forward_status_move(states, NAMES, "todo", "unstarted", event)
+    assert got.state_id is None and got.why == "no_state"
+    assert forward_status_move({}, NAMES, "todo", "unstarted", event).why == "no_state"
 
 
-@pytest.mark.parametrize("event", ["start", "review", "merge"])
-def test_a_team_without_a_default_rule_for_the_event_is_left_and_the_reason_is_no_rule(event) -> None:
-    rules = [r for r in RULES if r.event != event]
-    got = forward_status_move(rules, TODO[0], TODO[1], event)
-    assert got.state_id is None and got.why == "no_rule"
-    assert forward_status_move([], TODO[0], TODO[1], event).why == "no_rule"
+def test_the_name_must_match_exactly() -> None:
+    states = {**STATES, "ip": ("in progress", "started"), "ir": ("In Review ", "started")}
+    assert forward_status_move(states, NAMES, "todo", "unstarted", "start").why == "no_state"
+    assert forward_status_move(states, NAMES, "todo", "unstarted", "review").why == "no_state"
 
 
-def test_a_rule_bound_to_a_target_branch_is_not_the_default() -> None:
-    rules = [rule("start", "other", branch=True), rule("review", "ir")]
-    assert forward_status_move(rules, TODO[0], TODO[1], "start").why == "no_rule"
-    assert default_event_states(rules + [rule("start", "ip")]) == {"start": "ip", "review": "ir", "merge": None}
+def test_the_target_is_found_by_the_name_not_by_the_position_or_the_type() -> None:
+    # Ongoing comes first among the started states, but only the named one is the target
+    assert move("todo", "start") == "ip" and move("todo", "start", names={**NAMES, "start": "Ongoing"}) == "ongoing"
 
 
-def test_two_default_rules_that_name_different_states_are_no_default() -> None:
-    rules = [rule("start", "ip"), rule("start", "wait")]
-    assert forward_status_move(rules, TODO[0], TODO[1], "start").why == "ambiguous_rule"
-    assert default_event_states(rules + [rule("start", "ip")])["start"] is None
-    assert default_event_states([rule("start", "ip"), rule("start", "ip")])["start"] == "ip"  # the same state twice is one
+def test_a_state_that_two_events_name_counts_as_the_later_event() -> None:
+    names = {"start": "In Progress", "review": "In Progress", "merge": "Done"}
+    assert move("ip", "start", names=names) is None and move("ip", "review", names=names) is None
+    assert move("ip", "merge", names=names) == "done"
 
 
-def test_the_draft_and_mergeable_rules_are_not_events_of_the_program() -> None:
-    rules = [rule("draft", "ip"), rule("mergeable", "ir"), rule("start", "ip")]
-    assert default_event_states(rules) == {"start": "ip", "review": None, "merge": None}
-
-
-def test_one_state_named_by_two_events_counts_as_the_later_event() -> None:
-    # start and review name the same state (a team with one started state): the issue there is at "review"
-    rules = [rule("start", "s"), rule("review", "s"), rule("merge", "done", "completed")]
-    assert move(rules, ("s", "started"), "start") is None and move(rules, ("s", "started"), "review") is None
-    assert move(rules, ("s", "started"), "merge") == "done"
-
-
-def test_a_state_the_rules_do_not_list_is_a_started_state_no_rule_names_and_an_unstarted_one_moves() -> None:
-    assert forward_status_move(RULES, "gone", "started", "review").why == "unnamed_started"
-    assert move(RULES, ("gone", "unstarted"), "start") == "ip"
+def test_a_state_the_team_does_not_list_counts_as_before_start() -> None:
+    assert forward_status_move(STATES, NAMES, "gone", "started", "review").state_id == "ir"
+    assert move("todo", "start") == "ip"
+    assert forward_status_move(STATES, NAMES, "gone", "unstarted", "start").state_id == "ip"
 
 
 @pytest.mark.parametrize("event", ["start", "review"])
 def test_start_and_review_never_move_to_a_completed_state(event) -> None:
-    rules = [rule("start", "done", "completed"), rule("review", "done", "completed"), rule("merge", "done", "completed")]
-    result = forward_status_move(rules, "todo", "unstarted", event)
-    assert (result.state_id, result.why) == (None, "wrong_target_type")
-    assert move(rules, ("ip", "started"), event) is None
-    assert move(rules, ("todo", "unstarted"), "merge") == "done"  # only the merge event reaches a completed state
+    names = {**NAMES, event: "Done"}
+    got = forward_status_move(STATES, names, "todo", "unstarted", event)
+    assert (got.state_id, got.why) == (None, "wrong_target_type")
+    assert move("ip", event, names=names) is None
+    assert move("todo", "merge", names=names) == "done"  # only the merge event reaches a completed state
 
 
 def test_the_merge_event_does_not_move_to_a_started_state() -> None:
-    rules = [rule("merge", "ir")]
-    assert forward_status_move(rules, "ip", "started", "merge").why == "wrong_target_type"
+    assert forward_status_move(STATES, {**NAMES, "merge": "In Review"}, "ip", "started", "merge").why == "wrong_target_type"
 
 
 # --- the three events, end to end against the fakes --------------------------------------------------------------------------
 
 
-def test_the_implement_prompt_puts_a_todo_issue_to_the_start_rules_state_after_the_prompt(monkeypatch) -> None:
-    # the baseline team has a rule bound to a target branch that names Ongoing: only the default rule (In Progress) counts
+def test_the_implement_prompt_puts_a_todo_issue_to_in_progress_after_the_prompt(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     go(monkeypatch, store)
@@ -164,7 +198,7 @@ def test_the_review_prompt_puts_the_issue_to_in_review(monkeypatch) -> None:
 
 
 def test_an_issue_that_is_further_along_than_the_target_is_left_alone(monkeypatch) -> None:
-    # Linear's own GitHub automation put it to In Review when the pull request opened: the review prompt moves nothing
+    # Linear's own automation put it to In Review when the pull request opened: the review prompt moves nothing
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
@@ -187,9 +221,9 @@ def test_a_retried_implement_prompt_does_not_pull_an_issue_back_from_in_review(m
 
 
 @pytest.mark.parametrize("event", ["start", "review"])
-def test_a_team_without_a_default_rule_for_the_event_is_not_moved_and_the_log_says_what_was_found(monkeypatch, event) -> None:
+def test_a_team_without_the_named_state_is_not_moved_and_the_log_says_what_was_found(monkeypatch, event) -> None:
+    without_states(monkeypatch, NAMES[event])
     store = Store()
-    store.git_rules[BER_TEAM_ID] = [r for r in store.git_rules[BER_TEAM_ID] if not (r.event == event and not r.has_target_branch)]
     issue = todo_issue(store)
     if event == "review":
         program_labels(store, issue, add=[IMPL])
@@ -198,57 +232,61 @@ def test_a_team_without_a_default_rule_for_the_event_is_not_moved_and_the_log_sa
     result, ctx, _ = go(monkeypatch, store)
     assert len(xprompts_of(store, issue)) == (1 if event == "start" else 2)  # the prompt is posted all the same
     assert "SetState" not in writes(store) and issue.state_id == before and result["execute"]["errors"] == []
-    (fields,) = [f for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_none"]
-    assert fields["status_event"] == event and fields["why"] == "no_rule" and "default" in fields["found"]
+    (fields,) = none_logs(ctx)
+    assert fields["status_event"] == event and fields["why"] == "no_state"
+    assert fields["found"] == ",".join(n for n, _t in fakes.TEAMS_BY_KEY["BER"].states.values())
+    assert NAMES[event] not in fields["found"].split(",") and "Todo" in fields["found"].split(",")
 
 
 @pytest.mark.parametrize("event", ["start", "review"])
-def test_a_start_or_review_rule_naming_a_completed_state_moves_nothing_and_auto_merge_off_stays_away_from_done(monkeypatch, event) -> None:
+def test_a_start_or_review_name_of_a_completed_state_moves_nothing_and_auto_merge_off_stays_away_from_done(monkeypatch, event) -> None:
     store = Store()
-    store.git_rules[BER_TEAM_ID] = [
-        GitAutomationRule(r.event, DONE_ID, "completed", r.has_target_branch) if r.event == event and not r.has_target_branch else r
-        for r in store.git_rules[BER_TEAM_ID]
-    ]
     issue = todo_issue(store)
     if event == "review":
         program_labels(store, issue, add=[IMPL])
         add_xprompt(store, issue, "implement", reply=impl_reply())
     before = issue.state_id
-    result, ctx, _ = go(monkeypatch, store)
+    result, ctx, _ = go(monkeypatch, store, STATUS_STATE_NAMES={**NAMES, event: "Done"})
     assert "SetState" not in writes(store) and issue.state_id == before and issue.state_type != "completed"
     assert result["execute"]["errors"] == []
-    assert [f["why"] for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_none"] == ["wrong_target_type"]
+    assert [f["why"] for f in none_logs(ctx)] == ["wrong_target_type"]
 
 
-def test_a_persons_wait_blocked_is_left_and_logged(monkeypatch) -> None:
+@pytest.mark.parametrize("name", ["Wait / Blocked", "Ongoing"])
+def test_a_wait_blocked_or_ongoing_issue_is_moved_like_a_todo_one(monkeypatch, name) -> None:
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply())
-    put_state(store, issue, STATE_ID_BY_NAME["Wait / Blocked"])  # a person: not named by any rule
+    put_state(store, issue, STATE_ID_BY_NAME[name])  # no event names it: it counts as before start
     result, ctx, _ = go(monkeypatch, store)
     assert [kind_of(c) for c in xprompts_of(store, issue)] == ["implement", "pr_review"]
-    assert "SetState" not in writes(store) and issue.state_id == STATE_ID_BY_NAME["Wait / Blocked"]
-    assert [f["why"] for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_none"] == ["unnamed_started"]
-    assert result["execute"]["errors"] == []
+    assert set_states(store) == [IN_REVIEW_ID] and issue.state_id == IN_REVIEW_ID
+    assert none_logs(ctx) == [] and result["execute"]["errors"] == []
 
 
-def test_the_implement_prompt_does_not_pull_an_issue_back_from_wait_blocked_or_in_review(monkeypatch) -> None:
+@pytest.mark.parametrize(("name", "goes_to"), [("Wait / Blocked", IN_PROGRESS_ID), ("In Review", IN_REVIEW_ID)])
+def test_the_implement_prompt_moves_wait_blocked_to_in_progress_and_never_pulls_in_review_back(monkeypatch, name, goes_to) -> None:
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", status="none")
-    put_state(store, issue, STATE_ID_BY_NAME["Wait / Blocked"])
+    put_state(store, issue, STATE_ID_BY_NAME[name])
     store.advance(16 * 60)
     go(monkeypatch, store)
-    assert writes(store) == ["CreatePromptComment"] and issue.state_id == STATE_ID_BY_NAME["Wait / Blocked"]
+    assert issue.state_id == goes_to
+    assert set_states(store) == ([] if name == "In Review" else [IN_PROGRESS_ID])
 
 
-def test_the_status_is_read_from_the_rules_of_the_issues_own_team(monkeypatch) -> None:
-    store = Store()
-    issue = todo_issue(store)
+def test_the_target_is_the_state_of_the_issues_own_team(monkeypatch) -> None:
+    # the second team of the fakes has one state per type: its started state is renamed, so only a name match finds the target
+    states = {i: (("In Progress", t) if t == "started" else (n, t)) for i, (n, t) in MIM_TEAM.states.items()}
+    monkeypatch.setitem(fakes.TEAMS_BY_KEY, "MIM", dataclasses.replace(MIM_TEAM, states=states))
+    store = Store(team_keys=("BER", "MIM"))
+    ber, mim = todo_issue(store, "BER-1"), todo_issue(store, "MIM-1", team="MIM")
     go(monkeypatch, store)
-    assert ("GitAutomationStates", {"team_id": BER_TEAM_ID}) in store.read_args and issue.state_id == IN_PROGRESS_ID
+    assert ber.state_id == IN_PROGRESS_ID
+    assert mim.state_id == MIM_STATE_ID_BY_TYPE["started"] != IN_PROGRESS_ID
 
 
 @pytest.mark.parametrize("name", ["Done", "Canceled", "Duplicate", "Backlog"])
@@ -328,7 +366,7 @@ def test_a_refused_merge_does_not_put_the_issue_to_done(monkeypatch) -> None:
     assert gh.merge_calls and "SetState" not in writes(store) and issue.state_type != "completed"
 
 
-# --- the program's own Done is no person's closing (E18, D-48, D-59) -----------------------------------------------------------
+# --- the program's own Done is no person's closing -----------------------------------------------------------
 
 
 @pytest.mark.parametrize("label", [IMPL, CR, AM])
@@ -348,62 +386,24 @@ def test_the_programs_own_done_does_not_take_pixi_execute_off_an_issue_without_a
     assert EXE in by_program.label_ids and XL.execute == EXE
 
 
-# --- the read of the Git automation rules ---------------------------------------------------------------------------------
+# --- the states come from the team read of the round -----------------------------------------------------------------------------
 
 
-def test_the_client_reads_the_teams_git_automation_rules_in_a_separate_document() -> None:
+def test_the_states_come_from_the_teams_read_and_no_other_query_is_made(monkeypatch) -> None:
     import mi_issue_forge.clients as http
-    from test_mi_issue_forge_http import CFG, call, linear, ok
 
-    h = linear()
-    h.transport.script("POST", CFG.linear_api_url, ok({"team": {"gitAutomationStates": {"nodes": [
-        {"event": "start", "state": {"id": "a", "type": "started"}, "targetBranch": None},
-        {"event": "merge", "state": {"id": "b", "type": "completed"}, "targetBranch": {"id": "t"}},
-    ]}}}))
-    assert call(h.client.git_automation_rules("team-1")) == [
-        GitAutomationRule("start", "a", "started", False), GitAutomationRule("merge", "b", "completed", True),
-    ]
-    sent = h.transport.requests[0]["json"]
-    assert (sent["operationName"], sent["query"], sent["variables"]) == (
-        "GitAutomationStates", http.GIT_AUTOMATION_STATES, {"id": "team-1"},
-    )
-    assert "gitAutomationStates" in http.GIT_AUTOMATION_STATES and "position" not in http.GIT_AUTOMATION_STATES
-    assert http.GIT_AUTOMATION_STATES != http.TEAMS  # the stage-1 document stays what it was
-    assert "gitAutomationStates(first:250)" in http.GIT_AUTOMATION_STATES and "pageInfo{hasNextPage}" in http.GIT_AUTOMATION_STATES
-    h.transport.script("POST", CFG.linear_api_url, ok({"team": None}))
-    with pytest.raises(http.LinearError):
-        call(h.client.git_automation_rules("team-1"))
-
-
-def test_a_cut_off_rule_list_means_the_rules_are_unknown_and_nothing_moves(monkeypatch) -> None:
-    from test_mi_issue_forge_http import CFG, call, linear, ok
-
-    h = linear()
-    node = {"event": "start", "state": {"id": "a", "type": "started"}, "targetBranch": None}
-    h.transport.script("POST", CFG.linear_api_url, ok({"team": {"gitAutomationStates": {"pageInfo": {"hasNextPage": True}, "nodes": [node]}}}))
-    assert call(h.client.git_automation_rules("team-1")) is None
-    h.transport.script("POST", CFG.linear_api_url, ok({"team": {"gitAutomationStates": {"pageInfo": {"hasNextPage": False}, "nodes": [node]}}}))
-    assert call(h.client.git_automation_rules("team-1")) == [GitAutomationRule("start", "a", "started", False)]
-
-    import _mi_issue_forge_fakes as fakes
-
-    async def cut_off(self, team_id):
-        return None
-
-    monkeypatch.setattr(fakes.FakeLinear, "git_automation_rules", cut_off)
     store = Store()
     issue = todo_issue(store)
-    before = issue.state_id
-    result, ctx, _ = go(monkeypatch, store)
-    assert "CreatePromptComment" in writes(store) and "SetState" not in writes(store) and issue.state_id == before
-    assert result["execute"]["errors"] == []
-    assert [f["why"] for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_none"] == ["rules_cut_off"]
+    go(monkeypatch, store)
+    assert issue.state_id == IN_PROGRESS_ID and store.reads.count("Teams") == 1
+    assert "GitAutomationStates" not in store.reads and not hasattr(http, "GIT_AUTOMATION_STATES")
+    assert not hasattr(http.LinearClient, "git_automation_rules")
 
 
 # --- a failed status move never breaks the run ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("where", ["issue_core", "git_automation_rules", "set_state"])
+@pytest.mark.parametrize("where", ["issue_core", "set_state"])
 @pytest.mark.parametrize("error", ["linear", "transport"])
 def test_a_failed_status_move_is_logged_and_the_rest_of_the_decision_is_still_written(monkeypatch, where, error) -> None:
     import _mi_issue_forge_fakes as fakes

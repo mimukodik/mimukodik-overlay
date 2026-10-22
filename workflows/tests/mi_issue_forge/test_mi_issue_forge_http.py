@@ -285,7 +285,7 @@ def test_every_document_names_its_operation() -> None:
     documents = {
         "Teams": http.TEAMS, "Labels": http.LABELS, "ListNew": http.LIST_NEW,
         "ListInProgress": http.LIST_IN_PROGRESS, "IssueCore": http.ISSUE_CORE,
-        "GitAutomationStates": http.GIT_AUTOMATION_STATES, "IssueHistory": http.ISSUE_HISTORY, "IssueComments": http.ISSUE_COMMENTS,
+        "IssueHistory": http.ISSUE_HISTORY, "IssueComments": http.ISSUE_COMMENTS,
         "SessionTerminal": http.SESSION_TERMINAL, "IssueByIdentifier": http.ISSUE_BY_IDENTIFIER,
         "UpdateLabels": http.UPDATE_LABELS, "SetState": http.SET_STATE,
         "CreateRelation": http.CREATE_RELATION, "CreateComment": http.CREATE_COMMENT,

@@ -467,6 +467,23 @@ answer, the exact text from Porta's execution-result route. The state machine is
   review again); (3) write a new comment on the issue (not a reply in Pixi's thread) saying
   what you did; (4) remove `pixi-needs-human` last: 5 minutes after the last change the review
   runs again, and its prompt carries your comment and what the reviewer was blocked by.
+- The status of an issue (stage 2) moves only forward, by the owner's rule: `STATUS_STATE_NAMES` in
+  `workflows/mi_issue_forge/workflow.py` gives a state name for each of three events, shipped as start `In Progress`, review
+  `In Review` and merge `Done`. The program looks for a state with exactly that name in the issue's own team (the
+  states come from the round's team read; Linear's Git automation rules are not used). When the implement prompt is posted
+  the issue goes to the start state, when the review prompt is posted to the review state (straight from Todo too), and when
+  the program's own automatic merge went through (only with `AUTO_MERGE` on) to the merge state. The position of an issue
+  is the latest event whose state it is in; the program moves only to a later event, never back. It leaves Triage, Backlog,
+  Canceled, Duplicate and every completed state alone; a started state no event names (`Ongoing`, `Wait / Blocked`) counts as before start,
+  like Todo, so the next event moves it. Start and review move only to a started-type state, merge only to a completed-type state.
+  A failed write never stops the round: it is logged as `mi_issue_forge_exec_state_forward_failed` and the next event tries
+  again. Every move is logged as `mi_issue_forge_exec_state_forward`; a stay that a person may want to know about as
+  `mi_issue_forge_exec_state_forward_none` with `why` `no_state` (the team has no state of that name; `found` lists the team's
+  state names), or `wrong_target_type`. What the person does, with a real case: a person moves the
+  issue from In Review back to In Progress to ask for more work. The program does not move it again for the fix prompt
+  (no event); at the next review prompt it moves the issue to In Review again. If a team lacks a state of the set name
+  (for example a team without `In Review`), the log says `why=no_state` and the issue stays where it is: either create the
+  state in that team's workflow settings in Linear or change the name in `STATUS_STATE_NAMES`.
 - Credentials are never in code. The program writes everything as its own Linear
   app (labels, prompts and its own comments), with the Console's oauth_token
   inject on `api.linear.app`; Linearbot then opens Pixi's agent session on the

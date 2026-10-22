@@ -4,7 +4,7 @@ The normative text is the stage-2 part of ``docs/02-allapotgep.md`` (cases 15-26
 sheet) of the spec repository, and ``docs/04-specifikacio.md``. This module is the decision half of
 the second pass; ``execute.py`` (a later package) reads, calls these functions and writes.
 
-No decision here carries a state change; the pass moves the status forward only in execute._move_forward (D-62).
+No decision here carries a state change; the pass moves the status forward only in execute._move_forward.
 
 Inputs are the stage-1 read models (``IssueSnapshot``, ``HistoryEntry``, ``Comment``, ``Session``) plus
 ``ExecLabels`` and the stage-2 prompts of the issue (``ExecPrompt``, built by ``exec_prompts_of``).
@@ -89,7 +89,6 @@ from mi_issue_forge.logic import (
     UNFINISHED_STATUSES,
     HistoryEntry,
     IssueSnapshot,
-    GitAutomationRule,
     Labels,
     is_run_limit,
     label_set_at,
@@ -111,13 +110,8 @@ EXEC_TAKEOVER_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "ba
 PIXI_FORBIDDEN_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 CODE_TYPES = ("Bug", "Feature", "Improvement")
 RESEARCH = "Research"
-# DECISION (BER-980 D-62, owner 2026-10-21 03:41:47 Budapest: "ha pixi elindul a vegrehajtassal inprogress-be kell rakni, ebbol csak
-# user rakhatja visszafele barmelyik statuszba. Ha elkezdodott a review akkor review-ba keruljon az issue es visszafele csak a user
-# rakhatja. Ha auto-merg(majd ha be lesz kotve) merge-i akkor done-ba keruljon es csak user mozgathatja vissza."): the program moves
-# an issue only forward, at three events. The state of each event is the one Linear itself names: the team's Git automation rule
-# (Team.gitAutomationStates, the rule without a target branch is the team's default) for the event start, review and merge. The
-# program does not pick a state by its position or its name: a team has several started states
-# and which of them is the first or the last is a guess, the Git automation rules are not.
+# The owner's rule (2026-10-21 03:41:47 Budapest): the program moves an issue only forward, at three events, and moving back is a
+# person's. The state of each event is the state of the issue's team whose name is the setting STATUS_STATE_NAMES names for it.
 STATUS_EVENT_ORDER = ("start", "review", "merge")  # an event later in this tuple is later in the life of an issue
 # The two prompts and the merge that are the three events: the implement prompt (start), the review prompt (review), the program's
 # own automatic merge (merge).
@@ -315,49 +309,39 @@ def exec_takeover_after(
 
 @dataclass(frozen=True)
 class StatusMove:
-    """BER-980 D-62: what the program does with the status for one event: ``state_id`` to move to (None: no move) and why."""
+    """What the program does with the status for one event: ``state_id`` to move to (None: no move) and why."""
 
     state_id: str | None
-    why: str  # moved, no_rule, ambiguous_rule, not_movable, already, behind_current, unnamed_started, wrong_target_type
+    why: str  # moved, no_state, not_movable, already, behind_current, wrong_target_type
 
 
-def default_event_states(rules: Sequence[GitAutomationRule]) -> dict[str, str | None]:
-    """The state of the team's default rule (no target branch) of each of the three events; None when the team has no such rule,
-    or has several default rules for the event that name different states (then Linear does not say which one is the default)."""
-    out: dict[str, str | None] = {}
-    for event in STATUS_EVENT_ORDER:
-        ids = {r.state_id for r in rules if r.event == event and not r.has_target_branch}
-        out[event] = next(iter(ids)) if len(ids) == 1 else None
-    return out
+def state_named(states: Mapping[str, tuple[str, str]], name: str) -> tuple[str, str] | None:
+    """The ``(id, type)`` of the team state whose name is exactly ``name``, or None when the team has none."""
+    return next(((i, t) for i, (n, t) in states.items() if n == name), None)
 
 
-def forward_status_move(rules: Sequence[GitAutomationRule], current_id: str, current_type: str, event: str) -> StatusMove:
-    """BER-980 D-62: the state to move an issue to when ``event`` (start, review or merge) happens, or why it stays where it is.
+def forward_status_move(
+    states: Mapping[str, tuple[str, str]], names: Mapping[str, str], current_id: str, current_type: str, event: str
+) -> StatusMove:
+    """The state to move an issue to when ``event`` (start, review or merge) happens, or why it stays where it is.
 
-    The target is the state of the team's default Git automation rule for the event. The present position of the issue is the
-    latest event whose target equals its state ("before start" for an unstarted state). The program moves only when the event
-    is later than that position. A started state no default rule names is a person's: it is left.
-    Triage, Backlog, Canceled, Duplicate and completed states are never moved. Start and review move only to a ``started``-type
-    state; a ``completed`` target is accepted for the merge event only (so a rule that names Done for start or review never
-    finishes an issue)."""
+    ``states`` are the issue's team states as ``id -> (name, type)``; ``names`` is the state name of each event. The target is the
+    team state whose name equals the event's name exactly. The present position of the issue is the latest event whose target is
+    its state. An unstarted state, and a started state no event names (Wait / Blocked, Ongoing), count as "before start". The
+    program moves only when the event is later than that position, never backwards. Triage, Backlog, Canceled, Duplicate and
+    completed states are never moved. Start and review move only to a ``started``-type state and merge only to a ``completed``-type state."""
     if current_type not in MOVABLE_STATE_TYPES:
         return StatusMove(None, "not_movable")
-    targets = default_event_states(rules)
-    target = targets[event]
-    if target is None:
-        has_rule = any(r.event == event and not r.has_target_branch for r in rules)
-        return StatusMove(None, "ambiguous_rule" if has_rule else "no_rule")
-    wanted = "completed" if event == MERGE_STATUS_EVENT else "started"
-    if next(r.state_type for r in rules if r.state_id == target) != wanted:
+    found = state_named(states, names[event])
+    if found is None:
+        return StatusMove(None, "no_state")
+    target, target_type = found
+    if target_type != ("completed" if event == MERGE_STATUS_EVENT else "started"):
         return StatusMove(None, "wrong_target_type")
     if current_id == target:
         return StatusMove(None, "already")
-    if current_type == "unstarted":
-        return StatusMove(target, "moved")
-    named = [i for i, e in enumerate(STATUS_EVENT_ORDER) if targets[e] == current_id]
-    if not named:
-        return StatusMove(None, "unnamed_started")
-    if STATUS_EVENT_ORDER.index(event) > max(named):
+    named = [i for i, e in enumerate(STATUS_EVENT_ORDER) if (hit := state_named(states, names[e])) and hit[0] == current_id]
+    if not named or STATUS_EVENT_ORDER.index(event) > max(named):
         return StatusMove(target, "moved")
     return StatusMove(None, "behind_current")
 
@@ -375,7 +359,7 @@ def exec_pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool
 def moved_into_by_pixi(snap: IssueSnapshot, state_type: str, cfg: Config) -> bool:
     """The newest move into ``state_type`` was made by Pixi, or it is the program's own Done (then it is not a takeover).
 
-    DECISION (BER-980 D-62): the Done the program writes after its automatic merge is not a person's closure."""
+    The Done the program writes after its automatic merge is not a person's closure."""
     for e in reversed(snap.history):
         if e.to_state_type == state_type:
             actor = actor_of(e, cfg)
