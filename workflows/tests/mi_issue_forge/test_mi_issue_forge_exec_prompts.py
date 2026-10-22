@@ -41,9 +41,9 @@ NEW_EXAMPLE_NAMES = sorted(f"{stem}.{lang}" for stem in NEW_EXAMPLE_STEMS for la
 PACKAGE_EXAMPLE_NAMES = [n for n in EXAMPLE_NAMES if n not in NEW_EXAMPLE_NAMES]
 
 # The replacements that turn a package prompt into the data file. The description is the
-# description, "plan" is only the plan document. (the owner, 2026-10-20), the three last
-# pairs of "review": the risk is judged by a separate fresh-context subagent, and a pull request whose last
-# commit has no CI run gets the repository's checks run by the reviewer. U2 (the pairs after those): the
+# description, "plan" is only the plan document. The three last pairs of "review" (the owner,
+# 2026-10-20): the risk is judged by a separate fresh-context subagent, and a pull request whose last
+# commit has no CI run gets the repository's checks run by the reviewer. The pairs after those: the
 # description is checked against the code, the Trace and the no-runtime-effect case, the review
 # method file and the blocking definition, the review's exemption from the running app and the
 # Translation-only line, in implement 5, review 10 and fix 2 pairs per language.
@@ -54,7 +54,7 @@ PROMPT_REPLACEMENTS = {
             ("The description is the approved plan;", "The description is approved;"),
             ("check that the plan still holds", "check that the description still holds"),
             ("If the plan no longer matches the code", "If the description no longer matches the code"),
-            # U2: step 1 traces before it trusts, step 4 has a Trace and a
+            # Step 1 traces before it trusts, step 4 has a Trace and a
             # no-runtime-effect case, and the reply format gets the Translation-only line.
             (
                 (
@@ -134,7 +134,7 @@ PROMPT_REPLACEMENTS = {
                 "Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk "
                 "basis. Your verdict doesn't change them.",
             ),
-            # U2: the code decides, Acceptance and Approve without the app for a
+            # The code decides, Acceptance and Approve without the app for a
             # comment-only diff, the method file, the blocking definition, the Translation-only line.
             (
                 "and you judge it only by the issue, the pull request, the running app and the findings below",
@@ -225,7 +225,7 @@ PROMPT_REPLACEMENTS = {
                     "<confirmed | not confirmed>"
                 ),
             ),
-            # the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            # (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
             (
                 'the Acceptance, Code and Previous findings subagents below follow it, the Risk subagent does not.',
                 'the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.',
@@ -248,7 +248,7 @@ PROMPT_REPLACEMENTS = {
             ),
         ],
         "fix": [
-            # U2: the Translation-only line in the fix reply.
+            # The Translation-only line in the fix reply.
             (
                 "If you pushed your fix, or everything turned out to need no change, reply:",
                 (
@@ -271,7 +271,7 @@ PROMPT_REPLACEMENTS = {
             ("A leírás a jóváhagyott terv;", "A leírás jóvá van hagyva;"),
             ("ellenőrizd, hogy a terv még érvényes", "ellenőrizd, hogy a leírás még érvényes"),
             ("Ha a terv már nem egyezik a kóddal", "Ha a leírás már nem egyezik a kóddal"),
-            # U2: step 1 traces before it trusts, step 4 has a Trace and a
+            # Step 1 traces before it trusts, step 4 has a Trace and a
             # no-runtime-effect case, and the reply format gets the Translation-only line.
             (
                 (
@@ -354,7 +354,7 @@ PROMPT_REPLACEMENTS = {
                 "A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk "
                 "basis alá. A verdikted ezeken nem változtat.",
             ),
-            # U2: the code decides, Acceptance and Approve without the app for a
+            # The code decides, Acceptance and Approve without the app for a
             # comment-only diff, the method file, the blocking definition, the Translation-only line.
             (
                 "és csak az issue, a pull request, a futó alkalmazás és a lenti hibák alapján ítélsz",
@@ -445,7 +445,7 @@ PROMPT_REPLACEMENTS = {
                     "<confirmed | not confirmed>"
                 ),
             ),
-            # the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            # (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
             (
                 'a lenti Elfogadás, Kód és Korábbi hibák subagent ezt követi, a Kockázat subagent nem.',
                 'a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.',
@@ -468,7 +468,7 @@ PROMPT_REPLACEMENTS = {
             ),
         ],
         "fix": [
-            # U2: the Translation-only line in the fix reply.
+            # The Translation-only line in the fix reply.
             (
                 "Ha pusholtad a javításodat, vagy kiderült, hogy semmit nem kell változtatni, ezt válaszold:",
                 (
@@ -487,7 +487,7 @@ PROMPT_REPLACEMENTS = {
     },
 }
 
-# the package assembler's later-review rule drops the non-blocking findings;
+# Owner answer, 2026-10-21: the package assembler's later-review rule drops the non-blocking findings;
 # the spec repo's assembler asks for every new finding. Round 1 goldens do not hold the old sentence.
 ASSEMBLY_REPLACEMENTS = {
     "en": [(
@@ -504,7 +504,7 @@ ASSEMBLY_REPLACEMENTS = {
 
 # The reply format of the three stage-2 prompts is one ```json block at the end of the reply.
 # Applied after ``PROMPT_REPLACEMENTS`` and before ``GUIDE_PLACEHOLDERS``, to the package text with the literal Preview line, so
-# the package golden gets the same pairs (``test_exec_golden_is_package_golden_with_d1``). Per language: implement 4, review 5, fix 4.
+# the package golden gets the same pairs (``test_exec_golden_is_package_golden_with_the_replacements``). Per language: implement 4, review 5, fix 4.
 JSON_REPLY_REPLACEMENTS = {
     'en': {
         'implement': [
@@ -845,60 +845,60 @@ GUIDE_PLACEHOLDERS = {
     },
 }
 
-# Checked once by hand against the spec repo ``golden/`` (no cross-repo read at test time). U2: every hash was
+# Checked once by hand against the spec repo ``golden/`` (no cross-repo read at test time). Every hash was
 # renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the later-review rule),
 # the same files go to the spec repo.
 GOLDEN_SHA256 = {
-    "code-review-1.en.md": "a5e89e90f667ad7cd305d1a3fa2222913b030e27faecd5db718a9bba9bd01601",
-    "code-review-1.hu.md": "37b2d1c7afa20ed28d8da272a3d98e9a826056916e0d66efb927dc695a6d98b2",
-    "code-review-2.en.md": "08f01a2322345a82c2c1adf2f5122b9dac1ff93904f8a6cd0e7834df70cbcbc5",
-    "code-review-2.hu.md": "c058fb363f9f76a47528e0f4e2f878c1c2d8fe3854e7d6a99b2d6fef9e546d55",
-    "code-review-request-nopreview.en.md": "25cc23eb1eab8d83d4d1c40a644279b2f12d670aed07f2210bda9336e5451bf1",
-    "code-review-request-nopreview.hu.md": "7ef6f41dacd1ea397b5b3ec5686672b19cb3481dceeacaf991cec37dff3abbb8",
-    "fix-1.en.md": "4c949a5382de6bda3d61dd03c3fc393280fd4490a36da4dfb0b69f401e67fd88",
-    "fix-1.hu.md": "dfc51dc83960154c21291263ac91328917a72bdaefd204e0f968e46272bad4cf",
-    "fix-request.en.md": "4c0161be07e76e08f999b012b002df26af4784d40e825d88acaa760be9e0265f",
-    "fix-request.hu.md": "f67367260c7ffff2a7bf261f4c0cef55af59d34424707962c7c359474863d846",
-    "implement-request.en.md": "50421d720542847791045849cd4ee30c3c6d93baac965215fa446769098f8c9e",
-    "implement-request.hu.md": "5ff68e393d4cf760d35d2126a7d68d3735fa4aacd991390248a0f2b0de874db2",
-    "implement.en.md": "f2ca5f3c9c06aeb2da5d3a8f8771965c9d257151dbd8867219e0fafde446caf3",
-    "implement.hu.md": "90d292c63a7cbd03e024d0e6584822cf513f6694def8b28a362b0a1fbc1bc7fd",
+    "code-review-1.en.md": "6ab6dc64c759ec64791e6c062e343b6ab62ae183808a84fa977f9495c1e0cc50",
+    "code-review-1.hu.md": "c6a187e323356b517b7fe33770d38e1963c6290cae1dfff7878081f9260bfeeb",
+    "code-review-2.en.md": "7f94ca484fde79ecdfda1a1bf3af02de543f29ccb5d598d30fca37c61ecfd3ba",
+    "code-review-2.hu.md": "3ea2f47e234e98ccd69ce8a1fb7a137d28ad618d0d865ac288b97e7fb2201c41",
+    "code-review-request-nopreview.en.md": "99c801a5d9f2fa168eacd2a0d9bea8be55f06161e9029662e3ae6514fcebedfb",
+    "code-review-request-nopreview.hu.md": "d503a139b4824787c5e72470fc9216403c5f863dc6c90c69ef986db8cf7ff243",
+    "fix-1.en.md": "81aea5a94d147cb8ab4bc376aa2ae0f39b5c32f13191642a762f99bae4b50124",
+    "fix-1.hu.md": "5fa15bbb3f9f6cc05cb4a6dba43094bd7af4e3074e3db8dea27fb488927542d3",
+    "fix-request.en.md": "ecf68fcb1ce509c54bc95bad2229a9b6cea50d5eb65329ff75f8661481e9263f",
+    "fix-request.hu.md": "42c59cf31bcf80010ecd346106a38b5f9945bf62054ebbd383bdbfdfe9e9a88d",
+    "implement-request.en.md": "45fad78346940b6470b20513be8aa2d06857fb810ebb218b154188f6c8146b92",
+    "implement-request.hu.md": "305d55a76853d385e19e2d2a84cd631db305edfdc9a2498426e11c777bdb23f5",
+    "implement.en.md": "8be865cb4f2228d4e7dedcd8b6fb0b78e985cc6c0680ff2bdb2dda449f5a92dc",
+    "implement.hu.md": "0dd2c018e98d7f469cfd4bd7e72aac0f3d5a06fcd2e673ceee92ddbd2a4658eb",
     # E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph)
-    "code-review-continue.en.md": "80b3ec2ff741acbe2dff7d1247f866bb4dad9f5df7d116ccedab2433af849892",
-    "code-review-continue.hu.md": "82bc8d7554fa90b9d16546548f4cd106bbffd6736456f674364e81bcfe936db2",
-    "code-review-nopreview-why.en.md": "5aac3bc899dee66c968386acbaef3bd76d6b2d912f9eaa4972968cca428fbc13",
-    "code-review-nopreview-why.hu.md": "75224da43fccbc66d939a4686fd92892a4ecfc18c461ca14a09a25b5086ca5a4",
-    "code-review-retry-format.en.md": "3e8af7688e303ac12577e93eb926b45cdabb184cf8d100d13c50ee05c27c895e",
-    "code-review-retry-format.hu.md": "8a35b7918cc6aa6d02c9796af385506002a39071ca8283ab2eacc19baee0ae89",
-    "fix-continue.en.md": "0e57a6316c0430a28634efc331bf734cc430ba0f1e5b028b6a8acbf837141941",
-    "fix-continue.hu.md": "2ffa05bf8a0cda72120cb247e3f6ecb69411a606bcc2557772f0f86002a0049c",
-    "implement-continue.en.md": "abcd5f61df8dabced2155a6a1bf4eaf6daad2e79b62fe676c1b19dfb8ea46be6",
-    "implement-continue.hu.md": "3093f251aced480c9e1958d61cfb165393cbd165b7585fd76113215b0704ba83",
+    "code-review-continue.en.md": "970281a03b8e808f6a4c3d2f16c1493b7d90266f9745561f3843f5bf44bcc1a8",
+    "code-review-continue.hu.md": "7579c367397187965cbdebbe97c7eb8bd99ec6c7fca75ab7268a200832a06c96",
+    "code-review-nopreview-why.en.md": "445b8957162a6e47d4896abb4d02c6fd575e7f7e42d2997abc9b9824d83b675a",
+    "code-review-nopreview-why.hu.md": "b54bdafc039f90131710e7c0630640bcc35f48bdf5d66e0ffeab4b329dc0c776",
+    "code-review-retry-format.en.md": "eca12a04c2c0881e88344d5fda694a42a7b071340fe68a61239cffc06b3a2e84",
+    "code-review-retry-format.hu.md": "dbaea3c1e2ec05d3294a0e761ebe98e1fd043e910e86ab01dc4fe7cc95be151a",
+    "fix-continue.en.md": "fd59636ef6443839f826d75a4b999e85592a01f50ad27b4f46d47d010ee5036d",
+    "fix-continue.hu.md": "f313cfb6e91c5cfb7e87b54abab6424b6c5ace7fa6424c45650f857915ecbb7e",
+    "implement-continue.en.md": "14c498f817e087bae9f525f6363ce95e43da979745a42d7366f9bc92d3350470",
+    "implement-continue.hu.md": "c88610843dc2ce6f4566f79724951c1c5f255fd7cf84305d999e13715db00d21",
     # made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
-    "code-review-retry-risk-none.en.md": "2f43e9931c51749818d2f54035f2e54637b3a07e80d96a9c4f5d35f705f65c66",
-    "code-review-retry-risk-none.hu.md": "4fe31d0dd7d3685a06d26aac962d147bea55af31d8ac9f63e3539969c92ab8a1",
-    "fix-gate-conflict.en.md": "faca32a19c3960081c85ffe42aae6ec2bc2df5233ad78955134a19d592961994",
-    "fix-gate-conflict.hu.md": "26b3d240278e27c3aa9dbd1c3f27e2cc58c0f8514c14c1b6dc691fd51da23376",
-    "fix-gate-retry-format.en.md": "81b62740fbc3c92cb1cb225400c48f5ed12499ba574d8a9fea91deace57e9fd3",
-    "fix-gate-retry-format.hu.md": "e3a799fb63bcc743ce9dafdf25d480ed77f35065cbfb1defacf58035f38f22ca",
+    "code-review-retry-risk-none.en.md": "b0baf3285d537b38aa9c717e16bae825f9d9c1c2ff19ab524474d7e91ebe9979",
+    "code-review-retry-risk-none.hu.md": "9aabca31a099b47ef669ae31a1f2692cc3e9d4197aef96953a9ce918750ff37e",
+    "fix-gate-conflict.en.md": "a50c5f180eef0c4cf29b606138a0fa02e866de9379efc9b81ea2047f1dac7820",
+    "fix-gate-conflict.hu.md": "15491a234d802585bb6e88c677e6acec42e1309b33f5620f752a1a58ca1057b3",
+    "fix-gate-retry-format.en.md": "ddd1bd4dcd67427b88b82b7246523cebd5481b910886f5c4f591ef530b699c18",
+    "fix-gate-retry-format.hu.md": "dd224f48d5b4d86e587309818750d5d6c1c022bf24d9a627b295ee52e1cf3848",
     # not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
-    "code-review-guides-preview.en.md": "a5e03b0e9332ee600838d138a6231b894f04eed364ff0f6531ede58caeb8195c",
-    "code-review-guides-preview.hu.md": "8d8701b8d8d9f401fea171569549704aa43a94e0eba83125a1210c348050b08b",
-    "code-review-guides.en.md": "a5e03b0e9332ee600838d138a6231b894f04eed364ff0f6531ede58caeb8195c",
-    "code-review-guides.hu.md": "8d8701b8d8d9f401fea171569549704aa43a94e0eba83125a1210c348050b08b",
-    "fix-guides.en.md": "49662b792914e53ceef7871b894e7c252803cef2496d5a8c96c47c3f92f125eb",
-    "fix-guides.hu.md": "01676d826b7bafd1b3559688d755f8efe75bc6b3056b4bea1dbceb8435beb0e5",
-    "fix-request-guides.en.md": "5e8d87f2e760309d7fe662a1297ba92de8df8fb0db892de215ec379a738d9348",
-    "fix-request-guides.hu.md": "2c3cc209e2093b1417a93c649f899dfd7483f7d34df87191aec1fa75929ffe57",
-    "implement-continue-guides.en.md": "54a2792b68917cdfc35cefb2ce12962172ba632ce67a8ee99f0e37c877c42af1",
-    "implement-continue-guides.hu.md": "18b4924cf67cd934a5890cbe818193d8fe1ba28996df814586f3065d69249baf",
-    "implement-guides.en.md": "ee8684df8391840001146e0037468afb78e73c0286a71f2e3a636a5c2367fb88",
-    "implement-guides.hu.md": "3102544b74b5a3ae7cf9165a493ae6695622f6f7c28f65a571cba49cadd76efd",
-    "implement-request-guides.en.md": "245171c58421e85957b90c3a65ed789bacd32f24a6ebb424ae9a6bb34726cd4d",
-    "implement-request-guides.hu.md": "65251d0782e0974d9260cdcccabecb8c99fc270bf5d938f4107a77215ee97abb",
+    "code-review-guides-preview.en.md": "b2279209897186e3125f0b1311c8dd4534de32fea184b07a86d77c1cf6c4221c",
+    "code-review-guides-preview.hu.md": "324c9fd93b93d6dd0cbb5b5ba373eea2dcd3094cbebaa585f2ece774a9fa04e9",
+    "code-review-guides.en.md": "b2279209897186e3125f0b1311c8dd4534de32fea184b07a86d77c1cf6c4221c",
+    "code-review-guides.hu.md": "324c9fd93b93d6dd0cbb5b5ba373eea2dcd3094cbebaa585f2ece774a9fa04e9",
+    "fix-guides.en.md": "3a0bd5d6d93c16d9991dc963fe5d4ad33d584efb8d2dfddac1dd5a5d35899310",
+    "fix-guides.hu.md": "8cdd6765c602690b2261b86b4dbb04b2b29c7dfcf6df0653741edfdb6d8c82ae",
+    "fix-request-guides.en.md": "a7d408f4e364991fbbca8a7a8e1cf6498112b549cd7150e73acd3192512c1cb6",
+    "fix-request-guides.hu.md": "c9999629a0b581d2b35a02d9e095c59041d1ef27bc60e2c7cf454740d334ac57",
+    "implement-continue-guides.en.md": "7fb08b565a1b4fa1808c58aea59dc5200ba89506087120fbbea9533e441ca199",
+    "implement-continue-guides.hu.md": "c404757cd0eba7f622f11f44ab1afcf0477e3cff2006b98e8b88c70ae9756a55",
+    "implement-guides.en.md": "45efc85820894c13c717cb2755e3a3f6b324be89f3eb6c92effabbae665201c7",
+    "implement-guides.hu.md": "b556549772171c9237b648483bfa3d0cdf90b6ed1eef5f09a02bdc83d39a177b",
+    "implement-request-guides.en.md": "fa141c1371cfee244841af5b0a251f7daee6bbf55b4a324408643eaed4c66c65",
+    "implement-request-guides.hu.md": "d04f2c48963b815b28e0c0eec0d9179e25258bf0543de9ba988a568950f92957",
 }
 
 
@@ -929,7 +929,7 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
         params["problem"] = ep.ReplyProblem(params["problem"], params.pop("problem_params", {}))
     text = ep.fix_first_text(fix_first["code"], kind, ex["lang"], **params) if fix_first else ""
     also = fix_first.get("also") if fix_first else None
-    if also:  #: a retry of a merge-gate send-back keeps the gate sentence and adds its own
+    if also:  # a retry of a merge-gate send-back keeps the gate sentence and adds its own
         also_params = dict(also["params"])
         also_params["problem"] = ep.ReplyProblem(also_params["problem"], also_params.pop("problem_params", {}))
         text += ep.ASSEMBLY_TEXT[ex["lang"]]["fix_first_also"].format(
@@ -1013,8 +1013,8 @@ def test_load_exec_texts_fails_on_a_missing_or_undecodable_file(tmp_path) -> Non
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 @pytest.mark.parametrize("stem", ["implement", "review", "fix"])
-def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> None:
-    """The diff test: package text with the exact replacements (and for the review), each exactly
+def test_exec_data_file_is_the_package_prompt_with_the_replacements(stem: str, lang: str) -> None:
+    """The diff test: package text with the exact replacements (the review's included), each exactly
     once, is the data file."""
     package = (PKG_PROMPTS / f"{stem}.{lang}.md").read_text(encoding="utf-8")
     data_name = {"review": "code-review"}.get(stem, stem)
@@ -1026,7 +1026,7 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
     for old, new in JSON_REPLY_REPLACEMENTS[lang][stem]:  # the reply is one json block
         assert expected.count(old) == 1, old
         expected = expected.replace(old, new)
-    for old, new in GUIDE_PLACEHOLDERS[lang][stem]:  #: the placeholders of a repository on GUIDES_REPOS
+    for old, new in GUIDE_PLACEHOLDERS[lang][stem]:  # the placeholders of a repository on GUIDES_REPOS
         assert expected.count(old) == 1, old
         expected = expected.replace(old, new)
     assert expected == data
@@ -1035,8 +1035,9 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
 
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
-def test_d1_set_is_complete(lang: str) -> None:
-    #, then and, then the 17 of U2 (implement 5, review 10, fix 2), then the 5 of (review)
+def test_replacement_set_is_complete(lang: str) -> None:
+    # the 5 of the first round, then the 3 more of the review, then the 17 of the description-against-code round (implement 5,
+    # review 10, fix 2), then the 5 of the second classifier, the security subagent and the code-first reading (review)
     assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5
 
 
@@ -1053,8 +1054,8 @@ def test_exec_prompts_use_plan_and_terv_for_nothing_and_never_name_the_plan_app(
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_exec_golden_set_is_every_example() -> None:
-    """14 package examples, plus sixteen of and (stop line x3 send-back Pixi's no-preview
-    reason and merge-gate send-backs x3), plus fourteen of (seven cases of a listed repository, en and hu)."""
+    """14 package examples, plus sixteen for the send-back and merge-gate work (stop line x3, send-back, Pixi's no-preview
+    reason, merge-gate send-backs x3), plus fourteen for the listed repository (seven cases, en and hu)."""
     assert len(EXAMPLE_NAMES) == 44 and len(NEW_EXAMPLE_NAMES) == 30 and len(PACKAGE_EXAMPLE_NAMES) == 14
     assert set(NEW_EXAMPLE_NAMES) <= set(EXAMPLE_NAMES)
     assert sorted(p.name for p in GOLDEN.iterdir()) == sorted(golden_name(n) for n in EXAMPLE_NAMES)
@@ -1074,10 +1075,10 @@ def test_exec_goldens_equal_spec_repo_goldens() -> None:
 
 
 @pytest.mark.rule("D-1")
-def test_exec_golden_is_package_golden_with_d1() -> None:
+def test_exec_golden_is_package_golden_with_the_replacements() -> None:
     """The second, independent check: the package golden with the replacements is the new golden."""
     assert len(list(PKG_GOLDEN.iterdir())) == 14
-    for example in PACKAGE_EXAMPLE_NAMES:  # the and examples have no package golden
+    for example in PACKAGE_EXAMPLE_NAMES:  # the examples added later have no package golden
         kind, lang, _ = ctx_from_example(load_example(example))
         owner = load_example(example).get("github_owner")
         pkg_name = example.replace("code-review", "review") + ".md"
@@ -1086,13 +1087,13 @@ def test_exec_golden_is_package_golden_with_d1() -> None:
         for old, new in PROMPT_REPLACEMENTS[lang][stem]:
             assert text.count(old) == 1, (example, old)
             text = text.replace(old, new)
-        if kind == "pr_review":  #: the method file's path is built from the example's owner, as the assembler does
+        if kind == "pr_review":  # the method file's path is built from the example's owner, as the assembler does
             text = text.replace("{{review_method}}", f"~/github/{owner}/mi-issue-forge-prompts/{lang}/code-review.md")
-        if example.startswith("implement-request"):  #: the continuation heading
+        if example.startswith("implement-request"):  # the continuation heading
             old, new = HEADER_REPLACEMENTS[lang]
             assert text.count(old) == 1, (example, old)
             text = text.replace(old, new)
-        for old, new in ASSEMBLY_REPLACEMENTS[lang]:  #: only a round 2+ review holds the later-review rule
+        for old, new in ASSEMBLY_REPLACEMENTS[lang]:  # only a round 2+ review holds the later-review rule
             assert text.count(old) in (0, 1), (example, old)
             text = text.replace(old, new)
         for old, new in JSON_REPLY_REPLACEMENTS[lang][stem]:  # the reply is one json block (the golden has the number filled in)
@@ -1294,9 +1295,19 @@ def test_every_golden_is_recognised_as_its_own_kind(example: str) -> None:
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
+@pytest.mark.parametrize("example", EXAMPLE_NAMES)
+def test_an_already_posted_prompt_with_the_old_first_line_is_still_recognised(example: str) -> None:
+    kind, _, _ = ctx_from_example(load_example(example))
+    body = (GOLDEN / golden_name(example)).read_text(encoding="utf-8")
+    old = "@pixi -rsn=high" + body[len("@pixi") :]
+    assert old != body
+    assert ep.exec_prompt_kind(old, eheads()) == kind
+
+
+@pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_stage1_golden_is_an_exec_prompt() -> None:
     goldens = sorted((FIXTURES / "golden").iterdir())
-    assert len(goldens) == 16  # the ten spec files and the six of
+    assert len(goldens) == 16  # the ten spec files and the six of the listed repository
     for path in goldens:
         assert ep.exec_prompt_kind(path.read_text(encoding="utf-8"), eheads()) is None, path.name
 
@@ -1321,7 +1332,7 @@ def test_manual_mention_and_other_author_not_recognised() -> None:
     assert ep.exec_prompt_kind(rest, eheads()) is None
     assert ep.exec_prompt_kind("Please review pull request https://github.com/mimukodik/mi-bolt/pull/1", eheads()) is None
     assert ep.exec_prompt_kind("", eheads()) is None
-    assert ep.exec_prompt_kind("@pixi -rsn=high\n\nSome other request about " + rest[:40], eheads()) is None
+    assert ep.exec_prompt_kind("@pixi\n\nSome other request about " + rest[:40], eheads()) is None
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
@@ -1579,7 +1590,7 @@ def test_wrong_step_each_direction() -> None:
     assert ep.parse_implement_reply("Preview: https://x").status == "unreadable"
 
 
-PERSON = "Needs a person: no — `+ a` (f.py) — a small edit\n"  #
+PERSON = "Needs a person: no — `+ a` (f.py) — a small edit\n"
 REVIEW_HEAD = "Verdict: {v}\nRisk: LOW\nRisk basis:\n- `+ a` (f.py) — small\n" + PERSON
 NEW1 = "- F1 [blocking] f.py:3 — wrong — Evidence: ran it"
 
@@ -2617,14 +2628,14 @@ HAND_TO_PERSON = {
 def test_needs_human_and_awaiting_merge_comments_ask_for_a_new_comment_and_name_the_rest(lang: str) -> None:
     for code, label in HAND_TO_PERSON.items():
         text = render(code, lang)
-        assert QUIET[lang] in text, (lang, code)  #: the 5 minutes
+        assert QUIET[lang] in text, (lang, code)  # the 5 minutes
         label_last = LABEL_LAST[lang].format(label=label) if lang == "en" else (
             f"a végén vedd le a {label} címkét")
         assert label_last in text, (lang, code)
         if code in ("E1_TYPE_LABEL", "E2_RESEARCH"):
-            assert NEW_COMMENT[lang] not in text  #: before the first start no comment is needed
+            assert NEW_COMMENT[lang] not in text  # before the first start no comment is needed
         else:
-            assert NEW_COMMENT[lang] in text, (lang, code)  #: a new comment, not a reply in Pixi's thread
+            assert NEW_COMMENT[lang] in text, (lang, code)  # a new comment, not a reply in Pixi's thread
     # a merged pull request needs no comment; the two other E24 bullets do
     merged = next(b for b in render("E24_PR_NOT_OPEN", lang).split("\n") if b.startswith("- ") and "merge" in b)
     assert NEW_COMMENT[lang] not in merged and QUIET[lang] in merged
@@ -2658,8 +2669,8 @@ def test_the_common_sentence_is_the_same_in_the_changed_comments() -> None:
 @pytest.mark.rule("D-16")
 def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
     """The program reads its own live comments back by their first line (``exec_comment_code``): the first line of
-    every text is pinned. The 24 codes before are the first lines of origin/main 15b8a07; the nine of the E19
-    redesign are the lines of the plan's chapter 5; E13_NO_COMMIT is Claude-written."""
+    every text is pinned. The 24 codes before the E19 redesign are the first lines of origin/main 15b8a07; the nine of the E19
+    redesign are the lines the plan agreed; E13_NO_COMMIT is Claude-written."""
     pinned = {
     "en": {
         "E1_TYPE_LABEL": "mi-issue-forge: execution did not start: the issue needs exactly one type label.",
@@ -2753,7 +2764,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
             assert ep.exec_comment_code(render(code, lang)) == want, (lang, code)
 
 
-# ---: the merge gate sends a conflict, a red CI and a missing quote back ---------------------------
+# --- the merge gate sends a conflict, a red CI and a missing quote back ---------------------------
 
 GATE_SENTENCES = (
     ("conflict", "fix", dict(pr="mi-bolt#526", base="main")),
@@ -2863,7 +2874,7 @@ def test_e7_gate_needs_human_text_is_exact(lang: str, want: str) -> None:
     assert ep.exec_comment_code(got) == "E7_GATE_NEEDS_HUMAN"  # the stop is read back from its first line
 
 
-# --- U2: the stage-2 prompts check the description against the code ----------
+# --- the stage-2 prompts check the description against the code ----------
 
 
 def prompt_text(stem: str, lang: str) -> str:
@@ -3053,7 +3064,7 @@ def test_code_review_reads_the_method_file_first(lang: str, line: str, other: st
         assert other not in body
 
 
-# the second classifier, the security pass, code-first reading.
+# (owner 2026-10-21, "Legyen, most épül"): the second classifier, the security pass, code-first reading.
 SUBAGENT_STARTS = {
     "en": ("- Acceptance:", "- Code (", "- Previous findings:", "- Risk:", "- Needs a person:", "- Security ("),
     "hu": ("- Elfogadás:", "- Kód (", "- Korábbi hibák:", "- Kockázat:", "- Ember kell:", "- Biztonság ("),
@@ -3213,7 +3224,7 @@ def test_translation_only_prompt_lines(lang: str) -> None:
         assert not re.search(r"i18n|locale|catalog|\.json|\.ts\b|hu-HU|pnpm|npm|yarn|gettext", "\n".join(mine), re.IGNORECASE)
 
 
-# --- U2: the Translation-only line of the three replies -------------------------------------------
+# --- the Translation-only line of the three replies -------------------------------------------
 
 PR_LINES = "PR: https://github.com/mimukodik/mi-bolt/pull/431\nPreview: https://p.example/431\n"
 FIX_LINES = "Fixes:\n- F1: Fixed — wrapped the label\nCI: green\nPreview: https://p.example/431\n"
@@ -3275,7 +3286,7 @@ def test_translation_only_lines_parse() -> None:
     assert (r.status, r.problem.code) == ("unreadable", "order")
 
 
-# ---: the texts of the program's own merge queue ------------------------------------------------------------------
+# --- the texts of the program's own merge queue ------------------------------------------------------------------
 
 QUEUE_PARAMS = {
     "E7_BRANCH_UPDATED": dict(base="main", count=2, limit=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="3 commits", from_sha="a" * 40),

@@ -97,7 +97,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "There is no preview for this pull request (Pixi: {why}): run the app and the tests in your sandbox."
         ),
         "rule_first": "Report every finding you have.",
-        # DECISION (the owner answer to of the build round, 2026-10-21): a later review reports every new finding; only a blocking one starts a round.
+        # DECISION (the owner's answer in the build round, 2026-10-21): a later review reports every new finding; only a blocking one starts a round.
         "rule_later": (
             "This is not the first review: report every new finding, as blocking or non-blocking; "
             "only a blocking finding starts a new round."
@@ -576,11 +576,11 @@ class ExecContext:
     previous_findings: tuple[PrevFinding, ...] = ()
     next_finding: int | None = None
     findings: tuple[Finding, ...] = ()
-    fix_first: FixFirst | None = None  #: the closing send-back paragraph
-    stopped: StopLine | None = None  #: the stop line before the requests (only with a request)
+    fix_first: FixFirst | None = None  # the closing send-back paragraph
+    stopped: StopLine | None = None  # the stop line before the requests (only with a request)
     # Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
     preview_note: str | None = None
-    # the one setting GITHUB_OWNER; the review prompt
+    # (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
     # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
     github_owner: str | None = None
     # the repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
@@ -969,8 +969,8 @@ class PromptMeta:
     previous_ids: frozenset[int]
     finding_ids: frozenset[int]
     has_request: bool
-    fix_first: FixFirst | None = None  #: read back from the closing paragraph
-    stopped: StopLine | None = None  #: read back from the stop line
+    fix_first: FixFirst | None = None  # read back from the closing paragraph
+    stopped: StopLine | None = None  # read back from the stop line
     # the prompt asks for the reply as one json block, so its reply is read by the JSON reader; a prompt
     # posted before the json block does not, and its reply is read by the line reader
     json_reply: bool = False
@@ -1134,7 +1134,7 @@ class ImplementReply:
     needs_human: str | None = None
     # the first pull request link in the Needs human text, whatever its owner (the caller checks it)
     needs_human_pr_url: str | None = None
-    problem: ReplyProblem | None = None  #: why the reply is not ok
+    problem: ReplyProblem | None = None  # why the reply is not ok
     # the Translation-only line ("yes" or "no"; None when the reply has none, read as "no") and, with
     # "yes", the check's command and output as Pixi wrote them
     translation_only: str | None = None
@@ -1157,9 +1157,9 @@ class ReviewReply:
     previous: tuple[PreviousResult, ...] = ()
     new_findings: tuple[Finding, ...] = ()
     blocked_by: str | None = None
-    problem: ReplyProblem | None = None  #: why the reply is not ok
-    translation_only: str | None = None  #: "confirmed" or "not confirmed"; None when the line is missing
-    needs_person: str | None = None  #: "yes" or "no"; None only on a reply that is not ok
+    problem: ReplyProblem | None = None  # why the reply is not ok
+    translation_only: str | None = None  # "confirmed" or "not confirmed"; None when the line is missing
+    needs_person: str | None = None  # "yes" or "no"; None only on a reply that is not ok
     needs_person_basis: str | None = None  # the quoted diff line, its file and why, as the reviewer wrote them
 
 
@@ -1179,9 +1179,9 @@ class FixReply:
     preview: str | None = None
     preview_note: str | None = None
     needs_human: str | None = None
-    needs_human_pr_url: str | None = None  #: as in ImplementReply
-    problem: ReplyProblem | None = None  #: why the reply is not ok
-    translation_only: str | None = None  #: as in ImplementReply
+    needs_human_pr_url: str | None = None  # as in ImplementReply
+    problem: ReplyProblem | None = None  # why the reply is not ok
+    translation_only: str | None = None  # as in ImplementReply
     translation_evidence: str | None = None
 
 
@@ -1343,7 +1343,7 @@ def parse_review_reply(
     expected_previous: frozenset[int] = frozenset(),
     next_finding: int = 1,
 ) -> ReviewReply:
-    """The review block, in order, from the one ``Verdict:`` line; consistency rules of spec 7.
+    """The review block, in order, from the one ``Verdict:`` line; the consistency rules of the reply format.
 
     ``expected_previous`` and ``next_finding`` come from the reply's own posted prompt
     (``PromptMeta``), never from a recomputation.
@@ -1417,14 +1417,14 @@ def parse_review_reply(
     translations = _count(kws, "Translation-only")
     if translations > 1:
         return bad("twice", keyword="Translation-only")
-    if translations == 1:  #: optional, and then the line right after Blocked by
+    if translations == 1:  # optional, and then the line right after Blocked by
         if pos + 1 >= len(lines) or not lines[pos + 1].startswith("Translation-only:"):
             return bad("order")
         confirmed = _TRANSLATION_REVIEW_RE.match(lines[pos + 1])
         if not confirmed:
             return bad("bad_line", line=_short(lines[pos + 1]))
         translation = confirmed.group(1)
-    # Consistency (spec 7). Any failure makes the reply unreadable.
+    # Consistency of the reply. Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
         return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))
@@ -1762,7 +1762,7 @@ def parse_review_json(
     translation = obj["Translation-only"]
     if translation not in ("confirmed", "not confirmed"):
         return bad("bad_value", keyword="Translation-only", value=_shown(translation))
-    # Consistency (spec 7), as the line reader checks it. Any failure makes the reply unreadable.
+    # Consistency of the reply, as the line reader checks it. Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
         return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))
@@ -1864,7 +1864,7 @@ def is_sent_back(body: str) -> bool:
 # DECISION (the owner 2026-10-20): every comment that hands the issue to a person via pixi-needs-human or
 # pixi-awaiting-merge asks for a new top-level comment (not a reply in Pixi's thread), says the label is removed last and
 # names the 5 minutes of rest. Exceptions: E1_TYPE_LABEL and E2_RESEARCH before the first start need only the rest
-#, and a merged pull request needs no comment.
+# and a merged pull request needs no comment.
 EXEC_TEXTS: dict[str, dict[str, str]] = {
     "en": {
         # DECISION (2026-10-20; the user delegated the approval of the texts): three-part texts
@@ -2166,7 +2166,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- or remove pixi-execute to stop execution."
         ),
         # DECISION (the owner 2026-10-21): the stop after the third failure of the merge gate (a conflict, a red CI
-        # or a Risk basis without a usable quote). The comment is Claude-written. Away decision 3 (2026-10-21): the program
+        # or a Risk basis without a usable quote). The comment is Claude-written. Decided while the owner was away (2026-10-21): the program
         # reads the merge gate again when the person answers and starts the step that fits the cause, so the text says that (a fix
         # with the comment for a conflict or a red CI, the merge check again if the person fixed it, the review for a Risk basis).
         "E7_GATE_NEEDS_HUMAN": (

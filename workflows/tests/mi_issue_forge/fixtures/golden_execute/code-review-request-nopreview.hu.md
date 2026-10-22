@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Nézd át ennek az issue-nak a pull requestjét: https://github.com/mimukodik/porta/pull/210 (commit: 3f9c2a7e5b1d48c0a6e2f7b9d1c3e5a7b9d0f2c4). A review sorszáma: 4. Te vagy a független reviewer: nem te írtad ezt a változást, és a kód, az issue, a pull request, a futó alkalmazás és a lenti hibák alapján ítélsz. Ne változtass kódot, és ne pusholj; ne kommentelj a pull requestre, és ne változtasd a leírását; ne merge-elj; az issue címkéit és státuszát hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a verdikted alapján.
 

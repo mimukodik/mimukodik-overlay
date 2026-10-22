@@ -150,7 +150,7 @@ class CompareFile:
 @dataclass(frozen=True)
 class Compare:
     """The files that differ between two commits. ``truncated``: GitHub lists at most 300 files, so a
-    file the list does not hold may still have changed. It also holds what the update check reads: ``merge_base``
+    file the list does not hold may still have changed. It also carries what the update check reads: ``merge_base``
     (the commit GitHub's three-dot compare starts from) and the two counts, None when GitHub does not send them."""
 
     status: str

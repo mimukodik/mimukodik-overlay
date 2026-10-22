@@ -652,7 +652,7 @@ def test_e08_auto_merge_off_without_shadow_goes_at_once(monkeypatch) -> None:
     issue, _ = approved_issue(store)
     _result, _ctx, github = go(monkeypatch, store, AUTO_MERGE_SHADOW=False)
     assert issue.label_ids == {BUG, EXE, AM}
-    # a working label with a known pull request reads the pull request and its conversation before the step
+    # E26: a working label with a known pull request reads the pull request and its conversation before the step
     # goes on; the merge gate itself (the files and the Actions runs) is not read
     assert github.calls == [("pull", "mi-bolt", 431), ("repo", "mi-bolt"), ("pr_conversation", "mi-bolt", 431)]
     assert "auto_merge: AUTO_MERGE is False" in program_comments(issue)[0].body

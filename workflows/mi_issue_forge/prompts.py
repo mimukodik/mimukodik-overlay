@@ -6,7 +6,7 @@ template files for the description heading check.
 
 ``fill`` is a 1:1 port of ``tools/assemble.py`` from the spec package. Its
 output must stay byte-equal to the ``golden/`` files; the golden tests compare
-bytes. The prompt files carry the first line ``@pixi -rsn=high``, so a posted
+bytes. The prompt files carry the first line ``@pixi``, so a posted
 prompt is a real Pixi mention.
 """
 
@@ -283,7 +283,7 @@ class Reply(NamedTuple):
 
 
 def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Reply:
-    """Read the keyword line of Pixi's final answer (spec 02, "A válasz olvasása").
+    """Read the keyword line of Pixi's final answer.
 
     This is the reader of the replies to the prompts posted before the JSON block (``json_reply_prompt`` is
     false for them); ``parse_reply_json`` reads the others.
@@ -639,7 +639,7 @@ def has_fix(body: str) -> bool:
 # Top-level comments written with the app credential. They never contain the
 # mention of Pixi (a test checks every text), and the first line names the program.
 TEXTS: dict[str, dict[str, str]] = {
-    "en": {  # DECISION: DECIDED, user-approved 2026-10-18
+    "en": {  # DECISION: user-approved 2026-10-18
         "R8_ROUNDS": (
             "mi-issue-forge: the description was still not clean after {rounds} review rounds, "
             "so I stopped. A person decides next."
@@ -680,7 +680,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: the review needs exactly one of pixi-bug, pixi-feature, "
             "pixi-improvement, pixi-research on the issue; found {n}."
         ),
-        # DECISION (the owner 2026-10-21) (decisions 37-39): the comments that go
+        # DECISION (the owner 2026-10-21): the comments that go
         # with the removal of the approval label (R14a) and of pixi-needs-human (R14b) outside Triage.
         "R14A_TODO_NO_EXECUTE": (
             "mi-issue-forge: You moved this issue to {state}, but it has no pixi-execute label. "
@@ -797,8 +797,8 @@ TEXTS: dict[str, dict[str, str]] = {
 }
 
 
-# the stage-1 stops that write a program comment with the
-# pixi-needs-human they put on (logic._to_needs_human / _row11). and write none. The R14a / R14b texts are not stops.
+# The stage-1 stops that write a program comment with the
+# pixi-needs-human they put on (logic._to_needs_human / _row11). R4 and R9 write none. The R14a / R14b texts are not stops.
 STAGE1_STOP_CODES = frozenset({
     "R8_ROUNDS", "R11_THIRD_ERROR", "R11_RUN_LIMIT", "R11_UNREADABLE", "R11_WRONG_STEP", "R11_QUESTION",
     "R11_PIXI_MOVED", "R11_BAD_DUPLICATE", "R11_STOPPED", "R11_TAKEOVER", "R_TYPE_LABEL", "R_HEADINGS",
@@ -831,7 +831,7 @@ _VOWELS = _BACK_VOWELS + "eéiíöőüű"
 
 
 def _hu_suffix(name: str, back: str, front: str) -> str:
-    """the Hungarian case suffix by the last vowel of the name, joined with a hyphen.
+    """The Hungarian case suffix by the last vowel of the name, joined with a hyphen.
     The last vowel a, á, o, ó, u, ú takes the back form, any other vowel (and a name with none) the front form."""
     last = next((ch for ch in reversed(name.lower()) if ch in _VOWELS), "")
     return f"{name}-{back if last in _BACK_VOWELS and last else front}"

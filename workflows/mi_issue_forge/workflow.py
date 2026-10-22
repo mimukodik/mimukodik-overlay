@@ -131,7 +131,8 @@ TEAM_TYPE_LABELS = {"Bug": "Bug", "Feature": "Feature", "Improvement": "Improvem
 # Stage 2: execution. Every value below is a decision recorded in the implementation plan;
 # the whole stage ships switched off.
 # DECISION: the stage-2 master switch. False = the schedule round makes no stage-2 read
-# or write and the webhook stays on the stage-1 path. Switched on by the owner's decision for the trial issues in EXECUTE_ONLY_ISSUE_IDS, with merges still left to a person.
+# or write and the webhook stays on the stage-1 path. Switched on by the owner's decision for the trial issues
+# in EXECUTE_ONLY_ISSUE_IDS, with merges still left to a person.
 # ROLLBACK (the owner, 2026-10-20): switching it off needs no manual step. Stage 1 asks for the
 # stage-2 label names in both positions of the switch (19 names in the one Labels request), and with the
 # switch off it takes the stage-2 pixi-flow labels off a Triage issue itself (row 1a, no comment), so row 1
@@ -140,7 +141,7 @@ EXECUTE_ENABLED = True
 # DECISION: the stage-2 allowlist, separate from ONLY_ISSUE_IDS. None = every issue of
 # TEAMS that carries pixi-execute; a collection of Linear issue ids limits stage 2 to those.
 # The trial runs on four issues stage 1 elaborated, two waves of two; a person
-# starts each wave by approving its issues (Todo + pixi-execute). Lifted to None when the trial setup ended.
+# starts each wave by approving its issues (Todo + pixi-execute). Lifted to None when the trial setup is done.
 EXECUTE_ONLY_ISSUE_IDS: frozenset[str] | None = frozenset(
     {
         "5b76fe2f-4796-4d0d-9000-f1e1cac7f0c1",  # first wave

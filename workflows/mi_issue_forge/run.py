@@ -490,8 +490,8 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
         )
         rs.comments_written += 1
 
-    # 2b. DECISION (the write order is Claude's implementation choice of
-    # 2026-10-21, not an owner decision; the comment is written once): the comment of a row 14 removal outside Triage is written BEFORE the label comes
+    # 2b. DECISION (the comment is written once; the write order is Claude's implementation choice of
+    # 2026-10-21, not an owner decision): the comment of a row 14 removal outside Triage is written BEFORE the label comes
     # off. After the removal the row never runs again, so a comment that failed to go out would be lost and the person would get
     # no notice at all; written first, a failed removal is retried next round and the saved comment is not written twice
     # (``logic._own_removal_comment_exists``). The other comments go after their labels (step 6).
@@ -700,7 +700,7 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
     teams = {t.key: t for t in await app.teams(list(cfg.teams))}
     # DECISION (the owner, 2026-10-20): stage 1 always asks for the stage-2 label names in the same
     # query (19 names), in both positions of the EXECUTE_ENABLED switch. A stage-2 flow label on a Triage
-    # issue keeps stage 1 from starting it, and with the switch off stage 1 removes it itself.
+    # issue keeps stage 1 from starting it (R1), and with the switch off stage 1 removes it itself.
     wanted_names = _label_names(cfg) + exec_label_names(cfg)
     label_infos = await app.labels(wanted_names)
     await _check_identity(app, cfg)

@@ -536,7 +536,7 @@ def test_only_the_last_prompt_before_the_write_counts() -> None:
 
 @pytest.mark.rule("D-61", "D-42", "S1-4")
 def test_a_coalesced_program_entry_reads_the_prompt_before_its_last_change() -> None:
-    """A probe showed: the program's start and its stop write merge into one entry created before the prompt; its ``at`` is the
+    """A probe showed: the program's start (R1) and its stop write merge into one entry created before the prompt; its ``at`` is the
     time of the stop write, so the prompt written between the two still counts."""
     history = [hist(10, PROGRAM_ID, add=[NH], created=1), hist(20, OTHER_HUMAN_ID, to_state="backlog", from_state="triage")]
     answer = [answered("elaborate", 5, NEEDS_HUMAN_ANSWER)]
@@ -548,7 +548,7 @@ def test_a_coalesced_program_entry_reads_the_prompt_before_its_last_change() -> 
 @pytest.mark.rule("D-61", "D-42", "S1-4", "S1-11")
 def test_a_stop_comment_outside_the_window_does_not_count() -> None:
     question = comment("old", at(11), PROGRAM_ID, prompts.program_text("R11_QUESTION", "en"))
-    # (a) an older cycle: the question stop of the first label, then the person removed it, then the program put it on again
+    # (a) an older cycle: the question stop of the first label, then the person removed it, then the program put it on again (R4)
     again = [
         hist(10, PROGRAM_ID, add=[NH]), hist(15, OTHER_HUMAN_ID, remove=[NH]), hist(30, PROGRAM_ID, add=[NH]),
         hist(40, OTHER_HUMAN_ID, to_state="backlog", from_state="triage"),

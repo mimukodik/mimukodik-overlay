@@ -1490,7 +1490,7 @@ def test_fixable_codes_keep_the_order_risk_conflict_ci() -> None:
     assert result.pixi_fixable == ("risk_quote_none", "conflict", "ci_red")
 
 
-# --- 11 needs_person: the second classifier ------------------------------------------------------
+# --- 11 needs_person (MF-11): the second classifier ------------------------------------------------------
 
 YES_BASIS = '`- "maxSeats": 5,` (config/plans.json) — changes what every customer may buy'
 

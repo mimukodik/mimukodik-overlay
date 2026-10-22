@@ -909,7 +909,7 @@ def reply_of_prompt(p: Prompt, body: str | None, cfg: Config) -> Reply:
     """Pixi's reply to the stage-1 prompt ``p``, read by the reader its posted prompt asked for. A prompt that
     asks for one ``json`` block is read by the JSON reader; one posted before the json block by the line reader (which
     ``REPLY_IGNORE_CODE_FENCES`` still governs). Both places that parse a stage-1 reply, C10 and ``_reply_was_needs_human``
-, go through here."""
+    (R14), go through here."""
     if json_reply_prompt(p.comment.body):
         return parse_reply_json(p.kind, body)
     return parse_reply(p.kind, body, cfg.reply_ignore_code_fences)
@@ -945,7 +945,7 @@ def needs_human_is_a_stage_1_question(
     question: only the removal, no comment.
 
     Then the stop is read back: the program comment written with the label (its first line, either language) says which stop
-    it was; and write none, so without a stop comment the label counts as a question only when the last prompt before
+    it was; R4 and R9 write none, so without a stop comment the label counts as a question only when the last prompt before
     the write was answered "Needs human". Nothing found: no comment."""
     add = next((e for e in reversed(snap.history) if labels.needs_human in e.added), None)
     if add is None:
@@ -966,9 +966,10 @@ def needs_human_is_a_stage_1_question(
             break
     if not (state is None or state == "triage"):
         return False
-    # DECISION (the owner, 2026-10-21, after first deciding against a comment: "miert nem lehet most javitani ?"): only Pixi's question gets the "Pixi's question is still unanswered" text: (Needs human) (Verdict: Needs
+    # DECISION (the owner, 2026-10-21, after first deciding against a comment: "miert nem lehet most javitani ?"):
+    # only Pixi's question gets the "Pixi's question is still unanswered" text: R4 (Needs human), R9 (Verdict: Needs
     # human) and R11_QUESTION. The other stage-1 stops are no question: only the removal. The stop is read back from the
-    # program comment written with the label (its first line, en or hu); and write none, so without a stop comment
+    # program comment written with the label (its first line, en or hu); R4 and R9 write none, so without a stop comment
     # the label counts as a question only on positive evidence: the last prompt before the write was answered "Needs human".
     # A lost R11_QUESTION comment therefore gives no comment (conservative; the session state alone cannot tell
     # R11_QUESTION from R11_PIXI_MOVED or R11_TAKEOVER on a question session).
@@ -1107,7 +1108,7 @@ def decide_in_progress(
                 return _noop("case13_outside_triage", "case13")
             # DECISION (the owner, 2026-10-20): approval is "Todo + pixi-execute"; a label found on
             # an issue outside Triage is the program's to remove, in any state, with no comment.
-            # DECISION (the owner, 2026-10-20; Claude): unlike the other row-14
+            # DECISION (the owner, 2026-10-20, extended by Claude): unlike the other row-14
             # stops this one waits for the quiet time. The person put the issue in Todo and
             # ``pixi-execute`` can follow minutes later (pixi-execute was seen to follow 90 seconds later); an immediate removal would
             # leave a later ``pixi-execute`` nothing to swap, and the order would not be free.
@@ -1125,7 +1126,7 @@ def decide_in_progress(
             if closed_as_duplicate_by_program(snap, labels, cfg):
                 return _noop("case13_duplicate_by_program", "case13")
             # DECISION (the owner, 2026-10-20): without pixi-execute nobody waits for this label.
-            # (Claude): it waits for the quiet time for the same reason as the awaiting label above.
+            # (Claude's extension): it waits for the quiet time for the same reason as the awaiting label above.
             if _waiting_for_quiet(snap, cfg, now):
                 return Decision(row="wait", reason="R14_WAIT_QUIET")
             # DECISION (the owner, 2026-10-21): the same comment

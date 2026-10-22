@@ -1813,8 +1813,8 @@ def decide_exec_in_progress(
     now: datetime,
     gh: GhView | None = None,
 ) -> ExecDecision:
-    """An issue with a stage-2 working or gate label. The evaluation order is: E16, E18, (E17 and) the wait, E6 / E15 for a label set after the prompt, the errors (E14,
-    E15), Pixi's irregular steps, a question or a stop, a prompt of the wrong kind (E6), and only then
+    """An issue with a stage-2 working or gate label. The evaluation order is: E16, E18, (E17 and) the wait, E6 / E15 for
+    a label set after the prompt, the errors (E14, E15), Pixi's irregular steps, a question or a stop, a prompt of the wrong kind (E6), and only then
     the reply (E3-E5, E7-E13, E24). A gate label: E16, E18, then E20 or E22, otherwise nothing."""
     held = snap.label_ids & xl.flow
     if len(held) > 1 or snap.label_ids & (labels.flow - xl.flow):
@@ -1889,8 +1889,8 @@ def decide_exec_in_progress(
             return _e15("E15_PIXI_MOVED", current, xl)
         # DECISION (label swap, the owner, 2026-10-20): a working label a person put on a stopped issue is
         # checked before its step starts. The checks live in ``exec_resume`` (imported here, inside the
-        # function: ``exec_resume`` imports this module). ``decide_label_swap`` runs the checks for a person's swap and
-        # leaves the program's own E6 (a repair after a crash) as it is.
+        # function: ``exec_resume`` imports this module). ``decide_label_swap`` was first today's E6 for every label; it
+        # now runs the checks for a person's swap and leaves the program's own E6 (a repair after a crash) as it is.
         from mi_issue_forge.exec_resume import decide_label_swap
 
         return decide_label_swap(v, current, gh)

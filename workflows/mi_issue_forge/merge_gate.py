@@ -42,10 +42,10 @@ CONDITION_NAMES = (
     "no_forbidden_path",
     "size",
     # DECISION (the owner, 2026-10-20): the pull request targets the repository's default
-    # branch. Appended last, so the position of the earlier conditions does not move.
+    # branch. Appended last (MF-10), so the position of MF-1..9 does not move.
     "base",
     # DECISION (owner 2026-10-21 18:17 Budapest): the second classifier: a review whose Needs a person
-    # subagent says yes never merges by itself. Appended last, so the earlier conditions keep their places.
+    # subagent says yes never merges by itself. Appended last (MF-11), so MF-1..10 keep their places.
     "needs_person",
 )
 PENDING_MERGEABLE = "mergeable"
@@ -310,7 +310,7 @@ def _base(pr: PullRequest, default_branch: str | None) -> Condition:
 
 
 def _needs_person(review: ReviewView) -> Condition:
-    """The second classifier. ``no`` passes, ``yes`` fails, and so does anything else (fail safe). The quote
+    """MF-11: the second classifier. ``no`` passes, ``yes`` fails, and so does anything else (fail safe). The quote
     is shown as the reviewer wrote it; it is not checked against the diff: the condition can only escalate."""
     value = getattr(review, "needs_person", None)
     basis = getattr(review, "needs_person_basis", None) or ""
@@ -615,7 +615,7 @@ def _size_wait(
     translation_claimed: bool = False,
     runs: Sequence[WorkflowRun] = (),
 ) -> tuple[Condition, bool]:
-    """The lines of the product files and the number of all files against the limits.
+    """MF-9: the lines of the product files and the number of all files against the limits.
 
     Test files (``cfg.test_paths``) do not count as lines; every file counts as a file. The lines not to count are read
     from the file list, so a list that is not complete cannot be counted. A pull request that Pixi and the review

@@ -321,7 +321,7 @@ def happy_store() -> GhStore:
 
 
 CFG = xcfg()
-HUMAN_QUIET = int(CFG.human_quiet_seconds)  #: a person's last change must be this old before the program acts
+HUMAN_QUIET = int(CFG.human_quiet_seconds)  # a person's last change must be this old before the program acts
 
 
 NOW = at(100_000)

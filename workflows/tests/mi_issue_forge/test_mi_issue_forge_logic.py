@@ -1085,7 +1085,7 @@ def test_stage2_swaps_awaiting_is_a_pure_condition() -> None:
 
 @pytest.mark.rule("D-7", "D-61")
 def test_the_only_stage_1_comment_texts_outside_triage_are_the_five_r14_ones() -> None:
-    """The two silent removals have no comment text; exactly the five comments exist."""
+    """The two silent removals have no comment text; exactly the five R14 comments exist."""
     keys = {k for k in prompts.TEXTS["en"] if "14" in k or "OUTSIDE" in k or "STAGE2" in k}
     assert keys == {"R14A_TODO_NO_EXECUTE", "R14A_OTHER_NO_EXECUTE", "R14A_OTHER_EXECUTE", "R14B_TODO", "R14B_OTHER"}
 
@@ -1335,7 +1335,7 @@ def test_prompts_of_requires_author_top_level_and_text() -> None:
     app_authored = prompt_comment("p2", "elaborate", 2, None, user_id=PROGRAM_ID)
     stranger = prompt_comment("p3", "elaborate", 3, None, user_id=OTHER_HUMAN_ID)
     reply = dataclasses.replace(elab("p4", 4, None), parent_id="p1")
-    plain = comment("c5", at(5), FORMER_KEY_OWNER_ID, "@pixi -rsn=low\n\nOK 4")
+    plain = comment("c5", at(5), FORMER_KEY_OWNER_ID, "@pixi\n\nOK 4")
     # A person's own "@pixi ..." comment, even with the exact prompt text, is not a program prompt.
     own_mention = prompt_comment("p6", "elaborate", 6, None, user_id=FORMER_KEY_OWNER_ID)
     s = snap([EL], comments=[mine, app_authored, stranger, reply, plain, own_mention])
@@ -1671,7 +1671,7 @@ def test_decision_log_fields_do_not_carry_the_fix_text() -> None:
 
 
 # --- the 5 quiet minutes in stage 1 -------------------------------------------------
-# The rule markers for these rules are not in rules.json yet (the last, rules slice adds them), so these are no_rule.
+# The rule markers for these rules (MF-10 among them) are not in rules.json yet (the last, rules slice adds them), so these are no_rule.
 
 QUIET = CFG.human_quiet_seconds  # 300 s
 WAIT_NEW = Decision(row="noop", reason="R1_WAIT_QUIET")

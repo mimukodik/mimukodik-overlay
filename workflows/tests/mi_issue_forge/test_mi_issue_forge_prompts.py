@@ -110,6 +110,15 @@ def test_review_needs_one_of_the_four_types() -> None:
 
 
 @pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
+@pytest.mark.parametrize(("kind", "lang", "type_"), GOLDEN_CASES)
+def test_an_already_posted_prompt_with_the_old_first_line_is_still_recognised(kind: str, lang: str, type_: str | None) -> None:
+    body = (FIXTURES / "golden" / golden_name(kind, lang, type_)).read_text(encoding="utf-8")
+    old = "@pixi -rsn=high" + body[len("@pixi") :]
+    assert old != body
+    assert prompts.prompt_kind(old, prompts.prompt_heads(texts())) == kind
+
+
+@pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
 def test_heads_recognise_all_four_prompts_and_reject_manual_mention() -> None:
     heads = prompts.prompt_heads(texts())
     assert set(heads) == {("elaborate", "en"), ("elaborate", "hu"), ("review", "en"), ("review", "hu")}
@@ -121,7 +130,7 @@ def test_heads_recognise_all_four_prompts_and_reject_manual_mention() -> None:
     escaped = prompts.prompt_body(texts(), "elaborate", "en", owner=OWNER).replace("<", "\\<")
     assert prompts.prompt_kind(escaped, heads) == "elaborate"
     # A manual mention with another first line, and a prompt that is not ours.
-    assert prompts.prompt_kind("@pixi -rsn=low\n\nBER-961 prototype check 4. Reply OK 4\n", heads) is None
+    assert prompts.prompt_kind("@pixi\n\nBER-961 prototype check 4. Reply OK 4\n", heads) is None
     assert prompts.prompt_kind("Elaborate this issue: rewrite", heads) is None
 
 

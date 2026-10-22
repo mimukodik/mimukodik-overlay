@@ -166,7 +166,7 @@ Every prompt the program posts now asks Pixi to end its reply with one fenced `j
 a prompt with the reader that prompt asked for. So all 16 stage-1 and 44 stage-2 goldens were regenerated from the program:
 only the reply instructions and the reply templates changed, every other line is byte for byte as before, and the guide
 goldens still equal the matching non-guide golden with the literal replacements. The spec package files differ from the goldens
-exactly by `JSON_REPLY_REPLACEMENTS` in `test_mi_issue_forge_exec_prompts.py`, which `test_exec_golden_is_package_golden_with_d1`
+exactly by `JSON_REPLY_REPLACEMENTS` in `test_mi_issue_forge_exec_prompts.py`, which `test_exec_golden_is_package_golden_with_the_replacements`
 applies to the package text; the spec repo's `tools/assemble.py` has not been brought up to this format.
 
 `golden_before_json/` holds ten of the prompts as the program posted them before the switch (elaboration and description

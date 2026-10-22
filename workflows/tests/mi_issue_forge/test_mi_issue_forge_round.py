@@ -524,7 +524,7 @@ def test_prompt_written_by_someone_else_is_reported(monkeypatch) -> None:
     assert ops(store) == ["UpdateLabels", "CreatePromptComment"]
 
 
-# --- no agent session: wait 14 minutes, error at 15 (audit F1) -----------------------------------------
+# --- no agent session: wait 14 minutes, error at 15 -----------------------------------------
 
 
 def start_without_session(store: Store, ident: str):
@@ -641,7 +641,7 @@ def test_round_log_carries_prompt_file_hashes_and_no_prompt_text(monkeypatch) ->
         assert "Elaborate this issue" not in repr(fields)
 
 
-# --- duplicate (probe 12) and row 11 --------------------------------------------------------------------------
+# --- duplicate and row 11 --------------------------------------------------------------------------
 
 
 def duplicate_scenario(store):
@@ -661,8 +661,8 @@ def test_row2_duplicate_relation_moves_the_state(monkeypatch) -> None:
 
 
 @pytest.mark.rule("S1-14b", "D-18")
-def test_a_the_needs_human_of_the_programs_own_duplicate_close_survives_the_next_round(monkeypatch) -> None:
-    """K1b must not take off the pixi-needs-human that row 2 put on when it closed the issue as a
+def test_the_needs_human_of_the_programs_own_duplicate_close_survives_the_next_round(monkeypatch) -> None:
+    """Row 14 must not take off the pixi-needs-human that row 2 put on when it closed the issue as a
     duplicate; it stays until a person removes it. The same label on a person's duplicate close is removed."""
     for coalesce in (False, True):
         store = Store(coalesce=coalesce)
@@ -743,7 +743,7 @@ def test_row14_removes_the_label_outside_triage(monkeypatch) -> None:
 
 @pytest.mark.rule("S1-1", "S1-3", "S1-6")
 def test_full_happy_path(monkeypatch) -> None:
-    store = Store(coalesce=True)  # probe 6: the program's own history entries merge
+    store = Store(coalesce=True)  # the program's own history entries merge, as in live Linear
     issue = store.add_issue("BER-1")
 
     def finish_latest(body: str) -> None:
@@ -795,7 +795,7 @@ def test_full_happy_path(monkeypatch) -> None:
     assert all(c.user_id == PROGRAM_ID for c in issue.comments)
 
 
-# --- identity guard (review of 21d385c, F1) ---------------------------------------------------------------
+# --- identity guard ---------------------------------------------------------------
 
 
 @pytest.mark.no_rule("identity guard (viewer and author) of the round")
@@ -871,7 +871,7 @@ def http_url() -> str:
     return "https://api.linear.app/graphql"
 
 
-# --- halt after a prompt written under the wrong identity (F1) -----------------------------------------------------
+# --- halt after a prompt written under the wrong identity -----------------------------------------------------
 
 
 @pytest.mark.no_rule("identity guard (viewer and author) of the round")
@@ -905,7 +905,7 @@ def test_author_mismatch_halts_the_in_progress_issues_after_it(monkeypatch) -> N
     ]
 
 
-# --- late session (F2) -------------------------------------------------------------------------------------
+# --- late session -------------------------------------------------------------------------------------
 
 
 @pytest.mark.rule("S1-10")
@@ -990,7 +990,7 @@ def test_row10_without_a_late_session_still_reposts(monkeypatch) -> None:
     assert ops(store) == ["CreatePromptComment"] and len(issue.comments) == 2
 
 
-# --- the round's clock reaches running_count and row 1 (F3) ------------------------------------------------------
+# --- the round's clock reaches running_count and row 1 ------------------------------------------------------
 
 
 @pytest.mark.rule("S1-1")
@@ -1023,7 +1023,7 @@ def test_expired_prompt_on_a_gate_issue_does_not_count_toward_the_limit(monkeypa
     assert result["running"] == 1
 
 
-# --- the team's conflicting type labels go at row 3 (audit F4) ------------------------------------------------------
+# --- the team's conflicting type labels go at row 3 ------------------------------------------------------
 
 
 def start_with_team_labels(store: Store, reply: str, team_labels):
@@ -1312,7 +1312,7 @@ def test_row2_duplicate_on_a_second_team_uses_that_teams_duplicate_state(monkeyp
     assert issue.state_type == "duplicate"
 
 
-# ---: the 5 quiet minutes in stage 1 ---------------------------------------------------------------------
+# --- the 5 quiet minutes in stage 1 ---------------------------------------------------------------------
 
 
 @pytest.mark.no_rule("S4 D-52: stage 1 quiet time (rule markers come with the S7 slice)")

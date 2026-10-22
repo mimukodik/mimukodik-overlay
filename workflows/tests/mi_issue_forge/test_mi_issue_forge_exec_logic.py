@@ -2,8 +2,8 @@
 
 Snapshots are built from the real Linear history shapes (``s2_history_*.json``), from the stage-2
 prompts assembled by the real ``exec_prompts`` from the real prompt files, and from the real GitHub
-fixtures (``s2_gh_*``) through ``GhView``. Replies are synthetic text in the formats of spec 7 (their
-fixtures stand in for probe 11.6). Nothing here performs I/O.
+fixtures (``s2_gh_*``) through ``GhView``. Replies are synthetic text in the reply formats (their
+fixtures stand in for a live probe). Nothing here performs I/O.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ EXPECTED_FIXING_LABELS = (IMPL, CR, FIX)
 
 
 # =========================================================================================================
-# the notation helpers (plan 2.1)
+# the notation helpers
 # =========================================================================================================
 
 
@@ -153,7 +153,7 @@ def test_pixi_moved_after_labels_and_forbidden_states_not_started() -> None:
     assert moved(remove=[IMPL]) is True
     for state in ("completed", "canceled", "duplicate", "backlog"):
         assert moved(to_state=state) is True, state
-    assert moved(to_state="started") is False  # In Progress / In Review are allowed (spec 02)
+    assert moved(to_state="started") is False  # In Progress / In Review are allowed
     assert moved(to_state="unstarted") is False
     assert xl_mod.exec_pixi_moved_after(xsnap([IMPL], history=[pixi(0, add=[BUG])]), at(1), CFG) is False
 
@@ -717,7 +717,7 @@ def test_e07_merges_in_real_mode_with_the_reviewed_head() -> None:
     code, params = d.comment
     assert code == "E7_MERGED" and params["method"] == "merge" and "sha" not in params  # the PUT answers with it
     assert "- ci: pass — 3 GitHub Actions runs" in params["conditions"] and "- auto_merge: pass" in params["conditions"]
-    assert params["risk_basis"].startswith("- `\"enabled\": true,` (data/catalog/catalog.json)")  #: a line of the patch
+    assert params["risk_basis"].startswith("- `\"enabled\": true,` (data/catalog/catalog.json)")  # a line of the patch
     assert d.log_event is None
 
 
@@ -1302,7 +1302,7 @@ def test_e17_the_label_taken_off_is_a_takeover_not_a_stage_2_decision() -> None:
     assert decide_start(dataclasses.replace(s, state_type="unstarted")).reason == "E1_E17_GUARD"
 
 
-# --- the real actor shapes (probe 11.5) ----------------------------------------------------------------------
+# --- the real actor shapes ----------------------------------------------------------------------
 
 
 def real_history(name):
@@ -1414,7 +1414,7 @@ def test_real_issue_stays_in_review_after_the_merge_so_e20_decides_from_the_pull
     merged = happy_store()
     merged.prs[("mi-bolt", 431)].update(state="closed", merged=True)
     d = decide(s, gh=gh_view(merged))
-    assert (d.row, d.remove) == ("E20", frozenset({AM, EXE}))  #
+    assert (d.row, d.remove) == ("E20", frozenset({AM, EXE}))
 
 
 # =========================================================================================================
@@ -1550,7 +1550,7 @@ def test_exec_logic_is_pure(module) -> None:
     assert imported <= {
         "__future__", "re", "collections.abc", "dataclasses", "datetime", "typing",
         "mi_issue_forge.merge_gate", "mi_issue_forge.config", "mi_issue_forge.exec_prompts",
-        "mi_issue_forge.github", "mi_issue_forge.logic", "mi_issue_forge.prompts",  #: description_repo, guides_listed
+        "mi_issue_forge.github", "mi_issue_forge.logic", "mi_issue_forge.prompts",  # description_repo, guides_listed
         "mi_issue_forge.exec_base", "mi_issue_forge.exec_timeline", "mi_issue_forge.exec_logic",
         "mi_issue_forge.exec_resume",
     }
@@ -1581,7 +1581,7 @@ def test_every_prompt_a_decision_carries_assembles_for_both_languages() -> None:
 
 @pytest.mark.rule("S1-1")
 def test_a_stage_2_flow_label_blocks_a_stage_1_start() -> None:
-    # a Triage issue carrying a stage-2 flow label is not started by stage 1 (it would only be rejected)
+    # S1-5: a Triage issue carrying a stage-2 flow label is not started by stage 1 (it would only be rejected)
     from _mi_issue_forge_fakes import snap as stage1_snap
 
     labels = dataclasses.replace(LABELS, other_flow=XL.flow - {NH})
@@ -1944,7 +1944,7 @@ def mentioned(store, *comments, number: int = 431, repo: str = "mi-bolt") -> GhV
     return gh_view(store, repo, number, mentions=list(comments))
 
 
-# ---: the try is counted in the prompt --------------------------------------------------------------------------
+# --- the try is counted in the prompt --------------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-32", "E4")
@@ -1984,7 +1984,7 @@ def test_auto_retry_asks_a_person_when_the_step_cannot_be_posted_again(monkeypat
     assert (open_.row, open_.prompt[0], open_.prompt[1].round) == ("E15", "pr_review", 1)
 
 
-# ---: a draft or a wrong base goes back to Pixi -----------------------------------------------------------------
+# --- a draft or a wrong base goes back to Pixi -----------------------------------------------------------------
 
 
 @pytest.mark.rule("D-28", "E4")
@@ -2044,7 +2044,7 @@ def test_e04_the_third_failure_asks_a_person_and_the_comment_counts_the_tries() 
     assert "Pixi's tries so far: 3" in xp.exec_program_text(*d.comment[:1], "en", **d.comment[1])
 
 
-# ---: a wrong or missing pull request link -----------------------------------------------------------------------
+# --- a wrong or missing pull request link -----------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-29", "E4")
@@ -2081,7 +2081,7 @@ def test_a_fix_never_asks_for_a_link() -> None:
     assert decide(s, gh=gh_view(store_with(state="closed"))).row == "E24"
 
 
-# ---: a reply that cannot be read goes back with the exact problem ----------------------------------------------------
+# --- a reply that cannot be read goes back with the exact problem ----------------------------------------------------
 
 
 @pytest.mark.rule("D-30", "E15", "E15_TRUNCATED")
@@ -2277,7 +2277,7 @@ def test_needs_human_pr_link_is_not_the_pr_url(monkeypatch) -> None:
     assert xl_mod.needs_human_pr_url(view(issue(impl_step(), review_step(CHANGES)))) is None
 
 
-# ---: a review that stopped, a fix that stopped --------------------------------------------------------------------
+# --- a review that stopped, a fix that stopped --------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-33", "E12", "E12_NEEDS_HUMAN")
@@ -2333,7 +2333,7 @@ def test_rounds_used_skips_a_needs_human_and_an_unreadable_fix() -> None:
     assert view(sb).rounds_used == 4 and view(sb).budget == 5
 
 
-# ---: the "sent back" mark belongs to the pull request ----------------------------------------------------------------------
+# --- the "sent back" mark belongs to the pull request ----------------------------------------------------------------------
 
 
 def restarted_issue(second_pr: int, *, sent_back_in_second_run: bool = False):
@@ -2477,7 +2477,7 @@ def test_e18_never_takes_the_type_label_off() -> None:
         assert BUG not in decide(s).remove, state
 
 
-# ---: the would-merge label is fresh -------------------------------------------------------------------------------------------
+# --- the would-merge label is fresh -------------------------------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-50", "E8")
@@ -2526,7 +2526,7 @@ def test_e20_the_judged_commit_merged_keeps_would_merge() -> None:
     assert decide(at_label(AM), gh=gh_view(merged)).log_event == "mi_issue_forge_merge_seen"
 
 
-# ---: the quote of the Risk basis ----------------------------------------------------------------------------------------------
+# --- the quote of the Risk basis ----------------------------------------------------------------------------------------------
 
 
 QUOTE_MISSING = ("- `+ const total = 0;` (frontend/src/cart.ts) — the total starts at zero",)
@@ -2615,7 +2615,7 @@ def test_shadow_risk_quote_is_only_the_reason_in_the_comment(monkeypatch) -> Non
     assert "- risk: fail — Risk: LOW, but a quoted line is not in the diff" in d.comment_text
 
 
-# ---: Fixed, but no new commit ---------------------------------------------------------------------------------------------------
+# --- Fixed, but no new commit ---------------------------------------------------------------------------------------------------
 
 
 def fix_without_commit_issue(reply: str, **ctx):
@@ -2699,7 +2699,7 @@ def test_the_retried_fix_carries_the_request_and_the_stop_line_of_the_first() ->
         ("BER-1", "greg/ber-10-halloween-demo-seed", False),
     ],
 )
-def test_head_ref_mim_48_does_not_accept_needs_human_case_branch(identifier, head_ref, accepted) -> None:
+def test_an_issues_head_ref_prefix_does_not_match_a_longer_issue_number(identifier, head_ref, accepted) -> None:
     view_ = gh_view(pr_store(identifier, 431, head_ref=head_ref))
     codes = [c for c, _ in xl_mod.pr_check_failures(identifier, PR_URL, view_, CFG)]
     assert ("head_ref" not in codes) is accepted, head_ref
@@ -2728,7 +2728,7 @@ def test_preview_comes_only_from_the_same_pull_request() -> None:
     assert v.preview(old) == "https://bolt-pr-430b.mimukodik.hu" and v.preview(new) == PREVIEW
 
 
-# ---: Pixi mentioned in the pull request ------------------------------------------------------------------------------------------
+# --- Pixi mentioned in the pull request ------------------------------------------------------------------------------------------
 
 
 def e26_issue(**kw):
@@ -2905,7 +2905,7 @@ def test_e26_the_mention_check_runs_on_the_followed_pull_request_when_the_reply_
     assert (decide(s, gh=named_view()).row, decide(s, gh=named_view()).reason) == ("E5", "E5_NEEDS_HUMAN")
 
 
-# ---: the reply decision run again ------------------------------------------------------------------------------------------------
+# --- the reply decision run again ------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-27", "D-28", "E4", "E4_PR_CHECK")
@@ -2974,7 +2974,7 @@ def test_the_e4_comment_carries_the_tries_parameter() -> None:
         assert "{tries}" in xp.EXEC_TEXTS[lang]["E4_PR_CHECK"]
 
 
-# ---: the merge gate sends a conflict, a red CI and a missing quote back ----------------------------------------
+# --- the merge gate sends a conflict, a red CI and a missing quote back ----------------------------------------
 
 
 CONFLICT_PR = {"mergeable": False, "mergeable_state": "dirty"}
@@ -3124,7 +3124,7 @@ def test_gate_counter_resets_after_a_person_answered() -> None:
     assert xl_mod.gate_try_no(view(issue(*steps)), other) == 1
 
 
-# ---: the reply to a gate fix, its retries, its number -------------------------------------------------------------------------------
+# --- the reply to a gate fix, its retries, its number -------------------------------------------------------------------------------
 
 CONFLICT_TEXT = xp.fix_first_text("conflict", "fix", "en", pr="mi-bolt#431", base="main")
 
@@ -3247,7 +3247,7 @@ def test_old_contiguous_rounds_count_as_before() -> None:
     assert (sb.rounds_used, sb.budget, sb.next_fix_number) == (4, 5, 5)
 
 
-# ---: the Translation-only claim: Pixi said yes, the review confirmed, CI green ----------------------------------------------
+# --- the Translation-only claim: Pixi said yes, the review confirmed, CI green ----------------------------------------------
 
 YES = "yes: the catalog check → 2 passed"
 CONFIRMED = review_reply("Approve", translation="confirmed")
@@ -3294,7 +3294,7 @@ def test_translation_claim_needs_a_green_ci_on_the_head() -> None:
     assert shadow.reason == "E8_SHADOW_YES"
 
 
-# --- (MF-11): the second classifier ----------------------------------------------------------------------------------
+# --- MF-11: the second classifier ----------------------------------------------------------------------------------
 
 YES_PERSON = "yes — `- \"maxSeats\": 5,` (config/plans.json) — changes what every customer may buy"
 
@@ -3349,7 +3349,7 @@ def test_review_reply_without_needs_a_person_is_retried() -> None:
     assert decide(issue(impl_step(), review_step(body)), tries=3, code="format").reason == "E15_UNREADABLE"
 
 
-# ---: the behind-base measure is asked once, when the shadow verdict is due ---------------------------------------
+# --- the behind-base measure is asked once, when the shadow verdict is due ---------------------------------------
 
 
 @pytest.mark.rule("D-90", "E8", "E7_E8_WAIT")
@@ -3374,7 +3374,7 @@ def test_shadow_asks_behind_only_when_the_verdict_is_due() -> None:
 
 @pytest.mark.rule("D-90", "E7")
 def test_real_mode_asks_behind_as_a_required_read_only_when_the_gate_passes() -> None:
-    """before a real merge the lag is read, as a read whose
+    """Before a real merge the lag is read (it replaces the first form, "real mode never asks behind"), as a read whose
     failure is a GitHub read failure; a failing gate and a CI wait ask nothing."""
     real = with_cfg(auto_merge=True)
     bare = gh_view(happy_store(), gate=True, behind_checked=False)
@@ -3412,7 +3412,7 @@ def test_shadow_no_verdict_carries_the_measured_behind() -> None:
     assert d.log["behind_by"] == 2
 
 
-# ---: the program's own merge queue: update a branch that is behind, vouch for the new head, merge -----------------
+# --- the program's own merge queue: update a branch that is behind, vouch for the new head, merge -----------------
 
 REAL_MODE_CFG = with_cfg(auto_merge=True)
 NEW_HEAD = "d" * 40  # the merge commit GitHub made on update-branch

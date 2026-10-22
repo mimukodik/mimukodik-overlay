@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Review pull request https://github.com/mimukodik/mi-bolt/pull/431 (commit 3f9c2a7e5b1d48c0a6e2f7b9d1c3e5a7b9d0f2c4) for this issue; this is review 1. You are the independent reviewer: you didn't write this change, and you judge it by the code, the issue, the pull request, the running app and the findings below. Don't change code and don't push; don't comment on the pull request or change its description; don't merge; and leave the issue's labels and status as they are: the program moves the issue on from your verdict.
 
