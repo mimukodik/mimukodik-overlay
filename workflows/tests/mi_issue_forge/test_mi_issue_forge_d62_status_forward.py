@@ -376,7 +376,6 @@ def test_the_client_reads_the_teams_git_automation_rules_in_a_separate_document(
 
 
 def test_a_cut_off_rule_list_means_the_rules_are_unknown_and_nothing_moves(monkeypatch) -> None:
-    import mi_issue_forge.clients as http
     from test_mi_issue_forge_http import CFG, call, linear, ok
 
     h = linear()
