@@ -34,6 +34,7 @@ from typing import Any
 from mi_issue_forge.config import Config
 from mi_issue_forge.prompts import (
     ISSUE_TYPES,
+    Reply,
     Templates,
     fix_sentence,
     has_fix,
@@ -41,7 +42,9 @@ from mi_issue_forge.prompts import (
     heading_problem,
     hu_from,
     hu_to,
+    json_reply_prompt,
     parse_reply,
+    parse_reply_json,
     program_text,
     prompt_kind,
     stop_comment_code,
@@ -901,6 +904,16 @@ def first_program_comment(
     return None
 
 
+def reply_of_prompt(p: Prompt, body: str | None, cfg: Config) -> Reply:
+    """Pixi's reply to the stage-1 prompt ``p``, read by the reader its posted prompt asked for. A prompt that
+    asks for one ``json`` block is read by the JSON reader; one posted before the json block by the line reader (which
+    ``REPLY_IGNORE_CODE_FENCES`` still governs). Both places that parse a stage-1 reply, C10 and ``_reply_was_needs_human``
+    (R14), go through here."""
+    if json_reply_prompt(p.comment.body):
+        return parse_reply_json(p.kind, body)
+    return parse_reply(p.kind, body, cfg.reply_ignore_code_fences)
+
+
 def _reply_was_needs_human(prompts: Sequence[Prompt], add: HistoryEntry, cfg: Config) -> bool:
     """BER-980 D-61, D-42: the last stage-1 prompt written before the label write (``add.at``) has a finished session whose
     reply is the "Needs human" answer: ``Needs human:`` of the elaboration (row 4) or ``Verdict: Needs human`` (row 9)."""
@@ -908,7 +921,7 @@ def _reply_was_needs_human(prompts: Sequence[Prompt], add: HistoryEntry, cfg: Co
     if not before or session_state(before[-1].session) != "ok":
         return False
     p = before[-1]
-    reply = parse_reply(p.kind, p.session.terminal_body if p.session is not None else None, cfg.reply_ignore_code_fences)
+    reply = reply_of_prompt(p, p.session.terminal_body if p.session is not None else None, cfg)
     if reply.status != "ok":
         return False
     return reply.keyword == "Needs human" if p.kind == "elaborate" else reply.value == "Needs human"
@@ -1182,7 +1195,7 @@ def decide_in_progress(
 
     # C10: read the reply (terminal activity of the session, never the comment).
     terminal = p.session.terminal_body if p.session is not None else None
-    reply = parse_reply(p.kind, terminal, cfg.reply_ignore_code_fences)
+    reply = reply_of_prompt(p, terminal, cfg)
     if reply.status == "wrong_step":
         expected = "Verdict" if p.kind == "review" else "Type, Duplicate of or Needs human"
         return _row11("R11_WRONG_STEP", current, labels, expected=expected)

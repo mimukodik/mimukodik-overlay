@@ -25,6 +25,7 @@ request link of a Needs human reply (D-36). The prompt files themselves do not c
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -32,12 +33,18 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mi_issue_forge.prompts import (
+    BAD_LINE_MAX,
     GUIDE_FILES,
     LANGUAGES,
+    TRUNCATED_SUFFIX,
     F,
     PromptFilesError,
+    ReplyProblem,
     first_line_re,
+    json_reply,
+    json_reply_prompt,
     normalize,
+    one_line,
     review_method_path,
 )
 
@@ -126,7 +133,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "implement_verify_stop": "If the preview can't be deployed (for example every preview slot is taken), reply Needs human.",
         "fix_verify_stop": "If the preview can't be deployed, reply Needs human.",
         "implement_preview_link": ", with the preview link added once the preview runs",
-        "preview_line": "Preview: <preview URL | None: <why this repository has no preview>>",
+        "preview_line": '"Preview": "<preview URL | None: <why this repository has no preview>>",',
         # The listed repository's values (owner 2026-10-22, no precedence clause: the repository tells how to work).
         "develop_guide": f"Read {GUIDE_FILES['develop']} first and work as it says. ",
         "implement_verify_guide": f"Verify as {GUIDE_FILES['test']} says.",
@@ -136,7 +143,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "guide_verify_stop": (
             f"If {GUIDE_FILES['test']} is missing, or the app does not start as it says, reply Needs human."
         ),
-        "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
+        "guide_preview_line": '"Preview": "None: verified locally as HOW_TO_TEST says",',
         # DECISION (BER-980, D-96, 2026-10-22): the review puts the whole guides folder back as it is on the pull request's base
         # branch before any subagent reads or runs a file in it: the HOW_TO files may point to other files and scripts in the
         # folder, which would otherwise come from the pull request's own checkout, and a pull request must not be able to
@@ -202,7 +209,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "implement_verify_stop": "Ha a preview nem telepíthető (például minden preview-hely foglalt), Needs human választ adj.",
         "fix_verify_stop": "Ha a preview nem telepíthető, Needs human választ adj.",
         "implement_preview_link": ", és tedd bele a preview linkjét, amint a preview fut",
-        "preview_line": "Preview: <a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>",
+        "preview_line": '"Preview": "<a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>",',
         "develop_guide": f"Előbb olvasd el a {GUIDE_FILES['develop']} fájlt, és aszerint dolgozz. ",
         "implement_verify_guide": f"Úgy ellenőrizz, ahogy a {GUIDE_FILES['test']} mondja.",
         "guide_verify": (
@@ -214,7 +221,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "választ adj."
         ),
         # The hu prompts keep the format keywords and values in English.
-        "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
+        "guide_preview_line": '"Preview": "None: verified locally as HOW_TO_TEST says",',
         # DECISION (BER-980, D-96, 2026-10-22): see the en text: the whole guides folder comes from the base branch.
         "review_guide": (
             " Utána, mielőtt bármelyik subagent olvasna vagy futtatna egy fájlt a .agents/guides mappából, állítsd vissza a "
@@ -261,8 +268,8 @@ REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
         "empty": "the reply is empty",
         "truncated": "the reply is cut off (it ends with [truncated])",
         "wrong_step": "it is the reply of another step (it has {keywords})",
-        "missing": "the {keyword} line is missing",
-        "twice": "the {keyword} line appears twice",
+        "missing": "{keyword} is missing",
+        "twice": "{keyword} appears twice",
         "order": "the lines are not in this order: {expected}",
         "risk_basis_empty": "the Risk basis is empty",
         "bad_line": "this line cannot be read: {line}",
@@ -270,17 +277,23 @@ REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
         "new_ids": "the new findings must be numbered on from {from}",
         "verdict_mismatch": "the verdict {verdict} does not match the findings",
         "fix_ids": "the fixed findings must be {expected}, the reply has {got}",
-        "request_line": "the Request: line must answer {expected}",
+        "request_line": "the Request entry must answer {expected}",
         "pr_line": "the PR: line cannot be read",
         "preview_line": "the Preview: line cannot be read",
         "ci_line": "the CI: line cannot be read",
+        # the problems of a reply that must end with one json block
+        "no_block": "the reply does not end with a ```json block",
+        "after_block": "there is text after the ```json block: {line}",
+        "bad_json": "the ```json block is not a JSON object: {error}",
+        "unknown_key": "the block has a key the format does not have: {keyword}",
+        "bad_value": "the value of {keyword} cannot be read: {value}",
     },
     "hu": {
         "empty": "a válasz üres",
         "truncated": "a válasz csonka (a végén [truncated] áll)",
         "wrong_step": "egy másik lépés válasza (ez áll benne: {keywords})",
-        "missing": "hiányzik a(z) {keyword} sor",
-        "twice": "a(z) {keyword} sor kétszer szerepel",
+        "missing": "hiányzik: {keyword}",
+        "twice": "a(z) {keyword} kétszer szerepel",
         "order": "a sorok nem ebben a sorrendben állnak: {expected}",
         "risk_basis_empty": "a Risk basis üres",
         "bad_line": "ez a sor nem olvasható: {line}",
@@ -288,10 +301,15 @@ REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
         "new_ids": "az új hibákat {from}-tól tovább kell számozni",
         "verdict_mismatch": "a(z) {verdict} ítélet nem egyezik a hibákkal",
         "fix_ids": "a javítandó hibák: {expected}, a válaszban: {got}",
-        "request_line": "a Request: sornak erre kell válaszolnia: {expected}",
+        "request_line": "a Request bejegyzésnek erre kell válaszolnia: {expected}",
         "pr_line": "a PR: sor nem olvasható",
         "preview_line": "a Preview: sor nem olvasható",
         "ci_line": "a CI: sor nem olvasható",
+        "no_block": "a válasz nem ```json blokkal végződik",
+        "after_block": "a ```json blokk után még szöveg áll: {line}",
+        "bad_json": "a ```json blokk nem JSON-objektum: {error}",
+        "unknown_key": "a blokkban olyan kulcs van, amilyen a formátumban nincs: {keyword}",
+        "bad_value": "a(z) {keyword} értéke nem olvasható: {value}",
     },
 }
 # Parameter values the reply readers give as language-neutral keys; the texts show them in their own words.
@@ -299,7 +317,6 @@ REPLY_PROBLEM_WORDS: dict[str, dict[str, str]] = {
     "en": {"request": "the request above"},
     "hu": {"request": "a fenti kérés"},
 }
-BAD_LINE_MAX = 200  # characters of the quoted line in a "bad_line" problem
 
 # DECISION (BER-980 E19 redesign, user 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
 # (D-28 draft_base, D-29 pr_link, D-30 format, D-49 risk_quote, D-51 no_commit).
@@ -318,12 +335,12 @@ DRAFT_BASE_PARTS: dict[str, dict[str, object]] = {
 }
 DRAFT_BASE: dict[tuple[str, str], str] = {
     ("en", "implement"): (
-        "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again with the PR: and "
-        "Preview: lines; if CI is not green, reply Needs human."
+        "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again with PR and "
+        "Preview; if CI is not green, reply Needs human."
     ),
     ("hu", "implement"): (
-        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a PR: és a "
-        "Preview: sorral; ha a CI nem zöld, válaszolj Needs human sorral."
+        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a PR és a "
+        "Preview kulccsal; ha a CI nem zöld, válaszolj Needs human kulccsal."
     ),
     ("en", "fix"): (
         "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again in the fix format "
@@ -331,17 +348,17 @@ DRAFT_BASE: dict[tuple[str, str], str] = {
     ),
     ("hu", "fix"): (
         "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a fenti "
-        "javítási formában; ha a CI nem zöld, válaszolj Needs human sorral."
+        "javítási formában; ha a CI nem zöld, válaszolj Needs human kulccsal."
     ),
 }
 PR_LINK_FAILED: dict[str, dict[str, str]] = {
-    "en": {"url": "the PR: line is not a pull request URL: {got}", "not_found": "pull request {pr} does not exist"},
-    "hu": {"url": "a PR: sor nem pull request URL: {got}", "not_found": "a(z) {pr} pull request nem létezik"},
+    "en": {"url": "the PR value is not a pull request URL: {got}", "not_found": "pull request {pr} does not exist"},
+    "hu": {"url": "a PR értéke nem pull request URL: {got}", "not_found": "a(z) {pr} pull request nem létezik"},
 }
 FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
     "pr_link": {
-        "en": "{failed}. Reply again with the URL of this issue's open pull request in the PR: line.",
-        "hu": "{failed}. Válaszolj újra, és a PR: sorba ennek az issue-nak a nyitott pull requestjének URL-jét írd.",
+        "en": "{failed}. Reply again with the URL of this issue's open pull request as the PR value.",
+        "hu": "{failed}. Válaszolj újra, és a PR értéke ennek az issue-nak a nyitott pull requestjének URL-je legyen.",
     },
     "format": {
         "en": "your previous reply could not be read: {problem}. Reply again in exactly the format above.",
@@ -378,14 +395,14 @@ FIX_FIRST_SENTENCE.update(
                 "pull request {pr} cannot be merged: it has a merge conflict with {base}. Bring its branch up to date "
                 "with {base} as your drill does and resolve the conflicts within the description's Scope; push, and "
                 "wait for CI on the new last commit; if it is red, find the cause and fix it within the Scope. Reply in "
-                "the fix format above, with no F line under Fixes: (there is no finding to answer); the program checks "
+                "the fix format above, with no F entry in Fixes (there is no finding to answer); the program checks "
                 "that the head moved."
             ),
             "hu": (
                 "a(z) {pr} pull request nem merge-elhető: merge-konfliktusa van a(z) {base} ággal. Hozd naprakészre az "
                 "ágát a(z) {base} ághoz a szállítási rended szerint, és a konfliktusokat a leírás Hatókörén belül oldd "
                 "fel; pusholj, és várd meg a CI-t az új utolsó commiton; ha piros, keresd meg az okát, és javítsd a "
-                "Hatókörön belül. A fenti javítási formában válaszolj, a Fixes: alatt F-sor nélkül (nincs "
+                "Hatókörön belül. A fenti javítási formában válaszolj, a Fixes-ben F-bejegyzés nélkül (nincs "
                 "megválaszolandó hiba); a program ellenőrzi, hogy a fej elmozdult."
             ),
         },
@@ -393,25 +410,25 @@ FIX_FIRST_SENTENCE.update(
             "en": (
                 "CI is red on the pull request's last commit {sha}: {failed}. Find the cause and fix it within the "
                 "description's Scope; push, and wait for CI on the new last commit. Reply in the fix format above, with "
-                "no F line under Fixes: (there is no finding to answer); the program checks that the head moved."
+                "no F entry in Fixes (there is no finding to answer); the program checks that the head moved."
             ),
             "hu": (
                 "a pull request utolsó commitján ({sha}) piros a CI: {failed}. Keresd meg az okát, és javítsd a leírás "
                 "Hatókörén belül; pusholj, és várd meg a CI-t az új utolsó commiton. A fenti javítási formában "
-                "válaszolj, a Fixes: alatt F-sor nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej "
+                "válaszolj, a Fixes-ben F-bejegyzés nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej "
                 "elmozdult."
             ),
         },
         "risk_quote_none": {
             "en": (
-                "the Risk basis quotes no diff line. Under Risk basis, quote the diff lines the risk judgement rests "
-                "on, exactly as they appear in the diff, each with its file, one per line as "
-                "- `<line>` (<file>) — <reason>."
+                "the Risk basis quotes no diff line. In Risk basis, quote the diff lines the risk judgement rests "
+                "on, exactly as they appear in the diff, each with its file, one entry per line as "
+                "`<line>` (<file>) — <reason>."
             ),
             "hu": (
-                "a Risk basis egyetlen diff-sort sem idéz. A Risk basis alá idézd a diff azon sorait, amelyekre a "
-                "kockázati ítélet épül, pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, soronként így: "
-                "- `<sor>` (<fájl>) — <ok>."
+                "a Risk basis egyetlen diff-sort sem idéz. A Risk basisbe idézd a diff azon sorait, amelyekre a "
+                "kockázati ítélet épül, pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, bejegyzésenként így: "
+                "`<sor>` (<fájl>) — <ok>."
             ),
         },
         # The fix reply claimed nothing to check, so a gate fix needs a new head whatever the reply says.
@@ -427,6 +444,71 @@ FIX_FIRST_SENTENCE.update(
         },
     }
 )
+# The send-back sentences as they read before the JSON block (they named "lines"). A prompt posted before the JSON block
+# can still be an open send-back (its gate code feeds the merge-gate counter), so the read-back accepts both wordings; nothing
+# writes these. A later cleanup removes them with the line readers.
+LEGACY_SEND_BACK: dict[str, dict[str, str]] = {
+    "pr_link": {
+        "en": "{failed}. Reply again with the URL of this issue's open pull request in the PR: line.",
+        "hu": "{failed}. Válaszolj újra, és a PR: sorba ennek az issue-nak a nyitott pull requestjének URL-jét írd.",
+    },
+    "conflict": {
+        "en": (
+            "pull request {pr} cannot be merged: it has a merge conflict with {base}. Bring its branch up to date "
+            "with {base} as your drill does and resolve the conflicts within the description's Scope; push, and "
+            "wait for CI on the new last commit; if it is red, find the cause and fix it within the Scope. Reply in "
+            "the fix format above, with no F line under Fixes: (there is no finding to answer); the program checks "
+            "that the head moved."
+        ),
+        "hu": (
+            "a(z) {pr} pull request nem merge-elhető: merge-konfliktusa van a(z) {base} ággal. Hozd naprakészre az "
+            "ágát a(z) {base} ághoz a szállítási rended szerint, és a konfliktusokat a leírás Hatókörén belül oldd "
+            "fel; pusholj, és várd meg a CI-t az új utolsó commiton; ha piros, keresd meg az okát, és javítsd a "
+            "Hatókörön belül. A fenti javítási formában válaszolj, a Fixes: alatt F-sor nélkül (nincs "
+            "megválaszolandó hiba); a program ellenőrzi, hogy a fej elmozdult."
+        ),
+    },
+    "ci_red": {
+        "en": (
+            "CI is red on the pull request's last commit {sha}: {failed}. Find the cause and fix it within the "
+            "description's Scope; push, and wait for CI on the new last commit. Reply in the fix format above, with "
+            "no F line under Fixes: (there is no finding to answer); the program checks that the head moved."
+        ),
+        "hu": (
+            "a pull request utolsó commitján ({sha}) piros a CI: {failed}. Keresd meg az okát, és javítsd a leírás "
+            "Hatókörén belül; pusholj, és várd meg a CI-t az új utolsó commiton. A fenti javítási formában "
+            "válaszolj, a Fixes: alatt F-sor nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej "
+            "elmozdult."
+        ),
+    },
+    "risk_quote_none": {
+        "en": (
+            "the Risk basis quotes no diff line. Under Risk basis, quote the diff lines the risk judgement rests "
+            "on, exactly as they appear in the diff, each with its file, one per line as "
+            "- `<line>` (<file>) — <reason>."
+        ),
+        "hu": (
+            "a Risk basis egyetlen diff-sort sem idéz. A Risk basis alá idézd a diff azon sorait, amelyekre a "
+            "kockázati ítélet épül, pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, soronként így: "
+            "- `<sor>` (<fájl>) — <ok>."
+        ),
+    },
+}
+LEGACY_DRAFT_BASE: dict[tuple[str, str], str] = {
+    ("en", "implement"): (
+        "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again with the PR: and "
+        "Preview: lines; if CI is not green, reply Needs human."
+    ),
+    ("hu", "implement"): (
+        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a PR: és a "
+        "Preview: sorral; ha a CI nem zöld, válaszolj Needs human sorral."
+    ),
+    ("en", "fix"): DRAFT_BASE[("en", "fix")],
+    ("hu", "fix"): (
+        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a fenti "
+        "javítási formában; ha a CI nem zöld, válaszolj Needs human sorral."
+    ),
+}
 FIX_FIRST_CODES = (
     "draft_base", "pr_link", "format", "no_commit", "risk_quote",
     "conflict", "ci_red", "risk_quote_none", "gate_no_commit",
@@ -481,15 +563,6 @@ class StopLine:
     step: str  # implement | pr_review | fix
     reason: str  # one line, at most ``STOP_REASON_MAX`` characters: the text after "Needs human: " / "Blocked by: ", or the program's
     source: str  # pixi | review | program
-
-
-@dataclass(frozen=True)
-class ReplyProblem:
-    """BER-980 D-30: what exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` and its
-    parameters (the placeholders of that text)."""
-
-    code: str
-    params: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -870,6 +943,9 @@ _FIX_FIRST_CODE_RES = {
             *((c, FIX_FIRST_SENTENCE[c][lang]) for c in FIX_FIRST_SENTENCE),
             ("draft_base", DRAFT_BASE[(lang, "implement")]),
             ("draft_base", DRAFT_BASE[(lang, "fix")]),
+            *((c, LEGACY_SEND_BACK[c][lang]) for c in LEGACY_SEND_BACK),
+            ("draft_base", LEGACY_DRAFT_BASE[(lang, "implement")]),
+            ("draft_base", LEGACY_DRAFT_BASE[(lang, "fix")]),
         )
     )
     for lang in LANGUAGES
@@ -895,6 +971,9 @@ class PromptMeta:
     has_request: bool
     fix_first: FixFirst | None = None  # BER-980 K4: read back from the closing paragraph
     stopped: StopLine | None = None  # BER-980 K5: read back from the stop line
+    # the prompt asks for the reply as one json block, so its reply is read by the JSON reader; a prompt
+    # posted before the json block does not, and its reply is read by the line reader
+    json_reply: bool = False
 
 
 def _lang_of(kind: str, text: str) -> str:
@@ -948,10 +1027,10 @@ def gate_base(lang: str, fix_first: FixFirst) -> str:
     """BER-985 D-64: the merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
     appended. A text that is not a merge-gate sentence comes back as it is."""
     if fix_first.code in GATE_CODES:
-        pattern = dict(_FIX_FIRST_CODE_RES[lang]).get(fix_first.code)
-        match = pattern.fullmatch(fix_first.text) if pattern is not None else None
-        if match is not None and match.group("also"):
-            return fix_first.text[: match.start("also")]
+        for code, pattern in _FIX_FIRST_CODE_RES[lang]:  # the current wording first, then the one before the JSON block
+            match = pattern.fullmatch(fix_first.text) if code == fix_first.code else None
+            if match is not None:
+                return fix_first.text[: match.start("also")] if match.group("also") else fix_first.text
     return fix_first.text
 
 
@@ -966,15 +1045,18 @@ def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     has_request = any(p.lstrip().startswith(REQUEST_PREFIXES[lang]) for p in paragraphs)
     fix_first, closing = _read_fix_first(lang, paragraphs)
     stopped = _read_stop_line(lang, paragraphs)
+    as_json = json_reply_prompt(text)
     if kind == "implement":
-        return PromptMeta(None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped)
+        return PromptMeta(
+            None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped, as_json
+        )
     first = _first_paragraph_after_mention(text)
     pr = _PR_URL_RE.search(first)
     rnd = _ROUND_RE[(kind, lang)].search(first)
     if kind == "fix":
         return PromptMeta(
             pr.group(0) if pr else None, None, int(rnd.group(1)) if rnd else None, lang,
-            None, frozenset(), _findings_section_ids(kind, lang, text), has_request, fix_first, stopped,
+            None, frozenset(), _findings_section_ids(kind, lang, text), has_request, fix_first, stopped, as_json,
         )
     commit = _COMMIT_RE[lang].search(first)
     # the format template is the last mention; the closing send-back paragraph can quote anything, so it is left out
@@ -983,14 +1065,13 @@ def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     return PromptMeta(
         pr.group(0) if pr else None, commit.group(1) if commit else None,
         int(rnd.group(1)) if rnd else None, lang, int(nxt[-1]) if nxt else None,
-        _findings_section_ids(kind, lang, text), frozenset(), has_request, fix_first, stopped,
+        _findings_section_ids(kind, lang, text), frozenset(), has_request, fix_first, stopped, as_json,
     )
 
 
 # --- reply parsing -------------------------------------------------------------
 
 ExecReplyStatus = Literal["ok", "unreadable", "wrong_step", "truncated"]
-TRUNCATED_SUFFIX = "\n[truncated]"
 
 _KEYWORD_RE = re.compile(
     r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Needs a person|Previous findings|New findings|Blocked by|Fixes|CI"
@@ -1436,6 +1517,331 @@ def parse_fix_reply(
     return FixReply(
         "ok", tuple(results), request, ci.group(1),
         url.group(1) if url else None, none.group(1) if none else None,
+        translation_only=value, translation_evidence=evidence,
+    )
+
+
+# --- the JSON readers ---------------------------------------------
+#
+# The reply to a prompt that asks for one ``json`` block (``PromptMeta.json_reply``). ``json_reply`` (prompts.py) finds the last
+# block and decodes it; these readers check the keys and the values of one step's format and return the same dataclasses as the
+# line readers above, byte for byte: the program downstream (``exec_logic``, the merge gate, the findings ledger) does not know
+# which reader read. A string of the block is taken as one line (``one_line``), as the line readers saw it. The same problem codes
+# name what is wrong; there is no new E-code.
+
+_JSON_KEYS_ORDER = {
+    "implement": ("PR", "Preview", "Translation-only"),
+    "pr_review": (*_FORMAT_ORDER["pr_review"], "Translation-only"),
+    "fix": ("Fixes", "CI", "Preview", "Translation-only"),
+}
+_FINDING_ID_FULL_RE = re.compile(r"^F(\d+)$")
+_PREVIEW_VALUE_URL_RE = re.compile(r"^(https?://\S+)$")
+_PREVIEW_VALUE_NONE_RE = re.compile(r"^None:\s*(\S.*?)$")
+_PR_VALUE_RE = re.compile(r"^\S+$")
+_NEEDS_PERSON_VALUE_RE = re.compile(r"^(yes|no) — (`[^`]+` \(.+?\) — \S.*)$")
+_CI_VALUE_RE = re.compile(r"^(green|red: \S.*?)$")
+_TRANSLATION_PIXI_VALUE_RE = re.compile(r"^(?:(yes):\s*(\S.*?)|(no))$")
+_PREVIOUS_KEYS = ("id", "state", "note")
+_NEW_KEYS = ("id", "severity", "location", "problem", "Evidence")
+_FIX_KEYS = ("id", "status", "note")
+
+
+def _json_problem(
+    kind: str, obj: dict[str, object], code: str, **params: str
+) -> tuple[ExecReplyStatus, ReplyProblem]:
+    """As ``_bad``, for the keys of an object: ``wrong_step`` when it has a key that only another step's format has and none that
+    only this step's format has, otherwise ``unreadable`` with the problem ``code``."""
+    present = set(obj)
+    others = frozenset().union(*(keys for k, keys in _EXCLUSIVE_KEYS.items() if k != kind))
+    if not present & _EXCLUSIVE_KEYS[kind] and present & others:
+        seen = [key for key in obj if key in others]
+        return "wrong_step", ReplyProblem("wrong_step", {"keywords": ", ".join(seen)})
+    return "unreadable", ReplyProblem(code, params)
+
+
+def _shown(value: object) -> str:
+    """A value of the block as the problem text quotes it."""
+    return _short(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+
+
+def _string(value: object) -> str | None:
+    """A string of the block, in one line and not empty, or None."""
+    return one_line(value) or None if isinstance(value, str) else None
+
+
+def _entries(
+    obj: dict[str, object], name: str, keys: tuple[str, ...], bad: Callable[..., Any]
+) -> list[dict[str, object]] | Any:
+    """The list ``name`` of the block as a list of objects with exactly ``keys``, or the ``bad(...)`` reply."""
+    value = obj[name]
+    if not isinstance(value, list):
+        return bad("bad_value", keyword=name, value=_shown(value))
+    out: list[dict[str, object]] = []
+    for i, entry in enumerate(value, 1):
+        if not isinstance(entry, dict):
+            return bad("bad_value", keyword=f"{name} #{i}", value=_shown(entry))
+        for key in entry:
+            if key not in keys:
+                return bad("unknown_key", keyword=f"{name} #{i} {key}")
+        for key in keys:
+            if key not in entry:
+                return bad("missing", keyword=f"{name} #{i} {key}")
+        out.append(entry)
+    return out
+
+
+def _json_start(
+    body: str | None
+) -> tuple[ExecReplyStatus | None, ReplyProblem | None, dict[str, object]]:
+    """The common start of the JSON readers: a status and its problem when the reply is decided already (empty, truncated, no
+    block, not JSON)."""
+    got = json_reply(body)
+    if isinstance(got, ReplyProblem):
+        return ("truncated" if got.code == "truncated" else "unreadable"), got, {}
+    return None, None, got
+
+
+def _json_keys(
+    kind: str, obj: dict[str, object], bad: Callable[..., Any], *, alone: str | None
+) -> Any:
+    """The key checks every format shares, in the order of the format: a block of another step, a key the format does not
+    have, a key missing. With ``alone`` (the ``Needs human`` variant) the block holds that one key. None when all is well."""
+    if not obj:
+        return bad("missing", keyword=_JSON_KEYS_ORDER[kind][0])
+    allowed = _FORMAT_KEYS[kind]  # a block of another step comes out as ``wrong_step`` from ``bad`` itself
+    if alone is not None and alone in obj:
+        for key in obj:
+            if key != alone:
+                return bad("unknown_key", keyword=_short(key))
+        return None
+    for key in obj:
+        if key not in allowed or key == "Needs human":
+            return bad("unknown_key", keyword=_short(key))
+    for key in _JSON_KEYS_ORDER[kind]:
+        if key not in obj:
+            return bad("missing", keyword=key)
+    return None
+
+
+def _needs_human_json(obj: dict[str, object], bad: Callable[..., Any]) -> str | Any:
+    text = _string(obj["Needs human"])
+    return text if text is not None else bad("bad_value", keyword="Needs human", value=_shown(obj["Needs human"]))
+
+
+def _preview_json(obj: dict[str, object], bad: Callable[..., Any]) -> tuple[str | None, str | None] | Any:
+    """The Preview value: a URL, or ``None: <why>`` (the URL, the reason)."""
+    raw = obj["Preview"]
+    value = _string(raw)
+    url = _PREVIEW_VALUE_URL_RE.match(value) if value else None
+    none = _PREVIEW_VALUE_NONE_RE.match(value) if value else None
+    if not (url or none):
+        return bad("bad_value", keyword="Preview", value=_shown(raw))
+    return (url.group(1) if url else None, none.group(1) if none else None)
+
+
+def _translation_json(obj: dict[str, object], bad: Callable[..., Any]) -> tuple[str, str | None] | Any:
+    raw = obj["Translation-only"]
+    value = _string(raw)
+    m = _TRANSLATION_PIXI_VALUE_RE.match(value) if value else None
+    if not m:
+        return bad("bad_value", keyword="Translation-only", value=_shown(raw))
+    return ("yes", m.group(2)) if m.group(1) else ("no", None)
+
+
+def parse_implement_json(body: str | None) -> ImplementReply:
+    """The implement reply as one ``json`` block: ``PR``, ``Preview`` and ``Translation-only``, or ``Needs human``
+    alone. The result is the one of ``parse_implement_reply``."""
+    status, problem, obj = _json_start(body)
+    if status:
+        return ImplementReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> ImplementReply:
+        why, found = _json_problem("implement", obj, code, **params)
+        return ImplementReply(why, problem=found)
+
+    failed = _json_keys("implement", obj, bad, alone="Needs human")
+    if failed is not None:
+        return failed
+    if "Needs human" in obj:
+        text = _needs_human_json(obj, bad)
+        if isinstance(text, ImplementReply):
+            return text
+        return ImplementReply("ok", needs_human=text, needs_human_pr_url=_first_pr_url(text))
+    pr = _string(obj["PR"])
+    if pr is None or not _PR_VALUE_RE.match(pr):
+        return bad("bad_value", keyword="PR", value=_shown(obj["PR"]))
+    preview = _preview_json(obj, bad)
+    if isinstance(preview, ImplementReply):
+        return preview
+    translation = _translation_json(obj, bad)
+    if isinstance(translation, ImplementReply):
+        return translation
+    value, evidence = translation
+    return ImplementReply(
+        "ok", pr_url=pr, preview=preview[0], preview_note=preview[1], translation_only=value, translation_evidence=evidence
+    )
+
+
+def parse_review_json(
+    body: str | None, expected_previous: frozenset[int] = frozenset(), next_finding: int = 1
+) -> ReviewReply:
+    """The review reply as one ``json`` block: the keys of the review format, the entries of
+    ``Previous findings`` as ``{"id","state","note"}`` and of ``New findings`` as
+    ``{"id","severity","location","problem","Evidence"}``, the other values strings. ``expected_previous`` and ``next_finding``
+    come from the reply's own posted prompt (``PromptMeta``), like the line reader's. The result is the one of
+    ``parse_review_reply``: ``risk_basis`` keeps the ``- `` of each entry."""
+    status, problem, obj = _json_start(body)
+    if status:
+        return ReviewReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> ReviewReply:
+        why, found = _json_problem("pr_review", obj, code, **params)
+        return ReviewReply(why, problem=found)
+
+    failed = _json_keys("pr_review", obj, bad, alone=None)
+    if failed is not None:
+        return failed
+    verdict, risk = obj["Verdict"], obj["Risk"]
+    if verdict not in _VERDICTS:
+        return bad("bad_value", keyword="Verdict", value=_shown(verdict))
+    if risk not in ("LOW", "HIGH"):
+        return bad("bad_value", keyword="Risk", value=_shown(risk))
+    basis_raw = obj["Risk basis"]
+    if not isinstance(basis_raw, list):
+        return bad("bad_value", keyword="Risk basis", value=_shown(basis_raw))
+    if not basis_raw:
+        return bad("risk_basis_empty")
+    basis: list[str] = []
+    for entry in basis_raw:
+        text = _string(entry)
+        if text is None:
+            return bad("bad_value", keyword="Risk basis", value=_shown(entry))
+        basis.append("- " + text)
+    person_raw = obj["Needs a person"]
+    person_text = _string(person_raw)
+    m_person = _NEEDS_PERSON_VALUE_RE.match(person_text) if person_text else None
+    if not m_person:
+        return bad("bad_value", keyword="Needs a person", value=_shown(person_raw))
+    previous: list[PreviousResult] = []
+    entries = _entries(obj, "Previous findings", _PREVIOUS_KEYS, bad)
+    if isinstance(entries, ReviewReply):
+        return entries
+    for i, entry in enumerate(entries, 1):
+        ident, state, note = _string(entry["id"]), entry["state"], _string(entry["note"])
+        m_id = _FINDING_ID_FULL_RE.match(ident) if ident else None
+        if not m_id:
+            return bad("bad_value", keyword=f"Previous findings #{i} id", value=_shown(entry["id"]))
+        if state not in ("Resolved", "Open"):
+            return bad("bad_value", keyword=f"Previous findings #{i} state", value=_shown(state))
+        if note is None:
+            return bad("bad_value", keyword=f"Previous findings #{i} note", value=_shown(entry["note"]))
+        previous.append(PreviousResult(int(m_id.group(1)), str(state), note))
+    new: list[Finding] = []
+    entries = _entries(obj, "New findings", _NEW_KEYS, bad)
+    if isinstance(entries, ReviewReply):
+        return entries
+    for i, entry in enumerate(entries, 1):
+        ident, severity = _string(entry["id"]), entry["severity"]
+        location, text, evidence = _string(entry["location"]), _string(entry["problem"]), _string(entry["Evidence"])
+        m_id = _FINDING_ID_FULL_RE.match(ident) if ident else None
+        if not m_id:
+            return bad("bad_value", keyword=f"New findings #{i} id", value=_shown(entry["id"]))
+        if severity not in ("blocking", "non-blocking"):
+            return bad("bad_value", keyword=f"New findings #{i} severity", value=_shown(severity))
+        for name, got, raw in (
+            ("location", location, entry["location"]), ("problem", text, entry["problem"]),
+            ("Evidence", evidence, entry["Evidence"]),
+        ):
+            if got is None or (name == "location" and not _PR_VALUE_RE.match(got)):
+                return bad("bad_value", keyword=f"New findings #{i} {name}", value=_shown(raw))
+        assert location is not None and text is not None and evidence is not None
+        new.append(Finding(int(m_id.group(1)), str(severity), location, text, evidence))
+    blocked = _string(obj["Blocked by"])
+    if blocked is None:
+        return bad("bad_value", keyword="Blocked by", value=_shown(obj["Blocked by"]))
+    translation = obj["Translation-only"]
+    if translation not in ("confirmed", "not confirmed"):
+        return bad("bad_value", keyword="Translation-only", value=_shown(translation))
+    # Consistency (spec 7), as the line reader checks it. Any failure makes the reply unreadable.
+    ids = [p.id for p in previous]
+    if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
+        return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))
+    if [f.id for f in new] != list(range(next_finding, next_finding + len(new))):
+        return bad("new_ids", **{"from": f"F{next_finding}"})
+    new_blocking = any(f.severity == "blocking" for f in new)
+    open_previous = any(p.state == "Open" for p in previous)
+    if (verdict == "Approve" and (new_blocking or open_previous)) or (
+        verdict == "Changes requested" and not (new_blocking or open_previous)
+    ):
+        return bad("verdict_mismatch", verdict=str(verdict))
+    return ReviewReply(
+        "ok", str(verdict), str(risk), tuple(basis), tuple(previous), tuple(new), blocked,
+        translation_only=str(translation), needs_person=m_person.group(1), needs_person_basis=m_person.group(2),
+    )
+
+
+def parse_fix_json(
+    body: str | None, expected_ids: frozenset[int] = frozenset(), has_request: bool = False
+) -> FixReply:
+    """The fix reply as one ``json`` block: ``Fixes`` (entries ``{"id","status","note"}``, the id ``F<n>`` or
+    ``Request``), ``CI``, ``Preview`` and ``Translation-only``, or ``Needs human`` alone. ``expected_ids`` and ``has_request``
+    come from the reply's own posted prompt. The result is the one of ``parse_fix_reply``."""
+    status, problem, obj = _json_start(body)
+    if status:
+        return FixReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> FixReply:
+        why, found = _json_problem("fix", obj, code, **params)
+        return FixReply(why, problem=found)
+
+    failed = _json_keys("fix", obj, bad, alone="Needs human")
+    if failed is not None:
+        return failed
+    if "Needs human" in obj:
+        text = _needs_human_json(obj, bad)
+        if isinstance(text, FixReply):
+            return text
+        return FixReply("ok", needs_human=text, needs_human_pr_url=_first_pr_url(text))
+    entries = _entries(obj, "Fixes", _FIX_KEYS, bad)
+    if isinstance(entries, FixReply):
+        return entries
+    results: list[FixResult] = []
+    request: FixResult | None = None
+    for i, entry in enumerate(entries, 1):
+        ident, state, note = _string(entry["id"]), entry["status"], _string(entry["note"])
+        m_id = _FINDING_ID_FULL_RE.match(ident) if ident else None
+        if not (m_id or ident == "Request"):
+            return bad("bad_value", keyword=f"Fixes #{i} id", value=_shown(entry["id"]))
+        if state not in ("Fixed", "Not fixed"):
+            return bad("bad_value", keyword=f"Fixes #{i} status", value=_shown(state))
+        if note is None:
+            return bad("bad_value", keyword=f"Fixes #{i} note", value=_shown(entry["note"]))
+        if m_id:
+            results.append(FixResult(int(m_id.group(1)), str(state), note))
+        elif request is None:
+            request = FixResult(0, str(state), note)
+        else:
+            return bad("twice", keyword="Request")
+    ci_text = _string(obj["CI"])
+    ci = _CI_VALUE_RE.match(ci_text) if ci_text else None
+    if not ci:
+        return bad("bad_value", keyword="CI", value=_shown(obj["CI"]))
+    preview = _preview_json(obj, bad)
+    if isinstance(preview, FixReply):
+        return preview
+    translation = _translation_json(obj, bad)
+    if isinstance(translation, FixReply):
+        return translation
+    value, evidence = translation
+    ids = [r.id for r in results]
+    if len(set(ids)) != len(ids) or frozenset(ids) != expected_ids:
+        return bad("fix_ids", expected=_ids(sorted(expected_ids)), got=_ids(ids))
+    if request is not None and not has_request:
+        return bad("bad_value", keyword="Fixes", value="Request, but there is no request above")
+    if request is None and has_request:
+        return bad("request_line", expected="request")
+    return FixReply(
+        "ok", tuple(results), request, ci.group(1), preview[0], preview[1],
         translation_only=value, translation_evidence=evidence,
     )
 

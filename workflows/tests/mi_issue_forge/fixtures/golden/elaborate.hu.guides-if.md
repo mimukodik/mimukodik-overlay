@@ -25,27 +25,30 @@ Dolgozd ki ezt az issue-t: írd át a leírását úgy, hogy pusztán ebből meg
    - olyan hozzáférést igényel, amellyel nem rendelkezel.
    A Feltételezéseknél add meg a döntésedet és az okát, a Nyitott kérdéseknél a lehetőségeket és a javaslatodat. A leírást a döntésedre vagy a javaslatodra építsd.
 
-6. Ments. Előbb olvasd el újra az issue-t. Ha már nincs rajta a pixi-elaborating címke, rajta van a pixi-skip, vagy már nincs Triage-ben, valaki más átvette: ne ments semmit, és ezt válaszold: „Needs human: Menet közben átvették; semmit nem mentettem.” Különben:
+6. Ments. Előbb olvasd el újra az issue-t. Ha már nincs rajta a pixi-elaborating címke, rajta van a pixi-skip, vagy már nincs Triage-ben, valaki más átvette: ne ments semmit, és ezt válaszold: {"Needs human": "Menet közben átvették; semmit nem mentettem."} Különben:
    - Kész a leírás: mentsd az új leírást, utána kösd össze a kapcsolódó issue-kat ezzel. Ha a Linear elutasít egy kapcsolatot (például mert a másik issue archivált), hagyd ki; a leírás Kapcsolódó issue-k listájában benne marad. Ez magában nem sikertelen mentés.
    - Nem tudod befejezni a leírást, mert egy szakaszt feltételezéssel vagy nyitott kérdéssel sem lehet kitölteni (például nem tudod megnyitni a repót), vagy mert a kérés olyan ellentmondást tartalmaz, amit semmilyen feltételezés nem hidal át: a leírást és a kapcsolatokat hagyd úgy, ahogy vannak.
-   Utána olvasd vissza az issue-t; ha a mentésed nem ment át (a Linear egy üres sort tehet a kódblokk elé; ez magában nem sikertelen mentés), ismételd meg egyszer. Ha másodszorra sem ment át, ezt válaszold: „Needs human: <mi nem ment át>”.
+   Utána olvasd vissza az issue-t; ha a mentésed nem ment át (a Linear egy üres sort tehet a kódblokk elé; ez magában nem sikertelen mentés), ismételd meg egyszer. Ha másodszorra sem ment át, ezt válaszold: {"Needs human": "<mi nem ment át>"}.
 
-7. Pontosan az egyik alábbi formátumban válaszolj, és a válaszod a formátum utolsó sorával érjen véget, Linear-Status sor nélkül: a program ebből a formátumból viszi tovább az issue-t, ezért a kulcsszavak angolul maradnak. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
+7. Pontosan az egyik alábbi formátumban válaszolj, egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t, ezért a kulcsok és az értékek angolul maradnak. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
    Ha a kész leírást elmentetted, ezt válaszold:
 
-   Type: <Bug | Feature | Improvement | Research>
-   Summary: <egy mondat arról, miről szól most az issue>
-   Assumptions: <szám>
-   Open questions: <szám>
+   ```json
+   {"Type": "<Bug | Feature | Improvement | Research>", "Summary": "<egy mondat arról, miről szól most az issue>", "Assumptions": <szám>, "Open questions": <szám>}
+   ```
 
    Ha ez az issue duplikátum, ezt válaszold:
 
-   Duplicate of: <az eredeti issue azonosítója, például BER-123, más nélkül>
+   ```json
+   {"Duplicate of": "<az eredeti issue azonosítója, például BER-123, más nélkül>"}
+   ```
 
    Minden más esetben ezt válaszold:
 
-   Needs human: <mi hiányzik, és miért nem tudtál továbblépni>
+   ```json
+   {"Needs human": "<mi hiányzik, és miért nem tudtál továbblépni>"}
+   ```
 
 Issue-leírás sablonok (közös váz, típusonkénti szakaszok, kitöltött példák):
 Olvasd el ezeket a fájlokat a ~/github/mimukodik/mi-issue-forge-prompts mappában, és kövesd őket. Először a hu/common.md-t, majd ha eldöntötted a típust, csak annak a típusnak a fájljait:
