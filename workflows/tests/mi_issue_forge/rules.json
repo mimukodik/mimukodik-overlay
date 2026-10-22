@@ -1551,6 +1551,15 @@
         "E1"
       ],
       "codes": []
+    },
+    {
+      "id": "D-96",
+      "kind": "decision",
+      "title": "ideiglenes felismerés a programban: egy beállítás repókat sorol fel, és az ilyen repóknál a promptok adott helyzetben a HOW_TO_* fájl olvasására utalnak",
+      "related": [
+        "E1"
+      ],
+      "codes": []
     }
   ],
   "aliases": {

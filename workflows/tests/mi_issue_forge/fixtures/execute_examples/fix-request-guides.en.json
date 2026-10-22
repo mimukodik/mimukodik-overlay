@@ -1,0 +1,17 @@
+{
+  "kind": "fix",
+  "lang": "en",
+  "pr_url": "https://github.com/mimukodik/agent-native/pull/270",
+  "round": 4,
+  "preview": null,
+  "findings": [],
+  "requests": [
+    {
+      "name": "Gábor Harangozó",
+      "date": "2026-10-20",
+      "body": "Keep the old button label for now.\nThe new wording needs marketing approval."
+    }
+  ],
+  "preview_none_why": "verified locally as HOW_TO_TEST says",
+  "guides": true
+}

@@ -543,7 +543,7 @@ def decide_exec_new(
         reason="E1_START",
         add=frozenset({xl.implementing}),
         remove=frozenset({labels.awaiting}) & snap.label_ids,
-        prompt=("implement", ExecContext(kind="implement")),
+        prompt=("implement", v.ctx_implement(requests=())),
     )
 
 
@@ -642,7 +642,7 @@ def decide_exec_returning(
             reason="E19_D2_FIRST_START" if d2 else "E19_E2_FIRST_START",
             add=frozenset({xl.implementing}),
             remove=leftover,
-            prompt=("implement", ExecContext(kind="implement", requests=v.requests() if e2c else ())),
+            prompt=("implement", v.ctx_implement(requests=v.requests() if e2c else ())),
         )
     info = _return_info(v)
     if info is None:

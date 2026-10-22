@@ -31,7 +31,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from mi_issue_forge.prompts import LANGUAGES, F, PromptFilesError, first_line_re, normalize, review_method_path
+from mi_issue_forge.prompts import (
+    GUIDE_FILES,
+    LANGUAGES,
+    F,
+    PromptFilesError,
+    first_line_re,
+    normalize,
+    review_method_path,
+)
 
 EXEC_KINDS = ("implement", "pr_review", "fix")
 FILE_STEM = {"implement": "implement", "pr_review": "code-review", "fix": "fix"}
@@ -108,6 +116,52 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         # DECISION (BER-985, D-64): a retry of a merge-gate send-back keeps the gate sentence and adds the retry's own
         # sentence after it, so the prompt names both and the program still reads the gate code back from it.
         "fix_first_also": " Also: {text}",
+        # DECISION (BER-980 D-96, TEMPORARY, owner 2026-10-22 00:07:12 Budapest): the values of the placeholders that a
+        # repository in GUIDES_REPOS changes. The first five are what the prompt files said before the setting, byte for byte,
+        # and what every other repository still gets.
+        "implement_verify_on": (
+            "Where the repository has a preview, deploy the pull request's preview as your drill describes and verify "
+            "there; where it has none, run the app and the tests in your sandbox."
+        ),
+        "implement_verify_stop": "If the preview can't be deployed (for example every preview slot is taken), reply Needs human.",
+        "fix_verify_stop": "If the preview can't be deployed, reply Needs human.",
+        "implement_preview_link": ", with the preview link added once the preview runs",
+        "preview_line": "Preview: <preview URL | None: <why this repository has no preview>>",
+        # The listed repository's values (owner 2026-10-22, no precedence clause: the repository tells how to work).
+        "develop_guide": f"Read {GUIDE_FILES['develop']} first and work as it says. ",
+        "implement_verify_guide": f"Verify as {GUIDE_FILES['test']} says.",
+        "guide_verify": (
+            f"Verify without a preview: start and check the app, in a browser too, as {GUIDE_FILES['test']} says."
+        ),
+        "guide_verify_stop": (
+            f"If {GUIDE_FILES['test']} is missing, or the app does not start as it says, reply Needs human."
+        ),
+        "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
+        # DECISION (BER-980, D-96, 2026-10-22): the review puts the whole guides folder back as it is on the pull request's base
+        # branch before any subagent reads or runs a file in it: the HOW_TO files may point to other files and scripts in the
+        # folder, which would otherwise come from the pull request's own checkout, and a pull request must not be able to
+        # rewrite the method or the scripts of its own review. A no-overlay restore (git restore --source ... --staged
+        # --worktree) is used so files the pull request added are removed too; the diff is then read from the commits
+        # (base...HEAD), because the working tree no longer shows the pull request's guide changes. git restore exits 0 and
+        # deletes the folder when the base branch lacks it, so the reviewer checks with ls-tree first and stops on a failed
+        # restore. The fix and implement
+        # prompts work on Pixi's own branch and keep reading its guides.
+        "review_guide": (
+            " Then, before any subagent reads or runs a file in .agents/guides, put that folder back as it is on the pull "
+            "request's base branch. First check that the base branch has it: git ls-tree -d origin/<base branch> "
+            ".agents/guides prints a line; if it prints nothing, reply Needs human. Then run git restore "
+            "--source=origin/<base branch> --staged --worktree .agents/guides; if it fails, reply Needs human. This is not a "
+            "change to the pull request: don't commit it. It leaves the pull request's commits as they are, so every "
+            "subagent reads the diff from the commits, git diff origin/<base branch>...HEAD, where the pull request's own "
+            "changes to the folder stay and are reviewed like any other change. "
+            f"Read {GUIDE_FILES['review']}: the same four subagents follow it too, with the files it points to. Every "
+            f"subagent that runs the app starts and checks it as the base branch's {GUIDE_FILES['test']} says. When the "
+            "review is done, whatever your verdict, put the pull request's copy back: git restore --source=HEAD --staged "
+            "--worktree .agents/guides."
+        ),
+        "review_guide_verify": (
+            f"Verify without a preview: start and check the app, in a browser too, as the base branch's {GUIDE_FILES['test']} says."
+        ),
     },
     "hu": {
         "verify_preview": (
@@ -141,15 +195,55 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "stopped_program": "a program ezt írta: „{text}”",
         "fix_first": "Ezt javítsd először ({n}/{max}. próba): {text}",
         "fix_first_also": " Továbbá: {text}",
+        "implement_verify_on": (
+            "Ahol a repónak van preview-ja, a pull request preview-ját a szállítási rended szerint telepítsd, és ott "
+            "ellenőrizz; ahol nincs, a sandboxodban futtasd az alkalmazást és a teszteket."
+        ),
+        "implement_verify_stop": "Ha a preview nem telepíthető (például minden preview-hely foglalt), Needs human választ adj.",
+        "fix_verify_stop": "Ha a preview nem telepíthető, Needs human választ adj.",
+        "implement_preview_link": ", és tedd bele a preview linkjét, amint a preview fut",
+        "preview_line": "Preview: <a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>",
+        "develop_guide": f"Előbb olvasd el a {GUIDE_FILES['develop']} fájlt, és aszerint dolgozz. ",
+        "implement_verify_guide": f"Úgy ellenőrizz, ahogy a {GUIDE_FILES['test']} mondja.",
+        "guide_verify": (
+            f"Preview nélkül ellenőrizz: az alkalmazást úgy indítsd és ellenőrizd, böngészőben is, ahogy a "
+            f"{GUIDE_FILES['test']} mondja."
+        ),
+        "guide_verify_stop": (
+            f"Ha a {GUIDE_FILES['test']} nincs meg, vagy az alkalmazás nem indul el úgy, ahogy leírja, Needs human "
+            "választ adj."
+        ),
+        # The hu prompts keep the format keywords and values in English.
+        "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
+        # DECISION (BER-980, D-96, 2026-10-22): see the en text: the whole guides folder comes from the base branch.
+        "review_guide": (
+            " Utána, mielőtt bármelyik subagent olvasna vagy futtatna egy fájlt a .agents/guides mappából, állítsd vissza a "
+            "mappát úgy, ahogy a pull request alapágán van. Előbb nézd meg, hogy az alapágon megvan-e: a git ls-tree -d "
+            "origin/<alapág> .agents/guides kiír egy sort; ha semmit nem ír ki, Needs human választ adj. Utána futtasd: git "
+            "restore --source=origin/<alapág> --staged --worktree .agents/guides; ha hibát ad, Needs human választ adj. Ez "
+            "nem a pull request változtatása: ne commitold. A pull request commitjait nem érinti, ezért minden subagent a "
+            "commitokból olvassa a diffet (git diff origin/<alapág>...HEAD): a pull request saját változásai a mappában ott "
+            "maradnak, ott nézd át őket, mint bármely más változást. "
+            f"Olvasd el a {GUIDE_FILES['review']} fájlt: ugyanez a négy subagent ezt is követi, a benne hivatkozott "
+            "fájlokkal együtt. Minden subagent, amely futtatja az alkalmazást, úgy indítja és ellenőrzi, ahogy az alapág "
+            f"{GUIDE_FILES['test']} fájlja mondja. A review végén, bármi a döntésed, tedd vissza a pull request "
+            "példányát: git restore --source=HEAD --staged --worktree .agents/guides."
+        ),
+        "review_guide_verify": (
+            f"Preview nélkül ellenőrizz: az alkalmazást úgy indítsd és ellenőrizd, böngészőben is, ahogy az alapág "
+            f"{GUIDE_FILES['test']} fájlja mondja."
+        ),
     },
 }
+# BER-980 D-96: develop_guide, verify_stop, preview_link, preview_line and review_guide are the placeholders that a repository
+# in GUIDES_REPOS changes; verify_on is new in the implement prompt. Every other repository gets the old bytes.
 PLACEHOLDERS = {
-    "implement": ("human_request",),
+    "implement": ("human_request", "develop_guide", "verify_on", "verify_stop", "preview_link", "preview_line"),
     "pr_review": (
-        "pr_url", "head_sha", "round", "human_request", "review_method", "verify_on",
+        "pr_url", "head_sha", "round", "human_request", "review_method", "review_guide", "verify_on",
         "previous_findings", "new_findings_rule", "next_finding",
     ),
-    "fix": ("pr_url", "round", "human_request", "findings", "verify_on"),
+    "fix": ("pr_url", "round", "human_request", "develop_guide", "findings", "verify_on", "verify_stop", "preview_line"),
 }
 
 # DECISION (BER-980 E19 redesign, user 2026-10-20): the step names in "The previous {step} step" (D-38).
@@ -416,6 +510,9 @@ class ExecContext:
     # BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
     # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
     github_owner: str | None = None
+    # BER-980 D-96 (temporary): the repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
+    # verification replaces the preview (``ExecView.guides``). Only the prompt reads it.
+    guides: bool = False
 
 
 def finding_line(f: Finding) -> str:
@@ -547,13 +644,24 @@ def _need(value: object, name: str, kind: str) -> None:
 def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     t = ASSEMBLY_TEXT[lang]
     v = {"human_request": human_request(lang, ctx.requests, ctx.stopped)}
+    g = ctx.guides
+    if kind != "pr_review":
+        v["develop_guide"] = t["develop_guide"] if g else ""
+        v["verify_stop"] = t["guide_verify_stop"] if g else t[f"{kind}_verify_stop"]
+        v["preview_line"] = t["guide_preview_line"] if g else t["preview_line"]
     if kind == "implement":
+        v["verify_on"] = t["implement_verify_guide"] if g else t["implement_verify_on"]
+        v["preview_link"] = "" if g else t["implement_preview_link"]
         return v
     _need(ctx.pr_url, "pr_url", kind)
     _need(ctx.round, "round", kind)
     v["pr_url"] = str(ctx.pr_url)
     v["round"] = str(ctx.round)
-    if ctx.preview:
+    if g:
+        # D-96: the listed repository is verified as its HOW_TO_TEST.md says; a preview URL in the reply is not used.
+        # the review checks as the base branch's guide, the fix as its own branch's
+        v["verify_on"] = t["review_guide_verify"] if kind == "pr_review" else t["guide_verify"]
+    elif ctx.preview:
         v["verify_on"] = t["verify_preview"].format(preview=ctx.preview)
     elif ctx.preview_note:
         # D-57: Pixi's reason, unchanged; without one (an old reply) the sentence about the repository stays.
@@ -565,6 +673,7 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
         _need(ctx.next_finding, "next_finding", kind)
         _need(ctx.github_owner, "github_owner", kind)
         v["head_sha"] = str(ctx.head_sha)
+        v["review_guide"] = t["review_guide"] if g else ""
         v["review_method"] = review_method_path(str(ctx.github_owner), lang)
         lines: list[str] = []
         for p in ctx.previous_findings:

@@ -4,7 +4,7 @@ Nézd át ennek az issue-nak a pull requestjét: {{pr_url}} (commit: {{head_sha}
 
 {{human_request}}
 
-Először olvasd el a {{review_method}} fájlt: ez ennek a reviewnak a módszere; a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.
+Először olvasd el a {{review_method}} fájlt: ez ennek a reviewnak a módszere; a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.{{review_guide}}
 
 Az issue leírása a szerződés: a Hatókör, az Elfogadási feltételek és az Igazolás, a fenti kéréssel együtt, ha van. Amit a kódról állít, az ellenőrizendő állítás, nem tény: ahol a leírás és a kód ellentmond, a kód dönt, és az eltérés hiba. Ezeket párhuzamosan, subagentekkel ellenőrizd, mindegyiket tiszta kontextussal:
 - Elfogadás: minden elfogadási feltétel teljesül, úgy ellenőrizve, ahogy az „Igazolja” mezője mondja; Követésnél a megnevezett utat magad kövesd végig a kódban, és minden lépéséhez idézz fájl:sort. A diffből magad döntsd el, van-e a változásnak futási hatása: ha csak kommentet vagy doksit változtat, minden megváltozott állítást egy általad futtatott parancs kimenetével bizonyíts, futó alkalmazás nélkül; minden más esetben a futó alkalmazáson ellenőrizz. {{verify_on}} API-változásnál valódi kéréseket küldj; UI-változásnál böngészőben tesztelj. A bizonyítékot magad állítsd elő, ne a szerzőére hagyatkozz.

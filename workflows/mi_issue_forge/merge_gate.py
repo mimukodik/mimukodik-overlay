@@ -484,8 +484,8 @@ def newest_per_workflow(runs: Sequence[WorkflowRun]) -> tuple[list[WorkflowRun],
     The key is the workflow (its id, else its path, else its name), not the event. "Newest" is the latest
     ``started_at`` (``run_started_at``, moved to the start of the latest re-run attempt), then ``run_number``,
     then the run id. A run id seen twice (a run added between two page fetches shifts the pages) counts once.
-    Accepted: a newer run of the same workflow (skipped, or another event running other jobs, e.g. agent-native's
-    plan-preview deploy / teardown, one workflow file) hides an older failure of that workflow.
+    Accepted: a newer run of the same workflow (skipped, or another event running other jobs, e.g. a preview deploy /
+    teardown job in the same workflow file) hides an older failure of that workflow.
     """
     seen: set[int] = set()
     unique: list[WorkflowRun] = []

@@ -105,6 +105,7 @@ class Config:
     auto_merge_max_files: int
     merge_method: str
     human_only_repos: frozenset[str]
+    guides_repos: tuple[str, ...]  # BER-980 D-96 (temporary): owner/name of the repositories whose prompts point at HOW_TO guides
     forbidden_paths: tuple[str, ...]
     test_paths: tuple[str, ...]  # BER-985 D-75: test files do not count as lines in the size limit
     auto_merge_translation_max_lines: int  # BER-985 D-76: the limits of a confirmed translation-only pull request
@@ -145,6 +146,20 @@ def _str_collection(value: Any, name: str) -> list[str]:
     if isinstance(value, str):
         raise TypeError(f"{name} must be a collection of strings, not one string")
     return [str(v) for v in value]
+
+
+def _full_repo_names(value: Any, name: str) -> tuple[str, ...]:
+    """A collection of ``owner/name``; a bare string would iterate into characters, so it is refused, and so is a name
+    without an owner or with a part that is not a repository name (``github.safe_repo_name``)."""
+    from mi_issue_forge.github import safe_repo_name  # github imports this module: import it when it is needed
+
+    out: list[str] = []
+    for item in _str_collection(value, name):
+        owner, sep, repo = item.partition("/")
+        if not sep or not safe_repo_name(owner) or not safe_repo_name(repo):
+            raise ValueError(f"{name} entries must be owner/name, got {item!r}")
+        out.append(item)
+    return tuple(out)
 
 
 def config_from_module(mod: Any) -> Config:
@@ -199,6 +214,7 @@ def config_from_module(mod: Any) -> Config:
         auto_merge_max_files=int(get("AUTO_MERGE_MAX_FILES")),
         merge_method=get("MERGE_METHOD"),
         human_only_repos=frozenset(_str_collection(get("HUMAN_ONLY_REPOS"), "HUMAN_ONLY_REPOS")),
+        guides_repos=_full_repo_names(get("GUIDES_REPOS"), "GUIDES_REPOS"),
         forbidden_paths=tuple(_str_collection(get("FORBIDDEN_PATHS"), "FORBIDDEN_PATHS")),
         test_paths=tuple(_str_collection(get("TEST_PATHS"), "TEST_PATHS")),
         auto_merge_translation_max_lines=int(get("AUTO_MERGE_TRANSLATION_MAX_LINES")),

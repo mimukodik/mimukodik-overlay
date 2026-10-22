@@ -2091,6 +2091,61 @@ def test_e1_start_reads_nothing_of_the_cited_code_and_the_prompt_is_the_golden(m
     assert IMPL in issue.label_ids and [i["reason"] for i in result["execute"]["issues"]] == ["E1_START"]
 
 
+# --- BER-980 D-96 (temporary): a repository on GUIDES_REPOS gets the prompts that point at its HOW_TO guides ---------------
+
+LISTED_REPOS = ["mimukodik/agent-native"]
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_implement_prompt_of_a_listed_repository_names_the_guides_and_another_is_the_golden(monkeypatch, lang) -> None:
+    for repo, name in (("agent-native", "implement-guides"), ("mi-bolt", "implement")):
+        store = Store()
+        issue = todo_issue(store)
+        issue.description = f"* Repository: mimukodik/{repo}\n* Code read at: 02570dca\n"
+        go(monkeypatch, store, LANGUAGE=lang, GUIDES_REPOS=LISTED_REPOS)
+        (prompt,) = xprompts_of(store, issue)
+        assert prompt.body.encode() == golden(name, lang)
+    assert b".agents/guides/HOW_TO_DEVELOP.md" in golden("implement-guides", lang)  # the one that was posted for agent-native
+
+
+@pytest.mark.rule("D-96")
+def test_an_empty_list_posts_the_implement_prompt_of_today_for_agent_native(monkeypatch) -> None:
+    store = Store()
+    issue = todo_issue(store)
+    issue.description = CITING_DESCRIPTION  # its Repository line names the repository of the shipped list
+    go(monkeypatch, store, GUIDES_REPOS=[])
+    (prompt,) = xprompts_of(store, issue)
+    assert prompt.body.encode() == golden("implement", "en")
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize(
+    ("description_repo", "pr_repo", "listed"),
+    [("agent-native", "agent-native", True), ("mi-bolt", "agent-native", True), ("agent-native", "mi-bolt", False)],
+    ids=["both_listed", "pull_request_listed", "pull_request_not_listed"],
+)
+def test_the_review_prompt_follows_the_repository_of_the_pull_request(monkeypatch, description_repo, pr_repo, listed) -> None:
+    """The pull request wins over the description: the review of a pull request in a listed repository reads the review
+    guide, and one in another repository does not, whatever the description's Repository line says."""
+    from _mi_issue_forge_exec_reply_fakes import pr_store
+
+    store = Store()
+    issue = todo_issue(store)
+    issue.description = f"* Repository: mimukodik/{description_repo}\n"
+    program_labels(store, issue, add=[IMPL])
+    add_xprompt(store, issue, "implement", reply=impl_reply(pr=f"https://github.com/mimukodik/{pr_repo}/pull/270", preview=None))
+    gh = pr_store("BER-1", 270, repo=pr_repo)
+    go(monkeypatch, store, gh, GUIDES_REPOS=LISTED_REPOS)  # E3: the review starts
+    review = xprompts_of(store, issue)[-1]
+    assert kind_of(review) == "pr_review"
+    assert (".agents/guides/HOW_TO_REVIEW.md" in review.body) is listed
+    assert (".agents/guides/HOW_TO_TEST.md" in review.body) is listed
+    # without a preview the repository's own words are used for a listed repository, Pixi's reason for another one
+    assert ("Verify without a preview: start and check the app" in review.body) is listed
+    assert ("There is no preview for this pull request (Pixi:" in review.body) is not listed
+
+
 # --- BER-985 D-90: the behind-base measure in a round ---------------------------------------------------------------------------
 
 

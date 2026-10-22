@@ -19,8 +19,18 @@ GOLDEN_CASES = [
 ]
 
 
-def golden_name(kind: str, lang: str, type_: str | None) -> str:
-    return f"{kind}.{lang}" + (f".{type_}" if type_ else "") + ".md"
+# BER-980 D-96 (temporary): the stage-1 prompts of a repository on GUIDES_REPOS. (kind, lang, type, suffix): the elaborate one is
+# always the conditional sentence ("guides-if"), the review one the direct sentence ("guides", the description names the
+# listed repository) or the conditional one ("guides-if", the description names none).
+GUIDE_GOLDEN_CASES = [
+    *[("elaborate", lang, None, "guides-if") for lang in ("en", "hu")],
+    *[("review", lang, "Bug", suffix) for lang in ("en", "hu") for suffix in ("guides", "guides-if")],
+]
+LISTED = ("mimukodik/agent-native",)
+
+
+def golden_name(kind: str, lang: str, type_: str | None, suffix: str | None = None) -> str:
+    return f"{kind}.{lang}" + (f".{type_}" if type_ else "") + (f".{suffix}" if suffix else "") + ".md"
 
 
 @pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
@@ -47,9 +57,9 @@ def test_golden(kind: str, lang: str, type_: str | None) -> None:
 
 
 @pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
-def test_golden_fixtures_are_the_ten_spec_files() -> None:
+def test_golden_fixtures_are_the_ten_spec_files_and_the_six_guide_files() -> None:
     names = sorted(p.name for p in (FIXTURES / "golden").iterdir())
-    assert names == sorted(golden_name(*case) for case in GOLDEN_CASES)
+    assert names == sorted([golden_name(*case) for case in GOLDEN_CASES] + [golden_name(*case) for case in GUIDE_GOLDEN_CASES])
 
 
 @pytest.mark.no_rule("prompt files, texts and template loading: golden bytes and plumbing")
@@ -585,3 +595,175 @@ def test_the_review_prompt_path_and_the_checked_and_logged_path_are_one_path(lan
     assert method.path == prompts.REVIEW_METHOD[lang] == f"{lang}/code-review.md"
     for owner in (OWNER, OTHER_OWNER):
         assert prompts.review_method_path(owner, lang) == f"~/github/{owner}/mi-issue-forge-prompts/{method.path}"
+
+
+# --- BER-980 D-96 (temporary): the HOW_TO_TEST pointer of a listed repository in the stage-1 prompts --------------------
+
+REPO_DESCRIPTION = "## Context\n- Repository: mimukodik/agent-native\n- Code read at: abc\n"
+UNREADABLE_DESCRIPTION = "## Context\n- Repository: <owner/repo>\n"
+# The sentences, word for word. {R} is the list, in the conditional ones.
+CONDITIONAL = {
+    "en": (
+        "If the repository is one of these: {R}, read its .agents/guides/HOW_TO_TEST.md before you or a subagent run its app "
+        "or its tests, and run them as it says: to reproduce a Bug, and for every command whose output you give as evidence. "
+        'If that file is missing, a Bug\'s "Reproduced on" line reads "Not reproduced: HOW_TO_TEST.md missing".'
+    ),
+    "hu": (
+        "Ha a repó ezek egyike: {R}, olvasd el a .agents/guides/HOW_TO_TEST.md fájlját, mielőtt te vagy egy subagent az "
+        "alkalmazását vagy a tesztjeit futtatjátok, és úgy futtassátok, ahogy az leírja: egy Bug reprodukálásakor, és minden "
+        "parancsnál, amelynek a kimenetét bizonyítékként adod meg. "
+        "Ha ez a fájl hiányzik, a Bug „Reprodukálva” sora így szól: „Nem sikerült reprodukálni: HOW_TO_TEST.md hiányzik”."
+    ),
+}
+REVIEW_DIRECT = {
+    "en": (
+        "Read the repository's .agents/guides/HOW_TO_TEST.md and give it to every subagent below that runs the app, its tests "
+        "or a command for evidence: they run them as it says. "
+        'If that file is missing, a Bug\'s "Reproduced on" line reads "Not reproduced: HOW_TO_TEST.md missing". '
+    ),
+    "hu": (
+        "Olvasd el a repó .agents/guides/HOW_TO_TEST.md fájlját, és add oda minden lenti subagentnek, amely az "
+        "alkalmazást, a teszteket vagy egy bizonyító parancsot futtat: úgy futtatják, ahogy az leírja. "
+        "Ha ez a fájl hiányzik, a Bug „Reprodukálva” sora így szól: „Nem sikerült reprodukálni: HOW_TO_TEST.md hiányzik”. "
+    ),
+}
+ELABORATE_ANCHOR = {
+    "en": "3. Investigate. Give the parts that take real digging to subagents.",
+    "hu": "3. Járj utána. Ami komolyabb utánajárást igényel, azt add ki subagenteknek.",
+}
+REVIEW_ANCHOR = {
+    "en": "Check these in parallel with subagents, each with a fresh context:",
+    "hu": "Ezeket párhuzamosan, subagentekkel ellenőrizd, mindegyiket tiszta kontextussal:",
+}
+
+
+def guide_for(kind: str, lang: str, suffix: str) -> str:
+    description = REPO_DESCRIPTION if suffix == "guides" else UNREADABLE_DESCRIPTION
+    return prompts.stage1_test_guide(kind, lang, description, LISTED)
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize(("kind", "lang", "type_", "suffix"), GUIDE_GOLDEN_CASES)
+def test_guide_golden(kind: str, lang: str, type_: str | None, suffix: str) -> None:
+    golden = (FIXTURES / "golden" / golden_name(kind, lang, type_, suffix)).read_bytes()
+    body = prompts.prompt_body(texts(), kind, lang, type_, owner=OWNER, guide=guide_for(kind, lang, suffix))
+    assert body.encode("utf-8") == golden
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize(("kind", "lang", "type_", "suffix"), GUIDE_GOLDEN_CASES)
+def test_guide_golden_is_the_spec_golden_with_the_sentence(kind: str, lang: str, type_: str | None, suffix: str) -> None:
+    """The second, independent check: the spec golden with the sentence put in exactly one place is the guide golden."""
+    text = (FIXTURES / "golden" / golden_name(kind, lang, type_)).read_text(encoding="utf-8")
+    conditional = CONDITIONAL[lang].format(R=", ".join(LISTED))
+    if kind == "elaborate":
+        anchor, sentence = ELABORATE_ANCHOR[lang], " " + conditional
+        expected = text.replace(anchor, anchor + sentence)
+    else:
+        anchor = REVIEW_ANCHOR[lang]
+        sentence = REVIEW_DIRECT[lang] if suffix == "guides" else conditional.replace("read its ", "read its ", 1)
+        if suffix != "guides":
+            # the conditional review sentence is the direct one, opening with the condition
+            sentence = REVIEW_DIRECT_IF[lang].format(R=", ".join(LISTED)) + " "
+        expected = text.replace(anchor, sentence + anchor)
+    assert text.count(anchor) == 1 and expected != text
+    golden = (FIXTURES / "golden" / golden_name(kind, lang, type_, suffix)).read_text(encoding="utf-8")
+    assert golden == expected
+
+
+REVIEW_DIRECT_IF = {
+    "en": (
+        "If the repository is one of these: {R}, read its .agents/guides/HOW_TO_TEST.md and give it to every subagent below "
+        "that runs the app, its tests or a command for evidence: they run them as it says. "
+        'If that file is missing, a Bug\'s "Reproduced on" line reads "Not reproduced: HOW_TO_TEST.md missing".'
+    ),
+    "hu": (
+        "Ha a repó ezek egyike: {R}, olvasd el a .agents/guides/HOW_TO_TEST.md fájlját, és add oda minden lenti subagentnek, "
+        "amely az alkalmazást, a teszteket vagy egy bizonyító parancsot futtat: úgy futtatják, ahogy az leírja. "
+        "Ha ez a fájl hiányzik, a Bug „Reprodukálva” sora így szól: „Nem sikerült reprodukálni: HOW_TO_TEST.md hiányzik”."
+    ),
+}
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_guide_sentence_depends_on_the_list_and_the_repository_line(lang: str) -> None:
+    # an empty list: nothing, in every case, so the prompts are the spec goldens
+    for kind in ("elaborate", "review"):
+        assert prompts.stage1_test_guide(kind, lang, REPO_DESCRIPTION, ()) == ""
+    # elaborate cannot know the repository: while the list is not empty it is always the conditional sentence
+    elaborate = prompts.stage1_test_guide("elaborate", lang, "", LISTED)
+    assert elaborate == " " + CONDITIONAL[lang].format(R="mimukodik/agent-native")
+    assert prompts.stage1_test_guide("elaborate", lang, REPO_DESCRIPTION, LISTED) == elaborate
+    two = prompts.stage1_test_guide("elaborate", lang, "", ("a/b", "c/d"))
+    assert "a/b, c/d" in two
+    # review: listed -> direct, not listed -> nothing, unreadable -> conditional
+    assert prompts.stage1_test_guide("review", lang, REPO_DESCRIPTION, LISTED) == REVIEW_DIRECT[lang]
+    other = REPO_DESCRIPTION.replace("agent-native", "mi-bolt")
+    assert prompts.stage1_test_guide("review", lang, other, LISTED) == ""
+    conditional = prompts.stage1_test_guide("review", lang, UNREADABLE_DESCRIPTION, LISTED)
+    assert conditional == REVIEW_DIRECT_IF[lang].format(R="mimukodik/agent-native") + " "
+    assert prompts.stage1_test_guide("review", lang, "", LISTED) == conditional
+    # no clause says which text wins
+    for sentence in (elaborate, REVIEW_DIRECT[lang], conditional):
+        assert "wins" not in sentence and "irányadó" not in sentence
+
+
+@pytest.mark.rule("D-96")
+def test_a_not_listed_repository_gets_the_spec_golden_bytes() -> None:
+    for kind, lang, type_ in GOLDEN_CASES:
+        golden = (FIXTURES / "golden" / golden_name(kind, lang, type_)).read_bytes()
+        if kind == "elaborate":
+            guide = prompts.stage1_test_guide(kind, lang, "", ())
+        else:
+            other = REPO_DESCRIPTION.replace("agent-native", "mi-bolt")
+            guide = prompts.stage1_test_guide(kind, lang, other, LISTED)
+        assert prompts.prompt_body(texts(), kind, lang, type_, owner=OWNER, guide=guide).encode("utf-8") == golden
+
+
+@pytest.mark.rule("D-96")
+def test_the_test_guide_placeholder_must_occur_once() -> None:
+    loaded = texts()
+    for kind, type_, rel in (("elaborate", None, "prompts/elaborate.en.md"), ("review", "Bug", "prompts/review.en.md")):
+        for broken_text in (loaded.files[rel].replace("{{test_guide}}", ""), loaded.files[rel] + "\n{{test_guide}}\n"):
+            files = dict(loaded.files)
+            files[rel] = broken_text
+            with pytest.raises(ValueError, match="test_guide"):
+                prompts.fill(dataclasses.replace(loaded, files=files), kind, "en", type_, owner=OWNER)
+    # the guide is put in once, and is not read as a template
+    body = prompts.fill(loaded, "elaborate", "en", owner=OWNER, guide="{{templates}}")
+    assert body.count("{{templates}}") == 1
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("- Repository: mimukodik/agent-native", "mimukodik/agent-native"),
+        ("## Context\n- Repó: mimukodik/agent-native\n- Code read at: x", "mimukodik/agent-native"),
+        ("- Repository: mimukodik/agent\\-native", "mimukodik/agent-native"),  # Linear stores Markdown escapes
+        ("- repository: mimukodik/agent-native", "mimukodik/agent-native"),
+        ("- REPÓ: mimukodik/agent-native", "mimukodik/agent-native"),
+        ("* Repository: `mimukodik/agent-native`", "mimukodik/agent-native"),
+        ("  - Repository:   mimukodik/agent-native   ", "mimukodik/agent-native"),
+        ("- Repository: a/b\n- Repository: c/d", "a/b"),  # the first line counts
+        ("- Repository: <owner/repo>", None),
+        ("- Repository: mimukodik", None),
+        ("- Repository: [mimukodik/agent-native](https://github.com/mimukodik/agent-native)", None),
+        ("- Repository: mimukodik/agent-native and mi-bolt", None),
+        ("Repository: mimukodik/agent-native", None),  # not a list item
+        ("The Repository: mimukodik/agent-native is slow", None),
+        ("", None),
+    ],
+)
+@pytest.mark.rule("D-96")
+def test_description_repo_reads_the_repository_line(description: str, expected: str | None) -> None:
+    assert prompts.description_repo(description) == expected
+
+
+@pytest.mark.rule("D-96")
+def test_guides_listed_ignores_the_case_of_a_name() -> None:
+    assert prompts.guides_listed("Mimukodik/Agent-Native", ["mimukodik/agent-native"])
+    assert not prompts.guides_listed("mimukodik/mi-bolt", ["mimukodik/agent-native"])
+    assert not prompts.guides_listed(None, ["mimukodik/agent-native"])
+    assert not prompts.guides_listed("mimukodik/agent-native", [])

@@ -1345,3 +1345,59 @@ def test_the_posted_stage_1_prompt_names_the_prompts_repository_of_the_configure
     (body,) = [a["body"] for op, a in store.calls if op == "CreatePromptComment"]
     assert "~/github/example-org/mi-issue-forge-prompts" in body and "mimukodik" not in body
     assert body.replace("example-org", "mimukodik").encode() == golden("review", "en", "Feature")
+
+
+# --- BER-980 D-96 (temporary): the stage-1 prompts of a repository on GUIDES_REPOS, end to end ---------------------------------
+
+LISTED = ["mimukodik/agent-native"]
+
+
+def guide_golden(kind: str, lang: str, type_: str | None, suffix: str) -> bytes:
+    name = f"{kind}.{lang}" + (f".{type_}" if type_ else "") + f".{suffix}.md"
+    return (FIXTURES / "golden" / name).read_bytes()
+
+
+def posted_prompt(store: Store) -> str:
+    (body,) = [a["body"] for op, a in store.calls if op == "CreatePromptComment"]
+    return body
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_first_elaboration_gets_the_conditional_sentence_while_the_list_is_not_empty(monkeypatch, lang) -> None:
+    store = Store()
+    scenario_row1(store)
+    run(monkeypatch, store, LANGUAGE=lang, GUIDES_REPOS=LISTED)
+    assert posted_prompt(store).encode("utf-8") == guide_golden("elaborate", lang, None, "guides-if")
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize(
+    ("repo_line", "suffix"),
+    [
+        ("- Repository: mimukodik/agent-native", "guides"),  # listed: the direct sentence
+        ("- Repository: mimukodik/mi-bolt", None),  # not listed: the prompt of today
+        ("- Repository: <owner/repo>", "guides-if"),  # unreadable: the conditional sentence
+    ],
+    ids=["listed", "not_listed", "unreadable"],
+)
+def test_the_description_review_reads_the_repository_line(monkeypatch, lang, repo_line, suffix) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL])
+    issue.description = f"{fakes.ALL_SECTIONS[lang]}\n{repo_line}\n"
+    run(monkeypatch, store, LANGUAGE=lang, GUIDES_REPOS=LISTED)
+    expected = golden("review", lang, "Bug") if suffix is None else guide_golden("review", lang, "Bug", suffix)
+    assert posted_prompt(store).encode("utf-8") == expected
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_an_empty_list_posts_the_prompts_of_today_for_a_listed_looking_description(monkeypatch, lang) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", "Type: Bug")
+    store.human_change(issue, add=[PR, BUG], remove=[EL])
+    issue.description = f"{fakes.ALL_SECTIONS[lang]}\n- Repository: mimukodik/agent-native\n"
+    run(monkeypatch, store, LANGUAGE=lang, GUIDES_REPOS=[])
+    assert posted_prompt(store).encode("utf-8") == golden("review", lang, "Bug")

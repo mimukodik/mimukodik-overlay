@@ -102,6 +102,7 @@ def make_cfg(**overrides: Any) -> Config:
         "teams": ("BER",),
         "team_ids": {"BER": BER_TEAM_ID},
         "enabled": True, "only_issue_ids": None, "dry_run": False,
+        "guides_repos": (),  # D-96: the shipped list is on in the registry tests only; here the prompts are what they were
         "templates_dir": TEMPLATES_FIXTURE,
     }
     return dataclasses.replace(cfg, **{**defaults, **overrides})
