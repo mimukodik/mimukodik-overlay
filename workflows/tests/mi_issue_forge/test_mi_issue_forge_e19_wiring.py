@@ -147,8 +147,8 @@ def test_a_wrong_pull_request_link_is_the_sentence_of_the_plan_and_read_back(rep
 @pytest.mark.parametrize(
     ("lang", "problem_text"),
     [
-        ("en", "the reply is cut off (it ends with [truncated])"),
-        ("hu", "a válasz csonka (a végén [truncated] áll)"),
+        ("en", "the reply is too large to be read whole (over 1 MiB)"),
+        ("hu", "a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti)"),
     ],
 )
 def test_an_unreadable_reply_names_its_problem_through_the_real_reader(lang, problem_text) -> None:
