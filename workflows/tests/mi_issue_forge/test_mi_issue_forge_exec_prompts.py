@@ -868,8 +868,8 @@ GOLDEN_SHA256 = {
     "code-review-continue.hu.md": "82bc8d7554fa90b9d16546548f4cd106bbffd6736456f674364e81bcfe936db2",
     "code-review-nopreview-why.en.md": "5aac3bc899dee66c968386acbaef3bd76d6b2d912f9eaa4972968cca428fbc13",
     "code-review-nopreview-why.hu.md": "75224da43fccbc66d939a4686fd92892a4ecfc18c461ca14a09a25b5086ca5a4",
-    "code-review-retry-format.en.md": "ef23384adca4f34fa34f05cff2c8cc23f90ee263052a1033ff257827b6fa54dc",
-    "code-review-retry-format.hu.md": "41b5bd208e8f0ff4996f1c9f8f32d8e5ccc0e38c7467fdf7e2187b04c7cbe458",
+    "code-review-retry-format.en.md": "3e8af7688e303ac12577e93eb926b45cdabb184cf8d100d13c50ee05c27c895e",
+    "code-review-retry-format.hu.md": "8a35b7918cc6aa6d02c9796af385506002a39071ca8283ab2eacc19baee0ae89",
     "fix-continue.en.md": "0e57a6316c0430a28634efc331bf734cc430ba0f1e5b028b6a8acbf837141941",
     "fix-continue.hu.md": "2ffa05bf8a0cda72120cb247e3f6ecb69411a606bcc2557772f0f86002a0049c",
     "implement-continue.en.md": "abcd5f61df8dabced2155a6a1bf4eaf6daad2e79b62fe676c1b19dfb8ea46be6",
@@ -2239,7 +2239,7 @@ FIX_FIRST_EN = {
     ),
     ("format", "pr_review"): (
         dict(problem=ep.ReplyProblem("truncated", {})),
-        "your previous reply could not be read: the reply is cut off (it ends with [truncated]). Reply again in "
+        "your previous reply could not be read: the reply is too large to be read whole (over 1 MiB). Reply again in "
         "exactly the format above.",
     ),
     ("no_commit", "fix"): (
@@ -2268,7 +2268,7 @@ FIX_FIRST_HU = {
         "issue-nak a nyitott pull requestjének URL-je legyen."
     ),
     ("format", "pr_review"): (
-        "az előző válaszod nem olvasható: a válasz csonka (a végén [truncated] áll). Válaszolj újra, pontosan a "
+        "az előző válaszod nem olvasható: a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti). Válaszolj újra, pontosan a "
         "fenti formában."
     ),
     ("no_commit", "fix"): (
@@ -2691,7 +2691,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E15_PIXI_MOVED": "mi-issue-forge: Pixi changed the issue in a way only a person or mi-issue-forge may.",
         "E15_QUESTION": "mi-issue-forge: Pixi stopped with a question in the {step} step.",
         "E15_STOPPED": "mi-issue-forge: Pixi's run in the {step} step was stopped, so there is no reply to read.",
-        "E15_TRUNCATED": "mi-issue-forge: Pixi's reply in the {step} step was cut off, so I could not read it.",
+        "E15_TRUNCATED": "mi-issue-forge: Pixi's reply in the {step} step was too large, so I could not read it.",
         "E15_UNREADABLE": "mi-issue-forge: Pixi's reply in the {step} step was not in the expected format.",
         "E15_WRONG_STEP": "mi-issue-forge: Pixi's reply does not belong to the {step} step.",
         "E10_ROUNDS_SEND_BACK_LEFT": "mi-issue-forge: the fix rounds are used up.",
@@ -2733,7 +2733,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
         "E15_PIXI_MOVED": "mi-issue-forge: Pixi olyat változtatott az issue-n, amit csak ember vagy a mi-issue-forge tehet.",
         "E15_QUESTION": "mi-issue-forge: Pixi a(z) {step} lépésben kérdéssel megállt.",
         "E15_STOPPED": "mi-issue-forge: Pixi futását a(z) {step} lépésben leállították, így nincs olvasható válasz.",
-        "E15_TRUNCATED": "mi-issue-forge: Pixi válasza a(z) {step} lépésben csonka, ezért nem tudtam elolvasni.",
+        "E15_TRUNCATED": "mi-issue-forge: Pixi válasza a(z) {step} lépésben túl nagy, ezért nem tudtam elolvasni.",
         "E15_UNREADABLE": "mi-issue-forge: Pixi válasza a(z) {step} lépésben nem a várt formátumú.",
         "E15_WRONG_STEP": "mi-issue-forge: Pixi válasza nem a(z) {step} lépéshez tartozik.",
         "E10_ROUNDS_SEND_BACK_LEFT": "mi-issue-forge: a javítási körök elfogytak.",

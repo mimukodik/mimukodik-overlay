@@ -266,7 +266,7 @@ STOP_REASON_MAX = 500  # characters of the reason in the stop line (K5)
 REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
     "en": {
         "empty": "the reply is empty",
-        "truncated": "the reply is cut off (it ends with [truncated])",
+        "truncated": "the reply is too large to be read whole (over 1 MiB)",
         "wrong_step": "it is the reply of another step (it has {keywords})",
         "missing": "{keyword} is missing",
         "twice": "{keyword} appears twice",
@@ -290,7 +290,7 @@ REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
     },
     "hu": {
         "empty": "a válasz üres",
-        "truncated": "a válasz csonka (a végén [truncated] áll)",
+        "truncated": "a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti)",
         "wrong_step": "egy másik lépés válasza (ez áll benne: {keywords})",
         "missing": "hiányzik: {keyword}",
         "twice": "a(z) {keyword} kétszer szerepel",
@@ -2120,14 +2120,14 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- or remove pixi-execute to stop execution."
         ),
         "E15_TRUNCATED": (
-            "mi-issue-forge: Pixi's reply in the {step} step was cut off, so I could not read it.\n"
+            "mi-issue-forge: Pixi's reply in the {step} step was too large, so I could not read it.\n"
             "\n"
-            "What happened: Porta cut the reply at 50 000 characters and ended it with [truncated], so the reply's format is incomplete.\n"
+            "What happened: the reply is above 1 MiB, which is more than Porta hands over, so I got no reply text to read.\n"
             "\n"
             "What I did: I did not move the issue on; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- check what Pixi did (the pull request and the reply), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
+            "- check what Pixi did (the pull request and the reply; the reply was too large, so ask Pixi in the comment to answer much shorter), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_UNREADABLE": (
@@ -2578,14 +2578,14 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_TRUNCATED": (
-            "mi-issue-forge: Pixi válasza a(z) {step} lépésben csonka, ezért nem tudtam elolvasni.\n"
+            "mi-issue-forge: Pixi válasza a(z) {step} lépésben túl nagy, ezért nem tudtam elolvasni.\n"
             "\n"
-            "Mi történt: a Porta a választ 50 000 karakternél levágta, és „[truncated]” sorral zárta, így a válasz formátuma nem teljes.\n"
+            "Mi történt: a válasz 1 MiB fölötti, vagyis nagyobb, mint amit a Porta kiad, ezért nem kaptam olvasható válaszszöveget.\n"
             "\n"
             "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- nézd meg, mit csinált Pixi (a pull requestet és a választ), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
+            "- nézd meg, mit csinált Pixi (a pull requestet és a választ; a válasz túl nagy volt, ezért a kommentben kérd, hogy sokkal rövidebben válaszoljon), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_UNREADABLE": (
