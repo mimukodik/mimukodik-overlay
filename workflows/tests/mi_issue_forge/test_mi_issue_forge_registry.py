@@ -222,6 +222,7 @@ EXEC_CONSTANTS = {
             "77635d78-6c58-4043-93bb-b3f73361c80f",
             "c726541c-05f4-4663-aa03-448d9b15224d",
             "946ff9c3-471e-44ca-a0cb-b796279cdf76",  # the owner's e2e-fix issue (2026-10-22)
+            "dbe910eb-56e4-46e0-9010-423ef7f45865",  # the owner's typecheck-memory issue (2026-10-22)
         }
     ),
     "AUTO_MERGE": False,
@@ -577,7 +578,7 @@ def test_the_shipped_stage_2_constants_are_in_the_source() -> None:
     ):
         assert re.search(rf"^{re.escape(line)}\b", source, re.MULTILINE), line
     assert entry.EXECUTE_ENABLED is True and entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True
-    assert entry.EXECUTE_ONLY_ISSUE_IDS == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"] and len(entry.EXECUTE_ONLY_ISSUE_IDS) == 5
+    assert entry.EXECUTE_ONLY_ISSUE_IDS == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"] and len(entry.EXECUTE_ONLY_ISSUE_IDS) == 6
 
 
 @pytest.mark.rule("D-4", "E7")
