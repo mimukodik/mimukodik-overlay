@@ -119,6 +119,7 @@ class Config:
     human_quiet_seconds: float  # The quiet time after a person's last change
     max_tries_per_step: int  # The shared tries a step gets before a person is asked
     pixi_github_login: str  # The GitHub login whose mention in a pull request stops the step
+    status_state_names: Mapping[str, str]  # the state name of the events start, review and merge: the owner's rule for the status
 
     data_dir: Path
     templates_dir: Path
@@ -160,6 +161,14 @@ def _full_repo_names(value: Any, name: str) -> tuple[str, ...]:
             raise ValueError(f"{name} entries must be owner/name, got {item!r}")
         out.append(item)
     return tuple(out)
+
+
+def _status_state_names(value: Any) -> dict[str, str]:
+    """The state name of each of the three status events; a missing event or an empty name fails the configuration."""
+    names = {str(k): str(v) for k, v in dict(value).items()}
+    if set(names) != {"start", "review", "merge"} or not all(names.values()):
+        raise ValueError("STATUS_STATE_NAMES must name a state for each of start, review and merge")
+    return names
 
 
 def config_from_module(mod: Any) -> Config:
@@ -228,6 +237,7 @@ def config_from_module(mod: Any) -> Config:
         human_quiet_seconds=float(get("HUMAN_QUIET_SECONDS")),
         max_tries_per_step=int(get("MAX_TRIES_PER_STEP")),
         pixi_github_login=get("PIXI_GITHUB_LOGIN"),
+        status_state_names=_status_state_names(get("STATUS_STATE_NAMES")),
         data_dir=DATA_DIR,
         templates_dir=TEMPLATES_DIR,
     )
