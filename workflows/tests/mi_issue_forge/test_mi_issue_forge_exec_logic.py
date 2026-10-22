@@ -26,7 +26,9 @@ from _mi_issue_forge_exec_fakes import (
     fix_step,
     impl_step,
     issue,
+    json_block,
     needs,
+    needs_human_reply,
     returned,
     review_step,
     rounds_steps,
@@ -66,6 +68,7 @@ from _mi_issue_forge_exec_fakes import (
     prog,
     replied,
     review_reply,
+    without_key,
     xprompt,
     xsession,
     xsnap,
@@ -206,9 +209,9 @@ def _review(raw):
 
 @pytest.mark.rule("E9")
 def test_ledger_replays_new_resolved_and_open() -> None:
-    r1 = xp.parse_review_reply(review_reply("Changes requested", new=[finding(1), finding(2), finding(3, "non-blocking")]), True, frozenset(), 1)
-    r2 = xp.parse_review_reply(
-        review_reply("Changes requested", [(1, "Resolved", "ok"), (2, "Open", "no")], [finding(4)]), True, frozenset({1, 2}), 4
+    r1 = xp.parse_review_json(review_reply("Changes requested", new=[finding(1), finding(2), finding(3, "non-blocking")]), frozenset(), 1)
+    r2 = xp.parse_review_json(
+        review_reply("Changes requested", [(1, "Resolved", "ok"), (2, "Open", "no")], [finding(4)]), frozenset({1, 2}), 4
     )
     ledger = xl_mod.findings_ledger([(PR_URL, r1), (PR_URL, r2)])
     assert [x.id for x in ledger.open_blocking] == [2, 4]
@@ -221,9 +224,9 @@ def test_ledger_replays_new_resolved_and_open() -> None:
 @pytest.mark.rule("E9")
 def test_ledger_skips_an_unreadable_review_and_scopes_the_open_set_to_one_pull_request() -> None:
     bad = xp.ReviewReply("unreadable")
-    r1 = xp.parse_review_reply(review_reply("Changes requested", new=[finding(1)]), True, frozenset(), 1)
+    r1 = xp.parse_review_json(review_reply("Changes requested", new=[finding(1)]), frozenset(), 1)
     other = "https://github.com/mimukodik/mi-bolt/pull/999"
-    r2 = xp.parse_review_reply(review_reply("Changes requested", new=[finding(2)]), True, frozenset(), 2)
+    r2 = xp.parse_review_json(review_reply("Changes requested", new=[finding(2)]), frozenset(), 2)
     ledger = xl_mod.findings_ledger([(PR_URL, r1), (PR_URL, bad), (other, r2)], PR_URL)
     assert [x.id for x in ledger.open_blocking] == [1]  # the other pull request's finding is not open here
     assert ledger.max_id == 2  # but the numbering continues across both
@@ -254,7 +257,7 @@ def test_pr_url_is_the_newest_source_and_preview_the_newest_readable_reply() -> 
 
 @pytest.mark.no_rule("reading helper of the stage-2 decisions (history, replies, requests); no row of its own")
 def test_pr_url_without_a_readable_implement_reply_comes_from_a_review_prompt() -> None:
-    s = issue(impl_step("Needs human: no repo access"), review_step(APPROVE))
+    s = issue(impl_step(needs_human_reply("no repo access")), review_step(APPROVE))
     assert view(s).pr_url() == PR_URL
     assert view(issue(impl_step("garbage"))).pr_url() is None
 
@@ -385,7 +388,7 @@ def test_same_label_review_retry_stopped_by_the_method_takes_the_flow_label_off(
 def test_e03_head_sha_from_github_not_from_reply() -> None:
     store = store_with()
     store.prs[("mi-bolt", 431)]["head"]["sha"] = OTHER_HEAD
-    d = decide(issue(impl_step(f"PR: {PR_URL}\nPreview: {PREVIEW}\nHead: {HEAD}")), gh=gh_view(store))
+    d = decide(issue(impl_step(json_block({"PR": PR_URL, "Preview": PREVIEW, "Translation-only": "no"}, intro=f"Head: {HEAD}"))), gh=gh_view(store))
     assert d.row == "E3" and d.prompt[1].head_sha == OTHER_HEAD
 
 
@@ -497,11 +500,11 @@ def test_e04_after_fix() -> None:
 @pytest.mark.rule("E5")
 def test_e05_needs_human_from_implement_and_fix() -> None:
     # DECISION (BER-980 E19 redesign, D-37): the stop says so in a comment that asks for a new comment of a person
-    d = decide(issue(impl_step("Needs human: the preview cannot be deployed")))
+    d = decide(issue(impl_step(needs_human_reply("the preview cannot be deployed"))))
     assert (d.row, d.add, d.remove, d.comment, d.prompt) == (
         "E5", frozenset({NH}), frozenset({IMPL}), ("E5_NEEDS_HUMAN", {"step": "implement"}), None
     )
-    d = decide(issue(impl_step(), review_step(CHANGES), fix_step("Needs human: I need the staging password", findings=(f(1),))))
+    d = decide(issue(impl_step(), review_step(CHANGES), fix_step(needs_human_reply("I need the staging password"), findings=(f(1),))))
     assert (d.row, d.add, d.remove, d.comment) == ("E5", frozenset({NH}), frozenset({FIX}), ("E5_NEEDS_HUMAN", {"step": "fix"}))
 
 
@@ -1095,7 +1098,7 @@ def test_e15_stopped() -> None:
 
 @pytest.mark.rule("E15", "E15_TRUNCATED")
 def test_e15_truncated() -> None:
-    body = "PR: " + PR_URL + "\nPreview: " + PREVIEW + "\n" + "x" * 100 + "\n[truncated]"
+    body = impl_reply() + "\n" + "x" * 100 + "\n[truncated]"
     assert decide(issue(("implement", body)), tries=3, code="format").reason == "E15_TRUNCATED"
 
 
@@ -1106,14 +1109,14 @@ def test_e15_unreadable_and_wrong_step() -> None:
     code = "format"
     d = decide(issue(("implement", "I opened a pull request.")), tries=3, code=code)
     assert (d.reason, d.comment) == (
-        "E15_UNREADABLE", ("E15_UNREADABLE", {"expected": "PR: and Preview:, or Needs human:", "step": "implement"})
+        "E15_UNREADABLE", ("E15_UNREADABLE", {"expected": xl_mod.EXPECTED_REPLY["implement"], "step": "implement"})
     )
     d = decide(issue(("implement", review_reply("Approve"))), tries=3, code=code)
     assert (d.reason, d.comment) == (
-        "E15_WRONG_STEP", ("E15_WRONG_STEP", {"expected": "PR: and Preview:, or Needs human:", "step": "implement"})
+        "E15_WRONG_STEP", ("E15_WRONG_STEP", {"expected": xl_mod.EXPECTED_REPLY["implement"], "step": "implement"})
     )
     d = decide(issue(impl_step(), ("pr_review", impl_reply(), ctx_for("pr_review"))), tries=3, code=code)
-    assert (d.reason, d.comment[1]) == ("E15_WRONG_STEP", {"expected": "Verdict:", "step": "review"})
+    assert (d.reason, d.comment[1]) == ("E15_WRONG_STEP", {"expected": xl_mod.EXPECTED_REPLY["pr_review"], "step": "review"})
     d = decide(issue(impl_step(), review_step(CHANGES), ("fix", review_reply("Approve"), ctx_for("fix", findings=(f(1),)))), tries=3, code=code)
     assert d.reason == "E15_WRONG_STEP"
 
@@ -1663,7 +1666,7 @@ def test_need_github_names_exactly_what_to_fetch_and_a_view_of_the_right_pull_re
 @pytest.mark.no_rule("need-GitHub contract of the decisions")
 def test_a_decision_that_needs_no_pull_request_never_raises_need_github() -> None:
     quiet = [
-        decide(issue(impl_step("Needs human: x"))),
+        decide(issue(impl_step(needs_human_reply("x")))),
         decide(issue(*rounds_steps(3))),
         decide(at_label(NH)),
         decide(issue(impl_step(), review_step(review_reply("Needs human", blocked="x")))),
@@ -1797,7 +1800,7 @@ def test_github_transient_due_is_false_for_a_gate_and_true_only_when_the_step_wa
     gate = approve_issue()
     gate = dataclasses.replace(gate, label_ids=(gate.label_ids - {CR}) | {AM})
     assert not xl_mod.github_transient_due(gate, LABELS, XL, eprompts(gate), CFG, NOW)
-    assert xl_mod.github_transient_due(returned(impl_step("Needs human: x")), LABELS, XL, eprompts(returned(impl_step("Needs human: x"))), CFG, NOW)
+    assert xl_mod.github_transient_due(returned(impl_step(needs_human_reply("x"))), LABELS, XL, eprompts(returned(impl_step(needs_human_reply("x")))), CFG, NOW)
 
 
 @pytest.mark.rule("E25", "D-10", "D-45", "D-52")
@@ -1806,7 +1809,7 @@ def test_the_transient_grace_of_a_returning_issue_starts_when_the_quiet_time_end
     from the person's removal, the first read after them was already due and one transient error plus the retry stopped the step
     with E25 at once. The grace of GITHUB_TRANSIENT_MAX_ROUNDS rounds starts when the quiet time ends; the 60 minutes of the CI
     wait keep counting from the removal (github_wait_since is unchanged)."""
-    s = returned(impl_step("Needs human: x"))
+    s = returned(impl_step(needs_human_reply("x")))
     v = view(s)
     removed = xl_mod.github_wait_since(v)
     assert v.timeline[-1].actor == "human" and removed == v.timeline[-1].entry.at
@@ -1841,7 +1844,7 @@ def test_github_wait_since_reference_cases() -> None:
     s = xsnap([CR], history=[*history, prog(40, add=[CR], remove=[IMPL])], comments=comments)
     assert xl_mod.github_wait_since(view(s)) == at(40)
     # 3. E19 / E21: the person's gate removal is the newest flow event
-    s = returned(impl_step("Needs human: x"))
+    s = returned(impl_step(needs_human_reply("x")))
     v = view(s)
     assert xl_mod.github_wait_since(v) == v.timeline[-1].entry.at and v.timeline[-1].actor == "human"
     # 4. a session without an end time falls back to the prompt's creation time; nothing at all -> now
@@ -2192,7 +2195,7 @@ def test_the_try_counter_is_shared_across_failure_kinds(monkeypatch) -> None:
 # --- E5: a Needs human reply always stops for a person (owner 2026-10-22; D-31 and D-56 withdrawn) ----------------------------
 
 MIM_482_LINK = pr_url_of(265, "agent-native")
-MIM_482_NEEDS_HUMAN = f"Needs human: I cannot mark the pull request ready: {MIM_482_LINK} stays a draft for me."
+MIM_482_NEEDS_HUMAN = needs_human_reply(f"I cannot mark the pull request ready: {MIM_482_LINK} stays a draft for me.")
 E5_STOP = ("E5", "E5_NEEDS_HUMAN")
 
 
@@ -2239,7 +2242,7 @@ def test_e05_needs_human_stops_whatever_the_ci_of_the_draft_says(monkeypatch) ->
 def test_e05_a_fix_that_stops_on_its_own_draft_pull_request_stops_for_a_person(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, needs_human_pr_url=PR_URL)
-    s = issue(impl_step(), review_step(CHANGES), fix_step(f"Needs human: {PR_URL} is a draft and I cannot change it", findings=(f(1),)))
+    s = issue(impl_step(), review_step(CHANGES), fix_step(needs_human_reply(f"{PR_URL} is a draft and I cannot change it"), findings=(f(1),)))
     d = decide(s, gh=gh_view(store_with(draft=True), gate=True))
     assert (d.row, d.reason, d.prompt) == (*E5_STOP, None)
     assert d.add == frozenset({NH}) and d.remove == frozenset({FIX})
@@ -2248,7 +2251,7 @@ def test_e05_a_fix_that_stops_on_its_own_draft_pull_request_stops_for_a_person(m
     with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(999))
     assert decide(s).reason == "E5_NEEDS_HUMAN"
     with_reply_facts(monkeypatch)
-    assert decide(mim_482_issue("Needs human: the preview needs a login")).reason == "E5_NEEDS_HUMAN"
+    assert decide(mim_482_issue(needs_human_reply("the preview needs a login"))).reason == "E5_NEEDS_HUMAN"
     with_reply_facts(monkeypatch, needs_human_pr_url="https://example.com/x/y/pull/1")  # not a pull request of ours
     assert decide(mim_482_issue()).reason == "E5_NEEDS_HUMAN"
 
@@ -2318,7 +2321,7 @@ def test_rounds_used_skips_a_needs_human_and_an_unreadable_fix() -> None:
     steps = rounds_steps(2)  # impl, review 1, fix 1, review 2, fix 2, review 3: all readable
     assert view(issue(*steps)).rounds_used == 2
     # fix 3 stopped with a question: it is not a round, so the next fix is round 3 again
-    stopped = issue(*steps, fix_step("Needs human: I need the staging password", round=3, findings=(f(3),)))
+    stopped = issue(*steps, fix_step(needs_human_reply("I need the staging password"), round=3, findings=(f(3),)))
     v = view(stopped)
     assert v.rounds_used == 2 and v.budget == CFG.max_rounds and not v.fix_awaits_review()
     assert v.ctx_fix(PR_URL).round == 3
@@ -2872,7 +2875,7 @@ def two_pr_issue(monkeypatch):
     with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(NAMED))
     return issue(
         impl_step(impl_reply(pr_url_of(FOLLOWED))),
-        impl_step(f"Needs human: {pr_url_of(NAMED)} stays a draft for me"),
+        impl_step(needs_human_reply(f"{pr_url_of(NAMED)} stays a draft for me")),
         identifier="BER-1016",
     )
 
@@ -3246,8 +3249,8 @@ def test_old_contiguous_rounds_count_as_before() -> None:
 
 # --- BER-985 (D-76): the Translation-only claim: Pixi said yes, the review confirmed, CI green ----------------------------------------------
 
-YES = "Translation-only: yes: the catalog check → 2 passed"
-CONFIRMED = APPROVE + "\nTranslation-only: confirmed"
+YES = "yes: the catalog check → 2 passed"
+CONFIRMED = review_reply("Approve", translation="confirmed")
 BIG = {"additions": 900}  # over the 400 lines of an ordinary pull request, inside the 1000 of a translation-only one
 
 
@@ -3256,26 +3259,25 @@ def test_translation_claim_reads_the_newest_reply_of_the_pr() -> None:
     """The claim is Pixi's newest readable implement or fix reply for the pull request plus the review's confirmation:
     an older yes does not count after a fix said no, a missing line is no, and a review that did not confirm is no."""
     green = gate_store(**BIG)
-    yes_impl = impl_step(impl_reply() + "\n" + YES)
+    yes_impl = impl_step(impl_reply(translation=YES))
     # all three: the larger limit holds and the pull request is merged
     d = real_gate(green, issue(yes_impl, review_step(CONFIRMED)))
     assert (d.row, d.reason) == ("E7", "E7_MERGE") and d.merge == ("mi-bolt", 431, HEAD)
     # the same size without the claim: size fails, nobody can fix that
     plain = real_gate(green, issue(impl_step(), review_step(APPROVE)))
     assert (plain.row, plain.reason, plain.merge) == ("E8", "E8_NOT_MERGED", None) and "size" in plain.comment[1]["failed"]
-    # Pixi said yes and the review did not confirm (or wrote no line): no claim
-    for review in (APPROVE + "\nTranslation-only: not confirmed", APPROVE):
-        assert real_gate(green, issue(yes_impl, review_step(review))).reason == "E8_NOT_MERGED"
+    # Pixi said yes and the review did not confirm: no claim
+    assert real_gate(green, issue(yes_impl, review_step(APPROVE))).reason == "E8_NOT_MERGED"
     # the review confirmed what Pixi never claimed: no claim
-    for impl in (impl_reply(), impl_reply() + "\nTranslation-only: no"):
+    for impl in (impl_reply(), impl_reply(translation="no")):
         assert real_gate(green, issue(impl_step(impl), review_step(CONFIRMED))).reason == "E8_NOT_MERGED"
     # a fix after the first review answers newest: its no cancels the implement reply's yes, its yes beats the implement's no
-    fix_no = fix_step(fix_reply() + "\nTranslation-only: no", findings=(f(1),))
+    fix_no = fix_step(fix_reply(translation="no"), findings=(f(1),))
     changes = review_step(CHANGES)
-    later = review_step(review_reply("Approve", [(1, "Resolved", "ok")]) + "\nTranslation-only: confirmed", round=2, next_finding=3,
+    later = review_step(review_reply("Approve", [(1, "Resolved", "ok")], translation="confirmed"), round=2, next_finding=3,
                         previous_findings=(xp.PrevFinding(f(1), "Fixed", "x"),))
     assert real_gate(green, issue(yes_impl, changes, fix_no, later)).reason == "E8_NOT_MERGED"
-    fix_yes = fix_step(fix_reply() + "\n" + YES, findings=(f(1),))
+    fix_yes = fix_step(fix_reply(translation=YES), findings=(f(1),))
     assert real_gate(green, issue(impl_step(), changes, fix_yes, later)).reason == "E7_MERGE"
 
 
@@ -3283,7 +3285,7 @@ def test_translation_claim_reads_the_newest_reply_of_the_pr() -> None:
 def test_translation_claim_needs_a_green_ci_on_the_head() -> None:
     """A yes that is confirmed is not enough: with no green CI on the head the ordinary limits stay, and the reason
     says why the translation limits were not applied (the gate itself is ``merge_gate._size``)."""
-    s = issue(impl_step(impl_reply() + "\n" + YES), review_step(CONFIRMED))
+    s = issue(impl_step(impl_reply(translation=YES)), review_step(CONFIRMED))
     d = real_gate(gate_store(runs="s2_derived_runs_failed.json", **BIG), s)
     assert (d.row, d.reason) == ("E8", "E8_NOT_MERGED")
     assert f"translation-only not applied: CI is not green on {HEAD[:7]}" in d.comment[1]["failed"]
@@ -3337,12 +3339,12 @@ def test_needs_person_yes_beside_a_conflict_is_not_sent_back() -> None:
 
 @pytest.mark.rule("E15_UNREADABLE", "D-85", "D-30", "E15")
 def test_review_reply_without_needs_a_person_is_retried() -> None:
-    body = "\n".join(line for line in review_reply("Approve").split("\n") if not line.startswith("Needs a person:"))
+    body = without_key(review_reply("Approve"), "Needs a person")
     d = decide(issue(impl_step(), review_step(body)), gh=gh_view(happy_store()))
     assert (d.row, d.reason) == ("E15", "E15_RETRY_FORMAT")
     kind, ctx = d.prompt
     assert kind == "pr_review" and (ctx.fix_first.try_no, ctx.fix_first.max_tries, ctx.fix_first.code) == (2, 3, "format")
-    assert "the Needs a person line is missing" in ctx.fix_first.text
+    assert "Needs a person is missing" in ctx.fix_first.text
     # the third try is a person's
     assert decide(issue(impl_step(), review_step(body)), tries=3, code="format").reason == "E15_UNREADABLE"
 

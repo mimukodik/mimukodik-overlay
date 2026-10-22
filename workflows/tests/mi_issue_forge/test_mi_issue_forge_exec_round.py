@@ -13,6 +13,7 @@ import json
 import pytest
 from _mi_issue_forge_exec_fakes import (
     AM, AUTO, BUG, CR, EXE, FIX, GOLDEN_HEAD, HUMAN_QUIET, IMPL, NH, POST, RESEARCH, SKIP, WOULD, add_xprompt, ctx_for, exec_setup, finding, fix_reply, golden, golden_store, impl_reply, kind_of, pixi_replies, program_comments, program_labels, push_commit, review_reply, sim_reply, todo_issue, writes, xprompts_of,
+    needs_human_reply,
 )
 from _mi_issue_forge_fakes import (
     DONE_ID, FIXTURES, IN_REVIEW_ID, LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
@@ -162,7 +163,7 @@ def test_slot_freed_by_e5_lets_a_new_start_in_the_same_round(monkeypatch) -> Non
     store = Store()
     running = todo_issue(store, "BER-1")
     program_labels(store, running, add=[IMPL])
-    add_xprompt(store, running, "implement", reply="Needs human: the preview cannot be deployed")
+    add_xprompt(store, running, "implement", reply=needs_human_reply("the preview cannot be deployed"))
     waiting = todo_issue(store, "BER-2")
     result, _ctx, _gh = go(monkeypatch, store, EXECUTION_CONCURRENCY=1)
     assert NH in running.label_ids and IMPL not in running.label_ids  # E5
@@ -783,7 +784,7 @@ def test_e19_bytes_equal_golden_implement_continue(monkeypatch) -> None:
     gh = golden_store()
     issue = todo_issue(store)
     go(monkeypatch, store, gh)  # E1
-    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: I need the staging login to check the form.")
+    pixi_replies(store, xprompts_of(store, issue)[-1], needs_human_reply("I need the staging login to check the form."))
     go(monkeypatch, store, gh)  # E5
     assert issue.label_ids == {BUG, EXE, NH}
     person_comments(
@@ -812,7 +813,7 @@ def test_e19_without_a_new_comment_puts_the_label_back_and_asks_for_one(monkeypa
     gh = golden_store()
     issue = todo_issue(store)
     go(monkeypatch, store, gh)  # E1
-    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: I need the staging login to check the form.")
+    pixi_replies(store, xprompts_of(store, issue)[-1], needs_human_reply("I need the staging login to check the form."))
     go(monkeypatch, store, gh)  # E5
     prompts = len(xprompts_of(store, issue))
     person_removes(store, issue, remove=[NH])
@@ -830,7 +831,7 @@ def test_e19_waits_for_the_limit(monkeypatch) -> None:
     gh = golden_store()
     waiting = todo_issue(store, "BER-1")
     go(monkeypatch, store, gh, EXECUTION_CONCURRENCY=1)
-    pixi_replies(store, xprompts_of(store, waiting)[-1], "Needs human: a decision")
+    pixi_replies(store, xprompts_of(store, waiting)[-1], needs_human_reply("a decision"))
     go(monkeypatch, store, gh, EXECUTION_CONCURRENCY=1)
     person_comments(store, waiting, "Use the staging login.")
     person_removes(store, waiting, remove=[NH])  # the person answers (comment first, label last) ...
@@ -841,7 +842,7 @@ def test_e19_waits_for_the_limit(monkeypatch) -> None:
     assert IMPL not in waiting.label_ids
     (limit,) = [i for i in result["execute"]["issues"] if i["issue"] == "BER-1"]
     assert (limit["row"], limit["reason"]) == ("noop", "E19_LIMIT")
-    pixi_replies(store, xprompts_of(store, other)[-1], "Needs human: also stuck")
+    pixi_replies(store, xprompts_of(store, other)[-1], needs_human_reply("also stuck"))
     go(monkeypatch, store, gh, EXECUTION_CONCURRENCY=1)  # E5 frees the slot, the same round starts it
     assert IMPL in waiting.label_ids
 
@@ -918,7 +919,7 @@ def test_a_started_issue_a_person_gave_back_still_continues(monkeypatch) -> None
     store = Store()
     issue = todo_issue(store, state="started")
     program_labels(store, issue, add=[IMPL])
-    add_xprompt(store, issue, "implement", reply="Needs human: the repository is not reachable")
+    add_xprompt(store, issue, "implement", reply=needs_human_reply("the repository is not reachable"))
     go(monkeypatch, store)  # E5
     assert NH in issue.label_ids
     person_comments(store, issue, "The repository is reachable now.")
@@ -988,7 +989,7 @@ def test_the_preview_of_the_newest_readable_fix_survives_a_needs_human_fix(monke
     go(monkeypatch, store, gh)  # E13
     answer(store, issue, verdict="Changes requested")
     go(monkeypatch, store, gh)  # E9 again
-    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: the preview needs a login")
+    pixi_replies(store, xprompts_of(store, issue)[-1], needs_human_reply("the preview needs a login"))
     go(monkeypatch, store, gh)  # E5
     assert NH in issue.label_ids
     person_comments(store, issue, "The login is in the vault.")
@@ -1277,7 +1278,7 @@ def test_the_execute_allowlist_limits_both_lists(monkeypatch) -> None:
     other = todo_issue(store, "BER-2")
     busy = todo_issue(store, "BER-3")
     program_labels(store, busy, add=[IMPL])
-    add_xprompt(store, busy, "implement", reply="Needs human: x")
+    add_xprompt(store, busy, "implement", reply=needs_human_reply("x"))
     result, ctx, _gh = go(monkeypatch, store, EXECUTE_ONLY_ISSUE_IDS=frozenset({allowed.id}), EXECUTION_CONCURRENCY=9)
     assert IMPL in allowed.label_ids and IMPL not in other.label_ids
     assert NH not in busy.label_ids  # not on the list: not even looked at
@@ -1428,7 +1429,7 @@ def test_stage1_never_writes_to_a_stage2_issue(monkeypatch) -> None:
         program_labels(store, working, add=[IMPL])
         add_xprompt(store, working, "implement")  # running; active session
         backlog = todo_issue(store, "BER-2", state="backlog", extra=(NH,))  # needs-human, stage 2's (pixi-execute)
-        add_xprompt(store, backlog, "implement", reply="Needs human: x")
+        add_xprompt(store, backlog, "implement", reply=needs_human_reply("x"))
         store.exec_labels_present = True  # the labels exist in Linear; only the switch differs
         install(monkeypatch, store, None, FakeGitHub(golden_store()), EXECUTE_ENABLED=execute_on)
         ctx = FakeContext()
@@ -1880,7 +1881,7 @@ def test_m3_a_continuation_over_the_budget_stops_with_needs_human_then_the_remov
         go(monkeypatch, store, gh)  # E13
     answer(store, issue, verdict="Changes requested")
     go(monkeypatch, store, gh)  # E9: fix 3
-    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: the preview needs a login")
+    pixi_replies(store, xprompts_of(store, issue)[-1], needs_human_reply("the preview needs a login"))
     go(monkeypatch, store, gh)  # E5
     assert NH in issue.label_ids
     # fix 3 stopped on a question: D-34 it used no round, so the person's answer continues fix 3 (no M3 stop), and the
@@ -1949,7 +1950,7 @@ def _two_pull_requests(store):
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply())  # opened mi-bolt#431
-    pixi_replies(store, add_xprompt(store, issue, "implement"), "Needs human: https://github.com/mimukodik/mi-bolt/pull/432 stays a draft")
+    pixi_replies(store, add_xprompt(store, issue, "implement"), needs_human_reply("https://github.com/mimukodik/mi-bolt/pull/432 stays a draft"))
     return issue, golden_store().happy("mi-bolt", 432)
 
 
@@ -2018,7 +2019,7 @@ def test_a_stage_2_stop_loses_its_label_without_the_elaboration_comment_when_pix
     issue = todo_issue(store)
     gh = golden_store()
     go(monkeypatch, store, gh)  # E1
-    pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: the label wording needs a decision")
+    pixi_replies(store, xprompts_of(store, issue)[-1], needs_human_reply("the label wording needs a decision"))
     go(monkeypatch, store, gh)  # E5
     assert issue.label_ids == {BUG, EXE, NH}
     store.human_change(issue, remove=[EXE])

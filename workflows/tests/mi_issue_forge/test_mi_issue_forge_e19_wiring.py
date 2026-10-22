@@ -30,6 +30,8 @@ from _mi_issue_forge_exec_fakes import (
     impl_reply,
     impl_step,
     issue,
+    json_block,
+    needs_human_reply,
     prog,
     replied,
     returned,
@@ -80,7 +82,7 @@ def test_draft_and_base_on_implement_are_the_sentence_of_the_plan_and_read_back(
     assert_fix_first(
         d, "draft_base",
         "pull request mi-bolt#442 is a draft and targets staging, not the default branch main. If CI is green on its last "
-        "commit, mark it ready for review and change its base to main, and reply again with the PR: and Preview: lines; "
+        "commit, mark it ready for review and change its base to main, and reply again with PR and Preview; "
         "if CI is not green, reply Needs human.",
     )
 
@@ -92,7 +94,7 @@ def test_only_a_wrong_base_on_implement_and_only_a_draft_after_a_fix() -> None:
     assert_fix_first(
         base, "draft_base",
         "pull request mi-bolt#431 targets release, not the default branch main. If CI is green on its last commit, change "
-        "its base to main, and reply again with the PR: and Preview: lines; if CI is not green, reply Needs human.",
+        "its base to main, and reply again with PR and Preview; if CI is not green, reply Needs human.",
     )
     after_fix = issue(impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step(fix_reply(), findings=(f(1),)))
     d = decide(after_fix, gh=gh_view(pr_store("BER-1", 431, draft=True)))
@@ -111,8 +113,8 @@ def test_draft_and_base_in_hungarian_follow_the_language_of_the_issue() -> None:
     assert_fix_first(
         d, "draft_base",
         "a(z) mi-bolt#442 pull request csak draft és alapága staging, nem a repó alapága (main). Ha az utolsó commitján a "
-        "CI zöld, állítsd ready for review-ra és állítsd át az alapágát erre: main, és válaszolj újra a PR: és a Preview: "
-        "sorral; ha a CI nem zöld, válaszolj Needs human sorral.",
+        "CI zöld, állítsd ready for review-ra és állítsd át az alapágát erre: main, és válaszolj újra a PR és a Preview "
+        "kulccsal; ha a CI nem zöld, válaszolj Needs human kulccsal.",
         lang="hu",
     )
 
@@ -123,13 +125,13 @@ def test_draft_and_base_in_hungarian_follow_the_language_of_the_issue() -> None:
     [
         (
             "https://github.com/mimukodik/mi-bolt/issues/431", None,
-            "the PR: line is not a pull request URL: https://github.com/mimukodik/mi-bolt/issues/431. Reply again with the "
-            "URL of this issue's open pull request in the PR: line.",
+            "the PR value is not a pull request URL: https://github.com/mimukodik/mi-bolt/issues/431. Reply again with the "
+            "URL of this issue's open pull request as the PR value.",
         ),
         (
             pr_url_of(999), "missing",
-            "pull request mi-bolt#999 does not exist. Reply again with the URL of this issue's open pull request in the PR: "
-            "line.",
+            "pull request mi-bolt#999 does not exist. Reply again with the URL of this issue's open pull request as the PR "
+            "value.",
         ),
     ],
 )
@@ -165,13 +167,16 @@ def test_an_unreadable_reply_names_its_problem_through_the_real_reader(lang, pro
 @pytest.mark.rule("D-30", "D-32", "E15")
 def test_a_missing_line_and_another_steps_reply_name_the_line_and_the_keywords() -> None:
     fix_without_ci = issue(
-        impl_step(), review_step(CHANGES), fix_step("Fixes:\n- F1: Fixed — wrapped\nPreview: " + "https://p.example", findings=(f(1),))
+        impl_step(), review_step(CHANGES), fix_step(
+            json_block({"Fixes": [{"id": "F1", "status": "Fixed", "note": "wrapped"}], "Preview": "https://p.example", "Translation-only": "no"}),
+            findings=(f(1),),
+        )
     )
     d = decide(fix_without_ci, gh=gh_view(happy_store()))
     assert d.reason == "E15_RETRY_FORMAT"
     assert_fix_first(
         d, "format",
-        "your previous reply could not be read: the CI line is missing. Reply again in exactly the format above.",
+        "your previous reply could not be read: CI is missing. Reply again in exactly the format above.",
     )
     wrong = decide(issue(("implement", review_reply("Approve"))))
     assert wrong.reason == "E15_RETRY_FORMAT"
@@ -223,7 +228,7 @@ def continued(lang: str = "en"):
     right after the continuation prompt was posted (with the working label on and the session still to end), and that
     prompt's decision. The prompt carries the stop line, and (when ``fix_first`` is given) the paragraph of a send-back try."""
     s = returned(
-        impl_step("Needs human: I need the staging login to check the form."),
+        impl_step(needs_human_reply("I need the staging login to check the form.")),
         comment_body="The login is qa@mimukodik.hu.", stop="E5_NEEDS_HUMAN",
     )
     d = decide_start(s)
@@ -282,7 +287,7 @@ def test_the_programs_own_e6_takes_the_stop_line_of_the_same_step_read_back_from
 
 @pytest.mark.rule("D-27", "D-38")
 def test_a_continuation_after_pixis_question_carries_a_stop_line_that_the_reader_reads_back() -> None:
-    steps = [impl_step("Needs human: I need the staging login to check the form.")]
+    steps = [impl_step(needs_human_reply("I need the staging login to check the form."))]
     s = returned(*steps, gate=NH, comment_body="The login is qa@mimukodik.hu.", stop="E5_NEEDS_HUMAN")
     d = decide_start(s)
     assert (d.row, d.reason) == ("E19", "E19_TO_IMPLEMENTING")
@@ -356,7 +361,7 @@ def test_after_the_e13_no_commit_stop_the_person_continues_the_same_fix() -> Non
 
 @pytest.mark.rule("D-57", "E3")
 def test_pixis_reason_for_no_preview_is_written_into_the_review_prompt() -> None:
-    s = issue(impl_step("PR: " + PR + "\nPreview: None: every preview slot is taken"))
+    s = issue(impl_step(json_block({"PR": PR, "Preview": "None: every preview slot is taken", "Translation-only": "no"})))
     d = decide(s, gh=gh_view(happy_store()))
     assert d.reason == "E3_REVIEW" and d.prompt[1].preview is None
     assert d.prompt[1].preview_note == "every preview slot is taken"
@@ -368,7 +373,7 @@ def test_pixis_reason_for_no_preview_is_written_into_the_review_prompt() -> None
     assert "This repository has no preview" not in body
     # a fix after it asks for the reason of the newest readable reply as well
     fixed = issue(
-        impl_step("PR: " + PR + "\nPreview: None: every preview slot is taken"),
+        impl_step(json_block({"PR": PR, "Preview": "None: every preview slot is taken", "Translation-only": "no"})),
         review_step(CHANGES, head_sha=OTHER_HEAD, preview=None),
         fix_step(fix_reply(preview=None), preview=None, findings=(f(1),)),
     )
@@ -384,7 +389,7 @@ def test_pixis_reason_for_no_preview_is_written_into_the_review_prompt() -> None
 @pytest.mark.rule("D-42", "E5")
 def test_a_needs_human_link_to_another_owners_pull_request_is_no_link() -> None:
     other = "https://github.com/someone-else/mi-bolt/pull/431"
-    s = issue(impl_step(f"Needs human: the pull request {other} stays a draft for me."))
+    s = issue(impl_step(needs_human_reply(f"the pull request {other} stays a draft for me.")))
     v = xl_mod.ExecView.build(s, LABELS, XL, xl_mod.exec_prompts_of(s, exec_heads(), CFG), CFG, at(100_000))
     reply = v.reply(v.p)
     assert reply.needs_human_pr_url == other  # the reader takes the first pull request URL of any owner ...
@@ -396,7 +401,7 @@ def test_a_needs_human_link_to_another_owners_pull_request_is_no_link() -> None:
 @pytest.mark.rule("E5")
 def test_a_needs_human_link_to_the_owners_pull_request_is_read_through_the_real_reader() -> None:
     link = pr_url_of(265, "agent-native")
-    s = issue(impl_step(f"Needs human: {link} stays a draft for me."), identifier="MIM-482")
+    s = issue(impl_step(needs_human_reply(f"{link} stays a draft for me.")), identifier="MIM-482")
     v = xl_mod.ExecView.build(s, LABELS, XL, xl_mod.exec_prompts_of(s, exec_heads(), CFG), CFG, at(100_000))
     assert xl_mod.needs_human_pr_url(v) == link
 

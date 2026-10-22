@@ -843,3 +843,27 @@ def run_schedule(ctx: Any) -> dict[str, Any]:
 
 def run_webhook_body(ctx: Any, body: dict[str, Any]) -> dict[str, Any]:
     return asyncio.run(entry.handler({"webhook": {"body": body, "headers": {}}}, ctx))
+
+
+# --- Pixi's stage-1 replies: one json block at the end (what the prompts ask for) ---------------------------------
+
+
+def reply_block(obj: dict[str, Any], intro: str = "Done.") -> str:
+    """A reply as Pixi writes it: a sentence for the person, then the one fenced json block the program reads."""
+    return f"{intro}\n\n```json\n{json.dumps(obj, ensure_ascii=False)}\n```"
+
+
+def j_type(type_: str, summary: str = "s") -> str:
+    return reply_block({"Type": type_, "Summary": summary, "Assumptions": 0, "Open questions": 0})
+
+
+def j_verdict(verdict: str, changed: tuple[str, ...] = (), unresolved: tuple[str, ...] = ()) -> str:
+    return reply_block({"Verdict": verdict, "Changed": list(changed), "Unresolved": list(unresolved)})
+
+
+def j_dup(identifier: str) -> str:
+    return reply_block({"Duplicate of": identifier})
+
+
+def j_human(text: str) -> str:
+    return reply_block({"Needs human": text})

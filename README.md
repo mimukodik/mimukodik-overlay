@@ -426,7 +426,7 @@ answer, the exact text from Porta's execution-result route. The state machine is
   with one entry. For a repository on the list the prompts point the agent at the
   repository's own `.agents/guides/HOW_TO_DEVELOP.md`, `HOW_TO_REVIEW.md` and
   `HOW_TO_TEST.md`, and local verification as `HOW_TO_TEST.md` says replaces the preview
-  (the reply line is `Preview: None: verified locally as HOW_TO_TEST says`); in the implement
+  (the reply's `Preview` value is `None: verified locally as HOW_TO_TEST says`); in the implement
   and fix prompts a missing `HOW_TO_TEST.md` or an app that does not start is a `Needs human`,
   and in stage 1 a Bug's reproduction is written as `Not reproduced: HOW_TO_TEST.md missing`. The program never checks that
   the files exist. The repository is read from the pull request (stages 2 review and fix)
@@ -488,11 +488,17 @@ answer, the exact text from Porta's execution-result route. The state machine is
   `{"error": "identity_mismatch"}`. The result is never cached. If a prompt still
   comes out under another author (`prompt_author_mismatch`), the round halts:
   every further write in it is refused (`round_halted`) and a person must look.
-- At row 3 (Pixi answered `Type: ...`) the program also removes the team's
+- At row 3 (Pixi answered with a `Type`) the program also removes the team's
   conflicting type labels (`Bug`, `Feature`, `Improvement`; Research removes all
   three) in the same label update as its own labels. They are matched by exact
   name, the workspace and the team label alike, and the program never adds one.
   These removals are not read as a human takeover.
+- Pixi's reply, in all five formats (elaboration, description review, implement, pull request review, fix), is one fenced
+  `json` block at the end of the reply, with nothing after it; the program reads the last such block. Each prompt names the
+  keys of its format, and the reply to a prompt is read with the reader that prompt asked for: a prompt posted before this
+  format (it does not say "as one json block at the end of the reply") still has its reply read by the old line reader,
+  so a run that is open across the upgrade finishes under the format it was asked in. In stage 2 a reply that cannot be read goes
+  back to Pixi with the exact problem, as before; in stage 1 it stops the issue at once (`R11_UNREADABLE`), with no retry.
 - The module never raises: an error comes back as `{"error": ...}` so the
   platform does not retry the run five times at once. The next round is the retry.
 - Layout: the entry is `workflows/mi_issue_forge/workflow.py` (constants,

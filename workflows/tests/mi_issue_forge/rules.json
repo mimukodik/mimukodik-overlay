@@ -1574,6 +1574,16 @@
       "codes": []
     },
     {
+      "id": "D-98",
+      "kind": "decision",
+      "title": "Pixi mind az öt válaszformátumra (kidolgozás, leírás-ellenőrzés, megvalósítás, PR-ellenőrzés, javítás) egyetlen ```json blokkal válaszol a válasz végén; a program minden promptra adott választ azzal az olvasóval olvassa, amelyet a prompt kért, így a váltás előtt kiírt promptok válasza a régi soros olvasóval olvasható",
+      "related": [
+        "S1-11",
+        "E15"
+      ],
+      "codes": []
+    },
+    {
       "id": "D-99",
       "kind": "decision",
       "title": "a program Pixi pontos végső válaszát a Portától olvassa (execution-result), nem a Linear tevékenység szövegéből; ha a Porta nem tud válaszolni, az issue erre a körre kimarad: nincs komment, nem fogy próba, nincs visszaesés a Linear szövegére",

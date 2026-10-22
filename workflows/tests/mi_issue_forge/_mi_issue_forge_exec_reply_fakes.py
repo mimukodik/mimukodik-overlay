@@ -30,6 +30,7 @@ from _mi_issue_forge_exec_fakes import (
     human,
     impl_step,
     issue,
+    needs_human_reply,
     prog,
     review_reply,
     review_step,
@@ -61,7 +62,7 @@ def at_label(label, **kw):
     if label == AM:
         return issue(*rounds_steps(0, "approve"), gate=AM, **kw)
     if label == NH:
-        return issue(impl_step("Needs human: blocked"), gate=NH, **kw)
+        return issue(impl_step(needs_human_reply("blocked")), gate=NH, **kw)
     raise AssertionError(label)
 
 
