@@ -1,11 +1,11 @@
-"""Builders for the stage-2 (execution) tests of mi-issue-forge (BER-980).
+"""Builders for the stage-2 (execution) tests of mi-issue-forge.
 
 The leading underscore keeps this module out of host discovery and out of pytest collection. It builds
 the pure inputs of ``exec_logic``: stage-2 label ids, prompt comments assembled by the real
 ``exec_prompts`` from the real prompt files, Pixi's replies, history entries, and ``GhView`` objects
 read from the GitHub fixtures.
 
-The stage-2 label ids are synthetic: the workspace has no stage-2 labels yet (setup step S1). They are
+The stage-2 label ids are synthetic: the workspace has no stage-2 labels yet. They are
 fixed, readable ids so a failing assertion shows which label is meant.
 """
 
@@ -108,7 +108,7 @@ def ctx_for(kind: str, **kw: Any) -> xp.ExecContext:
     if kind == "pr_review":
         base |= {
             "pr_url": PR_URL, "head_sha": HEAD, "round": 1, "preview": PREVIEW, "next_finding": 1,
-            "github_owner": make_cfg().github_owner,  # the review prompt names the owner's prompts repository (task #124)
+            "github_owner": make_cfg().github_owner,  # the review prompt names the owner's prompts repository
         }
     elif kind == "fix":
         base |= {"pr_url": PR_URL, "round": 1, "preview": PREVIEW}
@@ -141,11 +141,11 @@ def review_reply(
     previous: Sequence[tuple[int, str, str]] = (),
     new: Sequence[tuple[int, str, str, str, str]] = (),
     risk: str = "LOW",
-    # DECISION (BER-980 risk quote, user 2026-10-21): the default quote is a line of the happy store's catalog.json patch,
-    # because the merge gate checks every quoted line against the patch of its file (D-49).
+    # DECISION (the owner, 2026-10-21): the default quote is a line of the happy store's catalog.json patch,
+    # because the merge gate checks every quoted line against the patch of its file.
     basis: Sequence[str] = ("- `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",),
     blocked: str = "None",
-    # BER-985 D-85: the second classifier's line; the default quote is a catalog.json line, like the Risk basis one
+    # the second classifier's line; the default quote is a catalog.json line, like the Risk basis one
     person: str = "no — `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",
 ) -> str:
     """``previous`` = (id, Resolved|Open, note); ``new`` = (id, severity, location, text, evidence)."""
@@ -252,8 +252,8 @@ def gh_view(
 ) -> GhView:
     """The view of one pull request read from the fake store (what ``execute.py`` will fetch). With ``mentions``
     (even empty) the conversation counts as read (``mentions_checked``), and these are the comments that mention
-    Pixi (BER-980 D-54). BER-985 D-90: a gate view also holds the behind read (``store.behind``, 0 when not set), unless
-    ``behind_checked`` says otherwise. BER-985 D-90: a ready ``Vouch`` makes the update check count as read."""
+    Pixi. A gate view also holds the behind read (``store.behind``, 0 when not set), unless
+    ``behind_checked`` says otherwise. A ready ``Vouch`` makes the update check count as read."""
     raw = store.prs.get((repo, number))
     if raw is None:
         return GhView(repo, number, None)
@@ -278,13 +278,13 @@ def happy_store() -> GhStore:
 
 # === the scenario builders of the stage-2 decision tests =================================================
 # Shared by test_mi_issue_forge_exec_logic.py (the steps in progress) and test_mi_issue_forge_exec_resume.py (the
-# starts E1, E2, E19, E21). FROZEN after the E19 redesign base (S0): a slice that needs a builder of its own writes it
+# starts E1, E2, E19, E21). A test file that needs a builder of its own writes it
 # in its helper file (_mi_issue_forge_exec_reply_fakes, _mi_issue_forge_exec_resume_fakes,
 # _mi_issue_forge_exec_fetch_fakes).
 
 
 CFG = xcfg()
-HUMAN_QUIET = int(CFG.human_quiet_seconds)  # D-45: a person's last change must be this old before the program acts
+HUMAN_QUIET = int(CFG.human_quiet_seconds)  # a person's last change must be this old before the program acts
 
 
 NOW = at(100_000)
@@ -452,7 +452,7 @@ def sent_back_issue(n_extra_rounds, final="changes"):
     }
     for r in range(4, 4 + n_extra_rounds):
         req = r == 4
-        # D-34: only the first fix after the send-back carries the request; a later fix prompt without the request line
+        # only the first fix after the send-back carries the request; a later fix prompt without the request line
         # in its reply would be an unreadable fix, which uses no round
         steps.append(("fix", fix_reply([(r, "Fixed", "x")] + ([("Request", "Fixed", "covered")] if req else [])),
                       ctx_for("fix", round=r, findings=(f(r),),
@@ -474,7 +474,7 @@ def seconds(t):
 
 def returned(*steps, gate=NH, comment_body="Please look again.", sent_back=False, state="started", stop=None, **kw):
     """An issue where a person took the gate label off and left a comment; no stage-2 label is on it.
-    ``stop`` is the code of the program comment written right after the gate label (BER-980 M3: the E10
+    ``stop`` is the code of the program comment written right after the gate label (the E10
     budget stop marks the person's next removal as a send-back)."""
     history, comments, current = story(*steps, gate=gate)
     t = max(e.at for e in history)
@@ -486,7 +486,7 @@ def returned(*steps, gate=NH, comment_body="Please look again.", sent_back=False
     return xsnap([], state=state, history=history, comments=comments, **kw)
 
 
-# === the round and webhook tests (BER-980, package C2) ============================================
+# === the round and webhook tests ==================================================================
 # Everything below drives the whole second pass: a ``Store`` (Linear) with the stage-2 labels present, a
 # ``FakeGitHub`` over a ``GhStore``, and a small Pixi simulation that answers the program's prompts.
 
@@ -517,7 +517,7 @@ def golden_store(repo: str = "mi-bolt", number: int = 431, head: str = GOLDEN_HE
 
 def push_commit(gh: GhStore, repo: str = "mi-bolt", number: int = 431) -> str:
     """Pixi pushes a commit to the pull request's branch: the head moves to a new sha, and the Actions runs of the old head
-    are the runs of the new one (a green CI on it). Returns the new head. D-51: a fix that says Fixed must have done this."""
+    are the runs of the new one (a green CI on it). Returns the new head. A fix that says Fixed must have done this."""
     import hashlib
 
     raw = gh.prs[(repo, number)]
@@ -551,7 +551,7 @@ def todo_issue(
     quiet: bool = True,
 ):
     """An approved Todo issue: one code type label, pixi-execute put on by a person (a history entry). With ``quiet``
-    (the default) the five quiet minutes of D-45 have passed since that change, so the first round starts it; a test of
+    (the default) the five quiet minutes have passed since that change, so the first round starts it; a test of
     the wait itself passes ``quiet=False`` and advances the clock on its own."""
     issue = store.add_issue(ident, state=state, labels_=[type_label] if type_label else [], age_seconds=age, team=team)
     for label in extra:

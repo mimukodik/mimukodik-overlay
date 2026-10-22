@@ -1,8 +1,8 @@
-"""Builders of the reply and decision tests of mi-issue-forge stage 2 (BER-980): a step in progress, its reply, the merge gate.
+"""Builders of the reply and decision tests of mi-issue-forge stage 2: a step in progress, its reply, the merge gate.
 
-The leading underscore keeps this module out of host discovery and out of pytest collection. It belongs to the S5a slice
-(``exec_logic``): new builders of the reply tests (the automatic send-back, the formatted problems, the merge gate's new
-conditions) go here, not into ``_mi_issue_forge_exec_fakes``, which is frozen after the E19 redesign base (S0).
+The leading underscore keeps this module out of host discovery and out of pytest collection. It serves
+``exec_logic``: new builders of the reply tests (the automatic send-back, the formatted problems, the merge gate's new
+conditions) go here, not into ``_mi_issue_forge_exec_fakes``, which holds the shared builders.
 """
 
 from __future__ import annotations
@@ -65,15 +65,15 @@ def at_label(label, **kw):
     raise AssertionError(label)
 
 
-# --- the optional read of the pull request's conversation (D-54) -----------------------------------------
+# --- the optional read of the pull request's conversation -----------------------------------------
 
 
 def answer_mentions(call: Callable[[GhView | None], Any], gh: GhView | None = None) -> Any:
     """Call ``call(gh)`` the way the round does for the ask of the conversation (``NeedGitHub(mentions=True,
     optional=True)``, the first thing a working label with a known pull request asks): when it comes, answer that
     optional read as one that failed (``GhView.unreadable``), so the step goes on as if nobody had mentioned Pixi, and
-    any later ask of the pull request for real raises as it did before D-54. The view ``gh`` a test passes answers the ask
-    itself when it is the right pull request. As ``execute._decide_with_github`` does (BER-980 C2), the view the test passed
+    any later ask of the pull request for real raises as it did before the optional read existed. The view ``gh`` a test passes answers the ask
+    itself when it is the right pull request. As ``execute._decide_with_github`` does, the view the test passed
     stays among the ``others`` of the unreadable one, so a decision that names another pull request still finds it."""
     try:
         return call(gh)
@@ -123,11 +123,11 @@ def view_of(s, cfg=CFG, now=NOW, tries=None, code="draft_base"):
     return xl_mod.ExecView.build(s, LABELS, XL, prompts, cfg, now)
 
 
-# --- facts a reader of the replies gives (S1), set by hand ------------------------------------------------
+# --- facts a reader of the replies gives, set by hand ------------------------------------------------
 
 
 def with_reply_facts(monkeypatch, *, problem: xp.ReplyProblem | None = None, needs_human_pr_url: str | None = None) -> None:
-    """The reply readers (``exec_prompts``, slice S1) name the problem of an unreadable reply (``problem``) and the pull
+    """The reply readers (``exec_prompts``) name the problem of an unreadable reply (``problem``) and the pull
     request link of a ``Needs human:`` text (``needs_human_pr_url``). These tests set both by hand on what the reader
     returns, so they hold whether or not the reader sets them itself."""
     real = xl_mod.reply_of
@@ -144,7 +144,7 @@ def with_reply_facts(monkeypatch, *, problem: xp.ReplyProblem | None = None, nee
 
 
 def record_fix_first_text(monkeypatch) -> list[tuple[str, str, str, dict[str, str]]]:
-    """Replace ``fix_first_text`` (a skeleton until S1) by a recorder: (code, kind, lang, params) of every call; the text is
+    """Replace ``fix_first_text`` (a skeleton) by a recorder: (code, kind, lang, params) of every call; the text is
     ``"<code>"``."""
     calls: list[tuple[str, str, str, dict[str, str]]] = []
 
@@ -185,14 +185,14 @@ def pr_store(identifier: str, number: int, repo: str = "mi-bolt", **changes: Any
 
 
 def pushed_store(**changes: Any) -> GhStore:
-    """The happy mi-bolt#431 after Pixi pushed a commit: its head is not the one the reviews judged (D-51)."""
+    """The happy mi-bolt#431 after Pixi pushed a commit: its head is not the one the reviews judged."""
     return pr_store("BER-1", 431, head_sha="9" * 40, **changes)
 
 
 def sent_back_issue(n_extra_rounds, final="changes", end_with="review", **kw):
     """E10 after round 3, a send-back, then ``n_extra_rounds`` more (fix r, review r+1), every reply readable.
     ``_mi_issue_forge_exec_fakes.sent_back_issue`` gives the fix prompts after the first a request and no ``Request:``
-    line in the reply, which D-34 reads as an unreadable fix that uses no round. With ``end_with="fix"`` the last review is
+    line in the reply, which is read as an unreadable fix that uses no round. With ``end_with="fix"`` the last review is
     left out: the state is "the last fix replied"."""
     steps = rounds_steps(3)
     sb = lambda t: comment("sbk", at(t), user_id=PROGRAM_ID, body=xp.SENT_BACK_LINE.format(extra=2) + "\nThe next fix prompt carries the request.")

@@ -6,13 +6,13 @@ shared in-memory ``Store`` whose label ids, state ids and shapes come from the
 real probe payloads in ``fixtures/``. ``Store`` models these
 measured Linear behaviours:
 
-- probe 9: adding a second label of the exclusive ``pixi-flow`` group is
+- adding a second label of the exclusive ``pixi-flow`` group is
   rejected (``INPUT_ERROR``); removing the old one and adding the new one in one
   update succeeds;
-- probe 6: with ``coalesce=True`` consecutive history changes by one actor merge
+- with ``coalesce=True`` consecutive history changes by one actor merge
   into one entry (``createdAt`` of the first change, ``updatedAt`` of the last,
   net added/removed label ids);
-- probe 12: a duplicate relation moves the issue to the Duplicate state by
+- a duplicate relation moves the issue to the Duplicate state by
   itself (``relation_sets_state``), and the state alone is rejected without it.
 
 The fake clock advances one second per write.
@@ -72,7 +72,7 @@ TEAM_BUG_LABEL_ID = "99999999-0000-4000-8000-000000000001"  # the team's own Bug
 TEAM_FEATURE_LABEL_ID = "99999999-0000-4000-8000-000000000002"  # the team's own Feature label (synthetic)
 TEAM_IMPROVEMENT_LABEL_ID = "99999999-0000-4000-8000-000000000003"  # the team's Improvement label
 WORKSPACE_BUG_LABEL_ID = "99999999-0000-4000-8000-000000000011"  # a workspace label also named Bug
-PORTA_BASE = "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"  # PORTA_API_BASE_URL (Q3)
+PORTA_BASE = "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"  # PORTA_API_BASE_URL
 BASE_TIME = datetime(2026, 10, 18, 10, 0, 0, tzinfo=timezone.utc)
 
 RUN_LIMIT_BODY = (
@@ -96,14 +96,14 @@ def at(seconds: float) -> datetime:
 def make_cfg(**overrides: Any) -> Config:
     cfg = config_from_module(entry.__dict__)
     # The shipped probe settings (allowlist, DRY_RUN) and the shipped stage-2 rollout switches (EXECUTE_ENABLED,
-    # EXECUTE_ONLY_ISSUE_IDS: on for the four trial issues, BER-980 D-24) are off here, so a test keeps its
+    # EXECUTE_ONLY_ISSUE_IDS: on for the four trial issues) are off here, so a test keeps its
     # meaning unless it sets one. The registry tests that read the shipped values use config_from_module(entry).
     defaults = {
         "execute_enabled": False, "execute_only_issue_ids": None,
         "teams": ("BER",),
         "team_ids": {"BER": BER_TEAM_ID},
         "enabled": True, "only_issue_ids": None, "dry_run": False,
-        "guides_repos": (),  # D-96: the shipped list is on in the registry tests only; here the prompts are what they were
+        "guides_repos": (),  # the shipped list is on in the registry tests only; here the prompts are what they were
         "templates_dir": TEMPLATES_FIXTURE,
     }
     return dataclasses.replace(cfg, **{**defaults, **overrides})
@@ -157,7 +157,7 @@ LABEL_ID = {i.name: i.id for i in LABEL_INFOS}
 
 
 def _exec_label_infos() -> list[LabelInfo]:
-    """The nine stage-2 workspace labels (BER-980), from the synthetic Labels answer. They are part of
+    """The nine stage-2 workspace labels, from the synthetic Labels answer. They are part of
     the fake workspace only when a store sets ``exec_labels_present``: stage-1 tests never see them."""
     out = []
     for n in load_fixture("s2_synthetic_labels.json")["data"]["issueLabels"]["nodes"]:
@@ -199,7 +199,7 @@ STATE_ID_BY_TYPE = {s["type"]: s["id"] for s in reversed(STATES)}
 STATE_TYPE_BY_ID = {s["id"]: s["type"] for s in STATES}
 STATE_NAME_BY_ID = {s["id"]: (s["name"], s["type"]) for s in STATES}
 STATE_ID_BY_NAME = {s["name"]: s["id"] for s in STATES}
-IN_PROGRESS_ID, IN_REVIEW_ID, DONE_ID = (STATE_ID_BY_NAME[n] for n in ("In Progress", "In Review", "Done"))  # BER-980 D-62
+IN_PROGRESS_ID, IN_REVIEW_ID, DONE_ID = (STATE_ID_BY_NAME[n] for n in ("In Progress", "In Review", "Done"))
 TEAM = TeamInfo(
     BER_TEAM_ID, "BER", STATE_ID_BY_TYPE["triage"], STATE_ID_BY_TYPE["duplicate"], STATE_NAME_BY_ID
 )
@@ -215,7 +215,7 @@ MIM_TEAM = TeamInfo(
     {i: STATE_NAME_BY_ID[STATE_ID_BY_TYPE[t]] for t, i in MIM_STATE_ID_BY_TYPE.items()},
 )
 TEAMS_BY_KEY = {"BER": TEAM, "MIM": MIM_TEAM}
-# BER-980 D-62: the Git automation rules the fake gives the teams (Team.gitAutomationStates). The baseline team: the default rules name
+# The Git automation rules the fake gives the teams (Team.gitAutomationStates). The baseline team: the default rules name
 # In Progress (start), In Review (review) and Done (merge); a rule bound to a target branch names other states and must be ignored;
 # draft and mergeable rules exist too. The second team has one state per type, so its start and review rules name the same state.
 def _rule(event: str, state_id: str, branch: bool = False) -> GitAutomationRule:
@@ -387,8 +387,8 @@ class Store:
         self.credential_present = True
         self.comment_author: str | None = PROGRAM_ID  # who a new comment is attributed to
         self.viewer: str = PROGRAM_ID  # who ``viewer { id }`` says the credential acts as
-        self.git_rules: dict[str, list[GitAutomationRule]] = {k: list(v) for k, v in DEFAULT_GIT_RULES.items()}  # BER-980 D-62
-        self.exec_labels_present = False  # BER-980: the stage-2 workspace labels exist (setup step S1)
+        self.git_rules: dict[str, list[GitAutomationRule]] = {k: list(v) for k, v in DEFAULT_GIT_RULES.items()}
+        self.exec_labels_present = False  # the stage-2 workspace labels exist
         self.hidden_labels: set[str] = set()  # label names the Labels answer leaves out (a missing label)
         self.auto_session_status: str | None = "active"
         self.next_session: Any = DEFAULT_SESSION
@@ -595,7 +595,7 @@ class FakeLinear:
         return [IssueRef(i.id, i.identifier) for i in rows]
 
     async def list_execute(self, team_id: str, execute_id: str) -> list[IssueRef]:
-        """BER-980: the issues with the execute label in an unstarted or started state, oldest first."""
+        """The issues with the execute label in an unstarted or started state, oldest first."""
         self._read("ListExecute", team_id=team_id)
         rows = [
             i

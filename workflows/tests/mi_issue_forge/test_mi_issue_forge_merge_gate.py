@@ -1,4 +1,4 @@
-"""The stage-2 merge gate (BER-980, spec 6): one test per condition, pending, shadow mode, the one merge call."""
+"""The stage-2 merge gate (as the spec describes it): one test per condition, pending, shadow mode, the one merge call."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from mi_issue_forge.merge_gate import (
 PACKAGE_DIR = Path(mg.__file__).resolve().parent
 REAL_CFG = make_cfg(auto_merge=True)  # AUTO_MERGE on: real mode
 SHADOW_CFG = make_cfg()  # as shipped: AUTO_MERGE False, shadow True
-# D-49: the Risk basis of the happy case quotes lines that are in the patches of the clean files fixture.
+# The Risk basis of the happy case quotes lines that are in the patches of the clean files fixture.
 GOOD_BASIS = (
     "- `id: 0015-halloween-preview-campaign` (backend/services/commerce/src/main/resources/seed/"
     "0015-halloween-preview-campaign.yaml) — a seed entry, no behaviour",
@@ -48,7 +48,7 @@ HAPPY = {
 
 
 def good_review(**kwargs):
-    """A review whose Risk basis quotes lines that are really in the happy-case patches (D-49)."""
+    """A review whose Risk basis quotes lines that are really in the happy-case patches."""
     return FakeReview(risk_basis=kwargs.pop("risk_basis", GOOD_BASIS), **kwargs)
 
 
@@ -338,7 +338,7 @@ def test_no_waiting_when_the_head_already_failed_for_good() -> None:
 
 @pytest.mark.rule("MF-6", "D-25", "D-11")
 def test_zero_workflow_runs_berek235() -> None:
-    # the real berek#235 had no workflow runs at all. BER-980 V13 (user 2026-10-20): a head commit with no GitHub
+    # the real berek#235 had no workflow runs at all. DECISION (the owner, 2026-10-20): a head commit with no GitHub
     # Actions run passes the ci condition (berek has 5 path-filtered workflows, so most of its pull requests
     # legitimately have none); the review prompt makes the reviewer run the repository's checks itself. It does not wait.
     pr = dataclasses.replace(
@@ -645,7 +645,7 @@ def test_star_stays_within_one_segment() -> None:
 
 @pytest.mark.rule("MF-8")
 def test_real_mibolt424_db_changelog_is_not_a_tool_name() -> None:
-    # #109: "db" or "migrations" is a guessed name, not one a tool fixes, so these real paths no longer fail the check
+    # "db" or "migrations" is a guessed name, not one a tool fixes, so these real paths no longer fail the check
     result = evaluate(files="s2_gh_files_mibolt424.json")  # real paths under db/changelog
     c = result.condition("no_forbidden_path")
     assert (c.passed, c.reason) == (True, "none of 4 files matches")
@@ -724,7 +724,7 @@ def test_forbidden_paths_come_from_the_config() -> None:
 
 @pytest.mark.rule("MF-9", "D-75")
 def test_size_lines_real_mibolt420_612() -> None:
-    # 612 lines in the pull request; with the test files not counted (D-75) the product part is under the limit
+    # 612 lines in the pull request; with the test files not counted the product part is under the limit
     pr = {"state": "open", "merged": False, "mergeable": True}
     old_reading = make_cfg(auto_merge=True, test_paths=())
     result = evaluate(
@@ -740,7 +740,7 @@ def test_size_lines_real_mibolt420_612() -> None:
 def test_size_files_derived_21() -> None:
     result = evaluate("s2_derived_pr_open_too_many_files.json", "s2_gh_files_overlay92.json", "s2_gh_runs_overlay92.json", repo="mimukodik-overlay")
     c = result.condition("size")
-    # 14 + 14 = 28 lines are fine; the list holds 14 of the 21 files, so the lines cannot be counted exactly (D-75)
+    # 14 + 14 = 28 lines are fine; the list holds 14 of the 21 files, so the lines cannot be counted exactly
     assert (c.passed, c.reason) == (False, "21 files (limit 20); cannot count lines: file list incomplete: 14 of 21")
 
 
@@ -795,7 +795,7 @@ def test_size_rename_into_tests_still_counts() -> None:
 
 @pytest.mark.rule("MF-9", "D-75")
 def test_size_snap_file_lines_count_unless_a_test_path_covers_them() -> None:
-    # #108: the program knows no generated file, so a .snap file counts like any other file; only the test-tool folder
+    # the program knows no generated file, so a .snap file counts like any other file; only the test-tool folder
     # "__snapshots__" (a TEST_PATHS convention) keeps its lines out
     files = [
         PrFile("web/__snapshots__/view.snap", None, 300, 0),
@@ -809,7 +809,7 @@ def test_size_snap_file_lines_count_unless_a_test_path_covers_them() -> None:
 
 @pytest.mark.rule("MF-9", "D-75")
 def test_size_generated_named_file_counts_toward_the_limit() -> None:
-    # #108: the program knows no generated file, and the agent picks the file name, so a large foo.generated.ts counts
+    # the program knows no generated file, and the agent picks the file name, so a large foo.generated.ts counts
     c = size_of([PrFile("api/foo.generated.ts", None, 500, 0), PrFile("web/view.ts", None, 10, 0)])
     assert (c.passed, c.reason) == (False, "510 lines (limit 400)")
     small = size_of([PrFile("api/foo.generated.ts", None, 30, 0)])
@@ -851,7 +851,7 @@ def test_translation_limits_need_the_claim_and_a_green_ci() -> None:
     assert not size_of(files).passed  # no claim
     refused = size_of(files, claimed=True, runs=red)
     assert not refused.passed and "translation-only not applied: CI is not green on" in refused.reason
-    assert not size_of(files, claimed=True, runs=()).passed  # no run at all is not green (D-76)
+    assert not size_of(files, claimed=True, runs=()).passed  # no run at all is not green
     over = files + [PrFile("x.json", None, 200, 0)]  # 1100 lines
     assert not size_of(over, claimed=True, runs=green).passed
 
@@ -872,7 +872,7 @@ def test_translation_limits_apply_only_when_the_ordinary_limits_would_be_exceede
 
 @pytest.mark.rule("E7_E8_WAIT", "D-76")
 def test_a_running_ci_makes_the_translation_size_wait_not_fail() -> None:
-    # 900 lines in 30 files: fits 1000/40, not 400/20; two files carry the lines the review quotes (D-49)
+    # 900 lines in 30 files: fits 1000/40, not 400/20; two files carry the lines the review quotes
     seed = "backend/services/commerce/src/main/resources/seed/0015-halloween-preview-campaign.yaml"
     files = [
         PrFile(seed, None, 30, 0, "@@ -0,0 +1 @@\n+id: 0015-halloween-preview-campaign"),
@@ -928,7 +928,7 @@ def test_a_pending_gate_never_reaches_would_merge_even_if_the_rest_passes() -> N
 
 # DOC_EXAMPLE is the English example of case 20 in docs/02-allapotgep.md of the spec repo; the single source of this
 # comment is merge_gate.shadow_comment. It equals the spec example only after the spec repo is updated to the same ci
-# line (BER-980 option A, GitHub Actions runs) and to the "What you can do" block at the end (D-37, D-45: the comment
+# line (the GitHub Actions runs) and to the "What you can do" block at the end (the comment
 # that puts pixi-awaiting-merge on tells how to send the pull request back).
 DOC_EXAMPLE = """mi-issue-forge: would have merged: yes
 Not a real merge: shadow mode, AUTO_MERGE is off.
@@ -1014,7 +1014,7 @@ def test_shadow_comment_exact_bytes() -> None:
 @pytest.mark.rule("D-37", "D-39", "D-45", "E8")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_shadow_comment_tells_how_to_send_the_pull_request_back(lang: str) -> None:
-    """The shadow comment puts pixi-awaiting-merge on, so it carries the shared "What you can do" block of plan chapter 5
+    """The shadow comment puts pixi-awaiting-merge on, so it carries the shared "What you can do" block of the plan
     (a new top-level comment first, the label removal last, 5 minutes), like E8_NOT_MERGED. Shadow mode is today's setting
     (AUTO_MERGE off), so this is the most common awaiting-merge comment: without the block a person who wants to send the
     pull request back is told nothing until the program puts the label back."""
@@ -1034,7 +1034,7 @@ def test_shadow_comment_tells_how_to_send_the_pull_request_back(lang: str) -> No
 
 @pytest.mark.rule("E8", "D-4")
 def test_shadow_comment_shows_the_no_ci_reason_in_both_languages() -> None:
-    """BER-980 K6b / V13: the shadow comment keeps its form; only the ci reason is new."""
+    """The shadow comment keeps its form; only the ci reason is new."""
     pr = doc_pr()
     result = merge_gate(
         pr=pr, files=[parse_file_with_patch(f) for f in derive("s2_derived_files_clean.json")], runs=[], review=good_review(),
@@ -1201,7 +1201,7 @@ def test_merge_pull_has_one_call_site() -> None:
 
 @pytest.mark.rule("E7", "D-90")
 def test_update_branch_has_one_call_site_behind_auto_merge() -> None:
-    """BER-985 D-90: the second write has one call site too, in ``execute.py``, under an AUTO_MERGE test; no other module
+    """The second write has one call site too, in ``execute.py``, under an AUTO_MERGE test; no other module
     of the package calls it, and the decision code (``exec_logic.py``) only hands a request over."""
     sites = _calls_named("update_branch")
     assert len(sites) <= 1, [(name, node.lineno) for name, node, _ in sites]
@@ -1221,7 +1221,7 @@ def test_only_merge_pull_writes_to_github() -> None:
                 first = node.args[0]
                 assert isinstance(first, ast.Constant), "the HTTP method is always a literal"
                 sent.append((fn.name, first.value))
-    assert sorted(sent) == [("_get", "GET"), ("merge_pull", "PUT"), ("update_branch", "PUT")]  # BER-985 D-90: two writes
+    assert sorted(sent) == [("_get", "GET"), ("merge_pull", "PUT"), ("update_branch", "PUT")]  # two writes
     # no other module of the package names a GitHub write path
     for path in PACKAGE_DIR.glob("*.py"):
         if path.name not in ("github.py", "workflow.py", "config.py", "execute.py"):
@@ -1249,12 +1249,12 @@ def test_a_run_id_listed_on_two_pages_counts_once() -> None:
     assert "2 GitHub Actions runs" in result.condition("ci").reason and "older" not in result.condition("ci").reason
 
 
-# --- E19 redesign (BER-980): D-43 base, D-47 sent-back reason, D-49 Risk basis quotes ---------------------------
+# --- E19 redesign: the base, the sent-back reason, the Risk basis quotes ---------------------------
 
 
 @pytest.mark.rule("D-43", "MF-10")
 def test_gate_base_must_be_the_default_branch() -> None:
-    """BER-989 (mi-bolt#512): a pull request that targets another branch than the repository's default one never merges."""
+    """Seen on mi-bolt#512: a pull request that targets another branch than the repository's default one never merges."""
     result = evaluate(pr_patch={"base_ref": "release/2026-10"}, default_branch="main")
     c = result.condition("base")
     assert (c.passed, c.reason) == (False, "base release/2026-10 is not the default branch main")
@@ -1299,7 +1299,7 @@ def test_shadow_comment_names_the_base_reason() -> None:
 
 @pytest.mark.rule("MF-3", "D-47")
 def test_gate_rounds_fails_for_a_pr_sent_back_before_the_restart() -> None:
-    """BER-985 (mi-bolt#516): the same pull request after a restart never merges by itself."""
+    """Seen on mi-bolt#516: the same pull request after a restart never merges by itself."""
     result = evaluate(sent_back_reason=mg.SENT_BACK_BEFORE_RESTART_REASON)
     c = result.condition("rounds")
     assert (c.passed, c.reason) == (False, "this pull request was sent back before the restart")
@@ -1324,7 +1324,7 @@ def test_a_new_pr_after_the_restart_may_merge() -> None:
 
 @pytest.mark.rule("MF-4", "D-49")
 def test_gate_risk_quote_not_in_the_diff_fails() -> None:
-    """BER-1012 (mi-bolt#521): the reviewer quoted a line of cart.ts that the pull request does not have."""
+    """Seen on mi-bolt#521: the reviewer quoted a line of cart.ts that the pull request does not have."""
     files = [PrFile("src/cart.ts", None, 1, 0, "@@ -1,2 +1,3 @@\n const a = 1;\n+const b = 2;\n const c = 3;\n")]
     review = FakeReview(risk_basis=("- `const total = items.length;` (src/cart.ts) — a rename, no behaviour",))
     result = evaluate(files=files, review=review, pr_patch={"changed_files": 1})
@@ -1392,7 +1392,7 @@ def test_gate_risk_not_low_or_without_quotes_has_nothing_missing() -> None:
 
 @pytest.mark.rule("MF-4", "D-49")
 def test_gate_risk_quote_is_the_only_failed_condition_for_a_retry() -> None:
-    """What ``_decide_approve`` (S5a) needs for ``auto_retry(..., "risk_quote")``: risk the only failure, quotes listed."""
+    """What ``_decide_approve`` needs for ``auto_retry(..., "risk_quote")``: risk the only failure, quotes listed."""
     review = FakeReview(risk_basis=("- `not in the diff` (data/catalog/catalog.json) — hmm",))
     result = evaluate(review=review)
     assert [c.name for c in result.failed] == ["risk"] and result.risk_quote_missing
@@ -1418,7 +1418,7 @@ def test_shadow_comment_names_the_risk_quote_reason() -> None:
     assert "- risk: fail — Risk: LOW, but 1 quoted line not in the diff: `nope` (data/catalog/catalog.json)" in en
 
 
-# --- BER-985 (D-64, D-49): what Pixi can fix --------------------------------------------------------------------
+# --- what Pixi can fix --------------------------------------------------------------------
 
 CONFLICT = {"mergeable": False, "mergeable_state": "dirty"}
 
@@ -1490,7 +1490,7 @@ def test_fixable_codes_keep_the_order_risk_conflict_ci() -> None:
     assert result.pixi_fixable == ("risk_quote_none", "conflict", "ci_red")
 
 
-# --- 11 needs_person (BER-985 D-85, MF-11): the second classifier ------------------------------------------------------
+# --- 11 needs_person: the second classifier ------------------------------------------------------
 
 YES_BASIS = '`- "maxSeats": 5,` (config/plans.json) — changes what every customer may buy'
 
@@ -1577,7 +1577,7 @@ def test_failed_summary_names_needs_person() -> None:
     assert mg.failed_summary(result) == f"needs_person: Needs a person: yes — {YES_BASIS}"
 
 
-# --- BER-985 D-90: the behind-base measure in the shadow verdict -------------------------------------------------------------------
+# --- the behind-base measure in the shadow verdict -------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-90", "E8")
@@ -1586,7 +1586,7 @@ def test_failed_summary_names_needs_person() -> None:
     [
         (0, "Behind main: 0 commits (measured only; it does not change the verdict)",
          "Lemaradás a(z) main ághoz képest: 0 commit (csak mérés, az ítéletet nem változtatja)"),
-        # BER-985 D-90: on a yes verdict a branch that is behind says what real mode would do first
+        # on a yes verdict a branch that is behind says what real mode would do first
         (1, "Would update the branch first: behind main by 1 commit; then merge after CI passes on the updated head (shadow mode: no update is made).",
          "Előbb frissíteném az ágat: 1 commit a lemaradás a(z) main ághoz képest; utána a frissített headen zöld CI után merge-elnék (merge-jelzés: frissítés nem történik)."),
         (5, "Would update the branch first: behind main by 5 commits; then merge after CI passes on the updated head (shadow mode: no update is made).",
@@ -1616,7 +1616,7 @@ def test_shadow_comment_behind_line_names_the_base_of_the_pull_request() -> None
     text = mg.shadow_comment(shadow_for(pr), pr=pr, method="merge", non_blocking=[], behind_by=3)
     assert "Behind release/2026-10: 3 commits (measured only; it does not change the verdict)" in text.split("\n")
     assert text.startswith("mi-issue-forge: would have merged: no\n")  # the base is not the default branch: a no verdict
-    # BER-985 D-90: on a yes verdict the update line names the base too
+    # on a yes verdict the update line names the base too
     yes_result = evaluate(shadow=True, cfg=SHADOW_CFG, default_branch="release/2026-10", pr_patch={"base_ref": "release/2026-10"})
     assert yes_result.would_merge is True
     yes = mg.shadow_comment(yes_result, pr=pr, method="merge", non_blocking=[], behind_by=3)
@@ -1637,7 +1637,7 @@ def test_would_merge_log_fields_carry_behind_by() -> None:
     assert json.dumps(plain)  # a number or null: JSON-compatible
 
 
-# --- BER-985 D-90: the update check (vouch_update) and the head it lets pass -----------------------------------------------------
+# --- the update check (vouch_update) and the head it lets pass -----------------------------------------------------
 
 R = "1" * 40  # the reviewed head
 N = "2" * 40  # the head after GitHub's update-branch
@@ -1901,7 +1901,7 @@ def test_shadow_comment_would_update_line_only_on_a_yes_verdict_that_is_behind(l
     count = {"en": "3 commits", "hu": "3 commit"}[lang]
     lines = mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=3).split("\n")
     assert update.format(n=count) in lines and old.format(n=count) not in lines
-    # a yes verdict that is not behind, or unknown, and every no verdict keep the D-90 lines
+    # a yes verdict that is not behind, or unknown, and every no verdict keep the lines of the measure
     assert old.format(n={"en": "0 commits", "hu": "0 commit"}[lang]) in mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=0).split("\n")
     assert "Would update" not in mg.shadow_comment(yes, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=None)
     lines = mg.shadow_comment(no, pr=pr, method="merge", non_blocking=[], lang=lang, behind_by=3).split("\n")

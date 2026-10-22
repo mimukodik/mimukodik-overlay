@@ -2,7 +2,7 @@
 
 Everything here is pure: the data files are read once by ``load_texts`` and the
 rest works on the returned ``Texts``. The only other I/O is ``load_templates``, which reads the
-template files for the description heading check (BER-973).
+template files for the description heading check.
 
 ``fill`` is a 1:1 port of ``tools/assemble.py`` from the spec package. Its
 output must stay byte-equal to the ``golden/`` files; the golden tests compare
@@ -29,7 +29,7 @@ PROMPTS_REPO_NAME = "mi-issue-forge-prompts"
 
 def prompts_repo(owner: str) -> str:
     """The checkout of the prompts repository in Pixi's sandbox, which every prompt names. The owner is the one setting
-    ``GITHUB_OWNER`` (BER-985, owner 2026-10-21 19:5x Budapest: "Egy beállításból"); no text of the program names it."""
+    ``GITHUB_OWNER`` (owner, 2026-10-21 19:5x Budapest: "Egy beállításból"); no text of the program names it."""
     return f"~/github/{owner}/{PROMPTS_REPO_NAME}"
 
 
@@ -97,7 +97,7 @@ def _type_template(lang: str, type_: str, owner: str) -> str:
     return f"{_intro(lang, owner)}: {', '.join([f'{lang}/common.md'] + _files(lang, type_))}"
 
 
-# DECISION (BER-980 D-96, TEMPORARY, owner 2026-10-21 23:50:16, 23:55:43 and 2026-10-22 00:07:12 Budapest): the repository's own
+# DECISION (TEMPORARY, owner 2026-10-21 23:50:16, 23:55:43 and 2026-10-22 00:07:12 Budapest): the repository's own
 # guides, which the prompts of a repository in ``GUIDES_REPOS`` point at. The paths are the convention the owner set; the
 # program never checks that the files exist.
 GUIDE_FILES = {
@@ -169,7 +169,7 @@ def guides_listed(repo: str | None, repos: Iterable[str]) -> bool:
 
 
 def stage1_test_guide(kind: str, lang: str, description: str, repos: Iterable[str]) -> str:
-    """The ``{{test_guide}}`` value of a stage-1 prompt (D-96); "" leaves the prompt as it was.
+    """The ``{{test_guide}}`` value of a stage-1 prompt; "" leaves the prompt as it was.
 
     ``elaborate`` is built before the repository is known (Pixi finds it itself), so while the list is not empty it always
     gets the conditional sentence. ``review`` reads the description's Repository line: a listed repository gets the
@@ -208,7 +208,7 @@ def fill(
 
 
 def _substitute(source: str, values: Mapping[str, str]) -> str:
-    """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template. BER-980 D-96: the
+    """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template. The
     ``{{test_guide}}`` placeholder must occur exactly once (its value is "" for a repository that is not on the list)."""
     if source.count("{{test_guide}}") != 1:
         raise ValueError("stage-1 prompt needs exactly one {{test_guide}} placeholder")
@@ -218,7 +218,7 @@ def _substitute(source: str, values: Mapping[str, str]) -> str:
 def prompt_body(
     texts: Texts, kind: str, lang: str, type_: str | None = None, fix: str | None = None, *, owner: str, guide: str = ""
 ) -> str:
-    """The posted comment. ``fix`` is the BER-973 fix sentence: one blank line after the file list."""
+    """The posted comment. ``fix`` is the fix sentence: one blank line after the file list."""
     out = fill(texts, kind, lang, type_, owner=owner, guide=guide)
     if fix:
         out += "\n\n" + fix
@@ -282,7 +282,7 @@ class Reply(NamedTuple):
 
 
 def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Reply:
-    """Read the keyword line of Pixi's final answer (spec 02, "A válasz olvasása").
+    """Read the keyword line of Pixi's final answer.
 
     Only the body of the terminal agent activity is passed in, never the
     comment. There is no markdown stripping, so ``**Verdict:** Ready`` is
@@ -316,7 +316,7 @@ def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Repl
     return Reply("ok", keyword, value)
 
 
-# --- description headings (BER-973) -------------------------------------------
+# --- description headings -------------------------------------------
 
 PLACEHOLDER = {"en": "<type-specific sections>", "hu": "<típusonkénti szakaszok>"}
 TYPE_FILES = {t: t.lower() + ".md" for t in SECTIONED}  # Research has no type file
@@ -399,14 +399,14 @@ def load_templates(templates_dir: Path, lang: str) -> Templates:
     return Templates(expected=expected)
 
 
-# DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read <lang>/code-review.md of the
+# DECISION (owner 2026-10-21): the review prompt tells the reviewer to read <lang>/code-review.md of the
 # prompts repository first. The program holds no part of that method; it only checks that the file can be read and
 # logs its hash, so a run can be traced to the exact text the reviewer was told to follow.
 REVIEW_METHOD = {lang: f"{lang}/code-review.md" for lang in LANGUAGES}
 
 
 def review_method_path(owner: str, lang: str) -> str:
-    """The file the review prompt tells the reviewer to read, in Pixi's sandbox (BER-985, task #124). It is built from the
+    """The file the review prompt tells the reviewer to read, in Pixi's sandbox. It is built from the
     same ``REVIEW_METHOD`` path the program checks (``load_review_method``) and logs (``ReviewMethod.path``), under the
     prompts repository of the configured owner."""
     return f"{prompts_repo(owner)}/{REVIEW_METHOD[lang]}"
@@ -419,7 +419,7 @@ class ReviewMethod:
 
 
 def load_review_method(templates_dir: Path, lang: str) -> ReviewMethod:
-    """Read ``<lang>/code-review.md`` as bytes and decode UTF-8 (BER-985, D-70): the method the review prompt names.
+    """Read ``<lang>/code-review.md`` as bytes and decode UTF-8: the method the review prompt names.
 
     Raises ``TemplateFilesError`` for a missing or undecodable file, and for an empty one, like ``load_templates``.
     """
@@ -469,7 +469,7 @@ def has_fix(body: str) -> bool:
 # Top-level comments written with the app credential. They never contain the
 # mention of Pixi (a test checks every text), and the first line names the program.
 TEXTS: dict[str, dict[str, str]] = {
-    "en": {  # DECISION Q6: DECIDED, user-approved 2026-10-18
+    "en": {  # DECISION (the owner, 2026-10-18): the English texts are the ones posted
         "R8_ROUNDS": (
             "mi-issue-forge: the description was still not clean after {rounds} review rounds, "
             "so I stopped. A person decides next."
@@ -510,7 +510,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: the review needs exactly one of pixi-bug, pixi-feature, "
             "pixi-improvement, pixi-research on the issue; found {n}."
         ),
-        # DECISION (BER-980 E19 redesign, user 2026-10-21) D-61 (decisions 37-39, TECH-38): the comments that go
+        # DECISION (the owner, 2026-10-21): the comments that go
         # with the removal of the approval label (R14a) and of pixi-needs-human (R14b) outside Triage.
         "R14A_TODO_NO_EXECUTE": (
             "mi-issue-forge: You moved this issue to {state}, but it has no pixi-execute label. "
@@ -547,7 +547,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "so I stopped. A person decides next."
         ),
     },
-    "hu": {  # DECISION Q6: placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
+    "hu": {  # DECISION (the owner, 2026-10-18): placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
         "R8_ROUNDS": (
             "mi-issue-forge: {rounds} ellenőrzési kör után sem lett tiszta a leírás, "
             "ezért leálltam. Ember dönt a folytatásról."
@@ -627,7 +627,7 @@ TEXTS: dict[str, dict[str, str]] = {
 }
 
 
-# BER-980 D-61 (away decision 5 reversed by the owner, 2026-10-21): the stage-1 stops that write a program comment with the
+# The stage-1 stops that write a program comment with the
 # pixi-needs-human they put on (logic._to_needs_human / _row11). R4 and R9 write none. The R14a / R14b texts are not stops.
 STAGE1_STOP_CODES = frozenset({
     "R8_ROUNDS", "R11_THIRD_ERROR", "R11_RUN_LIMIT", "R11_UNREADABLE", "R11_WRONG_STEP", "R11_QUESTION",
@@ -661,7 +661,7 @@ _VOWELS = _BACK_VOWELS + "eéiíöőüű"
 
 
 def _hu_suffix(name: str, back: str, front: str) -> str:
-    """BER-980 D-61 (TECH-38 (4)): the Hungarian case suffix by the last vowel of the name, joined with a hyphen.
+    """The Hungarian case suffix by the last vowel of the name, joined with a hyphen.
     The last vowel a, á, o, ó, u, ú takes the back form, any other vowel (and a name with none) the front form."""
     last = next((ch for ch in reversed(name.lower()) if ch in _VOWELS), "")
     return f"{name}-{back if last in _BACK_VOWELS and last else front}"

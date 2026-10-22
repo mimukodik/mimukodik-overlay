@@ -100,7 +100,7 @@ def test_porta_sends_bearer_name(monkeypatch) -> None:
 @pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_porta_base_url_is_the_full_dns_name() -> None:
     # The principal-JWT inject rule matches only the host berek-centaur-api-rs, and iron-proxy
-    # matches hosts exactly, so the full name keeps the replace-mode key (Q3).
+    # matches hosts exactly, so the full name keeps the replace-mode key.
     assert CFG.porta_api_base_url == "http://berek-centaur-api-rs.berek.svc.cluster.local:8080"
 
 
@@ -242,8 +242,8 @@ def test_session_terminal_reads_all_pages() -> None:
 
 
 @pytest.mark.rule("D-15")
-def test_v5_with_nobody_in_the_thread_the_read_stops_on_the_page_with_the_newest_answer() -> None:
-    """BER-980 V5: Linear returns the newest activity first, so the reply is on page 1. When no person replied
+def test_with_nobody_in_the_thread_the_read_stops_on_the_page_with_the_newest_answer() -> None:
+    """Linear returns the newest activity first, so the reply is on page 1. When no person replied
     under the prompt comment the read stops there (one request, not up to twenty)."""
     h = linear()
     newest = [
@@ -257,7 +257,7 @@ def test_v5_with_nobody_in_the_thread_the_read_stops_on_the_page_with_the_newest
 
 
 @pytest.mark.rule("D-15")
-def test_v5_a_person_in_the_thread_reads_every_page_as_before() -> None:
+def test_a_person_in_the_thread_reads_every_page_as_before() -> None:
     h = linear()
     first = [_activity(9, "AgentActivityResponseContent", "Later answer", PIXI_ID)]
     second = [_activity(5, "AgentActivityPromptContent", "why?", OTHER_HUMAN_ID), _activity(4, "AgentActivityResponseContent", "Type: Bug", PIXI_ID)]
@@ -270,7 +270,7 @@ def test_v5_a_person_in_the_thread_reads_every_page_as_before() -> None:
 
 
 @pytest.mark.rule("D-15")
-def test_v5_a_human_prompt_activity_on_the_page_read_makes_it_read_on_even_without_a_reply_comment() -> None:
+def test_a_human_prompt_activity_on_the_page_read_makes_it_read_on_even_without_a_reply_comment() -> None:
     """The self-check: a person who wrote without a reply comment still shows up as a human prompt activity."""
     h = linear()
     first = [
@@ -285,7 +285,7 @@ def test_v5_a_human_prompt_activity_on_the_page_read_makes_it_read_on_even_witho
 
 
 @pytest.mark.rule("D-15")
-def test_v5_the_kind_the_status_prefers_decides_when_to_stop() -> None:
+def test_the_kind_the_status_prefers_decides_when_to_stop() -> None:
     h = linear()
     # an errored session: the newest page holds only a response, the error is further back -> read on
     first = [_activity(9, "AgentActivityResponseContent", "partial", PIXI_ID)]
@@ -301,7 +301,7 @@ def test_v5_the_kind_the_status_prefers_decides_when_to_stop() -> None:
 
 
 @pytest.mark.rule("D-15")
-def test_v5_the_cap_still_raises_when_the_answer_is_never_found() -> None:
+def test_the_cap_still_raises_when_the_answer_is_never_found() -> None:
     h = linear()
     page = _page([_activity(1, "AgentActivityThoughtContent")], "c")
     h.transport.script("POST", CFG.linear_api_url, *[page] * http.MAX_PAGES)
@@ -310,7 +310,7 @@ def test_v5_the_cap_still_raises_when_the_answer_is_never_found() -> None:
 
 
 @pytest.mark.rule("D-15")
-def test_v5_issue_comments_carry_the_authors_of_the_replies_under_each_comment() -> None:
+def test_issue_comments_carry_the_authors_of_the_replies_under_each_comment() -> None:
     nodes = [
         {"id": "c1", "createdAt": "2026-10-20T10:00:00.000Z", "parentId": None, "body": "prompt", "user": {"id": PIXI_ID},
          "agentSession": {"id": "s1", "status": "complete"}},
@@ -532,7 +532,7 @@ def test_the_http_module_never_logs_or_prints() -> None:
     assert "print(" not in text and "import logging" not in text and ".log(" not in text
 
 
-# --- stage 2 (BER-980): the additions to the client ------------------------------------------------------------
+# --- stage 2: the additions to the client ------------------------------------------------------------
 
 
 @pytest.mark.no_rule("HTTP and GraphQL client plumbing")
@@ -629,11 +629,11 @@ def test_stage_2_switch_chooses_the_extended_reads() -> None:
     assert [r["json"]["query"] for r in off.transport.requests] == [http.ISSUE_COMMENTS, http.SESSION_TERMINAL]
 
 
-# The sha256 of every stage-1 GraphQL document as it is on origin/main (the live stage 1, BER-980): a
+# The sha256 of every stage-1 GraphQL document as it is on origin/main (the live stage 1): a
 # changed byte in one of them changes the requests that go to Linear on the live teams, whatever the
 # stage-2 switch says. Change a document on purpose only together with this table.
-# BER-980 (2026-10-20 decisions): no hash changed. J5 changes the ``$names`` variable of the Labels request
-# (10 -> 19 names), not the LABELS document; V5 changes the loop that reads a session, not SESSION_TERMINAL
+# Decision of 2026-10-20: no hash changed. The stage-2 work changes the ``$names`` variable of the Labels request
+# (10 -> 19 names), not the LABELS document, and it changes the loop that reads a session, not SESSION_TERMINAL
 # (Linear already returns activities newest first), so look for the change in the requests, not here.
 STAGE_1_DOCUMENT_SHA256 = {
     "TEAMS": "abbc02b418a35e1b6c67091a9958f242ef5ecce6027c3481f25160b350277bc3",

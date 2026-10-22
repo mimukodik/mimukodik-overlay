@@ -1,4 +1,4 @@
-"""The merge conditions of stage 2 (BER-980, spec 6): one pure function, and the texts of its result.
+"""The merge conditions of stage 2: one pure function, and the texts of its result.
 
 ``merge_gate`` evaluates every condition from plain values and the ``Config``. It does no I/O, so shadow
 mode (``AUTO_MERGE = False``, ``AUTO_MERGE_SHADOW = True``) and real mode run the very same code; the
@@ -10,7 +10,7 @@ GitHub Actions run of the head commit is still running, or GitHub has not comput
 below ``cfg.ci_wait_max_seconds`` the caller writes nothing and asks again next round; after that the
 same facts fail the condition ("still running after 60 min").
 
-DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): the program's own merge queue updates a branch that is behind its
+DECISION (owner 2026-10-21 18:44 Budapest): the program's own merge queue updates a branch that is behind its
 base before it merges. The review approved the commit it read, so the new head needs a witness: ``vouch_update`` decides,
 from GitHub's own answers only, whether the new head adds nothing but what the base gained (see its docstring). A head
 it cannot vouch for is treated like any moved head: a new review, never a merge.
@@ -41,33 +41,33 @@ CONDITION_NAMES = (
     "no_rollout",
     "no_forbidden_path",
     "size",
-    # DECISION (BER-980 E19 redesign, user 2026-10-20) D-43: the pull request targets the repository's default
-    # branch. Appended last (MF-10), so the position of MF-1..9 does not move.
+    # DECISION (the owner, 2026-10-20): the pull request targets the repository's default
+    # branch. Appended last, so the position of the earlier conditions does not move.
     "base",
-    # DECISION (BER-985, owner 2026-10-21 18:17 Budapest, D-85): the second classifier: a review whose Needs a person
-    # subagent says yes never merges by itself. Appended last (MF-11), so MF-1..10 keep their places.
+    # DECISION (owner 2026-10-21 18:17 Budapest): the second classifier: a review whose Needs a person
+    # subagent says yes never merges by itself. Appended last, so the earlier conditions keep their places.
     "needs_person",
 )
 PENDING_MERGEABLE = "mergeable"
 PENDING_CI = "ci"
-# DECISION (BER-980 V13, user 2026-10-20; GitHub Actions runs instead of check runs: BER-980 option A, user
+# DECISION (the owner, 2026-10-20; GitHub Actions runs instead of check runs, option A, the owner
 # 2026-10-20): a pull request whose head commit has no GitHub Actions run passes the ci condition with this
 # reason (most berek pull requests legitimately have none: its 5 workflows are path-filtered). The review
 # prompt then asks the reviewer to run the repository's checks itself.
 CI_NONE_REASON = "no GitHub Actions runs for this change; checks run by the review"
-# DECISION (BER-980 E19 redesign, user 2026-10-20) D-47: the ``rounds`` condition fails with the reason the caller
+# DECISION (the owner, 2026-10-20): the ``rounds`` condition fails with the reason the caller
 # gives in ``merge_gate(sent_back_reason=...)``: the pull request was sent back once, or it was sent back before the
 # restart of the issue (the same pull request after a restart never merges by itself).
 SENT_BACK_ONCE_REASON = "sent back once: no automatic merge"
 SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"
-# DECISION (BER-985, owner 2026-10-21, D-85): a review without a usable Needs a person value fails the condition (the
+# DECISION (owner 2026-10-21): a review without a usable Needs a person value fails the condition (the
 # gate fails safe). The reply parser makes a review without the line unreadable, so only a caller that is not the parser
 # can get here.
 NEEDS_PERSON_MISSING_REASON = "no Needs a person line in the review"
 
-# A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>" (spec 6.2).
+# A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>".
 _RISK_BASIS_LINE = re.compile(r"^- `[^`]+` \(.+\) — .+$")
-# The same line with the quote and the file captured (BER-980 D-49). The file is the shortest text before ") — ".
+# The same line with the quote and the file captured. The file is the shortest text before ") — ".
 _RISK_BASIS_PARTS = re.compile(r"^- `([^`]+)` \((.+?)\) — .+$")
 # A Rollout heading of any level (berek-delivery SKILL.md: a PR with a Rollout section waits for a person).
 _ROLLOUT_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+Rollout\b.*$", re.IGNORECASE)
@@ -106,12 +106,12 @@ class GateResult:
     conditions: tuple[Condition, ...]
     pending: str | None  # None, or PENDING_MERGEABLE / PENDING_CI: the first pending condition, in gate order
     would_merge: bool  # not pending and every evaluated condition passed
-    # DECISION (BER-980 E19 redesign, user 2026-10-20) D-49: the quoted Risk basis lines that are not in the diff, as
+    # DECISION (the owner, 2026-10-20): the quoted Risk basis lines that are not in the diff, as
     # "`<line>` (<file>)". The caller sends the review back on it (``auto_retry(..., "risk_quote")``) when this is the
     # only failed condition. A quote that cannot be checked (GitHub sent no patch for its file) is not listed: the
     # reviewer cannot fix that, so it only fails the ``risk`` condition.
     risk_quote_missing: tuple[str, ...] = ()
-    # DECISION (BER-985, owner 2026-10-21, D-64, D-49): the failures Pixi can fix, in the order the caller sends them back:
+    # DECISION (owner 2026-10-21): the failures Pixi can fix, in the order the caller sends them back:
     # ``risk_quote`` (the Risk basis quotes lines that are not in the diff), ``risk_quote_none`` (it quotes no diff line),
     # ``conflict`` (the pull request has a merge conflict and nothing else is wrong with its head) and ``ci_red`` (a
     # workflow run of the head ended without success). A draft, a moved head, a closed or merged pull request, a timeout
@@ -120,7 +120,7 @@ class GateResult:
     # Conditions that failed only because nothing was waited for: a CI that still runs under a lone merge conflict (the
     # conflict is decided, so CI is not waited for, and a conflict fix must not wait for a CI that cannot settle).
     neutral: tuple[str, ...] = ()
-    risk_quote_none: bool = False  # Risk: LOW with no quoted diff line at all (D-49)
+    risk_quote_none: bool = False  # Risk: LOW with no quoted diff line at all
 
     def condition(self, name: str) -> Condition:
         return next(c for c in self.conditions if c.name == name)
@@ -230,7 +230,7 @@ def _human_only(repo_name: str, cfg: Config) -> Condition:
 
 
 def _rounds(rounds_used: int, sent_back: bool, sent_back_reason: str | None, cfg: Config) -> Condition:
-    # D-47: the caller's reason (per pull request) wins; the bool alone keeps the older "sent back once" reason.
+    # The caller's reason (per pull request) wins; the bool alone keeps the older "sent back once" reason.
     if sent_back_reason is not None:
         return Condition("rounds", False, sent_back_reason)
     if sent_back:
@@ -258,7 +258,7 @@ def _diff_lines(patch: str) -> list[str]:
 
 
 def _risk_quotes(review: ReviewView, files: Sequence[PrFile]) -> tuple[list[str], list[str]]:
-    """BER-980 D-49: (quotes that are not in the diff, files whose patch GitHub did not send).
+    """(quotes that are not in the diff, files whose patch GitHub did not send).
 
     A quote is in the diff when its text, whitespace squashed, is part of a line of the named file's patch, with or
     without the +/-/space marker. A line of the Risk basis that is not in the quote form is not checked here."""
@@ -301,7 +301,7 @@ def _risk(review: ReviewView, files: Sequence[PrFile]) -> tuple[Condition, tuple
 
 
 def _base(pr: PullRequest, default_branch: str | None) -> Condition:
-    """D-43: the pull request's base is the repository's default branch; unknown default branch fails."""
+    """The pull request's base is the repository's default branch; unknown default branch fails."""
     if default_branch is None:
         return Condition("base", False, "the repository's default branch could not be read")
     if pr.base_ref != default_branch:
@@ -310,7 +310,7 @@ def _base(pr: PullRequest, default_branch: str | None) -> Condition:
 
 
 def _needs_person(review: ReviewView) -> Condition:
-    """D-85 (MF-11): the second classifier. ``no`` passes, ``yes`` fails, and so does anything else (fail safe). The quote
+    """The second classifier. ``no`` passes, ``yes`` fails, and so does anything else (fail safe). The quote
     is shown as the reviewer wrote it; it is not checked against the diff: the condition can only escalate."""
     value = getattr(review, "needs_person", None)
     basis = getattr(review, "needs_person_basis", None) or ""
@@ -321,7 +321,7 @@ def _needs_person(review: ReviewView) -> Condition:
     return Condition("needs_person", False, NEEDS_PERSON_MISSING_REASON)
 
 
-# --- the update check (BER-985 D-90) ----------------------------------------------------------
+# --- the update check ----------------------------------------------------------
 
 # why ``vouch_update`` could not vouch; the texts (``VOUCH_WHY``) are in en and hu below
 VOUCH_OK = "ok"
@@ -401,7 +401,7 @@ def vouch_update(
     So an evil merge with the right parents fails: an extra edit (another blob or another file), a part of the base left out,
     a reviewed change reverted, or the base's version written over the pull request's file. When nothing can be shown the
     answer is not ``ok``; the caller then reviews again. Residual: a file mode change is not in a blob sha; and a push to the
-    base branch itself goes around every gate (the token's rights stop that, BER-986)."""
+    base branch itself goes around every gate (the token's rights stop that)."""
 
     def no(why: str, file: str | None = None, base: str | None = None) -> Vouch:
         return Vouch(reviewed, head, base, False, why, file)
@@ -430,7 +430,7 @@ def vouch_update(
 
 
 def _vouched(pr: PullRequest, review_head_sha: str, vouch: Vouch | None) -> bool:
-    """BER-985 D-90: ``vouch`` says the pull request's head now is the reviewed commit with the base merged in."""
+    """``vouch`` says the pull request's head now is the reviewed commit with the base merged in."""
     return (
         vouch is not None
         and vouch.ok
@@ -444,8 +444,8 @@ def _head_and_mergeable(
     pr: PullRequest, review_head_sha: str, vouch: Vouch | None = None
 ) -> tuple[Condition, bool, bool, bool]:
     """The condition, whether it is pending (``mergeable`` unknown), whether it failed for good, and whether the only
-    problem is a merge conflict (a draft, a moved head, a closed or merged pull request are never that: D-64).
-    BER-985 D-90: a head the program vouches for (``vouch``, ``vouch_update``) counts as the reviewed one."""
+    problem is a merge conflict (a draft, a moved head, a closed or merged pull request are never that).
+    A head the program vouches for (``vouch``, ``vouch_update``) counts as the reviewed one."""
     vouched = _vouched(pr, review_head_sha, vouch)
     problems = []
     if pr.head_sha != review_head_sha and not vouched:
@@ -518,7 +518,7 @@ def newest_per_workflow(runs: Sequence[WorkflowRun]) -> tuple[list[WorkflowRun],
 def _ci(
     runs: Sequence[WorkflowRun], head_sha: str, waited: float, cfg: Config, settled: bool
 ) -> tuple[Condition, bool, bool]:
-    """The condition, whether it is pending, and whether it is red (a run ended without success: D-64). ``settled`` is
+    """The condition, whether it is pending, and whether it is red (a run ended without success). ``settled`` is
     False when the head condition already failed for good: waiting for CI would not change the answer, so a running
     run then simply is not success."""
     sha = _short(head_sha)
@@ -615,10 +615,10 @@ def _size_wait(
     translation_claimed: bool = False,
     runs: Sequence[WorkflowRun] = (),
 ) -> tuple[Condition, bool]:
-    """D-75 (MF-9): the lines of the product files and the number of all files against the limits.
+    """The lines of the product files and the number of all files against the limits.
 
     Test files (``cfg.test_paths``) do not count as lines; every file counts as a file. The lines not to count are read
-    from the file list, so a list that is not complete cannot be counted. D-76: a pull request that Pixi and the review
+    from the file list, so a list that is not complete cannot be counted. A pull request that Pixi and the review
     both called translation-only, with a green CI on the head, gets the translation limits. They are named in the reason
     (and applied) only when the normal limits would not hold, so the reason of an ordinary pull request never changes.
 
@@ -693,13 +693,13 @@ def merge_gate(
     ``waited_seconds`` is the time since the end of the review session. ``shadow`` skips the
     ``auto_merge`` condition and nothing else.
 
-    BER-980 E19 redesign: ``default_branch`` (D-43) is the repository's default branch, None when it could not be
-    read (the ``base`` condition then fails). ``sent_back_reason`` (D-47) is why this pull request may not merge
+    ``default_branch`` is the repository's default branch, None when it could not be
+    read (the ``base`` condition then fails). ``sent_back_reason`` is why this pull request may not merge
     automatically; when it is given the ``rounds`` condition fails with it, whatever ``sent_back`` says. The
-    ``risk`` condition also compares the Risk basis quotes with the patches in ``files`` (D-49). BER-985 D-75, D-76:
+    ``risk`` condition also compares the Risk basis quotes with the patches in ``files``.
     ``translation_claimed`` is True when Pixi said ``Translation-only: yes`` and the review confirmed it; the ``size``
     condition then uses the translation limits where CI on the head is green. The caller decides what a claim is; this
-    function only applies it. BER-985 D-90: ``vouch`` is the answer of ``vouch_update`` for a head the program's own branch
+    function only applies it. ``vouch`` is the answer of ``vouch_update`` for a head the program's own branch
     update made; an ``ok`` one for this head and this reviewed commit lets the head condition pass. It adds no condition.
     """
     head, mergeable_pending, head_failed, conflict_only = _head_and_mergeable(pr, review_head_sha, vouch)
@@ -737,7 +737,7 @@ def merge_gate(
     conditions = (auto_merge, human_only, rounds, risk, head, ci, no_rollout, no_forbidden, size, base, needs_person)
     pending = PENDING_MERGEABLE if mergeable_pending else PENDING_CI if ci_pending else None
     would_merge = pending is None and all(c.passed for c in conditions if c.evaluated)
-    # D-64: under a lone merge conflict a CI that still runs is neutral (it was not waited for, so it must not hold back the
+    # Under a lone merge conflict a CI that still runs is neutral (it was not waited for, so it must not hold back the
     # send-back of the conflict); a red CI is not.
     neutral = ("ci",) if conflict_only and not others_failed and not ci_red and not ci.passed else ()
     fixable = {
@@ -758,7 +758,7 @@ def merge_gate(
 
 
 # --- texts ------------------------------------------------------------------------------------
-# The first line of the shadow comment is fixed English (spec 2.4); the rest follows ``LANGUAGE``.
+# The first line of the shadow comment is fixed English; the rest follows ``LANGUAGE``.
 # The condition reasons stay English in both languages: they carry names, numbers and paths.
 
 SHADOW_FIRST_LINE = "mi-issue-forge: would have merged: {verdict}"
@@ -822,7 +822,7 @@ def _texts(lang: str) -> Mapping[str, str]:
     return _TEXT.get(lang, _TEXT["en"])
 
 
-# BER-985 D-90: why the program could not vouch for a head its own branch update made, for the comment that says the review
+# Why the program could not vouch for a head its own branch update made, for the comment that says the review
 # runs again. ``{file}`` is the first path that shows it (as GitHub wrote it); ``{base}`` the pull request's base branch.
 VOUCH_WHY: Mapping[str, Mapping[str, str]] = {
     "en": {
@@ -877,13 +877,13 @@ def shadow_comment(
     lang: str = "en",
     behind_by: int | None = None,
 ) -> str:
-    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines. BER-985 D-90:
+    """The comment of a shadow evaluation, no trailing newline. ``non_blocking`` holds the finding lines.
     ``behind_by`` is how many commits the pull request lacks from its base branch (None: unknown); it is a line of the
     comment and nothing else, it is no condition.
 
-    DECISION (BER-980 E19 redesign, user 2026-10-20): a comment that puts pixi-awaiting-merge on carries the shared
+    DECISION (the owner, 2026-10-20): a comment that puts pixi-awaiting-merge on carries the shared
     "What you can do" block like E8_NOT_MERGED: merge it, or send it back with a new comment first and the label
-    removal last (the program acts 5 minutes after the last change), or stop (D-37, D-39, D-45)."""
+    removal last (the program acts 5 minutes after the last change), or stop."""
     if result.pending is not None:
         raise ValueError("a pending gate has no verdict yet")
     text = _texts(lang)
@@ -908,7 +908,7 @@ def shadow_comment(
 def _behind_line(
     text: Mapping[str, str], lang: str, base: str, behind_by: int | None, would_merge: bool = False
 ) -> str:
-    """D-90: "Behind main: 3 commits (...)", or "unknown" when the comparison could not be read. On a yes
+    """"Behind main: 3 commits (...)", or "unknown" when the comparison could not be read. On a yes
     verdict with a branch that is behind, the line says what real mode would do first (update the branch); nothing is
     done in shadow mode."""
     if behind_by is None:
@@ -922,8 +922,8 @@ def _behind_line(
 def would_merge_log_fields(
     result: GateResult, *, issue: str, pr: PullRequest, method: str, behind_by: int | None = None
 ) -> dict[str, Any]:
-    """Fields of the ``mi_issue_forge_would_merge`` line (spec 2.4): no text, no body, only identifiers. BER-985 D-90:
-    ``behind_by`` (commits behind the base branch, None when unknown) is a number, not text. BER-985 D-90:
+    """Fields of the ``mi_issue_forge_would_merge`` line: no text, no body, only identifiers.
+    ``behind_by`` (commits behind the base branch, None when unknown) is a number, not text.
     ``would_update`` is whether real mode would update the branch first (None when ``behind_by`` is unknown)."""
     return {
         "issue": issue,

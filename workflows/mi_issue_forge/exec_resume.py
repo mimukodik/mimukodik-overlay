@@ -1,12 +1,12 @@
-"""The starts of the stage-2 (execution) modules of mi-issue-forge (BER-980): E1, E2 (a first start), E19 (a person took
+"""The starts of the stage-2 (execution) modules of mi-issue-forge: E1, E2 (a first start), E19 (a person took
 pixi-needs-human off), E21 (a person took pixi-awaiting-merge off), E23 (a person took pixi-manual-only off), and the
-label swap of a stopped issue (D-40). No I/O, no clock.
+label swap of a stopped issue. No I/O, no clock.
 
-The E19 redesign (BER-980): a person who answers a stop gives the program a comment and a label change, and the
+The E19 redesign: a person who answers a stop gives the program a comment and a label change, and the
 program continues the step that stopped, read back from its own history (``stop_context``), not guessed from the
 pull request. Without a new comment the gate label goes back with a request (``put_back``); the quiet time of five
 minutes comes first. ``decide_reply`` runs the decision on Pixi's reply again, without Pixi, when the stop was the
-check after the reply (K6).
+check after the reply.
 
 Import direction: ``exec_resume`` -> ``exec_logic`` -> ``exec_timeline`` -> ``exec_base``. ``exec_logic`` calls
 ``decide_label_swap`` through a function-level import.
@@ -85,18 +85,18 @@ LABEL_NAMES = {
     "manual_only": "pixi-manual-only",
 }
 TYPE_GATE_STOP_CODES = frozenset({"E1_TYPE_LABEL", "E2_RESEARCH"})  # the checks of E1 / E2 on a return (type_gate)
-STOP_REASON_MAX = 500  # K5: the longest reason in the stop line
+STOP_REASON_MAX = 500  # The longest reason in the stop line
 NO_PR_FAILURES = frozenset({"url", "not_found", "no_pr"})
-UPDATE_STOP_CODES = frozenset({"E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED"})  # the stops of the branch update (D-90)
-RECHECK_PERSON = frozenset({"E4_PR_CHECK", "E4_PR_CHECK_AFTER_FIX"})  # a person fixed the pull request: K6 "person"
+UPDATE_STOP_CODES = frozenset({"E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED"})  # the stops of the branch update
+RECHECK_PERSON = frozenset({"E4_PR_CHECK", "E4_PR_CHECK_AFTER_FIX"})  # a person fixed the pull request: "person"
 
-# --- the stop a person is answering (BER-980 K1) --------------------------------------------------------
+# --- the stop a person is answering --------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class StopContext:
     """What the program stopped on, read back from its own history: the stop a person answers with a comment and a
-    label change (BER-980 K1). When the program only put a gate label back after a removal (a missing comment, a
+    label change. When the program only put a gate label back after a removal (a missing comment, a
     GitHub error, a failed recheck or swap), the context is the earlier, original stop."""
 
     gate: HistoryEntry  # the program's original stopping write (needs_human / awaiting_merge / manual_only)
@@ -105,7 +105,7 @@ class StopContext:
     code: str | None  # the code of the program comment after the gate (``exec_comment_code``), None when there is none
     fields: Mapping[str, str]  # the fields read back from the first line of that comment (E24 {step}, {state})
     prompt: ExecPrompt | None  # the newest prompt of the step before the gate (its reply caused the stop)
-    prerun: bool  # E2 / E1_TYPE_LABEL / D-2: a stop before the first start
+    prerun: bool  # E2 / E1_TYPE_LABEL / a left-over stage-1 needs_human: a stop before the first start
     signal: str  # "E19" | "E21" | "MANUAL" | "D2": the kind of the person's removal
 
 
@@ -211,13 +211,13 @@ def stop_context(v: ExecView) -> StopContext | None:
 def put_back(
     row: str, reason: str, label: str, code: str, leftover: frozenset[str] = frozenset(), /, **params: str
 ) -> ExecDecision:
-    """BER-980 K7 (D-39, D-44, D-46): put the gate ``label`` (an id) back with the comment ``code`` and no prompt, and
+    """Put the gate ``label`` (an id) back with the comment ``code`` and no prompt, and
     take ``leftover`` off. The program asks the person for what is missing instead of guessing. The parameters are
     positional-only, so ``params`` can carry a ``label`` of its own: the label's name in the comment text."""
     return ExecDecision(row=row, reason=reason, add=frozenset({label}), remove=leftover, comment=(code, params))
 
 
-# --- the stop line (K5) and the pieces the continuations share ---------------------------------------------
+# --- the stop line and the pieces the continuations share ---------------------------------------------
 
 
 def _one_line(text: str) -> str:
@@ -238,7 +238,7 @@ def _readable_reply(v: ExecView, p: ExecPrompt | None) -> ImplementReply | Revie
 
 
 def _stop_line(v: ExecView, sc: StopContext, code: str | None, step: str | None) -> StopLine | None:
-    """BER-980 K5 (D-38): where and why the stopped step stopped: Pixi's Needs human line (E5), the reviewer's
+    """Where and why the stopped step stopped: Pixi's Needs human line (E5), the reviewer's
     Blocked by line (E12), else the "What happened" line of the program comment."""
     if step is None:
         return None
@@ -283,7 +283,7 @@ def _work_label(xl: ExecLabels, step: str) -> str:
 
 
 def _pr_of(v: ExecView, gh: GhView | None) -> tuple[str | None, tuple[str, int] | None, PullRequest | None]:
-    """The pull request the issue follows (``pr_url()``, or the link of Pixi's Needs human reply, D-36), its
+    """The pull request the issue follows (``pr_url()``, or the link of Pixi's Needs human reply), its
     reference and its GitHub state (``NeedGitHub`` when the view is missing)."""
     pr_url = v.pr_url() or needs_human_pr_url(v)
     ref = parse_pr_url(pr_url, v.cfg)
@@ -309,7 +309,7 @@ def _step_prompt(
 def _swap_checks(
     v: ExecView, step: str, pr_url: str | None, ref: tuple[str, int] | None, gh: GhView | None
 ) -> tuple[list[tuple[str, dict[str, str]]], PullRequest | None]:
-    """The checks of the step a person chose with a label swap (D-40): a review needs the whole pull request check,
+    """The checks of the step a person chose with a label swap: a review needs the whole pull request check,
     a fix the pull request open. The failures (none = fine) and the pull request."""
     if pr_url is None:
         return [("no_pr", {})], None
@@ -334,21 +334,20 @@ def _legacy_action(v: ExecView, sc: StopContext) -> str:
     return "RECHECK" if reply is not None and sc.prompt is v.p else "REDO"
 
 
-# --- label swap (D-40) -------------------------------------------------------------------------------------
+# --- label swap -------------------------------------------------------------------------------------
 
 
 def decide_label_swap(v: ExecView, current: str, gh: GhView | None) -> ExecDecision:
-    """BER-980 D-40: a working label ``current`` on an issue whose newest flow event is not the program's own stage-2
+    """A working label ``current`` on an issue whose newest flow event is not the program's own stage-2
     write. When a person put it on in the same breath as taking a gate label off (a stop answered by a label swap),
-    the chosen step starts only after the checks: the quiet time, the comment (K2), and the step's own rules
+    the chosen step starts only after the checks: the quiet time, the comment, and the step's own rules
     (the type gate; the whole pull request check before a review; the budget and the send-back before a fix); a
     failed check gives pixi-needs-human with a comment, and Pixi gets nothing. The program's own E6 (a repair after a
     crash, the missing SENT_BACK) is today's: the prompt of the label.
 
-    DECISION (BER-980 E19 redesign, user 2026-10-20): a swap from pixi-manual-only to pixi-fixing runs one fix beyond
-    the budget and a person merges (M1); a swap from pixi-awaiting-merge to pixi-code-review is a new review of
-    the head, with no round and no send-back (M5); a swap out of a stop before the first start needs no comment
-    (D-35) (D-40, D-44, D-46)."""
+    DECISION (the owner, 2026-10-20): a swap from pixi-manual-only to pixi-fixing runs one fix beyond
+    the budget and a person merges; a swap from pixi-awaiting-merge to pixi-code-review is a new review of
+    the head, with no round and no send-back; a swap out of a stop before the first start needs no comment."""
 
     def todays() -> ExecDecision:
         return build_label_prompt(v, current, gh, "E6", "E6_NO_PROMPT_SINCE_LABEL")
@@ -392,9 +391,9 @@ def decide_label_swap(v: ExecView, current: str, gh: GhView | None) -> ExecDecis
         return replace(d, remove=d.remove | (frozenset({v.labels.awaiting}) & snap.label_ids))
     assert pr is not None and pr_url is not None
     if step == "pr_review":
-        # M5: after pixi-awaiting-merge and after any other gate: the next review, no round and no send-back
+        # After pixi-awaiting-merge and after any other gate: the next review, no round and no send-back
         ctx = _answered(v.ctx_review(pr_url, pr))
-        # D-50: a new review of the head makes the old "would merge" judgement stale
+        # A new review of the head makes the old "would merge" judgement stale
         stale = stale_would_merge(v) if sc.label == xl.awaiting_merge else frozenset()
         return ExecDecision(row="E6", reason="E6_SWAP_START", remove=stale, prompt=("pr_review", _with_stop(ctx, stopped)))
     # a fix: the budget and the send-back
@@ -404,8 +403,8 @@ def decide_label_swap(v: ExecView, current: str, gh: GhView | None) -> ExecDecis
             return replace(manual_only("E21", "E21_MANUAL_ONLY", xl), remove=frozenset({current}))
         send_back = True
     elif sc.label != xl.manual_only and v.rounds_used + 1 > v.budget:
-        # Over the budget: the E10 / E11 rule of the review holds (M1 is the exception: a swap from
-        # pixi-manual-only runs one more fix, and a person merges).
+        # Over the budget: the E10 / E11 rule of the review holds (a swap from
+        # pixi-manual-only is the exception: it runs one more fix, and a person merges).
         lines = "\n".join(finding_line(f) for f in v.ledger(pr_url).open_blocking)
         if v.sent_back_at is None:
             return to_needs_human(
@@ -419,14 +418,14 @@ def decide_label_swap(v: ExecView, current: str, gh: GhView | None) -> ExecDecis
     ctx = v.ctx_fix(pr_url)
     return ExecDecision(
         row="E6", reason="E6_SWAP_START", send_back=send_back,
-        remove=stale_would_merge(v) if sc.label == xl.awaiting_merge else frozenset(),  # D-50
+        remove=stale_would_merge(v) if sc.label == xl.awaiting_merge else frozenset(),
         prompt=("fix", ctx if send_back else _with_stop(ctx, stopped)),
     )
 
 
 def _repair_with_stop_line(v: ExecView, k: int | None, d: ExecDecision) -> ExecDecision:
     """The program's own E6 after a crash between its working-label write and the prompt of an E19 continuation: the
-    prompt it posts now has the stop line the lost one would have had (K5: the earlier prompts do not hold it)."""
+    prompt it posts now has the stop line the lost one would have had (the earlier prompts do not hold it)."""
     if k is None or k == 0 or d.prompt is None or v.timeline[k - 1].actor != "human":
         return d
     info = _return_info(v, k - 1)
@@ -448,8 +447,8 @@ def exec_start_kind(
 ) -> str | None:
     """"new" (E1, E2), "E19", "E21", "MANUAL" or None for an issue that carries pixi-execute and no stage-2 flow
     label. A person taking a gate label off makes it returning, when the gate label was the newest flow event of
-    either stage (a stage-1 write after it hides an old removal). "MANUAL" is a plain removal of pixi-manual-only
-    (D-46): not when pixi-execute was taken off with it or put on again after it, which is the restart."""
+    either stage (a stage-1 write after it hides an old removal). "MANUAL" is a plain removal of pixi-manual-only:
+    not when pixi-execute was taken off with it or put on again after it, which is the restart."""
     if xl.execute not in snap.label_ids or snap.label_ids & xl.flow:
         return None
     timeline = flow_timeline(snap, labels, xl, eprompts, cfg)
@@ -466,7 +465,7 @@ def exec_start_kind(
     return "new"
 
 
-def _is_d2(snap: IssueSnapshot, labels: Labels, xl: ExecLabels, eprompts: Sequence[ExecPrompt], cfg: Config) -> bool:
+def _is_stage1_leftover_start(snap: IssueSnapshot, labels: Labels, xl: ExecLabels, eprompts: Sequence[ExecPrompt], cfg: Config) -> bool:
     timeline = flow_timeline(snap, labels, xl, eprompts, cfg)
     return bool(timeline) and returning_event(timeline, len(timeline) - 1, labels, xl) == "D2"
 
@@ -504,14 +503,14 @@ def decide_exec_new(
     now: datetime,
     running: int,
 ) -> ExecDecision:
-    """E1 and E2: an approved Todo issue with pixi-execute. D-2: a left-over stage-1
+    """E1 and E2: an approved Todo issue with pixi-execute. A left-over stage-1
     pixi-awaiting-approval counts as no flow label and is swapped in the same label update.
 
-    After a merge (BER-980 J1) E20 and E7 take pixi-execute off with the flow label, so a merged issue is
+    After a merge E20 and E7 take pixi-execute off with the flow label, so a merged issue is
     no candidate until a person puts pixi-execute on again: that is a new E1, the rounds start from zero.
 
-    DECISION (BER-980 E19 redesign, user 2026-10-20): the start waits until a person's last change on the issue is
-    five minutes old (E1_WAIT_QUIET), so a half-made set of changes is not caught (D-45)."""
+    DECISION (the owner, 2026-10-20): the start waits until a person's last change on the issue is
+    five minutes old (E1_WAIT_QUIET), so a half-made set of changes is not caught."""
     if xl.execute not in snap.label_ids or snap.label_ids & xl.flow:
         return noop("E1_NOT_A_CANDIDATE")
     v = ExecView.build(snap, labels, xl, eprompts, cfg, now)
@@ -550,13 +549,13 @@ def decide_exec_new(
 def _adopt(
     d: ExecDecision, work: str, leftover: frozenset[str], stopped: StopLine | None, running: int, row: str, v: ExecView
 ) -> ExecDecision:
-    """The decision on a reply, run again for the step that stopped (K6), as the decision of the return: the working
+    """The decision on a reply, run again for the step that stopped, as the decision of the return: the working
     label of the step is not on the issue (nothing to take off), a CI wait is the wait of the return, the next
     prompt carries the stop line, and only a prompt needs a free slot (a failed or waiting recheck takes none)."""
     if d.row == "wait":
         return ExecDecision(row="wait", reason="E19_WAIT_CI")
     if d.update is not None or d.reason == "E7_UPDATE_REVIEW":
-        # BER-985 D-90: these two decisions carry no labels in the in-progress path (the working label is on the issue). After a
+        # These two decisions carry no labels in the in-progress path (the working label is on the issue). After a
         # stop it is not, so it goes back on: the update and the review it asks for run under the step's own working label.
         d = replace(d, add=d.add | {work})
     if d.add or d.remove:
@@ -604,15 +603,13 @@ def decide_exec_returning(
 ) -> ExecDecision:
     """E19 (a person took the stage-2 needs_human off), E21 (took awaiting_merge off) and E23 (took manual_only off).
 
-    DECISION (BER-980 E19 redesign, user 2026-10-20): the step that continues is the step that stopped, read back
+    DECISION (the owner, 2026-10-20): the step that continues is the step that stopped, read back
     from the program's own history (``stop_context``), not guessed from the pull request. After the quiet time and
-    the type gate, a merged pull request ends the work and needs no comment (D-36); a person's answer needs a new
-    comment, else the gate label goes back with a request (D-27, D-37, D-39); then the stop decides: Pixi's own stop
-    and a format error continue the same step with the same fix number, a review that could not finish runs again
-    (D-33, D-34), a failed check of the pull request is decided again without Pixi (K6), and a pull request the
-    review judged that moved since goes back (D-44). A plain removal of pixi-manual-only goes back too (D-46).
-    Before the first start no comment is asked for (D-35), and the stop the program only put back is looked through
-    (K1) (D-27, D-33, D-34, D-35, D-36, D-37, D-39, D-44, D-46)."""
+    the type gate, a merged pull request ends the work and needs no comment; a person's answer needs a new
+    comment, else the gate label goes back with a request; then the stop decides: Pixi's own stop
+    and a format error continue the same step with the same fix number, a review that could not finish runs again, a failed check of the pull request is decided again without Pixi, and a pull request the
+    review judged that moved since goes back. A plain removal of pixi-manual-only goes back too.
+    Before the first start no comment is asked for, and the stop the program only put back is looked through."""
     kind = exec_start_kind(snap, labels, xl, eprompts, cfg)
     if kind not in ("E19", "E21", "MANUAL"):
         return noop("RETURN_NOT_A_CANDIDATE")
@@ -626,20 +623,20 @@ def decide_exec_returning(
     leftover = frozenset({labels.awaiting}) & snap.label_ids
     if kind == "MANUAL":
         return put_back("E23", "E23_MANUAL_ONLY_BACK", xl.manual_only, "E23_MANUAL_ONLY_BACK", leftover)
-    d2 = _is_d2(snap, labels, xl, eprompts, cfg)
-    e2c = not d2 and _is_e2_continuation(snap, labels, xl, eprompts, cfg)
-    gate = type_gate(snap, labels, xl, cfg, count_rule=d2 or e2c)
+    leftover_start = _is_stage1_leftover_start(snap, labels, xl, eprompts, cfg)
+    e2c = not leftover_start and _is_e2_continuation(snap, labels, xl, eprompts, cfg)
+    gate = type_gate(snap, labels, xl, cfg, count_rule=leftover_start or e2c)
     if gate is not None:
         return gate
-    if d2 or e2c:
-        # D-35: the first start after a needs_human before any run: E1's checks, implementing, and no comment is
-        # asked for. After a stage-1 needs_human there is no request (D-2); after E2's own needs_human the
+    if leftover_start or e2c:
+        # The first start after a needs_human before any run: E1's checks, implementing, and no comment is
+        # asked for. After a stage-1 needs_human there is no request; after E2's own needs_human the
         # person's request goes into the prompt.
         if running >= cfg.execution_concurrency:
             return noop("E19_LIMIT")
         return ExecDecision(
             row="E19",
-            reason="E19_D2_FIRST_START" if d2 else "E19_E2_FIRST_START",
+            reason="E19_D2_FIRST_START" if leftover_start else "E19_E2_FIRST_START",
             add=frozenset({xl.implementing}),
             remove=leftover,
             prompt=("implement", v.ctx_implement(requests=v.requests() if e2c else ())),
@@ -652,10 +649,10 @@ def decide_exec_returning(
         return put_back("E23", "E23_MANUAL_ONLY_BACK", xl.manual_only, "E23_MANUAL_ONLY_BACK", leftover)
     pr_url, ref, pr = _pr_of(v, gh)
     if pr is not None and pr.merged:
-        # D-36 (V10): the pull request is merged already, so there is nothing to implement, review or fix, and no
+        # The pull request is merged already, so there is nothing to implement, review or fix, and no
         # comment is needed. Take pixi-execute off like E20 (and a left-over stage-1 awaiting-approval); a person
         # restarts it.
-        # D-50, K8: when the commit that was merged is not the one the review judged, pixi-would-merge goes with them, and
+        # When the commit that was merged is not the one the review judged, pixi-would-merge goes with them, and
         # the line mi_issue_forge_merge_seen writes both commits.
         stale, fields = observed_merge(v, pr, pr_url)
         return ExecDecision(
@@ -665,7 +662,7 @@ def decide_exec_returning(
     if row == "E21" and pr is not None and pr.state == "open":
         judged = _judged_head(v, sc)
         if judged and pr.head_sha != judged:
-            # D-44: someone pushed after the review, so the plain removal cannot say what the person wants.
+            # Someone pushed after the review, so the plain removal cannot say what the person wants.
             return put_back(
                 "E21", "E21_HEAD_MOVED", xl.awaiting_merge, "E21_HEAD_MOVED", leftover,
                 pr=pr_label(ref, pr_url), judged=judged[:7], head=pr.head_sha[:7],
@@ -673,22 +670,22 @@ def decide_exec_returning(
     if not v.requests():
         code = f"{row}_NEEDS_COMMENT"
         return put_back(row, code, info.removed, code, leftover, label=label_name(xl, info.removed))
-    # DECISION (BER-980 E19 redesign): the send-back a GitHub error (or a type label) held up is carried; a stop that
+    # DECISION: the send-back a GitHub error (or a type label) held up is carried; a stop that
     # is only a failed swap out of pixi-awaiting-merge (E6_SWAP_CHECK_FAILED) is not: the person asked for a step, not
-    # for the once-per-issue send-back, and guessing it would be D-42 (D-39, D-42, D-60).
+    # for the once-per-issue send-back, and the program does not guess it.
     carried = row == "E19" and sc.signal == "E21" and _held_up_send_back(v, info)
     if (row == "E21" or carried) and v.sent_back_at is not None:
         return replace(manual_only(row, f"{row}_MANUAL_ONLY", xl), remove=leftover)  # the one send-back is used
     if row == "E21" or carried or sc.code == BUDGET_STOP_CODE:
         if running >= cfg.execution_concurrency:
             return noop(f"{row}_LIMIT")
-        # E21, the same send-back through a GitHub error, and the answer to the stop of the rounds (M3): a fix of the
+        # E21, the same send-back through a GitHub error, and the answer to the stop of the rounds: a fix of the
         # open pull request with +EXTRA_ROUNDS once per issue; a pull request that is no longer open is implemented
         # again.
         step, ctx, work = _step_prompt(v, "fix", pr_url, pr)
         return ExecDecision(
             row=row, reason=f"{row}_TO_{TARGET_NAME[step]}", add=frozenset({work}),
-            remove=leftover | stale_would_merge(v),  # D-50: a send-back makes the "would merge" judgement stale
+            remove=leftover | stale_would_merge(v),  # A send-back makes the "would merge" judgement stale
             send_back=True, prompt=(step, ctx),
         )
     return _continue_stop(v, sc, row, running, leftover, pr_url, pr, gh)
@@ -696,8 +693,8 @@ def decide_exec_returning(
 
 def _held_up_send_back(v: ExecView, info: _Return) -> bool:
     """True when the needs_human a person took off was the program's stop on a GitHub error or on the type gate:
-    only then the removal carries the send-back of an earlier pixi-awaiting-merge removal (D-39). Any other put-back
-    that the look-through reads past (a failed swap out of pixi-awaiting-merge, D-40) is not a send-back (D-42)."""
+    only then the removal carries the send-back of an earlier pixi-awaiting-merge removal. Any other put-back
+    that the look-through reads past (a failed swap out of pixi-awaiting-merge) is not a send-back."""
     owner = _gate_owner(v.timeline, info.removal)
     code = None if owner is None else program_comment_after(v.snap, owner.entry, v.cfg)
     return code in GITHUB_STOP_CODES or code in TYPE_GATE_STOP_CODES
@@ -713,13 +710,13 @@ def _continue_stop(
     pr: PullRequest | None,
     gh: GhView | None,
 ) -> ExecDecision:
-    """The continuation of the stop that a person answered with a comment (the table of D-27)."""
+    """The continuation of the stop that a person answered with a comment (the continuation table)."""
     xl = v.xl
     p = sc.prompt
     code = sc.code if sc.code is not None else _legacy_action(v, sc)
     step = sc.step or (p.kind if p is not None else None) or "implement"
     if code == "REVIEW_METHOD_UNREADABLE":
-        step = "pr_review"  # D-70: the review that could not start (no review prompt was posted): it is the step that stopped
+        step = "pr_review"  # The review that could not start (no review prompt was posted): it is the step that stopped
     stopped = _stop_line(v, sc, code, step)
     action = "same"
     round_: int | None = None
@@ -729,7 +726,7 @@ def _continue_stop(
         and isinstance(reply, ReviewReply) and reply.verdict == "Approve"
         and pr is not None and pr.state == "open" and p.meta.head_sha and pr.head_sha == p.meta.head_sha
     ):
-        # BER-985 (away decision 3): the stop after the third failure of the merge gate, after a review that approved, and
+        # The stop after the third failure of the merge gate, after a review that approved, and
         # the head did not move. The comment does not say why the gate stopped, so the gate is read again and the step that
         # can fix the failure runs (``exec_logic._gate_continue``): a fix for a conflict or a red CI, the review for a Risk
         # basis, the merge when it passes now, a wait while CI runs, a person (E8) for what Pixi cannot fix. A moved head
@@ -740,14 +737,14 @@ def _continue_stop(
         code in UPDATE_STOP_CODES and p is not None and p.kind == "pr_review" and p is v.p
         and isinstance(reply, ReviewReply) and reply.verdict == "Approve" and pr is not None and pr.state == "open"
     ):
-        # BER-985 D-90: the stop of the branch update (the limit was reached, or GitHub refused the update). The person's answer
+        # The stop of the branch update (the limit was reached, or GitHub refused the update). The person's answer
         # starts the update count again (``person_boundary``) and the merge conditions are read again from the same approval:
         # the update, the new review, the merge or a wait, whichever the pull request needs now.
         action = "continue"
     elif code in RECHECK_PERSON:
         action = "person"
     elif code == "E4_NO_PR":
-        step = "implement"  # M2: the third bad pull request link: Pixi implements again, with the comment
+        step = "implement"  # The third bad pull request link: Pixi implements again, with the comment
     elif code == "E24_PR_NOT_OPEN":
         step = STEP_OF_WORD.get(sc.fields.get("step", ""), step)
     elif code in GITHUB_STOP_CODES:
@@ -759,10 +756,10 @@ def _continue_stop(
     elif code == "E12_NEEDS_HUMAN":
         step = "pr_review"
     elif p is not None and p.kind == "fix" and step == "fix":
-        round_ = p.meta.round  # E5, E15 or a stop with no reason: the same fix, the same number (D-34)
+        round_ = p.meta.round  # E5, E15 or a stop with no reason: the same fix, the same number
     elif p is not None and p.kind == "pr_review" and step == "pr_review" and p is v.p and reply is None:
         # E15: the review's session ended but its reply could not be read. ``reviews_done`` counts that review, so the
-        # default would number the next one on; the person's answer runs the same review number again (D-30, D-33).
+        # default would number the next one on; the person's answer runs the same review number again.
         round_ = p.meta.round
     if isinstance(reply, (ImplementReply, FixReply)) and reply.needs_human is not None:
         action = "same"  # Pixi asked for a person: a question has no result to decide again
@@ -808,10 +805,10 @@ def decide_exec_start(
 ) -> ExecDecision:
     """The decision for a candidate (no stage-2 flow label, pixi-execute on): E1/E2 or E19/E21/E23.
 
-    DECISION (BER-980 E19 redesign, user 2026-10-20): an issue with pixi-execute and no working or gate label that a
-    person closed (Done, Canceled, Duplicate) loses pixi-execute too, and keeps a final label (M4, D-48)."""
+    DECISION (the owner, 2026-10-20): an issue with pixi-execute and no working or gate label that a
+    person closed (Done, Canceled, Duplicate) loses pixi-execute too, and keeps a final label."""
     if _closed_by_a_person(snap, xl, cfg):
-        # DECISION (BER-985, owner 2026-10-21, D-59): a stale pixi-would-merge goes with pixi-execute, as in the in-progress E18.
+        # DECISION (owner 2026-10-21): a stale pixi-would-merge goes with pixi-execute, as in the in-progress E18.
         remove = {xl.execute}
         if xl.would_merge is not None and xl.would_merge in snap.label_ids:
             remove.add(xl.would_merge)

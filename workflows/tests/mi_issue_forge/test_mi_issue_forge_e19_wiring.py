@@ -1,4 +1,4 @@
-"""The seams between the slices of the E19 redesign (BER-980), tested through the real code on both sides.
+"""The seams between the slices of the E19 redesign, tested through the real code on both sides.
 
 The slices were written apart: the decisions (``exec_logic``, ``exec_resume``) ask the renderer of the prompts
 (``exec_prompts``) for a closing paragraph, a stop line and a preview reason, and read them back from the posted body. The
@@ -68,12 +68,12 @@ def assert_fix_first(d, code: str, sentence: str, lang: str = "en") -> None:
     assert d.prompt[1].fix_first == xp.FixFirst(2, 3, code, sentence)
 
 
-# --- K4: every send-back code, rendered and read back (the fix_first_text contract of S1 and S5a) ----------------
+# --- every send-back code, rendered and read back (the fix_first_text contract) ----------------
 
 
 @pytest.mark.rule("D-28", "D-32", "E4")
 def test_draft_and_base_on_implement_are_the_sentence_of_the_plan_and_read_back() -> None:
-    # BER-994 (mi-bolt#442): a draft that targets staging
+    # Seen on mi-bolt#442: a draft that targets staging
     s = issue(impl_step(impl_reply(pr_url_of(442))), identifier="BER-994")
     d = decide(s, gh=gh_view(pr_store("BER-994", 442, draft=True, base="staging"), number=442))
     assert d.reason == "E4_RETRY"
@@ -134,7 +134,7 @@ def test_draft_and_base_in_hungarian_follow_the_language_of_the_issue() -> None:
     ],
 )
 def test_a_wrong_pull_request_link_is_the_sentence_of_the_plan_and_read_back(reply_url, gh, sentence) -> None:
-    # BER-996 (the cart icon): the PR: line is an issue URL / a pull request that does not exist
+    # Seen on the cart icon issue: the PR: line is an issue URL / a pull request that does not exist
     view = gh_view(happy_store(), "mi-bolt", 999) if gh == "missing" else None
     d = decide(issue(impl_step(impl_reply(reply_url)), identifier="BER-996"), gh=view)
     assert d.reason == "E4_RETRY"
@@ -150,7 +150,7 @@ def test_a_wrong_pull_request_link_is_the_sentence_of_the_plan_and_read_back(rep
     ],
 )
 def test_an_unreadable_reply_names_its_problem_through_the_real_reader(lang, problem_text) -> None:
-    # BER-996 (the product card): the review reply is cut off. No fact is set by hand: the reader finds the problem.
+    # Seen on the product card issue: the review reply is cut off. No fact is set by hand: the reader finds the problem.
     s = issue(impl_step(), review_step(review_reply("Approve") + "\n[truncated]"), identifier="BER-996")
     d = decide(s, cfg=with_cfg(language=lang), gh=gh_view(happy_store()))
     assert d.reason == "E15_RETRY_FORMAT"
@@ -184,7 +184,7 @@ PR = pr_url_of(431)
 
 @pytest.mark.rule("D-51", "D-32", "E13")
 def test_fixed_without_a_new_commit_is_the_sentence_of_the_plan_and_read_back() -> None:
-    # BER-1014 (mi-bolt#523): the reply says Fixed, the head is still the commit the review judged
+    # Seen on mi-bolt#523: the reply says Fixed, the head is still the commit the review judged
     url = pr_url_of(523)
     s = issue(
         impl_step(impl_reply(url)), review_step(CHANGES, pr_url=url),
@@ -201,7 +201,7 @@ def test_fixed_without_a_new_commit_is_the_sentence_of_the_plan_and_read_back() 
 
 @pytest.mark.rule("D-49", "D-32", "E8")
 def test_a_risk_quote_not_in_the_diff_is_the_sentence_of_the_plan_and_read_back_through_the_real_gate() -> None:
-    # BER-1012 (mi-bolt#521): AUTO_MERGE is on and the Risk basis quotes a line that no patch of the pull request has
+    # Seen on mi-bolt#521: AUTO_MERGE is on and the Risk basis quotes a line that no patch of the pull request has
     quote = "- `return cart.total();` (frontend/src/cart/cart.ts) — a rounding change in one function"
     url = pr_url_of(521)
     approve = review_reply("Approve", basis=(quote,))
@@ -215,7 +215,7 @@ def test_a_risk_quote_not_in_the_diff_is_the_sentence_of_the_plan_and_read_back_
     )
 
 
-# --- K4, D-30: the E14 retry and the program's own E6 take the paragraph and the stop line through the real reader -----
+# --- the E14 retry and the program's own E6 take the paragraph and the stop line through the real reader -----
 
 
 def continued(lang: str = "en"):
@@ -277,7 +277,7 @@ def test_the_programs_own_e6_takes_the_stop_line_of_the_same_step_read_back_from
     assert meta.stopped == line and meta.fix_first is None  # the try belongs to the E14 retry only
 
 
-# --- K5: the stop line of the continuation, from the real history, written and read back --------------------------------
+# --- the stop line of the continuation, from the real history, written and read back --------------------------------
 
 
 @pytest.mark.rule("D-27", "D-38")
@@ -315,7 +315,7 @@ def test_a_continuation_after_a_program_stop_carries_its_what_happened_line() ->
     assert meta.stopped.reason.startswith("I expected ")  # the "What happened:" line of the E15_UNREADABLE comment
 
 
-# --- D-30, D-33: after an E15 the same review number --------------------------------------------------------------------
+# --- after an E15 the same review number --------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-30", "D-33", "E15", "E19")
@@ -335,7 +335,7 @@ def test_after_an_e15_on_a_review_the_person_runs_the_same_review_number_again()
     assert (d.row, d.reason, d.prompt[0], d.prompt[1].round) == ("E19", "E19_TO_CODE_REVIEW", "pr_review", 2)
 
 
-# --- D-51: the third fix without a commit continues the same fix -------------------------------------------------------
+# --- the third fix without a commit continues the same fix -------------------------------------------------------
 
 
 @pytest.mark.rule("D-27", "D-34", "D-51", "E13")
@@ -351,7 +351,7 @@ def test_after_the_e13_no_commit_stop_the_person_continues_the_same_fix() -> Non
     assert [r.body for r in d.prompt[1].requests] == ["I pushed it myself, check again."]
 
 
-# --- D-57, TECH-B7 (C): Pixi's reason for "no preview" reaches the review prompt ---------------------------------------
+# --- Pixi's reason for "no preview" reaches the review prompt ---------------------------------------
 
 
 @pytest.mark.rule("D-57", "E3")
@@ -378,7 +378,7 @@ def test_pixis_reason_for_no_preview_is_written_into_the_review_prompt() -> None
     assert decide(issue(impl_step()), gh=gh_view(happy_store())).prompt[1].preview_note is None
 
 
-# --- D-42: only a pull request of the repository owner counts ---------------------------------------------------------------
+# --- only a pull request of the repository owner counts ---------------------------------------------------------------
 
 
 @pytest.mark.rule("D-42", "E5")
@@ -401,7 +401,7 @@ def test_a_needs_human_link_to_the_owners_pull_request_is_read_through_the_real_
     assert xl_mod.needs_human_pr_url(v) == link
 
 
-# --- D-54, TECH-B7: the GitHub problem names the conversation read --------------------------------------------------------
+# --- the GitHub problem names the conversation read --------------------------------------------------------
 
 
 @pytest.mark.rule("D-54", "E25", "E25_GITHUB_UNAVAILABLE")

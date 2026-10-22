@@ -40,7 +40,7 @@ from mi_issue_forge.logic import (
     program_answer,
 )
 
-# Pages of a connection read at most. A session is read newest activity first (BER-980 V5, probe980): the
+# Pages of a connection read at most. A session is read newest activity first: the
 # 1000-activity cap (20 x 50) only matters for a session that a person wrote into, or whose answer is
 # missing, because only then is the whole session read.
 MAX_PAGES = 20
@@ -63,7 +63,7 @@ class LinearError(RuntimeError):
 
 
 class LinearInputError(LinearError):
-    """GraphQL ``INPUT_ERROR``, for example labels that are not exclusive (probe 9)."""
+    """GraphQL ``INPUT_ERROR``, for example labels that are not exclusive."""
 
     def __init__(self, message: str, status: int = 200) -> None:
         super().__init__(status, message)
@@ -125,7 +125,7 @@ def env(name: str) -> str:
 # DRY_RUN round.
 
 TEAMS = "query Teams($keys:[String!]){teams(filter:{key:{in:$keys}}){nodes{id key states{nodes{id name type}}}}}"
-# BER-980 D-62: the Git automation rules of one team (Team.gitAutomationStates), the states Linear itself names for the events
+# The Git automation rules of one team (Team.gitAutomationStates), the states Linear itself names for the events
 # start, review and merge. A separate document, because ``TEAMS`` (stage 1) must stay byte for byte what it is. Not run against the
 # live API yet: the first live round logs what it found (mi_issue_forge_exec_state_forward_*).
 GIT_AUTOMATION_STATES = (
@@ -147,7 +147,7 @@ LIST_IN_PROGRESS = (
     "labels:{some:{id:{in:$flow}}}}, first:50, after:$after)"
     "{pageInfo{hasNextPage endCursor} nodes{id identifier}}}"
 )
-# BER-980 (stage 2): the approved Todo issues with pixi-execute. The state filter keeps a Done or
+# The approved Todo issues with pixi-execute. The state filter keeps a Done or
 # Canceled issue that still carries the label out of the list, so the page cap is not reached over time.
 LIST_EXECUTE = (
     "query ListExecute($teamId:ID!,$execute:ID!,$after:String){issues(filter:{team:{id:{eq:$teamId}}, "
@@ -176,7 +176,7 @@ _SESSION_TERMINAL_ACTIVITIES = (
 SESSION_TERMINAL = (
     "query SessionTerminal($id:String!,$after:String){agentSession(id:$id){id status " + _SESSION_TERMINAL_ACTIVITIES
 )
-# BER-980 (stage 2): the same two reads with the author's name (quoted in a human request) and ``endedAt``
+# The same two reads with the author's name (quoted in a human request) and ``endedAt``
 # (the clock of the 60-minute CI wait). They are used only while EXECUTE_ENABLED, so with stage 2 off the
 # requests of stage 1 stay byte for byte what they were; no real Linear answer has shown these two fields yet.
 ISSUE_COMMENTS_EXEC = ISSUE_COMMENTS.replace("user{id}", "user{id name}")
@@ -218,7 +218,7 @@ _PREFERRED_KIND = {"complete": "response", "error": "error", "awaitingInput": "e
 
 
 def _newest_answer_read(status: str, activities: list[Any], cfg: Config) -> bool:
-    """BER-980 V5: the activities read so far (newest first) hold an activity of the kind the session's raw
+    """The activities read so far (newest first) hold an activity of the kind the session's raw
     status prefers, and no human message."""
     preferred = _PREFERRED_KIND.get(status)
     return (
@@ -288,12 +288,12 @@ class LinearClient:
             states = team["states"]["nodes"]
             triage = next((s["id"] for s in states if s["type"] == "triage"), None)
             duplicate = next((s["id"] for s in states if s["type"] == "duplicate"), None)
-            names = {s["id"]: (s["name"], s["type"]) for s in states}  # D-61: the names in the row-14 comments
+            names = {s["id"]: (s["name"], s["type"]) for s in states}  # The names in the row-14 comments
             out.append(TeamInfo(team["id"], team["key"], triage, duplicate, names))
         return out
 
     async def git_automation_rules(self, team_id: str) -> list[GitAutomationRule] | None:
-        """BER-980 D-62: the team's Git automation rules (event, state, and whether a target branch binds the rule).
+        """The team's Git automation rules (event, state, and whether a target branch binds the rule).
 
         None when the list is cut off (more rules than one page): then the rules are unknown and nothing moves."""
         data = await self.gql("GitAutomationStates", GIT_AUTOMATION_STATES, {"id": team_id})
@@ -373,7 +373,7 @@ class LinearClient:
         return [IssueRef(id=n["id"], identifier=n["identifier"]) for n in nodes]
 
     async def list_execute(self, team_id: str, execute_id: str) -> list[IssueRef]:
-        """Stage 2 (BER-980): the issues with ``pixi-execute`` in an unstarted or started state, oldest first."""
+        """Stage 2: the issues with ``pixi-execute`` in an unstarted or started state, oldest first."""
         nodes, truncated = await self._pages(
             "ListExecute", LIST_EXECUTE, {"teamId": team_id, "execute": execute_id}, ("issues",)
         )
@@ -442,7 +442,7 @@ class LinearClient:
             {"id": issue_id},
             ("issue", "comments"),
         )
-        # BER-980 V5: the authors of each thread's replies (the GraphQL document already returns parentId and
+        # The authors of each thread's replies (the GraphQL document already returns parentId and
         # user{id} for them), so the reader of a session can tell whether a person wrote into it.
         replies: dict[str, set[str | None]] = {}
         for n in nodes:
@@ -471,7 +471,7 @@ class LinearClient:
     async def session_terminal(self, session_id: str, human_in_thread: bool = True) -> Session:
         """The program's answer in a session (see ``program_answer``).
 
-        Linear returns a session's activities newest first (BER-980 V5, probe980/order.json), so the
+        Linear returns a session's activities newest first, so the
         first page starts with the reply. Pixi's first answer can sit outside the newest activities
         once humans wrote into the thread, so the default reads every activity, page by page.
 
@@ -499,7 +499,7 @@ class LinearClient:
             if status is None:
                 status = s["status"]
                 sid = s.get("id") or session_id
-                ended = s.get("endedAt")  # BER-980: the clock of the 60-minute CI wait
+                ended = s.get("endedAt")  # The clock of the 60-minute CI wait
                 ended_at = parse_time(ended) if isinstance(ended, str) and ended else None
             conn = s.get("activities") or {}
             for node in conn.get("nodes") or []:
@@ -517,7 +517,7 @@ class LinearClient:
             if not page.get("hasNextPage"):
                 break
             if not human_in_thread and _newest_answer_read(status, activities, self.cfg):
-                break  # V5: nobody wrote into the thread, so the newest answer read is the answer
+                break  # Nobody wrote into the thread, so the newest answer read is the answer
             after = page.get("endCursor")
         else:
             raise LinearError(200, "agent session has too many activities")

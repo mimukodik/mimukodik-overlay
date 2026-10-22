@@ -1,6 +1,6 @@
-"""The berek-delivery skill keeps three rules the build round of BER-985 added: a claim in an issue is a hypothesis
-until it is traced, the independent reviewer runs at high effort and reads the review method first, and the reviewer
-gets whole functions and command output and proves what a comment claims.
+"""The berek-delivery skill keeps three rules that a build round of the stage-2 execution work added: a claim in an
+issue is a hypothesis until it is traced, the independent reviewer runs at high effort and reads the review method
+first, and the reviewer gets whole functions and command output and proves what a comment claims.
 
 Each test pins a rule that a later edit of the skill could lose without any other test noticing. The skill files are
 plain Markdown, so the checks read them as text with the line wrapping squeezed out.

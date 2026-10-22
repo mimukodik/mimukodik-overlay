@@ -145,10 +145,10 @@ def test_allowlist_does_not_count_other_running_issues(monkeypatch) -> None:
     store = Store()
     start(store, "BER-1", "Type: Bug", age=9000)  # running, but not on the list
     start(store, "BER-2", "Type: Bug", age=8000)  # running, not on the list
-    # D-52: a new Triage issue starts only after 5 quiet minutes, so BER-3 is older than that (it was 100 s).
+    # A new Triage issue starts only after 5 quiet minutes, so the third issue is older than that (it was 100 s).
     store.add_issue("BER-3", age_seconds=400)
     result, _ = run(monkeypatch, store, ONLY_ISSUE_IDS=frozenset({"issue-BER-3"}))
-    # The two other running issues hold no slot (MAX_RUNNING=2), so BER-3 may start.
+    # The two other running issues hold no slot (MAX_RUNNING=2), so the third issue may start.
     assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-3"]
     assert result["running"] == 1
 
@@ -521,7 +521,7 @@ def test_prompt_written_by_someone_else_is_reported(monkeypatch) -> None:
     assert ops(store) == ["UpdateLabels", "CreatePromptComment"]
 
 
-# --- no agent session: wait 14 minutes, error at 15 (audit F1) -----------------------------------------
+# --- no agent session: wait 14 minutes, error at 15 -----------------------------------------
 
 
 def start_without_session(store: Store, ident: str):
@@ -638,7 +638,7 @@ def test_round_log_carries_prompt_file_hashes_and_no_prompt_text(monkeypatch) ->
         assert "Elaborate this issue" not in repr(fields)
 
 
-# --- duplicate (probe 12) and row 11 --------------------------------------------------------------------------
+# --- duplicate and row 11 --------------------------------------------------------------------------
 
 
 def duplicate_scenario(store):
@@ -658,8 +658,8 @@ def test_row2_duplicate_relation_moves_the_state(monkeypatch) -> None:
 
 
 @pytest.mark.rule("S1-14b", "D-18")
-def test_a_the_needs_human_of_the_programs_own_duplicate_close_survives_the_next_round(monkeypatch) -> None:
-    """BER-980 (a): K1b must not take off the pixi-needs-human that row 2 put on when it closed the issue as a
+def test_the_needs_human_of_the_programs_own_duplicate_close_survives_the_next_round(monkeypatch) -> None:
+    """Decided by the owner: stage 1 must not take off the pixi-needs-human that row 2 put on when it closed the issue as a
     duplicate; it stays until a person removes it. The same label on a person's duplicate close is removed."""
     for coalesce in (False, True):
         store = Store(coalesce=coalesce)
@@ -667,14 +667,14 @@ def test_a_the_needs_human_of_the_programs_own_duplicate_close_survives_the_next
         run(monkeypatch, store)
         assert issue.state_type == "duplicate" and issue.label_ids == {NH}
         store.calls.clear()
-        run(monkeypatch, store)  # the next round: K1 looks at it again
+        run(monkeypatch, store)  # the next round: stage 1 looks at it again
         assert issue.label_ids == {NH} and "UpdateLabels" not in ops(store)
     # a person closed another issue as a duplicate after the program had put needs-human on it
     store = Store()
     other = store.add_issue("BER-7", age_seconds=99999)
     store.human_change(other, add=[NH], actor=PROGRAM_ID)
     store.human_change(other, to_state="duplicate")
-    # D-52 + K3: the removal waits for 5 quiet minutes after the person's move (it was immediate before).
+    # The removal waits for 5 quiet minutes after the person's move (it was immediate before).
     run(monkeypatch, store)
     assert other.label_ids == {NH}
     store.advance(300)
@@ -740,7 +740,7 @@ def test_row14_removes_the_label_outside_triage(monkeypatch) -> None:
 
 @pytest.mark.rule("S1-1", "S1-3", "S1-6")
 def test_full_happy_path(monkeypatch) -> None:
-    store = Store(coalesce=True)  # probe 6: the program's own history entries merge
+    store = Store(coalesce=True)  # a live probe showed that the program's own history entries merge
     issue = store.add_issue("BER-1")
 
     def finish_latest(body: str) -> None:
@@ -792,7 +792,7 @@ def test_full_happy_path(monkeypatch) -> None:
     assert all(c.user_id == PROGRAM_ID for c in issue.comments)
 
 
-# --- identity guard (review of 21d385c, F1) ---------------------------------------------------------------
+# --- identity guard ---------------------------------------------------------------
 
 
 @pytest.mark.no_rule("identity guard (viewer and author) of the round")
@@ -868,7 +868,7 @@ def http_url() -> str:
     return "https://api.linear.app/graphql"
 
 
-# --- halt after a prompt written under the wrong identity (F1) -----------------------------------------------------
+# --- halt after a prompt written under the wrong identity -----------------------------------------------------
 
 
 @pytest.mark.no_rule("identity guard (viewer and author) of the round")
@@ -878,12 +878,12 @@ def test_author_mismatch_stops_every_further_write_in_the_round(monkeypatch) -> 
     second = store.add_issue("BER-2", age_seconds=4000)
     store.comment_author = OTHER_HUMAN_ID  # the first prompt comes out as someone else
     result, ctx = run(monkeypatch, store, MAX_RUNNING=10)
-    assert ops(store) == ["UpdateLabels", "CreatePromptComment"]  # only BER-1; BER-2 is never touched
+    assert ops(store) == ["UpdateLabels", "CreatePromptComment"]  # only the first issue; the second is never touched
     assert result["errors"] == [{"issue": "BER-1", "error": "prompt_author_mismatch"}]
     assert first.label_ids == {EL} and second.label_ids == set() and second.comments == []
     assert any(event == "mi_issue_forge_round_halted" for event, _ in ctx.logs)
     notes = [fields.get("note") for event, fields in ctx.logs if event == "mi_issue_forge_issue" and fields.get("issue") == "BER-1"]
-    assert notes == ["prompt_author_mismatch"]  # logged once: step 6 is not reached
+    assert notes == ["prompt_author_mismatch"]  # logged once: the later step is not reached
 
 
 @pytest.mark.no_rule("identity guard (viewer and author) of the round")
@@ -902,7 +902,7 @@ def test_author_mismatch_halts_the_in_progress_issues_after_it(monkeypatch) -> N
     ]
 
 
-# --- late session (F2) -------------------------------------------------------------------------------------
+# --- late session -------------------------------------------------------------------------------------
 
 
 @pytest.mark.rule("S1-10")
@@ -987,7 +987,7 @@ def test_row10_without_a_late_session_still_reposts(monkeypatch) -> None:
     assert ops(store) == ["CreatePromptComment"] and len(issue.comments) == 2
 
 
-# --- the round's clock reaches running_count and row 1 (F3) ------------------------------------------------------
+# --- the round's clock reaches running_count and row 1 ------------------------------------------------------
 
 
 @pytest.mark.rule("S1-1")
@@ -1014,13 +1014,13 @@ def test_expired_prompt_on_a_gate_issue_does_not_count_toward_the_limit(monkeypa
     store.add_issue("BER-3", age_seconds=100)
     store.advance(15 * 60)
     result, _ = run(monkeypatch, store)
-    # Without the clock both gate issues hold a slot (2 of MAX_RUNNING=2) and BER-3 never starts.
+    # Without the clock both gate issues hold a slot (2 of MAX_RUNNING=2) and the third issue never starts.
     started = [a["id"] for op, a in store.calls if op == "UpdateLabels"]
     assert started == ["issue-BER-3"]
     assert result["running"] == 1
 
 
-# --- the team's conflicting type labels go at row 3 (audit F4) ------------------------------------------------------
+# --- the team's conflicting type labels go at row 3 ------------------------------------------------------
 
 
 def start_with_team_labels(store: Store, reply: str, team_labels):
@@ -1087,7 +1087,7 @@ def test_the_team_label_removal_is_not_a_takeover_and_a_later_re_add_is_left_alo
     assert TEAM_BUG_LABEL_ID in issue.label_ids
 
 
-# --- the description heading check (BER-973) -------------------------------------------------------------
+# --- the description heading check -------------------------------------------------------------
 
 NO_PROOF = fakes.ALL_SECTIONS["en"].replace("## Proof\n", "")
 FIX_LINE = 'Fix this first: the saved description does not follow the {} template (missing "## Proof").'
@@ -1236,7 +1236,7 @@ def test_the_five_round_cap_wins_over_the_fix_cap(monkeypatch) -> None:
     assert "after 5 review rounds" in issue.comments[-1].body
 
 
-# --- two teams (BER-974): MAX_RUNNING and the start order are global -----------------------------------------
+# --- two teams: MAX_RUNNING and the start order are global -----------------------------------------
 
 
 def two_teams() -> Store:
@@ -1309,7 +1309,7 @@ def test_row2_duplicate_on_a_second_team_uses_that_teams_duplicate_state(monkeyp
     assert issue.state_type == "duplicate"
 
 
-# --- BER-980 D-52: the 5 quiet minutes in stage 1 ---------------------------------------------------------------------
+# --- the 5 quiet minutes in stage 1 ---------------------------------------------------------------------
 
 
 @pytest.mark.no_rule("S4 D-52: stage 1 quiet time (rule markers come with the S7 slice)")
@@ -1338,7 +1338,7 @@ def test_row14_leftover_awaiting_label_is_removed_only_after_five_quiet_minutes(
 
 @pytest.mark.no_rule("the one setting GITHUB_OWNER decides every path and text that names the owner (task #124)")
 def test_the_posted_stage_1_prompt_names_the_prompts_repository_of_the_configured_owner(monkeypatch) -> None:
-    """BER-985 task #124: the owner of the prompts repository comes from GITHUB_OWNER, through the whole round."""
+    """The owner of the prompts repository comes from GITHUB_OWNER, through the whole round."""
     store = Store()
     start(store, "BER-1", "Summary: s\nType: Feature")
     run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=True, GITHUB_OWNER="example-org")
@@ -1347,7 +1347,7 @@ def test_the_posted_stage_1_prompt_names_the_prompts_repository_of_the_configure
     assert body.replace("example-org", "mimukodik").encode() == golden("review", "en", "Feature")
 
 
-# --- BER-980 D-96 (temporary): the stage-1 prompts of a repository on GUIDES_REPOS, end to end ---------------------------------
+# --- temporary owner decision: the stage-1 prompts of a repository on GUIDES_REPOS, end to end ---------------------------------
 
 LISTED = ["mimukodik/agent-native"]
 

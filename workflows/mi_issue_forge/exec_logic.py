@@ -1,10 +1,10 @@
-"""Pure stage-2 (execution) decisions for mi-issue-forge, transitions E1-E26 (BER-980). No I/O, no clock.
+"""Pure stage-2 (execution) decisions for mi-issue-forge, transitions E1-E26. No I/O, no clock.
 
 The normative text is the stage-2 part of ``docs/02-allapotgep.md`` (cases 15-26 and the "Részletek"
 sheet) of the spec repository, and ``docs/04-specifikacio.md``. This module is the decision half of
 the second pass; ``execute.py`` (a later package) reads, calls these functions and writes.
 
-No decision here carries a state change; the pass moves the status forward only in execute._move_forward (D-62).
+No decision here carries a state change; the pass moves the status forward only in execute._move_forward.
 
 Inputs are the stage-1 read models (``IssueSnapshot``, ``HistoryEntry``, ``Comment``, ``Session``) plus
 ``ExecLabels`` and the stage-2 prompts of the issue (``ExecPrompt``, built by ``exec_prompts_of``).
@@ -18,7 +18,7 @@ the program's own prompt comments and Pixi's replies since the latest E1 (``late
 Two clocks, as in stage 1: a history entry's time is its ``updatedAt`` (``HistoryEntry.at``); the start
 of an E1 is the ``createdAt`` of its entry, so a prompt written right after the label is always later.
 
-The stage-2 code is split in four modules (BER-980 E19 redesign): ``exec_base`` (the types and small readers,
+The stage-2 code is split in four modules: ``exec_base`` (the types and small readers,
 re-exported here), ``exec_timeline`` (the flow timeline and what is read back from it), this module (the
 decisions of a step in progress, ``ExecView``) and ``exec_resume`` (the starts E1, E2, E19, E21 and the label
 swap). The import direction is ``exec_resume`` -> ``exec_logic`` -> ``exec_timeline`` -> ``exec_base``; the one
@@ -100,18 +100,18 @@ from mi_issue_forge.prompts import description_repo, guides_listed
 
 # --- constants --------------------------------------------------------------------------------
 
-# A human moving the issue into one of these takes it over (E18). Triage is D-5; the others are the
-# BER-980 list (completed, canceled, duplicate: closed; backlog). A move to a started or unstarted type
+# A human moving the issue into one of these takes it over (E18). Triage is the stage-1 state; the others are
+# the closed states (completed, canceled, duplicate) and backlog. A move to a started or unstarted type
 # never counts, whoever makes it: the Linear GitHub automation moves the issue to a review state as the PR
-# author or as an integration (real BER-973, MIM-486, MIM-505).
+# author or as an integration (seen on real issues).
 EXEC_TAKEOVER_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
-# Pixi putting the issue into one of these is an irregular step (E15). Spec 02: Done, Canceled,
-# Duplicate or Backlog; the started states are allowed. DECISION (BER-980 M4, user 2026-10-20):
+# Pixi putting the issue into one of these is an irregular step (E15): Done, Canceled,
+# Duplicate or Backlog; the started states are allowed. DECISION (the owner, 2026-10-20):
 # Triage is an illegal move for Pixi too (E15_PIXI_MOVED); a person decides whether to move it back.
 PIXI_FORBIDDEN_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 CODE_TYPES = ("Bug", "Feature", "Improvement")
 RESEARCH = "Research"
-# DECISION (BER-980 D-62, owner 2026-10-21 03:41:47 Budapest: "ha pixi elindul a vegrehajtassal inprogress-be kell rakni, ebbol csak
+# DECISION (owner 2026-10-21 03:41:47 Budapest: "ha pixi elindul a vegrehajtassal inprogress-be kell rakni, ebbol csak
 # user rakhatja visszafele barmelyik statuszba. Ha elkezdodott a review akkor review-ba keruljon az issue es visszafele csak a user
 # rakhatja. Ha auto-merg(majd ha be lesz kotve) merge-i akkor done-ba keruljon es csak user mozgathatja vissza."): the program moves
 # an issue only forward, at three events. The state of each event is the one Linear itself names: the team's Git automation rule
@@ -137,15 +137,15 @@ LEFTOVER_REASON = "no fix has been made for this finding since the review"
 # The word of a prompt kind in a comment (``EXEC_WORDS`` shows it in the language of the text).
 STEP_WORD = {"implement": "implement", "pr_review": "review", "fix": "fix"}
 NO_PR_CODES = frozenset({"url", "not_found", "no_pr"})  # the E4 failures that mean "no readable pull request"
-# DECISION (BER-980 E19 redesign, user 2026-10-20): the row and the reason of the decision that sends the same step back to
-# Pixi, by the code of the failure (D-28, D-29, D-30, D-49, D-51).
+# DECISION (the owner, 2026-10-20): the row and the reason of the decision that sends the same step back to
+# Pixi, by the code of the failure.
 RETRY_ROWS = {
-    "draft_base": ("E4", "E4_RETRY"),  # D-28
-    "pr_link": ("E4", "E4_RETRY"),  # D-29
-    "format": ("E15", "E15_RETRY_FORMAT"),  # D-30
-    "no_commit": ("E13", "E13_NO_COMMIT_RETRY"),  # D-51
-    "risk_quote": ("E7", "E7_RISK_QUOTE_RETRY"),  # D-49
-    # DECISION (BER-985, owner 2026-10-21, D-64, D-49): the merge gate sends a zero quote, a conflict and a red CI back, and a
+    "draft_base": ("E4", "E4_RETRY"),
+    "pr_link": ("E4", "E4_RETRY"),
+    "format": ("E15", "E15_RETRY_FORMAT"),
+    "no_commit": ("E13", "E13_NO_COMMIT_RETRY"),
+    "risk_quote": ("E7", "E7_RISK_QUOTE_RETRY"),
+    # DECISION (owner 2026-10-21): the merge gate sends a zero quote, a conflict and a red CI back, and a
     # gate fix that pushed nothing goes back too.
     "risk_quote_none": ("E7", "E7_RISK_QUOTE_RETRY"),
     "conflict": ("E7", "E7_CONFLICT_FIX"),
@@ -155,10 +155,10 @@ RETRY_ROWS = {
 # The condition of the merge gate that each fixable failure covers (``GateResult.failed`` holds the conditions): the gate sends
 # a failure back only when the failed conditions are exactly the ones the fixable failures cover.
 GATE_COVERS = {"risk_quote": "risk", "risk_quote_none": "risk", "conflict": "head_and_mergeable", "ci_red": "ci"}
-DRAFT_BASE_CODES = frozenset({"draft", "base"})  # the pull request failures Pixi fixes (D-28); anything else asks a person
-SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"  # D-47
-CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})  # D-48: a person closed the issue
-# DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "Legfeljebb 3 frissítés"): the program's own merge queue updates
+DRAFT_BASE_CODES = frozenset({"draft", "base"})  # the pull request failures Pixi fixes; anything else asks a person
+SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the restart"
+CLOSED_STATE_TYPES = frozenset({"completed", "canceled", "duplicate"})  # A person closed the issue
+# DECISION (owner 2026-10-21 18:44 Budapest: "Legfeljebb 3 frissítés"): the program's own merge queue updates
 # the branch of an approved pull request that is behind its base at most this many times, counted from the program's own
 # E7_BRANCH_UPDATED comments since the latest E1 or the stop a person answered (``branch_updates``). Not a setting.
 MAX_BRANCH_UPDATES = 3
@@ -174,9 +174,9 @@ class GhView:
     repository (its default branch is the base the PR-check expects). ``files`` and ``runs`` (the GitHub
     Actions workflow runs of the head commit) are read only when ``gate_loaded``; ``viewer_login``
     (``GET /user``) only when ``viewer_checked``. ``mentions`` are the pull request comments that mention Pixi,
-    read only when ``mentions_checked`` (D-54); ``unreadable`` is set when an optional read (``NeedGitHub.optional``)
+    read only when ``mentions_checked``; ``unreadable`` is set when an optional read (``NeedGitHub.optional``)
     failed, so the decision goes on without it. ``others`` are the views of the other pull requests read for the same decision
-    (BER-980 D-54, ``execute._decide_with_github``): a decision that needs two pull requests, the one the issue follows and
+    (``execute._decide_with_github``): a decision that needs two pull requests, the one the issue follows and
     the one a reply names, holds both; a view in ``others`` has ``others == ()``."""
 
     repo_name: str
@@ -188,26 +188,26 @@ class GhView:
     gate_loaded: bool = False  # files and workflow runs were read
     viewer_login: str | None = None
     viewer_checked: bool = False  # GET /user was read (real mode, merged pull request only)
-    mentions: tuple[GhComment, ...] = ()  # BER-980 D-54: pull request comments that mention Pixi (not Pixi's own)
+    mentions: tuple[GhComment, ...] = ()  # Pull request comments that mention Pixi (not Pixi's own)
     mentions_checked: bool = False  # the conversation was read
-    unreadable: bool = False  # an optional read failed (D-50 E18, D-54): the decision goes on without it
-    # BER-985 D-90: how many commits the pull request is behind its base branch (None = unknown); ``behind_checked``: the
+    unreadable: bool = False  # an optional read failed (the E18 would-merge check, the mention read): the decision goes on without it
+    # How many commits the pull request is behind its base branch (None = unknown); ``behind_checked``: the
     # compare read ran, whatever it answered (a failed read leaves ``behind_by`` None and does not make the view unreadable)
     behind_by: int | None = None
     behind_checked: bool = False
-    # BER-985 D-90: what the update check read about the head after the program's own branch update (``vouch`` is the answer of
+    # What the update check read about the head after the program's own branch update (``vouch`` is the answer of
     # ``merge_gate.vouch_update``); ``vouch_checked``: the reads ran
     vouch: mg.Vouch | None = None
     vouch_checked: bool = False
-    others: tuple[GhView, ...] = ()  # BER-980 D-54: the views of the other pull requests this decision read (execute.py)
+    others: tuple[GhView, ...] = ()  # The views of the other pull requests this decision read (execute.py)
 
 
 class NeedGitHub(Exception):
     """The decision needs this pull request. ``gate`` adds the file list and the GitHub Actions runs of the head
     commit; ``viewer`` adds the token's own login (``GET /user``, real mode, an already merged PR); ``mentions``
-    adds the pull request's conversation (D-54); ``optional`` marks a read whose failure does not stop the step
-    (the caller sets ``GhView.unreadable`` and the decision goes on); ``behind`` (BER-985 D-90) adds how far the head is
-    behind its base, a read the caller never lets fail the step. BER-985 D-90: ``behind_required`` makes that read an ordinary
+    adds the pull request's conversation; ``optional`` marks a read whose failure does not stop the step
+    (the caller sets ``GhView.unreadable`` and the decision goes on); ``behind`` adds how far the head is
+    behind its base, a read the caller never lets fail the step. ``behind_required`` makes that read an ordinary
     one (a failure is a GitHub read failure, never "unknown"): a real merge or branch update decides on it; ``vouch_from`` is the
     reviewed commit of an approved pull request whose head moved after the program's own branch update: the caller reads what
     the new head is made of (``GhView.vouch``)."""
@@ -248,7 +248,7 @@ class ExecDecision:
     comment_text: str | None = None  # the comment already rendered (the merge-jelzes comment)
     merge: tuple[str, int, str] | None = None  # (repo, number, head_sha): E7 in real mode only
     fallback: ExecDecision | None = None  # E8, when the PUT answers other than 200 (``e8_after_failed_put``)
-    # BER-985 D-90: (repo, number, expected head sha): the call that updates the branch, real mode only, before the merge call's
+    # (repo, number, expected head sha): the call that updates the branch, real mode only, before the merge call's
     # place; ``fallback`` is what a refusal other than 403/404 turns into, ``refused`` the stop for a 403/404
     # (``after_failed_update``)
     update: tuple[str, int, str] | None = None
@@ -305,7 +305,7 @@ def exec_takeover_after(
 
 @dataclass(frozen=True)
 class StatusMove:
-    """BER-980 D-62: what the program does with the status for one event: ``state_id`` to move to (None: no move) and why."""
+    """What the program does with the status for one event: ``state_id`` to move to (None: no move) and why."""
 
     state_id: str | None
     why: str  # moved, no_rule, ambiguous_rule, not_movable, already, behind_current, unnamed_started, wrong_target_type
@@ -322,7 +322,7 @@ def default_event_states(rules: Sequence[GitAutomationRule]) -> dict[str, str | 
 
 
 def forward_status_move(rules: Sequence[GitAutomationRule], current_id: str, current_type: str, event: str) -> StatusMove:
-    """BER-980 D-62: the state to move an issue to when ``event`` (start, review or merge) happens, or why it stays where it is.
+    """The state to move an issue to when ``event`` (start, review or merge) happens, or why it stays where it is.
 
     The target is the state of the team's default Git automation rule for the event. The present position of the issue is the
     latest event whose target equals its state ("before start" for an unstarted state). The program moves only when the event
@@ -365,7 +365,7 @@ def exec_pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool
 def moved_into_by_pixi(snap: IssueSnapshot, state_type: str, cfg: Config) -> bool:
     """The newest move into ``state_type`` was made by Pixi, or it is the program's own Done (then it is not a takeover).
 
-    DECISION (BER-980 D-62): the Done the program writes after its automatic merge is not a person's closure."""
+    DECISION: the Done the program writes after its automatic merge is not a person's closure."""
     for e in reversed(snap.history):
         if e.to_state_type == state_type:
             actor = actor_of(e, cfg)
@@ -475,15 +475,15 @@ class ExecView:
 
     def counts_as_round(self, ep: ExecPrompt) -> bool:
         """A fix step that is a round: it finished, its reply is readable and it did not stop on a question. DECISION
-        (BER-980 E19 redesign, user 2026-10-20): a fix that ended in Needs human (or that could not be read) uses no
-        round, so the person's answer continues it under the same number (D-34). DECISION (BER-985, D-64): a fix the
+        (the owner, 2026-10-20): a fix that ended in Needs human (or that could not be read) uses no
+        round, so the person's answer continues it under the same number. DECISION: a fix the
         merge gate sent (a conflict, a red CI), its retries and a person's continuation of it under the same number
         are no round either: they answer no finding."""
         return self.fix_done(ep) and ep.meta.round not in self.gate_rounds
 
     @property
     def gate_rounds(self) -> frozenset[int | None]:
-        """The numbers of the fix steps the merge gate sent (D-64)."""
+        """The numbers of the fix steps the merge gate sent."""
         return frozenset(
             q.meta.round for q in self.ep
             if q.kind == "fix" and q.meta.fix_first is not None and q.meta.fix_first.code in GATE_FIX_CODES
@@ -492,8 +492,8 @@ class ExecView:
     @property
     def next_fix_number(self) -> int:
         """The number of the next new fix step: one past the highest number of the fix steps that count as a round or that the
-        merge gate sent (D-64), so two fix prompts never share a number. A fix that stopped on a question counts neither: a
-        step that restarts without a number of its own takes its number again, as it always did (D-34)."""
+        merge gate sent, so two fix prompts never share a number. A fix that stopped on a question counts neither: a
+        step that restarts without a number of its own takes its number again, as it always did."""
         return max(
             (q.meta.round or 0 for q in self.ep if q.kind == "fix" and (self.counts_as_round(q) or q.meta.round in self.gate_rounds)),
             default=0,
@@ -508,7 +508,7 @@ class ExecView:
 
     @property
     def person_boundary(self) -> datetime | None:
-        """BER-985 D-64: the time of the newest stage-2 write of a gate label since the latest E1: the stop a person answers
+        """The time of the newest stage-2 write of a gate label since the latest E1: the stop a person answers
         (the same border the requests are counted from). The tries of the merge gate count from it."""
         gates = gate_ids(self.xl)
         times = [
@@ -527,12 +527,12 @@ class ExecView:
         return sent_back_at_of(self.snap, self.cfg, self.t1)
 
     def pr_sent_back_reason(self, pr_url: str | None) -> str | None:
-        """BER-980 D-47: why this pull request may not be merged automatically because it was sent back, or None. A
+        """Why this pull request may not be merged automatically because it was sent back, or None. A
         send-back comment or a manual-only add of the program counts when the issue followed this pull request then
         (the pull request of the newest earlier review or fix prompt; the reply of an implement step is not read: the
         terminals are filled only since the latest E1). A marker that cannot be placed counts for every pull request.
-        The reason differs for a send-back in this run and one before the restart. DECISION (BER-980 E19 redesign, user
-        2026-10-20): the mark belongs to the pull request and stays after a restart (D-47)."""
+        The reason differs for a send-back in this run and one before the restart. DECISION (the owner,
+        2026-10-20): the mark belongs to the pull request and stays after a restart."""
         if pr_url is None:
             return None
         cfg = self.cfg
@@ -556,7 +556,7 @@ class ExecView:
         return reason
 
     def pr_sent_back_before(self, pr_url: str | None) -> bool:
-        """BER-980 D-47: whether this pull request was sent back before, in this run or before a restart (the merge
+        """Whether this pull request was sent back before, in this run or before a restart (the merge
         gate's ``rounds`` condition then fails for good)."""
         return self.pr_sent_back_reason(pr_url) is not None
 
@@ -595,7 +595,7 @@ class ExecView:
 
     def fix_awaits_review(self) -> bool:
         """The newest prompt since the latest E1 is a fix that finished with a readable reply and no question:
-        its result has not been reviewed yet (BER-980 (b))."""
+        its result has not been reviewed yet."""
         p = self.p
         return p is not None and self.fix_done(p)
 
@@ -644,7 +644,7 @@ class ExecView:
         return None
 
     def preview_reply(self, pr_url: str | None = None) -> ImplementReply | FixReply | None:
-        """The newest readable implement or fix reply without a question. BER-980 TECH-B7 (B): with ``pr_url`` only the
+        """The newest readable implement or fix reply without a question. With ``pr_url`` only the
         replies of that pull request count (the implement reply that opened it, the fix prompts that name it)."""
         for p in reversed(self.ep):
             if p.kind not in ("implement", "fix") or not self.finished_ok(p):
@@ -666,7 +666,7 @@ class ExecView:
         return reply.preview if reply is not None else None
 
     def preview_note(self, pr_url: str | None = None) -> str | None:
-        """The ``<why>`` of the newest reply's ``Preview: None: <why>``, else None (BER-980 TECH-B7 (C), Q2)."""
+        """The ``<why>`` of the newest reply's ``Preview: None: <why>``, else None."""
         reply = self.preview_reply(pr_url)
         return reply.preview_note if reply is not None and reply.preview is None else None
 
@@ -682,7 +682,7 @@ class ExecView:
     # -- contexts of the three prompts
 
     def guides(self, pr_url: str | None = None) -> bool:
-        """BER-980 D-96 (temporary): whether the prompt of this step points at the repository's HOW_TO guides, because the
+        """Whether the prompt of this step points at the repository's HOW_TO guides, because the
         repository is on ``cfg.guides_repos``. With ``pr_url`` the pull request's repository decides (the pull request wins).
         Without one (the implement step, which runs before a pull request exists) the description's Repository line decides,
         and when that cannot be read, the repository of the pull request the issue already follows."""
@@ -708,7 +708,7 @@ class ExecView:
             pr_url=pr_url,
             round=round_ if round_ is not None else self.reviews_done + 1,
             preview=self.preview(pr_url),
-            preview_note=self.preview_note(pr_url),  # TECH-B7 (C), D-57: Pixi's reason when there is no preview
+            preview_note=self.preview_note(pr_url),  # Pixi's reason when there is no preview
             head_sha=pr.head_sha,
             github_owner=self.cfg.github_owner,
             previous_findings=self.previous_findings(pr_url),
@@ -751,10 +751,10 @@ def gh_view(
     behind_required: bool = False,
     vouch_from: str | None = None,
 ) -> GhView:
-    """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that. ``behind`` (BER-985 D-90)
-    asks for the compare read of the head with its base, once; ``behind_required`` (D-90) makes a failure of it a GitHub read
-    failure; ``vouch_from`` (D-90) asks for the reads that show what the head is made of, once. ``mentions`` asks for the
-    conversation (D-54) and ``optional`` marks a read whose failure the decision lives with (``GhView.unreadable``); a view
+    """The view of the pull request ``ref``, or ``NeedGitHub`` when ``gh`` is not (yet) that. ``behind``
+    asks for the compare read of the head with its base, once; ``behind_required`` makes a failure of it a GitHub read
+    failure; ``vouch_from`` asks for the reads that show what the head is made of, once. ``mentions`` asks for the
+    conversation and ``optional`` marks a read whose failure the decision lives with (``GhView.unreadable``); a view
     of the pull request answers both asks, and holds the conversation only when the caller read it (``mentions_checked``).
     A view that an optional read left unreadable answers only an optional ask: a decision that needs the pull request for
     real asks again."""
@@ -811,7 +811,7 @@ def pr_check_failures(
         failed.append(("base_unknown", {}))
     elif pr.base_ref != default:
         failed.append(("base", {"base": pr.base_ref, "default": default}))
-    # BER-980 TECH-B4: the identifier is a whole word of the branch name (MIM-48 is not in a mim-482 branch): no letter
+    # The identifier is a whole word of the branch name (ABC-48 is not in an abc-482 branch): no letter
     # or digit before it, no digit after it.
     if not re.search(rf"(?<![A-Za-z0-9]){re.escape(identifier)}(?![0-9])", pr.head_ref, re.IGNORECASE):
         failed.append(("head_ref", {"head": pr.head_ref, "identifier": identifier}))
@@ -833,7 +833,7 @@ def _e4(
 ) -> ExecDecision:
     """E4 / E6: the pull request cannot be worked on. Needs-human, with the three-part comment: ``E4_NO_PR``
     when no pull request could be read (``step`` is the step that was not started), else ``E4_PR_CHECK``
-    (``after``: ``review`` after implement, ``continue`` after a fix). ``tries`` is how many times Pixi tried the step (D-28)."""
+    (``after``: ``review`` after implement, ``continue`` after a fix). ``tries`` is how many times Pixi tried the step."""
     lang = cfg.language
     table = PR_CHECK_TEXT[lang]
     if any(code in NO_PR_CODES for code, _ in failures):
@@ -880,14 +880,14 @@ _to_needs_human = to_needs_human  # the old name stays
 
 
 def _e15(code: str, current: str, xl: ExecLabels, **params: Any) -> ExecDecision:
-    """An E15 stop. ``step`` (the step Pixi was in) is added from the working label (M1)."""
+    """An E15 stop. ``step`` (the step Pixi was in) is added from the working label."""
     if "step" not in params:
         params["step"] = STEP_WORD[xl.kind_of(current)]
     return _to_needs_human("E15", code, current, xl, code, **params)
 
 
 def without_review_method(d: ExecDecision, xl: ExecLabels, current: str | None, path: str, owner: str) -> ExecDecision:
-    """A decision that would post a review prompt, when the review method file cannot be read (BER-985, D-70): the
+    """A decision that would post a review prompt, when the review method file cannot be read: the
     prompt tells the reviewer to read that file first, so the program posts nothing, takes the flow label ``current``
     (None for a start, whose ``remove`` already holds the label a person took off) off, and asks a person with
     pixi-needs-human and a comment. The continuation of that stop runs the review (``exec_resume._continue_stop``).
@@ -921,7 +921,7 @@ def e8_after_failed_put(d: ExecDecision, status: int, message: str) -> ExecDecis
 
 
 def after_failed_update(d: ExecDecision, status: int, message: str) -> ExecDecision:
-    """BER-985 D-90: what replaces an E7 branch update whose PUT did not answer 202. A 403 or 404 is a refusal that every round
+    """What replaces an E7 branch update whose PUT did not answer 202. A 403 or 404 is a refusal that every round
     would meet again (the token or the proxy lacks the right): the stop ``d.refused``, with GitHub's answer in it. Any other
     status (422, 5xx, ...) writes nothing now and is tried again next round (``d.fallback``: a noop inside the clock, the E8
     after it, ``mirrors e8_after_failed_put``)."""
@@ -969,9 +969,9 @@ def start_blocker(
 def type_gate(
     snap: IssueSnapshot, labels: Labels, xl: ExecLabels, cfg: Config, *, count_rule: bool
 ) -> ExecDecision | None:
-    """Research goes to E2 (E2_RESEARCH). With ``count_rule`` (E1, and the D-2 first start) anything but
+    """Research goes to E2 (E2_RESEARCH). With ``count_rule`` (E1, and the first start after a left-over stage-1 needs_human) anything but
     exactly one of pixi-bug, pixi-feature, pixi-improvement goes to E2 as well (E1_TYPE_LABEL)."""
-    leftover = frozenset({labels.awaiting}) & snap.label_ids  # D-2: the exclusive group takes one label
+    leftover = frozenset({labels.awaiting}) & snap.label_ids  # The exclusive group takes one label
     if labels.types[RESEARCH] in snap.label_ids:
         return ExecDecision(
             row="E2", reason="E2_RESEARCH", add=frozenset({xl.needs_human}), remove=leftover,
@@ -1000,7 +1000,7 @@ _manual_only = manual_only
 
 
 def tries_of(p: ExecPrompt) -> int:
-    """BER-980 K4: which try of its step the prompt ``p`` is: the number in its "Fix this first (try n of max)" paragraph,
+    """Which try of its step the prompt ``p`` is: the number in its "Fix this first (try n of max)" paragraph,
     1 for a prompt without one. The program stores no counter; the number lives in the posted prompt (``PromptMeta``)."""
     return p.meta.fix_first.try_no if p.meta.fix_first is not None else 1
 
@@ -1029,7 +1029,7 @@ def auto_retry(
     v: ExecView, current: str, p: ExecPrompt, code: str, fallback: ExecDecision, *, gh: GhView | None = None,
     try_no: int | None = None, **params: Any
 ) -> ExecDecision:
-    """BER-980 K4 (D-28..D-32, D-49, D-51): send the same step back to Pixi with the failure ``code`` named, while it has tries
+    """Send the same step back to Pixi with the failure ``code`` named, while it has tries
     left; else ``fallback``, the decision that asks a person.
 
     The decision posts the prompt ``p`` again (``retry_context``) with a closing paragraph "Fix this first (try n of max)": the
@@ -1040,10 +1040,10 @@ def auto_retry(
     failed), ``base`` and ``default`` (when the base is wrong); ``pr_link``: ``failure`` (``url`` | ``not_found``), ``got`` (the
     PR: line) and ``pr``; ``format``: ``problem`` (the ``ReplyProblem`` of the reply);
     ``no_commit`` and ``gate_no_commit``: ``sha``; ``risk_quote``: ``lines``; ``risk_quote_none``: none. ``gh`` is the pull
-    request of a review or fix prompt (read again, as the E14 retry does). DECISION (BER-980 E19 redesign, user 2026-10-20):
-    three tries, then a person (D-32).
+    request of a review or fix prompt (read again, as the E14 retry does). DECISION (the owner, 2026-10-20):
+    three tries, then a person.
 
-    DECISION (BER-985, D-64): ``try_no`` is the tries so far when the caller counts them itself (the merge gate counts them
+    DECISION: ``try_no`` is the tries so far when the caller counts them itself (the merge gate counts them
     per pull request, ``gate_try_no``). A retry of a prompt that carries a merge-gate paragraph (a gate fix whose reply
     could not be read, or pushed nothing) keeps the gate sentence and adds its own after it (" Also: "), under the gate's
     code, so the counter goes on and the prompt still says what the gate wants."""
@@ -1070,14 +1070,14 @@ def _auto(
     v: ExecView, current: str, p: ExecPrompt, code: str, fallback: ExecDecision, recheck: str | None, gh: GhView | None,
     **params: Any,
 ) -> ExecDecision:
-    """``auto_retry``, except for a person's recheck (K6): a person fixed what the check found, so a failure asks a person."""
+    """``auto_retry``, except for a person's recheck: a person fixed what the check found, so a failure asks a person."""
     if recheck == "person":
         return fallback
     return auto_retry(v, current, p, code, fallback, gh=gh, **params)
 
 
 def needs_human_pr_url(v: ExecView) -> str | None:
-    """BER-980 D-36: the pull request URL in the newest implement or fix prompt's ``Needs human:`` reply, when there is
+    """The pull request URL in the newest implement or fix prompt's ``Needs human:`` reply, when there is
     one (``ExecView.pr_url()`` never sees it: that URL feeds the review, the awaiting-merge gate and the E14 retry)."""
     for p in reversed(v.ep):
         if p.kind == "pr_review":
@@ -1087,7 +1087,7 @@ def needs_human_pr_url(v: ExecView) -> str | None:
         reply = v.reply(p)
         assert isinstance(reply, (ImplementReply, FixReply))
         link = reply.needs_human_pr_url if reply.status == "ok" and reply.needs_human is not None else None
-        # D-42: the reader takes the first pull request URL of any owner; only one of the issue's repository owner
+        # The reader takes the first pull request URL of any owner; only one of the issue's repository owner
         # counts (``parse_pr_url``), anything else is no link and a person decides
         return link if parse_pr_url(link, v.cfg) is not None else None
     return None
@@ -1097,8 +1097,8 @@ def _reply_error(
     v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply | ReviewReply | FixReply, gh: GhView | None,
     recheck: str | None = None,
 ) -> ExecDecision:
-    """E15 for a reply that cannot be read. DECISION (BER-980 E19 redesign, user 2026-10-20): while the step has tries left it
-    goes back to Pixi with the exact problem (D-30); the third failure is the E15 stop. A reply without a named problem asks
+    """E15 for a reply that cannot be read. DECISION (the owner, 2026-10-20): while the step has tries left it
+    goes back to Pixi with the exact problem; the third failure is the E15 stop. A reply without a named problem asks
     a person at once."""
     status, kind = reply.status, p.kind
     if status == "truncated":
@@ -1125,9 +1125,9 @@ def build_label_prompt(v: ExecView, current: str, gh: GhView | None, row: str, r
     if row == "E6":
         send_back = _send_back_missing(v, current)
     p = v.p
-    # DECISION (BER-980 E19 redesign, user 2026-10-20): a prompt posted again carries what the posted one carried: the E14 retry
-    # the try of its "Fix this first" paragraph (it does not count as a try, so the loop is closed, D-30) and the stop line
-    # (D-38); the program's own E6 the stop line when it posts the step of the prompt it repairs.
+    # DECISION (the owner, 2026-10-20): a prompt posted again carries what the posted one carried: the E14 retry
+    # the try of its "Fix this first" paragraph (it does not count as a try, so the loop is closed) and the stop line;
+    # the program's own E6 the stop line when it posts the step of the prompt it repairs.
     keep = p is not None and (row == "E14" or p.kind == kind)
 
     def again(ctx: ExecContext) -> ExecContext:
@@ -1161,11 +1161,11 @@ def _text_list(lines: Sequence[str], lang: str) -> str:
 
 
 def _decide_needs_human(v: ExecView, current: str, p: ExecPrompt) -> ExecDecision:
-    """E5: Pixi replied ``Needs human:``. DECISION (BER-980 E19 redesign, owner 2026-10-22): "pixi szabalyosan ahogy elvarjuk
+    """E5: Pixi replied ``Needs human:``. DECISION (owner 2026-10-22): "pixi szabalyosan ahogy elvarjuk
     needs human -t kert, ezt fel tudjuk ismerni, nem? ilyenkor nem kene automatanak rogton needs human cimket raknia ra es
-    varnia emberre?" The stop for a person is the only answer, whatever the pull request the text names: D-31 (a draft with a
-    green CI goes back to Pixi to be marked ready) and D-56 (a CI that still runs is waited for) are withdrawn. The stop says
-    so in a comment (D-37)."""
+    varnia emberre?" The stop for a person is the only answer, whatever the pull request the text names: sending a draft with a
+    green CI back to Pixi to be marked ready, and waiting for a CI that still runs, are withdrawn. The stop says
+    so in a comment."""
     xl = v.xl
     return ExecDecision(
         row="E5", reason="E5_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}),
@@ -1200,9 +1200,9 @@ def _pr_check_stop(
     v: ExecView, current: str, p: ExecPrompt, failed: Sequence[tuple[str, dict[str, str]]],
     ref: tuple[str, int] | None, url: str | None, reason: str, after: str, gh: GhView | None, recheck: str | None,
 ) -> ExecDecision:
-    """E4: the pull request of a reply failed the check. DECISION (BER-980 E19 redesign, user 2026-10-20): Pixi gets the same
-    step back when it is only a draft and a wrong base (D-28) or a link that is not a pull request or not found after an
-    implement (D-29); any other failure, alone or with those, asks a person with every failure in the comment."""
+    """E4: the pull request of a reply failed the check. DECISION (the owner, 2026-10-20): Pixi gets the same
+    step back when it is only a draft and a wrong base or a link that is not a pull request or not found after an
+    implement; any other failure, alone or with those, asks a person with every failure in the comment."""
     stop = _e4(
         "E4", reason, current, v.xl, v.cfg, failed, step="review", pr=_pr_label(ref, url), after=after,
         tries=tries_of(p),
@@ -1236,10 +1236,10 @@ def _decide_fix(
     failed = [f for f in pr_check_failures(v.snap.identifier, pr_url, view, cfg) if f[0] != "not_open"]
     if failed:
         return _pr_check_stop(v, current, p, failed, ref, pr_url, "E4_PR_CHECK_AFTER_FIX", "continue", gh, recheck)
-    # DECISION (BER-980 E19 redesign, user 2026-10-20): a reply with a Fixed line (the request's too) and no new commit on the
-    # pull request goes back to Pixi in the same round: the fix has to be pushed (D-51). Only Not fixed lines need no commit.
+    # DECISION (the owner, 2026-10-20): a reply with a Fixed line (the request's too) and no new commit on the
+    # pull request goes back to Pixi in the same round: the fix has to be pushed. Only Not fixed lines need no commit.
     claimed = [r for r in (*reply.fixes, reply.request) if r is not None and r.status == "Fixed"]
-    # DECISION (BER-985, owner 2026-10-21, D-64): a fix the merge gate sent (a conflict, a red CI) answers no finding, so its
+    # DECISION (owner 2026-10-21): a fix the merge gate sent (a conflict, a red CI) answers no finding, so its
     # reply claims nothing; it always needs a new head, whatever the reply says. The step is a gate fix by its number, so a
     # person's continuation of it counts too.
     if p.meta.round in v.gate_rounds and view.pr.head_sha == last_review_head(v, pr_url):
@@ -1252,7 +1252,7 @@ def _decide_fix(
         return _auto(v, current, p, "gate_no_commit", stop, recheck, gh, sha=view.pr.head_sha[:7])
     if claimed and view.pr.head_sha == last_review_head(v, pr_url):
         # The stop after the third try has a comment of its own (E13_NO_COMMIT, en + hu): it says what is missing and what a
-        # person can do (the text is Claude-written, D-22).
+        # person can do (the text is Claude-written).
         stop = to_needs_human(
             "E13", "E13_NO_COMMIT", current, xl, "E13_NO_COMMIT",
             tries=tries_of(p), pr=_pr_label(ref, pr_url), sha=view.pr.head_sha[:7],
@@ -1268,7 +1268,7 @@ def _decide_fix(
 
 
 def last_review_head(v: ExecView, pr_url: str | None = None) -> str | None:
-    """BER-980 K8, D-51: the commit the newest review prompt of the pull request judged (its ``head_sha``); None without one."""
+    """The commit the newest review prompt of the pull request judged (its ``head_sha``); None without one."""
     for q in reversed(v.ep):
         if q.kind == "pr_review" and q.meta.head_sha and (pr_url is None or v.same_pr(q.meta.pr_url, pr_url)):
             return q.meta.head_sha
@@ -1276,7 +1276,7 @@ def last_review_head(v: ExecView, pr_url: str | None = None) -> str | None:
 
 
 def observed_merge(v: ExecView, pr: PullRequest, pr_url: str | None) -> tuple[frozenset[str], dict[str, Any]]:
-    """BER-980 D-50, TECH-26: a merged pull request has been seen (E20, V10; E18 no longer reads it, TECH-26 override). Returns the labels to take off besides the
+    """A merged pull request has been seen (E20; E18 no longer reads it). Returns the labels to take off besides the
     flow label ((pixi-would-merge when the merged commit is not the one the review judged), and the fields of the
     ``mi_issue_forge_merge_seen`` line, which write every judgement with its commit and the merged commit."""
     judged = last_review_head(v, pr_url)
@@ -1295,7 +1295,7 @@ def observed_merge(v: ExecView, pr: PullRequest, pr_url: str | None) -> tuple[fr
 
 
 def stale_would_merge(v: ExecView) -> frozenset[str]:
-    """BER-980 D-50: ``{pixi-would-merge}`` when the label is on the issue (a new judgement or a send-back makes it stale),
+    """``{pixi-would-merge}`` when the label is on the issue (a new judgement or a send-back makes it stale),
     else nothing. ``ExecLabels.would_merge`` may be None."""
     would = v.xl.would_merge
     return frozenset({would}) if would is not None and would in v.snap.label_ids else frozenset()
@@ -1307,8 +1307,8 @@ def _decide_review(
 ) -> ExecDecision:
     xl, cfg = v.xl, v.cfg
     if reply.verdict == "Needs human":
-        # DECISION (BER-980 E19 redesign, user 2026-10-20): the stop of a review says so in a comment, as every stop that
-        # waits for a person does (D-37); a person's answer runs the review again (D-33).
+        # DECISION (the owner, 2026-10-20): the stop of a review says so in a comment, as every stop that
+        # waits for a person does; a person's answer runs the review again.
         return ExecDecision(
             row="E12", reason="E12_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}),
             comment=("E12_NEEDS_HUMAN", {}),
@@ -1344,7 +1344,7 @@ def _decide_review(
 
 
 def gate_try_no(v: ExecView, pr_url: str) -> int:
-    """BER-985 D-64, D-32: the tries of the merge gate so far for this pull request: the highest ``try`` of the send-back
+    """The tries of the merge gate so far for this pull request: the highest ``try`` of the send-back
     paragraphs of a gate failure (conflict, red CI, a Risk basis without a usable quote) since the latest E1 or the latest
     stop a person answered (``ExecView.person_boundary``), 1 when none was sent. One counter for all four failures."""
     boundary = v.person_boundary
@@ -1371,7 +1371,7 @@ _BACKTICKED_SHA = re.compile(r"`([0-9a-f]{40})`")
 
 
 def update_marks(v: ExecView, pr_url: str) -> list[UpdateMark]:
-    """BER-985 D-90: the program's own branch updates of this pull request since the latest E1, oldest first. The program
+    """The program's own branch updates of this pull request since the latest E1, oldest first. The program
     stores nothing: a mark is its ``E7_BRANCH_UPDATED`` comment on the Linear issue (top level, written by the program's app,
     read back from its first line in either language), for this pull request (the link in the text), with the commit it was
     updated from (the first backticked 40-hex word). A person's comment that copies the text is no mark."""
@@ -1393,8 +1393,8 @@ def update_marks(v: ExecView, pr_url: str) -> list[UpdateMark]:
 
 
 def branch_updates(v: ExecView, pr_url: str) -> int:
-    """BER-985 D-90 (Q2): how many branch updates the program made to this pull request since the latest E1 or the stop a person
-    answered (``ExecView.person_boundary``, the border ``gate_try_no`` counts from too). Not the D-64 counter: that one counts
+    """How many branch updates the program made to this pull request since the latest E1 or the stop a person
+    answered (``ExecView.person_boundary``, the border ``gate_try_no`` counts from too). Not the gate-failure counter: that one counts
     Pixi's tries at what Pixi can fix (a conflict, a red CI, a Risk quote); an update is the base moving under the pull
     request, which is other people's merges and not Pixi failing. One person's answer resets both."""
     boundary = v.person_boundary
@@ -1414,7 +1414,7 @@ def _gate_continue(
     v: ExecView, current: str, code: str, result: mg.GateResult, pr: PullRequest, ref: tuple[str, int], pr_url: str,
     not_merged: Any,
 ) -> ExecDecision:
-    """BER-985 (away decision 3, 2026-10-21): a person answered the stop after the third failure of the merge gate, the pull
+    """A person answered the stop after the third failure of the merge gate, the pull
     request head did not move, and the gate was read again (``recheck == "continue"``, from ``exec_resume``). The gate has
     failed on something Pixi can fix, so the step that can fix it runs, not the step that stopped: the comment does not tell
     why the gate stopped (its ``{failed}`` is free text), the gate read now does.
@@ -1422,14 +1422,14 @@ def _gate_continue(
     - a Risk basis (no quote, or quotes that are not in the diff) is the reviewer's own output, and only a review can make
       it good: the review runs again under the next review number, with the person's comment;
     - a conflict or a red CI (in that order, as everywhere) is for Pixi: a fix step with the person's comment as the
-      request. Its number is a gate-fix number, so it eats no review round and keeps the no-commit check (D-64): the last
+      request. Its number is a gate-fix number, so it eats no review round and keeps the no-commit check: the last
       gate fix's number of this pull request again, and when there is none, a new number that the gate paragraph below
       puts in ``gate_rounds``.
       The paragraph is always carried: it is the try counter, which starts again after the person (``gate_try_no``), so this
       fix is try 2 of 3 (the first reading counted as try 1, as everywhere else), it uses that try, and the third failure
       after it stops again."""
     xl, cfg = v.xl, v.cfg
-    stale = stale_would_merge(v)  # a send-back is not a yes (D-50)
+    stale = stale_would_merge(v)  # a send-back is not a yes
     if code in ("risk_quote", "risk_quote_none"):
         return ExecDecision(
             row="E19", reason="E19_TO_CODE_REVIEW", add=frozenset({xl.code_review}), remove=frozenset({current}) | stale,
@@ -1455,9 +1455,9 @@ def gate_send_back(
     v: ExecView, current: str, p: ExecPrompt, code: str, result: mg.GateResult, pr: PullRequest,
     ref: tuple[str, int], pr_url: str, recheck: str | None, gh: GhView | None, not_merged: Any,
 ) -> ExecDecision:
-    """BER-985 D-64, D-49, D-32: the approved pull request fails the merge gate on something Pixi can fix. The Risk basis
+    """The approved pull request fails the merge gate on something Pixi can fix. The Risk basis
     failures send the review back (the same review number), a conflict and a red CI start a fix step; the third failure asks
-    a person (``E7_GATE_NEEDS_HUMAN``). A person's recheck (K6) goes to E8 as before: a person has just looked at it. The continuation after the stop
+    a person (``E7_GATE_NEEDS_HUMAN``). A person's recheck goes to E8 as before: a person has just looked at it. The continuation after the stop
     (``recheck == "continue"``) has its own route, ``_gate_continue``."""
     xl, cfg = v.xl, v.cfg
     if recheck == "person":
@@ -1470,7 +1470,7 @@ def gate_send_back(
         "E7", "E7_GATE_NEEDS_HUMAN", current, xl, "E7_GATE_NEEDS_HUMAN", pr_url=pr_url, tries=n,
         failed=mg.failed_summary(result),
     )
-    stop = replace(stop, remove=stop.remove | stale)  # a judgement that is not a yes takes a stale pixi-would-merge off (D-50)
+    stop = replace(stop, remove=stop.remove | stale)  # a judgement that is not a yes takes a stale pixi-would-merge off
     if n >= cfg.max_tries_per_step:
         return stop
     if code == "risk_quote":
@@ -1487,7 +1487,7 @@ def gate_send_back(
 
 
 def translation_claimed(v: ExecView, pr_url: str, reply: ReviewReply) -> bool:
-    """BER-985 D-76: Pixi's newest readable implement or fix reply for this pull request says ``Translation-only: yes``
+    """Pixi's newest readable implement or fix reply for this pull request says ``Translation-only: yes``
     (with the project's check, its command and output) and the review says ``confirmed``. A reply with no line, or any
     other value, is no claim. This is only the claim: the merge gate still needs the CI of the head to be green before it
     grants the translation limits (``merge_gate._size``), and a ``yes`` that is not true is a blocking finding."""
@@ -1499,7 +1499,7 @@ def _decide_approve(
     v: ExecView, current: str, p: ExecPrompt, reply: ReviewReply, ledger: Ledger, gh: GhView | None,
     recheck: str | None = None, wait_since: datetime | None = None,
 ) -> ExecDecision:
-    """E7 (real merge), E8 (not merged, or the merge-jelzes), or a wait for CI / mergeable. ``wait_since`` (K6) is
+    """E7 (real merge), E8 (not merged, or the merge-jelzes), or a wait for CI / mergeable. ``wait_since`` is
     the time the CI wait is counted from; None = the end of the review session."""
     xl, cfg = v.xl, v.cfg
     pr_url = p.meta.pr_url or ""
@@ -1507,8 +1507,7 @@ def _decide_approve(
     shadow = (not cfg.auto_merge) and cfg.auto_merge_shadow
     real = cfg.auto_merge is True
     non_blocking = [finding_line(f) for f in ledger.non_blocking]
-    # DECISION (BER-980 E19 redesign, user 2026-10-20): a judgement that is not a "yes" takes a stale pixi-would-merge off
-    # (D-50).
+    # DECISION (the owner, 2026-10-20): a judgement that is not a "yes" takes a stale pixi-would-merge off.
     stale = stale_would_merge(v)
 
     def not_merged(failed: str) -> ExecDecision:
@@ -1521,7 +1520,7 @@ def _decide_approve(
         )
 
     if not real and not shadow:
-        # No merge-jelzes either: the approved pull request waits for a person at once (spec 02, 20).
+        # No merge-jelzes either: the approved pull request waits for a person at once.
         return not_merged("auto_merge: AUTO_MERGE is False")
     ref = parse_pr_url(pr_url, cfg)
     if ref is None:
@@ -1533,7 +1532,7 @@ def _decide_approve(
             "E4", "E4_PR_CHECK", current, xl, cfg, [("not_found", {"pr": _pr_label(ref, pr_url)})],
             step="merge check", pr=_pr_label(ref, pr_url), after="review", tries=tries_of(p),
         )
-    # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): the program's own queue updates a branch that is behind its base, so
+    # DECISION (owner 2026-10-21 18:44 Budapest): the program's own queue updates a branch that is behind its base, so
     # the head can be a commit the review never saw. It is the reviewed commit with the base merged in only when
     # ``vouch_update`` can show it from GitHub's own answers; the reads are asked only when the head moved and the program
     # updated this pull request (an ``E7_BRANCH_UPDATED`` comment of its own). A head that moved any other way is a moved head
@@ -1557,7 +1556,7 @@ def _decide_approve(
                 row="E7",
                 reason="E7_ALREADY_MERGED",
                 add=frozenset({xl.auto_merged, xl.post_review}),
-                remove=frozenset({current, xl.execute}),  # J1: the work is done, execution lets go of the issue
+                remove=frozenset({current, xl.execute}),  # The work is done, execution lets go of the issue
                 comment=(
                     "E7_MERGED",
                     {"pr_url": pr_url, "method": cfg.merge_method, "sha": pr.merge_commit_sha or pr.head_sha,
@@ -1566,7 +1565,7 @@ def _decide_approve(
                 ),
             )
     if vouch is not None and not vouch.ok and pr.state == "open" and not pr.merged and not pr.draft:
-        # Q1 (D-90): the program moved the head itself and cannot vouch for the result: the approval has to be given again, so
+        # The program moved the head itself and cannot vouch for the result: the approval has to be given again, so
         # the new head gets a new review at once (no person first). Each update costs at most one review, and updates stop at
         # ``MAX_BRANCH_UPDATES``.
         return ExecDecision(
@@ -1583,25 +1582,25 @@ def _decide_approve(
                  "head_sha": pr.head_sha, "why": vouch.why},
         )
     since = wait_since or (p.session.ended_at if p.session is not None else None) or p.created_at
-    if marks:  # the CI of the updated head runs from the update, not from the review (D-90)
+    if marks:  # the CI of the updated head runs from the update, not from the review
         since = max(since, marks[-1].created_at)
     waited = (v.now - since).total_seconds()
-    # DECISION (BER-980 E19 redesign, user 2026-10-20): the "sent back" mark belongs to the pull request, not to the issue,
-    # and survives a restart (D-47).
+    # DECISION (the owner, 2026-10-20): the "sent back" mark belongs to the pull request, not to the issue,
+    # and survives a restart.
     sent_back_reason = v.pr_sent_back_reason(pr_url)
     result = mg.merge_gate(
         pr=pr, files=view.files, runs=view.runs, review=reply, review_head_sha=p.meta.head_sha or "",
         rounds_used=v.rounds_used, sent_back=sent_back_reason is not None, repo_name=ref[0],
         waited_seconds=waited, cfg=cfg, shadow=shadow,
-        default_branch=view.repo.default_branch if view.repo is not None else None,  # D-43
-        sent_back_reason=sent_back_reason,  # D-47
-        translation_claimed=translation_claimed(v, pr_url, reply),  # D-76
-        vouch=vouch if real else None,  # D-90
+        default_branch=view.repo.default_branch if view.repo is not None else None,
+        sent_back_reason=sent_back_reason,
+        translation_claimed=translation_claimed(v, pr_url, reply),
+        vouch=vouch if real else None,
     )
     if result.pending is not None:
         return _wait(CI_WAIT_REASONS[result.pending])
     if shadow:
-        # DECISION (BER-985, owner 2026-10-21, D-90): the verdict says how far the pull request is behind its base. One
+        # DECISION (owner 2026-10-21): the verdict says how far the pull request is behind its base. One
         # compare read, asked only now that the verdict is due (never in the CI wait), only in shadow mode; it changes
         # nothing, and a read that failed leaves ``behind_by`` None ("unknown").
         behind_by = _gh_view(gh, ref, gate=True, behind=True).behind_by
@@ -1623,7 +1622,7 @@ def _decide_approve(
             ),
         )
     if not result.would_merge:
-        # DECISION (BER-985, owner 2026-10-21, D-64, D-49): with AUTO_MERGE on, a failure that only Pixi can fix (a Risk basis that
+        # DECISION (owner 2026-10-21): with AUTO_MERGE on, a failure that only Pixi can fix (a Risk basis that
         # quotes no line or lines that are not in the diff, a merge conflict, a red CI), when it is the only thing that failed,
         # goes back to Pixi; anything else is E8. A CI that was not waited for under a lone conflict does not count.
         failed = {c.name for c in result.failed} - set(result.neutral)
@@ -1631,7 +1630,7 @@ def _decide_approve(
         if fixable and failed == {GATE_COVERS[c] for c in fixable}:
             return gate_send_back(v, current, p, fixable[0], result, pr, ref, pr_url, recheck, gh, not_merged)
         return not_merged(mg.failed_summary(result))
-    # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest, "A program saját queue-ja"): before a real merge the lag is read
+    # DECISION (owner 2026-10-21 18:44 Budapest, "A program saját queue-ja"): before a real merge the lag is read
     # again (a required read: a failure is a GitHub read failure, never "unknown"). A branch that is behind is updated
     # (GitHub merges the base into it, CI runs again on the new head); the merge comes only when the lag is 0, with the
     # sha of the head that was vouched for.
@@ -1645,7 +1644,7 @@ def _decide_approve(
         row="E7",
         reason="E7_MERGE",
         add=frozenset({xl.auto_merged, xl.post_review}),
-        remove=frozenset({current, xl.execute}),  # J1
+        remove=frozenset({current, xl.execute}),
         merge=(ref[0], ref[1], pr.head_sha),
         comment=(
             "E7_MERGED",
@@ -1664,7 +1663,7 @@ def _update_or_wait(
     v: ExecView, current: str, pr: PullRequest, ref: tuple[str, int], pr_url: str, behind: int, marks: Sequence[UpdateMark],
     waited: float, stale: frozenset[str], not_merged: Any,
 ) -> ExecDecision:
-    """BER-985 D-90: the approved pull request passes every merge condition but is ``behind`` commits behind its base.
+    """The approved pull request passes every merge condition but is ``behind`` commits behind its base.
 
     - the newest update was asked from this very head and the head has not changed: GitHub has not done it yet, so wait
       (``E7_WAIT_UPDATE``), and give up with E8 after ``CI_WAIT_MAX_SECONDS`` since that update;
@@ -1688,7 +1687,7 @@ def _update_or_wait(
             "E7", "E7_UPDATE_LIMIT", current, xl, "E7_UPDATE_LIMIT", pr_url=pr_url, base=pr.base_ref,
             behind=_commits(lang, behind), limit=MAX_BRANCH_UPDATES,
         )
-        return replace(stop, remove=stop.remove | stale)  # a judgement that is not a yes takes a stale pixi-would-merge off (D-50)
+        return replace(stop, remove=stop.remove | stale)  # a judgement that is not a yes takes a stale pixi-would-merge off
     fields = {
         "pr_url": pr_url, "base": pr.base_ref, "behind": _commits(lang, behind), "from_sha": pr.head_sha,
         "count": done + 1, "limit": MAX_BRANCH_UPDATES,
@@ -1727,11 +1726,11 @@ def decide_reply(
     """The decision on Pixi's reply to the prompt ``p`` of the working label ``current``: the reply error (E15), or
     the implement, fix or review branch (E3-E13). ``decide_exec_in_progress`` ends here.
 
-    BER-980 K6 (D-27 addition): ``exec_resume`` runs it again for a stopped step with ``recheck`` ("person": a
+    ``exec_resume`` runs it again for a stopped step with ``recheck`` ("person": a
     person fixed what the check found, so a failure asks a person instead of sending the step back to Pixi;
     "technical": the stop was not the reply's fault, so the whole decision, the automatic send-back too, runs) and
     ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate).
-    BER-985: "continue" is the answer to the stop of the merge gate after a review that approved (``_gate_continue``)."""
+    "continue" is the answer to the stop of the merge gate after a review that approved (``_gate_continue``)."""
     reply = v.reply(p)
     if reply.status != "ok":
         return _reply_error(v, current, p, reply, gh, recheck)
@@ -1746,9 +1745,9 @@ def _decide_takeover(
     snap: IssueSnapshot, labels: Labels, xl: ExecLabels, eprompts: Sequence[ExecPrompt], cfg: Config, now: datetime,
     gh: GhView | None, current: str, state_type: str,
 ) -> ExecDecision:
-    """E18: a person moved the issue to a closed, Backlog or Triage state. DECISION (BER-980 E19 redesign, user 2026-10-20):
-    Done, Canceled and Duplicate take the working label and pixi-execute off, Backlog and Triage only the working label
-    (D-48). TECH-26 override (owner, 2026-10-21T08:40:20Z, "Minden címke lemegy"): Done, Canceled and Duplicate take
+    """E18: a person moved the issue to a closed, Backlog or Triage state. DECISION (the owner, 2026-10-20):
+    Done, Canceled and Duplicate take the working label and pixi-execute off, Backlog and Triage only the working label.
+    Override (owner, 2026-10-21T08:40:20Z, "Minden címke lemegy"): Done, Canceled and Duplicate take
     pixi-would-merge off too, when it is on the issue, whether or not the merged commit is the judged one and whether or not
     anything was merged; Pixi's verdict stays in the shadow comment. Nothing is read from GitHub for it. The type label is
     never touched (owner, 2026-10-21T09:10:49Z, "Maradjon")."""
@@ -1765,7 +1764,7 @@ def _mentions_pixi(body: str, login: str) -> bool:
 
 
 def _pixi_mention(v: ExecView, gh: GhView | None) -> GhComment | None:
-    """BER-980 D-54: the oldest comment of the pull request this issue follows that mentions Pixi, written since the border
+    """The oldest comment of the pull request this issue follows that mentions Pixi, written since the border
     (the later of the latest E1 and the latest ``E26_PIXI_IN_PR`` comment) by anyone but Pixi itself; None when there is
     none, when the issue follows no pull request yet, or when the conversation could not be read (the step then goes on, as if
     nobody had mentioned Pixi). The decision asks for the conversation only here, at a working label. The check always runs
@@ -1803,8 +1802,7 @@ def decide_exec_in_progress(
     now: datetime,
     gh: GhView | None = None,
 ) -> ExecDecision:
-    """An issue with a stage-2 working or gate label. The evaluation order is spec 02 "Sorrend a futás
-    végén": E16, E18, (E17 and) the wait, E6 / E15 for a label set after the prompt, the errors (E14,
+    """An issue with a stage-2 working or gate label. The evaluation order is: E16, E18, (E17 and) the wait, E6 / E15 for a label set after the prompt, the errors (E14,
     E15), Pixi's irregular steps, a question or a stop, a prompt of the wrong kind (E6), and only then
     the reply (E3-E5, E7-E13, E24). A gate label: E16, E18, then E20 or E22, otherwise nothing."""
     held = snap.label_ids & xl.flow
@@ -1825,10 +1823,10 @@ def decide_exec_in_progress(
             return _noop("leftover_needs_human")
         return ExecDecision(row="E16", reason="E16_SKIP_OR_EXECUTE", remove=frozenset({current}))
     st = snap.state_type
-    # E18: closed, Backlog or back in Triage (D-5) by a person; the PR is not touched.
+    # E18: closed, Backlog or back in Triage by a person; the PR is not touched.
     if st in EXEC_TAKEOVER_STATE_TYPES:
         # A move by Pixi is no takeover: a working label waits for the session and then reads it as
-        # E15_PIXI_MOVED (M4: Triage included); a needs_human gate stays a gate.
+        # E15_PIXI_MOVED (Triage included); a needs_human gate stays a gate.
         if not moved_into_by_pixi(snap, st, cfg):
             if not put_here:
                 return _noop("leftover_needs_human")
@@ -1844,10 +1842,10 @@ def decide_exec_in_progress(
         if pr is None:
             return _noop("gate_pr_not_found")
         if pr.merged:
-            # J1 (user 2026-10-20): the work is done, so pixi-execute goes with the flow label, in one write.
+            # The work is done, so pixi-execute goes with the flow label, in one write.
             # Restart = a person puts pixi-execute on again (E1, the rounds start from zero).
-            # DECISION (BER-980 E19 redesign, user 2026-10-20): when another commit was merged than the one the review judged,
-            # pixi-would-merge goes too, and the line writes both commits (D-50).
+            # DECISION (the owner, 2026-10-20): when another commit was merged than the one the review judged,
+            # pixi-would-merge goes too, and the line writes both commits.
             stale, fields = observed_merge(v, pr, v.pr_url())
             return ExecDecision(
                 row="E20", reason="E20_MERGED", remove=frozenset({current, xl.execute}) | stale,
@@ -1862,8 +1860,8 @@ def decide_exec_in_progress(
     state = v.state
     mention = _pixi_mention(v, gh)
     if mention is not None:
-        # DECISION (BER-980 E19 redesign, user 2026-10-20): Pixi mentioned in the pull request since the step began would start a
-        # second Pixi on it: stop and ask a person (E26, D-54).
+        # DECISION (the owner, 2026-10-20): Pixi mentioned in the pull request since the step began would start a
+        # second Pixi on it: stop and ask a person (E26).
         ref = parse_pr_url(v.pr_url(), cfg)
         return _to_needs_human(
             "E26", "E26_PIXI_IN_PR", current, xl, "E26_PIXI_IN_PR", pr=_pr_label(ref, v.pr_url()), url=mention.html_url
@@ -1878,10 +1876,10 @@ def decide_exec_in_progress(
             and exec_takeover_after(snap, p.created_at, labels, xl, cfg) is None
         ):
             return _e15("E15_PIXI_MOVED", current, xl)
-        # DECISION (BER-980 label swap, user 2026-10-20): a working label a person put on a stopped issue is
-        # checked before its step starts (D-40). The checks live in ``exec_resume`` (imported here, inside the
-        # function: ``exec_resume`` imports this module). SKELETON (S0): ``decide_label_swap`` is today's E6 for every
-        # label; the S5b slice adds the checks and leaves the program's own E6 (a repair after a crash) as it is.
+        # DECISION (label swap, the owner, 2026-10-20): a working label a person put on a stopped issue is
+        # checked before its step starts. The checks live in ``exec_resume`` (imported here, inside the
+        # function: ``exec_resume`` imports this module). ``decide_label_swap`` runs the checks for a person's swap and
+        # leaves the program's own E6 (a repair after a crash) as it is.
         from mi_issue_forge.exec_resume import decide_label_swap
 
         return decide_label_swap(v, current, gh)
@@ -1906,7 +1904,7 @@ def decide_exec_in_progress(
     return decide_reply(v, current, p, gh)
 
 
-# --- E25: GitHub answers that stop a step (BER-980 J2 and V12, user 2026-10-20) --------------------------
+# --- E25: GitHub answers that stop a step --------------------------
 
 
 @dataclass(frozen=True)
@@ -1925,7 +1923,7 @@ class GhProblem:
 
 
 def github_wait_since(v: ExecView) -> datetime:
-    """V12: the moment the step that needs GitHub became due. The later of the newest pixi-flow history event
+    """The moment the step that needs GitHub became due. The later of the newest pixi-flow history event
     of either stage and the end of the latest stage-2 prompt's session (its creation time when the session
     has no end time). That is the end of Pixi's session for a reply-driven step, the label time for an E6
     prompt build, and the person's gate removal for E19 and E21: the clock of the 60-minute CI wait."""
@@ -1939,14 +1937,14 @@ def github_wait_since(v: ExecView) -> datetime:
 
 
 def github_transient_since(v: ExecView) -> datetime:
-    """V12: the moment the grace for a transient GitHub error starts: ``github_wait_since``, and, when the newest flow event is
+    """The moment the grace for a transient GitHub error starts: ``github_wait_since``, and, when the newest flow event is
     a person's (a returning issue or a label swap), not before the quiet time ends.
 
-    DECISION (BER-980 E19 redesign, user 2026-10-20) D-45, D-52, V12: such a step reads GitHub only after the quiet time (the last
+    DECISION (the owner, 2026-10-20): such a step reads GitHub only after the quiet time (the last
     person's action plus ``HUMAN_QUIET_SECONDS``). Counted from the removal, the first read after the 5 minutes could already be
     due, and one transient error plus the retry in the same round would stop the step with E25 at once, although the grace of
     ``GITHUB_TRANSIENT_MAX_ROUNDS`` rounds was meant to start when the program can first act. The 60 minutes of the CI wait
-    keep counting from ``github_wait_since`` (D-25)."""
+    keep counting from ``github_wait_since``."""
     since = github_wait_since(v)
     if v.timeline and v.timeline[-1].actor == "human":
         last = last_human_action_at(v.snap, v.cfg)

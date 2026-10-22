@@ -1,12 +1,12 @@
-"""The base of the E19 redesign (BER-980, slice S0): the final tests of the module split and the new comments.
+"""The base of the E19 redesign (the base slice): the final tests of the module split and the new comments.
 
-Slice S0 laid the interfaces that the other slices fill in. The tests of the skeletons are not here: each one is in the
+The base slice laid the interfaces that the other slices fill in. The tests of the skeletons are not here: each one is in the
 test file of the slice that fills the skeleton in (``exec_prompts``, ``github``, ``merge_gate``, ``exec_logic``,
-``exec_resume``), so the slices write disjoint files. This file is final and frozen: only the S7 slice writes it. It
+``exec_resume``), so the slices write disjoint files. This file is final and frozen: only the last (rules) slice writes it. It
 holds the import direction, the aliases, the common builders, the first lines of the 9 new program comments, and the
 common sentence. The settings and the quiet time are in ``test_mi_issue_forge_quiet_time.py``.
 
-The rule markers (D-45, D-52, ...) are not in ``rules.json`` yet (the S7 slice adds them), so every test here is a
+The rule markers for these rules are not in ``rules.json`` yet (the last, rules slice adds them), so every test here is a
 ``no_rule``.
 """
 

@@ -1,7 +1,7 @@
-"""The three new settings and the quiet time of the E19 redesign (BER-980, slice S0): ``HUMAN_QUIET_SECONDS``,
-``MAX_TRIES_PER_STEP``, ``PIXI_GITHUB_LOGIN`` and ``logic.last_human_action_at`` / ``logic.human_quiet`` (D-45, D-52).
+"""The three new settings and the quiet time of the E19 redesign (the base slice): ``HUMAN_QUIET_SECONDS``,
+``MAX_TRIES_PER_STEP``, ``PIXI_GITHUB_LOGIN`` and ``logic.last_human_action_at`` / ``logic.human_quiet``.
 
-The helper is final. The rule markers (D-45, D-52, ...) are not in ``rules.json`` yet (the S7 slice adds them), so every
+The helper is final. The rule markers for these rules are not in ``rules.json`` yet (the last, rules slice adds them), so every
 test here is a ``no_rule``.
 """
 
@@ -44,7 +44,7 @@ def test_the_new_settings_ship_with_the_planned_values_and_the_switches_do_not_c
         while j >= 0 and lines[j].startswith("#"):
             block.append(lines[j])
             j -= 1
-        assert any("# DECISION (BER-980" in line for line in block), name
+        assert any("# DECISION (" in line for line in block), name
 
 
 # --- the quiet time (final) --------------------------------------------------------------------------------------

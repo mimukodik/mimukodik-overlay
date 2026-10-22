@@ -92,7 +92,7 @@ def validate_schedule(schedule) -> None:
 
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_switches_and_names() -> None:
-    # BER-974 launch (user 2026-10-19): on, BER and MIM, dry run first.
+    # Launch (the owner, 2026-10-19): on, BER and MIM, dry run first.
     assert entry.ENABLED is True
     assert entry.SCHEDULE["enabled"] is True
     assert entry.TEAMS == ["BER", "MIM"]
@@ -151,7 +151,7 @@ def test_config_is_read_at_call_time(monkeypatch) -> None:
     assert cfg.enabled is True and cfg.max_running == 7
     assert config_from_module(vars(entry)).max_running == 7  # the handler passes globals()
     assert cfg.data_dir == PACKAGE_DIR / "data"
-    assert cfg.templates_dir == PACKAGE_DIR.parents[2] / "mi-issue-forge-prompts"  # BER-973
+    assert cfg.templates_dir == PACKAGE_DIR.parents[2] / "mi-issue-forge-prompts"
     assert cfg.max_fix_rounds == 3
     assert cfg.webhook_max_age_seconds == 600.0
     monkeypatch.setattr(entry, "WEBHOOK_MAX_AGE_SECONDS", 90)
@@ -161,16 +161,15 @@ def test_config_is_read_at_call_time(monkeypatch) -> None:
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_every_decision_default_carries_a_decision_comment() -> None:
     lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
-    required = {
-        "DRY_RUN": "Q11", "PIXI_USER_IDS": "Q1", "PIXI_BOT_ACTOR_IDS": "Q1", "LINEAR_APP_AUTH": "Q2",
-        "PORTA_API_BASE_URL": "Q3", "INTERRUPT_ENABLED": "Q3", "INTERRUPT_FENCE": "Q4",
-        "TAKEOVER_SAME_LABEL": "Q5", "ROW1_BLOCKING_SESSIONS": "Q7", "CHAIN_AFTER_LABEL_ONLY": "Q9",
-        "REPLY_IGNORE_CODE_FENCES": "Q10",
-    }
-    for name, question in required.items():
+    required = (
+        "DRY_RUN", "PIXI_USER_IDS", "PIXI_BOT_ACTOR_IDS", "LINEAR_APP_AUTH", "PORTA_API_BASE_URL", "INTERRUPT_ENABLED",
+        "INTERRUPT_FENCE", "TAKEOVER_SAME_LABEL", "ROW1_BLOCKING_SESSIONS", "CHAIN_AFTER_LABEL_ONLY",
+        "REPLY_IGNORE_CODE_FENCES",
+    )
+    for name in required:
         line = next(l for l in lines if re.match(rf"{name}\b", l))
-        assert f"# DECISION {question}:" in line, name
-    assert any('"filter"' in l and "# DECISION Q13:" in l for l in lines)
+        assert "# DECISION:" in line, name
+    assert any('"filter"' in l and "# DECISION:" in l for l in lines)
 
 
 EXEC_FORBIDDEN_PATHS = [
@@ -180,7 +179,7 @@ EXEC_FORBIDDEN_PATHS = [
     "**/pom.xml", "**/build.gradle*",
 ]
 EXEC_CONSTANTS = {
-    "EXECUTE_ENABLED": True,  # setup step 27 (D-24)
+    "EXECUTE_ENABLED": True,  # the four trial issues are on
     "EXECUTE_ONLY_ISSUE_IDS": frozenset(
         {
             "5b76fe2f-4796-4d0d-9000-f1e1cac7f0c1",
@@ -200,7 +199,7 @@ EXEC_CONSTANTS = {
     "MERGE_METHOD": "merge",
     "HUMAN_ONLY_REPOS": [],
     "FORBIDDEN_PATHS": EXEC_FORBIDDEN_PATHS,
-    # BER-985 D-75: general conventions, no project in them; D-76: the limits of a confirmed translation-only pull request
+    # general conventions, no project in them; and the limits of a confirmed translation-only pull request
     "TEST_PATHS": [
         "**/*.spec.*", "**/*.test.*", "**/test_*.py", "**/*_test.py", "**/*_test.go", "**/tests/**", "**/__tests__/**",
         "**/e2e/**", "**/__snapshots__/**",
@@ -208,7 +207,7 @@ EXEC_CONSTANTS = {
     "AUTO_MERGE_TRANSLATION_MAX_LINES": 1000,
     "AUTO_MERGE_TRANSLATION_MAX_FILES": 40,
     "CI_WAIT_MAX_SECONDS": 3600,
-    "GITHUB_TRANSIENT_MAX_ROUNDS": 2,  # BER-980 V12
+    "GITHUB_TRANSIENT_MAX_ROUNDS": 2,
     "GITHUB_API_URL": "https://api.github.com",
     "GITHUB_OWNER": "mimukodik",
     "GITHUB_TOKEN_PLACEHOLDER": "GITHUB_TOKEN",
@@ -218,7 +217,7 @@ EXEC_CONSTANTS = {
 @pytest.mark.shipped_switches
 @pytest.mark.rule("D-4", "D-3", "D-8")
 def test_exec_constants_and_decision_comments() -> None:
-    """Stage 2 ships on for the four trial issues and the owner's e2e-fix issue (BER-980, D-24): every constant has its value and a DECISION comment."""
+    """Stage 2 ships on for the four trial issues and the owner's e2e-fix issue: every constant has its value and a DECISION comment."""
     lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
     for name, value in EXEC_CONSTANTS.items():
         assert getattr(entry, name) == value, name
@@ -229,8 +228,8 @@ def test_exec_constants_and_decision_comments() -> None:
         while j >= 0 and lines[j].startswith("#"):  # the comment lines directly above
             block.append(lines[j])
             j -= 1
-        assert any(l.startswith(("# DECISION (BER-980", "# DECISION (BER-985")) for l in block), name
-    # the user's decisions D-3 and D-4 over the package defaults ("squash", True)
+        assert any(l.startswith("# DECISION") for l in block), name
+    # the owner's decisions over the package defaults ("squash", True)
     assert entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True and entry.MERGE_METHOD == "merge"
     assert len(set(entry.FORBIDDEN_PATHS)) == len(entry.FORBIDDEN_PATHS) == 15
     # stage 1 is untouched: its switches keep their values
@@ -483,8 +482,8 @@ def test_fixtures_readme_lists_every_fixture() -> None:
 def test_default_config_matches_the_module() -> None:
     cfg = config_from_module(entry)
     assert cfg.language == "en" and cfg.max_running == 2 and make_cfg().teams == ("BER",)
-    # stage 2 (BER-980): every new field reads its module constant; the shipped switch is on for the five allowlisted
-    # issues (D-24), the program still does not merge
+    # stage 2: every new field reads its module constant; the shipped switch is on for the five allowlisted
+    # issues, the program still does not merge
     assert cfg.execute_enabled is True and cfg.execute_only_issue_ids == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"]
     assert cfg.auto_merge is False and cfg.auto_merge_shadow is True
     assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (2, 3, 2)
@@ -526,7 +525,7 @@ def test_exec_config_is_read_at_call_time(monkeypatch) -> None:
         config_from_module(entry)
 
 
-# --- stage 2 (BER-980): the wiring is switched off, has one merge call, and never sets a status --------------------
+# --- stage 2: the wiring is switched off, has one merge call, and never sets a status --------------------
 
 
 def _source(name: str) -> str:
@@ -567,7 +566,7 @@ def test_merge_pull_is_called_once_from_execute_under_an_auto_merge_test() -> No
 
 @pytest.mark.no_rule("stage 2 decisions never set the status: a text rule of the docs, not a row")
 def test_stage_2_decisions_never_reference_set_state() -> None:
-    # BER-980 D-62: the pass moves the status forward, in one place (``execute._move_forward``); no decision asks for a status.
+    # The pass moves the status forward, in one place (``execute._move_forward``); no decision asks for a status.
     for name in ("execute.py", "exec_base.py", "exec_timeline.py", "exec_logic.py", "exec_resume.py"):
         tree = ast.parse(_source(name))
         if name == "execute.py":
@@ -592,7 +591,7 @@ def test_every_stage_2_step_name_starts_with_exec() -> None:
             head = first.values[0]
             assert isinstance(head, ast.Constant) and head.value.startswith("exec:"), ast.unparse(first)
             names.append(ast.unparse(first))
-    assert len(names) == 7  # merge, branch update (BER-985 D-90), labels, send-back comment, prompt, program comment (and one E8 variant), the forward status move (BER-980 D-62)
+    assert len(names) == 7  # merge, branch update, labels, send-back comment, prompt, program comment (and one E8 variant), the forward status move
 
 
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
@@ -609,7 +608,7 @@ def test_run_imports_execute_only_inside_functions() -> None:
 
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
 def test_the_program_names_the_owner_and_the_pixi_login_only_in_their_two_settings() -> None:
-    """BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): every owner name comes from GITHUB_OWNER,
+    """Owner 2026-10-21 19:5x Budapest, "Egy beállításból": every owner name comes from GITHUB_OWNER,
     the Pixi user name from PIXI_GITHUB_LOGIN; no string of the program, no prompt file, holds either literally."""
     found: dict[str, set[str]] = {}
     for path in sorted(PACKAGE_DIR.glob("*.py")):
@@ -617,7 +616,7 @@ def test_the_program_names_the_owner_and_the_pixi_login_only_in_their_two_settin
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and "mimukodik" in node.value.lower():
                 found.setdefault(path.name, set()).add(node.value)
-    # D-96 (temporary): the third place is the owner's list of repositories (owner/name), which names the owner in its entry
+    # Temporary: the third place is the owner's list of repositories (owner/name), which names the owner in its entry
     assert found == {"workflow.py": {"mimukodik", "pixi-mimukodik", "mimukodik/agent-native"}}, found
     tree = ast.parse((PACKAGE_DIR / "workflow.py").read_text(encoding="utf-8"))
     named = {

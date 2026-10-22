@@ -1,4 +1,4 @@
-"""The stage-2 GitHub client: headers, reads, pagination, the merge body, errors, the wire (BER-980)."""
+"""The stage-2 GitHub client: headers, reads, pagination, the merge body, errors, the wire."""
 
 from __future__ import annotations
 
@@ -602,7 +602,7 @@ def test_real_fixtures_hold_no_credential() -> None:
             assert marker not in text, (path.name, marker)
 
 
-# --- BER-980 E19 redesign: the patch of a file (D-49) and the conversation of a pull request (D-54) -------------------
+# --- the patch of a file and the conversation of a pull request -------------------
 
 
 @pytest.mark.rule("D-49")
@@ -814,7 +814,7 @@ def test_compare_errors_raise(answer, exc) -> None:
         call(GitHubClient(transport, CFG).compare("agent-native", "a" * 7, "b" * 40))
 
 
-# --- BER-985 D-90: how far a pull request is behind its base ---------------------------------------------------------------------
+# --- how far a pull request is behind its base ---------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-90")
@@ -862,7 +862,7 @@ def test_compare_behind_a_refusal_is_a_github_error() -> None:
     assert info.value.status == 503
 
 
-# --- BER-985 D-90: the program's own queue: the update call and the reads that vouch for its result ---------------------------
+# --- the program's own queue: the update call and the reads that vouch for its result ---------------------------
 
 SHA_R = "1" * 40
 

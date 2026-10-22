@@ -1,4 +1,4 @@
-"""ci-wait reads GitHub Actions runs only: the cases a fine-grained token meets (BER-980).
+"""ci-wait reads GitHub Actions runs only: the cases a fine-grained token meets.
 
 The script's functions run against fixtures through a fake ``gh_api``; the real ``gh_api``
 (the 403/404 parser) runs against a fake ``gh`` executable that prints what the real one prints.

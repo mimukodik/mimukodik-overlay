@@ -5,7 +5,7 @@ to five times at once in fresh sandboxes; the next 10-minute round is the
 retry. Only the schedule round writes to Linear; the webhook run only reads
 and, for a takeover, asks Porta to interrupt Pixi's session.
 
-Write order inside one decision is normative (spec 02, "Címkeírás"): labels
+Write order inside one decision is normative: labels
 first, then the comment. Everything that writes goes through ``ctx.step`` with
 a unique semantic name and a JSON-compatible result, so a platform replay
 skips the identical write.
@@ -90,7 +90,7 @@ def _round_now() -> datetime:
 class Clients:
     app: Any  # LinearClient: the program's own Linear app writes everything, prompts included
     porta: Any
-    github: Any = None  # GitHubClient (stage 2, BER-980); None in a test that has no pull request to read
+    github: Any = None  # GitHubClient; None in a test that has no pull request to read
 
 
 def _make_clients(cfg: Config) -> Clients:
@@ -125,12 +125,12 @@ class _Round:
     heads: Mapping[tuple[str, str], str]
     labels: Labels
     now: datetime  # the round's clock, read once at the top of run_round
-    templates: Templates | None = None  # None: the template files were unreadable (BER-973)
+    templates: Templates | None = None  # None: the template files were unreadable
     comments_written: int = 0
     halted: bool = False  # set when a write came out as the wrong identity: no more writes this round
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
-    # BER-980 (stage 2): its own comment counter, so its writes never use up stage 1's budget, and the
+    # Its own comment counter, so its writes never use up stage 1's budget, and the
     # label answer of the round's single Labels query, which the second pass resolves its labels from.
     exec_comments_written: int = 0
     label_infos: list[LabelInfo] = field(default_factory=list)
@@ -194,7 +194,7 @@ def resolve_labels(infos: list[LabelInfo], cfg: Config) -> Labels:
 
 
 def exec_label_names(cfg: Config) -> list[str]:
-    """The stage-2 (BER-980) label names the Labels query adds: the six flow labels, pixi-execute,
+    """The stage-2 label names the Labels query adds: the six flow labels, pixi-execute,
     pixi-post-review and the optional pixi-would-merge. ``pixi-needs-human`` is stage 1's (shared)."""
     return [*cfg.exec_flow_label_names, cfg.execute_label_name, cfg.post_review_label_name, cfg.would_merge_label_name]
 
@@ -215,7 +215,7 @@ def optional_exec_flow_ids(infos: list[LabelInfo], cfg: Config) -> frozenset[str
 
 
 def optional_execute_id(infos: list[LabelInfo], cfg: Config) -> str | None:
-    """The id of ``pixi-execute`` (BER-980 K1b), or None when there is not exactly one workspace label of
+    """The id of ``pixi-execute``, or None when there is not exactly one workspace label of
     that name. Stage 1 needs it only to tell a needs-human that execution waits on from one nobody does."""
     found = _workspace_labels(infos, cfg.execute_label_name)
     return found[0].id if len(found) == 1 else None
@@ -309,7 +309,7 @@ async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
         wanted.append(prompts[-1])
         for q in wanted:
             if q.session is not None and q.session.status in FINISHED_STATUSES:
-                # V5: nobody wrote in this prompt's thread -> the newest activities hold the answer
+                # Nobody wrote in this prompt's thread -> the newest activities hold the answer
                 terminal = await app.session_terminal(q.session.id, human_in_thread(q.comment, rs.cfg))
                 snap = with_session(snap, q.comment.id, terminal)
     return snap
@@ -352,8 +352,8 @@ def _log_issue(rs: _Round, snap: IssueSnapshot, d: Decision, applied: bool, note
     )
 
 
-# The row 14 removals that carry the D-61 comment: their comment goes out before the label comes off.
-D61_COMMENT_FIRST_REASONS = frozenset({"R14_AWAITING_OUTSIDE_TRIAGE", "R14_NEEDS_HUMAN_OUTSIDE_TRIAGE"})
+# The row 14 removals that carry the removal comment: their comment goes out before the label comes off.
+REMOVAL_COMMENT_FIRST_REASONS = frozenset({"R14_AWAITING_OUTSIDE_TRIAGE", "R14_NEEDS_HUMAN_OUTSIDE_TRIAGE"})
 
 
 async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt], d: Decision) -> bool:
@@ -379,7 +379,7 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
     if d.post_prompt is not None:
         kind, type_ = d.post_prompt
         try:
-            # D-96: the HOW_TO_TEST pointer of a listed repository; "" (the list is empty, or the repository is not on it) adds nothing
+            # The HOW_TO_TEST pointer of a listed repository; "" (the list is empty, or the repository is not on it) adds nothing
             guide = stage1_test_guide(kind, cfg.language, snap.description, cfg.guides_repos)
             body = prompt_body(rs.texts, kind, cfg.language, type_, d.prompt_fix, owner=cfg.github_owner, guide=guide)
         except ValueError as exc:
@@ -428,16 +428,16 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
         )
         rs.comments_written += 1
 
-    # 2b. DECISION (BER-980 D-61, plan 8.3 "the comment is written once"; the write order is Claude's implementation choice of
-    # 2026-10-21, D-42, not a user decision): the comment of a row 14 removal outside Triage is written BEFORE the label comes
+    # 2b. DECISION (the write order is Claude's implementation choice of
+    # 2026-10-21, not an owner decision; the comment is written once): the comment of a row 14 removal outside Triage is written BEFORE the label comes
     # off. After the removal the row never runs again, so a comment that failed to go out would be lost and the person would get
     # no notice at all; written first, a failed removal is retried next round and the saved comment is not written twice
     # (``logic._own_removal_comment_exists``). The other comments go after their labels (step 6).
-    comment_first = comment_text is not None and d.reason in D61_COMMENT_FIRST_REASONS
+    comment_first = comment_text is not None and d.reason in REMOVAL_COMMENT_FIRST_REASONS
     if comment_first:
         await write_comment()
 
-    # 3. Labels: one issueUpdate removes the old flow label and adds the new one (probe 9).
+    # 3. Labels: one issueUpdate removes the old flow label and adds the new one.
     if d.add or d.remove:
         add, remove = sorted(d.add), sorted(d.remove)
         try:
@@ -450,7 +450,7 @@ async def apply_decision(rs: _Round, snap: IssueSnapshot, prompts: list[Prompt],
             _log_issue(rs, snap, d, False, "label_input_error")
             return False
 
-    # 4. Duplicate (probe 12): the relation moves the issue to the Duplicate state by itself;
+    # 4. Duplicate: the relation moves the issue to the Duplicate state by itself;
     # the state alone is rejected without a relation. Set the state only if it did not move.
     if d.relation_to is not None and d.set_state_id is not None:
         original, state_id = d.relation_to, d.set_state_id
@@ -549,7 +549,7 @@ async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -
         applied = await apply_decision(rs, snap, prompts, d)
         if applied:
             delta += _slot_delta(snap, d, rs.labels)
-        # A row 3 that already posted the fix round (BER-973) has nothing left to chain.
+        # A row 3 that already posted the fix round has nothing left to chain.
         chain = applied and d.row == "3" and d.post_prompt is None
         chain = chain and rs.cfg.chain_after_label_only and not rs.cfg.dry_run
         if attempt == 0 and chain:
@@ -560,7 +560,7 @@ async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -
 
 
 async def _remove_stage2_labels(rs: _Round, ref: IssueRef) -> None:
-    """DECISION (BER-980 J5, user 2026-10-20): with EXECUTE_ENABLED False, a Triage issue that still holds a
+    """DECISION (the owner, 2026-10-20): with EXECUTE_ENABLED False, a Triage issue that still holds a
     stage-2 pixi-flow label (a person moved it back to Triage while stage 2 was on) would make row 1 fail on
     the exclusive label group every round. Take those labels off; the issue starts by row 1 in a later round.
     ``pixi-execute``, ``pixi-post-review`` and ``pixi-would-merge`` stay (they are not in the group); the
@@ -632,7 +632,7 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
 
     app = clients.app
     teams = {t.key: t for t in await app.teams(list(cfg.teams))}
-    # DECISION (BER-980 J5, user 2026-10-20): stage 1 always asks for the stage-2 label names in the same
+    # DECISION (the owner, 2026-10-20): stage 1 always asks for the stage-2 label names in the same
     # query (19 names), in both positions of the EXECUTE_ENABLED switch. A stage-2 flow label on a Triage
     # issue keeps stage 1 from starting it (R1), and with the switch off stage 1 removes it itself.
     wanted_names = _label_names(cfg) + exec_label_names(cfg)
@@ -679,7 +679,7 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         in_progress = _allowed(cfg, await app.list_in_progress(team.id, sorted(labels.flow)))
         team_new = _allowed(cfg, await app.list_new(team.id))
         new += [r for r in team_new if not (r.label_ids & (labels.flow | labels.other_flow))]
-        if not cfg.execute_enabled:  # J5: with stage 2 off nobody else takes a stage-2 label off a Triage issue
+        if not cfg.execute_enabled:  # With stage 2 off nobody else takes a stage-2 label off a Triage issue
             for ref in team_new:
                 if ref.label_ids & labels.other_flow:
                     await _guarded(rs, ref.identifier, lambda ref=ref: _remove_stage2_labels(rs, ref))
@@ -716,7 +716,7 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
         )
         running = before if result is None else result
 
-    # Stage 2 (BER-980): the second pass, after every stage-1 write. It never raises, and with
+    # Stage 2: the second pass, after every stage-1 write. It never raises, and with
     # EXECUTE_ENABLED False nothing of it runs: no read, no key in the result.
     exec_result: dict[str, Any] | None = None
     if cfg.execute_enabled:
@@ -769,7 +769,7 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     Only a fresh event (``webhookTimestamp`` within ``cfg.webhook_max_age_seconds``) that
     happened strictly after the latest prompt comment can interrupt.
 
-    With ``EXECUTE_ENABLED`` the program's stage-2 prompts count as well (BER-980): when the latest prompt
+    With ``EXECUTE_ENABLED`` the program's stage-2 prompts count as well: when the latest prompt
     is a stage-2 one, only a stage-2 takeover interrupts (see ``execute.exec_takeover_event``); when it is
     a stage-1 prompt, today's rules apply unchanged. With the switch off none of that code runs.
     """
@@ -787,7 +787,7 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     )
     if not (s1_allowed or s2_allowed):
         return _skipped("issue_not_allowed")
-    try:  # structure of the real body (probe 6/13); logging must never break the run
+    try:  # structure of the real body; logging must never break the run
         ctx.log("mi_issue_forge_webhook_event", **webhook_event_fields(body))
     except Exception:  # noqa: BLE001
         pass
@@ -882,7 +882,7 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     latest = prompts[-1] if prompts else None
     if latest is None or latest.session is None or latest.session.status not in ("pending", "active", "stale"):
         return _skipped("no_active_session")
-    if event_time <= latest.created_at:  # spec 04, "Issue-történet": a takeover is after the prompt
+    if event_time <= latest.created_at:  # a takeover is after the prompt
         return _skipped_logged(ctx, "event_before_prompt", data, age_s)
 
     if exec_texts is not None and latest.kind in EXEC_PROMPT_KINDS:

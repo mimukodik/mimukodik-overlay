@@ -21,7 +21,7 @@
 #   --unlink   remove the links this script created, nothing else
 #
 # Why
-#   The overlay is the one home for the practices (PX-653). Repositories
+#   The overlay is the one home for the practices. Repositories
 #   reference it; third-party snapshots live here, not in each project.
 #   There are no submodules. Desktops and sandboxes
 #   both track main, so one version is in play.

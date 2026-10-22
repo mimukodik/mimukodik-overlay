@@ -78,7 +78,7 @@ spec repo's `tools/assemble.py` (the package's plus the M2 `head` key); `exec_pr
 | `golden_execute/` | The 44 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, none is byte-equal to the package golden any more: they differ in the D-1 words, the K6/V13 sentences (`code-review*`), the M2 heading (`implement-request`), the BER-985 U2 pairs (all) and, in the round 2 review, the Q19 later-review rule (`ASSEMBLY_REPLACEMENTS` in the test). The 16 added ones (the 10 of the BER-980 E19 redesign, the 6 of BER-985, the merge gate's send-backs) have no package counterpart, see below. The 14 D-96 ones are the overlay's own, see "BER-980 D-96" below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
 | `execute_examples/` | The 44 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
 | `execute_package_prompts/` | The 6 package prompt files, unchanged (`implement`, `review`, `fix`, en and hu) | Byte copies of `stage-2/prompts/`. They exist only for the D-1 diff test (`package.replace(...) == data/execute`) |
-| `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_d1` |
+| `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_the_replacements` |
 
 `.gitattributes` marks the three golden and package folders `-text`, so no checkout changes their line endings.
 
@@ -110,7 +110,7 @@ decisions") changed three things in these fixtures, and nothing else:
   `tools/assemble.py` (the package assembler knows only the send-back heading), so the continuation golden says
   "Answered by ..." instead of "Sent back by ...". `implement-request.{en,hu}.md` changed with it.
 - `execute_package_prompts/` and `execute_package_golden/` stay the unchanged package files. The test
-  `test_exec_golden_is_package_golden_with_d1` applies the D-1 words, the K6/V13 sentences (`PROMPT_REPLACEMENTS`
+  `test_exec_golden_is_package_golden_with_the_replacements` applies the D-1 words, the K6/V13 sentences (`PROMPT_REPLACEMENTS`
   in `test_mi_issue_forge_exec_prompts.py`) and the M2 heading to them, and demands the golden.
 
 The goldens are still made only by the spec repo's `tools/assemble.py`; run it over `$SPEC/examples/*.json`
@@ -293,11 +293,11 @@ and build a stage-2 run around the real entries.
 
 | Fixture | Real source (capture file) | Used for |
 | --- | --- | --- |
-| `s2_history_BER-973.json` | `linear/history_BER-973.json` | 2026-10-19 18:52:23 Triage to In Review by a person (the PR author, through the Linear GitHub automation): not a takeover (probe 11.5). 19:25:24 In Review back to Triage by a person: a takeover (D-5) |
-| `s2_history_MIM-486.json` | `linear/history_MIM-486.json` | 2026-10-07 18:49:02 In Progress to In Review with `actor: null` and `botActor {type: integration, subType: github}`: not a takeover. Then Done by a person (a takeover) |
-| `s2_history_MIM-505.json` | `linear/history_MIM-505.json` | 2026-10-14 14:41:22 In Progress to In Review by the PR author: not a takeover |
-| `s2_history_BER-978.json` | `linear/history_BER-978.json` | A real stage-1 finish: the program, Pixi and a person on the stage-1 labels, ending with `pixi-awaiting-approval` in Triage. The D-2 base: approved into Todo with `pixi-execute`, the label left on |
-| `s2_history_MIM-538.json` | `linear/history_MIM-538.json` | The issue stays In Review after the merge (no Done): E20 decides from the pull request, not from the status |
+| `s2_history_triage_to_review_by_pr_author_then_back.json` | `linear/history_BER-973.json` | 2026-10-19 18:52:23 Triage to In Review by a person (the PR author, through the Linear GitHub automation): not a takeover (probe 11.5). 19:25:24 In Review back to Triage by a person: a takeover (D-5) |
+| `s2_history_review_by_github_integration_then_done.json` | `linear/history_MIM-486.json` | 2026-10-07 18:49:02 In Progress to In Review with `actor: null` and `botActor {type: integration, subType: github}`: not a takeover. Then Done by a person (a takeover) |
+| `s2_history_in_progress_to_review_by_pr_author.json` | `linear/history_MIM-505.json` | 2026-10-14 14:41:22 In Progress to In Review by the PR author: not a takeover |
+| `s2_history_stage1_finish_awaiting_approval.json` | `linear/history_BER-978.json` | A real stage-1 finish: the program, Pixi and a person on the stage-1 labels, ending with `pixi-awaiting-approval` in Triage. The D-2 base: approved into Todo with `pixi-execute`, the label left on |
+| `s2_history_review_stays_after_merge.json` | `linear/history_MIM-538.json` | The issue stays In Review after the merge (no Done): E20 decides from the pull request, not from the status |
 
 
 Synthetic (each has a `_synthetic` key that says which real capture replaces it):

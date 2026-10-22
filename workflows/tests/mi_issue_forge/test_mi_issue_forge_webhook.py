@@ -33,7 +33,7 @@ from mi_issue_forge.logic import webhook_event_fields
 EL, NH = LABELS.elaborating, LABELS.needs_human
 SKIP = LABELS.skip
 
-# The fixture's event time (a live Linear delivery, probe 6). The store's prompts are created at
+# The fixture's event time (a live Linear delivery, recorded in a probe). The store's prompts are created at
 # 10:00 on the 18th, so the event is after them; ``webhook`` runs at a fake "now" five seconds after
 # the event unless told otherwise.
 FIXTURE = "p6_webhook_issue_update.json"

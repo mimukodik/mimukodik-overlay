@@ -1,4 +1,4 @@
-"""Stage 2 (BER-980), the second pass of the schedule round, end to end against the fakes.
+"""Stage 2, the second pass of the schedule round, end to end against the fakes.
 
 ``FakeLinear`` (with the stage-2 labels present) and ``FakeGitHub`` stand in for the two services. Pixi is
 simulated: a test finishes the session of a prompt with a reply. Prompt posts are compared byte for byte
@@ -45,7 +45,7 @@ def logs(ctx, event):
 
 
 # The findings of the golden examples (code-review-2, fix-1): F1 and F2 blocking, F3 not.
-OLDER_HEAD = "1" * 40  # the commit the first review judged; the fix pushed GOLDEN_HEAD on top of it (D-51)
+OLDER_HEAD = "1" * 40  # the commit the first review judged; the fix pushed GOLDEN_HEAD on top of it
 F1 = finding(1, "blocking", "frontend/src/cart/CartButton.tsx:42",
              "The checkout button overflows the card below 375 px width",
              "Chrome at 360×740 on the preview, screenshot cart-360.png")
@@ -77,7 +77,7 @@ def test_e01_label_before_prompt_and_bytes_equal_golden(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     result, ctx, github = go(monkeypatch, store)
-    assert writes(store) == ["UpdateLabels", "CreatePromptComment", "SetState"]  # D-62: then In Progress
+    assert writes(store) == ["UpdateLabels", "CreatePromptComment", "SetState"]  # then In Progress
     assert issue.label_ids == {BUG, EXE, IMPL}
     (prompt,) = xprompts_of(store, issue)
     assert prompt.body.encode() == golden("implement")
@@ -104,7 +104,7 @@ def test_e01_oldest_execute_add_first_even_from_a_younger_issue(monkeypatch) -> 
     old = store.add_issue("BER-9", state="unstarted", labels_=[BUG], age_seconds=99999, team="BER")
     store.human_change(young, add=[EXE])  # execute put on the younger issue first
     store.human_change(old, add=[EXE])
-    store.advance(HUMAN_QUIET)  # D-45: five quiet minutes after the last change
+    store.advance(HUMAN_QUIET)  # five quiet minutes after the last change
     result, _ctx, _gh = go(monkeypatch, store, EXECUTION_CONCURRENCY=1)
     assert [i["issue"] for i in result["execute"]["issues"] if i["row"] == "E1"] == ["MIM-9"]
 
@@ -143,7 +143,7 @@ def test_concurrency_counts_a_skipped_start(monkeypatch) -> None:
     second = todo_issue(store, "BER-2")
     reads = {"n": 0}
 
-    def change_labels(st, args):  # the second IssueCore read of BER-1 is the re-read before the write
+    def change_labels(st, args):  # the second IssueCore read of the first issue is the re-read before the write
         if args["id"] == first.id:
             reads["n"] += 1
             if reads["n"] == 2:
@@ -184,7 +184,7 @@ def test_e02_comment_after_label(monkeypatch) -> None:
 
 
 @pytest.mark.rule("E2", "E16", "D-5", "D-52", "D-61")
-def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
+def test_e2_needs_human_is_taken_off_by_e16_and_by_a_move_back_to_triage(monkeypatch) -> None:
     for how in ("execute_removed", "skip", "triage"):
         store = Store()
         issue = todo_issue(store, type_label=RESEARCH)
@@ -192,7 +192,7 @@ def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
         assert NH in issue.label_ids and xprompts_of(store, issue) == []
         if how == "execute_removed":
             store.human_change(issue, remove=[EXE])
-            store.advance(HUMAN_QUIET)  # D-52, K3: the leftover is taken off only after five quiet minutes
+            store.advance(HUMAN_QUIET)  # the leftover is taken off only after five quiet minutes
         elif how == "skip":
             store.human_change(issue, add=[SKIP])
         else:
@@ -201,9 +201,9 @@ def test_e2_needs_human_is_taken_off_by_e16_and_by_d5(monkeypatch) -> None:
         go(monkeypatch, store)
         assert NH not in issue.label_ids, how
         if how == "execute_removed":
-            # D-61, D-42: the Todo issue lost pixi-execute, but this pixi-needs-human is stage 2's (E2 wrote it, outside Triage),
-            # not Pixi's elaboration question that decision 39 writes about: its text would be false and moving the issue to
-            # Triage would restart an elaboration, so the label goes without a comment (as before D-61)
+            # the Todo issue lost pixi-execute, but this pixi-needs-human is stage 2's (E2 wrote it, outside Triage),
+            # not Pixi's elaboration question that the stage-1 removal comment writes about: its text would be false and moving the issue to
+            # Triage would restart an elaboration, so the label goes without a comment
             assert writes(store) == ["UpdateLabels"], how
             assert all("Pixi's question is still unanswered" not in c.body for c in program_comments(issue))
         else:
@@ -218,7 +218,7 @@ def test_e2_then_a_person_continues_with_the_request(monkeypatch) -> None:
     assert issue.label_ids == {EXE, NH}
     store.add_comment(issue, OTHER_HUMAN_ID, "It is a bug: fix the cart button.", name="Ada")
     store.human_change(issue, add=[BUG], remove=[NH])
-    store.advance(HUMAN_QUIET)  # D-45: five quiet minutes after the person's last change
+    store.advance(HUMAN_QUIET)  # five quiet minutes after the person's last change
     go(monkeypatch, store)
     assert IMPL in issue.label_ids and NH not in issue.label_ids
     (prompt,) = xprompts_of(store, issue)
@@ -237,7 +237,7 @@ def test_e02_does_not_need_a_free_slot(monkeypatch) -> None:
 
 
 @pytest.mark.rule("E1", "D-2")
-def test_e01_d2_leftover_awaiting_approval_is_swapped_in_one_update(monkeypatch) -> None:
+def test_e01_leftover_awaiting_approval_is_swapped_in_one_update(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store, extra=(LABELS.awaiting,))
     go(monkeypatch, store)
@@ -252,7 +252,7 @@ def test_e01_d2_leftover_awaiting_approval_is_swapped_in_one_update(monkeypatch)
 
 def answer(store, issue, gh=None, **kw):
     """Pixi finishes the program's latest stage-2 prompt with a valid reply built from that prompt. With ``gh`` a fix
-    first pushes its commit to the pull request (D-51: a fix that says Fixed with no new commit goes back to Pixi)."""
+    first pushes its commit to the pull request (a fix that says Fixed with no new commit goes back to Pixi)."""
     latest = xprompts_of(store, issue)[-1]
     if gh is not None and kind_of(latest) == "fix":
         push_commit(gh)
@@ -268,7 +268,7 @@ def to_awaiting_merge(monkeypatch, store, gh, issue, fixes=3, **overrides):
     for _ in range(fixes):
         answer(store, issue, verdict="Changes requested")
         go(monkeypatch, store, gh, **overrides)  # E9
-        answer(store, issue, gh=gh)  # the fix pushes a commit (D-51)
+        answer(store, issue, gh=gh)  # the fix pushes a commit
         go(monkeypatch, store, gh, **overrides)  # E13
     answer(store, issue, verdict="Approve")
     return go(monkeypatch, store, gh, **overrides)  # E8
@@ -287,7 +287,7 @@ def test_the_whole_life_of_an_issue_ends_at_awaiting_merge_in_shadow_mode(monkey
     assert kinds(store, issue) == ["implement", "pr_review", "fix", "pr_review", "fix", "pr_review"]
     assert issue.label_ids == {BUG, EXE, AM, WOULD}  # awaiting merge, and the shadow "yes"
     assert [i["row"] for i in result["execute"]["issues"]] == ["E8"]
-    assert issue.state_id == IN_REVIEW_ID  # D-62: In Review since the first review, and no Done in shadow mode
+    assert issue.state_id == IN_REVIEW_ID  # In Review since the first review, and no Done in shadow mode
     assert not any(c[0] == "merge_pull" for c in github.calls)
     assert gh.merge_calls == []
 
@@ -299,7 +299,7 @@ def test_e03_bytes_equal_golden_review_1(monkeypatch) -> None:
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply())
     _result, _ctx, github = go(monkeypatch, store)
-    assert writes(store) == ["UpdateLabels", "CreatePromptComment", "SetState"]  # D-62: then In Review
+    assert writes(store) == ["UpdateLabels", "CreatePromptComment", "SetState"]  # then In Review
     assert issue.label_ids == {BUG, EXE, CR}
     assert xprompts_of(store, issue)[-1].body.encode() == golden("code-review-1")
     assert ("pull", "mi-bolt", 431) in github.calls  # the head sha is read from GitHub now
@@ -307,7 +307,7 @@ def test_e03_bytes_equal_golden_review_1(monkeypatch) -> None:
 
 @pytest.mark.rule("E3")
 def test_e03_head_ref_from_real_pr(monkeypatch) -> None:
-    # The pull request's branch is greg/ber-1-halloween-demo-seed: it names BER-1, not BER-2.
+    # The pull request's branch is greg/ber-1-halloween-demo-seed: it names the first test issue, not the issue this test creates.
     store = Store()
     issue = todo_issue(store, "BER-2")
     program_labels(store, issue, add=[IMPL])
@@ -348,7 +348,7 @@ def test_execute_start_logs_the_review_method_hash(monkeypatch) -> None:
 def test_review_prompt_stops_the_issue_when_the_method_file_is_unreadable(monkeypatch, tmp_path) -> None:
     """E3 with an unreadable review method file: no review prompt, one flow label (pixi-needs-human), one comment that
     names the file; the error is logged and the pass goes on. After the file is back and a person answered, the review
-    starts (D-27), as review 1."""
+    starts, as review 1."""
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
@@ -406,7 +406,7 @@ def test_review_method_stop_on_the_start_path_stops_again_while_the_file_is_unre
 
 @pytest.mark.rule("E4", "D-29", "D-32")
 def test_e04_pr_not_found_goes_back_to_pixi_twice_and_then_to_a_person(monkeypatch) -> None:
-    """BER-996: Pixi answers with a pull request link that does not exist. The program sends the implement step back to
+    """Seen on a real issue: Pixi answers with a pull request link that does not exist. The program sends the implement step back to
     Pixi with the exact fault (try 2 of 3, then try 3 of 3); a third wrong link goes to a person."""
     store = Store()
     issue = todo_issue(store)
@@ -508,7 +508,7 @@ def test_e14_a_no_session_prompt_is_reposted_with_the_same_content(monkeypatch) 
     assert [i["reason"] for i in result["execute"]["issues"]] == ["E14_RETRY"]
     first, second = xprompts_of(store, issue)
     assert first.body == second.body
-    assert writes(store) == ["CreatePromptComment", "SetState"]  # no label change for a retry; D-62: the issue is In Progress
+    assert writes(store) == ["CreatePromptComment", "SetState"]  # no label change for a retry; the issue is In Progress
 
 
 @pytest.mark.rule("E15")
@@ -590,7 +590,7 @@ def test_e08_shadow_never_puts(monkeypatch) -> None:
     assert result["execute"]["errors"] == []
     assert not any(c[0] == "merge_pull" for c in github.calls)
     assert issue.label_ids == {BUG, EXE, AM, WOULD}
-    assert writes(store) == ["UpdateLabels", "CreateComment"]  # shadow mode: no merge, so no Done (BER-980 D-62)
+    assert writes(store) == ["UpdateLabels", "CreateComment"]  # shadow mode: no merge, so no Done
     assert issue.state_type != "completed"
     assert not any(s.startswith("exec:merge") for s in ctx.steps)
 
@@ -651,7 +651,7 @@ def test_e08_auto_merge_off_without_shadow_goes_at_once(monkeypatch) -> None:
     issue, _ = approved_issue(store)
     _result, _ctx, github = go(monkeypatch, store, AUTO_MERGE_SHADOW=False)
     assert issue.label_ids == {BUG, EXE, AM}
-    # D-54 (E26): a working label with a known pull request reads the pull request and its conversation before the step
+    # a working label with a known pull request reads the pull request and its conversation before the step
     # goes on; the merge gate itself (the files and the Actions runs) is not read
     assert github.calls == [("pull", "mi-bolt", 431), ("repo", "mi-bolt"), ("pr_conversation", "mi-bolt", 431)]
     assert "auto_merge: AUTO_MERGE is False" in program_comments(issue)[0].body
@@ -675,10 +675,10 @@ def test_e07_order_merge_labels_comment(monkeypatch) -> None:
     result, ctx, github = go(monkeypatch, store, gh, ctx=ctx, AUTO_MERGE=True)
     assert [s.split(":")[1] for s in ctx.steps if s.startswith("exec:")] == ["merge", "labels", "comment", "state"]
     assert gh.merge_calls == [("mi-bolt", 431, GOLDEN_HEAD, "merge")]
-    assert issue.label_ids == {BUG, AUTO, POST}  # J1: pixi-execute goes with the awaiting-merge label
+    assert issue.label_ids == {BUG, AUTO, POST}  # pixi-execute goes with the awaiting-merge label
     (comment,) = program_comments(issue)
     assert comment.body.startswith(f"mi-issue-forge: merged https://github.com/mimukodik/mi-bolt/pull/431 (merge, commit {gh.merge_response[1]['sha']})")
-    assert writes(store) == ["UpdateLabels", "CreateComment", "SetState"]  # D-62: the program's merge puts the issue to Done
+    assert writes(store) == ["UpdateLabels", "CreateComment", "SetState"]  # the program's merge puts the issue to Done
     assert issue.state_id == DONE_ID
     assert result["execute"]["errors"] == []
 
@@ -724,7 +724,7 @@ def test_e07_idempotent_when_the_pull_request_is_already_merged_by_the_token(mon
     raw["merge_commit_sha"] = "6" * 40
     _result, ctx, github = go(monkeypatch, store, gh, AUTO_MERGE=True)
     assert not any(c[0] == "merge_pull" for c in github.calls)  # finished without the PUT
-    assert issue.label_ids == {BUG, AUTO, POST}  # J1
+    assert issue.label_ids == {BUG, AUTO, POST}  # pixi-execute goes with the awaiting-merge label
     assert not any(s.startswith("exec:merge") for s in ctx.steps)
 
 
@@ -769,8 +769,8 @@ def person_comments(store, issue, body=REQUEST_BODY, days=2):
 
 
 def person_removes(store, issue, **change):
-    """The person's label change comes last (D-37: the comment first, the label at the end), and the program acts only
-    when five quiet minutes have passed since it (D-45)."""
+    """The person's label change comes last (the comment first, the label at the end), and the program acts only
+    when five quiet minutes have passed since it."""
     store.human_change(issue, **change)
     store.advance(HUMAN_QUIET)
 
@@ -806,7 +806,7 @@ def test_e19_bytes_equal_golden_implement_continue(monkeypatch) -> None:
 
 @pytest.mark.rule("E19", "D-27", "D-37")
 def test_e19_without_a_new_comment_puts_the_label_back_and_asks_for_one(monkeypatch) -> None:
-    """BER-993: the person removes pixi-needs-human without writing a comment. Nothing starts: the label goes back with a
+    """Seen on a real issue: the person removes pixi-needs-human without writing a comment. Nothing starts: the label goes back with a
     request for a new comment (a reply in Pixi's thread does not count)."""
     store = Store()
     gh = golden_store()
@@ -857,7 +857,7 @@ def test_e20_human_merge_removes_label(monkeypatch) -> None:
     merged_head = gh.prs[("mi-bolt", 420)]["head"]["sha"]
     add_xprompt(store, issue, "pr_review", ctx_for_review(1, pr_url="https://github.com/mimukodik/mi-bolt/pull/420", head_sha=merged_head), reply=sim_approve())
     go(monkeypatch, store, gh)
-    # J1: awaiting-merge and pixi-execute are gone; D-50: the commit that was merged is the commit that was judged, so
+    # awaiting-merge and pixi-execute are gone; the commit that was merged is the commit that was judged, so
     # the would-merge label was right and stays
     assert issue.label_ids == {BUG, WOULD}
     assert writes(store)[-1:] == ["UpdateLabels"]
@@ -865,7 +865,7 @@ def test_e20_human_merge_removes_label(monkeypatch) -> None:
 
 @pytest.mark.rule("E20", "D-50")
 def test_e20_another_commit_merged_takes_would_merge_off(monkeypatch) -> None:
-    """BER-1013: the review judged one commit, a person pushed another and merged: the label that said "would merge" was
+    """Seen on a real issue: the review judged one commit, a person pushed another and merged: the label that said "would merge" was
     about a commit that is not the one that was merged, so it goes with the others (and the log keeps both commits)."""
     store = Store()
     issue = todo_issue(store, state="started")
@@ -890,7 +890,7 @@ def test_e20_in_todo_does_not_start_the_issue_again(monkeypatch) -> None:
     add_xprompt(store, issue, "pr_review", ctx_for_review(1, pr_url="https://github.com/mimukodik/mi-bolt/pull/420"), reply=sim_approve())
     gh = GhStore.real()
     go(monkeypatch, store, gh)
-    assert issue.label_ids == {BUG}  # J1: E20 took the awaiting-merge label and pixi-execute off in one write ...
+    assert issue.label_ids == {BUG}  # E20 took the awaiting-merge label and pixi-execute off in one write ...
     prompts = len(xprompts_of(store, issue))
     store.calls.clear()
     store.reads.clear()
@@ -898,7 +898,7 @@ def test_e20_in_todo_does_not_start_the_issue_again(monkeypatch) -> None:
     assert issue.label_ids == {BUG} and len(xprompts_of(store, issue)) == prompts
     assert writes(store) == [] and result["execute"]["issues"] == []
     assert "IssueComments" not in store.reads  # settled from the history: the comments are not even read
-    # J1: restart = a person puts pixi-execute on again (no guard, no history pre-filter); D-45: five quiet minutes later
+    # restart = a person puts pixi-execute on again (no guard, no history pre-filter); five quiet minutes later
     person_removes(store, issue, add=[EXE])
     go(monkeypatch, store, gh)
     assert IMPL in issue.label_ids
@@ -963,7 +963,7 @@ def test_e21_round_numbers_continue_and_bytes_equal_golden_fix_request(monkeypat
     calls_before = len(store.calls)
     result, _ctx, _gh = go(monkeypatch, store, gh)
     assert [op for op, _ in store.calls[calls_before:]] == ["UpdateLabels", "CreateComment", "CreatePromptComment"]
-    assert issue.label_ids == {BUG, EXE, FIX}  # D-50: the send-back takes the stale pixi-would-merge off
+    assert issue.label_ids == {BUG, EXE, FIX}  # the send-back takes the stale pixi-would-merge off
     sent_back = [c for c in program_comments(issue) if c.body.startswith("mi-issue-forge: sent back")]
     assert sent_back[0].body.splitlines()[0] == "mi-issue-forge: sent back (+2 rounds, once per issue)"
     assert xprompts_of(store, issue)[-1].body.encode() == golden("fix-request")  # round 4, no findings, the request
@@ -983,7 +983,7 @@ def test_the_preview_of_the_newest_readable_fix_survives_a_needs_human_fix(monke
     go(monkeypatch, store, gh)  # E3
     answer(store, issue, verdict="Changes requested")
     go(monkeypatch, store, gh)  # E9
-    push_commit(gh)  # D-51: the fix pushes its commit before it says Fixed
+    push_commit(gh)  # the fix pushes its commit before it says Fixed
     pixi_replies(store, xprompts_of(store, issue)[-1], fix_reply([(1, "Fixed", "wrapped")], preview=v2))
     go(monkeypatch, store, gh)  # E13
     answer(store, issue, verdict="Changes requested")
@@ -1032,13 +1032,13 @@ def test_e18_closed_by_a_person_removes_the_flow_label(monkeypatch) -> None:
     go(monkeypatch, store)
     store.human_change(issue, to_state="completed")
     result, _ctx, _gh = go(monkeypatch, store)
-    assert issue.label_ids == {BUG}  # D-48: Done by a person takes the working label and pixi-execute off, at once
+    assert issue.label_ids == {BUG}  # Done by a person takes the working label and pixi-execute off, at once
     assert [(i["row"], i["reason"]) for i in result["execute"]["issues"]] == [("E18", "E18_TAKEOVER_CLOSED")]
 
 
 @pytest.mark.rule("E18", "D-48", "D-50")
 def test_e18_done_takes_would_merge_off_but_the_type_label_stays(monkeypatch) -> None:
-    """TECH-26 override (owner, 2026-10-21): BER-1 waits at pixi-awaiting-merge with pixi-would-merge, the pull request is
+    """Owner override (2026-10-21): an issue waits at pixi-awaiting-merge with pixi-would-merge, the pull request is
     open, and a person moves the issue to Done. Every program label goes, the type label (pixi-bug) stays."""
     store = Store()
     issue = todo_issue(store, state="started")
@@ -1052,7 +1052,7 @@ def test_e18_done_takes_would_merge_off_but_the_type_label_stays(monkeypatch) ->
 
 
 @pytest.mark.rule("E18", "D-5", "D-52")
-def test_d5_back_to_triage_removes_the_label_and_stage_1_takes_the_issue_next_round(monkeypatch) -> None:
+def test_back_to_triage_removes_the_label_and_stage_1_takes_the_issue_next_round(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     go(monkeypatch, store)
@@ -1067,7 +1067,7 @@ def test_d5_back_to_triage_removes_the_label_and_stage_1_takes_the_issue_next_ro
     assert [(op, a["remove"]) for op, a in store.calls] == [("UpdateLabels", [IMPL])]
     assert [i["row"] for i in result["execute"]["issues"]] == ["E18"]
     assert not logs(ctx, "mi_issue_forge_label_input_error")
-    store.advance(HUMAN_QUIET)  # D-52: stage 1 starts a human-signalled issue after five quiet minutes
+    store.advance(HUMAN_QUIET)  # stage 1 starts a human-signalled issue after five quiet minutes
     go(monkeypatch, store)
     assert LABELS.elaborating in issue.label_ids  # the next round elaborates it again
 
@@ -1075,7 +1075,7 @@ def test_d5_back_to_triage_removes_the_label_and_stage_1_takes_the_issue_next_ro
 @pytest.mark.rule("E16")
 def test_e16_e18_leave_a_stage1_leftover_needs_human(monkeypatch) -> None:
     store = Store()
-    issue = todo_issue(store, state="triage")  # a needs-human stage 1 left behind in Triage (D-2) ...
+    issue = todo_issue(store, state="triage")  # a needs-human stage 1 left behind in Triage ...
     program_labels(store, issue, add=[NH])
     store.human_change(issue, to_state="unstarted")  # ... then the approval: Todo + pixi-execute
     store.human_change(issue, add=[SKIP])
@@ -1134,7 +1134,7 @@ def test_a_transient_github_error_makes_no_decision_and_the_next_round_retries(m
 
 @pytest.mark.rule("E25", "E4_NO_PR", "D-10", "D-29")
 def test_a_github_404_is_a_real_pr_not_found(monkeypatch) -> None:
-    """GitHub answers 404 for the pull request but the repository is readable: the pull request does not exist. D-29: the
+    """GitHub answers 404 for the pull request but the repository is readable: the pull request does not exist. The
     first two times Pixi gets the implement step back with that fault; only the third wrong link asks a person."""
     store = Store()
     issue = todo_issue(store)
@@ -1164,7 +1164,7 @@ def test_a_repository_the_token_cannot_see_is_not_a_missing_pr(monkeypatch) -> N
     del gh.prs[("mi-bolt", 431)]
     del gh.repos["mi-bolt"]
     result, ctx, _gh = go(monkeypatch, store, gh)
-    # J2: an answer a retry will not change goes to needs-human at once, with a comment describing the problem
+    # an answer a retry will not change goes to needs-human at once, with a comment describing the problem
     assert issue.label_ids == {BUG, EXE, NH}
     (comment,) = program_comments(issue)
     assert "What happened:" in comment.body and "mi-bolt#431" in comment.body
@@ -1190,7 +1190,7 @@ def test_a_permanent_github_4xx_is_reported_as_unreadable_and_decides_nothing(mo
         monkeypatch.setattr(run_module, "_make_clients", lambda cfg, flaky=flaky: Clients(app=FakeLinear(store), porta=FakePorta(), github=flaky))
         ctx = FakeContext()
         result = run_schedule(ctx)
-        # J2: at once pixi-needs-human and a comment that says what GitHub answered, which pull request, what to do
+        # at once pixi-needs-human and a comment that says what GitHub answered, which pull request, what to do
         assert NH in issue.label_ids, error
         assert len(program_comments(issue)) == before + 1, error
         body = program_comments(issue)[-1].body
@@ -1366,7 +1366,7 @@ def test_execute_disabled_makes_no_extra_call(monkeypatch) -> None:
     install(monkeypatch, baseline)
     run_schedule(FakeContext())
     store = Store()
-    stage1_world(store, with_todo=True)  # stage-2 issues exist, the stage-2 labels do not (setup step S1)
+    stage1_world(store, with_todo=True)  # stage-2 issues exist, the stage-2 labels do not
     github = FakeGitHub(golden_store())
     install(monkeypatch, store, None, github)
     ctx = FakeContext()
@@ -1376,7 +1376,7 @@ def test_execute_disabled_makes_no_extra_call(monkeypatch) -> None:
     assert store.mutations() == baseline.mutations()
     assert "ListExecute" not in store.reads and github.calls == []
     (labels_args,) = [a for op, a in store.read_args if op == "Labels"]
-    # J5: stage 1 always asks for the stage-2 names too (it removes them from Triage when the switch is off)
+    # stage 1 always asks for the stage-2 names too (it removes them from Triage when the switch is off)
     assert labels_args["names"] == sorted(STAGE1_LABEL_NAMES + STAGE2_LABEL_NAMES)
     assert not [e for e, _ in ctx.logs if e.startswith("mi_issue_forge_exec") or e == "mi_issue_forge_execute_start"]
 
@@ -1446,25 +1446,25 @@ def test_stage2_never_touches_triage_or_stage1_issues(monkeypatch) -> None:
     elaborating = store.add_issue("BER-2", labels_=[LABELS.elaborating, BUG], age_seconds=800)
     store.add_prompt(elaborating, "elaborate", status="active")
     leftover = store.add_issue("BER-3", state="backlog", labels_=[NH, BUG], age_seconds=700)  # a stage-1 needs-human
-    waiting = store.add_issue("BER-4", state="backlog", labels_=[NH, BUG, EXE], age_seconds=600)  # D-2: waits for a person
+    waiting = store.add_issue("BER-4", state="backlog", labels_=[NH, BUG, EXE], age_seconds=600)  # waits for a person
     result, ctx, _gh = go(monkeypatch, store)
-    # none of them is stage 2's to act on (BER-4 waits for a person: D-2)
+    # none of them is stage 2's to act on (the fourth issue waits for a person)
     assert [(i["issue"], i["applied"]) for i in result["execute"]["issues"]] == [("BER-4", False)]
     assert not [s for s in ctx.steps if s.startswith("exec:")]
-    # K1b: a needs-human outside Triage without pixi-execute is removed (by the stage-1 pass, whoever put it on);
-    # with pixi-execute (D-2) it stays until a person removes it
+    # a needs-human outside Triage without pixi-execute is removed (by the stage-1 pass, whoever put it on);
+    # with pixi-execute it stays until a person removes it
     assert leftover.label_ids == {BUG}
     assert waiting.label_ids == {NH, BUG, EXE}
     assert elaborating.label_ids == {LABELS.elaborating, BUG}
-    # J4: no extra history read for the leftover any more (the issue is cleaned once and drops out)
+    # no extra history read for the leftover any more (the issue is cleaned once and drops out)
     history_reads = [a["id"] for op, a in store.read_args if op == "IssueHistory"]
     assert history_reads.count(leftover.id) == 1  # stage 1 reads it once, to remove the label
 
 
 @pytest.mark.rule("S1-14b", "D-7")
-def test_j4_stage2_reads_nothing_for_a_lone_needs_human_that_stage1_has_not_removed(monkeypatch) -> None:
+def test_stage2_reads_nothing_for_a_lone_needs_human_that_stage1_has_not_removed(monkeypatch) -> None:
     # DRY_RUN: stage 1 only logs the removal, so the label is still on when stage 2 lists the issue.
-    # Stage 2 must skip it before any comment or history read (BER-980 K1b / J4). Stage 1 itself reads the
+    # Stage 2 must skip it before any comment or history read. Stage 1 itself reads the
     # issue, so the reads are compared with a round where stage 2 is off: the same exact count.
     def reads_of(execute_on: bool) -> tuple[dict[str, int], Store]:
         store = Store()
@@ -1520,7 +1520,7 @@ def test_step_names_are_disjoint_and_unique(monkeypatch) -> None:
     assert len(ctx.steps) == len(set(ctx.steps))
     stage2 = [s for s in ctx.steps if s.startswith("exec:")]
     stage1 = [s for s in ctx.steps if not s.startswith("exec:")]
-    assert len(stage1) == 2 and len(stage2) == 5  # BER-1: label, prompt; BER-2: label, prompt, status (D-62); BER-3: label, comment
+    assert len(stage1) == 2 and len(stage2) == 5  # the first issue: label, prompt; the second: label, prompt, status; the third: label, comment
     assert all(s.split(":")[0] in ("labels", "prompt") for s in stage1)
     assert all(s.split(":")[1] in ("labels", "prompt", "comment", "merge", "state") for s in stage2)
 
@@ -1706,7 +1706,7 @@ def test_a_returning_issue_whose_pull_request_cannot_be_read_waits(monkeypatch) 
     assert result["execute"]["running"] == 0
 
 
-# --- BER-980, the user's decisions of 2026-10-20 (round level) -------------------------------------------------
+# --- the owner's decisions of 2026-10-20 (round level) -------------------------------------------------
 
 
 def _flaky_clients(monkeypatch, store, error):
@@ -1726,14 +1726,14 @@ def _flaky_clients(monkeypatch, store, error):
 
 
 @pytest.mark.rule("E25", "D-10", "D-54", "E25_GITHUB_UNAVAILABLE")
-def test_v12_a_transient_github_error_stops_the_step_after_two_rounds_with_one_retry(monkeypatch) -> None:
+def test_a_transient_github_error_stops_the_step_after_two_rounds_with_one_retry(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply())
     flaky = _flaky_clients(monkeypatch, store, GitHubError(503, "unavailable"))
     run_schedule(FakeContext())  # round 1: inside the limit, nothing is decided
-    # D-54: the first read of a round is the optional one of the mention check (E26); it fails and the step goes on, and
+    # the first read of a round is the optional one of the mention check (E26); it fails and the step goes on, and
     # the read the step really needs is the second one
     assert store.calls == [] and flaky.reads == 2
     store.advance(int(2 * entry.SCHEDULE["interval_seconds"]) + 60)  # the limit: 2 rounds of the schedule interval
@@ -1768,7 +1768,7 @@ def test_a_missing_github_client_is_reported_as_a_token_setup_problem_not_a_netw
 
 
 @pytest.mark.rule("E25", "D-10")
-def test_v12_one_blip_in_a_long_wait_is_forgiven_by_the_immediate_retry(monkeypatch) -> None:
+def test_one_blip_in_a_long_wait_is_forgiven_by_the_immediate_retry(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
@@ -1793,14 +1793,14 @@ def test_v12_one_blip_in_a_long_wait_is_forgiven_by_the_immediate_retry(monkeypa
 
 
 @pytest.mark.rule("S1-1a", "E18", "D-8")
-def test_j5_stage_1_removes_stage_2_labels_from_triage_when_the_switch_is_off(monkeypatch) -> None:
+def test_stage_1_removes_stage_2_labels_from_triage_when_the_switch_is_off(monkeypatch) -> None:
     for execute_on in (False, True):
         store = Store()
         triage = store.add_issue("BER-1", labels_=[BUG, IMPL, EXE], age_seconds=900)
         store.exec_labels_present = True  # the labels exist in Linear; only the switch differs
         install(monkeypatch, store, None, FakeGitHub(golden_store()), EXECUTE_ENABLED=execute_on)
         result = run_schedule(FakeContext())
-        # off: stage 1 removes the flow label itself (J5); on: stage 2's E18 does (one of the two always does).
+        # off: stage 1 removes the flow label itself; on: stage 2's E18 does (one of the two always does).
         stage1_rows = [(i["row"], i["reason"]) for i in result["issues"]]
         stage2_rows = [(i["row"], i["reason"]) for i in result.get("execute", {}).get("issues", [])]
         if execute_on:
@@ -1815,23 +1815,23 @@ def test_j5_stage_1_removes_stage_2_labels_from_triage_when_the_switch_is_off(mo
 
 
 @pytest.mark.rule("S1-14a", "S1-14b", "D-7")
-def test_k1_a_stage_1_leftover_outside_triage_is_cleaned_even_with_the_switch_off(monkeypatch) -> None:
+def test_a_stage_1_leftover_outside_triage_is_cleaned_even_with_the_switch_off(monkeypatch) -> None:
     AWAITING_APPROVAL = LABELS.awaiting
     store = Store()
     store.exec_labels_present = True
     approved = store.add_issue("BER-1", state="unstarted", labels_=[BUG, AWAITING_APPROVAL], age_seconds=900)
     canceled = store.add_issue("BER-2", state="canceled", labels_=[BUG, AWAITING_APPROVAL], age_seconds=900)
     leftover = store.add_issue("BER-3", state="backlog", labels_=[BUG, NH], age_seconds=900)
-    waiting = store.add_issue("BER-4", state="unstarted", labels_=[BUG, NH, EXE], age_seconds=900)  # D-2: a person decides
+    waiting = store.add_issue("BER-4", state="unstarted", labels_=[BUG, NH, EXE], age_seconds=900)  # a person decides
     install(monkeypatch, store, None, FakeGitHub(golden_store()), EXECUTE_ENABLED=False)
     run_schedule(FakeContext())
-    assert AWAITING_APPROVAL not in approved.label_ids and AWAITING_APPROVAL not in canceled.label_ids  # K1a
-    assert NH not in leftover.label_ids  # K1b
-    assert NH in waiting.label_ids  # D-2 stays
+    assert AWAITING_APPROVAL not in approved.label_ids and AWAITING_APPROVAL not in canceled.label_ids  # an awaiting-approval label outside Triage is removed
+    assert NH not in leftover.label_ids  # a needs-human outside Triage without pixi-execute is removed
+    assert NH in waiting.label_ids  # with pixi-execute it stays
 
 
 @pytest.mark.rule("E15_PIXI_MOVED", "E18", "D-14")
-def test_m4_pixi_moving_the_issue_to_triage_is_an_illegal_move(monkeypatch) -> None:
+def test_pixi_moving_the_issue_to_triage_is_an_illegal_move(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     go(monkeypatch, store)  # E1
@@ -1848,7 +1848,7 @@ def test_m4_pixi_moving_the_issue_to_triage_is_an_illegal_move(monkeypatch) -> N
 
 
 @pytest.mark.rule("E19", "E21", "D-9", "D-36", "D-50")
-def test_v10_a_send_back_on_an_already_merged_pull_request_implements_nothing_and_drops_pixi_execute(monkeypatch) -> None:
+def test_a_send_back_on_an_already_merged_pull_request_implements_nothing_and_drops_pixi_execute(monkeypatch) -> None:
     store = Store()
     gh = golden_store()
     issue = todo_issue(store)
@@ -1861,12 +1861,12 @@ def test_v10_a_send_back_on_an_already_merged_pull_request_implements_nothing_an
     prompts = len(xprompts_of(store, issue))
     go(monkeypatch, store, gh)
     assert EXE not in issue.label_ids and FIX not in issue.label_ids and AM not in issue.label_ids
-    assert WOULD in issue.label_ids  # D-50: the merged head is the one the last review judged, so the label was right
+    assert WOULD in issue.label_ids  # the merged head is the one the last review judged, so the label was right
     assert len(xprompts_of(store, issue)) == prompts  # no new implementation, review or fix
 
 
 @pytest.mark.rule("E19", "E19_ROUNDS_SEND_BACK_LEFT", "D-13", "D-27", "D-34", "D-51")
-def test_m3_a_continuation_over_the_budget_stops_with_needs_human_then_the_removal_is_the_send_back(monkeypatch) -> None:
+def test_a_continuation_over_the_budget_stops_with_needs_human_then_the_removal_is_the_send_back(monkeypatch) -> None:
     store = Store()
     gh = golden_store()
     issue = todo_issue(store)
@@ -1883,14 +1883,14 @@ def test_m3_a_continuation_over_the_budget_stops_with_needs_human_then_the_remov
     pixi_replies(store, xprompts_of(store, issue)[-1], "Needs human: the preview needs a login")
     go(monkeypatch, store, gh)  # E5
     assert NH in issue.label_ids
-    # fix 3 stopped on a question: D-34 it used no round, so the person's answer continues fix 3 (no M3 stop), and the
+    # fix 3 stopped on a question: it used no round, so the person's answer continues fix 3 (no budget stop), and the
     # fix goes on with the person's comment
     person_comments(store, issue, "Use the staging login.")
     person_removes(store, issue, remove=[NH])
     result, _ctx, _gh = go(monkeypatch, store, gh)
     assert [i["reason"] for i in result["execute"]["issues"]] == ["E19_TO_FIXING"]
     assert xprompts_of(store, issue)[-1].body.count("this is fix 3") == 1
-    # fix 3 is answered and reviewed, the review finds more: now the three rounds are used (D-13, M3)
+    # fix 3 is answered and reviewed, the review finds more: now the three rounds are used (the budget stop)
     push_commit(gh)
     answer(store, issue)
     go(monkeypatch, store, gh)  # E13: review 4 (the number goes on from the review that stopped nothing)
@@ -1955,7 +1955,7 @@ def _two_pull_requests(store):
 
 @pytest.mark.rule("D-54", "E26", "E5")
 def test_a_needs_human_naming_another_pull_request_than_the_followed_one_still_stops_the_step(monkeypatch) -> None:
-    """The mention read (D-54) asks for the pull request the issue follows (#431, the one an earlier implement reply opened);
+    """The mention read asks for the pull request the issue follows (#431, the one an earlier implement reply opened);
     the reply names a later pull request (#432). The decision on a Needs human reply reads nothing (owner 2026-10-22), so
     the mention check runs on #431 and the step stops with the E5 comment."""
     store = Store()
@@ -2012,7 +2012,7 @@ def test_an_unreadable_conversation_of_the_followed_pull_request_does_not_stop_a
 @pytest.mark.rule("D-61", "D-42", "E5")
 def test_a_stage_2_stop_loses_its_label_without_the_elaboration_comment_when_pixi_execute_goes(monkeypatch) -> None:
     """The implement step asks a person (E5, pixi-needs-human outside Triage); the person takes pixi-execute off. Stage 1 removes
-    the label (K1b), but the question is the implement step's, not the elaboration question decision 39 writes about: no comment
+    the label, but the question is the implement step's, not the elaboration question that the stage-1 removal comment writes about: no comment
     that says "move it back to Triage, the elaboration starts again" on an issue that has a pull request."""
     store = Store()
     issue = todo_issue(store)
@@ -2030,18 +2030,18 @@ def test_a_stage_2_stop_loses_its_label_without_the_elaboration_comment_when_pix
     assert all("elaboration starts again" not in c.body for c in program_comments(issue))
 
 
-# --- BER-985 D-64: a merge conflict goes back to Pixi, the whole loop ---------------------------------------------------
+# --- a merge conflict goes back to Pixi, the whole loop ---------------------------------------------------
 
 
 @pytest.mark.rule("D-64", "E7", "E13")
-def test_story_d64_conflict_fix_review_merge(monkeypatch) -> None:
-    """The D-64 example (BER-1018, mi-bolt#526 in the spec; the golden pull request here): the review approves, the pull request has a merge conflict with main. With AUTO_MERGE on the program sends a gate
+def test_story_conflict_fix_review_merge(monkeypatch) -> None:
+    """The merge-conflict example (mi-bolt#526 in the spec; the golden pull request here): the review approves, the pull request has a merge conflict with main. With AUTO_MERGE on the program sends a gate
     fix (try 2 of 3, fix number 1, no finding); Pixi brings the branch up to date and pushes; the review runs again as review 2;
     the gate is green and the pull request is merged."""
     store = Store()
     gh = golden_store()
     gh.allow()
-    issue = todo_issue(store)  # BER-1: the branch of the golden pull request names it
+    issue = todo_issue(store)  # the issue whose key the branch of the golden pull request names
     go(monkeypatch, store, gh, AUTO_MERGE=True)  # E1
     answer(store, issue)
     go(monkeypatch, store, gh, AUTO_MERGE=True)  # E3: review 1
@@ -2072,7 +2072,7 @@ def test_story_d64_conflict_fix_review_merge(monkeypatch) -> None:
     assert kinds(store, issue) == ["implement", "pr_review", "fix", "pr_review"]
 
 
-# --- BER-980 D-71 (owner 2026-10-21): the program does not check the cited code, the implement prompt asks the agent ---------
+# --- DECISION (the owner, 2026-10-21): the program does not check the cited code, the implement prompt asks the agent ---------
 
 CITING_DESCRIPTION = (
     "* Repository: mimukodik/agent-native\n* Code read at: 02570dca\n\n"
@@ -2094,7 +2094,7 @@ def test_e1_start_reads_nothing_of_the_cited_code_and_the_prompt_is_the_golden(m
     assert IMPL in issue.label_ids and [i["reason"] for i in result["execute"]["issues"]] == ["E1_START"]
 
 
-# --- BER-980 D-96 (temporary): a repository on GUIDES_REPOS gets the prompts that point at its HOW_TO guides ---------------
+# --- temporary owner decision: a repository on GUIDES_REPOS gets the prompts that point at its HOW_TO guides ---------------
 
 LISTED_REPOS = ["mimukodik/agent-native"]
 
@@ -2149,11 +2149,11 @@ def test_the_review_prompt_follows_the_repository_of_the_pull_request(monkeypatc
     assert ("There is no preview for this pull request (Pixi:" in review.body) is not listed
 
 
-# --- BER-985 D-90: the behind-base measure in a round ---------------------------------------------------------------------------
+# --- the behind-base measure in a round ---------------------------------------------------------------------------
 
 
 def shadow_round_with(monkeypatch, store, gh, wire: bool):
-    """The shadow round of the approved issue BER-1, over the fake client or over the real client on the wire fake."""
+    """The shadow round of the approved issue, over the fake client or over the real client on the wire fake."""
     clients, github = exec_setup(monkeypatch, store, gh)
     transport = None
     if wire:
@@ -2247,7 +2247,7 @@ def test_behind_is_measured_on_a_no_verdict_too(monkeypatch) -> None:
     assert [c[0] for c in github.calls].count("compare_behind") == 1
 
 
-# --- BER-985 D-90: the program's own merge queue, in rounds ---------------------------------------------------------------------
+# --- the program's own merge queue, in rounds ---------------------------------------------------------------------
 
 from _mi_issue_forge_github_fakes import UPDATE_BASE_TIP, simulate_update  # noqa: E402
 
@@ -2532,7 +2532,7 @@ def test_a_head_the_program_cannot_vouch_for_gets_a_new_review_in_a_round(monkey
 
 @pytest.mark.rule("D-70", "E3")
 def test_the_method_stop_of_the_round_names_the_prompts_repository_of_the_configured_owner() -> None:
-    """BER-985 task #124: ``execute._review_needs_method`` hands the owner of GITHUB_OWNER to the stop comment."""
+    """``execute._review_needs_method`` hands the owner of GITHUB_OWNER to the stop comment."""
     from types import SimpleNamespace
 
     from _mi_issue_forge_exec_fakes import XL

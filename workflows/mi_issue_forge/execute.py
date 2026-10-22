@@ -1,11 +1,11 @@
-"""Stage 2 (execution) of mi-issue-forge, BER-980: the second pass of the schedule round.
+"""Stage 2 (execution) of mi-issue-forge: the second pass of the schedule round.
 
 ``run_execute_pass`` runs inside the same schedule round, after every stage-1 write, and only when
 ``EXECUTE_ENABLED`` is on (``run.run_round`` calls it; with the switch off nothing here runs). It reads
 the issues that carry a stage-2 flow label, and the approved Todo issues with ``pixi-execute``, builds
 a snapshot of each, prefetches the pull request from GitHub, asks the pure decisions of
 ``exec_logic`` what to do, and writes the answer: the label first, then the send-back comment, then
-the prompt, then the program comment (spec 02, "Részletek, 2. szakasz"). It never raises.
+the prompt, then the program comment. It never raises.
 
 The pieces that make it safe next to stage 1:
 
@@ -16,8 +16,8 @@ The pieces that make it safe next to stage 1:
 - It has its own comment counter. Executions in progress run every round; the round's time budget and
   the comment budget only limit the new starts (E1, E19, E21).
 - It never sets an issue's status (spec: a person does that).
-- GitHub is read through ``GitHubClient``; the only writes to GitHub are the merge call and the branch update (BER-985
-  D-90), each reached from exactly one place below, inside an ``if cfg.auto_merge``. In shadow mode (``AUTO_MERGE``
+- GitHub is read through ``GitHubClient``; the only writes to GitHub are the merge call and the branch update,
+  each reached from exactly one place below, inside an ``if cfg.auto_merge``. In shadow mode (``AUTO_MERGE``
   False) that code is unreachable.
 - Every ``ctx.step`` name starts with ``exec:`` and its result is a plain JSON-compatible dict.
 """
@@ -88,7 +88,7 @@ from mi_issue_forge.logic import (
 from mi_issue_forge.prompts import REVIEW_METHOD, PromptFilesError, ReviewMethod, TemplateFilesError, load_review_method
 from mi_issue_forge.run import RoundError, SnapshotIncomplete, _create_comment_json
 
-MAX_GITHUB_ROUNDS = 8  # a decision asks for the pull request, then its gate data, the update check (D-90), the viewer (real mode) or the behind read (D-90), and once the pull request the issue follows for the mention read (D-54), plus one spare: never more
+MAX_GITHUB_ROUNDS = 8  # a decision asks for the pull request, then its gate data, the update check, the viewer (real mode) or the behind read, and once the pull request the issue follows for the mention read, plus one spare: never more
 # Notes of an applied-or-skipped start that may still have left a live Pixi session behind. They count
 # in the running total (the stage-1 rule): an unlisted skip (budget, assembly error, label error) wrote
 # nothing before it stopped.
@@ -104,7 +104,7 @@ class GhTransient(RuntimeError):
     """GitHub could not be read (network error, 5xx, 401, 403, 429, a repository the token cannot see, any
     other 4xx but a 404 on the pull request): there is no decision from the read this round. A broken GitHub
     credential or token scope must not start a second implementation, so what happens next is
-    ``decide_github_stop`` (BER-980 J2 and V12): an answer a retry will not change (``permanent``) moves the
+    ``decide_github_stop``: an answer a retry will not change (``permanent``) moves the
     issue to pixi-needs-human with a comment at once, a transient one after ``GITHUB_TRANSIENT_MAX_ROUNDS``
     rounds; before that, and at ``pixi-awaiting-merge``, the next round simply tries again.
 
@@ -129,11 +129,11 @@ class _Exec:
     xl: ExecLabels
     texts: ExecTexts
     heads: Mapping[tuple[str, str], str]
-    review_method: ReviewMethod | None = None  # BER-985 D-70: None when the file cannot be read
+    review_method: ReviewMethod | None = None  # None when the file cannot be read
     running: int = 0
     issues: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
-    # BER-985 D-90: the repositories the program merged a pull request in during this round (memory of the round only, nothing
+    # The repositories the program merged a pull request in during this round (memory of the round only, nothing
     # is stored): at most one merge per repository per round
     merged_repos: set[str] = field(default_factory=set)
 
@@ -212,9 +212,9 @@ def exec_takeover_event(
     """Whether a webhook event takes over a running stage-2 issue (the program interrupts Pixi), and why.
 
     Only these count: a change of a stage-2 flow label, ``pixi-skip`` added, ``pixi-execute`` removed, a
-    move into a completed, canceled, duplicate, backlog or triage state (D-5). A move into a started or
+    move into a completed, canceled, duplicate, backlog or triage state. A move into a started or
     unstarted state never counts, whoever makes it: the Linear GitHub automation moves the issue to In
-    Review as the PR author or as an integration (BER-973, MIM-505, MIM-486)."""
+    Review as the PR author or as an integration."""
     if old_label_ids is not None and labels is not None and xl is not None:
         diff = old_label_ids ^ new_label_ids
         if diff & xl.flow:
@@ -340,7 +340,7 @@ def _problem(repo: str, number: int, read: str, exc: Exception) -> GhProblem:
 
 
 def mentions_pixi(comments: Iterable[GhComment], login: str) -> tuple[GhComment, ...]:
-    """DECISION (BER-980 E19 redesign, user 2026-10-20): the comments of a pull request that mention Pixi (D-54). The
+    """DECISION (the owner, 2026-10-20): the comments of a pull request that mention Pixi. The
     ``@login`` must stand on a word boundary (no letter, digit, ``_`` or ``-`` right after it, no word character
     right before it, so an e-mail address is no mention), the case does not matter, and Pixi's own comments never
     count (they would stop the step Pixi is working on)."""
@@ -351,8 +351,8 @@ def mentions_pixi(comments: Iterable[GhComment], login: str) -> tuple[GhComment,
 async def _fetch_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhView:
     """The GitHub data a decision asked for, adding to what ``prior`` already holds for the same PR.
 
-    DECISION (BER-980 E19 redesign, user 2026-10-20): an ``optional`` ask (the would-merge check of E18, D-50, and the
-    mention read of D-54) never stops the step: when a read of it fails, the answer is a view with ``unreadable`` set
+    DECISION (the owner, 2026-10-20): an ``optional`` ask (the would-merge check of E18, and the
+    mention read) never stops the step: when a read of it fails, the answer is a view with ``unreadable`` set
     (what was read before stays), the reason goes to the log, and the decision goes on (no E25)."""
     try:
         return await _read_view(ex, need, prior)
@@ -375,7 +375,7 @@ class _OptionalUnread(Exception):
 
 
 async def _read_vouch(gh: Any, repo: str, number: int, pr: Any, reviewed: str, ex: _Exec) -> mg.Vouch:
-    """BER-985 D-90: the reads that show what the pull request's head is made of after the program's own branch update, and the
+    """The reads that show what the pull request's head is made of after the program's own branch update, and the
     verdict of ``merge_gate.vouch_update``. All GETs, in this order, each only when the check before it passed: the commit's
     parents; whether the second parent is in the pull request's own base branch; what the head adds over the reviewed commit; what
     the base gained since the merge base of the reviewed commit and that parent; what the pull request changed itself. A failed
@@ -411,7 +411,7 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
     repo, number = need.repo, need.number
     have = prior if prior is not None and (prior.repo_name, prior.number) == (repo, number) else None
     if have is not None and have.unreadable and not need.optional:
-        # DECISION (BER-980 E19 redesign, user 2026-10-20): a view that an optional read left unreadable (D-54, D-50) is
+        # DECISION (the owner, 2026-10-20): a view that an optional read left unreadable is
         # no answer to a decision that needs the pull request for real: read it again, so the real read fails as it
         # always did (E25) instead of the decision asking until MAX_GITHUB_ROUNDS.
         have = None
@@ -458,12 +458,12 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
         if need.behind and have.pr is not None and not have.behind_checked:
             read = "compare"
             if need.behind_required:
-                # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest): a real merge or branch update decides on the lag, so
+                # DECISION (owner 2026-10-21 18:44 Budapest): a real merge or branch update decides on the lag, so
                 # a failed read is a GitHub read failure (the E25 grace as for every read), never "unknown": an unknown lag
                 # must not become a merge.
                 behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
             else:
-                # DECISION (BER-985, owner 2026-10-21, D-90): the shadow behind read never fails the step. A failure is "unknown"
+                # DECISION (owner 2026-10-21): the shadow behind read never fails the step. A failure is "unknown"
                 # (``behind_by`` None) and a line in the log; the view stays readable, so the decision does not read again.
                 try:
                     behind = await gh.compare_behind(repo, have.pr.base_ref, have.pr.head_sha)
@@ -495,7 +495,7 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
 
 
 async def _decide_with_github(ex: _Exec, decide: Callable[[GhView | None], ExecDecision]) -> ExecDecision:
-    """Call a pure decision; whenever it asks for a pull request, fetch it and call again. DECISION (BER-980 D-54, C2): one view
+    """Call a pure decision; whenever it asks for a pull request, fetch it and call again. DECISION (C2): one view
     per pull request is kept for the decision, so the mention read of the followed pull request and the read of a pull request
     a reply names do not evict each other; the decision gets the last fetched view with the others in ``GhView.others``."""
     views: dict[tuple[str, int], GhView] = {}
@@ -540,7 +540,7 @@ def _comment_text(d: ExecDecision, lang: str, **extra: Any) -> str | None:
 
 
 async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> None:
-    """BER-980 D-62: when ``event`` (``start``, ``review`` or ``merge``) happens, move the issue to the state of the team's default
+    """When ``event`` (``start``, ``review`` or ``merge``) happens, move the issue to the state of the team's default
     Git automation rule for that event, if that is forward of where the issue is now; otherwise leave it. The state is read again
     here, so a person's or Linear's own earlier move counts. When the team has no such rule, or the issue is in a started state no
     rule names, nothing moves and the log says what was found. A failure is logged and recorded; the next event tries again."""
@@ -566,7 +566,7 @@ async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> N
             return
         await ctx.step(f"exec:state:{snap.identifier}:{event}:{n}", lambda: app.set_state(snap.id, move.state_id))
         ctx.log("mi_issue_forge_exec_state_forward", issue=snap.identifier, status_event=event, state=move.state_id, found=found)
-    except Exception as exc:  # noqa: BLE001 - a failed status write must never break the run (D-62)
+    except Exception as exc:  # noqa: BLE001 - a failed status write must never break the run
         detail = str(getattr(exc, "message", None) or exc)[:200]
         ctx.log("mi_issue_forge_exec_state_forward_failed", issue=snap.identifier, status_event=event, detail=detail)
         ex.errors.append({"issue": snap.identifier, "error": "state_forward_failed", "detail": detail})
@@ -609,7 +609,7 @@ async def apply_exec_decision(
             fb = d.fallback
             if fb.comment is not None:
                 exec_program_text(fb.comment[0], lang, **{**fb.comment[1], "failed": "merge call returned 0: x"})
-        if d.refused is not None and d.refused.comment is not None:  # the stop for a refused branch update (D-90)
+        if d.refused is not None and d.refused.comment is not None:  # the stop for a refused branch update
             exec_program_text(d.refused.comment[0], lang, **{**d.refused.comment[1], "answer": "HTTP 0: x"})
     except (ValueError, KeyError, IndexError) as exc:
         ex.errors.append({"issue": snap.identifier, "error": "exec_prompt_assembly", "detail": str(exc)[:200]})
@@ -647,14 +647,14 @@ async def apply_exec_decision(
 
     n = _program_comments(snap, cfg)
     ident = snap.identifier
-    merged_now = False  # BER-980 D-62: the program's own merge went through in this call
+    merged_now = False  # The program's own merge went through in this call
 
-    # 3. E7: the merge call, before the labels (spec 6.4). The ONLY place in the program that calls
+    # 3. E7: the merge call, before the labels. The ONLY place in the program that calls
     # ``merge_pull``, and only with AUTO_MERGE on: in shadow mode this code is unreachable.
     if cfg.auto_merge and d.merge is not None:
         repo, number, head_sha = d.merge
         github = rs.clients.github
-        # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "Repónként körönként legfeljebb egy merge mehet"): the program's
+        # DECISION (owner 2026-10-21 18:44 Budapest: "Repónként körönként legfeljebb egy merge mehet"): the program's
         # own merges go in order. After a merge in this repository the next pull request of it waits for the next round, which
         # reads its lag against the base as it is then (and updates the branch first when it is behind). The issues of a
         # round are handled one after the other, so remembering the repository for the round is enough.
@@ -675,7 +675,7 @@ async def apply_exec_decision(
             code, params = d.comment
             d = replace(d, comment=(code, {**params, "sha": outcome["sha"] or head_sha}))
             comment_text = _comment_text(d, lang)
-        else:  # GitHub refused (conditions held a moment ago): E8, with the message (spec 6.4)
+        else:  # GitHub refused (conditions held a moment ago): E8, with the message
             d = e8_after_failed_put(d, int(outcome["status"]), str(outcome["message"]))
             comment_text = _comment_text(d, lang)
     elif d.merge is not None:  # never from exec_logic: a merge decision in shadow mode would be a bug
@@ -684,7 +684,7 @@ async def apply_exec_decision(
         _log_issue(ex, snap, d, False, "merge_while_auto_merge_off")
         return False, "merge_while_auto_merge_off"
 
-    # 3b. E7: the branch update (BER-985 D-90), before the program's comment and instead of a merge. The ONLY place in the program
+    # 3b. E7: the branch update, before the program's comment and instead of a merge. The ONLY place in the program
     # that calls ``update_branch``, and only with AUTO_MERGE on: in shadow mode this code is unreachable (the verdict
     # says what it would do).
     if cfg.auto_merge and d.update is not None:
@@ -715,7 +715,7 @@ async def apply_exec_decision(
         _log_issue(ex, snap, d, False, "update_while_auto_merge_off")
         return False, "update_while_auto_merge_off"
 
-    # 4. Labels: one issueUpdate removes the old flow label and adds the new one (probe 9).
+    # 4. Labels: one issueUpdate removes the old flow label and adds the new one.
     if d.add or d.remove:
         add, remove = sorted(d.add), sorted(d.remove)
         try:
@@ -759,7 +759,7 @@ async def apply_exec_decision(
             rs.halted = True
             _log_issue(ex, snap, d, True, "prompt_author_mismatch")
             return True, "prompt_author_mismatch"
-        # BER-980 D-62: the implementation or the review has started, so the issue moves to the state of the start / review event.
+        # The implementation or the review has started, so the issue moves to the state of the start / review event.
         if kind in PROMPT_STATUS_EVENT:
             await _move_forward(ex, snap, PROMPT_STATUS_EVENT[kind], n)
 
@@ -771,7 +771,7 @@ async def apply_exec_decision(
         await ctx.step(f"exec:comment:{ident}:{which}", lambda: _create_comment_json(app, snap.id, text))
         rs.exec_comments_written += 1
 
-    # BER-980 D-62: the program's automatic merge (AUTO_MERGE on, the pull request really merged) moves the issue to the state of the merge event.
+    # The program's automatic merge (AUTO_MERGE on, the pull request really merged) moves the issue to the state of the merge event.
     if merged_now:
         await _move_forward(ex, snap, MERGE_STATUS_EVENT, n)
 
@@ -811,7 +811,7 @@ async def _snapshot_in_progress(ex: _Exec, ref: IssueRef) -> tuple[IssueSnapshot
         and ex.xl.execute not in core.label_ids
         and core.state_type != "triage"
     ):
-        # DECISION (BER-980 K1b / J4, user 2026-10-20): a lone pixi-needs-human outside Triage without
+        # DECISION (the owner, 2026-10-20): a lone pixi-needs-human outside Triage without
         # pixi-execute is stage 1's: it removes it (row 14) this round or already did, whoever put it on.
         # Stage 2 reads nothing for it: no comments, no history.
         return None
@@ -826,7 +826,7 @@ async def _snapshot_in_progress(ex: _Exec, ref: IssueRef) -> tuple[IssueSnapshot
 async def _decide_or_stop(
     ex: _Exec, snap: IssueSnapshot, eprompts: list[ExecPrompt], decide: Callable[[GhView | None], ExecDecision]
 ) -> ExecDecision:
-    """``decide`` with GitHub, and E25 when a GitHub read fails (BER-980 J2 and V12): ``decide_github_stop``
+    """``decide`` with GitHub, and E25 when a GitHub read fails: ``decide_github_stop``
     says whether the failure stops the step. A transient error that is due (the step has waited
     GITHUB_TRANSIENT_MAX_ROUNDS rounds) is tried once more in this round, so that a single blip in a long
     wait does not stop it; if the retry fails too, the stop decision is made. With no stop the GhTransient
@@ -853,7 +853,7 @@ async def _decide_or_stop(
 
 
 def _review_needs_method(ex: _Exec, d: ExecDecision, current: str | None) -> ExecDecision:
-    """BER-985 D-70: a decision that would post a review prompt becomes a stop when the review method file the prompt
+    """A decision that would post a review prompt becomes a stop when the review method file the prompt
     names cannot be read (the error was logged once, at the start of the pass). ``current`` is the flow label the
     issue holds (None for a start)."""
     if ex.review_method is not None or d.prompt is None or d.prompt[0] != "pr_review":
@@ -884,7 +884,7 @@ async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
         lambda view: decide_exec_start(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, ex.running, view),
     )
     d = _review_needs_method(ex, d, None)
-    # DECISION (BER-985 D-71, withdrawn in BER-980, owner 2026-10-21 about 22:40 Budapest, "A) Az egész D-71 ki + prompt"): the program does not
+    # DECISION (withdrawn, owner 2026-10-21 about 22:40 Budapest: the whole comparison goes out, and the prompt asks the agent instead): the program does not
     # compare the code the description cites with the default branch, and the E1 prompt carries no list of changes.
     # The first live run found no changed file, 27 same-place lines and one false "not found". The implement prompt asks the
     # agent instead: its step 1 says to open every cited file on the default branch now and work from where the quotes are.
@@ -916,7 +916,7 @@ async def _candidates(ex: _Exec, teams: Mapping[str, TeamInfo]) -> list[_Candida
                 core = await app.issue_core(ref.id)
                 read = await app.issue_history(ref.id)
                 # The history alone settles a started issue that no person gave back (it can only be E19 or
-                # E21), before the comments are read. (J1: a merged issue no longer carries pixi-execute, so
+                # E21), before the comments are read. (A merged issue no longer carries pixi-execute, so
                 # there is no E20 guard to check here.)
                 if not read[1]:
                     entries = sorted(read[0], key=lambda e: e.at)
@@ -962,7 +962,7 @@ async def _run_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], starte
         return {"error": "exec_label_mismatch", "detail": exc.detail[:200]}
 
     ex = _Exec(rs, xl, texts, exec_heads(texts))
-    try:  # D-70: the review prompt names this file; only a decision that would post a review needs it
+    try:  # The review prompt names this file; only a decision that would post a review needs it
         ex.review_method = load_review_method(cfg.templates_dir, cfg.language)
     except TemplateFilesError as exc:
         ctx.log("mi_issue_forge_error", error="review_method_unreadable", detail=str(exc)[:200])

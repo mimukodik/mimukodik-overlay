@@ -27,7 +27,7 @@ TYPE_LABEL_NAMES = {
     "Improvement": "pixi-improvement",
     "Research": "pixi-research",
 }
-# Stage 2 (BER-980) labels. Workspace labels, created at setup; a missing one is an error only when
+# Stage 2 labels. Workspace labels, created at setup; a missing one is an error only when
 # EXECUTE_ENABLED. The group is the stage-1 FLOW_GROUP_NAME and pixi-needs-human is the stage-1 label
 # (shared). The order of EXEC_FLOW_LABEL_NAMES is the order the program resolves them in.
 EXEC_IMPLEMENTING_LABEL_NAME = "pixi-implementing"
@@ -48,7 +48,7 @@ EXEC_EXECUTE_LABEL_NAME = "pixi-execute"  # a person puts it on an approved Todo
 EXEC_POST_REVIEW_LABEL_NAME = "pixi-post-review"  # outside the group; a person removes it
 EXEC_WOULD_MERGE_LABEL_NAME = "pixi-would-merge"  # shadow mode; outside the group; optional
 DATA_DIR = Path(__file__).resolve().parent / "data"  # prompts, next to this file
-# The template files Pixi follows (BER-973), read for the heading check. The workflow host sandbox
+# The template files Pixi follows, read for the heading check. The workflow host sandbox
 # mounts the repo cache at /home/agent/github/public/<org>/<repo>, so the prompts checkout is a
 # sibling of the overlay checkout this file is loaded from.
 TEMPLATES_DIR = Path(__file__).resolve().parents[3] / "mi-issue-forge-prompts"
@@ -105,20 +105,20 @@ class Config:
     auto_merge_max_files: int
     merge_method: str
     human_only_repos: frozenset[str]
-    guides_repos: tuple[str, ...]  # BER-980 D-96 (temporary): owner/name of the repositories whose prompts point at HOW_TO guides
+    guides_repos: tuple[str, ...]  # Owner/name of the repositories whose prompts point at HOW_TO guides
     forbidden_paths: tuple[str, ...]
-    test_paths: tuple[str, ...]  # BER-985 D-75: test files do not count as lines in the size limit
-    auto_merge_translation_max_lines: int  # BER-985 D-76: the limits of a confirmed translation-only pull request
+    test_paths: tuple[str, ...]  # Test files do not count as lines in the size limit
+    auto_merge_translation_max_lines: int  # The limits of a confirmed translation-only pull request
     auto_merge_translation_max_files: int
     ci_wait_max_seconds: float
     github_api_url: str
     github_owner: str
     github_token_placeholder: str
-    github_transient_max_rounds: int  # BER-980 V12: rounds a transient GitHub error may last before E25
-    schedule_interval_seconds: float  # SCHEDULE["interval_seconds"]: the round interval V12 counts in
-    human_quiet_seconds: float  # BER-980 D-45, D-52: the quiet time after a person's last change
-    max_tries_per_step: int  # BER-980 D-32: the shared tries a step gets before a person is asked
-    pixi_github_login: str  # BER-980 D-54: the GitHub login whose mention in a pull request stops the step
+    github_transient_max_rounds: int  # Rounds a transient GitHub error may last before E25
+    schedule_interval_seconds: float  # SCHEDULE["interval_seconds"]: the round interval the transient-error count is in
+    human_quiet_seconds: float  # The quiet time after a person's last change
+    max_tries_per_step: int  # The shared tries a step gets before a person is asked
+    pixi_github_login: str  # The GitHub login whose mention in a pull request stops the step
 
     data_dir: Path
     templates_dir: Path

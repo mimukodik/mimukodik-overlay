@@ -1,4 +1,4 @@
-"""BER-980 D-62: the program moves the status of an issue only forward (owner, 2026-10-21 03:41 Budapest).
+"""The program moves the status of an issue only forward (owner, 2026-10-21 03:41 Budapest).
 
 The rule, word for word: "Nem kell tul komplex csak elore haladas van, tehat ha pixi elindul a vegrehajtassal inprogress-be kell
 rakni, ebbol csak user rakhatja visszafele barmelyik statuszba. Ha elkezdodott a review akkor review-ba keruljon az issue es
@@ -328,7 +328,7 @@ def test_a_refused_merge_does_not_put_the_issue_to_done(monkeypatch) -> None:
     assert gh.merge_calls and "SetState" not in writes(store) and issue.state_type != "completed"
 
 
-# --- the program's own Done is no person's closing (E18, D-48, D-59) -----------------------------------------------------------
+# --- the program's own Done is no person's closing (E18) -----------------------------------------------------------
 
 
 @pytest.mark.parametrize("label", [IMPL, CR, AM])

@@ -1,6 +1,6 @@
-"""Stage 2 prompts: assembly bytes, recognition, meta read-back, reply parsers, program texts (BER-980).
+"""Stage 2 prompts: assembly bytes, recognition, meta read-back, reply parsers, program texts.
 
-The goldens in ``fixtures/golden_execute/`` are produced by the spec repo's ``tools/assemble.py`` (BER-985 U2: the
+The goldens in ``fixtures/golden_execute/`` are produced by the spec repo's ``tools/assemble.py`` (or by the
 spec draft copy of it, see the fixtures README) and never by ``exec_prompts``.
 """
 
@@ -27,26 +27,26 @@ PKG_GOLDEN = FIXTURES / "execute_package_golden"
 
 EXAMPLE_KIND = {"implement": "implement", "review": "pr_review", "code-review": "pr_review", "fix": "fix"}
 EXAMPLE_NAMES = sorted(p.stem for p in EXAMPLES.glob("*.json"))
-# BER-980 E19 redesign (D-38, D-30, D-57) and BER-985 (D-64, D-49): the examples that are not in the package (the spec repo adds them).
+# The examples that are not in the package (the spec repo adds them): the stop line, the send-back paragraph, the no-preview reason and the merge-gate send-backs.
 NEW_EXAMPLE_STEMS = (
     "implement-continue", "code-review-continue", "fix-continue", "code-review-retry-format",
     "code-review-nopreview-why",
-    # BER-985 (D-64, D-49): the merge gate sends a conflict and a missing quote back
+    # the merge gate sends a conflict and a missing quote back
     "fix-gate-conflict", "fix-gate-retry-format", "code-review-retry-risk-none",
-    # BER-980 D-96 (temporary): the repository is on GUIDES_REPOS (the spec assembler does not know the guides yet)
+    # Temporary: the repository is on GUIDES_REPOS (the spec assembler does not know the guides yet)
     "implement-guides", "implement-request-guides", "implement-continue-guides", "code-review-guides",
     "code-review-guides-preview", "fix-guides", "fix-request-guides",
 )
 NEW_EXAMPLE_NAMES = sorted(f"{stem}.{lang}" for stem in NEW_EXAMPLE_STEMS for lang in ("en", "hu"))
 PACKAGE_EXAMPLE_NAMES = [n for n in EXAMPLE_NAMES if n not in NEW_EXAMPLE_NAMES]
 
-# The replacements that turn a package prompt into the data file. D-1 (BER-980): the description is the
-# description, "plan" is only the plan document. D-11 (BER-980 K6 and V13, user 2026-10-20), the three last
-# pairs of "review": the risk is judged by a separate fresh-context subagent, and a pull request whose last
-# commit has no CI run gets the repository's checks run by the reviewer. BER-985 U2 (the pairs after those): the
-# description is checked against the code (D-66), the Trace and the no-runtime-effect case (D-67, D-68), the review
-# method file and the blocking definition (D-69, D-70), the review's exemption from the running app (Q18) and the
-# Translation-only line (D-76), in implement 5, review 10 and fix 2 pairs per language.
+# The replacements that turn a package prompt into the data file. The description is the
+# description, "plan" is only the plan document. The three last pairs of "review" (the owner, 2026-10-20),
+# are these: the risk is judged by a separate fresh-context subagent, and a pull request whose last
+# commit has no CI run gets the repository's checks run by the reviewer. The pairs after those: the
+# description is checked against the code, the Trace and the no-runtime-effect case, the review
+# method file and the blocking definition, the review's exemption from the running app and the
+# Translation-only line, in implement 5, review 10 and fix 2 pairs per language.
 PROMPT_REPLACEMENTS = {
     "en": {
         "implement": [
@@ -54,7 +54,7 @@ PROMPT_REPLACEMENTS = {
             ("The description is the approved plan;", "The description is approved;"),
             ("check that the plan still holds", "check that the description still holds"),
             ("If the plan no longer matches the code", "If the description no longer matches the code"),
-            # BER-985 U2 (D-66, D-67, D-68, D-76): step 1 traces before it trusts, step 4 has a Trace and a
+            # step 1 traces before it trusts, step 4 has a Trace and a
             # no-runtime-effect case, and the reply format gets the Translation-only line.
             (
                 (
@@ -134,7 +134,7 @@ PROMPT_REPLACEMENTS = {
                 "Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk "
                 "basis. Your verdict doesn't change them.",
             ),
-            # BER-985 U2 (D-66..D-70, D-76, Q18): the code decides, Acceptance and Approve without the app for a
+            # the code decides, Acceptance and Approve without the app for a
             # comment-only diff, the method file, the blocking definition, the Translation-only line.
             (
                 "and you judge it only by the issue, the pull request, the running app and the findings below",
@@ -225,7 +225,7 @@ PROMPT_REPLACEMENTS = {
                     "<confirmed | not confirmed>"
                 ),
             ),
-            # BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            # (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
             (
                 'the Acceptance, Code and Previous findings subagents below follow it, the Risk subagent does not.',
                 'the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.',
@@ -248,7 +248,7 @@ PROMPT_REPLACEMENTS = {
             ),
         ],
         "fix": [
-            # BER-985 U2 (D-76): the Translation-only line in the fix reply.
+            # the Translation-only line in the fix reply.
             (
                 "If you pushed your fix, or everything turned out to need no change, reply:",
                 (
@@ -271,7 +271,7 @@ PROMPT_REPLACEMENTS = {
             ("A leírás a jóváhagyott terv;", "A leírás jóvá van hagyva;"),
             ("ellenőrizd, hogy a terv még érvényes", "ellenőrizd, hogy a leírás még érvényes"),
             ("Ha a terv már nem egyezik a kóddal", "Ha a leírás már nem egyezik a kóddal"),
-            # BER-985 U2 (D-66, D-67, D-68, D-76): step 1 traces before it trusts, step 4 has a Trace and a
+            # step 1 traces before it trusts, step 4 has a Trace and a
             # no-runtime-effect case, and the reply format gets the Translation-only line.
             (
                 (
@@ -354,7 +354,7 @@ PROMPT_REPLACEMENTS = {
                 "A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk "
                 "basis alá. A verdikted ezeken nem változtat.",
             ),
-            # BER-985 U2 (D-66..D-70, D-76, Q18): the code decides, Acceptance and Approve without the app for a
+            # the code decides, Acceptance and Approve without the app for a
             # comment-only diff, the method file, the blocking definition, the Translation-only line.
             (
                 "és csak az issue, a pull request, a futó alkalmazás és a lenti hibák alapján ítélsz",
@@ -445,7 +445,7 @@ PROMPT_REPLACEMENTS = {
                     "<confirmed | not confirmed>"
                 ),
             ),
-            # BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
+            # (owner 2026-10-21, "Legyen, most épül"): the second classifier (Needs a person), the security subagent, and the Code subagent reading the code first; the format line and the keyword stay English.
             (
                 'a lenti Elfogadás, Kód és Korábbi hibák subagent ezt követi, a Kockázat subagent nem.',
                 'a lenti Elfogadás, Kód, Korábbi hibák és Biztonság subagent ezt követi, a Kockázat és az Ember kell subagent nem.',
@@ -468,7 +468,7 @@ PROMPT_REPLACEMENTS = {
             ),
         ],
         "fix": [
-            # BER-985 U2 (D-76): the Translation-only line in the fix reply.
+            # the Translation-only line in the fix reply.
             (
                 "Ha pusholtad a javításodat, vagy kiderült, hogy semmit nem kell változtatni, ezt válaszold:",
                 (
@@ -487,7 +487,7 @@ PROMPT_REPLACEMENTS = {
     },
 }
 
-# BER-985 Q19 (owner answer, 2026-10-21): the package assembler's later-review rule drops the non-blocking findings;
+# Owner answer, 2026-10-21: the package assembler's later-review rule drops the non-blocking findings;
 # the spec repo's assembler asks for every new finding. Round 1 goldens do not hold the old sentence.
 ASSEMBLY_REPLACEMENTS = {
     "en": [(
@@ -502,15 +502,15 @@ ASSEMBLY_REPLACEMENTS = {
     )],
 }
 
-# BER-980 M2 (user 2026-10-20): the package assembler knows only the send-back heading. The implement-request
+# Owner decision, 2026-10-20: the package assembler knows only the send-back heading. The implement-request
 # example is a continuation after pixi-needs-human, so its golden carries the "answered" heading instead.
 HEADER_REPLACEMENTS = {
     "en": ("Sent back by ", "Answered by "),
     "hu": ("Visszaküldte: ", "Válaszolt: "),
 }
 
-# BER-980 D-96 (temporary): the data files hold placeholders where a repository on GUIDES_REPOS gets other words. Applied after
-# ``PROMPT_REPLACEMENTS``: (the text the file said before D-96, what the file says now). A placeholder whose value is the old
+# Temporary: the data files hold placeholders where a repository on GUIDES_REPOS gets other words. Applied after
+# ``PROMPT_REPLACEMENTS``: (the text the file said before the placeholders, what the file says now). A placeholder whose value is the old
 # text for every other repository is checked against ``ASSEMBLY_TEXT`` by test_guide_placeholders_hold_the_old_text_for_other_repositories.
 VERIFY_OLD = {
     "en": (
@@ -581,8 +581,8 @@ GUIDE_PLACEHOLDERS = {
     },
 }
 
-# Checked once by hand against the spec repo ``golden/`` (no cross-repo read at test time). BER-985 U2: every hash was
-# renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the Q19 later-review rule),
+# Checked once by hand against the spec repo ``golden/`` (no cross-repo read at test time). Every hash was
+# renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the later-review rule),
 # the same files go to the spec repo.
 GOLDEN_SHA256 = {
     "code-review-1.en.md": "554d9d2f8f6f4b5ebf6bb3489c89f498c6ad50153874679b050d98019d7e816e",
@@ -599,7 +599,7 @@ GOLDEN_SHA256 = {
     "implement-request.hu.md": "017e494722ab79bda9e933c9081b0095f1ded04cb470c5f7c784b239949d5df2",
     "implement.en.md": "9da85ae01fc9936fd1bc7a0b4d51d5a45fb31e3d278e39c590052118ef0f3ad6",
     "implement.hu.md": "eac47000ff2ac1c4e1c06d7f6de88c24a7e24ff5be870d1dbff9e695d797c131",
-    # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
+    # the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, the no-preview reason)
     "code-review-continue.en.md": "c3fcd48ce755d2344f1a394d8992c71c07b06b5c81df39df0e8030e25053536c",
     "code-review-continue.hu.md": "a20e4055c215e6e2c60154050288ae91f9d837e029aa42f3648a33b0289db4df",
     "code-review-nopreview-why.en.md": "5577a674455f322006354a00346ab36e5f7daff18439f26d1f75312e07542d01",
@@ -610,7 +610,7 @@ GOLDEN_SHA256 = {
     "fix-continue.hu.md": "e88ead48497b3996feaa8abde08e23c5a7cadbc0f33ce23ee4adfbf682f081f5",
     "implement-continue.en.md": "20521a1c65575021fc832e9dbb1dde585f9fe586d281b7c4662b293ab092e476",
     "implement-continue.hu.md": "d47c1ea80db0db9f18f1cb8f8012f54a0bc2da1c42b4096c6904891fdda06d3d",
-    # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
+    # made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
     "code-review-retry-risk-none.en.md": "4413489c1226d7bff88122665b0d8a9598bc5e453a2a22c48173651e5f3a0d08",
     "code-review-retry-risk-none.hu.md": "fc4fdacaf3f964543dd167419243e3f6bb1c525e47ea9c283dfedafcf7ecb757",
@@ -618,7 +618,7 @@ GOLDEN_SHA256 = {
     "fix-gate-conflict.hu.md": "8adb58ac345e6a16a578d598713cf1cffccce162e911f5ce36fb84397b528e57",
     "fix-gate-retry-format.en.md": "d90b6435fe745f2af66457eb8c2311a15c407a8d0452cc77cd7ac6cc6d340d70",
     "fix-gate-retry-format.hu.md": "26e7a92bb9f2bc063c9308598f1f7753578620f8ee020e0b3ba5d527a08e0049",
-    # BER-980 D-96 (temporary): not from the spec repo, whose assembler does not know the guides yet; made by the overlay
+    # Temporary: not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
     "code-review-guides-preview.en.md": "bb9d23467a52add419ecbfa7f40c408efd223f7906cb3670d7754e6fe485d34a",
@@ -665,7 +665,7 @@ def ctx_from_example(ex: dict) -> tuple[str, str, ep.ExecContext]:
         params["problem"] = ep.ReplyProblem(params["problem"], params.pop("problem_params", {}))
     text = ep.fix_first_text(fix_first["code"], kind, ex["lang"], **params) if fix_first else ""
     also = fix_first.get("also") if fix_first else None
-    if also:  # BER-985 D-64: a retry of a merge-gate send-back keeps the gate sentence and adds its own
+    if also:  # a retry of a merge-gate send-back keeps the gate sentence and adds its own
         also_params = dict(also["params"])
         also_params["problem"] = ep.ReplyProblem(also_params["problem"], also_params.pop("problem_params", {}))
         text += ep.ASSEMBLY_TEXT[ex["lang"]]["fix_first_also"].format(
@@ -749,8 +749,8 @@ def test_load_exec_texts_fails_on_a_missing_or_undecodable_file(tmp_path) -> Non
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 @pytest.mark.parametrize("stem", ["implement", "review", "fix"])
-def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> None:
-    """The diff test: package text with the exact replacements (D-1, and D-11 for the review), each exactly
+def test_exec_data_file_is_the_package_prompt_with_the_replacements(stem: str, lang: str) -> None:
+    """The diff test: package text with the exact replacements (and the review's extra pairs), each exactly
     once, is the data file."""
     package = (PKG_PROMPTS / f"{stem}.{lang}.md").read_text(encoding="utf-8")
     data_name = {"review": "code-review"}.get(stem, stem)
@@ -759,17 +759,17 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
     for old, new in PROMPT_REPLACEMENTS[lang][stem]:
         assert expected.count(old) == 1, old
         expected = expected.replace(old, new)
-    for old, new in GUIDE_PLACEHOLDERS[lang][stem]:  # D-96: the placeholders of a repository on GUIDES_REPOS
+    for old, new in GUIDE_PLACEHOLDERS[lang][stem]:  # the placeholders of a repository on GUIDES_REPOS
         assert expected.count(old) == 1, old
         expected = expected.replace(old, new)
     assert expected == data
-    assert package != data  # every prompt now differs from the package (BER-985 U2 changed the fix prompts too)
+    assert package != data  # every prompt now differs from the package (the fix prompts changed too)
 
 
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
-def test_d1_set_is_complete(lang: str) -> None:
-    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-85, D-86, D-89 (review)
+def test_replacement_set_is_complete(lang: str) -> None:
+    # the first 5, then the 3 last pairs of the review, then the 17 of the description check (implement 5, review 10, fix 2), then the 5 of the second classifier, the security subagent and the Code subagent (review)
     assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5
 
 
@@ -786,8 +786,8 @@ def test_exec_prompts_use_plan_and_terv_for_nothing_and_never_name_the_plan_app(
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_exec_golden_set_is_every_example() -> None:
-    """14 package examples, plus sixteen of BER-980 and BER-985 (D-38 stop line x3, D-30 send-back, D-57 Pixi's no-preview
-    reason, D-64 and D-49 merge-gate send-backs x3), plus fourteen of D-96 (seven cases of a listed repository, en and hu)."""
+    """14 package examples, plus sixteen new ones (the stop line x3, the send-back, Pixi's no-preview
+    reason, the merge-gate send-backs x3), plus fourteen for a listed repository (seven cases, en and hu)."""
     assert len(EXAMPLE_NAMES) == 44 and len(NEW_EXAMPLE_NAMES) == 30 and len(PACKAGE_EXAMPLE_NAMES) == 14
     assert set(NEW_EXAMPLE_NAMES) <= set(EXAMPLE_NAMES)
     assert sorted(p.name for p in GOLDEN.iterdir()) == sorted(golden_name(n) for n in EXAMPLE_NAMES)
@@ -807,10 +807,10 @@ def test_exec_goldens_equal_spec_repo_goldens() -> None:
 
 
 @pytest.mark.rule("D-1")
-def test_exec_golden_is_package_golden_with_d1() -> None:
-    """The second, independent check: the package golden with the D-1 replacements is the new golden."""
+def test_exec_golden_is_package_golden_with_the_replacements() -> None:
+    """The second, independent check: the package golden with the replacements is the new golden."""
     assert len(list(PKG_GOLDEN.iterdir())) == 14
-    for example in PACKAGE_EXAMPLE_NAMES:  # the BER-980 and BER-985 examples have no package golden
+    for example in PACKAGE_EXAMPLE_NAMES:  # the new examples have no package golden
         kind, lang, _ = ctx_from_example(load_example(example))
         owner = load_example(example).get("github_owner")
         pkg_name = example.replace("code-review", "review") + ".md"
@@ -819,13 +819,13 @@ def test_exec_golden_is_package_golden_with_d1() -> None:
         for old, new in PROMPT_REPLACEMENTS[lang][stem]:
             assert text.count(old) == 1, (example, old)
             text = text.replace(old, new)
-        if kind == "pr_review":  # task #124: the method file's path is built from the example's owner, as the assembler does
+        if kind == "pr_review":  # the method file's path is built from the example's owner, as the assembler does
             text = text.replace("{{review_method}}", f"~/github/{owner}/mi-issue-forge-prompts/{lang}/code-review.md")
-        if example.startswith("implement-request"):  # M2: the continuation heading
+        if example.startswith("implement-request"):  # the continuation heading
             old, new = HEADER_REPLACEMENTS[lang]
             assert text.count(old) == 1, (example, old)
             text = text.replace(old, new)
-        for old, new in ASSEMBLY_REPLACEMENTS[lang]:  # Q19: only a round 2+ review holds the later-review rule
+        for old, new in ASSEMBLY_REPLACEMENTS[lang]:  # only a round 2+ review holds the later-review rule
             assert text.count(old) in (0, 1), (example, old)
             text = text.replace(old, new)
         for stem_other, pairs in PROMPT_REPLACEMENTS[lang].items():
@@ -882,7 +882,7 @@ def test_request_blocks_are_quoted_with_empty_lines_and_joined_by_a_blank_line()
      "Válaszolt: Ada, 2026-10-20. A kérése az alábbi; kövesd, és ahol ellentmond a leírásnak, a kérés az irányadó:"),
 ])
 def test_the_request_heading_follows_the_situation(lang: str, sent: str, answered: str) -> None:
-    """BER-980 M2: a send-back says "Sent back by", a continuation after pixi-needs-human "Answered by"; the
+    """A send-back says "Sent back by", a continuation after pixi-needs-human "Answered by"; the
     default is the send-back, and the read-back recognises both."""
     assert ep.human_request(lang, (ep.Request("Ada", "2026-10-20", "x"),)).splitlines()[0] == sent
     assert ep.human_request(lang, (ep.Request("Ada", "2026-10-20", "x", sent_back=True),)).splitlines()[0] == sent
@@ -1024,7 +1024,7 @@ def test_every_golden_is_recognised_as_its_own_kind(example: str) -> None:
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_stage1_golden_is_an_exec_prompt() -> None:
     goldens = sorted((FIXTURES / "golden").iterdir())
-    assert len(goldens) == 16  # the ten spec files and the six of D-96
+    assert len(goldens) == 16  # the ten spec files and the six of a listed repository
     for path in goldens:
         assert ep.exec_prompt_kind(path.read_text(encoding="utf-8"), eheads()) is None, path.name
 
@@ -1307,7 +1307,7 @@ def test_wrong_step_each_direction() -> None:
     assert ep.parse_implement_reply("Preview: https://x").status == "unreadable"
 
 
-PERSON = "Needs a person: no — `+ a` (f.py) — a small edit\n"  # BER-985 D-85
+PERSON = "Needs a person: no — `+ a` (f.py) — a small edit\n"
 REVIEW_HEAD = "Verdict: {v}\nRisk: LOW\nRisk basis:\n- `+ a` (f.py) — small\n" + PERSON
 NEW1 = "- F1 [blocking] f.py:3 — wrong — Evidence: ran it"
 
@@ -1363,7 +1363,7 @@ def test_review_format_violations_are_unreadable(mutate) -> None:
     assert parse_review(mutate(review())).status == "unreadable"
 
 
-# BER-985 D-85: the second classifier's line, read strictly: yes or no, then `quote` (file) — reason, all required.
+# the second classifier's line, read strictly: yes or no, then `quote` (file) — reason, all required.
 GOOD_PERSON = "Needs a person: no — `+ a` (f.py) — a small edit"
 
 
@@ -1617,16 +1617,16 @@ EXEC_CODES = {
     "E15_QUESTION", "E15_STOPPED", "E15_TRUNCATED", "E15_UNREADABLE", "E15_WRONG_STEP",
     "E10_ROUNDS_SEND_BACK_LEFT", "E11_MANUAL_ONLY", "SENT_BACK", "E8_NOT_MERGED", "E7_MERGED",
     "E25_GITHUB_UNREADABLE", "E25_GITHUB_UNAVAILABLE", "E25_GITHUB_UNREADABLE_GATE",
-    # BER-980 E19 redesign (S0): the comments of the stops that ask a person for a new comment
+    # the comments of the stops that ask a person for a new comment
     "E5_NEEDS_HUMAN", "E12_NEEDS_HUMAN", "E19_NEEDS_COMMENT", "E21_NEEDS_COMMENT", "E21_HEAD_MOVED",
     "E23_MANUAL_ONLY_BACK", "E26_PIXI_IN_PR", "E6_SWAP_NEEDS_COMMENT", "E6_SWAP_CHECK_FAILED",
-    # BER-980 E19 redesign (S7, D-51): the stop after the third fix that says Fixed with no new commit
+    # the stop after the third fix that says Fixed with no new commit
     "E13_NO_COMMIT",
-    # BER-985 (D-64, D-32): the stop after the third failure of the merge gate
+    # the stop after the third failure of the merge gate
     "E7_GATE_NEEDS_HUMAN",
-    # BER-985 (D-70): the review method file cannot be read, so no review prompt is posted
+    # the review method file cannot be read, so no review prompt is posted
     "REVIEW_METHOD_UNREADABLE",
-    # BER-985 (D-90): the program's own merge queue
+    # the program's own merge queue
     "E7_BRANCH_UPDATED", "E7_UPDATE_LIMIT", "E25_GITHUB_UPDATE_REFUSED", "E7_UPDATE_NEW_REVIEW",
 }
 PARTS = {
@@ -1656,7 +1656,7 @@ def test_exec_texts_exist_for_both_languages_with_the_same_parameters() -> None:
 @pytest.mark.rule("D-16", "E10", "E15")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_every_hand_over_has_the_three_part_form_and_no_mention(lang: str) -> None:
-    """BER-980 M1: what happened, what the program did, what you can do; no text asks Pixi (no ``@``)."""
+    """What happened, what the program did, what you can do; no text asks Pixi (no ``@``)."""
     for code in HAND_OVERS:
         text = render(code, lang)
         assert text.startswith("mi-issue-forge:") and "@" not in text, (lang, code)
@@ -1669,8 +1669,8 @@ def test_every_hand_over_has_the_three_part_form_and_no_mention(lang: str) -> No
 
 @pytest.mark.rule("E4", "E4_PR_CHECK", "D-16", "D-37", "D-45")
 def test_the_agreed_e4_example_renders_exactly() -> None:
-    # BER-980 D-37 and D-45 changed the first bullet: it asks for a new comment (not a reply in Pixi's thread) and names
-    # the 5 minutes of rest, so the agreed text of D-16 grew by that sentence; every other byte is the agreed one.
+    # The first bullet asks for a new comment (not a reply in Pixi's thread) and names
+    # the 5 minutes of rest, so the agreed text grew by that sentence; every other byte is the agreed one.
     text = ep.exec_program_text(
         "E4_PR_CHECK", "en", pr="mi-bolt#431", failed="is still a draft (check: not draft)", fix="mark it ready",
         next=ep.NEXT_TEXT["en"]["review"], tries="1",
@@ -1743,7 +1743,7 @@ def test_exec_program_text_shows_the_localized_words() -> None:
 
 @pytest.mark.rule("E10", "E11", "D-16", "D-37", "D-45")
 def test_multi_line_texts_keep_the_docs_layout() -> None:
-    # BER-980 D-37 and D-45: the send-back bullet of E10 carries the common sentence (a new comment, the label last, the rest).
+    # the send-back bullet of E10 carries the common sentence (a new comment, the label last, the rest).
     text = ep.exec_program_text(
         "E10_ROUNDS_SEND_BACK_LEFT", "en", pr="mi-bolt#431", rounds=3,
         findings="- F4 [blocking] a.py:1 — x — Evidence: y", extra=2,
@@ -1779,7 +1779,7 @@ def test_the_github_texts_carry_the_answer_the_cause_and_the_fix() -> None:
     )
     assert "GitHub answered HTTP 404: Not Found when I read the pull request for pull request mi-bolt#431." in text
     assert "Likely cause: the token cannot see the repository mi-bolt." in text
-    # BER-980 D-37: after the fix comes the new comment, then the label last
+    # after the fix comes the new comment, then the label last
     assert (
         "- give the GitHub token (GH_PAT_AGENT_REPOS) read access to mi-bolt, write a new comment on this issue "
         "(not a reply in Pixi's thread), then remove pixi-needs-human last"
@@ -1807,7 +1807,7 @@ def test_module_is_pure() -> None:
     assert imported <= {"__future__", "hashlib", "re", "collections.abc", "dataclasses", "pathlib", "typing", "mi_issue_forge.prompts"}
 
 
-# --- BER-980 E19 redesign (S1): fields, stop line, send-back paragraph, reply problems ---
+# --- fields, stop line, send-back paragraph, reply problems ---
 
 
 @pytest.mark.no_rule("the new dataclass fields default to nothing")
@@ -1823,7 +1823,7 @@ def test_the_new_prompt_and_reply_fields_default_to_none() -> None:
     assert ep.ReplyProblem("truncated", {}).code == "truncated"
 
 
-# --- the stop line (D-38, K5) ---------------------------------------------------------------------------------
+# --- the stop line ---------------------------------------------------------------------------------
 
 STOP_CASES = [
     (
@@ -1915,7 +1915,7 @@ def ctx_of(kind: str, **over) -> ep.ExecContext:
 @pytest.mark.parametrize("kind", ["implement", "pr_review", "fix"])
 def test_e14_and_program_e6_keep_the_stop_line(kind: str, lang: str) -> None:
     """The stop line and the send-back paragraph are read back from the posted prompt, so an E14 retry or the program's
-    own E6 rewrite can write the same prompt again from ``PromptMeta`` alone (K5, K4)."""
+    own E6 rewrite can write the same prompt again from ``PromptMeta`` alone."""
     stopped = ep.StopLine(kind, "I need the staging login to check the form.", "pixi")
     fix_first = ep.FixFirst(2, 3, "format", ep.fix_first_text("format", kind, lang, problem=ep.ReplyProblem("truncated", {})))
     requests = (ep.Request("Ada", "2026-10-20", "The login is qa@example.test.", sent_back=False),)
@@ -1946,7 +1946,7 @@ def test_the_new_goldens_read_back_their_stop_line_and_send_back(example: str) -
         assert meta.fix_first is None
 
 
-# --- the send-back paragraph (D-28..D-32, D-49, D-51) -----------------------------------------------------------------
+# --- the send-back paragraph -----------------------------------------------------------------
 
 FIX_FIRST_EN = {
     ("draft_base", "implement"): (
@@ -2117,7 +2117,7 @@ def test_no_prompt_file_has_a_paragraph_that_starts_like_the_program_paragraphs(
         assert not any(p.lstrip().startswith(starts) for p in re.split(r"\n\s*\n", text)), rel
 
 
-# --- Pixi's reason for no preview (TECH-B7 C, D-57) -------------------------------------------------------------------------------
+# --- Pixi's reason for no preview -------------------------------------------------------------------------------
 
 
 @pytest.mark.rule("D-57")
@@ -2143,7 +2143,7 @@ def test_the_prompt_names_pixis_reason_when_there_is_no_preview(kind: str) -> No
         "Ennek a repónak nincs preview-ja")
 
 
-# --- the reader names the exact problem (D-30) -----------------------------------------------------------------------------
+# --- the reader names the exact problem -----------------------------------------------------------------------------
 
 
 def review_fix_cases():
@@ -2171,7 +2171,7 @@ def review_fix_cases():
         ("order_implement", ep.parse_implement_reply(f"{PR}\nOne line in between.\n{PV}"), "unreadable", "order",
          {"expected": "PR, Preview"}),
         ("risk_basis_empty", parse_review(good.replace("- `+ a` (f.py) — small\n", "")), "unreadable", "risk_basis_empty", {}),
-        # BER-985 D-85: the second classifier's line is required, once, right after the Risk basis
+        # the second classifier's line is required, once, right after the Risk basis
         ("missing_needs_person", parse_review(good.replace(PERSON, "")), "unreadable", "missing", {"keyword": "Needs a person"}),
         ("twice_needs_person", parse_review(good + "\n" + PERSON.strip()), "unreadable", "twice", {"keyword": "Needs a person"}),
         ("needs_person_after_previous", parse_review(good.replace(PERSON, "").replace("Previous findings:\n- None\n", "Previous findings:\n- None\n" + PERSON)),
@@ -2315,7 +2315,7 @@ def test_the_pr_link_is_read_only_from_the_needs_human_line() -> None:
     assert parse_fix(fix_body()).needs_human_pr_url is None
 
 
-# --- the common sentence of the comments (D-37, D-45, D-35, D-36) ----------------------------------------------------------------------------------
+# --- the common sentence of the comments ----------------------------------------------------------------------------------
 
 QUIET = {"en": "I act 5 minutes after your last change", "hu": "5 perccel az utolsó változtatásod után lépek"}
 NEW_COMMENT = {
@@ -2344,20 +2344,20 @@ HAND_TO_PERSON = {
 def test_needs_human_and_awaiting_merge_comments_ask_for_a_new_comment_and_name_the_rest(lang: str) -> None:
     for code, label in HAND_TO_PERSON.items():
         text = render(code, lang)
-        assert QUIET[lang] in text, (lang, code)  # D-45: the 5 minutes
+        assert QUIET[lang] in text, (lang, code)  # the 5 minutes
         label_last = LABEL_LAST[lang].format(label=label) if lang == "en" else (
             f"a végén vedd le a {label} címkét")
         assert label_last in text, (lang, code)
         if code in ("E1_TYPE_LABEL", "E2_RESEARCH"):
-            assert NEW_COMMENT[lang] not in text  # D-35: before the first start no comment is needed
+            assert NEW_COMMENT[lang] not in text  # before the first start no comment is needed
         else:
-            assert NEW_COMMENT[lang] in text, (lang, code)  # D-37: a new comment, not a reply in Pixi's thread
-    # D-36: a merged pull request needs no comment; the two other E24 bullets do
+            assert NEW_COMMENT[lang] in text, (lang, code)  # a new comment, not a reply in Pixi's thread
+    # a merged pull request needs no comment; the two other E24 bullets do
     merged = next(b for b in render("E24_PR_NOT_OPEN", lang).split("\n") if b.startswith("- ") and "merge" in b)
     assert NEW_COMMENT[lang] not in merged and QUIET[lang] in merged
     assert ("(no comment needed)" if lang == "en" else "(kommentre nincs szükség)") in merged
     assert render("E24_PR_NOT_OPEN", lang).count(NEW_COMMENT[lang]) == 2
-    # D-35 for E2: the swap needs only the rest; after Pixi worked on the issue (D-41) a comment is needed too, and the
+    # For E2: the swap needs only the rest; after Pixi worked on the issue a comment is needed too, and the
     # text says so in a clause of its own
     e2 = render("E2_RESEARCH", lang)
     assert QUIET[lang] in e2
@@ -2385,8 +2385,8 @@ def test_the_common_sentence_is_the_same_in_the_changed_comments() -> None:
 @pytest.mark.rule("D-16")
 def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
     """The program reads its own live comments back by their first line (``exec_comment_code``): the first line of
-    every text is pinned. The 24 codes before BER-980 are the first lines of origin/main 15b8a07; the nine of the E19
-    redesign are the lines of the plan's chapter 5; E13_NO_COMMIT (D-51) is Claude-written."""
+    every text is pinned. The 24 older codes are the first lines of origin/main 15b8a07; the nine of the E19
+    redesign are the lines of its plan; E13_NO_COMMIT is Claude-written."""
     pinned = {
     "en": {
         "E1_TYPE_LABEL": "mi-issue-forge: execution did not start: the issue needs exactly one type label.",
@@ -2480,7 +2480,7 @@ def test_the_first_lines_of_the_program_comments_do_not_change() -> None:
             assert ep.exec_comment_code(render(code, lang)) == want, (lang, code)
 
 
-# --- BER-985: the merge gate sends a conflict, a red CI and a missing quote back (D-64, D-49) ---------------------------
+# --- the merge gate sends a conflict, a red CI and a missing quote back ---------------------------
 
 GATE_SENTENCES = (
     ("conflict", "fix", dict(pr="mi-bolt#526", base="main")),
@@ -2500,7 +2500,7 @@ def test_gate_fix_first_codes_have_en_and_hu_and_read_back(code: str, kind: str,
     assert code in ep.FIX_FIRST_CODES
     text = ep.fix_first_text(code, kind, lang, **params)
     assert text and "{" not in text and "\n" not in text
-    assert not re.search(r"\bplan\b|\bterv\w*", text, re.IGNORECASE), text  # stage-2 prompt words (D-1)
+    assert not re.search(r"\bplan\b|\bterv\w*", text, re.IGNORECASE), text  # stage-2 prompt words
     ctx = ctx_of(kind, fix_first=ep.FixFirst(2, 3, code, text))
     body = ep.exec_prompt_body(etexts(), kind, lang, ctx)
     for variant in (body, escape_markdown(body)):
@@ -2590,7 +2590,7 @@ def test_e7_gate_needs_human_text_is_exact(lang: str, want: str) -> None:
     assert ep.exec_comment_code(got) == "E7_GATE_NEEDS_HUMAN"  # the stop is read back from its first line
 
 
-# --- BER-985 U2: the stage-2 prompts check the description against the code (D-66..D-70, D-76, Q18, Q19) ----------
+# --- the stage-2 prompts check the description against the code ----------
 
 
 def prompt_text(stem: str, lang: str) -> str:
@@ -2695,7 +2695,7 @@ def test_implement_step4_trace_and_no_runtime_effect(lang: str) -> None:
 @pytest.mark.rule("D-68", "D-67")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_code_review_acceptance_and_approve_without_app_for_comment_only(lang: str) -> None:
-    """Q18: the reviewer decides from the diff whether the change has a runtime effect; a comment-only diff is proved
+    """The reviewer decides from the diff whether the change has a runtime effect; a comment-only diff is proved
     by a command and approved without the running app."""
     text = prompt_text("code-review", lang)
     en = lang == "en"
@@ -2725,7 +2725,7 @@ def test_code_review_code_subagent_runs_high(lang: str, effort: str) -> None:
     assert code.startswith(effort)
     assert ("from the test to the code it runs" if lang == "en" else "a teszttől a kódig, amelyet futtatnak") in code
     assert ("must be true to the code" if lang == "en" else "igaznak kell lennie a kódra") in code
-    assert ("CI is green on the last commit" if lang == "en" else "a CI zöld az utolsó commiton") in code  # D-11 stays
+    assert ("CI is green on the last commit" if lang == "en" else "a CI zöld az utolsó commiton") in code  # the CI sentence stays
 
 
 @pytest.mark.rule("D-69")
@@ -2773,14 +2773,14 @@ def test_code_review_reads_the_method_file_first(lang: str, line: str, other: st
     # the same sentence is in every posted review, with and without a request
     for requests in ((), (ep.Request("Ada", "2026-10-21", "please look at the cache"),)):
         body = ep.exec_prompt_body(etexts(), "pr_review", lang, review_ctx(requests=requests))
-        # D-96: {{review_guide}} is empty for a repository that is not on the list
+        # {{review_guide}} is empty for a repository that is not on the list
         assert line.replace("{{review_method}}", f"~/github/mimukodik/mi-issue-forge-prompts/{lang}/code-review.md").replace(
             "{{review_guide}}", ""
         ) in body
         assert other not in body
 
 
-# BER-985 D-85, D-86, D-89 (owner 2026-10-21, "Legyen, most épül"): the second classifier, the security pass, code-first reading.
+# Owner 2026-10-21, "Legyen, most épül": the second classifier, the security pass, code-first reading.
 SUBAGENT_STARTS = {
     "en": ("- Acceptance:", "- Code (", "- Previous findings:", "- Risk:", "- Needs a person:", "- Security ("),
     "hu": ("- Elfogadás:", "- Kód (", "- Korábbi hibák:", "- Kockázat:", "- Ember kell:", "- Biztonság ("),
@@ -2871,7 +2871,7 @@ def test_code_review_never_asks_the_reviewer_to_fix(lang: str) -> None:
 @pytest.mark.rule("D-69", "D-70")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_rule_later_reports_every_finding(lang: str) -> None:
-    """Q19: from the second review on, a non-blocking finding is reported too; only a blocking one starts a round."""
+    """From the second review on, a non-blocking finding is reported too; only a blocking one starts a round."""
     later = ep.ASSEMBLY_TEXT[lang]["rule_later"]
     assert later == {
         "en": "This is not the first review: report every new finding, as blocking or non-blocking; "
@@ -2914,7 +2914,7 @@ def test_translation_only_prompt_lines(lang: str) -> None:
     for text in (implement, fix):
         lines = text.split("\n")
         i = next(i for i, line in enumerate(lines) if line == pixi_format)
-        assert lines[i - 1] == "{{preview_line}}" and lines[i + 1] == ""  # D-96: the Preview line is a placeholder
+        assert lines[i - 1] == "{{preview_line}}" and lines[i + 1] == ""  # the Preview line is a placeholder
         paragraph = next(p for p in text.split("\n\n") if p.startswith("In the Translation-only line" if en else "A Translation-only sorba"))
         assert ("write yes only if every changed file of the pull request" if en else "yes csak akkor kerül, ha a pull request minden megváltozott fájljában") in paragraph
         assert ("the project's own check" if en else "a projekt saját ellenőrzésének parancsa") in paragraph
@@ -2938,7 +2938,7 @@ def test_translation_only_prompt_lines(lang: str) -> None:
         assert not re.search(r"i18n|locale|catalog|\.json|\.ts\b|hu-HU|pnpm|npm|yarn|gettext", "\n".join(mine), re.IGNORECASE)
 
 
-# --- BER-985 U2: the Translation-only line of the three replies (D-76) -------------------------------------------
+# --- the Translation-only line of the three replies -------------------------------------------
 
 PR_LINES = "PR: https://github.com/mimukodik/mi-bolt/pull/431\nPreview: https://p.example/431\n"
 FIX_LINES = "Fixes:\n- F1: Fixed — wrapped the label\nCI: green\nPreview: https://p.example/431\n"
@@ -3000,7 +3000,7 @@ def test_translation_only_lines_parse() -> None:
     assert (r.status, r.problem.code) == ("unreadable", "order")
 
 
-# --- BER-985 D-90: the texts of the program's own merge queue ------------------------------------------------------------------
+# --- the texts of the program's own merge queue ------------------------------------------------------------------
 
 QUEUE_PARAMS = {
     "E7_BRANCH_UPDATED": dict(base="main", count=2, limit=3, pr_url="https://github.com/mimukodik/mi-bolt/pull/526", behind="3 commits", from_sha="a" * 40),
@@ -3100,7 +3100,7 @@ def test_the_queue_texts_have_the_same_slots_and_unique_first_lines() -> None:
         assert len(set(mine)) == len(QUEUE_PARAMS) and not set(mine) & others, lang
 
 
-# --- BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the owner comes from GITHUB_OWNER only ---
+# --- owner 2026-10-21 19:5x Budapest, "Egy beállításból": the owner comes from GITHUB_OWNER only ---
 
 
 @pytest.mark.rule("D-70")
@@ -3133,7 +3133,7 @@ def test_the_method_unreadable_comment_names_the_prompts_repository_of_the_owner
     assert shipped == text.replace("example-org", "mimukodik") and "mimukodik/mi-issue-forge-prompts" in shipped
 
 
-# --- BER-980 D-96 (temporary): the prompts of a repository on GUIDES_REPOS -------------------------------------------
+# --- temporary: the prompts of a repository on GUIDES_REPOS -------------------------------------------
 
 GUIDE = {"develop": ".agents/guides/HOW_TO_DEVELOP.md", "review": ".agents/guides/HOW_TO_REVIEW.md", "test": ".agents/guides/HOW_TO_TEST.md"}
 LISTED_PREVIEW_LINE = "Preview: None: verified locally as HOW_TO_TEST says"
@@ -3299,7 +3299,7 @@ def test_the_guide_texts_are_the_owners_words_and_carry_no_precedence_clause(lan
 @pytest.mark.rule("D-96")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_guide_placeholders_hold_the_old_text_for_other_repositories(lang: str) -> None:
-    """The not-listed value of every placeholder is what the prompt file said before D-96, byte for byte; an insertion is
+    """The not-listed value of every placeholder is what the prompt file said before the placeholders, byte for byte; an insertion is
     empty."""
     t = ep.ASSEMBLY_TEXT[lang]
     assert t["implement_verify_on"] == VERIFY_OLD[lang]
@@ -3344,7 +3344,7 @@ def test_both_reply_parsers_read_the_listed_repositorys_preview_line() -> None:
 @pytest.mark.rule("D-96")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_a_listed_review_restores_the_guides_folder_from_the_base_branch_and_the_fix_does_not(lang: str) -> None:
-    """BER-980: the HOW_TO files may point to other files and scripts in the folder, so the listed code-review prompt first
+    """The HOW_TO files may point to other files and scripts in the folder, so the listed code-review prompt first
     checks that the base branch has the guides folder (git restore exits 0 and deletes the folder when it has not), then puts
     the whole folder back as it is on the base branch (a no-overlay restore: files the pull request added go too) before
     any subagent reads or runs a file in it, replies Needs human when the check prints nothing or the restore fails, tells

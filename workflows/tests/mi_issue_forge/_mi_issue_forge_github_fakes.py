@@ -1,4 +1,4 @@
-"""Fakes and builders for the stage-2 GitHub tests (BER-980).
+"""Fakes and builders for the stage-2 GitHub tests.
 
 The leading underscore keeps this module out of host discovery and out of pytest collection.
 
@@ -64,7 +64,7 @@ REAL = {
 REPOS = {"mi-bolt": "s2_gh_repo_mibolt.json", "porta": "s2_gh_repo_porta.json"}
 
 
-# --- conversation and patch builders (BER-980 E19 redesign: D-49, D-54) ------------------------------------------
+# --- conversation and patch builders ------------------------------------------
 
 
 def ghc(author: str | None, body: str, created_at: str = "2026-10-20T10:00:00Z", html_url: str = "") -> GhComment:
@@ -78,7 +78,7 @@ def raw_comment(author: str | None, body: str, created_at: str = "2026-10-20T10:
 
 
 def parse_file_with_patch(item: Any) -> PrFile:
-    """``parse_file`` plus the ``patch`` of the raw entry (D-49). The fakes use it, so they give a patch whether or not
+    """``parse_file`` plus the ``patch`` of the raw entry. The fakes use it, so they give a patch whether or not
     the client's own ``parse_file`` reads one yet."""
     found = parse_file(item)
     patch = item.get("patch") if isinstance(item, dict) else None
@@ -164,13 +164,13 @@ class GhStore:
     files: dict[tuple[str, int], list[Any]] = field(default_factory=dict)
     runs: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)  # (repo, head sha) -> payload
     repos: dict[str, Any] = field(default_factory=dict)
-    # BER-980 D-54: what people wrote on a pull request. ``conversations`` is what ``FakeGitHub.pr_conversation`` returns;
+    # What people wrote on a pull request. ``conversations`` is what ``FakeGitHub.pr_conversation`` returns;
     # ``conversation_raw`` ({"issue_comments", "review_comments", "reviews"} -> raw entries) is what the wire answers.
     conversations: dict[tuple[str, int], list[GhComment]] = field(default_factory=dict)
     conversation_raw: dict[tuple[str, int], dict[str, list[Any]]] = field(default_factory=dict)
     # The comparisons the wire fake answers: {(repo, base sha, head sha): raw}; a request names the base by a prefix of it.
     compares: dict[tuple[str, str, str], Any] = field(default_factory=dict)
-    # BER-985 D-90: the commits a head is behind its base ({(repo, head sha): n}, 0 when not set) and the heads whose compare
+    # The commits a head is behind its base ({(repo, head sha): n}, 0 when not set) and the heads whose compare
     # read answers 503 ({(repo, head sha)})
     behind: dict[tuple[str, str], int] = field(default_factory=dict)
     compare_fail: set[tuple[str, str]] = field(default_factory=set)
@@ -178,7 +178,7 @@ class GhStore:
     allow_merge: bool = False
     merge_response: tuple[int, Any] = (200, {"sha": "6" * 40, "merged": True, "message": "Pull Request successfully merged"})
     merge_calls: list[tuple[str, int, str, str]] = field(default_factory=list)
-    # BER-985 D-90: the program's own queue. ``git_commits`` ({(repo, sha): parent shas}) is what ``GET .../git/commits/{sha}``
+    # The program's own queue. ``git_commits`` ({(repo, sha): parent shas}) is what ``GET .../git/commits/{sha}``
     # answers; ``on_base`` ({(repo, sha): bool}, False when not set) is whether a commit is in the base branch's history
     # (``on_branch``); the raw compares the update check reads (R...N, R...B, B...R) are in ``compares``. ``update_response``
     # is the answer of ``update-branch``; ``allow_update`` lets it through, ``update_calls`` records (repo, number, sha).
@@ -324,16 +324,16 @@ class FakeGitHub:
 _PULL = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)$")
 _FILES = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/files$")
 _MERGE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/merge$")
-_UPDATE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/update-branch$")  # BER-985 D-90
+_UPDATE = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/update-branch$")
 _ISSUE_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/issues/(\d+)/comments$")
 _REVIEW_COMMENTS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/comments$")
 _REVIEWS = re.compile(r"^/repos/mimukodik/([^/]+)/pulls/(\d+)/reviews$")
 _RUNS = re.compile(r"^/repos/mimukodik/([^/]+)/actions/runs$")
 _REPO = re.compile(r"^/repos/mimukodik/([^/]+)$")
-_GIT_COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/git/commits/([0-9a-fA-F]+)$")  # BER-985 D-90: the parents of a commit
-_ON_BRANCH = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]{40})\.\.\.(.+)$")  # BER-985 D-90: a sha, then a branch name
+_GIT_COMMIT = re.compile(r"^/repos/mimukodik/([^/]+)/git/commits/([0-9a-fA-F]+)$")  # the parents of a commit
+_ON_BRANCH = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]{40})\.\.\.(.+)$")  # a sha, then a branch name
 _COMPARE = re.compile(r"^/repos/mimukodik/([^/]+)/compare/([0-9a-f]+)\.\.\.([0-9a-f]+)$")
-_COMPARE_BEHIND = re.compile(r"^/repos/mimukodik/([^/]+)/compare/(.+)\.\.\.([0-9a-fA-F]+)$")  # BER-985 D-90: a branch name as base
+_COMPARE_BEHIND = re.compile(r"^/repos/mimukodik/([^/]+)/compare/(.+)\.\.\.([0-9a-fA-F]+)$")  # a branch name as base
 
 
 class GhWireTransport:
@@ -424,7 +424,7 @@ class GhWireTransport:
         raise AssertionError(f"unexpected GET {path}")
 
 
-# --- BER-985 D-90: the program's own queue (an updated branch) -----------------------------------------------------------------
+# --- the program's own queue (an updated branch) -----------------------------------------------------------------
 
 UPDATE_BASE_TIP = "b" * 40  # the base branch's tip the update merged in (the second parent)
 UPDATE_MERGE_BASE = "a" * 40  # where the reviewed head and the base tip diverged
@@ -518,7 +518,7 @@ class FakeReview:
         "- `status: draft` (frontend/src/app/x.ts) — a label change, no behaviour",
         "- `+2 lines` (backend/README.md) — documentation only",
     )
-    # BER-985 D-85: the second classifier's value and its quote (the default is a clean "no")
+    # The second classifier's value and its quote (the default is a clean "no")
     needs_person: str | None = "no"
     needs_person_basis: str | None = "`\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only"
 

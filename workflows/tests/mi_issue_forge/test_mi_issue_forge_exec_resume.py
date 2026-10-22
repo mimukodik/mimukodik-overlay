@@ -1,8 +1,8 @@
-"""The starts of stage 2 (BER-980): E1, E2, E19, E21 and what they read back from the history (the latest E1, the requests,
+"""The starts of stage 2: E1, E2, E19, E21 and what they read back from the history (the latest E1, the requests,
 the send-back carried over a GitHub stop), against the pure ``exec_resume`` and ``exec_timeline`` functions.
 
 These tests moved here unchanged from ``test_mi_issue_forge_exec_logic.py`` when the stage-2 code was split in
-``exec_base``, ``exec_timeline``, ``exec_logic`` and ``exec_resume`` (the E19 redesign, S0). The scenario builders
+``exec_base``, ``exec_timeline``, ``exec_logic`` and ``exec_resume`` (the E19 redesign). The scenario builders
 they share with the logic tests are in ``_mi_issue_forge_exec_fakes.py``; the builders of the start tests only are
 in ``_mi_issue_forge_exec_resume_fakes.py``.
 """
@@ -160,7 +160,7 @@ def test_latest_e1_is_none_without_a_working_label_write() -> None:
 
 
 @pytest.mark.rule("E1")
-def test_e1_after_the_d2_removal_counts_as_the_first_start() -> None:
+def test_e1_after_the_removal_counts_as_the_first_start() -> None:
     history = [prog(1, add=[NH]), human(2, remove=[NH]), prog(3, add=[IMPL])]
     assert view(xsnap([IMPL], history=history)).t1 == at(3)
 
@@ -228,8 +228,8 @@ def test_e01_starts() -> None:
 
 
 @pytest.mark.rule("E1", "D-2")
-def test_e01_d2_swaps_leftover_awaiting_approval_in_one_update() -> None:
-    real = xr_mod.exec_start_kind  # the real BER-978 shape: a stage-1 finish in Triage, then approved
+def test_e01_swaps_leftover_awaiting_approval_in_one_update() -> None:
+    real = xr_mod.exec_start_kind  # the shape seen on a real issue: a stage-1 finish in Triage, then approved
     d = decide_start(todo([AWAITING_APPROVAL], history=[prog(1, add=[AWAITING_APPROVAL])]))
     assert (d.row, d.add, d.remove) == ("E1", frozenset({IMPL}), frozenset({AWAITING_APPROVAL}))
     assert d.prompt is not None and d.prompt[0] == "implement" and d.prompt[1].requests == ()
@@ -238,7 +238,7 @@ def test_e01_d2_swaps_leftover_awaiting_approval_in_one_update() -> None:
 
 @pytest.mark.rule("E1", "D-2")
 def test_e01_leftover_needs_human_waits() -> None:
-    # D-2: the left-over stage-1 pixi-needs-human is not E1's to take off; a person removes it (then E19)
+    # the left-over stage-1 pixi-needs-human is not E1's to take off; a person removes it (then E19)
     s = todo([NH], history=[prog(1, add=[NH]), human(2, to_state="unstarted", from_state="triage")])  # stage 1 wrote it in Triage
     assert xr_mod.exec_start_kind(s, LABELS, XL, [], CFG) is None  # the label makes it an in-progress issue
     d = decide(s)
@@ -323,7 +323,7 @@ def test_e01_type_label_count() -> None:
 
 
 @pytest.mark.rule("E1")
-def test_e01_type_label_with_the_d2_swap_removes_the_leftover_approval() -> None:
+def test_e01_type_label_with_the_swap_removes_the_leftover_approval() -> None:
     d = decide_start(xsnap([AWAITING_APPROVAL], state="unstarted", code_type=None))
     assert (d.row, d.add, d.remove) == ("E2", frozenset({NH}), frozenset({AWAITING_APPROVAL}))
 
@@ -433,7 +433,7 @@ def test_e19_continuation_targets_open_no_review() -> None:
     need = needs(decide_start, s)
     assert (need.repo, need.number, need.gate) == ("mi-bolt", 431, False)
     d = decide_start(s, gh=gh_view(happy_store()))
-    # BER-980 D-27: a stop whose comment was lost is decided again from Pixi's reply (the recheck, without Pixi)
+    # a stop whose comment was lost is decided again from Pixi's reply (the recheck, without Pixi)
     assert (d.reason, d.add, d.prompt[0]) == ("E19_RECHECK_TO_REVIEW", frozenset({CR}), "pr_review")
     assert (d.prompt[1].round, d.prompt[1].head_sha, d.send_back) == (1, HEAD, False)
     assert [r.body for r in d.prompt[1].requests] == ["Please look again."]
@@ -443,7 +443,7 @@ def test_e19_continuation_targets_open_no_review() -> None:
 @pytest.mark.rule("E19")
 def test_e19_continuation_targets_open_reviewed() -> None:
     s = returned(impl_step(), review_step(review_reply("Needs human", blocked="x")))
-    # BER-980 D-33: a review that ended with a Needs human verdict runs again (the next review number), no fix
+    # a review that ended with a Needs human verdict runs again (the next review number), no fix
     d = decide_start(s, gh=gh_view(happy_store()))
     assert (d.reason, d.add, d.prompt[0]) == ("E19_TO_CODE_REVIEW", frozenset({CR}), "pr_review")
     assert d.prompt[1].round == 2 and d.prompt[1].findings == ()
@@ -464,7 +464,7 @@ def test_e19_continuation_after_an_errored_review_is_the_first_review_again() ->
 
 @pytest.mark.rule("E19", "D-9")
 def test_e19_merged_pr_takes_pixi_execute_off_and_starts_nothing() -> None:
-    """BER-980 V10: the pull request is merged already, so there is nothing to implement, review or fix; the
+    """The pull request is merged already, so there is nothing to implement, review or fix; the
     program takes pixi-execute off like E20 (a person restarts the issue by putting it on again)."""
     s = returned(impl_step(), review_step(CHANGES))
     d = decide_start(s, gh=gh_view(store_with(state="closed", merged=True)))
@@ -473,7 +473,7 @@ def test_e19_merged_pr_takes_pixi_execute_off_and_starts_nothing() -> None:
     # a left-over stage-1 awaiting-approval goes in the same write
     left = dataclasses.replace(s, label_ids=s.label_ids | {AWAITING_APPROVAL})
     assert decide_start(left, gh=gh_view(store_with(state="closed", merged=True))).remove == frozenset({EXE, AWAITING_APPROVAL})
-    # BER-980 D-36: the merge check comes before the limit, so it needs the pull request; it takes no slot
+    # the merge check comes before the limit, so it needs the pull request; it takes no slot
     merged = gh_view(store_with(state="closed", merged=True))
     assert decide_start(s, running=CFG.execution_concurrency, gh=merged).reason == "E19_PR_MERGED"
     # a return that writes a prompt waits for a free slot
@@ -542,7 +542,7 @@ def test_e19_started_state_is_fine_in_progress_and_in_review() -> None:
 
 
 @pytest.mark.rule("E19", "E1_TYPE_LABEL", "E2_RESEARCH", "D-2")
-def test_e19_d2_stage1_leftover_needs_human_returns_without_request() -> None:
+def test_e19_stage1_leftover_needs_human_returns_without_request() -> None:
     # a stage-1 pixi-needs-human (on a Todo issue with pixi-execute) that a person removes: the first start
     s = xsnap([], state="unstarted",
               history=[prog(1, add=[NH]), human(2, remove=[NH], to_state="unstarted", from_state="triage")],
@@ -558,7 +558,7 @@ def test_e19_d2_stage1_leftover_needs_human_returns_without_request() -> None:
 
 
 @pytest.mark.rule("E19", "D-2")
-def test_e19_d2_after_an_earlier_run_starts_clean() -> None:
+def test_e19_after_an_earlier_run_starts_clean() -> None:
     # stage 2 ran, was taken off; stage 1 re-elaborated and left a needs-human; a person removes it
     history, comments, _ = story(impl_step(), review_step(CHANGES))
     history += [
@@ -597,8 +597,8 @@ def test_a_human_removing_the_approval_label_is_not_returning() -> None:
 
 
 @pytest.mark.rule("E19", "E19_ROUNDS_SEND_BACK_LEFT", "D-13")
-def test_e19_next_step_a_fix_over_the_budget_is_the_m3_stop() -> None:
-    """BER-980 M3 (user 2026-10-20): a continuation whose next step is a fix beyond the budget is like E10:
+def test_e19_next_step_a_fix_over_the_budget_is_the_budget_stop() -> None:
+    """DECISION (the owner, 2026-10-20): a continuation whose next step is a fix beyond the budget is like E10:
     no send-back yet -> pixi-needs-human with the E10 comment (one send-back gives +EXTRA_ROUNDS)."""
     # a needs-human verdict at round 3 (E12), a person removes it: the next step would be fix 4
     s = returned(*rounds_steps(3, "changes"), comment_body="Try again.", stop=None)
@@ -613,7 +613,7 @@ def test_e19_next_step_a_fix_over_the_budget_is_the_m3_stop() -> None:
     # the left-over awaiting-approval label goes with it
     left = dataclasses.replace(s, label_ids=s.label_ids | {AWAITING_APPROVAL})
     assert decide_start(left, gh=gh_view(happy_store())).remove == frozenset({AWAITING_APPROVAL})
-    # BER-980 TECH-18 (i): the stop starts no Pixi, so it takes no slot; only a prompt waits for a free slot
+    # the stop starts no Pixi, so it takes no slot; only a prompt waits for a free slot
     assert decide_start(s, running=CFG.execution_concurrency, gh=gh_view(happy_store())).reason == "E19_ROUNDS_SEND_BACK_LEFT"
     # inside the budget it is an ordinary continuation
     inside = returned(*rounds_steps(2, "changes"), comment_body="Try again.")
@@ -621,8 +621,8 @@ def test_e19_next_step_a_fix_over_the_budget_is_the_m3_stop() -> None:
 
 
 @pytest.mark.rule("E19", "D-13")
-def test_e19_after_the_m3_stop_the_removal_is_the_send_back() -> None:
-    """The person removes the needs-human the M3 stop put on: that is the one send-back (+2 rounds)."""
+def test_e19_after_the_budget_stop_the_removal_is_the_send_back() -> None:
+    """The person removes the needs-human the budget stop put on: that is the one send-back (+2 rounds)."""
     s = returned(*rounds_steps(3, "changes"), comment_body="Cover the empty cart too.", stop="E10_ROUNDS_SEND_BACK_LEFT")
     d = decide_start(s, gh=gh_view(happy_store()))
     assert (d.row, d.reason, d.send_back, d.prompt[0], d.prompt[1].round) == ("E19", "E19_TO_FIXING", True, "fix", 4)
@@ -632,16 +632,16 @@ def test_e19_after_the_m3_stop_the_removal_is_the_send_back() -> None:
 
 
 @pytest.mark.rule("E19", "E2", "D-13")
-def test_e19_the_m3_stop_is_a_needs_human_write_without_a_prompt_but_its_removal_is_no_e2_first_start() -> None:
-    """The M3 stop writes pixi-needs-human alone (no flow label changes with it, no prompt before it): without
+def test_e19_the_budget_stop_is_a_needs_human_write_without_a_prompt_but_its_removal_is_no_e2_first_start() -> None:
+    """The budget stop writes pixi-needs-human alone (no flow label changes with it, no prompt before it): without
     care that looks like E2's write, and the person's removal would restart the issue with the full budget."""
     history, comments, _ = story(*rounds_steps(3, "changes"), gate=NH)
     t = max(e.at for e in history)
     history.append(human(seconds(t) + 5, remove=[NH]))  # the first answer: the next step would be fix 4
     comments.append(comment("hq1", t + timedelta(seconds=3), user_id=OTHER_HUMAN_ID, body="Use the staging login."))
-    history.append(prog(seconds(t) + 20, add=[NH]))  # the M3 stop (E19 -> needs-human) ...
+    history.append(prog(seconds(t) + 20, add=[NH]))  # the budget stop (E19 -> needs-human) ...
     comments.append(pcomment("stop", seconds(t) + 21, "E10_ROUNDS_SEND_BACK_LEFT"))
-    # ... and the person answers it with a new comment (BER-980 D-27, D-37: the one before the stop is no answer to it)
+    # ... and the person answers it with a new comment (the one before the stop is no answer to it)
     comments.append(comment("hq2", t + timedelta(seconds=30), user_id=OTHER_HUMAN_ID, body="Use the staging login for the cart."))
     history.append(human(seconds(t) + 40, remove=[NH]))
     s = xsnap([], state="started", history=history, comments=comments)
@@ -652,7 +652,7 @@ def test_e19_the_m3_stop_is_a_needs_human_write_without_a_prompt_but_its_removal
 
 @pytest.mark.rule("E19", "E19_ROUNDS_SEND_BACK_LEFT", "D-13")
 def test_e19_a_lost_budget_stop_comment_is_written_again_not_taken_for_a_send_back() -> None:
-    """Without the comment on the issue the removal is no send-back: the M3 rule stops again (self-heals)."""
+    """Without the comment on the issue the removal is no send-back: the budget rule stops again (self-heals)."""
     s = returned(*rounds_steps(3, "changes"), comment_body="Cover the empty cart too.", stop=None)
     assert decide_start(s, gh=gh_view(happy_store())).reason == "E19_ROUNDS_SEND_BACK_LEFT"
 
@@ -661,7 +661,7 @@ def test_e19_a_lost_budget_stop_comment_is_written_again_not_taken_for_a_send_ba
 def test_e19_after_the_send_back_the_same_situation_is_manual_only() -> None:
     base = sent_back_issue(2)
     history = [*base.history, prog(5000, add=[NH], remove=[CR]), human(5010, remove=[NH])]
-    # BER-980 D-27, D-39: the answer needs a new comment before anything else is decided
+    # the answer needs a new comment before anything else is decided
     comments = [*base.comments, comment("hq5", at(5005), user_id=OTHER_HUMAN_ID, body="Try once more.")]
     s = dataclasses.replace(base, label_ids=base.label_ids - {CR}, history=tuple(history), comments=tuple(comments))
     d = decide_start(s, gh=gh_view(happy_store()))
@@ -672,10 +672,10 @@ def test_e19_after_the_send_back_the_same_situation_is_manual_only() -> None:
 
 
 @pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19", "D-51")
-def test_b_e19_after_e4_after_a_fix_is_the_review_of_that_fix() -> None:
-    """BER-980 (b) (user 2026-10-20): the PR check failed after a fix (E4_PR_CHECK_AFTER_FIX), a person fixed the
+def test_e19_after_e4_after_a_fix_is_the_review_of_that_fix() -> None:
+    """DECISION (the owner, 2026-10-20): the PR check failed after a fix (E4_PR_CHECK_AFTER_FIX), a person fixed the
     pull request and removed pixi-needs-human: the next step is the review of that fix; no new fix, no round used."""
-    # D-51: the fix pushed a commit (the pull request's head is not the one the review judged), else it goes back to Pixi
+    # the fix pushed a commit (the pull request's head is not the one the review judged), else it goes back to Pixi
     steps = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step(fix_reply(), findings=(f(1),))]
     s = returned(*steps, stop="E4_PR_CHECK", comment_body="Marked it ready.")
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) == "E19"
@@ -690,9 +690,9 @@ def test_b_e19_after_e4_after_a_fix_is_the_review_of_that_fix() -> None:
 
 
 @pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19", "D-51")
-def test_b_the_review_of_the_fix_needs_no_fix_budget() -> None:
-    # all three fix rounds are used and the third fix failed the PR check: still a review, not the M3 stop
-    # D-51: the third fix pushed a commit, so the review 3 judged an older head than the pull request has now
+def test_the_review_of_the_fix_needs_no_fix_budget() -> None:
+    # all three fix rounds are used and the third fix failed the PR check: still a review, not the budget stop
+    # the third fix pushed a commit, so the review 3 judged an older head than the pull request has now
     earlier = rounds_steps(2)
     earlier[-1] = ("pr_review", earlier[-1][1], dataclasses.replace(earlier[-1][2], head_sha=OTHER_HEAD))
     steps = [*earlier, fix_step(fix_reply([(3, "Fixed", "x")]), round=3, findings=(f(3),))]
@@ -704,13 +704,13 @@ def test_b_the_review_of_the_fix_needs_no_fix_budget() -> None:
 
 
 @pytest.mark.rule("E4_PR_CHECK_AFTER_FIX", "E19_TO_CODE_REVIEW", "D-19", "D-51")
-def test_b_only_an_e4_stop_after_a_fix_reviews_the_fix() -> None:
-    # D-51: the fix pushed a commit (the review judged OTHER_HEAD, the pull request has HEAD)
+def test_only_an_e4_stop_after_a_fix_reviews_the_fix() -> None:
+    # the fix pushed a commit (the review judged OTHER_HEAD, the pull request has HEAD)
     steps = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step(fix_reply(), findings=(f(1),))]
-    # another stop reason (a person-handled question) is a continuation of the same fix (BER-980 D-34: its number)
+    # another stop reason (a person-handled question) is a continuation of the same fix (its number)
     d = decide_start(returned(*steps, stop="E15_QUESTION"), gh=gh_view(happy_store()))
     assert (d.reason, d.prompt[0], d.prompt[1].round) == ("E19_TO_FIXING", "fix", 1)
-    # BER-980 D-27: a stop whose comment is lost is decided again from the fix's reply, so it is the review as well
+    # a stop whose comment is lost is decided again from the fix's reply, so it is the review as well
     assert decide_start(returned(*steps, stop=None), gh=gh_view(happy_store())).reason == "E19_RECHECK_TO_REVIEW"
     # a fix that asked a question has no result to review
     asked = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step("Needs human: I need the staging password", findings=(f(1),))]
@@ -725,8 +725,8 @@ def test_b_only_an_e4_stop_after_a_fix_reviews_the_fix() -> None:
 
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E25_GITHUB_UNAVAILABLE", "E25_GITHUB_UNREADABLE")
 @pytest.mark.parametrize("code", ["E25_GITHUB_UNREADABLE", "E25_GITHUB_UNAVAILABLE"])
-def test_c_a_send_back_stopped_only_by_github_is_carried_over(code) -> None:
-    """BER-980 (c) (user 2026-10-20): the request counts from the send-back (its comments and the later human
+def test_a_send_back_stopped_only_by_github_is_carried_over(code) -> None:
+    """DECISION (the owner, 2026-10-20): the request counts from the send-back (its comments and the later human
     comments), with the "Sent back by" header, and the send-back counts (SENT_BACK comment, +EXTRA_ROUNDS)."""
     s = github_stopped_send_back(code)
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) == "E19"
@@ -741,7 +741,7 @@ def test_c_a_send_back_stopped_only_by_github_is_carried_over(code) -> None:
 
 
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E25_GITHUB_UNREADABLE")
-def test_c_a_github_stop_after_the_posted_send_back_still_carries_the_request() -> None:
+def test_a_github_stop_after_the_posted_send_back_still_carries_the_request() -> None:
     """The E21 decision was applied (label write plus SENT_BACK comment), then E6 hit the GitHub error: the
     request and the header are carried; the send-back is not counted a second time."""
     s = github_stopped_send_back("E25_GITHUB_UNREADABLE", via_label=True)
@@ -754,7 +754,7 @@ def test_c_a_github_stop_after_the_posted_send_back_still_carries_the_request() 
 
 
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E25_GITHUB_UNREADABLE")
-def test_c_a_carried_send_back_skips_the_budget_stop() -> None:
+def test_a_carried_send_back_skips_the_budget_stop() -> None:
     # all three fix rounds are used and the last review approved; the send-back is stopped by GitHub
     hist, comm, cur = story(*rounds_steps(3, "approve"), gate=AM)
     base = xsnap([], state="started", history=hist, comments=comm)
@@ -765,7 +765,7 @@ def test_c_a_carried_send_back_skips_the_budget_stop() -> None:
 
 
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E25_GITHUB_UNAVAILABLE", "E25_GITHUB_UNREADABLE")
-def test_c_repeated_github_stops_are_looked_through() -> None:
+def test_repeated_github_stops_are_looked_through() -> None:
     s = github_stopped_send_back("E25_GITHUB_UNAVAILABLE", "E25_GITHUB_UNREADABLE", answers=("fixed the token", "fixed the repo access"))
     d = decide_start(s, gh=gh_view(happy_store()))
     assert (d.reason, d.send_back) == ("E19_TO_FIXING", True)
@@ -774,17 +774,17 @@ def test_c_repeated_github_stops_are_looked_through() -> None:
 
 
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E19_MANUAL_ONLY", "E25_GITHUB_UNREADABLE")
-def test_c_the_second_send_back_is_manual_only_even_when_github_stopped_it_first() -> None:
+def test_the_second_send_back_is_manual_only_even_when_github_stopped_it_first() -> None:
     base = sent_back_issue(1, final="approve")
     history = [*base.history, prog(5000, add=[AM], remove=[CR])]
     base = dataclasses.replace(base, history=tuple(history), label_ids=base.label_ids - {CR})
     s = github_stopped_send_back("E25_GITHUB_UNREADABLE", base=base)
-    d = decide_start(s, gh=gh_view(happy_store()))  # BER-980 D-36: the merge check comes first and reads the pull request
+    d = decide_start(s, gh=gh_view(happy_store()))  # the merge check comes first and reads the pull request
     assert (d.row, d.reason, d.add, d.prompt) == ("E19", "E19_MANUAL_ONLY", frozenset({MO}), None)
 
 
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E25_GITHUB_UNREADABLE")
-def test_c_a_github_stop_after_an_ordinary_question_is_not_a_send_back() -> None:
+def test_a_github_stop_after_an_ordinary_question_is_not_a_send_back() -> None:
     # needs-human of the implement step (E5), the person answers, GitHub stops the continuation: no send-back
     history, comments, _ = story(impl_step("Needs human: no access to the repo"), gate=NH)
     t = seconds(max(e.at for e in history))
@@ -796,14 +796,14 @@ def test_c_a_github_stop_after_an_ordinary_question_is_not_a_send_back() -> None
     history.append(human(t + 30, remove=[NH]))
     s = xsnap([], state="started", history=history, comments=comments)
     v = view(s)
-    # BER-980 D-27: the answer before the GitHub stop is not lost (the stop the person answers is the earlier one)
+    # the answer before the GitHub stop is not lost (the stop the person answers is the earlier one)
     assert [(r.body, r.sent_back) for r in v.requests()] == [("Use the deploy key.", False), ("Fixed the token.", False)]
     d = decide_start(s)
     assert d.send_back is False and "Sent back by" not in assemble(d)
 
 
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E25_GITHUB_UNREADABLE")
-def test_c_e6_repairs_a_missing_send_back_comment_of_a_carried_send_back() -> None:
+def test_e6_repairs_a_missing_send_back_comment_of_a_carried_send_back() -> None:
     s = github_stopped_send_back("E25_GITHUB_UNREADABLE")
     t = seconds(max(e.at for e in s.history))
     s = dataclasses.replace(s, label_ids=s.label_ids | {FIX}, history=(*s.history, prog(t + 5, add=[FIX])))
@@ -841,7 +841,7 @@ def test_e21_after_shadow_yes_uses_the_send_back() -> None:
     history, comments, _ = story(impl_step(), review_step(APPROVE), gate=AM)
     history[-1] = prog(history[-1].at.timestamp() - at(0).timestamp(), add=[AM, WOULD], remove=[CR])
     t = max(e.at for e in history)
-    comments.append(comment("hq", t + timedelta(seconds=3), user_id=OTHER_HUMAN_ID, body="Please change the title."))  # D-39
+    comments.append(comment("hq", t + timedelta(seconds=3), user_id=OTHER_HUMAN_ID, body="Please change the title."))
     history.append(human(seconds(t) + 5, remove=[AM]))
     s = xsnap([WOULD], state="started", history=history, comments=comments)
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) == "E21"
@@ -853,7 +853,7 @@ def test_e21_after_shadow_yes_uses_the_send_back() -> None:
 def test_e21_second_send_back_is_manual_only() -> None:
     base = sent_back_issue(1, final="approve")
     history = [*base.history, prog(5000, add=[AM], remove=[CR]), human(5010, remove=[AM])]
-    # BER-980 D-39: the comment comes before the manual-only check, and the merge check before both (it reads the PR)
+    # the comment comes before the manual-only check, and the merge check before both (it reads the PR)
     comments = [*base.comments, comment("hq6", at(5005), user_id=OTHER_HUMAN_ID, body="One more thing, please.")]
     s = dataclasses.replace(base, label_ids=base.label_ids - {CR}, history=tuple(history), comments=tuple(comments))
     gh = gh_view(happy_store())
@@ -866,7 +866,7 @@ def test_e21_second_send_back_is_manual_only() -> None:
 @pytest.mark.rule("E21")
 def test_e21_waits_for_the_limit() -> None:
     s = returned_gate_am(*rounds_steps(0, "approve"))
-    # BER-980 D-36: the merge check comes before the limit, so the pull request is read first
+    # the merge check comes before the limit, so the pull request is read first
     assert decide_start(s, running=CFG.execution_concurrency, gh=gh_view(happy_store())).reason == "E21_LIMIT"
 
 
@@ -878,7 +878,7 @@ def test_exec_in_scope_follows_the_needs_human_ownership_rule() -> None:
     assert scope(xsnap([IMPL])) and scope(xsnap([CR])) and scope(xsnap([FIX])) and scope(xsnap([AM]))
     assert not scope(xsnap([MO])) and not scope(xsnap([AUTO])) and not scope(xsnap([]))
     # a stage-1 left-over needs-human: stage 2's only with pixi-execute on, or a stage-2 prompt on it
-    assert scope(xsnap([NH], state="unstarted", history=[prog(1, add=[NH])]))  # D-2: the issue waits
+    assert scope(xsnap([NH], state="unstarted", history=[prog(1, add=[NH])]))  # the issue waits
     assert not scope(xsnap([NH], state="backlog", history=[prog(1, add=[NH])], execute=False))
     assert not scope(xsnap([NH], state="triage", history=[prog(1, add=[NH])]))  # in Triage: only if stage 2 put it
     stage2_put = issue(impl_step("Needs human: x"), gate=NH, state="triage")
@@ -905,14 +905,14 @@ def test_program_comment_after_reads_the_comment_written_with_a_label_write() ->
 @pytest.mark.rule("E19", "E21", "D-12")
 @pytest.mark.parametrize(
     ("scenario", "sent_back"),
-    [("e21", True), ("e10", True), ("m3", True), ("e15", False), ("e5", False)],
+    [("e21", True), ("e10", True), ("budget_stop", True), ("e15", False), ("e5", False)],
 )
 def test_a_human_request_says_sent_back_or_answered(scenario: str, sent_back: bool) -> None:
-    """BER-980 M2: E21, and E19 after the E10 / M3 budget stop, are send-backs; every other continuation is an
+    """E21, and E19 after the E10 budget stop, are send-backs; every other continuation is an
     answer, and so is the first start after an E2 (E19_E2_FIRST_START)."""
     if scenario == "e21":
         s = returned_gate_am(*rounds_steps(0, "approve"))
-    elif scenario in ("e10", "m3"):
+    elif scenario in ("e10", "budget_stop"):
         s = returned(*rounds_steps(3), comment_body="Please.", stop="E10_ROUNDS_SEND_BACK_LEFT")
     elif scenario == "e15":
         s = returned(impl_step("Needs human: x"), comment_body="Please.", stop="E15_QUESTION")
@@ -934,7 +934,7 @@ def test_the_e2_first_start_request_says_answered() -> None:
     assert d.reason == "E19_E2_FIRST_START" and "Answered by" in assemble(d)
 
 
-# --- the E19 redesign (BER-980, S5b): the stop a person answers, the comment, the quiet time ------------------------------
+# --- the E19 redesign: the stop a person answers, the comment, the quiet time ------------------------------
 
 
 def program_text(d: ExecDecision, lang: str = "en") -> str:
@@ -968,7 +968,7 @@ def test_stop_context_signals_and_steps_of_the_gates() -> None:
     history.append(human(seconds(history[-1].at) + 5, remove=[MO]))
     mo = xsnap([], history=history, comments=comments)
     assert xr_mod.stop_context(view(mo)).signal == "MANUAL"
-    # a stage-1 needs_human, left over in Todo, is the D-2 first start: no prompt, no step
+    # a stage-1 needs_human, left over in Todo, is a first start that a person made: no prompt, no step
     d2 = xsnap([], state="unstarted", history=[prog(1, add=[NH]), human(2, remove=[NH], to_state="unstarted", from_state="triage")])
     sc = xr_mod.stop_context(view(d2))
     assert (sc.signal, sc.prompt, sc.step) == ("D2", None, None)
@@ -987,7 +987,7 @@ def test_stop_context_reads_the_fields_of_the_comment_in_either_language() -> No
 
 @pytest.mark.rule("D-27", "D-37", "E19", "E5", "E19_NEEDS_COMMENT")
 def test_e19_without_a_new_comment_puts_needs_human_back() -> None:
-    # BER-993: the person takes pixi-needs-human off and writes nothing
+    # the person takes pixi-needs-human off and writes nothing
     s = answered(impl_step("Needs human: I need the staging login to check the form."), stop="E5_NEEDS_HUMAN",
                  stop_params={"step": "implement"}, comments=(), ident="BER-993")
     d = decide_start(s)
@@ -1004,7 +1004,7 @@ def test_e19_without_a_new_comment_puts_needs_human_back() -> None:
 
 @pytest.mark.rule("D-27", "D-37", "E19")
 def test_a_reply_in_pixis_thread_is_not_the_comment() -> None:
-    # BER-993: the person answers inside Pixi's thread (a reply, not a top-level comment): it does not count
+    # the person answers inside Pixi's thread (a reply, not a top-level comment): it does not count
     s = answered(impl_step("Needs human: I need the staging login."), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
                  comments=(), ident="BER-993",
                  after=[comment("thread", at(40), user_id=OTHER_HUMAN_ID, body="The login is in the vault.", parent_id="prompt-1")])
@@ -1021,7 +1021,7 @@ def test_e19_continues_implement_after_e5_with_the_comment() -> None:
     kind, ctx = d.prompt
     assert kind == "implement" and [r.body for r in ctx.requests] == ["The login is in the Staging vault."]
     assert [r.sent_back for r in ctx.requests] == [False]
-    # D-38: the prompt says where and why the previous step stopped: Pixi's own Needs human line, word for word
+    # the prompt says where and why the previous step stopped: Pixi's own Needs human line, word for word
     assert ctx.stopped == xp.StopLine("implement", "I need the staging login to check the form.", "pixi")
     assert assemble(d)
 
@@ -1063,7 +1063,7 @@ def test_e19_legacy_e5_without_comment() -> None:
 
 @pytest.mark.rule("D-27", "D-33", "E19", "E12", "E19_TO_CODE_REVIEW")
 def test_e19_after_e12_runs_review_3_and_uses_no_round() -> None:
-    # BER-997, mi-bolt#491: review 2 could not finish (Needs human); the person answers: review 3 runs, no fix, no round
+    # seen on mi-bolt#491: review 2 could not finish (Needs human); the person answers: review 3 runs, no fix, no round
     pr = pr_link(491)
     steps = [
         impl_step(impl_reply(pr)),
@@ -1106,8 +1106,8 @@ def test_review_method_stop_continues_with_the_review(review_done: bool) -> None
 
 
 @pytest.mark.rule("D-27", "D-34", "E19", "E5")
-def test_e19_after_e5_in_fix_3_continues_fix_3_without_m3() -> None:
-    # BER-996: Pixi stopped in fix 3 (the last round of MAX_ROUNDS=3); the answer continues fix 3, no budget stop
+def test_e19_after_e5_in_fix_3_continues_fix_3_without_the_budget_stop() -> None:
+    # Pixi stopped in fix 3 (the last round of MAX_ROUNDS=3); the answer continues fix 3, no budget stop
     steps = [*rounds_steps(2), fix_step("Needs human: I cannot save the cart on staging.", round=3, findings=(f(3),))]
     s = answered(*steps, stop="E5_NEEDS_HUMAN", stop_params={"step": "fix"}, comments=(("Use the demo user.", 3),), ident="BER-996")
     d = decide_start(s, gh=gh_view(happy_store()))
@@ -1140,14 +1140,14 @@ def test_e19_after_put_back_still_continues_the_original_step() -> None:
     assert ctx.stopped == xp.StopLine("fix", "I need the staging data.", "pixi")
 
 
-# --- K6: the recheck of a stop after the reply, without Pixi ----------------------------------------------------------
+# --- the recheck of a stop after the reply, without Pixi ----------------------------------------------------------
 
 
 E4_DRAFT = {"pr": "mi-bolt#452", "failed": "is still a draft (check: not draft)", "tries": "1"}
 
 
 def draft_stop_issue(**kw):
-    """BER-995: the pull request mi-bolt#452 was a draft, E4 stopped the review, and the person answers."""
+    """The pull request mi-bolt#452 was a draft, E4 stopped the review, and the person answers."""
     return answered(impl_step(impl_reply(pr_link(452))), stop="E4_PR_CHECK", stop_params=E4_DRAFT,
                     comments=(("I marked it ready for review.", 3),), ident="BER-995", **kw)
 
@@ -1180,7 +1180,7 @@ def test_e19_recheck_fails_puts_needs_human_back_with_the_failure() -> None:
 
 @pytest.mark.rule("D-27", "E19", "E4_PR_CHECK")
 def test_e19_recheck_takes_no_slot_when_it_fails() -> None:
-    # TECH-18 (i): only a prompt needs a free slot
+    # only a prompt needs a free slot
     full = CFG.execution_concurrency
     failing = gh_view(pr_store(452, "BER-995", draft=True), number=452)
     assert decide_start(draft_stop_issue(), running=full, gh=failing).reason == "E4_PR_CHECK"
@@ -1286,7 +1286,7 @@ def test_e19_after_e26_decides_a_readable_reply_again_and_asks_the_step_again_ot
 
 @pytest.mark.rule("D-27", "E19", "E4_NO_PR", "D-58")
 def test_e19_after_e4_no_pr_implements_again_with_the_comment() -> None:
-    # M2: the third bad pull request link: no recheck (Pixi's wrong link cannot be repaired by a person)
+    # the third bad pull request link: no recheck (Pixi's wrong link cannot be repaired by a person)
     bad = impl_step(impl_reply("https://example.com/not-a-pull-request"))
     s = answered(bad, stop="E4_NO_PR", stop_params={"failed": "Pixi's reply gives a wrong link", "step": "review"},
                  comments=(("Open the pull request on mimukodik/mi-bolt.", 3),), ident="BER-996")
@@ -1300,7 +1300,7 @@ def test_e19_after_e4_no_pr_implements_again_with_the_comment() -> None:
 
 @pytest.mark.rule("D-27", "D-36", "E19", "E21")
 def test_e19_merged_pr_closes_without_a_comment() -> None:
-    # BER-999: the pull request was merged while the issue waited; no comment is asked for
+    # the pull request was merged while the issue waited; no comment is asked for
     s = answered(impl_step(), review_step(CHANGES), comments=(), ident="BER-999")
     merged = gh_view(store_with(state="closed", merged=True))
     d = decide_start(s, gh=merged)
@@ -1312,7 +1312,7 @@ def test_e19_merged_pr_closes_without_a_comment() -> None:
 
 @pytest.mark.rule("D-27", "D-35", "E19", "E19_E2_FIRST_START", "E1_TYPE_LABEL")
 def test_e19_after_e1_type_label_starts_without_a_comment() -> None:
-    # BER-998: two type labels stopped the start; the person took one off and the needs-human off, and wrote nothing
+    # two type labels stopped the start; the person took one off and the needs-human off, and wrote nothing
     history = [human(1, add=[EXE], to_state="unstarted", from_state="triage"), prog(5, add=[NH]), human(8, remove=[FEATURE, NH])]
     s = xsnap([], state="unstarted", code_type=BUG, history=history, comments=[pcomment("e1", 6, "E1_TYPE_LABEL", n="2")],
               identifier="BER-998")
@@ -1354,7 +1354,7 @@ def approved_steps(n: int):
 
 @pytest.mark.rule("D-39", "E21", "E21_NEEDS_COMMENT")
 def test_e21_without_a_comment_puts_awaiting_merge_back() -> None:
-    # BER-995, mi-bolt#497: the approved pull request waits; the person takes the label off and writes nothing
+    # seen on mi-bolt#497: the approved pull request waits; the person takes the label off and writes nothing
     s = returned_gate_am(*approved_steps(497), comment_body=None, identifier="BER-995")
     gh = gh_view(pr_store(497, "BER-995"), number=497)
     d = decide_start(s, gh=gh)
@@ -1396,7 +1396,7 @@ def moved_head_issue(n: int = 513, ident: str = "BER-988", comment_body: str | N
 
 @pytest.mark.rule("D-44", "D-42", "E21", "E21_HEAD_MOVED")
 def test_e21_head_moved_puts_awaiting_merge_back_with_two_ways() -> None:
-    # BER-988, mi-bolt#513: someone pushed after the review, so a plain removal does not say what the person wants
+    # seen on mi-bolt#513: someone pushed after the review, so a plain removal does not say what the person wants
     s = moved_head_issue()
     moved = gh_view(pr_store(513, "BER-988", head_sha=OTHER_HEAD), number=513)
     d = decide_start(s, gh=moved)
@@ -1413,7 +1413,7 @@ def test_e21_head_moved_puts_awaiting_merge_back_with_two_ways() -> None:
 
 @pytest.mark.rule("D-42", "E21")
 def test_e21_head_moved_after_a_push_is_put_back() -> None:
-    # BER-990, mi-bolt#511: the head moved, and the head of a pull request that is not open is not compared
+    # seen on mi-bolt#511: the head moved, and the head of a pull request that is not open is not compared
     s = moved_head_issue(511, "BER-990")
     assert decide_start(s, gh=gh_view(pr_store(511, "BER-990", head_sha=OTHER_HEAD), number=511)).reason == "E21_HEAD_MOVED"
     closed = gh_view(pr_store(511, "BER-990", head_sha=OTHER_HEAD, state="closed"), number=511)
@@ -1423,7 +1423,7 @@ def test_e21_head_moved_after_a_push_is_put_back() -> None:
 
 @pytest.mark.rule("D-45", "E21")
 def test_e21_waits_until_five_quiet_minutes() -> None:
-    # BER-987, mi-bolt#514: the label came off, the comment follows 20 seconds later: the program waits for both
+    # seen on mi-bolt#514: the label came off, the comment follows 20 seconds later: the program waits for both
     s = returned_gate_am(*approved_steps(514), comment_body="Please change the title.", identifier="BER-987")
     t = removal_time(s)
     s = dataclasses.replace(s, comments=(*s.comments, comment("late", at(t + 20), user_id=OTHER_HUMAN_ID, body="And the footer.")))
@@ -1454,7 +1454,7 @@ def test_e1_waits_for_quiet_after_pixi_execute() -> None:
     assert decide_start(by_program, now=at(500)).reason == "E1_START"
 
 
-# --- D-40: a label swap on a stopped issue --------------------------------------------------------------------------
+# --- a label swap on a stopped issue --------------------------------------------------------------------------
 
 
 def swap_issue(*steps, to, **kw):
@@ -1464,7 +1464,7 @@ def swap_issue(*steps, to, **kw):
 
 @pytest.mark.rule("D-40", "E6", "E6_SWAP_CHECK_FAILED")
 def test_swap_to_code_review_with_a_draft_pr_goes_back_to_needs_human() -> None:
-    # BER-992, mi-bolt#498: the person swapped pixi-needs-human for pixi-code-review, but the pull request is still a draft
+    # seen on mi-bolt#498: the person swapped pixi-needs-human for pixi-code-review, but the pull request is still a draft
     s = swap_issue(impl_step(impl_reply(pr_link(498))), to=CR, stop="E4_PR_CHECK", stop_params={**E4_DRAFT, "pr": "mi-bolt#498"})
     d = decide(s, gh=gh_view(pr_store(498, "BER-992", draft=True), number=498))
     assert (d.row, d.reason, d.add, d.remove, d.prompt, d.send_back) == ("E6", "E6_SWAP_CHECK_FAILED", frozenset({NH}), frozenset({CR}), None, False)
@@ -1498,7 +1498,7 @@ def test_swap_without_comment_puts_the_gate_back() -> None:
     assert (d.row, d.reason, d.add, d.remove, d.prompt) == ("E6", "E6_SWAP_NEEDS_COMMENT", frozenset({NH}), frozenset({CR}), None)
     assert d.comment == ("E6_SWAP_NEEDS_COMMENT", {"label": "pixi-code-review", "gate": "pixi-needs-human"})
     assert "pixi-code-review" in program_text(d)
-    # D-40: the gate label is back on, so the text says to swap it in one change (taking it off and putting the step on);
+    # the gate label is back on, so the text says to swap it in one change (taking it off and putting the step on);
     # "put the label on last" would leave two flow labels and nothing would happen
     for lang, swap in (("en", "swap pixi-needs-human for pixi-code-review in one change"),
                        ("hu", "egyetlen változtatással cseréld a(z) pixi-needs-human címkét a(z) pixi-code-review címkére")):
@@ -1598,7 +1598,7 @@ def test_program_e6_repair_is_unchanged() -> None:
 
 @pytest.mark.rule("D-44", "D-40", "E6")
 def test_swap_awaiting_merge_to_code_review_reviews_the_new_head_without_send_back() -> None:
-    # BER-988, mi-bolt#513: after the moved head, the person writes a comment and swaps for pixi-code-review (M5)
+    # seen on mi-bolt#513: after the moved head, the person writes a comment and swaps for pixi-code-review
     s = swap_issue(*approved_steps(513), to=CR, gate=AM, comments=(("Look at the new commit.", 3),), ident="BER-988")
     moved = gh_view(pr_store(513, "BER-988", head_sha=OTHER_HEAD), number=513)
     d = decide(s, gh=moved)
@@ -1612,7 +1612,7 @@ def test_swap_awaiting_merge_to_code_review_reviews_the_new_head_without_send_ba
 
 @pytest.mark.rule("D-60", "D-40", "E6")
 def test_swap_awaiting_merge_to_code_review_with_the_same_head_starts_a_new_review() -> None:
-    """D-60: the head did not move since the review, and the person asked for a second look: a new review with
+    """The head did not move since the review, and the person asked for a second look: a new review with
     the next review number, no round and no send-back."""
     s = swap_issue(*approved_steps(513), to=CR, gate=AM, comments=(("Look at the VAT again.", 3),), ident="BER-988")
     same = gh_view(pr_store(513, "BER-988"), number=513)  # the head of the approved review
@@ -1642,7 +1642,7 @@ def test_swap_awaiting_merge_to_fixing_is_the_send_back() -> None:
 
 @pytest.mark.rule("D-46", "D-40", "E6", "E11", "D-55")
 def test_swap_manual_only_to_fixing_runs_one_more_fix_and_a_person_merges() -> None:
-    # M1: the budget and the send-back are used up (that is why pixi-manual-only is on); the person's swap runs one fix
+    # the budget and the send-back are used up (that is why pixi-manual-only is on); the person's swap runs one fix
     base = sent_back_issue(2)
     history = [*base.history, prog(5000, add=[MO], remove=[CR]), human(5010, add=[FIX], remove=[MO])]
     comments = (*base.comments, pcomment("mo", 5001, "E11_MANUAL_ONLY", pr="mi-bolt#515", findings="- F6"),
@@ -1680,11 +1680,11 @@ def test_a_review_that_finds_something_after_the_manual_only_fix_puts_manual_onl
 
 
 
-# --- D-46: pixi-manual-only taken off alone --------------------------------------------------------------------------
+# --- pixi-manual-only taken off alone --------------------------------------------------------------------------
 
 
 def manual_only_issue(*, execute_off_with=False, comment_body=None):
-    """BER-986, mi-bolt#515: the send-back rounds are used up (E11) and pixi-manual-only is on; the person takes it off."""
+    """Seen on mi-bolt#515: the send-back rounds are used up (E11) and pixi-manual-only is on; the person takes it off."""
     base = sent_back_issue(2)
     history = [*base.history, prog(5000, add=[MO], remove=[CR]), human(5010, remove=[MO, EXE] if execute_off_with else [MO])]
     comments = list(base.comments)
@@ -1706,7 +1706,7 @@ def test_manual_only_removed_alone_is_put_back_with_three_ways() -> None:
     assert d.comment == ("E23_MANUAL_ONLY_BACK", {})
     text = program_text(d)
     assert "pixi-fixing" in text and "pixi-execute" in text and "Todo" in text
-    # D-46 (22): the steps of each path, not single words. Path 1 names both swaps; path 2 takes pixi-manual-only and
+    # the steps of each path, not single words. Path 1 names both swaps; path 2 takes pixi-manual-only and
     # pixi-execute off and puts pixi-execute back (removing pixi-manual-only alone is what the program puts back again)
     assert "swap pixi-manual-only for the step you want, pixi-fixing or pixi-code-review" in text
     assert "take pixi-manual-only and pixi-execute off, put the issue in Todo, then put pixi-execute back on" in text
@@ -1780,7 +1780,7 @@ def failed_swap_out_of_awaiting_merge(stop=None, removed_at=5400):
 @pytest.mark.rule("D-42", "D-60", "D-39", "E19")
 @pytest.mark.parametrize("stop", [None, "E8_NOT_MERGED"])
 def test_e19_after_a_failed_swap_out_of_awaiting_merge_is_not_a_send_back(stop) -> None:
-    """D-42: the person asked for a review (D-60), not for the once-per-issue send-back (D-39 needs a comment and the
+    """The person asked for a review, not for the once-per-issue send-back (which needs a comment and the
     removal of pixi-awaiting-merge itself), so the failed swap is not a send-back and Pixi gets no fix. The stop that
     is answered is still the approval (the look-through), and what runs is what that stop says: the approval is
     decided again from the reply, or the review runs again. Which of these, or the step the person chose, or a put-back
@@ -1795,25 +1795,25 @@ def test_e19_after_a_failed_swap_out_of_awaiting_merge_is_not_a_send_back(stop) 
     assert view(s).sent_back_at is None
 
 
-# --- M4: pixi-execute on an issue with no working label, closed by a person -------------------------------------------
+# --- pixi-execute on an issue with no working label, closed by a person -------------------------------------------
 
 
 @pytest.mark.rule("D-48", "E18", "D-59")
 @pytest.mark.parametrize("state", ["completed", "canceled", "duplicate"])
 def test_e18_closed_by_a_person_without_a_working_label_takes_pixi_execute_off(state: str) -> None:
-    # BER-1011: nothing but pixi-execute on the issue; the final labels stay (E23: the program never touches them)
+    # nothing but pixi-execute on the issue; the final labels stay (E23: the program never touches them)
     s = xsnap([], state=state, identifier="BER-1011", history=[human(10, to_state=state, from_state="started")])
     d = decide_start(s)
     assert (d.row, d.reason, d.add, d.remove, d.prompt, d.comment) == ("E18", "E18_CLOSED_EXECUTE_OFF", frozenset(), frozenset({EXE}), None, None)
     with_final = xsnap([MO], state=state, history=[human(10, to_state=state, from_state="started")])
     assert decide_start(with_final).remove == frozenset({EXE})
-    # D-59: a stale pixi-would-merge goes with pixi-execute (it is the label of a verdict nobody will act on now); without it
+    # a stale pixi-would-merge goes with pixi-execute (it is the label of a verdict nobody will act on now); without it
     # only pixi-execute goes
     with_would = xsnap([WOULD], state=state, history=[human(10, to_state=state, from_state="started")])
     d_would = decide_start(with_would)
     assert (d_would.reason, d_would.remove) == ("E18_CLOSED_EXECUTE_OFF", frozenset({EXE, WOULD}))
     assert decide_start(s).remove == frozenset({EXE})
-    # no wait: closing is an immediate stop (D-45)
+    # no wait: closing is an immediate stop
     assert decide_start(s, now=at(11)).reason == "E18_CLOSED_EXECUTE_OFF"
 
 
@@ -1835,12 +1835,12 @@ def test_e18_closed_is_not_touched_when_pixi_or_the_program_closed_it_or_a_gate_
     assert decide_start(backlog).reason == "E1_NOT_TODO"
 
 
-# --- D-41: a type label during a run keeps the counters ---------------------------------------------------------------
+# --- a type label during a run keeps the counters ---------------------------------------------------------------
 
 
 @pytest.mark.rule("D-41", "E19", "E2", "E2_RESEARCH")
 def test_e19_after_e2_on_a_run_work_keeps_rounds_and_ledger() -> None:
-    # BER-994: one fix was done, Pixi stopped in the second (E5); while the person answered, pixi-research went on and
+    # Seen on a real issue: one fix was done, Pixi stopped in the second (E5); while the person answered, pixi-research went on and
     # off, and the program wrote E2_RESEARCH in between: that is no first start, so the rounds and the ledger stay
     steps = [impl_step(), review_step(CHANGES), fix_step(fix_reply([(1, "Fixed", "x")]), findings=(f(1),)),
              review_step(review_reply("Changes requested", [(1, "Resolved", "ok")], [finding(2)]), round=2, next_finding=2,
@@ -2014,7 +2014,7 @@ def test_swap_to_code_review_with_a_link_that_is_no_pull_request_fails_the_check
 @pytest.mark.rule("D-44", "D-40", "E21", "E6")
 @pytest.mark.parametrize(("to", "reason_send_back"), [(CR, False), (FIX, True)])
 def test_swap_after_a_head_moved_put_back_answers_the_approval(to, reason_send_back) -> None:
-    # BER-988: the program put pixi-awaiting-merge back because the head moved; the person swaps it for one of the two ways
+    # the program put pixi-awaiting-merge back because the head moved; the person swaps it for one of the two ways
     steps = approved_steps(513)
     probe = answered(*steps, gate=AM, comments=(("Look at it again.", 3),), ident="BER-988")
     t = removal_time(probe)
@@ -2048,7 +2048,7 @@ def test_swap_after_a_manual_only_put_back_answers_the_original_stop() -> None:
     assert [r.body for r in d.prompt[1].requests] == ["Fix F6, please.", "Fix F6 and I merge it."]
 
 
-# --- BER-985 (D-64): a person answers the stop of the merge gate ------------------------------------------------------------
+# --- a person answers the stop of the merge gate ------------------------------------------------------------
 
 
 GATE_STOP = {"tries": 3, "pr_url": PR_URL, "failed": "head_and_mergeable: not mergeable (mergeable_state: dirty)"}
@@ -2111,8 +2111,8 @@ def conflict_stop_after_review():
 
 @pytest.mark.rule("D-64", "E19", "D-34", "E13")
 def test_conflict_third_failure_after_a_review_continues_as_a_gate_fix() -> None:
-    # away decision 3: the stop came in the merge gate after a review that approved; the head did not move and the
-    # conflict is still there, so Pixi gets a fix with the person's comment (not the review: it cannot rebase, D-6)
+    # decided while the owner was away: the stop came in the merge gate after a review that approved; the head did not move and the
+    # conflict is still there, so Pixi gets a fix with the person's comment (not the review: it cannot rebase)
     s = conflict_stop_after_review()
     assert xr_mod.stop_context(view(s, REAL)).code == "E7_GATE_NEEDS_HUMAN"
     d = after_person(s, conflict_store())
@@ -2145,7 +2145,7 @@ def test_red_ci_third_failure_continues_as_a_gate_fix_with_the_ci_reason() -> No
     ],
 )
 def test_risk_basis_third_failure_runs_the_review_again(reply, code, text) -> None:
-    # the Risk basis is the reviewer's own output: only a review can make it good (D-6, D-49)
+    # the Risk basis is the reviewer's own output: only a review can make it good
     s = gate_stopped(
         impl_step(), review_step(reply), review_step(reply, fix_first=xp.FixFirst(2, 3, code, text)),
         review_step(reply, fix_first=xp.FixFirst(3, 3, code, text)),
@@ -2361,7 +2361,7 @@ def test_gate_stop_comment_names_what_each_cause_gets_and_its_first_line_still_p
     assert xr_mod.stop_context(view(s, REAL)).fields == {"tries": "3"}
 
 
-# --- BER-985 D-90: a person answers the stop of the branch update ----------------------------------------------------------
+# --- a person answers the stop of the branch update ----------------------------------------------------------
 
 UPDATE_LIMIT_STOP = {"pr_url": PR_URL, "base": "main", "behind": "2 commits", "limit": 3}
 UPDATE_REFUSED_STOP = {

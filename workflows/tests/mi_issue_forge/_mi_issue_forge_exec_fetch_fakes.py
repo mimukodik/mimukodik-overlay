@@ -1,8 +1,8 @@
-"""Builders of the fetch tests of mi-issue-forge stage 2 (BER-980): what ``execute.py`` reads from GitHub for a decision.
+"""Builders of the fetch tests of mi-issue-forge stage 2: what ``execute.py`` reads from GitHub for a decision.
 
-The leading underscore keeps this module out of host discovery and out of pytest collection. It belongs to the S6 slice
-(``execute.py``): new builders of the fetch tests (the pull request's conversation, the optional reads) go here, not into
-``_mi_issue_forge_exec_fakes`` or ``_mi_issue_forge_github_fakes``, which are frozen after the E19 redesign base (S0).
+The leading underscore keeps this module out of host discovery and out of pytest collection. It serves
+``execute.py``: new builders of the fetch tests (the pull request's conversation, the optional reads) go here, not into
+``_mi_issue_forge_exec_fakes`` or ``_mi_issue_forge_github_fakes``, which hold the shared builders.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ PIXI_LOGIN = "pixi-mimukodik"  # the shipped PIXI_GITHUB_LOGIN
 
 
 def mention(author: str = "an-engineer", text: str = "please look again", login: str = PIXI_LOGIN) -> GhComment:
-    """A pull request comment that mentions Pixi (D-54)."""
+    """A pull request comment that mentions Pixi."""
     return ghc(author, f"@{login} {text}")
 
 
@@ -27,7 +27,7 @@ def store_with_conversation(*comments: GhComment, repo: str = "mi-bolt", number:
 
 
 class ConversationFailsGitHub(FakeGitHub):
-    """A fake whose conversation read fails with ``status`` while every other read works (the optional read of D-54)."""
+    """A fake whose conversation read fails with ``status`` while every other read works (the optional conversation read)."""
 
     def __init__(self, store: GhStore, status: int = 502) -> None:
         super().__init__(store)

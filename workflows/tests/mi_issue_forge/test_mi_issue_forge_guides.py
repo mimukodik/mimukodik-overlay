@@ -1,4 +1,4 @@
-"""BER-980 D-96 (temporary): the setting GUIDES_REPOS and the decisions that carry it into the prompts.
+"""A temporary owner decision: the setting GUIDES_REPOS and the decisions that carry it into the prompts.
 
 The prompt bytes are pinned by the goldens (``test_mi_issue_forge_exec_prompts`` and ``test_mi_issue_forge_prompts``); this
 file tests the setting, its check, and which prompts of an issue point at the repository's HOW_TO guides.

@@ -1,4 +1,4 @@
-"""The base of the stage-2 (execution) modules of mi-issue-forge (BER-980): the types and the small readers every
+"""The base of the stage-2 (execution) modules of mi-issue-forge: the types and the small readers every
 other stage-2 module stands on. No I/O, no clock.
 
 ``exec_timeline`` (the flow timeline and the requests read back from it), ``exec_logic`` (the decisions of a step in
@@ -42,11 +42,11 @@ from mi_issue_forge.logic import (
 
 TOO_MANY = "too_many"  # the Session.status stand-in for "more activities than can be read" (E15)
 START_STATE_TYPES = frozenset({"unstarted", "started"})
-# DECISION (BER-980 M3, user 2026-10-20): the comment code that marks "the fix rounds are used up, one
+# DECISION (the owner, 2026-10-20): the comment code that marks "the fix rounds are used up, one
 # send-back is left": E10 writes it, and so does the E19 whose next step would be a fix beyond the budget.
 # A person removing that needs-human is a send-back (+EXTRA_ROUNDS), recognised by this code.
 BUDGET_STOP_CODE = "E10_ROUNDS_SEND_BACK_LEFT"
-# DECISION (BER-980 J2 / V12, user 2026-10-20): the comment codes of a GitHub stop (E25). A start candidate
+# DECISION (the owner, 2026-10-20): the comment codes of a GitHub stop (E25). A start candidate
 # that carries one is not an E2 first start when a person takes the needs-human off.
 GITHUB_STOP_CODES = frozenset({"E25_GITHUB_UNREADABLE", "E25_GITHUB_UNAVAILABLE"})
 GATE_STOP_CODE = "E25_GITHUB_UNREADABLE_GATE"

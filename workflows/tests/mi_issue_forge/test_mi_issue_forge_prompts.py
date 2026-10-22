@@ -19,7 +19,7 @@ GOLDEN_CASES = [
 ]
 
 
-# BER-980 D-96 (temporary): the stage-1 prompts of a repository on GUIDES_REPOS. (kind, lang, type, suffix): the elaborate one is
+# Temporary: the stage-1 prompts of a repository on GUIDES_REPOS. (kind, lang, type, suffix): the elaborate one is
 # always the conditional sentence ("guides-if"), the review one the direct sentence ("guides", the description names the
 # listed repository) or the conditional one ("guides-if", the description names none).
 GUIDE_GOLDEN_CASES = [
@@ -229,7 +229,7 @@ def test_texts_exist_for_both_languages() -> None:
             assert prompts.program_text(code, lang, **params)
 
 
-# --- description headings (BER-973) ---------------------------------------------------------
+# --- description headings ---------------------------------------------------------
 
 EN_BUG = list(templates("en").expected["Bug"])
 
@@ -415,7 +415,7 @@ def test_has_fix_is_false_for_every_golden_file() -> None:
         assert not prompts.has_fix((FIXTURES / "golden" / golden_name(*case)).read_text(encoding="utf-8"))
 
 
-# --- BER-980 D-61: the read-back of the stage-1 stop comments -------------------------------------------
+# --- the read-back of the stage-1 stop comments -------------------------------------------
 
 
 def _filled(template: str) -> str:
@@ -449,7 +449,7 @@ def test_stage1_stop_codes_are_the_texts_that_are_not_r14() -> None:
         assert {k for k in prompts.TEXTS[lang] if not k.startswith("R14")} == prompts.STAGE1_STOP_CODES
 
 
-# --- stage 1 evidence rules (BER-985 U2: D-65, D-67) -----------------------------------------------------
+# --- stage 1 evidence rules -----------------------------------------------------
 
 
 def _stage1_text(kind: str, lang: str) -> str:
@@ -474,7 +474,7 @@ def _bullet(text: str, start: str) -> str:
 ])
 def test_elaborate_resolves_old_lines_at_their_own_commit(lang: str, start: str, must_have: tuple[str, ...]) -> None:
     """A line number written for an older version is read at the commit it was written for, and then mapped to the
-    Code read at commit; an old function name proves nothing about what runs now (MIM-481)."""
+    Code read at commit; an old function name proves nothing about what runs now."""
     line = _bullet(_stage1_text("elaborate", lang), start)
     for part in must_have:
         assert part in line, part
@@ -523,7 +523,7 @@ def test_stage1_new_text_uses_plan_only_for_the_plan_document(lang: str, kind: s
     assert not re.search(r"\bplan\b|\bterv[a-zé]*\b", line, re.IGNORECASE), line
 
 
-# --- the review method file (BER-985 U2: D-70) -------------------------------------------------------------
+# --- the review method file -------------------------------------------------------------
 
 
 @pytest.mark.rule("D-70")
@@ -561,7 +561,7 @@ def test_load_review_method_reads_and_hashes_and_fails_like_templates(lang: str,
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_review_method_fixture_has_the_reviewer_report_and_never_fix(lang: str) -> None:
     """The byte copy of the method file (fixtures README): it ends with the rule that the reviewer reports and does
-    not change code, push or merge, which the review prompt's own D-6 sentence says too."""
+    not change code, push or merge, which the review prompt's own sentence says too."""
     text = (TEMPLATES_FIXTURE / lang / "code-review.md").read_text(encoding="utf-8")
     assert text.startswith("# ") and text.count("\n## ") >= 4
     tail = text.rstrip("\n").split("\n")[-2:]
@@ -571,7 +571,7 @@ def test_review_method_fixture_has_the_reviewer_report_and_never_fix(lang: str) 
         assert "Ne változtass kódot, ne pusholj, és magad ne javíts semmit" in tail[0]
 
 
-# --- BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the owner comes from GITHUB_OWNER only ---
+# --- owner 2026-10-21 19:5x Budapest, "Egy beállításból": the owner comes from GITHUB_OWNER only ---
 
 
 OTHER_OWNER = "example-org"
@@ -597,7 +597,7 @@ def test_the_review_prompt_path_and_the_checked_and_logged_path_are_one_path(lan
         assert prompts.review_method_path(owner, lang) == f"~/github/{owner}/mi-issue-forge-prompts/{method.path}"
 
 
-# --- BER-980 D-96 (temporary): the HOW_TO_TEST pointer of a listed repository in the stage-1 prompts --------------------
+# --- temporary: the HOW_TO_TEST pointer of a listed repository in the stage-1 prompts --------------------
 
 REPO_DESCRIPTION = "## Context\n- Repository: mimukodik/agent-native\n- Code read at: abc\n"
 UNREADABLE_DESCRIPTION = "## Context\n- Repository: <owner/repo>\n"

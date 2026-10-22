@@ -14,12 +14,12 @@ The program keeps no state: ``parse_exec_prompt`` reads the PR, the commit, the 
 finding number, the passed finding ids and the "was there a request" bit back from the posted prompt
 body. The wording the patterns rely on is pinned by tests against the files.
 
-BER-980 E19 redesign (S1): two program paragraphs are written into the filled values and read back like the rest, so the
-program still keeps no state. The stop line (D-38) says where and why the previous step stopped, before the request
+Two program paragraphs are written into the filled values and read back like the rest, so the
+program still keeps no state. The stop line says where and why the previous step stopped, before the request
 blocks of a continued step (``ExecContext.stopped``, ``PromptMeta.stopped``). The send-back paragraph "Fix this first
-(try n of 3)" (D-28..D-32) closes a prompt that sends the same step back to Pixi (``ExecContext.fix_first``,
-``PromptMeta.fix_first``). The reply readers say what exactly is wrong with a reply (``problem``, D-30), and read the pull
-request link of a Needs human reply (D-36). The prompt files themselves do not change.
+(try n of 3)" closes a prompt that sends the same step back to Pixi (``ExecContext.fix_first``,
+``PromptMeta.fix_first``). The reply readers say what exactly is wrong with a reply (``problem``), and read the pull
+request link of a Needs human reply. The prompt files themselves do not change.
 """
 
 from __future__ import annotations
@@ -84,13 +84,13 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "commit, using the repository's wait command where it has one."
         ),
         "verify_none": "This repository has no preview: run the app and the tests in your sandbox.",
-        # DECISION (BER-980 E19 redesign, user 2026-10-20): the review prompt names Pixi's reason when the implement
-        # reply said "Preview: None: <why>" (TECH-B7 C, D-57). {why} is the reason as Pixi wrote it.
+        # DECISION (the owner, 2026-10-20): the review prompt names Pixi's reason when the implement
+        # reply said "Preview: None: <why>". {why} is the reason as Pixi wrote it.
         "verify_none_why": (
             "There is no preview for this pull request (Pixi: {why}): run the app and the tests in your sandbox."
         ),
         "rule_first": "Report every finding you have.",
-        # DECISION (BER-985, owner answer to Q19 of the build round, 2026-10-21): a later review reports every new finding; only a blocking one starts a round.
+        # DECISION (the owner, 2026-10-21, answering in the build round): a later review reports every new finding; only a blocking one starts a round.
         "rule_later": (
             "This is not the first review: report every new finding, as blocking or non-blocking; "
             "only a blocking finding starts a new round."
@@ -99,24 +99,24 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "Sent back by {name} on {date}, with the request below. Follow it; where it conflicts "
             "with the description, the request wins:"
         ),
-        # DECISION (BER-980 M2, user 2026-10-20): a continuation after pixi-needs-human is no send-back.
+        # DECISION (the owner, 2026-10-20): a continuation after pixi-needs-human is no send-back.
         "answer_head": (
             "Answered by {name} on {date}, with the request below. Follow it; where it conflicts "
             "with the description, the request wins:"
         ),
         "fix_answer": "Fix: {status} — {note}",
         "none": "- None",
-        # DECISION (BER-980 E19 redesign, user 2026-10-20): where and why the previous step stopped (D-38).
+        # DECISION (the owner, 2026-10-20): where and why the previous step stopped.
         "stopped_head": "The previous {step} step stopped on this: {reason}. The request below answers it.",
         "stopped_pixi": 'Pixi replied "Needs human: {text}"',
         "stopped_review": 'the reviewer replied "Blocked by: {text}"',
         "stopped_program": 'the program wrote "{text}"',
-        # DECISION (BER-980 E19 redesign, user 2026-10-20): the closing paragraph of a send-back (D-28..D-32).
+        # DECISION (the owner, 2026-10-20): the closing paragraph of a send-back.
         "fix_first": "Fix this first (try {n} of {max}): {text}",
-        # DECISION (BER-985, D-64): a retry of a merge-gate send-back keeps the gate sentence and adds the retry's own
+        # DECISION: a retry of a merge-gate send-back keeps the gate sentence and adds the retry's own
         # sentence after it, so the prompt names both and the program still reads the gate code back from it.
         "fix_first_also": " Also: {text}",
-        # DECISION (BER-980 D-96, TEMPORARY, owner 2026-10-22 00:07:12 Budapest): the values of the placeholders that a
+        # DECISION (TEMPORARY, owner 2026-10-22 00:07:12 Budapest): the values of the placeholders that a
         # repository in GUIDES_REPOS changes. The first five are what the prompt files said before the setting, byte for byte,
         # and what every other repository still gets.
         "implement_verify_on": (
@@ -137,7 +137,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             f"If {GUIDE_FILES['test']} is missing, or the app does not start as it says, reply Needs human."
         ),
         "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
-        # DECISION (BER-980, D-96, 2026-10-22): the review puts the whole guides folder back as it is on the pull request's base
+        # DECISION (2026-10-22): the review puts the whole guides folder back as it is on the pull request's base
         # branch before any subagent reads or runs a file in it: the HOW_TO files may point to other files and scripts in the
         # folder, which would otherwise come from the pull request's own checkout, and a pull request must not be able to
         # rewrite the method or the scripts of its own review. A no-overlay restore (git restore --source ... --staged
@@ -215,7 +215,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
         # The hu prompts keep the format keywords and values in English.
         "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
-        # DECISION (BER-980, D-96, 2026-10-22): see the en text: the whole guides folder comes from the base branch.
+        # DECISION (2026-10-22): see the en text: the whole guides folder comes from the base branch.
         "review_guide": (
             " Utána, mielőtt bármelyik subagent olvasna vagy futtatna egy fájlt a .agents/guides mappából, állítsd vissza a "
             "mappát úgy, ahogy a pull request alapágán van. Előbb nézd meg, hogy az alapágon megvan-e: a git ls-tree -d "
@@ -235,7 +235,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
     },
 }
-# BER-980 D-96: develop_guide, verify_stop, preview_link, preview_line and review_guide are the placeholders that a repository
+# The placeholders develop_guide, verify_stop, preview_link, preview_line and review_guide are the ones that a repository
 # in GUIDES_REPOS changes; verify_on is new in the implement prompt. Every other repository gets the old bytes.
 PLACEHOLDERS = {
     "implement": ("human_request", "develop_guide", "verify_on", "verify_stop", "preview_link", "preview_line"),
@@ -246,16 +246,16 @@ PLACEHOLDERS = {
     "fix": ("pr_url", "round", "human_request", "develop_guide", "findings", "verify_on", "verify_stop", "preview_line"),
 }
 
-# DECISION (BER-980 E19 redesign, user 2026-10-20): the step names in "The previous {step} step" (D-38).
+# DECISION (the owner, 2026-10-20): the step names in "The previous {step} step".
 STEP_ADJ: dict[str, dict[str, str]] = {
     "en": {"implement": "implement", "pr_review": "review", "fix": "fix"},
     "hu": {"implement": "megvalósítási", "pr_review": "review", "fix": "javítási"},
 }
 STOP_SOURCES = ("pixi", "review", "program")
-STOP_REASON_MAX = 500  # characters of the reason in the stop line (K5)
+STOP_REASON_MAX = 500  # characters of the reason in the stop line
 
-# DECISION (BER-980 E19 redesign, user 2026-10-20): what exactly is wrong with a reply that cannot be read: the value
-# of {problem} in the "format" send-back (D-30). Every key is set by one of the reply readers.
+# DECISION (the owner, 2026-10-20): what exactly is wrong with a reply that cannot be read: the value
+# of {problem} in the "format" send-back. Every key is set by one of the reply readers.
 REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
     "en": {
         "empty": "the reply is empty",
@@ -301,8 +301,8 @@ REPLY_PROBLEM_WORDS: dict[str, dict[str, str]] = {
 }
 BAD_LINE_MAX = 200  # characters of the quoted line in a "bad_line" problem
 
-# DECISION (BER-980 E19 redesign, user 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
-# (D-28 draft_base, D-29 pr_link, D-30 format, D-49 risk_quote, D-51 no_commit).
+# DECISION (the owner, 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
+# (draft_base, pr_link, format, risk_quote, no_commit).
 # draft_base: {failed} and {fix} are the parts below, joined with "and" ("és").
 DRAFT_BASE_PARTS: dict[str, dict[str, object]] = {
     "en": {
@@ -370,7 +370,7 @@ FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
 }
 FIX_FIRST_SENTENCE.update(
     {
-        # DECISION (BER-985, owner 2026-10-21, D-64): the merge gate sends a conflict, a red CI and a Risk basis without any
+        # DECISION (owner 2026-10-21): the merge gate sends a conflict, a red CI and a Risk basis without any
         # quoted line back to Pixi. The two fix texts tell Pixi to write no F line (there is no finding to answer): the program
         # checks that the head moved. The texts are ours.
         "conflict": {
@@ -431,7 +431,7 @@ FIX_FIRST_CODES = (
     "draft_base", "pr_link", "format", "no_commit", "risk_quote",
     "conflict", "ci_red", "risk_quote_none", "gate_no_commit",
 )
-# DECISION (BER-985, D-64, D-49): the failures of the merge gate, all counted by one counter per pull request. A conflict and a
+# DECISION: the failures of the merge gate, all counted by one counter per pull request. A conflict and a
 # red CI go back as a fix step, the two Risk basis failures as the review again.
 GATE_CODES = frozenset({"risk_quote", "risk_quote_none", "conflict", "ci_red"})
 GATE_FIX_CODES = frozenset({"conflict", "ci_red"})
@@ -458,14 +458,14 @@ class Request:
     name: str
     date: str  # "YYYY-MM-DD", UTC
     body: str
-    # BER-980 M2: True = the heading says "Sent back by" (E21, or E19 after the budget stop of E10 / M3);
+    # True = the heading says "Sent back by" (E21, or E19 after the budget stop of E10);
     # False = "Answered by" (a continuation after any other pixi-needs-human, E19_E2_FIRST_START too).
     sent_back: bool = True
 
 
 @dataclass(frozen=True)
 class FixFirst:
-    """BER-980 K4 (D-28..D-32): the paragraph "Fix this first (try n of max)" at the end of a prompt that sends the same
+    """The paragraph "Fix this first (try n of max)" at the end of a prompt that sends the same
     step back to Pixi. ``exec_fill`` writes it, ``parse_exec_prompt`` reads it back (``PromptMeta.fix_first``)."""
 
     try_no: int  # 2..max
@@ -476,7 +476,7 @@ class FixFirst:
 
 @dataclass(frozen=True)
 class StopLine:
-    """BER-980 K5 (D-38): where and why the previous step stopped, the line before the requests of a continued step."""
+    """Where and why the previous step stopped, the line before the requests of a continued step."""
 
     step: str  # implement | pr_review | fix
     reason: str  # one line, at most ``STOP_REASON_MAX`` characters: the text after "Needs human: " / "Blocked by: ", or the program's
@@ -485,7 +485,7 @@ class StopLine:
 
 @dataclass(frozen=True)
 class ReplyProblem:
-    """BER-980 D-30: what exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` and its
+    """What exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` and its
     parameters (the placeholders of that text)."""
 
     code: str
@@ -503,14 +503,14 @@ class ExecContext:
     previous_findings: tuple[PrevFinding, ...] = ()
     next_finding: int | None = None
     findings: tuple[Finding, ...] = ()
-    fix_first: FixFirst | None = None  # BER-980 K4: the closing send-back paragraph
-    stopped: StopLine | None = None  # BER-980 K5: the stop line before the requests (only with a request)
-    # BER-980 D-57: Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
+    fix_first: FixFirst | None = None  # The closing send-back paragraph
+    stopped: StopLine | None = None  # The stop line before the requests (only with a request)
+    # Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
     preview_note: str | None = None
-    # BER-985 task #124 (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
+    # (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
     # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
     github_owner: str | None = None
-    # BER-980 D-96 (temporary): the repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
+    # The repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
     # verification replaces the preview (``ExecView.guides``). Only the prompt reads it.
     guides: bool = False
 
@@ -526,7 +526,7 @@ def _one_line(value: object) -> str:
 
 
 def reply_problem_text(lang: str, problem: ReplyProblem | str, params: Mapping[str, object] | None = None) -> str:
-    """BER-980 D-30: the text of one reply problem (the value of ``{problem}``), from a ``ReplyProblem`` or a code
+    """The text of one reply problem (the value of ``{problem}``), from a ``ReplyProblem`` or a code
     and its parameters."""
     if isinstance(problem, ReplyProblem):
         code, given = problem.code, problem.params
@@ -553,14 +553,14 @@ def _failure_list(value: object) -> list[str]:
 
 
 def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
-    """BER-980 K4: the "<failure> <what to do>" text of a send-back, for the failure ``code`` of the step ``kind`` in the
+    """The "<failure> <what to do>" text of a send-back, for the failure ``code`` of the step ``kind`` in the
     language ``lang`` (the sentences of the plan's chapter 5, byte-equal to the spec ``tools/assemble.py``).
 
     Parameters by code (``failures`` may also be one string such as ``"draft,base"``; ``problem`` is a ``ReplyProblem``
     or a code of ``REPLY_PROBLEM_TEXT`` with ``problem_params``):
     ``draft_base``: ``pr``, ``failures`` (draft, base), ``base`` and ``default`` where base fails (kind implement or fix);
     ``pr_link``: ``failure`` (url | not_found), ``pr`` or ``got``; ``format``: ``problem``;
-    ``no_commit``: ``sha``; ``risk_quote``: ``lines``. BER-985 (the merge gate): ``conflict``:
+    ``no_commit``: ``sha``; ``risk_quote``: ``lines``. The merge gate: ``conflict``:
     ``pr``, ``base``; ``ci_red``: ``sha``, ``failed``; ``risk_quote_none``: none; ``gate_no_commit``: ``sha``.
     """
     if lang not in LANGUAGES:
@@ -597,13 +597,13 @@ def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
 
 
 def _stop_reason(text: str) -> str:
-    """One line, at most ``STOP_REASON_MAX`` characters (K5)."""
+    """One line, at most ``STOP_REASON_MAX`` characters."""
     one = " ".join(text.split())
     return one if len(one) <= STOP_REASON_MAX else one[: STOP_REASON_MAX - 1].rstrip() + "…"
 
 
 def stop_line_paragraph(lang: str, stopped: StopLine) -> str:
-    """BER-980 K5 (D-38): the paragraph before the requests: where and why the previous step stopped."""
+    """The paragraph before the requests: where and why the previous step stopped."""
     if stopped.step not in STEP_ADJ[lang]:
         raise ValueError(f"unknown step {stopped.step!r}")
     if stopped.source not in STOP_SOURCES:
@@ -614,7 +614,7 @@ def stop_line_paragraph(lang: str, stopped: StopLine) -> str:
 
 
 def fix_first_paragraph(lang: str, fix_first: FixFirst) -> str:
-    """BER-980 K4: the closing paragraph of a send-back to Pixi."""
+    """The closing paragraph of a send-back to Pixi."""
     return ASSEMBLY_TEXT[lang]["fix_first"].format(
         n=fix_first.try_no, max=fix_first.max_tries, text=_one_line(fix_first.text)
     )
@@ -624,8 +624,8 @@ def human_request(
     lang: str, requests: tuple[Request, ...] | list[Request], stopped: StopLine | None = None
 ) -> str:
     """Each person's comment: a heading, then the comment quoted (empty lines as ``>``). The heading is
-    "Sent back by" for a send-back and "Answered by" for a continuation (BER-980 M2). With ``stopped`` and at least
-    one request, the stop line is a paragraph of its own before the first block (BER-980 D-38)."""
+    "Sent back by" for a send-back and "Answered by" for a continuation. With ``stopped`` and at least
+    one request, the stop line is a paragraph of its own before the first block."""
     blocks = []
     for r in requests:
         quoted = "\n".join("> " + line if line else ">" for line in r.body.split("\n"))
@@ -658,13 +658,13 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     v["pr_url"] = str(ctx.pr_url)
     v["round"] = str(ctx.round)
     if g:
-        # D-96: the listed repository is verified as its HOW_TO_TEST.md says; a preview URL in the reply is not used.
+        # The listed repository is verified as its HOW_TO_TEST.md says; a preview URL in the reply is not used.
         # the review checks as the base branch's guide, the fix as its own branch's
         v["verify_on"] = t["review_guide_verify"] if kind == "pr_review" else t["guide_verify"]
     elif ctx.preview:
         v["verify_on"] = t["verify_preview"].format(preview=ctx.preview)
     elif ctx.preview_note:
-        # D-57: Pixi's reason, unchanged; without one (an old reply) the sentence about the repository stays.
+        # Pixi's reason, unchanged; without one (an old reply) the sentence about the repository stays.
         v["verify_on"] = t["verify_none_why"].format(why=ctx.preview_note)
     else:
         v["verify_on"] = t["verify_none"]
@@ -716,7 +716,7 @@ def exec_fill(texts: ExecTexts, kind: str, lang: str, ctx: ExecContext) -> str:
         values = {k: v for k, v in values.items() if k != "human_request"}
     filled = _PLACEHOLDER_RE.sub(lambda m: values[m.group(1)], source)
     if ctx.fix_first is not None:
-        # A send-back to Pixi: the closing paragraph names the failure and what to do (D-28..D-32). It is appended
+        # A send-back to Pixi: the closing paragraph names the failure and what to do. It is appended
         # after the substitution, so its text is never read as a placeholder.
         filled += "\n\n" + fix_first_paragraph(lang, ctx.fix_first)
     return filled
@@ -816,7 +816,7 @@ _NEXT_FINDING_RE = {
     "hu": re.compile(r"F(\d+)-tól tovább számozva"),
 }
 _FINDING_ID_RE = re.compile(r"^[-*] F(\d+) \[")
-# Both headings of a human request (M2): a paragraph that starts with either one marks "there was a request".
+# Both headings of a human request: a paragraph that starts with either one marks "there was a request".
 REQUEST_PREFIXES: dict[str, tuple[str, ...]] = {
     lang: tuple(ASSEMBLY_TEXT[lang][head].partition("{name}")[0] for head in ("request_head", "answer_head"))
     for lang in LANGUAGES
@@ -838,8 +838,8 @@ def _template_re(template: str, **patterns: str) -> re.Pattern[str]:
     return re.compile("".join(out), re.DOTALL)
 
 
-# DECISION (BER-980 E19 redesign, user 2026-10-20): the read-back of the stop line (D-38) and of the closing
-# send-back paragraph (D-28..D-32), from the same templates the prompt is written with.
+# DECISION (the owner, 2026-10-20): the read-back of the stop line and of the closing
+# send-back paragraph, from the same templates the prompt is written with.
 _STOP_HEAD_RE = {
     lang: _template_re(
         ASSEMBLY_TEXT[lang]["stopped_head"],
@@ -893,8 +893,8 @@ class PromptMeta:
     previous_ids: frozenset[int]
     finding_ids: frozenset[int]
     has_request: bool
-    fix_first: FixFirst | None = None  # BER-980 K4: read back from the closing paragraph
-    stopped: StopLine | None = None  # BER-980 K5: read back from the stop line
+    fix_first: FixFirst | None = None  # Read back from the closing paragraph
+    stopped: StopLine | None = None  # Read back from the stop line
 
 
 def _lang_of(kind: str, text: str) -> str:
@@ -945,7 +945,7 @@ def _read_fix_first(lang: str, paragraphs: list[str]) -> tuple[FixFirst | None, 
 
 
 def gate_base(lang: str, fix_first: FixFirst) -> str:
-    """BER-985 D-64: the merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
+    """The merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
     appended. A text that is not a merge-gate sentence comes back as it is."""
     if fix_first.code in GATE_CODES:
         pattern = dict(_FIX_FIRST_CODE_RES[lang]).get(fix_first.code)
@@ -996,7 +996,7 @@ _KEYWORD_RE = re.compile(
     r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Needs a person|Previous findings|New findings|Blocked by|Fixes|CI"
     r"|Translation-only):"
 )
-# DECISION (BER-985, owner 2026-10-21, D-76): the Translation-only line is in all three formats, so it is never
+# DECISION (owner 2026-10-21): the Translation-only line is in all three formats, so it is never
 # exclusive to one step and never decides ``wrong_step``. It is optional (a reply to a prompt posted before this
 # line existed stays readable) and not part of ``_FORMAT_ORDER``: the "order" problem texts do not change.
 _FORMAT_KEYS = {
@@ -1023,7 +1023,7 @@ _VERDICT_RE = re.compile(r"^Verdict:\s*(Approve|Changes requested|Needs human)\s
 _RISK_RE = re.compile(r"^Risk:\s*(LOW|HIGH)\s*$")
 _RISK_BASIS_RE = re.compile(r"^Risk basis:\s*$")
 _RISK_LINE_RE = re.compile(r"^- \S.*$")
-# DECISION (BER-985, owner 2026-10-21 18:17 Budapest, D-85): the second classifier. The review's ``Needs a person`` line is
+# DECISION (owner 2026-10-21 18:17 Budapest): the second classifier. The review's ``Needs a person`` line is
 # ``yes`` or ``no``, then the one quoted diff line (with its file) and why, written as the reviewer wrote them. Both
 # values need the reason. The keyword and the values are English in both languages.
 _NEEDS_PERSON_RE = re.compile(r"^Needs a person:\s*(yes|no) — (`[^`]+` \(.+?\) — \S.*)$")
@@ -1051,10 +1051,10 @@ class ImplementReply:
     preview: str | None = None  # a URL, or None when the reply says "None: <why>"
     preview_note: str | None = None
     needs_human: str | None = None
-    # BER-980 D-36: the first pull request link in the Needs human text, whatever its owner (the caller checks it)
+    # The first pull request link in the Needs human text, whatever its owner (the caller checks it)
     needs_human_pr_url: str | None = None
-    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
-    # BER-985 D-76: the Translation-only line ("yes" or "no"; None when the reply has none, read as "no") and, with
+    problem: ReplyProblem | None = None  # Why the reply is not ok
+    # The Translation-only line ("yes" or "no"; None when the reply has none, read as "no") and, with
     # "yes", the check's command and output as Pixi wrote them
     translation_only: str | None = None
     translation_evidence: str | None = None
@@ -1076,9 +1076,9 @@ class ReviewReply:
     previous: tuple[PreviousResult, ...] = ()
     new_findings: tuple[Finding, ...] = ()
     blocked_by: str | None = None
-    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
-    translation_only: str | None = None  # BER-985 D-76: "confirmed" or "not confirmed"; None when the line is missing
-    needs_person: str | None = None  # BER-985 D-85: "yes" or "no"; None only on a reply that is not ok
+    problem: ReplyProblem | None = None  # Why the reply is not ok
+    translation_only: str | None = None  # "confirmed" or "not confirmed"; None when the line is missing
+    needs_person: str | None = None  # "yes" or "no"; None only on a reply that is not ok
     needs_person_basis: str | None = None  # the quoted diff line, its file and why, as the reviewer wrote them
 
 
@@ -1098,9 +1098,9 @@ class FixReply:
     preview: str | None = None
     preview_note: str | None = None
     needs_human: str | None = None
-    needs_human_pr_url: str | None = None  # BER-980 D-36: as in ImplementReply
-    problem: ReplyProblem | None = None  # BER-980 D-30: why the reply is not ok
-    translation_only: str | None = None  # BER-985 D-76: as in ImplementReply
+    needs_human_pr_url: str | None = None  # As in ImplementReply
+    problem: ReplyProblem | None = None  # Why the reply is not ok
+    translation_only: str | None = None  # As in ImplementReply
     translation_evidence: str | None = None
 
 
@@ -1129,8 +1129,8 @@ def _keywords(lines: list[str]) -> list[tuple[int, str]]:
     return found
 
 
-# DECISION (BER-980 E19 redesign, user 2026-10-20): the readers name the exact problem of a reply that cannot be
-# read (D-30), in the order of the format, so the same reply always gives the same problem.
+# DECISION (the owner, 2026-10-20): the readers name the exact problem of a reply that cannot be
+# read, in the order of the format, so the same reply always gives the same problem.
 _FORMAT_ORDER = {
     "implement": ("PR", "Preview"),
     "pr_review": ("Verdict", "Risk", "Risk basis", "Needs a person", "Previous findings", "New findings", "Blocked by"),
@@ -1262,7 +1262,7 @@ def parse_review_reply(
     expected_previous: frozenset[int] = frozenset(),
     next_finding: int = 1,
 ) -> ReviewReply:
-    """The review block, in order, from the one ``Verdict:`` line; consistency rules of spec 7.
+    """The review block, in order, from the one ``Verdict:`` line; the consistency rules of a review reply.
 
     ``expected_previous`` and ``next_finding`` come from the reply's own posted prompt
     (``PromptMeta``), never from a recomputation.
@@ -1336,14 +1336,14 @@ def parse_review_reply(
     translations = _count(kws, "Translation-only")
     if translations > 1:
         return bad("twice", keyword="Translation-only")
-    if translations == 1:  # D-76: optional, and then the line right after Blocked by
+    if translations == 1:  # Optional, and then the line right after Blocked by
         if pos + 1 >= len(lines) or not lines[pos + 1].startswith("Translation-only:"):
             return bad("order")
         confirmed = _TRANSLATION_REVIEW_RE.match(lines[pos + 1])
         if not confirmed:
             return bad("bad_line", line=_short(lines[pos + 1]))
         translation = confirmed.group(1)
-    # Consistency (spec 7). Any failure makes the reply unreadable.
+    # Consistency of the review block. Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
         return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))
@@ -1455,13 +1455,12 @@ def is_sent_back(body: str) -> bool:
 
 # Top-level comments written with the app credential. They never contain the mention of Pixi, and
 # every text starts with "mi-issue-forge:". The multi-line ones take their lists as parameters.
-# DECISION (BER-980 E19 redesign, user 2026-10-20): every comment that hands the issue to a person via pixi-needs-human or
+# DECISION (the owner, 2026-10-20): every comment that hands the issue to a person via pixi-needs-human or
 # pixi-awaiting-merge asks for a new top-level comment (not a reply in Pixi's thread), says the label is removed last and
-# names the 5 minutes of rest. Exceptions: E1_TYPE_LABEL and E2_RESEARCH before the first start need only the rest
-# (D-35), and a merged pull request needs no comment (D-36) (D-37, D-45).
+# names the 5 minutes of rest. Exceptions: E1_TYPE_LABEL and E2_RESEARCH before the first start need only the rest, and a merged pull request needs no comment.
 EXEC_TEXTS: dict[str, dict[str, str]] = {
     "en": {
-        # DECISION (BER-980, 2026-10-20, D-16; the user delegated the approval of the texts, D-22): three-part texts
+        # DECISION (2026-10-20, the owner delegated the approval of the texts): three-part texts
         "E1_TYPE_LABEL": (
             "mi-issue-forge: execution did not start: the issue needs exactly one type label.\n"
             "\n"
@@ -1540,9 +1539,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- take the pull request further by hand: fix, review and merge it yourself;\n"
             "- remove pixi-execute once you no longer need it on the issue."
         ),
-        # DECISION (BER-980 E19 redesign, user 2026-10-20): the comments of the
+        # DECISION (the owner, 2026-10-20): the comments of the
         # stops that ask a person for a new comment. The first line is the fixed recognition line; the body is the
-        # three-part text (D-22: the texts are ours to write) (D-27, D-37, D-39, D-40, D-44, D-46, D-54).
+        # three-part text (the texts are ours to write).
         "E5_NEEDS_HUMAN": (
             "mi-issue-forge: Pixi stopped in the {step} step and needs a person.\n"
             "\n"
@@ -1746,8 +1745,8 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- read Pixi's reply and act on it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (BER-980 E19 redesign, user 2026-10-20, D-51): the stop after the third fix that says Fixed with no new
-        # commit on the pull request (the comment is Claude-written, D-22: the texts are ours to write).
+        # DECISION (the owner, 2026-10-20): the stop after the third fix that says Fixed with no new
+        # commit on the pull request (the comment is Claude-written: the texts are ours to write).
         "E13_NO_COMMIT": (
             "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.\n"
             "\n"
@@ -1759,8 +1758,8 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- look at the pull request and at Pixi's reply, push the fix to the pull request's branch yourself or say in your comment what Pixi should do, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the same fix continues with your comment;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (BER-985, owner 2026-10-21, D-64, D-32): the stop after the third failure of the merge gate (a conflict, a red CI
-        # or a Risk basis without a usable quote). The comment is Claude-written (D-22). Away decision 3 (2026-10-21): the program
+        # DECISION (owner 2026-10-21): the stop after the third failure of the merge gate (a conflict, a red CI
+        # or a Risk basis without a usable quote). The comment is Claude-written. Decided 2026-10-21 (Claude): the program
         # reads the merge gate again when the person answers and starts the step that fits the cause, so the text says that (a fix
         # with the comment for a conflict or a red CI, the merge check again if the person fixed it, the review for a Risk basis).
         "E7_GATE_NEEDS_HUMAN": (
@@ -1774,9 +1773,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- say in your comment what is needed, or fix the pull request yourself (bring its branch up to date, or make CI green); write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change and read the merge conditions again: if the cause is a conflict or a red CI, Pixi gets a fix with your comment; if you already fixed it yourself, I check the merge again; for a Risk basis the review runs again;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # DECISION (owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
         # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
-        # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
+        # person does. The comments are Claude-written; the English and the Hungarian say the same thing.
         "E7_BRANCH_UPDATED": (
             "mi-issue-forge: the pull request was behind {base}, so I updated its branch (update {count} of {limit}).\n"
             "\n"
@@ -1821,10 +1820,10 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- nothing: the new review runs by itself;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (BER-985, owner 2026-10-21, D-70): the review prompt tells the reviewer to read the method file of the prompts
+        # DECISION (owner 2026-10-21): the review prompt tells the reviewer to read the method file of the prompts
         # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
-        # comment is Claude-written (D-22). {path} is the file, "en/code-review.md" or "hu/code-review.md"; {owner} is the setting
-        # GITHUB_OWNER (task #124), the owner of the prompts repository.
+        # comment is Claude-written. {path} is the file, "en/code-review.md" or "hu/code-review.md"; {owner} is the setting
+        # GITHUB_OWNER, the owner of the prompts repository.
         "REVIEW_METHOD_UNREADABLE": (
             "mi-issue-forge: the review method file cannot be read, so I did not start the review.\n"
             "\n"
@@ -1922,7 +1921,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
         ),
     },
     "hu": {
-        # DECISION (BER-980, 2026-10-20, D-16; the user delegated the approval of the texts, D-22): three-part texts; LANGUAGE is "en", so these are not posted
+        # DECISION (2026-10-20, the owner delegated the approval of the texts): three-part texts; LANGUAGE is "en", so these are not posted
         "E1_TYPE_LABEL": (
             "mi-issue-forge: a végrehajtás nem indult el: az issue-ra pontosan egy típuscímke kell.\n"
             "\n"
@@ -2226,9 +2225,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- írd meg a kommentedben, mire van szükség, vagy javítsd a pull requestet magad (hozd naprakészre az ágát, vagy tedd zöldre a CI-t); írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek, és újra beolvasom a merge-feltételeket: ha az ok konfliktus vagy piros CI, Pixi javítást kap a kommenteddel; ha te már javítottad, újra ellenőrzöm a merge-et; Risk basis esetén a review fut újra;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
-        # DECISION (BER-985 D-90, owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
+        # DECISION (owner 2026-10-21 18:44 Budapest: "A program saját queue-ja"): the texts of the program's own merge queue.
         # E7_BRANCH_UPDATED and E7_UPDATE_NEW_REVIEW inform (no stop); E7_UPDATE_LIMIT and E25_GITHUB_UPDATE_REFUSED stop and name what a
-        # person does. The comments are Claude-written (D-22); the English and the Hungarian say the same thing.
+        # person does. The comments are Claude-written; the English and the Hungarian say the same thing.
         "E7_BRANCH_UPDATED": (
             "mi-issue-forge: a pull request le volt maradva a(z) {base} ághoz képest, ezért frissítettem az ágát (frissítés: {count}/{limit}).\n"
             "\n"
@@ -2479,7 +2478,7 @@ GITHUB_CAUSES: dict[str, dict[str, tuple[str, str]]] = {
 }
 
 
-# Recognition of the program's own comments (BER-980 M1): the first line of every text, normalised. A
+# Recognition of the program's own comments: the first line of every text, normalised. A
 # ``{name}`` in a first line (E15_*, E24, E25_GITHUB_UNAVAILABLE) is a wildcard, so each code is told apart
 # by its fixed words. The two MANUAL_ONLY codes share one text and read back as ``E19_MANUAL_ONLY``.
 EXEC_FIRST_LINES: dict[str, dict[str, str]] = {

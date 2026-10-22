@@ -1,9 +1,9 @@
-"""Stage 2 (BER-980), the webhook run: a takeover of a running stage-2 issue interrupts Pixi.
+"""Stage 2, the webhook run: a takeover of a running stage-2 issue interrupts Pixi.
 
 Only the program's own latest stage-2 prompt session is interrupted. A move to a started or unstarted
 state never counts (the Linear GitHub automation moves the issue to In Review as the PR author or as an
-integration: BER-973, MIM-505, MIM-486); a move to a completed, canceled, duplicate or backlog state does,
-and so does Triage (D-5).
+integration, all seen in real histories); a move to a completed, canceled, duplicate or backlog state does,
+and so does Triage.
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def test_w_done_interrupts(monkeypatch) -> None:
 
 
 @pytest.mark.rule("E18", "D-5")
-def test_w_back_to_triage_interrupts_d5(monkeypatch) -> None:
+def test_w_back_to_triage_interrupts(monkeypatch) -> None:
     store = Store()
     issue, prompt = running(store)
     result, porta, _ = webhook(monkeypatch, store, body_for(issue, old=None, new=[BUG, EXE, IMPL], state="triage"))
@@ -175,7 +175,7 @@ def test_w_a_started_or_unstarted_move_never_counts(monkeypatch, state_type) -> 
 
 @pytest.mark.rule("E18")
 def test_w_in_review_by_pr_author_does_not(monkeypatch) -> None:
-    # BER-973: Triage to In Review, by the person whose pull request it is (a human actor), 2026-10-19 18:52:23.
+    # A real history: Triage to In Review, by the person whose pull request it is (a human actor), 2026-10-19 18:52:23.
     store = Store()
     issue, prompt = running(store)
     body = body_for(issue, old=None, new=[BUG, EXE, IMPL], state="started", actor=FORMER_KEY_OWNER_ID, fixture=IN_REVIEW_FIXTURE)
@@ -186,7 +186,7 @@ def test_w_in_review_by_pr_author_does_not(monkeypatch) -> None:
 
 @pytest.mark.rule("E18")
 def test_w_in_review_by_github_integration_does_not(monkeypatch) -> None:
-    # MIM-486: In Progress to In Review with actor null and botActor {integration, github}, 2026-10-07 18:49:02.
+    # A real history: In Progress to In Review with actor null and botActor {integration, github}, 2026-10-07 18:49:02.
     store = Store()
     issue, prompt = running(store)
     body = body_for(issue, old=None, new=[BUG, EXE, IMPL], state="started", actor=None, fixture=IN_REVIEW_FIXTURE)
@@ -196,8 +196,8 @@ def test_w_in_review_by_github_integration_does_not(monkeypatch) -> None:
 
 
 @pytest.mark.rule("E18", "D-5")
-def test_w_the_real_triage_move_of_ber_973_is_a_takeover(monkeypatch) -> None:
-    # BER-973: In Review back to Triage by a person, 2026-10-19 19:25:24 (the real actor shape).
+def test_w_the_real_move_from_in_review_back_to_triage_is_a_takeover(monkeypatch) -> None:
+    # A real history: In Review back to Triage by a person, 2026-10-19 19:25:24 (the real actor shape).
     store = Store()
     issue, prompt = running(store)
     body = body_for(issue, old=None, new=[BUG, EXE, IMPL], state="triage", actor="c04af407-c5ca-4338-9606-db67fbf0f1dc")
@@ -378,12 +378,12 @@ def test_w_stage1_prompt_needs_the_stage1_allowlist(monkeypatch) -> None:
     skipped(result, porta, "issue_not_allowed")  # passed the first filter on the execute list only
 
 
-# --- what the program puts back is no takeover (D-27, D-37) ----------------------------------------------------
+# --- what the program puts back is no takeover ----------------------------------------------------
 
 
 @pytest.mark.rule("D-27")
 def test_w_the_programs_own_put_back_never_interrupts(monkeypatch) -> None:
-    """BER-993: the program puts pixi-needs-human back (E19_NEEDS_COMMENT) on an issue whose last Pixi session
+    """The program puts pixi-needs-human back (E19_NEEDS_COMMENT) on an issue whose last Pixi session
     is still unfinished: that label change is the program's own, so Pixi is not interrupted."""
     store = Store()
     issue, prompt = running(store)
@@ -392,7 +392,7 @@ def test_w_the_programs_own_put_back_never_interrupts(monkeypatch) -> None:
     skipped(result, porta, "program_actor")
 
 
-# --- the fetch of the optional reads (D-54, D-50, TECH-26) ---------------------------------------------------
+# --- the fetch of the optional reads ---------------------------------------------------
 
 
 def exec_for(github, *, login="pixi-mimukodik"):
@@ -408,7 +408,7 @@ def fetch(github, need, prior=None, **kw):
 
 @pytest.mark.rule("D-54")
 def test_mentions_are_read_and_only_pixi_mentions_are_kept() -> None:
-    """BER-1016, mi-bolt#524: an engineer writes @pixi-mimukodik on the pull request; Pixi's own comment, a lookalike
+    """Real case, mi-bolt#524: an engineer writes @pixi-mimukodik on the pull request; Pixi's own comment, a lookalike
     login and an e-mail address are no mentions."""
     asked = mention("an-engineer", "please look again", login="PIXI-mimukodik")
     pixis_own = ghc("pixi-mimukodik", "I see, @pixi-mimukodik will fix it")
@@ -437,7 +437,7 @@ def test_mentions_are_read_once_and_a_gate_read_keeps_them() -> None:
 
 @pytest.mark.rule("D-54")
 def test_mentions_read_failure_does_not_stop_the_step() -> None:
-    """BER-1016, mi-bolt#524: GitHub answers 502 on the conversation: only a log line, the view is marked unreadable
+    """Real case, mi-bolt#524: GitHub answers 502 on the conversation: only a log line, the view is marked unreadable
     and keeps the pull request, no GhTransient (so no E25)."""
     github = ConversationFailsGitHub(store_with_conversation(mention(), repo="mi-bolt", number=524))
     view, ctx = fetch(github, NeedGitHub("mi-bolt", 524, mentions=True, optional=True))
@@ -458,7 +458,7 @@ def test_a_required_conversation_read_failure_is_still_a_github_problem() -> Non
 
 @pytest.mark.rule("D-50")
 def test_e18_optional_pull_read_failure_is_a_log_line_only() -> None:
-    """TECH-26: the would-merge check reads the pull request once; a GitHub failure there leaves the label."""
+    """The would-merge check reads the pull request once; a GitHub failure there leaves the label."""
 
     class PullFails(FakeGitHub):
         async def pull(self, repo, number):
@@ -486,7 +486,7 @@ def test_a_view_with_a_required_failure_before_keeps_what_was_read() -> None:
     assert again.unreadable is True and again.gate_loaded is True and again.pr == first.pr
 
 
-# --- a re-check without Pixi takes no running slot (TECH-18 i) ------------------------------------------------
+# --- a re-check without Pixi takes no running slot ------------------------------------------------
 
 
 def _start_with(monkeypatch, decision, running):
@@ -506,7 +506,7 @@ def _start_with(monkeypatch, decision, running):
 
 @pytest.mark.rule("E19")
 def test_e19_recheck_that_writes_no_prompt_takes_no_slot(monkeypatch) -> None:
-    """BER-995, mi-bolt#452: every running slot is taken; the re-check puts pixi-needs-human back (no prompt)."""
+    """Real case, mi-bolt#452: every running slot is taken; the re-check puts pixi-needs-human back (no prompt)."""
     put_back = ExecDecision("E19", "E4_PR_CHECK", add=frozenset({"nh"}))
     assert _start_with(monkeypatch, put_back, running=3) == 3
 
