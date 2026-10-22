@@ -121,7 +121,7 @@ def test_heads_recognise_all_four_prompts_and_reject_manual_mention() -> None:
     escaped = prompts.prompt_body(texts(), "elaborate", "en", owner=OWNER).replace("<", "\\<")
     assert prompts.prompt_kind(escaped, heads) == "elaborate"
     # A manual mention with another first line, and a prompt that is not ours.
-    assert prompts.prompt_kind("@pixi -rsn=low\n\nBER-961 prototype check 4. Reply OK 4\n", heads) is None
+    assert prompts.prompt_kind("@pixi\n\nBER-961 prototype check 4. Reply OK 4\n", heads) is None
     assert prompts.prompt_kind("Elaborate this issue: rewrite", heads) is None
 
 

@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Implement this issue: deliver the change its description describes as one pull request that is ready for review, following your delivery drill (berek-delivery). The description is approved; its Scope, Acceptance criteria and Proof are the contract. Don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply.
 

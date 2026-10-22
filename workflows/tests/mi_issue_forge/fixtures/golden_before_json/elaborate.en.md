@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Elaborate this issue: rewrite its description so the work can be implemented from the description alone, and approved by someone who reads only the Summary, the Assumptions and the Open questions. Plan only: don't commit, and don't open a branch or pull request. Leave the issue's labels and status as they are: the program moves the issue on from your reply.
 
