@@ -181,6 +181,14 @@ HUMAN_QUIET_SECONDS = 300
 # mentions it (the mention goes to Pixi's webhook and starts a second Pixi on the same pull request) stops
 # the step and asks a person; Pixi's own comments are ignored (D-54).
 PIXI_GITHUB_LOGIN = "pixi-mimukodik"
+# DECISION (owner 2026-10-21 03:41:47 Budapest: "ha pixi elindul a vegrehajtassal inprogress-be kell rakni, ebbol csak
+# user rakhatja visszafele barmelyik statuszba. Ha elkezdodott a review akkor review-ba keruljon az issue es visszafele csak a user
+# rakhatja. Ha auto-merg(majd ha be lesz kotve) merge-i akkor done-ba keruljon es csak user mozgathatja vissza."; chosen 2026-10-22
+# 15:48 Budapest: "A te szavaid szerint"): the owner's rule for the status. The state name of each event: when Pixi starts the
+# execution the issue goes to the state of this name in the issue's own team, when the review starts to the second, and when the
+# program's own automatic merge happens to the third. The program moves an issue only forward and only to a state with exactly
+# that name; a team without such a state is not moved. Moving back is always a person's.
+STATUS_STATE_NAMES = {"start": "In Progress", "review": "In Review", "merge": "Done"}
 # DECISION (BER-980): upper limit for an automatic merge: added plus deleted lines.
 AUTO_MERGE_MAX_LINES = 400
 # DECISION (BER-980): upper limit for an automatic merge: changed files.

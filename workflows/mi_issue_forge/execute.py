@@ -129,6 +129,7 @@ class _Exec:
     xl: ExecLabels
     texts: ExecTexts
     heads: Mapping[tuple[str, str], str]
+    teams: Mapping[str, TeamInfo]  # the teams of the round with their states (the status move looks the target state up here)
     review_method: ReviewMethod | None = None  # BER-985 D-70: None when the file cannot be read
     running: int = 0
     issues: list[dict[str, Any]] = field(default_factory=list)
@@ -545,25 +546,21 @@ def _comment_text(d: ExecDecision, lang: str, **extra: Any) -> str | None:
 
 
 async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> None:
-    """BER-980 D-62: when ``event`` (``start``, ``review`` or ``merge``) happens, move the issue to the state of the team's default
-    Git automation rule for that event, if that is forward of where the issue is now; otherwise leave it. The state is read again
-    here, so a person's or Linear's own earlier move counts. When the team has no such rule, or the issue is in a started state no
-    rule names, nothing moves and the log says what was found. A failure is logged and recorded; the next event tries again."""
+    """When ``event`` (``start``, ``review`` or ``merge``) happens, move the issue to the state of its team whose name the setting
+    ``STATUS_STATE_NAMES`` gives for the event, if that is forward of where the issue is now; otherwise leave it. The state is read
+    again here, so a person's or Linear's own earlier move counts. When the team has no state of that name, or the issue is in a
+    started state no event names, nothing moves and the log says what was found. A failure is logged and recorded; the next event
+    tries again."""
     rs, ctx = ex.rs, ex.rs.ctx
     app = rs.clients.app
     try:
         core = await app.issue_core(snap.id)
-        rules = await app.git_automation_rules(core.team_id)
-        if rules is None:  # the list is cut off: the rules are unknown, so nothing moves (fail safe)
-            ctx.log(
-                "mi_issue_forge_exec_state_forward_none", issue=snap.identifier, status_event=event, why="rules_cut_off",
-                state=core.state_id, found="",
-            )
-            return
-        move = forward_status_move(rules, core.state_id, core.state_type, event)
-        found = ",".join(f"{r.event}:{'branch' if r.has_target_branch else 'default'}:{r.state_id}" for r in rules)
+        team = next((t for t in ex.teams.values() if t.id == core.team_id), None)
+        states = team.states if team is not None else {}
+        move = forward_status_move(states, ex.cfg.status_state_names, core.state_id, core.state_type, event)
+        found = ",".join(name for name, _type in states.values())
         if move.state_id is None:
-            if move.why in ("no_rule", "ambiguous_rule", "unnamed_started", "wrong_target_type"):
+            if move.why in ("no_state", "unnamed_started", "wrong_target_type"):
                 ctx.log(
                     "mi_issue_forge_exec_state_forward_none", issue=snap.identifier, status_event=event, why=move.why,
                     state=core.state_id, found=found,
@@ -571,7 +568,7 @@ async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> N
             return
         await ctx.step(f"exec:state:{snap.identifier}:{event}:{n}", lambda: app.set_state(snap.id, move.state_id))
         ctx.log("mi_issue_forge_exec_state_forward", issue=snap.identifier, status_event=event, state=move.state_id, found=found)
-    except Exception as exc:  # noqa: BLE001 - a failed status write must never break the run (D-62)
+    except Exception as exc:  # noqa: BLE001 - a failed status write must never break the run
         detail = str(getattr(exc, "message", None) or exc)[:200]
         ctx.log("mi_issue_forge_exec_state_forward_failed", issue=snap.identifier, status_event=event, detail=detail)
         ex.errors.append({"issue": snap.identifier, "error": "state_forward_failed", "detail": detail})
@@ -652,7 +649,7 @@ async def apply_exec_decision(
 
     n = _program_comments(snap, cfg)
     ident = snap.identifier
-    merged_now = False  # BER-980 D-62: the program's own merge went through in this call
+    merged_now = False  # the program's own merge went through in this call
 
     # 3. E7: the merge call, before the labels (spec 6.4). The ONLY place in the program that calls
     # ``merge_pull``, and only with AUTO_MERGE on: in shadow mode this code is unreachable.
@@ -764,7 +761,7 @@ async def apply_exec_decision(
             rs.halted = True
             _log_issue(ex, snap, d, True, "prompt_author_mismatch")
             return True, "prompt_author_mismatch"
-        # BER-980 D-62: the implementation or the review has started, so the issue moves to the state of the start / review event.
+        # the implementation or the review has started, so the issue moves to the state of the start / review event.
         if kind in PROMPT_STATUS_EVENT:
             await _move_forward(ex, snap, PROMPT_STATUS_EVENT[kind], n)
 
@@ -776,7 +773,7 @@ async def apply_exec_decision(
         await ctx.step(f"exec:comment:{ident}:{which}", lambda: _create_comment_json(app, snap.id, text))
         rs.exec_comments_written += 1
 
-    # BER-980 D-62: the program's automatic merge (AUTO_MERGE on, the pull request really merged) moves the issue to the state of the merge event.
+    # the program's automatic merge (AUTO_MERGE on, the pull request really merged) moves the issue to the state of the merge event.
     if merged_now:
         await _move_forward(ex, snap, MERGE_STATUS_EVENT, n)
 
@@ -968,7 +965,7 @@ async def _run_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], starte
         ctx.log("mi_issue_forge_error", error="exec_label_mismatch", detail=exc.detail[:200])
         return {"error": "exec_label_mismatch", "detail": exc.detail[:200]}
 
-    ex = _Exec(rs, xl, texts, exec_heads(texts))
+    ex = _Exec(rs, xl, texts, exec_heads(texts), teams)
     try:  # D-70: the review prompt names this file; only a decision that would post a review needs it
         ex.review_method = load_review_method(cfg.templates_dir, cfg.language)
     except TemplateFilesError as exc:
