@@ -243,8 +243,9 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
     },
 }
-# BER-980 D-96: develop_guide, verify_stop, preview_link, preview_line and review_guide are the placeholders that a repository
-# in GUIDES_REPOS changes; verify_on is new in the implement prompt. Every other repository gets the old bytes.
+# The placeholders each exec prompt must contain. Several of them (develop_guide, verify_on, verify_stop, preview_link,
+# preview_rule, review_guide) take a different text when the repository has guides, and an empty or the older text when it
+# has none; reply_format is the path of the step's reply format file.
 PLACEHOLDERS = {
     "implement": (
         "human_request", "reply_format", "develop_guide", "verify_on", "verify_stop", "preview_link", "preview_rule"

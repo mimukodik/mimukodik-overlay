@@ -609,7 +609,10 @@ def _prompt_needs_reply_format(rs: _Round, snap: IssueSnapshot, d: Decision) -> 
         return d
     held = snap.label_ids & rs.labels.flow
     current = next(iter(held)) if len(held) == 1 else None
-    return without_reply_format(d, rs.labels, current, rs.reply_format_problems[d.post_prompt[0]])
+    kind = d.post_prompt[0]
+    return without_reply_format(
+        d, rs.labels, current, reply_format_rel(kind, rs.cfg.language), rs.reply_format_problems[kind]
+    )
 
 
 async def _decide_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo, prompts: list[Prompt]) -> Decision:

@@ -661,7 +661,7 @@ def test_the_reply_format_file_names_the_keys_the_reader_wants(name: str, lang: 
 INLINE = FIXTURES / "golden_inline_format"
 
 
-@pytest.mark.rule("D-100", "S1-3", "S1-9")
+@pytest.mark.rule("D-101", "S1-3", "S1-9")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 @pytest.mark.parametrize(
     ("kind", "reply", "row"), [("elaborate", j_type("Bug"), "3"), ("review", j_verdict("Needs human"), "9")]
@@ -675,7 +675,7 @@ def test_a_stage_1_prompt_with_the_format_inside_is_still_recognised_and_its_rep
     assert stage1_decision(body, reply, kind).row == row
 
 
-@pytest.mark.rule("D-100", "E15_UNREADABLE")
+@pytest.mark.rule("D-101", "E15_UNREADABLE")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 @pytest.mark.parametrize(
     ("kind", "name", "json_text"),
@@ -695,7 +695,7 @@ def test_a_stage_2_prompt_with_the_formats_inside_is_still_read_back_and_its_rep
     assert reply_of(exec_prompt_of(kind, new, json_text), XCFG).status == "ok"
 
 
-@pytest.mark.rule("D-100", "E15_UNREADABLE")
+@pytest.mark.rule("D-101", "E15_UNREADABLE")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 @pytest.mark.parametrize("kind", ["implement", "pr_review", "fix"])
 def test_a_send_back_appended_to_a_prompt_that_names_a_file_is_read_back(kind: str, lang: str) -> None:

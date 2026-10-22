@@ -400,7 +400,7 @@ STOP_PARAMS = {
     "R11_BAD_DUPLICATE": {"target": "BER-0"},
     "R_HEADINGS": {"type": "Bug", "detail": "missing: ## Proof"},
     "R_TYPE_LABEL": {"n": "0"},
-    "R_REPLY_FORMAT_UNREADABLE": {"detail": "a key the program does not read: X"},
+    "R_REPLY_FORMAT_UNREADABLE": {"step": "review", "path": "en/reply-review.md", "detail": "a key the program does not read: X"},
 }
 
 

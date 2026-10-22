@@ -1444,7 +1444,7 @@ def _comments(issue):
     return [c for c in issue.comments if c.user_id == PROGRAM_ID and prompts.stop_comment_code(c.body)]
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 def test_the_round_start_logs_the_reply_format_hashes(monkeypatch) -> None:
     import hashlib
 
@@ -1457,7 +1457,7 @@ def test_the_round_start_logs_the_reply_format_hashes(monkeypatch) -> None:
         assert start_log["reply_formats"][step] == {"path": f"en/reply-{step}.md", "sha256": hashlib.sha256(raw).hexdigest()}
 
 
-@pytest.mark.rule("D-100", "S1-1", "S1-11")
+@pytest.mark.rule("D-101", "S1-1", "S1-11")
 def test_the_elaboration_is_not_posted_while_its_reply_format_file_is_missing(monkeypatch, tmp_path) -> None:
     """Row 1 with a missing elaborate format file: no prompt, pixi-needs-human instead of pixi-elaborating, one comment
     that says what is wrong with the file; the error is logged and the review's file is still logged as read."""
@@ -1470,7 +1470,8 @@ def test_the_elaboration_is_not_posted_while_its_reply_format_file_is_missing(mo
     assert issue.label_ids == {NH} and second.label_ids == {NH}
     (comment,) = _comments(issue)
     assert prompts.stop_comment_code(comment.body) == "R_REPLY_FORMAT_UNREADABLE"
-    assert "en/reply-elaborate.md" not in comment.body and "cannot be read (FileNotFoundError)" in comment.body
+    assert "en/reply-elaborate.md" in comment.body and "elaborate step" in comment.body
+    assert "cannot be read (FileNotFoundError)" in comment.body
     assert [(i["row"], i["reason"]) for i in result["issues"]] == [("11", "R_REPLY_FORMAT_UNREADABLE")] * 2
     (error,) = [f for e, f in ctx.logs if e == "mi_issue_forge_error" and f.get("error") == "reply_format_unreadable"]
     assert error["kind"] == "elaborate" and error["detail"].startswith("en/reply-elaborate.md: cannot be read")
@@ -1478,7 +1479,7 @@ def test_the_elaboration_is_not_posted_while_its_reply_format_file_is_missing(mo
     assert sorted(start_log["reply_formats"]) == ["review"]
 
 
-@pytest.mark.rule("D-100", "S1-3", "S1-11")
+@pytest.mark.rule("D-101", "S1-3", "S1-11")
 def test_the_review_is_not_posted_while_its_reply_format_file_has_another_key(monkeypatch, tmp_path) -> None:
     """Row 3 would post the description review. Its file names a key the program does not read, so the review is not posted:
     the type label the reply set stays, the elaboration label goes, pixi-needs-human comes, and the comment names the key."""
@@ -1491,11 +1492,12 @@ def test_the_review_is_not_posted_while_its_reply_format_file_has_another_key(mo
     (comment,) = _comments(issue)
     assert prompts.stop_comment_code(comment.body) == "R_REPLY_FORMAT_UNREADABLE"
     assert "a key the program does not read: Open items" in comment.body
+    assert "en/reply-review.md" in comment.body and "review step" in comment.body
     # the reply is read (row 3: the labels), then the review that would follow (row 5) is the stop
     assert [(i["row"], i["reason"]) for i in result["issues"]] == [("3", "R3_TYPE"), ("11", "R_REPLY_FORMAT_UNREADABLE")]
 
 
-@pytest.mark.rule("D-100", "S1-7", "S1-11")
+@pytest.mark.rule("D-101", "S1-7", "S1-11")
 def test_a_second_review_round_is_not_posted_either_while_the_file_is_unusable(monkeypatch, tmp_path) -> None:
     """Row 7 (Fixed) posts the review again under the label the issue already holds: that label comes off with the stop."""
     store = Store()

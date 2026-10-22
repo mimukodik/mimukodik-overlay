@@ -367,7 +367,7 @@ def test_review_prompt_stops_when_the_method_is_unreadable() -> None:
         xl_mod.without_review_method(ExecDecision(row="E1", reason="E1_START"), XL, None, "en/code-review.md", "mimukodik")
 
 
-@pytest.mark.rule("D-100", "E3", "E9")
+@pytest.mark.rule("D-101", "E3", "E9")
 def test_a_prompt_of_any_step_stops_when_its_reply_format_file_cannot_be_used() -> None:
     """The decision that would post any prompt becomes one stop: the flow label comes off, pixi-needs-human goes on, nothing is
     posted, and the comment carries the step word, the path, the owner and what is wrong with the file."""

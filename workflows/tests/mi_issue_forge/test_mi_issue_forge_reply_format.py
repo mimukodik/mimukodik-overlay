@@ -40,7 +40,7 @@ def copy_templates(tmp_path):
 # --- the loader ---------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 @pytest.mark.parametrize(("lang", "step"), CASES)
 def test_every_fixture_copy_passes_the_loader_for_the_keys_its_reader_knows(lang: str, step: str) -> None:
     kind, keys = STEPS[step]
@@ -51,13 +51,13 @@ def test_every_fixture_copy_passes_the_loader_for_the_keys_its_reader_knows(lang
     assert loaded.sha256 == hashlib.sha256((TEMPLATES / loaded.path).read_bytes()).hexdigest()
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 def test_the_five_kinds_have_one_file_each() -> None:
     assert set(prompts.REPLY_FORMAT) == {kind for kind, _ in STEPS.values()}
     assert sorted(prompts.reply_format_rel(k, "en") for k in prompts.REPLY_FORMAT) == sorted(f"en/reply-{s}.md" for s in STEPS)
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 def test_a_quoted_word_inside_a_value_or_outside_a_json_block_is_no_key() -> None:
     text = (
         '"Outside": 1\n\n' + FENCE + 'json\n{"A": "x \\"B\\": y", "C": ["\\"D\\":", {"E": 1}]}\n' + FENCE + "\n\n"
@@ -71,7 +71,7 @@ def _break(root, lang: str, step: str, mutate) -> None:
     path.write_bytes(mutate(path.read_bytes()))
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 @pytest.mark.parametrize(
     ("what", "mutate", "message"),
     [
@@ -106,7 +106,7 @@ def test_the_loader_refuses_a_file_that_cannot_be_used_and_says_why(tmp_path, wh
     assert str(caught.value) == message
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 def test_the_values_are_not_compared(tmp_path) -> None:
     """A value change needs a reader change too, but the reader refuses an unknown value itself, with the send-back."""
     root = copy_templates(tmp_path)
@@ -114,7 +114,7 @@ def test_the_values_are_not_compared(tmp_path) -> None:
     prompts.load_reply_format(root, "fix", "en", xp.EXEC_REPLY_KEYS["fix"])
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 def test_a_file_of_another_step_is_refused() -> None:
     """The file for the wrong step has other keys: the check catches a mixed-up path as well as a renamed key."""
     with pytest.raises(prompts.TemplateFilesError, match="a key the program does not read"):
@@ -137,7 +137,7 @@ ALL_PROMPTS = [(kind, lang, stage) for lang in ("en", "hu") for kind, stage in (
     ("elaborate", 1), ("review", 1), ("implement", 2), ("pr_review", 2), ("fix", 2))]
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 @pytest.mark.parametrize(("kind", "lang", "stage"), ALL_PROMPTS)
 def test_every_prompt_names_its_file_and_asks_for_one_json_block_and_holds_no_format(kind: str, lang: str, stage: int) -> None:
     body = (stage1_body if stage == 1 else stage2_body)(kind, lang, "example-org")
@@ -147,7 +147,7 @@ def test_every_prompt_names_its_file_and_asks_for_one_json_block_and_holds_no_fo
     assert "{{" not in body and "~/github/mimukodik/" not in body  # the owner is the setting's, not a name in a text
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 @pytest.mark.parametrize(("kind", "lang", "stage"), ALL_PROMPTS)
 def test_the_file_a_prompt_names_is_the_one_the_program_loads(kind: str, lang: str, stage: int) -> None:
     body = (stage1_body if stage == 1 else stage2_body)(kind, lang, "mimukodik")
@@ -156,7 +156,7 @@ def test_the_file_a_prompt_names_is_the_one_the_program_loads(kind: str, lang: s
     assert prompts.reply_format_path("mimukodik", kind, lang) == f"{prompts.prompts_repo('mimukodik')}/{rel}"
 
 
-@pytest.mark.rule("D-100", "E13")
+@pytest.mark.rule("D-101", "E13")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_the_number_the_new_findings_go_on_from_is_in_the_prompt_and_read_back(lang: str) -> None:
     for number in (1, 7, 12):
@@ -171,7 +171,7 @@ def test_the_number_the_new_findings_go_on_from_is_in_the_prompt_and_read_back(l
         )
 
 
-@pytest.mark.rule("D-100", "E3")
+@pytest.mark.rule("D-101", "E3")
 def test_a_prompt_without_an_owner_is_not_built() -> None:
     etexts = xp.load_exec_texts(make_cfg().data_dir)
     for kind in ("implement", "fix", "pr_review"):
@@ -179,7 +179,7 @@ def test_a_prompt_without_an_owner_is_not_built() -> None:
             xp.exec_prompt_body(etexts, kind, "en", ctx_for(kind, github_owner=None))
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_the_preview_rule_follows_the_repository_and_is_never_empty(lang: str) -> None:
     other = xp.exec_values("fix", lang, ctx_for("fix"))["preview_rule"]
@@ -193,7 +193,7 @@ def test_the_preview_rule_follows_the_repository_and_is_never_empty(lang: str) -
 # --- the stop texts -----------------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.rule("D-100", "E3")
+@pytest.mark.rule("D-101", "E3")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 @pytest.mark.parametrize("step", ["implement", "review", "fix"])
 def test_the_stop_comment_names_the_step_the_file_and_the_owner_and_is_read_back(lang: str, step: str) -> None:

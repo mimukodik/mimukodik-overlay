@@ -751,11 +751,12 @@ def _row11(reason: str, current: str, labels: Labels, **params: str) -> Decision
     return _to_needs_human("11", reason, current, labels, reason, **params)
 
 
-def without_reply_format(d: Decision, labels: Labels, current: str | None, detail: str) -> Decision:
+def without_reply_format(d: Decision, labels: Labels, current: str | None, path: str, detail: str) -> Decision:
     """A decision that would post a stage-1 prompt, when the reply format file that prompt names cannot be used (it cannot be
     read, or its keys differ from what the program's reader of the step knows): nothing is posted, the flow label
     ``current`` (None for a start) comes off, pixi-needs-human goes on with the comment ``R_REPLY_FORMAT_UNREADABLE``, and
-    a type label the decision set stays, like the other stops of row 3. A person decides next."""
+    a type label the decision set stays, like the other stops of row 3. The comment names the step, the file (``path``, in
+    the prompts repository) and what is wrong with it. A person decides next."""
     assert d.post_prompt is not None
     return Decision(
         row="11",
@@ -763,7 +764,7 @@ def without_reply_format(d: Decision, labels: Labels, current: str | None, detai
         add=frozenset({labels.needs_human}) | (d.add & labels.type_ids),
         remove=d.remove | (frozenset({current}) if current else frozenset()),
         program_comment="R_REPLY_FORMAT_UNREADABLE",
-        comment_params={"detail": detail},
+        comment_params={"step": d.post_prompt[0], "path": path, "detail": detail},
     )
 
 

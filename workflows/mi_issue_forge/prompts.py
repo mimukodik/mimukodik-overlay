@@ -219,9 +219,9 @@ def fill(
 
 
 def _substitute(source: str, values: Mapping[str, str]) -> str:
-    """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template. BER-980 D-96: the
-    ``{{test_guide}}`` placeholder must occur exactly once (its value is "" for a repository that is not on the list), and
-    so must ``{{reply_format}}``, the file that holds the reply formats."""
+    """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template. Each of
+    ``{{test_guide}}`` (its value may be empty) and ``{{reply_format}}`` (the file that holds the reply formats) must
+    occur exactly once in the source."""
     for name in ("test_guide", "reply_format"):
         if source.count("{{" + name + "}}") != 1:
             raise ValueError("stage-1 prompt needs exactly one {{" + name + "}} placeholder")
@@ -813,7 +813,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "so I stopped. A person decides next."
         ),
         "R_REPLY_FORMAT_UNREADABLE": (
-            "mi-issue-forge: I could not use the reply format file of this step ({detail}), "
+            "mi-issue-forge: I could not use the reply format file {path} of the {step} step ({detail}), "
             "so I did not post the prompt and stopped. A person decides next."
         ),
     },
@@ -894,7 +894,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "ezért leálltam. Ember dönt a folytatásról."
         ),
         "R_REPLY_FORMAT_UNREADABLE": (
-            "mi-issue-forge: nem tudtam használni a lépés válaszformátum-fájlját ({detail}), "
+            "mi-issue-forge: nem tudtam használni a(z) {step} lépés {path} válaszformátum-fájlját ({detail}), "
             "ezért nem írtam ki a promptot, és leálltam. Ember dönt a folytatásról."
         ),
     },

@@ -2567,7 +2567,7 @@ def _templates_with(tmp_path, lang: str = "en", **files):
     return root
 
 
-@pytest.mark.rule("D-100")
+@pytest.mark.rule("D-101")
 def test_execute_start_logs_the_reply_format_hashes(monkeypatch) -> None:
     """The log line that opens the stage-2 pass names the reply format file of each step and the hash of its bytes."""
     import hashlib
@@ -2582,7 +2582,7 @@ def test_execute_start_logs_the_reply_format_hashes(monkeypatch) -> None:
     assert not [f for f in logs(ctx, "mi_issue_forge_error") if f.get("error") == "reply_format_unreadable"]
 
 
-@pytest.mark.rule("D-100", "E1")
+@pytest.mark.rule("D-101", "E1")
 def test_a_start_posts_no_implement_prompt_while_its_reply_format_file_is_missing(monkeypatch, tmp_path) -> None:
     """E1 with a missing implement format file: no prompt, one flow label (pixi-needs-human), one comment that names the
     step, the file and what is wrong; the error is logged. After the file is back and a person answered, the implement
@@ -2616,7 +2616,7 @@ def test_a_start_posts_no_implement_prompt_while_its_reply_format_file_is_missin
     assert kind_of(prompt) == "implement" and "reply-implement.md" in prompt.body
 
 
-@pytest.mark.rule("D-100", "E3")
+@pytest.mark.rule("D-101", "E3")
 def test_a_review_with_a_key_the_program_does_not_read_is_not_posted(monkeypatch, tmp_path) -> None:
     """The prompts repository renamed "Risk basis" to "Risk evidence": the program reads the file before it posts, stops,
     and names the key. The review method file and the other steps' files are fine, so only the review is held."""
@@ -2639,7 +2639,7 @@ def test_a_review_with_a_key_the_program_does_not_read_is_not_posted(monkeypatch
     assert sorted(start) == ["fix", "implement"]
 
 
-@pytest.mark.rule("D-100", "E9")
+@pytest.mark.rule("D-101", "E9")
 def test_a_fix_after_a_review_waits_for_its_format_file_and_runs_when_a_person_answers(monkeypatch, tmp_path) -> None:
     """E9 with a missing fix format file: the review's reply is read, but the fix prompt is not posted. The comment names
     the fix step, so the person's answer continues with the fix, not with a review."""

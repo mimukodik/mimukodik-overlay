@@ -506,7 +506,7 @@ answer, the exact text from Porta's execution-result route. The state machine is
   quotes in its `json` blocks are exactly the keys its reader of that step knows (the nested keys of the findings and fixes
   included; the values are not compared). If the file is missing, empty, has no `json` block, or has a key the reader does not
   read or lacks one it needs, the program posts no prompt: stage 2 puts `pixi-needs-human` on with the comment
-  `REPLY_FORMAT_UNREADABLE`, stage 1 with `R_REPLY_FORMAT_UNREADABLE`, and the comment names the step, the file and what is wrong.
+  `REPLY_FORMAT_UNREADABLE`, stage 1 with `R_REPLY_FORMAT_UNREADABLE`, and the comment names the step, the file (its path in the prompts repository) and what is wrong.
   A person checks the file on the live branch of the prompts repository, writes a new comment (stage 2) and takes the label off:
   the step starts. So a key change in the prompts repository and in the reader go in together, the prompts repository first;
   between the two merges the program stops cleanly, it never posts a prompt without a format. Both loads are logged with the

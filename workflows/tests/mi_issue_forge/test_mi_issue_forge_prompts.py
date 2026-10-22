@@ -220,7 +220,7 @@ def test_texts_exist_for_both_languages() -> None:
     assert set(prompts.TEXTS["en"]) == set(prompts.TEXTS["hu"])
     params = {
         "rounds": "5", "runs": "3", "expected": "Verdict", "target": "BER-1", "n": "0",
-        "type": "Bug", "detail": 'missing "## Proof"',
+        "type": "Bug", "detail": 'missing "## Proof"', "step": "review", "path": "en/reply-review.md",
         "state": "In Review", "state_to": "In Review-be", "todo": "Todo", "todo_to": "Todo-ba",
         "todo_from": "Todo-ból", "triage": "Triage", "triage_to": "Triage-be",
     }
