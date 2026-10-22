@@ -50,10 +50,10 @@ CONDITION_NAMES = (
 )
 PENDING_MERGEABLE = "mergeable"
 PENDING_CI = "ci"
-# DECISION (the owner, 2026-10-20; GitHub Actions runs instead of check runs, the owner
-# 2026-10-20): a pull request whose head commit has no GitHub Actions run passes the ci condition with this
-# reason (most berek pull requests legitimately have none: its 5 workflows are path-filtered). The review
-# prompt then asks the reviewer to run the repository's checks itself.
+# DECISION (the owner, 2026-10-20; GitHub Actions runs instead of check runs): a pull request whose head
+# commit has no GitHub Actions run passes the ci condition with this reason (most berek pull requests
+# legitimately have none: its 5 workflows are path-filtered). The review prompt then asks the reviewer to run
+# the repository's checks itself.
 CI_NONE_REASON = "no GitHub Actions runs for this change; checks run by the review"
 # DECISION (the owner, 2026-10-20): the ``rounds`` condition fails with the reason the caller
 # gives in ``merge_gate(sent_back_reason=...)``: the pull request was sent back once, or it was sent back before the

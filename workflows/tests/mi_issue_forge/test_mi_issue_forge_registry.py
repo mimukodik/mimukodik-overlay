@@ -179,7 +179,9 @@ EXEC_FORBIDDEN_PATHS = [
     "**/pom.xml", "**/build.gradle*",
 ]
 EXEC_CONSTANTS = {
-    "EXECUTE_ENABLED": True,  # the general stage-2 switch; the allowlist below limits it to the trial issues
+    # The general stage-2 switch; the allowlist below limits it to the four trial issues and the owner's
+    # e2e-fix issue.
+    "EXECUTE_ENABLED": True,
     "EXECUTE_ONLY_ISSUE_IDS": frozenset(
         {
             "5b76fe2f-4796-4d0d-9000-f1e1cac7f0c1",

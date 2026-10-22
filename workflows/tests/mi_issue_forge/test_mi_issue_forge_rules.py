@@ -6,11 +6,11 @@ variants, the merge conditions, the decisions D-n). Each test in this folder car
 protects no rule of the registry (plumbing, fakes, document hashes). This file reads the test sources (AST, so
 the result does not depend on which tests pytest selected) and fails, naming every hit:
 
-    D-<number> (E20, E19, E21): nincs teszt          a rule with no marked test
-    ismeretlen szabály: E26 (…)               a marker names a rule the registry does not have
-    jelöletlen teszt: …                       a test with neither marker
-    a rule jelölés csak szöveg lehet: …       a marker argument that is not a string literal
-    E20: a kódban nincs E20_MERGED            a reason / comment code of the registry that the code lacks
+    D-<number> (E20, E19, E21): nincs teszt    a rule with no marked test
+    ismeretlen szabály: E26 (…)                a marker names a rule the registry does not have
+    jelöletlen teszt: …                        a test with neither marker
+    a rule jelölés csak szöveg lehet: …        a marker argument that is not a string literal
+    E20: a kódban nincs E20_MERGED             a reason / comment code of the registry that the code lacks
 
 The overlay CI cannot see the documentation repository, so the registry lives here; the repository
 mimukodik/mi-issue-forge (tools/rules_sync.py check) proves that it equals the rules listed in the docs.
