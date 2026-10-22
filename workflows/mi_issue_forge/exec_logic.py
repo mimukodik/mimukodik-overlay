@@ -90,6 +90,7 @@ from mi_issue_forge.logic import (
     HistoryEntry,
     IssueSnapshot,
     Labels,
+    StateInfo,
     is_run_limit,
     label_set_at,
     last_human_action_at,
@@ -110,6 +111,13 @@ EXEC_TAKEOVER_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "ba
 PIXI_FORBIDDEN_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 CODE_TYPES = ("Bug", "Feature", "Improvement")
 RESEARCH = "Research"
+# DECISION (BER-980 D-62, owner 2026-10-21 03:41 Budapest: "csak elore haladas van"): the program moves an issue only forward,
+# Todo -> In Progress -> In Review -> Done. The order is the one Linear itself gives the states: the type (unstarted, started,
+# completed) and, inside a type, the position. A state of any other type (Triage, Backlog, Canceled, Duplicate) is never moved.
+STATUS_TYPE_ORDER = {"unstarted": 0, "started": 1, "completed": 2}
+# The three moves: the prompt of the implementation (In Progress), the prompt of the review (In Review), the merge (Done).
+PROMPT_STATUS_TARGET = {"implement": "in_progress", "pr_review": "in_review"}
+MERGE_STATUS_TARGET = "done"
 
 EXPECTED_REPLY = {
     "implement": "PR: and Preview:, or Needs human:",
@@ -287,6 +295,30 @@ def exec_takeover_after(
     return None
 
 
+def forward_state_id(states: Sequence[StateInfo], current_id: str, current_type: str, target: str) -> str | None:
+    """BER-980 D-62: the id of the state to move an issue to, or None when it stays where it is.
+
+    ``target`` is ``in_progress`` (the first started state by position), ``in_review`` (the last started state by position) or
+    ``done`` (the first completed state by position). The issue moves only when the target is after its present state in
+    Linear's order (type, then position): a state at or past the target is left, and so is an issue in a Triage, Backlog,
+    Canceled or Duplicate state, or in one the team no longer lists."""
+    if current_type not in STATUS_TYPE_ORDER:
+        return None
+    here = next((s for s in states if s.id == current_id), None)
+    if here is None:
+        return None
+    wanted_type = "completed" if target == "done" else "started"
+    candidates = sorted((s for s in states if s.type == wanted_type), key=lambda s: s.position)
+    if not candidates:
+        return None
+    goal = candidates[-1] if target == "in_review" else candidates[0]
+
+    def rank(s: StateInfo) -> tuple[int, float]:
+        return STATUS_TYPE_ORDER[s.type], s.position
+
+    return goal.id if rank(goal) > rank(here) else None
+
+
 def exec_pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool:
     """Pixi changed a label, or moved the issue to Done, Canceled, Duplicate or Backlog, after ``t``."""
     for e in snap.history:
@@ -298,10 +330,13 @@ def exec_pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool
 
 
 def moved_into_by_pixi(snap: IssueSnapshot, state_type: str, cfg: Config) -> bool:
-    """The newest move into ``state_type`` was made by Pixi (then it is not a takeover)."""
+    """The newest move into ``state_type`` was made by Pixi, or it is the program's own Done (then it is not a takeover).
+
+    DECISION (BER-980 D-62): the Done the program writes after its automatic merge is not a person's closure."""
     for e in reversed(snap.history):
         if e.to_state_type == state_type:
-            return actor_of(e, cfg) == "pixi"
+            actor = actor_of(e, cfg)
+            return actor == "pixi" or (actor == "program" and state_type == "completed")
     return False
 
 

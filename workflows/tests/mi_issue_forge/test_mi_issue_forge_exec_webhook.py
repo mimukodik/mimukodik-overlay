@@ -392,6 +392,16 @@ def test_w_the_programs_own_put_back_never_interrupts(monkeypatch) -> None:
     skipped(result, porta, "program_actor")
 
 
+@pytest.mark.rule("D-62")
+def test_w_the_programs_own_done_never_interrupts(monkeypatch) -> None:
+    """BER-980 D-62: the Done the program writes after its automatic merge is the program's own move, not a person's closing."""
+    store = Store()
+    issue, prompt = running(store)
+    body = body_for(issue, old=None, new=[BUG, EXE, IMPL], state="completed", actor=PROGRAM_ID)
+    result, porta, _ = webhook(monkeypatch, store, body)
+    skipped(result, porta, "program_actor")
+
+
 # --- the fetch of the optional reads (D-54, D-50, TECH-26) ---------------------------------------------------
 
 

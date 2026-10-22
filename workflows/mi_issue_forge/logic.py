@@ -79,6 +79,15 @@ class TeamInfo:
 
 
 @dataclass(frozen=True)
+class StateInfo:
+    """BER-980 D-62: one workflow state of a team as Linear defines it: its ``type`` and its ``position`` in the workflow."""
+
+    id: str
+    type: str
+    position: float
+
+
+@dataclass(frozen=True)
 class LabelInfo:
     id: str
     name: str

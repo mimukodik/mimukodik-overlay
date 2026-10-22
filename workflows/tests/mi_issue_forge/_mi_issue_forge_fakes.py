@@ -46,6 +46,7 @@ from mi_issue_forge.logic import (
     LabelInfo,
     Labels,
     Session,
+    StateInfo,
     TeamInfo,
 )
 from mi_issue_forge.prompts import (
@@ -197,6 +198,8 @@ STATES = load_fixture("baseline_team.json")["data"]["team"]["states"]["nodes"]
 STATE_ID_BY_TYPE = {s["type"]: s["id"] for s in reversed(STATES)}
 STATE_TYPE_BY_ID = {s["id"]: s["type"] for s in STATES}
 STATE_NAME_BY_ID = {s["id"]: (s["name"], s["type"]) for s in STATES}
+STATE_ID_BY_NAME = {s["name"]: s["id"] for s in STATES}
+IN_PROGRESS_ID, IN_REVIEW_ID, DONE_ID = (STATE_ID_BY_NAME[n] for n in ("In Progress", "In Review", "Done"))  # BER-980 D-62
 TEAM = TeamInfo(
     BER_TEAM_ID, "BER", STATE_ID_BY_TYPE["triage"], STATE_ID_BY_TYPE["duplicate"], STATE_NAME_BY_ID
 )
@@ -212,6 +215,12 @@ MIM_TEAM = TeamInfo(
     {i: STATE_NAME_BY_ID[STATE_ID_BY_TYPE[t]] for t, i in MIM_STATE_ID_BY_TYPE.items()},
 )
 TEAMS_BY_KEY = {"BER": TEAM, "MIM": MIM_TEAM}
+# BER-980 D-62: the ``position`` the fake gives the states of the baseline team (the fixture has none): In Progress is the first
+# started state, In Review the last, the two other started ones sit between them. The second team has one state per type.
+STATE_POSITION_BY_NAME = {
+    "Triage": 0, "Backlog": 1, "Todo": 2, "In Progress": 3, "Ongoing": 3.4, "Wait / Blocked": 3.6, "In Review": 4,
+    "Done": 5, "Canceled": 6, "Duplicate": 7,
+}
 STATE_ID_BY_TEAM = {BER_TEAM_ID: STATE_ID_BY_TYPE, MIM_TEAM_ID: MIM_STATE_ID_BY_TYPE}
 TEAM_ID_BY_KEY = {"BER": BER_TEAM_ID, "MIM": MIM_TEAM_ID}
 
@@ -543,6 +552,12 @@ class FakeLinear:
     async def teams(self, keys: list[str]) -> list[TeamInfo]:
         self._read("Teams")
         return [TEAMS_BY_KEY[k] for k in keys if k in self.store.team_keys]
+
+    async def team_states(self, team_id: str) -> list[StateInfo]:
+        self._read("TeamStates", team_id=team_id)
+        if team_id == BER_TEAM_ID:
+            return [StateInfo(s["id"], s["type"], STATE_POSITION_BY_NAME[s["name"]]) for s in STATES]
+        return [StateInfo(i, t, float(n)) for n, (t, i) in enumerate(MIM_STATE_ID_BY_TYPE.items())]
 
     async def viewer_id(self) -> str:
         self._read("Viewer")

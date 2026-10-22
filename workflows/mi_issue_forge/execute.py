@@ -45,6 +45,8 @@ from mi_issue_forge.exec_logic import (
     EXEC_TAKEOVER_STATE_TYPES,
     ExecDecision,
     GhProblem,
+    MERGE_STATUS_TARGET,
+    PROMPT_STATUS_TARGET,
     GhView,
     NeedGitHub,
     after_failed_update,
@@ -52,6 +54,7 @@ from mi_issue_forge.exec_logic import (
     decide_github_stop,
     e8_after_failed_put,
     exec_decision_log_fields,
+    forward_state_id,
     github_transient_due,
     without_review_method,
 )
@@ -536,6 +539,25 @@ def _comment_text(d: ExecDecision, lang: str, **extra: Any) -> str | None:
     return exec_program_text(code, lang, **{**params, **extra})
 
 
+async def _move_forward(ex: _Exec, snap: IssueSnapshot, target: str, n: int) -> None:
+    """BER-980 D-62: move the issue to ``target`` (``in_progress``, ``in_review`` or ``done``) when that is forward of where it is
+    now, and leave it otherwise. The state is read again here, so a person's or Linear's own earlier move counts. A failure is
+    logged and recorded; the next one of the three events tries again."""
+    rs, ctx = ex.rs, ex.rs.ctx
+    app = rs.clients.app
+    try:
+        core = await app.issue_core(snap.id)
+        states = await app.team_states(core.team_id)
+        state_id = forward_state_id(states, core.state_id, core.state_type, target)
+        if state_id is None:
+            return
+        await ctx.step(f"exec:state:{snap.identifier}:{target}:{n}", lambda: app.set_state(snap.id, state_id))
+        ctx.log("mi_issue_forge_exec_state_forward", issue=snap.identifier, target=target)
+    except LinearError as exc:
+        ctx.log("mi_issue_forge_exec_state_forward_failed", issue=snap.identifier, target=target, detail=exc.message[:200])
+        ex.errors.append({"issue": snap.identifier, "error": "state_forward_failed", "detail": exc.message[:200]})
+
+
 async def apply_exec_decision(
     ex: _Exec, snap: IssueSnapshot, eprompts: list[ExecPrompt], d: ExecDecision, *, budgeted: bool = False
 ) -> tuple[bool, str | None]:
@@ -611,6 +633,7 @@ async def apply_exec_decision(
 
     n = _program_comments(snap, cfg)
     ident = snap.identifier
+    merged_now = False  # BER-980 D-62: the program's own merge went through in this call
 
     # 3. E7: the merge call, before the labels (spec 6.4). The ONLY place in the program that calls
     # ``merge_pull``, and only with AUTO_MERGE on: in shadow mode this code is unreachable.
@@ -632,6 +655,7 @@ async def apply_exec_decision(
 
         outcome = await ctx.step(f"exec:merge:{ident}:{head_sha}", _put)
         if outcome["merged"] is True:
+            merged_now = True
             ex.merged_repos.add(repo)
             assert d.comment is not None
             code, params = d.comment
@@ -721,6 +745,9 @@ async def apply_exec_decision(
             rs.halted = True
             _log_issue(ex, snap, d, True, "prompt_author_mismatch")
             return True, "prompt_author_mismatch"
+        # BER-980 D-62: the implementation or the review has started, so the issue is at least In Progress / In Review.
+        if kind in PROMPT_STATUS_TARGET:
+            await _move_forward(ex, snap, PROMPT_STATUS_TARGET[kind], n)
 
     # 7. Program comment, after the labels (and the prompt).
     if comment_text is not None:
@@ -729,6 +756,10 @@ async def apply_exec_decision(
         which = f"E8:{d.log.get('head_sha') or n}" if d.row == "E8" else f"{code}:{n}"
         await ctx.step(f"exec:comment:{ident}:{which}", lambda: _create_comment_json(app, snap.id, text))
         rs.exec_comments_written += 1
+
+    # BER-980 D-62: the program's automatic merge (AUTO_MERGE on, the pull request really merged) puts the issue to Done.
+    if merged_now:
+        await _move_forward(ex, snap, MERGE_STATUS_TARGET, n)
 
     if d.log_event is not None:
         ctx.log(d.log_event, **d.log)

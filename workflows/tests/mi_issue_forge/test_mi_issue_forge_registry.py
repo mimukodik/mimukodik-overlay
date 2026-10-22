@@ -565,10 +565,15 @@ def test_merge_pull_is_called_once_from_execute_under_an_auto_merge_test() -> No
     assert name == "execute.py" and any("cfg.auto_merge" in t for t in tests), sites
 
 
-@pytest.mark.no_rule("stage 2 never sets the status: a text rule of the docs, not a row")
-def test_stage_2_decisions_and_pass_never_reference_set_state() -> None:
+@pytest.mark.no_rule("stage 2 decisions never set the status: a text rule of the docs, not a row")
+def test_stage_2_decisions_never_reference_set_state() -> None:
+    # BER-980 D-62: the pass moves the status forward, in one place (``execute._move_forward``); no decision asks for a status.
     for name in ("execute.py", "exec_base.py", "exec_timeline.py", "exec_logic.py", "exec_resume.py"):
         tree = ast.parse(_source(name))
+        if name == "execute.py":
+            tree.body = [
+                n for n in tree.body if not (isinstance(n, ast.AsyncFunctionDef) and n.name == "_move_forward")
+            ]
         names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
             n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
         }
@@ -587,7 +592,7 @@ def test_every_stage_2_step_name_starts_with_exec() -> None:
             head = first.values[0]
             assert isinstance(head, ast.Constant) and head.value.startswith("exec:"), ast.unparse(first)
             names.append(ast.unparse(first))
-    assert len(names) == 6  # merge, branch update (BER-985 D-90), labels, send-back comment, prompt, program comment (and one E8 variant)
+    assert len(names) == 7  # merge, branch update (BER-985 D-90), labels, send-back comment, prompt, program comment (and one E8 variant), the forward status move (BER-980 D-62)
 
 
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")

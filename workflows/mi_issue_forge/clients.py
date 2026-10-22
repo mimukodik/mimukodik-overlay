@@ -33,6 +33,7 @@ from mi_issue_forge.logic import (
     IssueRef,
     LabelInfo,
     Session,
+    StateInfo,
     TeamInfo,
     is_human_prompt,
     parse_time,
@@ -124,6 +125,9 @@ def env(name: str) -> str:
 # DRY_RUN round.
 
 TEAMS = "query Teams($keys:[String!]){teams(filter:{key:{in:$keys}}){nodes{id key states{nodes{id name type}}}}}"
+# BER-980 D-62: the states of one team with the ``position`` Linear gives them. A separate document, because ``TEAMS`` (stage 1)
+# must stay byte for byte what it is; used only when the program moves an issue forward.
+TEAM_STATES = "query TeamStates($id:String!){team(id:$id){states{nodes{id type position}}}}"
 VIEWER = "query Viewer{viewer{id}}"
 LABELS = (
     "query Labels($names:[String!]){issueLabels(filter:{name:{in:$names}}, first:50)"
@@ -283,6 +287,14 @@ class LinearClient:
             names = {s["id"]: (s["name"], s["type"]) for s in states}  # D-61: the names in the row-14 comments
             out.append(TeamInfo(team["id"], team["key"], triage, duplicate, names))
         return out
+
+    async def team_states(self, team_id: str) -> list[StateInfo]:
+        """BER-980 D-62: the team's workflow states with their type and position."""
+        data = await self.gql("TeamStates", TEAM_STATES, {"id": team_id})
+        team = data.get("team")
+        if not isinstance(team, dict):
+            raise LinearError(200, "team not found")
+        return [StateInfo(s["id"], s["type"], float(s["position"])) for s in team["states"]["nodes"]]
 
     async def viewer_id(self) -> str:
         """The user id the injected credential acts as (the identity guard compares it)."""
