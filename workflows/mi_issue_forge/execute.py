@@ -553,9 +553,10 @@ async def _move_forward(ex: _Exec, snap: IssueSnapshot, target: str, n: int) -> 
             return
         await ctx.step(f"exec:state:{snap.identifier}:{target}:{n}", lambda: app.set_state(snap.id, state_id))
         ctx.log("mi_issue_forge_exec_state_forward", issue=snap.identifier, target=target)
-    except LinearError as exc:
-        ctx.log("mi_issue_forge_exec_state_forward_failed", issue=snap.identifier, target=target, detail=exc.message[:200])
-        ex.errors.append({"issue": snap.identifier, "error": "state_forward_failed", "detail": exc.message[:200]})
+    except Exception as exc:  # noqa: BLE001 - a failed status write must never break the run (D-62)
+        detail = str(getattr(exc, "message", None) or exc)[:200]
+        ctx.log("mi_issue_forge_exec_state_forward_failed", issue=snap.identifier, target=target, detail=detail)
+        ex.errors.append({"issue": snap.identifier, "error": "state_forward_failed", "detail": detail})
 
 
 async def apply_exec_decision(

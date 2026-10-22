@@ -4,7 +4,7 @@ The normative text is the stage-2 part of ``docs/02-allapotgep.md`` (cases 15-26
 sheet) of the spec repository, and ``docs/04-specifikacio.md``. This module is the decision half of
 the second pass; ``execute.py`` (a later package) reads, calls these functions and writes.
 
-Stage 2 never sets the issue status, so no decision here carries a state change.
+No decision here carries a state change; the pass moves the status forward only in execute._move_forward (D-62).
 
 Inputs are the stage-1 read models (``IssueSnapshot``, ``HistoryEntry``, ``Comment``, ``Session``) plus
 ``ExecLabels`` and the stage-2 prompts of the issue (``ExecPrompt``, built by ``exec_prompts_of``).

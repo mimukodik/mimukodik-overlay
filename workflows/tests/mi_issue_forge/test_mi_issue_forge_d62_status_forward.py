@@ -242,3 +242,43 @@ def test_the_client_reads_the_type_and_position_of_the_teams_states_in_a_separat
     h.transport.script("POST", CFG.linear_api_url, ok({"team": None}))
     with pytest.raises(http.LinearError):
         call(h.client.team_states("team-1"))
+
+
+# --- a failed status move never breaks the run ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("where", ["issue_core", "team_states", "set_state"])
+@pytest.mark.parametrize("error", ["linear", "transport"])
+def test_a_failed_status_move_is_logged_and_the_rest_of_the_decision_is_still_written(monkeypatch, where, error) -> None:
+    import _mi_issue_forge_fakes as fakes
+
+    from mi_issue_forge.clients import LinearError, TransportError
+
+    exc = LinearError(500, "boom") if error == "linear" else TransportError("timeout")
+    original = getattr(fakes.FakeLinear, where)
+
+    async def failing(self, *args, **kwargs):
+        if where == "issue_core" and not getattr(self, "_armed", False):
+            return await original(self, *args, **kwargs)
+        raise exc
+
+    if where == "issue_core":
+        # only the call made by the status move fails: it is the first issue_core call after the prompt comment
+        calls = {"n": 0}
+        real = original
+
+        async def failing(self, *args, **kwargs):  # noqa: F811
+            calls["n"] += 1
+            if any(op == "CreatePromptComment" for op, _ in self.store.calls):
+                raise exc
+            return await real(self, *args, **kwargs)
+
+    monkeypatch.setattr(fakes.FakeLinear, where, failing)
+    store = Store()
+    issue = todo_issue(store)
+    result, ctx, _ = go(monkeypatch, store)
+    assert "CreatePromptComment" in writes(store) and "SetState" not in writes(store)
+    assert issue.state_id != IN_PROGRESS_ID
+    assert any(e.get("error") == "state_forward_failed" for e in result["execute"]["errors"])
+    assert [f for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_failed"]
+    assert [f for e, f in ctx.logs if e == "mi_issue_forge_exec_issue"]
