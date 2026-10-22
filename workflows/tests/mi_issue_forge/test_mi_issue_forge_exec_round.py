@@ -15,7 +15,7 @@ from _mi_issue_forge_exec_fakes import (
     AM, AUTO, BUG, CR, EXE, FIX, GOLDEN_HEAD, HUMAN_QUIET, IMPL, NH, POST, RESEARCH, SKIP, WOULD, add_xprompt, ctx_for, exec_setup, finding, fix_reply, golden, golden_store, impl_reply, kind_of, pixi_replies, program_comments, program_labels, push_commit, review_reply, sim_reply, todo_issue, writes, xprompts_of,
 )
 from _mi_issue_forge_fakes import (
-    FIXTURES, LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
+    DONE_ID, FIXTURES, IN_REVIEW_ID, LABELS, OTHER_HUMAN_ID, FakeLinear, FakePorta, Session, Store, install, make_cfg, run_schedule,
 )
 from _mi_issue_forge_github_fakes import FakeGitHub, GhStore, GhWireTransport, ghc
 from _support import FakeContext
@@ -77,7 +77,7 @@ def test_e01_label_before_prompt_and_bytes_equal_golden(monkeypatch) -> None:
     store = Store()
     issue = todo_issue(store)
     result, ctx, github = go(monkeypatch, store)
-    assert writes(store) == ["UpdateLabels", "CreatePromptComment"]
+    assert writes(store) == ["UpdateLabels", "CreatePromptComment", "SetState"]  # D-62: then In Progress
     assert issue.label_ids == {BUG, EXE, IMPL}
     (prompt,) = xprompts_of(store, issue)
     assert prompt.body.encode() == golden("implement")
@@ -287,7 +287,7 @@ def test_the_whole_life_of_an_issue_ends_at_awaiting_merge_in_shadow_mode(monkey
     assert kinds(store, issue) == ["implement", "pr_review", "fix", "pr_review", "fix", "pr_review"]
     assert issue.label_ids == {BUG, EXE, AM, WOULD}  # awaiting merge, and the shadow "yes"
     assert [i["row"] for i in result["execute"]["issues"]] == ["E8"]
-    assert "SetState" not in writes(store)  # stage 2 never sets the status
+    assert issue.state_id == IN_REVIEW_ID  # D-62: In Review since the first review, and no Done in shadow mode
     assert not any(c[0] == "merge_pull" for c in github.calls)
     assert gh.merge_calls == []
 
@@ -299,7 +299,7 @@ def test_e03_bytes_equal_golden_review_1(monkeypatch) -> None:
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply())
     _result, _ctx, github = go(monkeypatch, store)
-    assert writes(store) == ["UpdateLabels", "CreatePromptComment"]
+    assert writes(store) == ["UpdateLabels", "CreatePromptComment", "SetState"]  # D-62: then In Review
     assert issue.label_ids == {BUG, EXE, CR}
     assert xprompts_of(store, issue)[-1].body.encode() == golden("code-review-1")
     assert ("pull", "mi-bolt", 431) in github.calls  # the head sha is read from GitHub now
@@ -508,7 +508,7 @@ def test_e14_a_no_session_prompt_is_reposted_with_the_same_content(monkeypatch) 
     assert [i["reason"] for i in result["execute"]["issues"]] == ["E14_RETRY"]
     first, second = xprompts_of(store, issue)
     assert first.body == second.body
-    assert writes(store) == ["CreatePromptComment"]  # no label change for a retry
+    assert writes(store) == ["CreatePromptComment", "SetState"]  # no label change for a retry; D-62: the issue is In Progress
 
 
 @pytest.mark.rule("E15")
@@ -590,7 +590,8 @@ def test_e08_shadow_never_puts(monkeypatch) -> None:
     assert result["execute"]["errors"] == []
     assert not any(c[0] == "merge_pull" for c in github.calls)
     assert issue.label_ids == {BUG, EXE, AM, WOULD}
-    assert writes(store) == ["UpdateLabels", "CreateComment"]
+    assert writes(store) == ["UpdateLabels", "CreateComment"]  # shadow mode: no merge, so no Done (BER-980 D-62)
+    assert issue.state_type != "completed"
     assert not any(s.startswith("exec:merge") for s in ctx.steps)
 
 
@@ -672,12 +673,13 @@ def test_e07_order_merge_labels_comment(monkeypatch) -> None:
     gh.allow()
     ctx = JsonCtx()
     result, ctx, github = go(monkeypatch, store, gh, ctx=ctx, AUTO_MERGE=True)
-    assert [s.split(":")[1] for s in ctx.steps if s.startswith("exec:")] == ["merge", "labels", "comment"]
+    assert [s.split(":")[1] for s in ctx.steps if s.startswith("exec:")] == ["merge", "labels", "comment", "state"]
     assert gh.merge_calls == [("mi-bolt", 431, GOLDEN_HEAD, "merge")]
     assert issue.label_ids == {BUG, AUTO, POST}  # J1: pixi-execute goes with the awaiting-merge label
     (comment,) = program_comments(issue)
     assert comment.body.startswith(f"mi-issue-forge: merged https://github.com/mimukodik/mi-bolt/pull/431 (merge, commit {gh.merge_response[1]['sha']})")
-    assert writes(store) == ["UpdateLabels", "CreateComment"]
+    assert writes(store) == ["UpdateLabels", "CreateComment", "SetState"]  # D-62: the program's merge puts the issue to Done
+    assert issue.state_id == DONE_ID
     assert result["execute"]["errors"] == []
 
 
@@ -1518,9 +1520,9 @@ def test_step_names_are_disjoint_and_unique(monkeypatch) -> None:
     assert len(ctx.steps) == len(set(ctx.steps))
     stage2 = [s for s in ctx.steps if s.startswith("exec:")]
     stage1 = [s for s in ctx.steps if not s.startswith("exec:")]
-    assert len(stage1) == 2 and len(stage2) == 4  # BER-1: label, prompt; BER-2: label, prompt; BER-3: label, comment
+    assert len(stage1) == 2 and len(stage2) == 5  # BER-1: label, prompt; BER-2: label, prompt, status (D-62); BER-3: label, comment
     assert all(s.split(":")[0] in ("labels", "prompt") for s in stage1)
-    assert all(s.split(":")[1] in ("labels", "prompt", "comment", "merge") for s in stage2)
+    assert all(s.split(":")[1] in ("labels", "prompt", "comment", "merge", "state") for s in stage2)
 
 
 @pytest.mark.no_rule("round plumbing of stage 2 (budgets, isolation from stage 1, guards, logging)")
@@ -1583,8 +1585,8 @@ def test_dry_run_covers_stage_2(monkeypatch) -> None:
     assert result["execute"]["running"] == 1  # the E1 would occupy a slot
 
 
-@pytest.mark.no_rule("stage 2 never sets the status: a text rule of the docs, not a row")
-def test_stage2_never_sets_state(monkeypatch) -> None:
+@pytest.mark.rule("D-62")
+def test_stage2_only_moves_the_status_forward_and_never_to_done_without_a_merge(monkeypatch) -> None:
     store = Store()
     gh = golden_store()
     issue = todo_issue(store)
@@ -1595,8 +1597,9 @@ def test_stage2_never_sets_state(monkeypatch) -> None:
     go(monkeypatch, store, gh)
     store.human_change(skip_issue, add=[SKIP])
     go(monkeypatch, store, gh)
-    assert "SetState" not in writes(store) and "CreateRelation" not in writes(store)
-    assert {op for op in writes(store)} <= {"UpdateLabels", "CreateComment", "CreatePromptComment"}
+    assert "CreateRelation" not in writes(store)
+    assert {op for op in writes(store)} <= {"UpdateLabels", "CreateComment", "CreatePromptComment", "SetState"}
+    assert issue.state_id == IN_REVIEW_ID and DONE_ID not in {a["state_id"] for op, a in store.calls if op == "SetState"}
 
 
 # --- guards inside one decision --------------------------------------------------------------------------------

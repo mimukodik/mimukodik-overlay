@@ -1406,6 +1406,18 @@
       "codes": []
     },
     {
+      "id": "D-62",
+      "kind": "decision",
+      "title": "az issue státusza csak előre lép: a megvalósítás prompt, a review prompt és a program merge-e után a csapat Linear Git automation szabályának (start, review, merge) állapotába; ha nincs ilyen szabály, nem lép",
+      "related": [
+        "E1",
+        "E3",
+        "E7",
+        "E18"
+      ],
+      "codes": []
+    },
+    {
       "id": "D-64",
       "kind": "decision",
       "title": "a merge-kapu konfliktus és piros CI esetén visszaküldi Pixinek, a draft PR emberre vár",
