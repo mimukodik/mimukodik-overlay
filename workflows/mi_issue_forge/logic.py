@@ -152,6 +152,9 @@ class Session:
     id: str
     status: str  # pending | active | stale | awaitingInput | complete | error | other
     terminal_kind: str | None = None  # response | error | elicitation
+    # The text the readers parse. Linear's terminal activity body, except for a complete/response session:
+    # there it is porta's exact final answer, or only the truncation marker when porta's text is over its cap
+    # (run.porta_final_answer). The Linear body of such a session is never parsed.
     terminal_body: str | None = None
     ended_at: datetime | None = None  # BER-980 (stage 2): ``endedAt``, the clock of the 60-minute CI wait
 
@@ -1193,7 +1196,8 @@ def decide_in_progress(
     if p.kind != kind:
         return _post(snap, labels, current, "5", "R5_KIND_MISMATCH", kind)
 
-    # C10: read the reply (terminal activity of the session, never the comment).
+    # Read the reply (Pixi's final answer, never the comment). ``terminal_body`` holds the exact text
+    # porta stored for the turn, not the Linear activity body (see run.porta_final_answer).
     terminal = p.session.terminal_body if p.session is not None else None
     reply = reply_of_prompt(p, terminal, cfg)
     if reply.status == "wrong_step":
