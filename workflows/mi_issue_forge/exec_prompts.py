@@ -1701,11 +1701,11 @@ def parse_review_json(
     failed = _json_keys("pr_review", obj, bad, alone=None)
     if failed is not None:
         return failed
-    verdict, risk = obj["Verdict"], obj["Risk"]
+    verdict, risk = _string(obj["Verdict"]), _string(obj["Risk"])  # trimmed as the line reader trimmed a value
     if verdict not in _VERDICTS:
-        return bad("bad_value", keyword="Verdict", value=_shown(verdict))
+        return bad("bad_value", keyword="Verdict", value=_shown(obj["Verdict"]))
     if risk not in ("LOW", "HIGH"):
-        return bad("bad_value", keyword="Risk", value=_shown(risk))
+        return bad("bad_value", keyword="Risk", value=_shown(obj["Risk"]))
     basis_raw = obj["Risk basis"]
     if not isinstance(basis_raw, list):
         return bad("bad_value", keyword="Risk basis", value=_shown(basis_raw))
@@ -1716,7 +1716,7 @@ def parse_review_json(
         text = _string(entry)
         if text is None:
             return bad("bad_value", keyword="Risk basis", value=_shown(entry))
-        basis.append("- " + text)
+        basis.append("- " + (text[2:] if text.startswith("- ") else text))  # an entry may keep the dash of the old line
     person_raw = obj["Needs a person"]
     person_text = _string(person_raw)
     m_person = _NEEDS_PERSON_VALUE_RE.match(person_text) if person_text else None

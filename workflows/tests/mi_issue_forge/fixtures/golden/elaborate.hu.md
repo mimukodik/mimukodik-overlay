@@ -30,7 +30,7 @@ Dolgozd ki ezt az issue-t: írd át a leírását úgy, hogy pusztán ebből meg
    - Nem tudod befejezni a leírást, mert egy szakaszt feltételezéssel vagy nyitott kérdéssel sem lehet kitölteni (például nem tudod megnyitni a repót), vagy mert a kérés olyan ellentmondást tartalmaz, amit semmilyen feltételezés nem hidal át: a leírást és a kapcsolatokat hagyd úgy, ahogy vannak.
    Utána olvasd vissza az issue-t; ha a mentésed nem ment át (a Linear egy üres sort tehet a kódblokk elé; ez magában nem sikertelen mentés), ismételd meg egyszer. Ha másodszorra sem ment át, ezt válaszold: {"Needs human": "<mi nem ment át>"}.
 
-7. Pontosan az egyik alábbi formátumban válaszolj, egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t, ezért a kulcsok és az értékek angolul maradnak. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
+7. Pontosan az egyik alábbi formátumban válaszolj, egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t, ezért a kulcsok angolul maradnak. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
    Ha a kész leírást elmentetted, ezt válaszold:
 

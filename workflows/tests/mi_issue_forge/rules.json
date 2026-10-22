@@ -1578,6 +1578,7 @@
       "kind": "decision",
       "title": "Pixi mind az öt válaszformátumra (kidolgozás, leírás-ellenőrzés, megvalósítás, PR-ellenőrzés, javítás) egyetlen ```json blokkal válaszol a válasz végén; a program minden promptra adott választ azzal az olvasóval olvassa, amelyet a prompt kért, így a váltás előtt kiírt promptok válasza a régi soros olvasóval olvasható",
       "related": [
+        "S1-11",
         "E15"
       ],
       "codes": []

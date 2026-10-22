@@ -429,6 +429,11 @@ def _text(value: object) -> str | None:
     return text or None
 
 
+def _word(value: object) -> str:
+    """A string of the block trimmed the way the old line reader trimmed a value; anything else is "" (never a valid value)."""
+    return one_line(value) if isinstance(value, str) else ""
+
+
 def _count(value: object) -> bool:
     return type(value) is int and value >= 0
 
@@ -453,26 +458,27 @@ def parse_reply_json(kind: str, body: str | None) -> Reply:
         first = next(key for key in obj if key in other)
         return Reply("wrong_step", first, None)
     if kind == "review":
-        if keys != _REVIEW_KEYS or obj["Verdict"] not in _VERDICTS:
+        verdict = _word(obj.get("Verdict"))
+        if keys != _REVIEW_KEYS or verdict not in _VERDICTS:
             return Reply("unreadable", "Verdict", None)
         if not (_string_list(obj["Changed"]) and _string_list(obj["Unresolved"])):
-            return Reply("unreadable", "Verdict", str(obj["Verdict"]))
-        return Reply("ok", "Verdict", str(obj["Verdict"]))
+            return Reply("unreadable", "Verdict", verdict)
+        return Reply("ok", "Verdict", verdict)
     if keys == {"Duplicate of"}:
-        value = obj["Duplicate of"]
-        if not isinstance(value, str) or not _IDENTIFIER_RE.match(value):
+        value = _word(obj["Duplicate of"])
+        if not _IDENTIFIER_RE.fullmatch(value):
             return Reply("unreadable", "Duplicate of", None)
         return Reply("ok", "Duplicate of", value)
     if keys == {"Needs human"}:
         text = _text(obj["Needs human"])
         return Reply("ok", "Needs human", text) if text else Reply("unreadable", "Needs human", None)
     if keys == _TYPE_KEYS:
-        value = obj["Type"]
+        value = _word(obj["Type"])
         if value not in ISSUE_TYPES:
             return Reply("unreadable", "Type", None)
         if _text(obj["Summary"]) is None or not (_count(obj["Assumptions"]) and _count(obj["Open questions"])):
-            return Reply("unreadable", "Type", str(value))
-        return Reply("ok", "Type", str(value))
+            return Reply("unreadable", "Type", value)
+        return Reply("ok", "Type", value)
     return Reply("unreadable", None, None)
 
 

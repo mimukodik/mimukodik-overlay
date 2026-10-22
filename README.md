@@ -495,8 +495,8 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   `json` block at the end of the reply, with nothing after it; the program reads the last such block. Each prompt names the
   keys of its format, and the reply to a prompt is read with the reader that prompt asked for: a prompt posted before this
   format (it does not say "as one json block at the end of the reply") still has its reply read by the old line reader,
-  so a run that is open across the upgrade finishes under the format it was asked in. A reply that cannot be read goes
-  back to Pixi with the exact problem, as before.
+  so a run that is open across the upgrade finishes under the format it was asked in. In stage 2 a reply that cannot be read goes
+  back to Pixi with the exact problem, as before; in stage 1 it stops the issue at once (`R11_UNREADABLE`), with no retry.
 - The module never raises: an error comes back as `{"error": ...}` so the
   platform does not retry the run five times at once. The next round is the retry.
 - Layout: the entry is `workflows/mi_issue_forge/workflow.py` (constants,

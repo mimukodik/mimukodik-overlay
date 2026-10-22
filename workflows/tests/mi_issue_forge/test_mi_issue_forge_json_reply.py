@@ -374,6 +374,51 @@ def test_the_description_review_json_reader() -> None:
         assert prompts.parse_reply_json("review", bad).status == "unreadable", bad
 
 
+@pytest.mark.rule("D-98", "S1-3", "S1-4", "S1-5")
+def test_the_stage_1_json_values_are_trimmed_as_the_line_reader_trimmed_them() -> None:
+    """A value that differs only by white space reads as the line reader read it; a value with a second word does not."""
+    assert prompts.parse_reply("elaborate", "Duplicate of: BER-1 ") == prompts.Reply("ok", "Duplicate of", "BER-1")
+    assert prompts.parse_reply_json("elaborate", j_dup("BER-1 ")) == prompts.Reply("ok", "Duplicate of", "BER-1")
+    assert prompts.parse_reply_json("elaborate", j_dup("BER-1\n")) == prompts.Reply("ok", "Duplicate of", "BER-1")  # not "BER-1\n"
+    assert prompts.parse_reply_json("elaborate", j_dup("  BER-1")) == prompts.Reply("ok", "Duplicate of", "BER-1")
+    assert prompts.parse_reply_json("elaborate", j_type("Bug ")) == prompts.Reply("ok", "Type", "Bug")
+    assert prompts.parse_reply_json("elaborate", j_type(" Feature\n")) == prompts.Reply("ok", "Type", "Feature")
+    assert prompts.parse_reply_json("review", j_verdict("Ready ")) == prompts.Reply("ok", "Verdict", "Ready")
+    assert prompts.parse_reply_json("review", j_verdict("\nNeeds human ")) == prompts.Reply("ok", "Verdict", "Needs human")
+    for kind, bad in (
+        ("elaborate", j_dup("BER-1\nBER-2")),
+        ("elaborate", j_dup("BER-1 BER-2")),
+        ("elaborate", j_type("Bug\nFeature")),
+        ("review", j_verdict("Ready\nFixed")),
+        ("review", j_verdict("Ready Fixed")),
+    ):
+        assert prompts.parse_reply_json(kind, bad).status == "unreadable", bad
+
+
+@pytest.mark.rule("D-98")
+def test_the_review_json_reader_trims_verdict_and_risk() -> None:
+    ids = (frozenset({1, 2}), 3)
+    want = xp.parse_review_json(review_json(), *ids)
+    assert want.status == "ok"
+    assert xp.parse_review_json(review_json(Verdict=" Changes requested\n", Risk="HIGH "), *ids) == want
+    assert xp.parse_review_json(review_json(Verdict="Changes requested\nApprove"), *ids).status == "unreadable"
+    assert xp.parse_review_json(review_json(Risk="LOW\nHIGH"), *ids).status == "unreadable"
+
+
+@pytest.mark.rule("D-98")
+def test_a_risk_basis_entry_that_keeps_the_dash_of_the_old_line_is_stored_once_with_it() -> None:
+    entry = "`x` (a.py) — r"
+    quiet = {"Verdict": "Approve", "Risk": "LOW", "Needs a person": "no — `x` (a.py) — r", "Previous findings": [], "New findings": []}
+    plain = xp.parse_review_json(review_json(**quiet, **{"Risk basis": [entry]}))
+    dashed = xp.parse_review_json(review_json(**quiet, **{"Risk basis": ["- " + entry]}))
+    assert plain.status == "ok" and plain.risk_basis == ("- " + entry,)
+    assert dashed.risk_basis == ("- " + entry,)  # not "- - ..."
+    assert dashed == plain
+    # the line reader's result for the same content
+    lines = "Verdict: Approve\nRisk: LOW\nRisk basis:\n- `x` (a.py) — r\nNeeds a person: no — `x` (a.py) — r\nPrevious findings:\n- None\nNew findings:\n- None\nBlocked by: None\nTranslation-only: not confirmed"
+    assert xp.parse_review_reply(lines).risk_basis == dashed.risk_basis
+
+
 @pytest.mark.rule("D-98", "S1-11")
 def test_a_block_of_the_other_stage_1_step_is_the_wrong_step() -> None:
     assert prompts.parse_reply_json("elaborate", j_verdict("Ready")).status == "wrong_step"

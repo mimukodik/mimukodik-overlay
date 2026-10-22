@@ -3653,3 +3653,60 @@ def test_a_listed_review_restores_the_guides_folder_from_the_base_branch_and_the
     assert GUIDE["test"] in fix and "base branch" not in fix and "alapág" not in fix
     assert ep.ASSEMBLY_TEXT[lang]["guide_verify"] == GUIDE_TEXTS[lang]["guide_verify"]
     assert "origin/" not in ep.ASSEMBLY_TEXT[lang]["guide_verify"]
+
+
+# The send-back sentences exactly as a prompt posted before the json block carries them (they name "lines"). Written out
+# here, not taken from the program's tables, so deleting the read-back of the old wording fails this test.
+OLD_SEND_BACK = [
+    ("en", "implement", "pr_link",
+     "the PR value is not a pull request URL: nope. Reply again with the URL of this issue's open pull request in the PR: line."),
+    ("hu", "implement", "pr_link",
+     "a PR értéke nem pull request URL: nope. Válaszolj újra, és a PR: sorba ennek az issue-nak a nyitott pull requestjének URL-jét írd."),
+    ("en", "fix", "conflict",
+     "pull request mi-bolt#431 cannot be merged: it has a merge conflict with main. Bring its branch up to date with main as "
+     "your drill does and resolve the conflicts within the description's Scope; push, and wait for CI on the new last commit; "
+     "if it is red, find the cause and fix it within the Scope. Reply in the fix format above, with no F line under Fixes: "
+     "(there is no finding to answer); the program checks that the head moved."),
+    ("hu", "fix", "conflict",
+     "a(z) mi-bolt#431 pull request nem merge-elhető: merge-konfliktusa van a(z) main ággal. Hozd naprakészre az ágát a(z) main "
+     "ághoz a szállítási rended szerint, és a konfliktusokat a leírás Hatókörén belül oldd fel; pusholj, és várd meg a CI-t az "
+     "új utolsó commiton; ha piros, keresd meg az okát, és javítsd a Hatókörön belül. A fenti javítási formában válaszolj, a "
+     "Fixes: alatt F-sor nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej elmozdult."),
+    ("en", "fix", "ci_red",
+     "CI is red on the pull request's last commit abc1234: CI: failure. Find the cause and fix it within the description's Scope; "
+     "push, and wait for CI on the new last commit. Reply in the fix format above, with no F line under Fixes: (there is no "
+     "finding to answer); the program checks that the head moved."),
+    ("hu", "fix", "ci_red",
+     "a pull request utolsó commitján (abc1234) piros a CI: CI: failure. Keresd meg az okát, és javítsd a leírás Hatókörén "
+     "belül; pusholj, és várd meg a CI-t az új utolsó commiton. A fenti javítási formában válaszolj, a Fixes: alatt F-sor nélkül "
+     "(nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej elmozdult."),
+    ("en", "pr_review", "risk_quote_none",
+     "the Risk basis quotes no diff line. Under Risk basis, quote the diff lines the risk judgement rests on, exactly as they "
+     "appear in the diff, each with its file, one per line as - `<line>` (<file>) — <reason>."),
+    ("hu", "pr_review", "risk_quote_none",
+     "a Risk basis egyetlen diff-sort sem idéz. A Risk basis alá idézd a diff azon sorait, amelyekre a kockázati ítélet épül, "
+     "pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, soronként így: - `<sor>` (<fájl>) — <ok>."),
+    ("en", "implement", "draft_base",
+     "pull request mi-bolt#431 is a draft. If CI is green on its last commit, mark it ready for review, and reply again with "
+     "the PR: and Preview: lines; if CI is not green, reply Needs human."),
+    ("hu", "implement", "draft_base",
+     "a(z) mi-bolt#431 pull request csak draft. Ha az utolsó commitján a CI zöld, állítsd ready for review-ra, és válaszolj újra "
+     "a PR: és a Preview: sorral; ha a CI nem zöld, válaszolj Needs human sorral."),
+    ("hu", "fix", "draft_base",
+     "a(z) mi-bolt#431 pull request csak draft. Ha az utolsó commitján a CI zöld, állítsd ready for review-ra, és válaszolj újra "
+     "a fenti javítási formában; ha a CI nem zöld, válaszolj Needs human sorral."),
+]
+
+
+@pytest.mark.rule("D-98", "D-64")
+@pytest.mark.parametrize(("lang", "kind", "code", "text"), OLD_SEND_BACK, ids=[f"{lang}-{kind}-{code}" for lang, kind, code, _ in OLD_SEND_BACK])
+def test_a_send_back_paragraph_posted_before_the_json_block_is_still_read_back(lang: str, kind: str, code: str, text: str) -> None:
+    """A prompt posted before the switch can still be an open send-back, and its code feeds the merge-gate counter."""
+    body = ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, fix_first=ep.FixFirst(2, 3, "", text)))
+    meta = ep.parse_exec_prompt(kind, body)
+    assert meta.fix_first == ep.FixFirst(2, 3, code, text)
+    if code in ep.GATE_CODES:  # a retry kept the old gate sentence and added its own
+        retry = ep.fix_first_text("format", kind, lang, problem=ep.ReplyProblem("truncated", {}))
+        combined = text + ep.ASSEMBLY_TEXT[lang]["fix_first_also"].format(text=retry)
+        again = ep.parse_exec_prompt(kind, ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, fix_first=ep.FixFirst(3, 3, "", combined))))
+        assert (again.fix_first.code, ep.gate_base(lang, again.fix_first)) == (code, text)
