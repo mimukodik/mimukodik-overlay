@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Fix pull request https://github.com/mimukodik/mi-bolt/pull/431 for this issue; this is fix 2. Resolve the findings below on the pull request's existing branch and push to it. Don't open another branch or pull request, don't comment on the pull request or change its description, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix.
 

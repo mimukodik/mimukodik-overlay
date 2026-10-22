@@ -1335,7 +1335,7 @@ def test_prompts_of_requires_author_top_level_and_text() -> None:
     app_authored = prompt_comment("p2", "elaborate", 2, None, user_id=PROGRAM_ID)
     stranger = prompt_comment("p3", "elaborate", 3, None, user_id=OTHER_HUMAN_ID)
     reply = dataclasses.replace(elab("p4", 4, None), parent_id="p1")
-    plain = comment("c5", at(5), FORMER_KEY_OWNER_ID, "@pixi -rsn=low\n\nOK 4")
+    plain = comment("c5", at(5), FORMER_KEY_OWNER_ID, "@pixi\n\nOK 4")
     # A person's own "@pixi ..." comment, even with the exact prompt text, is not a program prompt.
     own_mention = prompt_comment("p6", "elaborate", 6, None, user_id=FORMER_KEY_OWNER_ID)
     s = snap([EL], comments=[mine, app_authored, stranger, reply, plain, own_mention])

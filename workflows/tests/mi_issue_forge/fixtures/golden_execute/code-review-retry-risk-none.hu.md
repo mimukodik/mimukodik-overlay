@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Nézd át ennek az issue-nak a pull requestjét: https://github.com/mimukodik/mi-bolt/pull/526 (commit: 8d41b6c2e07f95a3c1d6b8e0f2a4c6e8b0d2f4a6). A review sorszáma: 1. Te vagy a független reviewer: nem te írtad ezt a változást, és a kód, az issue, a pull request, a futó alkalmazás és a lenti hibák alapján ítélsz. Ne változtass kódot, és ne pusholj; ne kommentelj a pull requestre, és ne változtasd a leírását; ne merge-elj; az issue címkéit és státuszát hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a verdikted alapján.
 

@@ -6,7 +6,7 @@ template files for the description heading check (BER-973).
 
 ``fill`` is a 1:1 port of ``tools/assemble.py`` from the spec package. Its
 output must stay byte-equal to the ``golden/`` files; the golden tests compare
-bytes. The prompt files carry the first line ``@pixi -rsn=high``, so a posted
+bytes. The prompt files carry the first line ``@pixi``, so a posted
 prompt is a real Pixi mention.
 """
 

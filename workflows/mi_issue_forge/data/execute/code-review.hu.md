@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Nézd át ennek az issue-nak a pull requestjét: {{pr_url}} (commit: {{head_sha}}). A review sorszáma: {{round}}. Te vagy a független reviewer: nem te írtad ezt a változást, és a kód, az issue, a pull request, a futó alkalmazás és a lenti hibák alapján ítélsz. Ne változtass kódot, és ne pusholj; ne kommentelj a pull requestre, és ne változtasd a leírását; ne merge-elj; az issue címkéit és státuszát hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a verdikted alapján.
 

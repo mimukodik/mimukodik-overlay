@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Dolgozd ki ezt az issue-t: írd át a leírását úgy, hogy pusztán ebből meg lehessen valósítani a munkát, és a jóváhagyónak elég legyen az Összefoglalót, a Feltételezéseket és a Nyitott kérdéseket elolvasnia. Csak tervezz: ne commitolj, és ne nyiss branchet vagy pull requestet. Az issue címkéit és státuszát hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a válaszod alapján.
 

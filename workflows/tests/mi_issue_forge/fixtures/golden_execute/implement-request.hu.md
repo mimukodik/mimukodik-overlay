@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Valósítsd meg ezt az issue-t: a leírásában szereplő változást egyetlen, reviewra kész pull requestként szállítsd le, a szállítási rended (berek-delivery) szerint. A leírás jóvá van hagyva; a Hatókör, az Elfogadási feltételek és az Igazolás a szerződés. Ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a válaszod alapján.
 

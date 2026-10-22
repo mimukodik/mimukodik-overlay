@@ -894,56 +894,56 @@ def with_reply_format_file(stem: str, lang: str, text: str, *, path: str, previe
 # renewed from the spec draft assembler's output (the prompts, the Translation-only lines and the Q19 later-review rule),
 # the same files go to the spec repo.
 GOLDEN_SHA256 = {
-    "code-review-1.en.md": "bc7379d85ee048ad544a0a6e89ce8387c60d76d95cd18a0f627f722826d9f3d4",
-    "code-review-1.hu.md": "90010ee93eb3f51f35f5ca10ab4793ca4a5b49f982124319e03745680a5110c8",
-    "code-review-2.en.md": "967f523ceb8b12a688c0ce9574e028219a3e705396b4f27fb92c99b1c4920cba",
-    "code-review-2.hu.md": "a77ec6eb1a92dad6183f11ffa47d0e8b71c0757d4babbc189c448f212dca53d0",
-    "code-review-request-nopreview.en.md": "0fe3bdab785363256054801c7765b271b04f5b03a385c46e6b09a78bcf4d78df",
-    "code-review-request-nopreview.hu.md": "780230b46cd60f29c6733f2f43fe5b2af809c02a85205d294d3d19516c8abe19",
-    "fix-1.en.md": "b2412fcdefc4d44952dca8680bedd7715aa242d88bf454c7e99c8f24abdf4ce2",
-    "fix-1.hu.md": "2a78962d161f9e23d761cf9cfe67489c1307df622a4b196855ad10027b566176",
-    "fix-request.en.md": "cb58d88def82868f24328a41e42079a7a34ce7c9a39e7ef5619a2d3011d5c45b",
-    "fix-request.hu.md": "ed504ffb58bf3610a8d049e307e4b7ee02a6c85dccc0049459e0229d61901e23",
-    "implement-request.en.md": "2ffa216400b44357456d861dd35d076abe541a849f72c8a41020b428fbde88c6",
-    "implement-request.hu.md": "211224b2aa10a4989418e5a4bcf414f9ecb4fc74ecfe7238257995ca67e4edd8",
-    "implement.en.md": "7818e31eecf83315189def343dd86ab18e2a4ed6c843861e97468e4b25976ec1",
-    "implement.hu.md": "35cc56c554ad69484624d929d3befcf0c98f9244b3eb477bee14c1e3ef1a8390",
+    "code-review-1.en.md": "7e8ff34f800882df1739768904abca7c1483e1de42c2910f9e2b504fb4f27603",
+    "code-review-1.hu.md": "0f67892e471631cf7984c0f18f292492845035945ed18cd3bd2e12d40411a601",
+    "code-review-2.en.md": "c40f9897e5577450c132f23fb536de6f5bbd639b7942581e2c3951ddae55a081",
+    "code-review-2.hu.md": "37718aeac29108b1bfb97854c0b73f91d0a93539bb09390a33a47d1ebc916b8d",
+    "code-review-request-nopreview.en.md": "273ccbf83ccd9c559f364d14bdcc51b5606b21a323dd42b5ea40ced3d6f0976f",
+    "code-review-request-nopreview.hu.md": "65a2945fffed0cfbf216daf2932ae59dd3dc1626ec9194a202cbaa63be4ca573",
+    "fix-1.en.md": "b1de769233f8db70756ad2134aaee3aac0ece5f31defe8db56ee2c2bbf40ceaa",
+    "fix-1.hu.md": "189637541843bc728d1f5a3feed7a26018db138e03b582e5622f2df68c94c61f",
+    "fix-request.en.md": "02b61244830fc61fc47f9a5d335dee3d9c521b9aaa22ab5968fc24d269ea3d53",
+    "fix-request.hu.md": "9aff18646fe61a77c1cc0e6cd724fc85201115b155cfc22176a8c4481eba3fa4",
+    "implement-request.en.md": "4d6d366c3b44f36df350d4cae2f1518aa1bf1520f461a726609b7fb303e21ce7",
+    "implement-request.hu.md": "80a5b0a7dbc8b34b92c1fa7f20aed6a4b6c8280708b56ad59d0a1e9faa8d37cc",
+    "implement.en.md": "3aba71c7619db5d54858c97e3d385ec1b19e5c556512f8b37f0a6154c884c5b1",
+    "implement.hu.md": "20ba3d44f58adc3b8d71968d3a616d6aa3d87c447f6af0b272cd87b5c00fa75b",
     # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
-    "code-review-continue.en.md": "d509222e25eb1c960888c674a7504f0241677726daaef927ab21b00704d1bcbb",
-    "code-review-continue.hu.md": "3086ab323683a8e5daa46ce8b7d463a62302a70cab1b17e0f3210acee302fc08",
-    "code-review-nopreview-why.en.md": "e62dd9c4bcebf7d0c2a42f6885b1f322754dd0395f113cb1cc89d221e95be971",
-    "code-review-nopreview-why.hu.md": "ba0019abd88bcf34bef67bfc1b26acf6c151e30b7b6bb6368b98b7a233ca117a",
-    "code-review-retry-format.en.md": "ecdb549c721f68cbdbd38c45659a197d8f1cc851460b7cf7fa29bb0b30a6f3aa",
-    "code-review-retry-format.hu.md": "84b99c1183acfaa63576ff9d1df8d81bc740dc285b2560e60d3f1beb7b4f8e63",
-    "fix-continue.en.md": "5cf6a34a6f613f42d201004f47394f37829015654d2a3cf66fdc4f684b95a1a6",
-    "fix-continue.hu.md": "76c85b9253f6a94c850fc6468595a0dc1bd4c8f67c02c0e41c229776afd337cf",
-    "implement-continue.en.md": "2bd04078686ad9c595fe6a6c94f2076be42562f6cdb0b1fb09131ba28bd1033f",
-    "implement-continue.hu.md": "3a4441683939583d87c3d1a457c4ad242cba223e9e3bf87dbefe6cc425bc57cc",
+    "code-review-continue.en.md": "7b581450d03d8679def49a714ee576b44ccfda1df424ac75ba8021620cec8e50",
+    "code-review-continue.hu.md": "5bbb57db31a63414c629804d0fbfaa02114c1a1230066224c08446f9e23c29b0",
+    "code-review-nopreview-why.en.md": "5678559b6a34540b39f7a79d18a0272287c349b9cad8b60c2545820a6ebc608f",
+    "code-review-nopreview-why.hu.md": "afc0e1a95a1e534b3a8f8b51fbb70cedf8683781f7d9550106a8c7e9dc214a69",
+    "code-review-retry-format.en.md": "a922527823485a562095da31836e1dca4196529177a84e3260ecbfa6a15db858",
+    "code-review-retry-format.hu.md": "23ec6ab5bde994db4ee936394584dcbf0d81e774f05174a06b0bdc2acc3b38e7",
+    "fix-continue.en.md": "5f77d6b7a065332838052ce6b50554cb80f3f6957e4041a153cafb4d302ff0a1",
+    "fix-continue.hu.md": "997e818c95e418545d968cccb8c06d53bc270203963d34521e6960a2c688109f",
+    "implement-continue.en.md": "165058396618e2ba19b3a65684ef9c3e87fc00ad579f9e7d1a77b7fc693a09b7",
+    "implement-continue.hu.md": "749dcce140a143f89a69a2d67513015638d7455e6963209dccdf3852621574cb",
     # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
-    "code-review-retry-risk-none.en.md": "19e8945c8166178cf58788395999b1170dc7cd28542ad660f4d1decfff1b503e",
-    "code-review-retry-risk-none.hu.md": "414e27e428bcef519a7f3f222309be1618787013bb2584a9a97bdf263777d7b5",
-    "fix-gate-conflict.en.md": "4f133b99ce8c387573b1a9c5b8663a29b464fcca4d9b50abc727f98c9d5e76dc",
-    "fix-gate-conflict.hu.md": "5a037a0286ed27c67bcbb2557a229dec85521777940a82a2c05a9c3e779667fd",
-    "fix-gate-retry-format.en.md": "3a80a4b335bcf73d6952d464f61499d9ea74909e9757293eabdbeaa2650b369b",
-    "fix-gate-retry-format.hu.md": "a25ad5f727914a361d367c9e106da5e09349b35142ae9fb63dabb7bc2895d5db",
+    "code-review-retry-risk-none.en.md": "d5aeec4d79e66a0e530705f96136f5f4a5cd1b48ef657af983dade100a3b48a1",
+    "code-review-retry-risk-none.hu.md": "974235e749f85dbec1715785eed3db1b6eaad7b5bb96ac96a00d1d634faa6300",
+    "fix-gate-conflict.en.md": "486f18a16f8f433d1f3688b21885507060f30ef8f3bf8718a4b07e1c03d52d0e",
+    "fix-gate-conflict.hu.md": "b19ff185edaf0c9e5b1e88abf80832dbf270087dd85531c535afe82ecd818dd0",
+    "fix-gate-retry-format.en.md": "4c6c459b75f0470c5df9eb44b279ea804b687187ce465d1f9df61edb943531ae",
+    "fix-gate-retry-format.hu.md": "31dc9b0a9b9d4bd1c6ca0ba2e2831eeed7ed9df83c601b21d03c5c3a8bba3b8a",
     # BER-980 D-96 (temporary): not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
-    "code-review-guides-preview.en.md": "78d3677a5c3076b6cd03071ffbc84be9791d6132dc096664b23e62ef7eb91e44",
-    "code-review-guides-preview.hu.md": "9e0cc4ebe4d292d688dba0515838b42761fe5f25322d7b9b40d8b4820a97111f",
-    "code-review-guides.en.md": "78d3677a5c3076b6cd03071ffbc84be9791d6132dc096664b23e62ef7eb91e44",
-    "code-review-guides.hu.md": "9e0cc4ebe4d292d688dba0515838b42761fe5f25322d7b9b40d8b4820a97111f",
-    "fix-guides.en.md": "8962d1e8a49d1f1dc0bba5338f6e1a7c172d6fced736457a6fb9cd57045d9284",
-    "fix-guides.hu.md": "b292aa193ef8d96f9a799fbb12f386cfb1f851e7b15847b50c7fc5dd7296748b",
-    "fix-request-guides.en.md": "2f8e88fb135407fef113cd9e17348b6f111b3800899de1ccc9a96ad07852bc66",
-    "fix-request-guides.hu.md": "192291d8be3f05f6c8e4468f713dd5b20da93525c114d43795e8d42edfb5bfc6",
-    "implement-continue-guides.en.md": "53182ce1b6114748d466eee1ea7956d1cfe9d35e03603114f8ca0eb07e90acf0",
-    "implement-continue-guides.hu.md": "a596a78447c2d6d8fff05acb2180ed670eb483da307c5d10debef29b061b52e1",
-    "implement-guides.en.md": "b5a6a6cfa7b846e1c7660bdd31f7881814df67a7ad6255e84c4a6f0f63cb7464",
-    "implement-guides.hu.md": "728799c6175b503fd1c21dbfcae2c4daf1f53ae954e666fb468285aac976f9ea",
-    "implement-request-guides.en.md": "132b309e90aa637c757c7c0d4ec950123aa1fd4c0b6eea63d8f1e5e578f0242f",
-    "implement-request-guides.hu.md": "b55dc2e04b321bce9f34be7d9228582892f006822003787929ea2c392bc5cf53",
+    "code-review-guides-preview.en.md": "062b9bea3f6df04d96d61a9331f3f678c1dc9afdea59cafed2f1ddc0269e0325",
+    "code-review-guides-preview.hu.md": "81f8dcaa1ce4900b074bc77382de166925f04c6958103d14b457fb153444aed2",
+    "code-review-guides.en.md": "062b9bea3f6df04d96d61a9331f3f678c1dc9afdea59cafed2f1ddc0269e0325",
+    "code-review-guides.hu.md": "81f8dcaa1ce4900b074bc77382de166925f04c6958103d14b457fb153444aed2",
+    "fix-guides.en.md": "0ab7b6d045842ef8914191520c7fb0219e9dd2954f7d340b2e96697cb59b80a4",
+    "fix-guides.hu.md": "9aad595a6de7cf424ec266be3646980b24039adf95f1baee3da6b5673a8e88ea",
+    "fix-request-guides.en.md": "8a7d6bb32fbd4852565da8acf9946991e21af2093d1698d255b2c5f0148ec417",
+    "fix-request-guides.hu.md": "da9d8638dc4369e1e26a529845db8524d40301e7978f309eef405809de15ccef",
+    "implement-continue-guides.en.md": "e3a399a374c14a6d7213227ddcdb4ccc50d3c563f0ba48267fea1264c83fc307",
+    "implement-continue-guides.hu.md": "928e87f2fd0447b6c365b338b2f78a0dc1ac90c0d3d2fef4a43419c3a71605ab",
+    "implement-guides.en.md": "49b856a257eaaf50cc4ad6afd07ac42fe5ba00317cf2fc9c7153783be7b031c3",
+    "implement-guides.hu.md": "4f0e45864fb1a3cefe4b6480e30265aac5bf00f72722d9fa1f0129bdca25e4b8",
+    "implement-request-guides.en.md": "5877df3090e349dd62a36d4e2a0ea013ac3c88505c635b249fedff8a2201ec27",
+    "implement-request-guides.hu.md": "a134314ea75558a82f9cc5aaa35b187460b30b1d9b5cb46e303971a8dc477bed",
 }
 
 
@@ -1348,6 +1348,16 @@ def test_every_golden_is_recognised_as_its_own_kind(example: str) -> None:
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
+@pytest.mark.parametrize("example", EXAMPLE_NAMES)
+def test_an_already_posted_prompt_with_the_old_first_line_is_still_recognised(example: str) -> None:
+    kind, _, _ = ctx_from_example(load_example(example))
+    body = (GOLDEN / golden_name(example)).read_text(encoding="utf-8")
+    old = "@pixi -rsn=high" + body[len("@pixi") :]
+    assert old != body
+    assert ep.exec_prompt_kind(old, eheads()) == kind
+
+
+@pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
 def test_no_stage1_golden_is_an_exec_prompt() -> None:
     goldens = sorted((FIXTURES / "golden").iterdir())
     assert len(goldens) == 16  # the ten spec files and the six of D-96
@@ -1375,7 +1385,7 @@ def test_manual_mention_and_other_author_not_recognised() -> None:
     assert ep.exec_prompt_kind(rest, eheads()) is None
     assert ep.exec_prompt_kind("Please review pull request https://github.com/mimukodik/mi-bolt/pull/1", eheads()) is None
     assert ep.exec_prompt_kind("", eheads()) is None
-    assert ep.exec_prompt_kind("@pixi -rsn=high\n\nSome other request about " + rest[:40], eheads()) is None
+    assert ep.exec_prompt_kind("@pixi\n\nSome other request about " + rest[:40], eheads()) is None
 
 
 @pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
