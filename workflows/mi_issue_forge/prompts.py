@@ -668,12 +668,12 @@ def _hu_suffix(name: str, back: str, front: str) -> str:
 
 
 def hu_to(name: str) -> str:
-    """``Todo-ba``, ``Backlog-ba``, ``In Progress-be``, ``In Review-be`` (the "to" suffix)."""
+    """the Hungarian "to" suffix on a state name (``-ba`` or ``-be``)."""
     return _hu_suffix(name, "ba", "be")
 
 
 def hu_from(name: str) -> str:
-    """``Todo-ból``, ``In Progress-ből`` (the "from" suffix)."""
+    """the Hungarian "from" suffix on a state name (``-ból`` or ``-ből``)."""
     return _hu_suffix(name, "ból", "ből")
 
 

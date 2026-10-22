@@ -127,6 +127,20 @@ def test_a_state_the_rules_do_not_list_is_a_started_state_no_rule_names_and_an_u
     assert move(RULES, ("gone", "unstarted"), "start") == "ip"
 
 
+@pytest.mark.parametrize("event", ["start", "review"])
+def test_start_and_review_never_move_to_a_completed_state(event) -> None:
+    rules = [rule("start", "done", "completed"), rule("review", "done", "completed"), rule("merge", "done", "completed")]
+    result = forward_status_move(rules, "todo", "unstarted", event)
+    assert (result.state_id, result.why) == (None, "wrong_target_type")
+    assert move(rules, ("ip", "started"), event) is None
+    assert move(rules, ("todo", "unstarted"), "merge") == "done"  # only the merge event reaches a completed state
+
+
+def test_the_merge_event_does_not_move_to_a_started_state() -> None:
+    rules = [rule("merge", "ir")]
+    assert forward_status_move(rules, "ip", "started", "merge").why == "wrong_target_type"
+
+
 # --- the three events, end to end against the fakes --------------------------------------------------------------------------
 
 
@@ -186,6 +200,24 @@ def test_a_team_without_a_default_rule_for_the_event_is_not_moved_and_the_log_sa
     assert "SetState" not in writes(store) and issue.state_id == before and result["execute"]["errors"] == []
     (fields,) = [f for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_none"]
     assert fields["status_event"] == event and fields["why"] == "no_rule" and "default" in fields["found"]
+
+
+@pytest.mark.parametrize("event", ["start", "review"])
+def test_a_start_or_review_rule_naming_a_completed_state_moves_nothing_and_auto_merge_off_stays_away_from_done(monkeypatch, event) -> None:
+    store = Store()
+    store.git_rules[BER_TEAM_ID] = [
+        GitAutomationRule(r.event, DONE_ID, "completed", r.has_target_branch) if r.event == event and not r.has_target_branch else r
+        for r in store.git_rules[BER_TEAM_ID]
+    ]
+    issue = todo_issue(store)
+    if event == "review":
+        program_labels(store, issue, add=[IMPL])
+        add_xprompt(store, issue, "implement", reply=impl_reply())
+    before = issue.state_id
+    result, ctx, _ = go(monkeypatch, store)
+    assert "SetState" not in writes(store) and issue.state_id == before and issue.state_type != "completed"
+    assert result["execute"]["errors"] == []
+    assert [f["why"] for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_none"] == ["wrong_target_type"]
 
 
 def test_a_persons_wait_blocked_is_left_and_logged(monkeypatch) -> None:
@@ -337,9 +369,36 @@ def test_the_client_reads_the_teams_git_automation_rules_in_a_separate_document(
     )
     assert "gitAutomationStates" in http.GIT_AUTOMATION_STATES and "position" not in http.GIT_AUTOMATION_STATES
     assert http.GIT_AUTOMATION_STATES != http.TEAMS  # the stage-1 document stays what it was
+    assert "gitAutomationStates(first:250)" in http.GIT_AUTOMATION_STATES and "pageInfo{hasNextPage}" in http.GIT_AUTOMATION_STATES
     h.transport.script("POST", CFG.linear_api_url, ok({"team": None}))
     with pytest.raises(http.LinearError):
         call(h.client.git_automation_rules("team-1"))
+
+
+def test_a_cut_off_rule_list_means_the_rules_are_unknown_and_nothing_moves(monkeypatch) -> None:
+    import mi_issue_forge.clients as http
+    from test_mi_issue_forge_http import CFG, call, linear, ok
+
+    h = linear()
+    node = {"event": "start", "state": {"id": "a", "type": "started"}, "targetBranch": None}
+    h.transport.script("POST", CFG.linear_api_url, ok({"team": {"gitAutomationStates": {"pageInfo": {"hasNextPage": True}, "nodes": [node]}}}))
+    assert call(h.client.git_automation_rules("team-1")) is None
+    h.transport.script("POST", CFG.linear_api_url, ok({"team": {"gitAutomationStates": {"pageInfo": {"hasNextPage": False}, "nodes": [node]}}}))
+    assert call(h.client.git_automation_rules("team-1")) == [GitAutomationRule("start", "a", "started", False)]
+
+    import _mi_issue_forge_fakes as fakes
+
+    async def cut_off(self, team_id):
+        return None
+
+    monkeypatch.setattr(fakes.FakeLinear, "git_automation_rules", cut_off)
+    store = Store()
+    issue = todo_issue(store)
+    before = issue.state_id
+    result, ctx, _ = go(monkeypatch, store)
+    assert "CreatePromptComment" in writes(store) and "SetState" not in writes(store) and issue.state_id == before
+    assert result["execute"]["errors"] == []
+    assert [f["why"] for e, f in ctx.logs if e == "mi_issue_forge_exec_state_forward_none"] == ["rules_cut_off"]
 
 
 # --- a failed status move never breaks the run ---------------------------------------------------------------------------------
@@ -356,17 +415,13 @@ def test_a_failed_status_move_is_logged_and_the_rest_of_the_decision_is_still_wr
     original = getattr(fakes.FakeLinear, where)
 
     async def failing(self, *args, **kwargs):
-        if where == "issue_core" and not getattr(self, "_armed", False):
-            return await original(self, *args, **kwargs)
         raise exc
 
     if where == "issue_core":
         # only the call made by the status move fails: it is the first issue_core call after the prompt comment
-        calls = {"n": 0}
         real = original
 
-        async def failing(self, *args, **kwargs):  # noqa: F811
-            calls["n"] += 1
+        async def failing(self, *args, **kwargs):
             if any(op == "CreatePromptComment" for op, _ in self.store.calls):
                 raise exc
             return await real(self, *args, **kwargs)

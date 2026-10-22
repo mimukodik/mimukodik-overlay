@@ -549,10 +549,16 @@ async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> N
     try:
         core = await app.issue_core(snap.id)
         rules = await app.git_automation_rules(core.team_id)
+        if rules is None:  # the list is cut off: the rules are unknown, so nothing moves (fail safe)
+            ctx.log(
+                "mi_issue_forge_exec_state_forward_none", issue=snap.identifier, status_event=event, why="rules_cut_off",
+                state=core.state_id, found="",
+            )
+            return
         move = forward_status_move(rules, core.state_id, core.state_type, event)
         found = ",".join(f"{r.event}:{'branch' if r.has_target_branch else 'default'}:{r.state_id}" for r in rules)
         if move.state_id is None:
-            if move.why in ("no_rule", "ambiguous_rule", "unnamed_started"):
+            if move.why in ("no_rule", "ambiguous_rule", "unnamed_started", "wrong_target_type"):
                 ctx.log(
                     "mi_issue_forge_exec_state_forward_none", issue=snap.identifier, status_event=event, why=move.why,
                     state=core.state_id, found=found,

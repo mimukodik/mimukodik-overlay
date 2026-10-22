@@ -102,11 +102,11 @@ from mi_issue_forge.prompts import description_repo, guides_listed
 
 # A human moving the issue into one of these takes it over (E18). Triage is D-5; the others are the
 # BER-980 list (completed, canceled, duplicate: closed; backlog). A move to a started or unstarted type
-# never counts, whoever makes it: the Linear GitHub automation moves the issue to In Review as the PR
+# never counts, whoever makes it: the Linear GitHub automation moves the issue to a review state as the PR
 # author or as an integration (real BER-973, MIM-486, MIM-505).
 EXEC_TAKEOVER_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 # Pixi putting the issue into one of these is an irregular step (E15). Spec 02: Done, Canceled,
-# Duplicate or Backlog; In Progress and In Review are allowed. DECISION (BER-980 M4, user 2026-10-20):
+# Duplicate or Backlog; the started states are allowed. DECISION (BER-980 M4, user 2026-10-20):
 # Triage is an illegal move for Pixi too (E15_PIXI_MOVED); a person decides whether to move it back.
 PIXI_FORBIDDEN_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 CODE_TYPES = ("Bug", "Feature", "Improvement")
@@ -116,8 +116,8 @@ RESEARCH = "Research"
 # rakhatja. Ha auto-merg(majd ha be lesz kotve) merge-i akkor done-ba keruljon es csak user mozgathatja vissza."): the program moves
 # an issue only forward, at three events. The state of each event is the one Linear itself names: the team's Git automation rule
 # (Team.gitAutomationStates, the rule without a target branch is the team's default) for the event start, review and merge. The
-# program does not pick a state by its position or its name: a team has several started states (for example Ongoing, Wait /
-# Blocked, In Progress, In Review) and which of them is the first or the last is a guess, the Git automation rules are not.
+# program does not pick a state by its position or its name: a team has several started states
+# and which of them is the first or the last is a guess, the Git automation rules are not.
 STATUS_EVENT_ORDER = ("start", "review", "merge")  # an event later in this tuple is later in the life of an issue
 # The two prompts and the merge that are the three events: the implement prompt (start), the review prompt (review), the program's
 # own automatic merge (merge).
@@ -308,7 +308,7 @@ class StatusMove:
     """BER-980 D-62: what the program does with the status for one event: ``state_id`` to move to (None: no move) and why."""
 
     state_id: str | None
-    why: str  # moved, no_rule, ambiguous_rule, not_movable, already, behind_current, unnamed_started
+    why: str  # moved, no_rule, ambiguous_rule, not_movable, already, behind_current, unnamed_started, wrong_target_type
 
 
 def default_event_states(rules: Sequence[GitAutomationRule]) -> dict[str, str | None]:
@@ -326,8 +326,10 @@ def forward_status_move(rules: Sequence[GitAutomationRule], current_id: str, cur
 
     The target is the state of the team's default Git automation rule for the event. The present position of the issue is the
     latest event whose target equals its state ("before start" for an unstarted state). The program moves only when the event
-    is later than that position. A started state no default rule names (for example Wait / Blocked) is a person's: it is left.
-    Triage, Backlog, Canceled, Duplicate and completed states are never moved."""
+    is later than that position. A started state no default rule names is a person's: it is left.
+    Triage, Backlog, Canceled, Duplicate and completed states are never moved. Start and review move only to a ``started``-type
+    state; a ``completed`` target is accepted for the merge event only (so a rule that names Done for start or review never
+    finishes an issue)."""
     if current_type not in MOVABLE_STATE_TYPES:
         return StatusMove(None, "not_movable")
     targets = default_event_states(rules)
@@ -335,6 +337,9 @@ def forward_status_move(rules: Sequence[GitAutomationRule], current_id: str, cur
     if target is None:
         has_rule = any(r.event == event and not r.has_target_branch for r in rules)
         return StatusMove(None, "ambiguous_rule" if has_rule else "no_rule")
+    wanted = "completed" if event == MERGE_STATUS_EVENT else "started"
+    if next(r.state_type for r in rules if r.state_id == target) != wanted:
+        return StatusMove(None, "wrong_target_type")
     if current_id == target:
         return StatusMove(None, "already")
     if current_type == "unstarted":

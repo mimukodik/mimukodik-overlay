@@ -129,8 +129,8 @@ TEAMS = "query Teams($keys:[String!]){teams(filter:{key:{in:$keys}}){nodes{id ke
 # start, review and merge. A separate document, because ``TEAMS`` (stage 1) must stay byte for byte what it is. Not run against the
 # live API yet: the first live round logs what it found (mi_issue_forge_exec_state_forward_*).
 GIT_AUTOMATION_STATES = (
-    "query GitAutomationStates($id:String!){team(id:$id){gitAutomationStates(first:100)"
-    "{nodes{event state{id type} targetBranch{id}}}}}"
+    "query GitAutomationStates($id:String!){team(id:$id){gitAutomationStates(first:250)"
+    "{pageInfo{hasNextPage} nodes{event state{id type} targetBranch{id}}}}}"
 )
 VIEWER = "query Viewer{viewer{id}}"
 LABELS = (
@@ -292,12 +292,16 @@ class LinearClient:
             out.append(TeamInfo(team["id"], team["key"], triage, duplicate, names))
         return out
 
-    async def git_automation_rules(self, team_id: str) -> list[GitAutomationRule]:
-        """BER-980 D-62: the team's Git automation rules (event, state, and whether a target branch binds the rule)."""
+    async def git_automation_rules(self, team_id: str) -> list[GitAutomationRule] | None:
+        """BER-980 D-62: the team's Git automation rules (event, state, and whether a target branch binds the rule).
+
+        None when the list is cut off (more rules than one page): then the rules are unknown and nothing moves."""
         data = await self.gql("GitAutomationStates", GIT_AUTOMATION_STATES, {"id": team_id})
         team = data.get("team")
         if not isinstance(team, dict):
             raise LinearError(200, "team not found")
+        if (team["gitAutomationStates"].get("pageInfo") or {}).get("hasNextPage"):
+            return None
         return [
             GitAutomationRule(n["event"], n["state"]["id"], n["state"]["type"], n.get("targetBranch") is not None)
             for n in team["gitAutomationStates"]["nodes"]
