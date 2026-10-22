@@ -31,4 +31,4 @@ Pontosan a(z) ~/github/mimukodik/mi-issue-forge-prompts/hu/reply-code-review.md 
 
 A New findings azonosítói F4-tól tovább számozva következnek, hibánként egy.
 
-Ezt javítsd először (2/3. próba): az előző válaszod nem olvasható: a válasz csonka (a végén [truncated] áll). Válaszolj újra, pontosan a fenti formában.
+Ezt javítsd először (2/3. próba): az előző válaszod nem olvasható: a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti). Válaszolj újra, pontosan a fenti formában.

@@ -31,4 +31,4 @@ Reply in exactly the format in ~/github/mimukodik/mi-issue-forge-prompts/en/repl
 
 In New findings, the ids are numbered on from F4, one per finding.
 
-Fix this first (try 2 of 3): your previous reply could not be read: the reply is cut off (it ends with [truncated]). Reply again in exactly the format above.
+Fix this first (try 2 of 3): your previous reply could not be read: the reply is too large to be read whole (over 1 MiB). Reply again in exactly the format above.
