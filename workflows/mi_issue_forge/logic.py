@@ -79,12 +79,15 @@ class TeamInfo:
 
 
 @dataclass(frozen=True)
-class StateInfo:
-    """BER-980 D-62: one workflow state of a team as Linear defines it: its ``type`` and its ``position`` in the workflow."""
+class GitAutomationRule:
+    """BER-980 D-62: one Git automation rule of a team as Linear defines it (``GitAutomationState``): the ``event`` (draft, start,
+    review, mergeable, merge), the workflow state the rule names, and whether the rule is bound to a target branch. A rule without a
+    target branch is the team's default for its event."""
 
-    id: str
-    type: str
-    position: float
+    event: str
+    state_id: str
+    state_type: str
+    has_target_branch: bool
 
 
 @dataclass(frozen=True)

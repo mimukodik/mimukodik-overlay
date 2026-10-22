@@ -89,8 +89,8 @@ from mi_issue_forge.logic import (
     UNFINISHED_STATUSES,
     HistoryEntry,
     IssueSnapshot,
+    GitAutomationRule,
     Labels,
-    StateInfo,
     is_run_limit,
     label_set_at,
     last_human_action_at,
@@ -111,13 +111,21 @@ EXEC_TAKEOVER_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "ba
 PIXI_FORBIDDEN_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 CODE_TYPES = ("Bug", "Feature", "Improvement")
 RESEARCH = "Research"
-# DECISION (BER-980 D-62, owner 2026-10-21 03:41 Budapest: "csak elore haladas van"): the program moves an issue only forward,
-# Todo -> In Progress -> In Review -> Done. The order is the one Linear itself gives the states: the type (unstarted, started,
-# completed) and, inside a type, the position. A state of any other type (Triage, Backlog, Canceled, Duplicate) is never moved.
-STATUS_TYPE_ORDER = {"unstarted": 0, "started": 1, "completed": 2}
-# The three moves: the prompt of the implementation (In Progress), the prompt of the review (In Review), the merge (Done).
-PROMPT_STATUS_TARGET = {"implement": "in_progress", "pr_review": "in_review"}
-MERGE_STATUS_TARGET = "done"
+# DECISION (BER-980 D-62, owner 2026-10-21 03:41:47 Budapest: "ha pixi elindul a vegrehajtassal inprogress-be kell rakni, ebbol csak
+# user rakhatja visszafele barmelyik statuszba. Ha elkezdodott a review akkor review-ba keruljon az issue es visszafele csak a user
+# rakhatja. Ha auto-merg(majd ha be lesz kotve) merge-i akkor done-ba keruljon es csak user mozgathatja vissza."): the program moves
+# an issue only forward, at three events. The state of each event is the one Linear itself names: the team's Git automation rule
+# (Team.gitAutomationStates, the rule without a target branch is the team's default) for the event start, review and merge. The
+# program does not pick a state by its position or its name: a team has several started states (for example Ongoing, Wait /
+# Blocked, In Progress, In Review) and which of them is the first or the last is a guess, the Git automation rules are not.
+STATUS_EVENT_ORDER = ("start", "review", "merge")  # an event later in this tuple is later in the life of an issue
+# The two prompts and the merge that are the three events: the implement prompt (start), the review prompt (review), the program's
+# own automatic merge (merge).
+PROMPT_STATUS_EVENT = {"implement": "start", "pr_review": "review"}
+MERGE_STATUS_EVENT = "merge"
+# The state types the program may move an issue out of: Todo-like (unstarted) and the started states. Triage, Backlog, Canceled,
+# Duplicate and every completed state are a person's (or Linear's) and are never touched.
+MOVABLE_STATE_TYPES = frozenset({"unstarted", "started"})
 
 EXPECTED_REPLY = {
     "implement": "PR: and Preview:, or Needs human:",
@@ -295,28 +303,48 @@ def exec_takeover_after(
     return None
 
 
-def forward_state_id(states: Sequence[StateInfo], current_id: str, current_type: str, target: str) -> str | None:
-    """BER-980 D-62: the id of the state to move an issue to, or None when it stays where it is.
+@dataclass(frozen=True)
+class StatusMove:
+    """BER-980 D-62: what the program does with the status for one event: ``state_id`` to move to (None: no move) and why."""
 
-    ``target`` is ``in_progress`` (the first started state by position), ``in_review`` (the last started state by position) or
-    ``done`` (the first completed state by position). The issue moves only when the target is after its present state in
-    Linear's order (type, then position): a state at or past the target is left, and so is an issue in a Triage, Backlog,
-    Canceled or Duplicate state, or in one the team no longer lists."""
-    if current_type not in STATUS_TYPE_ORDER:
-        return None
-    here = next((s for s in states if s.id == current_id), None)
-    if here is None:
-        return None
-    wanted_type = "completed" if target == "done" else "started"
-    candidates = sorted((s for s in states if s.type == wanted_type), key=lambda s: s.position)
-    if not candidates:
-        return None
-    goal = candidates[-1] if target == "in_review" else candidates[0]
+    state_id: str | None
+    why: str  # moved, no_rule, ambiguous_rule, not_movable, already, behind_current, unnamed_started
 
-    def rank(s: StateInfo) -> tuple[int, float]:
-        return STATUS_TYPE_ORDER[s.type], s.position
 
-    return goal.id if rank(goal) > rank(here) else None
+def default_event_states(rules: Sequence[GitAutomationRule]) -> dict[str, str | None]:
+    """The state of the team's default rule (no target branch) of each of the three events; None when the team has no such rule,
+    or has several default rules for the event that name different states (then Linear does not say which one is the default)."""
+    out: dict[str, str | None] = {}
+    for event in STATUS_EVENT_ORDER:
+        ids = {r.state_id for r in rules if r.event == event and not r.has_target_branch}
+        out[event] = next(iter(ids)) if len(ids) == 1 else None
+    return out
+
+
+def forward_status_move(rules: Sequence[GitAutomationRule], current_id: str, current_type: str, event: str) -> StatusMove:
+    """BER-980 D-62: the state to move an issue to when ``event`` (start, review or merge) happens, or why it stays where it is.
+
+    The target is the state of the team's default Git automation rule for the event. The present position of the issue is the
+    latest event whose target equals its state ("before start" for an unstarted state). The program moves only when the event
+    is later than that position. A started state no default rule names (for example Wait / Blocked) is a person's: it is left.
+    Triage, Backlog, Canceled, Duplicate and completed states are never moved."""
+    if current_type not in MOVABLE_STATE_TYPES:
+        return StatusMove(None, "not_movable")
+    targets = default_event_states(rules)
+    target = targets[event]
+    if target is None:
+        has_rule = any(r.event == event and not r.has_target_branch for r in rules)
+        return StatusMove(None, "ambiguous_rule" if has_rule else "no_rule")
+    if current_id == target:
+        return StatusMove(None, "already")
+    if current_type == "unstarted":
+        return StatusMove(target, "moved")
+    named = [i for i, e in enumerate(STATUS_EVENT_ORDER) if targets[e] == current_id]
+    if not named:
+        return StatusMove(None, "unnamed_started")
+    if STATUS_EVENT_ORDER.index(event) > max(named):
+        return StatusMove(target, "moved")
+    return StatusMove(None, "behind_current")
 
 
 def exec_pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool:

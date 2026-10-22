@@ -28,12 +28,12 @@ from mi_issue_forge.logic import (
     Comment,
     CreatedComment,
     DupTarget,
+    GitAutomationRule,
     HistoryEntry,
     IssueCore,
     IssueRef,
     LabelInfo,
     Session,
-    StateInfo,
     TeamInfo,
     is_human_prompt,
     parse_time,
@@ -125,9 +125,13 @@ def env(name: str) -> str:
 # DRY_RUN round.
 
 TEAMS = "query Teams($keys:[String!]){teams(filter:{key:{in:$keys}}){nodes{id key states{nodes{id name type}}}}}"
-# BER-980 D-62: the states of one team with the ``position`` Linear gives them. A separate document, because ``TEAMS`` (stage 1)
-# must stay byte for byte what it is; used only when the program moves an issue forward.
-TEAM_STATES = "query TeamStates($id:String!){team(id:$id){states{nodes{id type position}}}}"
+# BER-980 D-62: the Git automation rules of one team (Team.gitAutomationStates), the states Linear itself names for the events
+# start, review and merge. A separate document, because ``TEAMS`` (stage 1) must stay byte for byte what it is. Not run against the
+# live API yet: the first live round logs what it found (mi_issue_forge_exec_state_forward_*).
+GIT_AUTOMATION_STATES = (
+    "query GitAutomationStates($id:String!){team(id:$id){gitAutomationStates(first:100)"
+    "{nodes{event state{id type} targetBranch{id}}}}}"
+)
 VIEWER = "query Viewer{viewer{id}}"
 LABELS = (
     "query Labels($names:[String!]){issueLabels(filter:{name:{in:$names}}, first:50)"
@@ -288,13 +292,17 @@ class LinearClient:
             out.append(TeamInfo(team["id"], team["key"], triage, duplicate, names))
         return out
 
-    async def team_states(self, team_id: str) -> list[StateInfo]:
-        """BER-980 D-62: the team's workflow states with their type and position."""
-        data = await self.gql("TeamStates", TEAM_STATES, {"id": team_id})
+    async def git_automation_rules(self, team_id: str) -> list[GitAutomationRule]:
+        """BER-980 D-62: the team's Git automation rules (event, state, and whether a target branch binds the rule)."""
+        data = await self.gql("GitAutomationStates", GIT_AUTOMATION_STATES, {"id": team_id})
         team = data.get("team")
         if not isinstance(team, dict):
             raise LinearError(200, "team not found")
-        return [StateInfo(s["id"], s["type"], float(s["position"])) for s in team["states"]["nodes"]]
+        return [
+            GitAutomationRule(n["event"], n["state"]["id"], n["state"]["type"], n.get("targetBranch") is not None)
+            for n in team["gitAutomationStates"]["nodes"]
+            if isinstance(n.get("state"), dict)
+        ]
 
     async def viewer_id(self) -> str:
         """The user id the injected credential acts as (the identity guard compares it)."""

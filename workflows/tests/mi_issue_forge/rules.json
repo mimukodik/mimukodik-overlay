@@ -1408,7 +1408,7 @@
     {
       "id": "D-62",
       "kind": "decision",
-      "title": "az issue státusza csak előre lép: a megvalósítás prompt után In Progress, a review prompt után In Review, a program merge-e után Done",
+      "title": "az issue státusza csak előre lép: a megvalósítás prompt, a review prompt és a program merge-e után a csapat Linear Git automation szabályának (start, review, merge) állapotába; ha nincs ilyen szabály, nem lép",
       "related": [
         "E1",
         "E3",

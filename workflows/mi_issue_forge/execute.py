@@ -45,8 +45,8 @@ from mi_issue_forge.exec_logic import (
     EXEC_TAKEOVER_STATE_TYPES,
     ExecDecision,
     GhProblem,
-    MERGE_STATUS_TARGET,
-    PROMPT_STATUS_TARGET,
+    MERGE_STATUS_EVENT,
+    PROMPT_STATUS_EVENT,
     GhView,
     NeedGitHub,
     after_failed_update,
@@ -54,7 +54,7 @@ from mi_issue_forge.exec_logic import (
     decide_github_stop,
     e8_after_failed_put,
     exec_decision_log_fields,
-    forward_state_id,
+    forward_status_move,
     github_transient_due,
     without_review_method,
 )
@@ -539,23 +539,30 @@ def _comment_text(d: ExecDecision, lang: str, **extra: Any) -> str | None:
     return exec_program_text(code, lang, **{**params, **extra})
 
 
-async def _move_forward(ex: _Exec, snap: IssueSnapshot, target: str, n: int) -> None:
-    """BER-980 D-62: move the issue to ``target`` (``in_progress``, ``in_review`` or ``done``) when that is forward of where it is
-    now, and leave it otherwise. The state is read again here, so a person's or Linear's own earlier move counts. A failure is
-    logged and recorded; the next one of the three events tries again."""
+async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> None:
+    """BER-980 D-62: when ``event`` (``start``, ``review`` or ``merge``) happens, move the issue to the state of the team's default
+    Git automation rule for that event, if that is forward of where the issue is now; otherwise leave it. The state is read again
+    here, so a person's or Linear's own earlier move counts. When the team has no such rule, or the issue is in a started state no
+    rule names, nothing moves and the log says what was found. A failure is logged and recorded; the next event tries again."""
     rs, ctx = ex.rs, ex.rs.ctx
     app = rs.clients.app
     try:
         core = await app.issue_core(snap.id)
-        states = await app.team_states(core.team_id)
-        state_id = forward_state_id(states, core.state_id, core.state_type, target)
-        if state_id is None:
+        rules = await app.git_automation_rules(core.team_id)
+        move = forward_status_move(rules, core.state_id, core.state_type, event)
+        found = ",".join(f"{r.event}:{'branch' if r.has_target_branch else 'default'}:{r.state_id}" for r in rules)
+        if move.state_id is None:
+            if move.why in ("no_rule", "ambiguous_rule", "unnamed_started"):
+                ctx.log(
+                    "mi_issue_forge_exec_state_forward_none", issue=snap.identifier, status_event=event, why=move.why,
+                    state=core.state_id, found=found,
+                )
             return
-        await ctx.step(f"exec:state:{snap.identifier}:{target}:{n}", lambda: app.set_state(snap.id, state_id))
-        ctx.log("mi_issue_forge_exec_state_forward", issue=snap.identifier, target=target)
+        await ctx.step(f"exec:state:{snap.identifier}:{event}:{n}", lambda: app.set_state(snap.id, move.state_id))
+        ctx.log("mi_issue_forge_exec_state_forward", issue=snap.identifier, status_event=event, state=move.state_id, found=found)
     except Exception as exc:  # noqa: BLE001 - a failed status write must never break the run (D-62)
         detail = str(getattr(exc, "message", None) or exc)[:200]
-        ctx.log("mi_issue_forge_exec_state_forward_failed", issue=snap.identifier, target=target, detail=detail)
+        ctx.log("mi_issue_forge_exec_state_forward_failed", issue=snap.identifier, status_event=event, detail=detail)
         ex.errors.append({"issue": snap.identifier, "error": "state_forward_failed", "detail": detail})
 
 
@@ -746,9 +753,9 @@ async def apply_exec_decision(
             rs.halted = True
             _log_issue(ex, snap, d, True, "prompt_author_mismatch")
             return True, "prompt_author_mismatch"
-        # BER-980 D-62: the implementation or the review has started, so the issue is at least In Progress / In Review.
-        if kind in PROMPT_STATUS_TARGET:
-            await _move_forward(ex, snap, PROMPT_STATUS_TARGET[kind], n)
+        # BER-980 D-62: the implementation or the review has started, so the issue moves to the state of the start / review event.
+        if kind in PROMPT_STATUS_EVENT:
+            await _move_forward(ex, snap, PROMPT_STATUS_EVENT[kind], n)
 
     # 7. Program comment, after the labels (and the prompt).
     if comment_text is not None:
@@ -758,9 +765,9 @@ async def apply_exec_decision(
         await ctx.step(f"exec:comment:{ident}:{which}", lambda: _create_comment_json(app, snap.id, text))
         rs.exec_comments_written += 1
 
-    # BER-980 D-62: the program's automatic merge (AUTO_MERGE on, the pull request really merged) puts the issue to Done.
+    # BER-980 D-62: the program's automatic merge (AUTO_MERGE on, the pull request really merged) moves the issue to the state of the merge event.
     if merged_now:
-        await _move_forward(ex, snap, MERGE_STATUS_TARGET, n)
+        await _move_forward(ex, snap, MERGE_STATUS_EVENT, n)
 
     if d.log_event is not None:
         ctx.log(d.log_event, **d.log)
