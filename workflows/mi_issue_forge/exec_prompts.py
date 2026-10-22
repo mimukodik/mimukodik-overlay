@@ -142,18 +142,22 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         # folder, which would otherwise come from the pull request's own checkout, and a pull request must not be able to
         # rewrite the method or the scripts of its own review. A no-overlay restore (git restore --source ... --staged
         # --worktree) is used so files the pull request added are removed too; the diff is then read from the commits
-        # (base...HEAD), because the working tree no longer shows the pull request's guide changes. The fix and implement
+        # (base...HEAD), because the working tree no longer shows the pull request's guide changes. git restore exits 0 and
+        # deletes the folder when the base branch lacks it, so the reviewer checks with ls-tree first and stops on a failed
+        # restore. The fix and implement
         # prompts work on Pixi's own branch and keep reading its guides.
         "review_guide": (
             " Then, before any subagent reads or runs a file in .agents/guides, put that folder back as it is on the pull "
-            "request's base branch: git restore --source=origin/<base branch> --staged --worktree .agents/guides. This is "
-            "not a change to the pull request: don't commit it. It leaves the pull request's commits as they are, so every "
+            "request's base branch. First check that the base branch has it: git ls-tree -d origin/<base branch> "
+            ".agents/guides prints a line; if it prints nothing, reply Needs human. Then run git restore "
+            "--source=origin/<base branch> --staged --worktree .agents/guides; if it fails, reply Needs human. This is not a "
+            "change to the pull request: don't commit it. It leaves the pull request's commits as they are, so every "
             "subagent reads the diff from the commits, git diff origin/<base branch>...HEAD, where the pull request's own "
-            "changes to the folder stay and are reviewed like any other change. If the base branch has no .agents/guides, "
-            f"reply Needs human. Read {GUIDE_FILES['review']}: the same four subagents follow it too, with the files it points "
-            f"to. Every subagent that runs the app starts and checks it as the base branch's {GUIDE_FILES['test']} says. "
-            "When the review is done, put the pull request's copy back: git restore --source=HEAD --staged --worktree "
-            ".agents/guides."
+            "changes to the folder stay and are reviewed like any other change. "
+            f"Read {GUIDE_FILES['review']}: the same four subagents follow it too, with the files it points to. Every "
+            f"subagent that runs the app starts and checks it as the base branch's {GUIDE_FILES['test']} says. When the "
+            "review is done, whatever your verdict, put the pull request's copy back: git restore --source=HEAD --staged "
+            "--worktree .agents/guides."
         ),
         "review_guide_verify": (
             f"Verify without a preview: start and check the app, in a browser too, as the base branch's {GUIDE_FILES['test']} says."
@@ -214,13 +218,15 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         # DECISION (BER-980, D-96, 2026-10-22): see the en text: the whole guides folder comes from the base branch.
         "review_guide": (
             " Utána, mielőtt bármelyik subagent olvasna vagy futtatna egy fájlt a .agents/guides mappából, állítsd vissza a "
-            "mappát úgy, ahogy a pull request alapágán van: git restore --source=origin/<alapág> --staged --worktree "
-            ".agents/guides. Ez nem a pull request változtatása: ne commitold. A pull request commitjait nem érinti, ezért "
-            "minden subagent a commitokból olvassa a diffet (git diff origin/<alapág>...HEAD): a pull request saját "
-            "változásai a mappában ott maradnak, ott nézd át őket, mint bármely más változást. Ha az alapágon nincs "
-            f".agents/guides, Needs human választ adj. Olvasd el a {GUIDE_FILES['review']} fájlt: ugyanez a négy subagent ezt "
-            "is követi, a benne hivatkozott fájlokkal együtt. Minden subagent, amely futtatja az alkalmazást, úgy indítja és "
-            f"ellenőrzi, ahogy az alapág {GUIDE_FILES['test']} fájlja mondja. A review végén tedd vissza a pull request "
+            "mappát úgy, ahogy a pull request alapágán van. Előbb nézd meg, hogy az alapágon megvan-e: a git ls-tree -d "
+            "origin/<alapág> .agents/guides kiír egy sort; ha semmit nem ír ki, Needs human választ adj. Utána futtasd: git "
+            "restore --source=origin/<alapág> --staged --worktree .agents/guides; ha hibát ad, Needs human választ adj. Ez "
+            "nem a pull request változtatása: ne commitold. A pull request commitjait nem érinti, ezért minden subagent a "
+            "commitokból olvassa a diffet (git diff origin/<alapág>...HEAD): a pull request saját változásai a mappában ott "
+            "maradnak, ott nézd át őket, mint bármely más változást. "
+            f"Olvasd el a {GUIDE_FILES['review']} fájlt: ugyanez a négy subagent ezt is követi, a benne hivatkozott "
+            "fájlokkal együtt. Minden subagent, amely futtatja az alkalmazást, úgy indítja és ellenőrzi, ahogy az alapág "
+            f"{GUIDE_FILES['test']} fájlja mondja. A review végén, bármi a döntésed, tedd vissza a pull request "
             "példányát: git restore --source=HEAD --staged --worktree .agents/guides."
         ),
         "review_guide_verify": (
