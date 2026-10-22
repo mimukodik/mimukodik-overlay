@@ -861,7 +861,7 @@ def test_row13_a_human_removing_and_readding_the_label_after_the_prompt_is_row_5
 
 @pytest.mark.rule("S1-13")
 def test_row13_former_key_owner_change_is_a_plain_human_change() -> None:
-    # Option C: the personal key is gone, so c04af407-... is an ordinary person.
+    # The personal key is gone, so c04af407-... is an ordinary person.
     assert logic.classify_actor(FORMER_KEY_OWNER_ID, None, CFG) == "human"
     description_side_effects = elaborated([EL, BUG], "Type: Bug", extra_history=[hist(5, FORMER_KEY_OWNER_ID, add=[BUG])])
     assert decide(description_side_effects).row == "3"  # a type label is not a watched label

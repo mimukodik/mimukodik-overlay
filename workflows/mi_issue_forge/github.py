@@ -340,7 +340,7 @@ class GitHubClient:
                 break
         return files
 
-    # DECISION (option A, the owner, 2026-10-20): the CI signal is the GitHub Actions workflow runs, not
+    # DECISION (the owner, 2026-10-20): the CI signal is the GitHub Actions workflow runs, not
     # the check runs. A fine-grained PAT has no Checks permission (the check runs endpoint answers 403,
     # ``x-accepted-github-permissions: checks=read``); ``/actions/runs`` needs Actions: Read-only. Every
     # check run in our repositories comes from the github-actions app, so the runs carry the same signal.

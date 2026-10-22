@@ -495,7 +495,7 @@ async def _read_view(ex: _Exec, need: NeedGitHub, prior: GhView | None) -> GhVie
 
 
 async def _decide_with_github(ex: _Exec, decide: Callable[[GhView | None], ExecDecision]) -> ExecDecision:
-    """Call a pure decision; whenever it asks for a pull request, fetch it and call again. DECISION (C2): one view
+    """Call a pure decision; whenever it asks for a pull request, fetch it and call again. DECISION: one view
     per pull request is kept for the decision, so the mention read of the followed pull request and the read of a pull request
     a reply names do not evict each other; the decision gets the last fetched view with the others in ``GhView.others``."""
     views: dict[tuple[str, int], GhView] = {}
@@ -884,7 +884,7 @@ async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
         lambda view: decide_exec_start(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, ex.running, view),
     )
     d = _review_needs_method(ex, d, None)
-    # DECISION (withdrawn, owner 2026-10-21 about 22:40 Budapest: the whole comparison goes out, and the prompt asks the agent instead): the program does not
+    # DECISION (owner 2026-10-21 about 22:40 Budapest): the comparison was withdrawn and the prompt asks the agent instead. The program does not
     # compare the code the description cites with the default branch, and the E1 prompt carries no list of changes.
     # The first live run found no changed file, 27 same-place lines and one false "not found". The implement prompt asks the
     # agent instead: its step 1 says to open every cited file on the default branch now and work from where the quotes are.

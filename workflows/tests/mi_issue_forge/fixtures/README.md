@@ -66,8 +66,7 @@ The prompt files in `data/execute/` are the stage-2 package prompts (`stage-2/pr
 the five BER-980 D-1 replacements per language, so the words "plan" and "terv" only ever mean the plan
 document (and, since 2026-10-20, K6, V13 and M2), and the 17 BER-985 U2 pairs per language (implement 5, review 10,
 fix 2: the code check of step 1 and the Trace in step 4 (D-66, D-67, D-68), the review method file, the blocking
-definition and the code line in Evidence (D-69, D-70), the review without the running app for a comment-only diff
-(Q18), and the Translation-only lines (D-76)), then the 5 review pairs per language of BER-985 D-85, D-86, D-89 (the second classifier's
+definition and the code line in Evidence (D-69, D-70), the review without the running app for a comment-only diff, and the Translation-only lines (D-76)), then the 5 review pairs per language of BER-985 D-85, D-86, D-89 (the second classifier's
 `Needs a person` subagent and reply line, the separate Security subagent, the Code subagent reading the code first; the 14
 `code-review*` goldens were regenerated for them); they are `PROMPT_REPLACEMENTS` in
 `test_mi_issue_forge_exec_prompts.py`. Every other byte is the package's. The assembly script is the
@@ -123,10 +122,10 @@ context for each and demands the golden:
 
 | Name | What it shows | Decision |
 | --- | --- | --- |
-| `implement-continue` | The continuation of a stopped implement step: the stop line (where and why it stopped) and the person's comment | D-27, D-37, D-38 (K5) |
+| `implement-continue` | The continuation of a stopped implement step: the stop line (where and why it stopped) and the person's comment | D-27, D-37, D-38 |
 | `fix-continue` | The same for a stopped fix step: the fix keeps its round number | D-34, D-38 |
 | `code-review-continue` | The same for a stopped review: the next review number, no round used | D-33, D-38 |
-| `code-review-retry-format` | The program sends a review back to Pixi with the exact format error and "Fix this first (try n of 3)" | D-30, D-32 (K4) |
+| `code-review-retry-format` | The program sends a review back to Pixi with the exact format error and "Fix this first (try n of 3)" | D-30, D-32 |
 | `code-review-nopreview-why` | The review prompt names Pixi's own reason when the pull request has no preview | D-57 (TECH-B7 C) |
 | `fix-gate-conflict` | The merge gate sends a merge conflict back: a fix with no finding, "Fix this first (try 2 of 3)" | D-64 (BER-985) |
 | `fix-gate-retry-format` | The reply to that fix could not be read: the conflict sentence stays, the format sentence follows after " Also: " | D-64, D-30 (BER-985) |
@@ -182,7 +181,7 @@ repositories. They are byte copies of the answers. Only the file name changed (`
 contains a token or a secret. The shared `.gitattributes` does not need a rule for them.
 
 The `s2_gh_checks_*` files are kept as evidence only: the client no longer reads check runs (a fine-grained
-token has no Checks permission, BER-980 option A), and every one of their 110 check runs comes from the
+token has no Checks permission), and every one of their 110 check runs comes from the
 `github-actions` app (a test asserts that), which is why the `s2_gh_runs_*` workflow runs carry the same signal.
 
 | Fixture | Real source (capture file) | Used for |

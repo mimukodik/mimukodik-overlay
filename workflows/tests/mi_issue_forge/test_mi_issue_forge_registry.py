@@ -128,7 +128,7 @@ def test_allowlist_config_keeps_none_and_makes_a_frozenset(monkeypatch) -> None:
 def test_limits_and_identities() -> None:
     assert (entry.MAX_RUNNING, entry.MAX_REVIEW_ROUNDS, entry.MAX_RUNS_PER_STEP) == (2, 5, 3)
     assert not hasattr(entry, "KEY_OWNER_USER_ID") and not hasattr(entry, "PROMPT_AUTHOR_IDS")
-    assert not hasattr(entry, "LINEAR_USER_KEY_PLACEHOLDER")  # option C: no personal Linear key
+    assert not hasattr(entry, "LINEAR_USER_KEY_PLACEHOLDER")  # the program writes as its own app: no personal Linear key
     assert entry.PROGRAM_ACTOR_IDS == {"32f95a43-1384-48a8-979a-d3de092daa1c"}
     assert "c04af407-c5ca-4338-9606-db67fbf0f1dc" not in entry.PROGRAM_ACTOR_IDS | entry.PIXI_USER_IDS
     assert entry.PIXI_USER_IDS == {"f6b9b9e6-3c59-4f37-9874-f1605c06e58d"} and entry.PIXI_BOT_ACTOR_IDS == frozenset()
@@ -179,7 +179,7 @@ EXEC_FORBIDDEN_PATHS = [
     "**/pom.xml", "**/build.gradle*",
 ]
 EXEC_CONSTANTS = {
-    "EXECUTE_ENABLED": True,  # the four trial issues are on
+    "EXECUTE_ENABLED": True,  # the general stage-2 switch; the allowlist below limits it to the trial issues
     "EXECUTE_ONLY_ISSUE_IDS": frozenset(
         {
             "5b76fe2f-4796-4d0d-9000-f1e1cac7f0c1",

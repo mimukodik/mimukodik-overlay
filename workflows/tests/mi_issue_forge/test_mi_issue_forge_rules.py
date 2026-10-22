@@ -6,7 +6,7 @@ variants, the merge conditions, the decisions D-n). Each test in this folder car
 protects no rule of the registry (plumbing, fakes, document hashes). This file reads the test sources (AST, so
 the result does not depend on which tests pytest selected) and fails, naming every hit:
 
-    D-9 (E20, E19, E21): nincs teszt          a rule with no marked test
+    D-<number> (E20, E19, E21): nincs teszt          a rule with no marked test
     ismeretlen szabály: E26 (…)               a marker names a rule the registry does not have
     jelöletlen teszt: …                       a test with neither marker
     a rule jelölés csak szöveg lehet: …       a marker argument that is not a string literal

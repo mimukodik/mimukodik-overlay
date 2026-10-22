@@ -81,7 +81,7 @@ ROUND_BUDGET_SECONDS = 300  # stop starting new issues after this (overlap guard
 HTTP_TIMEOUT_SECONDS = 30
 
 # Identities (Linear user ids)
-# DECISION (option C): the program writes as its own Linear app and nothing else. The app user
+# DECISION: the program writes as its own Linear app and nothing else. The app user
 # is the only author of program prompts, so a person's own "@pixi ..." comment is never taken
 # for one. The former personal-key owner (c04af407-...) is now an ordinary human.
 PROGRAM_ACTOR_IDS = frozenset({"32f95a43-1384-48a8-979a-d3de092daa1c"})  # the app user (seen in the live probes)
@@ -215,7 +215,7 @@ FORBIDDEN_PATHS = [
     "**/pom.xml",
     "**/build.gradle*",
 ]
-# DECISION (owner 2026-10-21 14:49:52 Budapest, 5/7): test files do not count as lines in the size limit (they
+# DECISION (owner 2026-10-21 14:49:52 Budapest): test files do not count as lines in the size limit (they
 # still count as files). General test-tool conventions only: no pattern names a project or a repository. A rename counts as a
 # test file only when the old and the new path both match. Lock files stay in FORBIDDEN_PATHS and fail that condition first.
 # DECISION (owner 2026-10-21 17:30:16 Budapest): the program knows no generated file. No
@@ -231,7 +231,7 @@ TEST_PATHS = [
     "**/e2e/**",
     "**/__snapshots__/**",
 ]
-# DECISION (owner 2026-10-21 14:58:22 Budapest, 6/7): the limits of a pull request that Pixi called
+# DECISION (owner 2026-10-21 14:58:22 Budapest): the limits of a pull request that Pixi called
 # translation-only, the review confirmed, and whose CI on the head is green.
 AUTO_MERGE_TRANSLATION_MAX_LINES = 1000
 # DECISION (owner 2026-10-21 14:58:22 Budapest): the file limit of the same pull request.

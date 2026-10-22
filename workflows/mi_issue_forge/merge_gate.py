@@ -50,7 +50,7 @@ CONDITION_NAMES = (
 )
 PENDING_MERGEABLE = "mergeable"
 PENDING_CI = "ci"
-# DECISION (the owner, 2026-10-20; GitHub Actions runs instead of check runs, option A, the owner
+# DECISION (the owner, 2026-10-20; GitHub Actions runs instead of check runs, the owner
 # 2026-10-20): a pull request whose head commit has no GitHub Actions run passes the ci condition with this
 # reason (most berek pull requests legitimately have none: its 5 workflows are path-filtered). The review
 # prompt then asks the reviewer to run the repository's checks itself.
