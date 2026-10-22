@@ -127,9 +127,9 @@ def test_triage_backlog_canceled_duplicate_and_done_are_never_touched(state, eve
 
 @pytest.mark.parametrize("state", ["ongoing", "wait"])
 @pytest.mark.parametrize("event", ["start", "review", "merge"])
-def test_a_started_state_no_event_names_is_a_persons_and_is_left(state, event) -> None:
+def test_a_started_state_no_event_names_counts_as_before_start(state, event) -> None:
     got = forward_status_move(STATES, NAMES, *here(state), event)
-    assert got.state_id is None and got.why == "unnamed_started"
+    assert (got.state_id, got.why) == ({"start": "ip", "review": "ir", "merge": "done"}[event], "moved")
 
 
 @pytest.mark.parametrize("event", ["start", "review", "merge"])
@@ -157,8 +157,8 @@ def test_a_state_that_two_events_name_counts_as_the_later_event() -> None:
     assert move("ip", "merge", names=names) == "done"
 
 
-def test_a_state_the_team_does_not_list_is_a_started_state_no_event_names_and_an_unstarted_one_moves() -> None:
-    assert forward_status_move(STATES, NAMES, "gone", "started", "review").why == "unnamed_started"
+def test_a_state_the_team_does_not_list_counts_as_before_start() -> None:
+    assert forward_status_move(STATES, NAMES, "gone", "started", "review").state_id == "ir"
     assert move("todo", "start") == "ip"
     assert forward_status_move(STATES, NAMES, "gone", "unstarted", "start").state_id == "ip"
 
@@ -253,28 +253,29 @@ def test_a_start_or_review_name_of_a_completed_state_moves_nothing_and_auto_merg
 
 
 @pytest.mark.parametrize("name", ["Wait / Blocked", "Ongoing"])
-def test_a_persons_wait_blocked_or_ongoing_is_left_and_logged(monkeypatch, name) -> None:
+def test_a_wait_blocked_or_ongoing_issue_is_moved_like_a_todo_one(monkeypatch, name) -> None:
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", reply=impl_reply())
-    put_state(store, issue, STATE_ID_BY_NAME[name])  # a person: no event names it
+    put_state(store, issue, STATE_ID_BY_NAME[name])  # no event names it: it counts as before start
     result, ctx, _ = go(monkeypatch, store)
     assert [kind_of(c) for c in xprompts_of(store, issue)] == ["implement", "pr_review"]
-    assert "SetState" not in writes(store) and issue.state_id == STATE_ID_BY_NAME[name]
-    assert [f["why"] for f in none_logs(ctx)] == ["unnamed_started"]
-    assert result["execute"]["errors"] == []
+    assert set_states(store) == [IN_REVIEW_ID] and issue.state_id == IN_REVIEW_ID
+    assert none_logs(ctx) == [] and result["execute"]["errors"] == []
 
 
-def test_the_implement_prompt_does_not_pull_an_issue_back_from_wait_blocked_or_in_review(monkeypatch) -> None:
+@pytest.mark.parametrize(("name", "goes_to"), [("Wait / Blocked", IN_PROGRESS_ID), ("In Review", IN_REVIEW_ID)])
+def test_the_implement_prompt_moves_wait_blocked_to_in_progress_and_never_pulls_in_review_back(monkeypatch, name, goes_to) -> None:
     store = Store()
     issue = todo_issue(store)
     program_labels(store, issue, add=[IMPL])
     add_xprompt(store, issue, "implement", status="none")
-    put_state(store, issue, STATE_ID_BY_NAME["Wait / Blocked"])
+    put_state(store, issue, STATE_ID_BY_NAME[name])
     store.advance(16 * 60)
     go(monkeypatch, store)
-    assert writes(store) == ["CreatePromptComment"] and issue.state_id == STATE_ID_BY_NAME["Wait / Blocked"]
+    assert issue.state_id == goes_to
+    assert set_states(store) == ([] if name == "In Review" else [IN_PROGRESS_ID])
 
 
 def test_the_target_is_the_state_of_the_issues_own_team(monkeypatch) -> None:
@@ -365,7 +366,7 @@ def test_a_refused_merge_does_not_put_the_issue_to_done(monkeypatch) -> None:
     assert gh.merge_calls and "SetState" not in writes(store) and issue.state_type != "completed"
 
 
-# --- the program's own Done is no person's closing (E18, D-48, D-59) -----------------------------------------------------------
+# --- the program's own Done is no person's closing -----------------------------------------------------------
 
 
 @pytest.mark.parametrize("label", [IMPL, CR, AM])

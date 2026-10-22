@@ -312,7 +312,7 @@ class StatusMove:
     """What the program does with the status for one event: ``state_id`` to move to (None: no move) and why."""
 
     state_id: str | None
-    why: str  # moved, no_state, not_movable, already, behind_current, unnamed_started, wrong_target_type
+    why: str  # moved, no_state, not_movable, already, behind_current, wrong_target_type
 
 
 def state_named(states: Mapping[str, tuple[str, str]], name: str) -> tuple[str, str] | None:
@@ -327,9 +327,9 @@ def forward_status_move(
 
     ``states`` are the issue's team states as ``id -> (name, type)``; ``names`` is the state name of each event. The target is the
     team state whose name equals the event's name exactly. The present position of the issue is the latest event whose target is
-    its state ("before start" for an unstarted state). The program moves only when the event is later than that position, never
-    backwards. A started state no event names is a person's choice: it is left. Triage, Backlog, Canceled, Duplicate and completed
-    states are never moved. Start and review move only to a ``started``-type state and merge only to a ``completed``-type state."""
+    its state. An unstarted state, and a started state no event names (Wait / Blocked, Ongoing), count as "before start". The
+    program moves only when the event is later than that position, never backwards. Triage, Backlog, Canceled, Duplicate and
+    completed states are never moved. Start and review move only to a ``started``-type state and merge only to a ``completed``-type state."""
     if current_type not in MOVABLE_STATE_TYPES:
         return StatusMove(None, "not_movable")
     found = state_named(states, names[event])
@@ -340,12 +340,8 @@ def forward_status_move(
         return StatusMove(None, "wrong_target_type")
     if current_id == target:
         return StatusMove(None, "already")
-    if current_type == "unstarted":
-        return StatusMove(target, "moved")
     named = [i for i, e in enumerate(STATUS_EVENT_ORDER) if (hit := state_named(states, names[e])) and hit[0] == current_id]
-    if not named:
-        return StatusMove(None, "unnamed_started")
-    if STATUS_EVENT_ORDER.index(event) > max(named):
+    if not named or STATUS_EVENT_ORDER.index(event) > max(named):
         return StatusMove(target, "moved")
     return StatusMove(None, "behind_current")
 

@@ -548,8 +548,7 @@ def _comment_text(d: ExecDecision, lang: str, **extra: Any) -> str | None:
 async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> None:
     """When ``event`` (``start``, ``review`` or ``merge``) happens, move the issue to the state of its team whose name the setting
     ``STATUS_STATE_NAMES`` gives for the event, if that is forward of where the issue is now; otherwise leave it. The state is read
-    again here, so a person's or Linear's own earlier move counts. When the team has no state of that name, or the issue is in a
-    started state no event names, nothing moves and the log says what was found. A failure is logged and recorded; the next event
+    again here, so a person's or Linear's own earlier move counts. When the team has no state of that name, nothing moves and the log says what was found. A failure is logged and recorded; the next event
     tries again."""
     rs, ctx = ex.rs, ex.rs.ctx
     app = rs.clients.app
@@ -560,7 +559,7 @@ async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> N
         move = forward_status_move(states, ex.cfg.status_state_names, core.state_id, core.state_type, event)
         found = ",".join(name for name, _type in states.values())
         if move.state_id is None:
-            if move.why in ("no_state", "unnamed_started", "wrong_target_type"):
+            if move.why in ("no_state", "wrong_target_type"):
                 ctx.log(
                     "mi_issue_forge_exec_state_forward_none", issue=snap.identifier, status_event=event, why=move.why,
                     state=core.state_id, found=found,

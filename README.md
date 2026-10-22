@@ -474,12 +474,12 @@ answer, the exact text from Porta's execution-result route. The state machine is
   the issue goes to the start state, when the review prompt is posted to the review state (straight from Todo too), and when
   the program's own automatic merge went through (only with `AUTO_MERGE` on) to the merge state. The position of an issue
   is the latest event whose state it is in; the program moves only to a later event, never back. It leaves Triage, Backlog,
-  Canceled, Duplicate and every completed state alone, and a started state no event names (`Ongoing`, `Wait / Blocked`) is a
-  person's choice and is left. Start and review move only to a started-type state, merge only to a completed-type state.
+  Canceled, Duplicate and every completed state alone; a started state no event names (`Ongoing`, `Wait / Blocked`) counts as before start,
+  like Todo, so the next event moves it. Start and review move only to a started-type state, merge only to a completed-type state.
   A failed write never stops the round: it is logged as `mi_issue_forge_exec_state_forward_failed` and the next event tries
   again. Every move is logged as `mi_issue_forge_exec_state_forward`; a stay that a person may want to know about as
   `mi_issue_forge_exec_state_forward_none` with `why` `no_state` (the team has no state of that name; `found` lists the team's
-  state names), `unnamed_started` or `wrong_target_type`. What the person does, with a real case: a person moves the
+  state names), or `wrong_target_type`. What the person does, with a real case: a person moves the
   issue from In Review back to In Progress to ask for more work. The program does not move it again for the fix prompt
   (no event); at the next review prompt it moves the issue to In Review again. If a team lacks a state of the set name
   (for example a team without `In Review`), the log says `why=no_state` and the issue stays where it is: either create the
