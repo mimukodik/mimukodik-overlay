@@ -26,18 +26,22 @@ from mi_issue_forge.clients import (
     LinearClient,
     LinearInputError,
     PortaClient,
+    TransportError,
     UrllibTransport,
+    prompt_thread_key,
 )
 from mi_issue_forge.logic import (
     FINISHED_STATUSES,
     MISSING,
     NO_SESSION_ERROR,
+    STOPPED_TEXT,
     Decision,
     IssueRef,
     IssueSnapshot,
     LabelInfo,
     Labels,
     Prompt,
+    Session,
     TeamInfo,
     decide_in_progress,
     decide_new,
@@ -133,6 +137,9 @@ class _Round:
     # BER-980 (stage 2): its own comment counter, so its writes never use up stage 1's budget, and the
     # label answer of the round's single Labels query, which the second pass resolves its labels from.
     exec_comments_written: int = 0
+    # The ids of the issues whose final answer porta could not give this round. They are read
+    # and counted like any other, but decided on nothing: no comment, no try spent, the next round reads them again.
+    porta_skipped: set[str] = field(default_factory=set)
     label_infos: list[LabelInfo] = field(default_factory=list)
 
 
@@ -259,6 +266,53 @@ def resolve_exec_labels(infos: list[LabelInfo], cfg: Config, labels: Labels) -> 
     )
 
 
+async def porta_final_answer(
+    rs: _Round, identifier: str, issue_id: str, comment_id: str, terminal: Session
+) -> Session | None:
+    """``terminal`` (read from Linear) with Pixi's exact final answer from porta as its body, or None when
+    porta cannot give the answer and the issue is skipped this round.
+
+    The Linear activity body can be rewritten (a reply with uploads) and is cut at 50 000 characters, so the text that is
+    parsed comes from porta (``PortaClient.execution_result``). It is asked only for a ``complete``/``response`` session
+    whose body is not the stop text; an error, a question and a stop have nothing to read from porta, and the status,
+    the kind, the end time and the run-limit body stay Linear's.
+
+    In every outcome but the two below there is no answer, and the caller skips the issue this round: a network error, a 5xx, a 404 or 403 (route not deployed, or unknown key), a 200
+    with queued, running, failed or cancelled. Nothing is posted, no try is spent, the Linear body is never the
+    fallback, and one ``mi_issue_forge_porta_unavailable`` event says why. Two answers are permanent, so they follow
+    today's rules instead of looping: a 413 (the text is over porta's cap) keeps the Linear body, which is cut at
+    50 000 characters too and reads as today's truncated body; a completed turn without text is today's empty body.
+
+    The call is not lazy: both snapshot readers call it for every
+    ``complete``/``response`` session they fetch, whether or not the decision then parses it. That is one GET per fetched
+    session, with no change in the pure decision functions (a lazy call would have to hand an async reader to them); a waiting issue's GET is the cost."""
+    if terminal.status != "complete" or terminal.terminal_kind != "response":
+        return terminal
+    if (terminal.terminal_body or "").strip() == STOPPED_TEXT:
+        return terminal
+    thread_key = prompt_thread_key(issue_id, comment_id)
+    status_code = 0
+    porta_status: str | None = None
+    try:
+        result = await rs.clients.porta.execution_result(thread_key, terminal.id)
+        status_code, porta_status = result.status_code, result.status
+    except TransportError:
+        result = None
+    if result is not None:
+        if status_code == 413:
+            return terminal
+        if status_code == 200 and porta_status == "completed":
+            return replace(terminal, terminal_body=result.result_text)
+    rs.ctx.log(
+        "mi_issue_forge_porta_unavailable",
+        issue=identifier,
+        status_code=status_code,
+        porta_status=porta_status,
+        thread_key=thread_key,
+    )
+    return None
+
+
 async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
     app = rs.clients.app
     core = await app.issue_core(issue_id)
@@ -311,7 +365,12 @@ async def _snapshot(rs: _Round, issue_id: str) -> IssueSnapshot:
             if q.session is not None and q.session.status in FINISHED_STATUSES:
                 # V5: nobody wrote in this prompt's thread -> the newest activities hold the answer
                 terminal = await app.session_terminal(q.session.id, human_in_thread(q.comment, rs.cfg))
-                snap = with_session(snap, q.comment.id, terminal)
+                # Pixi's exact answer from porta; when porta cannot give it the issue is read but not decided
+                answer = await porta_final_answer(rs, snap.identifier, snap.id, q.comment.id, terminal)
+                if answer is None:
+                    rs.porta_skipped.add(snap.id)
+                    break
+                snap = with_session(snap, q.comment.id, answer)
     return snap
 
 
@@ -544,6 +603,8 @@ async def _handle_in_progress(rs: _Round, snap: IssueSnapshot, team: TeamInfo) -
     """Decide and apply, chaining once after row 3. Returns the change in running issues."""
     delta = 0
     for attempt in range(2):
+        if snap.id in rs.porta_skipped:  # porta gave no answer: nothing is decided, the next round reads again
+            break
         prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
         d = await _decide_in_progress(rs, snap, team, prompts)
         applied = await apply_decision(rs, snap, prompts, d)
@@ -591,6 +652,8 @@ async def _remove_stage2_labels(rs: _Round, ref: IssueRef) -> None:
 async def _handle_new(rs: _Round, ref: IssueRef, running: int) -> int:
     """Decide row 1 for one Triage issue. Returns the new number of running issues."""
     snap = await _snapshot(rs, ref.id)
+    if snap.id in rs.porta_skipped:  # porta gave no answer: nothing is decided this round
+        return running
     prompts = prompts_of(snap, rs.heads, rs.cfg, rs.now)
     d = decide_new(snap, rs.labels, rs.cfg, running, prompts, rs.now)
     applied = await apply_decision(rs, snap, prompts, d)
@@ -916,7 +979,7 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
             if not label_diff & (labels.flow | {labels.skip}):
                 return _skipped("irrelevant")
 
-    thread_key = f"linear:{issue_id}:c:{latest.comment.id}"
+    thread_key = prompt_thread_key(issue_id, latest.comment.id)
     session_id = latest.session.id
     result = await ctx.step(
         f"interrupt:{issue_id}:{latest.comment.id}",
