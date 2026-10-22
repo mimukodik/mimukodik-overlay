@@ -151,6 +151,7 @@ EXECUTE_ONLY_ISSUE_IDS: frozenset[str] | None = frozenset(
         # DECISION (BER-980, owner 2026-10-22 01:5x): "irjunk ki egy issue-t(triage) hogy e2e tesztekbol ami bukik
         # azt csinaljuk meg vagy rakjuk skip-re. Az issue szamat irjuk bele a configba hogy megcsinalja a rendszer".
         "946ff9c3-471e-44ca-a0cb-b796279cdf76",  # the failing Plan e2e test: fix it or skip it
+        "dbe910eb-56e4-46e0-9010-423ef7f45865",  # can the typecheck use less memory than its 3.5 GiB lease
     }
 )
 # DECISION (BER-980, D-4): the program does not merge. The package default was True; the user
