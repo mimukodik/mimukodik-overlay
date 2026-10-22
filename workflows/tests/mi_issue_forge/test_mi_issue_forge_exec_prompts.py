@@ -249,6 +249,11 @@ PROMPT_REPLACEMENTS = {
         ],
         "fix": [
             # BER-985 U2 (D-76): the Translation-only line in the fix reply.
+            # The fix may correct the part of the pull request description a finding is about, and comments for it.
+            (
+                "Don't open another branch or pull request, don't comment on the pull request or change its description, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix.",
+                "Don't open another branch or pull request, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix. You may change the pull request's description, but only the part a finding is about; every other part stays word for word (for example a Rollout section, which the program reads to decide merging). For each such change of the description, post one comment on the pull request that names the finding and gives the old text and the new text. Comment on the pull request for nothing else.",
+            ),
             (
                 "If you pushed your fix, or everything turned out to need no change, reply:",
                 (
@@ -469,6 +474,11 @@ PROMPT_REPLACEMENTS = {
         ],
         "fix": [
             # BER-985 U2 (D-76): the Translation-only line in the fix reply.
+            # The fix may correct the part of the pull request description a finding is about, and comments for it.
+            (
+                "Ne nyiss új branchet vagy pull requestet, ne kommentelj a pull requestre, és ne változtasd a leírását, ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a válaszod alapján, a javításodat pedig egy új szálban induló új review nézi meg.",
+                "Ne nyiss új branchet vagy pull requestet, ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a válaszod alapján, a javításodat pedig egy új szálban induló új review nézi meg. A pull request leírását megváltoztathatod, de csak azt a részét, amelyről egy hiba szól; minden más rész szóról szóra marad (például a Rollout rész, amelyet a program a merge eldöntéséhez olvas). A leírás minden ilyen változtatásáról írj egy kommentet a pull requestre, amely megnevezi a hibát, és megadja a régi és az új szöveget. Más miatt ne kommentelj a pull requestre.",
+            ),
             (
                 "Ha pusholtad a javításodat, vagy kiderült, hogy semmit nem kell változtatni, ezt válaszold:",
                 (
@@ -855,10 +865,10 @@ GOLDEN_SHA256 = {
     "code-review-2.hu.md": "3ea2f47e234e98ccd69ce8a1fb7a137d28ad618d0d865ac288b97e7fb2201c41",
     "code-review-request-nopreview.en.md": "99c801a5d9f2fa168eacd2a0d9bea8be55f06161e9029662e3ae6514fcebedfb",
     "code-review-request-nopreview.hu.md": "d503a139b4824787c5e72470fc9216403c5f863dc6c90c69ef986db8cf7ff243",
-    "fix-1.en.md": "81aea5a94d147cb8ab4bc376aa2ae0f39b5c32f13191642a762f99bae4b50124",
-    "fix-1.hu.md": "5fa15bbb3f9f6cc05cb4a6dba43094bd7af4e3074e3db8dea27fb488927542d3",
-    "fix-request.en.md": "ecf68fcb1ce509c54bc95bad2229a9b6cea50d5eb65329ff75f8661481e9263f",
-    "fix-request.hu.md": "42c59cf31bcf80010ecd346106a38b5f9945bf62054ebbd383bdbfdfe9e9a88d",
+    "fix-1.en.md": "233649cacca02ec1763eb1d93f5f08e4e9b897519de2573fdc6e3a3b2a6b890f",
+    "fix-1.hu.md": "c820076a34fdf603fee650ee9835286c6746706f5b96654abea4abc117bfc886",
+    "fix-request.en.md": "35a7a27cf4d4920d2453b51e636572d53389df4c84b742f773ac5c63b5b5e612",
+    "fix-request.hu.md": "55091d438ffd2f4017a7fb9eb8514790e218d0550c77937ef3fa0ecda77b7cd0",
     "implement-request.en.md": "45fad78346940b6470b20513be8aa2d06857fb810ebb218b154188f6c8146b92",
     "implement-request.hu.md": "305d55a76853d385e19e2d2a84cd631db305edfdc9a2498426e11c777bdb23f5",
     "implement.en.md": "8be865cb4f2228d4e7dedcd8b6fb0b78e985cc6c0680ff2bdb2dda449f5a92dc",
@@ -870,18 +880,18 @@ GOLDEN_SHA256 = {
     "code-review-nopreview-why.hu.md": "b54bdafc039f90131710e7c0630640bcc35f48bdf5d66e0ffeab4b329dc0c776",
     "code-review-retry-format.en.md": "eca12a04c2c0881e88344d5fda694a42a7b071340fe68a61239cffc06b3a2e84",
     "code-review-retry-format.hu.md": "dbaea3c1e2ec05d3294a0e761ebe98e1fd043e910e86ab01dc4fe7cc95be151a",
-    "fix-continue.en.md": "fd59636ef6443839f826d75a4b999e85592a01f50ad27b4f46d47d010ee5036d",
-    "fix-continue.hu.md": "f313cfb6e91c5cfb7e87b54abab6424b6c5ace7fa6424c45650f857915ecbb7e",
+    "fix-continue.en.md": "091da8d699eb726d5cedfed5fdaaee010d33b93808220f385a8817cb83d0ad0f",
+    "fix-continue.hu.md": "aafc66eb165a8a90fc62329f8bb5d84689113f930b46b8ab547f2976d61cfcc8",
     "implement-continue.en.md": "14c498f817e087bae9f525f6363ce95e43da979745a42d7366f9bc92d3350470",
     "implement-continue.hu.md": "c88610843dc2ce6f4566f79724951c1c5f255fd7cf84305d999e13715db00d21",
     # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
     "code-review-retry-risk-none.en.md": "b0baf3285d537b38aa9c717e16bae825f9d9c1c2ff19ab524474d7e91ebe9979",
     "code-review-retry-risk-none.hu.md": "9aabca31a099b47ef669ae31a1f2692cc3e9d4197aef96953a9ce918750ff37e",
-    "fix-gate-conflict.en.md": "a50c5f180eef0c4cf29b606138a0fa02e866de9379efc9b81ea2047f1dac7820",
-    "fix-gate-conflict.hu.md": "15491a234d802585bb6e88c677e6acec42e1309b33f5620f752a1a58ca1057b3",
-    "fix-gate-retry-format.en.md": "ddd1bd4dcd67427b88b82b7246523cebd5481b910886f5c4f591ef530b699c18",
-    "fix-gate-retry-format.hu.md": "dd224f48d5b4d86e587309818750d5d6c1c022bf24d9a627b295ee52e1cf3848",
+    "fix-gate-conflict.en.md": "0b131b29c2c9c0e2911b9df5a394d29bb5b57661a80cff1bd9bfa82db45ab1d3",
+    "fix-gate-conflict.hu.md": "a25de78bcebd6bbc22345a7e203d70e5278f3cbc0dcf980eb42cc08d0864f474",
+    "fix-gate-retry-format.en.md": "d056017a387c87aa59dc9c86dd50d8dd0dbf7aa9cefbd4f9bf983464a7be828b",
+    "fix-gate-retry-format.hu.md": "0452c72460b8ff83c2089cba6d9ab9993362facda98a644fa5095d593795bb27",
     # BER-980 D-96 (temporary): not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
@@ -889,10 +899,10 @@ GOLDEN_SHA256 = {
     "code-review-guides-preview.hu.md": "324c9fd93b93d6dd0cbb5b5ba373eea2dcd3094cbebaa585f2ece774a9fa04e9",
     "code-review-guides.en.md": "b2279209897186e3125f0b1311c8dd4534de32fea184b07a86d77c1cf6c4221c",
     "code-review-guides.hu.md": "324c9fd93b93d6dd0cbb5b5ba373eea2dcd3094cbebaa585f2ece774a9fa04e9",
-    "fix-guides.en.md": "3a0bd5d6d93c16d9991dc963fe5d4ad33d584efb8d2dfddac1dd5a5d35899310",
-    "fix-guides.hu.md": "8cdd6765c602690b2261b86b4dbb04b2b29c7dfcf6df0653741edfdb6d8c82ae",
-    "fix-request-guides.en.md": "a7d408f4e364991fbbca8a7a8e1cf6498112b549cd7150e73acd3192512c1cb6",
-    "fix-request-guides.hu.md": "c9999629a0b581d2b35a02d9e095c59041d1ef27bc60e2c7cf454740d334ac57",
+    "fix-guides.en.md": "de3af48019793fcba98548007c2c1ddf587afdce69d61a16364cbc3beaea10d5",
+    "fix-guides.hu.md": "38a59fffdc2b3e004b268b8e9ab550428baf35aa11910dffc23a207e2a77e4d4",
+    "fix-request-guides.en.md": "0d56f8b4d35e5c8b6c415b55f39f05cc09c4287f0b3c69d0ca3c40d308938741",
+    "fix-request-guides.hu.md": "c0565bcfe2070eb068f810dc66c3e824d2ef1b37eb5db2d391e7f89f941313dc",
     "implement-continue-guides.en.md": "7fb08b565a1b4fa1808c58aea59dc5200ba89506087120fbbea9533e441ca199",
     "implement-continue-guides.hu.md": "c404757cd0eba7f622f11f44ab1afcf0477e3cff2006b98e8b88c70ae9756a55",
     "implement-guides.en.md": "45efc85820894c13c717cb2755e3a3f6b324be89f3eb6c92effabbae665201c7",
@@ -1037,7 +1047,7 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_d1_set_is_complete(lang: str) -> None:
     # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-85, D-86, D-89 (review)
-    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5
+    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5 + 1
 
 
 @pytest.mark.rule("D-1")
@@ -3720,3 +3730,28 @@ def test_a_send_back_paragraph_posted_before_the_json_block_is_still_read_back(l
         combined = text + ep.ASSEMBLY_TEXT[lang]["fix_first_also"].format(text=retry)
         again = ep.parse_exec_prompt(kind, ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, fix_first=ep.FixFirst(3, 3, "", combined))))
         assert (again.fix_first.code, ep.gate_base(lang, again.fix_first)) == (code, text)
+
+
+@pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
+def test_fix_prompt_lets_the_fix_change_only_the_part_a_finding_is_about_and_comment_on_it() -> None:
+    """The fix may change the part of the description a finding is about, leaves every other part word for word,
+    and posts one pull request comment per such change with the finding, the old text and the new text."""
+    en = (make_cfg().data_dir / "execute" / "fix.en.md").read_text(encoding="utf-8")
+    hu = (make_cfg().data_dir / "execute" / "fix.hu.md").read_text(encoding="utf-8")
+    for needle in (
+        "You may change the pull request's description, but only the part a finding is about",
+        "every other part stays word for word",
+        "post one comment on the pull request that names the finding and gives the old text and the new text",
+        "Comment on the pull request for nothing else.",
+        "don't merge, and leave the issue's labels as they are",
+    ):
+        assert needle in en, needle
+    for needle in (
+        "A pull request leírását megváltoztathatod, de csak azt a részét, amelyről egy hiba szól",
+        "minden más rész szóról szóra marad",
+        "írj egy kommentet a pull requestre, amely megnevezi a hibát, és megadja a régi és az új szöveget",
+        "Más miatt ne kommentelj a pull requestre.",
+        "ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak",
+    ):
+        assert needle in hu, needle
+    assert "change its description" not in en and "ne változtasd a leírását" not in hu

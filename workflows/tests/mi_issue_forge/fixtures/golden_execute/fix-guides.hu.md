@@ -1,6 +1,6 @@
 @pixi
 
-Javítsd ennek az issue-nak a pull requestjét: https://github.com/mimukodik/agent-native/pull/270. A javítás sorszáma: 1. A lenti hibákat a pull request meglévő branchén javítsd, és oda pusholj. Ne nyiss új branchet vagy pull requestet, ne kommentelj a pull requestre, és ne változtasd a leírását, ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a válaszod alapján, a javításodat pedig egy új szálban induló új review nézi meg.
+Javítsd ennek az issue-nak a pull requestjét: https://github.com/mimukodik/agent-native/pull/270. A javítás sorszáma: 1. A lenti hibákat a pull request meglévő branchén javítsd, és oda pusholj. Ne nyiss új branchet vagy pull requestet, ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a válaszod alapján, a javításodat pedig egy új szálban induló új review nézi meg. A pull request leírását megváltoztathatod, de csak azt a részét, amelyről egy hiba szól; minden más rész szóról szóra marad (például a Rollout rész, amelyet a program a merge eldöntéséhez olvas). A leírás minden ilyen változtatásáról írj egy kommentet a pull requestre, amely megnevezi a hibát, és megadja a régi és az új szöveget. Más miatt ne kommentelj a pull requestre.
 
 A javítandó hibák:
 - F1 [blocking] frontend/src/cart/CartButton.tsx:42 — The checkout button overflows the card below 375 px width — Evidence: Chrome at 360×740 on the preview, screenshot cart-360.png

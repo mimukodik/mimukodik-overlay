@@ -1,6 +1,6 @@
 @pixi
 
-Fix pull request https://github.com/mimukodik/mi-bolt/pull/431 for this issue; this is fix 1. Resolve the findings below on the pull request's existing branch and push to it. Don't open another branch or pull request, don't comment on the pull request or change its description, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix.
+Fix pull request https://github.com/mimukodik/mi-bolt/pull/431 for this issue; this is fix 1. Resolve the findings below on the pull request's existing branch and push to it. Don't open another branch or pull request, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix. You may change the pull request's description, but only the part a finding is about; every other part stays word for word (for example a Rollout section, which the program reads to decide merging). For each such change of the description, post one comment on the pull request that names the finding and gives the old text and the new text. Comment on the pull request for nothing else.
 
 Findings to resolve:
 - F1 [blocking] frontend/src/cart/CartButton.tsx:42 — The checkout button overflows the card below 375 px width — Evidence: Chrome at 360×740 on the preview, screenshot cart-360.png

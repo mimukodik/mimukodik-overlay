@@ -1,6 +1,6 @@
 @pixi
 
-Fix pull request https://github.com/mimukodik/agent-native/pull/270 for this issue; this is fix 4. Resolve the findings below on the pull request's existing branch and push to it. Don't open another branch or pull request, don't comment on the pull request or change its description, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix.
+Fix pull request https://github.com/mimukodik/agent-native/pull/270 for this issue; this is fix 4. Resolve the findings below on the pull request's existing branch and push to it. Don't open another branch or pull request, don't merge, and leave the issue's labels as they are: the program moves the issue on from your reply, and a new review in a new thread checks your fix. You may change the pull request's description, but only the part a finding is about; every other part stays word for word (for example a Rollout section, which the program reads to decide merging). For each such change of the description, post one comment on the pull request that names the finding and gives the old text and the new text. Comment on the pull request for nothing else.
 
 Sent back by Gábor Harangozó on 2026-10-20, with the request below. Follow it; where it conflicts with the description, the request wins:
 
