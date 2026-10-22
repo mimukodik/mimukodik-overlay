@@ -76,6 +76,13 @@ Select the model explicitly wherever the harness exposes it.
   that each function a comment names runs on the path it describes. Avoid
   full-history forks; the coordinator's own reading of its diff is not the
   independent review.
+- A worker, reviewer or lookup agent does not start a heavy command (test,
+  typecheck, lint, build, a dev server or a browser fixture). The coordinator
+  starts each one, one at a time, and the agents read its output from the
+  log file; a reviewer's probe that needs one asks the coordinator to run it.
+  Sandboxes share one node's memory, and queued duplicates from
+  parallel agents hold up every command behind them (the persona's
+  `[Sandbox resources]`).
 - Verify a worker's "pre-existing failure" claim on a clean install of the
   base branch before accepting it; a dirty worktree (missing `node_modules`,
   stale cache) produces the same symptom as a real regression (BER-150). Ask
