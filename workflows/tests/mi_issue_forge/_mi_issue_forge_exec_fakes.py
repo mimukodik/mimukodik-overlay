@@ -5,13 +5,14 @@ the pure inputs of ``exec_logic``: stage-2 label ids, prompt comments assembled 
 ``exec_prompts`` from the real prompt files, Pixi's replies, history entries, and ``GhView`` objects
 read from the GitHub fixtures.
 
-The stage-2 label ids are synthetic: the workspace has no stage-2 labels yet. They are
+The stage-2 label ids are synthetic: the workspace has no stage-2 labels yet (setup step). They are
 fixed, readable ids so a failing assertion shows which label is meant.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import json
 from collections.abc import Iterable, Sequence
 from datetime import timedelta
 from functools import lru_cache
@@ -132,8 +133,17 @@ def pcomment(cid: str, when: float, code: str, lang: str = "en", **params: Any) 
     return Comment(cid, at(when), None, PROGRAM_ID, xp.exec_program_text(code, lang, **{**filled, **params}), None)
 
 
-def impl_reply(pr: str = PR_URL, preview: str | None = PREVIEW) -> str:
-    return f"PR: {pr}\nPreview: {preview}" if preview else f"PR: {pr}\nPreview: None: no preview in this repository"
+def json_block(obj: dict[str, Any], intro: str = "Done.") -> str:
+    """A stage-2 reply as Pixi writes it: a sentence for the person, then the one fenced json block the program reads."""
+    return f"{intro}\n\n```json\n{json.dumps(obj, ensure_ascii=False)}\n```"
+
+
+def preview_value(preview: str | None) -> str:
+    return preview if preview else "None: no preview in this repository"
+
+
+def impl_reply(pr: str = PR_URL, preview: str | None = PREVIEW, translation: str = "no") -> str:
+    return json_block({"PR": pr, "Preview": preview_value(preview), "Translation-only": translation})
 
 
 def review_reply(
@@ -141,31 +151,58 @@ def review_reply(
     previous: Sequence[tuple[int, str, str]] = (),
     new: Sequence[tuple[int, str, str, str, str]] = (),
     risk: str = "LOW",
-    # DECISION (the owner, 2026-10-21): the default quote is a line of the happy store's catalog.json patch,
-    # because the merge gate checks every quoted line against the patch of its file.
-    basis: Sequence[str] = ("- `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",),
+    # The default quote is a line of the happy store's catalog.json patch, because the merge gate checks every quoted
+    # line against the patch of its file.
+    basis: Sequence[str] = ("`\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",),
     blocked: str = "None",
-    # the second classifier's line; the default quote is a catalog.json line, like the Risk basis one
+    # the second classifier's value; the default quote is a catalog.json line, like the Risk basis one
     person: str = "no — `\"enabled\": true,` (data/catalog/catalog.json) — catalogue data only",
+    translation: str = "not confirmed",
 ) -> str:
     """``previous`` = (id, Resolved|Open, note); ``new`` = (id, severity, location, text, evidence)."""
-    lines = [f"Verdict: {verdict}", f"Risk: {risk}", "Risk basis:", *basis, f"Needs a person: {person}", "Previous findings:"]
-    lines += [f"- F{i}: {state} — {note}" for i, state, note in previous] or ["- None"]
-    lines.append("New findings:")
-    lines += [f"- F{i} [{sev}] {loc} — {text} — Evidence: {ev}" for i, sev, loc, text, ev in new] or ["- None"]
-    lines.append(f"Blocked by: {blocked}")
-    return "\n".join(lines)
+    return json_block(
+        {
+            "Verdict": verdict,
+            "Risk": risk,
+            "Risk basis": [b[2:] if b.startswith("- ") else b for b in basis],
+            "Needs a person": person,
+            "Previous findings": [{"id": f"F{i}", "state": state, "note": note} for i, state, note in previous],
+            "New findings": [
+                {"id": f"F{i}", "severity": sev, "location": loc, "problem": text, "Evidence": ev}
+                for i, sev, loc, text, ev in new
+            ],
+            "Blocked by": blocked,
+            "Translation-only": translation,
+        }
+    )
 
 
 def fix_reply(fixes: Sequence[tuple[int | str, str, str]] = ((1, "Fixed", "wrapped the label"),),
-              preview: str | None = PREVIEW) -> str:
+              preview: str | None = PREVIEW, translation: str = "no") -> str:
     """``fixes`` = (F id or "Request", Fixed|Not fixed, note)."""
-    lines = ["Fixes:"]
-    for ident, status, note in fixes:
-        lines.append(f"- Request: {status} — {note}" if ident == "Request" else f"- F{ident}: {status} — {note}")
-    lines.append("CI: green")
-    lines.append(f"Preview: {preview}" if preview else "Preview: None: no preview in this repository")
-    return "\n".join(lines)
+    return json_block(
+        {
+            "Fixes": [
+                {"id": ident if ident == "Request" else f"F{ident}", "status": status, "note": note}
+                for ident, status, note in fixes
+            ],
+            "CI": "green",
+            "Preview": preview_value(preview),
+            "Translation-only": translation,
+        }
+    )
+
+
+def without_key(reply: str, key: str) -> str:
+    """A json reply with one top-level key left out."""
+    head, _, rest = reply.partition("```json\n")
+    obj = json.loads(rest.rsplit("\n```", 1)[0])
+    obj.pop(key)
+    return json_block(obj)
+
+
+def needs_human_reply(text: str) -> str:
+    return json_block({"Needs human": text})
 
 
 def finding(i: int = 1, sev: str = "blocking", loc: str = "frontend/src/cart/CartButton.tsx:42",
@@ -278,13 +315,13 @@ def happy_store() -> GhStore:
 
 # === the scenario builders of the stage-2 decision tests =================================================
 # Shared by test_mi_issue_forge_exec_logic.py (the steps in progress) and test_mi_issue_forge_exec_resume.py (the
-# starts E1, E2, E19, E21). A test file that needs a builder of its own writes it
+# starts E1, E2, E19, E21). FROZEN after the E19 redesign base: a slice that needs a builder of its own writes it
 # in its helper file (_mi_issue_forge_exec_reply_fakes, _mi_issue_forge_exec_resume_fakes,
 # _mi_issue_forge_exec_fetch_fakes).
 
 
 CFG = xcfg()
-HUMAN_QUIET = int(CFG.human_quiet_seconds)  # a person's last change must be this old before the program acts
+HUMAN_QUIET = int(CFG.human_quiet_seconds)  #: a person's last change must be this old before the program acts
 
 
 NOW = at(100_000)
@@ -486,7 +523,7 @@ def returned(*steps, gate=NH, comment_body="Please look again.", sent_back=False
     return xsnap([], state=state, history=history, comments=comments, **kw)
 
 
-# === the round and webhook tests ==================================================================
+# === the round and webhook tests ============================================
 # Everything below drives the whole second pass: a ``Store`` (Linear) with the stage-2 labels present, a
 # ``FakeGitHub`` over a ``GhStore``, and a small Pixi simulation that answers the program's prompts.
 

@@ -10,21 +10,28 @@ Findings to resolve:
 3. Run the repository's checks, and verify on the running app the fixed behavior and every acceptance criterion your change touches. Verify on the preview, https://bolt-pr-526.mimukodik.hu; first make sure it serves the pull request's last commit, using the repository's wait command where it has one. If the preview can't be deployed, reply Needs human.
 4. Push, and wait for CI on the new last commit as your drill does.
 
-Reply in exactly one of these formats, and end the reply with the format's last line, without a Linear-Status line: the program reads the format to move the issue on. Post no other comment on this issue: Linear posts your reply as a comment.
+Reply in exactly one of these formats, as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. The keys and values stay in English. Post no other comment on this issue: Linear posts your reply as a comment.
 
-In the Translation-only line, write yes only if every changed file of the pull request, after your fix, changes only translated text, followed by the command of the project's own check that every key exists in every language and the placeholders match, and its output; if anything else changed, or the project has no such check, write no.
+In Translation-only, write yes only if every changed file of the pull request, after your fix, changes only translated text, followed by the command of the project's own check that every key exists in every language and the placeholders match, and its output; if anything else changed, or the project has no such check, write no.
 
 If you pushed your fix, or everything turned out to need no change, reply:
 
-Fixes:
-- F<n>: <Fixed | Not fixed> — <what you changed, or why not>, one per finding
-- Request: <Fixed | Not fixed> — <what you changed, or why not>, only if there is a request above
-CI: <green | red: <the failing checks>>
-Preview: <preview URL | None: <why this repository has no preview>>
-Translation-only: <yes: <the check's command> → <its output> | no>
+```json
+{
+  "Fixes": [
+    {"id": "F<n>", "status": "<Fixed | Not fixed>", "note": "<what you changed, or why not>"}, one per finding,
+    {"id": "Request", "status": "<Fixed | Not fixed>", "note": "<what you changed, or why not>"}, only if there is a request above
+  ],
+  "CI": "<green | red: <the failing checks>>",
+  "Preview": "<preview URL | None: <why this repository has no preview>>",
+  "Translation-only": "<yes: <the check's command> → <its output> | no>"
+}
+```
 
 In every other case, reply:
 
-Needs human: <what stops you>
+```json
+{"Needs human": "<what stops you>"}
+```
 
-Fix this first (try 2 of 3): pull request mi-bolt#526 cannot be merged: it has a merge conflict with main. Bring its branch up to date with main as your drill does and resolve the conflicts within the description's Scope; push, and wait for CI on the new last commit; if it is red, find the cause and fix it within the Scope. Reply in the fix format above, with no F line under Fixes: (there is no finding to answer); the program checks that the head moved.
+Fix this first (try 2 of 3): pull request mi-bolt#526 cannot be merged: it has a merge conflict with main. Bring its branch up to date with main as your drill does and resolve the conflicts within the description's Scope; push, and wait for CI on the new last commit; if it is red, find the cause and fix it within the Scope. Reply in the fix format above, with no F entry in Fixes (there is no finding to answer); the program checks that the head moved.

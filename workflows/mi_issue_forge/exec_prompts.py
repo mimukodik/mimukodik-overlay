@@ -14,7 +14,7 @@ The program keeps no state: ``parse_exec_prompt`` reads the PR, the commit, the 
 finding number, the passed finding ids and the "was there a request" bit back from the posted prompt
 body. The wording the patterns rely on is pinned by tests against the files.
 
-Two program paragraphs are written into the filled values and read back like the rest, so the
+The reply and send-back handling: two program paragraphs are written into the filled values and read back like the rest, so the
 program still keeps no state. The stop line says where and why the previous step stopped, before the request
 blocks of a continued step (``ExecContext.stopped``, ``PromptMeta.stopped``). The send-back paragraph "Fix this first
 (try n of 3)" closes a prompt that sends the same step back to Pixi (``ExecContext.fix_first``,
@@ -25,6 +25,7 @@ request link of a Needs human reply. The prompt files themselves do not change.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -32,12 +33,18 @@ from pathlib import Path
 from typing import Any, Literal
 
 from mi_issue_forge.prompts import (
+    BAD_LINE_MAX,
     GUIDE_FILES,
     LANGUAGES,
+    TRUNCATED_SUFFIX,
     F,
     PromptFilesError,
+    ReplyProblem,
     first_line_re,
+    json_reply,
+    json_reply_prompt,
     normalize,
+    one_line,
     review_method_path,
 )
 
@@ -84,13 +91,13 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "commit, using the repository's wait command where it has one."
         ),
         "verify_none": "This repository has no preview: run the app and the tests in your sandbox.",
-        # DECISION (the owner, 2026-10-20): the review prompt names Pixi's reason when the implement
+        # DECISION (the owner 2026-10-20): the review prompt names Pixi's reason when the implement
         # reply said "Preview: None: <why>". {why} is the reason as Pixi wrote it.
         "verify_none_why": (
             "There is no preview for this pull request (Pixi: {why}): run the app and the tests in your sandbox."
         ),
         "rule_first": "Report every finding you have.",
-        # DECISION (the owner, 2026-10-21, answering in the build round): a later review reports every new finding; only a blocking one starts a round.
+        # DECISION (the owner answer to of the build round, 2026-10-21): a later review reports every new finding; only a blocking one starts a round.
         "rule_later": (
             "This is not the first review: report every new finding, as blocking or non-blocking; "
             "only a blocking finding starts a new round."
@@ -99,19 +106,19 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "Sent back by {name} on {date}, with the request below. Follow it; where it conflicts "
             "with the description, the request wins:"
         ),
-        # DECISION (the owner, 2026-10-20): a continuation after pixi-needs-human is no send-back.
+        # DECISION (the owner 2026-10-20): a continuation after pixi-needs-human is no send-back.
         "answer_head": (
             "Answered by {name} on {date}, with the request below. Follow it; where it conflicts "
             "with the description, the request wins:"
         ),
         "fix_answer": "Fix: {status} — {note}",
         "none": "- None",
-        # DECISION (the owner, 2026-10-20): where and why the previous step stopped.
+        # DECISION (the owner 2026-10-20): where and why the previous step stopped.
         "stopped_head": "The previous {step} step stopped on this: {reason}. The request below answers it.",
         "stopped_pixi": 'Pixi replied "Needs human: {text}"',
         "stopped_review": 'the reviewer replied "Blocked by: {text}"',
         "stopped_program": 'the program wrote "{text}"',
-        # DECISION (the owner, 2026-10-20): the closing paragraph of a send-back.
+        # DECISION (the owner 2026-10-20): the closing paragraph of a send-back.
         "fix_first": "Fix this first (try {n} of {max}): {text}",
         # DECISION: a retry of a merge-gate send-back keeps the gate sentence and adds the retry's own
         # sentence after it, so the prompt names both and the program still reads the gate code back from it.
@@ -126,7 +133,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "implement_verify_stop": "If the preview can't be deployed (for example every preview slot is taken), reply Needs human.",
         "fix_verify_stop": "If the preview can't be deployed, reply Needs human.",
         "implement_preview_link": ", with the preview link added once the preview runs",
-        "preview_line": "Preview: <preview URL | None: <why this repository has no preview>>",
+        "preview_line": '"Preview": "<preview URL | None: <why this repository has no preview>>",',
         # The listed repository's values (owner 2026-10-22, no precedence clause: the repository tells how to work).
         "develop_guide": f"Read {GUIDE_FILES['develop']} first and work as it says. ",
         "implement_verify_guide": f"Verify as {GUIDE_FILES['test']} says.",
@@ -136,7 +143,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "guide_verify_stop": (
             f"If {GUIDE_FILES['test']} is missing, or the app does not start as it says, reply Needs human."
         ),
-        "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
+        "guide_preview_line": '"Preview": "None: verified locally as HOW_TO_TEST says",',
         # DECISION (2026-10-22): the review puts the whole guides folder back as it is on the pull request's base
         # branch before any subagent reads or runs a file in it: the HOW_TO files may point to other files and scripts in the
         # folder, which would otherwise come from the pull request's own checkout, and a pull request must not be able to
@@ -202,7 +209,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         "implement_verify_stop": "Ha a preview nem telepíthető (például minden preview-hely foglalt), Needs human választ adj.",
         "fix_verify_stop": "Ha a preview nem telepíthető, Needs human választ adj.",
         "implement_preview_link": ", és tedd bele a preview linkjét, amint a preview fut",
-        "preview_line": "Preview: <a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>",
+        "preview_line": '"Preview": "<a preview URL-je | None: <miért nincs ennek a repónak preview-ja>>",',
         "develop_guide": f"Előbb olvasd el a {GUIDE_FILES['develop']} fájlt, és aszerint dolgozz. ",
         "implement_verify_guide": f"Úgy ellenőrizz, ahogy a {GUIDE_FILES['test']} mondja.",
         "guide_verify": (
@@ -214,7 +221,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
             "választ adj."
         ),
         # The hu prompts keep the format keywords and values in English.
-        "guide_preview_line": "Preview: None: verified locally as HOW_TO_TEST says",
+        "guide_preview_line": '"Preview": "None: verified locally as HOW_TO_TEST says",',
         # DECISION (2026-10-22): see the en text: the whole guides folder comes from the base branch.
         "review_guide": (
             " Utána, mielőtt bármelyik subagent olvasna vagy futtatna egy fájlt a .agents/guides mappából, állítsd vissza a "
@@ -235,7 +242,7 @@ ASSEMBLY_TEXT: dict[str, dict[str, str]] = {
         ),
     },
 }
-# The placeholders develop_guide, verify_stop, preview_link, preview_line and review_guide are the ones that a repository
+# develop_guide, verify_stop, preview_link, preview_line and review_guide are the placeholders that a repository
 # in GUIDES_REPOS changes; verify_on is new in the implement prompt. Every other repository gets the old bytes.
 PLACEHOLDERS = {
     "implement": ("human_request", "develop_guide", "verify_on", "verify_stop", "preview_link", "preview_line"),
@@ -246,7 +253,7 @@ PLACEHOLDERS = {
     "fix": ("pr_url", "round", "human_request", "develop_guide", "findings", "verify_on", "verify_stop", "preview_line"),
 }
 
-# DECISION (the owner, 2026-10-20): the step names in "The previous {step} step".
+# DECISION (the owner 2026-10-20): the step names in "The previous {step} step".
 STEP_ADJ: dict[str, dict[str, str]] = {
     "en": {"implement": "implement", "pr_review": "review", "fix": "fix"},
     "hu": {"implement": "megvalósítási", "pr_review": "review", "fix": "javítási"},
@@ -254,15 +261,15 @@ STEP_ADJ: dict[str, dict[str, str]] = {
 STOP_SOURCES = ("pixi", "review", "program")
 STOP_REASON_MAX = 500  # characters of the reason in the stop line
 
-# DECISION (the owner, 2026-10-20): what exactly is wrong with a reply that cannot be read: the value
+# DECISION (the owner 2026-10-20): what exactly is wrong with a reply that cannot be read: the value
 # of {problem} in the "format" send-back. Every key is set by one of the reply readers.
 REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
     "en": {
         "empty": "the reply is empty",
-        "truncated": "the reply is cut off (it ends with [truncated])",
+        "truncated": "the reply is too large to be read whole (over 1 MiB)",
         "wrong_step": "it is the reply of another step (it has {keywords})",
-        "missing": "the {keyword} line is missing",
-        "twice": "the {keyword} line appears twice",
+        "missing": "{keyword} is missing",
+        "twice": "{keyword} appears twice",
         "order": "the lines are not in this order: {expected}",
         "risk_basis_empty": "the Risk basis is empty",
         "bad_line": "this line cannot be read: {line}",
@@ -270,17 +277,23 @@ REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
         "new_ids": "the new findings must be numbered on from {from}",
         "verdict_mismatch": "the verdict {verdict} does not match the findings",
         "fix_ids": "the fixed findings must be {expected}, the reply has {got}",
-        "request_line": "the Request: line must answer {expected}",
+        "request_line": "the Request entry must answer {expected}",
         "pr_line": "the PR: line cannot be read",
         "preview_line": "the Preview: line cannot be read",
         "ci_line": "the CI: line cannot be read",
+        # the problems of a reply that must end with one json block
+        "no_block": "the reply does not end with a ```json block",
+        "after_block": "there is text after the ```json block: {line}",
+        "bad_json": "the ```json block is not a JSON object: {error}",
+        "unknown_key": "the block has a key the format does not have: {keyword}",
+        "bad_value": "the value of {keyword} cannot be read: {value}",
     },
     "hu": {
         "empty": "a válasz üres",
-        "truncated": "a válasz csonka (a végén [truncated] áll)",
+        "truncated": "a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti)",
         "wrong_step": "egy másik lépés válasza (ez áll benne: {keywords})",
-        "missing": "hiányzik a(z) {keyword} sor",
-        "twice": "a(z) {keyword} sor kétszer szerepel",
+        "missing": "hiányzik: {keyword}",
+        "twice": "a(z) {keyword} kétszer szerepel",
         "order": "a sorok nem ebben a sorrendben állnak: {expected}",
         "risk_basis_empty": "a Risk basis üres",
         "bad_line": "ez a sor nem olvasható: {line}",
@@ -288,10 +301,15 @@ REPLY_PROBLEM_TEXT: dict[str, dict[str, str]] = {
         "new_ids": "az új hibákat {from}-tól tovább kell számozni",
         "verdict_mismatch": "a(z) {verdict} ítélet nem egyezik a hibákkal",
         "fix_ids": "a javítandó hibák: {expected}, a válaszban: {got}",
-        "request_line": "a Request: sornak erre kell válaszolnia: {expected}",
+        "request_line": "a Request bejegyzésnek erre kell válaszolnia: {expected}",
         "pr_line": "a PR: sor nem olvasható",
         "preview_line": "a Preview: sor nem olvasható",
         "ci_line": "a CI: sor nem olvasható",
+        "no_block": "a válasz nem ```json blokkal végződik",
+        "after_block": "a ```json blokk után még szöveg áll: {line}",
+        "bad_json": "a ```json blokk nem JSON-objektum: {error}",
+        "unknown_key": "a blokkban olyan kulcs van, amilyen a formátumban nincs: {keyword}",
+        "bad_value": "a(z) {keyword} értéke nem olvasható: {value}",
     },
 }
 # Parameter values the reply readers give as language-neutral keys; the texts show them in their own words.
@@ -299,9 +317,8 @@ REPLY_PROBLEM_WORDS: dict[str, dict[str, str]] = {
     "en": {"request": "the request above"},
     "hu": {"request": "a fenti kérés"},
 }
-BAD_LINE_MAX = 200  # characters of the quoted line in a "bad_line" problem
 
-# DECISION (the owner, 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
+# DECISION (the owner 2026-10-20): the "<failure> <what to do>" sentences of the send-backs to Pixi
 # (draft_base, pr_link, format, risk_quote, no_commit).
 # draft_base: {failed} and {fix} are the parts below, joined with "and" ("és").
 DRAFT_BASE_PARTS: dict[str, dict[str, object]] = {
@@ -318,12 +335,12 @@ DRAFT_BASE_PARTS: dict[str, dict[str, object]] = {
 }
 DRAFT_BASE: dict[tuple[str, str], str] = {
     ("en", "implement"): (
-        "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again with the PR: and "
-        "Preview: lines; if CI is not green, reply Needs human."
+        "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again with PR and "
+        "Preview; if CI is not green, reply Needs human."
     ),
     ("hu", "implement"): (
-        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a PR: és a "
-        "Preview: sorral; ha a CI nem zöld, válaszolj Needs human sorral."
+        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a PR és a "
+        "Preview kulccsal; ha a CI nem zöld, válaszolj Needs human kulccsal."
     ),
     ("en", "fix"): (
         "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again in the fix format "
@@ -331,17 +348,17 @@ DRAFT_BASE: dict[tuple[str, str], str] = {
     ),
     ("hu", "fix"): (
         "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a fenti "
-        "javítási formában; ha a CI nem zöld, válaszolj Needs human sorral."
+        "javítási formában; ha a CI nem zöld, válaszolj Needs human kulccsal."
     ),
 }
 PR_LINK_FAILED: dict[str, dict[str, str]] = {
-    "en": {"url": "the PR: line is not a pull request URL: {got}", "not_found": "pull request {pr} does not exist"},
-    "hu": {"url": "a PR: sor nem pull request URL: {got}", "not_found": "a(z) {pr} pull request nem létezik"},
+    "en": {"url": "the PR value is not a pull request URL: {got}", "not_found": "pull request {pr} does not exist"},
+    "hu": {"url": "a PR értéke nem pull request URL: {got}", "not_found": "a(z) {pr} pull request nem létezik"},
 }
 FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
     "pr_link": {
-        "en": "{failed}. Reply again with the URL of this issue's open pull request in the PR: line.",
-        "hu": "{failed}. Válaszolj újra, és a PR: sorba ennek az issue-nak a nyitott pull requestjének URL-jét írd.",
+        "en": "{failed}. Reply again with the URL of this issue's open pull request as the PR value.",
+        "hu": "{failed}. Válaszolj újra, és a PR értéke ennek az issue-nak a nyitott pull requestjének URL-je legyen.",
     },
     "format": {
         "en": "your previous reply could not be read: {problem}. Reply again in exactly the format above.",
@@ -370,7 +387,7 @@ FIX_FIRST_SENTENCE: dict[str, dict[str, str]] = {
 }
 FIX_FIRST_SENTENCE.update(
     {
-        # DECISION (owner 2026-10-21): the merge gate sends a conflict, a red CI and a Risk basis without any
+        # DECISION (the owner 2026-10-21): the merge gate sends a conflict, a red CI and a Risk basis without any
         # quoted line back to Pixi. The two fix texts tell Pixi to write no F line (there is no finding to answer): the program
         # checks that the head moved. The texts are ours.
         "conflict": {
@@ -378,14 +395,14 @@ FIX_FIRST_SENTENCE.update(
                 "pull request {pr} cannot be merged: it has a merge conflict with {base}. Bring its branch up to date "
                 "with {base} as your drill does and resolve the conflicts within the description's Scope; push, and "
                 "wait for CI on the new last commit; if it is red, find the cause and fix it within the Scope. Reply in "
-                "the fix format above, with no F line under Fixes: (there is no finding to answer); the program checks "
+                "the fix format above, with no F entry in Fixes (there is no finding to answer); the program checks "
                 "that the head moved."
             ),
             "hu": (
                 "a(z) {pr} pull request nem merge-elhető: merge-konfliktusa van a(z) {base} ággal. Hozd naprakészre az "
                 "ágát a(z) {base} ághoz a szállítási rended szerint, és a konfliktusokat a leírás Hatókörén belül oldd "
                 "fel; pusholj, és várd meg a CI-t az új utolsó commiton; ha piros, keresd meg az okát, és javítsd a "
-                "Hatókörön belül. A fenti javítási formában válaszolj, a Fixes: alatt F-sor nélkül (nincs "
+                "Hatókörön belül. A fenti javítási formában válaszolj, a Fixes-ben F-bejegyzés nélkül (nincs "
                 "megválaszolandó hiba); a program ellenőrzi, hogy a fej elmozdult."
             ),
         },
@@ -393,25 +410,25 @@ FIX_FIRST_SENTENCE.update(
             "en": (
                 "CI is red on the pull request's last commit {sha}: {failed}. Find the cause and fix it within the "
                 "description's Scope; push, and wait for CI on the new last commit. Reply in the fix format above, with "
-                "no F line under Fixes: (there is no finding to answer); the program checks that the head moved."
+                "no F entry in Fixes (there is no finding to answer); the program checks that the head moved."
             ),
             "hu": (
                 "a pull request utolsó commitján ({sha}) piros a CI: {failed}. Keresd meg az okát, és javítsd a leírás "
                 "Hatókörén belül; pusholj, és várd meg a CI-t az új utolsó commiton. A fenti javítási formában "
-                "válaszolj, a Fixes: alatt F-sor nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej "
+                "válaszolj, a Fixes-ben F-bejegyzés nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej "
                 "elmozdult."
             ),
         },
         "risk_quote_none": {
             "en": (
-                "the Risk basis quotes no diff line. Under Risk basis, quote the diff lines the risk judgement rests "
-                "on, exactly as they appear in the diff, each with its file, one per line as "
-                "- `<line>` (<file>) — <reason>."
+                "the Risk basis quotes no diff line. In Risk basis, quote the diff lines the risk judgement rests "
+                "on, exactly as they appear in the diff, each with its file, one entry per line as "
+                "`<line>` (<file>) — <reason>."
             ),
             "hu": (
-                "a Risk basis egyetlen diff-sort sem idéz. A Risk basis alá idézd a diff azon sorait, amelyekre a "
-                "kockázati ítélet épül, pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, soronként így: "
-                "- `<sor>` (<fájl>) — <ok>."
+                "a Risk basis egyetlen diff-sort sem idéz. A Risk basisbe idézd a diff azon sorait, amelyekre a "
+                "kockázati ítélet épül, pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, bejegyzésenként így: "
+                "`<sor>` (<fájl>) — <ok>."
             ),
         },
         # The fix reply claimed nothing to check, so a gate fix needs a new head whatever the reply says.
@@ -427,6 +444,71 @@ FIX_FIRST_SENTENCE.update(
         },
     }
 )
+# The send-back sentences as they read before the JSON block (they named "lines"). A prompt posted before the JSON block
+# can still be an open send-back (its gate code feeds the merge-gate counter), so the read-back accepts both wordings; nothing
+# writes these. A later cleanup removes them with the line readers.
+LEGACY_SEND_BACK: dict[str, dict[str, str]] = {
+    "pr_link": {
+        "en": "{failed}. Reply again with the URL of this issue's open pull request in the PR: line.",
+        "hu": "{failed}. Válaszolj újra, és a PR: sorba ennek az issue-nak a nyitott pull requestjének URL-jét írd.",
+    },
+    "conflict": {
+        "en": (
+            "pull request {pr} cannot be merged: it has a merge conflict with {base}. Bring its branch up to date "
+            "with {base} as your drill does and resolve the conflicts within the description's Scope; push, and "
+            "wait for CI on the new last commit; if it is red, find the cause and fix it within the Scope. Reply in "
+            "the fix format above, with no F line under Fixes: (there is no finding to answer); the program checks "
+            "that the head moved."
+        ),
+        "hu": (
+            "a(z) {pr} pull request nem merge-elhető: merge-konfliktusa van a(z) {base} ággal. Hozd naprakészre az "
+            "ágát a(z) {base} ághoz a szállítási rended szerint, és a konfliktusokat a leírás Hatókörén belül oldd "
+            "fel; pusholj, és várd meg a CI-t az új utolsó commiton; ha piros, keresd meg az okát, és javítsd a "
+            "Hatókörön belül. A fenti javítási formában válaszolj, a Fixes: alatt F-sor nélkül (nincs "
+            "megválaszolandó hiba); a program ellenőrzi, hogy a fej elmozdult."
+        ),
+    },
+    "ci_red": {
+        "en": (
+            "CI is red on the pull request's last commit {sha}: {failed}. Find the cause and fix it within the "
+            "description's Scope; push, and wait for CI on the new last commit. Reply in the fix format above, with "
+            "no F line under Fixes: (there is no finding to answer); the program checks that the head moved."
+        ),
+        "hu": (
+            "a pull request utolsó commitján ({sha}) piros a CI: {failed}. Keresd meg az okát, és javítsd a leírás "
+            "Hatókörén belül; pusholj, és várd meg a CI-t az új utolsó commiton. A fenti javítási formában "
+            "válaszolj, a Fixes: alatt F-sor nélkül (nincs megválaszolandó hiba); a program ellenőrzi, hogy a fej "
+            "elmozdult."
+        ),
+    },
+    "risk_quote_none": {
+        "en": (
+            "the Risk basis quotes no diff line. Under Risk basis, quote the diff lines the risk judgement rests "
+            "on, exactly as they appear in the diff, each with its file, one per line as "
+            "- `<line>` (<file>) — <reason>."
+        ),
+        "hu": (
+            "a Risk basis egyetlen diff-sort sem idéz. A Risk basis alá idézd a diff azon sorait, amelyekre a "
+            "kockázati ítélet épül, pontosan úgy, ahogy a diffben állnak, mindegyiket a fájljával, soronként így: "
+            "- `<sor>` (<fájl>) — <ok>."
+        ),
+    },
+}
+LEGACY_DRAFT_BASE: dict[tuple[str, str], str] = {
+    ("en", "implement"): (
+        "pull request {pr} {failed}. If CI is green on its last commit, {fix}, and reply again with the PR: and "
+        "Preview: lines; if CI is not green, reply Needs human."
+    ),
+    ("hu", "implement"): (
+        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a PR: és a "
+        "Preview: sorral; ha a CI nem zöld, válaszolj Needs human sorral."
+    ),
+    ("en", "fix"): DRAFT_BASE[("en", "fix")],
+    ("hu", "fix"): (
+        "a(z) {pr} pull request {failed}. Ha az utolsó commitján a CI zöld, {fix}, és válaszolj újra a fenti "
+        "javítási formában; ha a CI nem zöld, válaszolj Needs human sorral."
+    ),
+}
 FIX_FIRST_CODES = (
     "draft_base", "pr_link", "format", "no_commit", "risk_quote",
     "conflict", "ci_red", "risk_quote_none", "gate_no_commit",
@@ -458,14 +540,14 @@ class Request:
     name: str
     date: str  # "YYYY-MM-DD", UTC
     body: str
-    # True = the heading says "Sent back by" (E21, or E19 after the budget stop of E10);
+    # True = the heading says "Sent back by" (E21, or E19 after the budget stop of E10 /);
     # False = "Answered by" (a continuation after any other pixi-needs-human, E19_E2_FIRST_START too).
     sent_back: bool = True
 
 
 @dataclass(frozen=True)
 class FixFirst:
-    """The paragraph "Fix this first (try n of max)" at the end of a prompt that sends the same
+    """the paragraph "Fix this first (try n of max)" at the end of a prompt that sends the same
     step back to Pixi. ``exec_fill`` writes it, ``parse_exec_prompt`` reads it back (``PromptMeta.fix_first``)."""
 
     try_no: int  # 2..max
@@ -476,20 +558,11 @@ class FixFirst:
 
 @dataclass(frozen=True)
 class StopLine:
-    """Where and why the previous step stopped, the line before the requests of a continued step."""
+    """where and why the previous step stopped, the line before the requests of a continued step."""
 
     step: str  # implement | pr_review | fix
     reason: str  # one line, at most ``STOP_REASON_MAX`` characters: the text after "Needs human: " / "Blocked by: ", or the program's
     source: str  # pixi | review | program
-
-
-@dataclass(frozen=True)
-class ReplyProblem:
-    """What exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` and its
-    parameters (the placeholders of that text)."""
-
-    code: str
-    params: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -503,14 +576,14 @@ class ExecContext:
     previous_findings: tuple[PrevFinding, ...] = ()
     next_finding: int | None = None
     findings: tuple[Finding, ...] = ()
-    fix_first: FixFirst | None = None  # The closing send-back paragraph
-    stopped: StopLine | None = None  # The stop line before the requests (only with a request)
+    fix_first: FixFirst | None = None  #: the closing send-back paragraph
+    stopped: StopLine | None = None  #: the stop line before the requests (only with a request)
     # Pixi's reason from "Preview: None: <why>", for a review without a preview; None = no reason known
     preview_note: str | None = None
-    # (owner 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
+    # the one setting GITHUB_OWNER; the review prompt
     # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
     github_owner: str | None = None
-    # The repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
+    # the repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
     # verification replaces the preview (``ExecView.guides``). Only the prompt reads it.
     guides: bool = False
 
@@ -526,7 +599,7 @@ def _one_line(value: object) -> str:
 
 
 def reply_problem_text(lang: str, problem: ReplyProblem | str, params: Mapping[str, object] | None = None) -> str:
-    """The text of one reply problem (the value of ``{problem}``), from a ``ReplyProblem`` or a code
+    """the text of one reply problem (the value of ``{problem}``), from a ``ReplyProblem`` or a code
     and its parameters."""
     if isinstance(problem, ReplyProblem):
         code, given = problem.code, problem.params
@@ -553,14 +626,14 @@ def _failure_list(value: object) -> list[str]:
 
 
 def fix_first_text(code: str, kind: str, lang: str, **params: object) -> str:
-    """The "<failure> <what to do>" text of a send-back, for the failure ``code`` of the step ``kind`` in the
+    """the "<failure> <what to do>" text of a send-back, for the failure ``code`` of the step ``kind`` in the
     language ``lang`` (the sentences of the plan's chapter 5, byte-equal to the spec ``tools/assemble.py``).
 
     Parameters by code (``failures`` may also be one string such as ``"draft,base"``; ``problem`` is a ``ReplyProblem``
     or a code of ``REPLY_PROBLEM_TEXT`` with ``problem_params``):
     ``draft_base``: ``pr``, ``failures`` (draft, base), ``base`` and ``default`` where base fails (kind implement or fix);
     ``pr_link``: ``failure`` (url | not_found), ``pr`` or ``got``; ``format``: ``problem``;
-    ``no_commit``: ``sha``; ``risk_quote``: ``lines``. The merge gate: ``conflict``:
+    ``no_commit``: ``sha``; ``risk_quote``: ``lines``. (the merge gate): ``conflict``:
     ``pr``, ``base``; ``ci_red``: ``sha``, ``failed``; ``risk_quote_none``: none; ``gate_no_commit``: ``sha``.
     """
     if lang not in LANGUAGES:
@@ -603,7 +676,7 @@ def _stop_reason(text: str) -> str:
 
 
 def stop_line_paragraph(lang: str, stopped: StopLine) -> str:
-    """The paragraph before the requests: where and why the previous step stopped."""
+    """the paragraph before the requests: where and why the previous step stopped."""
     if stopped.step not in STEP_ADJ[lang]:
         raise ValueError(f"unknown step {stopped.step!r}")
     if stopped.source not in STOP_SOURCES:
@@ -614,7 +687,7 @@ def stop_line_paragraph(lang: str, stopped: StopLine) -> str:
 
 
 def fix_first_paragraph(lang: str, fix_first: FixFirst) -> str:
-    """The closing paragraph of a send-back to Pixi."""
+    """the closing paragraph of a send-back to Pixi."""
     return ASSEMBLY_TEXT[lang]["fix_first"].format(
         n=fix_first.try_no, max=fix_first.max_tries, text=_one_line(fix_first.text)
     )
@@ -658,7 +731,7 @@ def exec_values(kind: str, lang: str, ctx: ExecContext) -> dict[str, str]:
     v["pr_url"] = str(ctx.pr_url)
     v["round"] = str(ctx.round)
     if g:
-        # The listed repository is verified as its HOW_TO_TEST.md says; a preview URL in the reply is not used.
+        # the listed repository is verified as its HOW_TO_TEST.md says; a preview URL in the reply is not used.
         # the review checks as the base branch's guide, the fix as its own branch's
         v["verify_on"] = t["review_guide_verify"] if kind == "pr_review" else t["guide_verify"]
     elif ctx.preview:
@@ -838,7 +911,7 @@ def _template_re(template: str, **patterns: str) -> re.Pattern[str]:
     return re.compile("".join(out), re.DOTALL)
 
 
-# DECISION (the owner, 2026-10-20): the read-back of the stop line and of the closing
+# DECISION (the owner 2026-10-20): the read-back of the stop line and of the closing
 # send-back paragraph, from the same templates the prompt is written with.
 _STOP_HEAD_RE = {
     lang: _template_re(
@@ -870,6 +943,9 @@ _FIX_FIRST_CODE_RES = {
             *((c, FIX_FIRST_SENTENCE[c][lang]) for c in FIX_FIRST_SENTENCE),
             ("draft_base", DRAFT_BASE[(lang, "implement")]),
             ("draft_base", DRAFT_BASE[(lang, "fix")]),
+            *((c, LEGACY_SEND_BACK[c][lang]) for c in LEGACY_SEND_BACK),
+            ("draft_base", LEGACY_DRAFT_BASE[(lang, "implement")]),
+            ("draft_base", LEGACY_DRAFT_BASE[(lang, "fix")]),
         )
     )
     for lang in LANGUAGES
@@ -893,8 +969,11 @@ class PromptMeta:
     previous_ids: frozenset[int]
     finding_ids: frozenset[int]
     has_request: bool
-    fix_first: FixFirst | None = None  # Read back from the closing paragraph
-    stopped: StopLine | None = None  # Read back from the stop line
+    fix_first: FixFirst | None = None  #: read back from the closing paragraph
+    stopped: StopLine | None = None  #: read back from the stop line
+    # the prompt asks for the reply as one json block, so its reply is read by the JSON reader; a prompt
+    # posted before the json block does not, and its reply is read by the line reader
+    json_reply: bool = False
 
 
 def _lang_of(kind: str, text: str) -> str:
@@ -945,13 +1024,13 @@ def _read_fix_first(lang: str, paragraphs: list[str]) -> tuple[FixFirst | None, 
 
 
 def gate_base(lang: str, fix_first: FixFirst) -> str:
-    """The merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
+    """the merge-gate sentence of a send-back paragraph, without the " Also: <retry sentence>" tail a retry
     appended. A text that is not a merge-gate sentence comes back as it is."""
     if fix_first.code in GATE_CODES:
-        pattern = dict(_FIX_FIRST_CODE_RES[lang]).get(fix_first.code)
-        match = pattern.fullmatch(fix_first.text) if pattern is not None else None
-        if match is not None and match.group("also"):
-            return fix_first.text[: match.start("also")]
+        for code, pattern in _FIX_FIRST_CODE_RES[lang]:  # the current wording first, then the one before the JSON block
+            match = pattern.fullmatch(fix_first.text) if code == fix_first.code else None
+            if match is not None:
+                return fix_first.text[: match.start("also")] if match.group("also") else fix_first.text
     return fix_first.text
 
 
@@ -966,15 +1045,18 @@ def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     has_request = any(p.lstrip().startswith(REQUEST_PREFIXES[lang]) for p in paragraphs)
     fix_first, closing = _read_fix_first(lang, paragraphs)
     stopped = _read_stop_line(lang, paragraphs)
+    as_json = json_reply_prompt(text)
     if kind == "implement":
-        return PromptMeta(None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped)
+        return PromptMeta(
+            None, None, None, lang, None, frozenset(), frozenset(), has_request, fix_first, stopped, as_json
+        )
     first = _first_paragraph_after_mention(text)
     pr = _PR_URL_RE.search(first)
     rnd = _ROUND_RE[(kind, lang)].search(first)
     if kind == "fix":
         return PromptMeta(
             pr.group(0) if pr else None, None, int(rnd.group(1)) if rnd else None, lang,
-            None, frozenset(), _findings_section_ids(kind, lang, text), has_request, fix_first, stopped,
+            None, frozenset(), _findings_section_ids(kind, lang, text), has_request, fix_first, stopped, as_json,
         )
     commit = _COMMIT_RE[lang].search(first)
     # the format template is the last mention; the closing send-back paragraph can quote anything, so it is left out
@@ -983,20 +1065,19 @@ def parse_exec_prompt(kind: str, body: str) -> PromptMeta:
     return PromptMeta(
         pr.group(0) if pr else None, commit.group(1) if commit else None,
         int(rnd.group(1)) if rnd else None, lang, int(nxt[-1]) if nxt else None,
-        _findings_section_ids(kind, lang, text), frozenset(), has_request, fix_first, stopped,
+        _findings_section_ids(kind, lang, text), frozenset(), has_request, fix_first, stopped, as_json,
     )
 
 
 # --- reply parsing -------------------------------------------------------------
 
 ExecReplyStatus = Literal["ok", "unreadable", "wrong_step", "truncated"]
-TRUNCATED_SUFFIX = "\n[truncated]"
 
 _KEYWORD_RE = re.compile(
     r"^(PR|Preview|Needs human|Verdict|Risk basis|Risk|Needs a person|Previous findings|New findings|Blocked by|Fixes|CI"
     r"|Translation-only):"
 )
-# DECISION (owner 2026-10-21): the Translation-only line is in all three formats, so it is never
+# DECISION (the owner 2026-10-21): the Translation-only line is in all three formats, so it is never
 # exclusive to one step and never decides ``wrong_step``. It is optional (a reply to a prompt posted before this
 # line existed stays readable) and not part of ``_FORMAT_ORDER``: the "order" problem texts do not change.
 _FORMAT_KEYS = {
@@ -1023,7 +1104,7 @@ _VERDICT_RE = re.compile(r"^Verdict:\s*(Approve|Changes requested|Needs human)\s
 _RISK_RE = re.compile(r"^Risk:\s*(LOW|HIGH)\s*$")
 _RISK_BASIS_RE = re.compile(r"^Risk basis:\s*$")
 _RISK_LINE_RE = re.compile(r"^- \S.*$")
-# DECISION (owner 2026-10-21 18:17 Budapest): the second classifier. The review's ``Needs a person`` line is
+# DECISION (the owner 2026-10-21 18:17 Budapest): the second classifier. The review's ``Needs a person`` line is
 # ``yes`` or ``no``, then the one quoted diff line (with its file) and why, written as the reviewer wrote them. Both
 # values need the reason. The keyword and the values are English in both languages.
 _NEEDS_PERSON_RE = re.compile(r"^Needs a person:\s*(yes|no) — (`[^`]+` \(.+?\) — \S.*)$")
@@ -1051,10 +1132,10 @@ class ImplementReply:
     preview: str | None = None  # a URL, or None when the reply says "None: <why>"
     preview_note: str | None = None
     needs_human: str | None = None
-    # The first pull request link in the Needs human text, whatever its owner (the caller checks it)
+    # the first pull request link in the Needs human text, whatever its owner (the caller checks it)
     needs_human_pr_url: str | None = None
-    problem: ReplyProblem | None = None  # Why the reply is not ok
-    # The Translation-only line ("yes" or "no"; None when the reply has none, read as "no") and, with
+    problem: ReplyProblem | None = None  #: why the reply is not ok
+    # the Translation-only line ("yes" or "no"; None when the reply has none, read as "no") and, with
     # "yes", the check's command and output as Pixi wrote them
     translation_only: str | None = None
     translation_evidence: str | None = None
@@ -1076,9 +1157,9 @@ class ReviewReply:
     previous: tuple[PreviousResult, ...] = ()
     new_findings: tuple[Finding, ...] = ()
     blocked_by: str | None = None
-    problem: ReplyProblem | None = None  # Why the reply is not ok
-    translation_only: str | None = None  # "confirmed" or "not confirmed"; None when the line is missing
-    needs_person: str | None = None  # "yes" or "no"; None only on a reply that is not ok
+    problem: ReplyProblem | None = None  #: why the reply is not ok
+    translation_only: str | None = None  #: "confirmed" or "not confirmed"; None when the line is missing
+    needs_person: str | None = None  #: "yes" or "no"; None only on a reply that is not ok
     needs_person_basis: str | None = None  # the quoted diff line, its file and why, as the reviewer wrote them
 
 
@@ -1098,9 +1179,9 @@ class FixReply:
     preview: str | None = None
     preview_note: str | None = None
     needs_human: str | None = None
-    needs_human_pr_url: str | None = None  # As in ImplementReply
-    problem: ReplyProblem | None = None  # Why the reply is not ok
-    translation_only: str | None = None  # As in ImplementReply
+    needs_human_pr_url: str | None = None  #: as in ImplementReply
+    problem: ReplyProblem | None = None  #: why the reply is not ok
+    translation_only: str | None = None  #: as in ImplementReply
     translation_evidence: str | None = None
 
 
@@ -1129,7 +1210,7 @@ def _keywords(lines: list[str]) -> list[tuple[int, str]]:
     return found
 
 
-# DECISION (the owner, 2026-10-20): the readers name the exact problem of a reply that cannot be
+# DECISION (the owner 2026-10-20): the readers name the exact problem of a reply that cannot be
 # read, in the order of the format, so the same reply always gives the same problem.
 _FORMAT_ORDER = {
     "implement": ("PR", "Preview"),
@@ -1262,7 +1343,7 @@ def parse_review_reply(
     expected_previous: frozenset[int] = frozenset(),
     next_finding: int = 1,
 ) -> ReviewReply:
-    """The review block, in order, from the one ``Verdict:`` line; the consistency rules of a review reply.
+    """The review block, in order, from the one ``Verdict:`` line; consistency rules of spec 7.
 
     ``expected_previous`` and ``next_finding`` come from the reply's own posted prompt
     (``PromptMeta``), never from a recomputation.
@@ -1336,14 +1417,14 @@ def parse_review_reply(
     translations = _count(kws, "Translation-only")
     if translations > 1:
         return bad("twice", keyword="Translation-only")
-    if translations == 1:  # Optional, and then the line right after Blocked by
+    if translations == 1:  #: optional, and then the line right after Blocked by
         if pos + 1 >= len(lines) or not lines[pos + 1].startswith("Translation-only:"):
             return bad("order")
         confirmed = _TRANSLATION_REVIEW_RE.match(lines[pos + 1])
         if not confirmed:
             return bad("bad_line", line=_short(lines[pos + 1]))
         translation = confirmed.group(1)
-    # Consistency of the review block. Any failure makes the reply unreadable.
+    # Consistency (spec 7). Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
         return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))
@@ -1440,6 +1521,331 @@ def parse_fix_reply(
     )
 
 
+# --- the JSON readers ---------------------------------------------
+#
+# The reply to a prompt that asks for one ``json`` block (``PromptMeta.json_reply``). ``json_reply`` (prompts.py) finds the last
+# block and decodes it; these readers check the keys and the values of one step's format and return the same dataclasses as the
+# line readers above, byte for byte: the program downstream (``exec_logic``, the merge gate, the findings ledger) does not know
+# which reader read. A string of the block is taken as one line (``one_line``), as the line readers saw it. The same problem codes
+# name what is wrong; there is no new E-code.
+
+_JSON_KEYS_ORDER = {
+    "implement": ("PR", "Preview", "Translation-only"),
+    "pr_review": (*_FORMAT_ORDER["pr_review"], "Translation-only"),
+    "fix": ("Fixes", "CI", "Preview", "Translation-only"),
+}
+_FINDING_ID_FULL_RE = re.compile(r"^F(\d+)$")
+_PREVIEW_VALUE_URL_RE = re.compile(r"^(https?://\S+)$")
+_PREVIEW_VALUE_NONE_RE = re.compile(r"^None:\s*(\S.*?)$")
+_PR_VALUE_RE = re.compile(r"^\S+$")
+_NEEDS_PERSON_VALUE_RE = re.compile(r"^(yes|no) — (`[^`]+` \(.+?\) — \S.*)$")
+_CI_VALUE_RE = re.compile(r"^(green|red: \S.*?)$")
+_TRANSLATION_PIXI_VALUE_RE = re.compile(r"^(?:(yes):\s*(\S.*?)|(no))$")
+_PREVIOUS_KEYS = ("id", "state", "note")
+_NEW_KEYS = ("id", "severity", "location", "problem", "Evidence")
+_FIX_KEYS = ("id", "status", "note")
+
+
+def _json_problem(
+    kind: str, obj: dict[str, object], code: str, **params: str
+) -> tuple[ExecReplyStatus, ReplyProblem]:
+    """As ``_bad``, for the keys of an object: ``wrong_step`` when it has a key that only another step's format has and none that
+    only this step's format has, otherwise ``unreadable`` with the problem ``code``."""
+    present = set(obj)
+    others = frozenset().union(*(keys for k, keys in _EXCLUSIVE_KEYS.items() if k != kind))
+    if not present & _EXCLUSIVE_KEYS[kind] and present & others:
+        seen = [key for key in obj if key in others]
+        return "wrong_step", ReplyProblem("wrong_step", {"keywords": ", ".join(seen)})
+    return "unreadable", ReplyProblem(code, params)
+
+
+def _shown(value: object) -> str:
+    """A value of the block as the problem text quotes it."""
+    return _short(value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+
+
+def _string(value: object) -> str | None:
+    """A string of the block, in one line and not empty, or None."""
+    return one_line(value) or None if isinstance(value, str) else None
+
+
+def _entries(
+    obj: dict[str, object], name: str, keys: tuple[str, ...], bad: Callable[..., Any]
+) -> list[dict[str, object]] | Any:
+    """The list ``name`` of the block as a list of objects with exactly ``keys``, or the ``bad(...)`` reply."""
+    value = obj[name]
+    if not isinstance(value, list):
+        return bad("bad_value", keyword=name, value=_shown(value))
+    out: list[dict[str, object]] = []
+    for i, entry in enumerate(value, 1):
+        if not isinstance(entry, dict):
+            return bad("bad_value", keyword=f"{name} #{i}", value=_shown(entry))
+        for key in entry:
+            if key not in keys:
+                return bad("unknown_key", keyword=f"{name} #{i} {key}")
+        for key in keys:
+            if key not in entry:
+                return bad("missing", keyword=f"{name} #{i} {key}")
+        out.append(entry)
+    return out
+
+
+def _json_start(
+    body: str | None
+) -> tuple[ExecReplyStatus | None, ReplyProblem | None, dict[str, object]]:
+    """The common start of the JSON readers: a status and its problem when the reply is decided already (empty, truncated, no
+    block, not JSON)."""
+    got = json_reply(body)
+    if isinstance(got, ReplyProblem):
+        return ("truncated" if got.code == "truncated" else "unreadable"), got, {}
+    return None, None, got
+
+
+def _json_keys(
+    kind: str, obj: dict[str, object], bad: Callable[..., Any], *, alone: str | None
+) -> Any:
+    """The key checks every format shares, in the order of the format: a block of another step, a key the format does not
+    have, a key missing. With ``alone`` (the ``Needs human`` variant) the block holds that one key. None when all is well."""
+    if not obj:
+        return bad("missing", keyword=_JSON_KEYS_ORDER[kind][0])
+    allowed = _FORMAT_KEYS[kind]  # a block of another step comes out as ``wrong_step`` from ``bad`` itself
+    if alone is not None and alone in obj:
+        for key in obj:
+            if key != alone:
+                return bad("unknown_key", keyword=_short(key))
+        return None
+    for key in obj:
+        if key not in allowed or key == "Needs human":
+            return bad("unknown_key", keyword=_short(key))
+    for key in _JSON_KEYS_ORDER[kind]:
+        if key not in obj:
+            return bad("missing", keyword=key)
+    return None
+
+
+def _needs_human_json(obj: dict[str, object], bad: Callable[..., Any]) -> str | Any:
+    text = _string(obj["Needs human"])
+    return text if text is not None else bad("bad_value", keyword="Needs human", value=_shown(obj["Needs human"]))
+
+
+def _preview_json(obj: dict[str, object], bad: Callable[..., Any]) -> tuple[str | None, str | None] | Any:
+    """The Preview value: a URL, or ``None: <why>`` (the URL, the reason)."""
+    raw = obj["Preview"]
+    value = _string(raw)
+    url = _PREVIEW_VALUE_URL_RE.match(value) if value else None
+    none = _PREVIEW_VALUE_NONE_RE.match(value) if value else None
+    if not (url or none):
+        return bad("bad_value", keyword="Preview", value=_shown(raw))
+    return (url.group(1) if url else None, none.group(1) if none else None)
+
+
+def _translation_json(obj: dict[str, object], bad: Callable[..., Any]) -> tuple[str, str | None] | Any:
+    raw = obj["Translation-only"]
+    value = _string(raw)
+    m = _TRANSLATION_PIXI_VALUE_RE.match(value) if value else None
+    if not m:
+        return bad("bad_value", keyword="Translation-only", value=_shown(raw))
+    return ("yes", m.group(2)) if m.group(1) else ("no", None)
+
+
+def parse_implement_json(body: str | None) -> ImplementReply:
+    """The implement reply as one ``json`` block: ``PR``, ``Preview`` and ``Translation-only``, or ``Needs human``
+    alone. The result is the one of ``parse_implement_reply``."""
+    status, problem, obj = _json_start(body)
+    if status:
+        return ImplementReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> ImplementReply:
+        why, found = _json_problem("implement", obj, code, **params)
+        return ImplementReply(why, problem=found)
+
+    failed = _json_keys("implement", obj, bad, alone="Needs human")
+    if failed is not None:
+        return failed
+    if "Needs human" in obj:
+        text = _needs_human_json(obj, bad)
+        if isinstance(text, ImplementReply):
+            return text
+        return ImplementReply("ok", needs_human=text, needs_human_pr_url=_first_pr_url(text))
+    pr = _string(obj["PR"])
+    if pr is None or not _PR_VALUE_RE.match(pr):
+        return bad("bad_value", keyword="PR", value=_shown(obj["PR"]))
+    preview = _preview_json(obj, bad)
+    if isinstance(preview, ImplementReply):
+        return preview
+    translation = _translation_json(obj, bad)
+    if isinstance(translation, ImplementReply):
+        return translation
+    value, evidence = translation
+    return ImplementReply(
+        "ok", pr_url=pr, preview=preview[0], preview_note=preview[1], translation_only=value, translation_evidence=evidence
+    )
+
+
+def parse_review_json(
+    body: str | None, expected_previous: frozenset[int] = frozenset(), next_finding: int = 1
+) -> ReviewReply:
+    """The review reply as one ``json`` block: the keys of the review format, the entries of
+    ``Previous findings`` as ``{"id","state","note"}`` and of ``New findings`` as
+    ``{"id","severity","location","problem","Evidence"}``, the other values strings. ``expected_previous`` and ``next_finding``
+    come from the reply's own posted prompt (``PromptMeta``), like the line reader's. The result is the one of
+    ``parse_review_reply``: ``risk_basis`` keeps the ``- `` of each entry."""
+    status, problem, obj = _json_start(body)
+    if status:
+        return ReviewReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> ReviewReply:
+        why, found = _json_problem("pr_review", obj, code, **params)
+        return ReviewReply(why, problem=found)
+
+    failed = _json_keys("pr_review", obj, bad, alone=None)
+    if failed is not None:
+        return failed
+    verdict, risk = _string(obj["Verdict"]), _string(obj["Risk"])  # trimmed as the line reader trimmed a value
+    if verdict not in _VERDICTS:
+        return bad("bad_value", keyword="Verdict", value=_shown(obj["Verdict"]))
+    if risk not in ("LOW", "HIGH"):
+        return bad("bad_value", keyword="Risk", value=_shown(obj["Risk"]))
+    basis_raw = obj["Risk basis"]
+    if not isinstance(basis_raw, list):
+        return bad("bad_value", keyword="Risk basis", value=_shown(basis_raw))
+    if not basis_raw:
+        return bad("risk_basis_empty")
+    basis: list[str] = []
+    for entry in basis_raw:
+        text = _string(entry)
+        if text is None:
+            return bad("bad_value", keyword="Risk basis", value=_shown(entry))
+        basis.append("- " + (text[2:] if text.startswith("- ") else text))  # an entry may keep the dash of the old line
+    person_raw = obj["Needs a person"]
+    person_text = _string(person_raw)
+    m_person = _NEEDS_PERSON_VALUE_RE.match(person_text) if person_text else None
+    if not m_person:
+        return bad("bad_value", keyword="Needs a person", value=_shown(person_raw))
+    previous: list[PreviousResult] = []
+    entries = _entries(obj, "Previous findings", _PREVIOUS_KEYS, bad)
+    if isinstance(entries, ReviewReply):
+        return entries
+    for i, entry in enumerate(entries, 1):
+        ident, state, note = _string(entry["id"]), entry["state"], _string(entry["note"])
+        m_id = _FINDING_ID_FULL_RE.match(ident) if ident else None
+        if not m_id:
+            return bad("bad_value", keyword=f"Previous findings #{i} id", value=_shown(entry["id"]))
+        if state not in ("Resolved", "Open"):
+            return bad("bad_value", keyword=f"Previous findings #{i} state", value=_shown(state))
+        if note is None:
+            return bad("bad_value", keyword=f"Previous findings #{i} note", value=_shown(entry["note"]))
+        previous.append(PreviousResult(int(m_id.group(1)), str(state), note))
+    new: list[Finding] = []
+    entries = _entries(obj, "New findings", _NEW_KEYS, bad)
+    if isinstance(entries, ReviewReply):
+        return entries
+    for i, entry in enumerate(entries, 1):
+        ident, severity = _string(entry["id"]), entry["severity"]
+        location, text, evidence = _string(entry["location"]), _string(entry["problem"]), _string(entry["Evidence"])
+        m_id = _FINDING_ID_FULL_RE.match(ident) if ident else None
+        if not m_id:
+            return bad("bad_value", keyword=f"New findings #{i} id", value=_shown(entry["id"]))
+        if severity not in ("blocking", "non-blocking"):
+            return bad("bad_value", keyword=f"New findings #{i} severity", value=_shown(severity))
+        for name, got, raw in (
+            ("location", location, entry["location"]), ("problem", text, entry["problem"]),
+            ("Evidence", evidence, entry["Evidence"]),
+        ):
+            if got is None or (name == "location" and not _PR_VALUE_RE.match(got)):
+                return bad("bad_value", keyword=f"New findings #{i} {name}", value=_shown(raw))
+        assert location is not None and text is not None and evidence is not None
+        new.append(Finding(int(m_id.group(1)), str(severity), location, text, evidence))
+    blocked = _string(obj["Blocked by"])
+    if blocked is None:
+        return bad("bad_value", keyword="Blocked by", value=_shown(obj["Blocked by"]))
+    translation = obj["Translation-only"]
+    if translation not in ("confirmed", "not confirmed"):
+        return bad("bad_value", keyword="Translation-only", value=_shown(translation))
+    # Consistency (spec 7), as the line reader checks it. Any failure makes the reply unreadable.
+    ids = [p.id for p in previous]
+    if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
+        return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))
+    if [f.id for f in new] != list(range(next_finding, next_finding + len(new))):
+        return bad("new_ids", **{"from": f"F{next_finding}"})
+    new_blocking = any(f.severity == "blocking" for f in new)
+    open_previous = any(p.state == "Open" for p in previous)
+    if (verdict == "Approve" and (new_blocking or open_previous)) or (
+        verdict == "Changes requested" and not (new_blocking or open_previous)
+    ):
+        return bad("verdict_mismatch", verdict=str(verdict))
+    return ReviewReply(
+        "ok", str(verdict), str(risk), tuple(basis), tuple(previous), tuple(new), blocked,
+        translation_only=str(translation), needs_person=m_person.group(1), needs_person_basis=m_person.group(2),
+    )
+
+
+def parse_fix_json(
+    body: str | None, expected_ids: frozenset[int] = frozenset(), has_request: bool = False
+) -> FixReply:
+    """The fix reply as one ``json`` block: ``Fixes`` (entries ``{"id","status","note"}``, the id ``F<n>`` or
+    ``Request``), ``CI``, ``Preview`` and ``Translation-only``, or ``Needs human`` alone. ``expected_ids`` and ``has_request``
+    come from the reply's own posted prompt. The result is the one of ``parse_fix_reply``."""
+    status, problem, obj = _json_start(body)
+    if status:
+        return FixReply(status, problem=problem)
+
+    def bad(code: str, **params: str) -> FixReply:
+        why, found = _json_problem("fix", obj, code, **params)
+        return FixReply(why, problem=found)
+
+    failed = _json_keys("fix", obj, bad, alone="Needs human")
+    if failed is not None:
+        return failed
+    if "Needs human" in obj:
+        text = _needs_human_json(obj, bad)
+        if isinstance(text, FixReply):
+            return text
+        return FixReply("ok", needs_human=text, needs_human_pr_url=_first_pr_url(text))
+    entries = _entries(obj, "Fixes", _FIX_KEYS, bad)
+    if isinstance(entries, FixReply):
+        return entries
+    results: list[FixResult] = []
+    request: FixResult | None = None
+    for i, entry in enumerate(entries, 1):
+        ident, state, note = _string(entry["id"]), entry["status"], _string(entry["note"])
+        m_id = _FINDING_ID_FULL_RE.match(ident) if ident else None
+        if not (m_id or ident == "Request"):
+            return bad("bad_value", keyword=f"Fixes #{i} id", value=_shown(entry["id"]))
+        if state not in ("Fixed", "Not fixed"):
+            return bad("bad_value", keyword=f"Fixes #{i} status", value=_shown(state))
+        if note is None:
+            return bad("bad_value", keyword=f"Fixes #{i} note", value=_shown(entry["note"]))
+        if m_id:
+            results.append(FixResult(int(m_id.group(1)), str(state), note))
+        elif request is None:
+            request = FixResult(0, str(state), note)
+        else:
+            return bad("twice", keyword="Request")
+    ci_text = _string(obj["CI"])
+    ci = _CI_VALUE_RE.match(ci_text) if ci_text else None
+    if not ci:
+        return bad("bad_value", keyword="CI", value=_shown(obj["CI"]))
+    preview = _preview_json(obj, bad)
+    if isinstance(preview, FixReply):
+        return preview
+    translation = _translation_json(obj, bad)
+    if isinstance(translation, FixReply):
+        return translation
+    value, evidence = translation
+    ids = [r.id for r in results]
+    if len(set(ids)) != len(ids) or frozenset(ids) != expected_ids:
+        return bad("fix_ids", expected=_ids(sorted(expected_ids)), got=_ids(ids))
+    if request is not None and not has_request:
+        return bad("bad_value", keyword="Fixes", value="Request, but there is no request above")
+    if request is None and has_request:
+        return bad("request_line", expected="request")
+    return FixReply(
+        "ok", tuple(results), request, ci.group(1), preview[0], preview[1],
+        translation_only=value, translation_evidence=evidence,
+    )
+
+
 # --- sent-back marker -----------------------------------------------------------
 
 SENT_BACK_LINE = "mi-issue-forge: sent back (+{extra} rounds, once per issue)"
@@ -1455,12 +1861,13 @@ def is_sent_back(body: str) -> bool:
 
 # Top-level comments written with the app credential. They never contain the mention of Pixi, and
 # every text starts with "mi-issue-forge:". The multi-line ones take their lists as parameters.
-# DECISION (the owner, 2026-10-20): every comment that hands the issue to a person via pixi-needs-human or
+# DECISION (the owner 2026-10-20): every comment that hands the issue to a person via pixi-needs-human or
 # pixi-awaiting-merge asks for a new top-level comment (not a reply in Pixi's thread), says the label is removed last and
-# names the 5 minutes of rest. Exceptions: E1_TYPE_LABEL and E2_RESEARCH before the first start need only the rest, and a merged pull request needs no comment.
+# names the 5 minutes of rest. Exceptions: E1_TYPE_LABEL and E2_RESEARCH before the first start need only the rest
+#, and a merged pull request needs no comment.
 EXEC_TEXTS: dict[str, dict[str, str]] = {
     "en": {
-        # DECISION (2026-10-20, the owner delegated the approval of the texts): three-part texts
+        # DECISION (2026-10-20; the user delegated the approval of the texts): three-part texts
         "E1_TYPE_LABEL": (
             "mi-issue-forge: execution did not start: the issue needs exactly one type label.\n"
             "\n"
@@ -1539,9 +1946,9 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- take the pull request further by hand: fix, review and merge it yourself;\n"
             "- remove pixi-execute once you no longer need it on the issue."
         ),
-        # DECISION (the owner, 2026-10-20): the comments of the
+        # DECISION (the owner 2026-10-20): the comments of the
         # stops that ask a person for a new comment. The first line is the fixed recognition line; the body is the
-        # three-part text (the texts are ours to write).
+        # three-part text: the texts are ours to write.
         "E5_NEEDS_HUMAN": (
             "mi-issue-forge: Pixi stopped in the {step} step and needs a person.\n"
             "\n"
@@ -1713,14 +2120,14 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- or remove pixi-execute to stop execution."
         ),
         "E15_TRUNCATED": (
-            "mi-issue-forge: Pixi's reply in the {step} step was cut off, so I could not read it.\n"
+            "mi-issue-forge: Pixi's reply in the {step} step was too large, so I could not read it.\n"
             "\n"
-            "What happened: Porta cut the reply at 50 000 characters and ended it with [truncated], so the reply's format is incomplete.\n"
+            "What happened: the reply is above 1 MiB, which is more than Porta hands over, so I got no reply text to read.\n"
             "\n"
             "What I did: I did not move the issue on; the issue is now pixi-needs-human.\n"
             "\n"
             "What you can do:\n"
-            "- check what Pixi did (the pull request and the reply), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
+            "- check what Pixi did (the pull request and the reply; the reply was too large, so ask Pixi in the comment to answer much shorter), write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
         "E15_UNREADABLE": (
@@ -1745,7 +2152,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- read Pixi's reply and act on it, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: execution continues;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (the owner, 2026-10-20): the stop after the third fix that says Fixed with no new
+        # DECISION (the owner 2026-10-20): the stop after the third fix that says Fixed with no new
         # commit on the pull request (the comment is Claude-written: the texts are ours to write).
         "E13_NO_COMMIT": (
             "mi-issue-forge: Pixi said the fix was done, but no new commit arrived, so I stopped.\n"
@@ -1758,8 +2165,8 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- look at the pull request and at Pixi's reply, push the fix to the pull request's branch yourself or say in your comment what Pixi should do, write a new comment on this issue (not a reply in Pixi's thread), then remove pixi-needs-human last; I act 5 minutes after your last change: the same fix continues with your comment;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (owner 2026-10-21): the stop after the third failure of the merge gate (a conflict, a red CI
-        # or a Risk basis without a usable quote). The comment is Claude-written. Decided 2026-10-21 (Claude): the program
+        # DECISION (the owner 2026-10-21): the stop after the third failure of the merge gate (a conflict, a red CI
+        # or a Risk basis without a usable quote). The comment is Claude-written. Away decision 3 (2026-10-21): the program
         # reads the merge gate again when the person answers and starts the step that fits the cause, so the text says that (a fix
         # with the comment for a conflict or a red CI, the merge check again if the person fixed it, the review for a Risk basis).
         "E7_GATE_NEEDS_HUMAN": (
@@ -1820,7 +2227,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- nothing: the new review runs by itself;\n"
             "- or remove pixi-execute to stop execution."
         ),
-        # DECISION (owner 2026-10-21): the review prompt tells the reviewer to read the method file of the prompts
+        # DECISION (the owner 2026-10-21): the review prompt tells the reviewer to read the method file of the prompts
         # repository first; when the program cannot read that file it does not post the review prompt and asks a person. The
         # comment is Claude-written. {path} is the file, "en/code-review.md" or "hu/code-review.md"; {owner} is the setting
         # GITHUB_OWNER, the owner of the prompts repository.
@@ -1921,7 +2328,7 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
         ),
     },
     "hu": {
-        # DECISION (2026-10-20, the owner delegated the approval of the texts): three-part texts; LANGUAGE is "en", so these are not posted
+        # DECISION (2026-10-20; the user delegated the approval of the texts): three-part texts; LANGUAGE is "en", so these are not posted
         "E1_TYPE_LABEL": (
             "mi-issue-forge: a végrehajtás nem indult el: az issue-ra pontosan egy típuscímke kell.\n"
             "\n"
@@ -2171,14 +2578,14 @@ EXEC_TEXTS: dict[str, dict[str, str]] = {
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_TRUNCATED": (
-            "mi-issue-forge: Pixi válasza a(z) {step} lépésben csonka, ezért nem tudtam elolvasni.\n"
+            "mi-issue-forge: Pixi válasza a(z) {step} lépésben túl nagy, ezért nem tudtam elolvasni.\n"
             "\n"
-            "Mi történt: a Porta a választ 50 000 karakternél levágta, és „[truncated]” sorral zárta, így a válasz formátuma nem teljes.\n"
+            "Mi történt: a válasz 1 MiB fölötti, vagyis nagyobb, mint amit a Porta kiad, ezért nem kaptam olvasható válaszszöveget.\n"
             "\n"
             "Mit tettem: nem vittem tovább az issue-t; az issue most pixi-needs-human.\n"
             "\n"
             "Mit tehetsz:\n"
-            "- nézd meg, mit csinált Pixi (a pull requestet és a választ), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
+            "- nézd meg, mit csinált Pixi (a pull requestet és a választ; a válasz túl nagy volt, ezért a kommentben kérd, hogy sokkal rövidebben válaszoljon), írj egy új kommentet az issue-ra (ne Pixi szálába válaszolj), és a végén vedd le a pixi-needs-human címkét; 5 perccel az utolsó változtatásod után lépek: a végrehajtás folytatódik;\n"
             "- vagy vedd le a pixi-execute címkét, és a végrehajtás leáll."
         ),
         "E15_UNREADABLE": (

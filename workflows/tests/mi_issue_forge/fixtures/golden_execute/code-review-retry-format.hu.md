@@ -18,29 +18,30 @@ A korábbi hibák, mindegyiknél a javítás válaszával:
 - F2 [blocking] backend/services/commerce/src/test/java/CartPriceTest.java:1 — The test named under Proof, CartPriceTest › appliesScheduledPrice, is missing — Evidence: rg appliesScheduledPrice → no match
   Javítás válasza: Fixed — added CartPriceTest › appliesScheduledPrice
 
-Egy hiba blokkoló, ha egy elfogadási feltétel nem teljesül, hibás a működés, biztonsági probléma van, elromlik valami, ami eddig működött, egy megnevezett teszt hiányzik vagy elbukik, egy ellenőrzés piros, vagy a változás túlmegy a Hatókörön és a fenti kérésen. Egy új vagy módosított komment, doksi vagy üzenet, amely nem igazat állít a kódról, blokkoló, ha rossz helyre vagy rossz működéshez vezeti az olvasót (rossz függvény, alapérték vagy út); a laza, de senkit félre nem vezető megfogalmazás nem blokkoló. A blokkoló hiba Evidence mezője idézi azt a kódsort, amelyre épül, fájl:sor `kód` alakban, piros ellenőrzésnél vagy elbukó tesztnél a parancsot és a kimenetét; enélkül nem blokkoló. A megvalósító vagy a javító válasz nem igaz Translation-only: yes sora blokkoló. Minden más hiba nem blokkoló. Ez nem az első review: minden új hibát jelezz, blokkolóként vagy nem blokkolóként; új kört csak a blokkoló indít.
+Egy hiba blokkoló, ha egy elfogadási feltétel nem teljesül, hibás a működés, biztonsági probléma van, elromlik valami, ami eddig működött, egy megnevezett teszt hiányzik vagy elbukik, egy ellenőrzés piros, vagy a változás túlmegy a Hatókörön és a fenti kérésen. Egy új vagy módosított komment, doksi vagy üzenet, amely nem igazat állít a kódról, blokkoló, ha rossz helyre vagy rossz működéshez vezeti az olvasót (rossz függvény, alapérték vagy út); a laza, de senkit félre nem vezető megfogalmazás nem blokkoló. A blokkoló hiba Evidence mezője idézi azt a kódsort, amelyre épül, fájl:sor `kód` alakban, piros ellenőrzésnél vagy elbukó tesztnél a parancsot és a kimenetét; enélkül nem blokkoló. A megvalósító vagy a javító válasz nem igaz "Translation-only": "yes: …" értéke blokkoló. Minden más hiba nem blokkoló. Ez nem az első review: minden új hibát jelezz, blokkolóként vagy nem blokkolóként; új kört csak a blokkoló indít.
 
-A kockázati subagent döntését írd a Risk sorba, az általa idézett diff-sorokat pedig a Risk basis alá; az Ember kell subagent döntését az általa idézett diff-sorral együtt a Needs a person sorba. A verdikted ezeken nem változtat.
+A kockázati subagent döntését írd a Risk értékébe, az általa idézett diff-sorokat pedig a Risk basis listájába; az Ember kell subagent döntését az általa idézett diff-sorral együtt a Needs a person értékébe. A verdikted ezeken nem változtat.
 
 A verdikted:
 - Approve: nincs nyitott blokkoló hiba, és minden elfogadási feltételt ellenőriztél, ahogy a fenti Elfogadás pont mondja (a futó alkalmazáson, kivéve ha a diff csak kommentet vagy doksit változtat).
 - Changes requested: legalább egy blokkoló hiba nyitott.
 - Needs human: nem tudod befejezni a reviewt (például nem indul el az alkalmazás, vagy nincs hozzáférésed), vagy maga a leírás hibás.
 
-Translation-only: confirmed csak akkor, ha az issue megvalósító vagy javító válasza Translation-only: yes, a diff minden megváltozott fájljában csak fordított szöveg változott, és a projekt saját kulcs- és helyőrző-ellenőrzését magad futtattad, és átment; egyébként not confirmed.
+Translation-only: confirmed csak akkor, ha az issue megvalósító vagy javító válasza "Translation-only": "yes: …", a diff minden megváltozott fájljában csak fordított szöveg változott, és a projekt saját kulcs- és helyőrző-ellenőrzését magad futtattad, és átment; egyébként not confirmed.
 
-Pontosan ebben a formátumban válaszolj, és a válaszod a formátum utolsó sorával érjen véget, Linear-Status sor nélkül: a program ebből a formátumból viszi tovább az issue-t, ezért a kulcsszavak és az értékek angolul maradnak. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
+Pontosan ebben a formátumban válaszolj, egyetlen ```json blokkban a válaszod végén; a blokk után már semmi ne álljon, Linear-Status sor sem: a program ebből a blokkból viszi tovább az issue-t, ezért a kulcsok és az értékek angolul maradnak. Amit embernek szánsz, a blokk elé írd. Más kommentet ne írj: a válaszodat a Linear kommentként teszi ki az issue-ra.
 
-Verdict: <Approve | Changes requested | Needs human>
-Risk: <LOW | HIGH>
-Risk basis:
-- `<idézett diff-sor>` (<fájl>) — <mit jelent a kockázatra nézve>, soronként egy
-Needs a person: <yes | no> — `<idézett diff-sor>` (<fájl>) — <miért kell vagy nem kell ehhez a változáshoz ember>
-Previous findings:
-- F<n>: <Resolved | Open> — <mit ellenőriztél, és mit láttál>; Resolved, ha javítva van, vagy kiderült, hogy nem hiba, soronként egy, vagy egyetlen sor: „- None”
-New findings:
-- F<n> [<blocking | non-blocking>] <fájl>:<sor> | <fájl> | - — <mi a hiba> — Evidence: <mit futtattál vagy láttál; blokkoló hibánál az idézett kódsor fájl:sor `kód` alakban, vagy az elbukó parancs és a kimenete>, soronként egy, F4-tól tovább számozva, vagy egyetlen sor: „- None”
-Blocked by: <Needs human esetén: mi akadályozza a reviewt; egyébként „None”>
-Translation-only: <confirmed | not confirmed>
+```json
+{
+  "Verdict": "<Approve | Changes requested | Needs human>",
+  "Risk": "<LOW | HIGH>",
+  "Risk basis": ["`<idézett diff-sor>` (<fájl>) — <mit jelent a kockázatra nézve>", elemenként egy],
+  "Needs a person": "<yes | no> — `<idézett diff-sor>` (<fájl>) — <miért kell vagy nem kell ehhez a változáshoz ember>",
+  "Previous findings": [{"id": "F<n>", "state": "<Resolved | Open>", "note": "<mit ellenőriztél, és mit láttál; Resolved, ha javítva van, vagy kiderült, hogy nem hiba>"}, elemenként egy, vagy üres lista: []],
+  "New findings": [{"id": "F<n>", "severity": "<blocking | non-blocking>", "location": "<fájl>:<sor> | <fájl> | -", "problem": "<mi a hiba>", "Evidence": "<mit futtattál vagy láttál; blokkoló hibánál az idézett kódsor fájl:sor `kód` alakban, vagy az elbukó parancs és a kimenete>"}, elemenként egy, F4-tól tovább számozva, vagy üres lista: []],
+  "Blocked by": "<Needs human esetén: mi akadályozza a reviewt; egyébként None>",
+  "Translation-only": "<confirmed | not confirmed>"
+}
+```
 
-Ezt javítsd először (2/3. próba): az előző válaszod nem olvasható: a válasz csonka (a végén [truncated] áll). Válaszolj újra, pontosan a fenti formában.
+Ezt javítsd először (2/3. próba): az előző válaszod nem olvasható: a válasz túl nagy ahhoz, hogy egészben olvasható legyen (1 MiB fölötti). Válaszolj újra, pontosan a fenti formában.

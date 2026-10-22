@@ -13,6 +13,7 @@ prompt is a real Pixi mention.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ PROMPTS_REPO_NAME = "mi-issue-forge-prompts"
 
 def prompts_repo(owner: str) -> str:
     """The checkout of the prompts repository in Pixi's sandbox, which every prompt names. The owner is the one setting
-    ``GITHUB_OWNER`` (owner, 2026-10-21 19:5x Budapest: "Egy beállításból"); no text of the program names it."""
+    ``GITHUB_OWNER`` (the owner 2026-10-21 19:5x Budapest: "Egy beállításból"); no text of the program names it."""
     return f"~/github/{owner}/{PROMPTS_REPO_NAME}"
 
 
@@ -208,7 +209,7 @@ def fill(
 
 
 def _substitute(source: str, values: Mapping[str, str]) -> str:
-    """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template. The
+    """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template: the
     ``{{test_guide}}`` placeholder must occur exactly once (its value is "" for a repository that is not on the list)."""
     if source.count("{{test_guide}}") != 1:
         raise ValueError("stage-1 prompt needs exactly one {{test_guide}} placeholder")
@@ -282,11 +283,18 @@ class Reply(NamedTuple):
 
 
 def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Reply:
-    """Read the keyword line of Pixi's final answer.
+    """Read the keyword line of Pixi's final answer (spec 02, "A válasz olvasása").
 
-    Only the body of the terminal agent activity is passed in, never the
-    comment. There is no markdown stripping, so ``**Verdict:** Ready`` is
-    unreadable.
+    This is the reader of the replies to the prompts posted before the JSON block (``json_reply_prompt`` is
+    false for them); ``parse_reply_json`` reads the others.
+
+    Only Pixi's final answer is passed in, never the comment. For a
+    finished ``complete``/``response`` session that is the exact text porta stored
+    for the turn (``PortaClient.execution_result``). The body of the Linear terminal
+    agent activity, which Linear may rewrite or cut, is never parsed for such a session:
+    when porta's text is over its size cap the body is only the truncation marker, which
+    holds no keyword line and so reads as unreadable. There is no markdown stripping, so
+    ``**Verdict:** Ready`` is unreadable.
     """
     if not body:
         return Reply("unreadable", None, None)
@@ -314,6 +322,168 @@ def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Repl
     if keyword == "Duplicate of" and not _IDENTIFIER_RE.match(value):
         return Reply("unreadable", keyword, value)
     return Reply("ok", keyword, value)
+
+
+# --- the JSON block ---------------------------------------------
+
+TRUNCATED_SUFFIX = "\n[truncated]"
+BAD_LINE_MAX = 200  # characters of the quoted text in a problem
+
+
+@dataclass(frozen=True)
+class ReplyProblem:
+    """What exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` and its
+    parameters (the placeholders of that text)."""
+
+    code: str
+    params: Mapping[str, str]
+
+
+# The fixed phrase of the reply-format sentence in every prompt that asks for the block (en, hu), compared after ``normalize`` and with the
+# backticks left out, so that a Markdown store that turns the inline ``` into a code span or escapes it still shows the phrase.
+# A prompt posted before the json block does not have it.
+JSON_REPLY_MARKERS = ("as one json block at the end of the reply", "egyetlen json blokkban a válaszod végén")
+_JSON_OPEN = F + "json"
+
+
+def json_reply_prompt(body: str) -> bool:
+    """Whether the posted prompt asks for the reply as one ``json`` block. The program reads its own prompt
+    and does not guess: a reply to a prompt that does not ask for the block is read by the line reader."""
+    text = normalize(body).replace("`", "")
+    return any(marker in text for marker in JSON_REPLY_MARKERS)
+
+
+class _DuplicateKey(Exception):
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for key, value in pairs:
+        if key in out:
+            raise _DuplicateKey(key)
+        out[key] = value
+    return out
+
+
+def _reject_constant(name: str) -> object:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _short(text: str) -> str:
+    return text if len(text) <= BAD_LINE_MAX else text[: BAD_LINE_MAX - 1].rstrip() + "…"
+
+
+def json_reply(body: str | None) -> dict[str, object] | ReplyProblem:
+    """The JSON object of Pixi's reply, or the problem.
+
+    The reply ends with one fenced ``json`` block: its last line (whitespace after it is ignored) is the closing fence, and the
+    nearest line above it that is the opening ``json`` fence starts it. Anything else is ``no_block``, or ``after_block`` when
+    there is text after a closed block. Several blocks: the last one counts. A key twice (at any depth) is ``twice``, an
+    undecodable text or a value that is not an object is ``bad_json``."""
+    if not body or not body.strip():
+        return ReplyProblem("empty", {})
+    if body.rstrip().endswith(TRUNCATED_SUFFIX):
+        return ReplyProblem("truncated", {})
+    lines = body.rstrip().split("\n")
+    if lines[-1].strip() != F:
+        opens = [i for i, line in enumerate(lines) if line.strip() == _JSON_OPEN]
+        if opens:
+            closes = [i for i in range(opens[-1] + 1, len(lines)) if lines[i].strip() == F]
+            if closes:
+                after = next((line.strip() for line in lines[closes[0] + 1 :] if line.strip()), "")
+                return ReplyProblem("after_block", {"line": _short(after)})
+        return ReplyProblem("no_block", {})
+    start = len(lines) - 2
+    while start >= 0 and lines[start].strip() != _JSON_OPEN:
+        if lines[start].lstrip().startswith(F):  # another fence in between: the closing fence is not this block's
+            return ReplyProblem("no_block", {})
+        start -= 1
+    if start < 0:
+        return ReplyProblem("no_block", {})
+    text = "\n".join(lines[start + 1 : -1])
+    try:
+        value = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_reject_constant)
+    except _DuplicateKey as exc:
+        return ReplyProblem("twice", {"keyword": _short(exc.key)})
+    except (ValueError, RecursionError) as exc:
+        return ReplyProblem("bad_json", {"error": _short(" ".join(str(exc).split()))})
+    if not isinstance(value, dict):
+        return ReplyProblem("bad_json", {"error": "the block holds " + type(value).__name__ + ", not an object"})
+    return value
+
+
+def one_line(value: str) -> str:
+    """A string of the block as the line readers saw it: stripped, line breaks joined into one space."""
+    return re.sub(r"\s*[\r\n]+\s*", " ", value).strip()
+
+
+_ELABORATE_KEYS = frozenset({"Type", "Summary", "Assumptions", "Open questions", "Duplicate of", "Needs human"})
+_REVIEW_KEYS = frozenset({"Verdict", "Changed", "Unresolved"})
+_TYPE_KEYS = frozenset({"Type", "Summary", "Assumptions", "Open questions"})
+
+
+def _text(value: object) -> str | None:
+    """A non-empty string (stripped and in one line), or None."""
+    if not isinstance(value, str):
+        return None
+    text = one_line(value)
+    return text or None
+
+
+def _word(value: object) -> str:
+    """A string of the block trimmed the way the old line reader trimmed a value; anything else is "" (never a valid value)."""
+    return one_line(value) if isinstance(value, str) else ""
+
+
+def _count(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _string_list(value: object) -> bool:
+    return isinstance(value, list) and all(_text(item) is not None for item in value)
+
+
+def parse_reply_json(kind: str, body: str | None) -> Reply:
+    """The reader of the reply to a prompt that asks for one ``json`` block, with the result of
+    ``parse_reply``. Keys are the keywords of the old lines, case-sensitive.
+
+    elaborate: exactly ``Type``, ``Summary``, ``Assumptions`` and ``Open questions``, or ``Duplicate of`` alone, or ``Needs human``
+    alone. review: exactly ``Verdict``, ``Changed`` and ``Unresolved``. A block with the keys of the other step only is
+    ``wrong_step``. Summary, Changed and Unresolved are checked here, though the old reader never read them."""
+    obj = json_reply(body)
+    if isinstance(obj, ReplyProblem):
+        return Reply("unreadable", None, None)
+    keys = set(obj)
+    own, other = (_ELABORATE_KEYS, _REVIEW_KEYS) if kind == "elaborate" else (_REVIEW_KEYS, _ELABORATE_KEYS)
+    if keys & other and not keys & own:
+        first = next(key for key in obj if key in other)
+        return Reply("wrong_step", first, None)
+    if kind == "review":
+        verdict = _word(obj.get("Verdict"))
+        if keys != _REVIEW_KEYS or verdict not in _VERDICTS:
+            return Reply("unreadable", "Verdict", None)
+        if not (_string_list(obj["Changed"]) and _string_list(obj["Unresolved"])):
+            return Reply("unreadable", "Verdict", verdict)
+        return Reply("ok", "Verdict", verdict)
+    if keys == {"Duplicate of"}:
+        value = _word(obj["Duplicate of"])
+        if not _IDENTIFIER_RE.fullmatch(value):
+            return Reply("unreadable", "Duplicate of", None)
+        return Reply("ok", "Duplicate of", value)
+    if keys == {"Needs human"}:
+        text = _text(obj["Needs human"])
+        return Reply("ok", "Needs human", text) if text else Reply("unreadable", "Needs human", None)
+    if keys == _TYPE_KEYS:
+        value = _word(obj["Type"])
+        if value not in ISSUE_TYPES:
+            return Reply("unreadable", "Type", None)
+        if _text(obj["Summary"]) is None or not (_count(obj["Assumptions"]) and _count(obj["Open questions"])):
+            return Reply("unreadable", "Type", value)
+        return Reply("ok", "Type", value)
+    return Reply("unreadable", None, None)
 
 
 # --- description headings -------------------------------------------
@@ -399,7 +569,7 @@ def load_templates(templates_dir: Path, lang: str) -> Templates:
     return Templates(expected=expected)
 
 
-# DECISION (owner 2026-10-21): the review prompt tells the reviewer to read <lang>/code-review.md of the
+# DECISION (the owner 2026-10-21): the review prompt tells the reviewer to read <lang>/code-review.md of the
 # prompts repository first. The program holds no part of that method; it only checks that the file can be read and
 # logs its hash, so a run can be traced to the exact text the reviewer was told to follow.
 REVIEW_METHOD = {lang: f"{lang}/code-review.md" for lang in LANGUAGES}
@@ -469,7 +639,7 @@ def has_fix(body: str) -> bool:
 # Top-level comments written with the app credential. They never contain the
 # mention of Pixi (a test checks every text), and the first line names the program.
 TEXTS: dict[str, dict[str, str]] = {
-    "en": {  # DECISION (the owner, 2026-10-18): the English texts are the ones posted
+    "en": {  # DECISION: DECIDED, user-approved 2026-10-18
         "R8_ROUNDS": (
             "mi-issue-forge: the description was still not clean after {rounds} review rounds, "
             "so I stopped. A person decides next."
@@ -510,7 +680,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "mi-issue-forge: the review needs exactly one of pixi-bug, pixi-feature, "
             "pixi-improvement, pixi-research on the issue; found {n}."
         ),
-        # DECISION (the owner, 2026-10-21): the comments that go
+        # DECISION (the owner 2026-10-21) (decisions 37-39): the comments that go
         # with the removal of the approval label (R14a) and of pixi-needs-human (R14b) outside Triage.
         "R14A_TODO_NO_EXECUTE": (
             "mi-issue-forge: You moved this issue to {state}, but it has no pixi-execute label. "
@@ -547,7 +717,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "so I stopped. A person decides next."
         ),
     },
-    "hu": {  # DECISION (the owner, 2026-10-18): placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
+    "hu": {  # DECISION: placeholder Hungarian texts; LANGUAGE is "en", so they are not posted
         "R8_ROUNDS": (
             "mi-issue-forge: {rounds} ellenőrzési kör után sem lett tiszta a leírás, "
             "ezért leálltam. Ember dönt a folytatásról."
@@ -627,8 +797,8 @@ TEXTS: dict[str, dict[str, str]] = {
 }
 
 
-# The stage-1 stops that write a program comment with the
-# pixi-needs-human they put on (logic._to_needs_human / _row11). R4 and R9 write none. The R14a / R14b texts are not stops.
+# the stage-1 stops that write a program comment with the
+# pixi-needs-human they put on (logic._to_needs_human / _row11). and write none. The R14a / R14b texts are not stops.
 STAGE1_STOP_CODES = frozenset({
     "R8_ROUNDS", "R11_THIRD_ERROR", "R11_RUN_LIMIT", "R11_UNREADABLE", "R11_WRONG_STEP", "R11_QUESTION",
     "R11_PIXI_MOVED", "R11_BAD_DUPLICATE", "R11_STOPPED", "R11_TAKEOVER", "R_TYPE_LABEL", "R_HEADINGS",
@@ -661,7 +831,7 @@ _VOWELS = _BACK_VOWELS + "eéiíöőüű"
 
 
 def _hu_suffix(name: str, back: str, front: str) -> str:
-    """The Hungarian case suffix by the last vowel of the name, joined with a hyphen.
+    """the Hungarian case suffix by the last vowel of the name, joined with a hyphen.
     The last vowel a, á, o, ó, u, ú takes the back form, any other vowel (and a name with none) the front form."""
     last = next((ch for ch in reversed(name.lower()) if ch in _VOWELS), "")
     return f"{name}-{back if last in _BACK_VOWELS and last else front}"

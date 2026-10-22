@@ -127,7 +127,17 @@ MERGE_STATUS_EVENT = "merge"
 # Duplicate and every completed state are a person's (or Linear's) and are never touched.
 MOVABLE_STATE_TYPES = frozenset({"unstarted", "started"})
 
+# What the E15 comment says it expected. A prompt that asks for one json block expects the keys of the block; a
+# prompt posted before the json block (``PromptMeta.json_reply`` false) expected the lines.
 EXPECTED_REPLY = {
+    "implement": "a ```json block with PR, Preview and Translation-only, or Needs human",
+    "pr_review": (
+        "a ```json block with Verdict, Risk, Risk basis, Needs a person, Previous findings, New findings, Blocked by "
+        "and Translation-only"
+    ),
+    "fix": "a ```json block with Fixes, CI, Preview and Translation-only, or Needs human",
+}
+EXPECTED_REPLY_LINES = {
     "implement": "PR: and Preview:, or Needs human:",
     "pr_review": "Verdict:",
     "fix": "Fixes:, CI: and Preview:, or Needs human:",
@@ -1101,12 +1111,13 @@ def _reply_error(
     goes back to Pixi with the exact problem; the third failure is the E15 stop. A reply without a named problem asks
     a person at once."""
     status, kind = reply.status, p.kind
+    expected = (EXPECTED_REPLY if p.meta.json_reply else EXPECTED_REPLY_LINES)[kind]
     if status == "truncated":
         stop = _e15("E15_TRUNCATED", current, v.xl)
     elif status == "wrong_step":
-        stop = _e15("E15_WRONG_STEP", current, v.xl, expected=EXPECTED_REPLY[kind])
+        stop = _e15("E15_WRONG_STEP", current, v.xl, expected=expected)
     else:
-        stop = _e15("E15_UNREADABLE", current, v.xl, expected=EXPECTED_REPLY[kind])
+        stop = _e15("E15_UNREADABLE", current, v.xl, expected=expected)
     problem = reply.problem
     if problem is None:
         return stop

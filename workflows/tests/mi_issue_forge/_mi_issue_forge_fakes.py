@@ -34,7 +34,7 @@ import mi_issue_forge.config as config_module
 import mi_issue_forge.workflow as entry
 import mi_issue_forge.run as run_module
 from mi_issue_forge.config import Config, config_from_module
-from mi_issue_forge.clients import CredentialMissing, InterruptResult, LinearInputError
+from mi_issue_forge.clients import CredentialMissing, ExecutionResult, InterruptResult, LinearInputError, prompt_thread_key
 from mi_issue_forge.logic import (
     Comment,
     CreatedComment,
@@ -543,11 +543,15 @@ class Store:
             hook(self, args)
 
 
+_LATEST_STORE: list[Any] = []
+
+
 class FakeLinear:
     """Same method names as ``LinearClient``, over a shared ``Store``."""
 
     def __init__(self, store: Store) -> None:
         self.store = store
+        _LATEST_STORE[:] = [store]  # the fake porta of a test that builds its own Clients reads the same store
 
     def ensure_credential(self) -> None:
         if not self.store.credential_present:
@@ -727,21 +731,52 @@ class FakeLinear:
 
 
 class FakePorta:
+    """Porta's interrupt route and its execution-result route.
+
+    ``execution_result`` answers by default the way a healthy porta would for the fake Linear store: 200, ``completed``
+    and the body of the session's Linear terminal activity as the exact text (so the tests written before the porta read read what
+    they always read). ``results`` scripts one agent session (an ``ExecutionResult`` or an exception to raise),
+    ``default_result`` every session without a script. ``result_calls`` records (thread key, agent session id)."""
+
     def __init__(self, status: int = 200, interrupted: bool = True) -> None:
         self.status = status
         self.interrupted = interrupted
         self.calls: list[tuple[str, str]] = []
+        self.store: Store | None = None
+        self.result_calls: list[tuple[str, str]] = []
+        self.results: dict[str, ExecutionResult | Exception] = {}
+        self.default_result: ExecutionResult | Exception | None = None
 
     async def interrupt(self, thread_key: str, agent_session_id: str) -> InterruptResult:
         self.calls.append((thread_key, agent_session_id))
         ok = self.status == 200
         return InterruptResult(self.status, ok and self.interrupted, "exe_1" if ok else None)
 
+    async def execution_result(self, thread_key: str, agent_session_id: str) -> ExecutionResult:
+        self.result_calls.append((thread_key, agent_session_id))
+        scripted = self.results.get(agent_session_id, self.default_result)
+        if isinstance(scripted, Exception):
+            raise scripted
+        if scripted is not None:
+            return scripted
+        store = self.store or (_LATEST_STORE[0] if _LATEST_STORE else None)
+        assert store is not None, "build the fake Linear (make_clients) before the porta read"
+        for issue in store.issues.values():
+            for c in issue.comments:
+                if c.session is not None and c.session.id == agent_session_id:
+                    # the thread key is the program's prompt comment, the way linearbot keys the session
+                    assert thread_key == prompt_thread_key(issue.id, c.id), thread_key
+                    terminal = c.terminal or c.session
+                    return ExecutionResult(200, "completed", terminal.terminal_body, "exe_1")
+        return ExecutionResult(404, None, None, None)
+
 
 def make_clients(store: Store, porta: FakePorta | None = None, github: Any = None) -> run_module.Clients:
+    porta = porta or FakePorta()
+    porta.store = store
     return run_module.Clients(
         app=FakeLinear(store),
-        porta=porta or FakePorta(),
+        porta=porta,
         github=github,
     )
 
@@ -808,3 +843,27 @@ def run_schedule(ctx: Any) -> dict[str, Any]:
 
 def run_webhook_body(ctx: Any, body: dict[str, Any]) -> dict[str, Any]:
     return asyncio.run(entry.handler({"webhook": {"body": body, "headers": {}}}, ctx))
+
+
+# --- Pixi's stage-1 replies: one json block at the end (what the prompts ask for) ---------------------------------
+
+
+def reply_block(obj: dict[str, Any], intro: str = "Done.") -> str:
+    """A reply as Pixi writes it: a sentence for the person, then the one fenced json block the program reads."""
+    return f"{intro}\n\n```json\n{json.dumps(obj, ensure_ascii=False)}\n```"
+
+
+def j_type(type_: str, summary: str = "s") -> str:
+    return reply_block({"Type": type_, "Summary": summary, "Assumptions": 0, "Open questions": 0})
+
+
+def j_verdict(verdict: str, changed: tuple[str, ...] = (), unresolved: tuple[str, ...] = ()) -> str:
+    return reply_block({"Verdict": verdict, "Changed": list(changed), "Unresolved": list(unresolved)})
+
+
+def j_dup(identifier: str) -> str:
+    return reply_block({"Duplicate of": identifier})
+
+
+def j_human(text: str) -> str:
+    return reply_block({"Needs human": text})

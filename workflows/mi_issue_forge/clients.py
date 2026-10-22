@@ -1,4 +1,4 @@
-"""HTTP layer for mi-issue-forge: Linear GraphQL and the Porta interrupt route.
+"""HTTP layer for mi-issue-forge: Linear GraphQL and the Porta interrupt and execution-result routes.
 
 The transport is a small protocol so tests inject a fake. The real transport
 uses ``urllib`` on purpose: it honours ``HTTPS_PROXY`` and ``SSL_CERT_FILE``
@@ -469,7 +469,14 @@ class LinearClient:
         return comments, truncated
 
     async def session_terminal(self, session_id: str, human_in_thread: bool = True) -> Session:
-        """The program's answer in a session (see ``program_answer``).
+        """The program's answer in a session (see ``program_answer``): the status, the kind and the body of the session's
+        terminal agent activity in Linear, never the comment.
+
+        This body is what Linear shows, so it can be rewritten (a reply with uploads) and is cut at 50 000
+        characters. The program never parses it for a ``complete``/``response`` session: the callers replace it with
+        Pixi's exact final answer from porta (``PortaClient.execution_result``, ``run.porta_final_answer``).
+        What this read still gives alone: the status, the kind, ``ended_at``, the stop text, the run-limit error body and
+        ``awaitingInput``.
 
         Linear returns a session's activities newest first, so the
         first page starts with the reply. Pixi's first answer can sit outside the newest activities
@@ -582,6 +589,24 @@ class InterruptResult:
     execution_id: str | None
 
 
+@dataclass(frozen=True)
+class ExecutionResult:
+    """Porta's answer for one turn of a session. ``status_code`` is the HTTP status; the other fields
+    are set only on a 200 that carries them (``status``: queued | running | completed | failed | cancelled)."""
+
+    status_code: int
+    status: str | None
+    result_text: str | None
+    execution_id: str | None
+
+
+def prompt_thread_key(issue_id: str, comment_id: str) -> str:
+    """The porta thread of a program prompt: linearbot keys a session on a top-level comment as
+    ``linear:{issue}:c:{root comment}``, and the program's prompts are top-level comments. The interrupt and the
+    read of the final answer use the same key."""
+    return f"linear:{issue_id}:c:{comment_id}"
+
+
 class PortaClient:
     def __init__(self, transport: Transport, cfg: Config) -> None:
         self.transport = transport
@@ -614,3 +639,27 @@ class PortaClient:
                 execution_id if isinstance(execution_id, str) else None,
             )
         return InterruptResult(status, False, None)
+
+    async def execution_result(self, thread_key: str, agent_session_id: str) -> ExecutionResult:
+        """The exact final answer of the first turn of a session (the execution that linearbot started
+        with ``session-{agentSessionId}``, the last one of an OOM continuation chain), as porta stored it, without the
+        rewrite and the cut that the Linear activity body goes through. A network error raises ``TransportError``;
+        every HTTP status is an ``ExecutionResult``."""
+        key = urllib.parse.quote(f"session-{agent_session_id}", safe="")
+        url = (
+            f"{self.base_url()}/api/session/{urllib.parse.quote(thread_key, safe='')}"
+            f"/execution-result?idempotency_key={key}"
+        )
+        headers = {"Authorization": "Bearer " + env(self.cfg.porta_key_placeholder)}
+        status, answer = await self.transport.request("GET", url, headers, None, self.cfg.http_timeout_seconds)
+        if status == 200 and isinstance(answer, dict):
+            porta_status = answer.get("status")
+            text = answer.get("result_text")
+            execution_id = answer.get("execution_id")
+            return ExecutionResult(
+                status,
+                porta_status if isinstance(porta_status, str) else None,
+                text if isinstance(text, str) else None,
+                execution_id if isinstance(execution_id, str) else None,
+            )
+        return ExecutionResult(status, None, None, None)

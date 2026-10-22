@@ -279,8 +279,8 @@ def _readable_session(s: Session | None) -> bool:
 async def _fill_terminals(
     ex: _Exec, snap: IssueSnapshot, eprompts: list[ExecPrompt]
 ) -> tuple[IssueSnapshot, list[ExecPrompt]]:
-    """The terminal activity (Pixi's reply, the end time) of the sessions the decision reads, since the
-    latest E1: every finished review (they feed the findings ledger), every finished implement and
+    """The terminal activity (the end time, the kind; Pixi's reply is porta's exact final answer) of the sessions the
+    decision reads, since the latest E1: every finished review (they feed the findings ledger), every finished implement and
     fix (the pull request and the preview come from the newest readable one), and the latest prompt of
     any kind. While the latest prompt's session is unfinished the decision is the wait: nothing is read.
     A session with more activities than can be read becomes the ``too_many`` stand-in (E15), so an
@@ -309,7 +309,12 @@ async def _fill_terminals(
             if "too many activities" not in exc.message:
                 raise
             terminal = Session(p.session.id, TOO_MANY)
-        snap = with_session(snap, p.comment.id, terminal)
+        # Pixi's exact answer from porta; when porta cannot give it the issue is read but not decided
+        answer = await run_module.porta_final_answer(ex.rs, snap.identifier, snap.id, p.comment.id, terminal)
+        if answer is None:
+            ex.rs.porta_skipped.add(snap.id)
+            break
+        snap = with_session(snap, p.comment.id, answer)
     return snap, exec_prompts_of(snap, ex.heads, ex.cfg, ex.rs.now)
 
 
@@ -928,6 +933,8 @@ async def _candidates(ex: _Exec, teams: Mapping[str, TeamInfo]) -> list[_Candida
                     return None
                 if kind != "new":  # a returning issue decides from the previous steps' replies
                     snap, eprompts = await _fill_terminals(ex, snap, eprompts)
+                    if snap.id in ex.rs.porta_skipped:  # porta gave no answer: the next round reads again
+                        return None
                 since = label_set_at(snap, xl.execute) or snap.created_at
                 return _Candidate(ref, snap, eprompts, kind, since)
 
@@ -997,6 +1004,8 @@ async def _run_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], starte
         # any new issue starts (stage-1 rule), and kept current as the decisions free their slots.
         ex.running += exec_running_count(items, xl)
         for snap, eprompts in items:
+            if snap.id in rs.porta_skipped:  # porta gave no answer: counted above, decided on nothing
+                continue
             delta = await _guard(
                 ex, snap.identifier, lambda snap=snap, eprompts=eprompts: _handle_in_progress(ex, snap, eprompts)
             )

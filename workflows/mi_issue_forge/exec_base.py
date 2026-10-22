@@ -22,8 +22,11 @@ from mi_issue_forge.exec_prompts import (
     ReviewReply,
     exec_prompt_kind,
     parse_exec_prompt,
+    parse_fix_json,
     parse_fix_reply,
+    parse_implement_json,
     parse_implement_reply,
+    parse_review_json,
     parse_review_reply,
 )
 from mi_issue_forge.logic import (
@@ -37,6 +40,7 @@ from mi_issue_forge.logic import (
     no_session_expired,
     session_state,
 )
+from mi_issue_forge.prompts import json_reply_prompt
 
 # --- constants --------------------------------------------------------------------------------
 
@@ -176,15 +180,27 @@ def exec_prompts_of(
         try:
             meta = parse_exec_prompt(kind, c.body)
         except ValueError:  # recognised by its head, but the body cannot be read back: replies fail closed
-            meta = PromptMeta(None, None, None, "en", None, frozenset(), frozenset(), False)
+            meta = PromptMeta(
+                None, None, None, "en", None, frozenset(), frozenset(), False, json_reply=json_reply_prompt(c.body)
+            )
         out.append(ExecPrompt(Prompt(c, kind), meta))
     out.sort(key=lambda p: p.created_at)
     return out
 
 
 def reply_of(ep: ExecPrompt, cfg: Config) -> ImplementReply | ReviewReply | FixReply:
-    """Pixi's reply to ``ep``, read with the values of the posted prompt (never recomputed)."""
+    """Pixi's reply to ``ep``, read with the values of the posted prompt (never recomputed).
+
+    The reader is the one the posted prompt asked for. A prompt that asks for one ``json`` block
+    (``meta.json_reply``) has its reply read by the JSON reader; a prompt posted before that change by the line reader, which the
+    ``REPLY_IGNORE_CODE_FENCES`` setting still governs. Every place that reads a stage-2 reply goes through here."""
     body = ep.session.terminal_body if ep.session is not None else None
+    if ep.meta.json_reply:
+        if ep.kind == "implement":
+            return parse_implement_json(body)
+        if ep.kind == "pr_review":
+            return parse_review_json(body, ep.meta.previous_ids, ep.meta.next_finding or 1)
+        return parse_fix_json(body, ep.meta.finding_ids, ep.meta.has_request)
     fences = cfg.reply_ignore_code_fences
     if ep.kind == "implement":
         return parse_implement_reply(body, fences)

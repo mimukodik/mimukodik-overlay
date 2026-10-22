@@ -18,6 +18,10 @@ from _mi_issue_forge_fakes import (
     comment,
     hist,
     install,
+    j_dup,
+    j_human,
+    j_type,
+    j_verdict,
     make_cfg,
     prompt_comment,
     run_schedule,
@@ -408,7 +412,7 @@ def answered(kind: str, when: float, body: str, cid: str = "p1") -> logic.Prompt
     return pr(kind, when, session("complete", body=body), "Bug" if kind == "review" else None, cid)
 
 
-NEEDS_HUMAN_ANSWER = "Needs human: which API should it use?"
+NEEDS_HUMAN_ANSWER = j_human("which API should it use?")
 
 
 @pytest.mark.rule("D-61", "D-42", "S1-11")
@@ -471,15 +475,15 @@ def test_the_stop_comment_wins_in_todo_too() -> None:
     [
         pytest.param("R11_STOPPED", lambda: pr("elaborate", 5, session("complete", body=logic.STOPPED_TEXT)), id="R11_STOPPED"),
         pytest.param("R11_PIXI_MOVED", lambda: pr("elaborate", 5, session("awaitingInput")), id="R11_PIXI_MOVED"),
-        pytest.param("R11_TAKEOVER", lambda: answered("elaborate", 5, "Type: Bug"), id="R11_TAKEOVER"),
+        pytest.param("R11_TAKEOVER", lambda: answered("elaborate", 5, j_type("Bug")), id="R11_TAKEOVER"),
         pytest.param("R11_THIRD_ERROR", lambda: pr("elaborate", 5, logic.NO_SESSION_ERROR), id="R11_THIRD_ERROR"),
         pytest.param("R11_RUN_LIMIT", lambda: pr("elaborate", 5, session("error", body=RUN_LIMIT_BODY)), id="R11_RUN_LIMIT"),
         pytest.param("R11_UNREADABLE", lambda: answered("elaborate", 5, "I think it is a bug"), id="R11_UNREADABLE"),
-        pytest.param("R11_WRONG_STEP", lambda: answered("elaborate", 5, "Verdict: Ready"), id="R11_WRONG_STEP"),
-        pytest.param("R8_ROUNDS", lambda: answered("review", 5, "Verdict: Fixed"), id="R8_ROUNDS", marks=pytest.mark.rule("S1-8")),
-        pytest.param("R_HEADINGS", lambda: answered("review", 5, "Verdict: Fixed"), id="R_HEADINGS", marks=pytest.mark.rule("S1-8")),
-        pytest.param("R_TYPE_LABEL", lambda: answered("review", 5, "Verdict: Fixed"), id="R_TYPE_LABEL", marks=pytest.mark.rule("S1-6")),
-        pytest.param("R_TEMPLATES_UNREADABLE", lambda: answered("elaborate", 5, "Type: Bug"), id="R_TEMPLATES_UNREADABLE"),
+        pytest.param("R11_WRONG_STEP", lambda: answered("elaborate", 5, j_verdict("Ready")), id="R11_WRONG_STEP"),
+        pytest.param("R8_ROUNDS", lambda: answered("review", 5, j_verdict("Fixed")), id="R8_ROUNDS", marks=pytest.mark.rule("S1-8")),
+        pytest.param("R_HEADINGS", lambda: answered("review", 5, j_verdict("Fixed")), id="R_HEADINGS", marks=pytest.mark.rule("S1-8")),
+        pytest.param("R_TYPE_LABEL", lambda: answered("review", 5, j_verdict("Fixed")), id="R_TYPE_LABEL", marks=pytest.mark.rule("S1-6")),
+        pytest.param("R_TEMPLATES_UNREADABLE", lambda: answered("elaborate", 5, j_type("Bug")), id="R_TEMPLATES_UNREADABLE"),
         pytest.param("no prompt at all", lambda: None, id="no prompt at all"),
     ],
 )
@@ -506,8 +510,8 @@ def test_r4_needs_human_gets_the_comment() -> None:
 @pytest.mark.rule("D-61", "D-42", "S1-9")
 def test_r9_needs_human_gets_the_comment() -> None:
     s = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
-    assert decide(s, prompts=[answered("review", 5, "Verdict: Needs human")]).program_comment == "R14B_OTHER"
-    assert decide(s, prompts=[answered("review", 5, "Verdict: Ready")]).program_comment is None
+    assert decide(s, prompts=[answered("review", 5, j_verdict("Needs human"))]).program_comment == "R14B_OTHER"
+    assert decide(s, prompts=[answered("review", 5, j_verdict("Ready"))]).program_comment is None
 
 
 @pytest.mark.rule("D-61", "D-42", "S1-11")
@@ -522,17 +526,17 @@ def test_r11_question_with_its_comment_lost_gets_no_comment() -> None:
 @pytest.mark.rule("D-61", "D-42", "S1-4")
 def test_only_the_last_prompt_before_the_write_counts() -> None:
     s = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
-    older = [answered("elaborate", 3, NEEDS_HUMAN_ANSWER, "p1"), answered("elaborate", 5, "Type: Bug", "p2")]
+    older = [answered("elaborate", 3, NEEDS_HUMAN_ANSWER, "p1"), answered("elaborate", 5, j_type("Bug"), "p2")]
     assert decide(s, prompts=older).program_comment is None
     # a prompt written after the label write is not the one that stopped
-    later = [answered("elaborate", 5, "Type: Bug", "p1"), answered("elaborate", 30, NEEDS_HUMAN_ANSWER, "p2")]
+    later = [answered("elaborate", 5, j_type("Bug"), "p1"), answered("elaborate", 30, NEEDS_HUMAN_ANSWER, "p2")]
     assert decide(s, prompts=later).program_comment is None
     assert decide(s, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)]).program_comment == "R14B_OTHER"
 
 
 @pytest.mark.rule("D-61", "D-42", "S1-4")
 def test_a_coalesced_program_entry_reads_the_prompt_before_its_last_change() -> None:
-    """A probe showed: the program's start (R1) and its stop write merge into one entry created before the prompt; its ``at`` is the
+    """A probe showed: the program's start and its stop write merge into one entry created before the prompt; its ``at`` is the
     time of the stop write, so the prompt written between the two still counts."""
     history = [hist(10, PROGRAM_ID, add=[NH], created=1), hist(20, OTHER_HUMAN_ID, to_state="backlog", from_state="triage")]
     answer = [answered("elaborate", 5, NEEDS_HUMAN_ANSWER)]
@@ -544,13 +548,13 @@ def test_a_coalesced_program_entry_reads_the_prompt_before_its_last_change() -> 
 @pytest.mark.rule("D-61", "D-42", "S1-4", "S1-11")
 def test_a_stop_comment_outside_the_window_does_not_count() -> None:
     question = comment("old", at(11), PROGRAM_ID, prompts.program_text("R11_QUESTION", "en"))
-    # (a) an older cycle: the question stop of the first label, then the person removed it, then the program put it on again (R4)
+    # (a) an older cycle: the question stop of the first label, then the person removed it, then the program put it on again
     again = [
         hist(10, PROGRAM_ID, add=[NH]), hist(15, OTHER_HUMAN_ID, remove=[NH]), hist(30, PROGRAM_ID, add=[NH]),
         hist(40, OTHER_HUMAN_ID, to_state="backlog", from_state="triage"),
     ]
     s = snap([NH], state="backlog", history=again, comments=[question])
-    assert decide(s, prompts=[answered("elaborate", 25, "Type: Bug")]).program_comment is None  # not the old question
+    assert decide(s, prompts=[answered("elaborate", 25, j_type("Bug"))]).program_comment is None  # not the old question
     assert decide(s, prompts=[answered("elaborate", 25, NEEDS_HUMAN_ANSWER)]).program_comment == "R14B_OTHER"  # the evidence decides
     # (b) a later one: a label change ends the window, so a question text written after it is not this write's
     after = comment("later", at(16), PROGRAM_ID, prompts.program_text("R11_QUESTION", "en"))
@@ -559,14 +563,14 @@ def test_a_stop_comment_outside_the_window_does_not_count() -> None:
         hist(20, OTHER_HUMAN_ID, to_state="backlog", from_state="triage"),
     ]
     s = snap([NH], state="backlog", history=history, comments=[after])
-    assert decide(s, prompts=[answered("elaborate", 5, "Type: Bug")]).program_comment is None
+    assert decide(s, prompts=[answered("elaborate", 5, j_type("Bug"))]).program_comment is None
 
 
 @pytest.mark.rule("D-61", "D-42", "S1-11")
 def test_a_persons_copy_of_the_question_text_does_not_count() -> None:
     copy = comment("copy", at(11), OTHER_HUMAN_ID, prompts.program_text("R11_QUESTION", "en"))
     s = snap([NH], state="backlog", history=stopped_in_triage("backlog", None)["history"], comments=[copy])
-    assert decide(s, prompts=[answered("elaborate", 5, "Type: Bug")]).program_comment is None
+    assert decide(s, prompts=[answered("elaborate", 5, j_type("Bug"))]).program_comment is None
     # the removal failed after the program's R14b comment: the R14b text is no stop code, and it is not written twice
     base = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
     first = decide(base, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)])
@@ -586,7 +590,7 @@ def test_a_duplicate_reopened_by_a_person_gets_no_comment() -> None:
         hist(20, OTHER_HUMAN_ID, to_state="backlog", from_state="duplicate"),
     ]
     s = snap([NH], state="backlog", history=history)
-    d = decide(s, prompts=[answered("elaborate", 5, "Summary: s\nDuplicate of: BER-0")])
+    d = decide(s, prompts=[answered("elaborate", 5, j_dup("BER-0"))])
     assert (d.row, d.remove, d.program_comment) == ("14", frozenset({NH}), None)
 
 

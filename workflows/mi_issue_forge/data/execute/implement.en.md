@@ -10,16 +10,22 @@ Implement this issue: deliver the change its description describes as one pull r
 4. Verify that every acceptance criterion holds, the way its "Verified by" says; for a Trace, follow the named path in the code yourself and quote file:line for every step of it. If the change has no runtime effect (only comments or docs), skip the preview and the browser: for every claim you changed, show the command whose output proves it (for example a search that finds the named function, or a test run with temporary logging that shows the named function runs), and take the temporary logging out before you push. Verify any other change on the running app. {{verify_on}} For a change to an API, make real requests and keep each request with its response. For a change to the UI, test it in a browser: screenshots before and after at the same window size, and a 10–30 second video of each changed flow. For a change that is neither, show that the app starts and the affected pages or endpoints work. Attach the screenshots and videos to this issue as attachments, not in a comment, each titled with the criterion it proves. {{verify_stop}}
 5. Finish the pull request as your drill does: its description written when you open it{{preview_link}}; green CI on its last commit; the internal fresh-context review; then ready for review. Skip the visual recap comment on the pull request. Once it is ready for review, don't comment on the pull request and don't change its description.
 
-Reply in exactly one of these formats, and end the reply with the format's last line, without a Linear-Status line: the program reads the format to move the issue on. Post no other comment on this issue: Linear posts your reply as a comment.
+Reply in exactly one of these formats, as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. The keys and values stay in English. Post no other comment on this issue: Linear posts your reply as a comment.
 
-In the Translation-only line, write yes only if every changed file of the pull request changes only translated text, followed by the command of the project's own check that every key exists in every language and the placeholders match, and its output; if anything else changed, or the project has no such check, write no.
+In Translation-only, write yes only if every changed file of the pull request changes only translated text, followed by the command of the project's own check that every key exists in every language and the placeholders match, and its output; if anything else changed, or the project has no such check, write no.
 
 If the pull request is ready for review and every acceptance criterion held, verified as step 4 says, reply:
 
-PR: <pull request URL>
-{{preview_line}}
-Translation-only: <yes: <the check's command> → <its output> | no>
+```json
+{
+  "PR": "<pull request URL>",
+  {{preview_line}}
+  "Translation-only": "<yes: <the check's command> → <its output> | no>"
+}
+```
 
 In every other case, including a pull request left as a draft, reply:
 
-Needs human: <what stops you, with the pull request URL if there is one>
+```json
+{"Needs human": "<what stops you, with the pull request URL if there is one>"}
+```
