@@ -104,8 +104,8 @@ from mi_issue_forge.prompts import description_repo, guides_listed
 # never counts, whoever makes it: the Linear GitHub automation moves the issue to a review state as the PR
 # author or as an integration (seen on real issues).
 EXEC_TAKEOVER_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
-# Pixi putting the issue into one of these is an irregular step (E15): Done, Canceled,
-# Duplicate or Backlog; the started states are allowed. DECISION (the owner, 2026-10-20):
+# Pixi putting the issue into one of these is an irregular step (E15, the spec's «Részletek, 2. szakasz» section,
+# «Átmenetek»): Done, Canceled, Duplicate or Backlog; the started states are allowed. DECISION (the owner, 2026-10-20):
 # Triage is an illegal move for Pixi too (E15_PIXI_MOVED); a person decides whether to move it back.
 PIXI_FORBIDDEN_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 CODE_TYPES = ("Bug", "Feature", "Improvement")
@@ -676,7 +676,7 @@ class ExecView:
     # -- contexts of the three prompts
 
     def guides(self, pr_url: str | None = None) -> bool:
-        """Whether the prompt of this step points at the repository's HOW_TO guides, because the
+        """Temporary: whether the prompt of this step points at the repository's HOW_TO guides, because the
         repository is on ``cfg.guides_repos``. With ``pr_url`` the pull request's repository decides (the pull request wins).
         Without one (the implement step, which runs before a pull request exists) the description's Repository line decides,
         and when that cannot be read, the repository of the pull request the issue already follows."""
@@ -1271,7 +1271,7 @@ def last_review_head(v: ExecView, pr_url: str | None = None) -> str | None:
 
 
 def observed_merge(v: ExecView, pr: PullRequest, pr_url: str | None) -> tuple[frozenset[str], dict[str, Any]]:
-    """A merged pull request has been seen (E20; E18 no longer reads it). Returns the labels to take off besides the
+    """A merged pull request has been seen (E20; E18 no longer reads it, by the owner's override described at E18). Returns the labels to take off besides the
     flow label ((pixi-would-merge when the merged commit is not the one the review judged), and the fields of the
     ``mi_issue_forge_merge_seen`` line, which write every judgement with its commit and the merged commit."""
     judged = last_review_head(v, pr_url)
@@ -1515,7 +1515,8 @@ def _decide_approve(
         )
 
     if not real and not shadow:
-        # No merge-jelzes either: the approved pull request waits for a person at once.
+        # No merge-jelzes either: the approved pull request waits for a person at once (the spec's «2. szakasz: végrehajtás» state machine,
+        # case «20. Merge-jelzés (próbaidő) és később az automatikus merge»).
         return not_merged("auto_merge: AUTO_MERGE is False")
     ref = parse_pr_url(pr_url, cfg)
     if ref is None:
@@ -1797,7 +1798,8 @@ def decide_exec_in_progress(
     now: datetime,
     gh: GhView | None = None,
 ) -> ExecDecision:
-    """An issue with a stage-2 working or gate label. The evaluation order is: E16, E18, (E17 and) the wait, E6 / E15 for
+    """An issue with a stage-2 working or gate label. The evaluation order is the spec's «Részletek, 2. szakasz» section
+    «Szabályok», rule «Sorrend a futás végén»: E16, E18, (E17 and) the wait, E6 / E15 for
     a label set after the prompt, the errors (E14, E15), Pixi's irregular steps, a question or a stop, a prompt of the wrong kind (E6), and only then
     the reply (E3-E5, E7-E13, E24). A gate label: E16, E18, then E20 or E22, otherwise nothing."""
     held = snap.label_ids & xl.flow

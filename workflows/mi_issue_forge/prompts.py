@@ -283,7 +283,8 @@ class Reply(NamedTuple):
 
 
 def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Reply:
-    """Read the keyword line of Pixi's final answer.
+    """Read the keyword line of Pixi's final answer (the spec's «Részletek, 1. szakasz» section
+    «Szabályok a beragadás ellen», rule «A válasz olvasása»).
 
     This is the reader of the replies to the prompts posted before the JSON block (``json_reply_prompt`` is
     false for them); ``parse_reply_json`` reads the others.
@@ -681,7 +682,7 @@ TEXTS: dict[str, dict[str, str]] = {
             "pixi-improvement, pixi-research on the issue; found {n}."
         ),
         # DECISION (the owner, 2026-10-21): the comments that go
-        # with the removal of the approval label (R14a) and of pixi-needs-human (R14b) outside Triage.
+        # with the removal of the approval label (stage-1 row S1-14a) and of pixi-needs-human (S1-14b) outside Triage.
         "R14A_TODO_NO_EXECUTE": (
             "mi-issue-forge: You moved this issue to {state}, but it has no pixi-execute label. "
             "If Pixi should do it, add the pixi-execute label. If you do it by hand, there is nothing to do."
@@ -799,7 +800,8 @@ TEXTS: dict[str, dict[str, str]] = {
 
 # The stage-1 stops that write a program comment with the
 # pixi-needs-human they put on (logic._to_needs_human / _row11; decided while the owner was away, reversed by the owner on
-# 2026-10-21). R4 and R9 write none. The R14a / R14b texts are not stops.
+# 2026-10-21). Stage-1 rows S1-4 (Pixi cannot finish) and S1-9 (the verdict is Needs human) write none. The texts of S1-14a / S1-14b
+# (a label removed outside Triage) are not stops.
 STAGE1_STOP_CODES = frozenset({
     "R8_ROUNDS", "R11_THIRD_ERROR", "R11_RUN_LIMIT", "R11_UNREADABLE", "R11_WRONG_STEP", "R11_QUESTION",
     "R11_PIXI_MOVED", "R11_BAD_DUPLICATE", "R11_STOPPED", "R11_TAKEOVER", "R_TYPE_LABEL", "R_HEADINGS",

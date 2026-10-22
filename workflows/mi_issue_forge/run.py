@@ -5,7 +5,8 @@ to five times at once in fresh sandboxes; the next 10-minute round is the
 retry. Only the schedule round writes to Linear; the webhook run only reads
 and, for a takeover, asks Porta to interrupt Pixi's session.
 
-Write order inside one decision is normative: labels
+Write order inside one decision is normative (the spec's rule «Címkeírás», in the «Szabályok» section of «Részletek, 2. szakasz»
+and in «Szabályok a beragadás ellen» of «Részletek, 1. szakasz»): labels
 first, then the comment. Everything that writes goes through ``ctx.step`` with
 a unique semantic name and a JSON-compatible result, so a platform replay
 skips the identical write.
@@ -700,7 +701,7 @@ async def run_round(ctx: Any, cfg: Config, clients: Clients) -> dict[str, Any]:
     teams = {t.key: t for t in await app.teams(list(cfg.teams))}
     # DECISION (the owner, 2026-10-20): stage 1 always asks for the stage-2 label names in the same
     # query (19 names), in both positions of the EXECUTE_ENABLED switch. A stage-2 flow label on a Triage
-    # issue keeps stage 1 from starting it (R1), and with the switch off stage 1 removes it itself.
+    # issue keeps stage 1 from starting it (stage-1 row S1-1, the start), and with the switch off stage 1 removes it itself.
     wanted_names = _label_names(cfg) + exec_label_names(cfg)
     label_infos = await app.labels(wanted_names)
     await _check_identity(app, cfg)
@@ -948,7 +949,7 @@ async def run_webhook(wh: Any, ctx: Any, cfg: Config, clients: Clients) -> dict[
     latest = prompts[-1] if prompts else None
     if latest is None or latest.session is None or latest.session.status not in ("pending", "active", "stale"):
         return _skipped("no_active_session")
-    if event_time <= latest.created_at:  # a takeover is after the prompt
+    if event_time <= latest.created_at:  # a takeover is after the prompt (the spec's «Felépítés» section, «Issue-történet»)
         return _skipped_logged(ctx, "event_before_prompt", data, age_s)
 
     if exec_texts is not None and latest.kind in EXEC_PROMPT_KINDS:

@@ -2,7 +2,8 @@
 
 The leading underscore keeps this module out of host discovery and out of pytest collection. It serves
 ``exec_logic``: new builders of the reply tests (the automatic send-back, the formatted problems, the merge gate's new
-conditions) go here, not into ``_mi_issue_forge_exec_fakes``, which holds the shared builders.
+conditions) go here, not into ``_mi_issue_forge_exec_fakes``. The shared fakes are frozen: new builders go into the test's
+own module, like this one.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The merge conditions of stage 2: one pure function, and the texts of its result.
+"""The merge conditions of stage 2 (the spec's «Részletek, 2. szakasz» section «A merge feltételei»): one pure function, and the texts of its result.
 
 ``merge_gate`` evaluates every condition from plain values and the ``Config``. It does no I/O, so shadow
 mode (``AUTO_MERGE = False``, ``AUTO_MERGE_SHADOW = True``) and real mode run the very same code; the
@@ -65,7 +65,8 @@ SENT_BACK_BEFORE_RESTART_REASON = "this pull request was sent back before the re
 # can get here.
 NEEDS_PERSON_MISSING_REASON = "no Needs a person line in the review"
 
-# A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>".
+# A quoted diff line in the reviewer's "Risk basis": "- `<line>` (<file>) — <reason>" (the spec's «Részletek, 2. szakasz» section
+# «A merge feltételei», condition «risk»).
 _RISK_BASIS_LINE = re.compile(r"^- `[^`]+` \(.+\) — .+$")
 # The same line with the quote and the file captured. The file is the shortest text before ") — ".
 _RISK_BASIS_PARTS = re.compile(r"^- `([^`]+)` \((.+?)\) — .+$")
@@ -758,7 +759,7 @@ def merge_gate(
 
 
 # --- texts ------------------------------------------------------------------------------------
-# The first line of the shadow comment is fixed English; the rest follows ``LANGUAGE``.
+# The first line of the shadow comment is fixed English (the spec's «2. szakasz: végrehajtás» document, section «Felépítés»); the rest follows ``LANGUAGE``.
 # The condition reasons stay English in both languages: they carry names, numbers and paths.
 
 SHADOW_FIRST_LINE = "mi-issue-forge: would have merged: {verdict}"
@@ -922,7 +923,7 @@ def _behind_line(
 def would_merge_log_fields(
     result: GateResult, *, issue: str, pr: PullRequest, method: str, behind_by: int | None = None
 ) -> dict[str, Any]:
-    """Fields of the ``mi_issue_forge_would_merge`` line: no text, no body, only identifiers.
+    """Fields of the ``mi_issue_forge_would_merge`` line (the spec's «2. szakasz: végrehajtás» document, section «Felépítés»): no text, no body, only identifiers.
     ``behind_by`` (commits behind the base branch, None when unknown) is a number, not text.
     ``would_update`` is whether real mode would update the branch first (None when ``behind_by`` is unknown)."""
     return {

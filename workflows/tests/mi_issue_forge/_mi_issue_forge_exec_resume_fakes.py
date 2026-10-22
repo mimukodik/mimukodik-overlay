@@ -1,8 +1,8 @@
 """Builders of the E1, E2, E19, E21 tests of mi-issue-forge stage 2: an issue where a person took a gate label off.
 
 The leading underscore keeps this module out of host discovery and out of pytest collection. It serves
-``exec_resume`` and ``exec_timeline``: new builders of the start tests go here, not into ``_mi_issue_forge_exec_fakes``,
-which holds the shared builders.
+``exec_resume`` and ``exec_timeline``: new builders of the start tests go here, not into ``_mi_issue_forge_exec_fakes``.
+The shared fakes are frozen: new builders go into the test's own module, like this one.
 """
 
 from __future__ import annotations

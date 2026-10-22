@@ -110,7 +110,7 @@ WEBHOOK_MAX_AGE_SECONDS = 600
 
 # Behaviour choices
 TAKEOVER_SAME_LABEL = "repost"  # DECISION (the owner, 2026-10-18): "repost" (re-run the step); alt "needs_human"
-ROW1_BLOCKING_SESSIONS = "any"  # DECISION (the owner, 2026-10-18): by the spec's row 1, "any" unfinished session; alt "program"
+ROW1_BLOCKING_SESSIONS = "any"  # DECISION (the owner, 2026-10-18): by row 1 of the spec's «Részletek, 1. szakasz» section «Átmenetek», "any" unfinished session; alt "program"
 CHAIN_AFTER_LABEL_ONLY = True  # DECISION (the owner, 2026-10-18): True, review prompt in the same round as row 3; alt False
 REPLY_IGNORE_CODE_FENCES = True  # DECISION (the owner, 2026-10-18): strict, watch the first live runs; keyword lines inside code fences are ignored
 # DECISION (the owner, 2026-10-18): a program prompt whose comment has no agent session this long after it
@@ -204,7 +204,7 @@ HUMAN_ONLY_REPOS: list[str] = []
 # HOW_TO_TEST.md, and for which local verification as HOW_TO_TEST.md says replaces the preview. The program never checks that the files exist: the repository knows that. Empty = the prompts are what they were
 # before this setting, everywhere. Remove the setting when the guides are read by another means.
 GUIDES_REPOS: list[str] = ["mimukodik/agent-native"]
-# DECISION (the owner, 2026-10-21 17:46:06 Budapest): a pull request that touches a path
+# DECISION (the owner, 2026-10-21 17:46:06 Budapest; the spec's «Részletek, 2. szakasz» section «A merge feltételei»): a pull request that touches a path
 # matching any of these is never merged automatically. Only names that a tool fixes: GitHub (.github), Docker (Dockerfile)
 # and the dependency manifests and lock files of the package managers. No repository path and no guessed name is in the
 # list; prompt and instruction files are not restricted.
@@ -247,7 +247,7 @@ AUTO_MERGE_TRANSLATION_MAX_LINES = 1000
 # DECISION (the owner, 2026-10-21 14:58:22 Budapest): the file limit of the same pull request.
 AUTO_MERGE_TRANSLATION_MAX_FILES = 40
 # DECISION (Claude, 2026-10-20): how long a pending merge condition (a GitHub Actions run of the head commit still
-# running, or mergeable still unknown) is re-read before it counts as failed: 60 minutes.
+# running, or mergeable still unknown) is re-read before it counts as failed: 60 minutes (the spec's «Részletek, 2. szakasz» section «A merge feltételei»).
 CI_WAIT_MAX_SECONDS = 3600
 # DECISION (Claude, 2026-10-20): GitHub access. The sandbox holds the literal placeholder in the Authorization
 # header and the iron proxy swaps it for the PAT, like the Linear and Porta placeholders.

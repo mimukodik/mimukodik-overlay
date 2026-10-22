@@ -2,7 +2,8 @@
 
 Snapshots are built from the real Linear history shapes (``s2_history_*.json``), from the stage-2
 prompts assembled by the real ``exec_prompts`` from the real prompt files, and from the real GitHub
-fixtures (``s2_gh_*``) through ``GhView``. Replies are synthetic text in the reply formats (their
+fixtures (``s2_gh_*``) through ``GhView``. Replies are synthetic text in the reply formats of the spec's «Részletek, 2. szakasz» section
+«A válaszok olvasása» (their
 fixtures stand in for a live probe). Nothing here performs I/O.
 """
 
@@ -153,7 +154,7 @@ def test_pixi_moved_after_labels_and_forbidden_states_not_started() -> None:
     assert moved(remove=[IMPL]) is True
     for state in ("completed", "canceled", "duplicate", "backlog"):
         assert moved(to_state=state) is True, state
-    assert moved(to_state="started") is False  # In Progress / In Review are allowed
+    assert moved(to_state="started") is False  # In Progress / In Review are allowed (the spec's «Részletek, 2. szakasz» section, «Átmenetek», E15)
     assert moved(to_state="unstarted") is False
     assert xl_mod.exec_pixi_moved_after(xsnap([IMPL], history=[pixi(0, add=[BUG])]), at(1), CFG) is False
 

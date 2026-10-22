@@ -5,7 +5,7 @@
 the issues that carry a stage-2 flow label, and the approved Todo issues with ``pixi-execute``, builds
 a snapshot of each, prefetches the pull request from GitHub, asks the pure decisions of
 ``exec_logic`` what to do, and writes the answer: the label first, then the send-back comment, then
-the prompt, then the program comment. It never raises.
+the prompt, then the program comment (the spec's «Részletek, 2. szakasz» section). It never raises.
 
 The pieces that make it safe next to stage 1:
 
@@ -650,7 +650,7 @@ async def apply_exec_decision(
     ident = snap.identifier
     merged_now = False  # the program's own merge went through in this call
 
-    # 3. E7: the merge call, before the labels. The ONLY place in the program that calls
+    # 3. E7: the merge call, before the labels (the spec's «Részletek, 2. szakasz» section «A merge feltételei»). The ONLY place in the program that calls
     # ``merge_pull``, and only with AUTO_MERGE on: in shadow mode this code is unreachable.
     if cfg.auto_merge and d.merge is not None:
         repo, number, head_sha = d.merge
@@ -676,7 +676,7 @@ async def apply_exec_decision(
             code, params = d.comment
             d = replace(d, comment=(code, {**params, "sha": outcome["sha"] or head_sha}))
             comment_text = _comment_text(d, lang)
-        else:  # GitHub refused (conditions held a moment ago): E8, with the message
+        else:  # GitHub refused (conditions held a moment ago): E8, with the message (the spec's «Részletek, 2. szakasz» section «A merge feltételei»)
             d = e8_after_failed_put(d, int(outcome["status"]), str(outcome["message"]))
             comment_text = _comment_text(d, lang)
     elif d.merge is not None:  # never from exec_logic: a merge decision in shadow mode would be a bug
@@ -885,7 +885,7 @@ async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
         lambda view: decide_exec_start(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, ex.running, view),
     )
     d = _review_needs_method(ex, d, None)
-    # DECISION (the owner, 2026-10-21 about 22:40 Budapest): "A) Az egész D-71 ki + prompt", that is, the whole code comparison
+    # DECISION (the owner, 2026-10-21 about 22:40 Budapest): take the whole code comparison out and put a prompt in its place: the comparison
     # (a feature of the first build) goes out and the prompt asks the agent instead. The program does not
     # compare the code the description cites with the default branch, and the E1 prompt carries no list of changes.
     # The first live run found no changed file, 27 same-place lines and one false "not found". The implement prompt asks the

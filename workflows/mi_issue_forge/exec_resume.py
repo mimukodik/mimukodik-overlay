@@ -726,8 +726,8 @@ def _continue_stop(
         and isinstance(reply, ReviewReply) and reply.verdict == "Approve"
         and pr is not None and pr.state == "open" and p.meta.head_sha and pr.head_sha == p.meta.head_sha
     ):
-        # The stop after the third failure of the merge gate, after a review that approved, and
-        # the head did not move. The comment does not say why the gate stopped, so the gate is read again and the step that
+        # Claude decided this while the owner was away: the stop after the third failure of the merge gate, after a review
+        # that approved, and the head did not move. The comment does not say why the gate stopped, so the gate is read again and the step that
         # can fix the failure runs (``exec_logic._gate_continue``): a fix for a conflict or a red CI, the review for a Risk
         # basis, the merge when it passes now, a wait while CI runs, a person (E8) for what Pixi cannot fix. A moved head
         # (the person pushed) falls through to the review below, under the next review number. A stop after a fix that

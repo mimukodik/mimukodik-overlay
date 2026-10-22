@@ -1085,7 +1085,7 @@ def test_stage2_swaps_awaiting_is_a_pure_condition() -> None:
 
 @pytest.mark.rule("D-7", "D-61")
 def test_the_only_stage_1_comment_texts_outside_triage_are_the_five_r14_ones() -> None:
-    """The two silent removals have no comment text; exactly the five R14 comments exist."""
+    """The two silent removals have no comment text; exactly the five S1-14 comments exist."""
     keys = {k for k in prompts.TEXTS["en"] if "14" in k or "OUTSIDE" in k or "STAGE2" in k}
     assert keys == {"R14A_TODO_NO_EXECUTE", "R14A_OTHER_NO_EXECUTE", "R14A_OTHER_EXECUTE", "R14B_TODO", "R14B_OTHER"}
 

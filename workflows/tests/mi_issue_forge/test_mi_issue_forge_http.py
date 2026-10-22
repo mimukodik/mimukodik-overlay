@@ -724,7 +724,7 @@ def test_stage_2_switch_chooses_the_extended_reads() -> None:
 # The sha256 of every stage-1 GraphQL document as it is on origin/main (the live stage 1): a
 # changed byte in one of them changes the requests that go to Linear on the live teams, whatever the
 # stage-2 switch says. Change a document on purpose only together with this table.
-# Decision of 2026-10-20: no hash changed. The stage-2 work changes the ``$names`` variable of the Labels request
+# A fact checked on 2026-10-20, not a decision: no hash changed. The stage-2 work changes the ``$names`` variable of the Labels request
 # (10 -> 19 names), not the LABELS document, and it changes the loop that reads a session, not SESSION_TERMINAL
 # (Linear already returns activities newest first), so look for the change in the requests, not here.
 STAGE_1_DOCUMENT_SHA256 = {

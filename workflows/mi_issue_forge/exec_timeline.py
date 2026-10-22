@@ -31,7 +31,7 @@ def _utc_date(t: datetime) -> str:
     return t.astimezone(timezone.utc).date().isoformat()
 
 
-# --- history helpers ---------------------------------
+# --- history helpers (the spec's «Részletek, 2. szakasz» section, «Szabályok», rule «Átvétel») ---------------
 
 
 def flow_ids(labels: Labels, xl: ExecLabels) -> frozenset[str]:

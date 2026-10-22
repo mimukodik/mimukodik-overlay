@@ -44,7 +44,7 @@ FILES_MAX_PAGES = 30  # GitHub lists at most 3000 files of a pull request
 # read is bounded: at most 10 pages (1000 entries) of each of the three lists. More is an error, not a partial list.
 CONVERSATION_MAX_PAGES = 10
 COMPARE_FILES_CAP = 300  # GitHub lists at most 300 files of a comparison
-WORKFLOW_RUNS_MAX_PAGES = 10  # 1000 runs, also GitHub's own cap for a head_sha search; the most seen is 9
+WORKFLOW_RUNS_MAX_PAGES = 10  # 1000 runs, also GitHub's own cap for a head_sha search; the most seen is 9 (mi-bolt#423)
 
 _REPO_RE = re.compile(r"[A-Za-z0-9._-]+")
 _SHA_RE = re.compile(r"[0-9a-fA-F]{7,64}")

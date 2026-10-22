@@ -1,5 +1,6 @@
 """The comment that goes with the removal of
-``pixi-awaiting-approval`` (R14a) or ``pixi-needs-human`` (R14b) when a person took the issue out of Triage."""
+``pixi-awaiting-approval`` (stage-1 row S1-14a) or ``pixi-needs-human`` (stage-1 row S1-14b) when a person took the issue
+out of Triage. The owner decided that the comment exists and what it says; Claude derived the rest."""
 
 from __future__ import annotations
 
@@ -62,7 +63,7 @@ def stopped_in_triage(state: str, code: str | None, lang: str = "en", **params: 
 
 
 def asked_in_triage(state: str) -> dict:
-    """Pixi's session question (R11_QUESTION), the stop that gets the R14b comment, then the person's move."""
+    """Pixi's session question (R11_QUESTION), the stop that gets the S1-14b comment, then the person's move."""
     return stopped_in_triage(state, "R11_QUESTION")
 
 
@@ -536,7 +537,7 @@ def test_only_the_last_prompt_before_the_write_counts() -> None:
 
 @pytest.mark.rule("D-61", "D-42", "S1-4")
 def test_a_coalesced_program_entry_reads_the_prompt_before_its_last_change() -> None:
-    """A probe showed: the program's start (R1) and its stop write merge into one entry created before the prompt; its ``at`` is the
+    """A probe showed: the program's start (S1-1) and its stop write merge into one entry created before the prompt; its ``at`` is the
     time of the stop write, so the prompt written between the two still counts."""
     history = [hist(10, PROGRAM_ID, add=[NH], created=1), hist(20, OTHER_HUMAN_ID, to_state="backlog", from_state="triage")]
     answer = [answered("elaborate", 5, NEEDS_HUMAN_ANSWER)]
@@ -548,7 +549,7 @@ def test_a_coalesced_program_entry_reads_the_prompt_before_its_last_change() -> 
 @pytest.mark.rule("D-61", "D-42", "S1-4", "S1-11")
 def test_a_stop_comment_outside_the_window_does_not_count() -> None:
     question = comment("old", at(11), PROGRAM_ID, prompts.program_text("R11_QUESTION", "en"))
-    # (a) an older cycle: the question stop of the first label, then the person removed it, then the program put it on again (R4)
+    # (a) an older cycle: the question stop of the first label, then the person removed it, then the program put it on again (S1-4)
     again = [
         hist(10, PROGRAM_ID, add=[NH]), hist(15, OTHER_HUMAN_ID, remove=[NH]), hist(30, PROGRAM_ID, add=[NH]),
         hist(40, OTHER_HUMAN_ID, to_state="backlog", from_state="triage"),
@@ -571,7 +572,7 @@ def test_a_persons_copy_of_the_question_text_does_not_count() -> None:
     copy = comment("copy", at(11), OTHER_HUMAN_ID, prompts.program_text("R11_QUESTION", "en"))
     s = snap([NH], state="backlog", history=stopped_in_triage("backlog", None)["history"], comments=[copy])
     assert decide(s, prompts=[answered("elaborate", 5, j_type("Bug"))]).program_comment is None
-    # the removal failed after the program's R14b comment: the R14b text is no stop code, and it is not written twice
+    # the removal failed after the program's S1-14b comment: the S1-14b text is no stop code, and it is not written twice
     base = snap([NH], state="backlog", **stopped_in_triage("backlog", None))
     first = decide(base, prompts=[answered("elaborate", 5, NEEDS_HUMAN_ANSWER)])
     assert first.program_comment == "R14B_OTHER"

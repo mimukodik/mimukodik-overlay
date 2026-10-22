@@ -1,7 +1,7 @@
 """Pure model and decisions for mi-issue-forge. No I/O, no clock (the round passes its "now").
 
 ``decide_new`` implements transition row 1 and ``decide_in_progress`` rows
-2-14 plus the main-page case 13 of the state machine.
+2-14 plus the main-page case 13 of the state machine (the spec's «Pixi állapotgép» document, normative).
 Row 14 (the owner, 2026-10-20) also removes, outside Triage and whatever ``EXECUTE_ENABLED`` says, a
 ``pixi-awaiting-approval`` (unless stage 2's E1 swaps it) and a ``pixi-needs-human`` without ``pixi-execute``
 (except the one row 2 put on when it closed the issue as a duplicate).
@@ -824,7 +824,8 @@ def outside_triage_comment(
     snap: IssueSnapshot, labels: Labels, team: TeamInfo, awaiting: bool, cfg: Config
 ) -> tuple[str, Mapping[str, str]] | None:
     """The comment text code and its parameters for the removal of the awaiting-approval label
-    (``awaiting``, R14a) or of ``pixi-needs-human`` (R14b) outside Triage, or None when no comment is due.
+    (``awaiting``, stage-1 row S1-14a: the approval label left on an issue outside Triage) or of ``pixi-needs-human``
+    (S1-14b: the question label left on an issue outside Triage that has no pixi-execute), or None when no comment is due.
 
     None for a closed state, for a Todo issue that has ``pixi-execute`` but that stage 2
     does not take over (the comment would promise a start that does not come), and where ``pixi-execute`` cannot be told (ambiguous: the text would
@@ -846,7 +847,7 @@ def outside_triage_comment(
         else:
             code = "R14A_OTHER_EXECUTE" if execute else "R14A_OTHER_NO_EXECUTE"
     else:
-        # R14b is only reached without pixi-execute (with it the label is stage 2's).
+        # Stage-1 row S1-14b (the question label outside Triage) is only reached without pixi-execute (with it the label is stage 2's).
         code = "R14B_TODO" if unstarted else "R14B_OTHER"
     if code is None:
         return None
@@ -897,7 +898,7 @@ def reply_of_prompt(p: Prompt, body: str | None, cfg: Config) -> Reply:
     """Pixi's reply to the stage-1 prompt ``p``, read by the reader its posted prompt asked for. A prompt that
     asks for one ``json`` block is read by the JSON reader; one posted before the json block by the line reader (which
     ``REPLY_IGNORE_CODE_FENCES`` still governs). Both places that parse a stage-1 reply, C10 and ``_reply_was_needs_human``
-    (R14), go through here."""
+    (stage-1 row S1-14: a person closed the issue or took it out of Triage), go through here."""
     if json_reply_prompt(p.comment.body):
         return parse_reply_json(p.kind, body)
     return parse_reply(p.kind, body, cfg.reply_ignore_code_fences)
@@ -933,7 +934,7 @@ def needs_human_is_a_stage_1_question(
     question: only the removal, no comment.
 
     Then the stop is read back: the program comment written with the label (its first line, either language) says which stop
-    it was; R4 and R9 write none, so without a stop comment the label counts as a question only when the last prompt before
+    it was; the stage-1 rows S1-4 (Pixi cannot finish and says Needs human) and S1-9 (the verdict is Needs human) write none, so without a stop comment the label counts as a question only when the last prompt before
     the write was answered "Needs human". Nothing found: no comment."""
     add = next((e for e in reversed(snap.history) if labels.needs_human in e.added), None)
     if add is None:
@@ -956,9 +957,9 @@ def needs_human_is_a_stage_1_question(
         return False
     # DECISION (the owner, 2026-10-21, "miert nem lehet most javitani ?"): while the owner was away, Claude had accepted as a
     # known limit that the "Pixi's question is still unanswered" comment is also written for a stage-1 stop that is no question
-    # (a run failure), and the owner overrode that. Only Pixi's question gets the "Pixi's question is still unanswered" text: R4 (Needs human), R9 (Verdict: Needs
+    # (a run failure), and the owner overrode that. Only Pixi's question gets the "Pixi's question is still unanswered" text: stage-1 row S1-4 (Pixi cannot finish: Needs human), S1-9 (Verdict: Needs
     # human) and R11_QUESTION. The other stage-1 stops are no question: only the removal. The stop is read back from the
-    # program comment written with the label (its first line, en or hu); R4 and R9 write none, so without a stop comment
+    # program comment written with the label (its first line, en or hu); S1-4 and S1-9 write none, so without a stop comment
     # the label counts as a question only on positive evidence: the last prompt before the write was answered "Needs human".
     # A lost R11_QUESTION comment therefore gives no comment (conservative; the session state alone cannot tell
     # R11_QUESTION from R11_PIXI_MOVED or R11_TAKEOVER on a question session).

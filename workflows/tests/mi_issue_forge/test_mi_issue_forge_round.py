@@ -1350,7 +1350,7 @@ def test_the_posted_stage_1_prompt_names_the_prompts_repository_of_the_configure
     assert body.replace("example-org", "mimukodik").encode() == golden("review", "en", "Feature")
 
 
-# --- (temporary): the stage-1 prompts of a repository on GUIDES_REPOS, end to end ---------------------------------
+# --- temporary: the stage-1 prompts of a repository on GUIDES_REPOS, end to end ---------------------------------
 
 LISTED = ["mimukodik/agent-native"]
 

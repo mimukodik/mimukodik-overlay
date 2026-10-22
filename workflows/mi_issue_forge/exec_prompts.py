@@ -583,7 +583,7 @@ class ExecContext:
     # DECISION (the owner, 2026-10-21 19:5x Budapest, "Egy beállításból"): the one setting GITHUB_OWNER; the review prompt
     # names the review method file in the prompts repository of that owner. Only the review prompt needs it.
     github_owner: str | None = None
-    # the repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
+    # Temporary: the repository is on GUIDES_REPOS, so the prompt points at its HOW_TO guides and local
     # verification replaces the preview (``ExecView.guides``). Only the prompt reads it.
     guides: bool = False
 
@@ -1343,7 +1343,8 @@ def parse_review_reply(
     expected_previous: frozenset[int] = frozenset(),
     next_finding: int = 1,
 ) -> ReviewReply:
-    """The review block, in order, from the one ``Verdict:`` line; the consistency rules of the reply format.
+    """The review block, in order, from the one ``Verdict:`` line; the consistency rules of the spec's «Részletek, 2. szakasz» section
+    «A válaszok olvasása».
 
     ``expected_previous`` and ``next_finding`` come from the reply's own posted prompt
     (``PromptMeta``), never from a recomputation.
@@ -1424,7 +1425,7 @@ def parse_review_reply(
         if not confirmed:
             return bad("bad_line", line=_short(lines[pos + 1]))
         translation = confirmed.group(1)
-    # Consistency of the reply. Any failure makes the reply unreadable.
+    # Consistency of the reply (the spec's «A válaszok olvasása» section). Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
         return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))
@@ -1762,7 +1763,7 @@ def parse_review_json(
     translation = obj["Translation-only"]
     if translation not in ("confirmed", "not confirmed"):
         return bad("bad_value", keyword="Translation-only", value=_shown(translation))
-    # Consistency of the reply, as the line reader checks it. Any failure makes the reply unreadable.
+    # Consistency of the reply (the spec's «A válaszok olvasása» section), as the line reader checks it. Any failure makes the reply unreadable.
     ids = [p.id for p in previous]
     if len(set(ids)) != len(ids) or frozenset(ids) != expected_previous:
         return bad("previous_ids", expected=_ids(sorted(expected_previous)), got=_ids(ids))

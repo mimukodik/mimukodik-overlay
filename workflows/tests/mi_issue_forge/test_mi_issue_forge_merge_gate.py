@@ -1,4 +1,4 @@
-"""The stage-2 merge gate (as the spec describes it): one test per condition, pending, shadow mode, the one merge call."""
+"""The stage-2 merge gate (the spec's «Részletek, 2. szakasz» section «A merge feltételei»): one test per condition, pending, shadow mode, the one merge call."""
 
 from __future__ import annotations
 

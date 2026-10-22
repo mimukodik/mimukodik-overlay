@@ -33,7 +33,7 @@ NEW_EXAMPLE_STEMS = (
     "code-review-nopreview-why",
     # the merge gate sends a conflict and a missing quote back
     "fix-gate-conflict", "fix-gate-retry-format", "code-review-retry-risk-none",
-    # the repository is on GUIDES_REPOS (the spec assembler does not know the guides yet)
+    # Temporary: the repository is on GUIDES_REPOS (the spec assembler does not know the guides yet)
     "implement-guides", "implement-request-guides", "implement-continue-guides", "code-review-guides",
     "code-review-guides-preview", "fix-guides", "fix-request-guides",
 )
@@ -771,7 +771,7 @@ HEADER_REPLACEMENTS = {
     "hu": ("Visszaküldte: ", "Válaszolt: "),
 }
 
-# the data files hold placeholders where a repository on GUIDES_REPOS gets other words. Applied after
+# Temporary: the data files hold placeholders where a repository on GUIDES_REPOS gets other words. Applied after
 # ``PROMPT_REPLACEMENTS``: (the text the file said before, what the file says now). A placeholder whose value is the old
 # text for every other repository is checked against ``ASSEMBLY_TEXT`` by test_guide_placeholders_hold_the_old_text_for_other_repositories.
 VERIFY_OLD = {
@@ -882,7 +882,7 @@ GOLDEN_SHA256 = {
     "fix-gate-conflict.hu.md": "15491a234d802585bb6e88c677e6acec42e1309b33f5620f752a1a58ca1057b3",
     "fix-gate-retry-format.en.md": "ddd1bd4dcd67427b88b82b7246523cebd5481b910886f5c4f591ef530b699c18",
     "fix-gate-retry-format.hu.md": "dd224f48d5b4d86e587309818750d5d6c1c022bf24d9a627b295ee52e1cf3848",
-    # not from the spec repo, whose assembler does not know the guides yet; made by the overlay
+    # Temporary: not from the spec repo, whose assembler does not know the guides yet; made by the overlay
     # and proven by test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts, which builds each one from a
     # golden above with literal replacements
     "code-review-guides-preview.en.md": "b2279209897186e3125f0b1311c8dd4534de32fea184b07a86d77c1cf6c4221c",
@@ -3419,7 +3419,7 @@ def test_the_method_unreadable_comment_names_the_prompts_repository_of_the_owner
     assert shipped == text.replace("example-org", "mimukodik") and "mimukodik/mi-issue-forge-prompts" in shipped
 
 
-# --- (temporary): the prompts of a repository on GUIDES_REPOS -------------------------------------------
+# --- temporary: the prompts of a repository on GUIDES_REPOS -------------------------------------------
 
 GUIDE = {"develop": ".agents/guides/HOW_TO_DEVELOP.md", "review": ".agents/guides/HOW_TO_REVIEW.md", "test": ".agents/guides/HOW_TO_TEST.md"}
 LISTED_NOTE = "verified locally as HOW_TO_TEST says"

@@ -105,7 +105,7 @@ class Config:
     auto_merge_max_files: int
     merge_method: str
     human_only_repos: frozenset[str]
-    guides_repos: tuple[str, ...]  # Owner/name of the repositories whose prompts point at HOW_TO guides
+    guides_repos: tuple[str, ...]  # Temporary: owner/name of the repositories whose prompts point at HOW_TO guides
     forbidden_paths: tuple[str, ...]
     test_paths: tuple[str, ...]  # Test files do not count as lines in the size limit
     auto_merge_translation_max_lines: int  # The limits of a confirmed translation-only pull request

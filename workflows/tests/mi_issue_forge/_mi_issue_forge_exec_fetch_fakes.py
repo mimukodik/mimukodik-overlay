@@ -2,7 +2,8 @@
 
 The leading underscore keeps this module out of host discovery and out of pytest collection. It serves
 ``execute.py``: new builders of the fetch tests (the pull request's conversation, the optional reads) go here, not into
-``_mi_issue_forge_exec_fakes`` or ``_mi_issue_forge_github_fakes``, which hold the shared builders.
+``_mi_issue_forge_exec_fakes`` or ``_mi_issue_forge_github_fakes``. The shared fakes are frozen: new builders go into the
+test's own module, like this one.
 """
 
 from __future__ import annotations
