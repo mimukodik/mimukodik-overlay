@@ -105,6 +105,11 @@ PROMPT_REPLACEMENTS = {
                     "<the check's command> → <its output> | no>\n\nIn every other case, including"
                 ),
             ),
+            (
+                "5. Finish the pull request as your drill does:",
+                "5. Open the pull request as a draft only when its CI has to run on it: the work and the local checks come "
+                "first, and the draft is opened at the point where the CI must run. Finish the pull request as your drill does:",
+            ),
         ],
         "review": [
             ("or the plan in the description is itself wrong.", "or the description itself is wrong."),
@@ -323,6 +328,11 @@ PROMPT_REPLACEMENTS = {
                     "<miért nincs ennek a repónak preview-ja>>\nTranslation-only: <yes: "
                     "<az ellenőrzés parancsa> → <a kimenete> | no>\n\nMinden más esetben, akkor is"
                 ),
+            ),
+            (
+                "5. A pull requestet úgy fejezd be, ahogy",
+                "5. A pull requestet csak akkor nyisd meg draftként, amikor a CI-nak futnia kell rajta: előbb jön a munka és "
+                "a helyi ellenőrzések, a draftot ott nyisd meg, ahol a CI-nak futnia kell. A pull requestet úgy fejezd be, ahogy",
             ),
         ],
         "review": [
@@ -859,10 +869,10 @@ GOLDEN_SHA256 = {
     "fix-1.hu.md": "5fa15bbb3f9f6cc05cb4a6dba43094bd7af4e3074e3db8dea27fb488927542d3",
     "fix-request.en.md": "ecf68fcb1ce509c54bc95bad2229a9b6cea50d5eb65329ff75f8661481e9263f",
     "fix-request.hu.md": "42c59cf31bcf80010ecd346106a38b5f9945bf62054ebbd383bdbfdfe9e9a88d",
-    "implement-request.en.md": "45fad78346940b6470b20513be8aa2d06857fb810ebb218b154188f6c8146b92",
-    "implement-request.hu.md": "305d55a76853d385e19e2d2a84cd631db305edfdc9a2498426e11c777bdb23f5",
-    "implement.en.md": "8be865cb4f2228d4e7dedcd8b6fb0b78e985cc6c0680ff2bdb2dda449f5a92dc",
-    "implement.hu.md": "0dd2c018e98d7f469cfd4bd7e72aac0f3d5a06fcd2e673ceee92ddbd2a4658eb",
+    "implement-request.en.md": "9c5a2aea191e5d71c17c5a6dbbfa20681d813e378460290909df320b2a60901a",
+    "implement-request.hu.md": "ed36a9ffcef79fc5190c409ed9f0e9ddb23055aadbb11fc3bf843913302aae88",
+    "implement.en.md": "10d7632fb0e822c22e79de44f7a12d139c959178de8ebba103e947e12c469351",
+    "implement.hu.md": "1685b76c2f6a9affdbec68e5c27d798ad7ba815e6d58cf7b77f2bc6f980f9b2e",
     # BER-980 E19 redesign: the spec repo goldens of commit 2954a8c (the stop line, the send-back paragraph, D-57)
     "code-review-continue.en.md": "970281a03b8e808f6a4c3d2f16c1493b7d90266f9745561f3843f5bf44bcc1a8",
     "code-review-continue.hu.md": "7579c367397187965cbdebbe97c7eb8bd99ec6c7fca75ab7268a200832a06c96",
@@ -872,8 +882,8 @@ GOLDEN_SHA256 = {
     "code-review-retry-format.hu.md": "dbaea3c1e2ec05d3294a0e761ebe98e1fd043e910e86ab01dc4fe7cc95be151a",
     "fix-continue.en.md": "fd59636ef6443839f826d75a4b999e85592a01f50ad27b4f46d47d010ee5036d",
     "fix-continue.hu.md": "f313cfb6e91c5cfb7e87b54abab6424b6c5ace7fa6424c45650f857915ecbb7e",
-    "implement-continue.en.md": "14c498f817e087bae9f525f6363ce95e43da979745a42d7366f9bc92d3350470",
-    "implement-continue.hu.md": "c88610843dc2ce6f4566f79724951c1c5f255fd7cf84305d999e13715db00d21",
+    "implement-continue.en.md": "d4de6b3e2d4b1c223563632070bc4888d4eb841900dba30b1992612de1d410ef",
+    "implement-continue.hu.md": "fe8080ade13d1e2484b4bd0f4bfe2ef362a99f4d8c9c88d027baaae8a3153435",
     # BER-985 (D-64, D-49): made by the spec draft assembler (spec commit aceb775 + the draft sentences), then the same
     # files go to the spec repo
     "code-review-retry-risk-none.en.md": "b0baf3285d537b38aa9c717e16bae825f9d9c1c2ff19ab524474d7e91ebe9979",
@@ -893,12 +903,12 @@ GOLDEN_SHA256 = {
     "fix-guides.hu.md": "8cdd6765c602690b2261b86b4dbb04b2b29c7dfcf6df0653741edfdb6d8c82ae",
     "fix-request-guides.en.md": "a7d408f4e364991fbbca8a7a8e1cf6498112b549cd7150e73acd3192512c1cb6",
     "fix-request-guides.hu.md": "c9999629a0b581d2b35a02d9e095c59041d1ef27bc60e2c7cf454740d334ac57",
-    "implement-continue-guides.en.md": "7fb08b565a1b4fa1808c58aea59dc5200ba89506087120fbbea9533e441ca199",
-    "implement-continue-guides.hu.md": "c404757cd0eba7f622f11f44ab1afcf0477e3cff2006b98e8b88c70ae9756a55",
-    "implement-guides.en.md": "45efc85820894c13c717cb2755e3a3f6b324be89f3eb6c92effabbae665201c7",
-    "implement-guides.hu.md": "b556549772171c9237b648483bfa3d0cdf90b6ed1eef5f09a02bdc83d39a177b",
-    "implement-request-guides.en.md": "fa141c1371cfee244841af5b0a251f7daee6bbf55b4a324408643eaed4c66c65",
-    "implement-request-guides.hu.md": "d04f2c48963b815b28e0c0eec0d9179e25258bf0543de9ba988a568950f92957",
+    "implement-continue-guides.en.md": "ea813705600f1a70e02603fb78328b57907fa8d556edaa85d5c23559366d7a38",
+    "implement-continue-guides.hu.md": "83b2adb47ab7cd0b58534019ed64bebe27b359c9025e3d99ea43be34d6d627ed",
+    "implement-guides.en.md": "4bf170b4cb868f2be9040deb3619caecea11c1760f233b364b934ceca3010f27",
+    "implement-guides.hu.md": "84badf08f3bf3a9fdc37d6a8edcca297a12c80e940e00466a5c7e452f6085f01",
+    "implement-request-guides.en.md": "12e45724ed1dc8e7cf73d04e0476628f05fb42fbc5270c91e15dd023658d0608",
+    "implement-request-guides.hu.md": "54e09b1a2f6ed8ecb95b59c10577d2f56fcf5c8b0d4eb7d51e5565763a397409",
 }
 
 
@@ -1036,8 +1046,8 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_d1_set_is_complete(lang: str) -> None:
-    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-85, D-86, D-89 (review)
-    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5
+    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-85, D-86, D-89 (review), then the draft rule (implement)
+    assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5 + 1
 
 
 @pytest.mark.rule("D-1")
@@ -3720,3 +3730,17 @@ def test_a_send_back_paragraph_posted_before_the_json_block_is_still_read_back(l
         combined = text + ep.ASSEMBLY_TEXT[lang]["fix_first_also"].format(text=retry)
         again = ep.parse_exec_prompt(kind, ep.exec_prompt_body(etexts(), kind, lang, ctx_of(kind, fix_first=ep.FixFirst(3, 3, "", combined))))
         assert (again.fix_first.code, ep.gate_base(lang, again.fix_first)) == (code, text)
+
+
+@pytest.mark.no_rule("stage-2 prompt files, goldens, heads and template filling (bytes and plumbing)")
+@pytest.mark.parametrize("lang,rule", [
+    ("en", "Open the pull request as a draft only when its CI has to run on it: the work and the local checks come first, "
+           "and the draft is opened at the point where the CI must run."),
+    ("hu", "A pull requestet csak akkor nyisd meg draftként, amikor a CI-nak futnia kell rajta: előbb jön a munka és a helyi "
+           "ellenőrzések, a draftot ott nyisd meg, ahol a CI-nak futnia kell."),
+])
+def test_implement_prompt_opens_the_draft_only_when_the_ci_has_to_run(lang: str, rule: str) -> None:
+    text = (make_cfg().data_dir / "execute" / f"implement.{lang}.md").read_text(encoding="utf-8")
+    assert text.count(rule) == 1
+    for name in sorted(p.name for p in GOLDEN.iterdir() if p.name.startswith("implement") and p.name.endswith(f".{lang}.md")):
+        assert rule in (GOLDEN / name).read_text(encoding="utf-8"), name
