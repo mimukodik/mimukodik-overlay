@@ -284,9 +284,13 @@ class Reply(NamedTuple):
 def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Reply:
     """Read the keyword line of Pixi's final answer (spec 02, "A válasz olvasása").
 
-    Only the body of the terminal agent activity is passed in, never the
-    comment. There is no markdown stripping, so ``**Verdict:** Ready`` is
-    unreadable.
+    Only Pixi's final answer is passed in, never the comment. For a
+    finished ``complete``/``response`` session that is the exact text porta stored
+    for the turn (``PortaClient.execution_result``). The body of the Linear terminal
+    agent activity, which Linear may rewrite or cut, is never parsed for such a session:
+    when porta's text is over its size cap the body is only the truncation marker, which
+    holds no keyword line and so reads as unreadable. There is no markdown stripping, so
+    ``**Verdict:** Ready`` is unreadable.
     """
     if not body:
         return Reply("unreadable", None, None)

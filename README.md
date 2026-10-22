@@ -384,7 +384,8 @@ base URL.
 `mi_issue_forge` (stage 1 of the issue forge) takes the Triage issues of the `TEAMS` teams (BER and MIM)
 from "new" to "awaiting approval": it sets the single `pixi-flow` label, posts Pixi's
 elaborate and review prompts, and reads Pixi's replies from the Linear agent
-sessions. The state machine is the spec package's `docs/02-allapotgep.md`
+sessions (the status and the kind of the terminal activity) and, for a finished
+answer, the exact text from Porta's execution-result route. The state machine is the spec package's `docs/02-allapotgep.md`
 (transitions 1-14 and case 13).
 
 - It declares `SCHEDULE` (every 600 seconds) and one Linear `WEBHOOKS` entry
@@ -471,8 +472,9 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   inject on `api.linear.app`; Linearbot then opens Pixi's agent session on the
   app's prompt comment. No personal Linear key is used. The app user
   (`PROGRAM_ACTOR_IDS`) is the only author of program prompts. Porta's interrupt
-  route is called by its full DNS name (`PORTA_API_BASE_URL`) and takes
-  `MI_ISSUE_FORGE_PORTA_KEY` as a bearer placeholder.
+  route and its execution-result route are called by their full DNS name (`PORTA_API_BASE_URL`) and take
+  `MI_ISSUE_FORGE_PORTA_KEY` as a bearer placeholder. When Porta cannot give a finished answer, the issue is
+  skipped for that round (log event `mi_issue_forge_porta_unavailable`) and read again in the next one.
 - A prompt whose comment still has no agent session 15 minutes after it was
   written (`NO_SESSION_ERROR_AFTER_SECONDS = 900`) is a technical error: the
   program reposts it, and after `MAX_RUNS_PER_STEP` errors it hands the step to
