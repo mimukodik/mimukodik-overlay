@@ -1046,7 +1046,7 @@ def test_exec_data_file_is_the_package_prompt_with_d1(stem: str, lang: str) -> N
 @pytest.mark.rule("D-1")
 @pytest.mark.parametrize("lang", ["en", "hu"])
 def test_d1_set_is_complete(lang: str) -> None:
-    # D-1, then K6 and V13, then the 17 of BER-985 U2 (implement 5, review 10, fix 2), then the 5 of D-85, D-86, D-89 (review), then the draft rule (implement)
+    # the original replacements, then the later prompt fixes per prompt (implement 5, review 10, fix 2), then 5 more review fixes, then the draft rule (implement)
     assert sum(len(v) for v in PROMPT_REPLACEMENTS[lang].values()) == 5 + 3 + 17 + 5 + 1
 
 
