@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Javítsd ennek az issue-nak a pull requestjét: https://github.com/mimukodik/agent-native/pull/270. A javítás sorszáma: 4. A lenti hibákat a pull request meglévő branchén javítsd, és oda pusholj. Ne nyiss új branchet vagy pull requestet, ne kommentelj a pull requestre, és ne változtasd a leírását, ne merge-elj, és az issue címkéit hagyd úgy, ahogy vannak: az issue-t a program viszi tovább a válaszod alapján, a javításodat pedig egy új szálban induló új review nézi meg.
 
