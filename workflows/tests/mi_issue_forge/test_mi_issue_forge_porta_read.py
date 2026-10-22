@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 from _mi_issue_forge_exec_fakes import BUG, CR, EXE, IMPL, NH, add_xprompt, exec_setup, impl_reply, program_labels, review_reply, todo_issue
-from _mi_issue_forge_fakes import LABELS, PROGRAM_ID, RUN_LIMIT_BODY, FakePorta, Store, install, run_schedule
+from _mi_issue_forge_fakes import LABELS, PROGRAM_ID, RUN_LIMIT_BODY, FakePorta, Store, install, j_type, run_schedule
 from _support import FakeContext
 from test_mi_issue_forge_exec_round import ctx_for_review, logs, person_comments, person_removes
 
@@ -61,10 +61,10 @@ def round1(monkeypatch, store: Store, porta: FakePorta):
 
 @pytest.mark.rule("D-99", "S1-11")
 def test_stage_1_parses_porta_text_not_the_linear_body(monkeypatch) -> None:
-    """The Linear body is rewritten (here: no keyword line at all); porta holds the exact answer, which is read."""
+    """The Linear body is rewritten (here: no reply block at all); porta holds the exact answer, which is read."""
     store, porta = Store(), FakePorta()
     issue, prompt = started(store, "garbled by the upload rewrite")
-    porta.default_result = completed("Type: Bug\n")
+    porta.default_result = completed(j_type("Bug"))
     result, ctx = round1(monkeypatch, store, porta)
     assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]  # the review prompt is posted: the type was read from porta's text
     # the round chains after the label write and reads the session again: one key, whatever the number of reads
@@ -76,7 +76,7 @@ def test_stage_1_parses_porta_text_not_the_linear_body(monkeypatch) -> None:
 @pytest.mark.rule("D-99", "S1-11")
 def test_stage_1_porta_text_that_is_unreadable_is_the_unreadable_row_even_if_the_linear_body_reads(monkeypatch) -> None:
     store, porta = Store(), FakePorta()
-    started(store, "Type: Bug")
+    started(store, j_type("Bug"))
     porta.default_result = completed("no keyword at all")
     round1(monkeypatch, store, porta)
     assert store.mutations() == ["UpdateLabels", "CreateComment"]  # the unreadable-reply stop: porta's text decides
@@ -86,7 +86,7 @@ def test_stage_1_porta_text_that_is_unreadable_is_the_unreadable_row_even_if_the
 @pytest.mark.parametrize(
     ("kind", "status", "body"),
     [("response", "complete", STOPPED), ("error", "error", RUN_LIMIT_BODY), ("elicitation", "awaitingInput", "Which one?"),
-     ("error", "error", "some other error"), ("error", "complete", "Type: Bug"), (None, "complete", None)],
+     ("error", "error", "some other error"), ("error", "complete", j_type("Bug")), (None, "complete", None)],
     ids=["stopped", "run-limit", "question", "error", "complete-with-error-activity", "complete-without-activity"],
 )
 def test_stage_1_asks_porta_only_for_a_finished_answer(monkeypatch, kind, status, body) -> None:
@@ -107,7 +107,7 @@ def test_stage_1_skips_the_issue_when_porta_cannot_answer_and_tries_again_next_r
     monkeypatch, scripted, status_code, porta_status
 ) -> None:
     store, porta = Store(), FakePorta()
-    issue, prompt = started(store, "Type: Bug")  # the Linear body is readable, and is never the fallback
+    issue, prompt = started(store, j_type("Bug"))  # the Linear body is readable, and is never the fallback
     porta.default_result = scripted
     result, ctx = round1(monkeypatch, store, porta)
     assert store.calls == []  # no label, no prompt, no comment: no try is spent
@@ -118,7 +118,7 @@ def test_stage_1_skips_the_issue_when_porta_cannot_answer_and_tries_again_next_r
     ]
     assert len(porta.result_calls) == 1
     # the next round: porta is back and the same reply is read
-    porta.default_result = completed("Type: Bug")
+    porta.default_result = completed(j_type("Bug"))
     round1(monkeypatch, store, porta)
     assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
 
@@ -127,7 +127,7 @@ def test_stage_1_skips_the_issue_when_porta_cannot_answer_and_tries_again_next_r
 def test_stage_1_porta_unavailable_keeps_the_issue_in_the_running_count(monkeypatch) -> None:
     """A skipped issue still holds its slot (its label is elaborating), so a new issue does not start above MAX_RUNNING."""
     store, porta = Store(), FakePorta()
-    started(store, "Type: Bug")
+    started(store, j_type("Bug"))
     store.add_issue("BER-2", age_seconds=100)  # a new issue the limit would let in if the first were not counted
     porta.default_result = ExecutionResult(503, None, None, None)
     install(monkeypatch, store, porta, MAX_RUNNING=1)
@@ -137,10 +137,10 @@ def test_stage_1_porta_unavailable_keeps_the_issue_in_the_running_count(monkeypa
 
 @pytest.mark.rule("D-99", "S1-11")
 def test_stage_1_a_413_is_todays_handling_of_a_cut_body(monkeypatch) -> None:
-    """Text over porta's cap: no skip and no decision on the Linear body. Even when that body holds a valid keyword line
+    """Text over porta's cap: no skip and no decision on the Linear body. Even when that body holds a valid reply
     (the first lines of a cut answer), the reply is unreadable, as a cut Linear body is."""
     store, porta = Store(), FakePorta()
-    started(store, "Type: Bug")
+    started(store, j_type("Bug"))
     porta.default_result = ExecutionResult(413, None, None, None)
     _result, ctx = round1(monkeypatch, store, porta)
     assert store.mutations() == ["UpdateLabels", "CreateComment"]  # the unreadable-reply stop, not the Bug triage the Linear body reads as
@@ -150,7 +150,7 @@ def test_stage_1_a_413_is_todays_handling_of_a_cut_body(monkeypatch) -> None:
 @pytest.mark.rule("D-99", "S1-11")
 def test_stage_1_a_completed_answer_without_text_is_the_empty_body(monkeypatch) -> None:
     store, porta = Store(), FakePorta()
-    started(store, "Type: Bug")  # the Linear body is not used
+    started(store, j_type("Bug"))  # the Linear body is not used
     porta.default_result = completed(None)
     _result, ctx = round1(monkeypatch, store, porta)
     assert store.mutations() == ["UpdateLabels", "CreateComment"]  # the unreadable-reply stop, as for an empty Linear body
@@ -300,7 +300,7 @@ def test_stage_1_a_new_issue_with_a_finished_prompt_is_skipped_when_porta_cannot
     """An unlabelled Triage issue that already has a finished program prompt is read like any other; no answer from porta: no decision."""
     store, porta = Store(), FakePorta()
     issue = store.add_issue("BER-1", age_seconds=3600)
-    store.add_prompt(issue, "elaborate", status="complete", terminal_kind="response", terminal_body="Type: Bug")
+    store.add_prompt(issue, "elaborate", status="complete", terminal_kind="response", terminal_body=j_type("Bug"))
     porta.default_result = ExecutionResult(404, None, None, None)
     _result, ctx = round1(monkeypatch, store, porta)
     assert store.calls == []
