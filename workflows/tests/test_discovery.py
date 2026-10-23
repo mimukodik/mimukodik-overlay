@@ -56,39 +56,9 @@ def test_host_style_discovery_finds_the_workflows() -> None:
         "muhely_recording_title": "muhely_recording_title.py",
         "muhely_thread_title": "muhely_thread_title.py",
         "muhely_transcript_cleanup": "muhely_transcript_cleanup.py",
-        "mi_issue_forge": "mi_issue_forge/workflow.py",
     }
 
 
 def test_shared_helper_is_ignored_by_discovery() -> None:
     helper = WORKFLOWS_DIR / "muhely_small_tasks.py"
     assert _declared_workflow_name(helper) is None
-
-
-def test_mi_issue_forge_helpers_are_ignored_by_discovery() -> None:
-    package = WORKFLOWS_DIR / "mi_issue_forge"
-    helpers = sorted(path for path in package.glob("*.py") if path.name != "workflow.py")
-    assert [path.name for path in helpers] == [
-        "__init__.py",
-        "clients.py",
-        "config.py",
-        "exec_base.py",
-        "exec_logic.py",
-        "exec_prompts.py",
-        "exec_resume.py",
-        "exec_timeline.py",
-        "execute.py",
-        "github.py",
-        "logic.py",
-        "merge_gate.py",
-        "prompts.py",
-        "run.py",
-    ]
-    assert all(_declared_workflow_name(path) is None for path in helpers)
-    walked = [path for path in _host_walk() if package in path.parents]
-    assert walked == [package / "clients.py", package / "config.py", package / "exec_base.py",
-                      package / "exec_logic.py", package / "exec_prompts.py", package / "exec_resume.py",
-                      package / "exec_timeline.py", package / "execute.py", package / "github.py",
-                      package / "logic.py",
-                      package / "merge_gate.py", package / "prompts.py", package / "run.py",
-                      package / "workflow.py"]

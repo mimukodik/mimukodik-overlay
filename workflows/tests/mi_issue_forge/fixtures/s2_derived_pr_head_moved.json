@@ -1,9 +1,0 @@
-{
-  "_derived_from": "s2_derived_pr_open_ready.json",
-  "_changed": "head.sha is another commit (a push after the review)",
-  "patch": {
-    "head": {
-      "sha": "0123456789abcdef0123456789abcdef01234567"
-    }
-  }
-}

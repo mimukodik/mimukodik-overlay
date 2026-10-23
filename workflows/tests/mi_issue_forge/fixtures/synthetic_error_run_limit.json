@@ -1,4 +1,0 @@
-{
-  "_synthetic": "replace with a real error activity of a run that hit Porta's run limit; the body is the shape built by packages/rendering/src/run-failure.ts",
-  "body": "⚠️ **Pixi stopped before finishing.**\nSend your message again; if it fails the same way, tell the platform team.\n\n`execution exceeded its 24 h run limit`"
-}

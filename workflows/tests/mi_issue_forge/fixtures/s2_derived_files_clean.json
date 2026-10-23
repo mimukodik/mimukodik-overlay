@@ -1,9 +1,0 @@
-{
-  "_derived_from": "s2_gh_files_mibolt424.json",
-  "_changed": "the two db/changelog paths renamed to backend/.../resources/seed/... (a rename only; db is not a name a tool fixes, so FORBIDDEN_PATHS never matched it after #109), and the spec file renamed to a plain source file so no TEST_PATHS pattern matches (D-75: the size is 92 lines, 4 files); counts unchanged",
-  "rename": {
-    "backend/services/commerce/src/main/resources/db/changelog/changes/0015-halloween-preview-campaign.yaml": "backend/services/commerce/src/main/resources/seed/0015-halloween-preview-campaign.yaml",
-    "backend/services/commerce/src/main/resources/db/changelog/db.changelog-master.yaml": "backend/services/commerce/src/main/resources/seed/seed-master.yaml",
-    "frontend/projects/admin/src/app/features/products/edit/product-form.mapper.spec.ts": "frontend/projects/admin/src/app/features/products/edit/product-form.mapper.ts"
-  }
-}
