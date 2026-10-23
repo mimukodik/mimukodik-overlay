@@ -101,24 +101,24 @@ Select the model explicitly wherever the harness exposes it.
 
 ## Shared ownership and contracts
 
-- Before parallel implementation, record each unit's owner/worker, worktree,
-  base, owned files or functions, shared-interface dependencies, migration
-  claim and current state in the existing checkpoint or board. Do not create
-  another tracker. Give every shared mutable surface and pending decision
-  one owner, including PR repair/replacement work.
+These rules cap how much runs in parallel. They do not add steps to each
+unit: a unit with one owner needs no lease, acknowledgement or freeze ritual.
+
+- Before parallel implementation, record each unit's owner, branch and owned
+  paths as one line in the existing checkpoint or worklog. Do not create
+  another tracker. Every shared file and pending decision has one owner.
 - A consumer that finds a dependency defect sends the finding to that owner;
-  it does not patch the shared module concurrently. Freeze the interface
-  needed by dependants before their implementation, or explicitly accept
-  early integration with named conflict surfaces and one shared-code owner.
-  Recheck affected consumers when the contract changes; do not restart all
-  reviews merely because a base SHA changed.
-- An ownership transfer releases the previous worker only after it has
-  stopped and returned its state/artifacts; the new owner acknowledges the
-  transfer before writing. A hold names its decision owner and the dependent
-  work that must wait. Another lane must not independently build a replacement.
-- Before committing a multi-worker unit, check tracked, staged and untracked
-  paths against its declared scope. The portable helper works in Codex and
-  Claude Code:
+  it does not patch the shared module concurrently. Agree the shared
+  interface before dependants build on it; recheck affected consumers when
+  it changes. Do not restart reviews merely because a base SHA changed.
+- To hand a unit over, the old worker stops and names its branch head; the
+  new owner continues from it. A hold names its decision owner. Another lane
+  must not independently build a replacement.
+- The commit SHA identifies a candidate. Do not freeze diffs by hash or file
+  mode, issue leases, or write receipt files beyond the unit's report and PR.
+- When several workers share a worktree, check tracked, staged and untracked
+  paths against each unit's declared scope before committing. The portable
+  helper works in Codex and Claude Code:
   `python3 <berek-delivery>/scripts/execution-guard.py --worktree <root> --allow 'owned/path/**' --allow 'other/file'`.
   It catches file-level spillover; review still checks function-level ownership
   and changes inherited from a stacked base. Use the correct unit base or
@@ -134,6 +134,10 @@ Select the model explicitly wherever the harness exposes it.
   eligible bounded task or records the exact prerequisite, its owner and the
   event that resumes work. Reassess independent work before leaving a lane idle;
   do not manufacture work, duplicate checks or poll an unchanged blocker.
+- A worker that owns a unit branch commits, pushes it and opens the PR itself
+  when it has git access. The coordinator reads the diff, routes review and
+  merges; it does not perform every lane's git. A reviewed, checked patch is
+  committed, not held back.
 - Prefer finishing a reviewable change through its authorized delivery gates
   before opening more slices. When CI blocks acceptance, bound additional
   work in progress and address the shared blocker instead of accumulating
@@ -151,6 +155,11 @@ Select the model explicitly wherever the harness exposes it.
   need a distinct unresolved risk or an explicit task requirement; ordinary
   documentation and mechanical checks do not automatically need escalation.
   Preserve project-specific security reviews and pre-merge guards.
+- Size review to risk. Docs, config and test-only changes: green CI and one
+  quick review. Fix-round re-checks run at medium effort, with one final at
+  the unit's review effort. A project may move specialist review after the
+  merge for code that is switched off; then a finding is an immediate
+  follow-up PR, and switching the code on becomes the hard gate.
 - Before handing evidence to a reviewer, apply the scoped
   [receipt preflight](receipt-preflight.md). Use the repository's checked
   runtime entry point for proof commands and their lifecycle subprocesses.
@@ -221,6 +230,10 @@ Select the model explicitly wherever the harness exposes it.
   detailed receipts instead of copying them into every handoff or tracker
   update. A continuation prompt supplies task state and scope, not another
   copy of this policy.
+- Write briefs in plain sentences: outcome, owned paths, the check that proves
+  done, stop conditions. Keep standing authority (allowed, forbidden,
+  environment rules) in one file the brief links; do not restate it, or list
+  everything not authorised, in each brief.
 - Compact at a completed-unit boundary after saving that checkpoint rather
   than carrying hundreds of thousands of tokens of obsolete logs into every
   turn. Resume the same worker for relevant fix rounds; start fresh for an

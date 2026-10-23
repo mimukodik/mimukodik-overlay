@@ -123,15 +123,16 @@ and merge bookkeeping stay at medium; xhigh/max need a bounded reason.
 
 - Keep your own context small: delegate reading-heavy work and building.
 - Read every builder's full diff yourself; the summary is not the diff.
-- Commit it yourself.
+- Commit a subagent builder's unit yourself: the `builder` agent has no git.
+  A separately opened lane session commits, pushes and opens its own PR.
 - Own capacity across all lanes, including Codex. One implementation worker
   and one reviewer per lane is a ceiling to start from, not a target to fill.
   Do not open another dependent build while its contract is changing in review.
 - Use one integration coordinator across separately opened lane sessions.
   A lane assigned implementation can build directly; it need not add another
   relay layer. At unit completion or a changed blocker, assign its next eligible
-  unit or name the prerequisite, owner and resumption signal. Keep detailed
-  evidence in linked receipts rather than repeated checkpoint prose.
+  unit or name the prerequisite, owner and resumption signal. Keep evidence
+  in the PR and the unit's report, not in repeated checkpoint prose.
 
 **Builder briefs**
 
@@ -157,6 +158,14 @@ and merge bookkeeping stay at medium; xhigh/max need a bounded reason.
 - Keep a required final security review distinct from a design review. Follow
   up findings and changed scope with the same reviewer; do not repeat whole
   reviews for unchanged code. Preserve any explicitly required merge guard.
+- UA V1 speed rules (Greg, 2026-10-22). Code that is switched off merges after
+  one fresh independent review, green CI and the Format job. The Astra (Codex)
+  or Fable (Claude) security review then runs on the merge commit; a finding
+  is an immediate follow-up PR. Review before merge stays for anything live on
+  dev/test/staging: a changed default, a served route, or a migration that
+  rewrites data. Lanes may build the next unit on an unmerged branch.
+- Switching a flag on is the hard gate: the user journeys pass in a real
+  browser on dev first, with the evidence linked.
 
 **Machine limits** (Greg's laptop)
 
