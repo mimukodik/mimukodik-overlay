@@ -24,8 +24,8 @@ def test_no_file_added_or_removed_by_hand():
 
 
 def test_manifest_pins_the_release_and_license_is_present():
-    assert MANIFEST["tag"] == "v0.8.0"
-    assert MANIFEST["version"] == "0.8.0"
+    assert MANIFEST["tag"] == "v0.12.0"
+    assert MANIFEST["version"] == "0.12.0"
     assert MANIFEST["source"] == "https://github.com/mimukodik/mi-skill-chrome-devtools-screencast"
-    assert MANIFEST["commit"] == "98e69183ac5d6be56601173a0d1dcb0bc77a5f2d"
+    assert MANIFEST["commit"] == "e43ac79e792f3fb435ebb4fd22b38457a33dcae3"
     assert (SKILL / "LICENSE").is_file()
