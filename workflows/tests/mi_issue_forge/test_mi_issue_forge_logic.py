@@ -27,9 +27,14 @@ from _mi_issue_forge_fakes import (
     comment,
     heads,
     hist,
+    j_dup,
+    j_human,
+    j_type,
+    j_verdict,
     load_fixture,
     make_cfg,
     prompt_comment,
+    reply_block,
     session,
     snap,
     templates,
@@ -49,7 +54,7 @@ EL, PR, NH, AW, SKIP = (
     LABELS.skip,
 )
 BUG, FEATURE = LABELS.types["Bug"], LABELS.types["Feature"]
-ELAB_DONE = session("complete", body="Summary: done\nType: Bug")
+ELAB_DONE = session("complete", body=j_type("Bug", "done"))
 
 
 _DEFAULT = object()
@@ -98,7 +103,7 @@ def in_review(body: str, type_label: str = BUG, extra_history=(), extra_comments
         [PR, type_label, *extra_labels],
         history=[program_label(EL, 0), program_label(PR, 5), *extra_history],
         comments=[
-            elab("p1", 1, replied("Type: Bug")),
+            elab("p1", 1, replied(j_type("Bug"))),
             review("p2", 6, replied(body)),
             *extra_comments,
         ],
@@ -169,7 +174,7 @@ def test_row01_an_unfinished_program_prompt_blocks_in_both_modes(mode) -> None:
 
 
 def dup_snap():
-    return elaborated([EL], "Duplicate of: BER-5")
+    return elaborated([EL], j_dup("BER-5"))
 
 
 def target(**kwargs):
@@ -224,7 +229,7 @@ def test_row02_always_sets_the_duplicate_relation() -> None:
 
 @pytest.mark.rule("S1-2")
 def test_row02_needs_no_lookup_for_other_replies() -> None:
-    s = elaborated([EL], "Type: Bug")
+    s = elaborated([EL], j_type("Bug"))
     prompts = logic.prompts_of(s, heads(), CFG)
     assert logic.needs_duplicate_lookup(s, LABELS, TEAM, prompts, CFG) is None
 
@@ -234,7 +239,7 @@ def test_row02_needs_no_lookup_for_other_replies() -> None:
 
 @pytest.mark.rule("S1-3")
 def test_row03_type_sets_plan_review_and_swaps_the_conflicting_type_labels() -> None:
-    s = elaborated([EL, TEAM_BUG_LABEL_ID, LABELS.types["Improvement"]], "Summary: x\nType: Feature")
+    s = elaborated([EL, TEAM_BUG_LABEL_ID, LABELS.types["Improvement"]], j_type("Feature", "x"))
     assert decide(s) == Decision(
         row="3",
         reason="R3_TYPE",
@@ -246,20 +251,20 @@ def test_row03_type_sets_plan_review_and_swaps_the_conflicting_type_labels() -> 
 
 @pytest.mark.rule("S1-3")
 def test_row03_removes_a_team_type_label_that_differs() -> None:
-    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID], "Summary: x\nType: Feature"))
+    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID], j_type("Feature", "x")))
     assert d.remove == frozenset({EL, TEAM_BUG_LABEL_ID})
     assert d.add == frozenset({PR, FEATURE})
 
 
 @pytest.mark.rule("S1-3")
 def test_row03_removes_a_workspace_and_a_team_label_of_the_same_name() -> None:
-    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID, WORKSPACE_BUG_LABEL_ID], "Type: Improvement"))
+    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID, WORKSPACE_BUG_LABEL_ID], j_type("Improvement")))
     assert d.remove == frozenset({EL, TEAM_BUG_LABEL_ID, WORKSPACE_BUG_LABEL_ID})
 
 
 @pytest.mark.rule("S1-3")
 def test_row03_keeps_the_team_label_that_matches_the_type() -> None:
-    d = decide(elaborated([EL, TEAM_FEATURE_LABEL_ID], "Summary: x\nType: Feature"))
+    d = decide(elaborated([EL, TEAM_FEATURE_LABEL_ID], j_type("Feature", "x")))
     assert d.remove == frozenset({EL})
     assert d.add == frozenset({PR, FEATURE})  # the program never adds a team label
 
@@ -267,16 +272,16 @@ def test_row03_keeps_the_team_label_that_matches_the_type() -> None:
 @pytest.mark.rule("S1-3")
 def test_row03_research_removes_all_three_team_type_labels() -> None:
     team = [TEAM_BUG_LABEL_ID, TEAM_FEATURE_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID]
-    d = decide(elaborated([EL, *team], "Summary: x\nType: Research"))
+    d = decide(elaborated([EL, *team], j_type("Research", "x")))
     assert d.remove == frozenset({EL, *team})
     assert d.add == frozenset({PR, LABELS.types["Research"]})
-    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID], "Type: Research"))
+    d = decide(elaborated([EL, TEAM_BUG_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID], j_type("Research")))
     assert d.remove == frozenset({EL, TEAM_BUG_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID})
 
 
 @pytest.mark.rule("S1-3")
 def test_row03_without_a_team_type_label_removes_nothing_extra() -> None:
-    d = decide(elaborated([EL], "Type: Bug"))
+    d = decide(elaborated([EL], j_type("Bug")))
     assert d.remove == frozenset({EL})
 
 
@@ -286,7 +291,7 @@ def test_only_row_3_touches_the_team_type_labels() -> None:
     s = snap(
         [PR, BUG, TEAM_FEATURE_LABEL_ID],
         history=[program_label(PR, 10)],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     d = decide(s)
     assert d.post_prompt == ("review", "Bug") and d.remove == frozenset()
@@ -309,13 +314,13 @@ def test_removing_a_team_type_label_is_not_a_human_takeover() -> None:
 @pytest.mark.rule("S1-3")
 @pytest.mark.parametrize("name", ["Bug", "Feature", "Improvement", "Research"])
 def test_row03_every_type_maps_to_its_label(name) -> None:
-    d = decide(elaborated([EL], f"Type: {name}"))
+    d = decide(elaborated([EL], j_type(name)))
     assert d.row == "3" and LABELS.types[name] in d.add
 
 
 @pytest.mark.rule("S1-4")
 def test_row04_needs_human() -> None:
-    d = decide(elaborated([EL], "Needs human: the goal is unclear"))
+    d = decide(elaborated([EL], j_human("the goal is unclear")))
     assert d == Decision(row="4", reason="R4_NEEDS_HUMAN", add=frozenset({NH}), remove=frozenset({EL}))
 
 
@@ -335,7 +340,7 @@ def test_row05_no_prompt_since_label_after_the_post_failed() -> None:
     s = snap(
         [PR, BUG],
         history=[program_label(EL, 0), program_label(PR, 10)],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     d = decide(s)
     assert (d.row, d.reason, d.post_prompt) == ("5", "R5_NO_PROMPT_SINCE_LABEL", ("review", "Bug"))
@@ -348,7 +353,7 @@ def test_row05_review_after_program_set_plan_review() -> None:
     s = snap(
         [PR, FEATURE],
         history=[hist(10, PROGRAM_ID, add=[PR, FEATURE], remove=[EL])],
-        comments=[elab("p1", 1, replied("Type: Feature"))],
+        comments=[elab("p1", 1, replied(j_type("Feature")))],
     )
     assert decide(s).post_prompt == ("review", "Feature")
 
@@ -359,7 +364,7 @@ def test_row05_human_set_label_after_finished_prompt() -> None:
     s = snap(
         [PR, BUG],
         history=[program_label(EL, 0), hist(20, OTHER_HUMAN_ID, add=[PR], remove=[EL])],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     d = decide(s)
     assert (d.row, d.post_prompt) == ("5", ("review", "Bug"))
@@ -371,7 +376,7 @@ def test_row05_type_label_count_0_and_2_gives_needs_human_comment(types) -> None
     s = snap(
         [PR, *types],
         history=[program_label(EL, 0), program_label(PR, 10)],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     assert decide(s) == Decision(
         row="5",
@@ -388,7 +393,7 @@ def test_row05_team_labels_do_not_count_as_type_labels() -> None:
     s = snap(
         [PR, BUG, TEAM_BUG_LABEL_ID],
         history=[program_label(PR, 10)],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     assert decide(s).post_prompt == ("review", "Bug")
 
@@ -415,26 +420,26 @@ def test_wait_has_no_timeout_for_a_session_and_an_unknown_status_waits() -> None
 
 @pytest.mark.rule("S1-6")
 def test_row06_ready() -> None:
-    d = decide(in_review("Verdict: Ready"))
+    d = decide(in_review(j_verdict("Ready")))
     assert d == Decision(row="6", reason="R6_READY", add=frozenset({AW}), remove=frozenset({PR}))
 
 
 @pytest.mark.rule("S1-7")
 def test_row07_fixed_rounds_below_5() -> None:
-    d = decide(in_review("Verdict: Fixed"))
+    d = decide(in_review(j_verdict("Fixed")))
     assert (d.row, d.reason, d.post_prompt) == ("7", "R7_FIXED", ("review", "Bug"))
     assert d.add == d.remove == frozenset()
     four = in_review(
-        "Verdict: Fixed",
-        extra_comments=[review(f"r{i}", 10 + 2 * i, replied("Verdict: Fixed")) for i in range(3)],
+        j_verdict("Fixed"),
+        extra_comments=[review(f"r{i}", 10 + 2 * i, replied(j_verdict("Fixed"))) for i in range(3)],
     )
     # The newest round is the 4th: still row 7.
     assert decide(four).row == "7"
 
 
 def five_reviews(newest_body: str, extra_history=()):
-    comments = [elab("p1", 1, replied("Type: Bug"))]
-    comments += [review(f"r{i}", 6 + 2 * i, replied("Verdict: Fixed")) for i in range(4)]
+    comments = [elab("p1", 1, replied(j_type("Bug")))]
+    comments += [review(f"r{i}", 6 + 2 * i, replied(j_verdict("Fixed"))) for i in range(4)]
     comments.append(review("r4", 6 + 2 * 4, replied(newest_body)))
     return snap(
         [PR, BUG],
@@ -445,7 +450,7 @@ def five_reviews(newest_body: str, extra_history=()):
 
 @pytest.mark.rule("S1-8")
 def test_row08_fifth_fixed() -> None:
-    d = decide(five_reviews("Verdict: Fixed"))
+    d = decide(five_reviews(j_verdict("Fixed")))
     assert d == Decision(
         row="8",
         reason="R8_ROUNDS",
@@ -458,7 +463,7 @@ def test_row08_fifth_fixed() -> None:
 
 @pytest.mark.rule("S1-6", "S1-8")
 def test_row08_the_fifth_round_may_still_be_ready() -> None:
-    assert decide(five_reviews("Verdict: Ready")).row == "6"
+    assert decide(five_reviews(j_verdict("Ready"))).row == "6"
 
 
 @pytest.mark.rule("S1-8")
@@ -472,12 +477,12 @@ def test_row08_rounds_reset_after_new_elaborating_add() -> None:
             program_label(PR, 8),
         ],
         comments=[
-            elab("p1", 0.5, replied("Type: Bug")),
-            review("r0", 2, replied("Verdict: Fixed")),
-            review("r1", 3, replied("Verdict: Fixed")),
-            review("r2", 4, replied("Verdict: Fixed")),
-            review("r3", 9, replied("Verdict: Fixed")),
-            review("r4", 11, replied("Verdict: Fixed")),
+            elab("p1", 0.5, replied(j_type("Bug"))),
+            review("r0", 2, replied(j_verdict("Fixed"))),
+            review("r1", 3, replied(j_verdict("Fixed"))),
+            review("r2", 4, replied(j_verdict("Fixed"))),
+            review("r3", 9, replied(j_verdict("Fixed"))),
+            review("r4", 11, replied(j_verdict("Fixed"))),
         ],
     )
     # Five review prompts exist, only two are newer than the last pixi-elaborating add.
@@ -490,7 +495,7 @@ def test_row08_stopped_review_not_counted() -> None:
     prompts = [
         logic.Prompt(review("a", 2, stopped), "review"),
         logic.Prompt(review("b", 4, session("error", "error", "boom")), "review"),
-        logic.Prompt(review("c", 6, replied("Verdict: Fixed")), "review"),
+        logic.Prompt(review("c", 6, replied(j_verdict("Fixed"))), "review"),
     ]
     assert logic.review_rounds(prompts, None) == 1
     assert logic.review_rounds(prompts, at(5)) == 1
@@ -499,7 +504,7 @@ def test_row08_stopped_review_not_counted() -> None:
 
 @pytest.mark.rule("S1-9")
 def test_row09_verdict_needs_human() -> None:
-    d = decide(in_review("Verdict: Needs human"))
+    d = decide(in_review(j_verdict("Needs human")))
     assert d == Decision(row="9", reason="R9_NEEDS_HUMAN", add=frozenset({NH}), remove=frozenset({PR}))
 
 
@@ -522,7 +527,7 @@ def test_row10_first_and_second_error_repost_same_kind() -> None:
     review_error = snap(
         [PR, BUG],
         history=[program_label(EL, 0), program_label(PR, 5)],
-        comments=[elab("p1", 1, replied("Type: Bug")), errored("p2", 6, "review")],
+        comments=[elab("p1", 1, replied(j_type("Bug"))), errored("p2", 6, "review")],
     )
     assert decide(review_error).post_prompt == ("review", "Bug")
 
@@ -532,7 +537,7 @@ def test_row10_error_streak_reset_by_other_kind_and_by_ok() -> None:
     by_other = snap(
         [PR, BUG],
         history=[program_label(EL, 0), program_label(PR, 5)],
-        comments=[errored("p1", 1), errored("p2", 2), review("p3", 6, replied("Verdict: Fixed")), errored("p4", 8, "review")],
+        comments=[errored("p1", 1), errored("p2", 2), review("p3", 6, replied(j_verdict("Fixed"))), errored("p4", 8, "review")],
     )
     assert decide(by_other).row == "10"
     by_ok = snap(
@@ -541,7 +546,7 @@ def test_row10_error_streak_reset_by_other_kind_and_by_ok() -> None:
         comments=[
             errored("p1", 1),
             errored("p2", 2),
-            elab("p3", 3, replied("Type: Bug")),
+            elab("p3", 3, replied(j_type("Bug"))),
             errored("p4", 4),
         ],
     )
@@ -555,7 +560,7 @@ def test_row10_error_streak_reset_by_other_kind_and_by_ok() -> None:
         comments=[
             errored("p1", 1),
             errored("p2", 2),
-            review("p3", 3, replied("Verdict: Fixed")),
+            review("p3", 3, replied(j_verdict("Fixed"))),
             errored("p4", 4),
         ],
     )
@@ -596,7 +601,7 @@ def test_no_session_at_15_minutes_reposts_row10() -> None:
     review_s = snap(
         [PR, BUG],
         history=[program_label(EL, 0), program_label(PR, 5)],
-        comments=[elab("p1", 1, replied("Type: Bug")), lonely("p2", 6, "review")],
+        comments=[elab("p1", 1, replied(j_type("Bug"))), lonely("p2", 6, "review")],
     )
     d = decide(review_s, now=at(6 + NO_SESSION_AFTER + 1))
     assert (d.row, d.reason, d.post_prompt) == ("10", "R10_RETRY", ("review", "Bug"))
@@ -633,7 +638,7 @@ def test_a_session_that_appears_later_behaves_as_before() -> None:
     for status, expected in (("active", "wait"), ("pending", "wait"), ("stale", "wait")):
         s = snap([EL], history=[program_label(EL, 0)], comments=[elab("p1", 1, session(status))])
         assert decide(s, now=late).row == expected
-    assert decide(elaborated([EL], "Type: Bug"), now=late) == decide(elaborated([EL], "Type: Bug"))
+    assert decide(elaborated([EL], j_type("Bug")), now=late) == decide(elaborated([EL], j_type("Bug")))
     erroring = snap([EL], history=[program_label(EL, 0)], comments=[errored("p1", 1)])
     assert decide(erroring, now=late) == decide(erroring)
 
@@ -703,7 +708,7 @@ def test_row11_run_limit_first_error() -> None:
 @pytest.mark.rule("S1-11")
 def test_row11_unreadable() -> None:
     assert decide(elaborated([EL], "I did the work.")) == row11("R11_UNREADABLE")
-    assert decide(elaborated([EL], "Type: Bug\nType: Feature")) == row11("R11_UNREADABLE")
+    assert decide(elaborated([EL], reply_block({"Type": "Bug", "Summary": "s", "Assumptions": 0, "Open questions": 0, "Duplicate of": "BER-5"}))) == row11("R11_UNREADABLE")
 
 
 @pytest.mark.rule("S1-11")
@@ -714,13 +719,13 @@ def test_row11_complete_without_terminal_response() -> None:
 
 @pytest.mark.rule("S1-11")
 def test_row11_wrong_step_elaborate() -> None:
-    d = decide(elaborated([EL], "Verdict: Ready"))
+    d = decide(elaborated([EL], j_verdict("Ready")))
     assert d == row11("R11_WRONG_STEP", expected="Type, Duplicate of or Needs human")
 
 
 @pytest.mark.rule("S1-11")
 def test_row11_wrong_step_review() -> None:
-    assert decide(in_review("Type: Bug")) == row11("R11_WRONG_STEP", current=PR, expected="Verdict")
+    assert decide(in_review(j_type("Bug"))) == row11("R11_WRONG_STEP", current=PR, expected="Verdict")
 
 
 @pytest.mark.rule("S1-11")
@@ -731,13 +736,13 @@ def test_row11_question_awaiting_input() -> None:
 
 @pytest.mark.rule("S1-11")
 def test_row11_pixi_label_change() -> None:
-    s = elaborated([EL, BUG], "Type: Bug", extra_history=[hist(5, PIXI_ID, add=[BUG])])
+    s = elaborated([EL, BUG], j_type("Bug"), extra_history=[hist(5, PIXI_ID, add=[BUG])])
     assert decide(s) == row11("R11_PIXI_MOVED")
 
 
 @pytest.mark.rule("S1-11")
 def test_row11_pixi_state_change() -> None:
-    s = elaborated([EL], "Type: Bug", extra_history=[hist(5, PIXI_ID, to_state="started")])
+    s = elaborated([EL], j_type("Bug"), extra_history=[hist(5, PIXI_ID, to_state="started")])
     assert decide(s) == row11("R11_PIXI_MOVED")
 
 
@@ -747,7 +752,7 @@ def test_row11_pixi_set_label_after_prompt_C3() -> None:
     s = snap(
         [PR, BUG],
         history=[program_label(EL, 0), hist(5, PIXI_ID, add=[PR], remove=[EL])],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     assert decide(s) == row11("R11_PIXI_MOVED", current=PR)
 
@@ -762,7 +767,7 @@ def test_row05_pixi_moved_and_person_took_over_posts_for_the_persons_label_C3() 
             hist(2, PIXI_ID, add=[FEATURE]),
             hist(3, OTHER_HUMAN_ID, add=[PR], remove=[EL]),
         ],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     d = decide(s)
     assert d.row == "5"
@@ -785,7 +790,7 @@ def test_row11_stopped_without_takeover() -> None:
 
 @pytest.mark.rule("S1-12")
 def test_row12_skip_removes_flow_label() -> None:
-    s = elaborated([EL, SKIP], "Type: Bug")
+    s = elaborated([EL, SKIP], j_type("Bug"))
     assert decide(s) == Decision(row="12", reason="R12_SKIP", remove=frozenset({EL}))
 
 
@@ -818,8 +823,8 @@ def test_row13_human_flow_change_not_evaluated() -> None:
             hist(20, OTHER_HUMAN_ID, add=[NH], remove=[PR]),
         ],
         comments=[
-            elab("p1", 1, replied("Type: Bug")),
-            review("p2", 6, replied("Verdict: Ready")),
+            elab("p1", 1, replied(j_type("Bug"))),
+            review("p2", 6, replied(j_verdict("Ready"))),
         ],
     )
     assert decide(s) == Decision(row="case13", reason="case13_gate")
@@ -833,7 +838,7 @@ def takeover_snap():
             hist(5, OTHER_HUMAN_ID, to_state="unstarted"),
             hist(6, OTHER_HUMAN_ID, to_state="triage"),
         ],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
 
 
@@ -854,7 +859,7 @@ def test_row13_a_human_removing_and_readding_the_label_after_the_prompt_is_row_5
     s = snap(
         [EL],
         history=[program_label(EL, 0), hist(5, OTHER_HUMAN_ID, remove=[EL]), hist(6, OTHER_HUMAN_ID, add=[EL])],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     assert decide(s).row == "5"
 
@@ -863,9 +868,9 @@ def test_row13_a_human_removing_and_readding_the_label_after_the_prompt_is_row_5
 def test_row13_former_key_owner_change_is_a_plain_human_change() -> None:
     # Option C: the personal key is gone, so c04af407-... is an ordinary person.
     assert logic.classify_actor(FORMER_KEY_OWNER_ID, None, CFG) == "human"
-    description_side_effects = elaborated([EL, BUG], "Type: Bug", extra_history=[hist(5, FORMER_KEY_OWNER_ID, add=[BUG])])
+    description_side_effects = elaborated([EL, BUG], j_type("Bug"), extra_history=[hist(5, FORMER_KEY_OWNER_ID, add=[BUG])])
     assert decide(description_side_effects).row == "3"  # a type label is not a watched label
-    moved = elaborated([EL], "Type: Bug", extra_history=[hist(5, FORMER_KEY_OWNER_ID, to_state="started")])
+    moved = elaborated([EL], j_type("Bug"), extra_history=[hist(5, FORMER_KEY_OWNER_ID, to_state="started")])
     assert decide(moved).row == "5r"  # a status change is a takeover
 
 
@@ -1091,7 +1096,7 @@ def test_case13_label_removed_becomes_row1() -> None:
     s = snap(
         [],
         history=[program_label(EL, 0), hist(20, OTHER_HUMAN_ID, remove=[EL])],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
     )
     assert decide_new(s).row == "1"
 
@@ -1128,13 +1133,13 @@ def test_a_merged_program_entry_spanning_two_rounds_counts_as_after_the_prompt()
     s = snap(
         [PR, BUG],
         history=[merged],
-        comments=[elab("p1", 100, replied("Type: Bug"))],
+        comments=[elab("p1", 100, replied(j_type("Bug")))],
     )
     assert decide(s).row == "5"
     early = snap(
         [PR, BUG],
         history=[hist(50, PROGRAM_ID, add=[PR], created=0)],
-        comments=[elab("p1", 100, replied("Type: Bug")), review("p2", 101, replied("Verdict: Ready"))],
+        comments=[elab("p1", 100, replied(j_type("Bug"))), review("p2", 101, replied(j_verdict("Ready")))],
     )
     assert decide(early).row == "6"
 
@@ -1235,12 +1240,12 @@ def test_program_answer_stop_prompt_keeps_stopped(signal) -> None:
 def test_program_answer_ignores_answer_to_human_message() -> None:
     items = acts(
         (1, "other"),
-        (2, "response", "Type: Bug"),
+        (2, "response", j_type("Bug")),
         (3, "prompt", "why?", OTHER_HUMAN_ID),
         (4, "other"),
         (5, "response", "X"),
     )
-    assert logic.program_answer("complete", items, CFG) == ("complete", "response", "Type: Bug")
+    assert logic.program_answer("complete", items, CFG) == ("complete", "response", j_type("Bug"))
 
 
 @pytest.mark.no_rule("reading helper of the round (history, session, Pixi's answer); no row of its own")
@@ -1248,12 +1253,12 @@ def test_program_answer_queued_human_prompt() -> None:
     items = acts(
         (1, "other"),
         (2, "prompt", "queued", OTHER_HUMAN_ID),
-        (3, "response", "Type: Bug"),
+        (3, "response", j_type("Bug")),
         (4, "other"),
         (5, "response", "X"),
     )
-    assert logic.program_answer("complete", items, CFG) == ("complete", "response", "Type: Bug")
-    assert logic.program_answer("complete", list(reversed(items)), CFG) == ("complete", "response", "Type: Bug")
+    assert logic.program_answer("complete", items, CFG) == ("complete", "response", j_type("Bug"))
+    assert logic.program_answer("complete", list(reversed(items)), CFG) == ("complete", "response", j_type("Bug"))
 
 
 @pytest.mark.no_rule("reading helper of the round (history, session, Pixi's answer); no row of its own")
@@ -1330,7 +1335,7 @@ def test_prompts_of_requires_author_top_level_and_text() -> None:
     app_authored = prompt_comment("p2", "elaborate", 2, None, user_id=PROGRAM_ID)
     stranger = prompt_comment("p3", "elaborate", 3, None, user_id=OTHER_HUMAN_ID)
     reply = dataclasses.replace(elab("p4", 4, None), parent_id="p1")
-    plain = comment("c5", at(5), FORMER_KEY_OWNER_ID, "@pixi -rsn=low\n\nOK 4")
+    plain = comment("c5", at(5), FORMER_KEY_OWNER_ID, "@pixi\n\nOK 4")
     # A person's own "@pixi ..." comment, even with the exact prompt text, is not a program prompt.
     own_mention = prompt_comment("p6", "elaborate", 6, None, user_id=FORMER_KEY_OWNER_ID)
     s = snap([EL], comments=[mine, app_authored, stranger, reply, plain, own_mention])
@@ -1424,10 +1429,10 @@ def with_description(s, text: str):
 def review_loop(newest_body: str, fixes: int, plain: int = 0, description: str = NO_PROOF):
     """A plan-review issue with ``fixes`` fix-round prompts and ``plain`` ordinary review prompts
     since the last elaborating label; the newest prompt got ``newest_body``."""
-    comments = [elab("p1", 1, replied("Type: Bug"))]
+    comments = [elab("p1", 1, replied(j_type("Bug")))]
     total = fixes + plain
     for i in range(total):
-        body = newest_body if i == total - 1 else "Verdict: Fixed"
+        body = newest_body if i == total - 1 else j_verdict("Fixed")
         maker = fix_review if i < fixes else review
         comments.append(maker(f"r{i}", 6 + 2 * i, replied(body)))
     return snap(
@@ -1440,7 +1445,7 @@ def review_loop(newest_body: str, fixes: int, plain: int = 0, description: str =
 
 @pytest.mark.rule("S1-3")
 def test_row03_a_description_that_passes_changes_nothing() -> None:
-    s = elaborated([EL], "Summary: x\nType: Feature")
+    s = elaborated([EL], j_type("Feature", "x"))
     assert decide(s) == Decision(
         row="3", reason="R3_TYPE", add=frozenset({PR, FEATURE}), remove=frozenset({EL})
     )
@@ -1448,7 +1453,7 @@ def test_row03_a_description_that_passes_changes_nothing() -> None:
 
 @pytest.mark.rule("S1-3")
 def test_row03_a_failed_check_posts_the_review_prompt_with_the_fix_sentence() -> None:
-    s = with_description(elaborated([EL, BUG], "Summary: x\nType: Feature"), NO_PROOF)
+    s = with_description(elaborated([EL, BUG], j_type("Feature", "x")), NO_PROOF)
     assert decide(s) == Decision(
         row="3",
         reason="R3_HEADINGS_FIX",
@@ -1462,28 +1467,28 @@ def test_row03_a_failed_check_posts_the_review_prompt_with_the_fix_sentence() ->
 @pytest.mark.rule("S1-3")
 def test_row03_hu_fix_sentence_and_research_check() -> None:
     cfg = with_cfg(language="hu")
-    s = with_description(elaborated([EL], "Type: Bug"), ALL_SECTIONS["hu"].replace("## Igazolás\n", ""))
+    s = with_description(elaborated([EL], j_type("Bug")), ALL_SECTIONS["hu"].replace("## Igazolás\n", ""))
     d = decide(s, cfg=cfg, tpl=templates("hu"))
     assert d.prompt_fix == "Ezt javítsd először: a mentett leírás nem követi a(z) Bug sablont (hiányzik: „## Igazolás”)."
-    research = with_description(elaborated([EL], "Type: Research"), "## Summary\n")
+    research = with_description(elaborated([EL], j_type("Research")), "## Summary\n")
     assert decide(research).prompt_fix == (
         'Fix this first: the saved description does not follow the Research template (missing "## Context").'
     )
     only_common = "\n".join(templates("en").expected["Research"]) + "\n"
-    assert decide(with_description(elaborated([EL], "Type: Research"), only_common)).reason == "R3_TYPE"
+    assert decide(with_description(elaborated([EL], j_type("Research")), only_common)).reason == "R3_TYPE"
 
 
 @pytest.mark.rule("S1-3")
 def test_row03_out_of_order_heading_is_named() -> None:
     swapped = ALL_SECTIONS["en"].replace("## Scope\n", "@@\n").replace("## Context\n", "## Scope\n").replace("@@\n", "## Context\n")
-    d = decide(with_description(elaborated([EL], "Type: Bug"), swapped))
+    d = decide(with_description(elaborated([EL], j_type("Bug")), swapped))
     assert d.reason == "R3_HEADINGS_FIX"
     assert d.prompt_fix.endswith('("## Scope" is out of order).')
 
 
 @pytest.mark.rule("S1-3", "S1-11")
 def test_row03_unreadable_templates_stop_at_once_and_keep_the_type_label() -> None:
-    d = decide(with_description(elaborated([EL], "Type: Feature"), NO_PROOF), tpl=None)
+    d = decide(with_description(elaborated([EL], j_type("Feature")), NO_PROOF), tpl=None)
     assert d == Decision(
         row="11",
         reason="R_TEMPLATES_UNREADABLE",
@@ -1492,20 +1497,20 @@ def test_row03_unreadable_templates_stop_at_once_and_keep_the_type_label() -> No
         program_comment="R_TEMPLATES_UNREADABLE",
     )
     # Unreadable templates stop even a description that would pass: nothing is waved through.
-    assert decide(elaborated([EL], "Type: Feature"), tpl=None).reason == "R_TEMPLATES_UNREADABLE"
+    assert decide(elaborated([EL], j_type("Feature")), tpl=None).reason == "R_TEMPLATES_UNREADABLE"
 
 
 @pytest.mark.rule("S1-2", "S1-4", "S1-9", "S1-11")
 def test_no_check_after_duplicate_needs_human_or_a_bad_reply() -> None:
     # No description and no templates: a check point would stop, so none of these may reach one.
     dup_target = DupTarget("o", "BER-12", at(-7200), "started")
-    dup = elaborated([EL], "Duplicate of: BER-12")
+    dup = elaborated([EL], j_dup("BER-12"))
     assert decide(with_description(dup, ""), dup=dup_target, tpl=None).row == "2"
-    nh = elaborated([EL], "Needs human: unclear")
+    nh = elaborated([EL], j_human("unclear"))
     assert decide(with_description(nh, ""), tpl=None).reason == "R4_NEEDS_HUMAN"
     unreadable = elaborated([EL], "garbage")
     assert decide(with_description(unreadable, ""), tpl=None).reason == "R11_UNREADABLE"
-    nh_review = with_description(in_review("Verdict: Needs human"), "")
+    nh_review = with_description(in_review(j_verdict("Needs human")), "")
     assert decide(nh_review, tpl=None).reason == "R9_NEEDS_HUMAN"
 
 
@@ -1514,7 +1519,7 @@ def test_takeover_repost_has_no_check() -> None:
     s = snap(
         [EL],
         history=[program_label(EL, 0), hist(3, OTHER_HUMAN_ID, add=[LABELS.skip], remove=[LABELS.skip])],
-        comments=[elab("p1", 1, replied("Type: Bug"))],
+        comments=[elab("p1", 1, replied(j_type("Bug")))],
         description="",
     )
     d = decide(s, tpl=None)
@@ -1523,12 +1528,12 @@ def test_takeover_repost_has_no_check() -> None:
 
 @pytest.mark.rule("S1-6")
 def test_row06_ready_with_a_passing_description_is_unchanged() -> None:
-    assert decide(in_review("Verdict: Ready")).reason == "R6_READY"
+    assert decide(in_review(j_verdict("Ready"))).reason == "R6_READY"
 
 
 @pytest.mark.rule("S1-6")
 def test_row06_ready_with_a_failing_description_is_a_fix_round_not_approval() -> None:
-    d = decide(with_description(in_review("Verdict: Ready"), NO_PROOF))
+    d = decide(with_description(in_review(j_verdict("Ready")), NO_PROOF))
     assert d == Decision(
         row="7",
         reason="R6_HEADINGS_FIX",
@@ -1540,13 +1545,13 @@ def test_row06_ready_with_a_failing_description_is_a_fix_round_not_approval() ->
 
 @pytest.mark.rule("S1-6")
 def test_row06_ready_checks_with_the_type_label() -> None:
-    feature = with_description(in_review("Verdict: Ready", type_label=FEATURE), NO_PROOF)
+    feature = with_description(in_review(j_verdict("Ready"), type_label=FEATURE), NO_PROOF)
     assert decide(feature).prompt_fix.count("Feature template") == 1
     for labels_ in ([PR], [PR, BUG, FEATURE]):
         s = snap(
             labels_,
             history=[program_label(EL, 0), program_label(PR, 5)],
-            comments=[elab("p1", 1, replied("Type: Bug")), review("p2", 6, replied("Verdict: Ready"))],
+            comments=[elab("p1", 1, replied(j_type("Bug"))), review("p2", 6, replied(j_verdict("Ready")))],
         )
         d = decide(s)
         assert (d.row, d.reason, d.program_comment) == ("6", "R_TYPE_LABEL", "R_TYPE_LABEL")
@@ -1555,17 +1560,17 @@ def test_row06_ready_checks_with_the_type_label() -> None:
 
 @pytest.mark.rule("S1-6", "S1-11")
 def test_row06_ready_with_unreadable_templates_stops() -> None:
-    d = decide(in_review("Verdict: Ready"), tpl=None)
+    d = decide(in_review(j_verdict("Ready")), tpl=None)
     assert (d.row, d.reason, d.add, d.remove) == ("11", "R_TEMPLATES_UNREADABLE", frozenset({NH}), frozenset({PR}))
 
 
 @pytest.mark.rule("S1-7")
 def test_row07_fixed_with_a_failing_description_carries_the_sentence() -> None:
-    d = decide(with_description(in_review("Verdict: Fixed"), NO_PROOF))
+    d = decide(with_description(in_review(j_verdict("Fixed")), NO_PROOF))
     assert (d.row, d.reason, d.post_prompt) == ("7", "R7_HEADINGS_FIX", ("review", "Bug"))
     assert d.prompt_fix == 'Fix this first: the saved description does not follow the Bug template (missing "## Proof").'
     assert d.add == d.remove == frozenset()
-    passing = decide(in_review("Verdict: Fixed"))
+    passing = decide(in_review(j_verdict("Fixed")))
     assert (passing.reason, passing.prompt_fix) == ("R7_FIXED", None)
 
 
@@ -1574,14 +1579,14 @@ def test_row07_fixed_and_the_type_label_count() -> None:
     s = snap(
         [PR],
         history=[program_label(EL, 0), program_label(PR, 5)],
-        comments=[elab("p1", 1, replied("Type: Bug")), review("p2", 6, replied("Verdict: Fixed"))],
+        comments=[elab("p1", 1, replied(j_type("Bug"))), review("p2", 6, replied(j_verdict("Fixed")))],
     )
     assert decide(s).reason == "R_TYPE_LABEL"
 
 
 @pytest.mark.rule("S1-8", "S1-7")
 def test_a_fourth_failure_after_three_fix_rounds_goes_to_a_person() -> None:
-    d = decide(review_loop("Verdict: Fixed", fixes=3))
+    d = decide(review_loop(j_verdict("Fixed"), fixes=3))
     assert d == Decision(
         row="8",
         reason="R_HEADINGS",
@@ -1590,28 +1595,28 @@ def test_a_fourth_failure_after_three_fix_rounds_goes_to_a_person() -> None:
         program_comment="R_HEADINGS",
         comment_params={"type": "Bug", "detail": 'missing "## Proof"'},
     )
-    ready = decide(review_loop("Verdict: Ready", fixes=3))
+    ready = decide(review_loop(j_verdict("Ready"), fixes=3))
     assert ready.reason == "R_HEADINGS" and ready.program_comment == "R_HEADINGS"
 
 
 @pytest.mark.rule("S1-7", "S1-8")
 def test_two_fix_rounds_still_get_a_third() -> None:
-    d = decide(review_loop("Verdict: Fixed", fixes=2))
+    d = decide(review_loop(j_verdict("Fixed"), fixes=2))
     assert (d.reason, d.post_prompt) == ("R7_HEADINGS_FIX", ("review", "Bug"))
     # Ordinary rounds in between do not count as fix rounds.
-    d = decide(review_loop("Verdict: Fixed", fixes=2, plain=1))
+    d = decide(review_loop(j_verdict("Fixed"), fixes=2, plain=1))
     assert d.reason == "R7_HEADINGS_FIX"
 
 
 @pytest.mark.rule("S1-8", "S1-7")
 def test_the_five_round_cap_still_wins_when_reached_first() -> None:
-    for newest in ("Verdict: Fixed", "Verdict: Ready"):
+    for newest in (j_verdict("Fixed"), j_verdict("Ready")):
         d = decide(review_loop(newest, fixes=2, plain=3))  # 5 rounds, only 2 fix rounds
         assert (d.row, d.reason, d.comment_params) == ("8", "R8_ROUNDS", {"rounds": "5"})
     # Both limits at once: the round cap is reported by its own text.
-    assert decide(review_loop("Verdict: Ready", fixes=3, plain=2)).reason == "R8_ROUNDS"
+    assert decide(review_loop(j_verdict("Ready"), fixes=3, plain=2)).reason == "R8_ROUNDS"
     # A passing check is not stopped by the cap on a Ready, as today.
-    assert decide(review_loop("Verdict: Ready", fixes=2, plain=3, description=ALL_SECTIONS["en"])).reason == "R6_READY"
+    assert decide(review_loop(j_verdict("Ready"), fixes=2, plain=3, description=ALL_SECTIONS["en"])).reason == "R6_READY"
 
 
 @pytest.mark.rule("S1-7", "S1-8")
@@ -1625,11 +1630,11 @@ def test_fix_rounds_before_the_last_elaborating_add_are_not_counted() -> None:
             program_label(PR, 8),
         ],
         comments=[
-            elab("p1", 0.5, replied("Type: Bug")),
-            fix_review("r0", 2, replied("Verdict: Fixed")),
-            fix_review("r1", 3, replied("Verdict: Fixed")),
-            fix_review("r2", 4, replied("Verdict: Fixed")),
-            fix_review("r3", 9, replied("Verdict: Fixed")),
+            elab("p1", 0.5, replied(j_type("Bug"))),
+            fix_review("r0", 2, replied(j_verdict("Fixed"))),
+            fix_review("r1", 3, replied(j_verdict("Fixed"))),
+            fix_review("r2", 4, replied(j_verdict("Fixed"))),
+            fix_review("r3", 9, replied(j_verdict("Fixed"))),
         ],
         description=NO_PROOF,
     )
@@ -1640,19 +1645,19 @@ def test_fix_rounds_before_the_last_elaborating_add_are_not_counted() -> None:
 
 @pytest.mark.rule("S1-7", "S1-8")
 def test_fix_rounds_are_counted_by_body_in_either_language() -> None:
-    en = fix_review("a", 6, replied("Verdict: Fixed"))
+    en = fix_review("a", 6, replied(j_verdict("Fixed")))
     hu = prompt_comment(
-        "b", "review", 8, replied("Verdict: Fixed"), "Bug", lang="hu",
+        "b", "review", 8, replied(j_verdict("Fixed")), "Bug", lang="hu",
         fix=prompts.fix_sentence("hu", "Bug", prompts.HeadingProblem("missing", "## Igazolás")),
     )
-    plain = review("c", 10, replied("Verdict: Fixed"))
+    plain = review("c", 10, replied(j_verdict("Fixed")))
     s = snap([PR, BUG], history=[program_label(EL, 0)], comments=[en, hu, plain])
     assert logic.fix_rounds(logic.prompts_of(s, heads(), CFG, None), None) == 2
 
 
 @pytest.mark.rule("S1-7")
 def test_a_review_prompt_with_the_fix_sentence_is_still_a_review_prompt() -> None:
-    comment_ = fix_review("a", 6, replied("Verdict: Fixed"))
+    comment_ = fix_review("a", 6, replied(j_verdict("Fixed")))
     assert prompts.prompt_kind(comment_.body, heads()) == "review"
     s = snap([PR, BUG], history=[program_label(EL, 0)], comments=[comment_])
     assert [p.kind for p in logic.prompts_of(s, heads(), CFG, None)] == ["review"]
@@ -1660,7 +1665,7 @@ def test_a_review_prompt_with_the_fix_sentence_is_still_a_review_prompt() -> Non
 
 @pytest.mark.rule("S1-7")
 def test_decision_log_fields_do_not_carry_the_fix_text() -> None:
-    d = decide(with_description(in_review("Verdict: Fixed"), NO_PROOF))
+    d = decide(with_description(in_review(j_verdict("Fixed")), NO_PROOF))
     fields = logic.decision_log_fields(d)
     assert fields["prompt_fix"] is True and "Proof" not in str(fields)
 

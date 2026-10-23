@@ -22,12 +22,13 @@ from _mi_issue_forge_exec_fakes import (
     assemble,
     decide_start,
     errored,
-    exec_texts,
     f,
     fix_step,
     impl_step,
     issue,
+    json_block,
     needs,
+    needs_human_reply,
     returned,
     review_step,
     rounds_steps,
@@ -67,6 +68,7 @@ from _mi_issue_forge_exec_fakes import (
     prog,
     replied,
     review_reply,
+    without_key,
     xprompt,
     xsession,
     xsnap,
@@ -207,9 +209,9 @@ def _review(raw):
 
 @pytest.mark.rule("E9")
 def test_ledger_replays_new_resolved_and_open() -> None:
-    r1 = xp.parse_review_reply(review_reply("Changes requested", new=[finding(1), finding(2), finding(3, "non-blocking")]), True, frozenset(), 1)
-    r2 = xp.parse_review_reply(
-        review_reply("Changes requested", [(1, "Resolved", "ok"), (2, "Open", "no")], [finding(4)]), True, frozenset({1, 2}), 4
+    r1 = xp.parse_review_json(review_reply("Changes requested", new=[finding(1), finding(2), finding(3, "non-blocking")]), frozenset(), 1)
+    r2 = xp.parse_review_json(
+        review_reply("Changes requested", [(1, "Resolved", "ok"), (2, "Open", "no")], [finding(4)]), frozenset({1, 2}), 4
     )
     ledger = xl_mod.findings_ledger([(PR_URL, r1), (PR_URL, r2)])
     assert [x.id for x in ledger.open_blocking] == [2, 4]
@@ -222,9 +224,9 @@ def test_ledger_replays_new_resolved_and_open() -> None:
 @pytest.mark.rule("E9")
 def test_ledger_skips_an_unreadable_review_and_scopes_the_open_set_to_one_pull_request() -> None:
     bad = xp.ReviewReply("unreadable")
-    r1 = xp.parse_review_reply(review_reply("Changes requested", new=[finding(1)]), True, frozenset(), 1)
+    r1 = xp.parse_review_json(review_reply("Changes requested", new=[finding(1)]), frozenset(), 1)
     other = "https://github.com/mimukodik/mi-bolt/pull/999"
-    r2 = xp.parse_review_reply(review_reply("Changes requested", new=[finding(2)]), True, frozenset(), 2)
+    r2 = xp.parse_review_json(review_reply("Changes requested", new=[finding(2)]), frozenset(), 2)
     ledger = xl_mod.findings_ledger([(PR_URL, r1), (PR_URL, bad), (other, r2)], PR_URL)
     assert [x.id for x in ledger.open_blocking] == [1]  # the other pull request's finding is not open here
     assert ledger.max_id == 2  # but the numbering continues across both
@@ -255,7 +257,7 @@ def test_pr_url_is_the_newest_source_and_preview_the_newest_readable_reply() -> 
 
 @pytest.mark.no_rule("reading helper of the stage-2 decisions (history, replies, requests); no row of its own")
 def test_pr_url_without_a_readable_implement_reply_comes_from_a_review_prompt() -> None:
-    s = issue(impl_step("Needs human: no repo access"), review_step(APPROVE))
+    s = issue(impl_step(needs_human_reply("no repo access")), review_step(APPROVE))
     assert view(s).pr_url() == PR_URL
     assert view(issue(impl_step("garbage"))).pr_url() is None
 
@@ -386,7 +388,7 @@ def test_same_label_review_retry_stopped_by_the_method_takes_the_flow_label_off(
 def test_e03_head_sha_from_github_not_from_reply() -> None:
     store = store_with()
     store.prs[("mi-bolt", 431)]["head"]["sha"] = OTHER_HEAD
-    d = decide(issue(impl_step(f"PR: {PR_URL}\nPreview: {PREVIEW}\nHead: {HEAD}")), gh=gh_view(store))
+    d = decide(issue(impl_step(json_block({"PR": PR_URL, "Preview": PREVIEW, "Translation-only": "no"}, intro=f"Head: {HEAD}"))), gh=gh_view(store))
     assert d.row == "E3" and d.prompt[1].head_sha == OTHER_HEAD
 
 
@@ -498,11 +500,11 @@ def test_e04_after_fix() -> None:
 @pytest.mark.rule("E5")
 def test_e05_needs_human_from_implement_and_fix() -> None:
     # DECISION (BER-980 E19 redesign, D-37): the stop says so in a comment that asks for a new comment of a person
-    d = decide(issue(impl_step("Needs human: the preview cannot be deployed")))
+    d = decide(issue(impl_step(needs_human_reply("the preview cannot be deployed"))))
     assert (d.row, d.add, d.remove, d.comment, d.prompt) == (
         "E5", frozenset({NH}), frozenset({IMPL}), ("E5_NEEDS_HUMAN", {"step": "implement"}), None
     )
-    d = decide(issue(impl_step(), review_step(CHANGES), fix_step("Needs human: I need the staging password", findings=(f(1),))))
+    d = decide(issue(impl_step(), review_step(CHANGES), fix_step(needs_human_reply("I need the staging password"), findings=(f(1),))))
     assert (d.row, d.add, d.remove, d.comment) == ("E5", frozenset({NH}), frozenset({FIX}), ("E5_NEEDS_HUMAN", {"step": "fix"}))
 
 
@@ -1096,7 +1098,7 @@ def test_e15_stopped() -> None:
 
 @pytest.mark.rule("E15", "E15_TRUNCATED")
 def test_e15_truncated() -> None:
-    body = "PR: " + PR_URL + "\nPreview: " + PREVIEW + "\n" + "x" * 100 + "\n[truncated]"
+    body = impl_reply() + "\n" + "x" * 100 + "\n[truncated]"
     assert decide(issue(("implement", body)), tries=3, code="format").reason == "E15_TRUNCATED"
 
 
@@ -1107,14 +1109,14 @@ def test_e15_unreadable_and_wrong_step() -> None:
     code = "format"
     d = decide(issue(("implement", "I opened a pull request.")), tries=3, code=code)
     assert (d.reason, d.comment) == (
-        "E15_UNREADABLE", ("E15_UNREADABLE", {"expected": "PR: and Preview:, or Needs human:", "step": "implement"})
+        "E15_UNREADABLE", ("E15_UNREADABLE", {"expected": xl_mod.EXPECTED_REPLY["implement"], "step": "implement"})
     )
     d = decide(issue(("implement", review_reply("Approve"))), tries=3, code=code)
     assert (d.reason, d.comment) == (
-        "E15_WRONG_STEP", ("E15_WRONG_STEP", {"expected": "PR: and Preview:, or Needs human:", "step": "implement"})
+        "E15_WRONG_STEP", ("E15_WRONG_STEP", {"expected": xl_mod.EXPECTED_REPLY["implement"], "step": "implement"})
     )
     d = decide(issue(impl_step(), ("pr_review", impl_reply(), ctx_for("pr_review"))), tries=3, code=code)
-    assert (d.reason, d.comment[1]) == ("E15_WRONG_STEP", {"expected": "Verdict:", "step": "review"})
+    assert (d.reason, d.comment[1]) == ("E15_WRONG_STEP", {"expected": xl_mod.EXPECTED_REPLY["pr_review"], "step": "review"})
     d = decide(issue(impl_step(), review_step(CHANGES), ("fix", review_reply("Approve"), ctx_for("fix", findings=(f(1),)))), tries=3, code=code)
     assert d.reason == "E15_WRONG_STEP"
 
@@ -1548,7 +1550,7 @@ def test_exec_logic_is_pure(module) -> None:
     assert imported <= {
         "__future__", "re", "collections.abc", "dataclasses", "datetime", "typing",
         "mi_issue_forge.merge_gate", "mi_issue_forge.config", "mi_issue_forge.exec_prompts",
-        "mi_issue_forge.github", "mi_issue_forge.logic",
+        "mi_issue_forge.github", "mi_issue_forge.logic", "mi_issue_forge.prompts",  # D-96: description_repo, guides_listed
         "mi_issue_forge.exec_base", "mi_issue_forge.exec_timeline", "mi_issue_forge.exec_logic",
         "mi_issue_forge.exec_resume",
     }
@@ -1664,7 +1666,7 @@ def test_need_github_names_exactly_what_to_fetch_and_a_view_of_the_right_pull_re
 @pytest.mark.no_rule("need-GitHub contract of the decisions")
 def test_a_decision_that_needs_no_pull_request_never_raises_need_github() -> None:
     quiet = [
-        decide(issue(impl_step("Needs human: x"))),
+        decide(issue(impl_step(needs_human_reply("x")))),
         decide(issue(*rounds_steps(3))),
         decide(at_label(NH)),
         decide(issue(impl_step(), review_step(review_reply("Needs human", blocked="x")))),
@@ -1798,7 +1800,7 @@ def test_github_transient_due_is_false_for_a_gate_and_true_only_when_the_step_wa
     gate = approve_issue()
     gate = dataclasses.replace(gate, label_ids=(gate.label_ids - {CR}) | {AM})
     assert not xl_mod.github_transient_due(gate, LABELS, XL, eprompts(gate), CFG, NOW)
-    assert xl_mod.github_transient_due(returned(impl_step("Needs human: x")), LABELS, XL, eprompts(returned(impl_step("Needs human: x"))), CFG, NOW)
+    assert xl_mod.github_transient_due(returned(impl_step(needs_human_reply("x"))), LABELS, XL, eprompts(returned(impl_step(needs_human_reply("x")))), CFG, NOW)
 
 
 @pytest.mark.rule("E25", "D-10", "D-45", "D-52")
@@ -1807,7 +1809,7 @@ def test_the_transient_grace_of_a_returning_issue_starts_when_the_quiet_time_end
     from the person's removal, the first read after them was already due and one transient error plus the retry stopped the step
     with E25 at once. The grace of GITHUB_TRANSIENT_MAX_ROUNDS rounds starts when the quiet time ends; the 60 minutes of the CI
     wait keep counting from the removal (github_wait_since is unchanged)."""
-    s = returned(impl_step("Needs human: x"))
+    s = returned(impl_step(needs_human_reply("x")))
     v = view(s)
     removed = xl_mod.github_wait_since(v)
     assert v.timeline[-1].actor == "human" and removed == v.timeline[-1].entry.at
@@ -1842,7 +1844,7 @@ def test_github_wait_since_reference_cases() -> None:
     s = xsnap([CR], history=[*history, prog(40, add=[CR], remove=[IMPL])], comments=comments)
     assert xl_mod.github_wait_since(view(s)) == at(40)
     # 3. E19 / E21: the person's gate removal is the newest flow event
-    s = returned(impl_step("Needs human: x"))
+    s = returned(impl_step(needs_human_reply("x")))
     v = view(s)
     assert xl_mod.github_wait_since(v) == v.timeline[-1].entry.at and v.timeline[-1].actor == "human"
     # 4. a session without an end time falls back to the prompt's creation time; nothing at all -> now
@@ -2190,10 +2192,11 @@ def test_the_try_counter_is_shared_across_failure_kinds(monkeypatch) -> None:
     assert [c[0] for c in calls] == ["draft_base", "format"]
 
 
-# --- D-31 and M3: Needs human from a draft pull request whose CI is green ---------------------------------------------------
+# --- E5: a Needs human reply always stops for a person (owner 2026-10-22; D-31 and D-56 withdrawn) ----------------------------
 
 MIM_482_LINK = pr_url_of(265, "agent-native")
-MIM_482_NEEDS_HUMAN = f"Needs human: I cannot mark the pull request ready: {MIM_482_LINK} stays a draft for me."
+MIM_482_NEEDS_HUMAN = needs_human_reply(f"I cannot mark the pull request ready: {MIM_482_LINK} stays a draft for me.")
+E5_STOP = ("E5", "E5_NEEDS_HUMAN")
 
 
 def mim_482(**changes):
@@ -2206,120 +2209,63 @@ def mim_482_issue(reply: str = MIM_482_NEEDS_HUMAN, **kw):
     return issue(impl_step(reply), identifier="MIM-482", **kw)
 
 
-@pytest.mark.rule("D-31", "E5")
-def test_e05_draft_and_green_ci_goes_back_to_pixi(monkeypatch) -> None:
+@pytest.mark.rule("E5")
+def test_e05_needs_human_from_a_draft_with_green_ci_stops_for_a_person_and_posts_no_retry(monkeypatch) -> None:
     calls = record_fix_first_text(monkeypatch)
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    s = mim_482_issue()
-    need = needs_pr(s)
-    assert (need.repo, need.number, need.gate) == ("agent-native", 265, True)  # the workflow runs of the head commit are needed
-    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True))
-    assert (d.row, d.reason, d.add, d.remove, d.comment) == ("E5", "E5_RETRY_DRAFT_GREEN", frozenset(), frozenset(), None)
-    assert d.prompt == ("implement", xp.ExecContext(kind="implement", fix_first=xp.FixFirst(2, 3, "draft_green", "<draft_green>")))
-    assert calls == [("draft_green", "implement", "en", {"pr": "agent-native#265", "sha": sha})]
-    assert assemble(d)
-
-
-@pytest.mark.rule("D-31", "D-34", "E5")
-def test_e05_a_fix_that_stops_on_its_own_draft_pull_request_goes_back_in_the_same_round(monkeypatch) -> None:
-    record_fix_first_text(monkeypatch)
-    with_reply_facts(monkeypatch, needs_human_pr_url=PR_URL)
-    s = issue(impl_step(), review_step(CHANGES), fix_step(f"Needs human: {PR_URL} is a draft and I cannot change it", findings=(f(1),)))
-    store = store_with(draft=True)
-    d = decide(s, gh=gh_view(store, gate=True))
-    assert (d.row, d.reason) == ("E5", "E5_RETRY_DRAFT_GREEN")
-    kind, ctx = d.prompt
-    assert (kind, ctx.round, ctx.fix_first.code) == ("fix", 1, "draft_green")
-    # another pull request in the text is not the one the fix was sent to: a person
-    with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(999))
-    assert decide(s).row == "E5" and decide(s).reason == "E5_NEEDS_HUMAN"
-
-
-@pytest.mark.rule("D-31", "E5", "D-56")
-def test_e05_draft_with_running_ci_waits(monkeypatch) -> None:
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    store.set_runs("agent-native", sha, "s2_derived_runs_in_progress.json")
-    s = mim_482_issue()
-    ended = view(s).p.session.ended_at
-    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True), now=ended + timedelta(minutes=5))
-    assert (d.row, d.reason, d.add, d.remove, d.comment, d.prompt) == ("wait", "E5_WAIT_CI", frozenset(), frozenset(), None, None)
-
-
-@pytest.mark.rule("D-31", "E5", "D-56")
-def test_e05_draft_running_ci_turns_green_goes_back_to_pixi(monkeypatch) -> None:
-    record_fix_first_text(monkeypatch)
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    s = mim_482_issue()
-    ended = view(s).p.session.ended_at
-    store.set_runs("agent-native", sha, "s2_derived_runs_in_progress.json")
-    gh_view_running = gh_view(store, "agent-native", 265, gate=True)
-    assert decide(s, gh=gh_view_running, now=ended + timedelta(minutes=10)).reason == "E5_WAIT_CI"
-    store.set_runs("agent-native", sha, "s2_gh_runs_mibolt424.json")  # the next round: the runs finished
-    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True), now=ended + timedelta(minutes=13))
-    assert (d.row, d.reason) == ("E5", "E5_RETRY_DRAFT_GREEN")
-
-
-@pytest.mark.rule("D-31", "E5", "D-56")
-def test_e05_draft_ci_still_running_after_the_limit_goes_to_a_person(monkeypatch) -> None:
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    store.set_runs("agent-native", sha, "s2_derived_runs_in_progress.json")
-    s = mim_482_issue()
-    ended = view(s).p.session.ended_at
-    gh = gh_view(store, "agent-native", 265, gate=True)
-    assert decide(s, gh=gh, now=ended + timedelta(seconds=CFG.ci_wait_max_seconds - 1)).reason == "E5_WAIT_CI"
-    d = decide(s, gh=gh, now=ended + timedelta(seconds=CFG.ci_wait_max_seconds))
-    assert (d.row, d.reason, d.add, d.remove, d.comment) == (
-        "E5", "E5_NEEDS_HUMAN", frozenset({NH}), frozenset({IMPL}), ("E5_NEEDS_HUMAN", {"step": "implement"})
-    )
-
-
-@pytest.mark.rule("D-31", "E5")
-def test_e05_draft_with_red_ci_or_without_runs_goes_to_a_person(monkeypatch) -> None:
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    s = mim_482_issue()
-    store.set_runs("agent-native", sha, "s2_derived_runs_failed.json")
-    assert decide(s, gh=gh_view(store, "agent-native", 265, gate=True)).reason == "E5_NEEDS_HUMAN"  # a run failed
-    del store.runs[("agent-native", sha)]
-    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True))  # no run at all: "green" needs at least one
-    assert (d.reason, d.prompt) == ("E5_NEEDS_HUMAN", None)
-
-
-@pytest.mark.rule("D-31", "E5")
-def test_e05_without_link_or_not_draft_stays_e05(monkeypatch) -> None:
     store, _ = mim_482()
-    # no link in the text: no GitHub read at all
-    assert decide(mim_482_issue("Needs human: the preview needs a login")).reason == "E5_NEEDS_HUMAN"
+    s = mim_482_issue()
+    d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True))
+    assert (d.row, d.reason, d.add, d.remove, d.comment, d.prompt) == (
+        "E5", "E5_NEEDS_HUMAN", frozenset({NH}), frozenset({IMPL}), ("E5_NEEDS_HUMAN", {"step": "implement"}), None
+    )
+    assert calls == []  # no "Mark it ready for review" send-back
+    # the decision reads nothing from GitHub: it does not even ask for the pull request the text names
+    assert (decide(s).row, decide(s).reason) == E5_STOP
+
+
+@pytest.mark.rule("E5")
+def test_e05_needs_human_stops_whatever_the_ci_of_the_draft_says(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    ready = pr_store("MIM-482", 265, repo="agent-native")  # not a draft
-    assert decide(mim_482_issue(), gh=gh_view(ready, "agent-native", 265, gate=True)).reason == "E5_NEEDS_HUMAN"
-    closed = pr_store("MIM-482", 265, repo="agent-native", draft=True, state="closed")
-    assert decide(mim_482_issue(), gh=gh_view(closed, "agent-native", 265, gate=True)).reason == "E5_NEEDS_HUMAN"
-    missing = gh_view(store, "agent-native", 999, gate=True)
-    with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(999, "agent-native"))
-    assert decide(mim_482_issue(), gh=missing).reason == "E5_NEEDS_HUMAN"  # 404: nothing to mark ready
-    # a link that is not a pull request of ours is no link
-    with_reply_facts(monkeypatch, needs_human_pr_url="https://example.com/x/y/pull/1")
+    store, sha = mim_482()
+    s = mim_482_issue()
+    ended = view(s).p.session.ended_at
+    for runs in ("s2_derived_runs_in_progress.json", "s2_derived_runs_failed.json", "s2_gh_runs_mibolt424.json"):
+        store.set_runs("agent-native", sha, runs)  # running, red, green
+        d = decide(s, gh=gh_view(store, "agent-native", 265, gate=True), now=ended + timedelta(minutes=5))
+        assert (d.row, d.reason, d.prompt) == (*E5_STOP, None) and d.comment == ("E5_NEEDS_HUMAN", {"step": "implement"})
+    del store.runs[("agent-native", sha)]  # no run at all
+    assert decide(s, gh=gh_view(store, "agent-native", 265, gate=True)).reason == "E5_NEEDS_HUMAN"
+
+
+@pytest.mark.rule("D-34", "E5")
+def test_e05_a_fix_that_stops_on_its_own_draft_pull_request_stops_for_a_person(monkeypatch) -> None:
+    calls = record_fix_first_text(monkeypatch)
+    with_reply_facts(monkeypatch, needs_human_pr_url=PR_URL)
+    s = issue(impl_step(), review_step(CHANGES), fix_step(needs_human_reply(f"{PR_URL} is a draft and I cannot change it"), findings=(f(1),)))
+    d = decide(s, gh=gh_view(store_with(draft=True), gate=True))
+    assert (d.row, d.reason, d.prompt) == (*E5_STOP, None)
+    assert d.add == frozenset({NH}) and d.remove == frozenset({FIX})
+    assert d.comment == ("E5_NEEDS_HUMAN", {"step": "fix"}) and calls == []
+    # another pull request in the text, or no link at all: the same stop
+    with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(999))
+    assert decide(s).reason == "E5_NEEDS_HUMAN"
+    with_reply_facts(monkeypatch)
+    assert decide(mim_482_issue(needs_human_reply("the preview needs a login"))).reason == "E5_NEEDS_HUMAN"
+    with_reply_facts(monkeypatch, needs_human_pr_url="https://example.com/x/y/pull/1")  # not a pull request of ours
     assert decide(mim_482_issue()).reason == "E5_NEEDS_HUMAN"
 
 
-@pytest.mark.rule("D-31", "D-32", "E5")
-def test_e05_third_draft_with_green_ci_asks_a_person_and_a_persons_recheck_never_sends_it_back(monkeypatch) -> None:
+@pytest.mark.rule("E5")
+def test_e05_a_persons_recheck_and_a_technical_recheck_give_the_same_stop(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, _ = mim_482()
-    gh = gh_view(store, "agent-native", 265, gate=True)
-    d = decide(mim_482_issue(), gh=gh, tries=3, code="draft_green")
-    assert (d.reason, d.comment) == ("E5_NEEDS_HUMAN", ("E5_NEEDS_HUMAN", {"step": "implement"}))
     v = view_of(mim_482_issue())
-    assert xl_mod.decide_reply(v, IMPL, v.p, gh, recheck="person").reason == "E5_NEEDS_HUMAN"
-    assert xl_mod.decide_reply(v, IMPL, v.p, gh, recheck="technical").reason == "E5_RETRY_DRAFT_GREEN"
+    for recheck in (None, "person", "technical"):
+        d = xl_mod.decide_reply(v, IMPL, v.p, None, recheck=recheck)
+        assert (d.row, d.reason) == E5_STOP
 
 
-@pytest.mark.rule("D-31", "E5")
+@pytest.mark.rule("E5")
 def test_needs_human_pr_link_is_not_the_pr_url(monkeypatch) -> None:
     with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
     v = view(mim_482_issue())
@@ -2375,7 +2321,7 @@ def test_rounds_used_skips_a_needs_human_and_an_unreadable_fix() -> None:
     steps = rounds_steps(2)  # impl, review 1, fix 1, review 2, fix 2, review 3: all readable
     assert view(issue(*steps)).rounds_used == 2
     # fix 3 stopped with a question: it is not a round, so the next fix is round 3 again
-    stopped = issue(*steps, fix_step("Needs human: I need the staging password", round=3, findings=(f(3),)))
+    stopped = issue(*steps, fix_step(needs_human_reply("I need the staging password"), round=3, findings=(f(3),)))
     v = view(stopped)
     assert v.rounds_used == 2 and v.budget == CFG.max_rounds and not v.fix_awaits_review()
     assert v.ctx_fix(PR_URL).round == 3
@@ -2929,7 +2875,7 @@ def two_pr_issue(monkeypatch):
     with_reply_facts(monkeypatch, needs_human_pr_url=pr_url_of(NAMED))
     return issue(
         impl_step(impl_reply(pr_url_of(FOLLOWED))),
-        impl_step(f"Needs human: {pr_url_of(NAMED)} stays a draft for me"),
+        impl_step(needs_human_reply(f"{pr_url_of(NAMED)} stays a draft for me")),
         identifier="BER-1016",
     )
 
@@ -2938,7 +2884,7 @@ def named_view(*others):
     return dataclasses.replace(gh_view(pr_store("BER-1016", NAMED), number=NAMED, gate=True), others=others)
 
 
-@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "D-31", "E5")
+@pytest.mark.rule("D-54", "E26", "E26_PIXI_IN_PR", "E5")
 def test_e26_the_mention_check_runs_on_the_followed_pull_request_when_the_reply_names_another(monkeypatch) -> None:
     s = two_pr_issue(monkeypatch)
     followed_store = pr_store("BER-1016", FOLLOWED)
@@ -3002,20 +2948,6 @@ def test_decide_reply_wait_since_moves_the_clock_of_the_ci_wait() -> None:
     d = xl_mod.decide_reply(v, CR, v.p, gh, wait_since=NOW - timedelta(minutes=5))
     assert (d.row, d.reason) == ("wait", "E7_WAIT_CI")
     assert xl_mod.decide_reply(v, CR, v.p, gh, wait_since=NOW - timedelta(seconds=CFG.ci_wait_max_seconds)).row == "E8"
-    # the same clock moves the wait for a draft's CI
-    assert xl_mod.decide_reply(v, CR, v.p, gh, recheck="technical", wait_since=NOW - timedelta(minutes=5)).reason == "E7_WAIT_CI"
-
-
-@pytest.mark.rule("D-27", "E5", "D-56")
-def test_decide_reply_wait_since_moves_the_clock_of_the_draft_ci_wait(monkeypatch) -> None:
-    with_reply_facts(monkeypatch, needs_human_pr_url=MIM_482_LINK)
-    store, sha = mim_482()
-    store.set_runs("agent-native", sha, "s2_derived_runs_in_progress.json")
-    s = mim_482_issue()
-    v = view_of(s)
-    gh = gh_view(store, "agent-native", 265, gate=True)
-    assert xl_mod.decide_reply(v, IMPL, v.p, gh).reason == "E5_NEEDS_HUMAN"  # the session ended long ago
-    assert xl_mod.decide_reply(v, IMPL, v.p, gh, wait_since=NOW - timedelta(minutes=5)).reason == "E5_WAIT_CI"
 
 
 # --- the plumbing of the new fields ---------------------------------------------------------------------------------------------------------
@@ -3317,8 +3249,8 @@ def test_old_contiguous_rounds_count_as_before() -> None:
 
 # --- BER-985 (D-76): the Translation-only claim: Pixi said yes, the review confirmed, CI green ----------------------------------------------
 
-YES = "Translation-only: yes: the catalog check → 2 passed"
-CONFIRMED = APPROVE + "\nTranslation-only: confirmed"
+YES = "yes: the catalog check → 2 passed"
+CONFIRMED = review_reply("Approve", translation="confirmed")
 BIG = {"additions": 900}  # over the 400 lines of an ordinary pull request, inside the 1000 of a translation-only one
 
 
@@ -3327,26 +3259,25 @@ def test_translation_claim_reads_the_newest_reply_of_the_pr() -> None:
     """The claim is Pixi's newest readable implement or fix reply for the pull request plus the review's confirmation:
     an older yes does not count after a fix said no, a missing line is no, and a review that did not confirm is no."""
     green = gate_store(**BIG)
-    yes_impl = impl_step(impl_reply() + "\n" + YES)
+    yes_impl = impl_step(impl_reply(translation=YES))
     # all three: the larger limit holds and the pull request is merged
     d = real_gate(green, issue(yes_impl, review_step(CONFIRMED)))
     assert (d.row, d.reason) == ("E7", "E7_MERGE") and d.merge == ("mi-bolt", 431, HEAD)
     # the same size without the claim: size fails, nobody can fix that
     plain = real_gate(green, issue(impl_step(), review_step(APPROVE)))
     assert (plain.row, plain.reason, plain.merge) == ("E8", "E8_NOT_MERGED", None) and "size" in plain.comment[1]["failed"]
-    # Pixi said yes and the review did not confirm (or wrote no line): no claim
-    for review in (APPROVE + "\nTranslation-only: not confirmed", APPROVE):
-        assert real_gate(green, issue(yes_impl, review_step(review))).reason == "E8_NOT_MERGED"
+    # Pixi said yes and the review did not confirm: no claim
+    assert real_gate(green, issue(yes_impl, review_step(APPROVE))).reason == "E8_NOT_MERGED"
     # the review confirmed what Pixi never claimed: no claim
-    for impl in (impl_reply(), impl_reply() + "\nTranslation-only: no"):
+    for impl in (impl_reply(), impl_reply(translation="no")):
         assert real_gate(green, issue(impl_step(impl), review_step(CONFIRMED))).reason == "E8_NOT_MERGED"
     # a fix after the first review answers newest: its no cancels the implement reply's yes, its yes beats the implement's no
-    fix_no = fix_step(fix_reply() + "\nTranslation-only: no", findings=(f(1),))
+    fix_no = fix_step(fix_reply(translation="no"), findings=(f(1),))
     changes = review_step(CHANGES)
-    later = review_step(review_reply("Approve", [(1, "Resolved", "ok")]) + "\nTranslation-only: confirmed", round=2, next_finding=3,
+    later = review_step(review_reply("Approve", [(1, "Resolved", "ok")], translation="confirmed"), round=2, next_finding=3,
                         previous_findings=(xp.PrevFinding(f(1), "Fixed", "x"),))
     assert real_gate(green, issue(yes_impl, changes, fix_no, later)).reason == "E8_NOT_MERGED"
-    fix_yes = fix_step(fix_reply() + "\n" + YES, findings=(f(1),))
+    fix_yes = fix_step(fix_reply(translation=YES), findings=(f(1),))
     assert real_gate(green, issue(impl_step(), changes, fix_yes, later)).reason == "E7_MERGE"
 
 
@@ -3354,73 +3285,13 @@ def test_translation_claim_reads_the_newest_reply_of_the_pr() -> None:
 def test_translation_claim_needs_a_green_ci_on_the_head() -> None:
     """A yes that is confirmed is not enough: with no green CI on the head the ordinary limits stay, and the reason
     says why the translation limits were not applied (the gate itself is ``merge_gate._size``)."""
-    s = issue(impl_step(impl_reply() + "\n" + YES), review_step(CONFIRMED))
+    s = issue(impl_step(impl_reply(translation=YES)), review_step(CONFIRMED))
     d = real_gate(gate_store(runs="s2_derived_runs_failed.json", **BIG), s)
     assert (d.row, d.reason) == ("E8", "E8_NOT_MERGED")
     assert f"translation-only not applied: CI is not green on {HEAD[:7]}" in d.comment[1]["failed"]
     # in shadow mode the same claim shows in the yes / no judgement
     shadow = decide(s, cfg=with_cfg(auto_merge=False, auto_merge_shadow=True), gh=gh_view(gate_store(**BIG), gate=True))
     assert shadow.reason == "E8_SHADOW_YES"
-
-
-# --- BER-985 D-71: the code-changes paragraph stays on every implement prompt posted again -------------------------------
-
-
-def _drift_ctx(lang: str = "en") -> xp.ExecContext:
-    text = json.loads((FIXTURES / "execute_examples" / f"implement-drift.{lang}.json").read_text(encoding="utf-8"))["code_changes"]
-    return xp.ExecContext(kind="implement", code_changes=text)
-
-
-DRIFT_CC = _drift_ctx().code_changes
-
-
-@pytest.mark.rule("D-71", "D-30", "E14")
-def test_implement_retry_keeps_code_changes_after_an_error() -> None:
-    """The technical retry (E14) posts the same prompt again: the list is read back from the posted prompt."""
-    d = decide(issue(errored("implement", _drift_ctx(), sid="a")))
-    assert (d.row, d.reason, d.prompt) == ("E14", "E14_RETRY", ("implement", _drift_ctx()))
-    d = decide(issue(errored("implement", _drift_ctx(), sid="a"), errored("implement", _drift_ctx(), sid="b")))
-    assert d.reason == "E14_RETRY" and d.prompt[1].code_changes == DRIFT_CC
-
-
-@pytest.mark.rule("D-71", "D-30", "D-32")
-def test_implement_retry_keeps_code_changes_after_an_unreadable_reply() -> None:
-    """A reply that cannot be read sends the step back (D-30): the new prompt has the closing paragraph and the list."""
-    d = decide(issue(("implement", "I opened a pull request.", _drift_ctx())))
-    assert d.reason == "E15_RETRY_FORMAT" and d.prompt[0] == "implement"
-    assert d.prompt[1].code_changes == DRIFT_CC and d.prompt[1].fix_first.try_no == 2
-    body = xp.exec_prompt_body(exec_texts(), "implement", "en", d.prompt[1])
-    assert body.count(DRIFT_CC) == 1 and body.endswith(d.prompt[1].fix_first.text + "\n")
-    assert xp.parse_exec_prompt("implement", body).code_changes == DRIFT_CC  # and it reads back again for the next repost
-
-
-@pytest.mark.rule("D-71", "D-30", "E14", "E6")
-def test_e14_and_program_e6_keep_code_changes_and_a_prompt_without_one_stays_without() -> None:
-    history, comments, _ = story(impl_step(ctx=_drift_ctx()))
-    s = xsnap([IMPL], history=[*history, human(500, remove=[IMPL]), human(501, add=[IMPL])], comments=comments)
-    e6 = decide(s)
-    assert (e6.row, e6.prompt[0], e6.prompt[1].code_changes) == ("E6", "implement", DRIFT_CC)
-    plain = issue(errored("implement", sid="a"))
-    assert decide(plain).prompt[1].code_changes is None
-
-
-@pytest.mark.rule("D-71", "E19")
-def test_e19_continuation_of_the_implement_step_keeps_code_changes() -> None:
-    s = returned(impl_step("Needs human: no access to the repo", ctx=_drift_ctx()))
-    d = decide_start(s)
-    assert (d.row, d.reason, d.prompt[0]) == ("E19", "E19_TO_IMPLEMENTING", "implement")
-    assert d.prompt[1].code_changes == DRIFT_CC and [r.body for r in d.prompt[1].requests] == ["Please look again."]
-    # also when the implement step starts again after a later step went wrong: the newest implement prompt's list
-    s = returned(impl_step(ctx=_drift_ctx()), review_step(review_reply("Needs human", blocked="x")))
-    d = decide_start(s, gh=gh_view(store_with(state="closed")))
-    assert (d.row, d.reason, d.prompt[0], d.prompt[1].code_changes) == ("E19", "E19_TO_IMPLEMENTING", "implement", DRIFT_CC)
-
-
-@pytest.mark.rule("D-71", "E19")
-def test_the_newest_implement_prompts_list_is_the_one_copied() -> None:
-    older, newer = _drift_ctx("en"), xp.ExecContext(kind="implement", code_changes=DRIFT_CC.replace("3 of the 6", "1 of the 6"))
-    s = returned(impl_step("Needs human: x", ctx=older), impl_step("Needs human: y", ctx=newer))
-    assert decide_start(s).prompt[1].code_changes == newer.code_changes != older.code_changes
 
 
 # --- BER-985 D-85 (MF-11): the second classifier ----------------------------------------------------------------------------------
@@ -3468,12 +3339,12 @@ def test_needs_person_yes_beside_a_conflict_is_not_sent_back() -> None:
 
 @pytest.mark.rule("E15_UNREADABLE", "D-85", "D-30", "E15")
 def test_review_reply_without_needs_a_person_is_retried() -> None:
-    body = "\n".join(line for line in review_reply("Approve").split("\n") if not line.startswith("Needs a person:"))
+    body = without_key(review_reply("Approve"), "Needs a person")
     d = decide(issue(impl_step(), review_step(body)), gh=gh_view(happy_store()))
     assert (d.row, d.reason) == ("E15", "E15_RETRY_FORMAT")
     kind, ctx = d.prompt
     assert kind == "pr_review" and (ctx.fix_first.try_no, ctx.fix_first.max_tries, ctx.fix_first.code) == (2, 3, "format")
-    assert "the Needs a person line is missing" in ctx.fix_first.text
+    assert "Needs a person is missing" in ctx.fix_first.text
     # the third try is a person's
     assert decide(issue(impl_step(), review_step(body)), tries=3, code="format").reason == "E15_UNREADABLE"
 

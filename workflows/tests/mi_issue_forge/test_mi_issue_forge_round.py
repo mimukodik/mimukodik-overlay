@@ -18,6 +18,9 @@ from _mi_issue_forge_fakes import (
     TEAM,
     Store,
     install,
+    j_dup,
+    j_type,
+    j_verdict,
     run_schedule,
 )
 from _support import FakeContext
@@ -30,7 +33,7 @@ import mi_issue_forge.run as run_module
 
 EL, PR, NH, AW = LABELS.elaborating, LABELS.plan_review, LABELS.needs_human, LABELS.awaiting
 BUG, FEATURE = LABELS.types["Bug"], LABELS.types["Feature"]
-FIXED = "Summary: s\nVerdict: Fixed"
+FIXED = j_verdict("Fixed")
 
 
 def golden(kind: str, lang: str = "en", type_: str | None = None) -> bytes:
@@ -90,7 +93,7 @@ def test_label_before_comment_order(monkeypatch) -> None:
 @pytest.mark.no_rule("round plumbing: budgets, guards and logging; no row of its own")
 def test_everything_is_written_as_the_app(monkeypatch) -> None:
     store = Store(coalesce=True)
-    start(store, "BER-1", "Type: Bug")
+    start(store, "BER-1", j_type("Bug"))
     start(store, "BER-2", "no keyword", age=7200)
     store.add_issue("BER-3", age_seconds=100)
     run(monkeypatch, store)
@@ -104,7 +107,7 @@ def test_everything_is_written_as_the_app(monkeypatch) -> None:
 @pytest.mark.no_rule("round plumbing: budgets, guards and logging; no row of its own")
 def test_every_step_name_is_unique_and_semantic(monkeypatch) -> None:
     store = Store()
-    start(store, "BER-1", "Type: Bug")
+    start(store, "BER-1", j_type("Bug"))
     _result, ctx = run(monkeypatch, store)
     assert len(ctx.steps) == len(set(ctx.steps))
     assert any(s.startswith("labels:BER-1:3:") for s in ctx.steps)
@@ -143,8 +146,8 @@ def test_without_an_allowlist_both_new_issues_are_handled(monkeypatch) -> None:
 @pytest.mark.no_rule("probe allowlist (ONLY_ISSUE_IDS): a switch, not a row")
 def test_allowlist_does_not_count_other_running_issues(monkeypatch) -> None:
     store = Store()
-    start(store, "BER-1", "Type: Bug", age=9000)  # running, but not on the list
-    start(store, "BER-2", "Type: Bug", age=8000)  # running, not on the list
+    start(store, "BER-1", j_type("Bug"), age=9000)  # running, but not on the list
+    start(store, "BER-2", j_type("Bug"), age=8000)  # running, not on the list
     # D-52: a new Triage issue starts only after 5 quiet minutes, so BER-3 is older than that (it was 100 s).
     store.add_issue("BER-3", age_seconds=400)
     result, _ = run(monkeypatch, store, ONLY_ISSUE_IDS=frozenset({"issue-BER-3"}))
@@ -156,16 +159,16 @@ def test_allowlist_does_not_count_other_running_issues(monkeypatch) -> None:
 @pytest.mark.no_rule("probe allowlist (ONLY_ISSUE_IDS): a switch, not a row")
 def test_allowlist_limits_the_in_progress_list(monkeypatch) -> None:
     store = Store()
-    start(store, "BER-1", "Type: Bug", age=9000)
-    start(store, "BER-2", "Type: Feature", age=8000)
+    start(store, "BER-1", j_type("Bug"), age=9000)
+    start(store, "BER-2", j_type("Feature"), age=8000)
     result, _ = run(monkeypatch, store, ONLY_ISSUE_IDS=frozenset({"issue-BER-2"}))
     assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-2"]
     assert {i["issue"] for i in result["issues"]} == {"BER-2"}  # row 3 and the chained row 5
     assert result["running"] == 1
     # The same state without a limit moves both running issues.
     store = Store()
-    start(store, "BER-1", "Type: Bug", age=9000)
-    start(store, "BER-2", "Type: Feature", age=8000)
+    start(store, "BER-1", j_type("Bug"), age=9000)
+    start(store, "BER-2", j_type("Feature"), age=8000)
     run(monkeypatch, store)
     assert [a["id"] for op, a in store.calls if op == "UpdateLabels"] == ["issue-BER-1", "issue-BER-2"]
 
@@ -173,7 +176,7 @@ def test_allowlist_limits_the_in_progress_list(monkeypatch) -> None:
 @pytest.mark.no_rule("probe allowlist (ONLY_ISSUE_IDS): a switch, not a row")
 def test_an_empty_allowlist_touches_nothing(monkeypatch) -> None:
     store = Store()
-    start(store, "BER-1", "Type: Bug")
+    start(store, "BER-1", j_type("Bug"))
     store.add_issue("BER-2")
     result, _ = run(monkeypatch, store, ONLY_ISSUE_IDS=frozenset())
     assert store.calls == [] and result["issues"] == [] and result["running"] == 0
@@ -187,12 +190,12 @@ def scenario_row1(store):
 
 
 def scenario_row5(store):
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     store.human_change(issue, add=[PR, BUG], remove=[EL])  # a person sets plan-review afterwards
 
 
 def scenario_row7(store):
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
     store.add_prompt(issue, "review", "Bug", "complete", "response", FIXED)
 
@@ -268,7 +271,7 @@ def test_older_stopped_review_session_is_not_a_round(monkeypatch) -> None:
     # The orchestrator must read the terminal activity of the older review sessions too:
     # four finished rounds and one stopped session is not the fifth round (row 8).
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
     store.add_prompt(issue, "review", "Bug", "complete", "response", "Stopped on request.")
     for _ in range(4):
@@ -281,9 +284,9 @@ def test_older_stopped_review_session_is_not_a_round(monkeypatch) -> None:
 @pytest.mark.rule("S1-8")
 def test_earlier_error_session_with_good_first_answer_counts_as_round(monkeypatch) -> None:
     # A human's later run left the raw status at error, but the program's own answer was
-    # "Verdict: Fixed": that is a finished round, so with four more it is the fifth (row 8).
+    # "Verdict": "Fixed": that is a finished round, so with four more it is the fifth (row 8).
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
     store.add_prompt(issue, "review", "Bug", "error", terminal=("complete", "response", FIXED))
     for _ in range(4):
@@ -296,7 +299,7 @@ def test_earlier_error_session_with_good_first_answer_counts_as_round(monkeypatc
 @pytest.mark.rule("S1-8")
 def test_earlier_error_session_without_a_good_answer_is_not_a_round(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
     store.add_prompt(issue, "review", "Bug", "error", "error", "boom")
     for _ in range(4):
@@ -370,8 +373,8 @@ def test_running_limit_counts_unlabelled_unfinished(monkeypatch) -> None:
 @pytest.mark.rule("S1-1")
 def test_limit_lowered_does_not_stop_running(monkeypatch) -> None:
     store = Store()
-    start(store, "BER-1", "Type: Bug", age=9000)
-    start(store, "BER-2", "Type: Feature", age=8000)
+    start(store, "BER-1", j_type("Bug"), age=9000)
+    start(store, "BER-2", j_type("Feature"), age=8000)
     store.add_issue("BER-3", age_seconds=100)
     result, _ = run(monkeypatch, store, MAX_RUNNING=1)
     labelled = [a["id"] for op, a in store.calls if op == "UpdateLabels"]
@@ -411,7 +414,7 @@ def test_time_budget_stops_starting_new_issues(monkeypatch) -> None:
 @pytest.mark.rule("S1-3", "S1-5")
 def test_chain_row3_then_row5_same_round(monkeypatch) -> None:
     store = Store()
-    start(store, "BER-1", "Summary: s\nType: Feature")
+    start(store, "BER-1", j_type("Feature"))
     result, _ = run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=True)
     assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
     assert [i["row"] for i in result["issues"]] == ["3", "5"]
@@ -422,7 +425,7 @@ def test_chain_row3_then_row5_same_round(monkeypatch) -> None:
 @pytest.mark.rule("S1-3", "S1-5")
 def test_chain_off_waits_for_the_next_round(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Feature")
+    issue, _ = start(store, "BER-1", j_type("Feature"))
     result, _ = run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
     assert store.mutations() == ["UpdateLabels"]
     assert [i["row"] for i in result["issues"]] == ["3"]
@@ -580,7 +583,7 @@ def test_a_session_that_appears_later_is_used(monkeypatch) -> None:
     store = Store()
     issue, prompt = start_without_session(store, "BER-1")
     store.advance(20 * 60)
-    prompt.session = fakes.Session("session-late", "complete", "response", "Summary: s\nType: Bug")
+    prompt.session = fakes.Session("session-late", "complete", "response", j_type("Bug"))
     result, _ = run(monkeypatch, store)
     # The reply is read as usual (row 3, chained to the row 5 review prompt), not reposted as row 10.
     assert [i["row"] for i in result["issues"]] == ["3", "5"]
@@ -643,7 +646,7 @@ def test_round_log_carries_prompt_file_hashes_and_no_prompt_text(monkeypatch) ->
 
 def duplicate_scenario(store):
     store.add_issue("BER-5", state="backlog", age_seconds=99999)
-    issue, _ = start(store, "BER-1", "Summary: s\nDuplicate of: BER-5")
+    issue, _ = start(store, "BER-1", j_dup("BER-5"))
     return issue
 
 
@@ -707,7 +710,7 @@ def test_fake_rejects_duplicate_state_without_relation() -> None:
 def test_row2_invalid_original_goes_to_needs_human_with_a_comment(monkeypatch) -> None:
     store = Store()
     store.add_issue("BER-5", state="completed", age_seconds=99999)
-    issue, _ = start(store, "BER-1", "Duplicate of: BER-5")
+    issue, _ = start(store, "BER-1", j_dup("BER-5"))
     run(monkeypatch, store)
     assert ops(store) == ["UpdateLabels", "CreateComment"]
     assert issue.state_type == "triage"
@@ -719,7 +722,7 @@ def test_row2_invalid_original_goes_to_needs_human_with_a_comment(monkeypatch) -
 @pytest.mark.rule("S1-2")
 def test_a_duplicate_original_that_does_not_exist_is_invalid(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Duplicate of: BER-77")
+    issue, _ = start(store, "BER-1", j_dup("BER-77"))
     run(monkeypatch, store)
     assert ops(store) == ["UpdateLabels", "CreateComment"]
     assert issue.label_ids == {NH}
@@ -728,7 +731,7 @@ def test_a_duplicate_original_that_does_not_exist_is_invalid(monkeypatch) -> Non
 @pytest.mark.rule("S1-14")
 def test_row14_removes_the_label_outside_triage(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     store.human_change(issue, to_state="unstarted")
     run(monkeypatch, store)
     assert ops(store) == ["UpdateLabels"]
@@ -759,21 +762,21 @@ def test_full_happy_path(monkeypatch) -> None:
     assert [i["row"] for i in result["issues"]] == ["wait"]
 
     # Round 2: Type Feature -> row 3, chained into row 5 (the review prompt).
-    finish_latest("Summary: s\nType: Feature")
+    finish_latest(j_type("Feature"))
     store.advance(600)
     result, _ = run(monkeypatch, store)
     assert [i["row"] for i in result["issues"]] == ["3", "5"]
     assert issue.label_ids == {PR, FEATURE}
 
     # Round 3: Fixed -> row 7, a second review round.
-    finish_latest("Summary: s\nVerdict: Fixed")
+    finish_latest(j_verdict("Fixed"))
     store.advance(600)
     result, _ = run(monkeypatch, store)
     assert [i["row"] for i in result["issues"]] == ["7"]
     assert issue.label_ids == {PR, FEATURE}
 
     # Round 4: Ready -> row 6.
-    finish_latest("Summary: s\nVerdict: Ready")
+    finish_latest(j_verdict("Ready"))
     store.advance(600)
     result, _ = run(monkeypatch, store)
     assert [i["row"] for i in result["issues"]] == ["6"]
@@ -889,7 +892,7 @@ def test_author_mismatch_stops_every_further_write_in_the_round(monkeypatch) -> 
 @pytest.mark.no_rule("identity guard (viewer and author) of the round")
 def test_author_mismatch_halts_the_in_progress_issues_after_it(monkeypatch) -> None:
     store = Store()
-    a, _ = start(store, "BER-1", "Type: Feature", age=9000)  # row 3, chained to a review prompt
+    a, _ = start(store, "BER-1", j_type("Feature"), age=9000)  # row 3, chained to a review prompt
     b, _ = start(store, "BER-2", "no keyword", age=8000)  # would be row 11
     store.comment_author = OTHER_HUMAN_ID
     result, _ = run(monkeypatch, store)
@@ -1034,7 +1037,7 @@ def start_with_team_labels(store: Store, reply: str, team_labels):
 def test_row3_removes_the_conflicting_team_label_in_the_same_update(monkeypatch) -> None:
     store = Store(coalesce=True)
     issue, _ = start_with_team_labels(
-        store, "Summary: s\nType: Feature", [TEAM_BUG_LABEL_ID, TEAM_FEATURE_LABEL_ID]
+        store, j_type("Feature"), [TEAM_BUG_LABEL_ID, TEAM_FEATURE_LABEL_ID]
     )
     run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
     updates = [a for op, a in store.calls if op == "UpdateLabels"]
@@ -1048,7 +1051,7 @@ def test_row3_removes_the_conflicting_team_label_in_the_same_update(monkeypatch)
 def test_row3_research_clears_every_team_type_label(monkeypatch) -> None:
     store = Store(coalesce=True)
     issue, _ = start_with_team_labels(
-        store, "Summary: s\nType: Research", [TEAM_BUG_LABEL_ID, WORKSPACE_BUG_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID]
+        store, j_type("Research"), [TEAM_BUG_LABEL_ID, WORKSPACE_BUG_LABEL_ID, TEAM_IMPROVEMENT_LABEL_ID]
     )
     run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
     assert issue.label_ids == {PR, LABELS.types["Research"]}
@@ -1057,7 +1060,7 @@ def test_row3_research_clears_every_team_type_label(monkeypatch) -> None:
 @pytest.mark.rule("S1-3")
 def test_row3_without_a_team_label_removes_nothing_extra(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Summary: s\nType: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
     (update,) = [a for op, a in store.calls if op == "UpdateLabels"]
     assert update["remove"] == [EL]
@@ -1066,7 +1069,7 @@ def test_row3_without_a_team_label_removes_nothing_extra(monkeypatch) -> None:
 @pytest.mark.rule("S1-3", "S1-13")
 def test_the_team_label_removal_is_not_a_takeover_and_a_later_re_add_is_left_alone(monkeypatch) -> None:
     store = Store(coalesce=True)
-    issue, _ = start_with_team_labels(store, "Summary: s\nType: Feature", [TEAM_BUG_LABEL_ID])
+    issue, _ = start_with_team_labels(store, j_type("Feature"), [TEAM_BUG_LABEL_ID])
     result, _ = run(monkeypatch, store)  # row 3, chained to the row 5 review prompt
     assert [i["row"] for i in result["issues"]] == ["3", "5"]
     assert issue.label_ids == {PR, FEATURE}
@@ -1080,7 +1083,7 @@ def test_the_team_label_removal_is_not_a_takeover_and_a_later_re_add_is_left_alo
     assert len(store.calls) == calls_before and TEAM_BUG_LABEL_ID in issue.label_ids
     # The review finishes; the next round reads it (row 6) and still leaves the label alone.
     comment = [c for c in issue.comments if c.session is not None][-1]
-    store.finish_session(comment.id, "complete", "response", "Verdict: Ready")
+    store.finish_session(comment.id, "complete", "response", j_verdict("Ready"))
     store.advance(60)
     last, _ = run(monkeypatch, store)
     assert [i["row"] for i in last["issues"]] == ["6"]
@@ -1100,7 +1103,7 @@ def prompt_bodies(store: Store) -> list[str]:
 @pytest.mark.rule("S1-3")
 def test_elaboration_with_a_failing_description_posts_the_fix_round(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Summary: s\nType: Feature")
+    issue, _ = start(store, "BER-1", j_type("Feature"))
     issue.description = NO_PROOF
     result, _ = run(monkeypatch, store)
     assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]
@@ -1118,7 +1121,7 @@ def test_elaboration_with_a_failing_description_posts_the_fix_round(monkeypatch)
 @pytest.mark.rule("S1-3")
 def test_elaboration_with_a_failing_description_and_chaining_off(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     issue.description = NO_PROOF
     run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=False)
     assert store.mutations() == ["UpdateLabels", "CreatePromptComment"]  # labels first, then the prompt
@@ -1128,7 +1131,7 @@ def test_elaboration_with_a_failing_description_and_chaining_off(monkeypatch) ->
 @pytest.mark.rule("S1-3")
 def test_elaboration_with_a_passing_description_posts_the_plain_prompt(monkeypatch) -> None:
     store = Store()
-    start(store, "BER-1", "Type: Feature")  # the default description has every heading
+    start(store, "BER-1", j_type("Feature"))  # the default description has every heading
     result, _ = run(monkeypatch, store)
     assert [i["row"] for i in result["issues"]] == ["3", "5"]
     assert prompt_bodies(store)[0].encode() == golden("review", "en", "Feature")
@@ -1137,7 +1140,7 @@ def test_elaboration_with_a_passing_description_posts_the_plain_prompt(monkeypat
 @pytest.mark.rule("S1-3", "S1-11")
 def test_unreadable_templates_stop_the_issue_at_the_check(monkeypatch, tmp_path) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Feature")
+    issue, _ = start(store, "BER-1", j_type("Feature"))
     install(monkeypatch, store)
     monkeypatch.setattr(config_module, "TEMPLATES_DIR", tmp_path / "missing")
     ctx = FakeContext()
@@ -1166,9 +1169,9 @@ def test_unreadable_templates_do_not_stop_a_round_with_nothing_to_check(monkeypa
 @pytest.mark.rule("S1-6", "S1-7")
 def test_review_ready_with_a_failing_description_is_a_fix_round(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
-    store.add_prompt(issue, "review", "Bug", "complete", "response", "Verdict: Ready")
+    store.add_prompt(issue, "review", "Bug", "complete", "response", j_verdict("Ready"))
     issue.description = NO_PROOF
     result, _ = run(monkeypatch, store)
     assert store.mutations() == ["CreatePromptComment"]  # no awaiting-approval label
@@ -1180,7 +1183,7 @@ def test_review_ready_with_a_failing_description_is_a_fix_round(monkeypatch) -> 
 @pytest.mark.rule("S1-7", "S1-8")
 def test_the_fix_loop_runs_three_rounds_then_goes_to_a_person(monkeypatch) -> None:
     store = Store(coalesce=True)
-    issue, _ = start(store, "BER-1", "Type: Feature")
+    issue, _ = start(store, "BER-1", j_type("Feature"))
     issue.description = NO_PROOF
 
     def finish_latest(body: str) -> None:
@@ -1209,12 +1212,12 @@ def test_the_fix_loop_runs_three_rounds_then_goes_to_a_person(monkeypatch) -> No
 @pytest.mark.rule("S1-7", "S1-8")
 def test_the_fix_loop_ends_when_pixi_repairs_the_description(monkeypatch) -> None:
     store = Store(coalesce=True)
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     issue.description = NO_PROOF
     run(monkeypatch, store)
     latest = [c for c in issue.comments if c.session is not None][-1]
     issue.description = fakes.ALL_SECTIONS["en"]  # Pixi fixed it
-    store.finish_session(latest.id, "complete", "response", "Verdict: Ready")
+    store.finish_session(latest.id, "complete", "response", j_verdict("Ready"))
     store.advance(600)
     result, _ = run(monkeypatch, store)
     assert [i["row"] for i in result["issues"]] == ["6"]
@@ -1224,7 +1227,7 @@ def test_the_fix_loop_ends_when_pixi_repairs_the_description(monkeypatch) -> Non
 @pytest.mark.rule("S1-7", "S1-8")
 def test_the_five_round_cap_wins_over_the_fix_cap(monkeypatch) -> None:
     store = Store()
-    issue, _ = start(store, "BER-1", "Type: Bug")
+    issue, _ = start(store, "BER-1", j_type("Bug"))
     store.human_change(issue, add=[PR, BUG], remove=[EL], actor=PROGRAM_ID)
     for _ in range(4):
         store.add_prompt(issue, "review", "Bug", "complete", "response", FIXED)
@@ -1302,7 +1305,7 @@ def test_row2_duplicate_on_a_second_team_uses_that_teams_duplicate_state(monkeyp
     store = two_teams()
     store.relation_sets_state = False
     store.add_issue("MIM-5", state="backlog", age_seconds=99999, team="MIM")
-    issue, _ = start(store, "MIM-1", "Summary: s\nDuplicate of: MIM-5", team="MIM")
+    issue, _ = start(store, "MIM-1", j_dup("MIM-5"), team="MIM")
     run(monkeypatch, store)
     assert [a["state_id"] for op, a in store.calls if op == "SetState"] == [MIM_TEAM.duplicate_id]
     assert issue.state_id == MIM_TEAM.duplicate_id != TEAM.duplicate_id
@@ -1340,8 +1343,64 @@ def test_row14_leftover_awaiting_label_is_removed_only_after_five_quiet_minutes(
 def test_the_posted_stage_1_prompt_names_the_prompts_repository_of_the_configured_owner(monkeypatch) -> None:
     """BER-985 task #124: the owner of the prompts repository comes from GITHUB_OWNER, through the whole round."""
     store = Store()
-    start(store, "BER-1", "Summary: s\nType: Feature")
+    start(store, "BER-1", j_type("Feature"))
     run(monkeypatch, store, CHAIN_AFTER_LABEL_ONLY=True, GITHUB_OWNER="example-org")
     (body,) = [a["body"] for op, a in store.calls if op == "CreatePromptComment"]
     assert "~/github/example-org/mi-issue-forge-prompts" in body and "mimukodik" not in body
     assert body.replace("example-org", "mimukodik").encode() == golden("review", "en", "Feature")
+
+
+# --- BER-980 D-96 (temporary): the stage-1 prompts of a repository on GUIDES_REPOS, end to end ---------------------------------
+
+LISTED = ["mimukodik/agent-native"]
+
+
+def guide_golden(kind: str, lang: str, type_: str | None, suffix: str) -> bytes:
+    name = f"{kind}.{lang}" + (f".{type_}" if type_ else "") + f".{suffix}.md"
+    return (FIXTURES / "golden" / name).read_bytes()
+
+
+def posted_prompt(store: Store) -> str:
+    (body,) = [a["body"] for op, a in store.calls if op == "CreatePromptComment"]
+    return body
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_the_first_elaboration_gets_the_conditional_sentence_while_the_list_is_not_empty(monkeypatch, lang) -> None:
+    store = Store()
+    scenario_row1(store)
+    run(monkeypatch, store, LANGUAGE=lang, GUIDES_REPOS=LISTED)
+    assert posted_prompt(store).encode("utf-8") == guide_golden("elaborate", lang, None, "guides-if")
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+@pytest.mark.parametrize(
+    ("repo_line", "suffix"),
+    [
+        ("- Repository: mimukodik/agent-native", "guides"),  # listed: the direct sentence
+        ("- Repository: mimukodik/mi-bolt", None),  # not listed: the prompt of today
+        ("- Repository: <owner/repo>", "guides-if"),  # unreadable: the conditional sentence
+    ],
+    ids=["listed", "not_listed", "unreadable"],
+)
+def test_the_description_review_reads_the_repository_line(monkeypatch, lang, repo_line, suffix) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", j_type("Bug"))
+    store.human_change(issue, add=[PR, BUG], remove=[EL])
+    issue.description = f"{fakes.ALL_SECTIONS[lang]}\n{repo_line}\n"
+    run(monkeypatch, store, LANGUAGE=lang, GUIDES_REPOS=LISTED)
+    expected = golden("review", lang, "Bug") if suffix is None else guide_golden("review", lang, "Bug", suffix)
+    assert posted_prompt(store).encode("utf-8") == expected
+
+
+@pytest.mark.rule("D-96")
+@pytest.mark.parametrize("lang", ["en", "hu"])
+def test_an_empty_list_posts_the_prompts_of_today_for_a_listed_looking_description(monkeypatch, lang) -> None:
+    store = Store()
+    issue, _ = start(store, "BER-1", j_type("Bug"))
+    store.human_change(issue, add=[PR, BUG], remove=[EL])
+    issue.description = f"{fakes.ALL_SECTIONS[lang]}\n- Repository: mimukodik/agent-native\n"
+    run(monkeypatch, store, LANGUAGE=lang, GUIDES_REPOS=[])
+    assert posted_prompt(store).encode("utf-8") == golden("review", lang, "Bug")

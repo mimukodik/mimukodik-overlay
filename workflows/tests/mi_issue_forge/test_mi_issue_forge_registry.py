@@ -187,11 +187,13 @@ EXEC_CONSTANTS = {
             "f94efd6a-61d7-4b9a-81f2-d9b518f80d6c",
             "77635d78-6c58-4043-93bb-b3f73361c80f",
             "c726541c-05f4-4663-aa03-448d9b15224d",
+            "946ff9c3-471e-44ca-a0cb-b796279cdf76",  # the owner's e2e-fix issue (2026-10-22)
+            "dbe910eb-56e4-46e0-9010-423ef7f45865",  # the owner's typecheck-memory issue (2026-10-22)
         }
     ),
     "AUTO_MERGE": False,
     "AUTO_MERGE_SHADOW": True,
-    "EXECUTION_CONCURRENCY": 2,
+    "EXECUTION_CONCURRENCY": 3,
     "MAX_ROUNDS": 3,
     "EXTRA_ROUNDS": 2,
     "AUTO_MERGE_MAX_LINES": 400,
@@ -206,7 +208,6 @@ EXEC_CONSTANTS = {
     ],
     "AUTO_MERGE_TRANSLATION_MAX_LINES": 1000,
     "AUTO_MERGE_TRANSLATION_MAX_FILES": 40,
-    "DRIFT_MAX_FILES": 30,  # BER-985 D-71 (owner 4/7): cited files read for the code-changes check at E1
     "CI_WAIT_MAX_SECONDS": 3600,
     "GITHUB_TRANSIENT_MAX_ROUNDS": 2,  # BER-980 V12
     "GITHUB_API_URL": "https://api.github.com",
@@ -218,7 +219,7 @@ EXEC_CONSTANTS = {
 @pytest.mark.shipped_switches
 @pytest.mark.rule("D-4", "D-3", "D-8")
 def test_exec_constants_and_decision_comments() -> None:
-    """Stage 2 ships on for the four trial issues (BER-980, D-24): every constant has its value and a DECISION comment."""
+    """Stage 2 ships on for the four trial issues and the owner's e2e-fix issue (BER-980, D-24): every constant has its value and a DECISION comment."""
     lines = Path(entry.__file__).read_text(encoding="utf-8").splitlines()
     for name, value in EXEC_CONSTANTS.items():
         assert getattr(entry, name) == value, name
@@ -483,17 +484,16 @@ def test_fixtures_readme_lists_every_fixture() -> None:
 def test_default_config_matches_the_module() -> None:
     cfg = config_from_module(entry)
     assert cfg.language == "en" and cfg.max_running == 2 and make_cfg().teams == ("BER",)
-    # stage 2 (BER-980): every new field reads its module constant; the shipped switch is on for the four trial
+    # stage 2 (BER-980): every new field reads its module constant; the shipped switch is on for the five allowlisted
     # issues (D-24), the program still does not merge
     assert cfg.execute_enabled is True and cfg.execute_only_issue_ids == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"]
     assert cfg.auto_merge is False and cfg.auto_merge_shadow is True
-    assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (2, 3, 2)
+    assert (cfg.execution_concurrency, cfg.max_rounds, cfg.extra_rounds) == (3, 3, 2)
     assert (cfg.auto_merge_max_lines, cfg.auto_merge_max_files, cfg.merge_method) == (400, 20, "merge")
     assert cfg.human_only_repos == frozenset() and cfg.ci_wait_max_seconds == 3600.0
     assert cfg.forbidden_paths == tuple(entry.FORBIDDEN_PATHS) and len(cfg.forbidden_paths) == 15
     assert cfg.test_paths == tuple(EXEC_CONSTANTS["TEST_PATHS"])
     assert (cfg.auto_merge_translation_max_lines, cfg.auto_merge_translation_max_files) == (1000, 40)
-    assert cfg.drift_max_files == 30  # BER-985 D-71 (owner 4/7)
     assert cfg.github_api_url == "https://api.github.com" and cfg.github_owner == "mimukodik"
     assert cfg.github_token_placeholder == "GITHUB_TOKEN"
     assert cfg.exec_flow_label_names == (
@@ -539,12 +539,12 @@ def _source(name: str) -> str:
 def test_the_shipped_stage_2_constants_are_in_the_source() -> None:
     source = _source("workflow.py")
     for line in (
-        "EXECUTE_ENABLED = True", "AUTO_MERGE = False", "AUTO_MERGE_SHADOW = True", "EXECUTION_CONCURRENCY = 2",
+        "EXECUTE_ENABLED = True", "AUTO_MERGE = False", "AUTO_MERGE_SHADOW = True", "EXECUTION_CONCURRENCY = 3",
         "MAX_ROUNDS = 3", "EXTRA_ROUNDS = 2", "GITHUB_TRANSIENT_MAX_ROUNDS = 2",
     ):
         assert re.search(rf"^{re.escape(line)}\b", source, re.MULTILINE), line
     assert entry.EXECUTE_ENABLED is True and entry.AUTO_MERGE is False and entry.AUTO_MERGE_SHADOW is True
-    assert entry.EXECUTE_ONLY_ISSUE_IDS == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"] and len(entry.EXECUTE_ONLY_ISSUE_IDS) == 4
+    assert entry.EXECUTE_ONLY_ISSUE_IDS == EXEC_CONSTANTS["EXECUTE_ONLY_ISSUE_IDS"] and len(entry.EXECUTE_ONLY_ISSUE_IDS) == 6
 
 
 @pytest.mark.rule("D-4", "E7")
@@ -566,10 +566,15 @@ def test_merge_pull_is_called_once_from_execute_under_an_auto_merge_test() -> No
     assert name == "execute.py" and any("cfg.auto_merge" in t for t in tests), sites
 
 
-@pytest.mark.no_rule("stage 2 never sets the status: a text rule of the docs, not a row")
-def test_stage_2_decisions_and_pass_never_reference_set_state() -> None:
+@pytest.mark.no_rule("stage 2 decisions never set the status: a text rule of the docs, not a row")
+def test_stage_2_decisions_never_reference_set_state() -> None:
+    # BER-980 D-62: the pass moves the status forward, in one place (``execute._move_forward``); no decision asks for a status.
     for name in ("execute.py", "exec_base.py", "exec_timeline.py", "exec_logic.py", "exec_resume.py"):
         tree = ast.parse(_source(name))
+        if name == "execute.py":
+            tree.body = [
+                n for n in tree.body if not (isinstance(n, ast.AsyncFunctionDef) and n.name == "_move_forward")
+            ]
         names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {
             n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
         }
@@ -588,7 +593,7 @@ def test_every_stage_2_step_name_starts_with_exec() -> None:
             head = first.values[0]
             assert isinstance(head, ast.Constant) and head.value.startswith("exec:"), ast.unparse(first)
             names.append(ast.unparse(first))
-    assert len(names) == 6  # merge, branch update (BER-985 D-90), labels, send-back comment, prompt, program comment (and one E8 variant)
+    assert len(names) == 7  # merge, branch update (BER-985 D-90), labels, send-back comment, prompt, program comment (and one E8 variant), the forward status move (BER-980 D-62)
 
 
 @pytest.mark.no_rule("registry, config and module shape checks of the workflow package")
@@ -613,7 +618,8 @@ def test_the_program_names_the_owner_and_the_pixi_login_only_in_their_two_settin
         for node in ast.walk(tree):
             if isinstance(node, ast.Constant) and isinstance(node.value, str) and "mimukodik" in node.value.lower():
                 found.setdefault(path.name, set()).add(node.value)
-    assert found == {"workflow.py": {"mimukodik", "pixi-mimukodik"}}, found
+    # D-96 (temporary): the third place is the owner's list of repositories (owner/name), which names the owner in its entry
+    assert found == {"workflow.py": {"mimukodik", "pixi-mimukodik", "mimukodik/agent-native"}}, found
     tree = ast.parse((PACKAGE_DIR / "workflow.py").read_text(encoding="utf-8"))
     named = {
         target.id

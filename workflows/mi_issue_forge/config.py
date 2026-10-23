@@ -105,12 +105,12 @@ class Config:
     auto_merge_max_files: int
     merge_method: str
     human_only_repos: frozenset[str]
+    guides_repos: tuple[str, ...]  # BER-980 D-96 (temporary): owner/name of the repositories whose prompts point at HOW_TO guides
     forbidden_paths: tuple[str, ...]
     test_paths: tuple[str, ...]  # BER-985 D-75: test files do not count as lines in the size limit
     auto_merge_translation_max_lines: int  # BER-985 D-76: the limits of a confirmed translation-only pull request
     auto_merge_translation_max_files: int
     ci_wait_max_seconds: float
-    drift_max_files: int  # BER-985 D-71: cited files read for the code-changes check at E1
     github_api_url: str
     github_owner: str
     github_token_placeholder: str
@@ -119,6 +119,7 @@ class Config:
     human_quiet_seconds: float  # BER-980 D-45, D-52: the quiet time after a person's last change
     max_tries_per_step: int  # BER-980 D-32: the shared tries a step gets before a person is asked
     pixi_github_login: str  # BER-980 D-54: the GitHub login whose mention in a pull request stops the step
+    status_state_names: Mapping[str, str]  # the state name of the events start, review and merge: the owner's rule for the status
 
     data_dir: Path
     templates_dir: Path
@@ -146,6 +147,28 @@ def _str_collection(value: Any, name: str) -> list[str]:
     if isinstance(value, str):
         raise TypeError(f"{name} must be a collection of strings, not one string")
     return [str(v) for v in value]
+
+
+def _full_repo_names(value: Any, name: str) -> tuple[str, ...]:
+    """A collection of ``owner/name``; a bare string would iterate into characters, so it is refused, and so is a name
+    without an owner or with a part that is not a repository name (``github.safe_repo_name``)."""
+    from mi_issue_forge.github import safe_repo_name  # github imports this module: import it when it is needed
+
+    out: list[str] = []
+    for item in _str_collection(value, name):
+        owner, sep, repo = item.partition("/")
+        if not sep or not safe_repo_name(owner) or not safe_repo_name(repo):
+            raise ValueError(f"{name} entries must be owner/name, got {item!r}")
+        out.append(item)
+    return tuple(out)
+
+
+def _status_state_names(value: Any) -> dict[str, str]:
+    """The state name of each of the three status events; a missing event or an empty name fails the configuration."""
+    names = {str(k): str(v) for k, v in dict(value).items()}
+    if set(names) != {"start", "review", "merge"} or not all(names.values()):
+        raise ValueError("STATUS_STATE_NAMES must name a state for each of start, review and merge")
+    return names
 
 
 def config_from_module(mod: Any) -> Config:
@@ -200,12 +223,12 @@ def config_from_module(mod: Any) -> Config:
         auto_merge_max_files=int(get("AUTO_MERGE_MAX_FILES")),
         merge_method=get("MERGE_METHOD"),
         human_only_repos=frozenset(_str_collection(get("HUMAN_ONLY_REPOS"), "HUMAN_ONLY_REPOS")),
+        guides_repos=_full_repo_names(get("GUIDES_REPOS"), "GUIDES_REPOS"),
         forbidden_paths=tuple(_str_collection(get("FORBIDDEN_PATHS"), "FORBIDDEN_PATHS")),
         test_paths=tuple(_str_collection(get("TEST_PATHS"), "TEST_PATHS")),
         auto_merge_translation_max_lines=int(get("AUTO_MERGE_TRANSLATION_MAX_LINES")),
         auto_merge_translation_max_files=int(get("AUTO_MERGE_TRANSLATION_MAX_FILES")),
         ci_wait_max_seconds=float(get("CI_WAIT_MAX_SECONDS")),
-        drift_max_files=int(get("DRIFT_MAX_FILES")),
         github_api_url=get("GITHUB_API_URL"),
         github_owner=get("GITHUB_OWNER"),
         github_token_placeholder=get("GITHUB_TOKEN_PLACEHOLDER"),
@@ -214,6 +237,7 @@ def config_from_module(mod: Any) -> Config:
         human_quiet_seconds=float(get("HUMAN_QUIET_SECONDS")),
         max_tries_per_step=int(get("MAX_TRIES_PER_STEP")),
         pixi_github_login=get("PIXI_GITHUB_LOGIN"),
+        status_state_names=_status_state_names(get("STATUS_STATE_NAMES")),
         data_dir=DATA_DIR,
         templates_dir=TEMPLATES_DIR,
     )

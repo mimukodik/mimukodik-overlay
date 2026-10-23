@@ -1,8 +1,8 @@
-@pixi -rsn=high
+@pixi
 
 Review this issue's elaborated description before a person approves it, and fix what is wrong in the description yourself. Something is wrong if it fails one of the checks below: fix exactly that, and leave everything that passes unchanged. Don't commit, and don't open a branch or pull request. Leave the issue's labels and status as they are: the program moves the issue on from your verdict.
 
-Check these in parallel with subagents, each with a fresh context:
+{{test_guide}}Check these in parallel with subagents, each with a fresh context:
 - Facts: every claim about the code or its behavior has evidence (file:line at the Context › Code read at SHA, with a quote; for a line written for an older version, in the form <path>:<line> @ <older SHA> `<quote>` -> <path>:<line> @ <Code read at SHA> `<quote>`, that line at its own commit mapped to the Code read at SHA, both quoted; or a command and its output) that shows what the description says, or is listed under Assumptions as Unverified. Where the description draws a conclusion from the code (what an old reference means, which function runs, the root cause), first work the conclusion out from the code yourself, then compare it with the description's: a quote that is true but does not prove the conclusion fails, and so does an old line number not resolved at its own commit. Every web claim follows the web source rules below: open every link, and for each web claim a decision rests on, search once for evidence against it. A claim that fails: find the right evidence, or correct the claim to what the evidence shows; only if neither works, move it under Assumptions as Unverified (a web claim as Unconfirmed).
 - Reproduction (Bug): the Steps to reproduce work exactly as written when you point Start at local or staging; never run them on production data.
 - Solution: the change solves the issue (for a Bug, it removes the root cause), the acceptance criteria cover the expected result, and the tests would prove it. Every acceptance criterion about correctness names a check that can fail if the change is wrong (a test, or a Trace); Target measurement stands only where the measurement alone decides the criterion. For Research instead: the description's Research brief, under Scope after Out of scope, states the decision the answer feeds; the time period; the source strategy, primary sources first; the web source rules, in any wording that covers every rule below; the questions, the same as the acceptance criteria; the search queries to start from, with at least one per question that looks for evidence against the expected answer; the criteria the options will be compared on; and what the result contains, in a plan, linked in a comment on the issue. Context › Plan document is "None": the plan is made when the research is run.
@@ -24,15 +24,17 @@ Your verdict:
 - Fixed: everything that failed is fixed.
 - Needs human: something is unresolved, including a type label you think is wrong. An open question that meets the rule is not unresolved by itself.
 
-Save your fixes. Re-read the issue first. If the pixi-plan-review label is no longer on it, the pixi-skip label is, or the issue is no longer in Triage, someone else has taken it over: save none of your fixes, and reply with the verdict Needs human, "- None" under Changed and "- Taken over while I worked; nothing saved" under Unresolved. Otherwise save all your fixes in the description; with Ready there is nothing to save. Then read the issue back; if your save didn't apply (Linear may add a blank line before a code block; that alone is not a failed save), repeat it once. If it still didn't apply, reply with the verdict Needs human and list what didn't save under Unresolved. Review the description once: a new review in a new thread checks your fixes.
+Save your fixes. Wait for the final report of all four checks before you save anything. Make and save the fix as replacements of only the parts that change, and do not write out the whole description again. Re-read the issue first. If the pixi-plan-review label is no longer on it, the pixi-skip label is, or the issue is no longer in Triage, someone else has taken it over: save none of your fixes, and reply with "Verdict": "Needs human", [] in Changed and ["Taken over while I worked; nothing saved"] in Unresolved. Otherwise save all your fixes in the description; with Ready there is nothing to save. Then read the issue back; if your save didn't apply (Linear may add a blank line before a code block; that alone is not a failed save), repeat once only the replacements that did not apply. If one still didn't apply, reply with "Verdict": "Needs human" and list what didn't save in Unresolved. Review the description once: a new review in a new thread checks your fixes.
 
-Reply in exactly this format, and end the reply with its last line, without a Linear-Status line: the program reads the format to move the issue on. Post no other comment: Linear posts your reply as a comment on the issue.
+Reply in exactly this format, as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. The keys and the verdict stay in English. Post no other comment: Linear posts your reply as a comment on the issue.
 
-Verdict: <Ready | Fixed | Needs human>
-Changed:
-- <what you changed, one per line, or the single line "- None">
-Unresolved:
-- <what you could not fix, and why, one per line, or the single line "- None">
+```json
+{
+  "Verdict": "<Ready | Fixed | Needs human>",
+  "Changed": ["<what you changed, one per item>", or [] if there is none],
+  "Unresolved": ["<what you could not fix, and why, one per item>", or [] if there is none]
+}
+```
 
 Template for this issue's type; measure the description's format against it (common skeleton, the type's sections, a filled example if there is one):
 {{type_template}}

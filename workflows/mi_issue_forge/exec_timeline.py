@@ -86,7 +86,7 @@ def flow_timeline(
     held: set[str] = set()
     boundary = datetime.min.replace(tzinfo=timezone.utc)  # when the stage-2 labels were last all off
     # The state type and the pixi-execute label as the history shows them, to tell an E2 write (execute
-    # on, Todo or In Progress) from a stage-1 write (Triage). No state entry at all: the state never
+    # on, an unstarted or started state) from a stage-1 write (Triage). No state entry at all: the state never
     # changed. A first state entry without a "from" type leaves it unknown, which counts as not stage 2.
     state: str | None = next((e.from_state_type for e in snap.history if e.to_state_type), None)
     if state is None and not any(e.to_state_type for e in snap.history):

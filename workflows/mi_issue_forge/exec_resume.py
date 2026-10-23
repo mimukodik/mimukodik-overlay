@@ -283,7 +283,7 @@ def _work_label(xl: ExecLabels, step: str) -> str:
 
 
 def _pr_of(v: ExecView, gh: GhView | None) -> tuple[str | None, tuple[str, int] | None, PullRequest | None]:
-    """The pull request the issue follows (``pr_url()``, or the link of Pixi's Needs human reply, D-31), its
+    """The pull request the issue follows (``pr_url()``, or the link of Pixi's Needs human reply, D-36), its
     reference and its GitHub state (``NeedGitHub`` when the view is missing)."""
     pr_url = v.pr_url() or needs_human_pr_url(v)
     ref = parse_pr_url(pr_url, v.cfg)
@@ -543,7 +543,7 @@ def decide_exec_new(
         reason="E1_START",
         add=frozenset({xl.implementing}),
         remove=frozenset({labels.awaiting}) & snap.label_ids,
-        prompt=("implement", ExecContext(kind="implement")),
+        prompt=("implement", v.ctx_implement(requests=())),
     )
 
 
@@ -642,7 +642,7 @@ def decide_exec_returning(
             reason="E19_D2_FIRST_START" if d2 else "E19_E2_FIRST_START",
             add=frozenset({xl.implementing}),
             remove=leftover,
-            prompt=("implement", ExecContext(kind="implement", requests=v.requests() if e2c else ())),
+            prompt=("implement", v.ctx_implement(requests=v.requests() if e2c else ())),
         )
     info = _return_info(v)
     if info is None:

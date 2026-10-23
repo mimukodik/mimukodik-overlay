@@ -384,7 +384,8 @@ base URL.
 `mi_issue_forge` (stage 1 of the issue forge) takes the Triage issues of the `TEAMS` teams (BER and MIM)
 from "new" to "awaiting approval": it sets the single `pixi-flow` label, posts Pixi's
 elaborate and review prompts, and reads Pixi's replies from the Linear agent
-sessions. The state machine is the spec package's `docs/02-allapotgep.md`
+sessions (the status and the kind of the terminal activity) and, for a finished
+answer, the exact text from Porta's execution-result route. The state machine is the spec package's `docs/02-allapotgep.md`
 (transitions 1-14 and case 13).
 
 - It declares `SCHEDULE` (every 600 seconds) and one Linear `WEBHOOKS` entry
@@ -421,13 +422,76 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   `workflows/mi_issue_forge/data/` (no `.py` file in it). They are read at run
   time, and the round logs a sha256 per file. `data/.gitattributes` keeps them
   byte-exact.
+- `GUIDES_REPOS` (BER-980 D-96, temporary) lists repositories as `owner/name`, shipped
+  with one entry. For a repository on the list the prompts point the agent at the
+  repository's own `.agents/guides/HOW_TO_DEVELOP.md`, `HOW_TO_REVIEW.md` and
+  `HOW_TO_TEST.md`, and local verification as `HOW_TO_TEST.md` says replaces the preview
+  (the reply's `Preview` value is `None: verified locally as HOW_TO_TEST says`); in the implement
+  and fix prompts a missing `HOW_TO_TEST.md` or an app that does not start is a `Needs human`,
+  and in stage 1 a Bug's reproduction is written as `Not reproduced: HOW_TO_TEST.md missing`. The program never checks that
+  the files exist. The repository is read from the pull request (stages 2 review and fix)
+  or, before there is one, from the `- Repository:` / `- Repó:` line of the saved
+  description. The stage-1 first elaboration cannot know it, so while the list is not
+  empty it gets a conditional sentence; the description review gets the direct sentence for
+  a listed repository, nothing for another one, and the conditional sentence when the line
+  cannot be read. An empty list, or any other repository, gets the prompts byte for byte
+  as before. A bad entry (not `owner/name`) fails the configuration.
+  The code-review prompt of a listed repository (BER-980) makes the reviewer put the whole
+  `.agents/guides` folder back as it is on the pull request's base branch. It first checks
+  that the base branch has the folder (`git ls-tree -d origin/<base branch> .agents/guides`
+  must print a line, otherwise `Needs human`: `git restore` exits 0 and silently deletes the
+  folder when the base branch lacks it), then runs
+  `git restore --source=origin/<base branch> --staged --worktree .agents/guides` (a restore
+  without overlay: files the pull request added to the folder are removed too; a failed
+  restore also stops with `Needs human`, so the reviewer is never left on the pull request's
+  copy) before any
+  subagent reads or runs a file in it, because the HOW_TO files may point to other files and
+  scripts in the folder that would otherwise come from the pull request's own checkout. The
+  restore is not a change to the pull request and is not committed. It leaves the pull request's
+  commits as they are, so every subagent reads the diff from the commits
+  (`git diff origin/<base branch>...HEAD`): the pull request's own changes to the folder stay in
+  it and are reviewed like any other change (a working-tree diff would hide them after the
+  restore). At the end, whatever the verdict, the reviewer puts the pull request's copy back
+  (`git restore --source=HEAD --staged --worktree .agents/guides`). Known limit: files
+  outside `.agents/guides` that the guide's scripts call (package scripts, build entry points)
+  still come from the pull request, as any code under review does; and the repository's own
+  checks a subagent runs see the base branch's guides while the restore is in place.
+  If the base branch has no `.agents/guides` (or the restore fails), the review replies
+  `Needs human` and the issue gets `pixi-needs-human` with the program's comment
+  (`E12_NEEDS_HUMAN`). What the person does then,
+  step by step: a pull request in a listed repository whose base branch is not `main` (for
+  example a release branch) and has no `.agents/guides` stops this way; (1) read the review in
+  its session on the issue (its Blocked by line names the missing folder); (2) point the
+  pull request at a base branch that has the folder and go on with (3)-(4); or, to review it
+  by hand, remove `pixi-execute` instead (removing `pixi-needs-human` would start the same
+  review again); (3) write a new comment on the issue (not a reply in Pixi's thread) saying
+  what you did; (4) remove `pixi-needs-human` last: 5 minutes after the last change the review
+  runs again, and its prompt carries your comment and what the reviewer was blocked by.
+- The status of an issue (stage 2) moves only forward, by the owner's rule: `STATUS_STATE_NAMES` in
+  `workflows/mi_issue_forge/workflow.py` gives a state name for each of three events, shipped as start `In Progress`, review
+  `In Review` and merge `Done`. The program looks for a state with exactly that name in the issue's own team (the
+  states come from the round's team read; Linear's Git automation rules are not used). When the implement prompt is posted
+  the issue goes to the start state, when the review prompt is posted to the review state (straight from Todo too), and when
+  the program's own automatic merge went through (only with `AUTO_MERGE` on) to the merge state. The position of an issue
+  is the latest event whose state it is in; the program moves only to a later event, never back. It leaves Triage, Backlog,
+  Canceled, Duplicate and every completed state alone; a started state no event names (`Ongoing`, `Wait / Blocked`) counts as before start,
+  like Todo, so the next event moves it. Start and review move only to a started-type state, merge only to a completed-type state.
+  A failed write never stops the round: it is logged as `mi_issue_forge_exec_state_forward_failed` and the next event tries
+  again. Every move is logged as `mi_issue_forge_exec_state_forward`; a stay that a person may want to know about as
+  `mi_issue_forge_exec_state_forward_none` with `why` `no_state` (the team has no state of that name; `found` lists the team's
+  state names), or `wrong_target_type`. What the person does, with a real case: a person moves the
+  issue from In Review back to In Progress to ask for more work. The program does not move it again for the fix prompt
+  (no event); at the next review prompt it moves the issue to In Review again. If a team lacks a state of the set name
+  (for example a team without `In Review`), the log says `why=no_state` and the issue stays where it is: either create the
+  state in that team's workflow settings in Linear or change the name in `STATUS_STATE_NAMES`.
 - Credentials are never in code. The program writes everything as its own Linear
   app (labels, prompts and its own comments), with the Console's oauth_token
   inject on `api.linear.app`; Linearbot then opens Pixi's agent session on the
   app's prompt comment. No personal Linear key is used. The app user
   (`PROGRAM_ACTOR_IDS`) is the only author of program prompts. Porta's interrupt
-  route is called by its full DNS name (`PORTA_API_BASE_URL`) and takes
-  `MI_ISSUE_FORGE_PORTA_KEY` as a bearer placeholder.
+  route and its execution-result route are called by their full DNS name (`PORTA_API_BASE_URL`) and take
+  `MI_ISSUE_FORGE_PORTA_KEY` as a bearer placeholder. When Porta cannot give a finished answer, the issue is
+  skipped for that round (log event `mi_issue_forge_porta_unavailable`) and read again in the next one.
 - A prompt whose comment still has no agent session 15 minutes after it was
   written (`NO_SESSION_ERROR_AFTER_SECONDS = 900`) is a technical error: the
   program reposts it, and after `MAX_RUNS_PER_STEP` errors it hands the step to
@@ -441,11 +505,17 @@ sessions. The state machine is the spec package's `docs/02-allapotgep.md`
   `{"error": "identity_mismatch"}`. The result is never cached. If a prompt still
   comes out under another author (`prompt_author_mismatch`), the round halts:
   every further write in it is refused (`round_halted`) and a person must look.
-- At row 3 (Pixi answered `Type: ...`) the program also removes the team's
+- At row 3 (Pixi answered with a `Type`) the program also removes the team's
   conflicting type labels (`Bug`, `Feature`, `Improvement`; Research removes all
   three) in the same label update as its own labels. They are matched by exact
   name, the workspace and the team label alike, and the program never adds one.
   These removals are not read as a human takeover.
+- Pixi's reply, in all five formats (elaboration, description review, implement, pull request review, fix), is one fenced
+  `json` block at the end of the reply, with nothing after it; the program reads the last such block. Each prompt names the
+  keys of its format, and the reply to a prompt is read with the reader that prompt asked for: a prompt posted before this
+  format (it does not say "as one json block at the end of the reply") still has its reply read by the old line reader,
+  so a run that is open across the upgrade finishes under the format it was asked in. In stage 2 a reply that cannot be read goes
+  back to Pixi with the exact problem, as before; in stage 1 it stops the issue at once (`R11_UNREADABLE`), with no retry.
 - The module never raises: an error comes back as `{"error": ...}` so the
   platform does not retry the run five times at once. The next round is the retry.
 - Layout: the entry is `workflows/mi_issue_forge/workflow.py` (constants,

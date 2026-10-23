@@ -1062,23 +1062,11 @@
       ]
     },
     {
-      "id": "D-31",
-      "kind": "decision",
-      "title": "Pixi „Needs human” válasza egy draft PR-ről zöld CI mellett: a program visszaküldi",
-      "related": [
-        "E5"
-      ],
-      "codes": [
-        "E5_RETRY_DRAFT_GREEN"
-      ]
-    },
-    {
       "id": "D-32",
       "kind": "decision",
       "title": "minden automatikus visszaküldésnél 3 próbálkozás",
       "related": [
         "E4",
-        "E5",
         "E13",
         "E15"
       ],
@@ -1340,17 +1328,6 @@
       ]
     },
     {
-      "id": "D-56",
-      "kind": "decision",
-      "title": "Pixi „Needs human” válasza draft PR-ről, futó CI mellett: a program megvárja a CI-t",
-      "related": [
-        "E5"
-      ],
-      "codes": [
-        "E5_WAIT_CI"
-      ]
-    },
-    {
       "id": "D-57",
       "kind": "decision",
       "title": "a review prompt preview nélkül Pixi okát írja",
@@ -1425,6 +1402,18 @@
       "title": "a csak fordítási fájlokat érintő PR kerete 1000 sor és 40 fájl, zöld gépi ellenőrzéssel",
       "related": [
         "MF-9"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-62",
+      "kind": "decision",
+      "title": "az issue státusza csak előre lép: a megvalósítás prompt, a review prompt és a program merge-e után a csapat Linear Git automation szabályának (start, review, merge) állapotába; ha nincs ilyen szabály, nem lép",
+      "related": [
+        "E1",
+        "E3",
+        "E7",
+        "E18"
       ],
       "codes": []
     },
@@ -1510,15 +1499,6 @@
       ]
     },
     {
-      "id": "D-71",
-      "kind": "decision",
-      "title": "kódváltozás a kidolgozás és a végrehajtás között: az E1 prompt a hivatkozott fájlok változáslistáját és az idézetek újrakeresését adja, leállás nélkül",
-      "related": [
-        "E1"
-      ],
-      "codes": []
-    },
-    {
       "id": "D-85",
       "kind": "decision",
       "title": "a második osztályozó: a review Needs a person soráról dönt, hogy kell-e ember a merge-hez",
@@ -1580,8 +1560,36 @@
       "kind": "decision",
       "title": "a kódváltozás-ellenőrzés nem olvas olyan fájlútból és repónévből, amely kilépne a repóból: „nincs ellenőrizve” tétel, nem megállás",
       "related": [
-        "E1",
-        "D-71"
+        "E1"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-96",
+      "kind": "decision",
+      "title": "ideiglenes felismerés a programban: egy beállítás repókat sorol fel, és az ilyen repóknál a promptok adott helyzetben a HOW_TO_* fájl olvasására utalnak",
+      "related": [
+        "E1"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-98",
+      "kind": "decision",
+      "title": "Pixi mind az öt válaszformátumra (kidolgozás, leírás-ellenőrzés, megvalósítás, PR-ellenőrzés, javítás) egyetlen ```json blokkal válaszol a válasz végén; a program minden promptra adott választ azzal az olvasóval olvassa, amelyet a prompt kért, így a váltás előtt kiírt promptok válasza a régi soros olvasóval olvasható",
+      "related": [
+        "S1-11",
+        "E15"
+      ],
+      "codes": []
+    },
+    {
+      "id": "D-99",
+      "kind": "decision",
+      "title": "a program Pixi pontos végső válaszát a Portától olvassa (execution-result), nem a Linear tevékenység szövegéből; ha a Porta nem tud válaszolni, az issue erre a körre kimarad: nincs komment, nem fogy próba, nincs visszaesés a Linear szövegére",
+      "related": [
+        "S1-11",
+        "E15"
       ],
       "codes": []
     }

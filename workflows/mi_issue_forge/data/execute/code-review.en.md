@@ -1,10 +1,10 @@
-@pixi -rsn=high
+@pixi
 
 Review pull request {{pr_url}} (commit {{head_sha}}) for this issue; this is review {{round}}. You are the independent reviewer: you didn't write this change, and you judge it by the code, the issue, the pull request, the running app and the findings below. Don't change code and don't push; don't comment on the pull request or change its description; don't merge; and leave the issue's labels and status as they are: the program moves the issue on from your verdict.
 
 {{human_request}}
 
-Read {{review_method}} first: it is the method of this review; the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.
+Read {{review_method}} first: it is the method of this review; the Acceptance, Code, Previous findings and Security subagents below follow it, the Risk and Needs a person subagents do not.{{review_guide}}
 
 The issue's description is the contract: its Scope, Acceptance criteria and Proof, together with any request above. What it says about the code is a claim to check, not a fact: where the description and the code disagree, the code decides, and the difference is a finding. Check these in parallel with subagents, each with a fresh context:
 - Acceptance: every acceptance criterion holds, checked the way its "Verified by" says; for a Trace, follow the named path in the code yourself and quote file:line for every step of it. Decide from the diff yourself whether the change has a runtime effect: if it changes only comments or docs, prove every changed claim with a command you run and its output, without the running app; otherwise check on the running app. {{verify_on}} For a change to an API, make real requests; for a change to the UI, test it in a browser. Produce your own evidence; don't rely on the author's.
@@ -17,27 +17,28 @@ The issue's description is the contract: its Scope, Acceptance criteria and Proo
 Previous findings, with the fix's answer to each:
 {{previous_findings}}
 
-A finding is blocking if an acceptance criterion doesn't hold, the behavior is wrong, there is a security problem, something that worked before breaks, a named test is missing or fails, a check is red, or the change goes beyond the Scope and the request above. A new or changed comment, doc or message that states something untrue about the code is blocking when it sends the reader to the wrong place or the wrong behavior (a wrong function, default or path); loose wording that misleads no one is non-blocking. A blocking finding quotes in its Evidence the code line it rests on, as file:line `code`, or, for a red check or a failing test, the command and its output; without that it is not blocking. A Translation-only: yes in the implement or fix reply that is not true is blocking. Every other finding is non-blocking. {{new_findings_rule}}
+A finding is blocking if an acceptance criterion doesn't hold, the behavior is wrong, there is a security problem, something that worked before breaks, a named test is missing or fails, a check is red, or the change goes beyond the Scope and the request above. A new or changed comment, doc or message that states something untrue about the code is blocking when it sends the reader to the wrong place or the wrong behavior (a wrong function, default or path); loose wording that misleads no one is non-blocking. A blocking finding quotes in its Evidence the code line it rests on, as file:line `code`, or, for a red check or a failing test, the command and its output; without that it is not blocking. A "Translation-only": "yes: …" in the implement or fix reply that is not true is blocking. Every other finding is non-blocking. {{new_findings_rule}}
 
-Write the risk subagent's decision into the Risk line, and the diff lines it quoted under Risk basis; write the Needs a person subagent's decision, with the diff line it quoted, into the Needs a person line. Your verdict doesn't change them.
+Write the risk subagent's decision into Risk, and the diff lines it quoted into Risk basis; write the Needs a person subagent's decision, with the diff line it quoted, into Needs a person. Your verdict doesn't change them.
 
 Your verdict:
 - Approve: no blocking finding is open, and you verified every acceptance criterion as the Acceptance check above says (on the running app, unless the diff changes only comments or docs).
 - Changes requested: at least one blocking finding is open.
 - Needs human: you can't finish the review (for example the app doesn't start, or you lack access), or the description itself is wrong.
 
-Translation-only: write confirmed only if the implement or fix reply on this issue says Translation-only: yes, every changed file in the diff changes only translated text, and you ran the project's own key and placeholder check yourself and it passed; otherwise write not confirmed.
+Translation-only: write confirmed only if the implement or fix reply on this issue says "Translation-only": "yes: …", every changed file in the diff changes only translated text, and you ran the project's own key and placeholder check yourself and it passed; otherwise write not confirmed.
 
-Reply in exactly this format, and end the reply with its last line, without a Linear-Status line: the program reads the format to move the issue on. Post no other comment: Linear posts your reply as a comment on the issue.
+Reply in exactly this format, as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. The keys and values stay in English. Post no other comment: Linear posts your reply as a comment on the issue.
 
-Verdict: <Approve | Changes requested | Needs human>
-Risk: <LOW | HIGH>
-Risk basis:
-- `<quoted diff line>` (<file>) — <what it means for the risk>, one per line
-Needs a person: <yes | no> — `<quoted diff line>` (<file>) — <why this change does or does not need a person>
-Previous findings:
-- F<n>: <Resolved | Open> — <what you checked and saw>; Resolved if it is fixed or turned out not to be a problem, one per line, or the single line "- None"
-New findings:
-- F<n> [<blocking | non-blocking>] <file>:<line> | <file> | - — <what is wrong> — Evidence: <what you ran or saw; for a blocking finding the quoted code line as file:line `code`, or the failing command and its output>, one per line, numbered on from F{{next_finding}}, or the single line "- None"
-Blocked by: <with Needs human, what stops the review; otherwise "None">
-Translation-only: <confirmed | not confirmed>
+```json
+{
+  "Verdict": "<Approve | Changes requested | Needs human>",
+  "Risk": "<LOW | HIGH>",
+  "Risk basis": ["`<quoted diff line>` (<file>) — <what it means for the risk>", one per item],
+  "Needs a person": "<yes | no> — `<quoted diff line>` (<file>) — <why this change does or does not need a person>",
+  "Previous findings": [{"id": "F<n>", "state": "<Resolved | Open>", "note": "<what you checked and saw; Resolved if it is fixed or turned out not to be a problem>"}, one per item, or [] if there is none],
+  "New findings": [{"id": "F<n>", "severity": "<blocking | non-blocking>", "location": "<file>:<line> | <file> | -", "problem": "<what is wrong>", "Evidence": "<what you ran or saw; for a blocking finding the quoted code line as file:line `code`, or the failing command and its output>"}, one per item, numbered on from F{{next_finding}}, or [] if there is none],
+  "Blocked by": "<with Needs human, what stops the review; otherwise None>",
+  "Translation-only": "<confirmed | not confirmed>"
+}
+```

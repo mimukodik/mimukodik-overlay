@@ -1,4 +1,4 @@
-@pixi -rsn=high
+@pixi
 
 Elaborate this issue: rewrite its description so the work can be implemented from the description alone, and approved by someone who reads only the Summary, the Assumptions and the Open questions. Plan only: don't commit, and don't open a branch or pull request. Leave the issue's labels and status as they are: the program moves the issue on from your reply.
 
@@ -25,27 +25,30 @@ Elaborate this issue: rewrite its description so the work can be implemented fro
    - it needs access you don't have.
    Under Assumptions, give your decision and why. Under Open questions, give the options and your recommendation. Base the description on your decision or your recommendation.
 
-6. Save. Re-read the issue first. If the pixi-elaborating label is no longer on it, the pixi-skip label is, or the issue is no longer in Triage, someone else has taken it over: save nothing, and reply "Needs human: Taken over while I worked; nothing saved." Otherwise:
+6. Save. Re-read the issue first. If the pixi-elaborating label is no longer on it, the pixi-skip label is, or the issue is no longer in Triage, someone else has taken it over: save nothing, and reply {"Needs human": "Taken over while I worked; nothing saved."} Otherwise:
    - Description complete: save the new description, then link the related issues. If Linear refuses a link (for example, the other issue is archived), leave that link out; it stays in the Related issues list of the description. That alone is not a failed save.
    - You can't complete the description, because a section can't be filled even with an assumption or an open question (for example, you can't open the repository), or because the request contradicts itself in a way no assumption bridges: leave the description and the links as they are.
-   Then read the issue back; if your save didn't apply (Linear may add a blank line before a code block; that alone is not a failed save), repeat it once. If it still didn't apply, reply "Needs human: <what didn't save>".
+   Then read the issue back; if your save didn't apply (Linear may add a blank line before a code block; that alone is not a failed save), repeat it once. If it still didn't apply, reply {"Needs human": "<what didn't save>"}.
 
-7. Reply in exactly one of these formats, and end the reply with the format's last line, without a Linear-Status line: the program reads the format to move the issue on. Post no other comment: Linear posts your reply as a comment on the issue.
+7. Reply in exactly one of these formats, as one ```json block at the end of the reply, with nothing after the block and without a Linear-Status line: the program reads the block to move the issue on. Anything you want a person to read goes before the block. The keys stay in English. Post no other comment: Linear posts your reply as a comment on the issue.
 
    If you saved the complete description, reply:
 
-   Type: <Bug | Feature | Improvement | Research>
-   Summary: <one sentence on what the issue is now>
-   Assumptions: <number>
-   Open questions: <number>
+   ```json
+   {"Type": "<Bug | Feature | Improvement | Research>", "Summary": "<one sentence on what the issue is now>", "Assumptions": <number>, "Open questions": <number>}
+   ```
 
    If this issue is a duplicate, reply:
 
-   Duplicate of: <the original issue's identifier, such as BER-123, and nothing else>
+   ```json
+   {"Duplicate of": "<the original issue's identifier, such as BER-123, and nothing else>"}
+   ```
 
    In every other case, reply:
 
-   Needs human: <what is missing, and why you couldn't get past it>
+   ```json
+   {"Needs human": "<what is missing, and why you couldn't get past it>"}
+   ```
 
 Issue description templates (common skeleton, sections per type, filled examples):
 Read these files in ~/github/mimukodik/mi-issue-forge-prompts and follow them. Read en/common.md first; once you have decided the type, read only that type's files:

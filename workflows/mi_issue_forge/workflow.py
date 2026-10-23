@@ -148,6 +148,10 @@ EXECUTE_ONLY_ISSUE_IDS: frozenset[str] | None = frozenset(
         "f94efd6a-61d7-4b9a-81f2-d9b518f80d6c",  # first wave
         "77635d78-6c58-4043-93bb-b3f73361c80f",  # second wave
         "c726541c-05f4-4663-aa03-448d9b15224d",  # second wave
+        # DECISION (BER-980, owner 2026-10-22 01:5x): "irjunk ki egy issue-t(triage) hogy e2e tesztekbol ami bukik
+        # azt csinaljuk meg vagy rakjuk skip-re. Az issue szamat irjuk bele a configba hogy megcsinalja a rendszer".
+        "946ff9c3-471e-44ca-a0cb-b796279cdf76",  # the failing Plan e2e test: fix it or skip it
+        "dbe910eb-56e4-46e0-9010-423ef7f45865",  # can the typecheck use less memory than its 3.5 GiB lease
     }
 )
 # DECISION (BER-980, D-4): the program does not merge. The package default was True; the user
@@ -158,7 +162,7 @@ AUTO_MERGE = False
 # "would have merged: yes|no" comment and a pixi-would-merge label on "yes". No merge call is reachable.
 AUTO_MERGE_SHADOW = True
 # DECISION (BER-980): at most this many executions run at once, independent of MAX_RUNNING.
-EXECUTION_CONCURRENCY = 2
+EXECUTION_CONCURRENCY = 3
 # DECISION (BER-980): fix rounds (a fix, then its review) allowed after the first review.
 MAX_ROUNDS = 3
 # DECISION (BER-980): extra rounds after a human send-back, once per issue.
@@ -178,6 +182,14 @@ HUMAN_QUIET_SECONDS = 300
 # mentions it (the mention goes to Pixi's webhook and starts a second Pixi on the same pull request) stops
 # the step and asks a person; Pixi's own comments are ignored (D-54).
 PIXI_GITHUB_LOGIN = "pixi-mimukodik"
+# DECISION (owner 2026-10-21 03:41:47 Budapest: "ha pixi elindul a vegrehajtassal inprogress-be kell rakni, ebbol csak
+# user rakhatja visszafele barmelyik statuszba. Ha elkezdodott a review akkor review-ba keruljon az issue es visszafele csak a user
+# rakhatja. Ha auto-merg(majd ha be lesz kotve) merge-i akkor done-ba keruljon es csak user mozgathatja vissza."; chosen 2026-10-22
+# 15:48 Budapest: "A te szavaid szerint"): the owner's rule for the status. The state name of each event: when Pixi starts the
+# execution the issue goes to the state of this name in the issue's own team, when the review starts to the second, and when the
+# program's own automatic merge happens to the third. The program moves an issue only forward and only to a state with exactly
+# that name; a team without such a state is not moved. Moving back is always a person's.
+STATUS_STATE_NAMES = {"start": "In Progress", "review": "In Review", "merge": "Done"}
 # DECISION (BER-980): upper limit for an automatic merge: added plus deleted lines.
 AUTO_MERGE_MAX_LINES = 400
 # DECISION (BER-980): upper limit for an automatic merge: changed files.
@@ -187,6 +199,11 @@ MERGE_METHOD = "merge"
 # DECISION (BER-980): repo names (without the owner) where there is never an automatic merge.
 # Starts empty; a person fills it in when needed.
 HUMAN_ONLY_REPOS: list[str] = []
+# DECISION (BER-980 D-96, TEMPORARY, owner 2026-10-21 23:50:16, 23:55:43 and 2026-10-22 00:07:12 Budapest): the repositories
+# (owner/name) whose prompts send the agent to the repository's own .agents/guides/HOW_TO_DEVELOP.md, HOW_TO_REVIEW.md and
+# HOW_TO_TEST.md, and for which local verification as HOW_TO_TEST.md says replaces the preview. The program never checks that the files exist: the repository knows that. Empty = the prompts are what they were
+# before this setting, everywhere. Remove the setting when the guides are read by another means.
+GUIDES_REPOS: list[str] = ["mimukodik/agent-native"]
 # DECISION (BER-985, owner 2026-10-21 17:46:06 Budapest, #109; first BER-980, spec 6.7): a pull request that touches a path
 # matching any of these is never merged automatically. Only names that a tool fixes: GitHub (.github), Docker (Dockerfile)
 # and the dependency manifests and lock files of the package managers. No repository path and no guessed name is in the
@@ -229,10 +246,6 @@ TEST_PATHS = [
 AUTO_MERGE_TRANSLATION_MAX_LINES = 1000
 # DECISION (BER-985, owner 2026-10-21 14:58:22 Budapest, 6/7, D-76): the file limit of the same pull request.
 AUTO_MERGE_TRANSLATION_MAX_FILES = 40
-# DECISION (BER-985, owner 2026-10-21 14:48:34 Budapest, 4/7, D-71): at most this many of the files an issue
-# description cites are read for the code-changes check at E1; the references of the others are listed as "not
-# checked: too many cited files" and Pixi resolves them itself.
-DRIFT_MAX_FILES = 30
 # DECISION (BER-980): how long a pending merge condition (a GitHub Actions run of the head commit still
 # running, or mergeable still unknown) is re-read before it counts as failed: 60 minutes (spec 6.4, 6.5).
 CI_WAIT_MAX_SECONDS = 3600

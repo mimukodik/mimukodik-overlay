@@ -97,6 +97,98 @@ def test_porta_sends_bearer_name(monkeypatch) -> None:
     assert result == http.InterruptResult(200, False, None)
 
 
+# --- the execution-result route -----------------------------------------------------------------------------------
+
+
+EXEC_RESULT_URL = f"{PORTA_BASE}/api/session/linear%3Aissue-1%3Ac%3Acomment-1/execution-result"
+
+
+def porta_result(monkeypatch, *responses):
+    monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "MI_ISSUE_FORGE_PORTA_KEY")
+    transport = FakeTransport()
+    transport.script("GET", f"{PORTA_BASE}/api/session/", *responses)
+    result = call(http.PortaClient(transport, CFG).execution_result("linear:issue-1:c:comment-1", "agent-9"))
+    return transport, result
+
+
+@pytest.mark.rule("D-99")
+def test_execution_result_asks_for_the_first_turn_of_the_session_with_the_bearer_name(monkeypatch) -> None:
+    body = {
+        "thread_key": "linear:issue-1:c:comment-1", "idempotency_key": "session-agent-9", "execution_id": "exe-2",
+        "first_execution_id": "exe-1", "status": "completed", "completed_at": "2026-10-22T10:00:00Z",
+        "result_text": "Type: Bug\n",
+    }
+    transport, result = porta_result(monkeypatch, (200, body))
+    sent = transport.requests[0]
+    assert sent["method"] == "GET" and sent["json"] is None
+    # the colons of the thread key and the key are quoted; the key is session-{agentSessionId}
+    assert sent["url"] == f"{EXEC_RESULT_URL}?idempotency_key=session-agent-9"
+    assert sent["headers"] == {"Authorization": "Bearer MI_ISSUE_FORGE_PORTA_KEY"}
+    assert sent["timeout"] == CFG.http_timeout_seconds
+    assert result == http.ExecutionResult(200, "completed", "Type: Bug\n", "exe-2")  # the text is not trimmed or changed
+
+
+@pytest.mark.rule("D-99")
+def test_execution_result_quotes_a_session_id_that_is_not_url_safe(monkeypatch) -> None:
+    monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
+    transport = FakeTransport()
+    transport.script("GET", f"{PORTA_BASE}/api/session/", (404, {"error": "no execution"}))
+    call(http.PortaClient(transport, CFG).execution_result("linear:i:c:c", "a b&c"))
+    assert transport.requests[0]["url"].endswith("/execution-result?idempotency_key=session-a%20b%26c")
+
+
+@pytest.mark.rule("D-99")
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (200, {"status": "running", "result_text": None, "execution_id": "e"}, http.ExecutionResult(200, "running", None, "e")),
+        (200, {"status": "queued", "result_text": None}, http.ExecutionResult(200, "queued", None, None)),
+        (200, {"status": "failed", "result_text": None, "execution_id": "e"}, http.ExecutionResult(200, "failed", None, "e")),
+        (200, {"status": "cancelled", "result_text": None}, http.ExecutionResult(200, "cancelled", None, None)),
+        (200, {"status": "completed", "result_text": None, "execution_id": "e"}, http.ExecutionResult(200, "completed", None, "e")),
+        (200, {"status": "completed", "result_text": 7}, http.ExecutionResult(200, "completed", None, None)),
+        (200, "not json", http.ExecutionResult(200, None, None, None)),
+        (400, {"error": "blank key"}, http.ExecutionResult(400, None, None, None)),
+        (403, {"error": "denied"}, http.ExecutionResult(403, None, None, None)),
+        (404, {"error": "none"}, http.ExecutionResult(404, None, None, None)),
+        (413, {"error": "too long: 2000000"}, http.ExecutionResult(413, None, None, None)),
+        (503, {"error": "shutting down"}, http.ExecutionResult(503, None, None, None)),
+    ],
+)
+def test_execution_result_maps_every_status_to_a_result_and_never_raises_for_http(monkeypatch, status, body, expected) -> None:
+    _transport, result = porta_result(monkeypatch, (status, body))
+    assert result == expected
+
+
+@pytest.mark.rule("D-99")
+def test_execution_result_raises_transport_error_for_a_network_failure(monkeypatch) -> None:
+    monkeypatch.setenv("MI_ISSUE_FORGE_PORTA_KEY", "k")
+
+    class Down:
+        async def request(self, *args, **kwargs):
+            raise http.TransportError("URLError")
+
+    with pytest.raises(http.TransportError):
+        call(http.PortaClient(Down(), CFG).execution_result("linear:i:c:c", "s"))
+
+
+@pytest.mark.rule("D-99")
+def test_execution_result_needs_the_credential_before_it_sends(monkeypatch) -> None:
+    monkeypatch.delenv("MI_ISSUE_FORGE_PORTA_KEY", raising=False)
+    monkeypatch.delenv("CENTAUR_API_URL", raising=False)
+    transport = FakeTransport()
+    with pytest.raises(http.CredentialMissing, match="MI_ISSUE_FORGE_PORTA_KEY"):
+        call(http.PortaClient(transport, CFG).execution_result("linear:i:c:c", "s"))
+    with pytest.raises(http.CredentialMissing, match="CENTAUR_API_URL"):
+        call(http.PortaClient(transport, make_cfg(porta_api_base_url=None)).execution_result("linear:i:c:c", "s"))
+    assert transport.requests == []
+
+
+@pytest.mark.rule("D-99")
+def test_the_interrupt_and_the_read_share_one_thread_key() -> None:
+    assert http.prompt_thread_key("issue-1", "comment-1") == "linear:issue-1:c:comment-1"
+
+
 @pytest.mark.no_rule("HTTP and GraphQL client plumbing")
 def test_porta_base_url_is_the_full_dns_name() -> None:
     # The principal-JWT inject rule matches only the host berek-centaur-api-rs, and iron-proxy

@@ -44,7 +44,7 @@ Each has a `_synthetic` key that says which real capture replaces it.
 
 ## `golden/`
 
-Ten byte copies of the spec package `golden/*.md`: the exact assembled prompts. `.gitattributes`
+Ten byte copies of the spec package `golden/*.md`: the exact assembled prompts, plus six D-96 files (below). `.gitattributes`
 marks them `-text` so no checkout changes their line endings.
 
 ## `templates/`
@@ -75,8 +75,8 @@ spec repo's `tools/assemble.py` (the package's plus the M2 `head` key); `exec_pr
 
 | Folder | What it holds | Source and what changed |
 | --- | --- | --- |
-| `golden_execute/` | The 34 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, none is byte-equal to the package golden any more: they differ in the D-1 words, the K6/V13 sentences (`code-review*`), the M2 heading (`implement-request`), the BER-985 U2 pairs (all) and, in the round 2 review, the Q19 later-review rule (`ASSEMBLY_REPLACEMENTS` in the test). The 20 added ones (the 10 of the BER-980 E19 redesign, the 6 of BER-985, the merge gate's send-backs, and the 4 of the code-changes paragraph, D-71) have no package counterpart, see below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
-| `execute_examples/` | The 34 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
+| `golden_execute/` | The 44 assembled prompts, as the program posts them | Produced by the spec repo's `tools/assemble.py` over the spec repo prompts (commands below). Of the first 14, none is byte-equal to the package golden any more: they differ in the D-1 words, the K6/V13 sentences (`code-review*`), the M2 heading (`implement-request`), the BER-985 U2 pairs (all) and, in the round 2 review, the Q19 later-review rule (`ASSEMBLY_REPLACEMENTS` in the test). The 16 added ones (the 10 of the BER-980 E19 redesign, the 6 of BER-985, the merge gate's send-backs) have no package counterpart, see below. The 14 D-96 ones are the overlay's own, see "BER-980 D-96" below. Named like the spec repo `golden/` files (`code-review-*`, the package says `review-*`) |
+| `execute_examples/` | The 44 example contexts the goldens are assembled from | The spec repo `examples/*.json`, which are the package `examples/*.json` with the file names `code-review-*` and `"kind": "code-review"` instead of `review-*` and `"kind": "review"`. Nothing else changed |
 | `execute_package_prompts/` | The 6 package prompt files, unchanged (`implement`, `review`, `fix`, en and hu) | Byte copies of `stage-2/prompts/`. They exist only for the D-1 diff test (`package.replace(...) == data/execute`) |
 | `execute_package_golden/` | The 14 package goldens, unchanged | Byte copies of `stage-2/golden/` (`review-*` names). They exist only for `test_exec_golden_is_package_golden_with_d1` |
 
@@ -131,19 +131,54 @@ context for each and demands the golden:
 | `fix-gate-conflict` | The merge gate sends a merge conflict back: a fix with no finding, "Fix this first (try 2 of 3)" | D-64 (BER-985) |
 | `fix-gate-retry-format` | The reply to that fix could not be read: the conflict sentence stays, the format sentence follows after " Also: " | D-64, D-30 (BER-985) |
 | `code-review-retry-risk-none` | The review approved with a Risk basis that quotes no diff line: the review again, same number | D-49 (BER-985) |
-| `implement-drift` | The implement prompt of an E1 start with the code-changes paragraph: six references with the outcomes "moved, now line M (also ...)", "same place", "the description's line number is wrong, correct: M", "not found" (twice, one with the missing quote) and "not checked: no quote to search for". The paragraph is the example's `code_changes` key, typed by hand in the spec draft; a test makes the program's own `drift.render` write it | D-71 (BER-985) |
-| `implement-drift-unchecked` | The same prompt when the comparison failed: the one sentence that says the program could not compare, with the reason `HTTP 502` | D-71 (BER-985) |
 
-BER-985 added the last five rows of the table (ten files). They were made by a draft copy of the spec repo's `tools/assemble.py`
+BER-985 added the last three rows of the table (six files). They were made by a draft copy of the spec repo's `tools/assemble.py`
 (spec commit `aceb775` plus the merge-gate sentences and the `also` key of `fix_first`), never by `exec_prompts.py`; the same example
 and golden files go to the spec repo unchanged when its documentation is updated.
+
+BER-980 D-96 (temporary, owner 2026-10-21 and 2026-10-22) added 14 stage-2 examples and goldens (seven names, en and hu) and
+six stage-1 goldens, for a repository on `GUIDES_REPOS`: its prompts point at the repository's own `.agents/guides/HOW_TO_*.md`
+files and local verification as `HOW_TO_TEST.md` says replaces the preview. Every other golden is unchanged, byte for byte: a
+repository that is not on the list (or an empty list) gets the old prompt. The spec repo's assembler does not know the guides
+yet, so these files were made by the overlay (`exec_prompts.py`, `prompts.py`) and are proven by an independent test each: the
+golden of a repository that is not on the list, with literal replacements, is the new golden
+(`test_exec_guides_goldens_are_the_not_listed_golden_with_the_guide_texts`, `test_guide_golden_is_the_spec_golden_with_the_sentence`).
+Their hashes are in `GOLDEN_SHA256` all the same.
+
+| Name | What it shows |
+| --- | --- |
+| `implement-guides` | The first implement prompt of a listed repository: HOW_TO_DEVELOP first, HOW_TO_TEST instead of the preview, no preview link, `Preview: None: verified locally as HOW_TO_TEST says`, and a stop when HOW_TO_TEST is missing |
+| `implement-request-guides`, `implement-continue-guides` | The same with a person's request, and the continuation after a stop |
+| `code-review-guides` | The review of a pull request in a listed repository: the whole `.agents/guides` folder is put back as it is on the base branch before any subagent reads or runs a file in it (first `git ls-tree -d origin/<base branch> .agents/guides` must print a line, else `Needs human`; then `git restore --source=origin/<base branch> --staged --worktree .agents/guides`, a failure is `Needs human`, not committed; every subagent reads the diff from the commits, `git diff origin/<base branch>...HEAD`; the pull request's copy is put back at the end, whatever the verdict, with `git restore --source=HEAD --staged --worktree .agents/guides`), HOW_TO_REVIEW for the four method subagents, verification without a preview as the base branch's HOW_TO_TEST says (the reply gave the note `verified locally as HOW_TO_TEST says`) |
+| `code-review-guides-preview` | The same, but the reply gave a preview URL anyway: the prompt is byte-equal to `code-review-guides` (the URL is not used) |
+| `fix-guides`, `fix-request-guides` | The fix prompt of a listed repository: HOW_TO_DEVELOP, verification without a preview, the stop, the Preview line |
+
+The six stage-1 goldens in `golden/` are `elaborate.{en,hu}.guides-if.md` (the first elaboration cannot know the repository, so
+while the list is not empty it always gets the conditional sentence), `review.{en,hu}.Bug.guides.md` (the description's
+Repository line names a listed repository: the direct sentence) and `review.{en,hu}.Bug.guides-if.md` (the line cannot be read:
+the conditional sentence). A description whose Repository line names another repository gets the old `review.{en,hu}.Bug.md`.
 
 `implement-request` stays, with its M2 heading ("Answered by"). The `-continue` prompts are what the program posts after
 a person's answer to a stop.
 
+## The reply as one json block (`golden/`, `golden_execute/`, `golden_before_json/`)
+
+Every prompt the program posts now asks Pixi to end its reply with one fenced `json` block, and the program reads the reply of
+a prompt with the reader that prompt asked for. So all 16 stage-1 and 44 stage-2 goldens were regenerated from the program:
+only the reply instructions and the reply templates changed, every other line is byte for byte as before, and the guide
+goldens still equal the matching non-guide golden with the literal replacements. The spec package files differ from the goldens
+exactly by `JSON_REPLY_REPLACEMENTS` in `test_mi_issue_forge_exec_prompts.py`, which `test_exec_golden_is_package_golden_with_d1`
+applies to the package text; the spec repo's `tools/assemble.py` has not been brought up to this format.
+
+`golden_before_json/` holds ten of the prompts as the program posted them before the switch (elaboration and description
+review in both languages for one type, and the implement, review and fix prompts in both languages). They are the proof
+that a reply to such a prompt is still read with the line reader: the tests read the reader off these bytes, not off a
+setting. `.gitattributes` marks the folder `-text` like the other golden folders.
+
 Synthetic reply fixtures (terminal activity shape of `p4_session_final.json`, one `AgentActivityResponseContent`
 with the reply body; each has a `_synthetic` key). The reply tests parse them with the values the matching
-prompt would give:
+prompt would give. They are line replies, the format of a prompt posted before the json block; the json replies are built
+in the test helpers and read by the json readers:
 
 | Fixture | Replaced by |
 | --- | --- |
@@ -242,26 +277,11 @@ for `PUT /repos/{owner}/{repo}/pulls/{n}/merge`; no real merge has been made yet
 | `s2_synthetic_merge_409.json` | a real 409 answer ("Head branch was modified"), if probe 11.3 sees one |
 
 
-### The code-changes check (BER-985, D-71)
+### Stage 2: a recorded comparison (BER-985)
 
-Four fixtures for the check that runs at E1 (`drift.py`, `GitHubClient.branch_head`, `compare`, `file_text`). They were captured
-on 2026-10-21 with read-only `gh api` calls on `mimukodik/agent-native` (the repository of the issue whose description is the
-fixture `s2_linear_MIM-474_description.json`, see the Linear section). They are real answers with these cuts, and no
-other change: the commit answer keeps `sha`, `node_id`, `url`, `html_url` and `parents` (no author, no signature, no files);
-the comparison drops `commits`, `base_commit`, `merge_base_commit` and the `patch` of every file; a contents answer loses the
-`?token=` query of `download_url`. The recorded file contents are windows: of every cited file only the lines
-at the cited line numbers, plus two lines on each side, hold the real text, and every other line is blank, so line numbers are
-the real ones and the fixture stays small.
-
-| Fixture | Real source | Used for |
-| --- | --- | --- |
-| `s2_gh_commit_agentnative_main.json` | `GET /repos/mimukodik/agent-native/commits/main` | `branch_head`: `70359acb7104fc2062051f186196d8f3f595e3d6`, five commits after the description's Code read at |
-| `s2_gh_compare_agentnative_02570dca.json` | `GET .../compare/02570dcad9f7e2d5a474b430caaa03c602a0fbb6...main` | `compare`: status `ahead`, 25 files, none of them one of the 13 files the description cites |
-| `s2_gh_contents_agentnative_cited.json` | `GET .../contents/<path>?ref=70359acb...` for each of the 13 cited files, keyed by path | `file_text` over the wire fake, and the round tests; they edit these texts to make a line move or a quote disappear |
-| `s2_gh_contents_agentnative_feature_flags.json` | the same call for the smallest cited file, whole | The real shape of a file answer (`type`, `encoding: base64`, `content`), and the proof that a window is the real file with lines blanked |
-
-Run on this data, the program's matcher finds 27 of the description's 28 references "same place" and one "not checked: no quote to
-search for" (a test pins that): the check agrees with the real repository.
+One fixture, `s2_gh_compare_agentnative_02570dca.json`: the real answer of `GET /repos/mimukodik/agent-native/compare/02570dcad9f7e2d5a474b430caaa03c602a0fbb6...main`,
+captured on 2026-10-21 with a read-only `gh api` call. It drops `commits`, `base_commit`, `merge_base_commit` and the `patch` of every file. It
+shows the real shape of the answer (status `ahead`, 25 files) to `GitHubClient.compare`, whose parser the merge gate's vouching uses.
 
 ### Stage 2: the program's merge queue (BER-985, D-90)
 
@@ -294,7 +314,6 @@ and build a stage-2 run around the real entries.
 | `s2_history_BER-978.json` | `linear/history_BER-978.json` | A real stage-1 finish: the program, Pixi and a person on the stage-1 labels, ending with `pixi-awaiting-approval` in Triage. The D-2 base: approved into Todo with `pixi-execute`, the label left on |
 | `s2_history_MIM-538.json` | `linear/history_MIM-538.json` | The issue stays In Review after the merge (no Done): E20 decides from the pull request, not from the status |
 
-| `s2_linear_MIM-474_description.json` | `issue { description }` of the issue the first trial runs on | The description the code-changes check reads (BER-985, D-71): the Context bullets (`* Repository:`, `* Code read at:`, in the `*` form Linear stores) and every section that holds `path:lines @ sha` references with quotes: a path in backticks, a reference without a path, two quotes joined with " / ", a list of lines, a reference in parentheses, one with no quote, a mention without `@ sha`. An excerpt: the sections without a reference and the signed upload links are left out, the kept lines are byte copies. It also appears under the repository's name in the GitHub fixtures above |
 
 Synthetic (each has a `_synthetic` key that says which real capture replaces it):
 

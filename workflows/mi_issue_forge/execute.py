@@ -30,7 +30,6 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-import mi_issue_forge.drift as drift
 import mi_issue_forge.merge_gate as mg
 import mi_issue_forge.run as run_module
 from mi_issue_forge.clients import LinearError, LinearInputError, TransportError
@@ -46,6 +45,8 @@ from mi_issue_forge.exec_logic import (
     EXEC_TAKEOVER_STATE_TYPES,
     ExecDecision,
     GhProblem,
+    MERGE_STATUS_EVENT,
+    PROMPT_STATUS_EVENT,
     GhView,
     NeedGitHub,
     after_failed_update,
@@ -53,6 +54,7 @@ from mi_issue_forge.exec_logic import (
     decide_github_stop,
     e8_after_failed_put,
     exec_decision_log_fields,
+    forward_status_move,
     github_transient_due,
     without_review_method,
 )
@@ -65,7 +67,6 @@ from mi_issue_forge.exec_prompts import (
     exec_prompt_body,
     exec_prompt_kind,
     load_exec_texts,
-    unescape_markdown,
 )
 from mi_issue_forge.github import GhComment, GitHubError, GitHubNotFound
 from mi_issue_forge.logic import (
@@ -128,6 +129,7 @@ class _Exec:
     xl: ExecLabels
     texts: ExecTexts
     heads: Mapping[tuple[str, str], str]
+    teams: Mapping[str, TeamInfo]  # the teams of the round with their states (the status move looks the target state up here)
     review_method: ReviewMethod | None = None  # BER-985 D-70: None when the file cannot be read
     running: int = 0
     issues: list[dict[str, Any]] = field(default_factory=list)
@@ -278,8 +280,8 @@ def _readable_session(s: Session | None) -> bool:
 async def _fill_terminals(
     ex: _Exec, snap: IssueSnapshot, eprompts: list[ExecPrompt]
 ) -> tuple[IssueSnapshot, list[ExecPrompt]]:
-    """The terminal activity (Pixi's reply, the end time) of the sessions the decision reads, since the
-    latest E1: every finished review (they feed the findings ledger), every finished implement and
+    """The terminal activity (the end time, the kind; Pixi's reply is porta's exact final answer) of the sessions the
+    decision reads, since the latest E1: every finished review (they feed the findings ledger), every finished implement and
     fix (the pull request and the preview come from the newest readable one), and the latest prompt of
     any kind. While the latest prompt's session is unfinished the decision is the wait: nothing is read.
     A session with more activities than can be read becomes the ``too_many`` stand-in (E15), so an
@@ -308,7 +310,12 @@ async def _fill_terminals(
             if "too many activities" not in exc.message:
                 raise
             terminal = Session(p.session.id, TOO_MANY)
-        snap = with_session(snap, p.comment.id, terminal)
+        # Pixi's exact answer from porta; when porta cannot give it the issue is read but not decided
+        answer = await run_module.porta_final_answer(ex.rs, snap.identifier, snap.id, p.comment.id, terminal)
+        if answer is None:
+            ex.rs.porta_skipped.add(snap.id)
+            break
+        snap = with_session(snap, p.comment.id, answer)
     return snap, exec_prompts_of(snap, ex.heads, ex.cfg, ex.rs.now)
 
 
@@ -538,6 +545,34 @@ def _comment_text(d: ExecDecision, lang: str, **extra: Any) -> str | None:
     return exec_program_text(code, lang, **{**params, **extra})
 
 
+async def _move_forward(ex: _Exec, snap: IssueSnapshot, event: str, n: int) -> None:
+    """When ``event`` (``start``, ``review`` or ``merge``) happens, move the issue to the state of its team whose name the setting
+    ``STATUS_STATE_NAMES`` gives for the event, if that is forward of where the issue is now; otherwise leave it. The state is read
+    again here, so a person's or Linear's own earlier move counts. When the team has no state of that name, nothing moves and the log says what was found. A failure is logged and recorded; the next event
+    tries again."""
+    rs, ctx = ex.rs, ex.rs.ctx
+    app = rs.clients.app
+    try:
+        core = await app.issue_core(snap.id)
+        team = next((t for t in ex.teams.values() if t.id == core.team_id), None)
+        states = team.states if team is not None else {}
+        move = forward_status_move(states, ex.cfg.status_state_names, core.state_id, core.state_type, event)
+        found = ",".join(name for name, _type in states.values())
+        if move.state_id is None:
+            if move.why in ("no_state", "wrong_target_type"):
+                ctx.log(
+                    "mi_issue_forge_exec_state_forward_none", issue=snap.identifier, status_event=event, why=move.why,
+                    state=core.state_id, found=found,
+                )
+            return
+        await ctx.step(f"exec:state:{snap.identifier}:{event}:{n}", lambda: app.set_state(snap.id, move.state_id))
+        ctx.log("mi_issue_forge_exec_state_forward", issue=snap.identifier, status_event=event, state=move.state_id, found=found)
+    except Exception as exc:  # noqa: BLE001 - a failed status write must never break the run
+        detail = str(getattr(exc, "message", None) or exc)[:200]
+        ctx.log("mi_issue_forge_exec_state_forward_failed", issue=snap.identifier, status_event=event, detail=detail)
+        ex.errors.append({"issue": snap.identifier, "error": "state_forward_failed", "detail": detail})
+
+
 async def apply_exec_decision(
     ex: _Exec, snap: IssueSnapshot, eprompts: list[ExecPrompt], d: ExecDecision, *, budgeted: bool = False
 ) -> tuple[bool, str | None]:
@@ -613,6 +648,7 @@ async def apply_exec_decision(
 
     n = _program_comments(snap, cfg)
     ident = snap.identifier
+    merged_now = False  # the program's own merge went through in this call
 
     # 3. E7: the merge call, before the labels (spec 6.4). The ONLY place in the program that calls
     # ``merge_pull``, and only with AUTO_MERGE on: in shadow mode this code is unreachable.
@@ -634,6 +670,7 @@ async def apply_exec_decision(
 
         outcome = await ctx.step(f"exec:merge:{ident}:{head_sha}", _put)
         if outcome["merged"] is True:
+            merged_now = True
             ex.merged_repos.add(repo)
             assert d.comment is not None
             code, params = d.comment
@@ -723,6 +760,9 @@ async def apply_exec_decision(
             rs.halted = True
             _log_issue(ex, snap, d, True, "prompt_author_mismatch")
             return True, "prompt_author_mismatch"
+        # the implementation or the review has started, so the issue moves to the state of the start / review event.
+        if kind in PROMPT_STATUS_EVENT:
+            await _move_forward(ex, snap, PROMPT_STATUS_EVENT[kind], n)
 
     # 7. Program comment, after the labels (and the prompt).
     if comment_text is not None:
@@ -731,6 +771,10 @@ async def apply_exec_decision(
         which = f"E8:{d.log.get('head_sha') or n}" if d.row == "E8" else f"{code}:{n}"
         await ctx.step(f"exec:comment:{ident}:{which}", lambda: _create_comment_json(app, snap.id, text))
         rs.exec_comments_written += 1
+
+    # the program's automatic merge (AUTO_MERGE on, the pull request really merged) moves the issue to the state of the merge event.
+    if merged_now:
+        await _move_forward(ex, snap, MERGE_STATUS_EVENT, n)
 
     if d.log_event is not None:
         ctx.log(d.log_event, **d.log)
@@ -830,90 +874,6 @@ async def _handle_in_progress(ex: _Exec, snap: IssueSnapshot, eprompts: list[Exe
     return exec_slot_delta(snap, d, ex.xl) if applied else 0
 
 
-def _drift_reason(exc: Exception, step: str) -> str:
-    """The short English reason of a failed code-changes check, for the log and the prompt's sentence. It names no
-    header, URL or body."""
-    if isinstance(exc, GitHubNotFound):
-        return "the Code read at commit is not on GitHub" if step == "compare" else "the repository cannot be read"
-    if isinstance(exc, GitHubError):
-        return f"HTTP {exc.status}"
-    return "no answer from GitHub"
-
-
-async def _drift_paragraph(ex: _Exec, snap: IssueSnapshot) -> str | None:
-    """BER-985 D-71 (owner 2026-10-21, "Változáslista + idézetkeresés", Q10 every cited file, Q12 ``DRIFT_MAX_FILES``): the
-    paragraph of the code changes since the description was read, or None when the description has no repository of
-    the configured owner, no Code read at commit or no reference to check.
-
-    Reads only: the repository, the branch's commit, one comparison and each cited file (up to the limit). The check is an
-    optional read in the sense of D-50 and D-54: any failure is logged (``mi_issue_forge_exec_drift_unchecked``), the
-    prompt gets one sentence that says the program could not compare, and the start goes on. Nothing here stops an issue."""
-    cfg, ctx = ex.cfg, ex.rs.ctx
-    text = unescape_markdown(snap.description)
-    full_name, code_read_at = drift.parse_context(text)
-    if full_name is None or code_read_at is None:
-        return None
-    owner, _, repo = full_name.partition("/")
-    refs = drift.parse_refs(text)
-    if owner != cfg.github_owner or not refs:
-        return None
-    # DECISION (BER-985 D-91, task #121): the repository name of the description becomes part of every URL below, so
-    # it is checked before any is built. A bad name is not a stop: the paragraph says the program could not compare.
-    if not drift.safe_repo_name(repo):
-        ctx.log(
-            "mi_issue_forge_exec_drift_unchecked", issue=snap.identifier, step="repo_name", reason="a bad repository name"
-        )
-        return drift.render_failure(cfg.language, code_read_at, drift.TEXT[cfg.language]["bad_repo"])
-    gh = ex.rs.clients.github
-    step = "repo"
-    try:
-        if gh is None:
-            raise TransportError("no GitHub client")
-        branch = (await gh.repo(repo)).default_branch
-        step = "branch"
-        head = await gh.branch_head(repo, branch)
-        step = "compare"
-        compare = await gh.compare(repo, code_read_at, head)
-        step = "files"
-        entries = [(f.filename, f.previous_filename, f.status) for f in compare.files]
-        wanted = set(drift.paths_to_read(refs, code_read_at, cfg.drift_max_files))
-        states: dict[str, drift.FileState] = {}
-        for path in drift.cited_paths(refs):
-            changed, new_path, removed = drift.change_of(path, entries, compare.truncated)
-            if removed:
-                states[path] = drift.FileState(path, True, gone=True)
-            elif new_path is not None and not drift.safe_path(new_path):
-                states[path] = drift.FileState(path, changed, None, bad_path=True)  # the compare's renamed path (D-91)
-            elif path in wanted:
-                read = await gh.file_text(repo, new_path or path, head)
-                states[path] = drift.FileState(
-                    path, changed, new_path, read.text, gone=read.gone, too_large=read.too_large
-                )
-            else:
-                states[path] = drift.FileState(path, changed, new_path)
-    except (GitHubError, TransportError, ValueError) as exc:
-        reason = _drift_reason(exc, step)
-        ctx.log("mi_issue_forge_exec_drift_unchecked", issue=snap.identifier, step=step, reason=reason)
-        return drift.render_failure(cfg.language, code_read_at, reason)
-    rep = drift.report(refs, code_read_at, branch, head[:8], states, cfg.drift_max_files)  # the 8 characters the issue template uses
-    ctx.log(
-        "mi_issue_forge_exec_drift",
-        issue=snap.identifier, repo=repo, base=code_read_at, head=head, cited=rep.cited, changed=rep.changed,
-        **rep.counts(),
-    )
-    return drift.render(cfg.language, rep)
-
-
-async def _with_drift(ex: _Exec, snap: IssueSnapshot, d: ExecDecision) -> ExecDecision:
-    """Add the code-changes paragraph to the implement prompt of an E1 start (only E1_START, owner Q11)."""
-    if d.reason != "E1_START" or d.prompt is None or d.prompt[0] != "implement":
-        return d
-    paragraph = await _drift_paragraph(ex, snap)
-    if paragraph is None:
-        return d
-    return replace(d, prompt=("implement", replace(d.prompt[1], code_changes=paragraph)))
-
-
 async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
     """Decide and apply one new start (E1, E2, E19, E21)."""
     rs = ex.rs
@@ -925,7 +885,10 @@ async def _handle_start(ex: _Exec, cand: _Candidate) -> None:
         lambda view: decide_exec_start(snap, ex.labels, ex.xl, eprompts, ex.cfg, rs.now, ex.running, view),
     )
     d = _review_needs_method(ex, d, None)
-    d = await _with_drift(ex, snap, d)
+    # DECISION (BER-985 D-71, withdrawn in BER-980, owner 2026-10-21 about 22:40 Budapest, "A) Az egész D-71 ki + prompt"): the program does not
+    # compare the code the description cites with the default branch, and the E1 prompt carries no list of changes.
+    # The first live run found no changed file, 27 same-place lines and one false "not found". The implement prompt asks the
+    # agent instead: its step 1 says to open every cited file on the default branch now and work from where the quotes are.
     applied, note = await apply_exec_decision(ex, snap, eprompts, d, budgeted=True)
     # A start occupies a slot, applied or not: a skipped one may still be a live session (stage-1 rule);
     # an unfinished prompt on an unlabelled issue occupies one as well.
@@ -966,6 +929,8 @@ async def _candidates(ex: _Exec, teams: Mapping[str, TeamInfo]) -> list[_Candida
                     return None
                 if kind != "new":  # a returning issue decides from the previous steps' replies
                     snap, eprompts = await _fill_terminals(ex, snap, eprompts)
+                    if snap.id in ex.rs.porta_skipped:  # porta gave no answer: the next round reads again
+                        return None
                 since = label_set_at(snap, xl.execute) or snap.created_at
                 return _Candidate(ref, snap, eprompts, kind, since)
 
@@ -999,7 +964,7 @@ async def _run_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], starte
         ctx.log("mi_issue_forge_error", error="exec_label_mismatch", detail=exc.detail[:200])
         return {"error": "exec_label_mismatch", "detail": exc.detail[:200]}
 
-    ex = _Exec(rs, xl, texts, exec_heads(texts))
+    ex = _Exec(rs, xl, texts, exec_heads(texts), teams)
     try:  # D-70: the review prompt names this file; only a decision that would post a review needs it
         ex.review_method = load_review_method(cfg.templates_dir, cfg.language)
     except TemplateFilesError as exc:
@@ -1035,6 +1000,8 @@ async def _run_pass(rs: run_module._Round, teams: Mapping[str, TeamInfo], starte
         # any new issue starts (stage-1 rule), and kept current as the decisions free their slots.
         ex.running += exec_running_count(items, xl)
         for snap, eprompts in items:
+            if snap.id in rs.porta_skipped:  # porta gave no answer: counted above, decided on nothing
+                continue
             delta = await _guard(
                 ex, snap.identifier, lambda snap=snap, eprompts=eprompts: _handle_in_progress(ex, snap, eprompts)
             )

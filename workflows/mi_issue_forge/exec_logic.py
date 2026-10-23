@@ -4,7 +4,7 @@ The normative text is the stage-2 part of ``docs/02-allapotgep.md`` (cases 15-26
 sheet) of the spec repository, and ``docs/04-specifikacio.md``. This module is the decision half of
 the second pass; ``execute.py`` (a later package) reads, calls these functions and writes.
 
-Stage 2 never sets the issue status, so no decision here carries a state change.
+No decision here carries a state change; the pass moves the status forward only in execute._move_forward.
 
 Inputs are the stage-1 read models (``IssueSnapshot``, ``HistoryEntry``, ``Comment``, ``Session``) plus
 ``ExecLabels`` and the stage-2 prompts of the issue (``ExecPrompt``, built by ``exec_prompts_of``).
@@ -95,40 +95,58 @@ from mi_issue_forge.logic import (
     last_human_action_at,
     step_errors,
 )
+from mi_issue_forge.prompts import description_repo, guides_listed
 
 # --- constants --------------------------------------------------------------------------------
 
 # A human moving the issue into one of these takes it over (E18). Triage is D-5; the others are the
 # BER-980 list (completed, canceled, duplicate: closed; backlog). A move to a started or unstarted type
-# never counts, whoever makes it: the Linear GitHub automation moves the issue to In Review as the PR
+# never counts, whoever makes it: the Linear GitHub automation moves the issue to a review state as the PR
 # author or as an integration (real BER-973, MIM-486, MIM-505).
 EXEC_TAKEOVER_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 # Pixi putting the issue into one of these is an irregular step (E15). Spec 02: Done, Canceled,
-# Duplicate or Backlog; In Progress and In Review are allowed. DECISION (BER-980 M4, user 2026-10-20):
+# Duplicate or Backlog; the started states are allowed. DECISION (BER-980 M4, user 2026-10-20):
 # Triage is an illegal move for Pixi too (E15_PIXI_MOVED); a person decides whether to move it back.
 PIXI_FORBIDDEN_STATE_TYPES = frozenset({"completed", "canceled", "duplicate", "backlog", "triage"})
 CODE_TYPES = ("Bug", "Feature", "Improvement")
 RESEARCH = "Research"
+# The owner's rule (2026-10-21 03:41:47 Budapest): the program moves an issue only forward, at three events, and moving back is a
+# person's. The state of each event is the state of the issue's team whose name is the setting STATUS_STATE_NAMES names for it.
+STATUS_EVENT_ORDER = ("start", "review", "merge")  # an event later in this tuple is later in the life of an issue
+# The two prompts and the merge that are the three events: the implement prompt (start), the review prompt (review), the program's
+# own automatic merge (merge).
+PROMPT_STATUS_EVENT = {"implement": "start", "pr_review": "review"}
+MERGE_STATUS_EVENT = "merge"
+# The state types the program may move an issue out of: Todo-like (unstarted) and the started states. Triage, Backlog, Canceled,
+# Duplicate and every completed state are a person's (or Linear's) and are never touched.
+MOVABLE_STATE_TYPES = frozenset({"unstarted", "started"})
 
+# What the E15 comment says it expected. A prompt that asks for one json block expects the keys of the block; a
+# prompt posted before the json block (``PromptMeta.json_reply`` false) expected the lines.
 EXPECTED_REPLY = {
+    "implement": "a ```json block with PR, Preview and Translation-only, or Needs human",
+    "pr_review": (
+        "a ```json block with Verdict, Risk, Risk basis, Needs a person, Previous findings, New findings, Blocked by "
+        "and Translation-only"
+    ),
+    "fix": "a ```json block with Fixes, CI, Preview and Translation-only, or Needs human",
+}
+EXPECTED_REPLY_LINES = {
     "implement": "PR: and Preview:, or Needs human:",
     "pr_review": "Verdict:",
     "fix": "Fixes:, CI: and Preview:, or Needs human:",
 }
-# DECISION (BER-980 E19 redesign, user 2026-10-21): "e5" is the wait of a Needs human reply from a draft pull request whose
-# CI still runs: like the merge gate's wait, it writes nothing and holds no label (D-31, M3).
-CI_WAIT_REASONS = {mg.PENDING_CI: "E7_WAIT_CI", mg.PENDING_MERGEABLE: "E7_WAIT_MERGEABLE", "e5": "E5_WAIT_CI"}
+CI_WAIT_REASONS = {mg.PENDING_CI: "E7_WAIT_CI", mg.PENDING_MERGEABLE: "E7_WAIT_MERGEABLE"}
 LEFTOVER_REASON = "no fix has been made for this finding since the review"
 # The word of a prompt kind in a comment (``EXEC_WORDS`` shows it in the language of the text).
 STEP_WORD = {"implement": "implement", "pr_review": "review", "fix": "fix"}
 NO_PR_CODES = frozenset({"url", "not_found", "no_pr"})  # the E4 failures that mean "no readable pull request"
 # DECISION (BER-980 E19 redesign, user 2026-10-20): the row and the reason of the decision that sends the same step back to
-# Pixi, by the code of the failure (D-28, D-29, D-30, D-31, D-49, D-51).
+# Pixi, by the code of the failure (D-28, D-29, D-30, D-49, D-51).
 RETRY_ROWS = {
     "draft_base": ("E4", "E4_RETRY"),  # D-28
     "pr_link": ("E4", "E4_RETRY"),  # D-29
     "format": ("E15", "E15_RETRY_FORMAT"),  # D-30
-    "draft_green": ("E5", "E5_RETRY_DRAFT_GREEN"),  # D-31
     "no_commit": ("E13", "E13_NO_COMMIT_RETRY"),  # D-51
     "risk_quote": ("E7", "E7_RISK_QUOTE_RETRY"),  # D-49
     # DECISION (BER-985, owner 2026-10-21, D-64, D-49): the merge gate sends a zero quote, a conflict and a red CI back, and a
@@ -289,6 +307,45 @@ def exec_takeover_after(
     return None
 
 
+@dataclass(frozen=True)
+class StatusMove:
+    """What the program does with the status for one event: ``state_id`` to move to (None: no move) and why."""
+
+    state_id: str | None
+    why: str  # moved, no_state, not_movable, already, behind_current, wrong_target_type
+
+
+def state_named(states: Mapping[str, tuple[str, str]], name: str) -> tuple[str, str] | None:
+    """The ``(id, type)`` of the team state whose name is exactly ``name``, or None when the team has none."""
+    return next(((i, t) for i, (n, t) in states.items() if n == name), None)
+
+
+def forward_status_move(
+    states: Mapping[str, tuple[str, str]], names: Mapping[str, str], current_id: str, current_type: str, event: str
+) -> StatusMove:
+    """The state to move an issue to when ``event`` (start, review or merge) happens, or why it stays where it is.
+
+    ``states`` are the issue's team states as ``id -> (name, type)``; ``names`` is the state name of each event. The target is the
+    team state whose name equals the event's name exactly. The present position of the issue is the latest event whose target is
+    its state. An unstarted state, and a started state no event names (Wait / Blocked, Ongoing), count as "before start". The
+    program moves only when the event is later than that position, never backwards. Triage, Backlog, Canceled, Duplicate and
+    completed states are never moved. Start and review move only to a ``started``-type state and merge only to a ``completed``-type state."""
+    if current_type not in MOVABLE_STATE_TYPES:
+        return StatusMove(None, "not_movable")
+    found = state_named(states, names[event])
+    if found is None:
+        return StatusMove(None, "no_state")
+    target, target_type = found
+    if target_type != ("completed" if event == MERGE_STATUS_EVENT else "started"):
+        return StatusMove(None, "wrong_target_type")
+    if current_id == target:
+        return StatusMove(None, "already")
+    named = [i for i, e in enumerate(STATUS_EVENT_ORDER) if (hit := state_named(states, names[e])) and hit[0] == current_id]
+    if not named or STATUS_EVENT_ORDER.index(event) > max(named):
+        return StatusMove(target, "moved")
+    return StatusMove(None, "behind_current")
+
+
 def exec_pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool:
     """Pixi changed a label, or moved the issue to Done, Canceled, Duplicate or Backlog, after ``t``."""
     for e in snap.history:
@@ -300,10 +357,13 @@ def exec_pixi_moved_after(snap: IssueSnapshot, t: datetime, cfg: Config) -> bool
 
 
 def moved_into_by_pixi(snap: IssueSnapshot, state_type: str, cfg: Config) -> bool:
-    """The newest move into ``state_type`` was made by Pixi (then it is not a takeover)."""
+    """The newest move into ``state_type`` was made by Pixi, or it is the program's own Done (then it is not a takeover).
+
+    The Done the program writes after its automatic merge is not a person's closure."""
     for e in reversed(snap.history):
         if e.to_state_type == state_type:
-            return actor_of(e, cfg) == "pixi"
+            actor = actor_of(e, cfg)
+            return actor == "pixi" or (actor == "program" and state_type == "completed")
     return False
 
 
@@ -615,18 +675,24 @@ class ExecView:
 
     # -- contexts of the three prompts
 
-    def code_changes(self) -> str | None:
-        """BER-985 D-71: the code-changes paragraph of the newest implement prompt since the latest E1, read back from
-        the posted prompt (the program writes it once, at E1, and every implement prompt posted again copies it)."""
-        return next((q.meta.code_changes for q in reversed(self.ep) if q.kind == "implement"), None)
+    def guides(self, pr_url: str | None = None) -> bool:
+        """BER-980 D-96 (temporary): whether the prompt of this step points at the repository's HOW_TO guides, because the
+        repository is on ``cfg.guides_repos``. With ``pr_url`` the pull request's repository decides (the pull request wins).
+        Without one (the implement step, which runs before a pull request exists) the description's Repository line decides,
+        and when that cannot be read, the repository of the pull request the issue already follows."""
+        if not self.cfg.guides_repos:
+            return False
+        ref = parse_pr_url(pr_url, self.cfg)
+        full = None if ref is not None else description_repo(self.snap.description)
+        if ref is None and full is None:
+            ref = parse_pr_url(self.pr_url(), self.cfg)
+        if ref is not None:
+            full = f"{self.cfg.github_owner}/{ref[0]}"
+        return guides_listed(full, self.cfg.guides_repos)
 
-    def ctx_implement(
-        self, *, requests: tuple[Request, ...] | None = None, code_changes: str | None = None
-    ) -> ExecContext:
+    def ctx_implement(self, *, requests: tuple[Request, ...] | None = None) -> ExecContext:
         return ExecContext(
-            kind="implement",
-            requests=self.requests() if requests is None else requests,
-            code_changes=code_changes if code_changes is not None else self.code_changes(),
+            kind="implement", requests=self.requests() if requests is None else requests, guides=self.guides()
         )
 
     def ctx_review(self, pr_url: str, pr: PullRequest, round_: int | None = None) -> ExecContext:
@@ -641,6 +707,7 @@ class ExecView:
             github_owner=self.cfg.github_owner,
             previous_findings=self.previous_findings(pr_url),
             next_finding=self.ledger().next_finding,
+            guides=self.guides(pr_url),
         )
 
     def ctx_fix(self, pr_url: str, round_: int | None = None) -> ExecContext:
@@ -652,6 +719,7 @@ class ExecView:
             preview=self.preview(pr_url),
             preview_note=self.preview_note(pr_url),
             findings=self.ledger(pr_url).open_blocking,
+            guides=self.guides(pr_url),
         )
 
 
@@ -938,8 +1006,7 @@ def retry_context(v: ExecView, p: ExecPrompt, gh: GhView | None) -> ExecContext 
     request is gone or not open (the caller then asks a person)."""
     before = replace(v, ep=tuple(q for q in v.ep if q.created_at < p.created_at))
     if p.kind == "implement":
-        # D-71: the code-changes paragraph of the prompt itself (the view without it no longer holds it)
-        ctx = before.ctx_implement(code_changes=p.meta.code_changes)
+        ctx = before.ctx_implement()
     else:
         pr_url = p.meta.pr_url
         ref = parse_pr_url(pr_url, v.cfg)
@@ -965,7 +1032,7 @@ def auto_retry(
     handed to ``fix_first_text`` under the names its renderer reads (``exec_prompts.fix_first_text``, byte-equal to the spec
     goldens): ``draft_base``: ``pr`` (the pull request as ``repo#number``), ``failures`` (``["draft", "base"]`` in the order they
     failed), ``base`` and ``default`` (when the base is wrong); ``pr_link``: ``failure`` (``url`` | ``not_found``), ``got`` (the
-    PR: line) and ``pr``; ``format``: ``problem`` (the ``ReplyProblem`` of the reply); ``draft_green``: ``pr`` and ``sha``;
+    PR: line) and ``pr``; ``format``: ``problem`` (the ``ReplyProblem`` of the reply);
     ``no_commit`` and ``gate_no_commit``: ``sha``; ``risk_quote``: ``lines``; ``risk_quote_none``: none. ``gh`` is the pull
     request of a review or fix prompt (read again, as the E14 retry does). DECISION (BER-980 E19 redesign, user 2026-10-20):
     three tries, then a person (D-32).
@@ -1004,7 +1071,7 @@ def _auto(
 
 
 def needs_human_pr_url(v: ExecView) -> str | None:
-    """BER-980 D-31, D-36: the pull request URL in the newest implement or fix prompt's ``Needs human:`` reply, when there is
+    """BER-980 D-36: the pull request URL in the newest implement or fix prompt's ``Needs human:`` reply, when there is
     one (``ExecView.pr_url()`` never sees it: that URL feeds the review, the awaiting-merge gate and the E14 retry)."""
     for p in reversed(v.ep):
         if p.kind == "pr_review":
@@ -1014,7 +1081,7 @@ def needs_human_pr_url(v: ExecView) -> str | None:
         reply = v.reply(p)
         assert isinstance(reply, (ImplementReply, FixReply))
         link = reply.needs_human_pr_url if reply.status == "ok" and reply.needs_human is not None else None
-        # D-31, D-42: the reader takes the first pull request URL of any owner; only one of the issue's repository owner
+        # D-42: the reader takes the first pull request URL of any owner; only one of the issue's repository owner
         # counts (``parse_pr_url``), anything else is no link and a person decides
         return link if parse_pr_url(link, v.cfg) is not None else None
     return None
@@ -1028,12 +1095,13 @@ def _reply_error(
     goes back to Pixi with the exact problem (D-30); the third failure is the E15 stop. A reply without a named problem asks
     a person at once."""
     status, kind = reply.status, p.kind
+    expected = (EXPECTED_REPLY if p.meta.json_reply else EXPECTED_REPLY_LINES)[kind]
     if status == "truncated":
         stop = _e15("E15_TRUNCATED", current, v.xl)
     elif status == "wrong_step":
-        stop = _e15("E15_WRONG_STEP", current, v.xl, expected=EXPECTED_REPLY[kind])
+        stop = _e15("E15_WRONG_STEP", current, v.xl, expected=expected)
     else:
-        stop = _e15("E15_UNREADABLE", current, v.xl, expected=EXPECTED_REPLY[kind])
+        stop = _e15("E15_UNREADABLE", current, v.xl, expected=expected)
     problem = reply.problem
     if problem is None:
         return stop
@@ -1087,50 +1155,25 @@ def _text_list(lines: Sequence[str], lang: str) -> str:
     return "\n".join(lines) if lines else ASSEMBLY_TEXT.get(lang, ASSEMBLY_TEXT["en"])["none"]
 
 
-_ci_state = mg.ci_state  # the gate's reading of the runs (moved to merge_gate for the size condition)
-
-
-def _decide_needs_human(
-    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply | FixReply, gh: GhView | None,
-    recheck: str | None, wait_since: datetime | None,
-) -> ExecDecision:
-    """E5: Pixi replied ``Needs human:``. DECISION (BER-980 E19 redesign, user 2026-10-20): when its text names a pull request
-    that is a draft and whose CI is green on the last commit, Pixi gets the step back to mark it ready; a CI that still
-    runs is waited for (at most ``CI_WAIT_MAX_SECONDS`` from the end of the session, M3); everything else is the stop for a
-    person, which now says so in a comment (D-31, D-37)."""
-    xl, cfg = v.xl, v.cfg
-    stop = ExecDecision(
+def _decide_needs_human(v: ExecView, current: str, p: ExecPrompt) -> ExecDecision:
+    """E5: Pixi replied ``Needs human:``. DECISION (BER-980 E19 redesign, owner 2026-10-22): "pixi szabalyosan ahogy elvarjuk
+    needs human -t kert, ezt fel tudjuk ismerni, nem? ilyenkor nem kene automatanak rogton needs human cimket raknia ra es
+    varnia emberre?" The stop for a person is the only answer, whatever the pull request the text names: D-31 (a draft with a
+    green CI goes back to Pixi to be marked ready) and D-56 (a CI that still runs is waited for) are withdrawn. The stop says
+    so in a comment (D-37)."""
+    xl = v.xl
+    return ExecDecision(
         row="E5", reason="E5_NEEDS_HUMAN", add=frozenset({xl.needs_human}), remove=frozenset({current}),
         comment=("E5_NEEDS_HUMAN", {"step": STEP_WORD[p.kind]}),
     )
-    link = reply.needs_human_pr_url
-    ref = parse_pr_url(link, cfg)
-    if ref is None or link is None:
-        return stop
-    if p.kind == "fix" and not v.same_pr(link, p.meta.pr_url):
-        return stop  # a fix only counts the pull request it was sent to
-    view = _gh_view(gh, ref, gate=True)
-    pr = view.pr
-    if pr is None or pr.state != "open" or not pr.draft:
-        return stop
-    state = _ci_state(view.runs)
-    if state == "running":
-        since = wait_since or (p.session.ended_at if p.session is not None else None) or p.created_at
-        if (v.now - since).total_seconds() < cfg.ci_wait_max_seconds:
-            return _wait(CI_WAIT_REASONS["e5"])
-        return stop
-    if state != "green":
-        return stop
-    return _auto(v, current, p, "draft_green", stop, recheck, gh, pr=_pr_label(ref, link), sha=pr.head_sha)
 
 
 def _decide_implement(
-    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply, gh: GhView | None,
-    recheck: str | None = None, wait_since: datetime | None = None,
+    v: ExecView, current: str, p: ExecPrompt, reply: ImplementReply, gh: GhView | None, recheck: str | None = None,
 ) -> ExecDecision:
     xl, cfg = v.xl, v.cfg
     if reply.needs_human is not None:
-        return _decide_needs_human(v, current, p, reply, gh, recheck, wait_since)
+        return _decide_needs_human(v, current, p)
     ref = parse_pr_url(reply.pr_url, cfg)
     view = _gh_view(gh, ref) if ref is not None else None
     failed = pr_check_failures(v.snap.identifier, reply.pr_url, view, cfg)
@@ -1173,12 +1216,11 @@ def _pr_check_stop(
 
 
 def _decide_fix(
-    v: ExecView, current: str, p: ExecPrompt, reply: FixReply, gh: GhView | None,
-    recheck: str | None = None, wait_since: datetime | None = None,
+    v: ExecView, current: str, p: ExecPrompt, reply: FixReply, gh: GhView | None, recheck: str | None = None,
 ) -> ExecDecision:
     xl, cfg = v.xl, v.cfg
     if reply.needs_human is not None:
-        return _decide_needs_human(v, current, p, reply, gh, recheck, wait_since)
+        return _decide_needs_human(v, current, p)
     pr_url = p.meta.pr_url or v.pr_url()
     ref = parse_pr_url(pr_url, cfg)
     if ref is None or pr_url is None:
@@ -1683,15 +1725,15 @@ def decide_reply(
     BER-980 K6 (D-27 addition): ``exec_resume`` runs it again for a stopped step with ``recheck`` ("person": a
     person fixed what the check found, so a failure asks a person instead of sending the step back to Pixi;
     "technical": the stop was not the reply's fault, so the whole decision, the automatic send-back too, runs) and
-    ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate and to the wait for a draft's CI).
+    ``wait_since`` (the time the CI wait is counted from, passed on to the merge gate).
     BER-985: "continue" is the answer to the stop of the merge gate after a review that approved (``_gate_continue``)."""
     reply = v.reply(p)
     if reply.status != "ok":
         return _reply_error(v, current, p, reply, gh, recheck)
     if isinstance(reply, ImplementReply):
-        return _decide_implement(v, current, p, reply, gh, recheck, wait_since)
+        return _decide_implement(v, current, p, reply, gh, recheck)
     if isinstance(reply, FixReply):
-        return _decide_fix(v, current, p, reply, gh, recheck, wait_since)
+        return _decide_fix(v, current, p, reply, gh, recheck)
     return _decide_review(v, current, p, reply, gh, recheck, wait_since)
 
 

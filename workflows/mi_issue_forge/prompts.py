@@ -6,13 +6,14 @@ template files for the description heading check (BER-973).
 
 ``fill`` is a 1:1 port of ``tools/assemble.py`` from the spec package. Its
 output must stay byte-equal to the ``golden/`` files; the golden tests compare
-bytes. The prompt files carry the first line ``@pixi -rsn=high``, so a posted
+bytes. The prompt files carry the first line ``@pixi``, so a posted
 prompt is a real Pixi mention.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -97,29 +98,129 @@ def _type_template(lang: str, type_: str, owner: str) -> str:
     return f"{_intro(lang, owner)}: {', '.join([f'{lang}/common.md'] + _files(lang, type_))}"
 
 
-def fill(texts: Texts, kind: str, lang: str, type_: str | None = None, *, owner: str) -> str:
+# DECISION (BER-980 D-96, TEMPORARY, owner 2026-10-21 23:50:16, 23:55:43 and 2026-10-22 00:07:12 Budapest): the repository's own
+# guides, which the prompts of a repository in ``GUIDES_REPOS`` point at. The paths are the convention the owner set; the
+# program never checks that the files exist.
+GUIDE_FILES = {
+    "develop": ".agents/guides/HOW_TO_DEVELOP.md",
+    "review": ".agents/guides/HOW_TO_REVIEW.md",
+    "test": ".agents/guides/HOW_TO_TEST.md",
+}
+# The reason a Bug's "Reproduced on" line gives when the test guide is missing (the template's "Not reproduced: <reason>").
+# The hu sentence translates this reason on purpose: the hu bug.md field is Hungarian, so its reason reads in Hungarian.
+GUIDE_MISSING_REASON = "HOW_TO_TEST.md missing"
+_NOT_REPRODUCED = {
+    "en": f"If that file is missing, a Bug's \"Reproduced on\" line reads \"Not reproduced: {GUIDE_MISSING_REASON}\".",
+    "hu": "Ha ez a fájl hiányzik, a Bug „Reprodukálva” sora így szól: „Nem sikerült reprodukálni: HOW_TO_TEST.md hiányzik”.",
+}
+# Stage 1 never has the pull request: the description's Repository line, or the whole list, is all it knows. ``{repos}`` is
+# the list, ``{test}`` the test guide. The sentence of ``elaborate`` goes after "...subagents." (a leading space), the one of
+# ``review`` before "Check these in parallel..." (a trailing space).
+TEST_GUIDE_TEXT: dict[str, dict[str, str]] = {
+    "en": {
+        "elaborate_if": (
+            " If the repository is one of these: {repos}, read its {test} before you or a subagent run its app or its "
+            "tests, and run them as it says: to reproduce a Bug, and for every command whose output you give as evidence. "
+            + _NOT_REPRODUCED["en"]
+        ),
+        "review": (
+            "Read the repository's {test} and give it to every subagent below that runs the app, its tests or a command "
+            "for evidence: they run them as it says. " + _NOT_REPRODUCED["en"] + " "
+        ),
+        "review_if": (
+            "If the repository is one of these: {repos}, read its {test} and give it to every subagent below that runs the "
+            "app, its tests or a command for evidence: they run them as it says. " + _NOT_REPRODUCED["en"] + " "
+        ),
+    },
+    "hu": {
+        "elaborate_if": (
+            " Ha a repó ezek egyike: {repos}, olvasd el a {test} fájlját, mielőtt te vagy egy subagent az alkalmazását vagy "
+            "a tesztjeit futtatjátok, és úgy futtassátok, ahogy az leírja: egy Bug reprodukálásakor, és minden parancsnál, "
+            "amelynek a kimenetét bizonyítékként adod meg. " + _NOT_REPRODUCED["hu"]
+        ),
+        "review": (
+            "Olvasd el a repó {test} fájlját, és add oda minden lenti subagentnek, amely az alkalmazást, a teszteket vagy "
+            "egy bizonyító parancsot futtat: úgy futtatják, ahogy az leírja. " + _NOT_REPRODUCED["hu"] + " "
+        ),
+        "review_if": (
+            "Ha a repó ezek egyike: {repos}, olvasd el a {test} fájlját, és add oda minden lenti subagentnek, amely az "
+            "alkalmazást, a teszteket vagy egy bizonyító parancsot futtat: úgy futtatják, ahogy az leírja. "
+            + _NOT_REPRODUCED["hu"] + " "
+        ),
+    },
+}
+# The template's own label (the repository line of common.md, en and hu), read from the saved description. Linear stores
+# Markdown, so escapes are dropped first; case is ignored; a line in any other form (a link, a placeholder) reads as nothing.
+_REPO_LINE_RE = re.compile(
+    r"^[ \t]*[-*][ \t]+(?:Repository|Repó)[ \t]*:[ \t]*`?([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)`?[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def description_repo(description: str) -> str | None:
+    """The ``owner/name`` on the first ``- Repository:`` / ``- Repó:`` line of ``description``, or None when there is none
+    or it is not in that form."""
+    match = _REPO_LINE_RE.search(_ESCAPE_RE.sub(r"\1", description))
+    return match.group(1) if match else None
+
+
+def guides_listed(repo: str | None, repos: Iterable[str]) -> bool:
+    """Whether ``repo`` (``owner/name``) is one of ``repos``; GitHub ignores the case of a name, so does this."""
+    return repo is not None and repo.casefold() in {r.casefold() for r in repos}
+
+
+def stage1_test_guide(kind: str, lang: str, description: str, repos: Iterable[str]) -> str:
+    """The ``{{test_guide}}`` value of a stage-1 prompt (D-96); "" leaves the prompt as it was.
+
+    ``elaborate`` is built before the repository is known (Pixi finds it itself), so while the list is not empty it always
+    gets the conditional sentence. ``review`` reads the description's Repository line: a listed repository gets the
+    direct sentence, another one nothing, an unreadable line the conditional sentence."""
+    listed = tuple(repos)
+    if not listed:
+        return ""
+    t = TEST_GUIDE_TEXT[lang]
+    values = {"repos": ", ".join(listed), "test": GUIDE_FILES["test"]}
+    if kind == "elaborate":
+        return t["elaborate_if"].format(**values)
+    repo = description_repo(description)
+    if repo is None:
+        return t["review_if"].format(**values)
+    return t["review"].format(**values) if guides_listed(repo, listed) else ""
+
+
+def fill(
+    texts: Texts, kind: str, lang: str, type_: str | None = None, *, owner: str, guide: str = ""
+) -> str:
     if lang not in LANGUAGES:
         raise ValueError(f"unknown language {lang!r}")
     if kind == "elaborate":
         source = _read(texts, "prompts", f"elaborate.{lang}.md")
         if source.count("{{templates}}") != 1:
             raise ValueError("elaborate prompt needs exactly one {{templates}} placeholder")
-        return source.replace("{{templates}}", _templates(lang, owner))
+        return _substitute(source, {"templates": _templates(lang, owner), "test_guide": guide})
     if kind == "review":
         if type_ not in ISSUE_TYPES:
             raise ValueError(f"review needs one of {ISSUE_TYPES}, got {type_!r}")
         source = _read(texts, "prompts", f"review.{lang}.md")
         if source.count("{{type_template}}") != 1:
             raise ValueError("review prompt needs exactly one {{type_template}} placeholder")
-        return source.replace("{{type_template}}", _type_template(lang, type_, owner))
+        return _substitute(source, {"type_template": _type_template(lang, type_, owner), "test_guide": guide})
     raise ValueError(f"unknown prompt kind {kind!r}")
 
 
+def _substitute(source: str, values: Mapping[str, str]) -> str:
+    """Every ``{{name}}`` of ``values`` replaced in one pass, so a value is never read as a template. BER-980 D-96: the
+    ``{{test_guide}}`` placeholder must occur exactly once (its value is "" for a repository that is not on the list)."""
+    if source.count("{{test_guide}}") != 1:
+        raise ValueError("stage-1 prompt needs exactly one {{test_guide}} placeholder")
+    return re.sub(r"\{\{(" + "|".join(values) + r")\}\}", lambda m: values[m.group(1)], source)
+
+
 def prompt_body(
-    texts: Texts, kind: str, lang: str, type_: str | None = None, fix: str | None = None, *, owner: str
+    texts: Texts, kind: str, lang: str, type_: str | None = None, fix: str | None = None, *, owner: str, guide: str = ""
 ) -> str:
     """The posted comment. ``fix`` is the BER-973 fix sentence: one blank line after the file list."""
-    out = fill(texts, kind, lang, type_, owner=owner)
+    out = fill(texts, kind, lang, type_, owner=owner, guide=guide)
     if fix:
         out += "\n\n" + fix
     return out + "\n"
@@ -184,9 +285,16 @@ class Reply(NamedTuple):
 def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Reply:
     """Read the keyword line of Pixi's final answer (spec 02, "A válasz olvasása").
 
-    Only the body of the terminal agent activity is passed in, never the
-    comment. There is no markdown stripping, so ``**Verdict:** Ready`` is
-    unreadable.
+    This is the reader of the replies to the prompts posted before the JSON block (``json_reply_prompt`` is
+    false for them); ``parse_reply_json`` reads the others.
+
+    Only Pixi's final answer is passed in, never the comment. For a
+    finished ``complete``/``response`` session that is the exact text porta stored
+    for the turn (``PortaClient.execution_result``). The body of the Linear terminal
+    agent activity, which Linear may rewrite or cut, is never parsed for such a session:
+    when porta's text is over its size cap the body is only the truncation marker, which
+    holds no keyword line and so reads as unreadable. There is no markdown stripping, so
+    ``**Verdict:** Ready`` is unreadable.
     """
     if not body:
         return Reply("unreadable", None, None)
@@ -214,6 +322,168 @@ def parse_reply(kind: str, body: str | None, ignore_fences: bool = True) -> Repl
     if keyword == "Duplicate of" and not _IDENTIFIER_RE.match(value):
         return Reply("unreadable", keyword, value)
     return Reply("ok", keyword, value)
+
+
+# --- the JSON block ---------------------------------------------
+
+TRUNCATED_SUFFIX = "\n[truncated]"
+BAD_LINE_MAX = 200  # characters of the quoted text in a problem
+
+
+@dataclass(frozen=True)
+class ReplyProblem:
+    """What exactly is wrong with a reply that cannot be read: a key of ``REPLY_PROBLEM_TEXT`` and its
+    parameters (the placeholders of that text)."""
+
+    code: str
+    params: Mapping[str, str]
+
+
+# The fixed phrase of the reply-format sentence in every prompt that asks for the block (en, hu), compared after ``normalize`` and with the
+# backticks left out, so that a Markdown store that turns the inline ``` into a code span or escapes it still shows the phrase.
+# A prompt posted before the json block does not have it.
+JSON_REPLY_MARKERS = ("as one json block at the end of the reply", "egyetlen json blokkban a válaszod végén")
+_JSON_OPEN = F + "json"
+
+
+def json_reply_prompt(body: str) -> bool:
+    """Whether the posted prompt asks for the reply as one ``json`` block. The program reads its own prompt
+    and does not guess: a reply to a prompt that does not ask for the block is read by the line reader."""
+    text = normalize(body).replace("`", "")
+    return any(marker in text for marker in JSON_REPLY_MARKERS)
+
+
+class _DuplicateKey(Exception):
+    def __init__(self, key: str) -> None:
+        super().__init__(key)
+        self.key = key
+
+
+def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    out: dict[str, object] = {}
+    for key, value in pairs:
+        if key in out:
+            raise _DuplicateKey(key)
+        out[key] = value
+    return out
+
+
+def _reject_constant(name: str) -> object:
+    raise ValueError(f"{name} is not JSON")
+
+
+def _short(text: str) -> str:
+    return text if len(text) <= BAD_LINE_MAX else text[: BAD_LINE_MAX - 1].rstrip() + "…"
+
+
+def json_reply(body: str | None) -> dict[str, object] | ReplyProblem:
+    """The JSON object of Pixi's reply, or the problem.
+
+    The reply ends with one fenced ``json`` block: its last line (whitespace after it is ignored) is the closing fence, and the
+    nearest line above it that is the opening ``json`` fence starts it. Anything else is ``no_block``, or ``after_block`` when
+    there is text after a closed block. Several blocks: the last one counts. A key twice (at any depth) is ``twice``, an
+    undecodable text or a value that is not an object is ``bad_json``."""
+    if not body or not body.strip():
+        return ReplyProblem("empty", {})
+    if body.rstrip().endswith(TRUNCATED_SUFFIX):
+        return ReplyProblem("truncated", {})
+    lines = body.rstrip().split("\n")
+    if lines[-1].strip() != F:
+        opens = [i for i, line in enumerate(lines) if line.strip() == _JSON_OPEN]
+        if opens:
+            closes = [i for i in range(opens[-1] + 1, len(lines)) if lines[i].strip() == F]
+            if closes:
+                after = next((line.strip() for line in lines[closes[0] + 1 :] if line.strip()), "")
+                return ReplyProblem("after_block", {"line": _short(after)})
+        return ReplyProblem("no_block", {})
+    start = len(lines) - 2
+    while start >= 0 and lines[start].strip() != _JSON_OPEN:
+        if lines[start].lstrip().startswith(F):  # another fence in between: the closing fence is not this block's
+            return ReplyProblem("no_block", {})
+        start -= 1
+    if start < 0:
+        return ReplyProblem("no_block", {})
+    text = "\n".join(lines[start + 1 : -1])
+    try:
+        value = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_reject_constant)
+    except _DuplicateKey as exc:
+        return ReplyProblem("twice", {"keyword": _short(exc.key)})
+    except (ValueError, RecursionError) as exc:
+        return ReplyProblem("bad_json", {"error": _short(" ".join(str(exc).split()))})
+    if not isinstance(value, dict):
+        return ReplyProblem("bad_json", {"error": "the block holds " + type(value).__name__ + ", not an object"})
+    return value
+
+
+def one_line(value: str) -> str:
+    """A string of the block as the line readers saw it: stripped, line breaks joined into one space."""
+    return re.sub(r"\s*[\r\n]+\s*", " ", value).strip()
+
+
+_ELABORATE_KEYS = frozenset({"Type", "Summary", "Assumptions", "Open questions", "Duplicate of", "Needs human"})
+_REVIEW_KEYS = frozenset({"Verdict", "Changed", "Unresolved"})
+_TYPE_KEYS = frozenset({"Type", "Summary", "Assumptions", "Open questions"})
+
+
+def _text(value: object) -> str | None:
+    """A non-empty string (stripped and in one line), or None."""
+    if not isinstance(value, str):
+        return None
+    text = one_line(value)
+    return text or None
+
+
+def _word(value: object) -> str:
+    """A string of the block trimmed the way the old line reader trimmed a value; anything else is "" (never a valid value)."""
+    return one_line(value) if isinstance(value, str) else ""
+
+
+def _count(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _string_list(value: object) -> bool:
+    return isinstance(value, list) and all(_text(item) is not None for item in value)
+
+
+def parse_reply_json(kind: str, body: str | None) -> Reply:
+    """The reader of the reply to a prompt that asks for one ``json`` block, with the result of
+    ``parse_reply``. Keys are the keywords of the old lines, case-sensitive.
+
+    elaborate: exactly ``Type``, ``Summary``, ``Assumptions`` and ``Open questions``, or ``Duplicate of`` alone, or ``Needs human``
+    alone. review: exactly ``Verdict``, ``Changed`` and ``Unresolved``. A block with the keys of the other step only is
+    ``wrong_step``. Summary, Changed and Unresolved are checked here, though the old reader never read them."""
+    obj = json_reply(body)
+    if isinstance(obj, ReplyProblem):
+        return Reply("unreadable", None, None)
+    keys = set(obj)
+    own, other = (_ELABORATE_KEYS, _REVIEW_KEYS) if kind == "elaborate" else (_REVIEW_KEYS, _ELABORATE_KEYS)
+    if keys & other and not keys & own:
+        first = next(key for key in obj if key in other)
+        return Reply("wrong_step", first, None)
+    if kind == "review":
+        verdict = _word(obj.get("Verdict"))
+        if keys != _REVIEW_KEYS or verdict not in _VERDICTS:
+            return Reply("unreadable", "Verdict", None)
+        if not (_string_list(obj["Changed"]) and _string_list(obj["Unresolved"])):
+            return Reply("unreadable", "Verdict", verdict)
+        return Reply("ok", "Verdict", verdict)
+    if keys == {"Duplicate of"}:
+        value = _word(obj["Duplicate of"])
+        if not _IDENTIFIER_RE.fullmatch(value):
+            return Reply("unreadable", "Duplicate of", None)
+        return Reply("ok", "Duplicate of", value)
+    if keys == {"Needs human"}:
+        text = _text(obj["Needs human"])
+        return Reply("ok", "Needs human", text) if text else Reply("unreadable", "Needs human", None)
+    if keys == _TYPE_KEYS:
+        value = _word(obj["Type"])
+        if value not in ISSUE_TYPES:
+            return Reply("unreadable", "Type", None)
+        if _text(obj["Summary"]) is None or not (_count(obj["Assumptions"]) and _count(obj["Open questions"])):
+            return Reply("unreadable", "Type", value)
+        return Reply("ok", "Type", value)
+    return Reply("unreadable", None, None)
 
 
 # --- description headings (BER-973) -------------------------------------------
@@ -568,12 +838,12 @@ def _hu_suffix(name: str, back: str, front: str) -> str:
 
 
 def hu_to(name: str) -> str:
-    """``Todo-ba``, ``Backlog-ba``, ``In Progress-be``, ``In Review-be`` (the "to" suffix)."""
+    """the Hungarian "to" suffix on a state name (``-ba`` or ``-be``)."""
     return _hu_suffix(name, "ba", "be")
 
 
 def hu_from(name: str) -> str:
-    """``Todo-ból``, ``In Progress-ből`` (the "from" suffix)."""
+    """the Hungarian "from" suffix on a state name (``-ból`` or ``-ből``)."""
     return _hu_suffix(name, "ból", "ből")
 
 

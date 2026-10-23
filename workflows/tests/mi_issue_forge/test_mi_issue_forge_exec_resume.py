@@ -27,6 +27,7 @@ from _mi_issue_forge_exec_fakes import (
     impl_step,
     issue,
     needs,
+    needs_human_reply,
     returned,
     review_step,
     rounds_steps,
@@ -360,7 +361,7 @@ def test_e19_research_is_e02_again() -> None:
     d = decide_start(s)
     assert (d.row, d.reason, d.comment) == ("E2", "E2_RESEARCH", ("E2_RESEARCH", {}))
     # also from a started state, and a real run's return
-    s = issue(impl_step("Needs human: this is a research issue"), gate=NH, code_type=RESEARCH)
+    s = issue(impl_step(needs_human_reply("this is a research issue")), gate=NH, code_type=RESEARCH)
     s = dataclasses.replace(s, label_ids=s.label_ids - {NH}, history=(*s.history, human(500, remove=[NH])))
     assert decide_start(s).reason == "E2_RESEARCH"
 
@@ -412,7 +413,7 @@ def test_the_request_of_an_e2_continuation_stays_in_the_prompts_after_the_start(
 
 @pytest.mark.rule("E19")
 def test_e19_continuation_targets_no_pr() -> None:
-    s = returned(impl_step("Needs human: no access to the repo"))
+    s = returned(impl_step(needs_human_reply("no access to the repo")))
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) == "E19"
     d = decide_start(s)  # no pull request: no GitHub read
     assert (d.row, d.reason, d.add, d.send_back) == ("E19", "E19_TO_IMPLEMENTING", frozenset({IMPL}), False)
@@ -506,7 +507,7 @@ def test_e19_other_causes_are_a_continuation_without_a_send_back() -> None:
 
 @pytest.mark.rule("E19")
 def test_e19_waits_for_the_limit() -> None:
-    s = returned(impl_step("Needs human: x"))
+    s = returned(impl_step(needs_human_reply("x")))
     assert decide_start(s, running=CFG.execution_concurrency).reason == "E19_LIMIT"
     assert decide_start(s, running=CFG.execution_concurrency - 1).row == "E19"
 
@@ -524,21 +525,21 @@ def test_e19_waits_for_the_limit() -> None:
 )
 def test_e19_negatives(kwargs, reason) -> None:
     labels_ = kwargs.pop("labels", [])
-    base = returned(impl_step("Needs human: x"), **{k: v for k, v in kwargs.items() if k != "state"})
+    base = returned(impl_step(needs_human_reply("x")), **{k: v for k, v in kwargs.items() if k != "state"})
     s = dataclasses.replace(base, label_ids=base.label_ids | set(labels_), state_type=kwargs.get("state", base.state_type))
     assert decide_start(s).reason == reason
 
 
 @pytest.mark.rule("E19")
 def test_e19_needs_pixi_execute() -> None:
-    s = returned(impl_step("Needs human: x"), execute=False)
+    s = returned(impl_step(needs_human_reply("x")), execute=False)
     assert xr_mod.exec_start_kind(s, LABELS, XL, eprompts(s), CFG) is None
 
 
 @pytest.mark.rule("E19")
 def test_e19_started_state_is_fine_in_progress_and_in_review() -> None:
     for state in ("started", "unstarted"):
-        assert decide_start(returned(impl_step("Needs human: x"), state=state)).row == "E19"
+        assert decide_start(returned(impl_step(needs_human_reply("x")), state=state)).row == "E19"
 
 
 @pytest.mark.rule("E19", "E1_TYPE_LABEL", "E2_RESEARCH", "D-2")
@@ -713,7 +714,7 @@ def test_b_only_an_e4_stop_after_a_fix_reviews_the_fix() -> None:
     # BER-980 D-27: a stop whose comment is lost is decided again from the fix's reply, so it is the review as well
     assert decide_start(returned(*steps, stop=None), gh=gh_view(happy_store())).reason == "E19_RECHECK_TO_REVIEW"
     # a fix that asked a question has no result to review
-    asked = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step("Needs human: I need the staging password", findings=(f(1),))]
+    asked = [impl_step(), review_step(CHANGES, head_sha=OTHER_HEAD), fix_step(needs_human_reply("I need the staging password"), findings=(f(1),))]
     assert decide_start(returned(*asked, stop="E4_PR_CHECK"), gh=gh_view(happy_store())).reason == "E19_TO_FIXING"
     # an E4 after the implement step is the first review, as before
     first = returned(impl_step(), stop="E4_PR_CHECK")
@@ -786,7 +787,7 @@ def test_c_the_second_send_back_is_manual_only_even_when_github_stopped_it_first
 @pytest.mark.rule("E19", "E21", "E25", "D-20", "E25_GITHUB_UNREADABLE")
 def test_c_a_github_stop_after_an_ordinary_question_is_not_a_send_back() -> None:
     # needs-human of the implement step (E5), the person answers, GitHub stops the continuation: no send-back
-    history, comments, _ = story(impl_step("Needs human: no access to the repo"), gate=NH)
+    history, comments, _ = story(impl_step(needs_human_reply("no access to the repo")), gate=NH)
     t = seconds(max(e.at for e in history))
     comments.append(comment("answer", at(t + 3), user_id=OTHER_HUMAN_ID, body="Use the deploy key."))
     history.append(human(t + 5, remove=[NH]))
@@ -881,10 +882,10 @@ def test_exec_in_scope_follows_the_needs_human_ownership_rule() -> None:
     assert scope(xsnap([NH], state="unstarted", history=[prog(1, add=[NH])]))  # D-2: the issue waits
     assert not scope(xsnap([NH], state="backlog", history=[prog(1, add=[NH])], execute=False))
     assert not scope(xsnap([NH], state="triage", history=[prog(1, add=[NH])]))  # in Triage: only if stage 2 put it
-    stage2_put = issue(impl_step("Needs human: x"), gate=NH, state="triage")
+    stage2_put = issue(impl_step(needs_human_reply("x")), gate=NH, state="triage")
     assert scope(stage2_put)
     # with a stage-2 prompt on it, even without pixi-execute: stage 2's (E16 then takes its own label off)
-    assert scope(issue(impl_step("Needs human: x"), gate=NH, execute=False))
+    assert scope(issue(impl_step(needs_human_reply("x")), gate=NH, execute=False))
 
 
 @pytest.mark.rule("E2", "E2_RESEARCH", "E10")
@@ -915,9 +916,9 @@ def test_a_human_request_says_sent_back_or_answered(scenario: str, sent_back: bo
     elif scenario in ("e10", "m3"):
         s = returned(*rounds_steps(3), comment_body="Please.", stop="E10_ROUNDS_SEND_BACK_LEFT")
     elif scenario == "e15":
-        s = returned(impl_step("Needs human: x"), comment_body="Please.", stop="E15_QUESTION")
+        s = returned(impl_step(needs_human_reply("x")), comment_body="Please.", stop="E15_QUESTION")
     else:
-        s = returned(impl_step("Needs human: x"), comment_body="Please.")
+        s = returned(impl_step(needs_human_reply("x")), comment_body="Please.")
     got = view(s).requests()
     assert [r.body for r in got] == [got[0].body] and got[0].sent_back is sent_back
 
@@ -945,7 +946,7 @@ def program_text(d: ExecDecision, lang: str = "en") -> str:
 
 @pytest.mark.rule("D-27", "E19")
 def test_stop_context_reads_the_stop_back_from_the_history() -> None:
-    s = answered(impl_step("Needs human: no access"), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
+    s = answered(impl_step(needs_human_reply("no access")), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
     v = view(s)
     sc = xr_mod.stop_context(v)
     assert (sc.label, sc.step, sc.code, sc.signal, sc.prerun) == (NH, "implement", "E5_NEEDS_HUMAN", "E19", False)
@@ -955,7 +956,7 @@ def test_stop_context_reads_the_stop_back_from_the_history() -> None:
         "gate", "label", "step", "code", "fields", "prompt", "prerun", "signal",
     }
     # no person's removal at the end of the timeline: nothing to answer
-    assert xr_mod.stop_context(view(issue(impl_step("Needs human: x"), gate=NH))) is None
+    assert xr_mod.stop_context(view(issue(impl_step(needs_human_reply("x")), gate=NH))) is None
 
 
 @pytest.mark.rule("D-27", "E19", "E21", "E23")
@@ -988,7 +989,7 @@ def test_stop_context_reads_the_fields_of_the_comment_in_either_language() -> No
 @pytest.mark.rule("D-27", "D-37", "E19", "E5", "E19_NEEDS_COMMENT")
 def test_e19_without_a_new_comment_puts_needs_human_back() -> None:
     # BER-993: the person takes pixi-needs-human off and writes nothing
-    s = answered(impl_step("Needs human: I need the staging login to check the form."), stop="E5_NEEDS_HUMAN",
+    s = answered(impl_step(needs_human_reply("I need the staging login to check the form.")), stop="E5_NEEDS_HUMAN",
                  stop_params={"step": "implement"}, comments=(), ident="BER-993")
     d = decide_start(s)
     assert (d.row, d.reason, d.add, d.remove, d.prompt, d.send_back) == (
@@ -1005,7 +1006,7 @@ def test_e19_without_a_new_comment_puts_needs_human_back() -> None:
 @pytest.mark.rule("D-27", "D-37", "E19")
 def test_a_reply_in_pixis_thread_is_not_the_comment() -> None:
     # BER-993: the person answers inside Pixi's thread (a reply, not a top-level comment): it does not count
-    s = answered(impl_step("Needs human: I need the staging login."), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
+    s = answered(impl_step(needs_human_reply("I need the staging login.")), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
                  comments=(), ident="BER-993",
                  after=[comment("thread", at(40), user_id=OTHER_HUMAN_ID, body="The login is in the vault.", parent_id="prompt-1")])
     assert view(s).requests() == ()
@@ -1014,7 +1015,7 @@ def test_a_reply_in_pixis_thread_is_not_the_comment() -> None:
 
 @pytest.mark.rule("D-27", "D-38", "E19", "E5")
 def test_e19_continues_implement_after_e5_with_the_comment() -> None:
-    s = answered(impl_step("Needs human: I need the staging login to check the form."), stop="E5_NEEDS_HUMAN",
+    s = answered(impl_step(needs_human_reply("I need the staging login to check the form.")), stop="E5_NEEDS_HUMAN",
                  stop_params={"step": "implement"}, comments=(("The login is in the Staging vault.", 3),), ident="BER-993")
     d = decide_start(s)  # no pull request: no GitHub read
     assert (d.row, d.reason, d.add, d.send_back) == ("E19", "E19_TO_IMPLEMENTING", frozenset({IMPL}), False)
@@ -1038,12 +1039,12 @@ def test_e19_decision_carries_the_stop_line() -> None:
                  stop_params={"step": "fix"}, comments=(("Go on.", 3),))
     stopped = decide_start(s, gh=gh_view(happy_store())).prompt[1].stopped
     assert (stopped.step, stopped.source) == ("fix", "program") and stopped.reason == "Pixi asked a question instead of replying in the expected format."
-    long_text = "Needs human: " + "I cannot go on because " * 40
+    long_text = needs_human_reply("I cannot go on because " * 40)
     s = answered(impl_step(long_text), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
     line = decide_start(s).prompt[1].stopped
     assert len(line.reason) == 500 and "\n" not in line.reason
     # no request, no stop line: the line stands before the requests of the prompt
-    plain = answered(impl_step("Needs human: x"), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
+    plain = answered(impl_step(needs_human_reply("x")), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
     assert view(plain).requests()  # the person did comment
     assert decide_start(s).prompt[1].requests and decide_start(s).prompt[1].stopped is not None
 
@@ -1051,14 +1052,14 @@ def test_e19_decision_carries_the_stop_line() -> None:
 @pytest.mark.rule("D-27", "D-38", "E19", "E5")
 def test_e19_legacy_e5_without_comment() -> None:
     # a stop that was live before the redesign: the E5 write has no program comment; Pixi's reply tells the stop
-    s = answered(impl_step("Needs human: no access to the repo"), comments=(("Use the deploy key.", 3),))
+    s = answered(impl_step(needs_human_reply("no access to the repo")), comments=(("Use the deploy key.", 3),))
     sc = xr_mod.stop_context(view(s))
     assert (sc.code, sc.step) == (None, "implement")
     d = decide_start(s)
     assert (d.reason, d.prompt[0]) == ("E19_TO_IMPLEMENTING", "implement")
     assert d.prompt[1].stopped == xp.StopLine("implement", "no access to the repo", "pixi")
     # the same without a comment is put back
-    assert decide_start(answered(impl_step("Needs human: no access"), comments=())).reason == "E19_NEEDS_COMMENT"
+    assert decide_start(answered(impl_step(needs_human_reply("no access")), comments=())).reason == "E19_NEEDS_COMMENT"
 
 
 @pytest.mark.rule("D-27", "D-33", "E19", "E12", "E19_TO_CODE_REVIEW")
@@ -1108,7 +1109,7 @@ def test_review_method_stop_continues_with_the_review(review_done: bool) -> None
 @pytest.mark.rule("D-27", "D-34", "E19", "E5")
 def test_e19_after_e5_in_fix_3_continues_fix_3_without_m3() -> None:
     # BER-996: Pixi stopped in fix 3 (the last round of MAX_ROUNDS=3); the answer continues fix 3, no budget stop
-    steps = [*rounds_steps(2), fix_step("Needs human: I cannot save the cart on staging.", round=3, findings=(f(3),))]
+    steps = [*rounds_steps(2), fix_step(needs_human_reply("I cannot save the cart on staging."), round=3, findings=(f(3),))]
     s = answered(*steps, stop="E5_NEEDS_HUMAN", stop_params={"step": "fix"}, comments=(("Use the demo user.", 3),), ident="BER-996")
     d = decide_start(s, gh=gh_view(happy_store()))
     assert (d.row, d.reason, d.send_back) == ("E19", "E19_TO_FIXING", False)
@@ -1120,7 +1121,7 @@ def test_e19_after_e5_in_fix_3_continues_fix_3_without_m3() -> None:
 
 @pytest.mark.rule("D-27", "E19", "D-37")
 def test_e19_after_put_back_still_continues_the_original_step() -> None:
-    steps = [impl_step(), review_step(CHANGES), fix_step("Needs human: I need the staging data.", findings=(f(1),))]
+    steps = [impl_step(), review_step(CHANGES), fix_step(needs_human_reply("I need the staging data."), findings=(f(1),))]
     s = answered(*steps, stop="E5_NEEDS_HUMAN", stop_params={"step": "fix"}, comments=(), ident="BER-993")
     t = removal_time(s)
     back = [
@@ -1474,7 +1475,7 @@ def test_swap_to_code_review_with_a_draft_pr_goes_back_to_needs_human() -> None:
     bad_branch = pr_store(498, "BER-992", head_ref="eggp/other-work")
     assert "BER-992" in decide(s, gh=gh_view(bad_branch, number=498)).comment[1]["failed"]
     # no pull request is known at all
-    nothing = swap_issue(impl_step("Needs human: x"), to=CR)
+    nothing = swap_issue(impl_step(needs_human_reply("x")), to=CR)
     assert decide(nothing).comment[1]["failed"] == "no pull request is known for this issue"
 
 
@@ -1551,15 +1552,15 @@ def test_swap_to_fixing_inside_the_budget_starts_the_fix_with_the_next_number() 
 
 @pytest.mark.rule("D-40", "E6", "E2")
 def test_swap_to_implementing_runs_the_type_gate() -> None:
-    s = swap_issue(impl_step("Needs human: x"), to=IMPL, stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
+    s = swap_issue(impl_step(needs_human_reply("x")), to=IMPL, stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
     d = decide(s)
     assert (d.row, d.reason, d.prompt) == ("E6", "E6_SWAP_START", ("implement", d.prompt[1]))
     assert [r.body for r in d.prompt[1].requests] == ["Please go on with this step."] and d.prompt[1].stopped.source == "pixi"
-    research = swap_issue(impl_step("Needs human: x"), to=IMPL, stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
+    research = swap_issue(impl_step(needs_human_reply("x")), to=IMPL, stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
                           code_type=RESEARCH)
     d = decide(research)
     assert (d.row, d.reason, d.add, d.remove, d.prompt) == ("E2", "E2_RESEARCH", frozenset({NH}), frozenset({IMPL}), None)
-    assert decide(swap_issue(impl_step("Needs human: x"), to=IMPL, comments=())).reason == "E6_SWAP_NEEDS_COMMENT"
+    assert decide(swap_issue(impl_step(needs_human_reply("x")), to=IMPL, comments=())).reason == "E6_SWAP_NEEDS_COMMENT"
 
 
 @pytest.mark.rule("D-40", "E6", "D-35")
@@ -1583,7 +1584,7 @@ def test_swap_waits_for_the_quiet_time_and_writes_nothing() -> None:
 @pytest.mark.rule("D-40", "E6")
 def test_program_e6_repair_is_unchanged() -> None:
     # the program wrote the working label (E19 after a person's answer) and stopped before the prompt: today's E6
-    s = answered(impl_step("Needs human: no access"), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
+    s = answered(impl_step(needs_human_reply("no access")), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"},
                  after=[prog(40, add=[IMPL])])
     s = dataclasses.replace(s, label_ids=s.label_ids | {IMPL})
     d = decide(s)
@@ -1845,7 +1846,7 @@ def test_e19_after_e2_on_a_run_work_keeps_rounds_and_ledger() -> None:
     steps = [impl_step(), review_step(CHANGES), fix_step(fix_reply([(1, "Fixed", "x")]), findings=(f(1),)),
              review_step(review_reply("Changes requested", [(1, "Resolved", "ok")], [finding(2)]), round=2, next_finding=2,
                          previous_findings=(xp.PrevFinding(f(1), "Fixed", "x"),)),
-             fix_step("Needs human: I need the demo user.", round=2, findings=(f(2),))]
+             fix_step(needs_human_reply("I need the demo user."), round=2, findings=(f(2),))]
     probe = answered(*steps, stop="E5_NEEDS_HUMAN", stop_params={"step": "fix"}, comments=(("Use the demo user.", 3),), ident="BER-994")
     t = removal_time(probe)
     mid = [
@@ -1975,7 +1976,7 @@ def test_the_program_comment_fields_are_read_whatever_the_language() -> None:
 def test_the_look_through_stops_at_a_step_that_ran() -> None:
     # the person answered the E5 stop, the implement step ran again and was read, and then E25 stopped the review: the
     # stop that the next answer is read against is the E25 one, not the E5 that was answered before the step ran
-    first = answered(impl_step("Needs human: no access"), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
+    first = answered(impl_step(needs_human_reply("no access")), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"})
     t = removal_time(first)
     ran = [
         prog(t + 10, add=[IMPL]),
@@ -1985,7 +1986,7 @@ def test_the_look_through_stops_at_a_step_that_ran() -> None:
         comment("late", at(t + 50), user_id=OTHER_HUMAN_ID, body="The token is fixed."),
         human(t + 55, remove=[NH]),
     ]
-    s = answered(impl_step("Needs human: no access"), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"}, after=ran)
+    s = answered(impl_step(needs_human_reply("no access")), stop="E5_NEEDS_HUMAN", stop_params={"step": "implement"}, after=ran)
     v = view(s)
     sc = xr_mod.stop_context(v)
     assert (sc.code, sc.step) == ("E25_GITHUB_UNREADABLE", "implement") and sc.gate is v.timeline[-2].entry
