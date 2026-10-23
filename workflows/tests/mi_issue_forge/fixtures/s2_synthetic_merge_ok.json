@@ -1,9 +1,0 @@
-{
-  "_synthetic": "replaced by the real answer of probe 11.3 (a merge on a user-named test PR)",
-  "status": 200,
-  "body": {
-    "sha": "6dcb09b5b57875f334f61aebed695e2e4193db5e",
-    "merged": true,
-    "message": "Pull Request successfully merged"
-  }
-}

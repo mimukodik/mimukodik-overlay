@@ -13,7 +13,7 @@ Select the model explicitly wherever the harness exposes it.
 | Coordinator | the session that received the task, Sol / medium | the session that received the task, Sonnet |
 | Implementation worker | `spawn_agent` Sol / medium, fresh context | `Agent` general-purpose, `model: sonnet`, fresh context; `opus` for a judgment-heavy slice |
 | Bounded lookup, log triage | `spawn_agent` Luna | `Agent` Explore with `model: haiku`; Explore inherits the session model unless told otherwise |
-| Independent reviewer | `spawn_agent` Sol / high, fresh context; it first reads `~/github/mimukodik/mi-issue-forge-prompts/<lang>/code-review.md` (`en` or `hu`, the language of the prompt you got) and follows it | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort; it first reads the same file and follows it |
+| Independent reviewer | `spawn_agent` Sol / high, fresh context | `Agent` general-purpose, `model: opus`, fresh context, or the `code-review` skill at high effort |
 | Escalation | Astra, one bounded task | Fable, one fresh `Agent` call with compact context |
 | Rework round | `followup_task` to the same worker | `SendMessage` to the same agent |
 | Waiting | `wait_agent` | completion notifications; `Monitor` for external state |

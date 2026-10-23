@@ -1,6 +1,6 @@
-"""The berek-delivery skill keeps three rules the build round of BER-985 added: a claim in an issue is a hypothesis
-until it is traced, the independent reviewer runs at high effort and reads the review method first, and the reviewer
-gets whole functions and command output and proves what a comment claims.
+"""The berek-delivery skill keeps three rules: a claim in an issue is a hypothesis until it is traced, the independent
+reviewer runs at high effort, and the reviewer gets whole functions and command output and proves what a comment
+claims.
 
 Each test pins a rule that a later edit of the skill could lose without any other test noticing. The skill files are
 plain Markdown, so the checks read them as text with the line wrapping squeezed out.
@@ -11,7 +11,6 @@ from __future__ import annotations
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1] / ".agents" / "skills" / "berek-delivery"
-METHOD_PATH = "~/github/mimukodik/mi-issue-forge-prompts/<lang>/code-review.md"
 
 
 def squeezed(path: Path) -> str:
@@ -44,12 +43,10 @@ def reviewer_row() -> list[str]:
     return cells
 
 
-def test_independent_reviewer_runs_sol_high_and_reads_the_method() -> None:
+def test_independent_reviewer_runs_sol_high() -> None:
     _role, codex, claude = reviewer_row()
     assert "`spawn_agent` Sol / high, fresh context" in codex and "medium" not in codex
-    assert f"it first reads `{METHOD_PATH}`" in codex and "follows it" in codex
     assert "`Agent` general-purpose, `model: opus`, fresh context" in claude and "`code-review` skill at high effort" in claude
-    assert "it first reads the same file and follows it" in claude
 
 
 def test_reviewer_packet_has_whole_functions_and_temporary_logging() -> None:

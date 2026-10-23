@@ -1,8 +1,0 @@
-# The golden prompts pin the posted bytes. No checkout may rewrite line endings.
-golden/** -text
-# Stage 2: the assembled prompts and the package copies they are compared with are byte-exact too.
-golden_execute/** -text
-execute_package_golden/** -text
-execute_package_prompts/** -text
-# The prompts as the program posted them before the reply became one json block: a reply to one of these is read by the line reader.
-golden_before_json/** -text

@@ -1,9 +1,0 @@
-{
-  "_derived_from": "s2_gh_runs_mibolt424.json",
-  "_changed": "the run 'CI' (id 38742278167) concluded failure",
-  "runs_patch": {
-    "38742278167": {
-      "conclusion": "failure"
-    }
-  }
-}
