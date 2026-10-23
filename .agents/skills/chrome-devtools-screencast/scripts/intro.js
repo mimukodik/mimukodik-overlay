@@ -91,24 +91,24 @@ var Factory = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // packages/effects-browser/src/intro.ts
+  // tooling/skill/effects-browser/src/intro.ts
   var intro_exports = {};
   __export(intro_exports, {
     default: () => installIntro
   });
 
-  // packages/contracts/src/core/index.ts
+  // tooling/skill/contracts/src/core/index.ts
   function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   }
 
-  // packages/effects-browser/src/dom.ts
+  // tooling/skill/effects-browser/src/dom.ts
   function required(value, message = "demo: required DOM value is missing") {
     if (value === null || value === void 0) throw new Error(message);
     return value;
   }
 
-  // packages/effects-browser/src/events.ts
+  // tooling/skill/effects-browser/src/events.ts
   var epochMs = (ts) => Math.round((performance.timeOrigin + ts) * 10) / 10;
   var isPlainNumber = (value) => typeof value === "number" && Number.isFinite(value);
   var GLYPH_FIELDS = ["x", "y", "w", "h", "index"];
@@ -176,7 +176,7 @@ var Factory = (() => {
     saveLog(log);
   }
 
-  // packages/effects-browser/src/intro-timing.ts
+  // tooling/skill/effects-browser/src/intro-timing.ts
   var ENTER_MS = 400;
   var DEL_AT = 450;
   var PROBLEM_HOLD_MS = 1300;
@@ -197,7 +197,7 @@ var Factory = (() => {
   var FLOAT_MS = 4e3;
   var EMOJI_DEFAULT = { header: "\u{1F4CB}", problem: "\u{1F41B}", solution: "\u2705" };
 
-  // packages/effects-browser/src/intro-dom.ts
+  // tooling/skill/effects-browser/src/intro-dom.ts
   var mk = (cls, tag = "div") => {
     const el = document.createElement(tag);
     el.className = cls;
@@ -235,7 +235,7 @@ var Factory = (() => {
     }));
   };
 
-  // packages/effects-browser/src/intro-card.ts
+  // tooling/skill/effects-browser/src/intro-card.ts
   function createIntroCard({
     hasProblem,
     hasSolution,
@@ -352,7 +352,7 @@ var Factory = (() => {
     };
   }
 
-  // packages/effects-browser/src/intro-play.ts
+  // tooling/skill/effects-browser/src/intro-play.ts
   function createPlay(state) {
     return (input) => {
       if (state.dead) throw new Error("demo-intro: uninstalled");
@@ -663,7 +663,7 @@ var Factory = (() => {
     };
   }
 
-  // packages/effects-browser/src/intro-styles.ts
+  // tooling/skill/effects-browser/src/intro-styles.ts
   var CSS = `
 .di-host{all:initial;position:fixed;inset:0;z-index:2147482990;pointer-events:none;display:flex;align-items:center;justify-content:center}
 .di-scrim{position:absolute;inset:0;background:rgba(1,4,9,.55)}
@@ -689,7 +689,7 @@ var Factory = (() => {
 .di-todo{color:transparent}
 `;
 
-  // packages/effects-browser/src/intro.ts
+  // tooling/skill/effects-browser/src/intro.ts
   var VERSION = "1.4.0";
   function installIntro() {
     const prev = window.__demoIntro;

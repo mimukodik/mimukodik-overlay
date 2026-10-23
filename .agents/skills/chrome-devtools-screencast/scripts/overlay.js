@@ -76,13 +76,13 @@ var Factory = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // packages/effects-browser/src/overlay.ts
+  // tooling/skill/effects-browser/src/overlay.ts
   var overlay_exports = {};
   __export(overlay_exports, {
     default: () => installOverlay
   });
 
-  // packages/effects-browser/src/dom.ts
+  // tooling/skill/effects-browser/src/dom.ts
   function required(value, message = "demo: required DOM value is missing") {
     if (value === null || value === void 0) throw new Error(message);
     return value;
@@ -102,12 +102,12 @@ var Factory = (() => {
   var ease = (t) => 0.5 - Math.cos(t * Math.PI) / 2;
   var isLooseNull = (value) => value === null || typeof value === "undefined";
 
-  // packages/contracts/src/core/index.ts
+  // tooling/skill/contracts/src/core/index.ts
   function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   }
 
-  // packages/effects-browser/src/events.ts
+  // tooling/skill/effects-browser/src/events.ts
   var epochMs = (ts) => Math.round((performance.timeOrigin + ts) * 10) / 10;
   var isPlainNumber = (value) => typeof value === "number" && Number.isFinite(value);
   var GLYPH_FIELDS = ["x", "y", "w", "h", "index"];
@@ -175,7 +175,7 @@ var Factory = (() => {
     saveLog(log);
   }
 
-  // packages/effects-browser/src/constants.ts
+  // tooling/skill/effects-browser/src/constants.ts
   var MOVE_BASE_MS = 400;
   var MOVE_PER_PX_MS = 0.8;
   var MOVE_MIN_MS = 500;
@@ -217,7 +217,7 @@ var Factory = (() => {
   var TIP_X = 4 * SIZE / 24;
   var TIP_Y = 2 * SIZE / 24;
 
-  // packages/effects-browser/src/styles.ts
+  // tooling/skill/effects-browser/src/styles.ts
   var overlayCSS = `
 [data-demo-cursor]{pointer-events:none}
 .demo-cursor{position:fixed;left:0;top:0;width:${String(SIZE)}px;height:${String(SIZE)}px;z-index:2147483000;transition:none;transform-origin:${String(TIP_X)}px ${String(TIP_Y)}px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
@@ -252,7 +252,7 @@ var Factory = (() => {
     }
   };
 
-  // packages/effects-browser/src/runtime.ts
+  // tooling/skill/effects-browser/src/runtime.ts
   function createRuntime() {
     let dead = false, speed = 1, scale = 1, queued = false;
     let x = innerWidth * 0.6, y = innerHeight * 0.6;
@@ -460,7 +460,7 @@ var Factory = (() => {
     };
   }
 
-  // packages/effects-browser/src/geometry.ts
+  // tooling/skill/effects-browser/src/geometry.ts
   function toEl(target) {
     if (typeof target === "string") {
       const el = document.querySelector(target);
@@ -548,7 +548,7 @@ var Factory = (() => {
     return { l, t, r, b };
   }
 
-  // packages/effects-browser/src/cursor.ts
+  // tooling/skill/effects-browser/src/cursor.ts
   function createCursor(s, isAutoOn) {
     const { ensure, clamp: clamp2, ease: ease2, place, run, logEvent: logEvent2, mk: mk2, raf, after, wait } = s;
     const moveTo = async (target, opts = {}) => {
@@ -689,10 +689,10 @@ var Factory = (() => {
     return { moveTo, click, selectText, ripple, press };
   }
 
-  // packages/effects-browser/src/input.ts
+  // tooling/skill/effects-browser/src/input.ts
   var pageText = (value) => String(value);
 
-  // packages/effects-browser/src/caption.ts
+  // tooling/skill/effects-browser/src/caption.ts
   function createCaptions(s) {
     const {
       ensure,
@@ -836,7 +836,7 @@ var Factory = (() => {
     return { caption, key, showKey };
   }
 
-  // packages/effects-browser/src/highlight.ts
+  // tooling/skill/effects-browser/src/highlight.ts
   function createHighlights(s) {
     const { ensure, mk: mk2, anim, addItem, wait } = s;
     let hlSeq = 0;
@@ -1008,7 +1008,7 @@ var Factory = (() => {
     return highlight;
   }
 
-  // packages/effects-browser/src/circle.ts
+  // tooling/skill/effects-browser/src/circle.ts
   function createCircles(s) {
     const { ensure, mk: mk2, svgEl: svgEl2, anim, after, ivals, addItem, wait } = s;
     let coSeq = 0;
@@ -1191,7 +1191,7 @@ var Factory = (() => {
     return circle;
   }
 
-  // packages/effects-browser/src/overlay.ts
+  // tooling/skill/effects-browser/src/overlay.ts
   var VERSION = "2.5.0";
   function installOverlay() {
     const prev = window.__demoCursor;

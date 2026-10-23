@@ -59,7 +59,7 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     provenance and per-file hashes.
   - `chrome-devtools-screencast` — records a screencast of a browser session
     from a storyboard (intro, overlay, panels, trim). Pinned copy of
-    mi-skill-chrome-devtools-screencast **0.11.1**, MIT; `UPSTREAM.json` records
+    mi-skill-chrome-devtools-screencast **0.12.0**, MIT; `UPSTREAM.json` records
     provenance and per-file hashes.
   - `mibolt-admin-frontend`, `mibolt-backend-code-standards`,
     `mibolt-commerce-backend`, `mibolt-cross-package-changes`,

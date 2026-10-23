@@ -62,7 +62,7 @@
  * be overwritten. Validate first, stage sibling file, fsync and atomic rename;
  * cleanup only own disposable staging/temp on failure, preserve prior output.
  * An interrupted process before rename leaves prior output intact; abrupt kills
- * can leave a disposable sibling .story-build-* file, never partial final JSON.
+ * can leave a disposable sibling .story-build-* folder, never partial final JSON.
  *
  * Used story API (same module, no playback or ZIP engine):
  *   prepareUsedStory(input,{out?,keepProject?}) -> prepared snapshot/status
@@ -155,29 +155,3764 @@
  * Hashes/receipt links detect corruption in ordinary handoff, not tool/caller
  * authenticity or concurrent/externally changed take state. Unknown domain stops.
  */
-
-// packages/story-node/src/cli.ts
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { compile, example, TIMING } from "./lib/story-node/compiler/authoring.mjs";
-import { buildFile } from "./lib/story-node/compiler/file.mjs";
 import {
-  prepareUsedStory,
-  readUsedStory,
-  bindUsedTake,
-  usedCall,
-  ingestUsedResult,
-  interruptUsedStory,
-  reportUsedStory,
-  transferUsedResult,
-  USED_LIMIT
-} from "./lib/story-node/used/index.mjs";
-import { absolute, readJSON } from "./lib/story-node/used/publication.mjs";
-import { snapshotCore } from "./lib/story-node/used/snapshot.mjs";
-import { takeOf } from "./lib/story-node/used/take.mjs";
-import { packet } from "./lib/story-node/used/calls.mjs";
-import { hasText, fail, message, obj, str, StoryError } from "./lib/story-node/data.mjs";
+  decode,
+  isRecord
+} from "./lib/chunks/chunk-VLJG4HCQ.mjs";
+
+// skill/story-node/src/cli.ts
+import fs10 from "node:fs";
+import path14 from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// skill/story-browser/src/validation.ts
+function requiredSpec(action2) {
+  const spec = ACTIONS[action2];
+  if (!spec) throw new Error("Unknown storyboard action");
+  return spec;
+}
+var T = {
+  selector: {
+    name: "a non-empty string selector",
+    ok: (v2) => typeof v2 === "string" && v2 !== ""
+  },
+  string: { name: "a string", ok: (v2) => typeof v2 === "string" },
+  label: { name: "a string label", ok: (v2) => typeof v2 === "string" },
+  text: {
+    name: "a non-empty string",
+    ok: (v2) => typeof v2 === "string" && v2 !== ""
+  },
+  anyText: { name: "a string", ok: (v2) => typeof v2 === "string" },
+  caption: {
+    name: "a string or null",
+    ok: (v2) => v2 === null || typeof v2 === "string"
+  },
+  object: {
+    name: "an object",
+    ok: (v2) => v2 !== null && typeof v2 === "object" && !Array.isArray(v2)
+  },
+  number: {
+    name: "a finite number",
+    ok: (v2) => typeof v2 === "number" && Number.isFinite(v2)
+  },
+  ms: {
+    name: "a number >= 0",
+    ok: (v2) => typeof v2 === "number" && Number.isFinite(v2) && v2 >= 0
+  },
+  bool: { name: "true or false", ok: (v2) => typeof v2 === "boolean" },
+  at: {
+    name: "an [x, y] pair",
+    ok: (v2) => Array.isArray(v2) && v2.length === 2 && v2.every((n2) => typeof n2 === "number")
+  },
+  voice: {
+    name: "'problem' or 'solution'",
+    ok: (v2) => v2 === "problem" || v2 === "solution"
+  },
+  what: {
+    name: "'circles', 'highlights', 'caption' or 'all'",
+    ok: (v2) => v2 === "circles" || v2 === "highlights" || v2 === "caption" || v2 === "all"
+  },
+  boil: { name: "a boolean", ok: (v2) => typeof v2 === "boolean" },
+  panels: {
+    name: "'show', 'hide' or 'clear'",
+    ok: (v2) => v2 === "show" || v2 === "hide" || v2 === "clear"
+  }
+};
+var ACTIONS = {
+  intro: { value: T.object, opts: {} },
+  end: { value: T.object, opts: {} },
+  caption: {
+    value: T.caption,
+    opts: { ms: T.ms, style: T.string, karaoke: T.bool, msPerWord: T.number }
+  },
+  move: { value: T.selector, opts: { at: T.at, ms: T.ms, scroll: T.bool } },
+  click: { value: T.selector, opts: { after: T.ms } },
+  select: {
+    value: T.selector,
+    needs: ["text"],
+    opts: { text: T.text, ms: T.ms }
+  },
+  highlight: {
+    value: T.selector,
+    needs: ["text"],
+    opts: {
+      text: T.text,
+      color: T.string,
+      height: T.number,
+      origin: T.string,
+      ms: T.ms,
+      blend: T.string
+    }
+  },
+  circle: {
+    value: T.selector,
+    opts: {
+      label: T.label,
+      labelAt: T.string,
+      seed: T.number,
+      pad: T.number,
+      color: T.string,
+      ms: T.ms,
+      boil: T.boil
+    }
+  },
+  clear: { value: T.what, opts: {} },
+  type: {
+    value: T.selector,
+    needs: ["text"],
+    opts: {
+      text: T.anyText,
+      msPerChar: T.number,
+      voice: T.voice,
+      sound: T.bool
+    }
+  },
+  key: { value: T.string, opts: { ms: T.ms } },
+  wait: { value: T.ms, opts: {} },
+  waitFor: { value: T.selector, opts: { timeout: T.ms } },
+  scroll: { value: T.selector, opts: { block: T.string } },
+  scrollBy: {
+    value: T.selector,
+    needs: ["y"],
+    opts: { y: T.number, ms: T.ms }
+  },
+  js: { value: T.string, opts: {} },
+  navigate: { value: T.string, opts: {} },
+  panels: { value: T.panels, opts: {} }
+};
+var hasTodo = (v2, seen) => {
+  if (typeof v2 === "string") return v2.indexOf("TODO") !== -1;
+  if (v2 === null || typeof v2 !== "object") return false;
+  if (seen.indexOf(v2) !== -1) return false;
+  seen.push(v2);
+  return Array.isArray(v2) ? v2.some((x) => hasTodo(x, seen)) : Object.keys(v2).some((k) => isRecord(v2) && hasTodo(v2[k], seen));
+};
+function checkSteps(steps) {
+  if (!Array.isArray(steps) || steps.length === 0)
+    throw new TypeError("storyboard: steps must be a non-empty array");
+  for (let i2 = 0; i2 < steps.length; i2++) {
+    const step2 = steps[i2];
+    if (!isRecord(step2))
+      throw new TypeError(
+        "storyboard step " + String(i2) + ": a step must be a plain object"
+      );
+    const keys = Object.keys(step2);
+    for (const k of keys) {
+      if (hasTodo(step2[k], [])) {
+        throw new TypeError(
+          "storyboard step " + String(i2) + ": replace the TODO placeholder in " + k
+        );
+      }
+    }
+    const action2 = keys.find((k) => k in ACTIONS);
+    if (action2 === void 0)
+      throw new TypeError(
+        "storyboard step " + String(i2) + ": unknown action " + JSON.stringify(keys[0])
+      );
+    const spec = requiredSpec(action2);
+    const others = keys.filter((k) => k !== action2);
+    if (others.some((k) => k in ACTIONS && !spec.opts[k])) {
+      throw new TypeError(
+        "storyboard step " + String(i2) + ": two actions in one step (" + [action2].concat(others.filter((k) => k in ACTIONS)).join(", ") + ")"
+      );
+    }
+    if (!spec.value.ok(step2[action2]))
+      throw new TypeError(
+        "storyboard step " + String(i2) + ": " + action2 + " needs " + spec.value.name
+      );
+    for (const k of spec.needs || []) {
+      if (step2[k] === void 0)
+        throw new TypeError(
+          "storyboard step " + String(i2) + ": " + action2 + " needs a " + k
+        );
+    }
+    for (const k of others) {
+      const type = spec.opts[k];
+      if (!type)
+        throw new TypeError(
+          "storyboard step " + String(i2) + ": unknown option " + JSON.stringify(k) + " for " + action2
+        );
+      if (!type.ok(step2[k]))
+        throw new TypeError(
+          "storyboard step " + String(i2) + ": " + k + " must be " + type.name
+        );
+    }
+    if (action2 === "intro") {
+      const p = step2["intro"];
+      if (!isRecord(p))
+        throw new TypeError("storyboard: intro must be an object");
+      const mode = p["mode"] === void 0 ? "full" : p["mode"];
+      const fail2 = (reason) => {
+        throw new TypeError(
+          "storyboard step " + String(i2) + ": intro " + reason
+        );
+      };
+      if (mode !== "full" && mode !== "problem" && mode !== "solution")
+        fail2("mode must be 'full', 'problem' or 'solution'");
+      for (const key of ["issue"].concat(
+        mode === "full" ? ["problem", "solution"] : [typeof mode === "string" ? mode : "full"]
+      )) {
+        if (typeof p[key] !== "string" || p[key].trim() === "")
+          fail2(key + " must be a non-empty string");
+      }
+      if (p["speed"] !== void 0 && (typeof p["speed"] !== "number" || !Number.isFinite(p["speed"]) || p["speed"] <= 0))
+        fail2("speed must be a finite number > 0");
+      if (p["hold"] !== void 0 && !T.ms.ok(p["hold"]))
+        fail2("hold must be a finite number >= 0");
+      if ("metric" in p) fail2("metric is not supported");
+      if (mode === "problem" && p["highlight"] !== void 0)
+        fail2("highlight is not allowed in problem mode");
+      if (typeof p["solution"] === "string" && typeof p["highlight"] === "string" && p["solution"].indexOf(p["highlight"]) < 0) {
+        throw new TypeError(
+          "storyboard step " + String(i2) + ": intro highlight must be a substring of solution"
+        );
+      }
+    }
+  }
+  return;
+}
+var stepsGuard = (value) => {
+  checkSteps(value);
+  return true;
+};
+function decodeSteps(value) {
+  const result2 = decode(value, stepsGuard);
+  if (!result2.ok) throw new TypeError(result2.error);
+  return result2.value;
+}
+function actionOf(step2) {
+  const action2 = Object.keys(step2).find((key) => key in ACTIONS);
+  if (action2 === void 0) throw new Error("Unknown storyboard action");
+  return action2;
+}
+
+// skill/story-node/src/data.ts
+import { createHash } from "node:crypto";
+var StoryError = class extends Error {
+  path;
+  receipt;
+  constructor(p, why) {
+    super(why);
+    this.path = p;
+  }
+};
+function fail(p, why) {
+  throw new StoryError(p, why);
+}
+function message(error3) {
+  return error3 instanceof Error ? error3.message : String(error3);
+}
+var isObject = (v2) => v2 !== null && typeof v2 === "object" && !Array.isArray(v2);
+function jsonValue(v2, p = "$") {
+  if (v2 === null || typeof v2 === "string" || typeof v2 === "boolean") return;
+  if (typeof v2 === "number" && Number.isFinite(v2)) return;
+  if (Array.isArray(v2)) {
+    const length = v2.length;
+    for (let i2 = 0; i2 < length; i2++)
+      if (i2 in v2) jsonValue(v2[i2], p + "[" + String(i2) + "]");
+    return;
+  }
+  if (isObject(v2)) {
+    const prototype = Object.getPrototypeOf(v2);
+    if (prototype === Object.prototype || prototype === null) {
+      for (const [k, x] of Object.entries(v2)) jsonValue(x, p + "." + k);
+      return;
+    }
+  }
+  fail(p, "must be finite JSON data");
+}
+function obj(v2, p, allowed, required = allowed) {
+  if (!isObject(v2)) fail(p, "must be an object");
+  for (const k of Object.keys(v2))
+    if (!allowed.includes(k)) fail(`${p}.${k}`, "unknown field");
+  for (const k of required)
+    if (!Object.hasOwn(v2, k)) fail(`${p}.${k}`, "required field");
+  return v2;
+}
+function record(v2, p) {
+  if (!isObject(v2)) fail(p, "must be an object");
+  return v2;
+}
+function str(v2, p) {
+  if (typeof v2 !== "string" || v2.trim() === "")
+    fail(p, "must be a nonempty string");
+  return v2;
+}
+function list(v2, p) {
+  if (!Array.isArray(v2) || v2.length === 0) fail(p, "must be a nonempty array");
+  return v2;
+}
+function array(v2, p) {
+  if (!Array.isArray(v2)) fail(p, "must be array");
+  return v2;
+}
+function number(v2, p) {
+  if (typeof v2 !== "number" || !Number.isFinite(v2))
+    fail(p, "must be finite number");
+  return v2;
+}
+function integer(v2, p) {
+  const n2 = number(v2, p);
+  if (!Number.isInteger(n2) || n2 < 0) fail(p, "must be an integer >=0");
+  return n2;
+}
+function canonical(v2) {
+  if (Array.isArray(v2)) return v2.map(canonical);
+  return isObject(v2) ? Object.fromEntries(
+    Object.keys(v2).toSorted((a, b) => a === b ? 0 : a < b ? -1 : 1).map((k) => [k, canonical(v2[k])])
+  ) : v2;
+}
+function interpolate(v2) {
+  if (typeof v2 === "symbol")
+    throw new TypeError("Cannot convert a Symbol value to a string");
+  return String(v2);
+}
+function encoded(v2) {
+  const s = JSON.stringify(canonical(v2));
+  if (typeof s !== "string") fail("$", "cannot encode undefined");
+  return s;
+}
+function bytes(v2) {
+  return JSON.stringify(v2, null, 2) + "\n";
+}
+function digest(x) {
+  return createHash("sha256").update(x).digest("hex");
+}
+function same(a, b) {
+  return encoded(a) === encoded(b);
+}
+function todo(v2, p = "$", seen = /* @__PURE__ */ new Set()) {
+  if (typeof v2 === "string" && v2.includes("TODO"))
+    fail(p, "replace TODO placeholder");
+  if (v2 === null || typeof v2 !== "object") return;
+  if (seen.has(v2)) fail(p, "cyclic data is not JSON");
+  seen.add(v2);
+  for (const [k, x] of Object.entries(v2)) todo(x, `${p}.${k}`, seen);
+  seen.delete(v2);
+}
+function url(v2, p) {
+  const s = str(v2, p);
+  let u;
+  try {
+    u = new URL(s);
+  } catch {
+    fail(p, "must be an absolute URL");
+  }
+  if (!["http:", "https:"].includes(u.protocol))
+    fail(p, "requires http(s) URL");
+  return u;
+}
+function at(items, index2, p = "index") {
+  const v2 = items[index2];
+  if (v2 === void 0) fail(p, "out of range");
+  return v2;
+}
+function hasText(value) {
+  return typeof value === "string" && value.length > 0;
+}
+function arrayItems(value, guard) {
+  if (!Array.isArray(value)) return false;
+  const length = value.length;
+  for (let index2 = 0; index2 < length; index2++)
+    if (index2 in value && !guard(value[index2])) return false;
+  return true;
+}
+
+// skill/story-node/src/compiler/validation.ts
+import vm from "node:vm";
+import fs2 from "node:fs";
+import path2 from "node:path";
+
+// skill/story-node/src/paths.ts
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+var here = path.dirname(fileURLToPath(import.meta.url));
+function findSkill(start) {
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, "SKILL.md"))) return dir;
+    const nested = path.join(dir, "skills", "chrome-devtools-screencast");
+    if (fs.existsSync(path.join(nested, "SKILL.md"))) return nested;
+    if (path.dirname(dir) === dir) throw new Error("skill root not found");
+  }
+}
+var SKILL = findSkill(here);
+var HERE = path.join(SKILL, "scripts");
+function resolved(p) {
+  let abs = path.resolve(p);
+  const suffix = [];
+  while (!fs.existsSync(abs)) {
+    const parent = path.dirname(abs);
+    if (parent === abs) break;
+    suffix.unshift(path.basename(abs));
+    abs = parent;
+  }
+  return path.join(fs.realpathSync(abs), ...suffix);
+}
+function inside(p, root) {
+  const rel = path.relative(root, p);
+  return rel === "" || !rel.startsWith(`..${path.sep}`) && rel !== ".." && !path.isAbsolute(rel);
+}
+function gitRoot(p) {
+  let dir = fs.existsSync(p) && fs.statSync(p).isDirectory() ? p : path.dirname(p);
+  for (; ; ) {
+    if (fs.existsSync(path.join(dir, ".git"))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+// skill/story-node/src/compiler/validation.ts
+var OPS = /* @__PURE__ */ new Set([
+  "move",
+  "click",
+  "type",
+  "wait",
+  "waitFor",
+  "scroll",
+  "scrollBy",
+  "js",
+  "key",
+  "panels",
+  "navigate"
+]);
+function palette() {
+  const raw = JSON.parse(
+    fs2.readFileSync(path2.join(SKILL, "assets/ui-elements.json"), "utf8")
+  );
+  const c3 = obj(raw, "catalog", Object.keys(isObject(raw) ? raw : {}), []);
+  const values = c3["elements"];
+  if (!Array.isArray(values)) fail("catalog.elements", "must be array");
+  return new Map(
+    values.map((value) => {
+      const e = obj(
+        value,
+        "element",
+        Object.keys(isObject(value) ? value : {}),
+        []
+      );
+      return [str(e["id"], "element.id"), str(e["status"], "element.status")];
+    })
+  );
+}
+var PALETTE = palette();
+var parseScript = (source) => new vm.Script(source);
+function element(v2, expected, p) {
+  const s = str(v2, p);
+  const status = PALETTE.get(s);
+  if (!hasText(status)) fail(p, "unknown element");
+  if (status !== "available") fail(p, "element is planned");
+  if (s !== expected) fail(p, `requires ${expected}`);
+}
+function operation(v2, p, allowKey = true) {
+  if (!isObject(v2)) fail(p, "must be a step object");
+  let step2;
+  try {
+    step2 = at(decodeSteps([v2]), 0);
+  } catch (error3) {
+    fail(p, message(error3));
+  }
+  const action2 = actionOf(step2);
+  if (!OPS.has(action2) || !allowKey && action2 === "key")
+    fail(p, "requires an operational step; nested key/intro/end is forbidden");
+  if (typeof v2[action2] === "string") str(v2[action2], `${p}.${action2}`);
+  if (action2 === "js") {
+    try {
+      parseScript(`(async () => {${interpolate(step2["js"])}
+})`);
+    } catch (error3) {
+      fail(`${p}.js`, message(error3));
+    }
+  }
+  return step2;
+}
+function checks(value, p) {
+  return list(value, p).map((v2, i2) => {
+    const q2 = `${p}[${String(i2)}]`, c3 = obj(v2, q2, ["selector", "present", "text", "value"], ["selector"]);
+    str(c3["selector"], `${q2}.selector`);
+    if (["present", "text", "value"].every((k) => !Object.hasOwn(c3, k)))
+      fail(q2, "needs presence, text or value assertion");
+    if ("present" in c3 && typeof c3["present"] !== "boolean")
+      fail(`${q2}.present`, "must be boolean");
+    if ("text" in c3) str(c3["text"], `${q2}.text`);
+    if ("value" in c3 && typeof c3["value"] !== "string")
+      fail(`${q2}.value`, "must be a string");
+    if (c3["present"] === false && ("text" in c3 || "value" in c3))
+      fail(q2, "absent check cannot assert text or value");
+    return c3;
+  });
+}
+function trusted(v2, p) {
+  const c3 = obj(v2, p, ["evidence", "plan"]), evidence = str(c3["evidence"], `${p}.evidence`), plan = obj(c3["plan"], `${p}.plan`, ["actions", "end"]);
+  const actions = list(plan["actions"], `${p}.plan.actions`).map((v3, i2) => {
+    const q2 = `${p}.plan.actions[${String(i2)}]`, a = obj(v3, q2, ["tool", "args", "expected"]);
+    const args = obj(
+      a["args"],
+      `${q2}.args`,
+      Object.keys(isObject(a["args"]) ? a["args"] : {}),
+      []
+    );
+    return {
+      tool: str(a["tool"], `${q2}.tool`),
+      args,
+      expected: str(a["expected"], `${q2}.expected`)
+    };
+  });
+  const e = obj(plan["end"], `${p}.plan.end`, ["function", "holdMs"]), fn = str(e["function"], `${p}.plan.end.function`);
+  if (typeof e["holdMs"] !== "number" || !Number.isFinite(e["holdMs"]) || e["holdMs"] < 3700)
+    fail(`${p}.plan.end.holdMs`, "requires separately verified hold >=3700 ms");
+  return {
+    evidence,
+    plan: { actions, end: { function: fn, holdMs: e["holdMs"] } }
+  };
+}
+function action(v2, i2) {
+  const p = `$.actions[${String(i2)}]`, a = obj(
+    v2,
+    p,
+    ["step", "caption", "effect", "effectCheck", "trusted"],
+    ["step"]
+  );
+  if ("caption" in a) str(a["caption"], `${p}.caption`);
+  const step2 = operation(a["step"], `${p}.step`), kind = actionOf(step2);
+  if (kind !== "key" && ["effect", "effectCheck", "trusted"].some((k) => k in a))
+    fail(p, "key preparation fields require a key step");
+  const base = { step: step2, source: a };
+  if (kind !== "key") return base;
+  const hasEffect = "effect" in a || "effectCheck" in a;
+  if (hasEffect === "trusted" in a)
+    fail(p, "key needs exactly effect plus effectCheck OR trusted preparation");
+  if ("trusted" in a)
+    return { ...base, trusted: trusted(a["trusted"], `${p}.trusted`) };
+  const effect = list(a["effect"], `${p}.effect`), c3 = obj(a["effectCheck"], `${p}.effectCheck`, [
+    "selector",
+    "text",
+    "evidence"
+  ]);
+  const effectCheck2 = {
+    selector: str(c3["selector"], `${p}.effectCheck.selector`),
+    text: str(c3["text"], `${p}.effectCheck.text`),
+    evidence: str(c3["evidence"], `${p}.effectCheck.evidence`)
+  };
+  return {
+    ...base,
+    effect: effect.map(
+      (s, j) => operation(s, `${p}.effect[${String(j)}]`, false)
+    ),
+    effectCheck: effectCheck2
+  };
+}
+function admit(input) {
+  todo(input);
+  const c3 = obj(
+    input,
+    "$",
+    [
+      "schema_version",
+      "type",
+      "id",
+      "opening",
+      "starting",
+      "actions",
+      "emphasis",
+      "ending",
+      "actual",
+      "expected",
+      "goal",
+      "result",
+      "navigation"
+    ],
+    [
+      "schema_version",
+      "type",
+      "id",
+      "opening",
+      "starting",
+      "actions",
+      "emphasis",
+      "ending"
+    ]
+  );
+  if (c3["schema_version"] !== 1) fail("$.schema_version", "must be 1");
+  const type = c3["type"];
+  if (type !== "bug" && type !== "feature")
+    fail("$.type", "must be bug or feature");
+  const bug = type === "bug", mode = bug ? "problem" : "solution";
+  for (const k of bug ? ["goal", "result"] : ["actual", "expected"])
+    if (k in c3) fail(`$.${k}`, "field belongs to the other story type");
+  for (const k of bug ? ["actual", "expected"] : ["goal", "result"])
+    str(c3[k], `$.${k}`);
+  const id2 = str(c3["id"], "$.id"), o = obj(c3["opening"], "$.opening", ["element", "title", "text"]);
+  element(o["element"], `opening.${mode}`, "$.opening.element");
+  const opening = {
+    element: str(o["element"], "$.opening.element"),
+    title: str(o["title"], "$.opening.title"),
+    text: str(o["text"], "$.opening.text")
+  };
+  const s = obj(c3["starting"], "$.starting", ["text", "checks"]), starting = {
+    text: str(s["text"], "$.starting.text"),
+    checks: checks(s["checks"], "$.starting.checks")
+  };
+  const e = obj(c3["emphasis"], "$.emphasis", [
+    "element",
+    "selector",
+    bug ? "label" : "text"
+  ]);
+  element(
+    e["element"],
+    bug ? "callout.circle" : "highlight.marker",
+    "$.emphasis.element"
+  );
+  const emphasis = {
+    element: str(e["element"], "$.emphasis.element"),
+    selector: str(e["selector"], "$.emphasis.selector"),
+    ...bug ? { label: str(e["label"], "$.emphasis.label") } : { text: str(e["text"], "$.emphasis.text") }
+  };
+  const end = obj(c3["ending"], "$.ending", ["element", "text"]);
+  element(end["element"], "ending.default", "$.ending.element");
+  const ending = {
+    element: str(end["element"], "$.ending.element"),
+    text: str(end["text"], "$.ending.text")
+  };
+  for (const id3 of ["caption.pill", "cursor.mac", "sound.typing"])
+    element(id3, id3, `$.recipe.${id3}`);
+  const actions = list(c3["actions"], "$.actions").map(action);
+  const hasNavigation = actions.some(
+    (a) => (Object.hasOwn(a.step, "navigate") || a.effect?.some((s2) => Object.hasOwn(s2, "navigate"))) ?? false
+  );
+  if (!hasNavigation) {
+    const navigation2 = c3["navigation"];
+    if (navigation2 !== null && navigation2 !== void 0)
+      fail("$.navigation", "only valid with navigate operations");
+  }
+  let navigation;
+  if (c3["navigation"] !== void 0 && c3["navigation"] !== null) {
+    const n2 = obj(c3["navigation"], "$.navigation", ["origin", "destinations"]), origin = str(n2["origin"], "$.navigation.origin");
+    if (url(origin, "$.navigation.origin").origin !== origin)
+      fail("$.navigation.origin", "must be the exact origin without a path");
+    const destinations = list(
+      n2["destinations"],
+      "$.navigation.destinations"
+    ).map((v2, i2) => {
+      const p = `$.navigation.destinations[${String(i2)}]`, d = obj(
+        v2,
+        p,
+        ["actionIndex", "effectIndex", "url"],
+        ["actionIndex", "url"]
+      );
+      const actionIndex = integer(d["actionIndex"], `${p}.actionIndex`), target = str(d["url"], `${p}.url`);
+      if (url(target, `${p}.url`).origin !== origin)
+        fail(`${p}.url`, "cross-origin navigation is forbidden");
+      return {
+        actionIndex,
+        ..."effectIndex" in d ? { effectIndex: integer(d["effectIndex"], `${p}.effectIndex`) } : {},
+        url: target
+      };
+    });
+    navigation = { origin, destinations };
+  }
+  return {
+    schema_version: 1,
+    type,
+    id: id2,
+    opening,
+    starting,
+    emphasis,
+    ending,
+    actions,
+    ...bug ? {
+      actual: str(c3["actual"], "$.actual"),
+      expected: str(c3["expected"], "$.expected")
+    } : {
+      goal: str(c3["goal"], "$.goal"),
+      result: str(c3["result"], "$.result")
+    },
+    ...navigation === void 0 ? {} : { navigation }
+  };
+}
+
+// skill/story-node/src/compiler/syntax.ts
+var id = (name2) => ({ tag: "id", name: name2 });
+var lit = (value, quote2 = "single") => ({ tag: "literal", value, quote: quote2 });
+var mem = (target, name2) => ({
+  tag: "member",
+  target,
+  name: name2
+});
+var index = (target, index2) => ({
+  tag: "index",
+  target,
+  index: index2
+});
+var invoke = (target, ...args) => ({ tag: "call", target, args });
+var bin = (left2, operator, right2) => ({ tag: "binary", left: left2, operator, right: right2 });
+var group = (value) => ({
+  tag: "paren",
+  value
+});
+var awaitValue = (value, spaced3 = true) => ({
+  tag: "unary",
+  operator: "await",
+  value,
+  spaced: spaced3
+});
+var expr = (value) => ({
+  tag: "expression",
+  value
+});
+var variable = (declaration2, name2, value) => ({ tag: "variable", declaration: declaration2, name: name2, value });
+var block = (...statements) => ({
+  tag: "block",
+  statements
+});
+var returning = (value) => ({
+  tag: "return",
+  value
+});
+
+// skill/story-node/src/compiler/artifact-program.ts
+var field = (name2, value) => value === void 0 ? { name: name2 } : { name: name2, value };
+var object = (...fields) => ({ tag: "object", fields });
+var arrow = (parameter, body) => ({
+  tag: "arrow",
+  parameters: [parameter],
+  body
+});
+var spaced = (s) => ({ ...s, indent: " " });
+var not = (value) => ({
+  tag: "unary",
+  operator: "!",
+  value
+});
+var every = (name2, parameter) => invoke(mem(id(name2), "every"), arrow(parameter, mem(id(parameter), "ok")));
+var observed = (checks2) => invoke(group({ tag: "observe" }), { tag: "json", value: checks2 });
+var declaration = (name2, value) => ({
+  tag: "variable",
+  declaration: "const",
+  name: name2,
+  value,
+  spaced: true
+});
+function outcomeProgram(checks2) {
+  return {
+    tag: "arrow",
+    parameters: [],
+    spaced: true,
+    body: [
+      spaced(declaration("results", observed(checks2))),
+      spaced(
+        returning(
+          object(
+            field("ok", every("results", "r")),
+            field("status", lit("dom-checks-only")),
+            field("results")
+          )
+        )
+      )
+    ]
+  };
+}
+function keyProgram(check, index2) {
+  return [
+    declaration("r", observed([check])),
+    {
+      tag: "if",
+      spaced: true,
+      condition: not(every("r", "x")),
+      yes: {
+        tag: "throw",
+        value: {
+          tag: "call",
+          construct: true,
+          target: id("Error"),
+          args: [lit("key effect check failed at action " + String(index2))]
+        }
+      }
+    }
+  ];
+}
+function preflightProgram(checks2, origin, trusted3) {
+  const pendingEmpty = bin(id("pendingRaw"), "===", lit(null)), error3 = bin(mem(id("e"), "message"), "||", id("e"));
+  const originCheck = hasText(origin) ? {
+    tag: "binary",
+    left: mem(id("location"), "origin"),
+    operator: "===",
+    right: { tag: "json", value: origin },
+    spaced: true
+  } : lit(true);
+  const ok2 = bin(
+    bin(
+      bin(every("results", "r"), "&&", pendingEmpty),
+      "&&",
+      not(id("storageError"))
+    ),
+    "&&",
+    id("originOk")
+  );
+  return {
+    tag: "arrow",
+    parameters: [],
+    spaced: true,
+    body: [
+      spaced(declaration("results", observed(checks2))),
+      spaced({ tag: "declare", names: ["pendingRaw", "storageError"] }),
+      spaced({
+        tag: "try",
+        error: "e",
+        body: [
+          spaced(
+            expr({
+              tag: "binary",
+              operator: "=",
+              left: id("pendingRaw"),
+              right: invoke(
+                mem(id("sessionStorage"), "getItem"),
+                lit("__demoStory")
+              ),
+              spaced: true
+            })
+          )
+        ],
+        recovery: [
+          spaced(
+            expr(
+              bin(
+                id("storageError"),
+                "=",
+                invoke(
+                  mem(invoke(id("String"), error3), "slice"),
+                  lit(0),
+                  lit(240)
+                )
+              )
+            )
+          )
+        ]
+      }),
+      spaced(declaration("originOk", originCheck)),
+      spaced(
+        returning(
+          object(
+            field("ok", ok2),
+            field("status", lit("dom-checks-only")),
+            field("requiresTrustedPacket", lit(trusted3)),
+            field("pendingEmpty", pendingEmpty),
+            field("originOk"),
+            {
+              spread: group({
+                tag: "conditional",
+                condition: id("storageError"),
+                yes: object(field("storageError")),
+                no: object()
+              })
+            },
+            field("results")
+          )
+        )
+      )
+    ]
+  };
+}
+function runProgram(steps, options, trusted3) {
+  if (trusted3)
+    return {
+      tag: "arrow",
+      async: true,
+      parameters: [],
+      spaced: true,
+      body: [
+        spaced({
+          tag: "throw",
+          value: {
+            tag: "call",
+            construct: true,
+            target: id("Error"),
+            args: [
+              lit(
+                "requires verified full trusted-event execution packet; generated run is blocked"
+              )
+            ]
+          }
+        })
+      ]
+    };
+  return {
+    tag: "arrow",
+    async: true,
+    parameters: [],
+    spaced: true,
+    body: {
+      tag: "call",
+      target: mem(mem(id("window"), "__demoStory"), "run"),
+      args: [
+        { tag: "json", value: steps },
+        { tag: "json", value: options }
+      ],
+      spacedArgs: true
+    }
+  };
+}
+
+// skill/story-node/src/compiler/page-program.ts
+var name = (value) => ({ kind: "name", name: value });
+var literal = (value) => ({
+  kind: "literal",
+  value,
+  quote: "single"
+});
+var member = (target, key, optional2 = false) => ({
+  kind: "member",
+  target,
+  name: key,
+  optional: optional2
+});
+var call = (target, ...args) => ({
+  kind: "call",
+  target,
+  args
+});
+var binary = (left2, operator, right2) => ({ kind: "binary", left: left2, operator, right: right2 });
+var unary = (operator, value) => ({
+  kind: "unary",
+  operator,
+  value
+});
+var paren = (value) => ({ kind: "paren", value });
+var choose = (condition, yes, no) => ({
+  kind: "conditional",
+  condition,
+  yes,
+  no
+});
+var property = (key, value) => ({
+  kind: "property",
+  name: key,
+  value
+});
+var object2 = (...fields) => ({
+  kind: "object",
+  fields
+});
+var c = name("c");
+var el = name("el");
+var error = name("e");
+var present = paren(
+  choose(
+    binary(member(c, "present"), "===", literal(false)),
+    unary("!", el),
+    unary("!!", el)
+  )
+);
+function assertion(key, observed2) {
+  return paren(
+    binary(unary("!", paren(binary(literal(key), "in", c))), "||", observed2)
+  );
+}
+var ok = binary(
+  binary(
+    binary(
+      present,
+      "&&",
+      assertion(
+        "text",
+        binary(member(el, "textContent", true), "===", member(c, "text"))
+      )
+    ),
+    "&&",
+    assertion(
+      "value",
+      binary(member(el, "value", true), "===", member(c, "value"))
+    )
+  ),
+  "&&",
+  assertion(
+    "contains",
+    call(
+      member(member(el, "textContent", true), "includes", true),
+      member(c, "contains")
+    )
+  )
+);
+var result = object2(
+  property("index", name("i")),
+  { kind: "shorthand", name: "ok" },
+  {
+    kind: "spread",
+    value: paren(
+      choose(
+        name("ok"),
+        object2(),
+        object2(property("error", literal("DOM assertion failed")))
+      )
+    )
+  }
+);
+var failure = object2(
+  property("index", name("i")),
+  property("ok", literal(false)),
+  property(
+    "error",
+    call(
+      member(
+        call(name("String"), binary(member(error, "message"), "||", error)),
+        "slice"
+      ),
+      literal(0),
+      literal(240)
+    )
+  )
+);
+var observeProgram = {
+  kind: "function",
+  name: "observe",
+  parameters: ["checks"],
+  body: [
+    {
+      kind: "return",
+      indent: "  ",
+      newline: true,
+      value: call(member(name("checks"), "map"), {
+        kind: "arrow",
+        parameters: ["c", "i"],
+        body: [
+          {
+            kind: "try",
+            indent: " ".repeat(4),
+            error: "e",
+            body: [
+              {
+                kind: "const",
+                indent: " ".repeat(6),
+                newline: true,
+                name: "el",
+                value: call(
+                  member(name("document"), "querySelector"),
+                  member(c, "selector")
+                )
+              },
+              {
+                kind: "const",
+                indent: " ".repeat(6),
+                newline: true,
+                name: "ok",
+                value: ok
+              },
+              {
+                kind: "return",
+                indent: " ".repeat(6),
+                newline: true,
+                value: result
+              }
+            ],
+            recovery: [
+              { kind: "return", indent: "", newline: false, value: failure }
+            ]
+          }
+        ]
+      })
+    }
+  ]
+};
+
+// skill/story-node/src/compiler/printer.ts
+function field2(node) {
+  if (node.kind === "shorthand") return node.name;
+  return (node.kind === "spread" ? "..." : node.name + ":") + expression(node.value);
+}
+function expression(node) {
+  switch (node.kind) {
+    case "name":
+      return node.name;
+    case "literal":
+      return typeof node.value === "string" && node.quote === "single" ? "'" + node.value.replaceAll("\\", "\\\\").replaceAll("'", String.raw`\'`) + "'" : JSON.stringify(node.value);
+    case "member":
+      return expression(node.target) + (node.optional ?? false ? "?." : ".") + node.name;
+    case "call":
+      return expression(node.target) + "(" + node.args.map(expression).join(",") + ")";
+    case "binary":
+      return expression(node.left) + (node.operator === "in" ? "in " : node.operator) + expression(node.right);
+    case "unary":
+      return node.operator + expression(node.value);
+    case "conditional":
+      return expression(node.condition) + "?" + expression(node.yes) + ":" + expression(node.no);
+    case "paren":
+      return "(" + expression(node.value) + ")";
+    case "object":
+      return "{" + node.fields.map(field2).join(",") + "}";
+    case "arrow":
+      return "(" + node.parameters.join(",") + ")=>{\n" + node.body.map(statement).join("") + "  }";
+  }
+}
+function statement(node) {
+  if (node.kind === "try")
+    return node.indent + "try{\n" + node.body.map(statement).join("") + node.indent + "}catch(" + node.error + "){" + node.recovery.map(statement).join("") + "}\n";
+  return node.indent + (node.kind === "const" ? "const " + node.name + "=" : "return ") + expression(node.value) + ";" + (node.newline ? "\n" : "");
+}
+function print(program) {
+  return "function " + program.name + "(" + program.parameters.join(",") + "){\n" + program.body.map(statement).join("") + "}";
+}
+
+// skill/story-node/src/compiler/syntax-printer.ts
+function syntaxExpression(e) {
+  switch (e.tag) {
+    case "id":
+      return e.name;
+    case "json":
+      return e.canonical === false ? JSON.stringify(e.value) : encoded(e.value);
+    case "supplied":
+      return e.source;
+    case "observe":
+      return print(observeProgram);
+    case "function":
+      return printSyntax(e.program);
+    case "literal": {
+      if (typeof e.value !== "string") return String(e.value);
+      const q2 = e.quote === "double" ? '"' : "'";
+      return q2 + e.value.replaceAll("\\", "\\\\").replaceAll(q2, "\\" + q2) + q2;
+    }
+    case "regex":
+      return "/" + e.pattern + "/" + e.flags;
+    case "array":
+      return "[" + e.values.map(syntaxExpression).join(",") + "]";
+    case "object":
+      return "{" + e.fields.map(
+        (f) => "spread" in f ? "..." + syntaxExpression(f.spread) : f.name + (f.value === void 0 ? "" : ":" + syntaxExpression(f.value))
+      ).join(",") + "}";
+    case "member":
+      return syntaxExpression(e.target) + "." + e.name;
+    case "index":
+      return syntaxExpression(e.target) + "[" + syntaxExpression(e.index) + "]";
+    case "call":
+      return (e.construct ?? false ? "new " : "") + syntaxExpression(e.target) + "(" + e.args.map(syntaxExpression).join(e.spacedArgs ?? false ? ", " : ",") + ")";
+    case "binary":
+      return syntaxExpression(e.left) + (e.spaced ?? false ? " " + e.operator + " " : e.operator) + syntaxExpression(e.right);
+    case "unary":
+      return e.operator + (e.operator === "!" || e.spaced === false ? "" : " ") + syntaxExpression(e.value);
+    case "paren":
+      return "(" + syntaxExpression(e.value) + ")";
+    case "conditional":
+      return syntaxExpression(e.condition) + "?" + syntaxExpression(e.yes) + ":" + syntaxExpression(e.no);
+    case "arrow":
+      return (e.async ?? false ? "async " : "") + (e.parameters.length === 1 ? e.parameters[0] ?? "" : "(" + e.parameters.join(",") + ")") + (e.spaced ?? false ? " => " : "=>") + (Array.isArray(e.body) ? "{" + e.body.map(syntaxStatement).join("") + (e.spaced ?? false ? " }" : "}") : syntaxExpression(e.body));
+  }
+}
+function syntaxStatement(s) {
+  let value;
+  switch (s.tag) {
+    case "variable":
+      value = s.declaration + " " + s.name + (s.spaced ?? false ? " = " : "=") + syntaxExpression(s.value) + ";";
+      break;
+    case "declare":
+      value = "let " + s.names.join(",") + ";";
+      break;
+    case "try":
+      value = "try {" + s.body.map(syntaxStatement).join("") + " } catch(" + s.error + ") {" + s.recovery.map(syntaxStatement).join("") + " }";
+      break;
+    case "expression":
+      value = syntaxExpression(s.value) + ";";
+      break;
+    case "return":
+    case "throw":
+      value = s.tag + " " + syntaxExpression(s.value) + ";";
+      break;
+    case "if":
+      value = (s.spaced ?? false ? "if (" : "if(") + syntaxExpression(s.condition) + ")" + (s.spaced ?? false ? " " : "") + syntaxStatement(s.yes) + (s.no === void 0 ? "" : "else " + syntaxStatement(s.no));
+      break;
+    case "block":
+      value = "{" + s.statements.map(syntaxStatement).join("") + "}";
+      break;
+    case "forOf":
+      value = "for(const " + s.name + " of " + syntaxExpression(s.iterable) + ")" + syntaxStatement(s.body);
+      break;
+    case "for":
+      value = "for(" + syntaxStatement(s.init) + syntaxExpression(s.condition) + ";" + syntaxExpression(s.increment) + ")" + syntaxStatement(s.body);
+      break;
+  }
+  return (s.indent ?? "") + value + (s.newline ?? false ? "\n" : "");
+}
+function printSyntax(f) {
+  return (f.async ? "async " : "") + "function " + f.name + "(" + f.parameters.map(
+    (p) => p.name + (p.value === void 0 ? "" : "=" + syntaxExpression(p.value))
+  ).join(",") + "){\n" + f.body.map(syntaxStatement).join("") + "}";
+}
+
+// skill/story-node/src/compiler/encoder.ts
+function observationFunction(checks2) {
+  return syntaxExpression(outcomeProgram(checks2));
+}
+function keyFunction(check, index2) {
+  return keyProgram(check, index2).map(syntaxStatement).join(" ");
+}
+function preflightFunction(checks2, origin, trusted3) {
+  return syntaxExpression(preflightProgram(checks2, origin, trusted3));
+}
+function runFunction(steps, options, trusted3) {
+  return syntaxExpression(runProgram(steps, options, trusted3));
+}
+
+// skill/story-node/src/compiler/artifact-guard.ts
+var strings = (v2, keys) => keys.every((k) => typeof v2[k] === "string");
+var optional = (v2, key, guard) => v2[key] === void 0 || guard(v2[key]);
+var numeric = (v2) => typeof v2 === "number";
+var step = isObject;
+var effectCheck = (v2) => isObject(v2) && strings(v2, ["selector", "text", "evidence"]);
+var trusted2 = (v2) => {
+  if (!isObject(v2) || typeof v2["evidence"] !== "string" || !isObject(v2["plan"]))
+    return false;
+  const p = v2["plan"], end = p["end"];
+  return arrayItems(
+    p["actions"],
+    (a) => isObject(a) && strings(a, ["tool", "expected"]) && isObject(a["args"])
+  ) && isObject(end) && typeof end["function"] === "string" && typeof end["holdMs"] === "number";
+};
+var destination = (v2) => {
+  if (!isObject(v2) || typeof v2["actionIndex"] !== "number" || typeof v2["compiledIndex"] !== "number" || ["effectIndex", "returnIndex", "remaining"].some(
+    (k) => !optional(v2, k, numeric)
+  ))
+    return false;
+  const saved = v2["saved"];
+  return saved === void 0 || isObject(saved) && arrayItems(saved["steps"], step) && isObject(saved["opts"]) && typeof saved["opts"]["endWait"] === "number";
+};
+var keyboard = (v2) => isObject(v2) && typeof v2["actionIndex"] === "number" && typeof v2["compiledIndex"] === "number" && optional(v2, "trusted", trusted2) && optional(v2, "effect", (x) => arrayItems(x, step)) && optional(v2, "effectCheck", effectCheck);
+var artifactGuard = (v2) => {
+  if (!isObject(v2) || v2["schema_version"] !== 1 || v2["type"] !== "bug" && v2["type"] !== "feature" || !strings(v2, [
+    "id",
+    "preflightFunction",
+    "outcomeFunction",
+    "runFunction"
+  ]) || !arrayItems(v2["storyboard"], step) || !isObject(v2["runOptions"]) || typeof v2["runOptions"]["endWait"] !== "number")
+    return false;
+  const p = v2["preparation"];
+  if (!isObject(p) || !arrayItems(p["keyboard"], keyboard) || typeof p["requiresTrustedPacket"] !== "boolean")
+    return false;
+  const n2 = p["navigation"];
+  return n2 === null || isObject(n2) && typeof n2["origin"] === "string" && arrayItems(n2["destinations"], destination);
+};
+
+// skill/story-node/src/compiler/authoring.ts
+var TIMING = Object.freeze({
+  caption: 2600,
+  read: 1800,
+  endWait: 3700
+});
+function compile(value) {
+  const input = admit(value), bug = input.type === "bug", mode = bug ? "problem" : "solution";
+  const storyboard = [
+    {
+      intro: {
+        mode,
+        issue: input.id,
+        title: input.opening.title,
+        [mode]: input.opening.text
+      }
+    }
+  ];
+  const pill = (text) => {
+    storyboard.push({ caption: text, ms: TIMING.caption, style: "pill" });
+  };
+  const explanation = (text) => {
+    pill(text);
+    storyboard.push({ wait: TIMING.read });
+  };
+  if (!bug) explanation(str(input.goal, "$.goal"));
+  explanation(input.starting.text);
+  const keyboard2 = [], nav = [];
+  for (const [i2, a] of input.actions.entries()) {
+    const p = `$.actions[${String(i2)}]`, kind = actionOf(a.step);
+    if (kind === "click")
+      for (const id2 of ["click.ripple", "sound.click"]) element(id2, id2, p);
+    if (kind === "panels")
+      for (const id2 of ["panel.network", "panel.console"]) element(id2, id2, p);
+    if ("caption" in a.source) pill(a.source["caption"]);
+    const compiledIndex = storyboard.length;
+    storyboard.push(structuredClone(a.step));
+    if (kind === "navigate")
+      nav.push({ actionIndex: i2, url: a.step["navigate"], compiledIndex });
+    if (kind === "key") {
+      element("keyboard.keycaps", "keyboard.keycaps", p);
+      element("sound.keypress", "sound.keypress", p);
+      if (a.trusted !== void 0) {
+        keyboard2.push({
+          actionIndex: i2,
+          compiledIndex,
+          trusted: structuredClone(a.trusted)
+        });
+        continue;
+      }
+      const effect = a.effect, check = a.effectCheck;
+      if (effect === void 0 || check === void 0)
+        fail(p, "missing admitted key effect");
+      const effectNav = effect.filter(
+        (s) => Object.hasOwn(s, "navigate")
+      ).length;
+      for (const [j, s] of effect.entries()) {
+        const n2 = storyboard.length;
+        storyboard.push(structuredClone(s));
+        if (actionOf(s) === "navigate")
+          nav.push({
+            actionIndex: i2,
+            ...effectNav > 1 ? { effectIndex: j } : {},
+            url: s["navigate"],
+            compiledIndex: n2
+          });
+      }
+      storyboard.push({
+        js: keyFunction({ selector: check.selector, text: check.text }, i2)
+      });
+      keyboard2.push({
+        actionIndex: i2,
+        compiledIndex,
+        effect: structuredClone(effect),
+        effectCheck: structuredClone(check)
+      });
+    }
+  }
+  if (bug) {
+    pill(str(input.actual, "$.actual"));
+    storyboard.push(
+      {
+        circle: input.emphasis.selector,
+        label: str(input.emphasis.label, "$.emphasis.label")
+      },
+      { wait: TIMING.read }
+    );
+    explanation(str(input.expected, "$.expected"));
+  } else {
+    pill(str(input.result, "$.result"));
+    storyboard.push(
+      {
+        highlight: input.emphasis.selector,
+        text: str(input.emphasis.text, "$.emphasis.text")
+      },
+      { wait: TIMING.read }
+    );
+  }
+  storyboard.push({ clear: "all" }, { end: { text: input.ending.text } });
+  const runOptions = { endWait: TIMING.endWait };
+  if (nav.length > 0) {
+    const n2 = input.navigation;
+    if (n2 === void 0) fail("$.navigation", "must be an object");
+    if (n2.destinations.length !== nav.length)
+      fail(
+        "$.navigation.destinations",
+        "requires one ordered entry per navigate step"
+      );
+    let segmentStart = 0;
+    for (const [i2, d] of n2.destinations.entries()) {
+      const p = `$.navigation.destinations[${String(i2)}]`, current = at(nav, i2);
+      if (d.actionIndex !== current.actionIndex || d.effectIndex !== current.effectIndex)
+        fail(p, "navigation indices must match operations in order");
+      if (d.url !== current.url)
+        fail(`${p}.url`, "must exactly match navigate URL");
+      current.returnIndex = current.compiledIndex - segmentStart;
+      current.remaining = storyboard.length - current.compiledIndex - 1;
+      current.saved = {
+        steps: structuredClone(storyboard.slice(current.compiledIndex + 1)),
+        opts: runOptions
+      };
+      segmentStart = current.compiledIndex + 1;
+    }
+  } else if (input.navigation !== void 0)
+    fail("$.navigation", "only valid with navigate operations");
+  try {
+    decodeSteps(storyboard);
+  } catch (error3) {
+    fail("$.storyboard", message(error3));
+  }
+  const requiresTrustedPacket = keyboard2.some((k) => k.trusted !== void 0);
+  const outcomeChecks = [
+    {
+      selector: input.emphasis.selector,
+      ...bug ? {} : { contains: str(input.emphasis.text, "$.emphasis.text") }
+    }
+  ];
+  for (const k of keyboard2)
+    if (k.effectCheck !== void 0)
+      outcomeChecks.push({
+        selector: k.effectCheck.selector,
+        text: k.effectCheck.text
+      });
+  const artifact = {
+    schema_version: 1,
+    type: input.type,
+    id: input.id,
+    storyboard,
+    preparation: {
+      ...structuredClone(record(value, "$")),
+      keyboard: keyboard2,
+      navigation: nav.length > 0 ? {
+        origin: str(input.navigation?.origin, "$.navigation.origin"),
+        destinations: nav
+      } : null,
+      requiresTrustedPacket
+    },
+    runOptions,
+    preflightFunction: preflightFunction(
+      input.starting.checks,
+      input.navigation?.origin,
+      requiresTrustedPacket
+    ),
+    outcomeFunction: observationFunction(outcomeChecks),
+    runFunction: runFunction(storyboard, runOptions, requiresTrustedPacket)
+  };
+  const result2 = canonical(artifact);
+  if (!artifactGuard(result2)) fail("artifact", "invalid generated artifact");
+  return result2;
+}
+function example(type) {
+  if (type !== "bug" && type !== "feature")
+    fail("$.type", "must be bug or feature");
+  const bug = type === "bug";
+  return {
+    schema_version: 1,
+    type,
+    id: "TODO recording ID",
+    opening: {
+      element: bug ? "opening.problem" : "opening.solution",
+      title: "TODO title",
+      text: "TODO opening sentence"
+    },
+    starting: {
+      text: "TODO starting explanation",
+      checks: [
+        { selector: "TODO verified selector", text: "TODO exact initial text" }
+      ]
+    },
+    ...bug ? { actual: "TODO actual error", expected: "TODO expected behavior" } : { goal: "TODO user goal", result: "TODO visible result" },
+    actions: [
+      {
+        caption: "TODO action explanation",
+        step: { click: "TODO verified app button" }
+      }
+    ],
+    emphasis: bug ? {
+      element: "callout.circle",
+      selector: "TODO error target",
+      label: "TODO difference label"
+    } : {
+      element: "highlight.marker",
+      selector: "TODO result target",
+      text: "TODO exact result phrase"
+    },
+    ending: { element: "ending.default", text: "TODO ending sentence" }
+  };
+}
+
+// skill/story-node/src/compiler/file.ts
+import fs3 from "node:fs";
+import os from "node:os";
+import path3 from "node:path";
+function buildFile(input, {
+  out,
+  keepProject = false
+} = {}) {
+  const src = fs3.realpathSync(input);
+  let data;
+  try {
+    data = JSON.parse(fs3.readFileSync(src, "utf8"));
+  } catch (error3) {
+    fail("$", `cannot read JSON: ${message(error3)}`);
+  }
+  const artifact = compile(data);
+  let tempDir, stage, fd;
+  try {
+    if (!hasText(out)) {
+      tempDir = fs3.mkdtempSync(path3.join(os.tmpdir(), "story-build-"));
+      out = path3.join(tempDir, "packet.json");
+    }
+    const dest = resolved(out), skill = fs3.realpathSync(SKILL), script = fs3.realpathSync(HERE);
+    if (dest === src) fail("--out", "cannot overwrite input or its alias");
+    if (fs3.existsSync(dest)) {
+      const a = fs3.statSync(src), b = fs3.statSync(dest);
+      if (a.dev === b.dev && a.ino === b.ino)
+        fail("--out", "cannot overwrite input hardlink");
+      if (inside(dest, skill))
+        fail("--out", "cannot overwrite installed skill source");
+      if (fs3.lstatSync(path3.resolve(out)).isSymbolicLink())
+        fail("--out", "output symlink is forbidden");
+    }
+    const roots = [
+      gitRoot(src),
+      gitRoot(script),
+      gitRoot(path3.resolve(".")),
+      gitRoot(dest),
+      skill
+    ].filter((r) => r !== null);
+    if (!keepProject && roots.some((root) => inside(dest, root)))
+      fail("--out", "project/skill output requires --keep-project");
+    if (inside(dest, script))
+      fail("--out", "cannot write into installed scripts");
+    stage = fs3.mkdtempSync(path3.join(path3.dirname(dest), ".story-build-"));
+    const staged = path3.join(stage, "packet.json");
+    fd = fs3.openSync(staged, "wx");
+    fs3.writeFileSync(fd, JSON.stringify(artifact, null, 2) + "\n", "utf8");
+    fs3.fsyncSync(fd);
+    fs3.closeSync(fd);
+    fd = void 0;
+    fs3.renameSync(staged, dest);
+    try {
+      fs3.rmdirSync(stage);
+    } catch {
+    }
+    stage = void 0;
+    return {
+      ok: true,
+      status: "syntax-valid",
+      path: dest,
+      type: artifact.type,
+      id: artifact.id.slice(0, 200),
+      steps: artifact.storyboard.length,
+      requiresTrustedPacket: artifact.preparation.requiresTrustedPacket
+    };
+  } catch (error3) {
+    if (fd !== void 0) fs3.closeSync(fd);
+    if (hasText(stage)) fs3.rmSync(stage, { recursive: true, force: true });
+    if (hasText(tempDir)) fs3.rmSync(tempDir, { recursive: true, force: true });
+    throw error3;
+  }
+}
+
+// skill/story-node/src/used/snapshot.ts
+import fs5 from "node:fs";
+import os2 from "node:os";
+import path7 from "node:path";
+
+// skill/story-node/src/used/publication.ts
+import fs4 from "node:fs";
+import path4 from "node:path";
+var USED_LIMIT = 64 * 1024;
+function bounded(v2, p) {
+  const s = typeof v2 === "string" ? v2 : JSON.stringify(v2);
+  if (typeof s !== "string") fail(p, "must be JSON data");
+  if (Buffer.byteLength(s) > USED_LIMIT) fail(p, "exceeds 64 KiB limit");
+  return s;
+}
+function absolute(v2, p) {
+  const s = str(v2, p);
+  if (!path4.isAbsolute(s)) fail(p, "must be absolute");
+  return s;
+}
+function readJSON(p) {
+  absolute(p, "path");
+  try {
+    if (fs4.statSync(p).size > USED_LIMIT) fail(p, "exceeds 64 KiB limit");
+    const value = JSON.parse(fs4.readFileSync(p, "utf8"));
+    return value;
+  } catch (error3) {
+    fail(p, `cannot read JSON: ${message(error3)}`);
+  }
+}
+function protectDirectory(dest, inputs = [], keepProject = false) {
+  absolute(dest, "--out");
+  if (fs4.existsSync(dest) || fs4.existsSync(path4.resolve(dest)))
+    fail("--out", "destination already exists");
+  const parent = path4.dirname(dest);
+  if (!fs4.existsSync(parent)) fail("--out", "parent directory missing");
+  if (fs4.realpathSync(parent) !== path4.resolve(parent))
+    fail("--out", "directory aliases/symlinks forbidden");
+  const skill = fs4.realpathSync(SKILL);
+  if (inside(dest, skill)) fail("--out", "installed source is protected");
+  const roots = [
+    gitRoot(path4.resolve(".")),
+    gitRoot(skill),
+    gitRoot(dest),
+    ...inputs.map(gitRoot)
+  ].filter((r) => r !== null);
+  if (!keepProject && roots.some((r) => inside(dest, r)))
+    fail("--out", "project output requires --keep-project");
+}
+function publishDirectory(dest, files) {
+  let stage, fd;
+  try {
+    stage = fs4.mkdtempSync(path4.join(path4.dirname(dest), ".used-story-"));
+    for (const [name2, value] of Object.entries(files)) {
+      const b = Buffer.isBuffer(value) ? value : Buffer.from(bounded(bytes(value), name2));
+      if (b.length > USED_LIMIT) fail(name2, "exceeds 64 KiB limit");
+      fd = fs4.openSync(path4.join(stage, name2), "wx", 384);
+      fs4.writeFileSync(fd, b);
+      fs4.fsyncSync(fd);
+      fs4.closeSync(fd);
+      fd = void 0;
+    }
+    if (fs4.existsSync(dest))
+      fail(dest, "destination appeared during publication");
+    fs4.renameSync(stage, dest);
+    stage = void 0;
+  } finally {
+    if (fd !== void 0) fs4.closeSync(fd);
+    if (hasText(stage)) fs4.rmSync(stage, { recursive: true, force: true });
+  }
+}
+function publishFile(dest, value) {
+  const b = bounded(bytes(value), dest);
+  if (fs4.existsSync(dest)) {
+    if (fs4.lstatSync(dest).isSymbolicLink() || fs4.statSync(dest).nlink !== 1 || fs4.readFileSync(dest, "utf8") !== b)
+      fail(dest, "conflicting existing result");
+    return;
+  }
+  let stage, fd;
+  try {
+    stage = fs4.mkdtempSync(path4.join(path4.dirname(dest), ".used-story-"));
+    fd = fs4.openSync(path4.join(stage, "value.json"), "wx", 384);
+    fs4.writeFileSync(fd, b);
+    fs4.fsyncSync(fd);
+    fs4.closeSync(fd);
+    fd = void 0;
+    if (fs4.existsSync(dest))
+      fail(dest, "destination appeared during publication");
+    fs4.renameSync(path4.join(stage, "value.json"), dest);
+  } finally {
+    if (fd !== void 0) fs4.closeSync(fd);
+    if (hasText(stage)) fs4.rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+// skill/story-node/src/used/packet.ts
+function roleOf(v2, p = "check.role") {
+  if (v2 !== "page" && v2 !== "start" && v2 !== "stop" && v2 !== "capture" && v2 !== "trusted" && v2 !== "end")
+    fail(p, "unknown role");
+  return v2;
+}
+function decoderOf(v2) {
+  if (v2 !== "evaluate-json" && v2 !== "single-text" && v2 !== "native-start" && v2 !== "native-stop")
+    fail("check.decoder", "unknown decoder");
+  return v2;
+}
+function requestOf(value = {}) {
+  const r = obj(value, "$.request", ["name", "file", "steps"], []), q2 = { name: false, file: false, steps: false };
+  for (const k of Object.keys(r)) {
+    const v2 = r[k];
+    if (typeof v2 !== "boolean") fail(`$.request.${k}`, "must be boolean");
+    if (k === "name" || k === "file" || k === "steps") q2[k] = v2;
+  }
+  return q2;
+}
+function packetOf(value) {
+  if (value === void 0) return null;
+  const p = obj(value, "$.execution.evidencePacket", [
+    "evaluateTool",
+    "startTool",
+    "stopTool",
+    "save",
+    "receipts"
+  ]);
+  const evaluateTool = str(
+    p["evaluateTool"],
+    "$.execution.evidencePacket.evaluateTool"
+  ), startTool = str(p["startTool"], "$.execution.evidencePacket.startTool"), stopTool = str(p["stopTool"], "$.execution.evidencePacket.stopTool");
+  const s = obj(p["save"], "$.execution.evidencePacket.save", [
+    "mode",
+    "mcpRoots",
+    "localWritable"
+  ]);
+  const mode = s["mode"];
+  if (mode !== "inline" && mode !== "filePath")
+    fail("$.execution.evidencePacket.save.mode", "must be inline or filePath");
+  const localWritable = s["localWritable"];
+  if (typeof localWritable !== "boolean")
+    fail("$.execution.evidencePacket.save.localWritable", "must be boolean");
+  const mcpRoots = s["mcpRoots"] === null ? null : array(s["mcpRoots"], "$.execution.evidencePacket.save.mcpRoots").map(
+    (x) => absolute(x, "mcpRoot")
+  );
+  const ids = /* @__PURE__ */ new Set();
+  const receipts = array(
+    p["receipts"],
+    "$.execution.evidencePacket.receipts"
+  ).map((v2) => {
+    const c3 = obj(v2, "receipt check", [
+      "id",
+      "role",
+      "tool",
+      "decoder",
+      "checks"
+    ]), id2 = str(c3["id"], "check.id");
+    if (ids.has(id2)) fail("check.id", "duplicate");
+    ids.add(id2);
+    const tool = str(c3["tool"], "check.tool"), role = roleOf(c3["role"]), decoder = decoderOf(c3["decoder"]);
+    const checks2 = list(c3["checks"], "check.checks").map((v3) => {
+      const a = obj(v3, "assertion", ["source", "path", "equals"]), source = a["source"];
+      if (source !== "payload" && source !== "rawTool" && source !== "invocation")
+        fail("assertion", "invalid extraction path");
+      const path15 = array(a["path"], "assertion").map((x) => {
+        if (typeof x === "string") return x;
+        if (typeof x === "number" && Number.isInteger(x) && x >= 0) return x;
+        fail("assertion", "invalid extraction path");
+      });
+      jsonValue(a["equals"]);
+      return { source, path: path15, equals: a["equals"] };
+    });
+    return { id: id2, tool, role, decoder, checks: checks2 };
+  });
+  return {
+    evaluateTool,
+    startTool,
+    stopTool,
+    save: { mode, mcpRoots, localWritable },
+    receipts
+  };
+}
+function planOf(value, length) {
+  const t = obj(value, "trustedPlan", ["actions", "end"]);
+  const actions = list(t["actions"], "trustedPlan.actions").map((v2, i2) => {
+    const a = obj(
+      v2,
+      `trustedPlan.actions[${String(i2)}]`,
+      ["sourceIndex", "tool", "args", "expected", "checkFunction"],
+      ["sourceIndex", "tool", "args", "expected"]
+    );
+    const sourceIndex = integer(a["sourceIndex"], "sourceIndex");
+    if (sourceIndex >= length) fail("sourceIndex", "out of range");
+    const tool = str(a["tool"], "tool"), args = obj(
+      a["args"],
+      "args",
+      Object.keys(isObject(a["args"]) ? a["args"] : {}),
+      []
+    ), expected = str(a["expected"], "expected");
+    return {
+      sourceIndex,
+      tool,
+      args,
+      expected,
+      ...a["checkFunction"] === void 0 ? {} : { checkFunction: str(a["checkFunction"], "checkFunction") }
+    };
+  });
+  const e = obj(t["end"], "trustedPlan.end", ["function", "holdMs"]), fn = str(e["function"], "end.function"), holdMs = number(e["holdMs"], "end.holdMs");
+  if (holdMs < 3700) fail("end.holdMs", "requires verified >=3700 ms");
+  return { actions, end: { function: fn, holdMs } };
+}
+function executionOf(value, length) {
+  const e = obj(
+    value,
+    "$.execution",
+    [
+      "takeId",
+      "pageId",
+      "origin",
+      "rawPath",
+      "scriptBase",
+      "trustedPlan",
+      "evidencePacket"
+    ],
+    ["takeId", "pageId", "origin"]
+  );
+  const takeId = str(e["takeId"], "$.execution.takeId"), pageId = pageIdOf(e["pageId"]), origin = str(e["origin"], "$.execution.origin");
+  if (url(origin, "$.execution.origin").origin !== origin)
+    fail("$.execution.origin", "must be exact origin");
+  const rawPath = e["rawPath"] === void 0 ? void 0 : absolute(e["rawPath"], "$.execution.rawPath");
+  const scriptBase = e["scriptBase"] === void 0 ? void 0 : str(e["scriptBase"], "$.execution.scriptBase");
+  if (scriptBase !== void 0) {
+    url(scriptBase, "$.execution.scriptBase");
+    if (!scriptBase.endsWith("/"))
+      fail("$.execution.scriptBase", "must end in /");
+  }
+  return {
+    takeId,
+    pageId,
+    origin,
+    ...rawPath === void 0 ? {} : { rawPath },
+    ...scriptBase === void 0 ? {} : { scriptBase },
+    ...e["trustedPlan"] === void 0 ? {} : { trustedPlan: planOf(e["trustedPlan"], length) },
+    evidencePacket: packetOf(e["evidencePacket"])
+  };
+}
+function identityOf(value) {
+  const v2 = obj(
+    value,
+    "$.identity",
+    ["kind", "label", "id"],
+    ["kind", "label"]
+  ), kind = v2["kind"];
+  if (kind !== "builtin" && kind !== "custom" && kind !== "compiled")
+    fail("$.identity.kind", "unknown kind");
+  return {
+    kind,
+    label: str(v2["label"], "$.identity.label"),
+    ...v2["id"] === void 0 ? {} : { id: str(v2["id"], "$.identity.id") }
+  };
+}
+function descriptionsOf(value, length) {
+  const seen = /* @__PURE__ */ new Set();
+  return array(value, "$.descriptions").map((v2) => {
+    const d = obj(v2, "description", ["index", "text"]), index2 = integer(d["index"], "description.index");
+    if (index2 >= length || seen.has(index2))
+      fail("description.index", "duplicate/out of range");
+    seen.add(index2);
+    return { index: index2, text: str(d["text"], "description.text") };
+  });
+}
+function pageIdOf(v2) {
+  if (typeof v2 !== "number" || !Number.isInteger(v2) || v2 < 0)
+    fail("$.execution.pageId", "must be numeric page ID");
+  return v2;
+}
+
+// skill/story-node/src/used/admission.ts
+function callOf(v2) {
+  const c3 = record(v2, "call"), args = record(c3["args"], "call.args"), checkIds = array(c3["checkIds"], "call.checkIds").map(
+    (x) => str(x, "checkId")
+  );
+  const role = roleOf(c3["role"]), tool = str(c3["tool"], "call.tool"), takeId = str(c3["takeId"], "call.takeId"), contentId = str(c3["contentId"], "call.contentId"), pageId = integer(c3["pageId"], "call.pageId");
+  jsonValue(args);
+  let source;
+  if (c3["source"] !== void 0) {
+    const value = obj(c3["source"], "call.source", [
+      "steps",
+      "originalOptions",
+      "effectiveOptions"
+    ]), suppliedSteps = array(value["steps"], "call.source.steps"), steps = suppliedSteps.length === 0 ? [] : decodeSteps(suppliedSteps), originalOptions = record(value["originalOptions"], "originalOptions"), effective = record(value["effectiveOptions"], "effectiveOptions"), endWait = number(effective["endWait"], "endWait");
+    if (endWait < 0) fail("endWait", "must be finite >=0");
+    jsonValue(originalOptions);
+    source = { steps, originalOptions, effectiveOptions: { endWait } };
+  }
+  return {
+    tool,
+    args,
+    role,
+    checkIds,
+    takeId,
+    contentId,
+    pageId,
+    ...source === void 0 ? {} : { source },
+    ...c3["functionHash"] === void 0 ? {} : { functionHash: str(c3["functionHash"], "functionHash") },
+    ...c3["segmentStart"] === void 0 ? {} : { segmentStart: integer(c3["segmentStart"], "segmentStart") },
+    ...c3["operationIndex"] === void 0 ? {} : { operationIndex: integer(c3["operationIndex"], "operationIndex") },
+    ...c3["sourceIndex"] === void 0 ? {} : { sourceIndex: integer(c3["sourceIndex"], "sourceIndex") }
+  };
+}
+function callsFrom(v2) {
+  return Object.fromEntries(
+    Object.entries(record(v2, "calls")).map(([k, c3]) => [k, callOf(c3)])
+  );
+}
+function receiptOf(v2) {
+  const r = record(v2, "receipt");
+  if (r["schema_version"] !== 1 || r["kind"] !== "receipt")
+    fail("receipt", "invalid receipt envelope");
+  const status = r["status"];
+  if (status !== "accepted" && status !== "error")
+    fail("receipt", "invalid status");
+  const checks2 = array(r["checks"], "receipt.checks").map((v3) => {
+    const c3 = record(v3, "receipt.check");
+    if (typeof c3["ok"] !== "boolean") fail("receipt.check", "invalid status");
+    return { id: str(c3["id"], "receipt.check.id"), ok: c3["ok"] };
+  });
+  return {
+    schema_version: 1,
+    kind: "receipt",
+    callId: str(r["callId"], "receipt.callId"),
+    takeId: str(r["takeId"], "receipt.takeId"),
+    contentId: str(r["contentId"], "receipt.contentId"),
+    tool: str(r["tool"], "receipt.tool"),
+    args: record(r["args"], "receipt.args"),
+    role: roleOf(r["role"]),
+    toolResultFile: str(r["toolResultFile"], "receipt.toolResultFile"),
+    status,
+    checks: checks2,
+    ...r["functionHash"] === void 0 ? {} : { functionHash: str(r["functionHash"], "functionHash") },
+    ...r["segmentStart"] === void 0 ? {} : { segmentStart: integer(r["segmentStart"], "segmentStart") },
+    ...r["operationIndex"] === void 0 ? {} : { operationIndex: integer(r["operationIndex"], "operationIndex") },
+    ...r["previousReceipt"] === void 0 ? {} : { previousReceipt: str(r["previousReceipt"], "previousReceipt") },
+    ...r["payloadFile"] === void 0 ? {} : { payloadFile: str(r["payloadFile"], "payloadFile") }
+  };
+}
+
+// skill/story-node/src/used/calls.ts
+import path5 from "node:path";
+
+// skill/story-node/src/compiler/used-program.ts
+var json = (value, canonical2 = true) => ({
+  tag: "json",
+  value,
+  canonical: canonical2
+});
+var object3 = (...fields) => ({
+  tag: "object",
+  fields
+});
+var property2 = (name2, value) => value === void 0 ? { name: name2 } : { name: name2, value };
+var arrow2 = (parameters, body, async = false, spaced3 = false) => ({ tag: "arrow", parameters, body, async, spaced: spaced3 });
+var spaced2 = (s) => ({ ...s, indent: " " });
+var assign = (target, value) => expr(bin(target, "=", value));
+var not2 = (value) => ({
+  tag: "unary",
+  operator: "!",
+  value
+});
+var conditional = (condition, yes, no) => ({ tag: "conditional", condition, yes, no });
+var v = id("v");
+var error2 = bin(mem(id("e"), "message"), "||", id("e"));
+var mapped = invoke(
+  mem(invoke(mem(invoke(mem(id("Object"), "keys"), v), "sort")), "map"),
+  arrow2(["k"], {
+    tag: "array",
+    values: [id("k"), invoke(id("c"), index(v, id("k")))]
+  })
+);
+var canonicalValue = conditional(
+  invoke(mem(id("Array"), "isArray"), v),
+  invoke(mem(v, "map"), id("c")),
+  conditional(
+    bin(
+      v,
+      "&&",
+      bin({ tag: "unary", operator: "typeof", value: v }, "===", lit("object"))
+    ),
+    invoke(mem(id("Object"), "fromEntries"), mapped),
+    v
+  )
+);
+var left = invoke(mem(id("JSON"), "stringify"), invoke(id("c"), id("a")));
+var right = invoke(mem(id("JSON"), "stringify"), invoke(id("c"), id("b")));
+var equivalent = arrow2(
+  ["a", "b"],
+  [
+    variable("const", "c", arrow2(["v"], canonicalValue)),
+    returning(bin(left, "===", right))
+  ]
+);
+function pageProgram(b) {
+  const pendingRaw = id("pendingRaw"), ok2 = bin(
+    bin(
+      bin(
+        bin(
+          bin(mem(id("location"), "origin"), "===", json(b.origin)),
+          "&&",
+          Boolean(b.destination) ? bin(mem(id("location"), "href"), "===", json(b.destination)) : lit(true)
+        ),
+        "&&",
+        not2(id("error"))
+      ),
+      "&&",
+      Boolean(b.segmentStart) ? lit(true) : bin(pendingRaw, "===", lit(null))
+    ),
+    "&&",
+    invoke(id("eq"), id("pending"), json(b.pending))
+  );
+  return arrow2(
+    [],
+    [
+      spaced2(
+        variable(
+          "const",
+          "pendingRaw",
+          invoke(mem(id("sessionStorage"), "getItem"), lit("__demoStory"))
+        )
+      ),
+      spaced2({ tag: "declare", names: ["pending", "error"] }),
+      spaced2({
+        tag: "try",
+        error: "e",
+        body: [
+          spaced2(
+            assign(
+              id("pending"),
+              invoke(
+                mem(id("JSON"), "parse"),
+                bin(pendingRaw, "||", lit("null"))
+              )
+            )
+          )
+        ],
+        recovery: [spaced2(assign(id("error"), invoke(id("String"), error2)))]
+      }),
+      spaced2(variable("const", "eq", equivalent)),
+      spaced2(
+        returning(
+          object3(
+            property2("schema_version", lit(1)),
+            property2("takeId", json(b.takeId)),
+            property2("contentId", json(b.contentId)),
+            property2("pageId", lit(b.pageId)),
+            property2("rawPath", json(b.rawPath)),
+            property2("segmentStart", lit(b.segmentStart)),
+            property2("origin", mem(id("location"), "origin")),
+            property2("url", mem(id("location"), "href")),
+            property2("pendingRaw"),
+            property2("pending"),
+            property2("ok", ok2),
+            {
+              spread: group(
+                conditional(id("error"), object3(property2("error")), object3())
+              )
+            }
+          )
+        )
+      )
+    ],
+    false,
+    true
+  );
+}
+var load = (file) => awaitValue(invoke(id("load"), lit(file)));
+function installation(base) {
+  const fetched = group(
+    awaitValue(
+      invoke(
+        id("fetch"),
+        bin(id("base"), "+", id("f")),
+        object3(property2("cache", lit("no-store")))
+      )
+    )
+  );
+  const source = bin(
+    bin(lit("("), "+", awaitValue(invoke(mem(fetched, "text")), false)),
+    "+",
+    lit(")")
+  );
+  const call2 = invoke(
+    invoke(group(bin(lit(0), ",", id("eval"))), source),
+    object3(property2("base"))
+  );
+  return [
+    variable("const", "base", json(base)),
+    variable("const", "load", arrow2(["f"], call2, true)),
+    variable(
+      "const",
+      "installed",
+      object3(
+        property2("overlay", load("overlay.js")),
+        property2("intro", load("intro.js")),
+        property2("story", load("storyboard.js")),
+        property2("panels", load("panels.js"))
+      )
+    )
+  ];
+}
+function envelopeProgram(b) {
+  const story = mem(id("window"), "__demoStory"), envelope = id("envelope");
+  const run = Boolean(b.start) ? conditional(
+    invoke(mem(story, "pending")),
+    awaitValue(invoke(mem(story, "resume"))),
+    object3(
+      property2("done", lit(true)),
+      property2("steps", lit(0)),
+      property2("ms", lit(0)),
+      property2("clicks", lit(0)),
+      property2("keys", lit(0))
+    )
+  ) : awaitValue(
+    invoke(
+      mem(story, "run"),
+      json(b.steps, false),
+      json(b.originalOptions, false)
+    )
+  );
+  const operation2 = b.trusted ? {
+    tag: "throw",
+    value: {
+      tag: "call",
+      construct: true,
+      target: id("Error"),
+      args: [
+        lit(
+          "requires verified trusted-event packet; generated run is blocked"
+        )
+      ]
+    }
+  } : assign(mem(envelope, "result"), run);
+  const installs = hasText(b.scriptBase) ? installation(b.scriptBase) : [];
+  const body = installs.length > 0 ? [...installs.map(spaced2), spaced2(operation2)] : [{ ...operation2, indent: "  " }];
+  const failure2 = assign(
+    mem(envelope, "error"),
+    object3(
+      property2(
+        "name",
+        invoke(id("String"), bin(mem(id("e"), "name"), "||", lit("Error")))
+      ),
+      property2("message", invoke(id("String"), error2))
+    )
+  );
+  return arrow2(
+    [],
+    [
+      spaced2(variable("const", "envelope", json(b.context))),
+      spaced2(assign(mem(envelope, "origin"), mem(id("location"), "origin"))),
+      spaced2(assign(mem(envelope, "url"), mem(id("location"), "href"))),
+      spaced2({ tag: "try", body, error: "e", recovery: [spaced2(failure2)] }),
+      spaced2(returning(envelope))
+    ],
+    true,
+    true
+  );
+}
+function trustedCheckProgram(takeId, contentId, index2, supplied) {
+  const result2 = awaitValue(
+    invoke(group({ tag: "supplied", source: supplied }))
+  );
+  const value = object3(
+    property2("takeId", json(takeId)),
+    property2("contentId", json(contentId)),
+    property2("operationIndex", lit(index2)),
+    property2("result", result2)
+  );
+  return arrow2([], group(value), true, true);
+}
+
+// skill/story-node/src/used/functions.ts
+function expectedPending(s, start) {
+  return start === 0 ? null : { steps: s.steps.slice(start), opts: s.effectiveOptions };
+}
+function pageFunction(s, start, rawPath) {
+  const previous = start === 0 || Number.isNaN(start) ? null : at(s.steps, start - 1), destination2 = previous !== null && "navigate" in previous ? previous["navigate"] : null;
+  return syntaxExpression(
+    pageProgram({
+      takeId: s.takeId,
+      contentId: s.contentId,
+      pageId: s.execution.pageId,
+      origin: s.execution.origin,
+      rawPath: hasText(rawPath) ? rawPath : null,
+      segmentStart: start,
+      destination: destination2,
+      pending: expectedPending(s, start)
+    })
+  );
+}
+function envelopeFunction(s, start, rawPath, installer = false) {
+  const context = {
+    schema_version: 1,
+    kind: start === 0 || Number.isNaN(start) ? "run" : "resume",
+    takeId: s.takeId,
+    contentId: s.contentId,
+    pageId: s.execution.pageId,
+    rawPath,
+    route: s.route,
+    segmentStart: start
+  };
+  return syntaxExpression(
+    envelopeProgram({
+      context,
+      start,
+      steps: s.steps,
+      originalOptions: s.originalOptions,
+      trusted: s.route === "trusted",
+      ...installer && hasText(s.execution.scriptBase) ? { scriptBase: s.execution.scriptBase } : {}
+    })
+  );
+}
+function checkerFunction(takeId, contentId, index2, supplied) {
+  return syntaxExpression(
+    trustedCheckProgram(takeId, contentId, index2, supplied)
+  );
+}
+
+// skill/story-node/src/used/calls.ts
+function packet(s) {
+  const p = s.execution.evidencePacket;
+  if (p === null || p === void 0) fail("packet", "execution unavailable");
+  return p;
+}
+function checkIdsOf(p, id2, tool, role) {
+  const candidates = p.receipts.filter(
+    (c3) => c3.role === role && c3.tool === tool
+  ), specific = candidates.filter((c3) => c3.id === id2);
+  return (specific.length > 0 ? specific : candidates.filter(
+    (c3) => !/^(?:preflight|page-\d+|run-\d+|resume-\d+|installer-\d+|trusted-\d+|check-\d+)$/.test(
+      c3.id
+    )
+  )).map((c3) => c3.id);
+}
+function fileChecksAvailable(s) {
+  const p = packet(s);
+  if (p.save.mode !== "filePath") return true;
+  const calls = [
+    ["preflight", "page"],
+    ["page-0", "page"],
+    ["run-0", "capture"]
+  ];
+  for (const [i2, step2] of s.steps.entries())
+    if ("navigate" in step2) {
+      calls.push(
+        [`page-${String(i2 + 1)}`, "page"],
+        [`resume-${String(i2 + 1)}`, "capture"]
+      );
+      if (hasText(s.execution.scriptBase))
+        calls.push([`installer-${String(i2 + 1)}`, "capture"]);
+    }
+  if (s.execution.trustedPlan !== void 0) {
+    calls.push(["end", "end"]);
+    for (const [i2, a] of s.execution.trustedPlan.actions.entries())
+      if (hasText(a.checkFunction))
+        calls.push([`check-${String(i2)}`, "trusted"]);
+  }
+  return calls.every(
+    ([id2, role]) => checkIdsOf(p, id2, p.evaluateTool, role).some(
+      (cid) => p.receipts.find((c3) => c3.id === cid)?.checks.some(
+        (a) => a.source === "rawTool" && typeof a.equals === "string" && a.equals.includes(
+          path5.join(path5.dirname(s.snapshot), `payload-${id2}.json`)
+        )
+      ) ?? false
+    )
+  );
+}
+function callsOf(s, rawPath) {
+  const p = s.execution.evidencePacket;
+  if (p === null || p === void 0) return {};
+  const calls = {};
+  const make = (id2, tool, args, role, extra = {}) => {
+    calls[id2] = {
+      tool,
+      args,
+      role,
+      checkIds: checkIdsOf(p, id2, tool, role),
+      takeId: s.takeId,
+      contentId: s.contentId,
+      pageId: s.execution.pageId,
+      ...extra,
+      ...typeof args["function"] === "string" && args["function"] !== "" ? { functionHash: digest(args["function"]) } : {}
+    };
+  };
+  const evaluate = (id2, fn, role, extra = {}) => {
+    const args = {
+      pageId: s.execution.pageId,
+      function: fn
+    };
+    if (p.save.mode === "filePath")
+      args["filePath"] = path5.join(
+        path5.dirname(s.snapshot),
+        `payload-${id2}.json`
+      );
+    make(id2, p.evaluateTool, args, role, extra);
+  };
+  evaluate("preflight", pageFunction(s, 0, null), "page", { segmentStart: 0 });
+  make(
+    "start",
+    p.startTool,
+    {
+      pageId: s.execution.pageId,
+      ...hasText(s.execution.rawPath) ? { filePath: s.execution.rawPath } : {}
+    },
+    "start"
+  );
+  make("stop", p.stopTool, { pageId: s.execution.pageId }, "stop");
+  if (!hasText(rawPath)) return calls;
+  const starts = [
+    0,
+    ...s.steps.flatMap((x, i2) => "navigate" in x ? [i2 + 1] : [])
+  ];
+  for (const start of starts) {
+    evaluate(`page-${String(start)}`, pageFunction(s, start, rawPath), "page", {
+      segmentStart: start
+    });
+    const source = {
+      steps: s.steps.slice(start),
+      originalOptions: s.originalOptions,
+      effectiveOptions: s.effectiveOptions
+    };
+    evaluate(
+      `${start === 0 ? "run" : "resume"}-${String(start)}`,
+      envelopeFunction(s, start, rawPath),
+      "capture",
+      { segmentStart: start, source }
+    );
+    if (start !== 0 && hasText(s.execution.scriptBase))
+      evaluate(
+        `installer-${String(start)}`,
+        envelopeFunction(s, start, rawPath, true),
+        "capture",
+        { segmentStart: start, source }
+      );
+  }
+  if (s.execution.trustedPlan !== void 0) {
+    for (const [i2, a] of s.execution.trustedPlan.actions.entries()) {
+      make(`trusted-${String(i2)}`, a.tool, a.args, "trusted", {
+        operationIndex: i2,
+        sourceIndex: a.sourceIndex
+      });
+      if (hasText(a.checkFunction))
+        evaluate(
+          `check-${String(i2)}`,
+          checkerFunction(s.takeId, s.contentId, i2, a.checkFunction),
+          "trusted",
+          { operationIndex: i2, sourceIndex: a.sourceIndex }
+        );
+    }
+    evaluate("end", s.execution.trustedPlan.end.function, "end");
+  }
+  return calls;
+}
+
+// skill/story-node/src/used/transfer.ts
+import path6 from "node:path";
+
+// skill/story-node/src/compiler/transfer-program.ts
+var quote = {
+  tag: "arrow",
+  parameters: ["s"],
+  body: bin(
+    bin(
+      lit("'", "double"),
+      "+",
+      invoke(
+        mem(invoke(id("String"), id("s")), "replace"),
+        { tag: "regex", pattern: "'", flags: "g" },
+        lit(String.raw`'\''`, "double")
+      )
+    ),
+    "+",
+    lit("'", "double")
+  )
+};
+var c2 = id("c");
+var i = id("i");
+var arr = id("arr");
+var alphabet = id("alphabet");
+var n = id("n");
+var shift = (bits) => group(bin(c2, ">>", lit(bits)));
+var mask = (value) => group(bin(value, "&", lit(63)));
+var continuation = (value) => bin(lit(128), "|", value);
+var push = (...values) => expr(invoke(mem(arr, "push"), ...values));
+var byteConditions = {
+  tag: "if",
+  condition: bin(c2, "<", lit(128)),
+  yes: push(c2),
+  no: {
+    tag: "if",
+    condition: bin(c2, "<", lit(2048)),
+    yes: push(bin(lit(192), "|", shift(6)), continuation(mask(c2))),
+    no: {
+      tag: "if",
+      condition: bin(c2, "<", lit(65536)),
+      yes: push(
+        bin(lit(224), "|", shift(12)),
+        continuation(mask(shift(6))),
+        continuation(mask(c2))
+      ),
+      no: push(
+        bin(lit(240), "|", shift(18)),
+        continuation(mask(shift(12))),
+        continuation(mask(shift(6))),
+        continuation(mask(c2))
+      )
+    }
+  }
+};
+var at2 = (offset) => index(arr, offset === 0 ? i : bin(i, "+", lit(offset)));
+var b64at = (value) => index(alphabet, value);
+var masked = (bits) => bin(group(bin(n, ">>>", lit(bits))), "&", lit(63));
+var tail = (offset, value) => group({
+  tag: "conditional",
+  condition: bin(bin(i, "+", lit(offset)), "<", mem(arr, "length")),
+  yes: b64at(value),
+  no: lit("=")
+});
+var packed = bin(
+  bin(
+    group(bin(at2(0), "<<", lit(16))),
+    "|",
+    group(bin(group(bin(at2(1), "||", lit(0))), "<<", lit(8)))
+  ),
+  "|",
+  group(bin(at2(2), "||", lit(0)))
+);
+var append = bin(
+  id("out"),
+  "+=",
+  bin(
+    bin(
+      bin(b64at(bin(n, ">>>", lit(18))), "+", b64at(masked(12))),
+      "+",
+      tail(1, masked(6))
+    ),
+    "+",
+    tail(2, bin(n, "&", lit(63)))
+  )
+);
+var base64 = {
+  tag: "arrow",
+  parameters: ["s"],
+  body: [
+    variable("const", "arr", { tag: "array", values: [] }),
+    {
+      tag: "forOf",
+      name: "ch",
+      iterable: id("s"),
+      body: block(
+        variable("let", "c", invoke(mem(id("ch"), "codePointAt"), lit(0))),
+        byteConditions
+      )
+    },
+    variable(
+      "const",
+      "alphabet",
+      lit("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+    ),
+    variable("let", "out", lit("")),
+    {
+      tag: "for",
+      init: variable("let", "i", lit(0)),
+      condition: bin(i, "<", mem(arr, "length")),
+      increment: bin(i, "+=", lit(3)),
+      body: block(variable("const", "n", packed), expr(append))
+    },
+    returning(id("out"))
+  ]
+};
+var shell = {
+  tag: "arrow",
+  async: true,
+  parameters: ["cmd"],
+  body: [
+    variable(
+      "const",
+      "r",
+      awaitValue(
+        invoke(mem(id("tools"), "exec_command"), {
+          tag: "object",
+          fields: [
+            { name: "cmd" },
+            { name: "max_output_tokens", value: lit(1e5) }
+          ]
+        })
+      )
+    ),
+    {
+      tag: "if",
+      condition: bin(mem(id("r"), "exit_code"), "!==", lit(0)),
+      yes: {
+        tag: "throw",
+        value: {
+          tag: "call",
+          construct: true,
+          target: id("Error"),
+          args: [
+            bin(
+              lit("used-story shell adapter failed: "),
+              "+",
+              invoke(
+                mem(invoke(id("String"), mem(id("r"), "output")), "slice"),
+                lit(0),
+                lit(1e3)
+              )
+            )
+          ]
+        }
+      }
+    },
+    returning(invoke(mem(id("JSON"), "parse"), mem(id("r"), "output")))
+  ]
+};
+var q = (name2) => invoke(id("quote"), id(name2));
+var add = (...values) => {
+  const first = values.shift();
+  if (first === void 0) throw new Error("empty expression");
+  return values.reduce((a, b) => bin(a, "+", b), first);
+};
+var statement2 = (s) => ({
+  ...s,
+  indent: " ",
+  newline: true
+});
+var transferProgram = {
+  kind: "syntax-function",
+  async: true,
+  name: "transferUsedResult",
+  parameters: [
+    { name: "tools" },
+    { name: "callId" },
+    { name: "snapshot" },
+    {
+      name: "scriptPath",
+      value: invoke(
+        mem(id("path"), "join"),
+        id("HERE"),
+        lit("story-build.mjs")
+      )
+    }
+  ],
+  body: [
+    statement2(variable("const", "quote", quote)),
+    statement2(variable("const", "base64", base64)),
+    statement2(variable("const", "shell", shell)),
+    statement2(
+      variable("const", "prefix", bin(lit("node "), "+", q("scriptPath")))
+    ),
+    statement2(
+      variable(
+        "const",
+        "c",
+        awaitValue(
+          invoke(
+            id("shell"),
+            add(
+              id("prefix"),
+              lit(" call --snapshot "),
+              q("snapshot"),
+              lit(" --call "),
+              q("callId")
+            )
+          )
+        )
+      )
+    ),
+    statement2({
+      tag: "if",
+      condition: bin(
+        {
+          tag: "unary",
+          operator: "typeof",
+          value: index(id("tools"), mem(id("c"), "tool"))
+        },
+        "!==",
+        lit("function")
+      ),
+      yes: {
+        tag: "throw",
+        value: {
+          tag: "call",
+          construct: true,
+          target: id("Error"),
+          args: [
+            bin(lit("prepared tool unavailable: "), "+", mem(id("c"), "tool"))
+          ]
+        }
+      }
+    }),
+    statement2(
+      variable(
+        "const",
+        "actual",
+        awaitValue(
+          invoke(
+            index(id("tools"), mem(id("c"), "tool")),
+            mem(id("c"), "args")
+          )
+        )
+      )
+    ),
+    statement2(
+      returning(
+        invoke(
+          id("shell"),
+          add(
+            lit("printf '%s' ", "double"),
+            invoke(
+              id("quote"),
+              invoke(
+                id("base64"),
+                invoke(mem(id("JSON"), "stringify"), id("actual"))
+              )
+            ),
+            lit(" | "),
+            id("prefix"),
+            lit(" ingest --base64 --snapshot "),
+            q("snapshot"),
+            lit(" --call "),
+            q("callId")
+          )
+        )
+      )
+    )
+  ]
+};
+
+// skill/story-node/src/used/transfer.ts
+async function transferUsedResult(tools, callId, snapshot, scriptPath = path6.join(HERE, "story-build.mjs")) {
+  const quote2 = (s) => "'" + s.replaceAll("'", String.raw`'\''`) + "'";
+  const base642 = (s) => {
+    const arr2 = [];
+    for (const ch of s) {
+      const c4 = ch.codePointAt(0);
+      if (c4 === void 0) throw new Error("invalid code point");
+      if (c4 < 128) arr2.push(c4);
+      else if (c4 < 2048) arr2.push(192 | c4 >> 6, 128 | c4 & 63);
+      else if (c4 < 65536)
+        arr2.push(224 | c4 >> 12, 128 | c4 >> 6 & 63, 128 | c4 & 63);
+      else
+        arr2.push(
+          240 | c4 >> 18,
+          128 | c4 >> 12 & 63,
+          128 | c4 >> 6 & 63,
+          128 | c4 & 63
+        );
+    }
+    const alphabet2 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let out = "";
+    for (let i2 = 0; i2 < arr2.length; i2 += 3) {
+      const n2 = (arr2[i2] ?? 0) << 16 | (arr2[i2 + 1] ?? 0) << 8 | (arr2[i2 + 2] ?? 0);
+      out += (alphabet2[n2 >>> 18] ?? "") + (alphabet2[n2 >>> 12 & 63] ?? "") + (i2 + 1 < arr2.length ? alphabet2[n2 >>> 6 & 63] ?? "" : "=") + (i2 + 2 < arr2.length ? alphabet2[n2 & 63] ?? "" : "=");
+    }
+    return out;
+  };
+  const shell2 = async (cmd) => {
+    const r = record(
+      await tools.exec_command({ cmd, max_output_tokens: 1e5 }),
+      "shell result"
+    );
+    if (r["exit_code"] !== 0)
+      throw new Error(
+        "used-story shell adapter failed: " + String(r["output"]).slice(0, 1e3)
+      );
+    const parsed = JSON.parse(str(r["output"], "shell output"));
+    return record(parsed, "shell JSON");
+  };
+  const prefix = "node " + quote2(scriptPath), c3 = await shell2(
+    prefix + " call --snapshot " + quote2(snapshot) + " --call " + quote2(callId)
+  ), tool = str(c3["tool"], "tool"), invoke2 = tools[tool];
+  if (typeof invoke2 !== "function")
+    throw new Error("prepared tool unavailable: " + tool);
+  const actual = await invoke2(record(c3["args"], "args"));
+  return shell2(
+    "printf '%s' " + quote2(base642(JSON.stringify(actual))) + " | " + prefix + " ingest --base64 --snapshot " + quote2(snapshot) + " --call " + quote2(callId)
+  );
+}
+function transferFunction(scriptPath) {
+  return syntaxExpression({
+    tag: "arrow",
+    async: true,
+    parameters: ["tools", "callId", "snapshot"],
+    spaced: true,
+    body: {
+      tag: "call",
+      target: {
+        tag: "paren",
+        value: { tag: "function", program: transferProgram }
+      },
+      args: [
+        { tag: "id", name: "tools" },
+        { tag: "id", name: "callId" },
+        { tag: "id", name: "snapshot" },
+        { tag: "json", value: scriptPath }
+      ]
+    }
+  });
+}
+
+// skill/story-node/src/used/snapshot.ts
+function prepareUsedStory(input, {
+  out,
+  keepProject = false
+} = {}) {
+  jsonValue(input);
+  bounded(input, "$");
+  const c3 = obj(
+    input,
+    "$",
+    [
+      "schema_version",
+      "story",
+      "runOptions",
+      "identity",
+      "execution",
+      "request",
+      "descriptions"
+    ],
+    ["schema_version", "story", "execution"]
+  );
+  if (c3["schema_version"] !== 1) fail("$.schema_version", "must be 1");
+  const source = obj(c3["story"], "$.story", ["steps", "file", "artifact"], []), keys = Object.keys(source), sourceKey = keys[0];
+  if (keys.length !== 1 || !hasText(sourceKey))
+    fail("$.story", "requires exactly one source");
+  const inputs = [];
+  let stepInput, original, artifact, artifactBytes;
+  if (sourceKey === "steps") {
+    stepInput = structuredClone(source["steps"]);
+    original = Buffer.from(bytes(stepInput));
+  } else {
+    const src = absolute(source[sourceKey], `$.story.${sourceKey}`);
+    inputs.push(src);
+    if (fs5.statSync(src).size > USED_LIMIT) fail(src, "exceeds 64 KiB limit");
+    original = fs5.readFileSync(src);
+    const data = readJSON(src);
+    if (sourceKey === "file") stepInput = data;
+    else {
+      artifact = obj(data, "artifact", [
+        "schema_version",
+        "type",
+        "id",
+        "storyboard",
+        "preparation",
+        "runOptions",
+        "preflightFunction",
+        "outcomeFunction",
+        "runFunction"
+      ]);
+      artifactBytes = original;
+      if (artifact["schema_version"] !== 1 || !["bug", "feature"].includes(String(artifact["type"])) || typeof artifact["id"] !== "string" || !isObject(artifact["preparation"]))
+        fail("artifact", "invalid current artifact");
+      stepInput = structuredClone(artifact["storyboard"]);
+      original = Buffer.from(bytes(stepInput));
+    }
+  }
+  let steps;
+  try {
+    steps = decodeSteps(stepInput);
+  } catch (error3) {
+    fail("$.story", message(error3));
+  }
+  const originalOptions = structuredClone(
+    c3["runOptions"] === void 0 ? artifact?.["runOptions"] ?? {} : c3["runOptions"]
+  );
+  jsonValue(originalOptions);
+  const options = record(originalOptions, "$.runOptions");
+  if (artifact !== void 0 && !same(options, artifact["runOptions"]))
+    fail("$.runOptions", "conflicts with artifact");
+  const endWait = options["endWait"] === void 0 ? 3700 : options["endWait"];
+  if (typeof endWait !== "number" || !Number.isFinite(endWait) || endWait < 0)
+    fail("$.runOptions.endWait", "must be finite >=0");
+  const execution = executionOf(structuredClone(c3["execution"]), steps.length), identity = identityOf(
+    c3["identity"] === void 0 ? artifact === void 0 ? { kind: "custom", label: "Anonymous custom story" } : { kind: "compiled", label: artifact["type"], id: artifact["id"] } : c3["identity"]
+  );
+  const descriptions = descriptionsOf(
+    c3["descriptions"] === void 0 ? [] : c3["descriptions"],
+    steps.length
+  );
+  if (!hasText(out)) {
+    const parent = fs5.realpathSync(os2.tmpdir());
+    out = path7.join(
+      parent,
+      `used-story-${digest(String(process.pid) + String(process.hrtime.bigint())).slice(0, 16)}`
+    );
+  }
+  protectDirectory(out, inputs, keepProject);
+  const preparation = artifact === void 0 ? null : record(artifact["preparation"], "artifact.preparation");
+  const snapshot = path7.join(out, "used.json"), storyPath = path7.join(out, "used-story.json");
+  const s = {
+    schema_version: 1,
+    snapshot,
+    storyPath,
+    takeId: execution.takeId,
+    contentId: digest(encoded({ steps, options })),
+    sourceHash: digest(original),
+    sourceKind: sourceKey,
+    identity: structuredClone(identity),
+    originalOptions: options,
+    effectiveOptions: { endWait },
+    execution,
+    request: requestOf(c3["request"]),
+    descriptions: structuredClone(descriptions),
+    steps,
+    route: execution.trustedPlan !== void 0 || Boolean(preparation?.["requiresTrustedPacket"]) ? "trusted" : "storyboard",
+    preparation,
+    executionAvailable: false,
+    calls: {},
+    transferFunction: null,
+    snapshotHash: ""
+  };
+  const packet2 = execution.evidencePacket;
+  if (packet2?.save.mode === "filePath" && packet2.save.mcpRoots !== null && packet2.save.mcpRoots.every((r) => !inside(out, resolved(r))))
+    fail(
+      "save.mode",
+      "filePath workdir is outside actual MCP roots; prepare inline before invoking"
+    );
+  const roles = ["page", "start", "stop", "capture"];
+  const available = packet2 !== null && packet2.save.localWritable && (s.route !== "trusted" || execution.trustedPlan !== void 0) && roles.every(
+    (role) => packet2.receipts.some(
+      (c4) => c4.role === role && c4.tool === (role === "start" ? packet2.startTool : role === "stop" ? packet2.stopTool : packet2.evaluateTool)
+    )
+  ) && fileChecksAvailable(s) && (s.route !== "trusted" || execution.trustedPlan !== void 0 && execution.trustedPlan.actions.every(
+    (a) => packet2.receipts.some(
+      (c4) => c4.role === "trusted" && c4.tool === a.tool
+    )
+  ) && packet2.receipts.some(
+    (c4) => c4.role === "end" && c4.tool === packet2.evaluateTool
+  ));
+  s.executionAvailable = available;
+  s.calls = available ? callsOf(s, null) : {};
+  s.transferFunction = available ? transferFunction(path7.join(HERE, "story-build.mjs")) : null;
+  const core = Object.fromEntries(
+    Object.entries(s).filter(([k]) => k !== "snapshotHash")
+  );
+  s.snapshotHash = digest(encoded(core));
+  publishDirectory(out, {
+    "used-story.json": original,
+    "used.json": s,
+    ...artifact === void 0 ? {} : { "compiled.json": artifactBytes }
+  });
+  return {
+    ok: true,
+    status: "prepared",
+    snapshot,
+    storyPath,
+    takeId: s.takeId,
+    contentId: s.contentId,
+    steps: steps.length,
+    route: s.route,
+    execution: { available }
+  };
+}
+var snapshotGuard = (value) => {
+  if (!isObject(value)) return false;
+  try {
+    for (const k of [
+      "snapshot",
+      "storyPath",
+      "takeId",
+      "contentId",
+      "sourceHash",
+      "sourceKind",
+      "snapshotHash"
+    ])
+      str(value[k], k);
+    if (value["schema_version"] !== 1 || typeof value["executionAvailable"] !== "boolean" || value["route"] !== "storyboard" && value["route"] !== "trusted" || value["transferFunction"] !== null && typeof value["transferFunction"] !== "string")
+      return false;
+    const steps = decodeSteps(value["steps"]);
+    identityOf(value["identity"]);
+    requestOf(value["request"]);
+    descriptionsOf(value["descriptions"], steps.length);
+    record(value["originalOptions"], "originalOptions");
+    const e = record(value["execution"], "execution");
+    executionOf(
+      {
+        ...e,
+        evidencePacket: e["evidencePacket"] === null ? void 0 : e["evidencePacket"]
+      },
+      steps.length
+    );
+    const options = record(value["effectiveOptions"], "effectiveOptions");
+    if (number(options["endWait"], "endWait") < 0) return false;
+    callsFrom(value["calls"]);
+    if (value["preparation"] !== null)
+      record(value["preparation"], "preparation");
+    jsonValue(value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+function readUsedStory(snapshotPath) {
+  const value = readJSON(snapshotPath);
+  if (!snapshotGuard(value)) fail(snapshotPath, "corrupt snapshot");
+  const s = value, { snapshotHash, ...core } = s;
+  if (snapshotHash !== digest(encoded(core)) || s.snapshot !== snapshotPath)
+    fail(snapshotPath, "corrupt snapshot");
+  let storyError, storyBytes, steps;
+  try {
+    if (fs5.statSync(s.storyPath).size > USED_LIMIT)
+      fail(s.storyPath, "exceeds 64 KiB limit");
+    storyBytes = fs5.readFileSync(s.storyPath);
+    if (digest(storyBytes) !== s.sourceHash)
+      fail(s.storyPath, "source bytes changed");
+    const parsed = JSON.parse(storyBytes.toString("utf8"));
+    steps = decodeSteps(parsed);
+    if (!same(steps, s.steps) || digest(encoded({ steps, options: s.originalOptions })) !== s.contentId)
+      fail(s.storyPath, "source/options binding changed");
+  } catch (error3) {
+    storyError = { path: s.storyPath, error: message(error3).slice(0, 1e3) };
+  }
+  return {
+    ...s,
+    steps: storyError === void 0 ? steps ?? null : null,
+    storyBytes: storyError === void 0 ? storyBytes ?? null : null,
+    storyError
+  };
+}
+function snapshotCore(snapshotPath) {
+  const s = readUsedStory(snapshotPath);
+  if (s.storyError !== void 0) fail(s.storyError.path, s.storyError.error);
+  if (s.steps === null) fail(snapshotPath, "source unavailable");
+  const core = Object.fromEntries(
+    Object.entries(s).filter(([k]) => k !== "storyBytes" && k !== "storyError")
+  );
+  if (!snapshotGuard(core)) fail(snapshotPath, "corrupt snapshot");
+  return core;
+}
+
+// skill/story-node/src/used/take.ts
+import path9 from "node:path";
+
+// skill/story-node/src/used/decoders.ts
+function extraction(raw, decoder, savedPath) {
+  if (!isObject(raw) || !Array.isArray(raw["content"]) || raw["isError"] === true)
+    fail("toolResult", "tool returned error/missing content");
+  const first = raw["content"][0];
+  if (raw["content"].length !== 1 || !isObject(first) || first["type"] !== "text" || typeof first["text"] !== "string")
+    fail("toolResult", "requires one unmixed text payload");
+  const text = first["text"];
+  if (hasText(savedPath)) return readJSON(savedPath);
+  if (decoder === "single-text") return { text };
+  if (decoder === "native-start" || decoder === "native-stop") {
+    const pattern = decoder === "native-start" ? /^Screencast recording started\. The recording will be saved to (.+)\. Use screencast_stop to stop recording\.$/ : /^The screencast recording has been stopped and saved to (.+)\.$/;
+    const m2 = text.match(pattern);
+    if (m2 === null) fail("toolResult", "unrecognized positive native receipt");
+    return { rawPath: absolute(m2[1], "rawPath") };
+  }
+  const m = text.match(
+    /^Script ran on page and returned:\n```json\n([\s\S]+)\n```(?:\n(Page navigated to [^\r\n]+\.))?$/
+  );
+  if (m === null)
+    fail("toolResult", "unrecognized complete evaluate JSON fence");
+  let payload;
+  try {
+    payload = JSON.parse(at(m, 1));
+  } catch (error3) {
+    fail("toolResult", "invalid JSON payload: " + message(error3));
+  }
+  if (m[2] !== void 0) {
+    const result2 = isObject(payload) ? payload["result"] : void 0;
+    if (!isObject(payload) || Object.hasOwn(payload, "error") || !isObject(result2) || typeof result2["navigated"] !== "string" || m[2] !== `Page navigated to ${result2["navigated"]}.`)
+      fail(
+        "toolResult",
+        "navigation confirmation differs from positive JSON result"
+      );
+  }
+  return payload;
+}
+function decodeCall(s, call2, raw, savedPath) {
+  const p = packet(s), checks2 = call2.checkIds.map((id2) => {
+    const c3 = p.receipts.find((x) => x.id === id2);
+    if (c3 === void 0) fail("checks", "missing prepared check");
+    return c3;
+  });
+  if (checks2.length === 0) fail("checks", "no prepared checks for role");
+  if (new Set(checks2.map((x) => x.decoder)).size !== 1)
+    fail("checks", "conflicting decoders");
+  if (hasText(savedPath) && checks2.every(
+    (c3) => c3.checks.every(
+      (a) => !(a.source === "rawTool" && typeof a.equals === "string" && a.equals.includes(savedPath))
+    )
+  ))
+    fail(
+      "checks",
+      "file-write receipt must identify exact prepared destination"
+    );
+  const payload = extraction(raw, at(checks2, 0).decoder, savedPath);
+  const observed2 = checks2.map((c3) => ({
+    id: c3.id,
+    ok: c3.checks.every((a) => {
+      let value = a.source === "payload" ? payload : a.source === "rawTool" ? raw : call2.args;
+      for (const key of a.path) {
+        if (!indexable(value) || !Object.hasOwn(value, key)) return false;
+        value = value[String(key)];
+      }
+      return same(value, a.equals);
+    })
+  }));
+  if (observed2.some((x) => !x.ok))
+    fail("checks", "actual receipt assertions failed");
+  return { payload, checks: observed2 };
+}
+function payloadOf(r, p = "payload") {
+  return record(r.payload, p);
+}
+function indexable(v2) {
+  return v2 !== null && typeof v2 === "object";
+}
+
+// skill/story-node/src/used/receipts.ts
+import fs6 from "node:fs";
+import path8 from "node:path";
+
+// skill/story-node/src/used/checks.ts
+function checkPage(s, t, r, start) {
+  if (r.role !== "page" || r.segmentStart !== start)
+    fail("pageReceipt", "wrong page check");
+  const p = payloadOf(r);
+  if (p["ok"] !== true || p["takeId"] !== s.takeId || p["contentId"] !== s.contentId || p["pageId"] !== s.execution.pageId || p["rawPath"] !== t.rawPath || p["origin"] !== s.execution.origin || p["segmentStart"] !== start)
+    fail("pageReceipt", "page identity or source check failed");
+  let pending;
+  try {
+    pending = JSON.parse(
+      typeof p["pendingRaw"] === "string" && p["pendingRaw"] !== "" ? p["pendingRaw"] : "null"
+    );
+  } catch {
+    fail("pageReceipt", "malformed storage");
+  }
+  if (start === 0 && p["pendingRaw"] !== null)
+    fail("pageReceipt", "startup storage must be absent");
+  const prior = start === 0 ? void 0 : at(s.steps, start - 1);
+  if (!same(pending, expectedPending(s, start)) || !same(p["pending"], pending) || start !== 0 && (prior === void 0 || !("navigate" in prior) || p["url"] !== prior["navigate"]))
+    fail("pageReceipt", "destination/suffix/options mismatch");
+}
+function checkNavigation(s, r, start) {
+  const next = r?.segmentStart, nav = typeof next === "number" ? s.steps.findIndex((x, i2) => i2 >= next && "navigate" in x) : -1, p = r !== void 0 && isObject(r.payload) ? r.payload : void 0, v2 = p !== void 0 && isObject(p["result"]) ? p["result"] : void 0, step2 = s.steps[nav];
+  if (r?.role !== "capture" || Boolean(p?.["error"]) || !Number.isInteger(next) || typeof next !== "number" || nav < 0 || step2 === void 0 || !("navigate" in step2) || v2?.["navigated"] !== step2["navigate"] || v2?.["at"] !== nav - next || v2["remaining"] !== s.steps.length - nav - 1 || start !== void 0 && start !== nav + 1)
+    fail("navigation", "navigation result mismatch");
+  return nav;
+}
+function checkTrustedResult(s, r, index2) {
+  const p = r !== void 0 && isObject(r.payload) ? r.payload : void 0, result2 = p !== void 0 && isObject(p["result"]) ? p["result"] : void 0;
+  if (r?.callId !== `check-${String(index2)}` || p?.["takeId"] !== s.takeId || p["contentId"] !== s.contentId || p["operationIndex"] !== index2 || result2?.["ok"] !== true)
+    fail("trusted", "required trusted assertion failed");
+}
+function checkTrustedPrevious(s, r, index2) {
+  const plan = s.execution.trustedPlan;
+  if (plan === void 0) fail("trusted", "missing plan");
+  const required = hasText(at(plan.actions, index2).checkFunction);
+  if (r?.callId !== `${required ? "check" : "trusted"}-${String(index2)}`)
+    fail("trusted", "required ordered trusted operation/check missing");
+  if (required) checkTrustedResult(s, r, index2);
+}
+
+// skill/story-node/src/used/receipts.ts
+function receiptPaths(s, id2) {
+  if (!/^[a-z]+(?:-\d+)?$/.test(id2)) fail("callId", "invalid call ID");
+  const dir = path8.join(path8.dirname(s.snapshot), `receipt-${id2}`);
+  return {
+    dir,
+    receipt: path8.join(dir, "receipt.json"),
+    toolResultFile: path8.join(dir, "tool-result.json"),
+    payloadFile: path8.join(dir, "payload.json")
+  };
+}
+function chain(s) {
+  const root = path8.dirname(s.snapshot), entries = fs6.readdirSync(root).filter((n2) => /^receipt-[a-z]+(?:-\d+)?$/.test(n2)).map((n2) => receiptOf(readJSON(path8.join(root, n2, "receipt.json"))));
+  const ordered = [], remaining = entries.slice();
+  let previous;
+  while (remaining.length > 0) {
+    const matches = remaining.filter((r2) => r2.previousReceipt === previous), r = matches[0];
+    if (matches.length !== 1 || r === void 0)
+      fail("receipts", "conflicting or missing receipt chain");
+    remaining.splice(remaining.indexOf(r), 1);
+    ordered.push(r);
+    previous = receiptPaths(s, r.callId).receipt;
+  }
+  return ordered;
+}
+function verifyReceipt(s, p, t, seen = /* @__PURE__ */ new Set(), allowError = false) {
+  absolute(p, "receipt");
+  if (seen.has(p)) fail(p, "receipt chain cycle");
+  seen.add(p);
+  const r = receiptOf(readJSON(p)), paths = receiptPaths(s, r.callId);
+  if (p !== paths.receipt || r.takeId !== s.takeId || r.contentId !== s.contentId)
+    fail(p, "foreign receipt");
+  const call2 = t?.calls[r.callId] ?? s.calls[r.callId];
+  if (call2 === void 0 || !same(
+    readJSON(path8.join(path8.dirname(s.snapshot), `attempt-${r.callId}.json`)),
+    { schema_version: 1, callId: r.callId, call: call2 }
+  ) || r.tool !== call2.tool || !same(r.args, call2.args) || r.functionHash !== call2.functionHash || r.role !== call2.role || r.segmentStart !== call2.segmentStart || r.operationIndex !== call2.operationIndex || r.toolResultFile !== paths.toolResultFile)
+    fail(p, "receipt not a prepared invocation");
+  const raw = readJSON(r.toolResultFile), filePath = typeof call2.args["filePath"] === "string" ? call2.args["filePath"] : void 0;
+  if (r.status !== "accepted") {
+    if (!allowError) fail(p, "nonpositive receipt");
+    try {
+      decodeCall(s, call2, raw, filePath);
+      fail(p, "error receipt contains positive response");
+    } catch (error3) {
+      if (error3 instanceof StoryError && error3.path === p) throw error3;
+    }
+    if (hasText(r.previousReceipt))
+      verifyReceipt(s, r.previousReceipt, t, seen, true);
+    return { ...r, raw };
+  }
+  const decoded = decodeCall(
+    s,
+    call2,
+    raw,
+    hasText(filePath) && call2.tool === packet(s).evaluateTool ? filePath : void 0
+  );
+  if (r.payloadFile !== paths.payloadFile || !same(readJSON(r.payloadFile), decoded.payload) || !same(r.checks, decoded.checks))
+    fail(p, "normalized payload differs from actual tool response");
+  const prior = hasText(r.previousReceipt) ? verifyReceipt(s, r.previousReceipt, t, seen, allowError) : null;
+  if (r.callId === "preflight") {
+    const payload = record(decoded.payload, "payload");
+    if (prior !== null || payload["ok"] !== true || payload["pendingRaw"] !== null || payload["origin"] !== s.execution.origin)
+      fail(p, "startup check failed");
+  } else if (r.callId === "start") {
+    if (prior?.callId !== "preflight") fail(p, "start lacks preflight");
+  } else
+    switch (r.role) {
+      case "page": {
+        if (prior?.status !== "accepted" || prior.callId === "stop")
+          fail(p, "unknown page execution domain");
+        if (r.segmentStart === 0 && prior.callId !== "start")
+          fail(p, "page must follow own start");
+        if (r.segmentStart !== void 0 && r.segmentStart > 0)
+          checkNavigation(s, prior, r.segmentStart);
+        break;
+      }
+      case "capture": {
+        if (t === null || prior?.role !== "page" || r.segmentStart === void 0)
+          fail(p, "capture lacks page/start domain");
+        checkPage(s, t, prior, r.segmentStart);
+        break;
+      }
+      case "trusted": {
+        if (r.callId.startsWith("check-")) {
+          if (prior?.callId !== `trusted-${String(r.operationIndex)}`)
+            fail(p, "trusted checker order mismatch");
+        } else if (r.operationIndex === 0) {
+          if (t === null || prior?.role !== "page")
+            fail(p, "trusted lacks page domain");
+          checkPage(s, t, prior, 0);
+        } else {
+          if (r.operationIndex === void 0)
+            fail(p, "trusted operation missing");
+          checkTrustedPrevious(s, prior ?? void 0, r.operationIndex - 1);
+        }
+        break;
+      }
+      case "end": {
+        const plan = s.execution.trustedPlan;
+        if (plan === void 0) fail(p, "missing trusted plan");
+        checkTrustedPrevious(s, prior ?? void 0, plan.actions.length - 1);
+        break;
+      }
+      case "start":
+      case "stop":
+        break;
+    }
+  return { ...r, payload: decoded.payload };
+}
+
+// skill/story-node/src/used/take.ts
+function takeOf(s) {
+  const raw = readJSON(path9.join(path9.dirname(s.snapshot), "take.json")), t = record(raw, "take.json"), rawPath = str(t["rawPath"], "rawPath"), startReceipt = str(t["startReceipt"], "startReceipt");
+  const expected = {
+    schema_version: 1,
+    takeId: s.takeId,
+    contentId: s.contentId,
+    pageId: s.execution.pageId,
+    rawPath,
+    startReceipt,
+    calls: callsOf(s, rawPath)
+  };
+  if (!same(raw, expected))
+    fail("take.json", "binding or generated invocations changed");
+  return expected;
+}
+function recoveryTake(s) {
+  const startReceipt = receiptPaths(s, "start").receipt, r = verifyReceipt(s, startReceipt, null), p = payloadOf(r);
+  if (r.callId !== "start" || !Boolean(p["rawPath"]) || hasText(s.execution.rawPath) && p["rawPath"] !== s.execution.rawPath)
+    fail("stop", "own positive start is unknown");
+  const rawPath = str(p["rawPath"], "rawPath");
+  return {
+    schema_version: 1,
+    takeId: s.takeId,
+    contentId: s.contentId,
+    pageId: s.execution.pageId,
+    rawPath,
+    startReceipt,
+    calls: callsOf(s, rawPath)
+  };
+}
+function bindUsedTake(snapshotPath, startReceipt) {
+  const s = snapshotCore(snapshotPath);
+  if (!s.executionAvailable) fail(snapshotPath, "execution unavailable");
+  const r = verifyReceipt(s, startReceipt, null);
+  if (r.callId !== "start") fail(startReceipt, "requires accepted start");
+  const rawPath = str(payloadOf(r)["rawPath"], "rawPath");
+  if (hasText(s.execution.rawPath) && rawPath !== s.execution.rawPath)
+    fail(startReceipt, "native path differs from explicit path");
+  const t = {
+    schema_version: 1,
+    takeId: s.takeId,
+    contentId: s.contentId,
+    pageId: s.execution.pageId,
+    rawPath,
+    startReceipt,
+    calls: callsOf(s, rawPath)
+  };
+  const dest = path9.join(path9.dirname(snapshotPath), "take.json");
+  publishFile(dest, t);
+  return { ok: true, status: "bound", path: dest, rawPath };
+}
+
+// skill/story-node/src/used/invocation.ts
+import fs7 from "node:fs";
+import path10 from "node:path";
+function checkedUsedCall(snapshotPath, callId, ingesting = false) {
+  const s = snapshotCore(snapshotPath);
+  if (!s.executionAvailable) fail(snapshotPath, "execution/save unavailable");
+  const history = chain(s);
+  let call2 = s.calls[callId], t;
+  if (call2 === void 0) {
+    t = takeOf(s);
+    call2 = t.calls[callId];
+  }
+  if (call2 === void 0) fail("callId", "not prepared");
+  if (history.some((x) => x.callId === callId))
+    fail("callId", "already invoked; do not replay");
+  const attemptPath = path10.join(
+    path10.dirname(snapshotPath),
+    `attempt-${callId}.json`
+  );
+  if (!ingesting && fs7.existsSync(attemptPath))
+    fail("callId", "prior invocation outcome is unknown; do not replay");
+  if (ingesting && fs7.existsSync(attemptPath) && !same(readJSON(attemptPath), { schema_version: 1, callId, call: call2 }))
+    fail(attemptPath, "attempt binding changed");
+  if (callId === "stop") recoveryTake(s);
+  if (callId === "preflight") {
+    if (history.length > 0) fail("preflight", "take already started");
+  } else if (callId === "start") {
+    const last = history.at(-1);
+    if (last?.callId !== "preflight" || last.status !== "accepted" || payloadOf(verifyReceipt(s, receiptPaths(s, "preflight").receipt, null))["ok"] !== true)
+      fail("start", "requires accepted empty-storage preflight");
+  } else if (callId !== "stop") {
+    t ??= takeOf(s);
+    verifyReceipt(s, t.startReceipt, t);
+    if (history.some((r) => r.callId === "stop" || r.status !== "accepted") || fs7.readdirSync(path10.dirname(snapshotPath)).some(
+      (n2) => /^attempt-[a-z]+(?:-\d+)?\.json$/.test(n2) && n2 !== `attempt-${callId}.json` && !fs7.existsSync(receiptPaths(s, n2.slice(8, -5)).receipt)
+    ))
+      fail(
+        "callId",
+        "prior stop/error/unknown invocation leaves execution domain unknown"
+      );
+    const last = history.at(-1);
+    const prior = () => verifyReceipt(
+      s,
+      receiptPaths(s, last?.callId ?? "invalid").receipt,
+      t ?? null
+    );
+    switch (call2.role) {
+      case "page": {
+        if (call2.segmentStart === 0 && last?.callId !== "start")
+          fail("page", "requires own start");
+        if (call2.segmentStart !== void 0 && call2.segmentStart > 0)
+          checkNavigation(s, prior(), call2.segmentStart);
+        break;
+      }
+      case "capture": {
+        if (s.route !== "storyboard")
+          fail("capture", "trusted route requires its packet");
+        if (call2.segmentStart === void 0) fail("capture", "segment missing");
+        checkPage(s, t, prior(), call2.segmentStart);
+        break;
+      }
+      case "trusted": {
+        if (callId.startsWith("check-")) {
+          if (last?.callId !== `trusted-${String(call2.operationIndex)}`)
+            fail("trusted", "check requires its operation");
+        } else if (call2.operationIndex === 0) checkPage(s, t, prior(), 0);
+        else {
+          if (call2.operationIndex === void 0)
+            fail("trusted", "operation missing");
+          checkTrustedPrevious(s, prior(), call2.operationIndex - 1);
+        }
+        break;
+      }
+      case "end": {
+        const plan = s.execution.trustedPlan;
+        if (plan === void 0) fail("trusted", "plan missing");
+        checkTrustedPrevious(s, prior(), plan.actions.length - 1);
+        break;
+      }
+      case "start":
+      case "stop":
+        break;
+    }
+  }
+  const filePath = call2.args["filePath"];
+  if (!ingesting && typeof filePath === "string" && filePath !== "" && call2.tool === packet(s).evaluateTool && fs7.existsSync(filePath))
+    fail("filePath", "prepared fresh destination already exists");
+  publishFile(attemptPath, { schema_version: 1, callId, call: call2 });
+  return { ok: true, callId, tool: call2.tool, args: call2.args };
+}
+function usedCall(snapshotPath, callId) {
+  return checkedUsedCall(snapshotPath, callId);
+}
+
+// skill/story-node/src/used/ingest.ts
+import fs8 from "node:fs";
+
+// skill/story-node/src/used/evidence.ts
+import path11 from "node:path";
+function recordFor(s, t, receipt, history) {
+  const r = receiptOf(readJSON(receipt)), root = path11.dirname(s.snapshot), page = history.findLast(
+    (x) => x.role === "page" && x.segmentStart === r.segmentStart
+  ), prior = history.findLast((x) => x.role === "capture");
+  if (r.role === "capture" && r.status === "accepted") {
+    const record2 = {
+      schema_version: 1,
+      kind: "segment",
+      takeId: s.takeId,
+      contentId: s.contentId,
+      segmentStart: r.segmentStart,
+      captureReceipt: receipt,
+      pageReceipt: page === void 0 ? void 0 : receiptPaths(s, page.callId).receipt,
+      startReceipt: t.startReceipt,
+      ...prior === void 0 ? {} : { previousSegmentReceipt: receiptPaths(s, prior.callId).receipt },
+      ...r.segmentStart !== void 0 && r.segmentStart > 0 ? {
+        continuationReceipt: path11.join(
+          root,
+          `continuation-${String(r.segmentStart)}.json`
+        )
+      } : {}
+    };
+    const dest = path11.join(root, `segment-${String(r.segmentStart)}.json`);
+    publishFile(dest, record2);
+    return dest;
+  }
+  if (r.role === "page" && r.segmentStart !== void 0 && r.segmentStart > 0 && r.status === "accepted" && prior !== void 0) {
+    const c3 = {
+      schema_version: 1,
+      kind: "continuation",
+      takeId: s.takeId,
+      contentId: s.contentId,
+      segmentStart: r.segmentStart,
+      previousSegmentStart: prior.segmentStart,
+      captureReceipt: receiptPaths(s, prior.callId).receipt,
+      pageReceipt: receipt,
+      startReceipt: t.startReceipt
+    };
+    const dest = path11.join(root, `continuation-${String(r.segmentStart)}.json`);
+    publishFile(dest, c3);
+    return dest;
+  }
+  if ((r.role === "trusted" || r.callId === "end") && r.status === "accepted") {
+    const plan = s.execution.trustedPlan;
+    if (plan === void 0) fail("trusted", "plan missing");
+    const observed2 = [...history, r];
+    const operations = plan.actions.flatMap(
+      (a, i2) => observed2.some((x) => x.callId === `trusted-${String(i2)}`) ? [
+        {
+          operationIndex: i2,
+          toolReceipt: receiptPaths(s, `trusted-${String(i2)}`).receipt,
+          ...hasText(a.checkFunction) && observed2.some((x) => x.callId === `check-${String(i2)}`) ? {
+            checkReceipt: receiptPaths(s, `check-${String(i2)}`).receipt
+          } : {}
+        }
+      ] : []
+    );
+    const c3 = {
+      schema_version: 1,
+      kind: "trusted",
+      takeId: s.takeId,
+      contentId: s.contentId,
+      pageReceipt: receiptPaths(s, "page-0").receipt,
+      startReceipt: t.startReceipt,
+      operations,
+      ...r.callId === "end" ? { endReceipt: receipt } : {}
+    }, dest = path11.join(root, `trusted-${r.callId}.json`);
+    publishFile(dest, c3);
+    return dest;
+  }
+  return void 0;
+}
+function interruptUsedStory(snapshotPath, resultReceipt, reason) {
+  const s = snapshotCore(snapshotPath);
+  str(reason, "reason");
+  let t;
+  try {
+    t = takeOf(s);
+  } catch {
+    t = recoveryTake(s);
+  }
+  const r = verifyReceipt(s, resultReceipt, t, /* @__PURE__ */ new Set(), true);
+  if (r.callId !== "stop" && r.status !== "error")
+    fail(resultReceipt, "interruption needs actual stop/tool failure");
+  const evidence = path11.join(
+    path11.dirname(snapshotPath),
+    `interrupted-${r.callId}.json`
+  );
+  publishFile(evidence, {
+    schema_version: 1,
+    kind: "interrupted",
+    takeId: s.takeId,
+    contentId: s.contentId,
+    reason,
+    resultReceipt
+  });
+  return { ok: true, status: "retained", evidence };
+}
+
+// skill/story-node/src/used/ingest.ts
+function ingestUsedResult(snapshotPath, callId, toolResult, { savedPayloadPath } = {}) {
+  jsonValue(toolResult);
+  bounded(toolResult, "toolResult");
+  const s = snapshotCore(snapshotPath);
+  if (!s.executionAvailable) fail(snapshotPath, "execution unavailable");
+  let t;
+  const call2 = s.calls[callId] ?? (t = takeOf(s)).calls[callId];
+  if (call2 === void 0) fail("callId", "not prepared");
+  const paths = receiptPaths(s, callId);
+  if (fs8.existsSync(paths.dir)) {
+    const r2 = receiptOf(readJSON(paths.receipt));
+    if (!same(readJSON(paths.toolResultFile), toolResult))
+      fail(paths.receipt, "conflicting repeat");
+    if (r2.status !== "accepted") fail(paths.receipt, "prior error receipt");
+    verifyReceipt(
+      s,
+      paths.receipt,
+      t ?? (callId === "preflight" || callId === "start" ? null : takeOf(s))
+    );
+    const binding2 = callId === "start" ? bindUsedTake(snapshotPath, paths.receipt) : void 0, history2 = chain(s), index2 = history2.findIndex((x) => x.callId === callId);
+    const evidence2 = ["preflight", "start"].includes(callId) ? void 0 : recordFor(
+      s,
+      t ?? (callId === "stop" ? recoveryTake(s) : takeOf(s)),
+      paths.receipt,
+      history2.slice(0, index2)
+    );
+    return {
+      ok: true,
+      status: "accepted",
+      receipt: paths.receipt,
+      callId,
+      ...binding2 === void 0 ? {} : { binding: binding2 },
+      ...hasText(evidence2) ? { evidence: evidence2 } : {}
+    };
+  }
+  checkedUsedCall(snapshotPath, callId, true);
+  const history = chain(s), previous = history.at(-1);
+  let decoded, error3;
+  const filePath = call2.args["filePath"], expectedFile = call2.tool === packet(s).evaluateTool && typeof filePath === "string" ? filePath : void 0;
+  if (savedPayloadPath !== expectedFile)
+    fail("savedPayloadPath", "must equal prepared filePath");
+  try {
+    if (hasText(expectedFile)) {
+      absolute(expectedFile, "savedPayloadPath");
+      if (fs8.lstatSync(expectedFile).isSymbolicLink() || fs8.statSync(expectedFile).nlink !== 1)
+        fail("savedPayloadPath", "aliases forbidden");
+    }
+    decoded = decodeCall(s, call2, toolResult, expectedFile);
+    if (call2.role === "start" && hasText(s.execution.rawPath) && payloadOf(decoded)["rawPath"] !== s.execution.rawPath)
+      fail("rawPath", "explicit path mismatch");
+    if (call2.role === "stop" && payloadOf(decoded)["rawPath"] !== recoveryTake(s).rawPath)
+      fail("rawPath", "stop path mismatch");
+  } catch (caught) {
+    error3 = caught instanceof StoryError ? caught : new StoryError(
+      isObject(caught) && typeof caught["path"] === "string" ? caught["path"] : "",
+      message(caught)
+    );
+  }
+  const r = {
+    schema_version: 1,
+    kind: "receipt",
+    callId,
+    takeId: s.takeId,
+    contentId: s.contentId,
+    tool: call2.tool,
+    args: call2.args,
+    ...hasText(call2.functionHash) ? { functionHash: call2.functionHash } : {},
+    role: call2.role,
+    ...call2.segmentStart === void 0 ? {} : { segmentStart: call2.segmentStart },
+    ...call2.operationIndex === void 0 ? {} : { operationIndex: call2.operationIndex },
+    ...previous === void 0 ? {} : { previousReceipt: receiptPaths(s, previous.callId).receipt },
+    toolResultFile: paths.toolResultFile,
+    ...decoded === void 0 ? {} : { payloadFile: paths.payloadFile },
+    checks: decoded?.checks ?? [],
+    status: error3 === void 0 ? "accepted" : "error"
+  };
+  publishDirectory(paths.dir, {
+    "tool-result.json": toolResult,
+    ...decoded === void 0 ? {} : { "payload.json": decoded.payload },
+    "receipt.json": r
+  });
+  if (error3 !== void 0) {
+    error3.receipt = paths.receipt;
+    throw error3;
+  }
+  const binding = callId === "start" ? bindUsedTake(snapshotPath, paths.receipt) : void 0, evidence = callId === "preflight" || callId === "start" ? void 0 : recordFor(
+    s,
+    t ?? (callId === "stop" ? recoveryTake(s) : takeOf(s)),
+    paths.receipt,
+    history
+  );
+  return {
+    ok: true,
+    status: "accepted",
+    receipt: paths.receipt,
+    callId,
+    ...binding === void 0 ? {} : { binding },
+    ...hasText(evidence) ? { evidence } : {}
+  };
+}
+
+// skill/story-node/src/used/report.ts
+import path13 from "node:path";
+
+// skill/story-node/src/used/descriptions.ts
+function description(step2, index2, descriptions) {
+  const action2 = actionOf(step2), entry = Object.entries(step2).find(([k]) => k === action2), v2 = entry?.[1], opts = Object.fromEntries(
+    Object.entries(step2).filter(([k]) => k !== action2)
+  );
+  const detail = Object.keys(opts).length > 0 ? `; options ${JSON.stringify(opts)}` : "", show = JSON.stringify(v2), mode = isObject(v2) ? v2["mode"] : void 0;
+  const names = {
+    intro: `Play ${typeof mode === "string" ? mode : "full"} intro ${show}`,
+    end: `Show end card ${show}`,
+    caption: v2 === null ? "Remove caption" : `Show caption ${show}`,
+    move: `Move cursor to ${show}`,
+    click: `Synthetic click ${show}`,
+    select: `Select supplied text within ${show}`,
+    highlight: `Highlight supplied text within ${show}`,
+    circle: `Circle ${show}`,
+    clear: `Clear ${String(v2)}`,
+    type: `Type supplied text into ${show}`,
+    key: `Show visual keycap ${show} (no app keypress)`,
+    wait: `Wait ${String(v2)} ms`,
+    waitFor: `Wait for DOM presence ${show}`,
+    scroll: `Reveal ${show} with native scroll`,
+    scrollBy: `Scroll contents of ${show}`,
+    js: descriptions.find((x) => x.index === index2)?.text ?? "Custom JavaScript step",
+    navigate: `Navigate to ${show}`,
+    panels: `${v2 === "show" ? "Show" : v2 === "hide" ? "Hide" : "Clear"} Network and Console panels`
+  };
+  return { action: action2, text: (names[action2] ?? "") + detail };
+}
+function trustedRows(s, t) {
+  const plan = s.execution.trustedPlan;
+  if (plan === void 0) return [];
+  return [
+    ...plan.actions.map((a, index2) => ({
+      index: index2,
+      action: "trusted",
+      sourceIndex: a.sourceIndex,
+      ...s.steps[a.sourceIndex] === void 0 ? {} : { sourceStep: s.steps[a.sourceIndex] },
+      tool: a.tool,
+      args: a.args,
+      expected: a.expected,
+      text: `Call ${a.tool} with ${JSON.stringify(a.args)}; Prepared expectation (not inferred app effect): ${a.expected}`,
+      state: "unknown",
+      verification: "missing-evidence"
+    })),
+    {
+      index: plan.actions.length,
+      action: "end",
+      sourceIndex: null,
+      ...s.execution.evidencePacket === null || s.execution.evidencePacket === void 0 ? {} : { tool: s.execution.evidencePacket.evaluateTool },
+      args: t?.calls["end"]?.args ?? {
+        function: plan.end.function,
+        pageId: s.execution.pageId
+      },
+      text: `Run prepared end function; approved hold ${String(plan.end.holdMs)} ms`,
+      state: "unknown",
+      verification: "missing-evidence"
+    }
+  ];
+}
+
+// skill/story-node/src/used/trusted-report.ts
+import fs9 from "node:fs";
+import path12 from "node:path";
+function missingTrustedRow(s, row, id2) {
+  const attempt = path12.join(path12.dirname(s.snapshot), `attempt-${id2}.json`);
+  if (fs9.existsSync(attempt) || fs9.existsSync(receiptPaths(s, id2).receipt)) {
+    row.state = "unknown";
+    row.verification = "missing-result";
+  } else {
+    row.state = "not-run";
+    row.verification = "not-invoked";
+  }
+}
+function reduceTrusted(s, t, evidence, p, rows, errors) {
+  const startReceipt = str(evidence["startReceipt"], p), pageReceipt = str(evidence["pageReceipt"], p);
+  verifyReceipt(s, startReceipt, t);
+  if (startReceipt !== t.startReceipt) fail(p, "wrong start");
+  const page = verifyReceipt(s, pageReceipt, t);
+  checkPage(s, t, page, 0);
+  const plan = s.execution.trustedPlan;
+  if (plan === void 0) fail(p, "missing trusted plan");
+  const actions = plan.actions, operations = array(evidence["operations"], p);
+  for (const row of rows)
+    if (row.state === "unknown")
+      missingTrustedRow(
+        s,
+        row,
+        row.action === "end" ? "end" : `trusted-${String(row.index)}`
+      );
+  let previous = pageReceipt, checked = 0;
+  for (const [i2, value] of operations.entries()) {
+    const a = actions[i2], op = record(value, p), row = at(rows, i2);
+    if (a === void 0 || op["operationIndex"] !== i2)
+      fail(p, "operations reordered");
+    const toolReceipt = str(op["toolReceipt"], p), r = verifyReceipt(s, toolReceipt, t, /* @__PURE__ */ new Set(), true);
+    if (r.callId !== `trusted-${String(i2)}` || r.previousReceipt !== previous)
+      fail(p, "operation chain mismatch");
+    previous = toolReceipt;
+    if (r.status === "error") {
+      row.state = "failed";
+      row.verification = "tool-error";
+      errors.push({
+        path: toolReceipt,
+        error: "Trusted tool response failed",
+        operationIndex: i2
+      });
+      return "error";
+    }
+    if (hasText(a.checkFunction)) {
+      row.state = "pending";
+      row.verification = "missing-check";
+      if (!Boolean(op["checkReceipt"])) break;
+      const checkReceipt = str(op["checkReceipt"], p), c3 = verifyReceipt(s, checkReceipt, t, /* @__PURE__ */ new Set(), true);
+      if (c3.callId !== `check-${String(i2)}` || c3.previousReceipt !== previous)
+        fail(p, "trusted checker chain mismatch");
+      try {
+        checkTrustedResult(s, c3, i2);
+      } catch (error3) {
+        row.state = "failed";
+        row.verification = "failed-check";
+        errors.push({
+          path: checkReceipt,
+          error: message(error3),
+          operationIndex: i2
+        });
+        return "error";
+      }
+      previous = checkReceipt;
+    }
+    row.state = "completed";
+    row.verification = "verified";
+    checked++;
+  }
+  for (let i2 = operations.length; i2 < actions.length; i2++)
+    missingTrustedRow(s, at(rows, i2), `trusted-${String(i2)}`);
+  const endRow = at(rows, actions.length);
+  if (checked !== actions.length || !Boolean(evidence["endReceipt"])) {
+    missingTrustedRow(s, endRow, "end");
+    return "partial";
+  }
+  const endReceipt = str(evidence["endReceipt"], p), end = verifyReceipt(s, endReceipt, t, /* @__PURE__ */ new Set(), true);
+  if (end.callId !== "end" || end.previousReceipt !== previous)
+    fail(p, "end missing");
+  if (end.status === "error") {
+    endRow.state = "failed";
+    endRow.verification = "tool-error";
+    errors.push({ path: endReceipt, error: "Prepared end response failed" });
+    return "error";
+  }
+  endRow.state = "completed";
+  endRow.verification = "verified";
+  return "complete";
+}
+
+// skill/story-node/src/used/report.ts
+function reportUsedStory(snapshotPath, evidence = [], request, { video = {} } = {}) {
+  const loaded = readUsedStory(snapshotPath), q2 = requestOf(request ?? loaded.request);
+  if (!Object.values(q2).some(Boolean))
+    return { ok: true, status: "not-requested" };
+  const v2 = obj(video, "$.video", ["finishing", "qa"], []);
+  for (const [k, value] of Object.entries(v2))
+    if (!["passed", "failed", "not-checked", "unknown"].includes(String(value)))
+      fail(`$.video.${k}`, "invalid state");
+  if (!Array.isArray(evidence)) fail("$.evidence", "must be array");
+  const s = { ...loaded, steps: loaded.steps ?? [] }, states = s.steps.map(() => "unknown"), errors = [];
+  let status = "unverified", next = 0, pending, priorCapture, t;
+  const seen = /* @__PURE__ */ new Set();
+  try {
+    t = takeOf(s);
+  } catch (error3) {
+    errors.push({ error: message(error3).slice(0, 1e3), path: "take.json" });
+  }
+  const trusted3 = s.route === "trusted" && loaded.storyError === void 0 ? trustedRows(s, t) : null;
+  if (loaded.storyError === void 0 && t !== void 0)
+    evidenceLoop: for (const item of evidence) {
+      let p = "evidence";
+      try {
+        p = str(item, "$.evidence");
+        const e = record(readJSON(p), p), id2 = encoded(e);
+        if (seen.has(id2)) continue;
+        seen.add(id2);
+        if (e["schema_version"] !== 1 || e["takeId"] !== s.takeId || e["contentId"] !== s.contentId)
+          fail(p, "foreign evidence");
+        switch (e["kind"]) {
+          case "segment": {
+            if (e["segmentStart"] !== next || pending !== void 0)
+              fail(p, "reordered/skipped segment");
+            const captureReceipt = str(e["captureReceipt"], p), pageReceipt = str(e["pageReceipt"], p), startReceipt = str(e["startReceipt"], p), r = verifyReceipt(s, captureReceipt, t), page = verifyReceipt(s, pageReceipt, t), start = verifyReceipt(s, startReceipt, t);
+            if (start.callId !== "start" || startReceipt !== t.startReceipt || r.role !== "capture" || r.segmentStart !== next || r.previousReceipt !== pageReceipt || e["previousSegmentReceipt"] !== priorCapture)
+              fail(p, "segment membership/chain mismatch");
+            checkPage(s, t, page, next);
+            if (next !== 0 && e["continuationReceipt"] !== path13.join(
+              path13.dirname(snapshotPath),
+              `continuation-${String(next)}.json`
+            ))
+              fail(p, "continuation reference missing");
+            const payload = payloadOf(r), pagePayload = payloadOf(page);
+            if (payload["takeId"] !== s.takeId || payload["contentId"] !== s.contentId || payload["pageId"] !== s.execution.pageId || payload["rawPath"] !== t.rawPath || payload["origin"] !== s.execution.origin || payload["url"] !== pagePayload["url"] || payload["segmentStart"] !== next || payload["route"] !== s.route || payload["kind"] !== (next === 0 ? "run" : "resume"))
+              fail(p, "capture envelope binding mismatch");
+            priorCapture = captureReceipt;
+            if (Boolean(payload["error"])) {
+              const er = record(payload["error"], p), errorMessage = String(er["message"]), name2 = String(er["name"]), match = errorMessage.match(
+                /^storyboard step (\d+) \(([^)]+)\): /
+              );
+              if (name2 === "TypeError" && /^storyboard(?: step \d+:|:)/.test(errorMessage)) {
+                for (let i2 = next; i2 < states.length; i2++)
+                  states[i2] = "not-run";
+                status = "error";
+              } else if (match !== null && Number(match[1]) < states.length - next && description(at(s.steps, next + Number(match[1])), 0, []).action === match[2]) {
+                const failed = next + Number(match[1]);
+                for (let i2 = next; i2 < failed; i2++) states[i2] = "completed";
+                states[failed] = "failed";
+                for (let i2 = failed + 1; i2 < states.length; i2++)
+                  states[i2] = "not-run";
+                status = "error";
+              } else status = "unverified";
+              errors.push({ error: errorMessage, name: name2 });
+              break evidenceLoop;
+            }
+            const rvalue = isObject(payload["result"]) ? payload["result"] : void 0, nav = s.steps.findIndex((x, i2) => i2 >= next && "navigate" in x);
+            if (rvalue?.["navigated"] !== void 0) {
+              checkNavigation(s, r);
+              for (let i2 = next; i2 < nav; i2++) states[i2] = "completed";
+              states[nav] = "pending";
+              pending = { index: nav, capture: captureReceipt, start: next };
+              status = nav > 0 ? "partial" : "unverified";
+            } else if (rvalue?.["done"] === true && rvalue["steps"] === states.length - next && nav === -1 && (typeof rvalue["steps"] === "number" && rvalue["steps"] > 0 || next === states.length && states.every((x) => x === "completed"))) {
+              for (let i2 = next; i2 < states.length; i2++)
+                states[i2] = "completed";
+              next = states.length;
+              status = "complete";
+            } else fail(p, "done/count does not prove remaining source");
+            break;
+          }
+          case "continuation": {
+            if (pending === void 0 || e["segmentStart"] !== pending.index + 1 || e["previousSegmentStart"] !== pending.start || e["captureReceipt"] !== pending.capture || e["startReceipt"] !== t.startReceipt)
+              fail(p, "continuation chain mismatch");
+            const page = verifyReceipt(s, str(e["pageReceipt"], p), t), start = pending.index + 1;
+            checkPage(s, t, page, start);
+            if (page.previousReceipt !== e["captureReceipt"])
+              fail(p, "page check does not follow navigation");
+            states[pending.index] = "completed";
+            next = start;
+            pending = void 0;
+            status = next === states.length ? "complete" : "partial";
+            break;
+          }
+          case "trusted": {
+            if (s.route !== "trusted" || next !== 0 || s.execution.trustedPlan === void 0 || trusted3 === null)
+              fail(p, "wrong trusted route");
+            status = reduceTrusted(s, t, e, p, trusted3, errors);
+            break;
+          }
+          case "interrupted": {
+            const r = verifyReceipt(
+              s,
+              str(e["resultReceipt"], p),
+              t,
+              /* @__PURE__ */ new Set(),
+              true
+            );
+            if (trusted3 !== null) {
+              const row = r.callId === "end" ? trusted3.at(-1) : r.role === "trusted" && r.operationIndex !== void 0 ? trusted3[r.operationIndex] : void 0;
+              if (row !== void 0 && r.status === "error") {
+                row.state = "failed";
+                row.verification = r.callId.startsWith("check-") ? "failed-check" : "tool-error";
+              }
+              for (const x of trusted3)
+                if (!["completed", "failed"].includes(x.state)) {
+                  x.state = "interrupted";
+                  x.verification = "interrupted";
+                }
+            }
+            status = "interrupted";
+            errors.push({ error: String(e["reason"]) });
+            break evidenceLoop;
+          }
+          default:
+            fail(p, "unknown evidence kind");
+        }
+      } catch (error3) {
+        errors.push({ path: p, error: message(error3).slice(0, 1e3) });
+        status = "unverified";
+        break;
+      }
+    }
+  if (loaded.storyError !== void 0) {
+    errors.push(loaded.storyError);
+    status = "unverified";
+  }
+  const result2 = {
+    ok: true,
+    status,
+    video: {
+      finishing: typeof v2["finishing"] === "string" ? v2["finishing"] : "unknown",
+      qa: typeof v2["qa"] === "string" ? v2["qa"] : "unknown"
+    },
+    ...errors.length > 0 ? { errors } : {}
+  };
+  if (q2.name) result2.identity = { ...s.identity, contentId: s.contentId };
+  if (q2.file)
+    result2.file = loaded.storyError === void 0 ? { status: "available", path: s.storyPath, contentId: s.contentId } : { status: "unavailable", error: loaded.storyError.error };
+  if (q2.steps)
+    result2.steps = loaded.storyError === void 0 ? trusted3 ?? s.steps.map((step2, index2) => ({
+      index: index2,
+      ...description(step2, index2, s.descriptions),
+      state: states[index2] ?? "unknown"
+    })) : { status: "unavailable", error: loaded.storyError.error };
+  return result2;
+}
+
+// skill/story-node/src/cli.ts
 function main(argv = process.argv.slice(2)) {
   try {
     const command = argv.shift(), opts = {};
@@ -222,9 +3957,9 @@ function main(argv = process.argv.slice(2)) {
       if (!allowed.includes(k)) fail(k, "option does not belong to command");
     if (command === "example")
       return { code: 0, value: example(opts["--type"]) };
-    const option = (name) => {
-      if (!Boolean(opts[name])) fail(name, "required");
-      return str(opts[name], name);
+    const option = (name2) => {
+      if (!Boolean(opts[name2])) fail(name2, "required");
+      return str(opts[name2], name2);
     };
     if (command === "call" || command === "bind") {
       const snapshot = option("--snapshot"), key = command === "call" ? "--call" : "--start";
@@ -238,7 +3973,7 @@ function main(argv = process.argv.slice(2)) {
         fail("$", "base64 requires snapshot/call only");
       let data = "", count = 0;
       const buffer = Buffer.alloc(65536);
-      while ((count = fs.readSync(0, buffer, 0, buffer.length, null)) > 0) {
+      while ((count = fs10.readSync(0, buffer, 0, buffer.length, null)) > 0) {
         data += buffer.subarray(0, count).toString("ascii");
         if (data.length > Math.ceil(USED_LIMIT * 4 / 3) + 4)
           fail("stdin", "exceeds 64 KiB decoded limit");
@@ -249,11 +3984,11 @@ function main(argv = process.argv.slice(2)) {
         fail("stdin", "invalid base64");
       const decoded = Buffer.from(data, "base64");
       if (decoded.length > USED_LIMIT) fail("stdin", "exceeds 64 KiB limit");
-      const actual = JSON.parse(decoded.toString("utf8")), snapshot = option("--snapshot"), id = option("--call"), s = snapshotCore(snapshot), call = s.calls[id] ?? takeOf(s).calls[id];
+      const actual = JSON.parse(decoded.toString("utf8")), snapshot = option("--snapshot"), id2 = option("--call"), s = snapshotCore(snapshot), call2 = s.calls[id2] ?? takeOf(s).calls[id2];
       return {
         code: 0,
-        value: ingestUsedResult(snapshot, id, actual, {
-          savedPayloadPath: call?.tool === packet(s).evaluateTool && typeof call.args["filePath"] === "string" ? call.args["filePath"] : void 0
+        value: ingestUsedResult(snapshot, id2, actual, {
+          savedPayloadPath: call2?.tool === packet(s).evaluateTool && typeof call2.args["filePath"] === "string" ? call2.args["filePath"] : void 0
         })
       };
     }
@@ -277,45 +4012,45 @@ function main(argv = process.argv.slice(2)) {
         })
       };
     if (command === "interrupt") {
-      const c2 = obj(input, "$", [
+      const c4 = obj(input, "$", [
         "schema_version",
         "snapshot",
         "resultReceipt",
         "reason"
       ]);
-      if (c2["schema_version"] !== 1) fail("$.schema_version", "must be 1");
+      if (c4["schema_version"] !== 1) fail("$.schema_version", "must be 1");
       return {
         code: 0,
         value: interruptUsedStory(
-          str(c2["snapshot"], "snapshot"),
-          str(c2["resultReceipt"], "resultReceipt"),
-          str(c2["reason"], "reason")
+          str(c4["snapshot"], "snapshot"),
+          str(c4["resultReceipt"], "resultReceipt"),
+          str(c4["reason"], "reason")
         )
       };
     }
     if (command === "report") {
-      const c2 = obj(
+      const c4 = obj(
         input,
         "$",
         ["schema_version", "snapshot", "evidence", "request", "video"],
         ["schema_version", "snapshot"]
       );
-      if (c2["schema_version"] !== 1) fail("$.schema_version", "must be 1");
-      const evidence = c2["evidence"] ?? [];
+      if (c4["schema_version"] !== 1) fail("$.schema_version", "must be 1");
+      const evidence = c4["evidence"] ?? [];
       if (!Array.isArray(evidence)) fail("$.evidence", "must be array");
       return {
         code: 0,
         value: reportUsedStory(
-          str(c2["snapshot"], "snapshot"),
+          str(c4["snapshot"], "snapshot"),
           evidence,
-          c2["request"],
-          { video: c2["video"] }
+          c4["request"],
+          { video: c4["video"] }
         )
       };
     }
     if (Boolean(opts["--snapshot"]) || Boolean(opts["--call"]) || Boolean(opts["--base64"]))
       fail("$", "input ingest excludes other route");
-    const c = obj(
+    const c3 = obj(
       input,
       "$",
       [
@@ -327,31 +4062,31 @@ function main(argv = process.argv.slice(2)) {
       ],
       ["schema_version", "snapshot", "callId", "toolResult"]
     );
-    if (c["schema_version"] !== 1) fail("$.schema_version", "must be 1");
+    if (c3["schema_version"] !== 1) fail("$.schema_version", "must be 1");
     return {
       code: 0,
       value: ingestUsedResult(
-        str(c["snapshot"], "snapshot"),
-        str(c["callId"], "callId"),
-        c["toolResult"],
+        str(c3["snapshot"], "snapshot"),
+        str(c3["callId"], "callId"),
+        c3["toolResult"],
         {
-          savedPayloadPath: c["savedPayloadPath"] === void 0 ? void 0 : str(c["savedPayloadPath"], "savedPayloadPath")
+          savedPayloadPath: c3["savedPayloadPath"] === void 0 ? void 0 : str(c3["savedPayloadPath"], "savedPayloadPath")
         }
       )
     };
-  } catch (error) {
+  } catch (error3) {
     return {
       code: 2,
       value: {
         ok: false,
-        error: message(error).slice(0, 1e3),
-        ...error instanceof StoryError && error.path !== "" ? { path: error.path.slice(0, 1e3) } : {},
-        ...error instanceof StoryError && hasText(error.receipt) ? { receipt: error.receipt } : {}
+        error: message(error3).slice(0, 1e3),
+        ...error3 instanceof StoryError && error3.path !== "" ? { path: error3.path.slice(0, 1e3) } : {},
+        ...error3 instanceof StoryError && hasText(error3.receipt) ? { receipt: error3.receipt } : {}
       }
     };
   }
 }
-if (hasText(process.argv[1]) && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (hasText(process.argv[1]) && path14.resolve(process.argv[1]) === fileURLToPath2(import.meta.url)) {
   const r = main();
   process.stdout.write(JSON.stringify(r.value, null, 2) + "\n");
   process.exitCode = r.code;

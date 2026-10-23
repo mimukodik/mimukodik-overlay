@@ -1,14 +1,18 @@
-/** Metadata-only offline catalog, Node26+. JSON stdout; exits0success/2invalid/3network.
- * --catalog PATH before search|show|sources|refresh|validate|check-usage|html|import-translations|mark-used.
+/** Metadata-only offline catalog, Node26+. JSON stdout; exits0success/2invalid.
+ * --catalog PATH before search|show|sources|validate|html.
  * search: --query '' --source --kind --tag --used any --license-access --compatibility --limit5 --role.
- * show ID; refresh [--source ID ...]; html --out PATH [--source ID]; check-usage [--root PATH].
- * import-translations --file PATH; mark-used ID --file PATH --function NAME --relationship adapted|inspired --detail TEXT [--root PATH].
- * Defaults travel with this installed script. Refresh pins metadata reads to one commit and publishes atomically.
+ * show ID; html --out PATH [--source ID].
+ * Defaults travel with this installed script.
  */
+import {
+  catalogMain
+} from "./lib/chunks/chunk-2K7GYCV2.mjs";
+import "./lib/chunks/chunk-KJLOEYC2.mjs";
+import "./lib/chunks/chunk-4QLN7LVI.mjs";
+import "./lib/chunks/chunk-VLJG4HCQ.mjs";
 
-// packages/catalog-node/src/entries/catalog.ts
+// skill/catalog-node/src/entries/catalog.ts
 import { fileURLToPath } from "node:url";
-import { catalogMain } from "./lib/catalog-node/cli.mjs";
-process.exitCode = await catalogMain(process.argv.slice(2), {
+process.exitCode = catalogMain(process.argv.slice(2), {
   scriptsRoot: fileURLToPath(new URL(".", import.meta.url))
 });

@@ -56,13 +56,13 @@ var Factory = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // packages/effects-browser/src/panels.ts
+  // tooling/skill/effects-browser/src/panels.ts
   var panels_exports = {};
   __export(panels_exports, {
     default: () => installPanels
   });
 
-  // packages/effects-browser/src/panel-styles.ts
+  // tooling/skill/effects-browser/src/panel-styles.ts
   var MONO = '"IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace';
   var SANS = '"Inter Variable", Inter, ui-sans-serif, system-ui, sans-serif';
   var SHIMMER = "linear-gradient(120deg, transparent 0%, transparent calc(var(--shimmer-pos) - 10%), rgba(237,230,212,.35) var(--shimmer-pos), transparent calc(var(--shimmer-pos) + 10%), transparent 100%)";
@@ -136,7 +136,7 @@ var Factory = (() => {
 .dp-sculpture [data-scene-controls] { display: none !important; }
 `;
 
-  // packages/effects-browser/src/panel-dom.ts
+  // tooling/skill/effects-browser/src/panel-dom.ts
   var EMPTY_NET = "M\xE9g nincs k\xE9r\xE9s";
   var EMPTY_CON = "M\xE9g nincs \xFCzenet";
   function el(tag, cls = "", parent) {
@@ -237,18 +237,18 @@ var Factory = (() => {
     return { counters, dom, figs: [netFoot.fig, conFoot.fig] };
   }
 
-  // packages/contracts/src/core/index.ts
+  // tooling/skill/contracts/src/core/index.ts
   function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   }
 
-  // packages/effects-browser/src/dom.ts
+  // tooling/skill/effects-browser/src/dom.ts
   function required(value, message = "demo: required DOM value is missing") {
     if (value === null || value === void 0) throw new Error(message);
     return value;
   }
 
-  // packages/effects-browser/src/input.ts
+  // tooling/skill/effects-browser/src/input.ts
   var pageText = (value) => String(value);
   function truthyProperty(value, key) {
     const hasValue = Boolean(value);
@@ -261,7 +261,7 @@ var Factory = (() => {
     return result;
   }
 
-  // packages/contracts/src/coercion/index.ts
+  // tooling/skill/contracts/src/coercion/index.ts
   function isFunction(value) {
     return typeof value === "function";
   }
@@ -325,7 +325,7 @@ var Factory = (() => {
     return unavailable();
   }
 
-  // packages/effects-browser/src/panel-hooks.ts
+  // tooling/skill/effects-browser/src/panel-hooks.ts
   function installHooks(base, hooks) {
     const ownScript = (url) => base !== "" && url.href.startsWith(base);
     const nativeFetch = Reflect.get(window, "fetch");
@@ -447,7 +447,7 @@ var Factory = (() => {
     };
   }
 
-  // packages/effects-browser/src/panels.ts
+  // tooling/skill/effects-browser/src/panels.ts
   function isSculptureModule(value) {
     return isRecord(value) && typeof value["mountSculpture"] === "function";
   }

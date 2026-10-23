@@ -58,11 +58,11 @@
     },
     {
       "id": "cursor.current",
-      "name": "Korábbi fehér kurzor",
+      "name": "Fehér kurzor",
       "category": "Kurzor",
       "variant": "current",
       "status": "available",
-      "description": "A választható korábbi fehér nyílgrafika; ugyanaz a kurzorhegy és mozgás.",
+      "description": "A választható fehér nyílgrafika; ugyanaz a kurzorhegy és mozgás.",
       "content_fields": [],
       "call": "window.__demoCursor.setStyle(\"current\")",
       "sources": ["scripts/overlay.js"]

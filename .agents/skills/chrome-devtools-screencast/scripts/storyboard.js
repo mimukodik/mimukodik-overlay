@@ -139,13 +139,13 @@ var Factory = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // packages/story-browser/src/installer.ts
+  // tooling/skill/story-browser/src/installer.ts
   var installer_exports = {};
   __export(installer_exports, {
     default: () => installStory
   });
 
-  // packages/contracts/src/core/index.ts
+  // tooling/skill/contracts/src/core/index.ts
   function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   }
@@ -153,7 +153,7 @@ var Factory = (() => {
     return guard(candidate) ? { ok: true, value: candidate } : { ok: false, error: "Input does not satisfy the required structure" };
   }
 
-  // packages/story-browser/src/validation.ts
+  // tooling/skill/story-browser/src/validation.ts
   function requiredSpec(action) {
     const spec = ACTIONS[action];
     if (!spec) throw new Error("Unknown storyboard action");
@@ -388,7 +388,7 @@ var Factory = (() => {
     return action;
   }
 
-  // packages/story-browser/src/runtime-log.ts
+  // tooling/skill/story-browser/src/runtime-log.ts
   function log(value) {
     return isRecord(value) && Array.isArray(value["events"]);
   }
@@ -418,7 +418,7 @@ var Factory = (() => {
     }
   }
 
-  // packages/contracts/src/coercion/index.ts
+  // tooling/skill/contracts/src/coercion/index.ts
   function isFunction(value) {
     return typeof value === "function";
   }
@@ -482,7 +482,7 @@ var Factory = (() => {
     return unavailable();
   }
 
-  // packages/story-browser/src/runtime-input.ts
+  // tooling/skill/story-browser/src/runtime-input.ts
   function call(method, receiver, args) {
     const result = Reflect.apply(Reflect.apply, Reflect, [
       method,
@@ -533,7 +533,7 @@ var Factory = (() => {
     call(setTimeout, globalThis, [resolve, ms]);
   });
 
-  // packages/story-browser/src/actions.ts
+  // tooling/skill/story-browser/src/actions.ts
   async function typeInto(step, tally) {
     const el = call(field(document, "querySelector"), document, [step["type"]]);
     if (!Boolean(el))
@@ -643,7 +643,7 @@ var Factory = (() => {
     });
   }
 
-  // packages/story-browser/src/playback.ts
+  // tooling/skill/story-browser/src/playback.ts
   var cursorFor = (action) => {
     const cursor = window.__demoCursor;
     if (!cursor)
@@ -792,7 +792,7 @@ var Factory = (() => {
     }
   }
 
-  // packages/story-browser/src/storage.ts
+  // tooling/skill/story-browser/src/storage.ts
   var optionsOrEmpty = (value) => Boolean(value) ? value : {};
   function readSaved() {
     let value = null;
@@ -819,7 +819,7 @@ var Factory = (() => {
     }
   }
 
-  // packages/story-browser/src/installer.ts
+  // tooling/skill/story-browser/src/installer.ts
   var VERSION = "1.1.4";
   var message = (value) => {
     const field2 = () => Boolean(value) ? Reflect.get(Object(value), "message", value) : void 0;

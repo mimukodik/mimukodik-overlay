@@ -20,7 +20,7 @@
       __defProp(target, name, { get: all[name], enumerable: true });
   };
 
-  // packages/catalog-browser/src/api.ts
+  // tooling/skill/catalog-browser/src/api.ts
   var api_exports = {};
   __export(api_exports, {
     category: () => category,
@@ -35,7 +35,7 @@
     validPlayback: () => validPlayback
   });
 
-  // packages/catalog-browser/src/labels.ts
+  // tooling/skill/catalog-browser/src/labels.ts
   var labels = {
     en: {
       title: "Animation catalog",
@@ -225,7 +225,7 @@
     return values[key];
   }
 
-  // packages/catalog-browser/src/ordering.ts
+  // tooling/skill/catalog-browser/src/ordering.ts
   function compareText(left, right) {
     if (left === right) return 0;
     if (left === void 0) return 1;
@@ -233,7 +233,7 @@
     return left < right ? -1 : 1;
   }
 
-  // packages/catalog-browser/src/truthiness.ts
+  // tooling/skill/catalog-browser/src/truthiness.ts
   function truthy(value) {
     const result = Boolean(value);
     return result;
@@ -242,10 +242,10 @@
     return truthy(value) ? value : other();
   }
 
-  // packages/contracts/src/core/index.ts
+  // tooling/skill/contracts/src/core/index.ts
   var isString = (value) => typeof value === "string";
 
-  // packages/contracts/src/catalog/browser.ts
+  // tooling/skill/contracts/src/catalog/browser.ts
   function property(value, key) {
     if (value === null || value === void 0) return void 0;
     const result = Reflect.get(Object(value), key);
@@ -318,7 +318,7 @@
     return result;
   }
 
-  // packages/catalog-browser/src/selection.ts
+  // tooling/skill/catalog-browser/src/selection.ts
   var normalize = (value) => String(value).normalize("NFD").replaceAll(/[\u{0300}-\u{036F}]/gu, "").toLowerCase();
   function integrationState(record) {
     return record.usage.some((use) => use.relationship === "adapted") ? "adapted" : truthy(record.usage.length) ? "inspired" : "none";
@@ -442,7 +442,7 @@
     }));
   }
 
-  // packages/catalog-browser/src/model.ts
+  // tooling/skill/catalog-browser/src/model.ts
   function createState() {
     return {
       query: "",
@@ -467,7 +467,7 @@
     return next;
   }
 
-  // packages/catalog-browser/src/dom.ts
+  // tooling/skill/catalog-browser/src/dom.ts
   function element(doc, tag, className, text) {
     const node = doc.createElement(tag);
     if (className !== void 0 && truthy(className)) node.className = className;
@@ -487,7 +487,7 @@
     parent.append(link);
   }
 
-  // packages/catalog-browser/src/preview/binding.ts
+  // tooling/skill/catalog-browser/src/preview/binding.ts
   function httpsURL(value) {
     if (typeof value !== "string" || !truthy(value.trim())) return null;
     try {
@@ -531,12 +531,12 @@
   }
 
   // typed-program:catalog-program:hook
-  var catalog_program_hook_default = '/** Runs inside the owned native preview; only the two original keys are relayed. */\n"use strict";\n(() => {\n  // packages/contracts/src/catalog/browser.ts\n  function object(value) {\n    return value !== null && typeof value === "object" && !Array.isArray(value);\n  }\n\n  // packages/catalog-browser/src/programs/config.ts\n  function config(doc) {\n    const text = doc.currentScript?.previousElementSibling?.textContent;\n    const value = JSON.parse(text ?? "null");\n    if (!object(value)) throw new Error("Invalid preview configuration");\n    return value;\n  }\n\n  // packages/catalog-browser/src/programs/hook.ts\n  var token = config(document)["token"];\n  document.addEventListener(\n    "keydown",\n    (event) => {\n      if (event.key !== "Escape" && event.key !== "Tab") return;\n      event.preventDefault();\n      parent.postMessage(\n        { type: "catalog-preview-key", token, key: event.key },\n        "*"\n      );\n    },\n    true\n  );\n})();\n';
+  var catalog_program_hook_default = '/** Runs inside the owned native preview; only the two original keys are relayed. */\n"use strict";\n(() => {\n  // tooling/skill/contracts/src/catalog/browser.ts\n  function object(value) {\n    return value !== null && typeof value === "object" && !Array.isArray(value);\n  }\n\n  // tooling/skill/catalog-browser/src/programs/config.ts\n  function config(doc) {\n    const text = doc.currentScript?.previousElementSibling?.textContent;\n    const value = JSON.parse(text ?? "null");\n    if (!object(value)) throw new Error("Invalid preview configuration");\n    return value;\n  }\n\n  // tooling/skill/catalog-browser/src/programs/hook.ts\n  var token = config(document)["token"];\n  document.addEventListener(\n    "keydown",\n    (event) => {\n      if (event.key !== "Escape" && event.key !== "Tab") return;\n      event.preventDefault();\n      parent.postMessage(\n        { type: "catalog-preview-key", token, key: event.key },\n        "*"\n      );\n    },\n    true\n  );\n})();\n';
 
   // typed-program:catalog-program:player
-  var catalog_program_player_default = '/** Self-contained iframe player polling and token relay; external runtime remains pinned. */\n"use strict";\n(() => {\n  // packages/catalog-browser/src/truthiness.ts\n  function truthy(value) {\n    const result = Boolean(value);\n    return result;\n  }\n\n  // packages/contracts/src/catalog/browser.ts\n  function property(value, key) {\n    if (value === null || value === void 0) return void 0;\n    const result = Reflect.get(Object(value), key);\n    return result;\n  }\n  function object(value) {\n    return value !== null && typeof value === "object" && !Array.isArray(value);\n  }\n\n  // packages/catalog-browser/src/programs/config.ts\n  function config(doc) {\n    const text = doc.currentScript?.previousElementSibling?.textContent;\n    const value = JSON.parse(text ?? "null");\n    if (!object(value)) throw new Error("Invalid preview configuration");\n    return value;\n  }\n\n  // packages/catalog-browser/src/programs/player.ts\n  var values = config(document);\n  var token = values["token"];\n  var relay = (key) => {\n    parent.postMessage({ type: "catalog-preview-status", key }, "*");\n  };\n  document.addEventListener(\n    "keydown",\n    (event) => {\n      if (event.key !== "Escape" && event.key !== "Tab") return;\n      event.preventDefault();\n      relay(event.key);\n    },\n    true\n  );\n  window.addEventListener("message", (event) => {\n    if (property(event.data, "type") === "catalog-preview-key" && property(event.data, "token") === token)\n      relay(property(event.data, "key"));\n  });\n  var player = document.querySelector("hyperframes-player");\n  if (!(player instanceof HTMLElement))\n    throw new TypeError("Missing hyperframes-player");\n  var previewHTML = values["html"];\n  if (typeof previewHTML !== "string")\n    throw new TypeError("Missing preview HTML");\n  player.setAttribute("srcdoc", previewHTML);\n  var first = null;\n  var tries = 0;\n  var timer = setInterval(() => {\n    if (truthy(property(player, "ready"))) {\n      const play = property(player, "play");\n      if (typeof play !== "function")\n        throw new TypeError("p.play is not a function");\n      Reflect.apply(play, player, []);\n      if (first === null) first = property(player, "currentTime");\n      else if (property(player, "currentTime") !== first) {\n        parent.postMessage(\n          {\n            type: "catalog-preview-status",\n            proof: {\n              ready: true,\n              duration: property(player, "duration"),\n              first_time: first,\n              second_time: property(player, "currentTime")\n            }\n          },\n          "*"\n        );\n        clearInterval(timer);\n      }\n    }\n    if (++tries > 100) clearInterval(timer);\n  }, 100);\n})();\n';
+  var catalog_program_player_default = '/** Self-contained iframe player polling and token relay; external runtime remains pinned. */\n"use strict";\n(() => {\n  // tooling/skill/catalog-browser/src/truthiness.ts\n  function truthy(value) {\n    const result = Boolean(value);\n    return result;\n  }\n\n  // tooling/skill/contracts/src/catalog/browser.ts\n  function property(value, key) {\n    if (value === null || value === void 0) return void 0;\n    const result = Reflect.get(Object(value), key);\n    return result;\n  }\n  function object(value) {\n    return value !== null && typeof value === "object" && !Array.isArray(value);\n  }\n\n  // tooling/skill/catalog-browser/src/programs/config.ts\n  function config(doc) {\n    const text = doc.currentScript?.previousElementSibling?.textContent;\n    const value = JSON.parse(text ?? "null");\n    if (!object(value)) throw new Error("Invalid preview configuration");\n    return value;\n  }\n\n  // tooling/skill/catalog-browser/src/programs/player.ts\n  var values = config(document);\n  var token = values["token"];\n  var relay = (key) => {\n    parent.postMessage({ type: "catalog-preview-status", key }, "*");\n  };\n  document.addEventListener(\n    "keydown",\n    (event) => {\n      if (event.key !== "Escape" && event.key !== "Tab") return;\n      event.preventDefault();\n      relay(event.key);\n    },\n    true\n  );\n  window.addEventListener("message", (event) => {\n    if (property(event.data, "type") === "catalog-preview-key" && property(event.data, "token") === token)\n      relay(property(event.data, "key"));\n  });\n  var player = document.querySelector("hyperframes-player");\n  if (!(player instanceof HTMLElement))\n    throw new TypeError("Missing hyperframes-player");\n  var previewHTML = values["html"];\n  if (typeof previewHTML !== "string")\n    throw new TypeError("Missing preview HTML");\n  player.setAttribute("srcdoc", previewHTML);\n  var first = null;\n  var tries = 0;\n  var timer = setInterval(() => {\n    if (truthy(property(player, "ready"))) {\n      const play = property(player, "play");\n      if (typeof play !== "function")\n        throw new TypeError("p.play is not a function");\n      Reflect.apply(play, player, []);\n      if (first === null) first = property(player, "currentTime");\n      else if (property(player, "currentTime") !== first) {\n        parent.postMessage(\n          {\n            type: "catalog-preview-status",\n            proof: {\n              ready: true,\n              duration: property(player, "duration"),\n              first_time: first,\n              second_time: property(player, "currentTime")\n            }\n          },\n          "*"\n        );\n        clearInterval(timer);\n      }\n    }\n    if (++tries > 100) clearInterval(timer);\n  }, 100);\n})();\n';
 
-  // packages/catalog-browser/src/preview/native.ts
+  // tooling/skill/catalog-browser/src/preview/native.ts
   function data(values) {
     return '<script type="application/json">' + JSON.stringify(values).replaceAll("<", String.raw`\u003c`) + "<\/script>";
   }
@@ -549,7 +549,7 @@
     return '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;height:100%;background:#111}hyperframes-player{display:block;width:100%;height:100%}</style><script src="https://cdn.jsdelivr.net/npm/@hyperframes/player@0.8.114/dist/hyperframes-player.global.js"><\/script></head><body><hyperframes-player controls muted></hyperframes-player>' + data({ token, html: previewHTML }) + "<script>" + catalog_program_player_default + "<\/script></body></html>";
   }
 
-  // packages/catalog-browser/src/preview/modal.ts
+  // tooling/skill/catalog-browser/src/preview/modal.ts
   function previews(doc, shell, payload, language) {
     let currentModal = null;
     return async function openPreview(record, link, trigger) {
@@ -731,7 +731,7 @@
     };
   }
 
-  // packages/catalog-browser/src/navigation.ts
+  // tooling/skill/catalog-browser/src/navigation.ts
   function navigation(doc, nav, model, openGroups, payload, state, action) {
     const t = labels[state.lang];
     nav.setAttribute("aria-label", t.nav);
@@ -806,7 +806,7 @@
     }
   }
 
-  // packages/catalog-browser/src/cards.ts
+  // tooling/skill/catalog-browser/src/cards.ts
   function card(doc, record, payload, state, open) {
     const t = labels[state.lang], source = required(
       payload.sources.find((item) => item.id === record.source_id)
@@ -928,7 +928,7 @@
     return card2;
   }
 
-  // packages/catalog-browser/src/view.ts
+  // tooling/skill/catalog-browser/src/view.ts
   function mount(doc, payload) {
     let state = createState();
     const action = (type, value) => {
@@ -1035,7 +1035,7 @@
     };
   }
 
-  // packages/catalog-browser/src/entry.ts
+  // tooling/skill/catalog-browser/src/entry.ts
   globalThis.CatalogUI = api_exports;
   var root = globalThis;
   if (root.document) {

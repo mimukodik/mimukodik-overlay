@@ -1,18 +1,17 @@
 # The `chrome-video-recorder` recorder server
 
+Read this when the screencast tools cannot be found, when the server has to be added by hand, or before recording through any other chrome-devtools MCP server. The Codex project plugin route is in [setup-codex-plugin.md](setup-codex-plugin.md).
+
 ## Contents
 
 - [What it is](#what-it-is)
 - [Tool names](#tool-names)
 - [Chrome profile](#chrome-profile)
-- [Codex project plugin](#codex-project-plugin)
 - [Adding by hand](#adding-chrome-video-recorder-by-hand)
-
-Read this when the screencast tools cannot be found, when the server has to be added by hand, or before recording through any other chrome-devtools MCP server.
 
 ## What it is
 
-Installed finishing, catalog and compiler commands use Node.js 26.10.0 or newer. Developing this repository requires Bun 1.4.2; shipped `.mjs` commands need no workspace dependencies. The optional test-page rehearsal uses the external Python standard-library HTTP server and preserves its POST 501 fixture response.
+The shipped finishing, catalog and compiler commands (`scripts/*.mjs`) run on Node.js 26.10.0 or newer and need no workspace dependencies. Bun 1.4.2 is needed only to develop and build the skill's source repository. The optional test-page rehearsal ([templates.md](templates.md#rehearse-on-the-test-page)) uses Python's standard-library HTTP server, which answers the page's payment POST with 501.
 
 `chrome-video-recorder` is chrome-devtools-mcp@1.10.1 started with its own Chrome profile and these flags:
 
@@ -23,12 +22,15 @@ Installed finishing, catalog and compiler commands use Node.js 26.10.0 or newer.
 The Codex plugin smoke recorded VP9 at 3810x2160 and 60 fps: the page's
 15 px vertical scrollbar is left out of the 1920 px viewport, and the
 rest is doubled by the scale factor. Different scrollbar geometry can
-change the width. The 60 fps container rate is not the browser's paint
-rate or the number of distinct frames per second. The server encodes VP9
+change the width. The frame size is the CSS viewport times the scale
+factor, whatever device pixel ratio the page emulates
+([screen-sizes.md](screen-sizes.md#video-frame-size)). The 60 fps
+container rate is not the browser's paint rate or the number of distinct
+frames per second. The server encodes VP9
 whichever of `.webm` and `.mp4` it writes. `trim.mjs` keeps the 60 fps
 through every step.
 
-The motion and sound-alignment figures in `pipeline.md` come from full
+The motion and sound-alignment figures in [measurements.md](measurements.md) come from full
 recordings with these recorder settings; the plugin smoke verified
 startup, profile, frame size and container rate, not sound alignment. Another chrome-devtools MCP server records at its own viewport and scale, and has the screencast tools only when it was started with `--experimental-screencast`. Record through it only when `chrome-video-recorder` cannot be set up, and say in the hand-over that the video was not made at `chrome-video-recorder`'s quality.
 
@@ -58,46 +60,9 @@ How far each harness has been tested:
 
 Codex and `agy` expand no variables in a plugin's MCP config, so their configs start the server through `sh -c`, where the shell expands `$HOME`. The commands below do the same in every harness.
 
-## Codex project plugin
-
-The project plugin route is a local plugin copy plus
-`.agents/plugins/marketplace.json` and a project `.codex/config.toml`
-`[plugins."chrome-devtools-screencast@<marketplace-name>"]` table with
-`enabled = true`. The [README's Codex setup](../../../README.md#-install-in-codex-for-one-project)
-has the complete marketplace and installation examples.
-
-For an existing recorder, identify Chrome's actual absolute profile first.
-A direct `npx` launch can have created a literal `$HOME/` directory under
-the project. Keep that directory, including its profile name, by changing
-`--user-data-dir` in the project-local plugin copy's `.mcp.codex.json`;
-escape literal dollars as `\$` for the shell (`\\$` in JSON). Preserve
-that customized source file when updating the local copy. Plugin policy
-tables can preserve existing approvals, but cannot replace the bundled
-launch arguments. The [migration examples](../../../README.md#-migrate-an-existing-project-recorder)
-show both JSON escaping and plugin-scoped tool policies.
-
-When replacing an existing manual recorder with the plugin, check the
-project's `.codex/config.toml` for both `[mcp_servers.rec]` and
-`[mcp_servers.chrome-video-recorder]`. Move each present manual recorder's
-tool policies to the plugin server, then remove those manual recorder
-tables and their tool tables. The plugin supplies the only recorder.
-A deliberate skill-only installation keeps the current pinned manual
-setup under [Adding by hand](#adding-chrome-video-recorder-by-hand).
-
-Start a new session from the affected project. Discover the callable
-recorder tools in that session and check the server's plugin provenance;
-for the app-server API, `mcpServerStatus/list` must report a non-null
-`pluginId` for the recorder. A manual server reports no plugin identity.
-A parser result establishes discovery only; verify startup and a real
-recorder operation from the newly enabled project plugin. In the measured
-Codex app-server session, output access was limited to the inherited Node
-OS temp directory: choose an owned subdirectory there when project output
-paths are rejected, then copy the finished file to its destination. Keep
-`HOME`, `CODEX_HOME` and the recorder's quality flags unchanged.
-
 ## Adding `chrome-video-recorder` by hand
 
-A skill folder copied without the plugin brings no server. Add one named `chrome-video-recorder` that runs the same command the plugin runs, using the project-level route below.
+A skill folder copied without the plugin brings no server. Add one named `chrome-video-recorder` that runs the same command the plugin runs, using the project-level route below. A deliberate skill-only installation keeps this manual setup.
 
 **Claude Code**: `--scope project` writes the project's `.mcp.json`.
 

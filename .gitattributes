@@ -1,2 +1,0 @@
-# Vendored skill files stay byte-identical to upstream (UPSTREAM.json hashes).
-.agents/skills/chrome-devtools-screencast/scripts/** -text

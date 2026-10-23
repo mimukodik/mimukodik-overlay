@@ -1,11 +1,11 @@
 "use strict";
 (() => {
-  // packages/contracts/src/core/index.ts
+  // tooling/skill/contracts/src/core/index.ts
   function isRecord(value) {
     return typeof value === "object" && value !== null && !Array.isArray(value);
   }
 
-  // packages/contracts/src/coercion/index.ts
+  // tooling/skill/contracts/src/coercion/index.ts
   function isFunction(value) {
     return typeof value === "function";
   }
@@ -69,7 +69,7 @@
     return unavailable();
   }
 
-  // packages/fixture-browser/src/test-page.ts
+  // tooling/skill/fixture-browser/src/test-page.ts
   function element(id) {
     const el = document.getElementById(id);
     if (!el) throw new Error("Fixture element is missing: " + id);
