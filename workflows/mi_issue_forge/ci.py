@@ -25,11 +25,14 @@ class CiResult:
     failing: tuple[str, ...] = field(default_factory=tuple)
     pending: tuple[str, ...] = field(default_factory=tuple)
     total: int = 0
+    #: Every counted check and status with its outcome, for the tracker comment.
+    checks: tuple[tuple[str, str], ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["failing"] = list(self.failing)
         data["pending"] = list(self.pending)
+        data["checks"] = [list(c) for c in self.checks]
         return data
 
     @classmethod
@@ -39,6 +42,7 @@ class CiResult:
             failing=tuple(data.get("failing") or ()),
             pending=tuple(data.get("pending") or ()),
             total=int(data.get("total") or 0),
+            checks=tuple((str(n), str(o)) for n, o in data.get("checks") or ()),
         )
 
 
@@ -50,6 +54,7 @@ def evaluate_ci(
 ) -> CiResult:
     failing: list[str] = []
     pending: list[str] = []
+    checks: list[tuple[str, str]] = []
     total = 0
     marker = skip_marker.lower()
 
@@ -58,9 +63,12 @@ def evaluate_ci(
         if marker and marker in name.lower():
             continue
         total += 1
-        if str(run.get("status") or "") != "completed":
+        status = str(run.get("status") or "")
+        conclusion = str(run.get("conclusion") or "").lower()
+        checks.append((name, conclusion if status == "completed" else status))
+        if status != "completed":
             pending.append(name)
-        elif str(run.get("conclusion") or "").lower() in FAILED_CONCLUSIONS:
+        elif conclusion in FAILED_CONCLUSIONS:
             failing.append(name)
 
     for status in statuses:
@@ -69,6 +77,7 @@ def evaluate_ci(
             continue
         total += 1
         state = str(status.get("state") or "").lower()
+        checks.append((context, state))
         if state == "pending":
             pending.append(context)
         elif state in FAILED_STATUS_STATES:
@@ -78,8 +87,14 @@ def evaluate_ci(
         return CiResult(state="none")
     if pending:
         return CiResult(
-            state="pending", failing=tuple(failing), pending=tuple(pending), total=total
+            state="pending",
+            failing=tuple(failing),
+            pending=tuple(pending),
+            total=total,
+            checks=tuple(checks),
         )
     if failing:
-        return CiResult(state="failure", failing=tuple(failing), total=total)
-    return CiResult(state="success", total=total)
+        return CiResult(
+            state="failure", failing=tuple(failing), total=total, checks=tuple(checks)
+        )
+    return CiResult(state="success", total=total, checks=tuple(checks))

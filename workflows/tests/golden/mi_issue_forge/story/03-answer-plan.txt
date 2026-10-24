@@ -1,0 +1,34 @@
+Done.
+
+```json
+{
+  "status": "question",
+  "questions": [
+    "Should the order page show only the date, or also the time of day?"
+  ],
+  "summary": "Return the carrier's delivery estimate from the order API as `delivery_estimate` and show it as “Arrives <date>” on the order page, using the customer's locale.",
+  "context": "Customers ask support when their parcel arrives, although the carrier already sends an estimate that we store in `carrier_payload.eta`. Showing it on the order page answers the question without support.",
+  "repositories": [],
+  "approach": [
+    "shop-api: map `carrier_payload.eta` to `delivery_estimate` in the serializer",
+    "shop-api: unit tests for an order with and without an estimate",
+    "shop-web: render the estimate with the existing `formatDate` helper",
+    "shop-web: component tests for both cases"
+  ],
+  "acceptance_criteria": [],
+  "test_plan": [],
+  "risks": [
+    "older orders have no `carrier_payload`; the field must then be null"
+  ],
+  "reuse": [
+    {
+      "what": "formatDate(date, locale)",
+      "path": "src/lib/formatDate.ts"
+    }
+  ],
+  "out_of_scope": [
+    "estimates for orders that are not shipped yet",
+    "email notifications"
+  ]
+}
+```

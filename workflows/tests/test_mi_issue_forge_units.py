@@ -9,7 +9,7 @@ import pytest
 
 from workflows.mi_issue_forge import events, labels
 from workflows.mi_issue_forge import workflow as forge_workflow
-from workflows.mi_issue_forge.agent_output import extract_json_object, str_list
+from workflows.mi_issue_forge.agent_output import extract_json_object
 from workflows.mi_issue_forge.ci import evaluate_ci
 from workflows.mi_issue_forge.config import (
     DEFAULT_HIGH_RISK_PATTERNS,
@@ -163,55 +163,96 @@ def test_renamed_file_is_checked_by_its_old_path():
     )
 
 
+def _classifier(level="low", confidence=9, category="local_fix", files=None):
+    files = files if files is not None else [("acme/api", "src/button.ts")]
+    return {
+        "level": level,
+        "confidence": confidence,
+        "changes": [
+            {"repo": r, "file": f, "category": category, "reason": "small"}
+            for r, f in files
+        ],
+        "risk_signals": [],
+        "reasons": ["tiny local change"],
+    }
+
+
+def _decide(**overrides):
+    args = {
+        "hard_reasons": [],
+        "classifier": _classifier(),
+        "changed_files": [("acme/api", "src/button.ts")],
+        "previous_level": None,
+        "skipped_correctness": [],
+        "conflict_resolved": False,
+        "human_review_requested": False,
+        "auto_merge_enabled": True,
+    }
+    args.update(overrides)
+    return decide(**args)
+
+
 def test_decide_classifier_can_only_raise_the_level():
-    d = decide(
-        hard_reasons=["sensitive"],
-        classifier_level="low",
-        no_ci=False,
-        human_review_requested=False,
-        auto_merge_enabled=True,
-    )
+    d = _decide(hard_reasons=["sensitive"])
     assert (d.level, d.route) == ("high", "human")
-    d = decide(
-        hard_reasons=[],
-        classifier_level="medium",
-        no_ci=False,
-        human_review_requested=False,
-        auto_merge_enabled=True,
-    )
+    d = _decide(classifier=_classifier("medium"))
     assert (d.level, d.route) == ("medium", "human")
 
 
 def test_decide_low_routes_auto_only_when_enabled_and_eligible():
-    base = {
-        "hard_reasons": [],
-        "classifier_level": "low",
-        "human_review_requested": False,
-    }
-    assert decide(**base, no_ci=False, auto_merge_enabled=True).route == "auto"
-    shadow = decide(**base, no_ci=False, auto_merge_enabled=False)
+    assert _decide().route == "auto"
+    shadow = _decide(auto_merge_enabled=False)
     assert (shadow.route, shadow.shadow) == ("human", True)
-    no_ci = decide(**base, no_ci=True, auto_merge_enabled=True)
-    assert (no_ci.level, no_ci.route) == ("medium", "human")
-    forced = decide(
-        hard_reasons=[],
-        classifier_level="low",
-        human_review_requested=True,
-        no_ci=False,
-        auto_merge_enabled=True,
-    )
+    forced = _decide(human_review_requested=True)
     assert (forced.route, forced.shadow) == ("human", False)
+    assert forced.reasons[-1] == "human review requested with pixi-human-review"
+
+
+def test_decide_low_needs_safe_categories_and_confidence_8():
+    unsure = _decide(classifier=_classifier(confidence=7))
+    assert unsure.level == "medium"
+    assert "classifier confidence 7/10 is below 8 for low" in unsure.reasons
+    other = _decide(classifier=_classifier(category="other"))
+    assert other.level == "medium"
+    assert "acme/api:src/button.ts is not in a safe category (other)" in other.reasons
+    missing = _decide(
+        changed_files=[("acme/api", "src/button.ts"), ("acme/api", "x.ts")]
+    )
+    assert missing.level == "medium"
+    assert "acme/api:x.ts has no category" in missing.reasons
+    assert _decide(classifier=_classifier(confidence=8)).level == "low"
+
+
+def test_decide_level_never_goes_down_during_a_run():
+    d = _decide(previous_level="medium")
+    assert (d.level, d.route) == ("medium", "human")
+    assert (
+        "the risk level cannot go down during a run (it was medium before)" in d.reasons
+    )
+    assert _decide(previous_level="low").level == "low"
+
+
+def test_decide_skipped_correctness_and_conflicts_rule_out_auto_merge():
+    skipped = _decide(skipped_correctness=["acme/api:a.ts off by one (out of diff)"])
+    assert (skipped.level, skipped.route, skipped.shadow) == ("low", "human", False)
+    assert (
+        "a correctness finding was skipped: acme/api:a.ts off by one (out of diff)"
+        in (skipped.reasons)
+    )
+    conflict = _decide(conflict_resolved=True)
+    assert (conflict.level, conflict.route) == ("low", "human")
 
 
 def test_decide_without_classifier_answer_is_high():
-    d = decide(
-        hard_reasons=[],
-        classifier_level=None,
-        no_ci=False,
-        human_review_requested=False,
-        auto_merge_enabled=True,
-    )
+    d = _decide(classifier=None)
     assert d.level == "high"
+    assert "risk classifier gave no usable answer" in d.reasons
+
+
+def test_decide_lists_risk_signals():
+    c = _classifier("medium")
+    c["risk_signals"] = ["touches the session cookie"]
+    assert "risk signal: touches the session cookie" in _decide(classifier=c).reasons
 
 
 def test_sampling_is_deterministic_and_respects_the_rate():
@@ -237,7 +278,10 @@ def test_extract_json_falls_back_to_a_bare_object_and_rejects_garbage():
     }
     assert extract_json_object("no json here") is None
     assert extract_json_object("```json\n[1, 2]\n```") is None
-    assert str_list(["a", " ", 3]) == ["a", "3"] and str_list("x") == ["x"]
+    assert extract_json_object("") is None
+    assert extract_json_object('```json\n{broken\n```\nthen {"b": 1} and [2]') == {
+        "b": 1
+    }
 
 
 # ------------------------------------------------------------------------- config
@@ -264,20 +308,25 @@ def test_config_defaults_match_the_agreed_setup():
     assert cfg.grace_seconds == 600 and cfg.plan_max_rounds == 2
     assert cfg.sample_rate == pytest.approx(0.10)
     assert (cfg.max_changed_lines, cfg.max_changed_files) == (400, 15)
-    assert cfg.language == "hu"
+    assert cfg.security_fix_max_rounds == 2
+    assert cfg.effort("re_planner") == "high" and cfg.effort("security_fix") == "high"
+    assert cfg.effort("unknown-role") == "medium"
 
 
 def test_config_overrides_and_validation():
     cfg = load_config(
         {
-            "MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "true",
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*/payments-v2/*",
-            "MI_ISSUE_FORGE_LANGUAGE": "en",
+            "MI_ISSUE_FORGE_SAMPLE_RATE": "0.5",
+            "MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "yes",
         }
     )
+    assert cfg.auto_merge_enabled and cfg.effort("risk") == "high"
+    assert cfg.sample_rate == pytest.approx(0.5)
     assert (
-        cfg.auto_merge_enabled and cfg.effort("risk") == "high" and cfg.language == "en"
+        load_config({"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "off"}).auto_merge_enabled
+        is False
     )
     assert "*/payments-v2/*" in cfg.high_risk_patterns
     assert load_config(
@@ -291,7 +340,8 @@ def test_config_overrides_and_validation():
         {"MI_ISSUE_FORGE_MERGE_METHOD": "fast"},
         {"MI_ISSUE_FORGE_GRACE_SECONDS": "x"},
         {"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "maybe"},
-        {"MI_ISSUE_FORGE_LANGUAGE": "de"},
+        {"MI_ISSUE_FORGE_SAMPLE_RATE": "lots"},
+        {"MI_ISSUE_FORGE_PLAN_MAX_ROUNDS": "0"},
     ):
         with pytest.raises(ValueError):
             load_config(env)

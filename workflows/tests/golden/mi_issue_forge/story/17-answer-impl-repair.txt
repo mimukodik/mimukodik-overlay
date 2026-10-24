@@ -1,0 +1,44 @@
+Done.
+
+```json
+{
+  "status": "done",
+  "repositories": [
+    {
+      "repo": "acme/shop-api",
+      "status": "pushed",
+      "branch": "pixi/ber-1042-task0001",
+      "head_sha": "sha0001",
+      "commits": [
+        "feat(orders): return the delivery estimate"
+      ],
+      "checks": [
+        {
+          "command": "npm test",
+          "result": "pass"
+        }
+      ],
+      "summary": "The order response has `delivery_estimate` from `carrier_payload.eta`."
+    },
+    {
+      "repo": "acme/shop-web",
+      "status": "pushed",
+      "branch": "pixi/ber-1042-task0001",
+      "head_sha": "sha0002",
+      "commits": [
+        "feat(order): show the delivery estimate"
+      ],
+      "checks": [
+        {
+          "command": "npm test",
+          "result": "pass"
+        }
+      ],
+      "summary": "OrderSummary shows “Arrives <date>” with formatDate."
+    }
+  ],
+  "deviations": [],
+  "questions": [],
+  "responses": []
+}
+```

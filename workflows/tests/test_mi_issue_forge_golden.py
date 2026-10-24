@@ -1,0 +1,92 @@
+"""Golden tests: every prompt and tracker comment of mi-issue-forge, byte for byte.
+
+The texts come from the user story (_mi_issue_forge_story.py), plus every
+role's prompt and the comment templates the story does not reach. After an
+intentional text change, regenerate with
+
+    UPDATE_GOLDEN=1 python -m pytest workflows/tests/test_mi_issue_forge_golden.py
+
+and review the diff. CI never regenerates. The documentation pages are built
+from these files (workflows/mi_issue_forge/docs/build_docs.py).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+from _mi_issue_forge_story import story_entries, template_prompts
+
+from workflows.mi_issue_forge import messages as M
+
+GOLDEN = Path(__file__).parent / "golden" / "mi_issue_forge"
+UPDATE = os.environ.get("UPDATE_GOLDEN") == "1"
+
+
+def comment_templates() -> dict[str, str]:
+    token = "task0001abcd:human-1"
+    return {
+        "needs_human": M.needs_human(
+            M.ci_stuck_title(3), ["acme/shop-api#1: test"], token
+        ),
+        "question": M.question(
+            ["Which locale should the date use?"], "task0001abcd:input-1"
+        ),
+        "still_waiting": M.still_waiting("task0001abcd:plan-2"),
+        "unverified_label": M.unverified_label(
+            "pixi-plan-approved", "task0001abcd:plan-2"
+        ),
+        "unverified_removal": M.unverified_removal(
+            "pixi-needs-human", "task0001abcd:human-2"
+        ),
+        "comment_request": M.comment_request(
+            "pixi-review-changes", "task0001abcd:comment-1"
+        ),
+        "rerun_note": M.rerun_note(["acme/shop-api: test"]),
+        "stopped_by_skip": M.stopped_by_skip(),
+        "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
+        "push_mismatch": M.needs_human(
+            M.agent_blocked_title("impl"),
+            [M.push_mismatch("acme/shop-api", "pixi/ber-1042-task0001")],
+            token,
+        ),
+    }
+
+
+def expected_files() -> dict[str, str]:
+    files: dict[str, str] = {}
+    index = []
+    for n, entry in enumerate(story_entries(), 1):
+        suffix = {"comment": "md", "prompt": "txt", "answer": "txt"}[entry["kind"]]
+        name = (
+            f"story/{n:02d}-{entry['kind']}-{entry['name'].replace('.', '-')}.{suffix}"
+        )
+        files[name] = entry["text"]
+        index.append({"file": name, "kind": entry["kind"], "step": entry["name"]})
+    files["story/index.json"] = json.dumps(index, indent=2) + "\n"
+    for role, text in template_prompts().items():
+        files[f"prompts/{role}.txt"] = text
+    for name, text in comment_templates().items():
+        files[f"comments/{name}.md"] = text
+    return files
+
+
+def test_golden_files_match_the_code():
+    files = expected_files()
+    if UPDATE:
+        for old in GOLDEN.rglob("*"):
+            if old.is_file():
+                old.unlink()
+        for name, text in files.items():
+            path = GOLDEN / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+    on_disk = {
+        str(p.relative_to(GOLDEN)): p.read_text(encoding="utf-8")
+        for p in GOLDEN.rglob("*")
+        if p.is_file()
+    }
+    assert sorted(on_disk) == sorted(files), "golden files added or missing"
+    for name, text in files.items():
+        assert on_disk[name] == text, f"{name} changed; regenerate with UPDATE_GOLDEN=1"

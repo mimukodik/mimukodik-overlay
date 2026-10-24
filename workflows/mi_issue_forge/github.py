@@ -14,12 +14,19 @@ import httpx
 
 GITHUB_API_URL = "https://api.github.com"
 MAX_PAGES = 30
+FAILED_RUN_CONCLUSIONS = frozenset(
+    {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
+)
 
 
 class GitHubError(RuntimeError):
     def __init__(self, status: int, message: str) -> None:
         super().__init__(f"GitHub API {status}: {message}")
         self.status = status
+
+
+def _run_order(run: dict[str, Any]) -> int:
+    return int(run.get("run_number") or 0) * 1000 + int(run.get("run_attempt") or 0)
 
 
 def split_repo(full_name: str) -> tuple[str, str]:
@@ -135,6 +142,8 @@ class GitHubClient:
             "head_ref": str(head.get("ref") or ""),
             "head_sha": str(head.get("sha") or ""),
             "base_ref": str(base.get("ref") or ""),
+            "changed_lines": int(body.get("additions") or 0)
+            + int(body.get("deletions") or 0),
         }
 
     def find_open_pull(self, full_name: str, branch: str) -> dict[str, Any] | None:
@@ -197,6 +206,22 @@ class GitHubClient:
                 "deletions": int(f.get("deletions") or 0),
             }
             for f in files
+        ]
+
+    def compare(self, full_name: str, base: str, head: str) -> list[dict[str, str]]:
+        """Commits in `head` that are not in `base` (oldest first): sha and subject."""
+        owner, name = split_repo(full_name)
+        body = self._request(
+            "GET", f"/repos/{owner}/{name}/compare/{base}...{head}"
+        ).json()
+        return [
+            {
+                "sha": str(c.get("sha") or ""),
+                "subject": str((c.get("commit") or {}).get("message") or "").split(
+                    "\n"
+                )[0],
+            }
+            for c in body.get("commits") or []
         ]
 
     def update_branch(
@@ -273,8 +298,8 @@ class GitHubClient:
             for r in runs
         ]
 
-    def actions_runs(self, full_name: str, sha: str) -> list[dict[str, Any]]:
-        """Newest GitHub Actions run per workflow for a commit, shaped like check runs."""
+    def _newest_runs(self, full_name: str, sha: str) -> list[dict[str, Any]]:
+        """Newest GitHub Actions run per workflow for a commit (raw API rows)."""
         owner, name = split_repo(full_name)
         runs = self._paged(
             f"/repos/{owner}/{name}/actions/runs",
@@ -285,20 +310,47 @@ class GitHubClient:
         for run in runs:
             workflow = str(run.get("workflow_id") or run.get("name") or "")
             current = newest.get(workflow)
-            if current is None or int(run.get("run_number") or 0) * 1000 + int(
-                run.get("run_attempt") or 0
-            ) > int(current.get("run_number") or 0) * 1000 + int(
-                current.get("run_attempt") or 0
-            ):
+            if current is None or _run_order(run) > _run_order(current):
                 newest[workflow] = run
+        return list(newest.values())
+
+    def actions_runs(self, full_name: str, sha: str) -> list[dict[str, Any]]:
+        """Newest GitHub Actions run per workflow for a commit, shaped like check runs."""
         return [
             {
                 "name": str(r.get("name") or ""),
                 "status": str(r.get("status") or ""),
                 "conclusion": str(r.get("conclusion") or ""),
             }
-            for r in newest.values()
+            for r in self._newest_runs(full_name, sha)
         ]
+
+    def failed_runs(self, full_name: str, sha: str) -> list[dict[str, Any]]:
+        """Failed GitHub Actions runs of a commit: name, id and link."""
+        return [
+            {
+                "id": int(r.get("id") or 0),
+                "name": str(r.get("name") or ""),
+                "url": str(r.get("html_url") or ""),
+            }
+            for r in self._newest_runs(full_name, sha)
+            if str(r.get("conclusion") or "").lower() in FAILED_RUN_CONCLUSIONS
+        ]
+
+    def rerun_failed_jobs(self, full_name: str, sha: str) -> list[str]:
+        """Re-run the failed jobs of every failed Actions run of a commit.
+
+        Needs the "Actions: write" permission on a fine-grained token.
+        """
+        owner, name = split_repo(full_name)
+        names = []
+        for run in self.failed_runs(full_name, sha):
+            self._request(
+                "POST",
+                f"/repos/{owner}/{name}/actions/runs/{run['id']}/rerun-failed-jobs",
+            )
+            names.append(run["name"])
+        return names
 
     def statuses(self, full_name: str, sha: str) -> list[dict[str, Any]]:
         owner, name = split_repo(full_name)

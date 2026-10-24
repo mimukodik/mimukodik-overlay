@@ -1,5 +1,6 @@
 """In-memory fakes for the mi-issue-forge tests: durable context, tracker,
-GitHub, scripted agents and scripted humans."""
+GitHub, scripted agents and scripted humans. Default agents give answers that
+pass schemas.py."""
 
 from __future__ import annotations
 
@@ -17,16 +18,19 @@ from workflows.mi_issue_forge.tracker import LabelActor, TrackerComment, Tracker
 
 
 def agent_text(payload: dict[str, Any]) -> str:
-    return f"Done.\n\n```json\n{json.dumps(payload)}\n```"
+    return f"Done.\n\n```json\n{json.dumps(payload, ensure_ascii=False, indent=2)}\n```"
 
 
 class Clock:
-    def __init__(self) -> None:
+    def __init__(self, day: str = "2026-01-01", hour: int = 0) -> None:
         self.n = 0
+        self.day = day
+        self.hour = hour
 
     def now(self) -> str:
         self.n += 1
-        return f"2026-01-01T{self.n // 3600:02d}:{(self.n // 60) % 60:02d}:{self.n % 60:02d}.000Z"
+        h = self.hour + self.n // 3600
+        return f"{self.day}T{h:02d}:{(self.n // 60) % 60:02d}:{self.n % 60:02d}.000Z"
 
 
 class FakeTracker:
@@ -58,6 +62,9 @@ class FakeTracker:
         self.statuses: list[str] = []
         self.ensured = 0
         self.mutations = 0
+        self.fail_comments = 0
+        #: Shared event log (prompts and workflow comments in order).
+        self.log: list[dict[str, str]] = []
 
     # helpers for scripted humans ---------------------------------------------
     def human_add(self, name: str) -> None:
@@ -81,6 +88,13 @@ class FakeTracker:
                 created_at=self.clock.now(),
             )
         )
+
+    def bot_remove(self, name: str) -> None:
+        """Another integration removes a label (not a person, not the workflow)."""
+        self.removed_by[name] = False
+        self.labels.pop(name, None)
+        if name in self.label_names:
+            self.label_names.remove(name)
 
     def bodies(self) -> list[str]:
         return [c.body for c in self.comments if c.from_workflow]
@@ -111,6 +125,9 @@ class FakeTracker:
             self.label_names.remove(name)
 
     def comment(self, issue, body):
+        if self.fail_comments > 0:
+            self.fail_comments -= 1
+            raise RuntimeError("tracker is down")
         self.mutations += 1
         comment = TrackerComment(
             id=f"c{len(self.comments) + 1}",
@@ -120,6 +137,7 @@ class FakeTracker:
             created_at=self.clock.now(),
         )
         self.comments.append(comment)
+        self.log.append({"kind": "comment", "name": "comment", "text": body})
         return comment
 
     def list_comments(self, issue):
@@ -136,13 +154,6 @@ class FakeTracker:
             }  # type: ignore[arg-type]
         )
         return "In Progress" if target == "in_progress" else "Done"
-
-    def bot_remove(self, name: str) -> None:
-        """Another integration removes a label (not a person, not the workflow)."""
-        self.removed_by[name] = False
-        self.labels.pop(name, None)
-        if name in self.label_names:
-            self.label_names.remove(name)
 
     def label_actor(self, issue, name, *, removed=False):
         if removed:
@@ -170,6 +181,10 @@ class FakePull:
     closed: bool = False
 
 
+GREEN = [{"name": "test", "status": "completed", "conclusion": "success"}]
+RED = [{"name": "test", "status": "completed", "conclusion": "failure"}]
+
+
 class FakeGitHub:
     def __init__(self) -> None:
         self.repos: dict[str, dict[str, Any]] = {
@@ -178,28 +193,39 @@ class FakeGitHub:
         }
         self.branches: dict[tuple[str, str], str] = {}
         self.pulls: dict[tuple[str, int], FakePull] = {}
-        self.ci: dict[str, list[dict[str, Any]]] = {}
-        self.ci_default: list[dict[str, Any]] = [
-            {"name": "test", "status": "completed", "conclusion": "success"}
-        ]
-        self.ci_fail_all = False
+        #: Check runs per head sha, consumed one read at a time (last one sticks).
+        self.ci: dict[str, list[list[dict[str, Any]]]] = {}
+        self.ci_default: list[dict[str, Any]] = GREEN
+        #: Per repository: the CI of every new head until the queue is empty.
+        self.ci_by_repo: dict[str, list[list[dict[str, Any]]]] = {}
         self.mergeable_states: dict[str, list[str]] = {}
         self.files: dict[str, list[dict[str, Any]]] = {}
         self.merges: list[dict[str, Any]] = []
+        self.merge_results: list[dict[str, Any]] = []
         self.deleted: list[tuple[str, str]] = []
         self.updated: list[tuple[str, int]] = []
         self.update_branch_ok = True
         self.closed: list[tuple[str, int]] = []
+        self.reruns: list[tuple[str, str]] = []
+        #: Commit subject per sha, as `compare` reports it.
+        self.commit_subjects: dict[str, str] = {}
         self.sha_n = 0
+        self.fail_repo_reads = 0
 
     def push(self, repo: str, branch: str) -> str:
         self.sha_n += 1
         sha = f"sha{self.sha_n:04d}"
         self.branches[(repo, branch)] = sha
+        queue = self.ci_by_repo.get(repo)
+        if queue:
+            self.ci[sha] = [queue.pop(0)]
         return sha
 
     # GitHubClient surface -------------------------------------------------------
     def repo(self, full_name):
+        if self.fail_repo_reads > 0:
+            self.fail_repo_reads -= 1
+            raise RuntimeError("network down")
         if full_name not in self.repos:
             raise GitHubError(404, "Not Found")
         return {
@@ -216,6 +242,10 @@ class FakeGitHub:
         self.deleted.append((full_name, branch))
         return True
 
+    def compare(self, full_name, base, head):
+        subject = self.commit_subjects.get(head, f"fix: change in {full_name}")
+        return [{"sha": head, "subject": subject}]
+
     def create_pull(self, full_name, *, head, base, title, body):
         for pull in self.pulls.values():
             if (
@@ -230,6 +260,8 @@ class FakeGitHub:
         return self.pull(full_name, number)
 
     def pull(self, full_name, number):
+        if (full_name, number) not in self.pulls:
+            raise GitHubError(404, "Not Found")
         pull = self.pulls[(full_name, number)]
         queue = self.mergeable_states.get(full_name) or []
         state = queue[0] if queue else "clean"
@@ -244,6 +276,10 @@ class FakeGitHub:
             "head_ref": pull.branch,
             "head_sha": self.branches.get((full_name, pull.branch), ""),
             "base_ref": pull.base,
+            "changed_lines": sum(
+                f["additions"] + f["deletions"]
+                for f in self.pull_files(full_name, number)
+            ),
         }
 
     def pull_files(self, full_name, number):
@@ -273,6 +309,8 @@ class FakeGitHub:
         return True
 
     def merge_pull(self, full_name, number, *, sha, method, title, message):
+        if self.merge_results:
+            return self.merge_results.pop(0)
         pull = self.pulls[(full_name, number)]
         if self.branches.get((full_name, pull.branch)) != sha:
             return {"merged": False, "status": 409, "message": "head moved"}
@@ -286,12 +324,28 @@ class FakeGitHub:
         if sha in self.ci:
             queue = self.ci[sha]
             return queue.pop(0) if len(queue) > 1 else queue[0]
-        if self.ci_fail_all:
-            return [{"name": "test", "status": "completed", "conclusion": "failure"}]
         return list(self.ci_default)
 
     def statuses(self, full_name, sha):
         return []
+
+    def failed_runs(self, full_name, sha):
+        runs = self.check_runs(full_name, sha)
+        return [
+            {
+                "id": 7,
+                "name": r["name"],
+                "url": f"https://github.com/{full_name}/actions/runs/7",
+            }
+            for r in runs
+            if r.get("conclusion") == "failure"
+        ]
+
+    def rerun_failed_jobs(self, full_name, sha):
+        self.reruns.append((full_name, sha))
+        names = [r["name"] for r in self.failed_runs(full_name, sha)]
+        self.ci[sha] = [list(GREEN)]
+        return names
 
     def advance_mergeable(self, full_name: str) -> None:
         queue = self.mergeable_states.get(full_name)
@@ -308,10 +362,8 @@ class World:
     tracker: FakeTracker | None = None
     github: FakeGitHub = field(default_factory=FakeGitHub)
     responses: dict[str, list[Responder]] = field(default_factory=dict)
-    reviews: list[list[dict[str, Any]]] = field(default_factory=list)
     humans: dict[str, list[Callable[[World], None]]] = field(default_factory=dict)
     agent_calls: list[dict[str, Any]] = field(default_factory=list)
-    review_calls: int = 0
     waits: list[str] = field(default_factory=list)
     sleeps: list[str] = field(default_factory=list)
     on_sleep: Callable[[World, str], None] | None = None
@@ -322,6 +374,9 @@ class World:
     ci_waits: list[str] = field(default_factory=list)
     #: Gate waits that time out (lost webhooks) before the scripted human acts.
     gate_timeouts: int = 0
+    thread_prompts: dict[str, str] = field(default_factory=dict)
+    #: Plan repositories the default planner returns.
+    plan_repos: list[str] = field(default_factory=lambda: ["acme/api"])
 
     def __post_init__(self) -> None:
         if self.tracker is None:
@@ -335,44 +390,28 @@ class World:
         self.agent_calls.append(
             {"role": role, "step": step, "text": text, "kwargs": kwargs}
         )
+        self.tracker.log.append({"kind": "prompt", "name": step, "text": text})
+        key = role
+        thread = str(kwargs.get("thread_key") or "")
         if step.endswith(".repair"):
-            role = f"{role}.repair"
-        queue = self.responses.get(role)
-        responder = (
-            (queue.pop(0) if len(queue) > 1 else queue[0]) if queue else DEFAULTS[role]
-        )
+            # A repair turn continues the sandbox: the agent still has the
+            # original prompt, which is what the scripted responder reads.
+            key = f"{role}.repair"
+            text = self.thread_prompts.get(thread, text)
+        else:
+            self.thread_prompts[thread] = text
+        queue = self.responses.get(key)
+        if queue:
+            responder = queue.pop(0) if len(queue) > 1 else queue[0]
+        else:
+            responder = DEFAULTS.get(key) or DEFAULTS[role]
         value = responder(self, text, kwargs)
         if isinstance(value, Exception):
             raise value
         if isinstance(value, dict):
             value = agent_text(value)
+        self.tracker.log.append({"kind": "answer", "name": step, "text": value})
         return {"result_text": value, "execution_id": f"exec-{len(self.agent_calls)}"}
-
-    def run_agents(self, items: list[dict[str, Any]]) -> dict[str, Any]:
-        self.review_calls += 1
-        findings = self.reviews.pop(0) if self.reviews else []
-        results = []
-        for index, item in enumerate(items):
-            self.agent_calls.append(
-                {
-                    "role": "review",
-                    "step": item["name"],
-                    "text": item["text"],
-                    "kwargs": item,
-                }
-            )
-            mine = findings if index == 0 else []
-            results.append(
-                {
-                    "index": index,
-                    "name": item["name"],
-                    "ok": True,
-                    "result": {
-                        "result_text": agent_text({"summary": "ok", "findings": mine})
-                    },
-                }
-            )
-        return {"results": results, "succeeded": len(items), "failed": 0}
 
     # scripted humans -----------------------------------------------------------
     def on_wait(self, name: str, correlation: str) -> dict[str, Any]:
@@ -381,8 +420,10 @@ class World:
         self.waits.append(token)
         queue = self.humans.get(kind) or []
         if not queue:
+            last = self.tracker.bodies()[-1] if self.tracker.bodies() else ""
             raise AssertionError(
-                f"workflow waits on gate {token} but no human action is scripted"
+                f"workflow waits on gate {token} but no human action is scripted; "
+                f"last comment:\n{last}"
             )
         queue.pop(0)(self)
         return {"label": token}
@@ -390,18 +431,36 @@ class World:
     def roles(self) -> list[str]:
         return [c["role"] for c in self.agent_calls]
 
+    def calls(self, role: str) -> list[dict[str, Any]]:
+        return [c for c in self.agent_calls if c["role"] == role]
+
+
+# prompt parsing ------------------------------------------------------------------
+
+_SCOPE_RE = re.compile(
+    r"^- (?P<repo>[\w.-]+/[\w.-]+): run `git-branch .*?`git checkout -B (?P<branch>\S+) origin/(?P=branch)`",
+    re.MULTILINE,
+)
+
+
+def scope_of(text: str) -> list[tuple[str, str]]:
+    """(repo, branch) of every working copy the prompt names."""
+    return [(m.group("repo"), m.group("branch")) for m in _SCOPE_RE.finditer(text)]
+
+
+def ids_of(text: str, prefix: str) -> list[str]:
+    return re.findall(rf"^- ({prefix}\d+):", text, re.MULTILINE)
+
 
 # default agent behaviour -------------------------------------------------------
-
-
-def _plan(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
-    return default_plan(["acme/api"])
 
 
 def default_plan(repos: list[str]) -> dict[str, Any]:
     return {
         "status": "plan",
+        "questions": [],
         "summary": "Wire the Safari click handler.",
+        "context": "Safari users cannot log in.",
         "repositories": [
             {
                 "repo": r,
@@ -415,43 +474,199 @@ def default_plan(repos: list[str]) -> dict[str, Any]:
         "acceptance_criteria": ["clicking logs in on Safari"],
         "test_plan": ["unit test for handler"],
         "risks": [],
+        "reuse": [{"what": "onPress helper", "path": "src/press.ts"}],
+        "out_of_scope": ["the signup form"],
     }
+
+
+def _plan(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    return default_plan(world.plan_repos)
+
+
+def _re_plan(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    plan = default_plan(world.plan_repos)
+    plan["responses"] = [
+        {"request": i, "outcome": "changed", "response": "done"}
+        for i in ids_of(text, "[OH]")
+    ]
+    return plan
 
 
 def _check_pass(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
     return {"verdict": "pass", "summary": "Looks right.", "objections": []}
 
 
-def push_responder(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
-    thread = kwargs["thread_key"]
-    repo = (
-        thread.split(":")[3]
-        if thread.startswith("mi-issue-forge-impl:")
-        else "acme/api"
-    )
-    match = re.search(r"pixi/eng-1-[0-9a-z]+", text)
-    branch = match.group(0) if match else "pixi/eng-1"
-    sha = world.github.push(repo, branch)
+def repo_entry(repo: str, branch: str, sha: str, **extra: Any) -> dict[str, Any]:
     return {
-        "status": "pushed",
+        "repo": repo,
+        "status": "pushed" if sha else "no_changes",
         "branch": branch,
         "head_sha": sha,
-        "summary": f"pushed {repo}",
-        "responses": [],
+        "commits": [f"fix: change in {repo}"] if sha else [],
+        "checks": [{"command": "npm test", "result": "pass"}],
+        "summary": f"pushed {repo}" if sha else f"nothing to change in {repo}",
+        **extra,
     }
 
 
+def change_answer(entries: list[dict[str, Any]], **extra: Any) -> dict[str, Any]:
+    return {
+        "status": "done",
+        "repositories": entries,
+        "deviations": [],
+        "questions": [],
+        "responses": [],
+        **extra,
+    }
+
+
+def push_all(world: World, text: str, **repo_extra: Any) -> list[dict[str, Any]]:
+    return [
+        repo_entry(repo, branch, world.github.push(repo, branch), **repo_extra)
+        for repo, branch in scope_of(text)
+    ]
+
+
+def _implement(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    return change_answer(push_all(world, text))
+
+
+DIAGNOSIS = {
+    "failure_type": "test",
+    "root_cause": "the handler ignored touch events",
+    "attempted": ["listen to pointer events"],
+    "log_excerpt": "expected true, got false",
+}
+
+
+def _ci_fix(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    return change_answer(push_all(world, text, diagnosis=dict(DIAGNOSIS)))
+
+
+def _conflict(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    return change_answer(
+        push_all(
+            world,
+            text,
+            resolutions=[{"file": "src/button.ts", "rationale": "kept both handlers"}],
+        )
+    )
+
+
+def _security_fix(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    return change_answer(
+        push_all(world, text),
+        responses=[
+            {
+                "finding": i,
+                "outcome": "fixed",
+                "response": "escaped",
+                "test": "test_xss",
+            }
+            for i in ids_of(text, "S")
+        ],
+    )
+
+
+def _change_requests(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    return change_answer(
+        push_all(world, text),
+        responses=[
+            {"request": i, "outcome": "changed", "response": "done"}
+            for i in ids_of(text, "R")
+        ],
+    )
+
+
+def review_entry(
+    repo: str,
+    branch: str,
+    sha: str = "",
+    *,
+    code: list[dict[str, Any]] | None = None,
+    security: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    entry = repo_entry(repo, branch, sha)
+    entry["summary"] = "reviewed"
+    entry["code_review"] = {"level": "high", "findings": code or []}
+    entry["security_review"] = {"findings": security or []}
+    return entry
+
+
+def review_answer(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"status": "done", "repositories": entries, "blockers": []}
+
+
+def _review(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+    return review_answer([review_entry(r, b) for r, b in scope_of(text)])
+
+
+def code_finding(**overrides: Any) -> dict[str, Any]:
+    finding = {
+        "file": "src/button.ts",
+        "line": 3,
+        "summary": "missing await",
+        "failure_scenario": "the click resolves before login",
+        "category": "correctness",
+        "outcome": "fixed",
+        "skip_reason": "",
+    }
+    finding.update(overrides)
+    return finding
+
+
+def security_finding(**overrides: Any) -> dict[str, Any]:
+    finding = {
+        "file": "src/button.ts",
+        "line": 9,
+        "severity": "high",
+        "category": "xss",
+        "description": "label is rendered as HTML",
+        "exploit_scenario": "a crafted name runs script",
+        "recommendation": "escape the label",
+        "confidence": 9,
+    }
+    finding.update(overrides)
+    return finding
+
+
+_FILE_RE = re.compile(r"^- (?P<repo>[\w.-]+/[\w.-]+):(?P<file>\S+) \(\+", re.MULTILINE)
+
+
+def risk_answer(text: str, level: str = "low", **overrides: Any) -> dict[str, Any]:
+    answer = {
+        "level": level,
+        "confidence": 9,
+        "changes": [
+            {
+                "repo": m.group("repo"),
+                "file": m.group("file"),
+                "category": "local_fix",
+                "reason": "small",
+            }
+            for m in _FILE_RE.finditer(text)
+        ],
+        "risk_signals": [],
+        "reasons": ["tiny local change"],
+    }
+    answer.update(overrides)
+    return answer
+
+
 def _risk_low(world: World, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
-    return {"level": "low", "reasons": ["tiny local change"]}
+    return risk_answer(text)
 
 
 DEFAULTS: dict[str, Responder] = {
     "planner": _plan,
+    "re_planner": _re_plan,
     "plan_check": _check_pass,
-    "implement": push_responder,
-    "ci_fix": push_responder,
-    "fix": push_responder,
-    "conflict": push_responder,
+    "implement": _implement,
+    "ci_fix": _ci_fix,
+    "fix": _change_requests,
+    "security_fix": _security_fix,
+    "conflict": _conflict,
+    "review": _review,
     "risk": _risk_low,
 }
 
@@ -559,8 +774,3 @@ class FakeContext:
 
     async def agent_turn(self, text: str, **kwargs: Any) -> dict[str, Any]:
         return self.world.agent(text, kwargs)
-
-    async def run_agents(
-        self, items: list[dict[str, Any]], *, max_concurrency: int | None = None
-    ):
-        return self.world.run_agents(items)

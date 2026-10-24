@@ -1,10 +1,9 @@
-"""Parse the structured JSON block every Pixi turn of mi-issue-forge ends its answer with."""
+"""Find the JSON block an agent answer of mi-issue-forge ends with (schemas.py checks it)."""
 
 from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
 from typing import Any
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
@@ -27,8 +26,7 @@ def extract_json_object(text: str) -> dict[str, Any] | None:
         except ValueError:
             index = text.find("{", index + 1)
             continue
-        if isinstance(value, dict):
-            candidate = value
+        candidate = value  # decoding from "{" always yields an object
         index = text.find("{", end)
     return candidate
 
@@ -39,22 +37,3 @@ def _load_object(raw: str) -> dict[str, Any] | None:
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
-
-
-def str_list(value: Any) -> list[str]:
-    if isinstance(value, str):
-        return [value] if value.strip() else []
-    if not isinstance(value, list):
-        return []
-    return [str(item).strip() for item in value if str(item).strip()]
-
-
-def dict_list(value: Any) -> list[dict[str, Any]]:
-    if not isinstance(value, list):
-        return []
-    return [item for item in value if isinstance(item, Mapping)]  # type: ignore[misc]
-
-
-def choice(value: Any, allowed: tuple[str, ...], default: str) -> str:
-    text = str(value or "").strip().lower()
-    return text if text in allowed else default

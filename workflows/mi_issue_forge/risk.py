@@ -1,7 +1,9 @@
 """Risk tiering: deterministic hard rules first, the LLM classifier may only
 raise the level, never lower it. Low risk may merge without a human only when
-auto-merge is enabled (shadow mode otherwise), CI actually ran, and nobody set
-`pixi-human-review`.
+auto-merge is enabled (shadow mode otherwise), nobody set `pixi-human-review`,
+no correctness finding was skipped and no agent resolved a merge conflict. A
+repository without CI is the repository's own responsibility and does not
+change the level.
 """
 
 from __future__ import annotations
@@ -9,12 +11,15 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 from collections.abc import Iterable, Mapping
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from typing import Any, Literal
+
+from workflows.mi_issue_forge.schemas import SAFE_CATEGORIES
 
 Level = Literal["low", "medium", "high"]
 LEVELS: tuple[Level, ...] = ("low", "medium", "high")
 Route = Literal["auto", "human"]
+MIN_LOW_CONFIDENCE = 8
 
 
 def normalize_level(value: Any, *, default: Level = "high") -> Level:
@@ -73,52 +78,90 @@ class RiskDecision:
     shadow: bool
     reasons: tuple[str, ...] = field(default_factory=tuple)
 
-    def to_dict(self) -> dict[str, Any]:
-        data = asdict(self)
-        data["reasons"] = list(self.reasons)
-        return data
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> RiskDecision:
-        return cls(
-            level=normalize_level(data.get("level")),
-            route="auto" if data.get("route") == "auto" else "human",
-            shadow=bool(data.get("shadow")),
-            reasons=tuple(str(r) for r in data.get("reasons") or ()),
-        )
-
 
 def decide(
     *,
     hard_reasons: Iterable[str],
-    classifier_level: Level | None,
-    classifier_reasons: Iterable[str] = (),
-    no_ci: bool,
+    classifier: Mapping[str, Any] | None,
+    changed_files: Iterable[tuple[str, str]],
+    previous_level: Level | None,
+    skipped_correctness: Iterable[str],
+    conflict_resolved: bool,
     human_review_requested: bool,
     auto_merge_enabled: bool,
 ) -> RiskDecision:
+    """Combine the hard rules, the classifier and the run's history.
+
+    - Hard rules force `high`.
+    - The classifier's `low` counts only when every changed file has a safe
+      category and its confidence is at least 8 (Meta RADAR); otherwise it
+      becomes `medium`.
+    - The level never goes below an earlier level of the same run (Qodo).
+    - A skipped correctness finding or an agent-resolved merge conflict rules
+      out merging without a person, whatever the level.
+    """
     hard_reasons = tuple(hard_reasons)
     reasons: list[str] = list(hard_reasons)
     levels: list[Level] = []
     if hard_reasons:
         levels.append("high")
-    if classifier_level is None:
+    if classifier is None:
         levels.append("high")
         reasons.append("risk classifier gave no usable answer")
     else:
-        levels.append(classifier_level)
-        reasons.extend(str(r) for r in classifier_reasons)
-    if no_ci:
-        levels.append("medium")
-        reasons.append("no CI checks ran on this change")
+        level = normalize_level(classifier.get("level"))
+        reasons.extend(str(r) for r in classifier.get("reasons") or ())
+        reasons.extend(
+            f"risk signal: {s}" for s in classifier.get("risk_signals") or ()
+        )
+        if level == "low":
+            problems = low_problems(classifier, changed_files)
+            if problems:
+                level = "medium"
+                reasons.extend(problems)
+        levels.append(level)
     level = max_level(*levels)
+    if previous_level and LEVELS.index(previous_level) > LEVELS.index(level):
+        reasons.append(
+            f"the risk level cannot go down during a run (it was {previous_level} before)"
+        )
+        level = previous_level
 
-    eligible = level == "low" and not human_review_requested
+    blocks = [f"a correctness finding was skipped: {s}" for s in skipped_correctness]
+    if conflict_resolved:
+        blocks.append(
+            "an agent resolved merge conflicts; a person must check the resolution"
+        )
+    reasons.extend(blocks)
+    eligible = level == "low" and not human_review_requested and not blocks
     route: Route = "auto" if eligible and auto_merge_enabled else "human"
     shadow = eligible and not auto_merge_enabled
     if human_review_requested:
         reasons.append("human review requested with pixi-human-review")
     return RiskDecision(level=level, route=route, shadow=shadow, reasons=tuple(reasons))
+
+
+def low_problems(
+    classifier: Mapping[str, Any], changed_files: Iterable[tuple[str, str]]
+) -> list[str]:
+    """Why a classifier `low` does not hold (empty when it holds)."""
+    problems: list[str] = []
+    confidence = int(classifier.get("confidence") or 0)
+    if confidence < MIN_LOW_CONFIDENCE:
+        problems.append(
+            f"classifier confidence {confidence}/10 is below {MIN_LOW_CONFIDENCE} for low"
+        )
+    categorized: dict[tuple[str, str], str] = {
+        (str(c.get("repo")), str(c.get("file"))): str(c.get("category"))
+        for c in classifier.get("changes") or ()
+    }
+    for repo, path in changed_files:
+        category = categorized.get((repo, path))
+        if category is None:
+            problems.append(f"{repo}:{path} has no category")
+        elif category not in SAFE_CATEGORIES:
+            problems.append(f"{repo}:{path} is not in a safe category ({category})")
+    return problems
 
 
 def is_sampled(issue_id: str, rate: float) -> bool:

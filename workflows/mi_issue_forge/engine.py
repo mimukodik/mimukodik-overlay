@@ -1,7 +1,16 @@
 """The mi-issue-forge delivery state machine.
 
-Phases: start → plan (+ automatic check, gate 1) → implement → open PRs →
-[CI → AI review → risk → (gate 2) → merge] until merged → done.
+Phases: start → plan (planner, plan check, re-planner, gate 1) → implement →
+open PRs → [CI → review (code review + security review, security fixer) →
+risk → (gate 2) → merge] until merged → done.
+
+Sandboxes: every agent turn runs in a new sandbox (a new thread key). The
+only continuation is the single repair turn after an answer failed the schema
+check: it goes to the same sandbox, because the answer it fixes is there. One
+turn covers every repository of the step.
+
+Facts: branches, heads, commits and CI come from GitHub; an agent's answer
+only adds its summary, deviations and responses.
 
 Durability rules (the handler may replay from the top after any suspension):
 - Every external call runs inside `ctx.step` with a deterministic name built
@@ -23,15 +32,14 @@ import inspect
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ValidationError
+
 from workflows.mi_issue_forge import labels
-from workflows.mi_issue_forge.agent_output import (
-    choice,
-    dict_list,
-    extract_json_object,
-    str_list,
-)
+from workflows.mi_issue_forge import messages as M
+from workflows.mi_issue_forge.agent_output import extract_json_object
 from workflows.mi_issue_forge.ci import CiResult, evaluate_ci
 from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.events import (
@@ -46,26 +54,38 @@ from workflows.mi_issue_forge.events import (
 )
 from workflows.mi_issue_forge.github import GitHubClient, GitHubError
 from workflows.mi_issue_forge.labels import LABEL_SPECS
-from workflows.mi_issue_forge.messages import Messages
 from workflows.mi_issue_forge.prompts import (
-    REPAIR_PROMPT,
-    REVIEW_LENSES,
-    blocker_fix_prompt,
     change_request_prompt,
     ci_fix_prompt,
     conflict_prompt,
     implement_prompt,
     plan_check_prompt,
     planner_prompt,
+    re_planner_prompt,
+    repair_prompt,
     review_prompt,
     risk_prompt,
+    security_fix_prompt,
 )
 from workflows.mi_issue_forge.risk import (
+    Level,
     RiskDecision,
     decide,
     hard_rule_reasons,
     is_sampled,
-    normalize_level,
+)
+from workflows.mi_issue_forge.schemas import (
+    ChangeRequestFix,
+    CiFix,
+    ConflictFix,
+    Implementation,
+    Plan,
+    PlanCheck,
+    RePlan,
+    Review,
+    Risk,
+    SecurityFix,
+    format_errors,
 )
 from workflows.mi_issue_forge.tracker import (
     IssueTracker,
@@ -74,18 +94,15 @@ from workflows.mi_issue_forge.tracker import (
     TrackerIssue,
 )
 
-CHANGE_STATUSES = ("pushed", "no_changes", "question", "blocked")
-SEVERITIES = ("blocker", "should-fix", "nit")
-
 # Labels a new run removes when it starts, so nothing from an earlier run
 # (an old approval, a stale risk level) carries over.
 STALE_LABELS = tuple(
     name for name in LABEL_SPECS if name not in (labels.SKIP, labels.HUMAN_REVIEW)
 )
-# Decision labels cleared right before a gate is posted: only a decision made
-# for this gate counts.
 # Gates a person opens by removing a label (the others: by adding one).
 REMOVAL_GATES = frozenset({"input", "human"})
+# Decision labels cleared right before a gate is posted: only a decision made
+# for this gate counts.
 GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
     "plan": (labels.PLAN_APPROVED, labels.PLAN_CHANGES),
     "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
@@ -94,6 +111,16 @@ PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 TIMEOUT_MARKER = "timed out waiting for event"
 # Pauses between in-process retries of one external call (seconds).
 RETRY_DELAYS: tuple[float, ...] = (2.0, 10.0)
+# Code review categories that are cleanup, not correctness (Claude Code
+# 2.1.310 /code-review). A skipped finding of any other category is treated as
+# a correctness finding.
+CLEANUP_CATEGORIES = frozenset(
+    {"reuse", "simplification", "efficiency", "altitude", "conventions"}
+)
+# The security review keeps findings with confidence 8 or more (its step 3).
+MIN_SECURITY_CONFIDENCE = 8
+
+Check = Callable[[dict[str, Any]], list[str]]
 
 
 class StopRun(Exception):
@@ -102,6 +129,72 @@ class StopRun(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
+
+
+@dataclass(frozen=True)
+class TurnFailure:
+    title: str
+    details: tuple[str, ...]
+
+
+def repo_check(expected: Sequence[str]) -> Check:
+    """Every expected repository appears once, nothing else."""
+
+    def check(data: dict[str, Any]) -> list[str]:
+        got = [str(r["repo"]) for r in data.get("repositories") or []]
+        errors = []
+        missing = [r for r in expected if r not in got]
+        extra = [r for r in got if r not in expected]
+        if missing:
+            errors.append(f"repositories: missing {', '.join(missing)}")
+        if extra:
+            errors.append(f"repositories: not part of this step: {', '.join(extra)}")
+        return errors
+
+    return check
+
+
+def responses_check(field: str, ids: Sequence[str], *, when_done: bool = True) -> Check:
+    """Every id gets exactly one response (only checked when the turn is done)."""
+
+    def check(data: dict[str, Any]) -> list[str]:
+        if when_done and data.get("status") not in ("done", "plan"):
+            return []
+        got = [str(r[field]) for r in data.get("responses") or []]
+        errors = []
+        missing = [i for i in ids if i not in got]
+        if missing:
+            errors.append(f"responses: no response for {', '.join(missing)}")
+        unknown = sorted({i for i in got if i not in ids})
+        if unknown:
+            errors.append(f"responses: unknown ids {', '.join(unknown)}")
+        twice = sorted({i for i in got if got.count(i) > 1})
+        if twice:
+            errors.append(f"responses: more than one response for {', '.join(twice)}")
+        return errors
+
+    return check
+
+
+def human_requests_followed(data: dict[str, Any]) -> list[str]:
+    """A re-planner must follow people's requests (it may ask instead)."""
+    return [
+        f"responses: {r['request']} is a request of people; follow it (outcome "
+        "changed) or ask with status question"
+        for r in data.get("responses") or []
+        if str(r["request"]).startswith("H") and r["outcome"] != "changed"
+    ]
+
+
+def all_checks(*checks: Check | None) -> Check:
+    def check(data: dict[str, Any]) -> list[str]:
+        errors: list[str] = []
+        for item in checks:
+            if item is not None:
+                errors += item(data)
+        return errors
+
+    return check
 
 
 class ForgeEngine:
@@ -128,16 +221,18 @@ class ForgeEngine:
         self.retry_delays = RETRY_DELAYS
         self.now_fn: Callable[[], float] = time.time
         self._escalating = False
-        self.msgs = Messages(cfg.language)
         self.issue: TrackerIssue | None = None
         self.plan: dict[str, Any] = {}
         self.repo_info: dict[str, dict[str, Any]] = {}
         self.prs: list[dict[str, Any]] = []
-        self.review_findings: list[dict[str, Any]] = []
+        self.code_findings: list[dict[str, Any]] = []
+        self.skipped_correctness: list[str] = []
+        self.conflict_resolved = False
+        self.max_level: Level | None = None
         self.approved_by = ""
         self._seq = 0
+        self._threads = 0
         self._gate_seq: dict[str, int] = {}
-        self._fresh: dict[str, int] = {}
         self._last_actor = ""
 
     # ------------------------------------------------------------------ plumbing
@@ -186,7 +281,7 @@ class ForgeEngine:
             return
         self._escalating = True
         try:
-            await self.needs_human(self.msgs.technical_failure_title(label), [error])
+            await self.needs_human(M.technical_failure_title(label), [error])
         finally:
             self._escalating = False
 
@@ -226,14 +321,10 @@ class ForgeEngine:
             return self.issue.key
         return self.issue_id
 
-    def _thread(self, role: str, suffix: str = "", *, fresh: bool = False) -> str:
-        thread = f"mi-issue-forge-{role}:{self.key}:{self.tag}"
-        if suffix:
-            thread += f":{suffix}"
-        if fresh:
-            self._fresh[role] = self._fresh.get(role, 0) + 1
-            thread += f":{self._fresh[role]}"
-        return thread
+    def _new_thread(self, role: str) -> str:
+        """A thread key nobody used before: a new sandbox."""
+        self._threads += 1
+        return f"mi-issue-forge-{role}:{self.key}:{self.tag}:{self._threads}"
 
     def _require_issue(self) -> TrackerIssue:
         if self.issue is None:
@@ -308,7 +399,7 @@ class ForgeEngine:
                 # A newer run owns the issue now (it re-entered Triage).
                 raise StopRun("superseded")
         if issue.has(labels.SKIP):
-            await self.comment(self.msgs.stopped_by_skip())
+            await self.comment(M.stopped_by_skip())
             raise StopRun("pixi_skip")
         return issue
 
@@ -339,9 +430,8 @@ class ForgeEngine:
         elif kind == "input":
             if not issue.has(labels.NEEDS_INPUT):
                 return ("answered", labels.NEEDS_INPUT)
-        elif kind == "human":
-            if not issue.has(labels.NEEDS_HUMAN):
-                return ("resolved", labels.NEEDS_HUMAN)
+        elif not issue.has(labels.NEEDS_HUMAN):  # the "human" gate
+            return ("resolved", labels.NEEDS_HUMAN)
         return None
 
     async def gate(
@@ -386,17 +476,17 @@ class ForgeEngine:
                 token = self._next_token(kind)
                 if removed:
                     await self.add_label(label)
-                    await self.comment(self.msgs.unverified_removal(label, token))
+                    await self.comment(M.unverified_removal(label, token))
                 else:
                     await self.remove_label(label)
-                    await self.comment(self.msgs.unverified_label(label, token))
+                    await self.comment(M.unverified_label(label, token))
                 spent = False
                 continue
             if spent:
                 # The doorbell rang but the condition does not hold; events are
                 # latched per token, so open a fresh one.
                 token = self._next_token(kind)
-                await self.comment(self.msgs.still_waiting(token))
+                await self.comment(M.still_waiting(token))
             spent = await self._wait(
                 f"gate.{token}",
                 EVENT_TYPE,
@@ -406,19 +496,19 @@ class ForgeEngine:
 
     async def ask_input(self, questions: Sequence[str]) -> list[str]:
         await self.add_label(labels.NEEDS_INPUT)
-        _, anchor = await self.gate("input", lambda t: self.msgs.question(questions, t))
+        _, anchor = await self.gate("input", lambda t: M.question(questions, t))
         return await self.human_comments_since(anchor)
 
     async def needs_human(self, title: str, details: Sequence[str]) -> None:
         await self.add_label(labels.NEEDS_HUMAN)
-        await self.gate("human", lambda t: self.msgs.needs_human(title, details, t))
+        await self.gate("human", lambda t: M.needs_human(title, details, t))
 
     async def change_requests(self, anchor: TrackerComment, label: str) -> list[str]:
         """Comments that explain a `*-changes` decision; waits for one if missing."""
         requests = await self.human_comments_since(anchor)
         if requests:
             return requests
-        await self.gate("comment", lambda t: self.msgs.comment_request(label, t))
+        await self.gate("comment", lambda t: M.comment_request(label, t))
         return await self.human_comments_since(anchor)
 
     # -------------------------------------------------------------------- agents
@@ -467,34 +557,194 @@ class ForgeEngine:
         value = data.get("value") or {}
         return True, str(value.get("result_text") or ""), ""
 
-    async def agent(
-        self, role: str, label: str, prompt: str, thread: str
-    ) -> dict[str, Any]:
-        """Run one agent turn and return its JSON block.
+    @staticmethod
+    def _validate(
+        text: str, model: type[BaseModel], check: Check | None
+    ) -> tuple[dict[str, Any] | None, list[str]]:
+        parsed = extract_json_object(text)
+        if parsed is None:
+            return None, ["the answer has no JSON object (a fenced ```json block)"]
+        try:
+            data = model.model_validate(parsed).model_dump(mode="json")
+        except ValidationError as exc:
+            return None, format_errors(exc)
+        errors = check(data) if check else []
+        return (None, errors) if errors else (data, [])
 
-        A failed turn or an unparseable answer is retried once (with a repair
-        prompt for missing JSON); after that a human is asked to help.
+    async def _agent_once(
+        self,
+        role: str,
+        label: str,
+        prompt: str,
+        model: type[BaseModel],
+        check: Check | None,
+    ) -> dict[str, Any] | TurnFailure:
+        thread = self._new_thread(role)
+        ok, text, error = await self._agent_turn(role, label, prompt, thread)
+        if not ok:
+            # The turn itself failed: try once more, in a new sandbox.
+            thread = self._new_thread(role)
+            ok, text, error = await self._agent_turn(
+                role, f"{label}.retry", prompt, thread
+            )
+            if not ok:
+                return TurnFailure(M.technical_failure_title(label), (error[:500],))
+        data, errors = self._validate(text, model, check)
+        if data is not None:
+            return data
+        # The only sandbox continuation: the repair needs the answer it fixes.
+        ok, text, error = await self._agent_turn(
+            role, f"{label}.repair", repair_prompt(errors), thread
+        )
+        if not ok:
+            return TurnFailure(M.invalid_answer_title(label), (*errors, error[:500]))
+        data, errors = self._validate(text, model, check)
+        if data is not None:
+            return data
+        return TurnFailure(M.invalid_answer_title(label), tuple(errors))
+
+    async def agent(
+        self,
+        role: str,
+        label: str,
+        prompt: str,
+        model: type[BaseModel],
+        *,
+        check: Check | None = None,
+    ) -> dict[str, Any]:
+        """Run one agent turn in a new sandbox and return its checked answer.
+
+        An answer that fails the check gets one repair turn in the same
+        sandbox; after that a person is asked to help, then the step starts
+        again in a new sandbox.
         """
         while True:
-            error = ""
-            for _round in range(2):
-                ok, text, error = await self._agent_turn(role, label, prompt, thread)
-                if not ok:
-                    continue
-                parsed = extract_json_object(text)
-                if parsed is None:
-                    ok, text, error = await self._agent_turn(
-                        role, f"{label}.repair", REPAIR_PROMPT, thread
-                    )
-                    if not ok:
-                        continue
-                    parsed = extract_json_object(text)
-                if parsed is not None:
-                    return parsed
-                error = "the agent answer had no valid JSON block"
-            await self.needs_human(
-                self.msgs.technical_failure_title(label), [error[:500]]
+            outcome = await self._agent_once(role, label, prompt, model, check)
+            if not isinstance(outcome, TurnFailure):
+                return outcome
+            await self.needs_human(outcome.title, outcome.details)
+
+    # ------------------------------------------------------------ change turns
+
+    async def _head(self, repo: str, branch: str) -> str:
+        head = await self._step(
+            f"github.branch.{repo}",
+            lambda: self.github.branch_head(repo, branch),
+        )
+        return str(head or "")
+
+    async def _pushes(
+        self, scope: Sequence[Mapping[str, Any]], before: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
+        """What GitHub shows per repository after a turn."""
+        pushes = []
+        for row in scope:
+            repo, branch = str(row["repo"]), str(row["branch"])
+            after = await self._head(repo, branch)
+            moved = bool(after) and after != before.get(repo, "")
+            commits: list[dict[str, str]] = []
+            if moved:
+                since = before.get(repo) or str(row["base"])
+                commits = await self._step(
+                    f"github.compare.{repo}",
+                    lambda repo=repo, since=since, after=after: self.github.compare(
+                        repo, since, after
+                    ),
+                )
+            pushes.append(
+                {
+                    "repo": repo,
+                    "branch": branch,
+                    "head_sha": after,
+                    "moved": moved,
+                    "commits": commits,
+                }
             )
+        return pushes
+
+    def _apply_pushes(self, pushes: Sequence[Mapping[str, Any]]) -> None:
+        for push in pushes:
+            for pr in self.prs:
+                if pr["repo"] == push["repo"] and push["moved"]:
+                    pr["head_sha"] = push["head_sha"]
+
+    async def change_turn(
+        self,
+        role: str,
+        label: str,
+        make_prompt: Callable[[Sequence[str]], str],
+        model: type[BaseModel],
+        scope: Sequence[Mapping[str, Any]],
+        title: str,
+        *,
+        check: Check | None = None,
+        return_blocked: bool = False,
+        summarize: Callable[[dict[str, Any], list[dict[str, Any]]], str] | None = None,
+        details: Callable[[dict[str, Any]], list[str]] | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """One agent turn over every repository in `scope`, checked against GitHub.
+
+        Questions go to the tracker (pixi-needs-input) and the turn runs again
+        with the answers; `blocked` asks a person (pixi-needs-human) and runs
+        again, unless `return_blocked`. A repository the agent says it pushed
+        but whose branch did not move on GitHub is a mismatch for a person.
+        """
+        answers: list[str] = []
+        repos = [str(r["repo"]) for r in scope]
+        while True:
+            await self.guard()
+            before = {
+                str(r["repo"]): await self._head(str(r["repo"]), str(r["branch"]))
+                for r in scope
+            }
+            data = await self.agent(
+                role,
+                label,
+                make_prompt(answers),
+                model,
+                check=all_checks(repo_check(repos), check),
+            )
+            pushes = await self._pushes(scope, before)
+            claims = {str(r["repo"]): r for r in data["repositories"]}
+            mismatches = [
+                M.push_mismatch(p["repo"], p["branch"])
+                for p in pushes
+                if claims[p["repo"]]["status"] == "pushed" and not p["moved"]
+            ]
+            if mismatches:
+                await self.needs_human(M.agent_blocked_title(label), mismatches)
+                continue
+            self._apply_pushes(pushes)
+            status = str(data.get("status"))
+            if status == "done" or any(p["moved"] for p in pushes):
+                if summarize is not None:
+                    body = summarize(data, pushes)
+                else:
+                    body = M.change_summary(
+                        title,
+                        pushes,
+                        {
+                            str(r["repo"]): str(r["summary"])
+                            for r in data["repositories"]
+                        },
+                        deviations=data.get("deviations") or [],
+                        responses=[
+                            " — ".join(str(v) for v in r.values() if str(v))
+                            for r in data.get("responses") or []
+                        ],
+                        details=details(data) if details else [],
+                    )
+                await self.comment(body)
+            if status == "question":
+                answers = answers + await self.ask_input(data["questions"])
+                continue
+            if status == "blocked" and not return_blocked:
+                lines = list(data.get("questions") or data.get("blockers") or [])
+                if details:
+                    lines += details(data)
+                await self.needs_human(M.agent_blocked_title(label), lines)
+                continue
+            return data, pushes
 
     # --------------------------------------------------------------------- start
 
@@ -522,7 +772,7 @@ class ForgeEngine:
             "status.in_progress", lambda: self.tracker.set_status(issue, "in_progress")
         )
         run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
-        started = await self.comment(self.msgs.started(run_id))
+        started = await self.comment(M.started(run_id))
         self.my_run = run_marker(started.body) or run_id
         await self.close_superseded_prs()
         return ""
@@ -561,17 +811,13 @@ class ForgeEngine:
             if result.get("closed"):
                 closed.append(str(result.get("url") or f"{repo}#{number}"))
         if closed:
-            await self.comment(self.msgs.superseded_prs(closed))
+            await self.comment(M.superseded_prs(closed))
 
     # ---------------------------------------------------------------------- plan
 
-    def _plan_repos(self, plan: Mapping[str, Any]) -> list[str]:
-        repos: list[str] = []
-        for entry in dict_list(plan.get("repositories")):
-            repo = str(entry.get("repo") or "").strip().strip("/")
-            if repo.count("/") == 1 and repo not in repos:
-                repos.append(repo)
-        return repos
+    @staticmethod
+    def _plan_repos(plan: Mapping[str, Any]) -> list[str]:
+        return [str(entry["repo"]) for entry in plan.get("repositories") or []]
 
     async def _check_repos(self, repos: Sequence[str]) -> list[str]:
         unreachable = []
@@ -590,90 +836,108 @@ class ForgeEngine:
                 unreachable.append(repo)
         return unreachable
 
-    async def plan_phase(self) -> dict[str, Any]:
-        previous_plan: dict[str, Any] | None = None
-        objections: list[str] = []
-        feedback: list[str] = []
-        check_round = 0
-        planner_thread = self._thread("plan")
+    async def _make_plan(
+        self,
+        previous: Mapping[str, Any] | None = None,
+        *,
+        objections: Sequence[Mapping[str, Any]] = (),
+        requests: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """A planner turn, or a re-planner turn when there is a previous plan.
+
+        Questions and unreachable repositories go to people; the same role
+        then runs again, in a new sandbox, with their answers.
+        """
+        issue = self._require_issue()
+        answers: list[str] = []
+        ids = [f"O{n}" for n in range(1, len(objections) + 1)] + [
+            f"H{n}" for n in range(1, len(requests) + 1)
+        ]
         while True:
             await self.guard()
             comments = await self.list_comments()
-            plan = await self.agent(
-                "planner",
-                "plan",
-                planner_prompt(
-                    self._require_issue(),
-                    comments,
-                    language=self.cfg.language,
-                    previous_plan=previous_plan,
-                    check_objections=objections,
-                    human_feedback=feedback,
-                ),
-                planner_thread,
-            )
-            status = choice(
-                plan.get("status"), ("plan", "question", "not_actionable"), "question"
-            )
-            repos = self._plan_repos(plan) if status == "plan" else []
-            if status != "plan" or not repos:
-                questions = str_list(plan.get("questions")) or str_list(
-                    plan.get("summary")
+            if previous is None:
+                plan = await self.agent(
+                    "planner",
+                    "plan",
+                    planner_prompt(issue, comments, answers=answers),
+                    Plan,
                 )
-                feedback = feedback + await self.ask_input(questions)
-                objections = []
+            else:
+                plan = await self.agent(
+                    "re_planner",
+                    "replan",
+                    re_planner_prompt(
+                        issue,
+                        comments,
+                        previous,
+                        objections=objections,
+                        requests=requests,
+                        answers=answers,
+                    ),
+                    RePlan,
+                    check=all_checks(
+                        responses_check("request", ids), human_requests_followed
+                    ),
+                )
+            if plan["status"] != "plan":
+                answers = answers + await self.ask_input(plan["questions"])
                 continue
-            unreachable = await self._check_repos(repos)
+            unreachable = await self._check_repos(self._plan_repos(plan))
             if unreachable:
-                feedback = feedback + await self.ask_input(
-                    self.msgs.unreachable_repos(unreachable)
+                answers = answers + await self.ask_input(
+                    M.unreachable_repos(unreachable)
                 )
-                objections = []
                 continue
+            return plan
 
+    async def plan_phase(self) -> dict[str, Any]:
+        issue = self._require_issue()
+        plan = await self._make_plan()
+        check_round = 0
+        while True:
             check_round += 1
+            comments = await self.list_comments()
             check = await self.agent(
                 "plan_check",
                 "plancheck",
-                plan_check_prompt(
-                    self._require_issue(), comments, plan, language=self.cfg.language
-                ),
-                self._thread("plancheck", fresh=True),
+                plan_check_prompt(issue, comments, _without_responses(plan)),
+                PlanCheck,
             )
-            verdict = choice(check.get("verdict"), ("pass", "fail"), "fail")
-            if verdict == "fail" and check_round < self.cfg.plan_max_rounds:
-                previous_plan = plan
-                objections = [
-                    f"[{o.get('severity', '?')}] {o.get('text', '')}"
-                    for o in dict_list(check.get("objections"))
-                ] or str_list(check.get("summary"))
+            if check["verdict"] == "fail" and check_round < self.cfg.plan_max_rounds:
+                plan = await self._make_plan(
+                    _without_responses(plan),
+                    objections=[
+                        o
+                        for o in check["objections"]
+                        if o["severity"] in ("blocker", "major")
+                    ],
+                )
                 continue
 
-            check_failed = verdict == "fail"
+            check_failed = check["verdict"] == "fail"
             if check_failed:
                 await self.add_label(labels.PLAN_CHECK_FAILED)
             await self.add_label(labels.PLAN_READY)
             outcome, anchor = await self.gate(
                 "plan",
-                lambda t, plan=plan, check=check, check_failed=check_failed: (
-                    self.msgs.plan(
-                        plan,
-                        check,
-                        check_failed=check_failed,
-                        token=t,
-                        rounds=self.cfg.plan_max_rounds,
-                    )
+                lambda t, plan=plan, check=check, check_failed=check_failed: M.plan(
+                    plan,
+                    check,
+                    check_failed=check_failed,
+                    token=t,
+                    rounds=self.cfg.plan_max_rounds,
+                    responses=plan.get("responses") or [],
                 ),
             )
             await self.remove_label(labels.PLAN_READY)
             if check_failed:
                 await self.remove_label(labels.PLAN_CHECK_FAILED)
             if outcome == "approved":
-                self.plan = plan
-                return plan
-            feedback = await self.change_requests(anchor, labels.PLAN_CHANGES)
-            previous_plan = plan
-            objections = []
+                self.plan = _without_responses(plan)
+                return self.plan
+            requests = await self.change_requests(anchor, labels.PLAN_CHANGES)
+            plan = await self._make_plan(_without_responses(plan), requests=requests)
             check_round = 0
 
     # ----------------------------------------------------------------- implement
@@ -682,107 +946,55 @@ class ForgeEngine:
         # One branch per run: a superseded run's agent may still push to its own.
         return f"{self.cfg.branch_prefix}{self.key.lower()}-{self.tag[:8]}"
 
-    async def _run_change_agent(
-        self,
-        role: str,
-        label: str,
-        pr: Mapping[str, Any],
-        make_prompt: Callable[[Sequence[str]], str],
-        title: str,
-    ) -> str:
-        """Run an implement/fix turn until it pushes or reports no changes.
-
-        Questions go to the tracker (pixi-needs-input); `blocked` asks a human
-        to help (pixi-needs-human) and then tries again. Returns the final
-        status ("pushed" or "no_changes").
-        """
-        answers: list[str] = []
-        while True:
-            await self.guard()
-            result = await self.agent(
-                role, label, make_prompt(answers), str(pr["thread"])
-            )
-            status = choice(result.get("status"), CHANGE_STATUSES, "blocked")
-            if status == "question":
-                questions = str_list(result.get("questions")) or str_list(
-                    result.get("summary")
-                )
-                answers = answers + await self.ask_input(questions)
-                continue
-            if status == "blocked":
-                details = str_list(result.get("summary")) + str_list(
-                    result.get("questions")
-                )
-                await self.needs_human(
-                    self.msgs.agent_blocked_title(str(pr["repo"])), details
-                )
-                continue
-            if status == "pushed":
-                await self.comment(
-                    self.msgs.agent_summary(title, str(pr["repo"]), result)
-                )
-            return status
+    def _active(self) -> list[dict[str, Any]]:
+        return [pr for pr in self.prs if not pr.get("merged")]
 
     async def implement_phase(self) -> list[dict[str, Any]]:
         issue = self._require_issue()
-        # The implementer gets the issue text, its discussion and attachments
-        # as context next to the approved plan.
         comments = await self.list_comments()
+        scope = [
+            {
+                "repo": repo,
+                "base": str(
+                    self.repo_info.get(repo, {}).get("default_branch") or "main"
+                ),
+                "branch": self._branch(),
+            }
+            for repo in self._plan_repos(self.plan)
+        ]
         while True:
-            self.prs = []
-            for repo in self._plan_repos(self.plan):
-                base = str(self.repo_info.get(repo, {}).get("default_branch") or "main")
-                pr: dict[str, Any] = {
-                    "repo": repo,
-                    "base": base,
-                    "branch": self._branch(),
-                    "thread": self._thread("impl", repo),
+            _, pushes = await self.change_turn(
+                "implement",
+                "impl",
+                lambda answers: implement_prompt(
+                    issue, comments, self.plan, scope, answers=answers
+                ),
+                Implementation,
+                scope,
+                M.implement_title(),
+            )
+            bases = {str(r["repo"]): str(r["base"]) for r in scope}
+            self.prs = [
+                {
+                    "repo": p["repo"],
+                    "base": bases[p["repo"]],
+                    "branch": p["branch"],
                     "number": 0,
                     "url": "",
-                    "head_sha": "",
+                    "head_sha": p["head_sha"],
                     "merged": False,
                     "no_ci": False,
+                    "changed_lines": 0,
+                    "reran_sha": "",
+                    "reran": [],
                 }
-                while True:
-                    status = await self._run_change_agent(
-                        "implement",
-                        f"impl.{repo}",
-                        pr,
-                        lambda answers, repo=repo, base=base, pr=pr: implement_prompt(
-                            issue,
-                            self.plan,
-                            repo=repo,
-                            base=base,
-                            branch=str(pr["branch"]),
-                            language=self.cfg.language,
-                            human_answers=answers,
-                            comments=comments,
-                        ),
-                        self.msgs.implement_title(),
-                    )
-                    if status == "no_changes":
-                        break
-                    head = await self._step(
-                        f"github.branch.{repo}",
-                        lambda repo=repo, branch=pr["branch"]: self.github.branch_head(
-                            repo, branch
-                        ),
-                    )
-                    if head:
-                        pr["head_sha"] = head
-                        self.prs.append(pr)
-                        break
-                    await self.needs_human(
-                        self.msgs.agent_blocked_title(repo),
-                        [
-                            f"branch {pr['branch']} was not found on origin after the push"
-                        ],
-                    )
+                for p in pushes
+                if p["moved"]
+            ]
             if self.prs:
                 return self.prs
             await self.needs_human(
-                self.msgs.agent_blocked_title(", ".join(self._plan_repos(self.plan))),
-                self.msgs.no_changes_anywhere(),
+                M.agent_blocked_title("impl"), M.no_changes_anywhere()
             )
 
     async def open_prs(self) -> None:
@@ -816,7 +1028,8 @@ class ForgeEngine:
             pr["number"] = int(created.get("number") or 0)
             pr["url"] = str(created.get("url") or "")
             pr["head_sha"] = str(created.get("head_sha") or pr["head_sha"])
-        await self.comment(self.msgs.prs_opened(self.prs))
+            pr["changed_lines"] = int(created.get("changed_lines") or 0)
+        await self.comment(M.prs_opened(self.prs))
 
     # ------------------------------------------------------------------------ CI
 
@@ -826,6 +1039,9 @@ class ForgeEngine:
             lambda pr=pr: self.github.pull(str(pr["repo"]), int(pr["number"])),
         )
         pr["head_sha"] = str(info.get("head_sha") or pr["head_sha"])
+        pr["changed_lines"] = int(
+            info.get("changed_lines") or pr.get("changed_lines") or 0
+        )
         if info.get("merged"):
             pr["merged"] = True
         return info
@@ -882,190 +1098,205 @@ class ForgeEngine:
                 )
             await self.guard()
 
+    def _ci_rows(
+        self, results: Mapping[str, CiResult], prs: Sequence[Mapping[str, Any]]
+    ) -> list[dict[str, Any]]:
+        return [
+            {
+                "repo": pr["repo"],
+                "number": pr["number"],
+                "head_sha": pr["head_sha"],
+                "state": results[str(pr["repo"])].state,
+                "checks": list(results[str(pr["repo"])].checks),
+                "reran": pr["reran"] if pr.get("reran_sha") == pr["head_sha"] else [],
+            }
+            for pr in prs
+        ]
+
     async def ci_phase(self) -> None:
-        for pr in self.prs:
-            if pr.get("merged"):
-                continue
-            attempts = 0
-            while True:
-                await self.guard()
+        """Wait for CI on every open PR; one CI-fix turn covers every red one.
+
+        When the CI fixer finds no fault in the change (flaky test or
+        infrastructure) and pushed nothing, the failed jobs are re-run once
+        per head; a second time a person is asked.
+        """
+        issue = self._require_issue()
+        attempts = 0
+        while True:
+            await self.guard()
+            prs = self._active()
+            results: dict[str, CiResult] = {}
+            for pr in prs:
                 await self._refresh_pr(pr)
-                result = await self.wait_ci(pr)
-                if result.state == "success":
-                    pr["no_ci"] = False
-                    break
-                if result.state == "none":
-                    pr["no_ci"] = True
-                    await self.comment(
-                        self.msgs.no_ci(str(pr["repo"]), int(pr["number"]))
-                    )
-                    break
-                if attempts >= self.cfg.ci_fix_max_attempts:
-                    await self.needs_human(
-                        self.msgs.ci_stuck_title(
-                            str(pr["repo"]), int(pr["number"]), attempts
-                        ),
-                        list(result.failing),
-                    )
-                    attempts = 0
-                    continue
-                attempts += 1
-                await self._run_change_agent(
-                    "ci_fix",
-                    f"cifix.{pr['repo']}",
-                    pr,
-                    lambda _answers, pr=pr, failing=result.failing, attempt=attempts: (
-                        ci_fix_prompt(
-                            key=self.key,
-                            repo=str(pr["repo"]),
-                            branch=str(pr["branch"]),
-                            base=str(pr["base"]),
-                            pr_number=int(pr["number"]),
-                            head_sha=str(pr["head_sha"]),
-                            failing=failing,
-                            attempt=attempt,
-                            max_attempts=self.cfg.ci_fix_max_attempts,
-                            language=self.cfg.language,
-                        )
-                    ),
-                    self.msgs.ci_fix_title(
-                        int(pr["number"]),
-                        attempts,
-                        self.cfg.ci_fix_max_attempts,
-                        result.failing,
+                results[str(pr["repo"])] = await self.wait_ci(pr)
+            red = [pr for pr in prs if results[str(pr["repo"])].state == "failure"]
+            if not red:
+                for pr in prs:
+                    pr["no_ci"] = results[str(pr["repo"])].state == "none"
+                await self.comment(M.ci_results(self._ci_rows(results, prs)))
+                return
+            if attempts >= self.cfg.ci_fix_max_attempts:
+                await self.needs_human(
+                    M.ci_stuck_title(attempts),
+                    [
+                        f"{pr['repo']}#{pr['number']}: "
+                        + ", ".join(results[str(pr["repo"])].failing)
+                        for pr in red
+                    ],
+                )
+                attempts = 0
+                continue
+            attempts += 1
+            items = []
+            for pr in red:
+                runs = await self._step(
+                    f"github.runs.failed.{pr['repo']}",
+                    lambda pr=pr: self.github.failed_runs(
+                        str(pr["repo"]), str(pr["head_sha"])
                     ),
                 )
+                items.append(
+                    {
+                        **pr,
+                        "failing": list(results[str(pr["repo"])].failing),
+                        "run_urls": [str(r["url"]) for r in runs if r.get("url")],
+                    }
+                )
+            attempt = attempts
+            data, pushes = await self.change_turn(
+                "ci_fix",
+                "cifix",
+                lambda answers, items=items, attempt=attempt: ci_fix_prompt(
+                    issue,
+                    self.plan,
+                    items,
+                    attempt=attempt,
+                    max_attempts=self.cfg.ci_fix_max_attempts,
+                    answers=answers,
+                ),
+                CiFix,
+                items,
+                M.ci_fix_title(attempt, self.cfg.ci_fix_max_attempts),
+                return_blocked=True,
+                details=_diagnoses,
+            )
+            if any(p["moved"] for p in pushes):
+                continue
+            flaky = all(
+                r["diagnosis"]["failure_type"] == "flaky_or_infra"
+                for r in data["repositories"]
+            )
+            fresh = [pr for pr in red if pr.get("reran_sha") != pr["head_sha"]]
+            if flaky and len(fresh) == len(red):
+                jobs: list[str] = []
+                for pr in red:
+                    names = await self._step(
+                        f"github.runs.rerun.{pr['repo']}",
+                        lambda pr=pr: self.github.rerun_failed_jobs(
+                            str(pr["repo"]), str(pr["head_sha"])
+                        ),
+                    )
+                    pr["reran_sha"] = pr["head_sha"]
+                    pr["reran"] = list(names)
+                    jobs += [f"{pr['repo']}: {n}" for n in names]
+                await self.comment(M.rerun_note(jobs))
+                await self._sleep("ci.rerun", self.cfg.ci_poll_seconds)
+                attempts -= 1
+                continue
+            await self.needs_human(
+                M.agent_blocked_title("cifix"),
+                list(data.get("questions") or []) + _diagnoses(data),
+            )
 
     # -------------------------------------------------------------------- review
 
-    def _finding_link(self, finding: Mapping[str, Any]) -> str:
-        repo = str(finding.get("repo") or "")
-        path = str(finding.get("file") or "")
-        pr = next((p for p in self.prs if p["repo"] == repo), None)
-        if not pr or not path:
-            return ""
-        line = finding.get("line")
-        anchor = f"#L{int(line)}" if isinstance(line, (int, float)) and line else ""
-        return f"https://github.com/{repo}/blob/{pr['head_sha']}/{path}{anchor}"
+    def _pr_rows(self, prs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        return [dict(pr) for pr in prs]
 
-    async def run_review(self) -> tuple[list[dict[str, Any]], list[str]]:
+    async def review_phase(self) -> None:
+        """One review turn (code review --fix, then security review); security
+        findings go to a security fixer, then the review runs again."""
         issue = self._require_issue()
-        prs = [p for p in self.prs if not p.get("merged")]
-        while True:
-            items = []
-            for lens in REVIEW_LENSES:
-                item = {
-                    "name": lens,
-                    "text": review_prompt(
-                        lens, issue, self.plan, prs, language=self.cfg.language
-                    ),
-                    **self._agent_kwargs("review", f"review.{lens}"),
-                }
-                items.append(item)
-            batch = await self._step(
-                "agents.review",
-                lambda items=items: self.ctx.run_agents(
-                    items,
-                    max_concurrency=min(self.cfg.review_max_concurrency, len(items)),
-                ),
-            )
-            findings: list[dict[str, Any]] = []
-            failed: list[str] = []
-            seen: set[tuple[str, str, str, str]] = set()
-            for row in (batch or {}).get("results") or []:
-                name = str(row.get("name") or "")
-                parsed = None
-                if row.get("ok"):
-                    parsed = extract_json_object(
-                        str((row.get("result") or {}).get("result_text") or "")
-                    )
-                if parsed is None:
-                    failed.append(name)
-                    continue
-                for finding in dict_list(parsed.get("findings")):
-                    item = {
-                        "lens": name,
-                        "severity": choice(
-                            finding.get("severity"), SEVERITIES, "should-fix"
-                        ),
-                        "repo": str(finding.get("repo") or ""),
-                        "file": str(finding.get("file") or ""),
-                        "line": finding.get("line")
-                        if isinstance(finding.get("line"), int)
-                        else None,
-                        "title": str(finding.get("title") or ""),
-                        "detail": str(finding.get("detail") or ""),
-                        "suggestion": str(finding.get("suggestion") or ""),
-                    }
-                    key = (
-                        item["repo"],
-                        item["file"],
-                        str(item["line"]),
-                        item["title"].lower(),
-                    )
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    item["link"] = self._finding_link(item)
-                    findings.append(item)
-            if len(failed) < len(REVIEW_LENSES):
-                return findings, failed
-            await self.needs_human(
-                self.msgs.technical_failure_title("review"),
-                [f"failed reviewers: {', '.join(failed)}"],
-            )
-
-    async def review_phase(self) -> list[dict[str, Any]]:
         rounds = 0
         while True:
             await self.guard()
-            findings, failed = await self.run_review()
-            await self.comment(self.msgs.review_summary(findings, failed))
-            blockers = [f for f in findings if f["severity"] == "blocker"]
-            if not blockers:
-                self.review_findings = findings
-                return findings
-            if rounds >= self.cfg.blocker_fix_max_rounds:
+            prs = self._active()
+            for pr in prs:
+                await self._refresh_pr(pr)
+            scope = self._pr_rows(prs)
+            data, pushes = await self.change_turn(
+                "review",
+                "review",
+                lambda _answers, scope=scope: review_prompt(issue, scope),
+                Review,
+                scope,
+                "Review",
+                summarize=lambda data, pushes: M.review_summary(
+                    data["repositories"], pushes
+                ),
+            )
+            self._record_review(data)
+            if any(p["moved"] for p in pushes):
+                await self.ci_phase()
+            findings = [
+                {"repo": r["repo"], **f}
+                for r in data["repositories"]
+                for f in r["security_review"]["findings"]
+                if f["confidence"] >= MIN_SECURITY_CONFIDENCE
+            ]
+            if not findings:
+                return
+            if rounds >= self.cfg.security_fix_max_rounds:
                 await self.needs_human(
-                    self.msgs.blockers_stuck_title(rounds),
-                    [f"{b['repo']}:{b['file']} {b['title']}" for b in blockers],
+                    M.security_stuck_title(rounds),
+                    [f"{f['repo']}:{f['file']} {f['description']}" for f in findings],
                 )
                 rounds = 0
-                await self.ci_phase()
                 continue
             rounds += 1
-            blocker_repos = {b["repo"] for b in blockers}
-            for pr in self.prs:
-                if pr.get("merged"):
-                    continue
-                if (
-                    blocker_repos
-                    and pr["repo"] not in blocker_repos
-                    and "" not in blocker_repos
-                ):
-                    continue
-                repo_findings = [b for b in blockers if b["repo"] in (pr["repo"], "")]
-                await self._run_change_agent(
-                    "fix",
-                    f"blockerfix.{pr['repo']}",
-                    pr,
-                    lambda _answers, pr=pr, repo_findings=repo_findings: (
-                        blocker_fix_prompt(
-                            key=self.key,
-                            repo=str(pr["repo"]),
-                            branch=str(pr["branch"]),
-                            base=str(pr["base"]),
-                            findings=repo_findings,
-                            language=self.cfg.language,
-                        )
-                    ),
-                    self.msgs.blocker_fix_title(
-                        rounds, self.cfg.blocker_fix_max_rounds
-                    ),
-                )
-            await self.ci_phase()
+            repos = list(dict.fromkeys(f["repo"] for f in findings))
+            fix_scope = self._pr_rows([pr for pr in prs if pr["repo"] in repos])
+            comments = await self.list_comments()
+            ids = [f"S{n}" for n in range(1, len(findings) + 1)]
+            _, fix_pushes = await self.change_turn(
+                "security_fix",
+                "secfix",
+                lambda answers, fix_scope=fix_scope, findings=findings, comments=comments: (
+                    security_fix_prompt(
+                        issue, comments, self.plan, fix_scope, findings, answers=answers
+                    )
+                ),
+                SecurityFix,
+                fix_scope,
+                M.security_fix_title(rounds, self.cfg.security_fix_max_rounds),
+                check=responses_check("finding", ids),
+            )
+            if any(p["moved"] for p in fix_pushes):
+                await self.ci_phase()
+
+    def _record_review(self, data: Mapping[str, Any]) -> None:
+        self.code_findings = [
+            {"repo": r["repo"], **f}
+            for r in data["repositories"]
+            for f in r["code_review"]["findings"]
+        ]
+        self.skipped_correctness = [
+            f"{f['repo']}:{f['file']} {f['summary']} ({f['skip_reason']})"
+            for f in self.code_findings
+            if f["outcome"] == "skipped" and f["category"] not in CLEANUP_CATEGORIES
+        ]
 
     # ---------------------------------------------------------------------- risk
+
+    def _notes(self) -> list[str]:
+        notes = [
+            f"CI on {pr['repo']} passed only after re-running: {', '.join(pr['reran'])}"
+            for pr in self.prs
+            if pr.get("reran_sha") and pr.get("reran_sha") == pr.get("head_sha")
+        ]
+        if self.conflict_resolved:
+            notes.append("an agent resolved merge conflicts in this run")
+        return notes
 
     async def risk_phase(self) -> RiskDecision:
         issue = self._require_issue()
@@ -1088,30 +1319,22 @@ class ForgeEngine:
             "risk",
             "risk",
             risk_prompt(
-                issue,
-                self.plan,
-                self.prs,
-                files,
-                self.review_findings,
-                language=self.cfg.language,
+                issue, self.plan, self.prs, files, self.code_findings, self._notes()
             ),
-            self._thread("risk", fresh=True),
-        )
-        raw_level = str(assessment.get("level") or "").strip().lower()
-        classifier_level = (
-            normalize_level(raw_level)
-            if raw_level in ("low", "medium", "high")
-            else None
+            Risk,
         )
         issue = await self.guard()
         decision = decide(
             hard_reasons=hard,
-            classifier_level=classifier_level,
-            classifier_reasons=str_list(assessment.get("reasons")),
-            no_ci=any(pr.get("no_ci") for pr in self.prs),
+            classifier=assessment,
+            changed_files=[(str(f["repo"]), str(f["filename"])) for f in files],
+            previous_level=self.max_level,
+            skipped_correctness=self.skipped_correctness,
+            conflict_resolved=self.conflict_resolved,
             human_review_requested=issue.has(labels.HUMAN_REVIEW),
             auto_merge_enabled=self.cfg.auto_merge_enabled,
         )
+        self.max_level = decision.level
         target = labels.RISK_LABELS[decision.level]
         await self.remove_labels_present(
             [lab for lab in labels.RISK_LABELS.values() if lab != target]
@@ -1119,48 +1342,67 @@ class ForgeEngine:
         if not issue.has(target):
             await self.add_label(target)
         await self.comment(
-            self.msgs.risk(
-                decision.level, decision.route, decision.shadow, decision.reasons
-            )
+            M.risk(decision.level, decision.route, decision.shadow, decision.reasons)
         )
         return decision
 
     # -------------------------------------------------------------- human review
 
     async def review_gate(self) -> str:
+        issue = self._require_issue()
         await self.add_label(labels.REVIEW_READY)
         outcome, anchor = await self.gate(
-            "review",
-            lambda t: self.msgs.review_gate(
-                [p for p in self.prs if not p.get("merged")], t
-            ),
+            "review", lambda t: M.review_gate(self._active(), t)
         )
         await self.remove_label(labels.REVIEW_READY)
         if outcome == "approved":
             self.approved_by = self._last_actor
             return "approved"
         requests = await self.change_requests(anchor, labels.REVIEW_CHANGES)
-        for pr in self.prs:
-            if pr.get("merged"):
-                continue
-            await self._run_change_agent(
-                "fix",
-                f"changes.{pr['repo']}",
-                pr,
-                lambda answers, pr=pr: change_request_prompt(
-                    key=self.key,
-                    repo=str(pr["repo"]),
-                    branch=str(pr["branch"]),
-                    base=str(pr["base"]),
-                    requests=list(requests) + list(answers),
-                    language=self.cfg.language,
-                ),
-                self.msgs.change_fix_title(),
-            )
+        comments = await self.list_comments()
+        scope = self._pr_rows(self._active())
+        ids = [f"R{n}" for n in range(1, len(requests) + 1)]
+        await self.change_turn(
+            "fix",
+            "changes",
+            lambda answers: change_request_prompt(
+                issue, comments, self.plan, scope, requests, answers=answers
+            ),
+            ChangeRequestFix,
+            scope,
+            M.change_fix_title(),
+            check=responses_check("request", ids),
+        )
         await self.remove_label(labels.REVIEW_CHANGES)
         return "changes"
 
     # --------------------------------------------------------------------- merge
+
+    async def _resolve_conflicts(self, pr: dict[str, Any]) -> bool:
+        """One conflict turn for every PR that conflicts now; True when it pushed."""
+        issue = self._require_issue()
+        dirty = []
+        for other in self._active():
+            if other is pr:
+                dirty.append(other)
+                continue
+            info = await self._refresh_pr(other)
+            if str(info.get("mergeable_state") or "") == "dirty":
+                dirty.append(other)
+        scope = self._pr_rows(dirty)
+        _, pushes = await self.change_turn(
+            "conflict",
+            "conflict",
+            lambda answers: conflict_prompt(issue, self.plan, scope, answers=answers),
+            ConflictFix,
+            scope,
+            M.conflict_fix_title(),
+            details=_resolutions,
+        )
+        if any(p["moved"] for p in pushes):
+            self.conflict_resolved = True
+            return True
+        return False
 
     async def merge_phase(self) -> str:
         """Returns "merged", or "changed" when a branch moved and the loop must re-run."""
@@ -1187,14 +1429,14 @@ class ForgeEngine:
                         )
                         continue
                     await self.needs_human(
-                        self.msgs.merge_stuck_title(
-                            str(pr["repo"]), int(pr["number"]), state
-                        ),
+                        M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
                         [],
                     )
                     polls = 0
                     continue
                 if state == "behind":
+                    # No conflict: GitHub's "Update branch" (a merge commit), no
+                    # sandbox needed.
                     updated = await self._step(
                         f"github.pr.update.{pr['repo']}",
                         lambda pr=pr: self.github.update_branch(
@@ -1206,36 +1448,16 @@ class ForgeEngine:
                     state = "dirty"
                 if state == "dirty":
                     if conflicts >= self.cfg.conflict_max_attempts:
-                        await self.needs_human(
-                            self.msgs.conflict_stuck_title(
-                                str(pr["repo"]), int(pr["number"]), conflicts
-                            ),
-                            [],
-                        )
+                        await self.needs_human(M.conflict_stuck_title(conflicts), [])
                         conflicts = 0
                         continue
                     conflicts += 1
-                    status = await self._run_change_agent(
-                        "conflict",
-                        f"conflict.{pr['repo']}",
-                        pr,
-                        lambda _answers, pr=pr: conflict_prompt(
-                            key=self.key,
-                            repo=str(pr["repo"]),
-                            branch=str(pr["branch"]),
-                            base=str(pr["base"]),
-                            language=self.cfg.language,
-                        ),
-                        self.msgs.conflict_fix_title(),
-                    )
-                    if status == "pushed":
+                    if await self._resolve_conflicts(pr):
                         return "changed"
                     continue
                 if state in ("blocked", "draft") or info.get("mergeable") is False:
                     await self.needs_human(
-                        self.msgs.merge_stuck_title(
-                            str(pr["repo"]), int(pr["number"]), state
-                        ),
+                        M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
                         [],
                     )
                     continue
@@ -1273,9 +1495,7 @@ class ForgeEngine:
                 if result.get("status") == 409:
                     return "changed"
                 await self.needs_human(
-                    self.msgs.merge_stuck_title(
-                        str(pr["repo"]), int(pr["number"]), state
-                    ),
+                    M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
                     [str(result.get("message") or "")],
                 )
         return "merged"
@@ -1292,7 +1512,7 @@ class ForgeEngine:
         if sampled:
             await self.add_label(labels.SAMPLED)
         await self.comment(
-            self.msgs.done(
+            M.done(
                 self.prs,
                 summary=str(self.plan.get("summary") or ""),
                 level=decision.level,
@@ -1345,3 +1565,22 @@ class ForgeEngine:
                 "reason": stop.reason,
                 "issue_id": self.issue_id,
             }
+
+
+def _without_responses(plan: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in plan.items() if k != "responses"}
+
+
+def _diagnoses(data: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for repo in data.get("repositories") or []:
+        lines += M.diagnosis_lines(str(repo["repo"]), repo["diagnosis"])
+    return lines
+
+
+def _resolutions(data: Mapping[str, Any]) -> list[str]:
+    return [
+        f"{repo['repo']}:{r['file']} — resolved: {r['rationale']}"
+        for repo in data.get("repositories") or []
+        for r in repo["resolutions"]
+    ]

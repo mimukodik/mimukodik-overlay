@@ -1,0 +1,52 @@
+Done.
+
+```json
+{
+  "status": "done",
+  "repositories": [
+    {
+      "repo": "acme/shop-api",
+      "status": "no_changes",
+      "branch": "pixi/ber-1042-task0001",
+      "head_sha": "",
+      "commits": [],
+      "checks": [
+        {
+          "command": "npm test",
+          "result": "pass"
+        }
+      ],
+      "summary": "reviewed",
+      "code_review": {
+        "level": "high",
+        "findings": []
+      },
+      "security_review": {
+        "findings": []
+      }
+    },
+    {
+      "repo": "acme/shop-web",
+      "status": "no_changes",
+      "branch": "pixi/ber-1042-task0001",
+      "head_sha": "",
+      "commits": [],
+      "checks": [
+        {
+          "command": "npm test",
+          "result": "pass"
+        }
+      ],
+      "summary": "reviewed",
+      "code_review": {
+        "level": "high",
+        "findings": []
+      },
+      "security_review": {
+        "findings": []
+      }
+    }
+  ],
+  "blockers": []
+}
+```

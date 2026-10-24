@@ -24,7 +24,7 @@ ROLES = (
 )
 
 # High effort for the judgment-heavy roles; medium for mechanical repair and
-# classification. `fix` (review blockers and human change requests) is
+# classification. `fix` (security findings and human change requests) is
 # implementation work, so it runs at the implementer's effort.
 DEFAULT_ROLE_EFFORT: dict[str, str] = {
     "planner": "high",
@@ -100,6 +100,12 @@ DEFAULT_HIGH_RISK_PATTERNS: tuple[str, ...] = (
     "*composer.lock",
 )
 
+# Agent roles that share another role's effort setting.
+ROLE_EFFORT_ALIASES: dict[str, str] = {
+    "re_planner": "planner",
+    "security_fix": "fix",
+}
+
 
 @dataclass(frozen=True)
 class ForgeConfig:
@@ -109,11 +115,10 @@ class ForgeConfig:
         default_factory=lambda: dict(DEFAULT_ROLE_EFFORT)
     )
     agent_principal: str = ""
-    language: str = "hu"
     grace_seconds: int = 600
     plan_max_rounds: int = 2
     ci_fix_max_attempts: int = 3
-    blocker_fix_max_rounds: int = 2
+    security_fix_max_rounds: int = 2
     ci_poll_seconds: int = 60
     ci_fallback_poll_seconds: int = 300
     ci_settle_seconds: int = 180
@@ -131,9 +136,9 @@ class ForgeConfig:
     merge_method: str = "merge"
     branch_prefix: str = "pixi/"
     agent_max_duration_ms: int = 60 * 60 * 1000
-    review_max_concurrency: int = 4
 
     def effort(self, role: str) -> str:
+        role = ROLE_EFFORT_ALIASES.get(role, role)
         return str(
             self.role_effort.get(role) or DEFAULT_ROLE_EFFORT.get(role) or "medium"
         )
@@ -222,19 +227,15 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         raise ValueError(
             f"MI_ISSUE_FORGE_MERGE_METHOD must be merge|squash|rebase, got {merge_method!r}"
         )
-    language = _str(env, "MI_ISSUE_FORGE_LANGUAGE", "hu").lower()
-    if language not in {"hu", "en"}:
-        raise ValueError(f"MI_ISSUE_FORGE_LANGUAGE must be hu|en, got {language!r}")
     return ForgeConfig(
         harness=_str(env, "MI_ISSUE_FORGE_HARNESS", "codex"),
         model=_str(env, "MI_ISSUE_FORGE_MODEL", "gpt-6.1-sol"),
         role_effort=role_effort,
         agent_principal=_str(env, "MI_ISSUE_FORGE_AGENT_PRINCIPAL", ""),
-        language=language,
         grace_seconds=_int(env, "MI_ISSUE_FORGE_GRACE_SECONDS", 600),
         plan_max_rounds=_int(env, "MI_ISSUE_FORGE_PLAN_MAX_ROUNDS", 2, minimum=1),
         ci_fix_max_attempts=_int(env, "MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS", 3),
-        blocker_fix_max_rounds=_int(env, "MI_ISSUE_FORGE_BLOCKER_FIX_MAX_ROUNDS", 2),
+        security_fix_max_rounds=_int(env, "MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS", 2),
         ci_poll_seconds=_int(env, "MI_ISSUE_FORGE_CI_POLL_SECONDS", 60, minimum=5),
         ci_fallback_poll_seconds=_int(
             env, "MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS", 300, minimum=30
@@ -265,8 +266,5 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "pixi/"),
         agent_max_duration_ms=_int(
             env, "MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS", 60 * 60 * 1000, minimum=60_000
-        ),
-        review_max_concurrency=_int(
-            env, "MI_ISSUE_FORGE_REVIEW_MAX_CONCURRENCY", 4, minimum=1
         ),
     )

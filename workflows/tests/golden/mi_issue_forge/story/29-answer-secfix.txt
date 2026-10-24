@@ -1,0 +1,35 @@
+Done.
+
+```json
+{
+  "status": "done",
+  "repositories": [
+    {
+      "repo": "acme/shop-web",
+      "status": "pushed",
+      "branch": "pixi/ber-1042-task0001",
+      "head_sha": "sha0005",
+      "commits": [
+        "fix(order): render the estimate as text"
+      ],
+      "checks": [
+        {
+          "command": "npm test",
+          "result": "pass"
+        }
+      ],
+      "summary": "The label is plain text now; a test feeds markup and checks it is shown as text."
+    }
+  ],
+  "deviations": [],
+  "questions": [],
+  "responses": [
+    {
+      "finding": "S1",
+      "outcome": "fixed",
+      "response": "Rendered the label as text instead of HTML.",
+      "test": "OrderSummary.test.tsx: shows markup in eta as text"
+    }
+  ]
+}
+```

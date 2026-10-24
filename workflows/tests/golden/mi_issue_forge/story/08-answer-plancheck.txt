@@ -1,0 +1,15 @@
+Done.
+
+```json
+{
+  "verdict": "fail",
+  "summary": "The plan solves the issue but misses the empty case in its tests.",
+  "objections": [
+    {
+      "severity": "major",
+      "text": "The test plan does not cover an order without an estimate, although the issue asks for nothing to be shown then.",
+      "evidence": "issue: “and nothing when it did not”"
+    }
+  ]
+}
+```

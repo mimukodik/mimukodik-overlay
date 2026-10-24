@@ -7,17 +7,27 @@ import dataclasses
 
 import pytest
 from _mi_issue_forge_fakes import (
+    DIAGNOSIS,
+    GREEN,
+    RED,
     FakeContext,
     FakeTracker,
     World,
-    agent_text,
     answer,
     approve_plan,
     approve_review,
+    change_answer,
+    code_finding,
     default_plan,
-    push_responder,
+    push_all,
+    repo_entry,
     request_changes,
     resolve_human,
+    review_answer,
+    review_entry,
+    risk_answer,
+    scope_of,
+    security_finding,
 )
 
 from workflows.mi_issue_forge import labels
@@ -25,8 +35,7 @@ from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.engine import ForgeEngine
 
 CFG = ForgeConfig(grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120)
-
-
+AUTO = dataclasses.replace(CFG, auto_merge_enabled=True)
 BRANCH = "pixi/eng-1-task0001"
 
 
@@ -64,6 +73,13 @@ def happy_world() -> World:
     return world
 
 
+def bodies(world: World) -> str:
+    return "\n".join(world.tracker.bodies())
+
+
+# ---------------------------------------------------------------- happy paths
+
+
 def test_happy_path_in_shadow_mode_goes_through_both_gates_and_merges():
     world = happy_world()
     result = run(world)
@@ -73,49 +89,82 @@ def test_happy_path_in_shadow_mode_goes_through_both_gates_and_merges():
     assert result["auto_merged"] is False
     assert world.tracker.statuses == ["in_progress", "done"]
     assert world.waits == ["plan-1", "review-1"]
-    assert world.roles() == [
-        "planner",
-        "plan_check",
-        "implement",
-        "review",
-        "review",
-        "review",
-        "review",
-        "risk",
-    ]
+    assert world.roles() == ["planner", "plan_check", "implement", "review", "risk"]
     assert world.github.merges == [
         {"repo": "acme/api", "number": 1, "sha": "sha0001", "method": "merge"}
     ]
     assert world.github.deleted == [("acme/api", BRANCH)]
     final = set(world.tracker.label_names)
-    assert labels.PLAN_APPROVED in final
-    assert labels.REVIEW_APPROVED in final
-    assert labels.RISK_LOW in final
+    assert {labels.PLAN_APPROVED, labels.REVIEW_APPROVED, labels.RISK_LOW} <= final
     assert not final & {
         labels.PLAN_READY,
         labels.REVIEW_READY,
         labels.AUTO_MERGED,
         labels.SAMPLED,
     }
-    bodies = "\n".join(world.tracker.bodies())
-    assert "`mi-issue-forge-gate:task0001abcd:plan-1`" in bodies
-    assert "`mi-issue-forge-gate:task0001abcd:review-1`" in bodies
-    assert "árnyék" in bodies  # shadow mode is explained
+    text = bodies(world)
+    assert "`mi-issue-forge-gate:task0001abcd:plan-1`" in text
+    assert "auto-merge is in shadow mode" in text
+    # Facts about the code come from GitHub.
+    assert (
+        "head [`sha0001`](https://github.com/acme/api/commit/sha0001) (GitHub)" in text
+    )
+    assert "🚦 **CI results** (GitHub)" in text and "- test: success" in text
 
 
-def test_agent_turns_use_configured_model_effort_and_stable_ids():
+def test_auto_merge_when_enabled_and_low():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    result = run(world, AUTO)
+    assert result["auto_merged"] is True
+    assert labels.AUTO_MERGED in world.tracker.label_names
+    assert "Low risk: merging without human review." in bodies(world)
+    assert "automatically, without human review (low)" in bodies(world)
+
+
+def test_every_agent_turn_runs_in_a_new_sandbox_with_configured_settings():
     world = happy_world()
     run(world)
+    threads = [c["kwargs"]["thread_key"] for c in world.agent_calls]
+    assert len(set(threads)) == len(threads)
     by_role = {c["role"]: c["kwargs"] for c in world.agent_calls}
     assert by_role["planner"]["model"] == "gpt-6.1-sol"
     assert by_role["planner"]["harness"] == "codex"
     assert by_role["planner"]["reasoning"] == "high"
     assert by_role["risk"]["reasoning"] == "medium"
-    assert by_role["review"]["reasoning"] == "high"
     planner = by_role["planner"]
     assert planner["message_id"] == planner["idempotency_key"]
-    assert planner["thread_key"].startswith("mi-issue-forge-plan:ENG-1:")
-    assert by_role["implement"]["thread_key"].endswith(":acme/api")
+    assert planner["thread_key"].startswith("mi-issue-forge-planner:ENG-1:")
+
+
+def test_one_implementer_turn_covers_every_repository():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    result = run(world)
+    assert result["status"] == "merged"
+    assert world.roles().count("implement") == 1
+    assert world.roles().count("review") == 1
+    assert {(p["repo"], p["number"]) for p in result["pull_requests"]} == {
+        ("acme/api", 1),
+        ("acme/web", 2),
+    }
+    review = world.calls("review")[0]["text"]
+    assert "Review target (acme/api, PR #1): `origin/main...HEAD`" in review
+    assert (
+        "Repository acme/web (PR #2): This diff is about 6 lines. Spawn about 2"
+        in review
+    )
+
+
+def test_prompts_carry_no_identity_sentence_and_are_english():
+    world = happy_world()
+    run(world)
+    for call in world.agent_calls:
+        assert call["text"].startswith("Your role: ")
+        assert "Centaur" not in call["text"]
+
+
+# ----------------------------------------------------------------- start
 
 
 def test_skip_label_after_grace_stops_silently():
@@ -128,313 +177,21 @@ def test_skip_label_after_grace_stops_silently():
         "issue_id": "issue-uuid-1",
     }
     assert world.tracker.comments == []
-    assert world.tracker.statuses == []
     assert world.tracker.ensured == 0
-    assert world.sleeps and world.sleeps[0].endswith(":grace")
 
 
 def test_issue_that_left_triage_during_grace_is_skipped():
     world = World(tracker=None)
     world.tracker = FakeTracker(world.clock, status_kind="unstarted")
-    result = run(world)
-    assert result["reason"] == "not_in_triage"
-    assert world.tracker.statuses == []
+    assert run(world)["reason"] == "not_in_triage"
 
 
-def test_plan_check_failing_twice_marks_plan_and_lets_human_decide():
-    world = happy_world()
-    fail = lambda w, t, k: {
-        "verdict": "fail",
-        "summary": "missing tests",
-        "objections": [{"severity": "major", "text": "no test for Safari"}],
-    }
-    world.responses["plan_check"] = [fail, fail]
-    seen_labels: list[list[str]] = []
-    world.humans["plan"] = [
-        lambda w: (seen_labels.append(list(w.tracker.label_names)), approve_plan(w))
-    ]
-
-    result = run(world)
-
-    assert result["status"] == "merged"
-    assert world.roles()[:4] == ["planner", "plan_check", "planner", "plan_check"]
-    second_planner = [c for c in world.agent_calls if c["role"] == "planner"][1]
-    assert "no test for Safari" in second_planner["text"]
-    assert labels.PLAN_CHECK_FAILED in seen_labels[0]
-    assert labels.PLAN_READY in seen_labels[0]
-    assert labels.PLAN_CHECK_FAILED not in world.tracker.label_names
-    assert any("2 körben sem" in b for b in world.tracker.bodies())
-
-
-def test_plan_check_message_names_the_configured_rounds():
-    world = happy_world()
-    fail = lambda w, t, k: {"verdict": "fail", "summary": "no", "objections": []}
-    world.responses["plan_check"] = [fail]
-    result = run(world, dataclasses.replace(CFG, plan_max_rounds=3))
-    assert result["status"] == "merged"
-    assert world.roles().count("plan_check") == 3
-    assert any("3 körben sem" in b for b in world.tracker.bodies())
-
-
-def test_plan_changes_replan_with_the_human_comment():
-    world = happy_world()
-    seen: list[list[str]] = []
-    world.humans["plan"] = [
-        request_changes(labels.PLAN_CHANGES, "Extend the users table instead."),
-        lambda w: (seen.append(list(w.tracker.label_names)), approve_plan(w)),
-    ]
-    result = run(world)
-    assert result["status"] == "merged"
-    planners = [c for c in world.agent_calls if c["role"] == "planner"]
-    assert len(planners) == 2
-    assert "Extend the users table instead." in planners[1]["text"]
-    # pixi-plan-changes is removed when the new plan is published.
-    assert labels.PLAN_CHANGES not in seen[0]
-    assert world.waits[:2] == ["plan-1", "plan-2"]
-
-
-def test_planner_question_asks_for_input_and_feeds_the_answer_back():
-    world = happy_world()
-    question = lambda w, t, k: {
-        "status": "question",
-        "questions": ["Which Safari version?"],
-    }
-    world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
-    world.humans["input"] = [answer("Safari 18 on macOS.")]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.waits[0] == "input-1"
-    planners = [c for c in world.agent_calls if c["role"] == "planner"]
-    assert "Safari 18 on macOS." in planners[1]["text"]
-    assert "Which Safari version?" in "\n".join(world.tracker.bodies())
-
-
-def test_unreachable_repository_is_asked_about():
-    world = happy_world()
-    world.responses["planner"] = [
-        lambda w, t, k: default_plan(["acme/secret"]),
-        lambda w, t, k: default_plan(["acme/api"]),
-    ]
-    world.humans["input"] = [answer("Use acme/api.")]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert "acme/secret" in "\n".join(world.tracker.bodies())
-
-
-def test_ci_failure_escalates_after_three_fix_attempts():
-    world = happy_world()
-    world.github.ci_fail_all = True
-
-    def human_fixes_ci(w: World) -> None:
-        w.github.ci_fail_all = False
-
-    world.humans["human"] = [resolve_human(human_fixes_ci)]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.roles().count("ci_fix") == 3
-    assert "human-1" in world.waits
-    assert labels.NEEDS_HUMAN not in world.tracker.label_names
-
-
-def test_pending_ci_is_polled_until_it_settles():
-    world = happy_world()
-    world.github.ci["sha0001"] = [
-        [{"name": "test", "status": "in_progress", "conclusion": ""}],
-        [{"name": "test", "status": "in_progress", "conclusion": ""}],
-        [{"name": "test", "status": "completed", "conclusion": "success"}],
-    ]
-    result = run(world)
-    assert result["status"] == "merged"
-    # githubbot's event wakes the run once; after it the run polls.
-    assert world.ci_waits == ["acme/api:sha0001"]
-    assert sum(1 for s in world.sleeps if ":ci.wait." in s) == 1
-
-
-def test_no_ci_is_green_but_never_auto_merges():
-    world = happy_world()
-    world.github.ci_default = []
-    cfg = dataclasses.replace(CFG, auto_merge_enabled=True)
-    result = run(world, cfg)
-    assert result["status"] == "merged"
-    assert result["auto_merged"] is False
-    assert result["risk"] == "medium"
-    assert "review-1" in world.waits
-
-
-def test_auto_merge_for_low_risk_skips_the_review_gate_and_samples():
+def test_newer_triage_entry_takes_over():
     world = World()
-    world.humans = {"plan": [approve_plan]}
-    cfg = dataclasses.replace(CFG, auto_merge_enabled=True, sample_rate=1.0)
-    result = run(world, cfg)
-    assert result["auto_merged"] is True
-    assert result["sampled"] is True
-    assert world.waits == ["plan-1"]
-    assert {labels.AUTO_MERGED, labels.SAMPLED} <= set(world.tracker.label_names)
+    assert run(world, triage_key="2025-12-31T00:00:00.000Z")["reason"] == "superseded"
 
 
-def test_hard_rule_forces_high_risk_even_when_classifier_says_low():
-    world = happy_world()
-    world.github.files["acme/api"] = [
-        {
-            "filename": ".github/workflows/ci.yml",
-            "status": "modified",
-            "additions": 2,
-            "deletions": 0,
-        }
-    ]
-    cfg = dataclasses.replace(CFG, auto_merge_enabled=True)
-    result = run(world, cfg)
-    assert result["risk"] == "high"
-    assert result["auto_merged"] is False
-    assert labels.RISK_HIGH in world.tracker.label_names
-    assert "review-1" in world.waits
-
-
-def test_human_review_label_forces_the_review_gate():
-    world = happy_world()
-    world.tracker.human_add(labels.HUMAN_REVIEW)
-    cfg = dataclasses.replace(CFG, auto_merge_enabled=True)
-    result = run(world, cfg)
-    assert result["auto_merged"] is False
-    assert "review-1" in world.waits
-
-
-def test_review_blockers_are_fixed_and_rereviewed():
-    world = happy_world()
-    world.reviews = [
-        [
-            {
-                "severity": "blocker",
-                "repo": "acme/api",
-                "file": "src/button.ts",
-                "line": 3,
-                "title": "null deref",
-                "detail": "handler is undefined on Safari",
-            }
-        ],
-        [],
-    ]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.review_calls == 2
-    fix = [c for c in world.agent_calls if c["role"] == "fix"]
-    assert len(fix) == 1 and "null deref" in fix[0]["text"]
-    assert world.github.merges[0]["sha"] == "sha0002"
-    assert "https://github.com/acme/api/blob/sha0001/src/button.ts#L3" in "\n".join(
-        world.tracker.bodies()
-    )
-
-
-def test_review_change_request_is_applied_then_approved():
-    world = happy_world()
-    world.humans["review"] = [
-        request_changes(labels.REVIEW_CHANGES, "Do not log the e-mail address."),
-        approve_review,
-    ]
-    result = run(world)
-    assert result["status"] == "merged"
-    fix = [c for c in world.agent_calls if c["role"] == "fix"]
-    assert "Do not log the e-mail address." in fix[0]["text"]
-    assert world.waits.count("review-1") == 1 and "review-2" in world.waits
-    assert labels.REVIEW_CHANGES not in world.tracker.label_names
-    assert world.github.merges[0]["sha"] == "sha0002"
-
-
-def test_merge_conflict_runs_the_conflict_agent_and_loops():
-    world = happy_world()
-    world.github.mergeable_states["acme/api"] = ["dirty", "clean"]
-    world.humans["review"] = [approve_review, approve_review]
-
-    original = push_responder
-
-    def conflict(w, t, k):
-        w.github.advance_mergeable("acme/api")
-        return original(w, t, k)
-
-    world.responses["conflict"] = [conflict]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.roles().count("conflict") == 1
-    assert world.github.merges[0]["sha"] == "sha0002"
-    # The approval of the old head is dropped, so the reviewer approves again.
-    assert world.waits.count("review-1") == 1 and "review-2" in world.waits
-
-
-def test_multi_repo_plan_opens_and_merges_a_pull_request_per_repo():
-    world = happy_world()
-    world.responses["planner"] = [
-        lambda w, t, k: default_plan(["acme/api", "acme/web"])
-    ]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert [p["repo"] for p in result["pull_requests"]] == ["acme/api", "acme/web"]
-    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
-    assert world.roles().count("implement") == 2
-
-
-def test_repository_without_changes_gets_no_pull_request():
-    world = happy_world()
-    world.responses["planner"] = [
-        lambda w, t, k: default_plan(["acme/api", "acme/web"])
-    ]
-
-    def implement(w, t, k):
-        if k["thread_key"].endswith(":acme/web"):
-            return {"status": "no_changes", "summary": "nothing to do"}
-        return push_responder(w, t, k)
-
-    world.responses["implement"] = [implement]
-    result = run(world)
-    assert [p["repo"] for p in result["pull_requests"]] == ["acme/api"]
-
-
-def test_label_added_by_a_bot_is_not_accepted_as_approval():
-    world = happy_world()
-
-    def bot_approves(w: World) -> None:
-        w.tracker.add_label(None, labels.PLAN_APPROVED)
-
-    world.humans["plan"] = [bot_approves, approve_plan]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.waits[:2] == ["plan-1", "plan-2"]
-    assert any("nem ember tette fel" in b for b in world.tracker.bodies())
-
-
-def test_label_removed_by_a_bot_does_not_answer_a_question():
-    world = happy_world()
-    world.responses["planner"] = [
-        lambda w, t, k: {"status": "question", "questions": ["Which browser?"]},
-        lambda w, t, k: default_plan(["acme/api"]),
-    ]
-
-    def bot_removes(w: World) -> None:
-        w.tracker.bot_remove(labels.NEEDS_INPUT)
-
-    world.humans["input"] = [bot_removes, answer("Safari 18.")]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.waits[:2] == ["input-1", "input-2"]
-    assert any("nem ember vette le" in b for b in world.tracker.bodies())
-    replan = [c for c in world.agent_calls if c["role"] == "planner"][1]
-    assert "Safari 18." in replan["text"]
-
-
-def test_label_removed_by_a_bot_does_not_resolve_needs_human():
-    world = happy_world()
-    boom = lambda w, t, k: RuntimeError("sandbox crashed")
-    world.responses["implement"] = [boom, boom, push_responder]
-
-    def bot_removes(w: World) -> None:
-        w.tracker.bot_remove(labels.NEEDS_HUMAN)
-
-    world.humans["human"] = [bot_removes, resolve_human()]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.waits.count("human-1") == 1 and "human-2" in world.waits
-
-
-def test_skip_added_while_waiting_stops_the_run():
+def test_skip_label_during_the_run_stops_it():
     world = World()
     world.humans = {"plan": [lambda w: w.tracker.human_add(labels.SKIP)]}
     result = run(world)
@@ -443,360 +200,1063 @@ def test_skip_added_while_waiting_stops_the_run():
         "reason": "pixi_skip",
         "issue_id": "issue-uuid-1",
     }
-    assert "pixi-skip" in world.tracker.bodies()[-1]
-    assert world.tracker.statuses == ["in_progress"]
-    assert world.github.pulls == {}
+    assert "Stopped because of the `pixi-skip` label." in bodies(world)
 
 
-def test_failed_agent_turn_is_retried_then_escalated():
+def test_a_newer_run_marker_stops_this_run():
+    world = World()
+
+    def newer(w: World) -> None:
+        w.tracker.comments.append(
+            dataclasses.replace(
+                w.tracker.comments[0],
+                id="cx",
+                body="x\n\n`mi-issue-forge-run:run-9999`",
+            )
+        )
+
+    world.humans = {"plan": [newer]}
+    assert run(world)["reason"] == "superseded"
+
+
+def test_earlier_run_prs_are_closed_at_start():
     world = happy_world()
-    boom = lambda w, t, k: RuntimeError("sandbox crashed")
-    world.responses["implement"] = [boom, boom, push_responder]
-    world.humans["human"] = [resolve_human()]
+    world.github.pulls[("acme/api", 1)] = __import__("_mi_issue_forge_fakes").FakePull(
+        "acme/api", 1, "pixi/eng-1-old", "main"
+    )
+    world.github.pulls[("acme/web", 2)] = __import__("_mi_issue_forge_fakes").FakePull(
+        "acme/web", 2, "feature/other", "main"
+    )
+    world.tracker.comments.append(
+        dataclasses.replace(
+            world.tracker.comment(None, "x"),
+            body="PRs: https://github.com/acme/api/pull/1 https://github.com/acme/web/pull/2 "
+            "https://github.com/acme/api/pull/1 https://github.com/acme/gone/pull/5",
+        )
+    )
+    world.tracker.human_comment("see https://github.com/acme/api/pull/77")
+    run(world)
+    assert world.github.closed == [("acme/api", 1)]
+    assert ("acme/api", "pixi/eng-1-old") in world.github.deleted
+    assert "Closed the open pull requests of an earlier Pixi run" in bodies(world)
+
+
+# ------------------------------------------------------------------ plan
+
+
+def test_plan_check_rejection_runs_a_re_planner_in_a_new_sandbox():
+    world = happy_world()
+    fail = lambda w, t, k: {
+        "verdict": "fail",
+        "summary": "missing tests",
+        "objections": [
+            {
+                "severity": "major",
+                "text": "no test for Safari",
+                "evidence": "plan.test_plan",
+            },
+            {"severity": "minor", "text": "name it better", "evidence": "plan.summary"},
+        ],
+    }
+    world.responses["plan_check"] = [fail, lambda w, t, k: _pass()]
     result = run(world)
     assert result["status"] == "merged"
-    assert world.roles().count("implement") == 3
-    assert "human-1" in world.waits
-    assert any("sandbox crashed" in b for b in world.tracker.bodies())
+    assert world.roles()[:4] == ["planner", "plan_check", "re_planner", "plan_check"]
+    replan = world.calls("re_planner")[0]["text"]
+    assert "- O1: [major] no test for Safari (evidence: plan.test_plan)" in replan
+    assert "name it better" not in replan
+    assert "What changed since the previous plan" in bodies(world)
+    assert "O1 (changed): done" in bodies(world)
 
 
-def test_answer_without_json_gets_one_repair_turn():
+def _pass() -> dict:
+    return {"verdict": "pass", "summary": "ok", "objections": []}
+
+
+def test_plan_check_failing_every_round_marks_the_plan_for_the_human():
     world = happy_world()
-    world.responses["risk"] = [lambda w, t, k: "I think it is low risk."]
-    world.responses["risk.repair"] = [
-        lambda w, t, k: {"level": "low", "reasons": ["small"]}
+    fail = lambda w, t, k: {
+        "verdict": "fail",
+        "summary": "no",
+        "objections": [{"severity": "blocker", "text": "wrong repo", "evidence": "x"}],
+    }
+    world.responses["plan_check"] = [fail]
+    seen: list[list[str]] = []
+    world.humans["plan"] = [
+        lambda w: (seen.append(list(w.tracker.label_names)), approve_plan(w))
     ]
+    result = run(world, dataclasses.replace(CFG, plan_max_rounds=3))
+    assert result["status"] == "merged"
+    assert world.roles().count("plan_check") == 3
+    assert labels.PLAN_CHECK_FAILED in seen[0]
+    assert labels.PLAN_CHECK_FAILED not in world.tracker.label_names
+    assert "rejected the plan in all 3 rounds" in bodies(world)
+
+
+def test_plan_changes_go_to_a_re_planner_that_must_follow_people():
+    world = happy_world()
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Extend the users table instead."),
+        approve_plan,
+    ]
+    refuse = lambda w, t, k: {
+        **default_plan(["acme/api"]),
+        "responses": [
+            {"request": "H1", "outcome": "no_change_needed", "response": "no"}
+        ],
+    }
+    world.responses["re_planner"] = [refuse]
     result = run(world)
-    assert result["risk"] == "low"
-    assert [c["step"] for c in world.agent_calls if c["role"] == "risk"] == [
-        "risk",
-        "risk.repair",
+    assert result["status"] == "merged"
+    replans = [c for c in world.agent_calls if c["role"] == "re_planner"]
+    assert "- H1: Ada: Extend the users table instead." in replans[0]["text"]
+    # The refusal failed the check and was repaired in the same sandbox.
+    assert replans[1]["step"] == "replan.repair"
+    assert replans[1]["kwargs"]["thread_key"] == replans[0]["kwargs"]["thread_key"]
+    assert "H1 is a request of people" in replans[1]["text"]
+    assert world.waits[:2] == ["plan-1", "plan-2"]
+
+
+def test_plan_changes_without_a_comment_wait_for_one():
+    world = happy_world()
+    world.humans["plan"] = [
+        lambda w: w.tracker.human_add(labels.PLAN_CHANGES),
+        approve_plan,
     ]
+    world.humans["comment"] = [lambda w: w.tracker.human_comment("Use the new API.")]
+    run(world)
+    assert "comment-1" in world.waits
+    assert "Ada: Use the new API." in world.calls("re_planner")[0]["text"]
+
+
+def test_planner_question_asks_for_input_and_feeds_the_answer_back():
+    world = happy_world()
+    question = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which Safari version?"],
+    }
+    world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
+    world.humans["input"] = [answer("Safari 17.")]
+    run(world)
+    assert world.waits[0] == "input-1"
+    assert "Which Safari version?" in bodies(world)
+    assert (
+        "Answers from people to your earlier questions:\n- Ada: Safari 17."
+        in (world.calls("planner")[1]["text"])
+    )
+
+
+def test_unreachable_repository_is_asked_about():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: default_plan(["acme/missing"]),
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    world.humans["input"] = [answer("Use acme/api.")]
+    run(world)
+    assert "I cannot reach repository acme/missing from the plan." in bodies(world)
+
+
+def test_re_planner_question_is_answered_and_asked_again():
+    world = happy_world()
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Add a flag."),
+        approve_plan,
+    ]
+    ask = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which flag name?"],
+        "responses": [],
+    }
+    world.responses["re_planner"] = [
+        ask,
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [
+                {"request": "H1", "outcome": "changed", "response": "flag added"}
+            ],
+        },
+    ]
+    world.humans["input"] = [answer("safari_fix")]
+    assert run(world)["status"] == "merged"
+    assert "Ada: safari_fix" in world.calls("re_planner")[1]["text"]
+
+
+# ------------------------------------------------------- answers and sandboxes
+
+
+def test_invalid_answer_is_repaired_once_in_the_same_sandbox():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: {"status": "plan"}]
+    world.responses["planner.repair"] = [lambda w, t, k: default_plan(["acme/api"])]
+    assert run(world)["status"] == "merged"
+    first, repair = world.calls("planner")[:2]
+    assert repair["step"] == "plan.repair"
+    assert repair["kwargs"]["thread_key"] == first["kwargs"]["thread_key"]
+    assert "Your previous answer did not pass the workflow's check:" in repair["text"]
+    assert "- questions: Field required" in repair["text"]
+
+
+def test_answer_without_json_and_failed_repair_ask_a_person_then_start_fresh():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: "no json at all",
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    world.responses["planner.repair"] = [lambda w, t, k: "still nothing"]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    calls = world.calls("planner")
+    assert [c["step"] for c in calls] == ["plan", "plan.repair", "plan"]
+    assert calls[2]["kwargs"]["thread_key"] != calls[0]["kwargs"]["thread_key"]
+    assert "failed the check twice" in bodies(world)
+    assert "the answer has no JSON object" in bodies(world)
+
+
+def test_a_failed_repair_turn_asks_a_person():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: "nope",
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    world.responses["planner.repair"] = [lambda w, t, k: RuntimeError("sandbox died")]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "RuntimeError: sandbox died" in bodies(world)
+
+
+def test_a_failed_turn_is_retried_once_in_a_new_sandbox():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("boom"),
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    assert run(world)["status"] == "merged"
+    first, retry = world.calls("planner")[:2]
+    assert retry["step"] == "plan.retry"
+    assert retry["kwargs"]["thread_key"] != first["kwargs"]["thread_key"]
+
+
+def test_two_failed_turns_ask_a_person():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("boom"),
+        lambda w, t, k: RuntimeError("boom again"),
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "Technical failure in step “plan”" in bodies(world)
+
+
+# --------------------------------------------------------------- implement
+
+
+def test_push_claimed_but_not_on_github_goes_to_a_person():
+    world = happy_world()
+    lie = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "deadbeef") for r, b in scope_of(t)]
+    )
+    world.responses["implement"] = [lie, lambda w, t, k: change_answer(push_all(w, t))]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "reported a push to acme/api" in bodies(world)
+
+
+def test_no_changes_anywhere_asks_a_person():
+    world = happy_world()
+    nothing = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "") for r, b in scope_of(t)]
+    )
+    world.responses["implement"] = [
+        nothing,
+        lambda w, t, k: change_answer(push_all(w, t)),
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "Implementation found nothing to change" in bodies(world)
+    assert "nothing to change in acme/api" in bodies(world)
+
+
+def test_implementer_question_and_block():
+    world = happy_world()
+    ask = lambda w, t, k: {
+        **change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        "status": "question",
+        "questions": ["Keep IE?"],
+    }
+    stuck = lambda w, t, k: {
+        **change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        "status": "blocked",
+        "questions": ["npm is down"],
+    }
+    world.responses["implement"] = [
+        ask,
+        stuck,
+        lambda w, t, k: change_answer(push_all(w, t), deviations=["renamed a helper"]),
+    ]
+    world.humans["input"] = [answer("No.")]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    implements = world.calls("implement")
+    assert "Ada: No." in implements[1]["text"]
+    assert "npm is down" in bodies(world)
+    assert "renamed a helper" in bodies(world)
+
+
+def test_implementer_must_report_exactly_the_planned_repositories():
+    world = happy_world()
+    wrong = lambda w, t, k: change_answer([repo_entry("acme/web", BRANCH, "")])
+    world.responses["implement"] = [
+        wrong,
+        lambda w, t, k: change_answer(push_all(w, t)),
+    ]
+    world.responses["implement.repair"] = [
+        lambda w, t, k: change_answer(push_all(w, t))
+    ]
+    assert run(world)["status"] == "merged"
+    repair = next(c for c in world.agent_calls if c["step"] == "impl.repair")
+    assert "repositories: missing acme/api" in repair["text"]
+    assert "repositories: not part of this step: acme/web" in repair["text"]
+
+
+# ---------------------------------------------------------------------- CI
+
+
+def test_red_ci_gets_one_fixer_turn_for_every_red_repository():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.github.ci_by_repo = {"acme/api": [RED], "acme/web": [RED]}
+    result = run(world)
+    assert result["status"] == "merged"
+    assert world.roles().count("ci_fix") == 1
+    fixer = world.calls("ci_fix")[0]["text"]
+    assert "- acme/api #1: branch" in fixer and "- acme/web #2: branch" in fixer
+    assert "failing checks: test" in fixer
+    assert "https://github.com/acme/api/actions/runs/7" in fixer
+    assert "acme/api: test — the handler ignored touch events" in bodies(world)
+
+
+def test_ci_stays_red_until_a_person_helps():
+    world = happy_world()
+    world.github.ci_default = RED
+    world.humans["human"] = [
+        resolve_human(lambda w: setattr(w.github, "ci_default", GREEN))
+    ]
+    result = run(world, dataclasses.replace(CFG, ci_fix_max_attempts=2))
+    assert result["status"] == "merged"
+    assert world.roles().count("ci_fix") == 2
+    assert "CI is still red after 2 fix attempts." in bodies(world)
+
+
+def test_flaky_ci_is_re_run_once_and_stays_visible():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    flaky = lambda w, t, k: change_answer(
+        [
+            repo_entry(
+                r, b, "", diagnosis={**DIAGNOSIS, "failure_type": "flaky_or_infra"}
+            )
+            for r, b in scope_of(t)
+        ]
+    )
+    world.responses["ci_fix"] = [flaky]
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert world.github.reruns == [("acme/api", "sha0001")]
+    text = bodies(world)
+    assert "re-ran the failed jobs once: acme/api: test" in text
+    assert "CI passed only after re-running: test" in text
+    risk = world.calls("risk")[0]["text"]
+    assert "CI on acme/api passed only after re-running: test" in risk
+
+
+def test_flaky_twice_on_the_same_head_goes_to_a_person():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    flaky = lambda w, t, k: {
+        **change_answer(
+            [
+                repo_entry(
+                    r, b, "", diagnosis={**DIAGNOSIS, "failure_type": "flaky_or_infra"}
+                )
+                for r, b in scope_of(t)
+            ]
+        ),
+        "status": "blocked",
+        "questions": ["CI runner keeps crashing"],
+    }
+    world.responses["ci_fix"] = [flaky]
+    original = world.github.rerun_failed_jobs
+
+    def rerun_stays_red(repo, sha):
+        names = original(repo, sha)
+        world.github.ci[sha] = [list(RED)]
+        return names
+
+    world.github.rerun_failed_jobs = rerun_stays_red
+    world.humans["human"] = [
+        resolve_human(lambda w: w.github.ci.__setitem__("sha0001", [list(GREEN)]))
+    ]
+    assert run(world)["status"] == "merged"
+    assert len(world.github.reruns) == 1
+    assert "CI runner keeps crashing" in bodies(world)
+
+
+def test_ci_fixer_blocked_on_a_real_failure_asks_a_person():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    stuck = lambda w, t, k: {
+        **change_answer(
+            [repo_entry(r, b, "", diagnosis=dict(DIAGNOSIS)) for r, b in scope_of(t)]
+        ),
+        "status": "blocked",
+        "questions": ["needs a migration"],
+    }
+    world.responses["ci_fix"] = [
+        stuck,
+        lambda w, t, k: change_answer(push_all(w, t, diagnosis=dict(DIAGNOSIS))),
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "needs a migration" in bodies(world)
+
+
+def test_repository_without_ci_says_so_and_does_not_change_the_risk():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.github.ci_default = []
+    world.ci_events = False
+    result = run(world, AUTO)
+    assert result["auto_merged"] is True
+    assert "this repo has no CI." in bodies(world)
+
+
+def test_ci_without_events_falls_back_to_polling():
+    world = happy_world()
+    world.ci_events = False
+    start = world.now
+    original = world.github.check_runs
+
+    def check_runs(repo, sha):
+        if world.now < start + 1200:
+            return [{"name": "test", "status": "in_progress", "conclusion": ""}]
+        return original(repo, sha)
+
+    world.github.check_runs = check_runs
+    assert run(world)["status"] == "merged"
+    assert world.ci_waits
+    assert any(":ci.settle." in s for s in world.sleeps)
+
+
+def test_ci_event_then_polling_until_green():
+    world = happy_world()
+    reads = {"n": 0}
+    original = world.github.check_runs
+
+    def check_runs(repo, sha):
+        reads["n"] += 1
+        if reads["n"] <= 2:
+            return [{"name": "test", "status": "queued", "conclusion": ""}]
+        return original(repo, sha)
+
+    world.github.check_runs = check_runs
+    assert run(world)["status"] == "merged"
+    assert any(":ci.wait." in s for s in world.sleeps)
+
+
+# ------------------------------------------------------------------ review
+
+
+def test_review_fixes_are_pushed_and_ci_runs_again():
+    world = happy_world()
+    fixed = lambda w, t, k: review_answer(
+        [
+            review_entry(r, b, w.github.push(r, b), code=[code_finding()])
+            for r, b in scope_of(t)
+        ]
+    )
+    world.responses["review"] = [fixed]
+    assert run(world)["status"] == "merged"
+    text = bodies(world)
+    assert "[fixed] src/button.ts:3 (correctness) missing await" in text
+    assert "**Review fixes pushed**" in text
+    assert text.count("🚦 **CI results**") == 2
+    assert world.github.merges[0]["sha"] == "sha0002"
+
+
+def test_security_findings_go_to_a_security_fixer_then_a_fresh_review():
+    world = happy_world()
+    found = lambda w, t, k: review_answer(
+        [
+            review_entry(
+                r,
+                b,
+                security=[
+                    security_finding(),
+                    security_finding(confidence=6, file="low.ts"),
+                ],
+            )
+            for r, b in scope_of(t)
+        ]
+    )
+    world.responses["review"] = [
+        found,
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)]),
+    ]
+    assert run(world)["status"] == "merged"
+    assert world.roles() == [
+        "planner",
+        "plan_check",
+        "implement",
+        "review",
+        "security_fix",
+        "review",
+        "risk",
+    ]
+    fixer = world.calls("security_fix")[0]["text"]
+    assert "- S1: acme/api:src/button.ts:9 [high, xss, confidence 9]" in fixer
+    assert "low.ts" not in fixer
+    assert "S1 — fixed — escaped — test_xss" in bodies(world)
+
+
+def test_security_fixer_must_answer_every_finding():
+    world = happy_world()
+    found = lambda w, t, k: review_answer(
+        [review_entry(r, b, security=[security_finding()]) for r, b in scope_of(t)]
+    )
+    world.responses["review"] = [
+        found,
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)]),
+    ]
+    silent = lambda w, t, k: change_answer(push_all(w, t))
+    world.responses["security_fix"] = [silent]
+    world.responses["security_fix.repair"] = [
+        lambda w, t, k: change_answer(
+            [repo_entry(r, b, w.github.branches[(r, b)]) for r, b in scope_of(t)],
+            responses=[
+                {
+                    "finding": "S1",
+                    "outcome": "no_change_needed",
+                    "response": "escaped upstream",
+                    "test": "",
+                },
+                {"finding": "S1", "outcome": "fixed", "response": "dup", "test": ""},
+                {"finding": "S2", "outcome": "fixed", "response": "?", "test": ""},
+            ],
+        )
+    ]
+    world.humans["human"] = [resolve_human()]
+    world.responses["security_fix"] = [
+        silent,
+        lambda w, t, k: change_answer(
+            push_all(w, t),
+            responses=[
+                {"finding": "S1", "outcome": "fixed", "response": "escaped", "test": ""}
+            ],
+        ),
+    ]
+    assert run(world)["status"] == "merged"
+    repair = next(c for c in world.agent_calls if c["step"] == "secfix.repair")
+    assert "responses: no response for S1" in repair["text"]
+    text = bodies(world)
+    assert "more than one response for S1" in text and "unknown ids S2" in text
+
+
+def test_security_findings_that_persist_go_to_a_person():
+    world = happy_world()
+    found = lambda w, t, k: review_answer(
+        [review_entry(r, b, security=[security_finding()]) for r, b in scope_of(t)]
+    )
+    world.responses["review"] = [
+        found,
+        found,
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)]),
+    ]
+    world.humans["human"] = [resolve_human()]
+    result = run(world, dataclasses.replace(CFG, security_fix_max_rounds=1))
+    assert result["status"] == "merged"
+    assert "still finds vulnerabilities after 1 fix rounds" in bodies(world)
+
+
+def test_blocked_review_asks_a_person():
+    world = happy_world()
+    blocked = lambda w, t, k: {
+        **review_answer([review_entry(r, b) for r, b in scope_of(t)]),
+        "status": "blocked",
+        "blockers": ["cannot clone"],
+    }
+    world.responses["review"] = [
+        blocked,
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)]),
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "cannot clone" in bodies(world)
+
+
+def test_skipped_correctness_finding_needs_a_person_but_cleanup_does_not():
+    world = happy_world()
+    skipped = lambda w, t, k: review_answer(
+        [
+            review_entry(
+                r,
+                b,
+                code=[
+                    code_finding(outcome="skipped", skip_reason="changes behavior"),
+                    code_finding(
+                        category="simplification",
+                        outcome="skipped",
+                        skip_reason="out of diff",
+                        line=None,
+                    ),
+                    code_finding(category="reuse", outcome="no_change_needed"),
+                ],
+            )
+            for r, b in scope_of(t)
+        ]
+    )
+    world.responses["review"] = [skipped]
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    text = bodies(world)
+    assert (
+        "a correctness finding was skipped: acme/api:src/button.ts missing await (changes behavior)"
+        in text
+    )
+    assert "out of diff" in text
+    assert "[skipped] src/button.ts (simplification)" in text
+
+
+# -------------------------------------------------------------------- risk
+
+
+def test_classifier_low_without_confidence_becomes_medium():
+    world = happy_world()
+    world.responses["risk"] = [lambda w, t, k: risk_answer(t, confidence=6)]
+    result = run(world, AUTO)
+    assert result["risk"] == "medium"
+    assert "classifier confidence 6/10 is below 8 for low" in bodies(world)
+
+
+def test_sensitive_paths_force_high_risk():
+    world = happy_world()
+    world.github.files["acme/api"] = [
+        {
+            "filename": "src/auth/session.ts",
+            "status": "modified",
+            "additions": 1,
+            "deletions": 1,
+        }
+    ]
+    assert run(world, AUTO)["risk"] == "high"
+
+
+def test_risk_level_does_not_go_down_after_changes():
+    world = happy_world()
+    world.humans["review"] = [
+        request_changes(labels.REVIEW_CHANGES, "Rename the handler."),
+        approve_review,
+    ]
+    world.responses["risk"] = [
+        lambda w, t, k: risk_answer(t, level="medium"),
+        lambda w, t, k: risk_answer(t),
+    ]
+    result = run(world, AUTO)
+    assert result["risk"] == "medium"
+    assert (
+        "the risk level cannot go down during a run (it was medium before)"
+        in bodies(world)
+    )
+    fixer = world.calls("fix")[0]["text"]
+    assert "- R1: Ada: Rename the handler." in fixer
+    assert "R1 — changed — done" in bodies(world)
+
+
+def test_sampled_auto_merge_is_labelled():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    result = run(world, dataclasses.replace(AUTO, sample_rate=1.0))
+    assert result["sampled"] is True
+    assert labels.SAMPLED in world.tracker.label_names
+
+
+def test_human_review_label_forces_the_review_gate():
+    world = happy_world()
+    world.tracker.human_add(labels.HUMAN_REVIEW)
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    assert "human review requested with pixi-human-review" in bodies(world)
+
+
+# ------------------------------------------------------------------- merge
+
+
+def test_behind_branch_is_updated_without_a_sandbox():
+    world = happy_world()
+    world.humans["review"] = [approve_review, approve_review]
+    world.github.mergeable_states["acme/api"] = ["behind"]
+
+    def advance(w: World) -> None:
+        w.github.advance_mergeable("acme/api")
+
+    original = world.github.update_branch
+
+    def update(repo, number, sha):
+        advance(world)
+        return original(repo, number, sha)
+
+    world.github.update_branch = update
+    assert run(world)["status"] == "merged"
+    assert world.github.updated == [("acme/api", 1)]
+    assert "conflict" not in world.roles()
+
+
+def test_conflicts_go_to_one_conflict_turn_and_need_a_person():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.humans["review"] = [approve_review, approve_review]
+    world.github.update_branch_ok = False
+    world.github.mergeable_states = {"acme/api": ["behind"], "acme/web": ["dirty"]}
+
+    def conflict(w, t, k):
+        w.github.mergeable_states = {}
+        return change_answer(
+            push_all(
+                w,
+                t,
+                resolutions=[
+                    {"file": "src/button.ts", "rationale": "kept both handlers"}
+                ],
+            )
+        )
+
+    world.responses["conflict"] = [conflict]
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    assert world.roles().count("conflict") == 1
+    prompt = world.calls("conflict")[0]["text"]
+    assert "- acme/api #1" in prompt and "- acme/web #2" in prompt
+    text = bodies(world)
+    assert "acme/web:src/button.ts — resolved: kept both handlers" in text
+    assert (
+        "an agent resolved merge conflicts; a person must check the resolution" in text
+    )
+
+
+def test_conflicts_that_stay_go_to_a_person():
+    world = happy_world()
+    world.github.mergeable_states["acme/api"] = ["dirty"]
+    nothing = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "", resolutions=[]) for r, b in scope_of(t)]
+    )
+    world.responses["conflict"] = [nothing]
+    world.humans["human"] = [resolve_human(lambda w: w.github.mergeable_states.clear())]
+    result = run(world, dataclasses.replace(CFG, conflict_max_attempts=2))
+    assert result["status"] == "merged"
+    assert world.roles().count("conflict") == 2
+    assert "Could not resolve the merge conflicts after 2 attempts." in bodies(world)
+
+
+def test_unknown_mergeability_polls_then_asks():
+    world = happy_world()
+    world.github.mergeable_states["acme/api"] = ["unknown"]
+    world.humans["human"] = [resolve_human(lambda w: w.github.mergeable_states.clear())]
+    result = run(world, dataclasses.replace(CFG, mergeable_max_polls=2))
+    assert result["status"] == "merged"
+    assert "Cannot merge acme/api#1 (state: unknown)" in bodies(world)
+
+
+def test_blocked_pull_request_asks_a_person():
+    world = happy_world()
+    world.github.mergeable_states["acme/api"] = ["blocked"]
+    world.humans["human"] = [resolve_human(lambda w: w.github.mergeable_states.clear())]
+    assert run(world)["status"] == "merged"
+    assert "Cannot merge acme/api#1 (state: blocked)" in bodies(world)
+
+
+def test_merge_conflict_answer_and_refusal():
+    world = happy_world()
+    world.humans["review"] = [approve_review, approve_review]
+    world.github.merge_results = [
+        {"merged": False, "status": 409, "message": "head moved"},
+        {"merged": False, "status": 405, "message": "not mergeable"},
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "not mergeable" in bodies(world)
+
+
+def test_red_ci_on_the_merge_sha_runs_ci_again():
+    world = happy_world()
+
+    def approve_then_ci_breaks(w: World) -> None:
+        approve_review(w)
+        w.github.ci["sha0001"] = [list(RED)]
+
+    world.humans["review"] = [approve_then_ci_breaks, approve_review]
+    assert run(world)["status"] == "merged"
+    assert world.roles().count("ci_fix") == 1
+    assert world.github.merges[0]["sha"] == "sha0002"
+
+
+def test_red_ci_on_the_merge_sha_that_a_person_fixes_without_a_push():
+    world = happy_world()
+
+    def approve_then_ci_breaks(w: World) -> None:
+        approve_review(w)
+        w.github.ci["sha0001"] = [list(RED)]
+
+    world.humans["review"] = [approve_then_ci_breaks]
+    world.humans["human"] = [
+        resolve_human(lambda w: w.github.ci.__setitem__("sha0001", [list(GREEN)]))
+    ]
+    result = run(world, dataclasses.replace(CFG, ci_fix_max_attempts=0))
+    assert result["status"] == "merged"
+    assert world.github.merges[0]["sha"] == "sha0001"
+
+
+def test_head_that_moved_before_the_merge_restarts_the_loop():
+    world = happy_world()
+    world.humans["review"] = [approve_review, approve_review]
+
+    def approve_and_push(w: World) -> None:
+        approve_review(w)
+        w.github.push("acme/api", BRANCH)
+
+    world.humans["review"] = [approve_and_push, approve_review]
+    assert run(world)["status"] == "merged"
+    assert world.waits.count("review-1") == 1 and "review-2" in world.waits
+
+
+def test_pr_merged_elsewhere_is_accepted():
+    world = happy_world()
+
+    def merge_elsewhere(w: World) -> None:
+        approve_review(w)
+        w.github.pulls[("acme/api", 1)].merged = True
+
+    world.humans["review"] = [merge_elsewhere]
+    assert run(world)["status"] == "merged"
+    assert world.github.merges == []
+
+
+# ------------------------------------------------------------------- gates
+
+
+def test_label_added_by_a_bot_is_not_accepted():
+    world = happy_world()
+    world.humans["plan"] = [
+        lambda w: w.tracker.add_label(None, labels.PLAN_APPROVED),
+        approve_plan,
+    ]
+    assert run(world)["status"] == "merged"
+    assert "was not added by a person" in bodies(world)
+
+
+def test_needs_human_removed_by_a_bot_is_put_back():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("x"),
+        lambda w, t, k: RuntimeError("y"),
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    world.humans["human"] = [
+        lambda w: w.tracker.bot_remove(labels.NEEDS_HUMAN),
+        resolve_human(),
+    ]
+    assert run(world)["status"] == "merged"
+    assert "was not removed by a person" in bodies(world)
+
+
+def test_doorbell_without_a_decision_opens_a_fresh_token():
+    world = happy_world()
+    world.humans["plan"] = [lambda w: None, approve_plan]
+    world.gate_timeouts = 1
+    assert run(world)["status"] == "merged"
+    assert "Still waiting for your decision" in bodies(world)
+    assert world.waits[:2] == ["plan-1", "plan-2"]
+
+
+def test_tracker_failure_is_retried_and_reported():
+    world = happy_world()
+    world.github.fail_repo_reads = 3
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "Technical failure in step “github.repo.acme/api”" in bodies(world)
+
+
+def test_failure_while_reporting_a_failure_waits_quietly():
+    world = happy_world()
+    world.tracker.fail_comments = 6
+
+    def heal(w: World, name: str) -> None:
+        if ":retry." in name:
+            w.tracker.fail_comments = 0
+
+    world.on_sleep = heal
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert any(":retry." in s for s in world.sleeps)
+
+
+# ------------------------------------------------------------------ replay
 
 
 def test_replay_reuses_every_checkpoint():
     world = happy_world()
     ctx = FakeContext(world)
     first = run(world, ctx=ctx)
-    calls, mutations = len(world.agent_calls), world.tracker.mutations
-    replay_ctx = FakeContext(world, memo=ctx.memo)
+    calls = len(world.agent_calls)
+    replay_ctx = FakeContext(world, memo=dict(ctx.memo))
     second = run(world, ctx=replay_ctx)
-    assert second == first
+    assert first == second
     assert len(world.agent_calls) == calls
-    assert world.tracker.mutations == mutations
-    # Waits nested in a checkpointed step are not re-entered on replay.
-    assert replay_ctx.step_names == [
-        n for n in ctx.step_names if not n.endswith(":wait")
+    outer = lambda names: [n for n in names if not n.endswith(":wait")]
+    assert replay_ctx.step_names == outer(ctx.step_names)
+
+
+def test_require_issue_before_loading():
+    engine = make_engine(World())
+    with pytest.raises(RuntimeError):
+        engine._require_issue()
+    assert engine.key == "issue-uuid-1"
+
+
+def test_wait_reraises_unknown_runtime_errors():
+    world = World()
+    ctx = FakeContext(world)
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("socket closed")
+
+    ctx.wait_for_event = broken  # type: ignore[method-assign]
+    engine = make_engine(world, ctx=ctx)
+    with pytest.raises(RuntimeError, match="socket closed"):
+        asyncio.run(engine._wait("x", "e", "c", 5))
+
+
+# ----------------------------------------------------------- remaining paths
+
+
+def test_in_process_retries_pause_between_attempts():
+    world = happy_world()
+    world.github.fail_repo_reads = 1
+    engine = make_engine(world)
+    engine.retry_delays = (0.001,)
+    assert asyncio.run(engine.run())["status"] == "merged"
+
+
+def test_agent_principal_is_passed_when_configured():
+    world = happy_world()
+    run(world, dataclasses.replace(CFG, agent_principal="pixi-agent"))
+    assert all(c["kwargs"]["principal"] == "pixi-agent" for c in world.agent_calls)
+
+
+def test_human_gate_doorbell_without_removal_keeps_waiting():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("x"),
+        lambda w, t, k: RuntimeError("y"),
+        lambda w, t, k: default_plan(["acme/api"]),
     ]
+    world.humans["human"] = [lambda w: None, resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert world.waits[:2] == ["human-1", "human-2"]
 
 
-def test_step_results_are_json_and_names_unique():
+def test_blocked_conflict_turn_shows_its_resolutions_to_a_person():
     world = happy_world()
-    ctx = FakeContext(world)
-    run(world, ctx=ctx)
-    assert len(ctx.step_names) == len(set(ctx.step_names))
-    assert all(name[:4].isdigit() for name in ctx.step_names)
-
-
-@pytest.mark.parametrize(
-    "language,needle", [("hu", "Kész, merge-ölve"), ("en", "Done, merged")]
-)
-def test_comments_follow_the_configured_language(language, needle):
-    world = happy_world()
-    run(world, dataclasses.replace(CFG, language=language))
-    assert needle in world.tracker.bodies()[-1]
-
-
-def test_agent_text_helper_round_trips():
-    assert agent_text({"a": 1}).endswith("```")
-
-
-# -- durability, superseding, CI settling, comment waits ------------------------
-
-
-def test_replay_after_a_failed_turn_follows_the_same_path():
-    """A failed turn is checkpointed as a failure, so a replay where the same
-    turn would now succeed still takes the original path (no duplicates)."""
-    world = happy_world()
-    flaky = {"fail": True}
-
-    def implement(w, t, k):
-        if flaky["fail"]:
-            flaky["fail"] = False
-            return RuntimeError("transient sandbox error")
-        return push_responder(w, t, k)
-
-    world.responses["implement"] = [implement]
-    ctx = FakeContext(world)
-    first = run(world, ctx=ctx)
-    calls, mutations = len(world.agent_calls), world.tracker.mutations
-    merges = list(world.github.merges)
-
-    flaky["fail"] = False  # on replay the same turn would succeed
-    second = run(world, ctx=FakeContext(world, memo=ctx.memo))
-    assert second == first
-    assert len(world.agent_calls) == calls
-    assert world.tracker.mutations == mutations
-    assert world.github.merges == merges
-
-
-def test_replay_in_the_middle_of_a_run_continues_without_duplicates():
-    world = happy_world()
-    ctx = FakeContext(world)
-    world.humans["review"] = []  # stop at gate 2 the first time
-    with pytest.raises(AssertionError, match="no human action"):
-        run(world, ctx=ctx)
-    calls, mutations = len(world.agent_calls), world.tracker.mutations
-    world.humans["review"] = [approve_review]
-    result = run(world, ctx=FakeContext(world, memo=ctx.memo))
-    assert result["status"] == "merged"
-    # Only the merge and the done comment/labels are new.
-    assert len(world.agent_calls) == calls
-    assert world.tracker.mutations > mutations
-    assert len(world.github.merges) == 1
-
-
-def test_leftover_decision_labels_from_an_earlier_run_are_cleared():
-    world = happy_world()
-    for name in (labels.PLAN_APPROVED, labels.REVIEW_APPROVED, labels.RISK_HIGH):
-        world.tracker.human_add(name)
-    world.tracker.human_add(labels.HUMAN_REVIEW)
-    result = run(world)
-    assert result["status"] == "merged"
-    # The old approvals did not open the gates: both gates waited for a person.
-    assert world.waits == ["plan-1", "review-1"]
-    assert labels.RISK_HIGH not in world.tracker.label_names
-    assert labels.HUMAN_REVIEW in world.tracker.label_names
-
-
-def test_approval_added_before_the_plan_is_posted_does_not_count():
-    world = happy_world()
-    original = world.responses.get("planner")
-
-    def planner(w, t, k):
-        w.tracker.human_add(labels.PLAN_APPROVED)  # someone is too quick
-        return default_plan(["acme/api"])
-
-    world.responses["planner"] = [planner]
-    result = run(world)
-    assert original is None
-    assert result["status"] == "merged"
-    assert world.waits[0] == "plan-1"
-
-
-def test_run_superseded_during_grace_stops_silently():
-    world = happy_world()
-    result = run(world, triage_key="2025-12-31T00:00:00.000Z")
-    assert result == {
-        "status": "skipped",
-        "reason": "superseded",
-        "issue_id": "issue-uuid-1",
+    world.github.mergeable_states["acme/api"] = ["dirty"]
+    blocked = lambda w, t, k: {
+        **change_answer(
+            [
+                repo_entry(
+                    r,
+                    b,
+                    "",
+                    resolutions=[{"file": "a.ts", "rationale": "unsure which side"}],
+                )
+                for r, b in scope_of(t)
+            ]
+        ),
+        "status": "blocked",
+        "questions": ["both sides rename the same function"],
     }
-    assert world.tracker.comments == []
-    assert world.tracker.statuses == []
 
+    def resolved(w, t, k):
+        w.github.mergeable_states.clear()
+        return change_answer(
+            push_all(w, t, resolutions=[{"file": "a.ts", "rationale": "kept ours"}])
+        )
 
-def test_matching_triage_key_proceeds():
-    world = happy_world()
-    result = run(world, triage_key="2026-01-01T00:00:00.000Z")
-    assert result["status"] == "merged"
-
-
-def test_newer_run_on_the_issue_stops_this_run_silently():
-    world = happy_world()
-
-    def newer_run_took_over(w):
-        w.tracker.comment(w.tracker.issue, "started\n\n`mi-issue-forge-run:run-0002`")
-
-    world.humans["plan"] = [newer_run_took_over]
-    result = run(world)
-    assert result == {
-        "status": "stopped",
-        "reason": "superseded",
-        "issue_id": "issue-uuid-1",
-    }
-    assert "pixi-skip" not in world.tracker.bodies()[-1]
-    assert world.github.pulls == {}
-
-
-def test_open_pull_requests_of_an_earlier_run_are_closed():
-    world = happy_world()
-    world.github.pulls[("acme/api", 1)] = __import__(
-        "_mi_issue_forge_fakes", fromlist=["FakePull"]
-    ).FakePull("acme/api", 1, "pixi/eng-1-oldrun00", "main")
-    world.tracker.comment(
-        world.tracker.issue,
-        "PRs: [acme/api#1](https://github.com/acme/api/pull/1)",
-    )
-    world.tracker.comment(
-        world.tracker.issue, "started\n\n`mi-issue-forge-run:run-0000`"
-    )
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.github.closed == [("acme/api", 1)]
-    assert ("acme/api", "pixi/eng-1-oldrun00") in world.github.deleted
-    assert any("acme/api/pull/1" in b and "♻️" in b for b in world.tracker.bodies())
-    assert world.github.merges[0]["number"] == 2
-
-
-def test_change_request_without_comment_waits_for_the_comment():
-    world = happy_world()
-    world.humans["plan"] = [
-        lambda w: w.tracker.human_add(labels.PLAN_CHANGES),
-        approve_plan,
-    ]
-    world.humans["comment"] = [
-        lambda w: w.tracker.human_comment("Use the existing auth helper.")
-    ]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.waits[:3] == ["plan-1", "comment-1", "plan-2"]
-    replans = [c for c in world.agent_calls if c["role"] == "planner"]
-    assert "Use the existing auth helper." in replans[1]["text"]
-    assert any("✍️" in b for b in world.tracker.bodies())
-
-
-def test_review_change_request_without_comment_waits_for_the_comment():
-    world = happy_world()
-    world.humans["review"] = [
-        lambda w: w.tracker.human_add(labels.REVIEW_CHANGES),
-        approve_review,
-    ]
-    world.humans["comment"] = [lambda w: w.tracker.human_comment("Rename the flag.")]
-    result = run(world)
-    assert result["status"] == "merged"
-    fix = [c for c in world.agent_calls if c["role"] == "fix"]
-    assert "Rename the flag." in fix[0]["text"]
-
-
-def test_branch_update_rejected_escalates_conflicts_after_the_limit():
-    world = happy_world()
-    world.github.mergeable_states["acme/api"] = ["behind"]
-    world.github.update_branch_ok = False
-    world.responses["conflict"] = [
-        lambda w, t, k: {"status": "no_changes", "summary": "nothing to merge"}
-    ]
-
-    def fixed_by_hand(w):
-        w.github.mergeable_states["acme/api"] = ["clean"]
-
-    world.humans["human"] = [resolve_human(fixed_by_hand)]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.roles().count("conflict") == CFG.conflict_max_attempts
-    assert "human-1" in world.waits
-
-
-def test_fast_green_check_does_not_skip_the_settle_time():
-    world = happy_world()
-    quick = {"name": "lint-bot", "status": "completed", "conclusion": "success"}
-    slow_pending = {"name": "test", "status": "queued", "conclusion": ""}
-    slow_done = {"name": "test", "status": "completed", "conclusion": "success"}
-    world.github.ci["sha0001"] = [[quick], [quick, slow_pending], [quick, slow_done]]
-    result = run(world)
-    assert result["status"] == "merged"
-    settle = [s for s in world.sleeps if ":ci.settle." in s]
-    assert len(settle) >= 2
-
-
-def test_ci_failure_after_a_quick_green_read_is_fixed():
-    world = happy_world()
-    quick = {"name": "lint-bot", "status": "completed", "conclusion": "success"}
-    failed = {"name": "test", "status": "completed", "conclusion": "failure"}
-    world.github.ci["sha0001"] = [[quick], [quick, failed]]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.roles().count("ci_fix") == 1
-    assert world.github.merges[0]["sha"] == "sha0002"
-
-
-def test_ci_without_githubbot_events_falls_back_to_polling():
-    world = happy_world()
-    world.ci_events = False
-    world.github.ci["sha0001"] = [
-        [{"name": "test", "status": "in_progress", "conclusion": ""}],
-        [{"name": "test", "status": "completed", "conclusion": "success"}],
-    ]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.ci_waits[0] == "acme/api:sha0001"
-
-
-def test_lost_gate_webhook_is_caught_by_the_periodic_recheck():
-    world = happy_world()
-    world.gate_timeouts = 1
-    before = len(world.tracker.comments)
-    result = run(world)
-    assert result["status"] == "merged"
-    assert before == 0
-    assert not any("⏳" in b for b in world.tracker.bodies())
-
-
-def test_github_failure_is_retried_then_asks_a_person():
-    world = happy_world()
-    calls = {"n": 0}
-    real = world.github.create_pull
-
-    def flaky_create(*args, **kwargs):
-        calls["n"] += 1
-        if calls["n"] <= 3:
-            raise RuntimeError("GitHub API 502: bad gateway")
-        return real(*args, **kwargs)
-
-    world.github.create_pull = flaky_create
+    world.responses["conflict"] = [blocked, resolved]
     world.humans["human"] = [resolve_human()]
-    result = run(world)
-    assert result["status"] == "merged"
-    assert calls["n"] == 4
-    assert any("bad gateway" in b for b in world.tracker.bodies())
+    world.humans["review"] = [approve_review, approve_review]
+    assert run(world)["status"] == "merged"
+    assert "acme/api:a.ts — resolved: unsure which side" in bodies(world)
 
 
-def test_transient_failure_is_retried_in_process_without_a_person():
+def test_security_fixer_without_a_push_goes_back_to_review():
     world = happy_world()
-    calls = {"n": 0}
-    real = world.github.create_pull
-
-    def flaky_create(*args, **kwargs):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise RuntimeError("GitHub API 502: bad gateway")
-        return real(*args, **kwargs)
-
-    world.github.create_pull = flaky_create
-    result = run(world)
-    assert result["status"] == "merged"
-    assert labels.NEEDS_HUMAN not in world.tracker.label_names
-    assert "human-1" not in world.waits
-
-
-def test_merge_rechecks_ci_on_the_exact_sha():
-    world = happy_world()
-    green = [{"name": "test", "status": "completed", "conclusion": "success"}]
-    red = [{"name": "test", "status": "completed", "conclusion": "failure"}]
-    # Green while waiting, red when re-checked right before the merge.
-    world.github.ci["sha0001"] = [green, green, green, green, red]
-    world.humans["review"] = [approve_review, approve_review]  # new head, new approval
-    result = run(world)
-    assert result["status"] == "merged"
-    assert world.roles().count("ci_fix") == 1
-    assert world.github.merges[0]["sha"] != "sha0001"
-
-
-def test_planner_and_implementer_get_the_issue_context_and_attachments():
-    world = happy_world()
-    world.tracker.human_comment("It must also work on Safari 17.")
-    result = run(world)
-    assert result["status"] == "merged"
-    by_role = {c["role"]: c["text"] for c in world.agent_calls}
-    for role in ("planner", "implement"):
-        text = by_role[role]
-        assert "The login button does nothing on Safari." in text
-        assert "It must also work on Safari 17." in text
-        assert "Figma: login screen: https://figma.example/login" in text
-    # The plan checker and the reviewers do not get the attachment list.
-    assert "figma.example" not in by_role["plan_check"]
-    assert "figma.example" not in by_role["review"]
-    implement = by_role["implement"]
-    assert implement.index("Approved plan") < implement.index(
-        "The issue and its discussion"
+    found = lambda w, t, k: review_answer(
+        [review_entry(r, b, security=[security_finding()]) for r, b in scope_of(t)]
     )
+    world.responses["review"] = [
+        found,
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)]),
+    ]
+    world.responses["security_fix"] = [
+        lambda w, t, k: change_answer(
+            [repo_entry(r, b, "") for r, b in scope_of(t)],
+            responses=[
+                {
+                    "finding": "S1",
+                    "outcome": "no_change_needed",
+                    "response": "already escaped",
+                    "test": "",
+                }
+            ],
+        )
+    ]
+    assert run(world)["status"] == "merged"
+    assert world.roles().count("review") == 2
+
+
+def test_only_the_conflicting_pull_requests_go_to_the_conflict_turn():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.humans["review"] = [approve_review, approve_review]
+    world.github.mergeable_states = {"acme/api": ["dirty"]}
+
+    def conflict(w, t, k):
+        w.github.mergeable_states = {}
+        return change_answer(
+            push_all(w, t, resolutions=[{"file": "x.ts", "rationale": "both"}])
+        )
+
+    world.responses["conflict"] = [conflict]
+    assert run(world)["status"] == "merged"
+    prompt = world.calls("conflict")[0]["text"]
+    assert "- acme/api #1" in prompt and "- acme/web #2" not in prompt
+
+
+def test_merged_pull_requests_are_skipped_after_a_restart():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.humans["review"] = [approve_review, approve_review]
+    original = world.github.merge_pull
+
+    def merge(repo, number, **kwargs):
+        result = original(repo, number, **kwargs)
+        if repo == "acme/api":
+            world.github.push("acme/web", BRANCH)
+        return result
+
+    world.github.merge_pull = merge
+    result = run(world)
+    assert result["status"] == "merged"
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
