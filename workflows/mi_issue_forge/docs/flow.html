@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>mi-issue-forge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; four-lane swimlane (Linear, workflow code, agent, GitHub) scrolls sideways on phones; decision tables below. */
+:root {
+  --bg: #F3F5F8;
+  --surface: #FFFFFF;
+  --fg: #17212C;
+  --muted: #586473;
+  --line: #7F8B98;
+  --rule: #D7DDE4;
+  --human: #A86B12;
+  --bot: #2C57C9;
+  --agent: #7247C2;
+  --gh: #3F4A56;
+  --danger: #C2332B;
+  --ok: #1E7A45;
+  --prop: #0F7F69;
+  --lane-human: #FBF5EA;
+  --lane-bot: #ECF1FB;
+  --lane-agent: #F3EEFB;
+  --lane-gh: #EEF0F2;
+  --prop-bg: #E8F6F1;
+  --lane-st: #F7F8FA;
+  --lab-h-bg: #FBEDD3;
+  --lab-b-bg: #E3E9F1;
+  --st-tri: #E07B39;
+  --st-wait: #8A93B2;
+  --st-todo: #8A94A0;
+  --st-prog: #C99A06;
+  --st-rev: #2E9E5B;
+  --st-done: #5E6AD2;
+  --st-can: #9AA3AD;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F141A; --surface: #18202A; --fg: #E5EAF0; --muted: #9AA6B3; --line: #6E7A87; --rule: #2A3441;
+    --human: #E3AD5B; --bot: #81A3FF; --agent: #B798F1; --gh: #AEB8C3; --danger: #F2796F; --ok: #5CCB8A; --prop: #4FCDAA;
+    --lane-human: #1E1A12; --lane-bot: #131B2A; --lane-agent: #1B1527; --lane-gh: #171C22; --prop-bg: #0F2620;
+    --lane-st: #12171D; --lab-h-bg: #3A2C12; --lab-b-bg: #1F2834; --st-tri: #F0904F; --st-wait: #A3ABCB; --st-todo: #8C97A3; --st-prog: #E8C34A; --st-rev: #5CCB8A; --st-done: #8B93F0; --st-can: #77818C;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F141A; --surface: #18202A; --fg: #E5EAF0; --muted: #9AA6B3; --line: #6E7A87; --rule: #2A3441;
+  --human: #E3AD5B; --bot: #81A3FF; --agent: #B798F1; --gh: #AEB8C3; --danger: #F2796F; --ok: #5CCB8A; --prop: #4FCDAA;
+  --lane-human: #1E1A12; --lane-bot: #131B2A; --lane-agent: #1B1527; --lane-gh: #171C22; --prop-bg: #0F2620;
+  --lane-st: #12171D; --lab-h-bg: #3A2C12; --lab-b-bg: #1F2834; --st-tri: #F0904F; --st-wait: #A3ABCB; --st-todo: #8C97A3; --st-prog: #E8C34A; --st-rev: #5CCB8A; --st-done: #8B93F0; --st-can: #77818C;
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 56px;
+}
+.wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 44px; }
+header { display: grid; gap: 12px; max-width: 74ch; }
+.back { font-size: 14px; color: var(--bot); text-decoration: none; width: max-content; }
+.back:hover { text-decoration: underline; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+h1 { font-family: var(--font-display); font-weight: 700; font-size: clamp(28px, 5vw, 42px); line-height: 1.08; margin: 0; text-wrap: balance; letter-spacing: -.01em; }
+h2 { font-family: var(--font-display); font-weight: 700; font-size: clamp(21px, 3.2vw, 26px); margin: 0; text-wrap: balance; }
+h3 { font-size: 15px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 70ch; }
+code, .mono { font-family: var(--font-mono); font-size: .88em; }
+section { display: grid; gap: 14px; min-width: 0; }
+.status { display: inline-block; font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; border: 1px dashed var(--prop); color: var(--prop); width: max-content; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; border: 2px solid; flex: none; }
+.sw.h { border-color: var(--human); background: var(--lane-human); }
+.sw.b { border-color: var(--bot); background: var(--lane-bot); }
+.sw.a { border-color: var(--agent); background: var(--lane-agent); }
+.sw.g { border-color: var(--gh); background: var(--lane-gh); }
+.sw.k { border-color: var(--human); border-width: 3px; background: var(--surface); }
+.lw { font-family: var(--font-mono); font-size: 12px; color: var(--human); }
+
+.diagram { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+.diagram svg { display: block; width: 100%; min-width: 1060px; height: auto; }
+.lane-st { fill: var(--lane-st); }
+.lh.st { fill: var(--muted); }
+.ct { font-size: 12.3px; fill: var(--human); font-weight: 500; }
+.ci { fill: none; stroke: var(--human); stroke-width: 1.3; }
+.sx { font-size: 11.5px; fill: var(--muted); }
+.lp-h { fill: var(--lab-h-bg); stroke: var(--human); stroke-width: 1.2; }
+.lp-b { fill: var(--lab-b-bg); stroke: var(--gh); stroke-width: 1.2; }
+.ld-h { fill: var(--human); } .ld-b { fill: var(--gh); }
+.lpt { font-family: var(--font-mono); font-size: 11px; fill: var(--fg); }
+.lpt.sm { font-size: 10px; }
+.sp { fill: var(--surface); stroke: var(--fg); stroke-width: 1.2; }
+.spt { font-size: 12px; font-weight: 600; fill: var(--fg); }
+.sf-tri { fill: var(--st-tri); }
+.si-wait { fill: none; stroke: var(--st-wait); stroke-width: 1.6; } .sf-wait { fill: var(--st-wait); }
+.si-todo { fill: none; stroke: var(--st-todo); stroke-width: 1.6; }
+.si-prog { fill: none; stroke: var(--st-prog); stroke-width: 1.6; } .sf-prog { fill: var(--st-prog); }
+.si-rev { fill: none; stroke: var(--st-rev); stroke-width: 1.6; } .sf-rev { fill: var(--st-rev); }
+.sf-done { fill: var(--st-done); } .sf-can { fill: var(--st-can); }
+.sck { fill: none; stroke: var(--surface); stroke-width: 1.5; stroke-linecap: round; }
+.sb { fill: var(--surface); stroke-width: 1.5; }
+.sb-tri { stroke: var(--st-tri); } .sb-wait { stroke: var(--st-wait); } .sb-todo { stroke: var(--st-todo); } .sb-prog { stroke: var(--st-prog); }
+.sb-rev { stroke: var(--st-rev); } .sb-done { stroke: var(--st-done); } .sb-can { stroke: var(--st-can); }
+.sbt { font-size: 12px; font-weight: 600; fill: var(--fg); }
+.sbn { font-size: 10.5px; fill: var(--muted); }
+.sar { fill: none; stroke: var(--line); stroke-width: 1.3; }
+.dt { font-size: 12.5px; }
+.dsub { font-size: 11.5px; fill: var(--muted); font-family: var(--font-mono); }
+.band { fill: none; stroke: var(--line); stroke-dasharray: 5 4; stroke-width: 1.2; }
+.lg-pill { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 11.5px; color: var(--fg); padding: 1px 9px 1px 7px; border-radius: 999px; border: 1.2px solid; }
+.lg-pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
+.lg-pill.h { background: var(--lab-h-bg); border-color: var(--human); } .lg-pill.h::before { background: var(--human); }
+.lg-pill.b { background: var(--lab-b-bg); border-color: var(--gh); } .lg-pill.b::before { background: var(--gh); }
+.lg-st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--fg); padding: 1px 8px; border-radius: 4px; border: 1.2px solid var(--fg); background: var(--surface); }
+.lg-st::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 1.6px solid var(--st-prog); background: conic-gradient(var(--st-prog) 0 25%, transparent 25% 100%); }
+.lg-c { color: var(--human); font-weight: 500; }
+svg text { font-family: var(--font-body); fill: var(--fg); }
+.lane-h { fill: var(--lane-human); } .lane-b { fill: var(--lane-bot); } .lane-a { fill: var(--lane-agent); } .lane-g { fill: var(--lane-gh); }
+.lh { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .06em; font-weight: 500; }
+.lh.h { fill: var(--human); } .lh.b { fill: var(--bot); } .lh.a { fill: var(--agent); } .lh.g { fill: var(--gh); }
+.n { fill: var(--surface); stroke-width: 1.5; }
+.n.h { stroke: var(--human); } .n.b { stroke: var(--bot); } .n.a { stroke: var(--agent); } .n.g { stroke: var(--gh); }
+.n.k { stroke: var(--human); stroke-width: 3; }
+.t { font-size: 13.5px; font-weight: 600; }
+.s { font-size: 12.3px; fill: var(--muted); }
+.m { font-family: var(--font-mono); font-size: 11.4px; fill: var(--muted); }
+.lin { font-size: 12.3px; fill: var(--human); font-weight: 500; }
+.e { stroke: var(--line); stroke-width: 1.5; fill: none; }
+.e.dash { stroke-dasharray: 4 4; }
+.lbl { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+.ah { fill: var(--line); }
+
+.note { font-size: 14px; color: var(--muted); max-width: 78ch; }
+.callout { border-left: 3px solid var(--prop); background: var(--prop-bg); padding: 12px 16px; border-radius: 0 8px 8px 0; font-size: 14px; max-width: 82ch; display: grid; gap: 6px; }
+.callout b { font-weight: 600; }
+
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--rule); }
+th { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 500; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td code { white-space: nowrap; }
+td.who { white-space: nowrap; color: var(--muted); }
+
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+.col { background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.col ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+
+.states { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; font-size: 13.5px; }
+.st { border: 1px solid var(--rule); background: var(--surface); padding: 6px 10px; border-radius: 8px; display: grid; gap: 1px; }
+.st small { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+.st.hl { border-color: var(--ok); }
+table.labels td { min-width: 0; }
+table.labels td:nth-child(3) { min-width: 240px; }
+table.labels td:nth-child(4) { min-width: 150px; }
+td.ex { color: var(--muted); min-width: 220px; }
+tr.grp td { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); padding-block: 6px; }
+.st.new { border-style: dashed; border-color: var(--prop); }
+.ar { color: var(--muted); align-self: center; }
+.chip { font-family: var(--font-mono); font-size: 12px; padding: 1px 7px; border-radius: 4px; border: 1px solid var(--rule); background: var(--bg); white-space: nowrap; }
+.chip.hum { border-color: var(--human); color: var(--human); }
+.tier { display: inline-block; font-family: var(--font-mono); font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
+.tier.low { color: var(--ok); border-color: var(--ok); }
+.tier.mid { color: var(--human); border-color: var(--human); }
+.tier.high { color: var(--danger); border-color: var(--danger); }
+footer { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--rule); padding-top: 14px; display: grid; gap: 6px; }
+a { color: var(--bot); }
+a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Pixi · linearbot + tartós workflow</div>
+    <span class="status">Megvalósítva · BER-998</span>
+    <h1>mi-issue-forge</h1>
+    <p class="lede">Az ember csak Linearben dolgozik, a munkát Pixi végzi. Az issue a Triage-ből magától indul, minden üzenet és címke Linearbe kerül vissza, a GitHubra pedig csak branch, PR, CI és merge jut. A folyamat állapotát a <code>pixi-</code> címkék mutatják. A Linear-státuszból a bot csak kettőt állít: induláskor In Progress, a végén Done. Két emberi kapu van: a terv jóváhagyása mindig kell, a code review pedig közepes és magas kockázatnál, CI nélküli változásnál és a <code>pixi-human-review</code> címkénél. Amíg az automatikus merge árnyék módban van (ez az alapállapot), minden PR ember elé kerül.</p>
+  </header>
+
+  <section aria-labelledby="flow-h">
+    <h2 id="flow-h">A folyamat</h2>
+    <div class="legend" aria-label="Jelmagyarázat">
+      <span><i class="sw k"></i>Emberi kapu</span>
+      <span><i class="sw h"></i>Linear-esemény</span>
+      <span><i class="sw b"></i>Vezérlő workflow (kód)</span>
+      <span><i class="sw a"></i>Agent-turn (LLM)</span>
+      <span><i class="sw g"></i>GitHub</span>
+    </div>
+    <div class="legend" aria-label="Linear-jelölések">
+      <span><span class="lg-pill h">pixi-…</span> címke, amit ember tesz fel</span>
+      <span><span class="lg-pill b">pixi-…</span> címke, amit a bot tesz fel</span>
+      <span><span class="lg-st">In Progress</span> státuszváltás (csak induláskor és a végén)</span>
+      <span><span class="lg-c">✉ szöveg</span> komment, amit a bot ír Linearbe</span>
+    </div>
+    <div class="diagram" id="ldiag"><svg viewBox="0 0 1180 2540" role="img" aria-labelledby="svg-t"><title id="svg-t">A mi-issue-forge folyamata státusz-sávval: Triage-trigger és pixi-skip, tervezés és ellenőrzés két körrel, első kapu, implementálás, PR, CI-fix, AI review, kockázati kapu, második kapu, merge, lezárás, utólagos minta, mindig érvényes szabályok</title><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs><rect x="0" y="0" width="120" height="2540" rx="10" class="lane-st"/><text x="10" y="34" class="lh st">LINEAR</text><text x="10" y="48" class="lh st">STÁTUSZ</text><rect x="8" y="64" width="104" height="216" rx="7" class="sb sb-tri"/><circle cx="22" cy="82" r="6" class="sf-tri"/><path d="M19 82 h6 M20.8 80.2 l-1.8 1.8 l1.8 1.8 M23.2 80.2 l1.8 1.8 l-1.8 1.8" class="sck"/><text x="33" y="86" class="sbt">Triage</text><text x="16" y="106" class="sbn">innen indul</text><rect x="8" y="290" width="104" height="1790" rx="7" class="sb sb-prog"/><circle cx="22" cy="308" r="6" class="si-prog"/><path d="M22 308 V304 A4 4 0 0 1 26 308 Z" class="sf-prog"/><text x="33" y="312" class="sbt">In Progress</text><text x="16" y="332" class="sbn">a teljes folyamat</text><text x="16" y="347" class="sbn">alatt; más státuszt</text><text x="16" y="362" class="sbn">a bot nem ír</text><rect x="8" y="2090" width="104" height="230" rx="7" class="sb sb-done"/><circle cx="22" cy="2108" r="6" class="sf-done"/><path d="M19.4 2108 l1.9 1.9 l3.4 -3.6" class="sck"/><text x="33" y="2112" class="sbt">Done</text><text x="16" y="2132" class="sbn">lezárás után</text><path d="M60 281 l0 6 m-3 -3 l3 3 l3 -3" class="sar"/><path d="M60 2081 l0 6 m-3 -3 l3 3 l3 -3" class="sar"/><rect x="130" y="0" width="250" height="2540" rx="10" class="lane-h"/><rect x="393" y="0" width="250" height="2540" rx="10" class="lane-b"/><rect x="656" y="0" width="250" height="2540" rx="10" class="lane-a"/><rect x="919" y="0" width="250" height="2540" rx="10" class="lane-g"/><text x="145" y="34" class="lh h">LINEAR (EMBER)</text><text x="408" y="34" class="lh b">VEZÉRLŐ WORKFLOW</text><text x="671" y="34" class="lh a">AGENT (SANDBOX)</text><text x="934" y="34" class="lh g">GITHUB (KÓD + CI)</text><path d="M365 101 H406" class="e" marker-end="url(#arr)"/><path d="M518 158 V174" class="e" marker-end="url(#arr)"/><path d="M408 220 H367" class="e" marker-end="url(#arr)"/><text x="386" y="212" class="lbl" text-anchor="middle">igen</text><path d="M518 264 V288" class="e" marker-end="url(#arr)"/><text x="528" y="280" class="lbl" text-anchor="start">nem</text><path d="M630 320 H669" class="e" marker-end="url(#arr)"/><path d="M669 370 H367" class="e" marker-end="url(#arr)"/><text x="518" y="388" class="lbl" text-anchor="middle">kérdés / nem feladat</text><path d="M365 330 H406" class="e dash" marker-end="url(#arr)"/><path d="M781 380 V418" class="e" marker-end="url(#arr)"/><path d="M669 466 H630" class="e" marker-end="url(#arr)"/><path d="M408 466 H398 V690 H406" class="e" marker-end="url(#arr)"/><text x="402" y="456" class="lbl" text-anchor="end">igen</text><path d="M518 510 V530" class="e" marker-end="url(#arr)"/><text x="528" y="524" class="lbl" text-anchor="start">nem</text><path d="M628 572 H898 V335 H893" class="e dash" marker-end="url(#arr)"/><text x="762" y="564" class="lbl" text-anchor="middle">nem: újratervezés a kifogásokkal</text><path d="M518 612 V638" class="e" marker-end="url(#arr)"/><text x="528" y="630" class="lbl" text-anchor="start">igen: jelölve</text><path d="M408 730 H367" class="e" marker-end="url(#arr)"/><path d="M145 745 H137 V278 H470 V288" class="e dash" marker-end="url(#arr)"/><path d="M255 778 V859 H406" class="e" marker-end="url(#arr)"/><path d="M630 859 H669" class="e" marker-end="url(#arr)"/><path d="M891 867 H932" class="e" marker-end="url(#arr)"/><path d="M669 930 H518 V978" class="e" marker-end="url(#arr)"/><text x="594" y="922" class="lbl" text-anchor="middle">turn vége</text><path d="M630 1022 H932" class="e" marker-end="url(#arr)"/><path d="M1044 1049 V1088" class="e" marker-end="url(#arr)"/><path d="M932 1110 H518 V1134" class="e" marker-end="url(#arr)"/><path d="M628 1180 H669" class="e" marker-end="url(#arr)"/><text x="649" y="1172" class="lbl" text-anchor="middle">piros</text><path d="M408 1180 H367" class="e" marker-end="url(#arr)"/><text x="386" y="1172" class="lbl" text-anchor="middle">3 után</text><path d="M365 1222 H470 V1208" class="e dash" marker-end="url(#arr)"/><text x="418" y="1238" class="lbl" text-anchor="middle">folytatás</text><path d="M518 1224 V1300 H669" class="e" marker-end="url(#arr)"/><text x="528" y="1262" class="lbl" text-anchor="start">zöld</text><path d="M669 1360 H518 V1378" class="e" marker-end="url(#arr)"/><path d="M628 1420 H669" class="e" marker-end="url(#arr)"/><text x="649" y="1412" class="lbl" text-anchor="middle">igen</text><path d="M518 1460 V1550 H669" class="e" marker-end="url(#arr)"/><text x="528" y="1500" class="lbl" text-anchor="start">nem</text><path d="M669 1590 H630" class="e" marker-end="url(#arr)"/><path d="M518 1655 V1722" class="e" marker-end="url(#arr)"/><path d="M408 1770 H367" class="e" marker-end="url(#arr)"/><text x="386" y="1762" class="lbl" text-anchor="middle">nem</text><path d="M365 1700 H511 a7 7 0 0 1 14 0 H669" class="e" marker-end="url(#arr)"/><path d="M518 1816 V1864" class="e" marker-end="url(#arr)"/><text x="528" y="1842" class="lbl" text-anchor="start">igen</text><path d="M255 1852 V1910 H406" class="e" marker-end="url(#arr)"/><path d="M628 1910 H669" class="e" marker-end="url(#arr)"/><text x="649" y="1902" class="lbl" text-anchor="middle">dirty</text><text x="649" y="1928" class="lbl" text-anchor="middle">behind</text><path d="M518 1954 V2016 H932" class="e" marker-end="url(#arr)"/><text x="528" y="1988" class="lbl" text-anchor="start">clean</text><path d="M1044 2070 V2130 H630" class="e" marker-end="url(#arr)"/><path d="M518 2212 V2238" class="e" marker-end="url(#arr)"/><path d="M408 2276 H367" class="e" marker-end="url(#arr)"/><path d="M891 1225 H1162" class="e"/><path d="M891 1450 H1162" class="e"/><path d="M891 1735 H1162" class="e"/><path d="M891 1940 H1162" class="e"/><path d="M1162 1940 V1126 H1156" class="e" marker-end="url(#arr)"/><text x="1150" y="1290" class="lbl" text-anchor="end">minden push → teljes új kör:</text><text x="1150" y="1306" class="lbl" text-anchor="end">CI, AI review, kockázat, 2. kapu;</text><text x="1150" y="1322" class="lbl" text-anchor="end">a pixi-review-approved lekerül</text><rect x="180" y="270" width="124" height="18" rx="9" class="lp-h"/><circle cx="189.5" cy="279" r="3.6" class="ld-h"/><text x="197" y="283" class="lpt sm">pixi-plan-changes</text><rect x="188" y="805" width="130" height="18" rx="9" class="lp-h"/><circle cx="197.5" cy="814" r="3.6" class="ld-h"/><text x="205" y="818" class="lpt sm">pixi-plan-approved</text><rect x="372" y="1692" width="136" height="18" rx="9" class="lp-h"/><circle cx="381.5" cy="1701" r="3.6" class="ld-h"/><text x="389" y="1705" class="lpt sm">pixi-review-changes</text><rect x="184" y="1870" width="142" height="18" rx="9" class="lp-h"/><circle cx="193.5" cy="1879" r="3.6" class="ld-h"/><text x="201" y="1883" class="lpt sm">pixi-review-approved</text><g><rect x="145" y="70" width="220" height="103" rx="6" class="n h"/><text x="159" y="92" class="t">Új issue érkezik</text><text x="159" y="117" class="sx">státusz:</text><rect x="211" y="103" width="70" height="20" rx="4" class="sp"/><circle cx="222" cy="113" r="5.5" class="sf-tri"/><path d="M219 113 h6 M220.8 111.2 l-1.8 1.8 l1.8 1.8 M223.2 111.2 l1.8 1.8 l-1.8 1.8" class="sck"/><text x="232" y="117" class="spt">Triage</text><text x="159" y="135" class="s">és nincs rajta ez a címke:</text><rect x="159" y="146" width="82" height="18" rx="9" class="lp-h"/><circle cx="168.5" cy="155" r="3.6" class="ld-h"/><text x="176" y="159" class="lpt">pixi-skip</text></g><g><rect x="408" y="70" width="220" height="88" rx="6" class="n b"/><text x="422" y="92" class="t">Workflow indul</text><text x="422" y="110" class="m">mi_issue_forge</text><text x="422" y="128" class="s">ha volt, a régi futás leáll</text><text x="422" y="146" class="s">10 perc türelmi idő</text></g><polygon points="518,176 628,220 518,264 408,220" class="n b"/><text x="518" y="217" class="t dt" text-anchor="middle">Türelmi idő után</text><text x="518" y="234" class="dsub" text-anchor="middle">skip / nem Triage?</text><g><rect x="145" y="186" width="220" height="72" rx="6" class="n h"/><text x="159" y="208" class="t">Workflow leáll</text><text x="159" y="226" class="s">nem ír semmit, az issue</text><text x="159" y="244" class="s">a Triage-ben marad</text></g><g><rect x="408" y="290" width="220" height="79" rx="6" class="n b"/><text x="422" y="312" class="t">Folyamat indul</text><path d="M423 347 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="441" y="356" class="ct">elkezdtem · régi címkék le</text><text x="422" y="337" class="sx">státusz →</text><rect x="486" y="323" width="104" height="20" rx="4" class="sp"/><circle cx="497" cy="333" r="5.5" class="si-prog"/><path d="M497 333 V329.5 A3.5 3.5 0 0 1 500.5 333 Z" class="sf-prog"/><text x="507" y="337" class="spt">In Progress</text></g><g><rect x="671" y="290" width="220" height="90" rx="6" class="n a"/><text x="685" y="312" class="t">Tervező turn</text><text x="685" y="330" class="m">plan:ENG-123</text><text x="685" y="348" class="s">issue, kód, csak olvasás</text><text x="685" y="366" class="s">+ kommentek, csatolmányok</text></g><g><rect x="145" y="300" width="220" height="133" rx="6" class="n h"/><text x="159" y="322" class="t">Kérdés az issue-n</text><path d="M160 332 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="178" y="341" class="ct">kérdések (vagy: nem feladat,</text><text x="178" y="359" class="ct">nem elérhető repó)</text><rect x="159" y="370" width="128" height="18" rx="9" class="lp-b"/><circle cx="168.5" cy="379" r="3.6" class="ld-b"/><text x="176" y="383" class="lpt">pixi-needs-input</text><text x="159" y="401" class="s">ember veszi le a címkét →</text><text x="159" y="419" class="s">a tervezés újraindul</text></g><g><rect x="671" y="420" width="220" height="90" rx="6" class="n a"/><text x="685" y="442" class="t">AI tervellenőrzés</text><text x="685" y="460" class="m">plancheck:ENG-123</text><text x="685" y="478" class="s">friss session, ugyanaz a modell</text><text x="685" y="496" class="s">ítélet JSON-ban</text></g><polygon points="518,422 628,466 518,510 408,466" class="n b"/><text x="518" y="470" class="t dt" text-anchor="middle">Terv rendben?</text><polygon points="518,532 628,572 518,612 408,572" class="n b"/><text x="518" y="569" class="t dt" text-anchor="middle">Elfogyott a kör?</text><text x="518" y="586" class="dsub" text-anchor="middle">(alap: 2 kör)</text><g><rect x="408" y="640" width="220" height="121" rx="6" class="n b"/><text x="422" y="662" class="t">Terv közzététele</text><path d="M423 672 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="441" y="681" class="ct">terv + AI-vélemény</text><rect x="422" y="692" width="122" height="18" rx="9" class="lp-b"/><circle cx="431.5" cy="701" r="3.6" class="ld-b"/><text x="439" y="705" class="lpt">pixi-plan-ready</text><text x="422" y="723" class="s">ha minden kör bukott, még:</text><rect x="422" y="734" width="168" height="18" rx="9" class="lp-b"/><circle cx="431.5" cy="743" r="3.6" class="ld-b"/><text x="439" y="747" class="lpt">pixi-plan-check-failed</text></g><g><rect x="145" y="640" width="220" height="138" rx="6" class="n k"/><text x="159" y="662" class="t">Kapu 1: a terv</text><text x="159" y="680" class="s">az ember címkéz:</text><rect x="159" y="691" width="142" height="18" rx="9" class="lp-h"/><circle cx="168.5" cy="700" r="3.6" class="ld-h"/><text x="176" y="704" class="lpt">pixi-plan-approved</text><rect x="159" y="715" width="135" height="18" rx="9" class="lp-h"/><circle cx="168.5" cy="724" r="3.6" class="ld-h"/><text x="176" y="728" class="lpt">pixi-plan-changes</text><text x="159" y="746" class="s">+ komment a kifogással</text><text x="159" y="764" class="s">komment nélkül: kér egyet</text></g><g><rect x="408" y="820" width="220" height="72" rx="6" class="n b"/><text x="422" y="842" class="t">Implementálás indítása</text><text x="422" y="860" class="s">a jóváhagyott terv átadása</text><text x="422" y="878" class="s">pixi-plan-ready lekerül</text></g><g><rect x="671" y="820" width="220" height="144" rx="6" class="n a"/><text x="685" y="842" class="t">Implementáló turn</text><text x="685" y="860" class="m">impl:ENG-123 (repónként)</text><text x="685" y="878" class="s">friss session; bemenet: a terv,</text><text x="685" y="896" class="s">issue, kommentek, csatolmányok</text><text x="685" y="914" class="s">atomi, Conventional commitok</text><text x="685" y="932" class="s">teszt, build, lint zöld</text><text x="685" y="950" class="s">csak push, PR-t nem nyit</text></g><path d="M628 300 H649 V222 H932" class="e dash" marker-end="url(#arr)"/><g><rect x="934" y="186" width="220" height="72" rx="6" class="n g"/><text x="948" y="208" class="t">Régi futás PR-jei</text><text x="948" y="226" class="s">lezárva, branch törölve</text><text x="948" y="244" class="s">(ha volt korábbi futás)</text></g><g><rect x="934" y="840" width="220" height="54" rx="6" class="n g"/><text x="948" y="862" class="t">Branch push</text><text x="948" y="880" class="m">pixi/eng-123-&lt;futás&gt;</text></g><g><rect x="408" y="980" width="220" height="91" rx="6" class="n b"/><text x="422" y="1002" class="t">PR nyitása (API-lépés)</text><text x="422" y="1020" class="m">ENG-123: &lt;cím&gt;</text><text x="422" y="1038" class="s">body: link + Refs ENG-123</text><path d="M423 1048 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="441" y="1057" class="ct">PR-link</text></g><g><rect x="934" y="995" width="220" height="54" rx="6" class="n g"/><text x="948" y="1017" class="t">PR megnyitva</text><text x="948" y="1035" class="s">GitHubra senki nem kommentel</text></g><g><rect x="934" y="1090" width="220" height="126" rx="6" class="n g"/><text x="948" y="1112" class="t">CI fut</text><text x="948" y="1130" class="s">githubbot: ci-completed</text><text x="948" y="1148" class="s">+ lekérdezés 5 percenként</text><text x="948" y="1166" class="s">3 perc ülepedés, 2 zöld olvasás</text><text x="948" y="1184" class="s">10 percig nincs CI: zöld,</text><text x="948" y="1202" class="s">de nincs automatikus merge</text></g><polygon points="518,1136 628,1180 518,1224 408,1180" class="n b"/><text x="518" y="1177" class="t dt" text-anchor="middle">CI zöld</text><text x="518" y="1194" class="dsub" text-anchor="middle">a head_sha-n?</text><g><rect x="671" y="1150" width="220" height="91" rx="6" class="n a"/><text x="685" y="1172" class="t">CI-fix turn (max. 3)</text><text x="685" y="1190" class="s">az implementáló sessionjében</text><path d="M686 1200 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="704" y="1209" class="ct">hiba + javítás</text><text x="685" y="1227" class="s">push → vissza a CI-hez</text></g><g><rect x="145" y="1110" width="220" height="115" rx="6" class="n h"/><text x="159" y="1132" class="t">Eszkaláció (3 fix után)</text><rect x="159" y="1143" width="128" height="18" rx="9" class="lp-b"/><circle cx="168.5" cy="1152" r="3.6" class="ld-b"/><text x="176" y="1156" class="lpt">pixi-needs-human</text><path d="M160 1166 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="178" y="1175" class="ct">mi bukott</text><text x="159" y="1193" class="s">ember javít vagy kommentel,</text><text x="159" y="1211" class="s">ember veszi le → folytatja</text></g><g><rect x="671" y="1270" width="220" height="109" rx="6" class="n a"/><text x="685" y="1292" class="t">AI code review</text><text x="685" y="1310" class="m">review:ENG-123</text><text x="685" y="1328" class="s">4 párhuzamos friss session</text><text x="685" y="1346" class="s">helyesség, biztonság, teszt, terv</text><path d="M686 1356 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="704" y="1365" class="ct">találatok súlyossággal</text></g><polygon points="518,1380 628,1420 518,1460 408,1420" class="n b"/><text x="518" y="1424" class="t dt" text-anchor="middle">Van blocker?</text><g><rect x="671" y="1400" width="220" height="115" rx="6" class="n a"/><text x="685" y="1422" class="t">Blocker javítása (max. 2)</text><text x="685" y="1440" class="s">az implementáló sessionjében</text><path d="M686 1450 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="704" y="1459" class="ct">mit javított</text><text x="685" y="1477" class="s">2 kör után:</text><rect x="685" y="1488" width="128" height="18" rx="9" class="lp-b"/><circle cx="694.5" cy="1497" r="3.6" class="ld-b"/><text x="702" y="1501" class="lpt">pixi-needs-human</text></g><g><rect x="671" y="1530" width="220" height="90" rx="6" class="n a"/><text x="685" y="1552" class="t">Kockázat-osztályozó</text><text x="685" y="1570" class="m">risk:ENG-123</text><text x="685" y="1588" class="s">diff + terv + review → JSON</text><text x="685" y="1606" class="s">low / medium / high + indok</text></g><g><rect x="408" y="1540" width="220" height="115" rx="6" class="n b"/><text x="422" y="1562" class="t">Kockázati kapu (kód)</text><text x="422" y="1580" class="s">kemény szabályok előbb</text><text x="422" y="1598" class="s">az osztályozó csak emelhet</text><rect x="422" y="1609" width="135" height="18" rx="9" class="lp-b"/><circle cx="431.5" cy="1618" r="3.6" class="ld-b"/><text x="439" y="1622" class="lpt">pixi-risk-&lt;szint&gt;</text><path d="M423 1632 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="441" y="1641" class="ct">indoklás</text></g><polygon points="518,1724 628,1770 518,1816 408,1770" class="n b"/><text x="518" y="1767" class="t dt" text-anchor="middle">low, auto-merge be,</text><text x="518" y="1784" class="dsub" text-anchor="middle">human-review nélkül?</text><g><rect x="145" y="1690" width="220" height="162" rx="6" class="n k"/><text x="159" y="1712" class="t">Kapu 2: emberi review</text><rect x="159" y="1723" width="135" height="18" rx="9" class="lp-b"/><circle cx="168.5" cy="1732" r="3.6" class="ld-b"/><text x="176" y="1736" class="lpt">pixi-review-ready</text><text x="159" y="1754" class="s">a diffet a PR-linken nézi</text><rect x="159" y="1765" width="155" height="18" rx="9" class="lp-h"/><circle cx="168.5" cy="1774" r="3.6" class="ld-h"/><text x="176" y="1778" class="lpt">pixi-review-approved</text><rect x="159" y="1789" width="148" height="18" rx="9" class="lp-h"/><circle cx="168.5" cy="1798" r="3.6" class="ld-h"/><text x="176" y="1802" class="lpt">pixi-review-changes</text><text x="159" y="1820" class="s">+ komment a kéréssel</text><text x="159" y="1838" class="s">komment nélkül: kér egyet</text></g><g><rect x="671" y="1660" width="220" height="91" rx="6" class="n a"/><text x="685" y="1682" class="t">Kért változtatások javítása</text><text x="685" y="1700" class="s">az implementáló sessionjében</text><path d="M686 1710 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="704" y="1719" class="ct">válasz pontonként</text><text x="685" y="1737" class="s">új commit, push</text></g><polygon points="518,1866 628,1910 518,1954 408,1910" class="n b"/><text x="518" y="1907" class="t dt" text-anchor="middle">mergeable_state?</text><text x="518" y="1924" class="dsub" text-anchor="middle">(merge előtt)</text><g><rect x="934" y="1980" width="220" height="90" rx="6" class="n g"/><text x="948" y="2002" class="t">Merge commit</text><text x="948" y="2020" class="s">előtte CI újra, ezen a sha-n</text><text x="948" y="2038" class="s">nem squash:</text><text x="948" y="2056" class="s">a commitok megmaradnak</text></g><g><rect x="671" y="1866" width="220" height="114" rx="6" class="n a"/><text x="685" y="1888" class="t">Branch frissítése</text><text x="685" y="1906" class="s">update-branch, vagy az alapág</text><text x="685" y="1924" class="s">bemerge-elése (ütközés: agent)</text><text x="685" y="1942" class="s">3 sikertelen próba után:</text><rect x="685" y="1953" width="128" height="18" rx="9" class="lp-b"/><circle cx="694.5" cy="1962" r="3.6" class="ld-b"/><text x="702" y="1966" class="lpt">pixi-needs-human</text></g><g><rect x="408" y="2090" width="220" height="122" rx="6" class="n b"/><text x="422" y="2112" class="t">Lezárás</text><text x="422" y="2137" class="sx">státusz →</text><rect x="486" y="2123" width="57" height="20" rx="4" class="sp"/><circle cx="497" cy="2133" r="5.5" class="sf-done"/><path d="M494.4 2133 l1.9 1.9 l3.4 -3.6" class="sck"/><text x="507" y="2137" class="spt">Done</text><path d="M423 2147 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="441" y="2156" class="ct">összefoglaló + jóváhagyó</text><text x="422" y="2174" class="s">ha automatikus merge volt:</text><rect x="422" y="2185" width="128" height="18" rx="9" class="lp-b"/><circle cx="431.5" cy="2194" r="3.6" class="ld-b"/><text x="439" y="2198" class="lpt">pixi-auto-merged</text></g><g><rect x="408" y="2240" width="220" height="78" rx="6" class="n b"/><text x="422" y="2262" class="t">Utólagos minta</text><rect x="422" y="2273" width="102" height="18" rx="9" class="lp-b"/><circle cx="431.5" cy="2282" r="3.6" class="ld-b"/><text x="439" y="2286" class="lpt">pixi-sampled</text><text x="422" y="2304" class="s">az auto-merge-ök 10%-a</text></g><g><rect x="145" y="2240" width="220" height="72" rx="6" class="n h"/><text x="159" y="2262" class="t">Utólagos review (kézzel)</text><text x="159" y="2280" class="s">hibás → revert PR és új</text><text x="159" y="2298" class="s">issue; a bot ezt nem csinálja</text></g><rect x="130" y="2336" width="1039" height="186" rx="10" class="band"/><text x="145" y="2360" class="lh">MINDIG ÉRVÉNYES SZABÁLYOK</text><g><rect x="145" y="2376" width="220" height="97" rx="6" class="n h"/><text x="159" y="2398" class="t">Bármikor: pixi-skip</text><rect x="159" y="2409" width="82" height="18" rx="9" class="lp-h"/><circle cx="168.5" cy="2418" r="3.6" class="ld-h"/><text x="176" y="2422" class="lpt">pixi-skip</text><text x="159" y="2440" class="s">a következő lépés előtt leáll</text><path d="M160 2450 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="178" y="2459" class="ct">leállt, és miért</text></g><g><rect x="408" y="2376" width="220" height="96" rx="6" class="n b"/><text x="422" y="2398" class="t">Bármikor: emberi review</text><rect x="422" y="2409" width="135" height="18" rx="9" class="lp-h"/><circle cx="431.5" cy="2418" r="3.6" class="ld-h"/><text x="439" y="2422" class="lpt">pixi-human-review</text><text x="422" y="2440" class="s">kötelező emberi review,</text><text x="422" y="2458" class="s">a kockázattól függetlenül</text></g><g><rect x="671" y="2376" width="220" height="97" rx="6" class="n a"/><text x="685" y="2398" class="t">Bármelyik agent kérdez</text><rect x="685" y="2409" width="128" height="18" rx="9" class="lp-b"/><circle cx="694.5" cy="2418" r="3.6" class="ld-b"/><text x="702" y="2422" class="lpt">pixi-needs-input</text><path d="M686 2432 h11 a2 2 0 0 1 2 2 v5 a2 2 0 0 1 -2 2 h-6 l-3 3 v-3 h-2 a2 2 0 0 1 -2 -2 v-5 a2 2 0 0 1 2 -2 z" class="ci"/><text x="704" y="2441" class="ct">a kérdés</text><text x="685" y="2459" class="s">ember veszi le → folytatja</text></g><g><rect x="934" y="2376" width="220" height="96" rx="6" class="n g"/><text x="948" y="2398" class="t">Elakadás vagy technikai hiba</text><text x="948" y="2416" class="s">újrapróbál, utána:</text><rect x="948" y="2427" width="128" height="18" rx="9" class="lp-b"/><circle cx="957.5" cy="2436" r="3.6" class="ld-b"/><text x="965" y="2440" class="lpt">pixi-needs-human</text><text x="948" y="2458" class="s">ember veszi le → folytatja</text></g></svg></div>
+    <p class="note">A bal szélső sáv a Linear-státusz: a bot csak induláskor (In Progress) és a végén (Done) vált. Minden más állapotot a címkék mutatnak. A zöld CI után minden javítás (CI-fix, blocker, kért változtatás, branch-frissítés) a jobb szélső „push” vonalon tér vissza, és onnan a teljes kör újrafut. Minden agent-turn Pixiként fut; a session-nevek teljes alakja <code>mi-issue-forge-&lt;szerep&gt;:&lt;issue&gt;:&lt;futás&gt;</code>. Ha az issue újra a Triage-be kerül, a régi futás azonnal leáll, és egy új indul elölről. Minden kapu 30 percenként csendben magától is újraellenőriz, ha egy Linear-jelzés elveszne.</p>
+  </section>
+
+  <section aria-labelledby="dec-h">
+    <h2 id="dec-h">Döntések a kommentjeid alapján</h2>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Kérdés</th><th>Döntés</th><th>Miért</th></tr></thead>
+        <tbody>
+          <tr><td>Indulás</td><td>Automatikusan, ha az issue a Triage-ben van, és nincs rajta <code>pixi-skip</code>. 10 perc türelmi idő után a workflow újra megnézi a címkét. Ha addigra felkerült, a workflow csendben leáll: nem kommentel, és az issue a Triage-ben marad.</td><td>A türelmi idő alatt az ember még leállíthatja. A Triage-be külső forrásból is jöhet szöveg, ezért a tervező csak olvas, és kód csak az 1. kapu után készül.</td></tr>
+          <tr><td>Tervezés és ellenőrzés</td><td>Két külön lépés, külön sessionben. Ha az ellenőrzés elbuktatja a tervet, a tervező a kifogásokkal újratervez. Két bukott kör után a terv a kifogásokkal együtt az ember elé kerül <code>pixi-plan-check-failed</code> címkével, és az 1. kapun az ember dönt.</td><td>Az ítéletet így a workflow kódja érvényesíti, nem a tervező agent. Az ellenőrző ugyanaz a modell (codex <code>gpt-6.1-sol</code>), de friss sessionben, a tervező előzményei nélkül.</td></tr>
+          <tr><td>Miért 2 kör?</td><td>Az első terv és egy javított változat kerül ellenőrzésre. Ez beállítás (<code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code>), 3-ra is emelhető.</td><td>Ez az én választásom volt, nem egy forrás előírása. A Self-Refine kísérletekben a javulás nagy része az első 1–2 javító körben jön, utána egy-egy kör alig hoz. Ha két kör után sincs egyezés, az inkább emberi döntést kíván, mint újabb kört.</td></tr>
+          <tr><td>Címke-elnevezés</td><td>A <code>disputed</code> helyett <code>pixi-plan-check-failed</code>.</td><td>A „check failed” a CI-ből ismert, egyértelmű kifejezés: az automatikus ellenőrzés bukott, a döntés az emberé.</td></tr>
+          <tr><td>Implementálás</td><td>Friss sessionben indul, repónként külön. Bemenete a jóváhagyott terv, az issue leírása, az emberek kommentjei és a csatolmánylista; a tervezés teljes előzménye nem. A terv a szerződés: ha a kettő eltér, a tervet követi, és jelzi az eltérést.</td><td>A tervezés során felgyűlt fájl- és keresési zaj rontja a modell figyelmét. A jóváhagyott terv a szerződés.</td></tr>
+          <tr><td>Linear-státusz</td><td>A Triage csak indítóként számít. Induláskor In Progress, lezáráskor Done. Más státuszt a bot nem ír.</td><td>A folyamatot a címkékből követitek, nem a Linear-táblából, ezért a státusznak nem kell a részleteket mutatnia.</td></tr>
+          <tr><td>2. kapu</td><td>Kockázatfüggő: low szinten félautomata merge, medium és high szinten emberi review. A félautomata merge alapból árnyék módban van, ilyenkor a low is ember elé kerül. Bárki kikényszerítheti az emberi review-t a <code>pixi-human-review</code> címkével.</td><td>Az Anthropic kockázati szintekkel, naplózott döntésekkel és utólagos mintavétellel automatizál. Az Intercomnál a PR-ok kb. 19%-a megy át ember nélkül, a nagy PR-okat az AI nem hagyja jóvá. Az embert teljesen kivenni ritka.</td></tr>
+          <tr><td>Merge</td><td>Merge commit, nem squash. A review-javítások új commitként kerülnek fel, a régiek nem íródnak át.</td><td>A commitok megmaradnak. Az implementáló promptja ezért atomi, Conventional Commit üzeneteket kér.</td></tr>
+          <tr><td>Újraindítás</td><td>Ha az issue újra a Triage-be kerül, a linearbot azonnal leállítja a régi futást (a sandboxai nem indulnak újra), és új futás indul elölről, új ágon. Az új futás lezárja a régi futás nyitott PR-jeit.</td><td>Így egy issue-n soha nem dolgozik két futás egyszerre, és nem ütköznek ugyanazon az ágon.</td></tr>
+          <tr><td>Komment nélküli kérés</td><td>Ha a <code>pixi-plan-changes</code> vagy a <code>pixi-review-changes</code> komment nélkül kerül fel, a bot kommentben kéri, mit változtasson, és az első új emberi kommentnél folytatja.</td><td>A címke magában nem mondja meg, mi a gond; találgatás helyett a bot megkérdezi.</td></tr>
+          <tr><td>CI-figyelés</td><td>A githubbot jelzi, ha a CI lefutott; ha a jelzés nem jön, a workflow 5 percenként maga is megnézi. Zöld csak 3 perc ülepedés és két egymást követő zöld olvasás után számít. Időkorlát nincs. Ha 10 percig nem indul CI, zöldnek veszi, de automatikus merge ilyenkor nincs.</td><td>Push után a GitHub Actions néha csak pár másodperc múlva hozza létre a checkjeit, egy gyors check viszont addigra kész lehet. A webhook ingyenes privát repóban is működik.</td></tr>
+          <tr><td>Címkék</td><td>Minden címke <code>pixi-</code> előtagot kap. A kockázati szint három külön címke, egyszerre csak egy lehet fent.</td><td>Az egyediséget a workflow kódja tartja be, így nem függ a Linear címkecsoportjaitól.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="st-h">
+    <h2 id="st-h">Linear-státusz</h2>
+    <div class="states" aria-label="Státuszváltások">
+      <span class="st">Triage<small>innen indul</small></span><span class="ar">→</span>
+      <span class="st hl">In Progress<small>a folyamat indulásakor</small></span><span class="ar">→</span>
+      <span class="st">Done<small>a lezáráskor</small></span>
+    </div>
+    <p class="note">Ennyi a teljes státuszkezelés. Ha a folyamat menet közben leáll (<code>pixi-skip</code>, elakadás), a státuszhoz a bot nem nyúl.</p>
+  </section>
+
+  <section aria-labelledby="lab-h">
+    <h2 id="lab-h">Az összes címke</h2>
+    <p class="note">A narancssárgákat ember teszi fel, a szürkéket a bot. A bot bármely embertől elfogadja a döntést, de csak akkor, ha a címkét tényleg ember tette fel vagy vette le. Ha egy döntési címkét bot vagy a workflow saját kulcsa tett fel, a bot leveszi; ha a <code>pixi-needs-input</code> vagy <code>pixi-needs-human</code> címkét bot vette le, visszateszi. Mindkét esetben kommentben jelzi.</p>
+    <div class="tbl">
+      <table class="labels">
+        <thead><tr><th>Címke</th><th>Ki teszi fel</th><th>Mire jó</th><th>Mikor kerül le</th><th>Példa</th></tr></thead>
+        <tbody>
+          <tr class="grp"><td colspan="5">Ember teszi fel</td></tr>
+          <tr><td><span class="chip hum">pixi-skip</span></td><td class="who">ember</td><td>A bot ne foglalkozzon az issue-val. Induláskor, a 10 perces türelmi idő alatt megakadályozza a startot. Menet közben a következő lépés előtt leállítja a folyamatot.</td><td>Magától nem kerül le.</td><td class="ex">Ügyfél-bejelentés, amelyről előbb termékdöntés kell: felteszed, a bot nem nyúl hozzá.</td></tr>
+          <tr><td><span class="chip hum">pixi-plan-approved</span></td><td class="who">ember</td><td>1. kapu: jóváhagyod a tervet, indulhat az implementálás.</td><td>Rajta marad a jóváhagyás nyomaként, a következő futás indulásáig.</td><td class="ex">Elolvasod a terv-kommentet, rendben van: felteszed, és pár perc múlva megjelenik a branch.</td></tr>
+          <tr><td><span class="chip hum">pixi-plan-changes</span></td><td class="who">ember</td><td>Módosítást kérsz a terven. A kifogást kommentben írod mellé, a bot abból tervez újra.</td><td>A bot veszi le, amikor kész az új terv.</td><td class="ex">„Ne új táblát vegyél fel, a meglévő users táblát bővítsd” komment, mellé a címke.</td></tr>
+          <tr><td><span class="chip hum">pixi-review-approved</span></td><td class="who">ember</td><td>2. kapu: jóváhagyod a kódot, mehet a merge. Csak a legutóbbi pushra érvényes.</td><td>A bot leveszi, ha a jóváhagyás után új push érkezik.</td><td class="ex">Átnézed a PR-t a linken, minden rendben: felteszed, a bot merge-öl.</td></tr>
+          <tr><td><span class="chip hum">pixi-review-changes</span></td><td class="who">ember</td><td>Változtatást kérsz a kódon. A pontokat kommentben írod mellé.</td><td>A bot veszi le, amikor a javítás felkerült.</td><td class="ex">„A hibaüzenet ne tartalmazza az e-mail-címet” komment, mellé a címke.</td></tr>
+          <tr><td><span class="chip hum">pixi-human-review</span></td><td class="who">ember</td><td>Kötelező emberi review, akkor is, ha a bot alacsony kockázatúnak sorolja. Bármikor feltehető.</td><td>Magától nem kerül le.</td><td class="ex">A változás a számlázáshoz ér: felteszed, így nem lesz automatikus merge.</td></tr>
+          <tr class="grp"><td colspan="5">A bot teszi fel</td></tr>
+          <tr><td><span class="chip ">pixi-needs-input</span></td><td class="who">bot</td><td>A bot kérdezett, és a válaszodra vár. Akkor is ezt teszi fel, ha szerinte az issue nem fejlesztési feladat.</td><td>Te veszed le, miután válaszoltál; erre folytatja. Csak emberi levétel számít.</td><td class="ex">„Melyik böngészőben jön elő a hiba?” kérdés-komment, mellé a címke.</td></tr>
+          <tr><td><span class="chip ">pixi-plan-ready</span></td><td class="who">bot</td><td>A terv elkészült, és a jóváhagyásodra vár (1. kapu).</td><td>A bot veszi le, amikor jóváhagytad vagy módosítást kértél.</td><td class="ex">A „Terv” komment megjelenik, mellette a címke: ilyenkor rajtad a sor.</td></tr>
+          <tr><td><span class="chip ">pixi-plan-check-failed</span></td><td class="who">bot</td><td>Az automatikus tervellenőrzés minden körben (alapból kettőben) elbuktatta a tervet. A kifogások a terv-kommentben vannak; te döntesz.</td><td>A bot veszi le a döntésed után.</td><td class="ex">Az ellenőrző szerint a terv nem kezeli az üres listát. Elolvasod, és jóváhagyod vagy módosítást kérsz.</td></tr>
+          <tr><td><span class="chip ">pixi-needs-human</span></td><td class="who">bot</td><td>A bot elakadt: 3 sikertelen CI-fix, 2 blocker-kör vagy 3 sikertelen konfliktusfeloldás után; ha a merge nem sikerül, az agent elakad, a push után nincs meg a branch, sehol nincs mit változtatni, egyik reviewer sem fut le, vagy technikai hiba újrapróbálás után is marad. Kommentben leírja, mi a gond.</td><td>Te veszed le, miután javítottál vagy válaszoltál; erre folytatja. Csak emberi levétel számít.</td><td class="ex">Egy flaky integrációs teszt háromszor elbukik. Megjavítod a tesztkörnyezetet, leveszed a címkét.</td></tr>
+          <tr><td><span class="chip ">pixi-review-ready</span></td><td class="who">bot</td><td>A PR emberi review-ra vár (2. kapu): medium vagy high kockázat, CI nélküli változás, <code>pixi-human-review</code>, vagy árnyék módban a low is.</td><td>A bot veszi le a döntésed után.</td><td class="ex">Megjelenik a review-összefoglaló, mellette a címke: nézd át a PR-t.</td></tr>
+          <tr><td><span class="chip ">pixi-risk-low</span><br><span class="chip ">pixi-risk-medium</span><br><span class="chip ">pixi-risk-high</span></td><td class="who">bot</td><td>A kockázati szint. Egyszerre csak egy van fent. Low esetén, bekapcsolt automatikus merge mellett nincs emberi review.</td><td>Új besorolásnál cserélődik.</td><td class="ex">Csak egy hibaüzenet szövege változik: low. Migrációt tartalmaz: high.</td></tr>
+          <tr><td><span class="chip ">pixi-auto-merged</span></td><td class="who">bot</td><td>Emberi review nélkül lett merge-ölve (low szint). Szűrhető, visszakereshető.</td><td>Rajta marad.</td><td class="ex">Havonta szűrsz rá, és megnézed, hány ilyen változás volt.</td></tr>
+          <tr><td><span class="chip ">pixi-sampled</span></td><td class="who">bot</td><td>Az automatikusan merge-ölt PR-ek 10%-a (beállítható) utólagos átnézésre kiválasztva.</td><td>Te veszed le, miután átnézted.</td><td class="ex">Átnézed a merge-ölt változást; ha hibás, revert PR és új issue.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="risk-h">
+    <h2 id="risk-h">Kockázati szintek és félautomata merge</h2>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Szint</th><th>Mikor</th><th>Mi történik</th></tr></thead>
+        <tbody>
+          <tr><td><span class="tier high">high</span></td><td>Kemény szabály talál: auth, jogosultság, pénz, migráció, infra, CI-fájlok, függőség-manifest vagy lockfile, 400 sornál vagy 15 fájlnál nagyobb diff. Vagy az osztályozó nem adott használható választ.</td><td>Mindig emberi review (2. kapu).</td></tr>
+          <tr><td><span class="tier mid">medium</span></td><td>Nincs kemény szabály, de az osztályozó szerint üzleti logika vagy publikus API változik. Vagy nem futott CI.</td><td>Emberi review (2. kapu).</td></tr>
+          <tr><td><span class="tier low">low</span></td><td>Kis, jól lefedett változás; az AI review-nak nincs blocker találata; az 1. kapun ember hagyta jóvá a tervet.</td><td>Bekapcsolt automatikus merge mellett merge commit emberi review nélkül, <code>pixi-auto-merged</code> címkével; 10%-uk <code>pixi-sampled</code> címkét kap. Árnyék módban emberi review.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="split">
+      <div class="col">
+        <h3><span class="dot" style="background:var(--bot)"></span>Szabályok az osztályozóhoz</h3>
+        <ul>
+          <li>Előbb determinisztikus szabályok futnak, az LLM-osztályozó csak emelheti a szintet, csökkenteni nem.</li>
+          <li>A döntés okai kommentként Linearbe kerülnek, így minden félautomata merge visszakereshető.</li>
+          <li>Az osztályozó külön, friss sessionben fut; a modellje ugyanaz, mint az implementálóé és a reviewereké.</li>
+        </ul>
+      </div>
+      <div class="col">
+        <h3><span class="dot" style="background:var(--prop)"></span>Bevezetés</h3>
+        <ul>
+          <li>Először árnyék módban fut: besorol, de minden PR ember elé kerül. Akkor kapcsold élesre (<code>MI_ISSUE_FORGE_AUTO_MERGE_ENABLED=true</code>), ha a besorolása megbízhatóan egyezik az emberekével.</li>
+          <li>Élesítés után az automatikusan merge-ölt PR-ek 10%-a (beállítható) <code>pixi-sampled</code> címkét kap.</li>
+          <li>Incidens után a szabálylista bővül, és a low szint szűkül.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="callout">
+      <p><b>Az AI review a sandboxban fut, nem a GitHubon.</b> Négy friss Pixi-session párhuzamosan nézi át a diffet négy szempont szerint: helyesség, biztonság, tesztek és tervhűség. A találatok súlyossággal (blocker, should-fix, nit) Linearbe kerülnek. A hosztolt code review szolgáltatások GitHub-kommenteket írnak, ezért a „GitHubra nem kommentelünk” szabály miatt nem részei a rendszernek.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="gh-h">
+    <h2 id="gh-h">Beállítások</h2>
+    <div class="split">
+      <div class="col">
+        <h3>GitHub</h3>
+        <ul>
+          <li>Branch protection nem kötelező (ingyenes privát repóban nincs is): a CI-t és a jóváhagyást a workflow maga ellenőrzi merge előtt.</li>
+          <li>Kötelező approve ki, vagy a botnak bypass, mert a jóváhagyás Linearben történik.</li>
+          <li>„Require linear history” ki, különben nem lehet merge commit.</li>
+          <li>githubbot: <code>GITHUBBOT_WORKFLOW_EVENTS=true</code>, feliratkozás a Check run, Check suite és Status eseményekre, kommentesemények nélkül. Nélküle is működik, lekérdezéssel.</li>
+        </ul>
+      </div>
+      <div class="col">
+        <h3>Linear</h3>
+        <ul>
+          <li>Nem kell új státusz: a bot csak In Progress-t és Done-t állít.</li>
+                    <li>Branch-név és PR-cím tartalmazza az issue-azonosítót, a body-ban <code>Refs ENG-123</code> áll.</li>
+          <li>A hiányzó <code>pixi-</code> címkéket a workflow maga hozza létre.</li>
+          <li>A csapatokon legyen bekapcsolva a Triage.</li>
+        </ul>
+      </div>
+      <div class="col">
+        <h3>Hol van a kód</h3>
+        <ul>
+          <li>mimukodik-overlay, <code>workflows/mi_issue_forge/</code>: a workflow, a promptok és a tesztek</li>
+          <li>porta, <code>services/linearbot/src/mi-issue-forge.ts</code>: Triage-indítás, régi futás leállítása, kapujelzések</li>
+          <li>porta, api-rs (<code>auth.rs</code>, <code>routes.rs</code>): a linearbot csak a <code>mi_issue_forge</code> futásait indíthatja és állíthatja le</li>
+          <li>A repót a tervező a feladatból választja; nincs team → repó lista</li>
+        </ul>
+      </div>
+      <div class="col">
+        <h3>Üzemeltetés</h3>
+        <ul>
+          <li>linearbot: <code>MI_ISSUE_FORGE_ENABLED=true</code></li>
+          <li><code>workflow-mi-issue-forge</code> principal: <code>linear</code> tool és GitHub-token</li>
+          <li><code>MI_ISSUE_FORGE_AGENT_PRINCIPAL</code>: nélküle az agent nem tud pusholni</li>
+          <li>A beállított <code>MI_ISSUE_FORGE_*</code> változók a <code>SESSION_SANDBOX_PASSTHROUGH_ENV</code>-be</li>
+          <li>Részletek és az összes változó: <code>workflows/mi_issue_forge/README.md</code></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>A kód a mimukodik-overlay (<code>workflows/mi_issue_forge/</code>) és a porta (linearbot, api-rs) repóban van, BER-998. A tartós workflow-motor és a linearbot a <a href="https://github.com/paradigmxyz/centaur">paradigmxyz/centaur</a> alapjaira épül.</p>
+    <p>Hivatkozások: <a href="https://code.claude.com/docs/en/code-review">Claude Code Review</a>, <a href="https://claude.com/blog/how-anthropic-secures-its-ai-native-software-development-lifecycle">Anthropic secure SDLC</a>, <a href="https://intercom.com/blog/ai-is-approving-our-pull-requests-heres-how-we-made-it-safe">Intercom: AI approves PRs</a>, <a href="https://linear.app/docs/github">Linear GitHub-integráció</a>.</p>
+  </footer>
+</div>
+</body>
+</html>

@@ -7,6 +7,9 @@ pull requests → CI → automatic code review → risk tiering → (human code 
 and status goes back there. GitHub only receives branches, pull requests, CI
 and the merge — nobody comments on GitHub.
 
+A visual walkthrough in Hungarian (flow diagram, label table, risk tiers and
+settings) is in [`docs/flow.html`](docs/flow.html); open it in a browser.
+
 The agent is Pixi: every agent turn of the workflow runs as Pixi, the agent
 of every Berek sandbox, and the workflow only gives it the task of the role
 (planner, plan checker, implementer, fixer, reviewer, risk classifier).
