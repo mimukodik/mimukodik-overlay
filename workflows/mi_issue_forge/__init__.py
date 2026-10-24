@@ -1,6 +1,6 @@
 """mi-issue-forge: tracker-driven issue → plan → PR → review → merge, with Pixi as the agent.
 
-The workflow entrypoint lives in `workflows/forge_workflow.py`. This
+The workflow entrypoint is `workflow.py` in this folder. This
 package holds the tracker-neutral engine and its adapters:
 
 - `engine.py`: the durable state machine (phases, gates, loops).
