@@ -1,0 +1,135 @@
+"""Signalling contract between a tracker ingress and the mi-issue-forge workflow.
+
+Run marker. Once a run starts working it posts a comment whose last line is
+`mi-issue-forge-run:<run_id>`. When the issue enters Triage again, the ingress cancels
+the run named by the newest run marker before it starts the new run; a run
+that finds a newer run marker than its own stops silently.
+
+Gate marker. When the workflow opens a human gate it posts a tracker comment
+whose last line is `mi-issue-forge-gate:<run>:<kind>-<n>` and then waits for the
+durable workflow event:
+
+    event_type     = "mi-issue-forge-signal"
+    correlation_id = "mi-issue-forge:<tracker>:<issue_id>:<run>:<kind>-<n>"
+
+`<run>` identifies the run (the first 12 hex digits of its task id), so a later
+run on the same issue never reuses an earlier run's events. The tracker
+ingress (linearbot for Linear) watches label changes and new comments. When a
+change matches the open gate's kind (see GATE_TRANSITIONS / COMMENT_GATES) or
+`pixi-skip` is added, it reads the newest gate marker from the issue comments
+and emits the event. Workflow events are first-write-wins per correlation id,
+so every gate uses a fresh token; the event is only a doorbell — after waking,
+the workflow re-reads the issue and decides from its labels and comments.
+
+Markers only count on the last non-empty line of a comment and never inside a
+quote, so a person quoting an older gate comment does not move the gate.
+
+CI. The workflow also listens for githubbot's `ci-completed` event
+(correlation `<owner>/<repo>:<head_sha>`, lowercased), with polling as the
+fallback.
+
+Keep this file in sync with `services/linearbot/src/mi-issue-forge.ts`.
+"""
+
+from __future__ import annotations
+
+import re
+
+from workflows.mi_issue_forge import labels
+
+EVENT_TYPE = "mi-issue-forge-signal"
+CI_EVENT_TYPE = "ci-completed"
+
+GATE_MARKER_RE = re.compile(r"^`?mi-issue-forge-gate:([0-9a-z]+):([a-z]+)-(\d+)`?$")
+RUN_MARKER_RE = re.compile(r"^`?mi-issue-forge-run:([0-9A-Za-z-]+)`?$")
+
+# kind -> (labels whose addition opens the door, labels whose removal opens it)
+GATE_TRANSITIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
+    "plan": (frozenset({labels.PLAN_APPROVED, labels.PLAN_CHANGES}), frozenset()),
+    "review": (frozenset({labels.REVIEW_APPROVED, labels.REVIEW_CHANGES}), frozenset()),
+    "input": (frozenset(), frozenset({labels.NEEDS_INPUT})),
+    "human": (frozenset(), frozenset({labels.NEEDS_HUMAN})),
+    "comment": (frozenset(), frozenset()),
+}
+# Gates opened by a new comment from a person instead of a label change.
+COMMENT_GATES = frozenset({"comment"})
+
+
+def run_tag(task_id: str) -> str:
+    """Short, stable run identifier used in gate tokens."""
+    tag = re.sub(r"[^0-9a-z]", "", str(task_id or "").lower())[:12]
+    return tag or "run"
+
+
+def gate_token(run: str, kind: str, seq: int) -> str:
+    if kind not in GATE_TRANSITIONS:
+        raise ValueError(f"unknown gate kind {kind!r}")
+    return f"{run}:{kind}-{seq}"
+
+
+def token_kind(token: str) -> str:
+    return token.rsplit(":", 1)[-1].rsplit("-", 1)[0]
+
+
+def marker_line(token: str) -> str:
+    return f"`mi-issue-forge-gate:{token}`"
+
+
+def run_marker_line(run_id: str) -> str:
+    return f"`mi-issue-forge-run:{run_id}`"
+
+
+def correlation_id(tracker: str, issue_id: str, token: str) -> str:
+    return f"mi-issue-forge:{tracker}:{issue_id}:{token}"
+
+
+def ci_correlation_id(repo: str, head_sha: str) -> str:
+    return f"{repo}:{head_sha}".lower()
+
+
+def _last_line(body: str) -> str:
+    for line in reversed(str(body or "").splitlines()):
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def gate_marker(body: str) -> str | None:
+    match = GATE_MARKER_RE.match(_last_line(body))
+    if not match:
+        return None
+    run, kind, seq = match.groups()
+    return f"{run}:{kind}-{seq}"
+
+
+def run_marker(body: str) -> str | None:
+    match = RUN_MARKER_RE.match(_last_line(body))
+    return match.group(1) if match else None
+
+
+def latest_marker(bodies: list[str]) -> str | None:
+    """Token of the newest gate marker; `bodies` are comment bodies, oldest first."""
+    for body in reversed(bodies):
+        token = gate_marker(body)
+        if token:
+            return token
+    return None
+
+
+def latest_run(bodies: list[str]) -> str | None:
+    """Run id of the newest run marker; `bodies` are oldest first."""
+    for body in reversed(bodies):
+        run_id = run_marker(body)
+        if run_id:
+            return run_id
+    return None
+
+
+def transition_opens_gate(kind: str, added: set[str], removed: set[str]) -> bool:
+    if labels.SKIP in added:
+        return True
+    opening = GATE_TRANSITIONS.get(kind)
+    if opening is None:
+        return False
+    on_add, on_remove = opening
+    return bool(added & on_add) or bool(removed & on_remove)

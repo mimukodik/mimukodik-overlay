@@ -1,0 +1,85 @@
+"""Workflow: deliver a tracker issue end to end (plan → PR → review → merge).
+
+Started by a tracker ingress (linearbot for Linear) when an issue enters
+Triage without the `pixi-skip` label. Input:
+
+    {"tracker": "linear", "issue_id": "<tracker issue id>", "issue_key": "ENG-123",
+     "trigger": "triage-create", "triage_key": "<when the issue entered Triage>"}
+
+`triage_key` lets a run notice that the issue left Triage and came back during
+the grace period; the run started for the newer Triage entry takes over.
+
+The engine lives next to this file; see `README.md` in this folder for the
+setup (principal grants, environment, linearbot and api-rs configuration).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from workflows.mi_issue_forge.config import ForgeConfig, load_config
+from workflows.mi_issue_forge.engine import ForgeEngine
+from workflows.mi_issue_forge.github import GitHubClient
+from workflows.mi_issue_forge.tracker import IssueTracker
+
+WORKFLOW_NAME = "mi_issue_forge"
+
+# Run the workflow host under its own principal (`workflow-mi-issue-forge`).
+# Grant it the `linear` tool and a write-scoped GitHub token; see README.md.
+WORKFLOW_PRINCIPAL = True
+
+# Who may start runs through the API. In porta, api-rs limits the linearbot
+# ingress key to this workflow by name (its ingress spec); hosts that support
+# WORKFLOW_STARTERS also read this set.
+WORKFLOW_STARTERS = {"ingress", "console", "admin"}
+
+
+def _linear_tracker() -> IssueTracker:
+    from workflows.mi_issue_forge.linear_tracker import LinearTracker
+
+    return LinearTracker()
+
+
+TRACKERS: dict[str, Callable[[], IssueTracker]] = {
+    "linear": _linear_tracker,
+}
+
+
+def parse_input(params: Any) -> dict[str, str]:
+    if not isinstance(params, dict):
+        raise TypeError("mi_issue_forge input must be an object")
+    tracker = str(params.get("tracker") or "linear").strip().lower()
+    issue_id = str(params.get("issue_id") or "").strip()
+    if not issue_id:
+        raise ValueError("mi_issue_forge input requires issue_id")
+    if tracker not in TRACKERS:
+        raise ValueError(
+            f"unsupported tracker {tracker!r}; known: {', '.join(sorted(TRACKERS))}"
+        )
+    return {
+        "tracker": tracker,
+        "issue_id": issue_id,
+        "issue_key": str(params.get("issue_key") or "").strip(),
+        "trigger": str(params.get("trigger") or "").strip(),
+        "triage_key": str(params.get("triage_key") or "").strip(),
+    }
+
+
+async def handler(params: Any, ctx: Any) -> dict[str, Any]:
+    inp = parse_input(params)
+    # Snapshot the configuration once per run: a changed MI_ISSUE_FORGE_* variable must
+    # not change the path a replay takes.
+    cfg = ForgeConfig.from_dict(
+        await ctx.step("config", lambda: load_config().to_dict())
+    )
+    engine = ForgeEngine(
+        ctx,
+        cfg=cfg,
+        tracker=TRACKERS[inp["tracker"]](),
+        github=GitHubClient(),
+        issue_id=inp["issue_id"],
+        trigger=inp["trigger"],
+        triage_key=inp["triage_key"],
+    )
+    return await engine.run()

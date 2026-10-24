@@ -27,4 +27,4 @@ jobs:
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
 
       - name: Test overlay scripts and workflows
-        run: uv run --with pytest --with openai python -m pytest workflows/tests tests -q
+        run: uv run --with pytest --with openai --with httpx python -m pytest workflows/tests tests -q

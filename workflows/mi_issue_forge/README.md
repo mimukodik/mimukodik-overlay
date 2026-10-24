@@ -1,0 +1,207 @@
+# mi-issue-forge
+
+`mi_issue_forge` takes an issue from the tracker's Triage to merged pull
+requests: plan → automatic plan check → human plan approval → implementation →
+pull requests → CI → automatic code review → risk tiering → (human code review)
+→ merge commit → done. People work only in the tracker; every message, label
+and status goes back there. GitHub only receives branches, pull requests, CI
+and the merge — nobody comments on GitHub.
+
+The agent is Pixi: every agent turn of the workflow runs as Pixi, the agent
+of every Berek sandbox, and the workflow only gives it the task of the role
+(planner, plan checker, implementer, fixer, reviewer, risk classifier).
+The engine is tracker-neutral. Linear is the first adapter.
+
+## Flow
+
+| Phase | Who | What happens |
+|---|---|---|
+| Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
+| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → removes leftover `pixi-*` labels of earlier runs, status **In Progress**, closes PRs an earlier run left open; otherwise the run ends silently. |
+| Plan | agent | Planner (read-only) picks the repositories and writes a plan; a separate plan checker (fresh session) judges it. A failed check feeds the objections back to the planner; after 2 failed rounds the plan goes to people with `pixi-plan-check-failed`. |
+| Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment (re-plan). Without a comment the workflow asks for one and waits for it. |
+| Implement | agent | One fresh session per repository, input = approved plan. Pushes branch `pixi/<issue-key>-<run>` (one branch per run); never opens PRs. |
+| Pull requests | workflow | Opens one PR per repository through the GitHub API. |
+| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time and two green reads in a row. Red → CI-fix turn (max 3 in a row) → `pixi-needs-human`. No checks after 10 minutes → treated as green, but such a change can never auto-merge. |
+| AI review | agents | Four parallel reviewers (correctness, security, tests, plan fidelity). Blockers → fix → CI → review again (max 2 rounds, then `pixi-needs-human`). |
+| Risk | workflow + agent | Hard rules first (sensitive paths, size). The classifier may only raise the level. Labels `pixi-risk-low/medium/high`. |
+| Gate 2 | human | Medium/high, shadow mode, no CI, or `pixi-human-review` → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
+| Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Behind/dirty → branch update or conflict agent (max 3 tries, then `pixi-needs-human`) → back to CI. Any new push drops an earlier approval. |
+| Done | workflow | Status **Done**, summary comment. Low-risk auto-merges get `pixi-auto-merged`, 10% of them `pixi-sampled`. |
+
+Always: `pixi-skip` stops the run before its next step. An agent question adds
+`pixi-needs-input` and waits until a person answers and removes the label. A
+technical failure (agent turn, Linear or GitHub call) is retried, then
+`pixi-needs-human`; after the person removes the label the step runs again.
+The bot waits for people indefinitely and silently. Moving the issue back to
+Triage replaces the run: the old run is cancelled, a new run starts from the
+beginning.
+
+The only statuses the workflow writes are **In Progress** (when it starts) and
+**Done** (after the merge). It prefers states with those names and otherwise
+uses the team's first `started` / `completed` state.
+
+## Labels
+
+Missing labels are created on the issue's team at the first run.
+
+| Label | Set by | Meaning |
+|---|---|---|
+| `pixi-skip` | person | Do not start, or stop before the next step. |
+| `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
+| `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. |
+| `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
+| `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed after the fix is pushed. |
+| `pixi-human-review` | person | Always require human code review. |
+| `pixi-needs-input` | workflow | A question is waiting; remove after answering. |
+| `pixi-plan-ready` | workflow | The plan waits for approval. |
+| `pixi-plan-check-failed` | workflow | The automatic plan check failed twice; a person decides. |
+| `pixi-needs-human` | workflow | Stuck; help, then remove the label. |
+| `pixi-review-ready` | workflow | Pull requests wait for human review. |
+| `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
+| `pixi-auto-merged` | workflow | Merged without human review. |
+| `pixi-sampled` | workflow | Picked for after-the-fact human review. |
+
+Gate labels count only when a person added them after the gate was posted:
+the workflow clears a gate's decision labels before posting it, checks the
+issue history and rejects labels added by the workflow's own API key, apps or
+bots.
+
+## How the parts talk
+
+```
+Linear ──webhook──▶ linearbot ──POST /api/workflows/runs[/{id}/cancel]─▶ api-rs ──▶ mi_issue_forge
+                       │      ──POST /api/workflows/events (mi-issue-forge-signal)─▶   (wait_for_event)
+                       ▼
+             src/mi-issue-forge.ts: replace/start runs, gate signals
+GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-completed)─▶ api-rs
+```
+
+- **Run marker.** Once a run starts working it posts a comment ending in
+  `` `mi-issue-forge-run:<run-id>` ``. When the issue enters Triage again, linearbot
+  cancels the run of the newest marker posted before that Triage entry, then
+  starts the new run. A run that sees a newer run marker stops silently.
+- **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``.
+  When a label change matches the open gate, adds `pixi-skip`, or a person
+  comments while a `comment` gate is open, linearbot emits `mi-issue-forge-signal` with
+  correlation id `mi-issue-forge:linear:<issue-id>:<run>:<kind>-<n>`. Workflow events are
+  first-write-wins, so every gate uses a new token, and `<run>` keeps runs on
+  the same issue apart. The event is only a doorbell: the workflow then
+  re-reads the issue. Markers count only on a comment's last line and never in
+  a quote.
+- **Lost webhooks.** Every gate re-checks the issue every 30 minutes on its
+  own, silently; CI falls back to polling every 5 minutes.
+- **CI event.** githubbot emits `ci-completed` with correlation
+  `<owner>/<repo>:<head-sha>` after every check on that commit settled.
+
+The contract lives in `events.py` and `services/linearbot/src/mi-issue-forge.ts`.
+
+## Durability
+
+The handler is replayed from the start after every suspension, so:
+
+- every Linear, GitHub and agent call runs inside a checkpointed step with a
+  deterministic name; a failure is checkpointed as a value (never raised out
+  of the step), so a replay takes exactly the same path;
+- waits with a timeout run inside a step, because the runtime does not record
+  a timeout;
+- the `MI_ISSUE_FORGE_*` configuration is snapshotted in the first step of the run, so
+  changing a variable affects new runs only;
+- wall-clock time is only read inside steps, and sampling hashes the issue id.
+
+## Setup
+
+The code lives in two repositories: this workflow in `mimukodik-overlay`, and
+the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
+
+1. **api-rs (porta).** Deploy with this change: the `LINEARBOT_API_KEY` ingress may now
+   emit workflow events, and start and cancel runs of the `mi_issue_forge`
+   workflow only (its ingress spec names it). Keep
+   `apiRs.workflowHostSandbox=true` (default).
+2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`.
+   Grant it the `linear` tool (for `LINEAR_API_KEY`) and a GitHub token that can
+   read CI, open and merge pull requests, update branches and delete branches
+   (fine-grained: Contents read/write, Pull requests read/write, Actions read,
+   Commit statuses read). A fine-grained token cannot read the Checks API
+   (GitHub Apps only); the workflow then reads GitHub Actions runs instead:
+
+   ```bash
+   cargo run -p centaur-perms -- --tools-dir tools \
+     principals grant workflow-mi-issue-forge --tool linear
+   # GITHUB_TOKEN for api.github.com, registered as a secret (ssr_...):
+   cargo run -p centaur-perms -- \
+     principals grant workflow-mi-issue-forge --secret ssr_...
+   ```
+
+   See `docs/pages/secrets/advanced-permissioning.mdx` for registering secrets.
+
+3. **Agent principal.** Set `MI_ISSUE_FORGE_AGENT_PRINCIPAL` to a principal whose GitHub
+   token can only push (Contents read/write, Actions read for CI logs) — no Pull
+   requests or Issues write, so agents cannot comment on GitHub even by mistake.
+   Without it, agent turns use the default thread-derived principal.
+4. **linearbot (porta).** Set `MI_ISSUE_FORGE_ENABLED=true` (chart: `linearbot.extraEnv`).
+   Optional: `MI_ISSUE_FORGE_TEAM_KEYS=ENG,OPS` limits which teams' Triage starts runs;
+   `MI_ISSUE_FORGE_WORKFLOW_NAME` overrides the workflow name (api-rs must then
+   allow that name for linearbot too). The Linear webhook must
+   include **Issues** and **Comments** (both already required by linearbot).
+5. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
+   the githubbot GitHub App on the repositories Pixi works in, and subscribe it
+   to **Check run**, **Check suite** and **Status** events. Webhooks work on
+   every GitHub plan, private repositories included. Without githubbot the
+   workflow still works by polling.
+6. **Linear.** Enable Triage for the teams. Use issue identifiers as usual; the
+   PR title is `<KEY>: <title>` and the body references the issue with
+   `Refs <KEY>`.
+7. **GitHub.** Allow merge commits on the repositories. Branch protection is
+   optional (GitHub Free private repositories do not have it); the workflow
+   checks CI and approvals itself before merging.
+8. **Workflow environment.** The workflow reads `MI_ISSUE_FORGE_*` variables at run time
+   inside the workflow-host sandbox. Add the ones you set to
+   `SESSION_SANDBOX_PASSTHROUGH_ENV` on api-rs.
+
+## Configuration (`MI_ISSUE_FORGE_*`)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MI_ISSUE_FORGE_HARNESS` / `MI_ISSUE_FORGE_MODEL` | `codex` / `gpt-6.1-sol` | Harness and model for every agent turn. |
+| `MI_ISSUE_FORGE_EFFORT_<ROLE>` | high: planner, plan_check, implement, fix, review; medium: ci_fix, conflict, risk | Reasoning effort per role. |
+| `MI_ISSUE_FORGE_AGENT_PRINCIPAL` | unset | Principal for agent turns. |
+| `MI_ISSUE_FORGE_LANGUAGE` | `hu` | Comment language (`hu` or `en`). |
+| `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting. |
+| `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` | `2` | Plan check rounds before people decide. |
+| `MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS` | `3` | CI fixes in a row before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_BLOCKER_FIX_MAX_ROUNDS` | `2` | Review-blocker fix rounds. |
+| `MI_ISSUE_FORGE_CI_POLL_SECONDS` | `60` | Poll interval after the CI event, and during the settle time. |
+| `MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS` | `300` | Re-check interval while waiting for githubbot's CI event. |
+| `MI_ISSUE_FORGE_CI_SETTLE_SECONDS` | `180` | Minimum time after a push before green counts. |
+| `MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS` | `600` | No checks after this long = no CI. |
+| `MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS` | `3` | Merge-conflict agent tries before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_GATE_RECHECK_SECONDS` | `1800` | Silent re-check of an open gate (lost webhooks). |
+| `MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` | `300` | Wait before retrying when even reporting a failure fails. |
+| `MI_ISSUE_FORGE_AUTO_MERGE_ENABLED` | `false` | Shadow mode when false: low risk still goes to people. |
+| `MI_ISSUE_FORGE_SAMPLE_RATE` | `0.10` | Share of auto-merges marked `pixi-sampled`. |
+| `MI_ISSUE_FORGE_MAX_CHANGED_LINES` / `MI_ISSUE_FORGE_MAX_CHANGED_FILES` | `400` / `15` | Size limits that force high risk. |
+| `MI_ISSUE_FORGE_HIGH_RISK_PATTERNS` | see `config.py` | Replace the sensitive path globs (comma separated). |
+| `MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS` | empty | Add globs to the defaults. |
+| `MI_ISSUE_FORGE_MERGE_METHOD` | `merge` | `merge`, `squash` or `rebase`. |
+| `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
+| `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS` | `3600000` | Maximum length of one agent turn. |
+
+## Adding another tracker
+
+1. Implement `IssueTracker` (`tracker.py`) for it and register it in
+   `TRACKERS` in `workflow.py`.
+2. Give it an ingress that starts runs with
+   `{"tracker": "<name>", "issue_id": "...", "issue_key": "...", "triage_key": "..."}`
+   and an idempotency key per Triage entry, cancels the previous run on
+   re-entry, and emits `mi-issue-forge-signal` events as described in `events.py`.
+
+## Tests
+
+```bash
+# mimukodik-overlay
+uv run --with pytest --with openai --with httpx python -m pytest workflows/tests -k mi_issue_forge
+# porta
+cd services/linearbot && bun test test/mi-issue-forge.test.ts
+cd services/api-rs && cargo test -p centaur-api-server --lib
+```

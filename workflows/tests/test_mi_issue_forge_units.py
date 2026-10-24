@@ -1,0 +1,879 @@
+"""Unit tests for the mi-issue-forge building blocks."""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from workflows.mi_issue_forge import events, labels
+from workflows.mi_issue_forge import workflow as forge_workflow
+from workflows.mi_issue_forge.agent_output import extract_json_object, str_list
+from workflows.mi_issue_forge.ci import evaluate_ci
+from workflows.mi_issue_forge.config import (
+    DEFAULT_HIGH_RISK_PATTERNS,
+    ForgeConfig,
+    load_config,
+)
+from workflows.mi_issue_forge.github import GitHubClient, GitHubError, split_repo
+from workflows.mi_issue_forge.labels import LABEL_SPECS
+from workflows.mi_issue_forge.linear_tracker import (
+    LinearHttpClient,
+    LinearTracker,
+    LinearTrackerError,
+    pick_state,
+)
+from workflows.mi_issue_forge.risk import (
+    decide,
+    hard_rule_reasons,
+    is_sampled,
+    max_level,
+)
+from workflows.mi_issue_forge.tracker import TrackerIssue
+
+# ----------------------------------------------------------------------------- CI
+
+
+def run(name, status="completed", conclusion="success"):
+    return {"name": name, "status": status, "conclusion": conclusion}
+
+
+def test_ci_success_failure_pending_and_none():
+    assert evaluate_ci([run("a"), run("b")], []).state == "success"
+    failed = evaluate_ci([run("a"), run("b", conclusion="failure")], [])
+    assert failed.state == "failure" and failed.failing == ("b",)
+    pending = evaluate_ci([run("a", status="queued", conclusion="")], [])
+    assert pending.state == "pending" and pending.pending == ("a",)
+    assert evaluate_ci([], []).state == "none"
+
+
+def test_ci_waits_for_every_check_before_failing():
+    result = evaluate_ci(
+        [run("a", conclusion="failure"), run("b", status="in_progress")], []
+    )
+    assert result.state == "pending"
+    assert result.failing == ("a",)
+
+
+def test_ci_counts_commit_statuses_and_ignores_skip_marked_checks():
+    assert (
+        evaluate_ci([], [{"context": "ci/lint", "state": "error"}]).state == "failure"
+    )
+    assert (
+        evaluate_ci([], [{"context": "ci/lint", "state": "pending"}]).state == "pending"
+    )
+    only_skipped = evaluate_ci([run("rules (centaur-skip)", conclusion="failure")], [])
+    assert only_skipped.state == "none"
+    assert (
+        evaluate_ci(
+            [run("a", conclusion="neutral"), run("b", conclusion="skipped")], []
+        ).state
+        == "success"
+    )
+
+
+def test_ci_result_round_trips():
+    result = evaluate_ci([run("b", conclusion="timed_out")], [])
+    assert type(result).from_dict(json.loads(json.dumps(result.to_dict()))) == result
+
+
+# --------------------------------------------------------------------------- risk
+
+
+def files(*paths, lines=2):
+    return [
+        {"repo": "acme/api", "filename": p, "additions": lines, "deletions": 0}
+        for p in paths
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/auth/session.ts",
+        "billing/invoice.py",
+        "db/migrations/0042_users.sql",
+        "infra/main.tf",
+        "deploy/helm/values.yaml",
+        "Dockerfile",
+        ".github/workflows/ci.yml",
+        "package.json",
+        "web/package.json",
+        "pnpm-lock.yaml",
+        "services/api/pyproject.toml",
+        "Cargo.lock",
+        "go.mod",
+        "config/.env.production",
+    ],
+)
+def test_sensitive_paths_are_high_risk(path):
+    reasons = hard_rule_reasons(
+        files(path),
+        patterns=DEFAULT_HIGH_RISK_PATTERNS,
+        max_changed_lines=400,
+        max_changed_files=15,
+    )
+    assert reasons and path in reasons[0]
+
+
+@pytest.mark.parametrize(
+    "path", ["src/components/button.tsx", "README.md", "src/clock.ts", "docs/blocks.md"]
+)
+def test_ordinary_paths_are_not_high_risk(path):
+    assert not hard_rule_reasons(
+        files(path),
+        patterns=DEFAULT_HIGH_RISK_PATTERNS,
+        max_changed_lines=400,
+        max_changed_files=15,
+    )
+
+
+def test_size_limits_force_high_risk():
+    big = hard_rule_reasons(
+        files("a.ts", lines=401),
+        patterns=(),
+        max_changed_lines=400,
+        max_changed_files=15,
+    )
+    assert "401 changed lines" in big[0]
+    many = hard_rule_reasons(
+        files(*[f"f{i}.ts" for i in range(16)]),
+        patterns=(),
+        max_changed_lines=400,
+        max_changed_files=15,
+    )
+    assert "16 changed files" in many[0]
+
+
+def test_renamed_file_is_checked_by_its_old_path():
+    rows = [
+        {
+            "filename": "src/x.ts",
+            "previous_filename": "src/auth/x.ts",
+            "additions": 1,
+            "deletions": 1,
+        }
+    ]
+    assert hard_rule_reasons(
+        rows,
+        patterns=DEFAULT_HIGH_RISK_PATTERNS,
+        max_changed_lines=400,
+        max_changed_files=15,
+    )
+
+
+def test_decide_classifier_can_only_raise_the_level():
+    d = decide(
+        hard_reasons=["sensitive"],
+        classifier_level="low",
+        no_ci=False,
+        human_review_requested=False,
+        auto_merge_enabled=True,
+    )
+    assert (d.level, d.route) == ("high", "human")
+    d = decide(
+        hard_reasons=[],
+        classifier_level="medium",
+        no_ci=False,
+        human_review_requested=False,
+        auto_merge_enabled=True,
+    )
+    assert (d.level, d.route) == ("medium", "human")
+
+
+def test_decide_low_routes_auto_only_when_enabled_and_eligible():
+    base = {
+        "hard_reasons": [],
+        "classifier_level": "low",
+        "human_review_requested": False,
+    }
+    assert decide(**base, no_ci=False, auto_merge_enabled=True).route == "auto"
+    shadow = decide(**base, no_ci=False, auto_merge_enabled=False)
+    assert (shadow.route, shadow.shadow) == ("human", True)
+    no_ci = decide(**base, no_ci=True, auto_merge_enabled=True)
+    assert (no_ci.level, no_ci.route) == ("medium", "human")
+    forced = decide(
+        hard_reasons=[],
+        classifier_level="low",
+        human_review_requested=True,
+        no_ci=False,
+        auto_merge_enabled=True,
+    )
+    assert (forced.route, forced.shadow) == ("human", False)
+
+
+def test_decide_without_classifier_answer_is_high():
+    d = decide(
+        hard_reasons=[],
+        classifier_level=None,
+        no_ci=False,
+        human_review_requested=False,
+        auto_merge_enabled=True,
+    )
+    assert d.level == "high"
+
+
+def test_sampling_is_deterministic_and_respects_the_rate():
+    assert is_sampled("x", 1.0) and not is_sampled("x", 0.0)
+    assert is_sampled("issue-7", 0.1) == is_sampled("issue-7", 0.1)
+    hits = sum(is_sampled(f"issue-{i}", 0.1) for i in range(2000))
+    assert 120 < hits < 280
+    assert max_level("low", "high", "medium") == "high"
+
+
+# ------------------------------------------------------------------- agent output
+
+
+def test_extract_json_prefers_the_last_fenced_block():
+    text = 'plan ```json\n{"a": 1}\n``` more ```json\n{"a": 2}\n```'
+    assert extract_json_object(text) == {"a": 2}
+
+
+def test_extract_json_falls_back_to_a_bare_object_and_rejects_garbage():
+    assert extract_json_object('Result: {"level": "low", "reasons": []} thanks') == {
+        "level": "low",
+        "reasons": [],
+    }
+    assert extract_json_object("no json here") is None
+    assert extract_json_object("```json\n[1, 2]\n```") is None
+    assert str_list(["a", " ", 3]) == ["a", "3"] and str_list("x") == ["x"]
+
+
+# ------------------------------------------------------------------------- config
+
+
+def test_config_defaults_match_the_agreed_setup():
+    cfg = load_config({})
+    assert (cfg.harness, cfg.model) == ("codex", "gpt-6.1-sol")
+    assert {
+        r: cfg.effort(r) for r in ("planner", "plan_check", "implement", "review")
+    } == {
+        "planner": "high",
+        "plan_check": "high",
+        "implement": "high",
+        "review": "high",
+    }
+    assert {r: cfg.effort(r) for r in ("ci_fix", "conflict", "risk")} == {
+        "ci_fix": "medium",
+        "conflict": "medium",
+        "risk": "medium",
+    }
+    assert cfg.auto_merge_enabled is False
+    assert cfg.merge_method == "merge"
+    assert cfg.grace_seconds == 600 and cfg.plan_max_rounds == 2
+    assert cfg.sample_rate == pytest.approx(0.10)
+    assert (cfg.max_changed_lines, cfg.max_changed_files) == (400, 15)
+    assert cfg.language == "hu"
+
+
+def test_config_overrides_and_validation():
+    cfg = load_config(
+        {
+            "MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "true",
+            "MI_ISSUE_FORGE_EFFORT_RISK": "high",
+            "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*/payments-v2/*",
+            "MI_ISSUE_FORGE_LANGUAGE": "en",
+        }
+    )
+    assert (
+        cfg.auto_merge_enabled and cfg.effort("risk") == "high" and cfg.language == "en"
+    )
+    assert "*/payments-v2/*" in cfg.high_risk_patterns
+    assert load_config(
+        {"MI_ISSUE_FORGE_HIGH_RISK_PATTERNS": "a/*,B/*"}
+    ).high_risk_patterns == (
+        "a/*",
+        "b/*",
+    )
+    for env in (
+        {"MI_ISSUE_FORGE_SAMPLE_RATE": "2"},
+        {"MI_ISSUE_FORGE_MERGE_METHOD": "fast"},
+        {"MI_ISSUE_FORGE_GRACE_SECONDS": "x"},
+        {"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "maybe"},
+        {"MI_ISSUE_FORGE_LANGUAGE": "de"},
+    ):
+        with pytest.raises(ValueError):
+            load_config(env)
+
+
+# ------------------------------------------------------------------------- events
+
+
+def test_marker_and_correlation_formats():
+    token = events.gate_token(events.run_tag("Task-0001-ABCD-ffff"), "plan", 3)
+    assert token == "task0001abcd:plan-3"
+    assert events.token_kind(token) == "plan"
+    assert events.marker_line(token) == "`mi-issue-forge-gate:task0001abcd:plan-3`"
+    assert (
+        events.correlation_id("linear", "uuid", token)
+        == "mi-issue-forge:linear:uuid:task0001abcd:plan-3"
+    )
+    assert events.ci_correlation_id("Acme/API", "ABC") == "acme/api:abc"
+    assert (
+        events.latest_marker(
+            [
+                "plan\n\n`mi-issue-forge-gate:r1:plan-1`",
+                "hello",
+                "body\n\n`mi-issue-forge-gate:r1:review-2`\n",
+            ]
+        )
+        == "r1:review-2"
+    )
+    # A quoted or mid-text marker does not count.
+    assert (
+        events.latest_marker(
+            [
+                "`mi-issue-forge-gate:r1:plan-1`",
+                "> `mi-issue-forge-gate:r0:input-9`",
+                "x `mi-issue-forge-gate:r0:x-1` y",
+            ]
+        )
+        == "r1:plan-1"
+    )
+    assert events.latest_marker(["nothing"]) is None
+    assert events.latest_run(
+        ["a\n\n`mi-issue-forge-run:run-1`", "b", "c\n`mi-issue-forge-run:run-2`"]
+    ) == ("run-2")
+    assert events.latest_run(["> `mi-issue-forge-run:run-9`"]) is None
+    with pytest.raises(ValueError):
+        events.gate_token("r1", "other", 1)
+
+
+def test_transition_rules_match_the_gates():
+    assert events.transition_opens_gate("plan", {labels.PLAN_APPROVED}, set())
+    assert not events.transition_opens_gate("plan", {labels.REVIEW_APPROVED}, set())
+    assert events.transition_opens_gate("review", {labels.REVIEW_CHANGES}, set())
+    assert events.transition_opens_gate("input", set(), {labels.NEEDS_INPUT})
+    assert not events.transition_opens_gate("input", {labels.NEEDS_INPUT}, set())
+    assert events.transition_opens_gate("human", set(), {labels.NEEDS_HUMAN})
+    assert events.transition_opens_gate("review", {labels.SKIP}, set())
+    assert not events.transition_opens_gate("comment", {labels.PLAN_APPROVED}, set())
+    assert events.transition_opens_gate("comment", {labels.SKIP}, set())
+
+
+def test_every_label_has_a_spec_and_a_pixi_prefix():
+    assert set(LABEL_SPECS) == labels.HUMAN_LABELS | labels.BOT_LABELS
+    assert all(name.startswith("pixi-") for name in LABEL_SPECS)
+
+
+# --------------------------------------------------------------------- Linear adapter
+
+
+class FakeGraphQL:
+    def __init__(self, handlers):
+        self.handlers = handlers
+        self.calls = []
+
+    def execute(self, query, variables=None):
+        op = query.split("(")[0].split()[-1]
+        self.calls.append((op, variables))
+        handler = self.handlers[op]
+        return handler(variables) if callable(handler) else handler
+
+
+ISSUE = TrackerIssue(
+    id="i1",
+    key="ENG-1",
+    title="t",
+    description="",
+    url="",
+    team_id="team-1",
+    team_key="ENG",
+    status_kind="triage",
+    status_name="Triage",
+)
+LABELS = {
+    "issueLabels": {
+        "nodes": [
+            {"id": "ws-skip", "name": "pixi-skip", "team": None},
+            {"id": "team-ready", "name": "pixi-plan-ready", "team": {"id": "team-1"}},
+            {"id": "other-ready", "name": "pixi-plan-ready", "team": {"id": "team-2"}},
+            {"id": "ws-ready", "name": "pixi-plan-ready", "team": None},
+        ]
+    }
+}
+OK = {"success": True}
+
+
+def test_linear_get_issue_maps_state_type_and_labels():
+    gql = FakeGraphQL(
+        {
+            "ForgeIssue": {
+                "issue": {
+                    "id": "i1",
+                    "identifier": "ENG-1",
+                    "title": "T",
+                    "description": "D",
+                    "url": "u",
+                    "team": {"id": "team-1", "key": "ENG"},
+                    "state": {"id": "s", "name": "Triage", "type": "triage"},
+                    "labels": {"nodes": [{"id": "l", "name": "pixi-skip"}]},
+                }
+            }
+        }
+    )
+    issue = LinearTracker(gql).get_issue("i1")
+    assert (issue.key, issue.status_kind, issue.labels) == (
+        "ENG-1",
+        "triage",
+        ("pixi-skip",),
+    )
+    with pytest.raises(LinearTrackerError):
+        LinearTracker(FakeGraphQL({"ForgeIssue": {"issue": None}})).get_issue("x")
+
+
+def test_linear_labels_prefer_team_scope_then_workspace_and_create_missing():
+    created = []
+    gql = FakeGraphQL(
+        {
+            "ForgeLabels": LABELS,
+            "ForgeAddLabel": {"issueAddLabel": OK},
+            "ForgeLabelCreate": lambda v: (
+                created.append(v["input"]),
+                {
+                    "issueLabelCreate": {
+                        "success": True,
+                        "issueLabel": {"id": f"new-{v['input']['name']}"},
+                    }
+                },
+            )[1],
+        }
+    )
+    tracker = LinearTracker(gql)
+    tracker.add_label(ISSUE, "pixi-plan-ready")
+    tracker.add_label(ISSUE, "pixi-skip")
+    adds = [v["labelId"] for op, v in gql.calls if op == "ForgeAddLabel"]
+    assert adds == ["team-ready", "ws-skip"]
+    made = tracker.ensure_labels(
+        ISSUE,
+        {k: LABEL_SPECS[k] for k in ("pixi-skip", "pixi-plan-ready", "pixi-sampled")},
+    )
+    assert made == ["pixi-sampled"] and created[0]["teamId"] == "team-1"
+    tracker.add_label(ISSUE, "pixi-sampled")
+    assert [v["labelId"] for op, v in gql.calls if op == "ForgeAddLabel"][
+        -1
+    ] == "new-pixi-sampled"
+    with pytest.raises(LinearTrackerError):
+        tracker.add_label(ISSUE, "pixi-unknown")
+
+
+def test_linear_remove_missing_label_is_a_noop():
+    gql = FakeGraphQL({"ForgeLabels": {"issueLabels": {"nodes": []}}})
+    LinearTracker(gql).remove_label(ISSUE, "pixi-plan-ready")
+    assert [op for op, _ in gql.calls] == ["ForgeLabels"]
+
+
+def test_linear_set_status_prefers_named_state_then_first_of_type():
+    states = {
+        "team": {
+            "states": {
+                "nodes": [
+                    {
+                        "id": "s-review",
+                        "name": "In Review",
+                        "type": "started",
+                        "position": 4,
+                    },
+                    {
+                        "id": "s-prog",
+                        "name": "In Progress",
+                        "type": "started",
+                        "position": 3,
+                    },
+                    {
+                        "id": "s-done",
+                        "name": "Done",
+                        "type": "completed",
+                        "position": 6,
+                    },
+                ]
+            }
+        }
+    }
+    gql = FakeGraphQL(
+        {"ForgeTeamStates": states, "ForgeIssueState": {"issueUpdate": OK}}
+    )
+    tracker = LinearTracker(gql)
+    assert tracker.set_status(ISSUE, "in_progress") == "In Progress"
+    assert tracker.set_status(ISSUE, "done") == "Done"
+    assert [v["stateId"] for op, v in gql.calls if op == "ForgeIssueState"] == [
+        "s-prog",
+        "s-done",
+    ]
+    renamed = [
+        {"id": "a", "name": "Building", "type": "started", "position": 5},
+        {"id": "b", "name": "Coding", "type": "started", "position": 2},
+    ]
+    assert pick_state(renamed, "In Progress", "started")["id"] == "b"
+    assert pick_state([], "Done", "completed") is None
+
+
+def history(*nodes):
+    return {"viewer": {"id": "me"}, "issue": {"history": {"nodes": list(nodes)}}}
+
+
+@pytest.mark.parametrize(
+    "node,human",
+    [
+        (
+            {
+                "createdAt": "2",
+                "addedLabelIds": ["team-ready"],
+                "actor": {"id": "u1", "name": "Ada"},
+            },
+            True,
+        ),
+        (
+            {
+                "createdAt": "2",
+                "addedLabelIds": ["team-ready"],
+                "actor": {"id": "me", "name": "Pixi"},
+            },
+            False,
+        ),
+        (
+            {
+                "createdAt": "2",
+                "addedLabelIds": ["team-ready"],
+                "actor": {"id": "u2", "app": True},
+            },
+            False,
+        ),
+        (
+            {
+                "createdAt": "2",
+                "addedLabelIds": ["team-ready"],
+                "actor": None,
+                "botActor": {"name": "x"},
+            },
+            False,
+        ),
+    ],
+)
+def test_linear_label_actor_distinguishes_people_from_integrations(node, human):
+    gql = FakeGraphQL({"ForgeLabels": LABELS, "ForgeLabelHistory": history(node)})
+    actor = LinearTracker(gql).label_actor(ISSUE, "pixi-plan-ready")
+    assert actor.added and actor.by_human is human
+
+
+def test_linear_label_actor_uses_the_newest_addition():
+    gql = FakeGraphQL(
+        {
+            "ForgeLabels": LABELS,
+            "ForgeLabelHistory": history(
+                {
+                    "createdAt": "2026-01-02",
+                    "addedLabelIds": ["team-ready"],
+                    "actor": {"id": "me"},
+                },
+                {
+                    "createdAt": "2026-01-01",
+                    "addedLabelIds": ["team-ready"],
+                    "actor": {"id": "u1", "name": "Ada"},
+                },
+            ),
+        }
+    )
+    assert LinearTracker(gql).label_actor(ISSUE, "pixi-plan-ready").by_human is False
+
+
+def test_linear_comments_are_sorted_and_flag_workflow_authors():
+    gql = FakeGraphQL(
+        {
+            "ForgeComments": {
+                "viewer": {"id": "me"},
+                "issue": {
+                    "comments": {
+                        "nodes": [
+                            {
+                                "id": "2",
+                                "body": "b",
+                                "createdAt": "2026-01-02",
+                                "user": {"id": "u1", "name": "Ada"},
+                            },
+                            {
+                                "id": "1",
+                                "body": "a",
+                                "createdAt": "2026-01-01",
+                                "user": {"id": "me", "name": "Pixi"},
+                            },
+                            {
+                                "id": "3",
+                                "body": "c",
+                                "createdAt": "2026-01-03",
+                                "user": None,
+                                "botActor": {"name": "GitHub"},
+                            },
+                        ]
+                    }
+                },
+            }
+        }
+    )
+    comments = LinearTracker(gql).list_comments(ISSUE)
+    assert [(c.id, c.from_workflow) for c in comments] == [
+        ("1", True),
+        ("2", False),
+        ("3", True),
+    ]
+
+
+# ----------------------------------------------------------------------- GitHub client
+
+
+def github(handler):
+    return GitHubClient(
+        token="t",
+        http_client=httpx.Client(
+            base_url="https://api.github.com", transport=httpx.MockTransport(handler)
+        ),
+    )
+
+
+def test_github_create_pull_reuses_an_open_pull_request():
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path))
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "number": 7,
+                        "html_url": "u",
+                        "head": {"ref": "pixi/eng-1", "sha": "s"},
+                        "base": {"ref": "main"},
+                    }
+                ],
+            )
+        raise AssertionError("must not create")
+
+    pr = github(handler).create_pull(
+        "acme/api", head="pixi/eng-1", base="main", title="t", body="b"
+    )
+    assert pr["number"] == 7 and seen == [("GET", "/repos/acme/api/pulls")]
+
+
+def test_github_merge_handles_moved_head_and_not_mergeable():
+    def handler(request):
+        body = json.loads(request.content)
+        assert body["merge_method"] == "merge" and body["sha"] == "abc"
+        return httpx.Response(409, json={"message": "Head branch was modified"})
+
+    result = github(handler).merge_pull(
+        "acme/api", 3, sha="abc", method="merge", title="t", message="m"
+    )
+    assert result["merged"] is False and result["status"] == 409
+
+
+def test_github_branch_head_and_errors():
+    def handler(request):
+        if request.url.path.endswith("/git/ref/heads/pixi/eng-1"):
+            return httpx.Response(200, json={"object": {"sha": "abc"}})
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    client = github(handler)
+    assert client.branch_head("acme/api", "pixi/eng-1") == "abc"
+    assert client.branch_head("acme/api", "missing") is None
+    with pytest.raises(GitHubError) as exc:
+        client.repo("acme/none")
+    assert exc.value.status == 404
+    with pytest.raises(ValueError):
+        split_repo("not-a-repo")
+
+
+def test_github_check_runs_paginate():
+    def handler(request):
+        page = int(request.url.params["page"])
+        count = 100 if page == 1 else 3
+        assert request.url.params["filter"] == "latest"
+        return httpx.Response(
+            200,
+            json={
+                "check_runs": [
+                    {
+                        "name": f"c{page}-{i}",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
+                    for i in range(count)
+                ]
+            },
+        )
+
+    assert len(github(handler).check_runs("acme/api", "abc")) == 103
+
+
+# ------------------------------------------------------------------- workflow module
+
+
+def test_workflow_metadata_and_input_parsing():
+    assert forge_workflow.WORKFLOW_NAME == "mi_issue_forge"
+    assert forge_workflow.WORKFLOW_PRINCIPAL is True
+    assert forge_workflow.WORKFLOW_STARTERS == {"ingress", "console", "admin"}
+    assert forge_workflow.parse_input({"issue_id": " abc ", "issue_key": "ENG-1"}) == {
+        "tracker": "linear",
+        "issue_id": "abc",
+        "issue_key": "ENG-1",
+        "trigger": "",
+        "triage_key": "",
+    }
+    for bad in (None, {}, {"issue_id": "x", "tracker": "jira"}):
+        with pytest.raises((TypeError, ValueError)):
+            forge_workflow.parse_input(bad)
+
+
+# ------------------------------------------------------------------ added coverage
+
+
+def test_config_snapshot_round_trips():
+    cfg = load_config(
+        {
+            "MI_ISSUE_FORGE_EFFORT_RISK": "high",
+            "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*vault*",
+            "MI_ISSUE_FORGE_CI_SETTLE_SECONDS": "90",
+        }
+    )
+    data = json.loads(json.dumps(cfg.to_dict()))
+    assert ForgeConfig.from_dict(data) == cfg
+    assert ForgeConfig.from_dict({**data, "unknown_future_key": 1}) == cfg
+    assert cfg.ci_settle_seconds == 90
+
+
+def test_linear_issue_reads_triage_time():
+    gql = FakeGraphQL(
+        {
+            "ForgeIssue": {
+                "issue": {
+                    "id": "i1",
+                    "identifier": "ENG-1",
+                    "startedTriageAt": "2026-10-24T10:00:00.000Z",
+                    "team": {"id": "team-1", "key": "ENG"},
+                    "state": {"id": "s", "name": "Triage", "type": "triage"},
+                    "labels": {"nodes": []},
+                }
+            }
+        }
+    )
+    assert LinearTracker(gql).get_issue("i1").triage_entered_at == (
+        "2026-10-24T10:00:00.000Z"
+    )
+
+
+def test_linear_comments_read_every_page():
+    def page(variables):
+        after = variables.get("after")
+        if after is None:
+            nodes = [{"id": "c1", "body": "one", "createdAt": "2026-01-01T00:00:01Z"}]
+            info = {"hasNextPage": True, "endCursor": "cur-1"}
+        else:
+            assert after == "cur-1"
+            nodes = [{"id": "c2", "body": "two", "createdAt": "2026-01-01T00:00:02Z"}]
+            info = {"hasNextPage": False, "endCursor": "cur-2"}
+        return {
+            "viewer": {"id": "me"},
+            "issue": {"comments": {"pageInfo": info, "nodes": nodes}},
+        }
+
+    gql = FakeGraphQL({"ForgeComments": page})
+    comments = LinearTracker(gql).list_comments(ISSUE)
+    assert [c.body for c in comments] == ["one", "two"]
+    assert [c[1]["after"] for c in gql.calls] == [None, "cur-1"]
+
+
+def test_github_close_pull_patches_state_without_commenting():
+    seen = []
+
+    def handler(request):
+        seen.append((request.method, request.url.path, request.content))
+        return httpx.Response(
+            200,
+            json={
+                "number": 7,
+                "state": "closed",
+                "html_url": "https://github.com/acme/api/pull/7",
+                "head": {"ref": "pixi/eng-1-abc", "sha": "s"},
+                "base": {"ref": "main"},
+            },
+        )
+
+    result = github(handler).close_pull("acme/api", 7)
+    assert result["state"] == "closed"
+    assert seen == [("PATCH", "/repos/acme/api/pulls/7", b'{"state":"closed"}')]
+
+
+def test_linear_http_client_posts_queries_and_raises_on_errors():
+    seen = []
+
+    def handler(request):
+        seen.append((request.headers["authorization"], json.loads(request.content)))
+        body = json.loads(request.content)
+        if body["query"] == "bad":
+            return httpx.Response(200, json={"errors": [{"message": "nope"}]})
+        return httpx.Response(200, json={"data": {"viewer": {"id": "me"}}})
+
+    client = LinearHttpClient(
+        "key-placeholder",
+        http_client=httpx.Client(
+            base_url="https://api.linear.app/graphql",
+            headers={"Authorization": "key-placeholder"},
+            transport=httpx.MockTransport(handler),
+        ),
+    )
+    assert client.execute("query { viewer { id } }") == {"viewer": {"id": "me"}}
+    with pytest.raises(LinearTrackerError, match="nope"):
+        client.execute("bad")
+    assert seen[0][0] == "key-placeholder"
+    with pytest.raises(LinearTrackerError):
+        LinearHttpClient("")
+
+
+def test_github_ci_falls_back_to_actions_runs_without_checks_permission():
+    def handler(request):
+        if request.url.path.endswith("/check-runs"):
+            return httpx.Response(
+                403,
+                json={"message": "Resource not accessible by personal access token"},
+            )
+        assert request.url.path == "/repos/acme/api/actions/runs"
+        assert request.url.params["head_sha"] == "abc"
+        return httpx.Response(
+            200,
+            json={
+                "workflow_runs": [
+                    {
+                        "workflow_id": 1,
+                        "name": "ci",
+                        "run_number": 7,
+                        "run_attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                    },
+                    {
+                        "workflow_id": 1,
+                        "name": "ci",
+                        "run_number": 7,
+                        "run_attempt": 2,
+                        "status": "completed",
+                        "conclusion": "success",
+                    },
+                    {
+                        "workflow_id": 2,
+                        "name": "lint",
+                        "run_number": 3,
+                        "run_attempt": 1,
+                        "status": "in_progress",
+                        "conclusion": None,
+                    },
+                ]
+            },
+        )
+
+    runs = github(handler).check_runs("acme/api", "abc")
+    assert sorted((r["name"], r["status"], r["conclusion"]) for r in runs) == [
+        ("ci", "completed", "success"),
+        ("lint", "in_progress", ""),
+    ]
+    assert evaluate_ci(runs, []).state == "pending"
