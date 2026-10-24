@@ -578,6 +578,35 @@ def test_linear_label_actor_uses_the_newest_addition():
     assert LinearTracker(gql).label_actor(ISSUE, "pixi-plan-ready").by_human is False
 
 
+def test_linear_label_actor_reads_removals_separately():
+    gql = FakeGraphQL(
+        {
+            "ForgeLabels": LABELS,
+            "ForgeLabelHistory": history(
+                {
+                    "createdAt": "2026-01-03",
+                    "removedLabelIds": ["team-ready"],
+                    "actor": {"id": "u1", "name": "Ada"},
+                },
+                {
+                    "createdAt": "2026-01-02",
+                    "addedLabelIds": ["team-ready"],
+                    "actor": {"id": "me"},
+                },
+                {
+                    "createdAt": "2026-01-01",
+                    "removedLabelIds": ["team-ready"],
+                    "actor": {"id": "me"},
+                },
+            ),
+        }
+    )
+    tracker = LinearTracker(gql)
+    removal = tracker.label_actor(ISSUE, "pixi-plan-ready", removed=True)
+    assert (removal.added, removal.by_human, removal.actor_name) == (True, True, "Ada")
+    assert tracker.label_actor(ISSUE, "pixi-plan-ready").by_human is False
+
+
 def test_linear_comments_are_sorted_and_flag_workflow_authors():
     gql = FakeGraphQL(
         {

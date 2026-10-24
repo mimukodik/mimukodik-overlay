@@ -163,6 +163,17 @@ def test_plan_check_failing_twice_marks_plan_and_lets_human_decide():
     assert labels.PLAN_CHECK_FAILED in seen_labels[0]
     assert labels.PLAN_READY in seen_labels[0]
     assert labels.PLAN_CHECK_FAILED not in world.tracker.label_names
+    assert any("2 körben sem" in b for b in world.tracker.bodies())
+
+
+def test_plan_check_message_names_the_configured_rounds():
+    world = happy_world()
+    fail = lambda w, t, k: {"verdict": "fail", "summary": "no", "objections": []}
+    world.responses["plan_check"] = [fail]
+    result = run(world, dataclasses.replace(CFG, plan_max_rounds=3))
+    assert result["status"] == "merged"
+    assert world.roles().count("plan_check") == 3
+    assert any("3 körben sem" in b for b in world.tracker.bodies())
 
 
 def test_plan_changes_replan_with_the_human_comment():
@@ -388,6 +399,39 @@ def test_label_added_by_a_bot_is_not_accepted_as_approval():
     assert result["status"] == "merged"
     assert world.waits[:2] == ["plan-1", "plan-2"]
     assert any("nem ember tette fel" in b for b in world.tracker.bodies())
+
+
+def test_label_removed_by_a_bot_does_not_answer_a_question():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: {"status": "question", "questions": ["Which browser?"]},
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+
+    def bot_removes(w: World) -> None:
+        w.tracker.bot_remove(labels.NEEDS_INPUT)
+
+    world.humans["input"] = [bot_removes, answer("Safari 18.")]
+    result = run(world)
+    assert result["status"] == "merged"
+    assert world.waits[:2] == ["input-1", "input-2"]
+    assert any("nem ember vette le" in b for b in world.tracker.bodies())
+    replan = [c for c in world.agent_calls if c["role"] == "planner"][1]
+    assert "Safari 18." in replan["text"]
+
+
+def test_label_removed_by_a_bot_does_not_resolve_needs_human():
+    world = happy_world()
+    boom = lambda w, t, k: RuntimeError("sandbox crashed")
+    world.responses["implement"] = [boom, boom, push_responder]
+
+    def bot_removes(w: World) -> None:
+        w.tracker.bot_remove(labels.NEEDS_HUMAN)
+
+    world.humans["human"] = [bot_removes, resolve_human()]
+    result = run(world)
+    assert result["status"] == "merged"
+    assert world.waits.count("human-1") == 1 and "human-2" in world.waits
 
 
 def test_skip_added_while_waiting_stops_the_run():

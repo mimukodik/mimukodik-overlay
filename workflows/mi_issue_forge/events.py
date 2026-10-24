@@ -2,8 +2,9 @@
 
 Run marker. Once a run starts working it posts a comment whose last line is
 `mi-issue-forge-run:<run_id>`. When the issue enters Triage again, the ingress cancels
-the run named by the newest run marker before it starts the new run; a run
-that finds a newer run marker than its own stops silently.
+the run named by the newest run marker posted before that Triage entry, then
+starts the new run; a run that finds a newer run marker than its own stops
+silently.
 
 Gate marker. When the workflow opens a human gate it posts a tracker comment
 whose last line is `mi-issue-forge-gate:<run>:<kind>-<n>` and then waits for the
@@ -14,10 +15,12 @@ durable workflow event:
 
 `<run>` identifies the run (the first 12 hex digits of its task id), so a later
 run on the same issue never reuses an earlier run's events. The tracker
-ingress (linearbot for Linear) watches label changes and new comments. When a
-change matches the open gate's kind (see GATE_TRANSITIONS / COMMENT_GATES) or
-`pixi-skip` is added, it reads the newest gate marker from the issue comments
-and emits the event. Workflow events are first-write-wins per correlation id,
+ingress (linearbot for Linear) watches label changes and new comments. On a
+label change it takes the newest gate marker whose kind that change opens (see
+GATE_TRANSITIONS; `pixi-skip` opens every kind), because a gate opened inside
+another can be newer than the outer one. On a person's new comment it takes the
+newest marker when that is a comment gate (COMMENT_GATES). Then it emits the
+event. Workflow events are first-write-wins per correlation id,
 so every gate uses a fresh token; the event is only a doorbell — after waking,
 the workflow re-reads the issue and decides from its labels and comments.
 

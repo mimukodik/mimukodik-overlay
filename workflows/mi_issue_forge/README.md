@@ -17,23 +17,28 @@ The engine is tracker-neutral. Linear is the first adapter.
 | Phase | Who | What happens |
 |---|---|---|
 | Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
-| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → removes leftover `pixi-*` labels of earlier runs, status **In Progress**, closes PRs an earlier run left open; otherwise the run ends silently. |
-| Plan | agent | Planner (read-only) picks the repositories and writes a plan; a separate plan checker (fresh session) judges it. A failed check feeds the objections back to the planner; after 2 failed rounds the plan goes to people with `pixi-plan-check-failed`. |
+| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, closes PRs an earlier run left open; otherwise the run ends silently. |
+| Plan | agent | Planner (read-only) picks the repositories and writes a plan; a separate plan checker (fresh session) judges it. A failed check feeds the objections back to the planner; after `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment (re-plan). Without a comment the workflow asks for one and waits for it. |
-| Implement | agent | One fresh session per repository, input = approved plan. Pushes branch `pixi/<issue-key>-<run>` (one branch per run); never opens PRs. |
+| Implement | agent | One fresh session per repository, input = approved plan. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 characters of the run id, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. |
 | Pull requests | workflow | Opens one PR per repository through the GitHub API. |
-| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time and two green reads in a row. Red → CI-fix turn (max 3 in a row) → `pixi-needs-human`. No checks after 10 minutes → treated as green, but such a change can never auto-merge. |
+| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → CI-fix turn (max 3 in a row) → `pixi-needs-human`. No checks after 10 minutes → treated as green, but such a change can never auto-merge. |
 | AI review | agents | Four parallel reviewers (correctness, security, tests, plan fidelity). Blockers → fix → CI → review again (max 2 rounds, then `pixi-needs-human`). |
 | Risk | workflow + agent | Hard rules first (sensitive paths, size). The classifier may only raise the level. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, no CI, or `pixi-human-review` → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
-| Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Behind/dirty → branch update or conflict agent (max 3 tries, then `pixi-needs-human`) → back to CI. Any new push drops an earlier approval. |
+| Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Behind/dirty → branch update or conflict agent (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, AI review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a refused merge → `pixi-needs-human`. |
 | Done | workflow | Status **Done**, summary comment. Low-risk auto-merges get `pixi-auto-merged`, 10% of them `pixi-sampled`. |
 
 Always: `pixi-skip` stops the run before its next step. An agent question adds
-`pixi-needs-input` and waits until a person answers and removes the label. A
-technical failure (agent turn, Linear or GitHub call) is retried, then
-`pixi-needs-human`; after the person removes the label the step runs again.
-The bot waits for people indefinitely and silently. Moving the issue back to
+`pixi-needs-input` and waits until a person removes the label; the answer is
+read from the comments people wrote since the question (a comment is not
+required). A technical failure is retried: an agent turn twice (plus one
+repair turn when its answer has no JSON block), a Linear or GitHub call three
+times within the step (2 and 10 seconds apart). Then `pixi-needs-human`; after
+the person removes the label the step runs again. The bot waits for people
+without a time limit and without reminders; it only comments again when a
+change it saw does not count (a label set by a bot, or a doorbell while the
+gate's condition does not hold: "still waiting"). Moving the issue back to
 Triage replaces the run: the old run is cancelled, a new run starts from the
 beginning.
 
@@ -55,17 +60,20 @@ Missing labels are created on the issue's team at the first run.
 | `pixi-human-review` | person | Always require human code review. |
 | `pixi-needs-input` | workflow | A question is waiting; remove after answering. |
 | `pixi-plan-ready` | workflow | The plan waits for approval. |
-| `pixi-plan-check-failed` | workflow | The automatic plan check failed twice; a person decides. |
+| `pixi-plan-check-failed` | workflow | The automatic plan check failed in every round (`MI_ISSUE_FORGE_PLAN_MAX_ROUNDS`, default 2); a person decides. |
 | `pixi-needs-human` | workflow | Stuck; help, then remove the label. |
 | `pixi-review-ready` | workflow | Pull requests wait for human review. |
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | Merged without human review. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. |
 
-Gate labels count only when a person added them after the gate was posted:
-the workflow clears a gate's decision labels before posting it, checks the
-issue history and rejects labels added by the workflow's own API key, apps or
-bots.
+Gate labels count only when a person changed them: the workflow checks the
+issue history and rejects changes made by the workflow's own API key, apps or
+bots. For Gate 1 and Gate 2 the person must have added the decision label
+after the gate was posted (the workflow clears a gate's decision labels before
+posting it); a bot's label is removed again. For questions and help requests
+the person must have removed `pixi-needs-input` / `pixi-needs-human`; a bot's
+removal is undone (the label is put back) with a comment.
 
 ## How the parts talk
 
@@ -82,8 +90,11 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
   cancels the run of the newest marker posted before that Triage entry, then
   starts the new run. A run that sees a newer run marker stops silently.
 - **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``.
-  When a label change matches the open gate, adds `pixi-skip`, or a person
-  comments while a `comment` gate is open, linearbot emits `mi-issue-forge-signal` with
+  When a label change opens a gate kind (or adds `pixi-skip`), linearbot takes
+  the newest marker of a gate that change opens (a gate opened inside another,
+  like a help request during the plan gate, can be newer than the outer one);
+  when a person comments while the newest marker is a `comment` gate, it takes
+  that one. Then it emits `mi-issue-forge-signal` with
   correlation id `mi-issue-forge:linear:<issue-id>:<run>:<kind>-<n>`. Workflow events are
   first-write-wins, so every gate uses a new token, and `<run>` keeps runs on
   the same issue apart. The event is only a doorbell: the workflow then
@@ -138,11 +149,15 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 3. **Agent principal.** Set `MI_ISSUE_FORGE_AGENT_PRINCIPAL` to a principal whose GitHub
    token can only push (Contents read/write, Actions read for CI logs) — no Pull
    requests or Issues write, so agents cannot comment on GitHub even by mistake.
-   Without it, agent turns use the default thread-derived principal.
+   Without it, porta registers a new principal for every agent session, named
+   after its thread key (`thread-<thread key>`), which has no grants, so the
+   agents cannot clone private repositories or push.
 4. **linearbot (porta).** Set `MI_ISSUE_FORGE_ENABLED=true` (chart: `linearbot.extraEnv`).
    Optional: `MI_ISSUE_FORGE_TEAM_KEYS=ENG,OPS` limits which teams' Triage starts runs;
-   `MI_ISSUE_FORGE_WORKFLOW_NAME` overrides the workflow name (api-rs must then
-   allow that name for linearbot too). The Linear webhook must
+   `MI_ISSUE_FORGE_WORKFLOW_NAME` overrides the workflow name; api-rs only lets
+   linearbot start `mi_issue_forge`, so another name also needs a code change in
+   porta (`workflow_runs` of the linearbot ingress spec in `auth.rs`), or api-rs
+   answers 403. The Linear webhook must
    include **Issues** and **Comments** (both already required by linearbot).
 5. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
    the githubbot GitHub App on the repositories Pixi works in, and subscribe it
@@ -173,9 +188,12 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 | `MI_ISSUE_FORGE_BLOCKER_FIX_MAX_ROUNDS` | `2` | Review-blocker fix rounds. |
 | `MI_ISSUE_FORGE_CI_POLL_SECONDS` | `60` | Poll interval after the CI event, and during the settle time. |
 | `MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS` | `300` | Re-check interval while waiting for githubbot's CI event. |
-| `MI_ISSUE_FORGE_CI_SETTLE_SECONDS` | `180` | Minimum time after a push before green counts. |
+| `MI_ISSUE_FORGE_CI_SETTLE_SECONDS` | `180` | Minimum time, from when the workflow starts watching a commit, before green counts. |
 | `MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS` | `600` | No checks after this long = no CI. |
 | `MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS` | `3` | Merge-conflict agent tries before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_MERGEABLE_POLL_SECONDS` | `15` | Wait between checks while GitHub computes the merge state. |
+| `MI_ISSUE_FORGE_MERGEABLE_MAX_POLLS` | `40` | Checks of an unknown merge state before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_REVIEW_MAX_CONCURRENCY` | `4` | AI reviewers running at the same time. |
 | `MI_ISSUE_FORGE_GATE_RECHECK_SECONDS` | `1800` | Silent re-check of an open gate (lost webhooks). |
 | `MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` | `300` | Wait before retrying when even reporting a failure fails. |
 | `MI_ISSUE_FORGE_AUTO_MERGE_ENABLED` | `false` | Shadow mode when false: low risk still goes to people. |

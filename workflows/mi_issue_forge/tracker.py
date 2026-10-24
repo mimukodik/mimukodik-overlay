@@ -88,7 +88,10 @@ class TrackerComment:
 
 @dataclass(frozen=True)
 class LabelActor:
-    """Who most recently added a label, as recorded by the tracker."""
+    """Who most recently added (or removed) a label, as recorded by the tracker.
+
+    `added` is True when the tracker has a matching change at all.
+    """
 
     added: bool
     by_human: bool
@@ -134,6 +137,9 @@ class IssueTracker(Protocol):
         """Move the issue to the team's in-progress or done status; return its name."""
         ...
 
-    def label_actor(self, issue: TrackerIssue, name: str) -> LabelActor:
-        """Who most recently added `name` to the issue (human vs. integration)."""
+    def label_actor(
+        self, issue: TrackerIssue, name: str, *, removed: bool = False
+    ) -> LabelActor:
+        """Who most recently added `name` to the issue, or removed it from the
+        issue when `removed` is True (human vs. integration)."""
         ...

@@ -84,6 +84,8 @@ STALE_LABELS = tuple(
 )
 # Decision labels cleared right before a gate is posted: only a decision made
 # for this gate counts.
+# Gates a person opens by removing a label (the others: by adding one).
+REMOVAL_GATES = frozenset({"input", "human"})
 GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
     "plan": (labels.PLAN_APPROVED, labels.PLAN_CHANGES),
     "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
@@ -336,10 +338,10 @@ class ForgeEngine:
                 return ("approved", labels.REVIEW_APPROVED)
         elif kind == "input":
             if not issue.has(labels.NEEDS_INPUT):
-                return ("answered", "")
+                return ("answered", labels.NEEDS_INPUT)
         elif kind == "human":
             if not issue.has(labels.NEEDS_HUMAN):
-                return ("resolved", "")
+                return ("resolved", labels.NEEDS_HUMAN)
         return None
 
     async def gate(
@@ -365,19 +367,29 @@ class ForgeEngine:
                 result, label = outcome
                 if not label:
                     return result, anchor
+                # input/human gates open when their label is removed; the
+                # others when a decision label is added. Either way only a
+                # person's change counts.
+                removed = kind in REMOVAL_GATES
                 actor_data = await self._step(
                     f"label.actor.{label}",
-                    lambda label=label, issue=issue: self.tracker.label_actor(
-                        issue, label
-                    ).to_dict(),
+                    lambda label=label, issue=issue, removed=removed: (
+                        self.tracker.label_actor(
+                            issue, label, removed=removed
+                        ).to_dict()
+                    ),
                 )
                 actor = LabelActor.from_dict(actor_data)
                 if actor.by_human:
                     self._last_actor = actor.actor_name
                     return result, anchor
-                await self.remove_label(label)
                 token = self._next_token(kind)
-                await self.comment(self.msgs.unverified_label(label, token))
+                if removed:
+                    await self.add_label(label)
+                    await self.comment(self.msgs.unverified_removal(label, token))
+                else:
+                    await self.remove_label(label)
+                    await self.comment(self.msgs.unverified_label(label, token))
                 spent = False
                 continue
             if spent:
@@ -644,7 +656,13 @@ class ForgeEngine:
             outcome, anchor = await self.gate(
                 "plan",
                 lambda t, plan=plan, check=check, check_failed=check_failed: (
-                    self.msgs.plan(plan, check, check_failed=check_failed, token=t)
+                    self.msgs.plan(
+                        plan,
+                        check,
+                        check_failed=check_failed,
+                        token=t,
+                        rounds=self.cfg.plan_max_rounds,
+                    )
                 ),
             )
             await self.remove_label(labels.PLAN_READY)

@@ -118,6 +118,7 @@ query ForgeLabelHistory($id: String!, $after: String) {
       nodes {
         createdAt
         addedLabelIds
+        removedLabelIds
         actor { id name app }
         botActor { name }
       }
@@ -282,17 +283,20 @@ class LinearTracker:
         comments.sort(key=lambda c: c.created_at)
         return comments
 
-    def label_actor(self, issue: TrackerIssue, name: str) -> LabelActor:
+    def label_actor(
+        self, issue: TrackerIssue, name: str, *, removed: bool = False
+    ) -> LabelActor:
         label_ids = {entry["id"] for entry in self._label_entries(name)}
         if not label_ids:
             return LabelActor(added=False, by_human=False)
         viewer_id, nodes = self._issue_connection(
             LABEL_HISTORY_QUERY, issue.id, "history"
         )
+        field = "removedLabelIds" if removed else "addedLabelIds"
         latest: dict[str, Any] | None = None
         for node in nodes:
-            added = set(node.get("addedLabelIds") or [])
-            if not added & label_ids:
+            changed = set(node.get(field) or [])
+            if not changed & label_ids:
                 continue
             if latest is None or str(node.get("createdAt") or "") > str(
                 latest.get("createdAt") or ""

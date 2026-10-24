@@ -49,6 +49,7 @@ class FakeTracker:
             triage_entered_at="2026-01-01T00:00:00.000Z",
         )
         self.labels: dict[str, bool] = {}  # name -> added by human
+        self.removed_by: dict[str, bool] = {}  # name -> last removed by human
         self.label_names: list[str] = []
         self.comments: list[TrackerComment] = []
         self.statuses: list[str] = []
@@ -62,6 +63,7 @@ class FakeTracker:
             self.label_names.append(name)
 
     def human_remove(self, name: str) -> None:
+        self.removed_by[name] = True
         self.labels.pop(name, None)
         if name in self.label_names:
             self.label_names.remove(name)
@@ -99,6 +101,8 @@ class FakeTracker:
 
     def remove_label(self, issue, name):
         self.mutations += 1
+        if name in self.labels:
+            self.removed_by[name] = False
         self.labels.pop(name, None)
         if name in self.label_names:
             self.label_names.remove(name)
@@ -130,7 +134,21 @@ class FakeTracker:
         )
         return "In Progress" if target == "in_progress" else "Done"
 
-    def label_actor(self, issue, name):
+    def bot_remove(self, name: str) -> None:
+        """Another integration removes a label (not a person, not the workflow)."""
+        self.removed_by[name] = False
+        self.labels.pop(name, None)
+        if name in self.label_names:
+            self.label_names.remove(name)
+
+    def label_actor(self, issue, name, *, removed=False):
+        if removed:
+            if name not in self.removed_by:
+                return LabelActor(added=False, by_human=False)
+            human = self.removed_by[name]
+            return LabelActor(
+                added=True, by_human=human, actor_name="Ada" if human else "pixi"
+            )
         if name not in self.labels:
             return LabelActor(added=False, by_human=False)
         human = self.labels[name]

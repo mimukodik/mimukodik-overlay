@@ -149,6 +149,19 @@ class Messages:
             ]
         )
 
+    def unverified_removal(self, label: str, token: str) -> str:
+        return "\n\n".join(
+            [
+                self._t(
+                    f"⚠️ A {self._code(label)} címkét nem ember vette le (vagy nem tudom "
+                    "ellenőrizni), ezért visszatettem. Ha végeztél, vedd le kézzel.",
+                    f"⚠️ The {self._code(label)} label was not removed by a person (or I "
+                    "cannot verify it), so I put it back. Remove it yourself when you are done.",
+                ),
+                marker_line(token),
+            ]
+        )
+
     def comment_request(self, label: str, token: str) -> str:
         return "\n\n".join(
             [
@@ -201,6 +214,7 @@ class Messages:
         *,
         check_failed: bool,
         token: str,
+        rounds: int = 2,
     ) -> str:
         sections = [
             self._t("📝 **Terv**", "📝 **Plan**"),
@@ -244,10 +258,10 @@ class Messages:
         if check_failed:
             sections.append(
                 self._t(
-                    f"⚠️ **Az automatikus tervellenőrzés két körben sem fogadta el a tervet** "
-                    f"({self._code(labels.PLAN_CHECK_FAILED)}). Kifogások:",
-                    f"⚠️ **The automatic plan check rejected the plan in every round** "
-                    f"({self._code(labels.PLAN_CHECK_FAILED)}). Objections:",
+                    f"⚠️ **Az automatikus tervellenőrzés {rounds} körben sem fogadta el a "
+                    f"tervet** ({self._code(labels.PLAN_CHECK_FAILED)}). Kifogások:",
+                    f"⚠️ **The automatic plan check rejected the plan in all {rounds} "
+                    f"rounds** ({self._code(labels.PLAN_CHECK_FAILED)}). Objections:",
                 )
             )
             sections.append(self._bullets(objections))
