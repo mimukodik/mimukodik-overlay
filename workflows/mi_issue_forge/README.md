@@ -7,13 +7,39 @@ pull requests → CI → automatic code review → risk tiering → (human code 
 and status goes back there. GitHub only receives branches, pull requests, CI
 and the merge — nobody comments on GitHub.
 
-A visual walkthrough in Hungarian (flow diagram, label table, risk tiers and
-settings) is in [`docs/flow.html`](docs/flow.html); open it in a browser.
+A visual walkthrough in Hungarian is in `docs/`: [`flow.html`](docs/flow.html)
+(flow diagram, label table, risk tiers and settings),
+[`prompts.html`](docs/prompts.html) (every prompt in English with a Hungarian
+translation) and [`story.html`](docs/story.html) (one issue from Triage to
+Done: every prompt, answer and comment). Open them in a browser. The last two
+are generated from the golden test files:
+
+```bash
+python workflows/mi_issue_forge/docs/build_docs.py   # after UPDATE_GOLDEN=1
+```
+
+The Hungarian texts live in `docs/hu.json` (one entry per English paragraph),
+`docs/prompts-meta.json` and `docs/story-captions.json`; the docs test fails
+when a page is stale or a paragraph has no translation.
 
 The agent is Pixi: every agent turn of the workflow runs as Pixi, the agent
 of every Berek sandbox, and the workflow only gives it the task of the role
-(planner, plan checker, implementer, fixer, reviewer, risk classifier).
+(planner, re-planner, plan checker, implementer, CI fixer, reviewer, security
+fixer, change-request fixer, conflict fixer, risk classifier).
 The engine is tracker-neutral. Linear is the first adapter.
+
+**Agent turns.** Every turn runs in a new sandbox (a thread key nobody used
+before) with one self-contained prompt, and ends with one JSON block. The
+workflow validates it strictly (`schemas.py`, pydantic, no unknown fields) and
+against the turn's context: only the repositories it was given, and exactly one
+response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`). An
+invalid answer gets one repair turn in the same sandbox (the only sandbox
+continuation); a failed turn is retried once in a new sandbox. After that,
+`pixi-needs-human`, and the step starts again in a new sandbox. What happened on
+GitHub is read from GitHub, not taken from the agent: the branch head before
+and after the turn, the commits in between, and CI per check. A push the agent
+reports but GitHub does not show goes to a person. Prompts and tracker comments are in English;
+only the `docs/` pages are Hungarian.
 
 ## Flow
 
@@ -21,23 +47,23 @@ The engine is tracker-neutral. Linear is the first adapter.
 |---|---|---|
 | Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
 | Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, closes PRs an earlier run left open; otherwise the run ends silently. |
-| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker (fresh session) judges it. A failed check feeds the objections back to the planner; after `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. |
-| Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment (re-plan). Without a comment the workflow asks for one and waits for it. |
-| Implement | agent | One fresh session per repository. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 characters of the run id, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. |
+| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. |
+| Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. |
+| Implement | agent | One turn for every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 characters of the run id, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. |
 | Pull requests | workflow | Opens one PR per repository through the GitHub API. |
-| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → CI-fix turn (max 3 in a row) → `pixi-needs-human`. No checks after 10 minutes → treated as green, but such a change can never auto-merge. |
-| AI review | agents | Four parallel reviewers (correctness, security, tests, plan fidelity). Blockers → fix → CI → review again (max 2 rounds, then `pixi-needs-human`). |
-| Risk | workflow + agent | Hard rules first (sensitive paths, size). The classifier may only raise the level. Labels `pixi-risk-low/medium/high`. |
-| Gate 2 | human | Medium/high, shadow mode, no CI, or `pixi-human-review` → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
-| Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Behind/dirty → branch update or conflict agent (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, AI review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a refused merge → `pixi-needs-human`. |
+| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → one CI-fix turn for every red PR (max 3 in a row) → `pixi-needs-human`. When the CI fixer pushed nothing and diagnosed every failure as flaky or infrastructure, the failed jobs are re-run once per head sha (with a comment). No checks after 10 minutes → the repository has no CI; the CI comment says so, and it does not change the risk level. |
+| Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. A push → CI again. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
+| Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A skipped non-cleanup review finding or an agent-resolved merge conflict rules out auto-merge. Labels `pixi-risk-low/medium/high`. |
+| Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding or an agent-resolved conflict → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
+| Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Behind → the workflow updates the branch through the GitHub API; dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a refused merge → `pixi-needs-human`. |
 | Done | workflow | Status **Done**, summary comment. Low-risk auto-merges get `pixi-auto-merged`, 10% of them `pixi-sampled`. |
 
 Always: `pixi-skip` stops the run before its next step. An agent question adds
 `pixi-needs-input` and waits until a person removes the label; the answer is
 read from the comments people wrote since the question (a comment is not
-required). A technical failure is retried: an agent turn twice (plus one
-repair turn when its answer has no JSON block), a Linear or GitHub call three
-times within the step (2 and 10 seconds apart). Then `pixi-needs-human`; after
+required). A technical failure is retried: a failed agent turn once in a new
+sandbox (an invalid answer gets one repair turn in the same sandbox), a Linear
+or GitHub call three times within the step (2 and 10 seconds apart). Then `pixi-needs-human`; after
 the person removes the label the step runs again. The bot waits for people
 without a time limit and without reminders; it only comments again when a
 change it saw does not count (a label set by a bot, or a doorbell while the
@@ -134,9 +160,13 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    `apiRs.workflowHostSandbox=true` (default).
 2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`.
    Grant it the `linear` tool (for `LINEAR_API_KEY`) and a GitHub token that can
-   read CI, open and merge pull requests, update branches and delete branches
-   (fine-grained: Contents read/write, Pull requests read/write, Actions read,
-   Commit statuses read). A fine-grained token cannot read the Checks API
+   read CI, open and merge pull requests, update branches, delete branches and
+   re-run failed CI jobs (fine-grained: Contents read/write, Pull requests
+   read/write, Actions read/write, Commit statuses read). GitHub's REST docs
+   state that update-branch needs write access to the head repository's
+   contents; Actions write is what they list for re-running a job and for
+   cancelling a run, while the page for re-running failed jobs only names the
+   classic `repo` scope, so check that one on the first flaky re-run. A fine-grained token cannot read the Checks API
    (GitHub Apps only); the workflow then reads GitHub Actions runs instead:
 
    ```bash
@@ -182,13 +212,12 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `MI_ISSUE_FORGE_HARNESS` / `MI_ISSUE_FORGE_MODEL` | `codex` / `gpt-6.1-sol` | Harness and model for every agent turn. |
-| `MI_ISSUE_FORGE_EFFORT_<ROLE>` | high: planner, plan_check, implement, fix, review; medium: ci_fix, conflict, risk | Reasoning effort per role. |
+| `MI_ISSUE_FORGE_EFFORT_<ROLE>` | high: planner, plan_check, implement, fix, review; medium: ci_fix, conflict, risk | Reasoning effort per role. The re-planner uses `PLANNER`, the security and change-request fixers use `FIX`. |
 | `MI_ISSUE_FORGE_AGENT_PRINCIPAL` | unset | Principal for agent turns. |
-| `MI_ISSUE_FORGE_LANGUAGE` | `hu` | Comment language (`hu` or `en`). |
 | `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting. |
 | `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` | `2` | Plan check rounds before people decide. |
 | `MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS` | `3` | CI fixes in a row before `pixi-needs-human`. |
-| `MI_ISSUE_FORGE_BLOCKER_FIX_MAX_ROUNDS` | `2` | Review-blocker fix rounds. |
+| `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS` | `2` | Security-fix rounds before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_CI_POLL_SECONDS` | `60` | Poll interval after the CI event, and during the settle time. |
 | `MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS` | `300` | Re-check interval while waiting for githubbot's CI event. |
 | `MI_ISSUE_FORGE_CI_SETTLE_SECONDS` | `180` | Minimum time, from when the workflow starts watching a commit, before green counts. |
@@ -196,7 +225,6 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 | `MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS` | `3` | Merge-conflict agent tries before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_MERGEABLE_POLL_SECONDS` | `15` | Wait between checks while GitHub computes the merge state. |
 | `MI_ISSUE_FORGE_MERGEABLE_MAX_POLLS` | `40` | Checks of an unknown merge state before `pixi-needs-human`. |
-| `MI_ISSUE_FORGE_REVIEW_MAX_CONCURRENCY` | `4` | AI reviewers running at the same time. |
 | `MI_ISSUE_FORGE_GATE_RECHECK_SECONDS` | `1800` | Silent re-check of an open gate (lost webhooks). |
 | `MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` | `300` | Wait before retrying when even reporting a failure fails. |
 | `MI_ISSUE_FORGE_AUTO_MERGE_ENABLED` | `false` | Shadow mode when false: low risk still goes to people. |
@@ -221,8 +249,13 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 
 ```bash
 # mimukodik-overlay
-uv run --with pytest --with openai --with httpx python -m pytest workflows/tests -k mi_issue_forge
+uv run --with pytest --with pytest-cov --with openai --with httpx --with "pydantic>=2" \
+  python -m pytest workflows/tests tests -q --cov=workflows/mi_issue_forge --cov-branch \
+  --cov-report=term-missing --cov-fail-under=100
+# after an intentional text change: regenerate, review the diff, rebuild the pages
+UPDATE_GOLDEN=1 python -m pytest workflows/tests/test_mi_issue_forge_golden.py
+python workflows/mi_issue_forge/docs/build_docs.py
 # porta
-cd services/linearbot && bun test test/mi-issue-forge.test.ts
+cd services/linearbot && bun run test   # includes the 100% coverage gate for src/mi-issue-forge.ts
 cd services/api-rs && cargo test -p centaur-api-server --lib
 ```

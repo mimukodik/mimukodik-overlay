@@ -1,0 +1,175 @@
+{
+ "roles": [
+  {
+   "id": "planner",
+   "file": "prompts/planner.txt",
+   "title": "Tervező (planner)",
+   "lead": "Új sandbox, csak olvas. Kimenet: a terv JSON-ban (schemas.Plan).",
+   "sources": [
+    "Read-only blokk és a folyamat: Anthropic Plan subagent (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>); a tool-nevek általánosítva, a „You do NOT have access to file editing tools” mondat helyett „Do not use file editing tools.”",
+    "A terv tartalma: Claude Code plan mode 4. fázis (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a> („state what is out of scope”), <a href=\"https://developers.openai.com/codex/learn/best-practices.md\">OpenAI Codex best practices</a> (Goal / Context / Constraints / Done when)",
+    "Centaur githubbot <code>DEFAULT_ISSUE_PROMPT</code> (services/githubbot/src/issue-prompt.ts), Linear issue-ra igazítva: megértés, „do NOT guess” → <code>question</code>",
+    "Centaur linearbot <code>OWNERSHIP_CONTEXT</code>: ismétlődő feladat",
+    "saját (a mi-issue-forge szabályai: a workflow beszél a Linearrel és a GitHubbal, egy turn minden repóra, JSON a végén)"
+   ]
+  },
+  {
+   "id": "re_planner",
+   "file": "prompts/re_planner.txt",
+   "title": "Újratervező (re-planner)",
+   "lead": "Külön lépés, új sandbox. Az AI kifogások O1…, az emberi kérések H1… azonosítót kapnak; minden azonosítóra kötelező válasz. Kimenet: schemas.RePlan.",
+   "sources": [
+    "A tervező törzse (lásd fent)",
+    "Új sandbox: <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a> („A clean session with a better prompt …”)",
+    "<a href=\"https://www.anthropic.com/engineering/building-effective-agents\">Anthropic: Building effective agents</a> (evaluator-optimizer)",
+    "<a href=\"https://google.github.io/eng-practices/review/developer/handling-comments.html\">Google eng-practices</a> és az Anthropic <code>no_change_needed</code>: AI kifogással indokolva nem lehet egyetérteni",
+    "saját: a kötelező <code>responses</code> mező, és hogy az ember kérését követni kell"
+   ]
+  },
+  {
+   "id": "plan_check",
+   "file": "prompts/plan_check.txt",
+   "title": "Tervellenőrző (plan checker)",
+   "lead": "Új sandbox, csak olvas. A verdiktet a workflow újraszámolja: fail pontosan akkor, ha van blocker vagy major. Kimenet: schemas.PlanCheck.",
+   "sources": [
+    "<a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a>: független reviewer, „Report gaps, not style preferences”, „flag only gaps that affect correctness or the stated requirements”, „show evidence”",
+    "Read-only blokk: Anthropic Plan subagent (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>)",
+    "saját: a súlyossági skála (blocker / major / minor)"
+   ]
+  },
+  {
+   "id": "implementer",
+   "file": "prompts/implementer.txt",
+   "title": "Implementáló (implementer)",
+   "lead": "Új sandbox, egy turn minden repóra. Kimenet: schemas.Implementation; a tényeket (branch, head, commitok) a workflow a GitHubról olvassa.",
+   "sources": [
+    "Centaur githubbot <code>DEFAULT_ISSUE_PROMPT</code> (services/githubbot/src/issue-prompt.ts), Linear issue-ra igazítva: megértés, reprodukálás, legkisebb koherens változtatás, tesztek, zöld checkek, nincs merge",
+    "<a href=\"https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices\">Anthropic prompting best practices</a>: túltervezés kerülése, általános megoldás és tesztek (szó szerint), „Never speculate about code you have not opened”",
+    "Claude Code rendszerprompt: <em>Reporting outcomes</em> és <em>security</em> (szó szerint), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a>: gyökérok",
+    "<a href=\"https://developers.openai.com/codex/learn/best-practices.md\">OpenAI Codex best practices</a> (Goal / Context / Constraints / Done when)",
+    "saját: a tesztmódosítás kivétele szándékos viselkedésváltozásnál, a commit footer, a <code>git-branch</code> munkapéldány"
+   ]
+  },
+  {
+   "id": "ci_fixer",
+   "file": "prompts/ci_fixer.txt",
+   "title": "CI-javító (CI fixer)",
+   "lead": "Új sandbox, egy turn minden piros repóra. Minden repóhoz kötelező a diagnózis; flaky vagy infra esetén a workflow egyszer újrafuttatja a bukott jobokat. Kimenet: schemas.CiFix.",
+   "sources": [
+    "<a href=\"https://www.augmentcode.com/workflows/devops/ci-build-failure-autofix\">Augment CI autofix</a>: assertion nem gyengíthető, flaky: „Do not touch the code”, diagnózis",
+    "<a href=\"https://docs.trunk.io/flaky-tests/agents/autofix-ci-failures\">Trunk</a> / <a href=\"https://cursor.com/workflows/autonomous-agents/ci-autofix\">Cursor CI autofix</a>: gyökérok a logokból, „If you are not confident … do nothing”",
+    "<a href=\"https://dzone.com/articles/scope-constrained-ai-ci-repair\">DZone: scope-constrained CI repair</a>: CI config védett, először a bukó check",
+    "<a href=\"https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices\">Anthropic prompting best practices</a> (tesztek), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a> (gyökérok)"
+   ]
+  },
+  {
+   "id": "reviewer",
+   "file": "prompts/reviewer.txt",
+   "title": "Reviewer: code-review + security-review",
+   "lead": "Új sandbox, egy turn: <code>/code-review high --fix</code>, commit és push, utána <code>/security-review</code>. Kimenet: schemas.Review.",
+   "sources": [
+    "<code>/code-review high --fix</code> és <code>/security-review</code> szó szerint (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>). Változtatások: 3 helyen „the Agent tool” → „subagents” / „a subagent”; „CLAUDE.md” → „AGENTS.md” (a felhasználói szintű fájl és a CLAUDE.local.md kimaradt)",
+    "Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, finder budget sorok (Claude Code képlete: max(2, min(8, ceil(sorok/150)))), max. 3 subagent egyszerre, commit és push a security review előtt, a !`git` blokkokat Pixi futtatja origin/&lt;base&gt;-zel, a végső válasz csak a JSON"
+   ]
+  },
+  {
+   "id": "security_fixer",
+   "file": "prompts/security_fixer.txt",
+   "title": "Biztonsági javító (security fixer)",
+   "lead": "Új sandbox, egy turn minden érintett repóra; minden findingre (S1…) kötelező válasz. Utána új review turn jön. Kimenet: schemas.SecurityFix.",
+   "sources": [
+    "<a href=\"https://docs.github.com/en/enterprise-cloud@latest/code-security/responsible-use/responsible-use-autofix-code-scanning\">GitHub Copilot Autofix – responsible use</a>: bemenet, szemantikai változás, dependency-ellenőrzés",
+    "<a href=\"https://arxiv.org/pdf/2603.23633\">Detect–Repair–Verify (2026)</a>: regresszió és hiányos javítás, exploit teszt + funkcionális teszt",
+    "<a href=\"https://semgrep.dev/blog/2026/semgrep-autofix-public-beta\">Semgrep Autofix</a>: csak magabiztos javítás",
+    "Anthropic <code>--fix</code> szótár és Google eng-practices: <code>no_change_needed</code> indoklással"
+   ]
+  },
+  {
+   "id": "change_request_fixer",
+   "file": "prompts/change_request_fixer.txt",
+   "title": "Változtatáskérés-javító (change-request fixer)",
+   "lead": "Új sandbox, egy turn minden repóra; minden kérésre (R1…) kötelező válasz, <code>changed</code> vagy <code>question</code>. Kimenet: schemas.ChangeRequestFix.",
+   "sources": [
+    "<a href=\"https://google.github.io/eng-practices/review/developer/handling-comments.html\">Google eng-practices: Handling reviewer comments</a> (szó szerinti mondatok)",
+    "<a href=\"https://docs.github.com/en/copilot/how-tos/use-copilot-agents/cloud-agent/review-copilot-prs\">GitHub Copilot coding agent</a>: a workflow-fájlok kiváltságosak",
+    "Az implementáló szabályai (lásd fent)"
+   ]
+  },
+  {
+   "id": "conflict_fixer",
+   "file": "prompts/conflict_fixer.txt",
+   "title": "Branch-frissítő (conflict fixer)",
+   "lead": "Csak valódi konfliktusnál fut (lemaradásnál a workflow a GitHub update-branch API-ját hívja). Új sandbox, egy turn; feloldás után nincs auto-merge. Kimenet: schemas.ConflictFix.",
+   "sources": [
+    "<a href=\"https://agentpatterns.ai/code-review/agent-proposed-merge-resolution/\">Agent-proposed merge resolution</a>: új commit, soha force push, indoklás fájlonként",
+    "<a href=\"https://homes.cs.washington.edu/~mernst/pubs/merge-bench-icpr2026.pdf\">Merge-Bench (2026)</a>: „Outputting a conflict does no harm”",
+    "<a href=\"https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/keeping-your-pull-request-in-sync-with-the-base-branch\">GitHub docs</a>: merge vagy rebase"
+   ]
+  },
+  {
+   "id": "risk_classifier",
+   "file": "prompts/risk_classifier.txt",
+   "title": "Kockázatbesoroló (risk classifier)",
+   "lead": "Új sandbox, csak olvas. A low-t a workflow kódja csak akkor fogadja el, ha minden fájl safe kategóriás és a megbízhatóság legalább 8. Kimenet: schemas.Risk.",
+   "sources": [
+    "<a href=\"https://arxiv.org/pdf/2605.30208\">Meta RADAR</a>: safe kategóriák és confidence ≥ 8",
+    "<a href=\"https://docs.getunblocked.com/code-review/risk-assessment\">Unblocked</a>: kihagyott correctness találat → nincs auto-merge",
+    "<a href=\"https://docs.qodo.ai/code-review/assess-risk-with-blast-radius.md\">Qodo blast radius</a>: a szint nem csökkenhet",
+    "saját: a szintek leírása (az első verzióból)"
+   ]
+  },
+  {
+   "id": "repair",
+   "file": "prompts/repair.txt",
+   "title": "Séma-javító újrakérdezés",
+   "lead": "Ugyanabban a sandboxban, egyszer, a pontos pydantic hibával. Ha ez sem sikerül, pixi-needs-human, utána új sandboxban indul újra a lépés.",
+   "sources": [
+    "saját"
+   ]
+  }
+ ],
+ "comments_title": "Linear kommentek, amelyeket a user story nem mutat",
+ "comments_lead": "Minden Linear komment angol; a user story oldalon a többi komment is megvan.",
+ "comments": [
+  {
+   "file": "comments/needs_human.md",
+   "title": "pixi-needs-human"
+  },
+  {
+   "file": "comments/push_mismatch.md",
+   "title": "Az agent pusht jelentett, de a branch nem mozdult"
+  },
+  {
+   "file": "comments/question.md",
+   "title": "Kérdés (pixi-needs-input)"
+  },
+  {
+   "file": "comments/comment_request.md",
+   "title": "Címke komment nélkül"
+  },
+  {
+   "file": "comments/still_waiting.md",
+   "title": "Még vár a döntésre"
+  },
+  {
+   "file": "comments/unverified_label.md",
+   "title": "Nem ember tette fel a címkét"
+  },
+  {
+   "file": "comments/unverified_removal.md",
+   "title": "Nem ember vette le a címkét"
+  },
+  {
+   "file": "comments/rerun_note.md",
+   "title": "CI újrafuttatás (flaky vagy infra)"
+  },
+  {
+   "file": "comments/superseded_prs.md",
+   "title": "Korábbi futás PR-jei lezárva"
+  },
+  {
+   "file": "comments/stopped_by_skip.md",
+   "title": "Leállás pixi-skip miatt"
+  }
+ ]
+}

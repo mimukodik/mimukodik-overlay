@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>mi-issue-forge promptok</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<!--STYLE-->
+<style>
+.nav { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; }
+.nav a { text-decoration: none; }
+.nav a:hover { text-decoration: underline; }
+.nav b { font-weight: 600; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px; }
+.toc a { font-family: var(--font-mono); font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--agent); color: var(--agent); background: var(--lane-agent); text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+.lead { color: var(--muted); max-width: 78ch; font-size: 14px; }
+.src { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--muted); max-width: 90ch; }
+.pair { border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
+.row:last-child { border-bottom: 0; }
+.row pre { margin: 0; padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12.3px; line-height: 1.5; color: var(--fg); }
+.row pre.hu { border-left: 1px solid var(--rule); background: var(--bg); font-family: var(--font-body); font-size: 13.5px; }
+.row.code { grid-template-columns: minmax(0, 1fr); }
+.row.code pre { color: var(--muted); max-height: 420px; overflow: auto; }
+.row.head span { padding: 6px 14px; font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+.row.head span + span { border-left: 1px solid var(--rule); }
+section h3 { margin-top: 10px; }
+@media (max-width: 760px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .row pre.hu { border-left: 0; border-top: 1px dashed var(--rule); }
+  .row.head { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <nav class="nav" aria-label="Oldalak"><a href="flow.html">A folyamat</a><b>Promptok</b><a href="story.html">Egy feladat végig</a></nav>
+    <div class="eyebrow">mi-issue-forge · amit az agentek kapnak</div>
+    <h1>Promptok</h1>
+    <p class="lede">Minden agent-turn új sandboxban indul, és egyetlen promptot kap. Itt mindegyik prompt szerepel szó szerint, angolul, ahogy a kód előállítja, mellette a hű magyar fordítás. A változó részek (issue, terv, PR-ok, válaszok) ugyanabból a példa-feladatból jönnek, amelyet az <a href="story.html">Egy feladat végig</a> oldal lépésről lépésre mutat: BER-1042, „Show the delivery estimate on the order page”. A kódblokkok és a JSON-sémák egyszer szerepelnek, fordítás nélkül. Az oldal a tesztek golden fájljaiból készül (<code>build_docs.py</code>), így nem térhet el a kódtól.</p>
+    <p class="lede">Az angol szöveg forrása: ahol az Anthropic Claude Code-ban vagy a dokumentációjában van rá kész szöveg, azt szó szerint vettük át, és szerepenként jelöljük; a többi saját szöveg. Ha egy agent válasza nem felel meg a sémának, ugyanabban a sandboxban egyszer megkapja a javító promptot (<a href="#repair">Séma-javító újrakérdezés</a>).</p>
+    <nav class="toc" aria-label="Szerepek"><!--TOC--></nav>
+  </header>
+<!--CONTENT-->
+  <footer>
+    <p>Generálva: <code>python workflows/mi_issue_forge/docs/build_docs.py</code>. A golden fájlok: <code>workflows/tests/golden/mi_issue_forge/</code>; frissítés: <code>UPDATE_GOLDEN=1</code>.</p>
+  </footer>
+</div>
+</body>
+</html>

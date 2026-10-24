@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>mi-issue-forge feladat végig</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<!--STYLE-->
+<style>
+.nav { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; }
+.nav a { text-decoration: none; }
+.nav a:hover { text-decoration: underline; }
+.nav b { font-weight: 600; }
+.toc { display: flex; flex-wrap: wrap; gap: 6px; }
+.toc a { font-family: var(--font-mono); font-size: 12px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--agent); color: var(--agent); background: var(--lane-agent); text-decoration: none; }
+.toc a:hover { text-decoration: underline; }
+.lead { color: var(--muted); max-width: 78ch; font-size: 14px; }
+.src { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--muted); max-width: 90ch; }
+.pair { border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
+.row:last-child { border-bottom: 0; }
+.row pre { margin: 0; padding: 9px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: 12.3px; line-height: 1.5; color: var(--fg); }
+.row pre.hu { border-left: 1px solid var(--rule); background: var(--bg); font-family: var(--font-body); font-size: 13.5px; }
+.row.code { grid-template-columns: minmax(0, 1fr); }
+.row.code pre { color: var(--muted); max-height: 420px; overflow: auto; }
+.row.head span { padding: 6px 14px; font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+.row.head span + span { border-left: 1px solid var(--rule); }
+section h3 { margin-top: 10px; }
+@media (max-width: 760px) {
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .row pre.hu { border-left: 0; border-top: 1px dashed var(--rule); }
+  .row.head { display: none; }
+}
+.step { border-left: 3px solid var(--rule); padding-left: 16px; }
+.step.prompt { border-left-color: var(--agent); }
+.step.answer { border-left-color: var(--agent); border-left-style: dashed; }
+.step.comment { border-left-color: var(--human); }
+.step h2 { display: flex; align-items: baseline; gap: 10px; font-size: clamp(18px, 2.6vw, 22px); }
+.num { font-family: var(--font-mono); font-size: 12px; font-weight: 500; min-width: 26px; text-align: center; padding: 2px 6px; border-radius: 999px; background: var(--bg); border: 1px solid var(--rule); color: var(--muted); }
+.kinds { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); }
+.kinds span { display: inline-flex; align-items: center; gap: 7px; }
+.kinds i { width: 3px; height: 16px; background: var(--agent); }
+.kinds i.a { background: none; border-left: 3px dashed var(--agent); width: 0; }
+.kinds i.c { background: var(--human); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <nav class="nav" aria-label="Oldalak"><a href="flow.html">A folyamat</a><a href="prompts.html">Promptok</a><b>Egy feladat végig</b></nav>
+    <div class="eyebrow">mi-issue-forge · user story</div>
+    <h1>Egy feladat végig: BER-1042</h1>
+    <p class="lede">Egy kitalált, de valósághű feladat a Triage-től a Done-ig: a webshop rendelési oldalán jelenjen meg a futár becsült kézbesítési dátuma, és az order API is adja vissza. Két repó változik: <code>acme/shop-api</code> (van CI) és <code>acme/shop-web</code> (nincs CI).</p>
+    <p class="lede">Útközben előjön minden fontos elágazás: a tervező kérdez, a tervellenőrző elbuktatja az első tervet, az implementáló hibás JSON-t ad és ugyanabban a sandboxban javítja, a CI elbukik és a CI-javító megjavítja, a review biztonsági hibát talál, amelyet a biztonsági javító kijavít, végül a kockázatbesoroló medium szintet ad, és az ember jóváhagyja a kódot.</p>
+    <p class="lede">Minden lépés szó szerint az, amit a kód előállít: a teljes prompt, az agent válasza és a Linear-komment, angolul, mellette a magyar fordítás. Az oldal egy teszt futásából készül, ezért a kóddal együtt változik.</p>
+    <div class="kinds" aria-label="Jelmagyarázat"><span><i></i>Prompt egy új sandboxnak</span><span><i class="a"></i>Az agent válasza</span><span><i class="c"></i>Linear-komment a bottól</span></div>
+  </header>
+<!--CONTENT-->
+  <footer>
+    <p>Generálva: <code>python workflows/mi_issue_forge/docs/build_docs.py</code>. A történet: <code>workflows/tests/_mi_issue_forge_story.py</code>; a golden fájlok: <code>workflows/tests/golden/mi_issue_forge/story/</code>.</p>
+  </footer>
+</div>
+</body>
+</html>
