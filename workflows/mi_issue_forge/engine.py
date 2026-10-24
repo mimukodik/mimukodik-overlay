@@ -725,6 +725,9 @@ class ForgeEngine:
 
     async def implement_phase(self) -> list[dict[str, Any]]:
         issue = self._require_issue()
+        # The implementer gets the issue text, its discussion and attachments
+        # as context next to the approved plan.
+        comments = await self.list_comments()
         while True:
             self.prs = []
             for repo in self._plan_repos(self.plan):
@@ -753,6 +756,7 @@ class ForgeEngine:
                             branch=str(pr["branch"]),
                             language=self.cfg.language,
                             human_answers=answers,
+                            comments=comments,
                         ),
                         self.msgs.implement_title(),
                     )

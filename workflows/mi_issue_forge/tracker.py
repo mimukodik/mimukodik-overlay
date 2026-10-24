@@ -38,6 +38,8 @@ class TrackerIssue:
     labels: tuple[str, ...] = field(default_factory=tuple)
     #: When the issue last entered Triage (ISO 8601), "" when unknown.
     triage_entered_at: str = ""
+    #: The issue's attachments (links and uploaded files): {"title", "url"}.
+    attachments: tuple[dict[str, str], ...] = field(default_factory=tuple)
 
     def has(self, label: str) -> bool:
         return label in self.labels
@@ -45,6 +47,7 @@ class TrackerIssue:
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["labels"] = list(self.labels)
+        data["attachments"] = [dict(a) for a in self.attachments]
         return data
 
     @classmethod
@@ -61,6 +64,11 @@ class TrackerIssue:
             status_name=str(data.get("status_name") or ""),
             labels=tuple(str(label) for label in data.get("labels") or ()),
             triage_entered_at=str(data.get("triage_entered_at") or ""),
+            attachments=tuple(
+                {"title": str(a.get("title") or ""), "url": str(a.get("url") or "")}
+                for a in data.get("attachments") or ()
+                if isinstance(a, Mapping) and a.get("url")
+            ),
         )
 
 

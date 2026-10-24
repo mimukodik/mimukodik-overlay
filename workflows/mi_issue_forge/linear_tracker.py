@@ -35,6 +35,7 @@ query ForgeIssue($id: String!) {
     team { id key }
     state { id name type }
     labels(first: 100) { nodes { id name } }
+    attachments(first: 100) { nodes { title url } }
   }
 }
 """
@@ -231,6 +232,14 @@ class LinearTracker:
             status_name=str(state.get("name") or ""),
             labels=labels,
             triage_entered_at=str(issue.get("startedTriageAt") or ""),
+            attachments=tuple(
+                {
+                    "title": str(node.get("title") or ""),
+                    "url": str(node.get("url") or ""),
+                }
+                for node in ((issue.get("attachments") or {}).get("nodes") or [])
+                if isinstance(node, dict) and node.get("url")
+            ),
         )
 
     def _issue_connection(

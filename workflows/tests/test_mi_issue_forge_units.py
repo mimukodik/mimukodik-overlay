@@ -906,3 +906,34 @@ def test_github_ci_falls_back_to_actions_runs_without_checks_permission():
         ("lint", "in_progress", ""),
     ]
     assert evaluate_ci(runs, []).state == "pending"
+
+
+def test_linear_issue_reads_attachments():
+    gql = FakeGraphQL(
+        {
+            "ForgeIssue": {
+                "issue": {
+                    "id": "i1",
+                    "identifier": "ENG-1",
+                    "team": {"id": "team-1", "key": "ENG"},
+                    "state": {"id": "s", "name": "Triage", "type": "triage"},
+                    "labels": {"nodes": []},
+                    "attachments": {
+                        "nodes": [
+                            {
+                                "title": "Sentry error",
+                                "url": "https://sentry.example/1",
+                            },
+                            {"title": "no url", "url": ""},
+                        ]
+                    },
+                }
+            }
+        }
+    )
+    issue = LinearTracker(gql).get_issue("i1")
+    assert issue.attachments == (
+        {"title": "Sentry error", "url": "https://sentry.example/1"},
+    )
+    data = json.loads(json.dumps(issue.to_dict()))
+    assert TrackerIssue.from_dict(data) == issue

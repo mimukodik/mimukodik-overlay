@@ -780,3 +780,23 @@ def test_merge_rechecks_ci_on_the_exact_sha():
     assert result["status"] == "merged"
     assert world.roles().count("ci_fix") == 1
     assert world.github.merges[0]["sha"] != "sha0001"
+
+
+def test_planner_and_implementer_get_the_issue_context_and_attachments():
+    world = happy_world()
+    world.tracker.human_comment("It must also work on Safari 17.")
+    result = run(world)
+    assert result["status"] == "merged"
+    by_role = {c["role"]: c["text"] for c in world.agent_calls}
+    for role in ("planner", "implement"):
+        text = by_role[role]
+        assert "The login button does nothing on Safari." in text
+        assert "It must also work on Safari 17." in text
+        assert "Figma: login screen: https://figma.example/login" in text
+    # The plan checker and the reviewers do not get the attachment list.
+    assert "figma.example" not in by_role["plan_check"]
+    assert "figma.example" not in by_role["review"]
+    implement = by_role["implement"]
+    assert implement.index("Approved plan") < implement.index(
+        "The issue and its discussion"
+    )

@@ -47,6 +47,9 @@ class FakeTracker:
             status_kind=status_kind,
             status_name="Triage",
             triage_entered_at="2026-01-01T00:00:00.000Z",
+            attachments=(
+                {"title": "Figma: login screen", "url": "https://figma.example/login"},
+            ),
         )
         self.labels: dict[str, bool] = {}  # name -> added by human
         self.removed_by: dict[str, bool] = {}  # name -> last removed by human
