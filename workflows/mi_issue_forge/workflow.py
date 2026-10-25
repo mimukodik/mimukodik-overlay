@@ -6,6 +6,10 @@ Triage without the `pixi-skip` label. Input:
     {"tracker": "linear", "issue_id": "<tracker issue id>", "issue_key": "<issue key>",
      "trigger": "triage-create", "triage_key": "<when the issue entered Triage>"}
 
+A mode switch starts runs with `"trigger": "mode-resume"` and `"resume_task"`
+(the task id of the run linearbot stopped); see the Mode switch section of
+`README.md`.
+
 `triage_key` lets a run notice that the issue left Triage and came back during
 the grace period; the run started for the newer Triage entry takes over.
 
@@ -64,6 +68,7 @@ def parse_input(params: Any) -> dict[str, str]:
         "issue_key": str(params.get("issue_key") or "").strip(),
         "trigger": str(params.get("trigger") or "").strip(),
         "triage_key": str(params.get("triage_key") or "").strip(),
+        "resume_task": str(params.get("resume_task") or "").strip(),
     }
 
 
@@ -92,5 +97,6 @@ async def handler(params: Any, ctx: Any) -> dict[str, Any]:
         issue_id=inp["issue_id"],
         trigger=inp["trigger"],
         triage_key=inp["triage_key"],
+        resume_task=inp["resume_task"],
     )
     return await engine.run()

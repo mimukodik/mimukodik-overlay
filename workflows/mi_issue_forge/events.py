@@ -32,7 +32,8 @@ running run and starts a new run with the trigger `mode-resume` for each
 stopped issue that the new mode handles and that is not finished. That run
 continues from the state its predecessor saved at its last phase boundary
 (the workflow key-value store, key `<tracker>:<issue_id>`), and posts its own
-run marker.
+run marker. The input names the stopped run's task (`resume_task`); state
+another run saved is not resumed.
 
 CI. The workflow also listens for githubbot's `ci-completed` event
 (correlation `<owner>/<repo>:<head_sha>`, lowercased), with polling as the

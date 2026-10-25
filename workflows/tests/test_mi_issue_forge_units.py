@@ -871,7 +871,14 @@ def test_workflow_metadata_and_input_parsing():
         "issue_key": "ENG-1",
         "trigger": "",
         "triage_key": "",
+        "resume_task": "",
     }
+    assert (
+        forge_workflow.parse_input(
+            {"issue_id": "abc", "trigger": "mode-resume", "resume_task": " task-1 "}
+        )["resume_task"]
+        == "task-1"
+    )
     for bad in (None, {}, {"issue_id": "x", "tracker": "jira"}):
         with pytest.raises((TypeError, ValueError)):
             forge_workflow.parse_input(bad)

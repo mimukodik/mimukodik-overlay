@@ -200,7 +200,12 @@ interrupted. A database lock lets only one replica sweep.
 `<tracker>:<issue id>`) at every phase boundary: `planning`, `plan_gate`,
 `implementing`, `loop` (CI, review, risk), `review_gate` and `merging`,
 together with the gate it waits at. The state is deleted when the issue is
-done or stopped with `pixi-skip`. A `mode-resume` run first reads the issue:
+done or stopped with `pixi-skip`. State steps are counted apart from the other
+steps, so a run started before state saving existed replays with the same step
+names. A `mode-resume` run carries the task id of the run linearbot stopped
+(`resume_task`) and resumes only state that run saved (a resumed run takes the
+state over at once); without such state it starts like a fresh run, without
+the grace period. It first reads the issue:
 finished means nothing to do; `pixi-skip` ends the run; back in Triage means
 a fresh run for that Triage entry. Otherwise it posts a comment with its own
 run marker and continues from the saved phase:

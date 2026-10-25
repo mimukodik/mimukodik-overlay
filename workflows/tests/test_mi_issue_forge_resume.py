@@ -57,9 +57,22 @@ class ResumeContext(FakeContext):
     run_id = "run-0002"
 
 
-def resume(world: World, cfg=CFG) -> dict:
-    engine = make_engine(world, cfg, ResumeContext(world))
+class ThirdContext(FakeContext):
+    task_id = "task-0003-ijkl"
+    run_id = "run-0003"
+
+
+def resume(
+    world: World,
+    cfg=CFG,
+    *,
+    stopped: str = "task-0001-abcd",
+    ctx: FakeContext | None = None,
+) -> dict:
+    """A mode-resume run for the task linearbot stopped."""
+    engine = make_engine(world, cfg, ctx or ResumeContext(world))
     engine.trigger = RESUME_TRIGGER
+    engine.resume_task = stopped
     return asyncio.run(engine.run())
 
 
@@ -429,4 +442,79 @@ def test_a_merge_the_stopped_run_asked_for_counts_as_its_own():
     assert result["status"] == "merged"
     assert result["auto_merged"] is True
     assert "merged outside the workflow" not in bodies(world)
+    assert ("acme/api", BRANCH) in world.github.deleted
+
+
+def test_state_steps_leave_the_numbers_of_the_other_steps_alone():
+    """Runs started before state saving existed replay with the same step names."""
+    world = happy_world()
+    ctx = FakeContext(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    numbers = [
+        int(name.split(":", 1)[0])
+        for name in ctx.step_names
+        if not name.startswith("state.") and not name.endswith(":wait")
+    ]
+    assert numbers == list(range(1, len(numbers) + 1))
+    assert any(name.startswith("state.save.") for name in ctx.step_names)
+
+
+def test_state_saved_by_another_run_is_not_resumed():
+    world = happy_world()
+    world.humans["review"] = [stop]
+    stopped_run(world)
+    world.humans["plan"] = [approve_plan]
+    world.humans["review"] = [approve_review]
+    turns = len(world.agent_calls)
+
+    # linearbot stopped a different run (one that had saved nothing yet).
+    assert resume(world, stopped="task-0009-zzzz")["status"] == "merged"
+
+    assert world.agent_calls[turns]["role"] == "planner"
+    assert "Pixi is continuing this issue" not in bodies(world)
+
+
+def test_a_merge_by_hand_after_a_refused_merge_is_not_counted_as_the_workflows():
+    world = happy_world()
+    world.github.merge_results = [
+        {"merged": False, "status": 405, "message": "not allowed"}
+    ]
+    world.humans["human"] = [stop]
+    stopped_run(world, AUTO)
+    assert "merging_pr" not in world.kv[KEY]["phase_data"]
+    pull = world.github.pulls[("acme/api", 1)]
+    pull.merged, pull.merged_by = True, "grace"
+    world.tracker.human_remove(labels.NEEDS_HUMAN)
+
+    result = resume(world, AUTO)
+
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is False
+    assert "was merged outside the workflow by @grace" in bodies(world)
+
+
+def test_a_stop_while_dropping_the_stopped_branch_drops_it_on_the_next_resume():
+    world = happy_world()
+
+    def partial(w: World, text: str, kwargs: dict) -> dict:
+        w.github.push("acme/api", BRANCH)
+        raise Stopped()
+
+    world.responses["implement"] = [partial, DEFAULTS["implement"]]
+    stopped_run(world)
+    delete = world.github.delete_branch
+
+    def stop_delete(repo, branch):
+        raise Stopped()
+
+    world.github.delete_branch = stop_delete
+    with pytest.raises(Stopped):
+        resume(world)
+    world.github.delete_branch = delete
+    world.humans["review"] = [approve_review]
+
+    assert (
+        resume(world, stopped="task-0002-efgh", ctx=ThirdContext(world))["status"]
+        == "merged"
+    )
     assert ("acme/api", BRANCH) in world.github.deleted

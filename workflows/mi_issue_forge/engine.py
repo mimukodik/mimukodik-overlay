@@ -228,6 +228,7 @@ class ForgeEngine:
         issue_id: str,
         trigger: str = "",
         triage_key: str = "",
+        resume_task: str = "",
     ) -> None:
         self.ctx = ctx
         self.cfg = cfg
@@ -236,6 +237,9 @@ class ForgeEngine:
         self.issue_id = issue_id
         self.trigger = trigger
         self.triage_key = triage_key
+        #: For a mode-resume run: the task id of the run linearbot stopped.
+        #: Only state that run saved is resumed.
+        self.resume_task = resume_task
         self.tag = run_tag(str(getattr(ctx, "task_id", "") or ""))
         self.my_run = ""
         self.retry_delays = RETRY_DELAYS
@@ -265,6 +269,9 @@ class ForgeEngine:
         #: saved state was loaded): nothing is saved before, so a gate opened
         #: while loading cannot overwrite the saved state.
         self._state_ready = False
+        # State steps count on their own, so the other steps keep the names a
+        # run started before state saving existed replays with.
+        self._state_seq = 0
 
     # ------------------------------------------------------------------ plumbing
 
@@ -863,6 +870,7 @@ class ForgeEngine:
 
     def _snapshot(self) -> dict[str, Any]:
         return {
+            "owner": str(getattr(self.ctx, "task_id", "") or ""),
             "phase": self._phase,
             "phase_data": self._phase_data,
             "open_gate": self._open_gate,
@@ -892,7 +900,8 @@ class ForgeEngine:
     async def _state_call(self, action: str, fn: Callable[[], Any]) -> None:
         """A save or delete; a failure is logged, the run goes on (only a later
         resume would miss the state)."""
-        data = await self._attempt(self._name(f"state.{action}"), fn)
+        self._state_seq += 1
+        data = await self._attempt(f"state.{action}.{self._state_seq:04d}", fn)
         if not data.get("ok"):
             self.ctx.log(
                 "mi_issue_forge_state_failed",
@@ -942,13 +951,21 @@ class ForgeEngine:
         snapshot = await self._step(
             "state.load", lambda: self.ctx.kv_get(self._state_key())
         )
-        if not snapshot or snapshot.get("phase") not in PHASES:
+        if (
+            not snapshot
+            or snapshot.get("phase") not in PHASES
+            or snapshot.get("owner") != self.resume_task
+        ):
+            # Nothing saved, or saved by another run than the stopped one (an
+            # earlier run, when the stopped one had not saved yet).
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True
         run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
         resumed = await self.comment(M.resumed(run_id))
         self.my_run = run_marker(resumed.body) or run_id
+        # The state is this run's now: stopped by the next switch, it resumes.
+        await self.save_state()
         gate = self._open_gate
         if gate and gate["kind"] not in DECISION_GATES:
             # A question, help request or comment request: wait it out, then
@@ -1948,12 +1965,15 @@ class ForgeEngine:
                         message=f"Refs {issue.key}\n\n{issue.url}".strip(),
                     ),
                 )
-                if result.get("merged"):
+                # GitHub answered: a later merge of this PR is no longer ours.
+                self._phase_data.pop("merging_pr", None)
+                merged = bool(result.get("merged"))
+                if merged:
                     pr["merged"] = True
                     pr["merged_by"] = "auto" if auto else "human"
                     pr["merge_sha"] = str(result.get("sha") or "")
-                    self._phase_data.pop("merging_pr", None)
-                    await self.save_state()
+                await self.save_state()
+                if merged:
                     await self._step(
                         f"github.branch.delete.{pr['repo']}",
                         lambda pr=pr: self.github.delete_branch(
@@ -2048,9 +2068,10 @@ class ForgeEngine:
             await self.plan_phase(resume)
             entry = "implementing"
         if entry == "implementing":
-            stopped_branch = str(self._phase_data.get("branch") or "")
+            # Drop the stopped run's branch before the new state names this
+            # run's branch: stopped in between, the next resume drops it again.
+            await self._drop_stopped_branch(str(self._phase_data.get("branch") or ""))
             await self.save_state("implementing", {"branch": self._branch()})
-            await self._drop_stopped_branch(stopped_branch)
             await self.implement_phase()
             await self.open_prs()
             entry = "loop"
