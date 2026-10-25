@@ -2574,3 +2574,20 @@ def test_an_earlier_skipped_finding_of_a_pull_request_out_of_scope_stays():
     risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
     assert "a correctness finding was skipped: acme/api:src/cache.ts" in risk
     assert "acme/web:src/cache.ts" not in risk
+
+
+def test_an_invalid_earlier_skipped_entry_without_earlier_findings_needs_no_repair():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+
+    def invalid(w: World, text: str, kwargs: dict) -> dict:
+        answer = _review_clean(w, text, kwargs)
+        answer["earlier_skipped"] = [
+            {"finding": "K1", "status": "still present", "evidence": "src/a.ts:1"}
+        ]
+        return answer
+
+    world.responses["review"] = [invalid]
+    assert run(world, AUTO)["status"] == "merged"
+    assert [c["step"].rsplit(".", 1)[-1] for c in world.calls("review")] == ["review"]
+    assert labels.NEEDS_HUMAN not in world.tracker.label_names

@@ -7,7 +7,7 @@ the same sandbox once, with the errors (see engine.ForgeEngine.agent).
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -274,6 +274,18 @@ class Review(Strict):
         if len(set(repos)) != len(repos):
             raise ValueError("each repository may appear only once")
         return self
+
+
+class ReviewWithoutEarlier(Review):
+    """A review round without earlier skipped findings: earlier_skipped is not
+    asked for, so it is dropped before checking and cannot cost a repair."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_earlier(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        return {k: v for k, v in data.items() if k != "earlier_skipped"}
 
 
 # --------------------------------------------------------------------- risk

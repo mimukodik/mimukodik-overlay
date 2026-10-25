@@ -764,3 +764,21 @@ def test_plan_message_without_repositories_and_marker_with_trailing_blank_lines(
         events.gate_marker("hello\n`mi-issue-forge-gate:abc:plan-1`\n\n  \n")
         == "abc:plan-1"
     )
+
+
+def test_review_without_earlier_drops_only_earlier_skipped():
+    with pytest.raises(ValidationError):
+        S.ReviewWithoutEarlier.model_validate("not an object")
+    review = S.ReviewWithoutEarlier.model_validate(
+        {
+            "status": "blocked",
+            "repositories": [],
+            "blockers": ["npm is down"],
+            "earlier_skipped": [{"finding": "K1", "status": "still present"}],
+        }
+    )
+    assert review.earlier_skipped == []
+    with pytest.raises(ValidationError):
+        S.ReviewWithoutEarlier.model_validate(
+            {"status": "done", "repositories": [], "blockers": [], "extra": 1}
+        )

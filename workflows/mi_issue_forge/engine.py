@@ -83,6 +83,7 @@ from workflows.mi_issue_forge.schemas import (
     PlanCheck,
     RePlan,
     Review,
+    ReviewWithoutEarlier,
     Risk,
     SecurityFix,
     format_errors,
@@ -1343,11 +1344,11 @@ class ForgeEngine:
                 lambda _answers, scope=scope, earlier=earlier: review_prompt(
                     issue, scope, earlier
                 ),
-                Review,
+                # Without earlier findings the field is not asked for: it is
+                # dropped before checking instead of costing a repair round.
+                Review if earlier_ids else ReviewWithoutEarlier,
                 scope,
                 "Review",
-                # Without earlier findings the field is not asked for: an entry
-                # there is ignored instead of costing a repair round.
                 check=(
                     responses_check("finding", earlier_ids, key="earlier_skipped")
                     if earlier_ids
