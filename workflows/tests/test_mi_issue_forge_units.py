@@ -301,6 +301,19 @@ def test_a_broken_final_array_still_counts_as_an_array():
     assert final_json_kind("```json\n[1]\n```\n```json\n{broken\n```") == "array"
 
 
+def test_a_broken_final_array_without_a_fence_counts_as_an_array():
+    element = '{"file": "a.ts", "line": 3, "summary": "missing await"}'
+    broken = f"Findings:\n[{element}, {{broken}}]"
+    assert final_json_kind(broken) == "array"
+    # A valid unfenced final array is still an array.
+    assert final_json_kind(f"Findings:\n[{element}]") == "array"
+    # A valid unfenced final object is still an object.
+    assert final_json_kind('Findings:\n{"file": "a.ts"}') == "object"
+    # Text after the closing bracket means the answer does not end with it.
+    assert final_json_kind(f"Findings:\n[{element}] thanks") is None
+    assert final_json_kind("Findings:\n[broken]\n\nthanks") is None
+
+
 DEEP = '{"a": ' + "[" * 10000 + "]" * 10000 + "}"
 
 
@@ -806,6 +819,29 @@ def test_github_create_pull_reuses_an_open_pull_request():
         "acme/api", head="pixi/eng-1", base="main", title="t", body="b"
     )
     assert pr["number"] == 7 and seen == [("GET", "/repos/acme/api/pulls")]
+
+
+def test_github_any_pull_exists_asks_for_every_state():
+    seen = []
+
+    def handler(request):
+        seen.append(dict(request.url.params))
+        head = request.url.params["head"]
+        if head.endswith(":none"):
+            return httpx.Response(200, json=[])
+        if head.endswith(":odd"):
+            return httpx.Response(200, json={"message": "unexpected"})
+        return httpx.Response(200, json=[{"number": 7}])
+
+    client = github(handler)
+    assert client.any_pull_exists("acme/api", "pixi/eng-1-abc") is True
+    assert client.any_pull_exists("acme/api", "none") is False
+    assert client.any_pull_exists("acme/api", "odd") is False
+    assert seen[0] == {
+        "head": "acme:pixi/eng-1-abc",
+        "state": "all",
+        "per_page": "1",
+    }
 
 
 def test_github_merge_handles_moved_head_and_not_mergeable():

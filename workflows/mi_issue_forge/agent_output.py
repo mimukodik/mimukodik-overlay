@@ -49,7 +49,9 @@ def final_json_kind(text: str) -> str | None:
     when it is a broken array, so a repair asks for an object instead of
     checking one of the array's elements. Otherwise the last fenced block that
     parses wins; without one, the last JSON value in the text, when nothing
-    but whitespace follows it. None otherwise.
+    but whitespace follows it. A text whose last line opens an array that runs
+    unparsed to a closing bracket at the end is a broken array too. None
+    otherwise.
     """
     if not text:
         return None
@@ -81,6 +83,20 @@ def final_json_kind(text: str) -> str | None:
             continue
         if end == len(stripped):
             return _kind(value)
+    start = _last_line_starting_with_array(stripped)
+    if start is not None and stripped[start:].endswith("]"):
+        return "array"
+    return None
+
+
+def _last_line_starting_with_array(text: str) -> int | None:
+    """Index where the last line whose first non-space character is "[" starts."""
+    end = len(text)
+    while end > 0:
+        start = text.rfind("\n", 0, end) + 1
+        if text[start:end].lstrip().startswith("["):
+            return start
+        end = start - 1
     return None
 
 
