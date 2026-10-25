@@ -1076,3 +1076,10 @@ def test_repair_prompt_quotes_the_previous_answer_and_cuts_a_long_start():
     )
     quoted = cut.split("left out]")[1].split("-----END PREVIOUS ANSWER-----")[0]
     assert "a" not in quoted
+
+
+def test_status_kind_is_one_of_the_neutral_kinds():
+    data = TrackerIssue.from_dict({"status_kind": "started"}).to_dict()
+    assert data["status_kind"] == "started"
+    assert TrackerIssue.from_dict({"status_kind": "archived"}).status_kind == "unknown"
+    assert TrackerIssue.from_dict({}).status_kind == "unknown"

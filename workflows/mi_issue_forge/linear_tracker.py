@@ -21,6 +21,7 @@ from workflows.mi_issue_forge.tracker import (
     TargetStatus,
     TrackerComment,
     TrackerIssue,
+    as_status_kind,
 )
 
 ISSUE_QUERY = """
@@ -138,15 +139,6 @@ STATUS_TARGETS: dict[str, tuple[str, str]] = {
 # Upper bound on pages read from one issue connection (100 nodes each).
 MAX_PAGES = 50
 
-KNOWN_STATUS_KINDS = {
-    "triage",
-    "backlog",
-    "unstarted",
-    "started",
-    "completed",
-    "canceled",
-}
-
 
 class GraphQLExecutor(Protocol):
     def execute(
@@ -228,7 +220,7 @@ class LinearTracker:
             url=str(issue.get("url") or ""),
             team_id=str(team.get("id") or ""),
             team_key=str(team.get("key") or ""),
-            status_kind=kind if kind in KNOWN_STATUS_KINDS else "unknown",
+            status_kind=as_status_kind(kind),
             status_name=str(state.get("name") or ""),
             labels=labels,
             triage_entered_at=str(issue.get("startedTriageAt") or ""),

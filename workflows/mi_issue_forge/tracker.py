@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast, get_args
 
 from workflows.mi_issue_forge.labels import LabelSpec
 
@@ -20,8 +20,15 @@ from workflows.mi_issue_forge.labels import LabelSpec
 StatusKind = Literal[
     "triage", "backlog", "unstarted", "started", "completed", "canceled", "unknown"
 ]
+STATUS_KINDS: tuple[str, ...] = get_args(StatusKind)
 # The only two statuses the workflow ever writes.
 TargetStatus = Literal["in_progress", "done"]
+
+
+def as_status_kind(value: Any) -> StatusKind:
+    """`value` as a StatusKind; anything else is "unknown"."""
+    text = str(value or "")
+    return cast(StatusKind, text) if text in STATUS_KINDS else "unknown"
 
 
 @dataclass(frozen=True)
@@ -33,7 +40,7 @@ class TrackerIssue:
     url: str
     team_id: str
     team_key: str
-    status_kind: str
+    status_kind: StatusKind
     status_name: str
     labels: tuple[str, ...] = field(default_factory=tuple)
     #: When the issue last entered Triage (ISO 8601), "" when unknown.
@@ -60,7 +67,7 @@ class TrackerIssue:
             url=str(data.get("url") or ""),
             team_id=str(data.get("team_id") or ""),
             team_key=str(data.get("team_key") or ""),
-            status_kind=str(data.get("status_kind") or "unknown"),
+            status_kind=as_status_kind(data.get("status_kind")),
             status_name=str(data.get("status_name") or ""),
             labels=tuple(str(label) for label in data.get("labels") or ()),
             triage_entered_at=str(data.get("triage_entered_at") or ""),
