@@ -56,7 +56,7 @@ only the `docs/` pages are Hungarian.
 | Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A skipped non-cleanup review finding or an agent-resolved merge conflict rules out auto-merge. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding or an agent-resolved conflict → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
 | Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Behind → the workflow updates the branch through the GitHub API; dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a refused merge → `pixi-needs-human`. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
-| Done | workflow | Status **Done**, summary comment. When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR and its footer is only `Risk: <level>.`. |
+| Done | workflow | Status **Done**, summary comment. When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
 
 Always: `pixi-skip` stops the run before its next step. An agent question adds
 `pixi-needs-input` and waits until a person removes the label; the answer is
@@ -91,8 +91,9 @@ What to do after that ⚠️ comment:
 
 1. Read the final comment: each PR is listed as "merged outside the workflow
    by @login", so the code is on the default branches.
-2. Decide whether the change you asked for is still needed; your
-   `pixi-review-changes` comment is right above the ⚠️ comment.
+2. Decide whether the change you asked for is still needed. Your
+   `pixi-review-changes` comment is above the ⚠️ comment; between the two are
+   the ℹ️ comments about the merges by hand the workflow noticed just then.
 3. If the merged code must not stay, revert the PR on GitHub (the **Revert**
    button opens a revert PR); the workflow does not do this.
 4. Open a new issue for the change, linking the old issue and the merged PRs,
@@ -121,7 +122,7 @@ team, at the first run.
 | `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
 | `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. |
 | `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
-| `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. Also removed when every PR had been merged by hand (see below). |
+| `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. Also removed when every PR had been merged by hand (see the paragraph on PRs merged by hand under [Flow](#flow)). |
 | `pixi-human-review` | person | Always require human code review. |
 | `pixi-needs-input` | workflow | A question is waiting; remove after answering. |
 | `pixi-plan-ready` | workflow | The plan waits for approval. |

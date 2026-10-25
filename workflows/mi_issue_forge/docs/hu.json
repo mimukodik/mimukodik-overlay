@@ -1005,6 +1005,6 @@
   },
   {
     "en": "⚠️ The requested changes were not made: every pull request was merged outside the workflow while Gate 2 was waiting. Open a new issue for them.",
-    "hu": "⚠️ A kért változtatások nem készültek el: a 2. kapu várakozása alatt minden PR-t a workflow-n kívül merge-öltek. Nyiss nekik új issue-t."
+    "hu": "⚠️ A kért változtatások nem készültek el: a 2. kapu várakozása alatt minden PR-t a workflow-n kívül merge-öltek. A változtatásokhoz nyiss új issue-t."
   }
 ]
