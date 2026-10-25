@@ -32,7 +32,7 @@ import inspect
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -45,6 +45,7 @@ from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.events import (
     CI_EVENT_TYPE,
     EVENT_TYPE,
+    RESUME_TRIGGER,
     ci_correlation_id,
     correlation_id,
     gate_token,
@@ -100,6 +101,11 @@ from workflows.mi_issue_forge.tracker import (
 STALE_LABELS = tuple(
     name for name in LABEL_SPECS if name not in (labels.SKIP, labels.HUMAN_REVIEW)
 )
+# Phases at which a run saves its state (workflow key-value store); a run
+# started with RESUME_TRIGGER continues from the saved one.
+PHASES = ("planning", "plan_gate", "implementing", "loop", "review_gate", "merging")
+# Decision gates: a resumed run waits on the one its predecessor posted.
+DECISION_GATES = ("plan", "review")
 # Gates a person opens by removing a label (the others: by adding one).
 REMOVAL_GATES = frozenset({"input", "human"})
 # Decision labels cleared right before a gate is posted: only a decision made
@@ -251,6 +257,14 @@ class ForgeEngine:
         self._threads = 0
         self._gate_seq: dict[str, int] = {}
         self._last_actor = ""
+        #: The saved phase, its data, and the gate the run waits at (if any).
+        self._phase = ""
+        self._phase_data: dict[str, Any] = {}
+        self._open_gate: dict[str, Any] | None = None
+        #: False until the run has state of its own (a phase started, or the
+        #: saved state was loaded): nothing is saved before, so a gate opened
+        #: while loading cannot overwrite the saved state.
+        self._state_ready = False
 
     # ------------------------------------------------------------------ plumbing
 
@@ -459,21 +473,39 @@ class ForgeEngine:
             return ("resolved", labels.NEEDS_HUMAN)
         return None
 
+    async def _gate_opened(self, kind: str, token: str, anchor: TrackerComment) -> None:
+        """Save which gate the run waits at, so a resumed run waits there too."""
+        self._open_gate = {"kind": kind, "token": token, "anchor": anchor.to_dict()}
+        if kind in DECISION_GATES:
+            self._phase_data["decision_gate"] = self._open_gate
+        await self.save_state()
+
     async def gate(
-        self, kind: str, body: Callable[[str], str]
+        self,
+        kind: str,
+        body: Callable[[str], str],
+        *,
+        resume: Mapping[str, Any] | None = None,
     ) -> tuple[str, TrackerComment]:
         """Post the gate comment and wait until a human opens the gate.
 
         The tracker ingress rings the doorbell (a `mi-issue-forge-signal` event); the
         gate also re-checks every `gate_recheck_seconds` in case a webhook was
-        lost. Waiting is silent and has no time limit.
+        lost. Waiting is silent and has no time limit. `resume` is a gate an
+        earlier run posted (token, anchor): no new comment, and its decision
+        labels stay, so a decision made while no run waited still counts.
         """
-        decision_labels = GATE_DECISION_LABELS.get(kind, ())
-        if decision_labels:
-            await self.read_issue()
-            await self.remove_labels_present(decision_labels)
-        token = self._next_token(kind)
-        anchor = await self.comment(body(token))
+        if resume:
+            token = str(resume["token"])
+            anchor = TrackerComment.from_dict(resume["anchor"])
+        else:
+            decision_labels = GATE_DECISION_LABELS.get(kind, ())
+            if decision_labels:
+                await self.read_issue()
+                await self.remove_labels_present(decision_labels)
+            token = self._next_token(kind)
+            anchor = await self.comment(body(token))
+        await self._gate_opened(kind, token, anchor)
         spent = False
         while True:
             issue = await self.guard()
@@ -505,6 +537,7 @@ class ForgeEngine:
                 else:
                     await self.remove_label(label)
                     await self.comment(M.unverified_label(label, token))
+                await self._gate_opened(kind, token, anchor)
                 spent = False
                 continue
             if spent:
@@ -512,6 +545,7 @@ class ForgeEngine:
                 # latched per token, so open a fresh one.
                 token = self._next_token(kind)
                 await self.comment(M.still_waiting(token))
+                await self._gate_opened(kind, token, anchor)
             spent = await self._wait(
                 f"gate.{token}",
                 EVENT_TYPE,
@@ -520,13 +554,20 @@ class ForgeEngine:
             )
 
     async def labelled_gate(
-        self, kind: str, gate_labels: Sequence[str], body: Callable[[str], str]
+        self,
+        kind: str,
+        gate_labels: Sequence[str],
+        body: Callable[[str], str],
+        *,
+        resume: Mapping[str, Any] | None = None,
     ) -> tuple[str, TrackerComment]:
         """Check pixi-skip, add the gate's labels, then post the gate and wait.
 
         The guard comes first so a stopped run puts up no labels or gate
-        comment.
+        comment. A resumed gate already has its labels.
         """
+        if resume:
+            return await self.gate(kind, body, resume=resume)
         await self.guard()
         for label in gate_labels:
             await self.add_label(label)
@@ -815,14 +856,139 @@ class ForgeEngine:
 
     # --------------------------------------------------------------------- start
 
-    async def start(self) -> str:
-        """Returns "" when the run proceeds, otherwise the skip reason."""
-        await self._sleep("grace", self.cfg.grace_seconds)
+    # --------------------------------------------------------------------- state
+
+    def _state_key(self) -> str:
+        return f"{self.tracker.name}:{self.issue_id}"
+
+    def _snapshot(self) -> dict[str, Any]:
+        return {
+            "phase": self._phase,
+            "phase_data": self._phase_data,
+            "open_gate": self._open_gate,
+            "plan": self.plan,
+            "repo_info": self.repo_info,
+            "prs": self.prs,
+            "code_findings": self.code_findings,
+            "skipped_findings": self.skipped_findings,
+            "conflict_resolved": self.conflict_resolved,
+            "max_level": self.max_level,
+            "approved_by": self.approved_by,
+        }
+
+    def _restore(self, snapshot: Mapping[str, Any]) -> None:
+        self._phase = str(snapshot.get("phase") or "")
+        self._phase_data = dict(snapshot.get("phase_data") or {})
+        self._open_gate = snapshot.get("open_gate") or None
+        self.plan = dict(snapshot.get("plan") or {})
+        self.repo_info = dict(snapshot.get("repo_info") or {})
+        self.prs = [dict(pr) for pr in snapshot.get("prs") or []]
+        self.code_findings = list(snapshot.get("code_findings") or [])
+        self.skipped_findings = list(snapshot.get("skipped_findings") or [])
+        self.conflict_resolved = bool(snapshot.get("conflict_resolved"))
+        self.max_level = snapshot.get("max_level") or None
+        self.approved_by = str(snapshot.get("approved_by") or "")
+
+    async def _state_call(self, action: str, fn: Callable[[], Any]) -> None:
+        """A save or delete; a failure is logged, the run goes on (only a later
+        resume would miss the state)."""
+        data = await self._attempt(self._name(f"state.{action}"), fn)
+        if not data.get("ok"):
+            self.ctx.log(
+                "mi_issue_forge_state_failed",
+                level="error",
+                action=action,
+                key=self._state_key(),
+                error=str(data.get("error") or ""),
+            )
+
+    async def save_state(
+        self, phase: str | None = None, data: Mapping[str, Any] | None = None
+    ) -> None:
+        """Save the run's state; with `phase`, a new phase starts (no gate open)."""
+        if phase is not None:
+            self._phase = phase
+            self._phase_data = dict(data or {})
+            self._open_gate = None
+            self._state_ready = True
+        if not self._state_ready:
+            return
+        snapshot = self._snapshot()
+        await self._state_call(
+            "save", lambda: self.ctx.kv_put(self._state_key(), snapshot)
+        )
+
+    async def clear_state(self) -> None:
+        await self._state_call("delete", lambda: self.ctx.kv_delete(self._state_key()))
+
+    async def resume(self) -> tuple[str, str]:
+        """Where a run started by a mode switch goes on: (entry, skip reason).
+
+        The issue decides first: finished or `pixi-skip` ends it, back in
+        Triage means a fresh run. Otherwise the run continues from the saved
+        phase, after waiting out an open question or help request first.
+        """
         issue = await self.read_issue()
-        if issue.status_kind != "triage":
+        if issue.status_kind in ("completed", "canceled"):
+            await self.clear_state()
+            return "", "finished"
+        if issue.has(labels.SKIP):
+            await self.clear_state()
+            return "", "pixi_skip"
+        if issue.status_kind == "triage":
+            # It went back to Triage while no run watched: a fresh run for that entry.
+            self.triage_key = issue.triage_entered_at
+            return "start", ""
+        snapshot = await self._step(
+            "state.load", lambda: self.ctx.kv_get(self._state_key())
+        )
+        if not snapshot or snapshot.get("phase") not in PHASES:
+            return "start_resumed", ""
+        self._restore(snapshot)
+        self._state_ready = True
+        run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
+        resumed = await self.comment(M.resumed(run_id))
+        self.my_run = run_marker(resumed.body) or run_id
+        gate = self._open_gate
+        if gate and gate["kind"] not in DECISION_GATES:
+            # A question, help request or comment request: wait it out, then
+            # the phase starts again with the answer in the comments.
+            await self.gate(str(gate["kind"]), lambda t: "", resume=gate)
+        return self._phase, ""
+
+    async def _drop_stopped_branch(self, branch: str) -> None:
+        """The implementation branch of the stopped run: its pull request (if
+        it got one) is closed and the branch deleted, the work starts again on
+        this run's branch."""
+        if not branch or branch == self._branch():
+            return
+        for repo in self._plan_repos(self.plan):
+
+            def drop(repo: str = repo) -> dict[str, Any]:
+                try:
+                    pull = self.github.find_open_pull(repo, branch)
+                    if pull:
+                        self.github.close_pull(repo, int(pull["number"]))
+                    return {"deleted": self.github.delete_branch(repo, branch)}
+                except (GitHubError, ValueError) as exc:
+                    return {"deleted": False, "error": str(exc)}
+
+            await self._step(f"github.branch.stopped.{repo}", drop)
+
+    async def start(self, *, resumed: bool = False) -> str:
+        """Returns "" when the run proceeds, otherwise the skip reason.
+
+        `resumed`: a mode switch started the run and no state was saved; the
+        issue already left Triage, so there is no grace period or Triage check.
+        """
+        if not resumed:
+            await self._sleep("grace", self.cfg.grace_seconds)
+        issue = await self.read_issue()
+        if not resumed and issue.status_kind != "triage":
             return "not_in_triage"
         if (
-            self.triage_key
+            not resumed
+            and self.triage_key
             and issue.triage_entered_at
             and issue.triage_entered_at != self.triage_key
         ):
@@ -1000,30 +1166,44 @@ class ForgeEngine:
                 continue
             return plan
 
-    async def plan_phase(self) -> dict[str, Any]:
+    async def plan_phase(
+        self, resume: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """`resume`: the saved Gate 1 (plan, check, the posted gate) to wait at."""
         issue = self._require_issue()
-        plan = await self._make_plan()
+        pending = dict(resume) if resume else None
+        plan = dict(pending["plan"]) if pending else await self._make_plan()
         check_round = 0
         while True:
-            check_round += 1
-            await self.guard()
-            comments = await self.list_comments()
-            check = await self.agent(
-                "plan_check",
-                "plancheck",
-                plan_check_prompt(issue, comments, _without_responses(plan)),
-                PlanCheck,
-            )
-            if check["verdict"] == "fail" and check_round < self.cfg.plan_max_rounds:
-                plan = await self._make_plan(
-                    _without_responses(plan),
-                    objections=[
-                        o
-                        for o in check["objections"]
-                        if o["severity"] in ("blocker", "major")
-                    ],
+            resume_gate: Mapping[str, Any] | None = None
+            if pending:
+                check = dict(pending["check"])
+                resume_gate = pending.get("decision_gate")
+                pending = None
+            else:
+                check_round += 1
+                await self.guard()
+                comments = await self.list_comments()
+                check = await self.agent(
+                    "plan_check",
+                    "plancheck",
+                    plan_check_prompt(issue, comments, _without_responses(plan)),
+                    PlanCheck,
                 )
-                continue
+                if (
+                    check["verdict"] == "fail"
+                    and check_round < self.cfg.plan_max_rounds
+                ):
+                    plan = await self._make_plan(
+                        _without_responses(plan),
+                        objections=[
+                            o
+                            for o in check["objections"]
+                            if o["severity"] in ("blocker", "major")
+                        ],
+                    )
+                    continue
+                await self.save_state("plan_gate", {"plan": plan, "check": check})
 
             check_failed = check["verdict"] == "fail"
             gate_labels = [labels.PLAN_CHECK_FAILED] if check_failed else []
@@ -1038,6 +1218,7 @@ class ForgeEngine:
                     rounds=self.cfg.plan_max_rounds,
                     responses=plan.get("responses") or [],
                 ),
+                resume=resume_gate,
             )
             await self.remove_label(labels.PLAN_READY)
             if check_failed:
@@ -1608,19 +1789,24 @@ class ForgeEngine:
 
     # -------------------------------------------------------------- human review
 
-    async def review_gate(self) -> str:
+    async def review_gate(
+        self, decision: RiskDecision, resume: Mapping[str, Any] | None = None
+    ) -> str:
         """Gate 2. Returns "approved"; "changes" when the change-request fixer
         pushed (the whole loop runs again); "answered" when it pushed
         nothing, only answered: the code, CI, review and risk still hold, so
         the caller opens a new gate right away; or "merged" when changes were
         asked for but every pull request had been merged by hand."""
         issue = self._require_issue()
+        if not resume:
+            await self.save_state("review_gate", {"decision": asdict(decision)})
         outcome, anchor = await self.labelled_gate(
             "review",
             [labels.REVIEW_READY],
             lambda t: M.review_gate(
                 self._active(), t, merged=[p for p in self.prs if p.get("merged")]
             ),
+            resume=resume,
         )
         await self.remove_label(labels.REVIEW_READY)
         if outcome == "approved":
@@ -1748,6 +1934,9 @@ class ForgeEngine:
                     if str(pr["head_sha"]) != approved_sha:
                         return "changed"
                     continue
+                # A run resumed after a stop here knows a merge it finds was its own.
+                self._phase_data["merging_pr"] = [pr["repo"], pr["number"]]
+                await self.save_state()
                 result = await self._step(
                     f"github.pr.merge.{pr['repo']}",
                     lambda pr=pr, approved_sha=approved_sha: self.github.merge_pull(
@@ -1763,6 +1952,8 @@ class ForgeEngine:
                     pr["merged"] = True
                     pr["merged_by"] = "auto" if auto else "human"
                     pr["merge_sha"] = str(result.get("sha") or "")
+                    self._phase_data.pop("merging_pr", None)
+                    await self.save_state()
                     await self._step(
                         f"github.branch.delete.{pr['repo']}",
                         lambda pr=pr: self.github.delete_branch(
@@ -1786,6 +1977,7 @@ class ForgeEngine:
         level = decision.level if decision else None
         issue = await self.read_issue()
         await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
+        await self.clear_state()
         # pixi-auto-merged as soon as any pull request went in through the
         # workflow's auto merge, also when others had a human review.
         auto_merged = any(p.get("merged_by") == "auto" for p in self.prs)
@@ -1820,18 +2012,106 @@ class ForgeEngine:
 
     async def run(self) -> dict[str, Any]:
         try:
-            skipped = await self.start()
-            if skipped:
-                return {
-                    "status": "skipped",
-                    "reason": skipped,
-                    "issue_id": self.issue_id,
-                }
-            await self.plan_phase()
+            entry = "start"
+            if self.trigger == RESUME_TRIGGER:
+                entry, reason = await self.resume()
+                if reason:
+                    return {
+                        "status": "skipped",
+                        "reason": reason,
+                        "issue_id": self.issue_id,
+                    }
+            if entry in ("start", "start_resumed"):
+                skipped = await self.start(resumed=entry == "start_resumed")
+                if skipped:
+                    return {
+                        "status": "skipped",
+                        "reason": skipped,
+                        "issue_id": self.issue_id,
+                    }
+                entry = "planning"
+            return await self._run_from(entry)
+        except StopRun as stop:
+            if stop.reason == "pixi_skip":
+                await self.clear_state()
+            return {
+                "status": "stopped",
+                "reason": stop.reason,
+                "issue_id": self.issue_id,
+            }
+
+    async def _run_from(self, entry: str) -> dict[str, Any]:
+        if entry in ("planning", "plan_gate"):
+            resume = self._phase_data if entry == "plan_gate" else None
+            if not resume:
+                await self.save_state("planning")
+            await self.plan_phase(resume)
+            entry = "implementing"
+        if entry == "implementing":
+            stopped_branch = str(self._phase_data.get("branch") or "")
+            await self.save_state("implementing", {"branch": self._branch()})
+            await self._drop_stopped_branch(stopped_branch)
             await self.implement_phase()
             await self.open_prs()
-            decision: RiskDecision | None = None
-            while True:
+            entry = "loop"
+        return await self._loop(entry)
+
+    async def _merge(self, decision: RiskDecision, *, auto: bool) -> str:
+        await self.save_state("merging", {"decision": asdict(decision), "auto": auto})
+        return await self.merge_phase(auto=auto)
+
+    async def _claim_own_merge(self) -> None:
+        """The stopped run asked GitHub to merge a pull request and stopped
+        before it saw the answer: a merge found now is the workflow's own, not
+        one made outside the workflow."""
+        merging = self._phase_data.get("merging_pr")
+        pr = next(
+            (
+                p
+                for p in self._active()
+                if merging and [p["repo"], p["number"]] == list(merging)
+            ),
+            None,
+        )
+        if pr is None:
+            return
+        info = await self._step(
+            f"github.pr.read.{pr['repo']}",
+            lambda pr=pr: self.github.pull(str(pr["repo"]), int(pr["number"])),
+        )
+        if info.get("merged"):
+            pr["merged"] = True
+            pr["merged_by"] = "auto" if self._phase_data.get("auto") else "human"
+            await self._step(
+                f"github.branch.delete.{pr['repo']}",
+                lambda pr=pr: self.github.delete_branch(
+                    str(pr["repo"]), str(pr["branch"])
+                ),
+            )
+
+    def _reviewed_heads_hold(self) -> bool:
+        """Every open pull request is still at the head its review saw."""
+        return all(
+            pr.get("head_sha") and pr.get("head_sha") == pr.get("reviewed_sha")
+            for pr in self._active()
+        )
+
+    async def _loop(self, entry: str) -> dict[str, Any]:
+        """CI, review, risk, Gate 2 and merge until done. `entry` is "loop", or
+        "review_gate" / "merging" for a run that resumes there."""
+        decision = _decision(self._phase_data.get("decision"))
+        resume_gate = self._phase_data.get("decision_gate")
+        if entry != "loop":
+            # A resumed run checks GitHub first: merged by hand, or a push
+            # since the review, sends it back through the loop.
+            await self._claim_own_merge()
+            if not await self._open_prs():
+                return await self.finish(decision)
+            if not self._reviewed_heads_hold():
+                entry = "loop"
+        while True:
+            if entry == "loop":
+                await self.save_state("loop", {"decision": _decision_dict(decision)})
                 await self.ci_phase()
                 await self.review_phase()
                 # Every PR merged by hand: nothing left to assess, review or merge.
@@ -1843,39 +2123,58 @@ class ForgeEngine:
                 if decision.route == "human":
                     outcome = "review"
                 else:
-                    outcome = await self.merge_phase(auto=True)
-                if outcome == "review":
-                    if decision.route == "auto":
-                        decision = replace(
-                            decision,
-                            route="human",
-                            shadow=False,
-                            reasons=(
-                                *decision.reasons,
-                                "human review requested with pixi-human-review",
-                            ),
-                        )
-                        await self.comment(M.human_review_switch())
-                    gate = await self.review_gate()
-                    while gate == "answered":
-                        gate = await self.review_gate()
-                    if gate == "merged":
-                        return await self.finish(decision)
-                    if gate == "changes":
-                        continue
-                    outcome = await self.merge_phase(auto=False)
-                if outcome == "changed":
-                    # A new push invalidates an earlier human approval.
-                    await self.read_issue()
-                    await self.remove_labels_present([labels.REVIEW_APPROVED])
+                    outcome = await self._merge(decision, auto=True)
+                resume_gate = None
+            elif entry == "review_gate":
+                outcome = "review"
+            else:
+                outcome = await self._merge(
+                    decision, auto=bool(self._phase_data.get("auto"))
+                )
+            entry = "loop"
+            assert decision is not None
+            if outcome == "review":
+                if decision.route == "auto":
+                    decision = replace(
+                        decision,
+                        route="human",
+                        shadow=False,
+                        reasons=(
+                            *decision.reasons,
+                            "human review requested with pixi-human-review",
+                        ),
+                    )
+                    await self.comment(M.human_review_switch())
+                gate = await self.review_gate(decision, resume_gate)
+                resume_gate = None
+                while gate == "answered":
+                    gate = await self.review_gate(decision)
+                if gate == "merged":
+                    return await self.finish(decision)
+                if gate == "changes":
                     continue
-                return await self.finish(decision)
-        except StopRun as stop:
-            return {
-                "status": "stopped",
-                "reason": stop.reason,
-                "issue_id": self.issue_id,
-            }
+                outcome = await self._merge(decision, auto=False)
+            if outcome == "changed":
+                # A new push invalidates an earlier human approval.
+                await self.read_issue()
+                await self.remove_labels_present([labels.REVIEW_APPROVED])
+                continue
+            return await self.finish(decision)
+
+
+def _decision_dict(decision: RiskDecision | None) -> dict[str, Any] | None:
+    return asdict(decision) if decision else None
+
+
+def _decision(data: Mapping[str, Any] | None) -> RiskDecision | None:
+    if not data:
+        return None
+    return RiskDecision(
+        level=data["level"],
+        route=data["route"],
+        shadow=bool(data["shadow"]),
+        reasons=tuple(data.get("reasons") or ()),
+    )
 
 
 def _review_claims(

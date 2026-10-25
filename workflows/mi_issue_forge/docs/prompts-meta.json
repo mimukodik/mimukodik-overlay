@@ -183,6 +183,10 @@
    "title": "Leállás pixi-skip miatt"
   },
   {
+   "file": "comments/resumed.md",
+   "title": "Folytatás üzemmód-váltás után"
+  },
+  {
    "file": "comments/human_review_switch.md",
    "title": "Váltás emberi review-ra a merge előtt"
   },

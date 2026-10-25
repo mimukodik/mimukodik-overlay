@@ -1038,5 +1038,9 @@
   {
     "en": "Check each one against the current code of its repository. In your final\nJSON, put exactly one entry per id into \"earlier_skipped\" (see the output\nschema): status `fixed` only when the current code no longer has the problem,\notherwise `still_present`, and in evidence the file and line you checked.",
     "hu": "Mindegyiket ellenőrizd a repója jelenlegi kódján. A végső JSON-ban az\n\"earlier_skipped\" mezőbe azonosítónként pontosan egy bejegyzés kerüljön (lásd a\nkimeneti sémát): a status csak akkor `fixed`, ha a jelenlegi kódban már nincs meg a hiba,\negyébként `still_present`; az evidence-be az ellenőrzött fájl és sor kerül."
+  },
+  {
+    "en": "▶️ **Pixi is continuing this issue.** The earlier run was stopped when mi-issue-forge's mode changed; this run picks up where the issue is.",
+    "hu": "▶️ **Pixi folytatja ezt az issue-t.** A korábbi futás leállt, amikor a mi-issue-forge üzemmódja megváltozott; ez a futás onnan folytatja, ahol az issue tart."
   }
 ]

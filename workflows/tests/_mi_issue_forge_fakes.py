@@ -396,6 +396,12 @@ class World:
     thread_prompts: dict[str, str] = field(default_factory=dict)
     #: Plan repositories the default planner returns.
     plan_repos: list[str] = field(default_factory=lambda: ["acme/api"])
+    #: The workflow's key-value store (ctx.kv_*), shared by every run.
+    kv: dict[str, Any] = field(default_factory=dict)
+    #: Every kv_put: (key, saved phase).
+    kv_puts: list[tuple[str, str]] = field(default_factory=list)
+    #: kv calls that fail before they reach the store.
+    kv_failures: int = 0
 
     def __post_init__(self) -> None:
         if self.tracker is None:
@@ -796,6 +802,24 @@ class FakeContext:
             payload = self.world.on_wait(name, correlation_id)
         self.memo[name] = payload
         return payload
+
+    def _kv_fail(self) -> None:
+        if self.world.kv_failures > 0:
+            self.world.kv_failures -= 1
+            raise RuntimeError("context RPC failed: kv store unavailable")
+
+    async def kv_get(self, key: str) -> Any:
+        self._kv_fail()
+        return json.loads(json.dumps(self.world.kv.get(key)))
+
+    async def kv_put(self, key: str, value: Any) -> None:
+        self._kv_fail()
+        self.world.kv[key] = json.loads(json.dumps(value))
+        self.world.kv_puts.append((key, str((value or {}).get("phase") or "")))
+
+    async def kv_delete(self, key: str) -> None:
+        self._kv_fail()
+        self.world.kv.pop(key, None)
 
     async def agent_turn(self, text: str, **kwargs: Any) -> dict[str, Any]:
         return self.world.agent(text, kwargs)

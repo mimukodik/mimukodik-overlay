@@ -27,6 +27,13 @@ the workflow re-reads the issue and decides from its labels and comments.
 Markers only count on the last non-empty line of a comment and never inside a
 quote, so a person quoting an older gate comment does not move the gate.
 
+Resume. When linearbot's MI_ISSUE_FORGE_MODE changes, linearbot cancels every
+running run and starts a new run with the trigger `mode-resume` for each
+stopped issue that the new mode handles and that is not finished. That run
+continues from the state its predecessor saved at its last phase boundary
+(the workflow key-value store, key `<tracker>:<issue_id>`), and posts its own
+run marker.
+
 CI. The workflow also listens for githubbot's `ci-completed` event
 (correlation `<owner>/<repo>:<head_sha>`, lowercased), with polling as the
 fallback.
@@ -41,6 +48,7 @@ import re
 from workflows.mi_issue_forge import labels
 
 EVENT_TYPE = "mi-issue-forge-signal"
+RESUME_TRIGGER = "mode-resume"
 CI_EVENT_TYPE = "ci-completed"
 
 GATE_MARKER_RE = re.compile(r"^`?mi-issue-forge-gate:([0-9a-z]+):([a-z]+)-(\d+)`?$")

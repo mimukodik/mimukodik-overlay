@@ -1,0 +1,432 @@
+"""mi-issue-forge: a run stopped by a mode switch and the run that resumes it.
+
+The first run is stopped where a mode switch would cancel it (a gate wait or
+an agent turn raises `Stopped`, a BaseException like the runtime's
+cancellation). People may act while nothing runs. The resuming run starts
+with the trigger `mode-resume` and a new task id, and continues from the
+state the first run saved in the key-value store.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+
+import pytest
+from _mi_issue_forge_fakes import (
+    DEFAULTS,
+    FakeContext,
+    World,
+    answer,
+    approve_plan,
+    approve_review,
+    default_plan,
+    resolve_human,
+)
+from test_mi_issue_forge_engine import (
+    AUTO,
+    BRANCH,
+    CFG,
+    bodies,
+    happy_world,
+    make_engine,
+    run,
+)
+
+from workflows.mi_issue_forge import labels
+from workflows.mi_issue_forge.events import RESUME_TRIGGER
+
+KEY = "linear:issue-uuid-1"
+NEW_BRANCH = "pixi/eng-1-task0002"
+
+
+class Stopped(BaseException):
+    """The run was cancelled (a mode switch stopped it)."""
+
+
+def stop(world: World) -> None:
+    raise Stopped()
+
+
+def stopper(world: World, text: str, kwargs: dict) -> dict:
+    raise Stopped()
+
+
+class ResumeContext(FakeContext):
+    task_id = "task-0002-efgh"
+    run_id = "run-0002"
+
+
+def resume(world: World, cfg=CFG) -> dict:
+    engine = make_engine(world, cfg, ResumeContext(world))
+    engine.trigger = RESUME_TRIGGER
+    return asyncio.run(engine.run())
+
+
+def stopped_run(world: World, cfg=CFG) -> None:
+    with pytest.raises(Stopped):
+        run(world, cfg)
+
+
+def phase(world: World) -> str:
+    return str(world.kv[KEY]["phase"])
+
+
+def review_gates(world: World) -> int:
+    return sum(
+        "mi-issue-forge-gate:task0001abcd:review-" in b
+        for b in bodies(world).split("\n\n")
+    )
+
+
+# ----------------------------------------------------------------- saving
+
+
+def test_a_run_saves_its_state_at_each_phase_and_clears_it_when_done():
+    world = happy_world()
+    assert run(world)["status"] == "merged"
+    phases = list(dict.fromkeys(p for _, p in world.kv_puts))
+    assert phases == [
+        "planning",
+        "plan_gate",
+        "implementing",
+        "loop",
+        "review_gate",
+        "merging",
+    ]
+    assert {k for k, _ in world.kv_puts} == {KEY}
+    assert KEY not in world.kv
+
+
+def test_a_failed_save_is_logged_and_the_run_goes_on():
+    world = happy_world()
+    world.kv_failures = 3  # the save and both in-process retries
+    ctx = FakeContext(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    failed = [e for e in ctx.logs if e["event"] == "mi_issue_forge_state_failed"]
+    assert len(failed) == 1
+    assert failed[0]["level"] == "error"
+    assert failed[0]["fields"]["action"] == "save"
+    assert "kv store unavailable" in failed[0]["fields"]["error"]
+
+
+# ----------------------------------------------------------- resuming at gates
+
+
+def test_resume_at_gate_2_takes_an_approval_given_while_stopped():
+    world = happy_world()
+    world.humans["review"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "review_gate"
+    world.tracker.human_add(labels.REVIEW_APPROVED)
+    turns = len(world.agent_calls)
+
+    result = resume(world)
+
+    assert result["status"] == "merged"
+    assert len(world.agent_calls) == turns  # no agent turn, no new gate
+    assert review_gates(world) == 1
+    assert len(world.github.pulls) == 1
+    assert "Pixi is continuing this issue" in bodies(world)
+    assert "mi-issue-forge-run:run-0002" in bodies(world)
+    assert KEY not in world.kv
+
+
+def test_resume_at_gate_2_waits_on_the_open_gate_without_posting_it_again():
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    result = resume(world)
+    assert result["status"] == "merged"
+    assert review_gates(world) == 1
+    # The resumed run waits on the gate the first run posted.
+    assert world.waits[-1] == "review-1"
+
+
+def test_a_push_while_stopped_sends_the_resumed_run_through_ci_and_review_again():
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    world.github.push("acme/api", BRANCH)  # somebody pushed while nothing ran
+    world.tracker.human_add(labels.REVIEW_APPROVED)
+    turns = len(world.agent_calls)
+
+    assert resume(world)["status"] == "merged"
+
+    assert [c["role"] for c in world.agent_calls[turns:]] == ["review", "risk"]
+    assert review_gates(world) == 1
+    assert "mi-issue-forge-gate:task0002efgh:review-1" in bodies(world)
+
+
+def test_changes_asked_while_stopped_are_made_by_the_resumed_run():
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    world.tracker.human_comment("Use the new icon.")
+    world.tracker.human_add(labels.REVIEW_CHANGES)
+    turns = len(world.agent_calls)
+
+    assert resume(world)["status"] == "merged"
+
+    assert world.agent_calls[turns]["role"] == "fix"
+    assert "Use the new icon." in world.calls("fix")[0]["text"]
+
+
+def test_resume_at_gate_1_takes_an_approval_given_while_stopped():
+    world = happy_world()
+    world.humans["plan"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "plan_gate"
+    world.tracker.human_add(labels.PLAN_APPROVED)
+    turns = len(world.agent_calls)
+
+    assert resume(world)["status"] == "merged"
+
+    roles = [c["role"] for c in world.agent_calls[turns:]]
+    assert roles[0] == "implement"
+    assert "planner" not in roles and "plan_check" not in roles
+    assert NEW_BRANCH in world.calls("implement")[0]["text"]
+
+
+def test_an_open_question_is_settled_first_and_planning_starts_again():
+    world = happy_world()
+    asks = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which browsers?"],
+    }
+    world.responses["planner"] = [asks, lambda w, t, k: default_plan(["acme/api"])]
+    world.humans["input"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "planning"
+    assert world.kv[KEY]["open_gate"]["kind"] == "input"
+    answer("Safari and Chrome.")(world)
+    world.humans["plan"] = [approve_plan]
+
+    assert resume(world)["status"] == "merged"
+
+    assert sum("Which browsers?" in b for b in bodies(world).split("\n\n")) == 1
+    assert "Safari and Chrome." in world.calls("planner")[-1]["text"]
+
+
+# ------------------------------------------------------- resuming between gates
+
+
+def test_resume_during_the_implementation_drops_the_stopped_runs_branch():
+    world = happy_world()
+
+    def partial(w: World, text: str, kwargs: dict) -> dict:
+        w.github.push("acme/api", BRANCH)
+        raise Stopped()
+
+    world.responses["implement"] = [partial, DEFAULTS["implement"]]
+    stopped_run(world)
+    assert phase(world) == "implementing"
+    world.humans["review"] = [approve_review]
+
+    assert resume(world)["status"] == "merged"
+
+    assert ("acme/api", BRANCH) in world.github.deleted
+    assert [p.branch for p in world.github.pulls.values()] == [NEW_BRANCH]
+
+
+def test_resume_during_the_implementation_closes_a_pull_request_of_the_stopped_run():
+    from _mi_issue_forge_fakes import FakePull
+
+    world = happy_world()
+
+    def partial(w: World, text: str, kwargs: dict) -> dict:
+        w.github.push("acme/api", BRANCH)
+        w.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, BRANCH, "main")
+        raise Stopped()
+
+    world.responses["implement"] = [partial, DEFAULTS["implement"]]
+    stopped_run(world)
+    world.humans["review"] = [approve_review]
+
+    assert resume(world)["status"] == "merged"
+
+    assert ("acme/api", 1) in world.github.closed
+    assert ("acme/api", BRANCH) in world.github.deleted
+
+
+def test_resume_in_the_review_loop_reviews_the_open_pull_requests_again():
+    world = happy_world()
+    world.responses["review"] = [stopper, DEFAULTS["review"]]
+    stopped_run(world)
+    assert phase(world) == "loop"
+    turns = len(world.agent_calls)
+
+    assert resume(world)["status"] == "merged"
+
+    assert [c["role"] for c in world.agent_calls[turns:]] == ["review", "risk"]
+    assert len(world.github.pulls) == 1
+
+
+def test_resume_while_merging_merges_without_a_new_gate():
+    world = happy_world()
+
+    def stop_merge(full_name, number, **kwargs):
+        raise Stopped()
+
+    world.github.merge_pull, merge = stop_merge, world.github.merge_pull
+    stopped_run(world)
+    assert phase(world) == "merging"
+    world.github.merge_pull = merge
+    turns = len(world.agent_calls)
+
+    assert resume(world)["status"] == "merged"
+
+    assert len(world.agent_calls) == turns
+    assert review_gates(world) == 1
+    assert len(world.github.merges) == 1
+
+
+def test_resume_while_merging_automatically():
+    world = happy_world()
+
+    def stop_merge(full_name, number, **kwargs):
+        raise Stopped()
+
+    world.github.merge_pull, merge = stop_merge, world.github.merge_pull
+    stopped_run(world, AUTO)
+    assert phase(world) == "merging"
+    assert world.kv[KEY]["phase_data"]["auto"] is True
+    world.github.merge_pull = merge
+
+    result = resume(world, AUTO)
+
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is True
+
+
+# ---------------------------------------------------------- what the issue says
+
+
+def test_an_issue_done_while_stopped_is_not_resumed():
+    world = happy_world()
+    world.humans["review"] = [stop]
+    stopped_run(world)
+    world.tracker.set_status(world.tracker.issue, "done")
+
+    result = resume(world)
+
+    assert result == {
+        "status": "skipped",
+        "reason": "finished",
+        "issue_id": "issue-uuid-1",
+    }
+    assert KEY not in world.kv
+
+
+def test_pixi_skip_set_while_stopped_ends_the_issue():
+    world = happy_world()
+    world.humans["review"] = [stop]
+    stopped_run(world)
+    world.tracker.human_add(labels.SKIP)
+
+    assert resume(world)["reason"] == "pixi_skip"
+    assert KEY not in world.kv
+
+
+def test_an_issue_back_in_triage_gets_a_fresh_run():
+    world = happy_world()
+    world.humans["review"] = [stop]
+    stopped_run(world)
+    world.tracker.issue = dataclasses.replace(
+        world.tracker.issue,
+        status_kind="triage",
+        triage_entered_at="2026-01-02T00:00:00.000Z",
+    )
+    world.humans["plan"] = [approve_plan]
+    world.humans["review"] = [approve_review]
+    turns = len(world.agent_calls)
+
+    assert resume(world)["status"] == "merged"
+
+    assert world.agent_calls[turns]["role"] == "planner"
+    assert "Pixi is continuing this issue" not in bodies(world)
+    assert sum(s.endswith(":grace") for s in world.sleeps) == 2
+
+
+def test_without_saved_state_the_run_starts_without_the_grace_period():
+    world = happy_world()
+    world.tracker.set_status(world.tracker.issue, "in_progress")
+
+    assert resume(world)["status"] == "merged"
+
+    assert not any(s.endswith(":grace") for s in world.sleeps)
+    assert world.agent_calls[0]["role"] == "planner"
+
+
+def test_a_failed_load_asks_a_person_and_tries_again():
+    world = happy_world()
+    world.humans["review"] = [stop]
+    stopped_run(world)
+    world.tracker.human_add(labels.REVIEW_APPROVED)
+    world.kv_failures = 3  # the load and both in-process retries
+    world.humans["human"] = [resolve_human()]
+
+    assert resume(world)["status"] == "merged"
+    assert "kv store unavailable" in bodies(world)
+
+
+def test_pull_requests_merged_by_hand_while_stopped_end_the_issue():
+    world = happy_world()
+    world.humans["review"] = [stop]
+    stopped_run(world)
+    pull = world.github.pulls[("acme/api", 1)]
+    pull.merged, pull.merged_by = True, "grace"
+    turns = len(world.agent_calls)
+
+    result = resume(world)
+
+    assert result["status"] == "merged"
+    assert len(world.agent_calls) == turns
+    assert "was merged outside the workflow by @grace" in bodies(world)
+
+
+def test_a_failed_cleanup_of_the_stopped_branch_does_not_stop_the_resumed_run():
+    from workflows.mi_issue_forge.github import GitHubError
+
+    world = happy_world()
+
+    def partial(w: World, text: str, kwargs: dict) -> dict:
+        w.github.push("acme/api", BRANCH)
+        raise Stopped()
+
+    world.responses["implement"] = [partial, DEFAULTS["implement"]]
+    stopped_run(world)
+    find = world.github.find_open_pull
+
+    def failing_find(repo, branch):
+        if branch == BRANCH:
+            raise GitHubError(500, "boom")
+        return find(repo, branch)
+
+    world.github.find_open_pull = failing_find
+    world.humans["review"] = [approve_review]
+
+    assert resume(world)["status"] == "merged"
+    assert ("acme/api", BRANCH) not in world.github.deleted
+
+
+def test_a_merge_the_stopped_run_asked_for_counts_as_its_own():
+    world = happy_world()
+    merge = world.github.merge_pull
+
+    def merge_then_stop(full_name, number, **kwargs):
+        merge(full_name, number, **kwargs)
+        raise Stopped()
+
+    world.github.merge_pull = merge_then_stop
+    stopped_run(world, AUTO)
+    assert world.kv[KEY]["phase_data"]["merging_pr"] == ["acme/api", 1]
+    world.github.merge_pull = merge
+
+    result = resume(world, AUTO)
+
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is True
+    assert "merged outside the workflow" not in bodies(world)
+    assert ("acme/api", BRANCH) in world.github.deleted

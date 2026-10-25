@@ -150,6 +150,7 @@ svg text { font-family: var(--font-body); fill: var(--fg); }
 .pages a:hover { text-decoration: underline; }
 
 .note { font-size: 14px; color: var(--muted); max-width: 78ch; }
+pre.mermaid { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 12px; overflow-x: auto; }
 .callout { border-left: 3px solid var(--prop); background: var(--prop-bg); padding: 12px 16px; border-radius: 0 8px 8px 0; font-size: 14px; max-width: 82ch; display: grid; gap: 6px; }
 .callout b { font-weight: 600; }
 
@@ -253,6 +254,32 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
       <span class="st">Done<small>a lezáráskor</small></span>
     </div>
     <p class="note">Ennyi a teljes státuszkezelés. Ha a folyamat menet közben leáll (<code>pixi-skip</code>, elakadás), a státuszhoz a bot nem nyúl.</p>
+  </section>
+
+  <section aria-labelledby="mode-h">
+    <h2 id="mode-h">Üzemmód-váltás</h2>
+    <pre class="mermaid" aria-label="Az üzemmód-váltás folyamata">
+flowchart TD
+  A[linearbot pod indul] --> B{A tárolt mód egyezik a mostanival,<br/>és nincs félbe maradt söprés?}
+  B -- igen --> Z[Nincs teendő: a futók futnak tovább]
+  B -- nem --> C[Adatbázis-zár: csak egy replika söpör]
+  C --> D[Új váltás-sorszám, söprés-jelző,<br/>levágási idő]
+  D --> E[api-rs: a futó mi_issue_forge futások<br/>state=active]
+  E --> F[A levágás előtt indultak leállnak,<br/>az issue-juk a felfüggesztett táblába kerül]
+  F --> G{Felfüggesztett issue: belefér a mostani<br/>szűrőkbe, és a Linear szerint nincs kész?}
+  G -- igen --> H[Új futás, trigger: mode-resume]
+  H --> I[A futás betölti a mentett állapotát,<br/>összeveti a Lineárral és a GitHubbal,<br/>és ott folytatja, ahol az issue tart]
+  G -- kész --> J[Kikerül a táblából]
+  G -- nem fér bele --> K[Bent marad a következő váltásig]
+    </pre>
+    <p class="note">Váltásnak csak a <code>MI_ISSUE_FORGE_MODE</code> változása számít; a <code>MI_ISSUE_FORGE_TEST_ISSUES</code> és a <code>MI_ISSUE_FORGE_TEAM_KEYS</code> változása nem, de a folytatáskor mindig a mostani szűrők érvényesek. A linearbot a saját adatbázisában tárolja az utoljára alkalmazott módot, a váltás sorszámát és a felfüggesztett issue-kat; ha egy pod váltás nélkül indul újra (új image, összeomlás), nem történik semmi, csak egy félbeszakadt söprést fejez be. Leálláskor nincs komment, a PR-ek és a címkék maradnak.</p>
+    <p class="note">A workflow minden fázishatáron (tervezés, 1. kapu, implementálás, CI–review–kockázat kör, 2. kapu, merge) elmenti az állapotát a workflow kulcs-érték tárába, a várakozó kapuval együtt; Done vagy <code>pixi-skip</code> után törli. A folytató futás előbb az issue-t nézi: ha kész, nincs teendő; <code>pixi-skip</code> esetén leáll; ha az issue közben visszakerült a Triage-be, friss futás indul. Különben saját futásjelölővel kommentel, és a mentett fázisból folytatja. A nyitott kérdést vagy segítségkérést előbb kivárja (a leállás alatt adott válasz számít), utána a fázis újraindul. Az 1. és a 2. kapunál a leállt futás kapujánál vár, újra kiírás nélkül, így a leállás alatt hozott döntés is számít. Ha a review óta push érkezett, a CI és a review újrafut. Implementálás közben a leállt futás ágát (és ha volt, a PR-jét) eldobja, és az új futás ágán kezdi újra. Merge közben merge-öl; a leállt futás által kért merge a sajátjának számít.</p>
+    <ul class="note">
+      <li>Az ENG-123 a 2. kapunál vár (nyitott PR, <code>pixi-review-ready</code>). <code>test</code> → <code>on</code>: a futás leáll, rögtön új indul, és a 2. kapunál várja a review-t.</li>
+      <li><code>on</code> → <code>off</code>: az ENG-123 futása leáll, és semmi nem indul újra.</li>
+      <li>Később <code>off</code> → <code>on</code>: az ENG-123 magától folytatódik a 2. kapunál, pedig a váltáskor semmi nem futott. Ha az <code>off</code> idő alatt valaki feltette a <code>pixi-review-approved</code> címkét, a folytató futás jóváhagyásnak veszi, új kapu nélkül.</li>
+      <li><code>on</code> → <code>test</code>, a lista <code>["ENG-123"]</code>: az ENG-123 folytatódik; az ENG-130 futása leáll, és nem indul újra, mert nincs a listán.</li>
+    </ul>
   </section>
 
   <section aria-labelledby="lab-h">
@@ -360,7 +387,7 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
           <li>A workflow engedélyezve legyen (<code>WORKFLOW_ENABLE_MODE</code>, <code>WORKFLOW_ALLOWED_NAMES</code>; a Bereken <code>all</code>)</li>
           <li><code>MI_ISSUE_FORGE_AGENT_PRINCIPAL</code>: nélküle az agent nem tud pusholni</li>
           <li>A beállított <code>MI_ISSUE_FORGE_*</code> változók a <code>SESSION_SANDBOX_PASSTHROUGH_ENV</code>-be. Hibás érték esetén a futás az első lépésnél elbukik, és error szintű naplósor jelzi (<code>mi_issue_forge_config_invalid</code>: a beállítás, az érték és az ok); ugyanígy error szintű sort ír a nem időtúllépés miatt elbukott várakozás (<code>mi_issue_forge_wait_failed</code>)</li>
-          <li>Utoljára, a workflow-kód betöltése és engedélyezése után a linearbot: <code>MI_ISSUE_FORGE_MODE</code> = <code>on</code> (minden issue), <code>test</code> (csak a <code>MI_ISSUE_FORGE_TEST_ISSUES</code> tömbben lévő issue-k, például <code>["ENG-123"]</code>; üres listával semmi nem indul) vagy <code>off</code> (alapérték: új futás nem indul, jelzés nem megy; a már futó futásokat még nem állítja le). A <code>MI_ISSUE_FORGE_TEAM_KEYS</code> minden módban érvényes. Hibás értéknél error szintű <code>linearbot_forge_config_invalid</code> naplósor, és a linearbot <code>off</code>-ként, illetve üres listával működik. Korábban egy Triage-be kerülő issue-ra a linearbot olyan futást kérne, amelyet az api-rs nem talál.</li>
+          <li>Utoljára, a workflow-kód betöltése és engedélyezése után a linearbot: <code>MI_ISSUE_FORGE_MODE</code> = <code>on</code> (minden issue), <code>test</code> (csak a <code>MI_ISSUE_FORGE_TEST_ISSUES</code> tömbben lévő issue-k, például <code>["ENG-123"]</code>; üres listával semmi nem indul) vagy <code>off</code> (alapérték: új futás nem indul, jelzés nem megy). Módváltáskor minden futó futás leáll, és ami az új módba belefér, folytatódik (lásd: Üzemmód-váltás). A <code>MI_ISSUE_FORGE_TEAM_KEYS</code> minden módban érvényes. Hibás értéknél error szintű <code>linearbot_forge_config_invalid</code> naplósor, és a linearbot <code>off</code>-ként, illetve üres listával működik. Korábban egy Triage-be kerülő issue-ra a linearbot olyan futást kérne, amelyet az api-rs nem talál.</li>
           <li>Részletek és az összes változó: <code>workflows/mi_issue_forge/README.md</code></li>
         </ul>
       </div>
@@ -372,5 +399,9 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
     <p>Hivatkozások: <a href="https://code.claude.com/docs/en/code-review">Claude Code Review</a>, <a href="https://claude.com/blog/how-anthropic-secures-its-ai-native-software-development-lifecycle">Anthropic secure SDLC</a>, <a href="https://intercom.com/blog/ai-is-approving-our-pull-requests-heres-how-we-made-it-safe">Intercom: AI approves PRs</a>, <a href="https://linear.app/docs/github">Linear GitHub-integráció</a>.</p>
   </footer>
 </div>
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "neutral" });
+</script>
 </body>
 </html>

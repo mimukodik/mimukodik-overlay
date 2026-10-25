@@ -55,6 +55,7 @@ def comment_templates() -> dict[str, str]:
         ),
         "rerun_note": M.rerun_note(["acme/shop-api: test"]),
         "stopped_by_skip": M.stopped_by_skip(),
+        "resumed": M.resumed("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"),
         "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
         "human_review_switch": M.human_review_switch(),
         "outside_merge": M.outside_merge({**PRS[0], "merged_by_login": "grace"}),

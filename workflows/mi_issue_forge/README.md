@@ -177,6 +177,52 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
 
 The contract lives in `events.py` and `services/linearbot/src/mi-issue-forge.ts`.
 
+## Mode switch
+
+Only a change of `MI_ISSUE_FORGE_MODE` is a switch; a changed
+`MI_ISSUE_FORGE_TEST_ISSUES` or `MI_ISSUE_FORGE_TEAM_KEYS` is not, but the
+current filters always decide what is resumed.
+
+**linearbot (porta).** linearbot keeps the last mode it applied, a switch
+number and a list of stopped issues in its own Postgres database. When a pod
+starts with another mode than the stored one, it sweeps: it lists the running
+`mi_issue_forge` runs (`GET /api/workflows/runs?workflow_name=mi_issue_forge&state=active`;
+api-rs lets the linearbot key list only this workflow), cancels each one that
+started before the switch and puts its issue on the stopped list. Then, for
+every issue on the list that the current mode handles (test list and team
+keys) and that Linear says is not finished, it starts a run with the trigger
+`mode-resume` and takes the issue off the list; a finished issue leaves the
+list, the others stay for a later switch. A pod that restarts without a switch
+(new image, crash) changes nothing, except that it finishes a sweep a crash
+interrupted. A database lock lets only one replica sweep.
+
+**The workflow.** A run saves its state in the workflow key-value store (key
+`<tracker>:<issue id>`) at every phase boundary: `planning`, `plan_gate`,
+`implementing`, `loop` (CI, review, risk), `review_gate` and `merging`,
+together with the gate it waits at. The state is deleted when the issue is
+done or stopped with `pixi-skip`. A `mode-resume` run first reads the issue:
+finished means nothing to do; `pixi-skip` ends the run; back in Triage means
+a fresh run for that Triage entry. Otherwise it posts a comment with its own
+run marker and continues from the saved phase:
+
+- an open question or help request is waited out first (an answer given
+  while nothing ran counts), then the phase starts again;
+- at Gate 1 or Gate 2 it waits at the gate the stopped run posted, without
+  posting it again, so a decision made while nothing ran counts (a
+  `pixi-review-approved` added during `off` approves);
+- a push to a pull request since its review sends the run through CI and
+  review again;
+- during the implementation the stopped run's branch (and its pull request,
+  if it got one) is dropped and the work starts again on the new run's branch;
+- while merging it merges; a merge the stopped run asked for counts as its own.
+
+Examples: ENG-123 waits at Gate 2 (open PR, `pixi-review-ready`). `test` →
+`on`: its run stops and a new one starts right away, waiting for the review at
+Gate 2. `on` → `off`: the run stops and nothing starts. Later `off` → `on`:
+ENG-123 continues at Gate 2 by itself, though nothing ran at the switch. `on`
+→ `test` with `["ENG-123"]`: ENG-123 continues; ENG-130's run stops and stays
+stopped, because it is not on the list.
+
 ## Durability
 
 The handler is replayed from the start after every suspension, so:
@@ -188,7 +234,10 @@ The handler is replayed from the start after every suspension, so:
   a timeout;
 - the `MI_ISSUE_FORGE_*` configuration is snapshotted in the first step of the run, so
   changing a variable affects new runs only;
-- wall-clock time is only read inside steps, and sampling hashes the issue id.
+- wall-clock time is only read inside steps, and sampling hashes the issue id;
+- the run's resumable state goes to the workflow key-value store
+  (`ctx.kv_put`) inside a step, and a failed save is logged
+  (`mi_issue_forge_state_failed`, error level) without stopping the run.
 
 ## Setup
 
@@ -281,7 +330,7 @@ linearbot (porta) decides which issues get a run at all:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MI_ISSUE_FORGE_MODE` | `off` | `on`: every issue. `test`: only the issues in `MI_ISSUE_FORGE_TEST_ISSUES`; every other issue is skipped without a comment or label. `off`: no run starts and no signal is sent; runs that are already running are not stopped yet. |
+| `MI_ISSUE_FORGE_MODE` | `off` | `on`: every issue. `test`: only the issues in `MI_ISSUE_FORGE_TEST_ISSUES`; every other issue is skipped without a comment or label. `off`: no run starts and no signal is sent. A change of the mode stops every running run and resumes the stopped issues the new mode handles (see [Mode switch](#mode-switch)). |
 | `MI_ISSUE_FORGE_TEST_ISSUES` | empty | JSON array of issue identifiers for `test`, for example `["ENG-123","ENG-456"]`. Empty or missing: `test` starts nothing. |
 | `MI_ISSUE_FORGE_TEAM_KEYS` | empty | Comma-separated team keys whose issues linearbot handles, in every mode; empty means every team. |
 | `MI_ISSUE_FORGE_WORKFLOW_NAME` | `mi_issue_forge` | Workflow linearbot starts. |

@@ -46,6 +46,18 @@ def started(run_id: str) -> str:
     )
 
 
+def resumed(run_id: str) -> str:
+    return _join(
+        [
+            (
+                "▶️ **Pixi is continuing this issue.** The earlier run was stopped when "
+                "mi-issue-forge's mode changed; this run picks up where the issue is."
+            ),
+            run_marker_line(run_id),
+        ]
+    )
+
+
 def superseded_prs(prs: Sequence[str]) -> str:
     return _join(
         [
