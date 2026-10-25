@@ -260,8 +260,8 @@
     "hu": "Az előző válaszod nem ment át a workflow ellenőrzésén:\n- repositories.1.checks: Kötelező mező"
   },
   {
-    "en": "Your previous answer is quoted in full between the two marker lines below. Correct it; if you do not see it earlier in this conversation, work from this copy alone.",
-    "hu": "Az előző válaszod teljes egészében ott van az alábbi két jelölősor között. Javítsd ki; ha korábban nem látod ebben a beszélgetésben, csak ebből a másolatból dolgozz."
+    "en": "Your previous answer is quoted between the two marker lines below; if it was very long, its start is left out, as its first line says. Correct it; if you do not see it earlier in this conversation, work from this copy alone.",
+    "hu": "Az előző válaszod az alábbi két jelölősor között áll; ha nagyon hosszú volt, az eleje lemaradt, ahogy az első sora jelzi. Javítsd ki; ha korábban nem látod ebben a beszélgetésben, csak ebből a másolatból dolgozz."
   },
   {
     "en": "-----BEGIN PREVIOUS ANSWER-----",

@@ -158,6 +158,16 @@ class GitHubClient:
             return self._pull_summary(pulls[0])
         return None
 
+    def any_pull_exists(self, full_name: str, branch: str) -> bool:
+        """Whether a pull request of any state (open, closed or merged) exists."""
+        owner, name = split_repo(full_name)
+        pulls = self._request(
+            "GET",
+            f"/repos/{owner}/{name}/pulls",
+            params={"head": f"{owner}:{branch}", "state": "all", "per_page": 1},
+        ).json()
+        return isinstance(pulls, list) and bool(pulls)
+
     def create_pull(
         self, full_name: str, *, head: str, base: str, title: str, body: str
     ) -> dict[str, Any]:

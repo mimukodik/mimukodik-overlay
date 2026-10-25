@@ -349,6 +349,47 @@ def test_an_earlier_runs_branch_without_a_pull_request_is_deleted():
     assert world.github.closed == []
 
 
+def test_an_earlier_branch_with_a_closed_pull_request_is_kept():
+    from _mi_issue_forge_fakes import FakePull
+
+    world = happy_world()
+    kept = "pixi/eng-1-ab12cd34"
+    world.github.pulls[("acme/api", 1)] = FakePull(
+        "acme/api", 1, kept, "main", closed=True
+    )
+    _earlier_implementation_comment(world, kept, ["acme/api"])
+    assert run(world)["status"] == "merged"
+    assert ("acme/api", kept) not in world.github.deleted
+
+
+def test_an_earlier_branch_with_a_merged_pull_request_is_kept():
+    from _mi_issue_forge_fakes import FakePull
+
+    world = happy_world()
+    kept = "pixi/eng-1-ab12cd34"
+    world.github.pulls[("acme/api", 1)] = FakePull(
+        "acme/api", 1, kept, "main", merged=True
+    )
+    _earlier_implementation_comment(world, kept, ["acme/api"])
+    assert run(world)["status"] == "merged"
+    assert ("acme/api", kept) not in world.github.deleted
+
+
+def test_a_failed_pull_request_lookup_deletes_no_branch():
+    from workflows.mi_issue_forge.github import GitHubError
+
+    world = happy_world()
+    orphan = "pixi/eng-1-ab12cd34"
+    _earlier_implementation_comment(world, orphan, ["acme/api"])
+
+    def failing(repo, branch):
+        raise GitHubError(500, "boom")
+
+    world.github.any_pull_exists = failing
+    assert run(world)["status"] == "merged"
+    assert ("acme/api", orphan) not in world.github.deleted
+
+
 def test_a_failed_branch_deletion_does_not_stop_the_run():
     from workflows.mi_issue_forge.github import GitHubError
 
@@ -593,6 +634,21 @@ def test_review_answer_ending_with_a_broken_array_gets_the_array_message():
     broken = (
         "Findings:\n```json\n"
         '[{"file": "a.ts", "line": 3, "summary": "missing await"}, {broken}]\n'
+    )
+    world.responses["review"] = [lambda w, t, k: broken]
+    world.responses["review.repair"] = [
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)])
+    ]
+    assert run(world)["status"] == "merged"
+    repair = next(c for c in world.agent_calls if c["step"] == "review.repair")
+    assert "- (root): the final JSON block is an array" in repair["text"]
+    assert "status: Field required" not in repair["text"]
+
+
+def test_review_answer_ending_with_an_unfenced_broken_array_gets_the_array_message():
+    world = happy_world()
+    broken = (
+        'Findings:\n[{"file": "a.ts", "line": 3, "summary": "missing await"}, {broken}]'
     )
     world.responses["review"] = [lambda w, t, k: broken]
     world.responses["review.repair"] = [
