@@ -600,6 +600,17 @@ def test_invalid_answer_is_repaired_once_in_the_same_sandbox():
     assert "- questions: Field required" in repair["text"]
 
 
+def test_a_deeply_nested_answer_gets_a_repair_turn():
+    world = happy_world()
+    deep = '```json\n{"a": ' + "[" * 10000 + "]" * 10000 + "}\n```"
+    world.responses["planner"] = [lambda w, t, k: deep]
+    world.responses["planner.repair"] = [lambda w, t, k: default_plan(["acme/api"])]
+    assert run(world)["status"] == "merged"
+    first, repair = world.calls("planner")[:2]
+    assert repair["step"] == "plan.repair"
+    assert "the answer has no JSON object" in repair["text"]
+
+
 def test_answer_without_json_and_failed_repair_ask_a_person_then_start_fresh():
     world = happy_world()
     world.responses["planner"] = [

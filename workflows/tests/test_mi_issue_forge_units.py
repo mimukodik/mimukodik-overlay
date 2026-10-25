@@ -285,6 +285,23 @@ def test_extract_json_falls_back_to_a_bare_object_and_rejects_garbage():
     }
 
 
+DEEP = '{"a": ' + "[" * 10000 + "]" * 10000 + "}"
+
+
+def test_deeply_nested_json_is_no_answer_instead_of_an_exception():
+    for text in (f"```json\n{DEEP}\n```", DEEP, f'{DEEP} and {{"b": 1}}'):
+        assert final_json_kind(text) is None
+    # Brackets that close again count only while open.
+    assert final_json_kind("]]] " + "[1] " * 200 + '{"b": 1}') == "object"
+    assert extract_json_object(f"```json\n{DEEP}\n```") is None
+    assert extract_json_object(DEEP) is None
+    assert extract_json_object(f'{DEEP} then {{"b": 1}}') == {"b": 1}
+    # The skipped structure ends at its own closing bracket, not at one in a string.
+    tricky = '{"s": "x \\" ] }", "a": ' + "[" * 10000 + "]" * 10000 + "}"
+    assert extract_json_object(f'{tricky} then {{"b": 1}}') == {"b": 1}
+    assert extract_json_object('{"a": ' + "[" * 10000) is None
+
+
 def test_final_json_kind_reports_what_the_answer_ends_with():
     assert final_json_kind('Findings:\n```json\n[{"file": "a.py"}]\n```') == "array"
     assert final_json_kind('Findings:\n[{"file": "a.py"}, {"file": "b.py"}]') == "array"

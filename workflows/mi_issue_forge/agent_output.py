@@ -7,6 +7,12 @@ import re
 from typing import Any
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+# Very deep nesting makes the decoder raise RecursionError instead of
+# ValueError; both mean the text holds no usable JSON there.
+_DECODE_ERRORS = (ValueError, RecursionError)
+# Bracket depth above which a text without a fenced block is not searched for
+# a final JSON value.
+_MAX_BARE_DEPTH = 100
 
 
 def extract_json_object(text: str) -> dict[str, Any] | None:
@@ -23,6 +29,10 @@ def extract_json_object(text: str) -> dict[str, Any] | None:
     while index != -1:
         try:
             value, end = decoder.raw_decode(text, index)
+        except RecursionError:
+            # Every "{" inside is nested too deep as well; skip the structure.
+            index = text.find("{", _structure_end(text, index))
+            continue
         except ValueError:
             index = text.find("{", index + 1)
             continue
@@ -42,21 +52,62 @@ def final_json_kind(text: str) -> str | None:
     for block in reversed(_FENCE_RE.findall(text)):
         try:
             value = json.loads(block.strip())
-        except ValueError:
+        except _DECODE_ERRORS:
             continue
         return _kind(value)
-    decoder = json.JSONDecoder()
     stripped = text.rstrip()
+    if _nesting_exceeds(stripped, _MAX_BARE_DEPTH):
+        # Decoding from every bracket of a very deep structure takes time
+        # that grows with the square of its size; no real answer nests so deep.
+        return None
+    decoder = json.JSONDecoder()
     for index in range(len(stripped) - 1, -1, -1):
         if stripped[index] not in "[{":
             continue
         try:
             value, end = decoder.raw_decode(stripped, index)
-        except ValueError:
+        except _DECODE_ERRORS:
             continue
         if end == len(stripped):
             return _kind(value)
     return None
+
+
+def _nesting_exceeds(text: str, limit: int) -> bool:
+    """Whether the brackets of `text` ever nest deeper than `limit` (strings not excluded)."""
+    depth = 0
+    for char in text:
+        if char in "[{":
+            depth += 1
+            if depth > limit:
+                return True
+        elif char in "]}":
+            depth = max(depth - 1, 0)
+    return False
+
+
+def _structure_end(text: str, start: int) -> int:
+    """Index after the bracket that closes the one at `start` (end of text if none)."""
+    depth = 0
+    in_string = escaped = False
+    for pos in range(start, len(text)):
+        char = text[pos]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+            if depth == 0:
+                return pos + 1
+    return len(text)
 
 
 def _kind(value: Any) -> str | None:
@@ -68,6 +119,6 @@ def _kind(value: Any) -> str | None:
 def _load_object(raw: str) -> dict[str, Any] | None:
     try:
         value = json.loads(raw)
-    except ValueError:
+    except _DECODE_ERRORS:
         return None
     return value if isinstance(value, dict) else None
