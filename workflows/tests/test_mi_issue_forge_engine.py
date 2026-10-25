@@ -294,6 +294,26 @@ def test_branch_search_leaves_the_runs_own_branch_open():
     assert world.github.closed == []
 
 
+def test_cleanup_leaves_the_branches_of_an_issue_whose_key_extends_this_one():
+    from _mi_issue_forge_fakes import FakePull
+
+    world = happy_world()
+    other = "pixi/eng-12-ab12cd34"
+    world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, other, "main")
+    world.github.pulls[("acme/web", 2)] = FakePull("acme/web", 2, other, "main")
+    _earlier_implementation_comment(world, other, ["acme/api"])
+    world.tracker.comments.append(
+        dataclasses.replace(
+            world.tracker.comment(None, "x"),
+            body="PRs: https://github.com/acme/web/pull/2",
+        )
+    )
+    assert run(world)["status"] == "merged"
+    assert world.github.closed == []
+    assert ("acme/api", other) not in world.github.deleted
+    assert ("acme/web", other) not in world.github.deleted
+
+
 # ------------------------------------------------------------------ plan
 
 
