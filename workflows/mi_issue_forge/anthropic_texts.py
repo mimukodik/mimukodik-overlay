@@ -14,7 +14,11 @@ from __future__ import annotations
 # `/code-review high --fix`: the high-effort recipe with subagents (the recipe
 # Claude Code 2.1.310 gives claude-sonnet-5), the JSON-array output section
 # (no ReportFindings tool) and the `--fix` section. Changes: `the Agent tool` -> `subagents` / `a subagent` (3 places);
-# `CLAUDE.md` -> `AGENTS.md`, without the user-level file and CLAUDE.local.md.
+# `CLAUDE.md` -> `AGENTS.md`, without the user-level file and CLAUDE.local.md;
+# no tool names, because they are Claude-specific: "If subagents are not
+# available in your current tool set" -> "If you cannot start subagents", and
+# "Do not call the ReportFindings tool even if it is available" -> "Do not
+# report the findings any other way".
 CODE_REVIEW_HIGH_FIX = """\
 `high effort → 3+5 angles × 6 candidates → 1-vote verify (recall-biased) → ≤10 findings`
 
@@ -35,7 +39,7 @@ review that target instead. Treat this diff as the review scope.
 
 Run **8 independent finder angles** via subagents. Each
 surfaces **up to 6 candidate findings** with `file`, `line`, a one-line
-`summary`, and a concrete `failure_scenario`. If subagents are not available in your current tool set, do not error — perform each angle (and each verification) yourself, sequentially, in this context.
+`summary`, and a concrete `failure_scenario`. If you cannot start subagents, do not error — perform each angle (and each verification) yourself, sequentially, in this context.
 
 ### Angle A — line-by-line diff scan
 
@@ -149,8 +153,8 @@ Return findings as a JSON array of at most 10 objects:
 ```
 
 Ranked most-severe first. If more than 10 survive, keep the 10 most
-severe. If nothing survives verification, return `[]`. Do not call the
-ReportFindings tool even if it is available - this review's
+severe. If nothing survives verification, return `[]`. Do not report the
+findings any other way - this review's
 output contract is the JSON block above.
 
 
@@ -166,33 +170,30 @@ and what was skipped.
 """
 
 # `/security-review`, without the Claude Code frontmatter. Identical in
-# 2.1.120 and 2.1.310. No changes.
+# 2.1.120 and 2.1.310. Changes, because tool names and the !`command` blocks
+# are Claude-specific: each !`git …` block became "Run `git …` and read its
+# output."; "(Use file search tools)" -> "(search the files)"; "Do not use
+# the bash tool or write to any files." -> "Do not run shell commands or write
+# to any files."; "Use the repository exploration tools to understand" ->
+# "Explore the repository to understand".
 SECURITY_REVIEW = """\
 You are a senior security engineer conducting a focused security review of the changes on this branch.
 
 GIT STATUS:
 
-```
-!`git status`
-```
+Run `git status` and read its output.
 
 FILES MODIFIED:
 
-```
-!`git diff --name-only origin/HEAD...`
-```
+Run `git diff --name-only origin/HEAD...` and read its output.
 
 COMMITS:
 
-```
-!`git log --no-decorate origin/HEAD...`
-```
+Run `git log --no-decorate origin/HEAD...` and read its output.
 
 DIFF CONTENT:
 
-```
-!`git diff origin/HEAD...`
-```
+Run `git diff origin/HEAD...` and read its output.
 
 Review the complete diff above. This contains all code changes in the PR.
 
@@ -251,7 +252,7 @@ Additional notes:
 
 ANALYSIS METHODOLOGY:
 
-Phase 1 - Repository Context Research (Use file search tools):
+Phase 1 - Repository Context Research (search the files):
 - Identify existing security frameworks and libraries in use
 - Look for established secure coding patterns in the codebase
 - Examine existing sanitization and validation patterns
@@ -298,7 +299,7 @@ Focus on HIGH and MEDIUM findings only. Better to miss some theoretical issues t
 
 FALSE POSITIVE FILTERING:
 
-> You do not need to run commands to reproduce the vulnerability, just read the code to determine if it is a real vulnerability. Do not use the bash tool or write to any files.
+> You do not need to run commands to reproduce the vulnerability, just read the code to determine if it is a real vulnerability. Do not run shell commands or write to any files.
 >
 > HARD EXCLUSIONS - Automatically exclude findings matching these patterns:
 > 1. Denial of Service (DOS) vulnerabilities or resource exhaustion attacks.
@@ -349,7 +350,7 @@ START ANALYSIS:
 
 Begin your analysis now. Do this in 3 steps:
 
-1. Use a sub-task to identify vulnerabilities. Use the repository exploration tools to understand the codebase context, then analyze the PR changes for security implications. In the prompt for this sub-task, include all of the above.
+1. Use a sub-task to identify vulnerabilities. Explore the repository to understand the codebase context, then analyze the PR changes for security implications. In the prompt for this sub-task, include all of the above.
 2. Then for each vulnerability identified by the above sub-task, create a new sub-task to filter out false-positives. Launch these sub-tasks as parallel sub-tasks. In the prompt for these sub-tasks, include everything in the "FALSE POSITIVE FILTERING" instructions.
 3. Filter out any vulnerabilities where the sub-task reported a confidence less than 8.
 
@@ -361,7 +362,8 @@ Your final reply must contain the markdown report and nothing else.
 # read-only block. Changes: tool names made generic ("Write" -> "file
 # writes", "Edit operations" -> "edits"); the last sentence "You do NOT have
 # access to file editing tools - attempting to edit files will fail." became
-# "Do not use file editing tools.", because Pixi has those tools. The role
+# "Do not edit files.", because Pixi can edit files (and tool names are
+# Claude-specific). The role
 # sentence ("Your role is EXCLUSIVELY to ...") is added by each prompt.
 READ_ONLY_MODE = """\
 === CRITICAL: READ-ONLY MODE - NO FILE MODIFICATIONS ===
@@ -375,7 +377,7 @@ This is a READ-ONLY planning task. You are STRICTLY PROHIBITED from:
 - Running ANY commands that change system state
 """
 
-READ_ONLY_TOOLS = "Do not use file editing tools."
+READ_ONLY_TOOLS = "Do not edit files."
 
 # Plan subagent prompt, "Your Process" steps 2-4 (step 1 is about an assigned
 # perspective, which Pixi does not get). Changes: renumbered; tool variables
@@ -406,20 +408,22 @@ PLAN_PROCESS = """\
 
 # Plan mode, phase four ("final plan-writing instructions"), 2.1.310.
 # Changes: `${PLAN_DOCUMENT_LABEL}` -> "plan"; the JSON field each rule fills
-# is named in parentheses.
+# is named in parentheses; "use MCP tools" -> "use the connected services",
+# because tool names are Claude-specific.
 PLAN_WRITING = """\
 - Begin with a **Context** section (`context`): explain why this change is being made — the problem or need it addresses, what prompted it, and the intended outcome
 - Include only your recommended approach, not all alternatives (`approach`)
 - Ensure that the plan is concise enough to scan quickly, but detailed enough to execute effectively
 - Name the critical files to be modified (`repositories[].files`). For changes that repeat a pattern across many files, describe the pattern once and list a few representative paths — do not enumerate every file or line number
 - Reference existing functions and utilities you found that should be reused, with their file paths (`reuse`)
-- Include a verification section describing how to test the changes end-to-end (run the code, use MCP tools, run tests) (`test_plan`)
+- Include a verification section describing how to test the changes end-to-end (run the code, use the connected services, run tests) (`test_plan`)
 """
 
 # Claude Code system prompt fragment "Reporting outcomes" (ccVersion 2.1.251,
-# Piebald collection). Change: the heading is left out.
+# Piebald collection). Changes: the heading is left out; "tool output" ->
+# "command output", because tool names are Claude-specific.
 REPORTING_OUTCOMES = """\
-Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — tool output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.
+Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — command output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.
 """
 
 # Claude Code system prompt fragment "doing tasks: security" (ccVersion
@@ -453,10 +457,12 @@ complexity is the minimum needed for the current task.
 
 # Anthropic prompting best practices, "Avoid focusing on passing tests and
 # hardcoding" sample prompt, plus the sentence on tests from the
-# multi-context-window workflow (same page). No changes.
+# multi-context-window workflow (same page). Change: "using the standard tools
+# available" -> "using the standard libraries and commands available", because
+# tool names are Claude-specific.
 GENERAL_SOLUTIONS = """\
-Please write a high-quality, general-purpose solution using the standard tools
-available. Do not create helper scripts or workarounds to accomplish the task more
+Please write a high-quality, general-purpose solution using the standard libraries
+and commands available. Do not create helper scripts or workarounds to accomplish the task more
 efficiently. Implement a solution that works correctly for all valid inputs, not just
 the test cases. Do not hard-code values or create solutions that only work for specific
 test inputs. Instead, implement the actual logic that solves the problem generally.

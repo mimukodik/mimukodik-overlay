@@ -6,10 +6,10 @@
    "title": "Tervező (planner)",
    "lead": "Új sandbox, csak olvas. Kimenet: a terv JSON-ban (schemas.Plan).",
    "sources": [
-    "Read-only blokk és a folyamat: Anthropic Plan subagent (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>); a tool-nevek általánosítva, a „You do NOT have access to file editing tools” mondat helyett „Do not use file editing tools.”",
-    "A terv tartalma: Claude Code plan mode 4. fázis (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a> („state what is out of scope”), <a href=\"https://developers.openai.com/codex/learn/best-practices.md\">OpenAI Codex best practices</a> (Goal / Context / Constraints / Done when)",
+    "Read-only blokk és a folyamat: Anthropic Plan subagent (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>); a tool-nevek általánosítva, a „You do NOT have access to file editing tools” mondat helyett „Do not edit files.” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)",
+    "A terv tartalma: Claude Code plan mode 4. fázis (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>; „use MCP tools” → „use the connected services” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a> („state what is out of scope”), <a href=\"https://developers.openai.com/codex/learn/best-practices.md\">OpenAI Codex best practices</a> (Goal / Context / Constraints / Done when)",
     "Centaur githubbot <code>DEFAULT_ISSUE_PROMPT</code> (services/githubbot/src/issue-prompt.ts), Linear issue-ra igazítva: megértés, „do NOT guess” → <code>question</code>",
-    "Centaur linearbot <code>OWNERSHIP_CONTEXT</code>: ismétlődő feladat",
+    "Centaur linearbot <code>OWNERSHIP_CONTEXT</code>: ismétlődő feladat („with the `linear` tool” → „in Linear” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak))",
     "saját (a mi-issue-forge szabályai: a workflow beszél a Linearrel és a GitHubbal, egy turn minden repóra, JSON a végén)"
    ]
   },
@@ -33,7 +33,7 @@
    "lead": "Új sandbox, csak olvas. A verdiktet a workflow újraszámolja: fail pontosan akkor, ha van blocker vagy major. Kimenet: schemas.PlanCheck.",
    "sources": [
     "<a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a>: független reviewer, „Report gaps, not style preferences”, „flag only gaps that affect correctness or the stated requirements”, „show evidence”",
-    "Read-only blokk: Anthropic Plan subagent (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>)",
+    "Read-only blokk: Anthropic Plan subagent (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>), „Do not edit files.” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)",
     "saját: a súlyossági skála (blocker / major / minor)"
    ]
   },
@@ -44,8 +44,8 @@
    "lead": "Új sandbox, egy turn minden repóra. Kimenet: schemas.Implementation; a tényeket (branch, head, commitok) a workflow a GitHubról olvassa.",
    "sources": [
     "Centaur githubbot <code>DEFAULT_ISSUE_PROMPT</code> (services/githubbot/src/issue-prompt.ts), Linear issue-ra igazítva: megértés, reprodukálás, legkisebb koherens változtatás, tesztek, zöld checkek, nincs merge",
-    "<a href=\"https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices\">Anthropic prompting best practices</a>: túltervezés kerülése, általános megoldás és tesztek (szó szerint), „Never speculate about code you have not opened”",
-    "Claude Code rendszerprompt: <em>Reporting outcomes</em> és <em>security</em> (szó szerint), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a>: gyökérok",
+    "<a href=\"https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices\">Anthropic prompting best practices</a>: túltervezés kerülése, általános megoldás és tesztek (szó szerint, egy változtatással: „the standard tools available” → „the standard libraries and commands available” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)), „Never speculate about code you have not opened”",
+    "Claude Code rendszerprompt: <em>Reporting outcomes</em> és <em>security</em> (szó szerint, egy változtatással: „tool output” → „command output” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a>: gyökérok",
     "<a href=\"https://developers.openai.com/codex/learn/best-practices.md\">OpenAI Codex best practices</a> (Goal / Context / Constraints / Done when)",
     "saját: a tesztmódosítás kivétele szándékos viselkedésváltozásnál, a commit footer, a <code>git-branch</code> munkapéldány"
    ]
@@ -68,9 +68,9 @@
    "title": "Reviewer: code-review + security-review",
    "lead": "Új sandbox, egy turn: <code>/code-review high --fix</code>, commit és push, utána <code>/security-review</code>. Kimenet: schemas.Review.",
    "sources": [
-    "<code>/code-review high --fix</code> és <code>/security-review</code> szó szerint (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>). Változtatások: 3 helyen „the Agent tool” → „subagents” / „a subagent”; „CLAUDE.md” → „AGENTS.md” (a felhasználói szintű fájl és a CLAUDE.local.md kimaradt)",
+    "<code>/code-review high --fix</code> és <code>/security-review</code> szó szerint (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>). Változtatások: 3 helyen „the Agent tool” → „subagents” / „a subagent”; „CLAUDE.md” → „AGENTS.md” (a felhasználói szintű fájl és a CLAUDE.local.md kimaradt); „If subagents are not available in your current tool set” → „If you cannot start subagents”; „Do not call the ReportFindings tool even if it is available” → „Do not report the findings any other way”. A <code>/security-review</code>-ban: minden !`git …` blokk helyett „Run `git …` and read its output.”; „(Use file search tools)” → „(search the files)”; „Do not use the bash tool or write to any files.” → „Do not run shell commands or write to any files.”; „Use the repository exploration tools to understand” → „Explore the repository to understand” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)",
     "A repónkénti „This diff is about N lines. Spawn about K finder subagents (min 2, max 8) …” mondat is a Claude Code 2.1.310 saját szövege: a /code-review prompthoz maga számolja ki a K-t (max(2, min(8, ceil(sorok/150)))), és maga írja a 8 szempont mellé; mi ugyanígy, ugyanezzel a képlettel írjuk be",
-    "Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, max. 3 subagent egyszerre, commit és push a security review előtt, a !`git` blokkokat Pixi futtatja origin/&lt;base&gt;-zel, a végső válasz csak a JSON"
+    "Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, max. 3 subagent egyszerre, commit és push a security review előtt, a git parancsokat Pixi futtatja origin/&lt;base&gt;-zel (a szűrő sub-taskok shell-tilalma nem rá vonatkozik), a végső válasz csak a JSON"
    ]
   },
   {

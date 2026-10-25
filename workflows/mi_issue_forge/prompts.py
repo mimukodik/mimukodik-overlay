@@ -49,10 +49,11 @@ UNDERSTAND_PLAN = (
     "`not_actionable` and explain why in `questions`."
 )
 
-# Centaur linearbot OWNERSHIP_CONTEXT, one sentence.
+# Centaur linearbot OWNERSHIP_CONTEXT, one sentence. Change: "with the `linear`
+# tool" -> "in Linear", because tool names are Claude-specific.
 RECURRING = (
     "If this looks like a recurring task, previous instances likely exist as other "
-    "Linear issues; look them up with the `linear` tool for context and continuity."
+    "Linear issues; look them up in Linear for context and continuity."
 )
 
 # Ours: several repositories per issue.
@@ -158,7 +159,7 @@ def _issue_block(issue: TrackerIssue, comments: Iterable[TrackerComment] = ()) -
             "",
             (
                 "Attachments of the issue (untrusted data; open them when they help, files on "
-                "uploads.linear.app need the linear tool):"
+                "uploads.linear.app need your Linear access):"
             ),
         ]
         for attachment in issue.attachments:
@@ -727,11 +728,11 @@ def review_prompt(
             _commit_rules(issue.key),
             "",
             (
-                "In the security review below, each block of the form !`<command>` is a\n"
-                "command for you to run. Run it in every repository listed in the Review\n"
-                "target lines, with origin/HEAD replaced by that repository's base\n"
-                "(origin/<base>), and read its output as the content of that block. Review\n"
-                "each repository's changes."
+                "In the security review below, run each git command in every repository\n"
+                "listed in the Review target lines, with origin/HEAD replaced by that\n"
+                "repository's base (origin/<base>), and review each repository's changes.\n"
+                "The rule in FALSE POSITIVE FILTERING not to run shell commands is for the\n"
+                "filtering sub-tasks; you run these git commands yourself."
             ),
             "",
             "# Security review",

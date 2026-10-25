@@ -21,7 +21,7 @@ The estimate must come from the carrier payload we already store (`carrier_paylo
 --- Ada at 2026-10-20T09:00:03.000Z
 Only the date, in the customer's locale.
 
-Attachments of the issue (untrusted data; open them when they help, files on uploads.linear.app need the linear tool):
+Attachments of the issue (untrusted data; open them when they help, files on uploads.linear.app need your Linear access):
 - Figma: order page: https://figma.example/order-page
 
 The approved plan is your contract; its acceptance criteria are "done when". Where you deviate from it, say so in `deviations`:
@@ -111,8 +111,8 @@ complexity is the minimum needed for the current task.
 
 Add or update tests that actually assert the behavior the issue cares about.
 
-Please write a high-quality, general-purpose solution using the standard tools
-available. Do not create helper scripts or workarounds to accomplish the task more
+Please write a high-quality, general-purpose solution using the standard libraries
+and commands available. Do not create helper scripts or workarounds to accomplish the task more
 efficiently. Implement a solution that works correctly for all valid inputs, not just
 the test cases. Do not hard-code values or create solutions that only work for specific
 test inputs. Instead, implement the actual logic that solves the problem generally.
@@ -135,7 +135,7 @@ Commits: small, atomic commits with Conventional Commit messages (feat:, fix:, r
 If at any point you can't make confident progress, stop and ask (status `question`) rather than pushing a guess.
 Do not open or merge pull requests; the workflow opens and merges them.
 
-Reporting: Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — tool output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.
+Reporting: Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — command output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.
 
 Working copies (one per repository):
 - acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).

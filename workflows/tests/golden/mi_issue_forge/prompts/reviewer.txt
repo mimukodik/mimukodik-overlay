@@ -47,7 +47,7 @@ review that target instead. Treat this diff as the review scope.
 
 Run **8 independent finder angles** via subagents. Each
 surfaces **up to 6 candidate findings** with `file`, `line`, a one-line
-`summary`, and a concrete `failure_scenario`. If subagents are not available in your current tool set, do not error — perform each angle (and each verification) yourself, sequentially, in this context.
+`summary`, and a concrete `failure_scenario`. If you cannot start subagents, do not error — perform each angle (and each verification) yourself, sequentially, in this context.
 
 ### Angle A — line-by-line diff scan
 
@@ -161,8 +161,8 @@ Return findings as a JSON array of at most 10 objects:
 ```
 
 Ranked most-severe first. If more than 10 survive, keep the 10 most
-severe. If nothing survives verification, return `[]`. Do not call the
-ReportFindings tool even if it is available - this review's
+severe. If nothing survives verification, return `[]`. Do not report the
+findings any other way - this review's
 output contract is the JSON block above.
 
 
@@ -182,11 +182,11 @@ review below.
 
 Commits: small, atomic commits with Conventional Commit messages (feat:, fix:, refactor:, test:, docs:, chore:). Add the footer `Refs BER-1042` to every commit. Push fixes as new commits; never amend or squash commits that are already pushed.
 
-In the security review below, each block of the form !`<command>` is a
-command for you to run. Run it in every repository listed in the Review
-target lines, with origin/HEAD replaced by that repository's base
-(origin/<base>), and read its output as the content of that block. Review
-each repository's changes.
+In the security review below, run each git command in every repository
+listed in the Review target lines, with origin/HEAD replaced by that
+repository's base (origin/<base>), and review each repository's changes.
+The rule in FALSE POSITIVE FILTERING not to run shell commands is for the
+filtering sub-tasks; you run these git commands yourself.
 
 # Security review
 
@@ -194,27 +194,19 @@ You are a senior security engineer conducting a focused security review of the c
 
 GIT STATUS:
 
-```
-!`git status`
-```
+Run `git status` and read its output.
 
 FILES MODIFIED:
 
-```
-!`git diff --name-only origin/HEAD...`
-```
+Run `git diff --name-only origin/HEAD...` and read its output.
 
 COMMITS:
 
-```
-!`git log --no-decorate origin/HEAD...`
-```
+Run `git log --no-decorate origin/HEAD...` and read its output.
 
 DIFF CONTENT:
 
-```
-!`git diff origin/HEAD...`
-```
+Run `git diff origin/HEAD...` and read its output.
 
 Review the complete diff above. This contains all code changes in the PR.
 
@@ -273,7 +265,7 @@ Additional notes:
 
 ANALYSIS METHODOLOGY:
 
-Phase 1 - Repository Context Research (Use file search tools):
+Phase 1 - Repository Context Research (search the files):
 - Identify existing security frameworks and libraries in use
 - Look for established secure coding patterns in the codebase
 - Examine existing sanitization and validation patterns
@@ -320,7 +312,7 @@ Focus on HIGH and MEDIUM findings only. Better to miss some theoretical issues t
 
 FALSE POSITIVE FILTERING:
 
-> You do not need to run commands to reproduce the vulnerability, just read the code to determine if it is a real vulnerability. Do not use the bash tool or write to any files.
+> You do not need to run commands to reproduce the vulnerability, just read the code to determine if it is a real vulnerability. Do not run shell commands or write to any files.
 >
 > HARD EXCLUSIONS - Automatically exclude findings matching these patterns:
 > 1. Denial of Service (DOS) vulnerabilities or resource exhaustion attacks.
@@ -371,7 +363,7 @@ START ANALYSIS:
 
 Begin your analysis now. Do this in 3 steps:
 
-1. Use a sub-task to identify vulnerabilities. Use the repository exploration tools to understand the codebase context, then analyze the PR changes for security implications. In the prompt for this sub-task, include all of the above.
+1. Use a sub-task to identify vulnerabilities. Explore the repository to understand the codebase context, then analyze the PR changes for security implications. In the prompt for this sub-task, include all of the above.
 2. Then for each vulnerability identified by the above sub-task, create a new sub-task to filter out false-positives. Launch these sub-tasks as parallel sub-tasks. In the prompt for these sub-tasks, include everything in the "FALSE POSITIVE FILTERING" instructions.
 3. Filter out any vulnerabilities where the sub-task reported a confidence less than 8.
 

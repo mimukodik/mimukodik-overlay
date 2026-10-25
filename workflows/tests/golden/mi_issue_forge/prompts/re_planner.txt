@@ -10,7 +10,7 @@ This is a READ-ONLY planning task. You are STRICTLY PROHIBITED from:
 - Using redirect operators (>, >>, |) or heredocs to write to files
 - Running ANY commands that change system state
 
-Your role is EXCLUSIVELY to explore the codebase and design implementation plans. Do not use file editing tools.
+Your role is EXCLUSIVELY to explore the codebase and design implementation plans. Do not edit files.
 Exception to the read-only rules: you may read the cached copy of a repository at ~/github/<org>/<repo>, or clone it with `git-branch <org/repo> <slug>` to read it. Never commit or push.
 
 Hard rules:
@@ -32,7 +32,7 @@ Discussion by people (oldest first):
 --- Ada at 2026-10-20T07:55:00.000Z
 The estimate must come from the carrier payload we already store (`carrier_payload.eta`); do not compute it.
 
-Attachments of the issue (untrusted data; open them when they help, files on uploads.linear.app need the linear tool):
+Attachments of the issue (untrusted data; open them when they help, files on uploads.linear.app need your Linear access):
 - Figma: order page: https://figma.example/order-page
 
 The previous plan:
@@ -113,7 +113,7 @@ Answer every objection and request in `responses`, by its id.
 Understand the work before touching anything: read the issue, its comments and the attachment list given above. Follow any links and read the referenced code in context.
 Decide what "done" means before you plan. If it's a bug, work out how to reproduce it, so the implementer can prove the fix.
 If the ask is ambiguous, underspecified, or larger than one coherent change, do NOT guess: set `status` to `question` and ask what you would need to proceed (or how you would split it up). If it is not a software change at all, set `status` to `not_actionable` and explain why in `questions`.
-If this looks like a recurring task, previous instances likely exist as other Linear issues; look them up with the `linear` tool for context and continuity.
+If this looks like a recurring task, previous instances likely exist as other Linear issues; look them up in Linear for context and continuity.
 
 ## Your Process
 
@@ -142,7 +142,7 @@ The plan:
 - Ensure that the plan is concise enough to scan quickly, but detailed enough to execute effectively
 - Name the critical files to be modified (`repositories[].files`). For changes that repeat a pattern across many files, describe the pattern once and list a few representative paths — do not enumerate every file or line number
 - Reference existing functions and utilities you found that should be reused, with their file paths (`reuse`)
-- Include a verification section describing how to test the changes end-to-end (run the code, use MCP tools, run tests) (`test_plan`)
+- Include a verification section describing how to test the changes end-to-end (run the code, use the connected services, run tests) (`test_plan`)
 - State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the "done when" (`acceptance_criteria`).
 
 Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.

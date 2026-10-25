@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import types
+from pathlib import Path
 
 import httpx
 import pytest
@@ -301,6 +303,31 @@ def test_anthropic_texts_carry_only_the_agreed_changes():
     assert A.SECURITY_REVIEW.rstrip().endswith(
         "Your final reply must contain the markdown report and nothing else."
     )
+    # No tool names and no !`command` blocks: both are Claude-specific.
+    assert "If you cannot start subagents, do not error" in A.CODE_REVIEW_HIGH_FIX
+    assert "Do not report the\nfindings any other way" in A.CODE_REVIEW_HIGH_FIX
+    assert "Run `git diff origin/HEAD...` and read its output." in A.SECURITY_REVIEW
+    assert "(search the files)" in A.SECURITY_REVIEW
+    assert "Do not run shell commands or write to any files." in A.SECURITY_REVIEW
+    assert "Explore the repository to understand" in A.SECURITY_REVIEW
+    assert A.READ_ONLY_TOOLS == "Do not edit files."
+    assert "use the connected services" in A.PLAN_WRITING
+    assert "using the standard libraries\nand commands available" in A.GENERAL_SOLUTIONS
+    assert "command output, the file as it now reads" in A.REPORTING_OUTCOMES
+    texts = [v for k, v in vars(A).items() if k.isupper() and isinstance(v, str)]
+    for text in texts:
+        assert not re.search(r"\btools?\b", text), text[:80]
+        assert "!`" not in text
+
+
+def test_no_prompt_names_a_tool_or_has_a_command_block():
+    golden = Path(__file__).parent / "golden" / "mi_issue_forge"
+    prompts = [*golden.glob("prompts/*.txt"), *golden.glob("story/*-prompt-*.txt")]
+    assert prompts
+    for path in prompts:
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"\btools?\b", text, re.IGNORECASE), path.name
+        assert "!`" not in text, path.name
 
 
 # ------------------------------------------------------------------- config/CI
