@@ -687,13 +687,22 @@ class ForgeEngine:
         Questions go to the tracker (pixi-needs-input) and the turn runs again
         with the answers; `blocked` asks a person (pixi-needs-human) and runs
         again, unless `return_blocked`. A repository the agent says it pushed
-        but whose branch did not move on GitHub is a mismatch for a person.
+        but whose branch did not move on GitHub during that round is a mismatch
+        for a person.
+
+        The returned pushes are measured from the heads before the first round,
+        so a push made in a round that ended with a question or a block still
+        counts for the caller; each round's comment shows that round's pushes.
         """
         answers: list[str] = []
         repos = [str(r["repo"]) for r in scope]
+        start = {
+            str(r["repo"]): await self._head(str(r["repo"]), str(r["branch"]))
+            for r in scope
+        }
         while True:
             await self.guard()
-            before = {
+            round_before = {
                 str(r["repo"]): await self._head(str(r["repo"]), str(r["branch"]))
                 for r in scope
             }
@@ -704,7 +713,7 @@ class ForgeEngine:
                 model,
                 check=all_checks(repo_check(repos), check),
             )
-            pushes = await self._pushes(scope, before)
+            pushes = await self._pushes(scope, round_before)
             claims = {str(r["repo"]): r for r in data["repositories"]}
             mismatches = [
                 M.push_mismatch(p["repo"], p["branch"])
@@ -744,6 +753,8 @@ class ForgeEngine:
                     lines += details(data)
                 await self.needs_human(M.agent_blocked_title(label), lines)
                 continue
+            if round_before != start:
+                pushes = await self._pushes(scope, start)
             return data, pushes
 
     # --------------------------------------------------------------------- start

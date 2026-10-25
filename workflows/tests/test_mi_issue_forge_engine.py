@@ -1260,3 +1260,116 @@ def test_merged_pull_requests_are_skipped_after_a_restart():
     result = run(world)
     assert result["status"] == "merged"
     assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+
+
+# ------------------------------------------- pushes from earlier rounds of a turn
+
+
+def test_implementer_push_before_a_question_still_opens_the_pull_request():
+    world = happy_world()
+    ask = lambda w, t, k: {
+        **change_answer(push_all(w, t)),
+        "status": "question",
+        "questions": ["Keep IE?"],
+    }
+    nothing_left = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "") for r, b in scope_of(t)]
+    )
+    world.responses["implement"] = [ask, nothing_left]
+    world.humans["input"] = [answer("No.")]
+    assert run(world)["status"] == "merged"
+    assert world.roles().count("implement") == 2
+    assert world.github.merges[0]["sha"] == "sha0001"
+    assert "found nothing to change" not in bodies(world)
+
+
+def test_conflict_push_before_a_question_still_counts_as_resolved():
+    world = happy_world()
+    world.humans["review"] = [approve_review, approve_review]
+    world.github.mergeable_states["acme/api"] = ["dirty"]
+
+    def ask(w, t, k):
+        w.github.mergeable_states = {}
+        return {
+            **change_answer(
+                push_all(
+                    w,
+                    t,
+                    resolutions=[
+                        {"file": "src/button.ts", "rationale": "kept both handlers"}
+                    ],
+                )
+            ),
+            "status": "question",
+            "questions": ["Keep the old handler too?"],
+        }
+
+    nothing_left = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "", resolutions=[]) for r, b in scope_of(t)]
+    )
+    world.responses["conflict"] = [ask, nothing_left]
+    world.humans["input"] = [answer("Yes.")]
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    assert world.roles().count("conflict") == 2
+    assert (
+        "an agent resolved merge conflicts; a person must check the resolution"
+        in bodies(world)
+    )
+
+
+def test_review_push_before_a_block_runs_ci_before_the_risk_step():
+    world = happy_world()
+    stuck = lambda w, t, k: {
+        **review_answer(
+            [review_entry(r, b, w.github.push(r, b)) for r, b in scope_of(t)]
+        ),
+        "status": "blocked",
+        "blockers": ["cannot run the e2e suite"],
+    }
+    clean = lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)])
+    world.responses["review"] = [stuck, clean]
+    world.github.ci["sha0002"] = [list(RED)]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    roles = world.roles()
+    assert roles.index("ci_fix") < roles.index("risk")
+
+
+def test_ci_fix_push_before_a_question_waits_for_ci_again():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    ask = lambda w, t, k: {
+        **change_answer(push_all(w, t, diagnosis=dict(DIAGNOSIS))),
+        "status": "question",
+        "questions": ["Is the new timeout acceptable?"],
+    }
+    nothing_left = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "", diagnosis=dict(DIAGNOSIS)) for r, b in scope_of(t)]
+    )
+    world.responses["ci_fix"] = [ask, nothing_left]
+    world.humans["input"] = [answer("Yes.")]
+    assert run(world)["status"] == "merged"
+    assert world.roles().count("ci_fix") == 2
+    assert world.github.merges[0]["sha"] == "sha0002"
+
+
+def test_false_push_claim_after_an_earlier_real_push_still_goes_to_a_person():
+    world = happy_world()
+    ask = lambda w, t, k: {
+        **change_answer(push_all(w, t)),
+        "status": "question",
+        "questions": ["Keep IE?"],
+    }
+    claims_push = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "sha9999") for r, b in scope_of(t)]
+    )
+    nothing_left = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "") for r, b in scope_of(t)]
+    )
+    world.responses["implement"] = [ask, claims_push, nothing_left]
+    world.humans["input"] = [answer("No.")]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "The agent reported a push to acme/api" in bodies(world)
+    assert world.github.merges[0]["sha"] == "sha0001"
