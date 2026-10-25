@@ -10,6 +10,7 @@
     "A terv tartalma: Claude Code plan mode 4. fázis (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>; „use MCP tools” → „use the connected services” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a> („state what is out of scope”), <a href=\"https://developers.openai.com/codex/learn/best-practices.md\">OpenAI Codex best practices</a> (Goal / Context / Constraints / Done when)",
     "Centaur githubbot <code>DEFAULT_ISSUE_PROMPT</code> (services/githubbot/src/issue-prompt.ts), Linear issue-ra igazítva: megértés, „do NOT guess” → <code>question</code>",
     "Centaur linearbot <code>OWNERSHIP_CONTEXT</code>: ismétlődő feladat („with the `linear` tool” → „in Linear” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak))",
+    "Az issue-blokk csatolmány-sora (minden olyan promptban, amely az issue csatolmányait felsorolja): „need the linear tool” → „need your Linear access” (a tool-nevek Claude-specifikusak)",
     "saját (a mi-issue-forge szabályai: a workflow beszél a Linearrel és a GitHubbal, egy turn minden repóra, JSON a végén)"
    ]
   },
