@@ -90,12 +90,21 @@ def final_json_kind(text: str) -> str | None:
 
 
 def _last_line_starting_with_array(text: str) -> int | None:
-    """Index where the last line whose first non-space character is "[" starts."""
+    """Index where the last line that opens an array of objects starts.
+
+    A line whose first non-space character is "[" counts only when the next
+    non-space character after the bracket, possibly on a later line, is "{";
+    a bracketed word such as a prose reference is no array.
+    """
     end = len(text)
     while end > 0:
         start = text.rfind("\n", 0, end) + 1
-        if text[start:end].lstrip().startswith("["):
-            return start
+        line = text[start:end]
+        bracket = start + len(line) - len(line.lstrip())
+        if text[bracket : bracket + 1] == "[":
+            if text[bracket + 1 :].lstrip().startswith("{"):
+                return start
+            return None
         end = start - 1
     return None
 

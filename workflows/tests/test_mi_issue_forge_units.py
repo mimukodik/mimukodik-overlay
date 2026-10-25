@@ -314,6 +314,18 @@ def test_a_broken_final_array_without_a_fence_counts_as_an_array():
     assert final_json_kind("Findings:\n[broken]\n\nthanks") is None
 
 
+def test_a_bracketed_prose_line_at_the_end_is_not_a_broken_array():
+    assert (
+        final_json_kind("Done.\n[1] first reference\nSee also the notes [here]") is None
+    )
+
+
+def test_a_valid_object_before_a_bracketed_prose_line_is_still_an_object():
+    text = '{"status":"ok"}\n[done]'
+    assert final_json_kind(text) is None
+    assert extract_json_object(text) == {"status": "ok"}
+
+
 DEEP = '{"a": ' + "[" * 10000 + "]" * 10000 + "}"
 
 
