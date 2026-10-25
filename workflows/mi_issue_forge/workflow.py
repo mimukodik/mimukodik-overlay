@@ -26,7 +26,8 @@ from workflows.mi_issue_forge.tracker import IssueTracker
 WORKFLOW_NAME = "mi_issue_forge"
 
 # Run the workflow host under its own principal (`workflow-mi-issue-forge`).
-# Grant it the `linear` tool and a write-scoped GitHub token; see README.md.
+# Grant it the Linear app's OAuth credential and the GitHub App token secret;
+# see README.md.
 WORKFLOW_PRINCIPAL = True
 
 # Who may start runs through the API. In porta, api-rs limits the linearbot

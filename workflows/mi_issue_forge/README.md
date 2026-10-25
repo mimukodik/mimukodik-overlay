@@ -195,25 +195,33 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    emit workflow events, and start and cancel runs of the `mi_issue_forge`
    workflow only (its ingress spec names it). Keep
    `apiRs.workflowHostSandbox=true` (default).
-2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`.
-   Grant it the `linear` tool (for `LINEAR_API_KEY`) and a GitHub token that can
-   read CI, open and merge pull requests, update branches, delete branches and
-   re-run failed CI jobs (fine-grained: Contents read/write, Pull requests
-   read/write, Actions read/write, Commit statuses read). GitHub's REST docs
-   state that update-branch needs write access to the head repository's
-   contents; Actions write is what they list for re-running a job and for
-   cancelling a run, while the page for re-running failed jobs only names the
-   classic `repo` scope, so check that one on the first flaky re-run. A fine-grained token cannot read the Checks API
-   (GitHub Apps only); the workflow then reads GitHub Actions runs instead:
+2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`. The
+   code sends placeholders (`LINEAR_API_KEY`, `GITHUB_TOKEN`); iron-proxy puts
+   the real credentials in.
+   - **Linear.** Not the `linear` tool: give the principal the existing
+     mi-issue-forge Linear app's OAuth credential (`LINEAR_MI_ISSUE_FORGE_OAUTH`,
+     client credentials, host `api.linear.app`). iron-proxy (`oauth_token`)
+     replaces the `LINEAR_API_KEY` placeholder with `Authorization: Bearer
+     <token>`. The key belongs to the app, so label changes made by people
+     count as human; only changes by the workflow's own key, by apps and by
+     bots do not (see Gate labels above).
+   - **GitHub.** The workflow calls GitHub as a mimukodik organization GitHub
+     App; its pull requests are authored by `mi-issue-forge[bot]`. App
+     permissions: Metadata read, Contents write, Pull requests write, Actions
+     write (re-running failed jobs), Checks read, Commit statuses read; install
+     it on the organization. In the Console, create a GitHub App broker
+     credential (grant `github_app`: the App's client ID, its PEM private key,
+     and `https://api.github.com/app/installations/<installation id>/access_tokens`).
+     The Console token broker renews the one-hour installation token before it
+     expires. Then create a static secret with a `token_broker` source on that
+     credential, in replace mode (`proxy_value` `GITHUB_TOKEN`, header
+     `Authorization`), with the rule host `api.github.com`, path
+     `/repos/<owner>/*`, methods GET, POST, PATCH, PUT and DELETE. With the App
+     token the workflow reads the Checks API; a 403 there means the App lacks
+     Checks read, and the workflow falls back to the GitHub Actions runs.
 
-   ```bash
-   cargo run -p centaur-perms -- --tools-dir tools \
-     principals grant workflow-mi-issue-forge --tool linear
-   # GITHUB_TOKEN for api.github.com, registered as a secret (ssr_...):
-   cargo run -p centaur-perms -- \
-     principals grant workflow-mi-issue-forge --secret ssr_...
-   ```
-
+   Grant both secrets to the principal, in the Console or with
+   `cargo run -p centaur-perms -- principals grant workflow-mi-issue-forge --secret <secret id>`.
    See `docs/pages/secrets/advanced-permissioning.mdx` for registering secrets.
 
 3. **Agent principal.** Set `MI_ISSUE_FORGE_AGENT_PRINCIPAL` to a principal whose GitHub
@@ -251,6 +259,12 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 8. **Workflow environment.** The workflow reads `MI_ISSUE_FORGE_*` variables at run time
    inside the workflow-host sandbox. Add the ones you set to
    `SESSION_SANDBOX_PASSTHROUGH_ENV` on api-rs.
+9. **Workflow code.** api-rs loads workflows from `WORKFLOW_DIRS`, the pod's
+   repository cache of this repository. Merge the overlay pull request into
+   `main` and refresh the pod's repository cache before the first run.
+10. **Enable the workflow.** `WORKFLOW_ENABLE_MODE` and `WORKFLOW_ALLOWED_NAMES`
+    decide which workflows api-rs runs. On Berek the mode is `all`; with an
+    allowlist, add `mi_issue_forge` to `WORKFLOW_ALLOWED_NAMES`.
 
 ## Configuration (`MI_ISSUE_FORGE_*`)
 

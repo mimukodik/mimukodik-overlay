@@ -328,7 +328,7 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
           <li>Branch protection nem kötelező (ingyenes privát repóban nincs is): a CI-t és a jóváhagyást a workflow maga ellenőrzi merge előtt.</li>
           <li>Kötelező approve ki, vagy a botnak bypass, mert a jóváhagyás Linearben történik.</li>
           <li>„Require linear history” ki, különben nem lehet merge commit.</li>
-          <li>A workflow GitHub-tokene: PR nyitása, branch frissítése (update-branch, írási jog a head repó tartalmához) és merge; a flaky CI újrafuttatásához Actions-írási jog is kell.</li>
+          <li>A workflow egy mimukodik szervezeti GitHub App nevében hív (a PR szerzője <code>mi-issue-forge[bot]</code>). Jogai: Metadata olvasás, Contents írás, Pull requests írás, Actions írás (a flaky CI újrafuttatásához), Checks olvasás, Commit statuses olvasás; telepítés a szervezetre. Az egy óráig élő telepítési tokent a Console token brokere kéri és újítja (<code>github_app</code> broker-hitelesítő), a proxy egy <code>token_broker</code> forrású secretből teszi a kérésbe (<code>api.github.com</code>, <code>/repos/&lt;owner&gt;/*</code>, GET, POST, PATCH, PUT, DELETE).</li>
           <li>githubbot: <code>GITHUBBOT_WORKFLOW_EVENTS=true</code>, feliratkozás a Check run, Check suite és Status eseményekre, kommentesemények nélkül. Nélküle is működik, lekérdezéssel.</li>
         </ul>
       </div>
@@ -337,7 +337,8 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
         <ul>
           <li>Nem kell új státusz: a bot csak In Progress-t és Done-t állít.</li>
           <li>Branch-név és PR-cím tartalmazza az issue-azonosítót, a body-ban <code>Refs ENG-123</code> áll.</li>
-          <li>A hiányzó <code>pixi-</code> címkéket a workflow maga hozza létre.</li>
+          <li>A 16 <code>pixi-</code> címkét egyszer, workspace-szinten kell létrehozni; ha valamelyik mégis hiányzik, a workflow az issue csapatában hozza létre.</li>
+          <li>A workflow a meglévő mi-issue-forge Linear app OAuth-hitelesítőjével hív (<code>LINEAR_MI_ISSUE_FORGE_OAUTH</code>); mivel a kulcs az appé, az emberek címkéit embertől jövőnek veszi.</li>
           <li>A csapatokon legyen bekapcsolva a Triage.</li>
         </ul>
       </div>
@@ -347,6 +348,7 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
           <li>mimukodik-overlay, <code>workflows/mi_issue_forge/</code>: a workflow, a promptok és a tesztek; ez az oldal és az aloldalai a <code>docs/</code> mappában</li>
           <li>porta, <code>services/linearbot/src/mi-issue-forge.ts</code>: Triage-indítás, régi futás leállítása, kapujelzések</li>
           <li>porta, api-rs (<code>auth.rs</code>, <code>routes.rs</code>): a linearbot csak a <code>mi_issue_forge</code> futásait indíthatja és állíthatja le</li>
+          <li>porta, Console (<code>services/console</code>, <code>github_app</code> grant): a GitHub App telepítési tokenjének kérése és újítása</li>
           <li>A repót a tervező a feladatból választja; nincs team → repó lista</li>
         </ul>
       </div>
@@ -354,7 +356,9 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
         <h3>Üzemeltetés</h3>
         <ul>
           <li>linearbot: <code>MI_ISSUE_FORGE_ENABLED=true</code></li>
-          <li><code>workflow-mi-issue-forge</code> principal: <code>linear</code> tool és GitHub-token</li>
+          <li><code>workflow-mi-issue-forge</code> principal: a Linear app OAuth-hitelesítője és a GitHub App tokenjét adó secret</li>
+          <li>Az overlay PR a <code>main</code>-be kerül, és a pod repo-cache-e frissül (az api-rs a <code>WORKFLOW_DIRS</code>-ból tölti a workflow-kat)</li>
+          <li>A workflow engedélyezve legyen (<code>WORKFLOW_ENABLE_MODE</code>, <code>WORKFLOW_ALLOWED_NAMES</code>; a Bereken <code>all</code>)</li>
           <li><code>MI_ISSUE_FORGE_AGENT_PRINCIPAL</code>: nélküle az agent nem tud pusholni</li>
           <li>A beállított <code>MI_ISSUE_FORGE_*</code> változók a <code>SESSION_SANDBOX_PASSTHROUGH_ENV</code>-be</li>
           <li>Részletek és az összes változó: <code>workflows/mi_issue_forge/README.md</code></li>
