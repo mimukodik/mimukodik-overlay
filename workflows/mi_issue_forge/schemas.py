@@ -253,10 +253,18 @@ class ReviewRepository(ChangeRepository):
     security_review: SecurityReview
 
 
+class EarlierSkipped(Strict):
+    finding: Annotated[str, Field(pattern=r"^K\d+$")]
+    status: Literal["fixed", "still_present"]
+    evidence: Text
+
+
 class Review(Strict):
     status: Literal["done", "blocked"]
     repositories: list[ReviewRepository]
     blockers: list[Text]
+    #: Only when the prompt lists earlier skipped findings (K1, K2, ...).
+    earlier_skipped: list[EarlierSkipped] = []
 
     @model_validator(mode="after")
     def _blockers(self) -> Review:

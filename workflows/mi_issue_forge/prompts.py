@@ -642,9 +642,38 @@ def ci_fix_prompt(
     )
 
 
+def earlier_skipped_block(items: Sequence[Mapping[str, Any]]) -> str:
+    """The skipped correctness findings of earlier review rounds, as K1, K2, ...
+    `items`: repo, file, line, summary, failure_scenario, skip_reason."""
+    lines = []
+    for n, f in enumerate(items, 1):
+        where = f"{f['file']}:{f['line']}" if f.get("line") else str(f["file"])
+        lines.append(
+            f"- K{n}: {f['repo']} {where} — {f['summary']} (failure: "
+            f"{f['failure_scenario']}; skipped: {f['skip_reason']})"
+        )
+    return "\n".join(
+        [
+            "# Earlier skipped findings",
+            "",
+            "An earlier review round of this run skipped these correctness findings:",
+            *lines,
+            "",
+            (
+                "Check each one against the current code of its repository. In your final\n"
+                'JSON, next to "status", add "earlier_skipped" with exactly one entry per id:\n'
+                '{"finding": "K1", "status": "fixed or still_present", '
+                '"evidence": "the file and line you checked, in one sentence"}\n'
+                'Use "fixed" only when the current code no longer has the problem.'
+            ),
+        ]
+    )
+
+
 def review_prompt(
     issue: TrackerIssue,
     prs: Sequence[Mapping[str, Any]],
+    earlier_skipped: Sequence[Mapping[str, Any]] = (),
 ) -> str:
     targets = [
         f"Review target ({pr['repo']}, PR #{pr['number']}): `origin/{pr['base']}...HEAD`"
@@ -706,6 +735,7 @@ def review_prompt(
             "# Security review",
             "",
             A.SECURITY_REVIEW,
+            *([earlier_skipped_block(earlier_skipped), ""] if earlier_skipped else []),
             (
                 "The output instructions inside the two review sections above describe\n"
                 "intermediate results. Do not end your turn with them. Your final reply is\n"

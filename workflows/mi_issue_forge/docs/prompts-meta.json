@@ -73,6 +73,15 @@
    ]
   },
   {
+   "id": "reviewer_earlier_skipped",
+   "file": "prompts/reviewer_earlier_skipped.txt",
+   "title": "Reviewer, későbbi kör: korábban kihagyott leletek",
+   "lead": "Ez a blokk csak akkor kerül a reviewer promptjába a security review után, ha a futás egy korábbi review-köre helyességi leletet hagyott ki. A reviewer mindegyikről megmondja, javítva van-e (<code>fixed</code>) vagy megvan-e még (<code>still_present</code>); a <code>fixed</code> lezárja a leletet, így az már nem zárja ki az automatikus merge-et. Kimenet: schemas.Review, <code>earlier_skipped</code> mező.",
+   "sources": [
+    "Saját keret-bekezdés (a 782e332 utáni review döntése alapján): a kihagyott leletek listája így emberi beavatkozás és külön sandbox nélkül zárul le, abban a review-körben, amely úgyis lefut"
+   ]
+  },
+  {
    "id": "security_fixer",
    "file": "prompts/security_fixer.txt",
    "title": "Biztonsági javító (security fixer)",

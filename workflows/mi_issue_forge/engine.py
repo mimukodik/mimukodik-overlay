@@ -156,23 +156,26 @@ def repo_check(expected: Sequence[str]) -> Check:
     return check
 
 
-def responses_check(field: str, ids: Sequence[str], *, when_done: bool = True) -> Check:
-    """Every id gets exactly one response (only checked when the turn is done)."""
+def responses_check(
+    field: str, ids: Sequence[str], *, when_done: bool = True, key: str = "responses"
+) -> Check:
+    """Every id gets exactly one entry in `key` (only checked when the turn is
+    done)."""
 
     def check(data: dict[str, Any]) -> list[str]:
         if when_done and data.get("status") not in ("done", "plan"):
             return []
-        got = [str(r[field]) for r in data.get("responses") or []]
+        got = [str(r[field]) for r in data.get(key) or []]
         errors = []
         missing = [i for i in ids if i not in got]
         if missing:
-            errors.append(f"responses: no response for {', '.join(missing)}")
+            errors.append(f"{key}: no response for {', '.join(missing)}")
         unknown = sorted({i for i in got if i not in ids})
         if unknown:
-            errors.append(f"responses: unknown ids {', '.join(unknown)}")
+            errors.append(f"{key}: unknown ids {', '.join(unknown)}")
         twice = sorted({i for i in got if got.count(i) > 1})
         if twice:
-            errors.append(f"responses: more than one response for {', '.join(twice)}")
+            errors.append(f"{key}: more than one response for {', '.join(twice)}")
         return errors
 
     return check
@@ -234,7 +237,10 @@ class ForgeEngine:
         self.repo_info: dict[str, dict[str, Any]] = {}
         self.prs: list[dict[str, Any]] = []
         self.code_findings: list[dict[str, Any]] = []
-        self.skipped_correctness: list[str] = []
+        #: Skipped correctness findings of the run (repo, file, line, summary,
+        #: failure_scenario, skip_reason); a later review round closes one
+        #: when it reports it fixed.
+        self.skipped_findings: list[dict[str, Any]] = []
         self.conflict_resolved = False
         self.max_level: Level | None = None
         self.approved_by = ""
@@ -1327,14 +1333,20 @@ class ForgeEngine:
                 return
             accepted = {str(pr["repo"]): str(pr["head_sha"]) for pr in prs}
             scope = self._pr_rows(prs)
+            in_scope = {str(pr["repo"]) for pr in prs}
+            earlier = [f for f in self.skipped_findings if f["repo"] in in_scope]
+            earlier_ids = [f"K{n}" for n in range(1, len(earlier) + 1)]
             answers: list[dict[str, Any]] = []
             data, pushes = await self.change_turn(
                 "review",
                 "review",
-                lambda _answers, scope=scope: review_prompt(issue, scope),
+                lambda _answers, scope=scope, earlier=earlier: review_prompt(
+                    issue, scope, earlier
+                ),
                 Review,
                 scope,
                 "Review",
+                check=responses_check("finding", earlier_ids, key="earlier_skipped"),
                 summarize=lambda data, pushes: M.review_summary(
                     data["repositories"], pushes
                 ),
@@ -1342,7 +1354,7 @@ class ForgeEngine:
             )
             # Every round counts: a round that ended blocked or with a question
             # may have pushed and skipped findings the last round does not repeat.
-            self._record_review(answers)
+            self._record_review(answers, dict(zip(earlier_ids, earlier, strict=True)))
             claims = _review_claims(answers)
             foreign = []
             for push in pushes:
@@ -1435,7 +1447,11 @@ class ForgeEngine:
             pr["reviewed_sha"] = accepted[str(pr["repo"])]
         return True
 
-    def _record_review(self, answers: Sequence[Mapping[str, Any]]) -> None:
+    def _record_review(
+        self,
+        answers: Sequence[Mapping[str, Any]],
+        earlier: Mapping[str, Mapping[str, Any]],
+    ) -> None:
         findings: list[dict[str, Any]] = []
         for data in answers:
             for r in data["repositories"]:
@@ -1444,15 +1460,43 @@ class ForgeEngine:
                     if finding not in findings:
                         findings.append(finding)
         self.code_findings = findings
-        # Skipped correctness findings count for the whole run, like
-        # conflict_resolved: a later round that does not report one again has
-        # not judged it fixed, so it is never dropped.
+        # Skipped correctness findings count for the whole run, from any review
+        # round: a later round that does not report one again has not judged it
+        # fixed. Only a later round that was asked about it (K1, K2, ...) and
+        # answered `fixed` closes it.
+        fixed_ids = {
+            str(a["finding"])
+            for data in answers
+            for a in data.get("earlier_skipped") or []
+            if a["status"] == "fixed"
+        }
+        # A round that ended blocked is not checked: ignore ids it made up.
+        fixed = [earlier[i] for i in fixed_ids if i in earlier]
+        self.skipped_findings = [f for f in self.skipped_findings if f not in fixed]
         for f in self.code_findings:
             if f["outcome"] != "skipped" or f["category"] in CLEANUP_CATEGORIES:
                 continue
-            line = f"{f['repo']}:{f['file']} {f['summary']} ({f['skip_reason']})"
-            if line not in self.skipped_correctness:
-                self.skipped_correctness.append(line)
+            item = {
+                k: f[k]
+                for k in (
+                    "repo",
+                    "file",
+                    "line",
+                    "summary",
+                    "failure_scenario",
+                    "skip_reason",
+                )
+            }
+            if item not in self.skipped_findings:
+                self.skipped_findings.append(item)
+
+    def _skipped_lines(self) -> list[str]:
+        return list(
+            dict.fromkeys(
+                f"{f['repo']}:{f['file']} {f['summary']} ({f['skip_reason']})"
+                for f in self.skipped_findings
+            )
+        )
 
     # ---------------------------------------------------------------------- risk
 
@@ -1499,7 +1543,7 @@ class ForgeEngine:
             classifier=assessment,
             changed_files=[(str(f["repo"]), str(f["filename"])) for f in files],
             previous_level=self.max_level,
-            skipped_correctness=self.skipped_correctness,
+            skipped_correctness=self._skipped_lines(),
             conflict_resolved=self.conflict_resolved,
             human_review_requested=issue.has(labels.HUMAN_REVIEW),
             auto_merge_enabled=self.cfg.auto_merge_enabled,

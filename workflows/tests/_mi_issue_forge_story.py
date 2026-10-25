@@ -515,6 +515,18 @@ def template_prompts() -> dict[str, str]:
             max_attempts=3,
         ),
         "reviewer": P.review_prompt(ISSUE, [pr_api, pr_web]),
+        "reviewer_earlier_skipped": P.earlier_skipped_block(
+            [
+                {
+                    "repo": API,
+                    "file": "src/orders/estimate.ts",
+                    "line": 41,
+                    "summary": "The estimate ignores the warehouse cut-off time",
+                    "failure_scenario": "an order placed at 23:50 shows tomorrow's date",
+                    "skip_reason": "needs a product decision on the cut-off",
+                }
+            ]
+        ),
         "security_fixer": P.security_fix_prompt(
             ISSUE,
             comments,

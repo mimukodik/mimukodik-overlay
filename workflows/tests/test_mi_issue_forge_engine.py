@@ -978,8 +978,7 @@ def test_skipped_correctness_finding_counts_for_the_whole_run():
             for r, b in scope_of(t)
         ]
     )
-    clean = lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)])
-    world.responses["review"] = [first, clean]
+    world.responses["review"] = [first, _earlier("still_present")]
     result = run(world, AUTO)
     assert world.roles().count("review") == 2
     assert result["auto_merged"] is False
@@ -1000,9 +999,19 @@ def test_skipped_correctness_finding_reported_twice_is_listed_once():
             for r, b in scope_of(t)
         ]
     )
-    once = lambda w, t, k: review_answer(
-        [review_entry(r, b, code=[_skipped_cache_finding()]) for r, b in scope_of(t)]
-    )
+
+    def once(w: World, t: str, k: dict) -> dict:
+        answer = review_answer(
+            [
+                review_entry(r, b, code=[_skipped_cache_finding()])
+                for r, b in scope_of(t)
+            ]
+        )
+        answer["earlier_skipped"] = [
+            {"finding": "K1", "status": "still_present", "evidence": "src/cache.ts:3"}
+        ]
+        return answer
+
     world.responses["review"] = [again, once]
     run(world, AUTO)
     assert world.roles().count("review") == 2
@@ -2443,3 +2452,46 @@ def test_a_finding_repeated_after_a_blocked_review_round_is_listed_once():
     world.responses["review"] = [blocked, again]
     assert run(world, AUTO)["status"] == "merged"
     assert world.calls("risk")[0]["text"].count("cache key misses the tenant id") == 1
+
+
+def _earlier(status: str):
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        answer = _review_clean(w, text, kwargs)
+        answer["earlier_skipped"] = [
+            {"finding": i, "status": status, "evidence": "src/cache.ts:3 checked"}
+            for i in ids_of(text, "K")
+        ]
+        return answer
+
+    return review
+
+
+def _skip_then_security(w: World, text: str, kwargs: dict) -> dict:
+    return review_answer(
+        [
+            review_entry(
+                r, b, code=[_skipped_cache_finding()], security=[security_finding()]
+            )
+            for r, b in scope_of(text)
+        ]
+    )
+
+
+def test_a_later_review_round_can_close_an_earlier_skipped_finding():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.responses["review"] = [_skip_then_security, _earlier("fixed")]
+    result = run(world, AUTO)
+    assert result["auto_merged"] is True
+    second = world.calls("review")[1]["text"]
+    assert "# Earlier skipped findings" in second
+    assert ids_of(second, "K") == ["K1"]
+    assert "cache key misses the tenant id" in second
+
+
+def test_an_earlier_skipped_finding_still_present_keeps_blocking_auto_merge():
+    world = happy_world()
+    world.responses["review"] = [_skip_then_security, _earlier("still_present")]
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    assert len(world.calls("review")) == 2

@@ -1010,5 +1010,17 @@
   {
     "en": "🔁 New commits on [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) did not come from the reviewer: the review runs again on the new state.",
     "hu": "🔁 Az [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) új commitjai nem a reviewertől jöttek: a review újra lefut az új állapotra."
+  },
+  {
+    "en": "# Earlier skipped findings",
+    "hu": "# Korábban kihagyott leletek"
+  },
+  {
+    "en": "An earlier review round of this run skipped these correctness findings:\n- K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow's date; skipped: needs a product decision on the cut-off)",
+    "hu": "A futás egy korábbi review-köre kihagyta ezeket a helyességi leleteket:\n- K1: acme/shop-api src/orders/estimate.ts:41 — A becslés nem veszi figyelembe a raktári zárási időt (hiba: a 23:50-kor leadott rendelésnél a holnapi dátum látszik; kihagyva: termékdöntés kell a zárási időről)"
+  },
+  {
+    "en": "Check each one against the current code of its repository. In your final\nJSON, next to \"status\", add \"earlier_skipped\" with exactly one entry per id:\n{\"finding\": \"K1\", \"status\": \"fixed or still_present\", \"evidence\": \"the file and line you checked, in one sentence\"}\nUse \"fixed\" only when the current code no longer has the problem.",
+    "hu": "Mindegyiket ellenőrizd a repója jelenlegi kódján. A végső JSON-ban a\n\"status\" mellé tegyél egy \"earlier_skipped\" mezőt, azonosítónként pontosan egy bejegyzéssel:\n{\"finding\": \"K1\", \"status\": \"fixed vagy still_present\", \"evidence\": \"az ellenőrzött fájl és sor, egy mondatban\"}\nA \"fixed\" csak akkor jár, ha a jelenlegi kódban már nincs meg a hiba."
   }
 ]

@@ -1,0 +1,9 @@
+# Earlier skipped findings
+
+An earlier review round of this run skipped these correctness findings:
+- K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow's date; skipped: needs a product decision on the cut-off)
+
+Check each one against the current code of its repository. In your final
+JSON, next to "status", add "earlier_skipped" with exactly one entry per id:
+{"finding": "K1", "status": "fixed or still_present", "evidence": "the file and line you checked, in one sentence"}
+Use "fixed" only when the current code no longer has the problem.
