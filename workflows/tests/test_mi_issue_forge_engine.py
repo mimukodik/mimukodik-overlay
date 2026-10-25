@@ -1457,3 +1457,63 @@ def test_skip_before_a_change_turn_stops_before_any_github_read():
     assert result["reason"] == "pixi_skip"
     assert "Technical failure" not in bodies(world)
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
+
+
+# ------------------------------------------- pixi-skip set during a long step
+
+
+def _skip_during(role: str):
+    from _mi_issue_forge_fakes import DEFAULTS
+
+    def respond(w: World, t: str, k: dict) -> dict:
+        w.tracker.human_add(labels.SKIP)
+        return DEFAULTS[role](w, t, k)
+
+    return respond
+
+
+def _stopped_by_skip(result: dict, world: World) -> None:
+    assert result["reason"] == "pixi_skip"
+    assert "Stopped because of the `pixi-skip` label." in bodies(world)
+
+
+def test_skip_during_the_implementer_turn_opens_no_pull_request():
+    world = happy_world()
+    world.responses["implement"] = [_skip_during("implement")]
+    _stopped_by_skip(run(world), world)
+    assert world.github.pulls == {}
+    assert "Pull requests opened" not in bodies(world)
+
+
+def test_skip_during_the_review_turn_runs_no_risk_turn():
+    world = happy_world()
+    world.responses["review"] = [_skip_during("review")]
+    _stopped_by_skip(run(world), world)
+    assert "risk" not in world.roles()
+
+
+def test_skip_during_the_planner_turn_runs_no_plan_check():
+    world = happy_world()
+    world.responses["planner"] = [_skip_during("planner")]
+    _stopped_by_skip(run(world), world)
+    assert "plan_check" not in world.roles()
+
+
+def test_skip_during_a_flaky_ci_fix_turn_re_runs_nothing():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+
+    def flaky(w: World, t: str, k: dict) -> dict:
+        w.tracker.human_add(labels.SKIP)
+        return change_answer(
+            [
+                repo_entry(
+                    r, b, "", diagnosis={**DIAGNOSIS, "failure_type": "flaky_or_infra"}
+                )
+                for r, b in scope_of(t)
+            ]
+        )
+
+    world.responses["ci_fix"] = [flaky]
+    _stopped_by_skip(run(world), world)
+    assert world.github.reruns == []

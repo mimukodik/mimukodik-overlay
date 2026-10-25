@@ -914,6 +914,7 @@ class ForgeEngine:
         check_round = 0
         while True:
             check_round += 1
+            await self.guard()
             comments = await self.list_comments()
             check = await self.agent(
                 "plan_check",
@@ -1015,6 +1016,7 @@ class ForgeEngine:
             )
 
     async def open_prs(self) -> None:
+        await self.guard()
         issue = self._require_issue()
         summary = str(self.plan.get("summary") or "")
         for pr in self.prs:
@@ -1205,6 +1207,7 @@ class ForgeEngine:
             )
             fresh = [pr for pr in red if pr.get("reran_sha") != pr["head_sha"]]
             if flaky and len(fresh) == len(red):
+                await self.guard()
                 jobs: list[str] = []
                 for pr in red:
                     names = await self._step(
@@ -1332,6 +1335,7 @@ class ForgeEngine:
             max_changed_lines=self.cfg.max_changed_lines,
             max_changed_files=self.cfg.max_changed_files,
         )
+        await self.guard()
         assessment = await self.agent(
             "risk",
             "risk",
