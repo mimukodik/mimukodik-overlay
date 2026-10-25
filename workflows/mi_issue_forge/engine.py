@@ -873,7 +873,8 @@ class ForgeEngine:
             for repo, branch in PUSH_BLOCK_RE.findall(comment.body):
                 if (repo, branch) not in branches:
                     branches.append((repo, branch))
-        # The trailing hyphen keeps ENG-1 off the branches of ENG-12.
+        # The trailing hyphen keeps one issue's branches apart from a longer
+        # key that starts with the same characters.
         prefix = f"{self.cfg.branch_prefix}{self.key.lower()}-"
         for repo, branch in branches:
             if not branch.startswith(prefix) or branch == self._branch():
