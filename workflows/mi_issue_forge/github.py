@@ -279,9 +279,10 @@ class GitHubClient:
     def check_runs(self, full_name: str, sha: str) -> list[dict[str, Any]]:
         """Latest check runs of a commit.
 
-        GitHub offers the Checks permission to GitHub Apps only, so a
-        fine-grained personal access token gets 403 here; then the newest
-        GitHub Actions run of each workflow stands in for the checks.
+        The forge calls GitHub with a GitHub App installation token, which can
+        read the checks. A 403 here means the App has no Checks permission;
+        then the newest GitHub Actions run of each workflow stands in for the
+        checks.
         """
         owner, name = split_repo(full_name)
         try:
@@ -345,7 +346,7 @@ class GitHubClient:
     def rerun_failed_jobs(self, full_name: str, sha: str) -> list[str]:
         """Re-run the failed jobs of every failed Actions run of a commit.
 
-        Needs the "Actions: write" permission on a fine-grained token.
+        Needs the GitHub App's "Actions: write" permission.
         """
         owner, name = split_repo(full_name)
         names = []
