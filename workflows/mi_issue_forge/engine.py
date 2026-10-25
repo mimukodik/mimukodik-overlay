@@ -32,7 +32,7 @@ import inspect
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -1438,8 +1438,10 @@ class ForgeEngine:
             return True
         return False
 
-    async def merge_phase(self) -> str:
-        """Returns "merged", or "changed" when a branch moved and the loop must re-run."""
+    async def merge_phase(self, *, auto: bool) -> str:
+        """Returns "merged", "changed" when a branch moved and the loop must re-run,
+        or "review" when an auto merge must go to a person after all: someone
+        added pixi-human-review after the risk decision."""
         issue = self._require_issue()
         for pr in self.prs:
             if pr.get("merged"):
@@ -1448,7 +1450,9 @@ class ForgeEngine:
             polls = 0
             conflicts = 0
             while True:
-                await self.guard()
+                current = await self.guard()
+                if auto and current.has(labels.HUMAN_REVIEW):
+                    return "review"
                 info = await self._refresh_pr(pr)
                 if info.get("merged"):
                     break
@@ -1585,9 +1589,25 @@ class ForgeEngine:
                 await self.ci_phase()
                 await self.review_phase()
                 decision = await self.risk_phase()
-                if decision.route == "human" and await self.review_gate() == "changes":
-                    continue
-                if await self.merge_phase() == "changed":
+                if decision.route == "human":
+                    outcome = "review"
+                else:
+                    outcome = await self.merge_phase(auto=True)
+                if outcome == "review":
+                    if decision.route == "auto":
+                        decision = replace(
+                            decision,
+                            route="human",
+                            shadow=False,
+                            reasons=(
+                                *decision.reasons,
+                                "human review requested with pixi-human-review",
+                            ),
+                        )
+                    if await self.review_gate() == "changes":
+                        continue
+                    outcome = await self.merge_phase(auto=False)
+                if outcome == "changed":
                     # A new push invalidates an earlier human approval.
                     await self.read_issue()
                     await self.remove_labels_present([labels.REVIEW_APPROVED])

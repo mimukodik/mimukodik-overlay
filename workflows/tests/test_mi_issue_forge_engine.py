@@ -1562,3 +1562,58 @@ def test_tracker_failure_inside_a_help_request_waits_quietly():
     assert text.count("Technical failure") == 1
     assert "Technical failure in step “github.repo.acme/api”" in text
     assert any(":retry.issue.read" in s for s in world.sleeps)
+
+
+# ------------------------------------- pixi-human-review set right before merge
+
+
+def _label_while_waiting_for_mergeability(world: World) -> None:
+    world.github.mergeable_states["acme/api"] = ["unknown"]
+
+    def on_sleep(w: World, name: str) -> None:
+        if ":merge.wait." in name:
+            w.tracker.human_add(labels.HUMAN_REVIEW)
+            w.github.advance_mergeable("acme/api")
+
+    world.on_sleep = on_sleep
+
+
+def test_human_review_label_set_while_waiting_to_merge_goes_to_the_review_gate():
+    world = happy_world()
+    _label_while_waiting_for_mergeability(world)
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is False
+    assert result["sampled"] is False
+    assert "review-1" in world.waits
+    assert labels.AUTO_MERGED not in world.tracker.label_names
+    assert labels.SAMPLED not in world.tracker.label_names
+    assert "Approved: Ada" in bodies(world)
+
+
+def test_human_review_label_after_the_first_merge_gates_the_remaining_pull_requests():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    original = world.github.merge_pull
+
+    def merge_pull(repo, number, **kwargs):
+        result = original(repo, number, **kwargs)
+        if repo == "acme/api":
+            world.tracker.human_add(labels.HUMAN_REVIEW)
+        return result
+
+    world.github.merge_pull = merge_pull
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+    gate = next(b for b in world.tracker.bodies() if "Human code review needed" in b)
+    assert "acme/web/pull/2" in gate
+    assert "acme/api/pull/1" not in gate
+
+
+def test_human_review_label_left_on_after_approval_asks_only_once():
+    world = happy_world()
+    _label_while_waiting_for_mergeability(world)
+    assert run(world, AUTO)["status"] == "merged"
+    assert [w for w in world.waits if w.startswith("review-")] == ["review-1"]
+    assert len(world.github.merges) == 1
