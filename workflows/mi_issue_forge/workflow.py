@@ -3,7 +3,7 @@
 Started by a tracker ingress (linearbot for Linear) when an issue enters
 Triage without the `pixi-skip` label. Input:
 
-    {"tracker": "linear", "issue_id": "<tracker issue id>", "issue_key": "ENG-123",
+    {"tracker": "linear", "issue_id": "<tracker issue id>", "issue_key": "<issue key>",
      "trigger": "triage-create", "triage_key": "<when the issue entered Triage>"}
 
 `triage_key` lets a run notice that the issue left Triage and came back during
