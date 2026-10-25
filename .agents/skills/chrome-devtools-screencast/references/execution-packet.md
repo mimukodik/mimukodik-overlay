@@ -24,8 +24,15 @@ mandatory. Generated navigation suffix/options are expectations; active take
 identity and the actual navigation response must still be verified by the executor.
 
 Discover tools in the executor's actual session: copy their callable names,
-schemas and required page identifiers, not a guessed namespace. Verify the
-recorder definition and quality with [setup.md](setup.md). Include shell,
+schemas and required page identifiers, not a guessed namespace. The packet
+names the recorder's `resize_page` and `emulate` as `resizeTool` and
+`emulateTool`, with `size`-role `single-text` receipt checks for each, and the
+used input names the screen the user asked for (`fullhd` unless they asked
+for another, [screen-sizes.md](screen-sizes.md#presets)). The packet names
+the wrapper's `set_recording_fps` as the optional `fpsTool`, with an
+`fps`-role `single-text` receipt check, and the used input names the take's
+frame rate (`execution.fps`) and compression level (`execution.quality`).
+Verify the recorder definition and quality with [setup.md](setup.md). Include shell,
 file reading and image viewing capabilities as well as recorder tools.
 Ensure every output is in a permitted write root. Prepare any app server,
 login, authorized reset and trusted-event fallback before the take. Verify

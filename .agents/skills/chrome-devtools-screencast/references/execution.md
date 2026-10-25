@@ -24,19 +24,22 @@ Every take first runs `node scripts/story-build.mjs prepare --input <used-input.
 Use the already filled complete source: `story:{artifact:"<absolute compiled packet>"}`,
 `story:{file:"<absolute JSON array>"}`, or `story:{steps:[...]}`. Supply original
 `runOptions`, the selected story's `identity:{kind,label,id?}` when known, and
-`execution:{takeId,pageId,origin,rawPath?,scriptBase?,evidencePacket}`. `pageId` is
-numeric; `origin` is exact. Omit `rawPath` when native start chooses its path.
+`execution:{takeId,pageId,origin,screen?,fps?,quality?,rawPath?,scriptBase?,evidencePacket}`. `pageId` is
+numeric; `origin` is exact. `screen` is `fullhd` when left out, or `4k`, `tablet`,
+`tablet-landscape` or `mobile` ([screen-sizes.md](screen-sizes.md#presets)). `fps` is the
+take's recording frame rate ceiling, an integer from 30 to 60 and 30 when left out;
+`quality` is `standard`, `high` or `lossless`, and `standard` when left out. Omit `rawPath` when native start chooses its path.
 The script preserves the original complete array and all options outside the
 project/installed skill. Inline input is saved before playback; navigation suffixes
 never replace it. This internal preservation is mandatory even without an export
 request. Project preservation needs a separate user request and `--keep-project`.
 
 The script header owns the complete input/API. `evidencePacket` contains the
-actual `evaluateTool`, `startTool`, `stopTool`, verified save capability and small
+actual `evaluateTool`, `startTool`, `stopTool`, `resizeTool`, `emulateTool`, the optional `fpsTool` (the callable name the session exposes for the wrapper's `set_recording_fps`), verified save capability and small
 receipt checks. Discover their real schemas and observed response formats first.
 The recorder evaluate uses `function`, numeric `pageId` and optional `filePath`;
 start uses `pageId` and optional recording `filePath`, stop uses `pageId`. There is
-no recording-status query. Receipt roles are page/start/stop/capture/trusted/end;
+no recording-status query. Receipt roles are page/start/stop/capture/trusted/end/size/fps;
 checks are exact JSON path/value assertions against payload, raw tool result or
 invocation. A check ID equal to a prepared call ID selects its call-specific
 checks; otherwise shared role/tool checks apply. File mode needs positive raw
@@ -46,7 +49,10 @@ write assertions containing that call's exact new output path before the take. U
 `result.navigated` string exactly. The complete original response is retained;
 unknown, duplicated or mismatched trailing text rejects. Navigation still needs
 its source index/count, destination, suffix and options checks. `native-start`/`native-stop` decode
-the complete positive sentences and their actual RAW path. Other tools need their
+the complete positive sentences and their actual RAW path. While the page is
+emulated, the recorder adds one `Emulating viewport: {...}` line after the
+sentence; its width, height and deviceScaleFactor must equal the prepared
+screen, and a 4K take, which prepares no viewport, refuses it. Other tools need their
 own observed `single-text` or evaluate decoder and positive checks. An arbitrary
 expected explanation alone proves no app effect.
 
@@ -70,6 +76,11 @@ reader, without rewriting it or its tool responses. It needs injected actual
 write access to the workdir. A normal sequence is:
 
 ```js
+await transferFunction(tools, "size-0", prepared.snapshot);
+await transferFunction(tools, "size-1", prepared.snapshot);
+// With the packet's fpsTool only, between size-1 and preflight:
+await transferFunction(tools, "fps", prepared.snapshot);
+// Load the app with navigate_page and bring it to its starting state, then:
 await transferFunction(tools, "preflight", prepared.snapshot);
 // Install and check all four unmodified scripts using the packet's route.
 await transferFunction(tools, "start", prepared.snapshot);
@@ -79,10 +90,22 @@ await transferFunction(tools, "run-0", prepared.snapshot);
 await transferFunction(tools, "stop", prepared.snapshot);
 ```
 
-`preflight` inspects actual origin/URL and requires empty raw story storage; retain
+`size-0` and `size-1` set the snapshot's screen and must both be accepted, in that
+order, before `preflight` is obtainable. With the packet's `fpsTool`, `prepare`
+adds the call `fps` with the argument `{ "fps": <execution.fps> }` after `size-1`
+and before `preflight`, and the executor runs it with `transferFunction(tools,
+"fps", snapshot)` like the size calls. Without `fpsTool` the order is unchanged,
+and `prepare` refuses any `execution.fps` other than 30 with `above 30 requires
+evidencePacket.fpsTool`. `preflight` inspects actual origin/URL and
+the page's `screen.width`, `screen.height` and `devicePixelRatio` against that
+screen, and requires empty raw story storage. A page at another screen leaves
+`ok: false` in the retained result, and `start` is refused with both screens named; retain
 separate app-state checks. `start` saves its actual positive native receipt, then
-binds the returned RAW path into `take.json` before run is obtainable. An explicit
-prepared RAW path must match that response. Snapshot/source/options never change.
+binds the returned RAW path into `take.json` before run is obtainable. With the
+packet's `fpsTool`, the receipt must carry the wrapper's `Recording frame rate: up
+to N fps.` line and N must be the prepared frame rate, or the take is refused at
+start with `recorder frame rate line missing` or `recorder frame rate line differs
+from the prepared frame rate`. Without `fpsTool` a frame rate line may only say 30. An explicit prepared RAW path must match that response. Snapshot/source/options never change.
 The helper reads the exact prepared invocation through `call`, invokes it once,
 then base64/quotes the complete actual response into `ingest` and awaits persistence.
 It returns bounded receipt/evidence paths, not page contents. Retain those returned
@@ -107,7 +130,7 @@ invoked call.
 ### Navigation continuation
 
 After navigation, use `page-<original suffix start>` to check actual destination,
-origin, raw storage, full expected suffix and effective options against the previous
+origin, screen, raw storage, full expected suffix and effective options against the previous
 navigation receipt and original start chain. Its actual URL, segment-local `at`,
 full-source `remaining` count and contiguous original suffix mapping must agree
 before the page check or either continuation call is obtainable. Unknown or externally changed take

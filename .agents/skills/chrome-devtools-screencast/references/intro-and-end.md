@@ -21,6 +21,8 @@ The first step of every storyboard is the intro: its backdrop snapping on in one
 - `emoji` is merged over `{ header: '📋', problem: '🐛', solution: '✅' }`; an empty string drops that emoji.
 - The card enters, floats without tilt and exits in every mode. Each typed non-space grapheme logs its mode's key voice; full mode logs both. Every mode starts a fresh event log with the same backdrop sync mark.
 
+The intro holds the page still for 1 s before the scrim appears (`leadIn`, default 1000 ms, not divided by `speed`), so the recording always has the luminance step `make` synchronises on. `trim` keeps only the `--head-keep` 0.5 s before that step, so the finished video looks the same.
+
 ## The end card
 
 The red end card is the only end card. **It must show for at least 3.0 s in the finished video**: `make` checks this as `end_card_s`.

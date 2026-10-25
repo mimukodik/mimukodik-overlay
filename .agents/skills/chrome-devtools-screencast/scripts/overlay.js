@@ -1,5 +1,5 @@
 /*
- * overlay 2.5.0: a visible mouse cursor, click ripple, key badge, captions, text highlight and hand-drawn circle
+ * overlay 2.6.0: a visible mouse cursor, click ripple, key badge, captions, text highlight and hand-drawn circle
  * callout, all drawn in the DOM of the page being recorded.
  * Why: chrome-devtools-mcp records with CDP Page.startScreencast, which captures page pixels only, so the real
  * mouse never shows in a recording. This overlay draws one, and it listens to the real (trusted) pointer and key
@@ -7,7 +7,7 @@
  * input lands.
  *
  * Install: paste this whole file's content as the `function` parameter of evaluate_script (one call). It returns
- *   { installed: true, version: '2.5.0', reused: false }   (reused: true when the same version is already there).
+ *   { installed: true, version: '2.6.0', reused: false }   (reused: true when the same version is already there).
  * An older version found on the page (window.__demoCursor) is uninstalled first.
  * A full page reload or navigation removes the overlay and window.__demoCursor: install again afterwards.
  * A fresh install draws the Mac cursor (black arrow, white outline). Same-version reuse keeps the chosen style;
@@ -29,7 +29,8 @@
  *   log, and a recording starts with the intro. Save the log before screencast_stop with evaluate_script, function
  *   () => window.__demoEvents and filePath <the events file> (the tool writes the object as JSON; the file has to be
  *   inside the MCP's workspace roots); trim.mjs sound mixes the sounds in from it. A 'click' also carries x, y (the ripple
- *   centre) and vw, vh (the viewport), in CSS px: trim.mjs sound puts the click sound on the ripple's first frame.
+ *   centre) and vw, vh (the client viewport) and iw, ih (the layout viewport with scrollbars), in CSS px: trim.mjs
+ *   sound puts the click sound on the ripple's first frame.
  *
  * API (window.__demoCursor; every method returns a Promise that resolves when the animation has finished,
  * except the ones marked sync). Examples, each inside an async evaluate_script function:
@@ -127,7 +128,7 @@ var Factory = (() => {
     };
   }
   function event(value) {
-    if (!isRecord(value) || !isPlainNumber(value["t_ms"]) || typeof value["kind"] !== "string" || !(value["line"] === void 0 || value["line"] === "problem" || value["line"] === "solution") || ["x", "y", "vw", "vh"].some(
+    if (!isRecord(value) || !isPlainNumber(value["t_ms"]) || typeof value["kind"] !== "string" || !(value["line"] === void 0 || value["line"] === "problem" || value["line"] === "solution") || ["x", "y", "vw", "vh", "iw", "ih", "dpr"].some(
       (k) => value[k] !== void 0 && typeof value[k] !== "number"
     ))
       return false;
@@ -170,6 +171,9 @@ var Factory = (() => {
       ...extra.y === void 0 ? {} : { y: extra.y },
       ...extra.vw === void 0 ? {} : { vw: extra.vw },
       ...extra.vh === void 0 ? {} : { vh: extra.vh },
+      ...extra.iw === void 0 ? {} : { iw: extra.iw },
+      ...extra.ih === void 0 ? {} : { ih: extra.ih },
+      ...extra.dpr === void 0 ? {} : { dpr: extra.dpr },
       ...glyph === null ? {} : { glyph }
     });
     saveLog(log);
@@ -591,7 +595,10 @@ var Factory = (() => {
         x: Math.round(px),
         y: Math.round(py),
         vw: root.clientWidth,
-        vh: root.clientHeight
+        vh: root.clientHeight,
+        iw: innerWidth,
+        ih: innerHeight,
+        dpr: devicePixelRatio
       };
       raf((ts) => {
         logEvent2("click", ts, at);
@@ -1192,7 +1199,7 @@ var Factory = (() => {
   }
 
   // tooling/skill/effects-browser/src/overlay.ts
-  var VERSION = "2.5.0";
+  var VERSION = "2.6.0";
   function installOverlay() {
     const prev = window.__demoCursor;
     if (prev?.version === VERSION)

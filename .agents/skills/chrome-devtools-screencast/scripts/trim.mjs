@@ -281,6 +281,12 @@ var SNAP_BOX = 160;
 var SNAP_MIN_YDIF = 0.1;
 var SNAP_CONTEXT = 0.1;
 var SNAP_STILL_FRAMES = 4;
+var CONVERT_CRF = 0;
+var QUALITY_CRF = {
+  standard: 30,
+  high: 20,
+  lossless: 0
+};
 var SNAP_RESUME_S = 0.1;
 var KEY_SNAP_LEAD = 0.12;
 var KEY_SNAP_TAIL = 0.4;
@@ -326,7 +332,10 @@ var specifications = {
     "noise",
     "passes",
     "head-keep",
-    "end-hold"
+    "end-hold",
+    "scale",
+    "fps",
+    "quality"
   ],
   serve: ["host", "port", "timeout"]
 };
@@ -429,6 +438,16 @@ function integer(value, minimum, maximum = Number.MAX_SAFE_INTEGER) {
     throw new UsageError(`integer out of range: ${JSON.stringify(value)}`);
   return n;
 }
+function makeFps(value) {
+  return integer(value, DEFAULT_FPS, MAX_FPS);
+}
+function quality(value) {
+  if (value === "standard" || value === "high" || value === "lossless")
+    return value;
+  throw new UsageError(
+    `expected standard, high or lossless: ${JSON.stringify(value)}`
+  );
+}
 function defaults(args) {
   const noise = text(args, "noise", DEFAULT_NOISE);
   if (!/^-?[0-9]+(\.[0-9]+)?(dB)?$/.test(noise))
@@ -441,7 +460,8 @@ function defaults(args) {
     passes: integer(text(args, "passes", "3"), 1),
     headKeep: positive(text(args, "head-keep", String(HEAD_KEEP)), true),
     endHold: positive(text(args, "end-hold", String(END_HOLD)), true),
-    keyMinGap: positive(text(args, "key-min-gap", String(KEY_MIN_GAP)), true)
+    keyMinGap: positive(text(args, "key-min-gap", String(KEY_MIN_GAP)), true),
+    scale: positive(text(args, "scale", "1"))
   };
 }
 var descriptions = {
@@ -456,14 +476,16 @@ var descriptions = {
   serve: "serve the installed scripts read-only"
 };
 var optionHelp = {
-  fps: "positive output frame rate (convert/trim: input rate, at most 60; sheet: 4)",
-  crf: "H.264 quality 0..51 (default: 18)",
+  fps: "positive output frame rate (convert/trim: input rate, at most 60; sheet: 4; make: an integer from 30 to 60, default 30)",
+  crf: "H.264 quality 0..51 (default: 0, lossless)",
   "max-hold": "positive hold in seconds (default: 2.5)",
   noise: "number with optional dB suffix (default: -90dB)",
   passes: "positive pass count (default: 3)",
   events: "saved window.__demoEvents JSON",
   "head-keep": "seconds before intro (default: 0.5)",
   "end-hold": "seconds after end event (default: 3.5)",
+  scale: "recorded frame scale, frame height over screen height: 1 for fullhd (default), 2 for 4k, tablet, tablet-landscape and mobile",
+  quality: "make: standard (CRF 30, default), high (CRF 20) or lossless (CRF 0)",
   at: "one or more nonnegative frame times",
   out: "output path or directory",
   start: "nonnegative range start",
@@ -1203,6 +1225,9 @@ function decodeEventLog(input, path8) {
       y: finite(candidate["y"]),
       vw: finite(candidate["vw"]),
       vh: finite(candidate["vh"]),
+      iw: finite(candidate["iw"]),
+      ih: finite(candidate["ih"]),
+      dpr: finite(candidate["dpr"]),
       video_t: finite(candidate["video_t"]),
       glyph: decodeGlyph(candidate["glyph"], path8, events.length)
     });
@@ -1706,6 +1731,16 @@ async function makeSheet(src, start, end, out, fps, cols, width) {
 import { readFile as readFile3, writeFile as writeFile3, mkdir as mkdir3, mkdtemp as mkdtemp2, rm as rm2 } from "node:fs/promises";
 import path4 from "node:path";
 
+// skill/media-node/src/viewport.ts
+function videoViewport(vw, vh, iw, ih, width, height) {
+  if (iw === null || ih === null || !Number.isFinite(iw) || !Number.isFinite(ih) || !(iw > 0) || !(ih > 0))
+    return [vw, vh];
+  const frame = width / height;
+  const layout = Math.abs(Math.log(iw / ih / frame));
+  const client = Math.abs(Math.log(vw / vh / frame));
+  return layout <= client ? [iw, ih] : [vw, vh];
+}
+
 // skill/media-node/src/ripple.ts
 function snapBox(x, y, vw, vh, width, height) {
   const sx = width / vw, sy = height / vh;
@@ -1791,10 +1826,18 @@ async function snapClicks(src, log, step, options = {}) {
       if (info.width === null || info.height === null)
         throw new Error("missing video dimensions");
       const pred = step + deltaSeconds(ev.t_ms, log.sync.t_ms);
+      const [vw, vh] = videoViewport(
+        ev.vw,
+        ev.vh,
+        ev.iw,
+        ev.ih,
+        info.width,
+        info.height
+      );
       const onset = pred + SNAP_TAIL > origin ? await rippleOnset(
         src,
         pred,
-        snapBox(ev.x, ev.y, ev.vw, ev.vh, info.width, info.height),
+        snapBox(ev.x, ev.y, vw, vh, info.width, info.height),
         options
       ) : null;
       snaps.push({
@@ -1903,10 +1946,18 @@ async function snapGlyphs(src, log, step, options = {}) {
       if (info.width === null || info.height === null)
         throw new Error("missing video dimensions");
       const pred = step + deltaSeconds(ev.t_ms, log.sync.t_ms);
+      const [vw, vh] = videoViewport(
+        ev.vw,
+        ev.vh,
+        ev.iw,
+        ev.ih,
+        info.width,
+        info.height
+      );
       const onset = pred + KEY_SNAP_TAIL > origin ? await glyphOnset(
         src,
         pred,
-        glyphBox(cell, ev.vw, ev.vh, info.width, info.height),
+        glyphBox(cell, vw, vh, info.width, info.height),
         options
       ) : null;
       snaps.push({
@@ -2353,11 +2404,14 @@ function qaMoments(sound, end, duration) {
 
 // skill/media-node/src/make.ts
 var { join: join4 } = path5;
-async function makeVideo(raw, events, outDir, maxHold, noise, passes, headKeep, endHold) {
+async function makeVideo(raw, events, outDir, maxHold, noise, passes, headKeep, endHold, scale, fps, quality2) {
   await mkdir4(outDir, { recursive: true });
   const h264 = join4(outDir, "rec-h264.mp4"), trimmed = join4(outDir, "rec-trim.mp4"), final = join4(outDir, "rec-final.mp4"), qaDir = join4(outDir, "qa");
-  await encode(raw, h264, await outputFps(raw), 18, null, true);
+  const crf = QUALITY_CRF[quality2];
+  await encode(raw, h264, fps, CONVERT_CRF, null, true);
   const trim = await trimVideo(h264, trimmed, maxHold, noise, passes, {
+    fps,
+    crf,
     events,
     headKeep,
     endHold
@@ -2375,13 +2429,8 @@ async function makeVideo(raw, events, outDir, maxHold, noise, passes, headKeep, 
     trim.sync_video_t
   );
   const info = await probe(final);
-  const fps = info.fps === null || info.fps === 0 ? DEFAULT_FPS : info.fps;
-  const end = endTime(
-    await loadEventLog(events),
-    sound.sync.video_t,
-    trim.passes,
-    fps
-  );
+  const log = await loadEventLog(events);
+  const end = endTime(log, sound.sync.video_t, trim.passes, fps);
   const moments = qaMoments(sound, end, info.duration), sheet = join4(qaDir, "sheet.png");
   await makeSheet(final, 0, info.duration, sheet, 1, 6, 480);
   const paths = await extractFrames(
@@ -2390,6 +2439,14 @@ async function makeVideo(raw, events, outDir, maxHold, noise, passes, headKeep, 
     qaDir
   );
   const endCard = end === null ? null : round(info.duration - end, 3);
+  const viewportHeight = log.events.find((e) => e.ih !== null && e.ih > 0)?.ih ?? log.events.find((e) => e.vh !== null && e.vh > 0)?.vh ?? null;
+  const recordedScale = viewportHeight === null || info.height === null ? null : round(info.height / viewportHeight, 3);
+  const screens = [];
+  for (const e of log.events)
+    if (e.iw !== null && e.ih !== null && e.dpr !== null && e.iw > 0 && e.ih > 0 && e.dpr > 0) {
+      const screen = `${String(e.iw)}x${String(e.ih)}@${String(e.dpr)}`;
+      if (!screens.includes(screen)) screens.push(screen);
+    }
   const checks = [
     {
       name: "freezes",
@@ -2401,7 +2458,13 @@ async function makeVideo(raw, events, outDir, maxHold, noise, passes, headKeep, 
       name: "end_card_s",
       ok: endCard !== null && endCard >= END_MIN_S,
       value: endCard
-    }
+    },
+    {
+      name: "record_scale",
+      ok: recordedScale === null || Math.abs(recordedScale - scale) <= 0.02 * scale,
+      value: recordedScale
+    },
+    { name: "screen_stable", ok: screens.length <= 1, value: screens }
   ];
   const frames = moments.map(([label, t], i) => ({
     label,
@@ -2411,6 +2474,7 @@ async function makeVideo(raw, events, outDir, maxHold, noise, passes, headKeep, 
   const summary = {
     raw,
     events,
+    encoding: { fps, quality: quality2, crf },
     outputs: { h264, trimmed, final, sheet },
     trim: {
       input_duration: trim.input_duration,
@@ -2622,7 +2686,7 @@ async function main(argv, scriptRoot) {
           input,
           output,
           fps ?? await outputFps(input),
-          integer(text(args, "crf", "18"), 0, 51),
+          integer(text(args, "crf", String(CONVERT_CRF)), 0, 51),
           null,
           true
         );
@@ -2732,7 +2796,10 @@ async function main(argv, scriptRoot) {
       options.noise,
       options.passes,
       options.headKeep,
-      options.endHold
+      options.endHold,
+      options.scale,
+      makeFps(text(args, "fps", String(DEFAULT_FPS))),
+      quality(text(args, "quality", "standard"))
     );
     console.log(jsonText(result));
     return result.ok ? 0 : 1;

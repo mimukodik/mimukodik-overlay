@@ -82,7 +82,9 @@
  * path?,receipt?}; partial/error/unverified reports exit 0, ok means generation.
  * Prepare exact input: {schema_version:1,story:{steps}|{file}|{artifact},
  * runOptions?,identity?:{kind:builtin|custom|compiled,label,id?},execution:
- * {takeId,pageId:number,origin,rawPath?,scriptBase?,trustedPlan?,evidencePacket?},
+ * {takeId,pageId:number,origin,screen?:fullhd|4k|tablet|tablet-landscape|mobile,
+ * fps?:30..60 (default 30; above 30 needs fpsTool),quality?:standard|high|lossless,
+ * rawPath?,scriptBase?,trustedPlan?,evidencePacket?},
  * request?:{name?,file?,steps?},descriptions?:[{index,text}]}.
  * Full byte-preserved file source, literal step order and supplied options are
  * immutable. Canonical contentId ignores JSON object key order; runtime calls
@@ -94,29 +96,40 @@
  * Publication stages/fsyncs/renames owned files/directories; only unpublished
  * staging is cleaned. Retain original source, take, receipts and final artifacts.
  * No automatic expiry, export offer or ZIP; all false report is not-requested.
- * Execution packet: {evaluateTool,startTool,stopTool,save:{mode:inline|filePath,
- * mcpRoots:absoluteRoots|null,localWritable:boolean},receipts:[{id,role,
- * tool,decoder,checks:[{source:payload|rawTool|invocation,path:[keys],equals}]}]}.
- * Roles page/start/stop/capture/trusted/end. Decoders evaluate-json (one exact
- * recorder JSON fence, optionally followed by one Page navigated confirmation
- * matching its positive result.navigated string), single-text (one exact text), native-start/native-stop
- * (complete positive recorder sentence, returned absolute RAW path). No guessed
- * recording-status API. Checks use actual observed callable/result schemas.
+ * Execution packet: {evaluateTool,startTool,stopTool,resizeTool,emulateTool,fpsTool?,
+ * save:{mode:inline|filePath,mcpRoots:absoluteRoots|null,localWritable:boolean},
+ * receipts:[{id,role,tool,decoder,checks:[{source:payload|rawTool|invocation,
+ * path:[keys],equals}]}]}.
+ * Roles page/start/stop/capture/trusted/end/size/fps. Decoders evaluate-json (one
+ * exact recorder JSON fence, optionally followed by one Page navigated
+ * confirmation matching its positive result.navigated string), single-text (one
+ * exact text), native-start/native-stop (complete positive recorder sentence,
+ * returned absolute RAW path; the one Emulating viewport line the recorder adds
+ * while the page is emulated must match the prepared screen, and a 4k take
+ * refuses it; with fpsTool the start reply ends with the one Recording frame rate line,
+ * which must name the prepared fps). No guessed recording-status API. Checks use
+ * actual observed callable/result schemas.
  * Missing packet/save/check capability snapshots only; execution unavailable.
  * Choose inline BEFORE invocation when MCP roots do not cover default temp.
  * filePath needs permitted NEW destinations and prepared positive raw tool write
  * checks; stale files reject before call. Ingestion checks exact prepared path,
  * retained positive write receipt and actual written JSON; no denial/replay.
- * Generated calls: preflight, start, page-<original segment start>, run-0,
- * resume-<start>, installer-<start> (verified scriptBase), stop; trusted-<index>,
- * check-<index> and end for a complete trustedPlan. The packet's tool/role checks
- * map to these exact calls; an ID equal to a call ID selects its specific checks,
- * otherwise shared tool/role checks apply. File-write checks must identify the
- * exact prepared destination in the retained raw response, not an old file. Preflight -> own positive start -> bound take.json ->
- * page-0 -> run-0. Navigation capture -> page-<suffix> -> ONE installer or direct
- * resume. Actual navigation URL/local index/full-source remaining count must
- * agree before page/installer/resume is obtainable. Read-only page checks compare
- * actual origin/URL/raw stored suffix and effective options. Separate CSP installs remain whole unmodified files.
+ * Generated calls: size-0 (resize to the screen), size-1 (emulate it), fps
+ * (the take's frame rate, only with fpsTool),
+ * preflight, start, page-<original segment start>, run-0, resume-<start>,
+ * installer-<start> (verified scriptBase), stop; trusted-<index>, check-<index>
+ * and end for a complete trustedPlan. The packet's tool/role checks map to these
+ * exact calls; an ID equal to a call ID selects its specific checks, otherwise
+ * shared tool/role checks apply. File-write checks must identify the exact
+ * prepared destination in the retained raw response, not an old file.
+ * size-0 -> size-1 -> fps (only with fpsTool) -> preflight -> own positive
+ * start -> bound take.json -> page-0 -> run-0. Navigation capture ->
+ * page-<suffix> -> ONE installer or
+ * direct resume. Actual navigation URL/local index/full-source remaining count
+ * must agree before page/installer/resume is obtainable. Read-only page checks
+ * compare actual origin/URL, screen size and device pixel ratio, raw stored
+ * suffix and effective options. Separate CSP installs remain whole unmodified
+ * files.
  * Snapshot transferFunction(tools,callId,snapshot) reads call through injected
  * exec_command, invokes actual tools[tool](args) once, base64/quotes its complete
  * returned object into ingest, and awaits persistence. No Node/btoa/network in
@@ -1768,9 +1781,48 @@ function publishFile(dest, value) {
   }
 }
 
+// skill/story-node/src/used/screens.ts
+var SCREENS = {
+  fullhd: {
+    width: 1920,
+    height: 1080,
+    viewport: "1920x1080x1",
+    dpr: 1
+  },
+  "4k": { width: 1920, height: 1080, viewport: null, dpr: 2 },
+  tablet: {
+    width: 820,
+    height: 1180,
+    viewport: "820x1180x2,mobile,touch",
+    dpr: 2
+  },
+  "tablet-landscape": {
+    width: 1180,
+    height: 820,
+    viewport: "1180x820x2,mobile,touch,landscape",
+    dpr: 2
+  },
+  mobile: {
+    width: 393,
+    height: 852,
+    viewport: "393x852x3,mobile,touch",
+    dpr: 3
+  }
+};
+function screenOf(v2) {
+  if (v2 === void 0) return "fullhd";
+  if (typeof v2 === "string" && isScreenName(v2)) return v2;
+  fail("$.execution.screen", "unknown screen");
+}
+function isScreenName(v2) {
+  return Object.hasOwn(SCREENS, v2);
+}
+
 // skill/story-node/src/used/packet.ts
+var MIN_FPS = 30;
+var MAX_FPS = 60;
 function roleOf(v2, p = "check.role") {
-  if (v2 !== "page" && v2 !== "start" && v2 !== "stop" && v2 !== "capture" && v2 !== "trusted" && v2 !== "end")
+  if (v2 !== "page" && v2 !== "start" && v2 !== "stop" && v2 !== "capture" && v2 !== "trusted" && v2 !== "end" && v2 !== "size" && v2 !== "fps")
     fail(p, "unknown role");
   return v2;
 }
@@ -1790,17 +1842,37 @@ function requestOf(value = {}) {
 }
 function packetOf(value) {
   if (value === void 0) return null;
-  const p = obj(value, "$.execution.evidencePacket", [
-    "evaluateTool",
-    "startTool",
-    "stopTool",
-    "save",
-    "receipts"
-  ]);
+  const p = obj(
+    value,
+    "$.execution.evidencePacket",
+    [
+      "evaluateTool",
+      "startTool",
+      "stopTool",
+      "resizeTool",
+      "emulateTool",
+      "fpsTool",
+      "save",
+      "receipts"
+    ],
+    [
+      "evaluateTool",
+      "startTool",
+      "stopTool",
+      "resizeTool",
+      "emulateTool",
+      "save",
+      "receipts"
+    ]
+  );
   const evaluateTool = str(
     p["evaluateTool"],
     "$.execution.evidencePacket.evaluateTool"
-  ), startTool = str(p["startTool"], "$.execution.evidencePacket.startTool"), stopTool = str(p["stopTool"], "$.execution.evidencePacket.stopTool");
+  ), startTool = str(p["startTool"], "$.execution.evidencePacket.startTool"), stopTool = str(p["stopTool"], "$.execution.evidencePacket.stopTool"), resizeTool = str(p["resizeTool"], "$.execution.evidencePacket.resizeTool"), emulateTool = str(
+    p["emulateTool"],
+    "$.execution.evidencePacket.emulateTool"
+  );
+  const fpsTool = p["fpsTool"] === void 0 ? void 0 : str(p["fpsTool"], "$.execution.evidencePacket.fpsTool");
   const s = obj(p["save"], "$.execution.evidencePacket.save", [
     "mode",
     "mcpRoots",
@@ -1848,6 +1920,9 @@ function packetOf(value) {
     evaluateTool,
     startTool,
     stopTool,
+    resizeTool,
+    emulateTool,
+    ...fpsTool === void 0 ? {} : { fpsTool },
     save: { mode, mcpRoots, localWritable },
     receipts
   };
@@ -1889,6 +1964,9 @@ function executionOf(value, length) {
       "takeId",
       "pageId",
       "origin",
+      "screen",
+      "fps",
+      "quality",
       "rawPath",
       "scriptBase",
       "trustedPlan",
@@ -1896,7 +1974,7 @@ function executionOf(value, length) {
     ],
     ["takeId", "pageId", "origin"]
   );
-  const takeId = str(e["takeId"], "$.execution.takeId"), pageId = pageIdOf(e["pageId"]), origin = str(e["origin"], "$.execution.origin");
+  const takeId = str(e["takeId"], "$.execution.takeId"), pageId = pageIdOf(e["pageId"]), origin = str(e["origin"], "$.execution.origin"), screen = screenOf(e["screen"]), fps = fpsOf(e["fps"]), quality = qualityOf(e["quality"]);
   if (url(origin, "$.execution.origin").origin !== origin)
     fail("$.execution.origin", "must be exact origin");
   const rawPath = e["rawPath"] === void 0 ? void 0 : absolute(e["rawPath"], "$.execution.rawPath");
@@ -1906,14 +1984,20 @@ function executionOf(value, length) {
     if (!scriptBase.endsWith("/"))
       fail("$.execution.scriptBase", "must end in /");
   }
+  const evidencePacket = packetOf(e["evidencePacket"]);
+  if (fps !== MIN_FPS && evidencePacket?.fpsTool === void 0)
+    fail("$.execution.fps", "above 30 requires evidencePacket.fpsTool");
   return {
     takeId,
     pageId,
     origin,
+    screen,
+    fps,
+    quality,
     ...rawPath === void 0 ? {} : { rawPath },
     ...scriptBase === void 0 ? {} : { scriptBase },
     ...e["trustedPlan"] === void 0 ? {} : { trustedPlan: planOf(e["trustedPlan"], length) },
-    evidencePacket: packetOf(e["evidencePacket"])
+    evidencePacket
   };
 }
 function identityOf(value) {
@@ -1944,6 +2028,18 @@ function descriptionsOf(value, length) {
 function pageIdOf(v2) {
   if (typeof v2 !== "number" || !Number.isInteger(v2) || v2 < 0)
     fail("$.execution.pageId", "must be numeric page ID");
+  return v2;
+}
+function fpsOf(v2) {
+  if (v2 === void 0) return MIN_FPS;
+  if (typeof v2 !== "number" || !Number.isInteger(v2) || v2 < MIN_FPS || v2 > MAX_FPS)
+    fail("$.execution.fps", "must be an integer from 30 to 60");
+  return v2;
+}
+function qualityOf(v2) {
+  if (v2 === void 0) return "standard";
+  if (v2 !== "standard" && v2 !== "high" && v2 !== "lossless")
+    fail("$.execution.quality", "must be standard, high or lossless");
   return v2;
 }
 
@@ -2072,7 +2168,7 @@ var equivalent = arrow2(
   ]
 );
 function pageProgram(b) {
-  const pendingRaw = id("pendingRaw"), ok2 = bin(
+  const pendingRaw = id("pendingRaw"), state = bin(
     bin(
       bin(
         bin(
@@ -2088,6 +2184,18 @@ function pageProgram(b) {
     ),
     "&&",
     invoke(id("eq"), id("pending"), json(b.pending))
+  ), ok2 = bin(
+    state,
+    "&&",
+    bin(
+      bin(
+        bin(mem(id("screen"), "width"), "===", lit(b.screen.width)),
+        "&&",
+        bin(mem(id("screen"), "height"), "===", lit(b.screen.height))
+      ),
+      "&&",
+      bin(id("devicePixelRatio"), "===", lit(b.screen.dpr))
+    )
   );
   return arrow2(
     [],
@@ -2128,6 +2236,14 @@ function pageProgram(b) {
             property2("segmentStart", lit(b.segmentStart)),
             property2("origin", mem(id("location"), "origin")),
             property2("url", mem(id("location"), "href")),
+            property2(
+              "screen",
+              object3(
+                property2("width", mem(id("screen"), "width")),
+                property2("height", mem(id("screen"), "height")),
+                property2("dpr", id("devicePixelRatio"))
+              )
+            ),
             property2("pendingRaw"),
             property2("pending"),
             property2("ok", ok2),
@@ -2254,7 +2370,7 @@ function expectedPending(s, start) {
   return start === 0 ? null : { steps: s.steps.slice(start), opts: s.effectiveOptions };
 }
 function pageFunction(s, start, rawPath) {
-  const previous = start === 0 || Number.isNaN(start) ? null : at(s.steps, start - 1), destination2 = previous !== null && "navigate" in previous ? previous["navigate"] : null;
+  const previous = start === 0 || Number.isNaN(start) ? null : at(s.steps, start - 1), destination2 = previous !== null && "navigate" in previous ? previous["navigate"] : null, screen = SCREENS[s.execution.screen];
   return syntaxExpression(
     pageProgram({
       takeId: s.takeId,
@@ -2264,7 +2380,12 @@ function pageFunction(s, start, rawPath) {
       rawPath: hasText(rawPath) ? rawPath : null,
       segmentStart: start,
       destination: destination2,
-      pending: expectedPending(s, start)
+      pending: expectedPending(s, start),
+      screen: {
+        width: screen.width,
+        height: screen.height,
+        dpr: screen.dpr
+      }
     })
   );
 }
@@ -2307,7 +2428,7 @@ function checkIdsOf(p, id2, tool, role) {
     (c3) => c3.role === role && c3.tool === tool
   ), specific = candidates.filter((c3) => c3.id === id2);
   return (specific.length > 0 ? specific : candidates.filter(
-    (c3) => !/^(?:preflight|page-\d+|run-\d+|resume-\d+|installer-\d+|trusted-\d+|check-\d+)$/.test(
+    (c3) => !/^(?:preflight|size-\d+|page-\d+|run-\d+|resume-\d+|installer-\d+|trusted-\d+|check-\d+)$/.test(
       c3.id
     )
   )).map((c3) => c3.id);
@@ -2374,6 +2495,28 @@ function callsOf(s, rawPath) {
       );
     make(id2, p.evaluateTool, args, role, extra);
   };
+  const screen = SCREENS[s.execution.screen];
+  make(
+    "size-0",
+    p.resizeTool,
+    {
+      pageId: s.execution.pageId,
+      width: screen.width,
+      height: screen.height
+    },
+    "size"
+  );
+  make(
+    "size-1",
+    p.emulateTool,
+    {
+      pageId: s.execution.pageId,
+      ...screen.viewport === null ? {} : { viewport: screen.viewport }
+    },
+    "size"
+  );
+  if (p.fpsTool !== void 0)
+    make("fps", p.fpsTool, { fps: s.execution.fps }, "fps");
   evaluate("preflight", pageFunction(s, 0, null), "page", { segmentStart: 0 });
   make(
     "start",
@@ -2900,7 +3043,13 @@ function prepareUsedStory(input, {
     (role) => packet2.receipts.some(
       (c4) => c4.role === role && c4.tool === (role === "start" ? packet2.startTool : role === "stop" ? packet2.stopTool : packet2.evaluateTool)
     )
-  ) && fileChecksAvailable(s) && (s.route !== "trusted" || execution.trustedPlan !== void 0 && execution.trustedPlan.actions.every(
+  ) && packet2.receipts.some(
+    (c4) => c4.role === "size" && c4.tool === packet2.resizeTool
+  ) && packet2.receipts.some(
+    (c4) => c4.role === "size" && c4.tool === packet2.emulateTool
+  ) && (packet2.fpsTool === void 0 || packet2.receipts.some(
+    (c4) => c4.role === "fps" && c4.tool === packet2.fpsTool
+  )) && fileChecksAvailable(s) && (s.route !== "trusted" || execution.trustedPlan !== void 0 && execution.trustedPlan.actions.every(
     (a) => packet2.receipts.some(
       (c4) => c4.role === "trusted" && c4.tool === a.tool
     )
@@ -3012,7 +3161,7 @@ function snapshotCore(snapshotPath) {
 import path9 from "node:path";
 
 // skill/story-node/src/used/decoders.ts
-function extraction(raw, decoder, savedPath) {
+function extraction(raw, decoder, savedPath, screen, fps) {
   if (!isObject(raw) || !Array.isArray(raw["content"]) || raw["isError"] === true)
     fail("toolResult", "tool returned error/missing content");
   const first = raw["content"][0];
@@ -3022,9 +3171,11 @@ function extraction(raw, decoder, savedPath) {
   if (hasText(savedPath)) return readJSON(savedPath);
   if (decoder === "single-text") return { text };
   if (decoder === "native-start" || decoder === "native-stop") {
-    const pattern = decoder === "native-start" ? /^Screencast recording started\. The recording will be saved to (.+)\. Use screencast_stop to stop recording\.$/ : /^The screencast recording has been stopped and saved to (.+)\.$/;
+    const pattern = decoder === "native-start" ? /^Screencast recording started\. The recording will be saved to (.+)\. Use screencast_stop to stop recording\.(?:\nEmulating viewport: (\{[^\n]*\}))?(?:\nRecording frame rate: up to ([0-9]+) fps\.)?$/ : /^The screencast recording has been stopped and saved to (.+)\.(?:\nEmulating viewport: (\{[^\n]*\}))?$/;
     const m2 = text.match(pattern);
     if (m2 === null) fail("toolResult", "unrecognized positive native receipt");
+    if (m2[2] !== void 0) checkViewportLine(m2[2], screen);
+    if (decoder === "native-start") checkFpsLine(m2[3], fps);
     return { rawPath: absolute(m2[1], "rawPath") };
   }
   const m = text.match(
@@ -3048,6 +3199,31 @@ function extraction(raw, decoder, savedPath) {
   }
   return payload;
 }
+function checkViewportLine(json2, screen) {
+  let viewport;
+  try {
+    viewport = JSON.parse(json2);
+  } catch (error3) {
+    fail("toolResult", "invalid viewport line: " + message(error3));
+  }
+  if (screen === void 0 || screen.viewport === null || !isObject(viewport) || viewport["width"] !== screen.width || viewport["height"] !== screen.height || viewport["deviceScaleFactor"] !== screen.dpr)
+    fail(
+      "toolResult",
+      "recorder viewport line differs from the prepared screen"
+    );
+}
+function checkFpsLine(line, fps) {
+  if (line === void 0) {
+    if (fps?.required === true)
+      fail("toolResult", "recorder frame rate line missing");
+    return;
+  }
+  if (Number(line) !== (fps?.value ?? 30))
+    fail(
+      "toolResult",
+      "recorder frame rate line differs from the prepared frame rate"
+    );
+}
 function decodeCall(s, call2, raw, savedPath) {
   const p = packet(s), checks2 = call2.checkIds.map((id2) => {
     const c3 = p.receipts.find((x) => x.id === id2);
@@ -3066,7 +3242,13 @@ function decodeCall(s, call2, raw, savedPath) {
       "checks",
       "file-write receipt must identify exact prepared destination"
     );
-  const payload = extraction(raw, at(checks2, 0).decoder, savedPath);
+  const payload = extraction(
+    raw,
+    at(checks2, 0).decoder,
+    savedPath,
+    SCREENS[s.execution.screen],
+    { value: s.execution.fps, required: p.fpsTool !== void 0 }
+  );
   const observed2 = checks2.map((c3) => ({
     id: c3.id,
     ok: c3.checks.every((a) => {
@@ -3094,10 +3276,19 @@ import fs6 from "node:fs";
 import path8 from "node:path";
 
 // skill/story-node/src/used/checks.ts
+function checkScreen(s, payload, where) {
+  const row = SCREENS[s.execution.screen], found = payload["screen"], present2 = isObject(found), width = present2 ? found["width"] : void 0, height = present2 ? found["height"] : void 0, dpr = present2 ? found["dpr"] : void 0, actual = present2 ? `${String(width)}x${String(height)} at ratio ${String(dpr)}` : "missing";
+  if (!present2 || width !== row.width || height !== row.height || dpr !== row.dpr)
+    fail(
+      where,
+      `page screen ${actual} is not the prepared ${s.execution.screen} screen ${String(row.width)}x${String(row.height)} at ratio ${String(row.dpr)}; prepare a new take and run size-0 and size-1 before preflight`
+    );
+}
 function checkPage(s, t, r, start) {
   if (r.role !== "page" || r.segmentStart !== start)
     fail("pageReceipt", "wrong page check");
   const p = payloadOf(r);
+  checkScreen(s, p, "pageReceipt");
   if (p["ok"] !== true || p["takeId"] !== s.takeId || p["contentId"] !== s.contentId || p["pageId"] !== s.execution.pageId || p["rawPath"] !== t.rawPath || p["origin"] !== s.execution.origin || p["segmentStart"] !== start)
     fail("pageReceipt", "page identity or source check failed");
   let pending;
@@ -3194,54 +3385,79 @@ function verifyReceipt(s, p, t, seen = /* @__PURE__ */ new Set(), allowError = f
   if (r.payloadFile !== paths.payloadFile || !same(readJSON(r.payloadFile), decoded.payload) || !same(r.checks, decoded.checks))
     fail(p, "normalized payload differs from actual tool response");
   const prior = hasText(r.previousReceipt) ? verifyReceipt(s, r.previousReceipt, t, seen, allowError) : null;
-  if (r.callId === "preflight") {
-    const payload = record(decoded.payload, "payload");
-    if (prior !== null || payload["ok"] !== true || payload["pendingRaw"] !== null || payload["origin"] !== s.execution.origin)
-      fail(p, "startup check failed");
-  } else if (r.callId === "start") {
-    if (prior?.callId !== "preflight") fail(p, "start lacks preflight");
-  } else
-    switch (r.role) {
-      case "page": {
-        if (prior?.status !== "accepted" || prior.callId === "stop")
-          fail(p, "unknown page execution domain");
-        if (r.segmentStart === 0 && prior.callId !== "start")
-          fail(p, "page must follow own start");
-        if (r.segmentStart !== void 0 && r.segmentStart > 0)
-          checkNavigation(s, prior, r.segmentStart);
-        break;
-      }
-      case "capture": {
-        if (t === null || prior?.role !== "page" || r.segmentStart === void 0)
-          fail(p, "capture lacks page/start domain");
-        checkPage(s, t, prior, r.segmentStart);
-        break;
-      }
-      case "trusted": {
-        if (r.callId.startsWith("check-")) {
-          if (prior?.callId !== `trusted-${String(r.operationIndex)}`)
-            fail(p, "trusted checker order mismatch");
-        } else if (r.operationIndex === 0) {
-          if (t === null || prior?.role !== "page")
-            fail(p, "trusted lacks page domain");
-          checkPage(s, t, prior, 0);
-        } else {
-          if (r.operationIndex === void 0)
-            fail(p, "trusted operation missing");
-          checkTrustedPrevious(s, prior ?? void 0, r.operationIndex - 1);
-        }
-        break;
-      }
-      case "end": {
-        const plan = s.execution.trustedPlan;
-        if (plan === void 0) fail(p, "missing trusted plan");
-        checkTrustedPrevious(s, prior ?? void 0, plan.actions.length - 1);
-        break;
-      }
-      case "start":
-      case "stop":
-        break;
+  switch (r.callId) {
+    case "size-0": {
+      if (prior !== null) fail(p, "size-0 must be the first call");
+      break;
     }
+    case "size-1": {
+      if (prior?.callId !== "size-0" || prior.status !== "accepted")
+        fail(p, "size-1 must follow accepted size-0");
+      break;
+    }
+    case "fps": {
+      if (prior?.callId !== "size-1" || prior.status !== "accepted")
+        fail(p, "fps must follow accepted size-1");
+      break;
+    }
+    case "preflight": {
+      const payload = record(decoded.payload, "payload");
+      checkScreen(s, payload, p);
+      if (prior?.callId !== (packet(s).fpsTool === void 0 ? "size-1" : "fps") || prior.status !== "accepted" || payload["ok"] !== true || payload["pendingRaw"] !== null || payload["origin"] !== s.execution.origin)
+        fail(p, "startup check failed");
+      break;
+    }
+    case "start": {
+      if (prior?.callId !== "preflight") fail(p, "start lacks preflight");
+      break;
+    }
+    default:
+      switch (r.role) {
+        case "page": {
+          if (prior?.status !== "accepted" || prior.callId === "stop")
+            fail(p, "unknown page execution domain");
+          if (r.segmentStart === 0 && prior.callId !== "start")
+            fail(p, "page must follow own start");
+          if (r.segmentStart !== void 0 && r.segmentStart > 0)
+            checkNavigation(s, prior, r.segmentStart);
+          break;
+        }
+        case "capture": {
+          if (t === null || prior?.role !== "page" || r.segmentStart === void 0)
+            fail(p, "capture lacks page/start domain");
+          checkPage(s, t, prior, r.segmentStart);
+          break;
+        }
+        case "trusted": {
+          if (r.callId.startsWith("check-")) {
+            if (prior?.callId !== `trusted-${String(r.operationIndex)}`)
+              fail(p, "trusted checker order mismatch");
+          } else if (r.operationIndex === 0) {
+            if (t === null || prior?.role !== "page")
+              fail(p, "trusted lacks page domain");
+            checkPage(s, t, prior, 0);
+          } else {
+            if (r.operationIndex === void 0)
+              fail(p, "trusted operation missing");
+            checkTrustedPrevious(s, prior ?? void 0, r.operationIndex - 1);
+          }
+          break;
+        }
+        case "end": {
+          const plan = s.execution.trustedPlan;
+          if (plan === void 0) fail(p, "missing trusted plan");
+          checkTrustedPrevious(s, prior ?? void 0, plan.actions.length - 1);
+          break;
+        }
+        case "size":
+        case "fps": {
+          break;
+        }
+        case "start":
+        case "stop":
+          break;
+      }
+  }
   return { ...r, payload: decoded.payload };
 }
 
@@ -3322,64 +3538,102 @@ function checkedUsedCall(snapshotPath, callId, ingesting = false) {
   if (ingesting && fs7.existsSync(attemptPath) && !same(readJSON(attemptPath), { schema_version: 1, callId, call: call2 }))
     fail(attemptPath, "attempt binding changed");
   if (callId === "stop") recoveryTake(s);
-  if (callId === "preflight") {
-    if (history.length > 0) fail("preflight", "take already started");
-  } else if (callId === "start") {
-    const last = history.at(-1);
-    if (last?.callId !== "preflight" || last.status !== "accepted" || payloadOf(verifyReceipt(s, receiptPaths(s, "preflight").receipt, null))["ok"] !== true)
-      fail("start", "requires accepted empty-storage preflight");
-  } else if (callId !== "stop") {
-    t ??= takeOf(s);
-    verifyReceipt(s, t.startReceipt, t);
-    if (history.some((r) => r.callId === "stop" || r.status !== "accepted") || fs7.readdirSync(path10.dirname(snapshotPath)).some(
-      (n2) => /^attempt-[a-z]+(?:-\d+)?\.json$/.test(n2) && n2 !== `attempt-${callId}.json` && !fs7.existsSync(receiptPaths(s, n2.slice(8, -5)).receipt)
-    ))
-      fail(
-        "callId",
-        "prior stop/error/unknown invocation leaves execution domain unknown"
+  switch (callId) {
+    case "size-0": {
+      if (history.length > 0) fail("size", "take already started");
+      break;
+    }
+    case "size-1": {
+      const prior = history[0];
+      if (history.length !== 1 || prior?.callId !== "size-0" || prior.status !== "accepted")
+        fail("size", "requires accepted size-0");
+      break;
+    }
+    case "fps": {
+      const first = history[0], second = history[1];
+      if (history.length !== 2 || first?.callId !== "size-0" || first.status !== "accepted" || second?.callId !== "size-1" || second.status !== "accepted")
+        fail("fps", "requires accepted size-0 and size-1 first");
+      break;
+    }
+    case "preflight": {
+      const order = packet(s).fpsTool === void 0 ? ["size-0", "size-1"] : ["size-0", "size-1", "fps"];
+      if (history.length !== order.length || order.some((id2, i2) => {
+        const call3 = history[i2];
+        return call3?.callId !== id2 || call3.status !== "accepted";
+      }))
+        fail(
+          "preflight",
+          order.length === 2 ? "requires accepted size-0 and size-1 first" : "requires accepted size-0, size-1 and fps first"
+        );
+      break;
+    }
+    case "start": {
+      const last = history.at(-1);
+      if (last?.callId !== "preflight" || last.status !== "accepted" || payloadOf(verifyReceipt(s, receiptPaths(s, "preflight").receipt, null))["ok"] !== true)
+        fail("start", "requires accepted empty-storage preflight");
+      break;
+    }
+    case "stop": {
+      break;
+    }
+    default: {
+      t ??= takeOf(s);
+      verifyReceipt(s, t.startReceipt, t);
+      if (history.some((r) => r.callId === "stop" || r.status !== "accepted") || fs7.readdirSync(path10.dirname(snapshotPath)).some(
+        (n2) => /^attempt-[a-z]+(?:-\d+)?\.json$/.test(n2) && n2 !== `attempt-${callId}.json` && !fs7.existsSync(receiptPaths(s, n2.slice(8, -5)).receipt)
+      ))
+        fail(
+          "callId",
+          "prior stop/error/unknown invocation leaves execution domain unknown"
+        );
+      const last = history.at(-1);
+      const prior = () => verifyReceipt(
+        s,
+        receiptPaths(s, last?.callId ?? "invalid").receipt,
+        t ?? null
       );
-    const last = history.at(-1);
-    const prior = () => verifyReceipt(
-      s,
-      receiptPaths(s, last?.callId ?? "invalid").receipt,
-      t ?? null
-    );
-    switch (call2.role) {
-      case "page": {
-        if (call2.segmentStart === 0 && last?.callId !== "start")
-          fail("page", "requires own start");
-        if (call2.segmentStart !== void 0 && call2.segmentStart > 0)
-          checkNavigation(s, prior(), call2.segmentStart);
-        break;
-      }
-      case "capture": {
-        if (s.route !== "storyboard")
-          fail("capture", "trusted route requires its packet");
-        if (call2.segmentStart === void 0) fail("capture", "segment missing");
-        checkPage(s, t, prior(), call2.segmentStart);
-        break;
-      }
-      case "trusted": {
-        if (callId.startsWith("check-")) {
-          if (last?.callId !== `trusted-${String(call2.operationIndex)}`)
-            fail("trusted", "check requires its operation");
-        } else if (call2.operationIndex === 0) checkPage(s, t, prior(), 0);
-        else {
-          if (call2.operationIndex === void 0)
-            fail("trusted", "operation missing");
-          checkTrustedPrevious(s, prior(), call2.operationIndex - 1);
+      switch (call2.role) {
+        case "page": {
+          if (call2.segmentStart === 0 && last?.callId !== "start")
+            fail("page", "requires own start");
+          if (call2.segmentStart !== void 0 && call2.segmentStart > 0)
+            checkNavigation(s, prior(), call2.segmentStart);
+          break;
         }
-        break;
+        case "capture": {
+          if (s.route !== "storyboard")
+            fail("capture", "trusted route requires its packet");
+          if (call2.segmentStart === void 0)
+            fail("capture", "segment missing");
+          checkPage(s, t, prior(), call2.segmentStart);
+          break;
+        }
+        case "trusted": {
+          if (callId.startsWith("check-")) {
+            if (last?.callId !== `trusted-${String(call2.operationIndex)}`)
+              fail("trusted", "check requires its operation");
+          } else if (call2.operationIndex === 0) checkPage(s, t, prior(), 0);
+          else {
+            if (call2.operationIndex === void 0)
+              fail("trusted", "operation missing");
+            checkTrustedPrevious(s, prior(), call2.operationIndex - 1);
+          }
+          break;
+        }
+        case "end": {
+          const plan = s.execution.trustedPlan;
+          if (plan === void 0) fail("trusted", "plan missing");
+          checkTrustedPrevious(s, prior(), plan.actions.length - 1);
+          break;
+        }
+        case "size":
+        case "fps": {
+          break;
+        }
+        case "start":
+        case "stop":
+          break;
       }
-      case "end": {
-        const plan = s.execution.trustedPlan;
-        if (plan === void 0) fail("trusted", "plan missing");
-        checkTrustedPrevious(s, prior(), plan.actions.length - 1);
-        break;
-      }
-      case "start":
-      case "stop":
-        break;
     }
   }
   const filePath = call2.args["filePath"];
@@ -3514,10 +3768,12 @@ function ingestUsedResult(snapshotPath, callId, toolResult, { savedPayloadPath }
     verifyReceipt(
       s,
       paths.receipt,
-      t ?? (callId === "preflight" || callId === "start" ? null : takeOf(s))
+      t ?? (["preflight", "start", "size-0", "size-1", "fps"].includes(callId) ? null : takeOf(s))
     );
     const binding2 = callId === "start" ? bindUsedTake(snapshotPath, paths.receipt) : void 0, history2 = chain(s), index2 = history2.findIndex((x) => x.callId === callId);
-    const evidence2 = ["preflight", "start"].includes(callId) ? void 0 : recordFor(
+    const evidence2 = ["preflight", "start", "size-0", "size-1", "fps"].includes(
+      callId
+    ) ? void 0 : recordFor(
       s,
       t ?? (callId === "stop" ? recoveryTake(s) : takeOf(s)),
       paths.receipt,
@@ -3582,7 +3838,7 @@ function ingestUsedResult(snapshotPath, callId, toolResult, { savedPayloadPath }
     error3.receipt = paths.receipt;
     throw error3;
   }
-  const binding = callId === "start" ? bindUsedTake(snapshotPath, paths.receipt) : void 0, evidence = callId === "preflight" || callId === "start" ? void 0 : recordFor(
+  const binding = callId === "start" ? bindUsedTake(snapshotPath, paths.receipt) : void 0, evidence = callId === "preflight" || callId === "start" || callId === "size-0" || callId === "size-1" || callId === "fps" ? void 0 : recordFor(
     s,
     t ?? (callId === "stop" ? recoveryTake(s) : takeOf(s)),
     paths.receipt,

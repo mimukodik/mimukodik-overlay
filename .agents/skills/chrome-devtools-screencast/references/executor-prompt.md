@@ -8,7 +8,7 @@ The block below is one piece; its parts, in order:
 
 - The role and the PACKET fields to fill.
 - Readiness checks before recording.
-- NEW TAKE: preflight, the standard installer, start and the one run.
+- NEW TAKE: the two size calls, the frame rate call when the packet names `fpsTool`, preflight, the standard installer, start and the one run.
 - KNOWN ACTIVE TAKE CONTINUATION after a navigation.
 - DIRECT WHOLE-FILE ROUTE for strict CSP pages.
 - TRUSTED EVENTS for apps that reject synthetic input.
@@ -44,6 +44,13 @@ PACKET
 - Authorized preparation: <app/script server commands and working folders,
   login/preconditions; already-running servers and their addresses>
 - Chosen page/tab: <identifier, selection/open tool and exact arguments>
+- Screen: <fullhd (default), or 4k, tablet, tablet-landscape or mobile on
+  the user's request; the used input's execution.screen, and SCALE for
+  make: 1 for fullhd, 2 for the others>
+- Frame rate: <30 by default, up to 60 only on the user's request; the
+  used input's execution.fps, and FPS for make>
+- Quality: <standard by default, high or lossless only on the user's
+  request; execution.quality, and QUALITY for make>
 - Mode: <NEW TAKE or KNOWN ACTIVE TAKE CONTINUATION>
 - New-take reset authority: <none, or exact authorized fresh-tab/reset
   actions, tools and arguments; preserve unrelated saved work>
@@ -53,7 +60,8 @@ PACKET
 - Expected visible outcomes: <approved outcomes to check in final images>
 - Tools: <exact exposed callable names and schemas/relevant arguments for
   page discovery/selection/open/navigation, evaluate, recording start/stop,
-  shell, file reading and image viewing; required page IDs on every call;
+  the recorder's resize_page and emulate, its set_recording_fps when the
+  packet names fpsTool, shell, file reading and image viewing; required page IDs on every call;
   actual evaluate function, filePath and optional argument support>
 - Script base and status: <address ending in /; already running or command>
 - Installer route: <standard or direct whole-file for strict CSP>
@@ -72,12 +80,20 @@ Before recording, read <SKILL>/SKILL.md and the storyboard and verify that
 all required packet data, files, tools and permissions are available. Stop
 and name a missing requirement rather than guessing a tool or app state.
 Perform the supplied preparation, serve/open/select actions and only the
-explicitly authorized reset if needed. Confirm server readiness.
+explicitly authorized reset if needed. Confirm server readiness. Never call
+the emulate or resize tool yourself, not even to test.
 
-NEW TAKE: before installing, load the unchanged transferFunction from the
-prepared snapshot and invoke its 'preflight' call. Retain its actual page receipt.
-Require the correct page/origin, pendingRaw === null and the packet's app
-starting-state checks. Any stored value, malformed/unknown storage or an
+NEW TAKE: load the unchanged transferFunction from the prepared snapshot. On
+the chosen tab, before the app is loaded, run
+transferFunction(tools,'size-0',snapshot) and then
+transferFunction(tools,'size-1',snapshot): they set the packet's screen.
+When the packet names fpsTool, run
+transferFunction(tools,'fps',snapshot) after them: it sets the packet's
+frame rate.
+Then load the app and, before installing, invoke its 'preflight' call.
+Retain its actual page receipt.
+Require the correct page/origin and screen, pendingRaw === null and the
+packet's app starting-state checks. Any stored value, malformed/unknown storage or an
 inability to inspect it blocks startup. Return it to the preparer; do not
 run the installer, start recording or blindly remove storage. If the
 packet authorizes a fresh tab or concrete reset, perform only that action
@@ -155,10 +171,10 @@ plus the required page identifier. Verify that the JSON file was written.
 Only then use transferFunction(tools,'stop',snapshot); retain its actual native
 stop receipt and bound raw path.
 Run this shell command with the filled absolute paths quoted:
-node "<SKILL>/scripts/trim.mjs" make "<RAW>" --events "<EVENTS>/events.json" --out "<FINISH>"
+node "<SKILL>/scripts/trim.mjs" make "<RAW>" --events "<EVENTS>/events.json" --out "<FINISH>" --scale <SCALE> --fps <FPS> --quality <QUALITY>
 
 Require exit 0, make.json.ok true and all checks passing: freezes,
-unsnapped === 0, and end_card_s >= 3.0. For storyboard run, preserve its
+unsnapped === 0, end_card_s >= 3.0, record_scale and screen_stable. For storyboard run, preserve its
 default 3700 ms endWait unless the packet approves another sufficient hold;
 the trusted-event path uses its separately approved end timing. Open
 <FINISH>/qa/sheet.png and EVERY frame listed in make.json (clicks, first
