@@ -957,6 +957,56 @@ def test_skipped_correctness_finding_needs_a_person_but_cleanup_does_not():
     assert "[skipped] src/button.ts (simplification)" in text
 
 
+def _skipped_cache_finding() -> dict:
+    return code_finding(
+        file="src/cache.ts",
+        summary="cache key misses the tenant id",
+        outcome="skipped",
+        skip_reason="needs a design decision",
+    )
+
+
+def test_skipped_correctness_finding_counts_for_the_whole_run():
+    world = happy_world()
+    first = lambda w, t, k: review_answer(
+        [
+            review_entry(
+                r, b, code=[_skipped_cache_finding()], security=[security_finding()]
+            )
+            for r, b in scope_of(t)
+        ]
+    )
+    clean = lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)])
+    world.responses["review"] = [first, clean]
+    result = run(world, AUTO)
+    assert world.roles().count("review") == 2
+    assert result["auto_merged"] is False
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert (
+        "a correctness finding was skipped: acme/api:src/cache.ts cache key misses "
+        "the tenant id (needs a design decision)" in risk
+    )
+
+
+def test_skipped_correctness_finding_reported_twice_is_listed_once():
+    world = happy_world()
+    again = lambda w, t, k: review_answer(
+        [
+            review_entry(
+                r, b, code=[_skipped_cache_finding()], security=[security_finding()]
+            )
+            for r, b in scope_of(t)
+        ]
+    )
+    once = lambda w, t, k: review_answer(
+        [review_entry(r, b, code=[_skipped_cache_finding()]) for r, b in scope_of(t)]
+    )
+    world.responses["review"] = [again, once]
+    run(world, AUTO)
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert risk.count("cache key misses the tenant id") == 1
+
+
 # -------------------------------------------------------------------- risk
 
 

@@ -1348,11 +1348,15 @@ class ForgeEngine:
             for r in data["repositories"]
             for f in r["code_review"]["findings"]
         ]
-        self.skipped_correctness = [
-            f"{f['repo']}:{f['file']} {f['summary']} ({f['skip_reason']})"
-            for f in self.code_findings
-            if f["outcome"] == "skipped" and f["category"] not in CLEANUP_CATEGORIES
-        ]
+        # Skipped correctness findings count for the whole run, like
+        # conflict_resolved: a later round that does not report one again has
+        # not judged it fixed, so it is never dropped.
+        for f in self.code_findings:
+            if f["outcome"] != "skipped" or f["category"] in CLEANUP_CATEGORIES:
+                continue
+            line = f"{f['repo']}:{f['file']} {f['summary']} ({f['skip_reason']})"
+            if line not in self.skipped_correctness:
+                self.skipped_correctness.append(line)
 
     # ---------------------------------------------------------------------- risk
 
