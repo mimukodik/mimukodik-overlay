@@ -428,8 +428,8 @@
     "hu": "Commitok: kicsi, atomi commitok Conventional Commit üzenetekkel (feat:, fix:, refactor:, test:, docs:, chore:). Minden commitba tedd bele a `Refs BER-1042` footert. A javításokat új commitként pushold; a már pusholt commitokat soha ne amendeld és ne squash-old."
   },
   {
-    "en": "In the security review below, run each git command in every repository\nlisted in the Review target lines, with origin/HEAD replaced by that\nrepository's base (origin/<base>), and review each repository's changes.\nThe rule in FALSE POSITIVE FILTERING not to run shell commands is for the\nfiltering sub-tasks; you run these git commands yourself.",
-    "hu": "Az alábbi security review-ban minden git parancsot futtass le minden repóban,\namely „A review tárgya” sorokban szerepel, az origin/HEAD helyett az adott\nrepó base-ével (origin/<base>), és minden repó változtatásait reviewzd.\nA TÉVES RIASZTÁSOK KISZŰRÉSE szakasz tilalma a shell-parancsokra a szűrő\nsub-taskoknak szól; ezeket a git parancsokat te magad futtatod."
+    "en": "The security review below shows four git commands as placeholders of the\nform <output of `<command>`>. Before you start any sub-task, run each of them\nyourself in every repository listed in the Review target lines, with\norigin/HEAD replaced by that repository's base (origin/<base>). Wherever you\nuse or pass on the text of the security review, including the prompt of\nevery sub-task, put each command's output (per repository, under its name)\nin place of its placeholder, so no sub-task needs to run a command. Review\neach repository's changes. The rule against running shell commands in the\nsecurity review is for the sub-tasks; the git commands are run by you.",
+    "hu": "Az alábbi security review négy git parancsot <output of `<parancs>`> alakú\nhelyőrzőként mutat. Mielőtt bármelyik sub-taskot elindítod, futtasd le mindegyiket\nte magad minden repóban, amely „A review tárgya” sorokban szerepel, az origin/HEAD\nhelyett az adott repó base-ével (origin/<base>). Ahol a security review szövegét\nhasználod vagy továbbadod, minden sub-task promptjában is, a helyőrző helyére a\nparancs kimenete kerüljön (repónként, a repó nevével), így egyik sub-tasknak sem\nkell parancsot futtatnia. Minden repó változtatásait reviewzd. A security\nreview tilalma a shell-parancsokra a sub-taskoknak szól; a git parancsokat te futtatod."
   },
   {
     "en": "# Security review",
@@ -1022,21 +1022,5 @@
   {
     "en": "Check each one against the current code of its repository. In your final\nJSON, put exactly one entry per id into \"earlier_skipped\" (see the output\nschema): status `fixed` only when the current code no longer has the problem,\notherwise `still_present`, and in evidence the file and line you checked.",
     "hu": "Mindegyiket ellenőrizd a repója jelenlegi kódján. A végső JSON-ban az\n\"earlier_skipped\" mezőbe azonosítónként pontosan egy bejegyzés kerüljön (lásd a\nkimeneti sémát): a status csak akkor `fixed`, ha a jelenlegi kódban már nincs meg a hiba,\negyébként `still_present`; az evidence-be az ellenőrzött fájl és sor kerül."
-  },
-  {
-    "en": "Run `git status` and read its output.",
-    "hu": "Futtasd a `git status` parancsot, és olvasd el a kimenetét."
-  },
-  {
-    "en": "Run `git diff --name-only origin/HEAD...` and read its output.",
-    "hu": "Futtasd a `git diff --name-only origin/HEAD...` parancsot, és olvasd el a kimenetét."
-  },
-  {
-    "en": "Run `git log --no-decorate origin/HEAD...` and read its output.",
-    "hu": "Futtasd a `git log --no-decorate origin/HEAD...` parancsot, és olvasd el a kimenetét."
-  },
-  {
-    "en": "Run `git diff origin/HEAD...` and read its output.",
-    "hu": "Futtasd a `git diff origin/HEAD...` parancsot, és olvasd el a kimenetét."
   }
 ]

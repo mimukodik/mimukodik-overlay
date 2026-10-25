@@ -306,7 +306,8 @@ def test_anthropic_texts_carry_only_the_agreed_changes():
     # No tool names and no !`command` blocks: both are Claude-specific.
     assert "If you cannot start subagents, do not error" in A.CODE_REVIEW_HIGH_FIX
     assert "Do not report the\nfindings any other way" in A.CODE_REVIEW_HIGH_FIX
-    assert "Run `git diff origin/HEAD...` and read its output." in A.SECURITY_REVIEW
+    assert "```\n<output of `git diff origin/HEAD...`>\n```" in A.SECURITY_REVIEW
+    assert "read its output" not in A.SECURITY_REVIEW
     assert "(search the files)" in A.SECURITY_REVIEW
     assert "Do not run shell commands or write to any files." in A.SECURITY_REVIEW
     assert "Explore the repository to understand" in A.SECURITY_REVIEW

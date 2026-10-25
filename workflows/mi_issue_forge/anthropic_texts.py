@@ -171,8 +171,9 @@ and what was skipped.
 
 # `/security-review`, without the Claude Code frontmatter. Identical in
 # 2.1.120 and 2.1.310. Changes, because tool names and the !`command` blocks
-# are Claude-specific: each !`git …` block became "Run `git …` and read its
-# output."; "(Use file search tools)" -> "(search the files)"; "Do not use
+# are Claude-specific: each !`git …` block became a placeholder
+# "<output of `git …`>" in the same fenced block (the reviewer puts the output
+# there, also in what it passes to sub-tasks); "(Use file search tools)" -> "(search the files)"; "Do not use
 # the bash tool or write to any files." -> "Do not run shell commands or write
 # to any files."; "Use the repository exploration tools to understand" ->
 # "Explore the repository to understand".
@@ -181,19 +182,27 @@ You are a senior security engineer conducting a focused security review of the c
 
 GIT STATUS:
 
-Run `git status` and read its output.
+```
+<output of `git status`>
+```
 
 FILES MODIFIED:
 
-Run `git diff --name-only origin/HEAD...` and read its output.
+```
+<output of `git diff --name-only origin/HEAD...`>
+```
 
 COMMITS:
 
-Run `git log --no-decorate origin/HEAD...` and read its output.
+```
+<output of `git log --no-decorate origin/HEAD...`>
+```
 
 DIFF CONTENT:
 
-Run `git diff origin/HEAD...` and read its output.
+```
+<output of `git diff origin/HEAD...`>
+```
 
 Review the complete diff above. This contains all code changes in the PR.
 

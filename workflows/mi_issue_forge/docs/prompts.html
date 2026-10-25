@@ -978,7 +978,7 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
   ]
 }
 ```</pre></div></div></section>
-<section id="reviewer"><h2>Reviewer: code-review + security-review</h2><p class="lead">Új sandbox, egy turn: <code>/code-review high --fix</code>, commit és push, utána <code>/security-review</code>. Kimenet: schemas.Review.</p><ul class="src"><li><code>/code-review high --fix</code> és <code>/security-review</code> szó szerint (<a href="https://www.npmjs.com/package/@anthropic-ai/claude-code">Claude Code 2.1.310</a>). Változtatások: 3 helyen „the Agent tool” → „subagents” / „a subagent”; „CLAUDE.md” → „AGENTS.md” (a felhasználói szintű fájl és a CLAUDE.local.md kimaradt); „If subagents are not available in your current tool set” → „If you cannot start subagents”; „Do not call the ReportFindings tool even if it is available” → „Do not report the findings any other way”. A <code>/security-review</code>-ban: minden !`git …` blokk helyett „Run `git …` and read its output.”; „(Use file search tools)” → „(search the files)”; „Do not use the bash tool or write to any files.” → „Do not run shell commands or write to any files.”; „Use the repository exploration tools to understand” → „Explore the repository to understand” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)</li><li>A repónkénti „This diff is about N lines. Spawn about K finder subagents (min 2, max 8) …” mondat is a Claude Code 2.1.310 saját szövege: a /code-review prompthoz maga számolja ki a K-t (max(2, min(8, ceil(sorok/150)))), és maga írja a 8 szempont mellé; mi ugyanígy, ugyanezzel a képlettel írjuk be</li><li>Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, max. 3 subagent egyszerre, commit és push a security review előtt, a git parancsokat Pixi futtatja origin/&lt;base&gt;-zel (a szűrő sub-taskok shell-tilalma nem rá vonatkozik), a végső válasz csak a JSON</li></ul><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section id="reviewer"><h2>Reviewer: code-review + security-review</h2><p class="lead">Új sandbox, egy turn: <code>/code-review high --fix</code>, commit és push, utána <code>/security-review</code>. Kimenet: schemas.Review.</p><ul class="src"><li><code>/code-review high --fix</code> és <code>/security-review</code> szó szerint (<a href="https://www.npmjs.com/package/@anthropic-ai/claude-code">Claude Code 2.1.310</a>). Változtatások: 3 helyen „the Agent tool” → „subagents” / „a subagent”; „CLAUDE.md” → „AGENTS.md” (a felhasználói szintű fájl és a CLAUDE.local.md kimaradt); „If subagents are not available in your current tool set” → „If you cannot start subagents”; „Do not call the ReportFindings tool even if it is available” → „Do not report the findings any other way”. A <code>/security-review</code>-ban: minden !`git …` blokk helyett, ugyanabban a kódblokkban, „&lt;output of `git …`&gt;” helyőrző, amelynek a helyére a reviewer a kimenetet teszi, a sub-taskoknak átadott szövegben is; „(Use file search tools)” → „(search the files)”; „Do not use the bash tool or write to any files.” → „Do not run shell commands or write to any files.”; „Use the repository exploration tools to understand” → „Explore the repository to understand” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)</li><li>A repónkénti „This diff is about N lines. Spawn about K finder subagents (min 2, max 8) …” mondat is a Claude Code 2.1.310 saját szövege: a /code-review prompthoz maga számolja ki a K-t (max(2, min(8, ceil(sorok/150)))), és maga írja a 8 szempont mellé; mi ugyanígy, ugyanezzel a képlettel írjuk be</li><li>Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, max. 3 subagent egyszerre, commit és push a security review előtt, a git parancsokat Pixi futtatja origin/&lt;base&gt;-zel, és a sub-taskok a helyőrzők helyén a kimenetet kapják (a shell-tilalom a sub-taskoknak szól, nem neki), a végső válasz csak a JSON</li></ul><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: REVIEWER. You did not write this change. Run the code review below and then the security review below on the pull requests of issue BER-1042: Show the delivery estimate on the order page, in this one turn.</pre><pre class="hu">A szereped: REVIEWER. Nem te írtad ezt a változtatást. Futtasd le az alábbi code review-t, majd az alábbi security review-t a BER-1042 issue pull requestjein (A várható kézbesítés megjelenítése a rendelés oldalán), ebben az egy turnben.</pre></div>
 <div class="row"><pre class="en">Hard rules:
 - The workflow, not you, talks to the issue tracker and to GitHub pull requests. Never post comments, reviews or reactions on GitHub or in the issue tracker. Never open, close or merge pull requests. Never change labels or issue status.
@@ -1198,25 +1198,40 @@ review below.</pre><pre class="hu">Miután a code review javításai bekerültek
 commitold őket a PR branchen, és pushold (force push nélkül). Utána futtasd az alábbi security
 review-t.</pre></div>
 <div class="row"><pre class="en">Commits: small, atomic commits with Conventional Commit messages (feat:, fix:, refactor:, test:, docs:, chore:). Add the footer `Refs BER-1042` to every commit. Push fixes as new commits; never amend or squash commits that are already pushed.</pre><pre class="hu">Commitok: kicsi, atomi commitok Conventional Commit üzenetekkel (feat:, fix:, refactor:, test:, docs:, chore:). Minden commitba tedd bele a `Refs BER-1042` footert. A javításokat új commitként pushold; a már pusholt commitokat soha ne amendeld és ne squash-old.</pre></div>
-<div class="row"><pre class="en">In the security review below, run each git command in every repository
-listed in the Review target lines, with origin/HEAD replaced by that
-repository&#x27;s base (origin/&lt;base&gt;), and review each repository&#x27;s changes.
-The rule in FALSE POSITIVE FILTERING not to run shell commands is for the
-filtering sub-tasks; you run these git commands yourself.</pre><pre class="hu">Az alábbi security review-ban minden git parancsot futtass le minden repóban,
-amely „A review tárgya” sorokban szerepel, az origin/HEAD helyett az adott
-repó base-ével (origin/&lt;base&gt;), és minden repó változtatásait reviewzd.
-A TÉVES RIASZTÁSOK KISZŰRÉSE szakasz tilalma a shell-parancsokra a szűrő
-sub-taskoknak szól; ezeket a git parancsokat te magad futtatod.</pre></div>
+<div class="row"><pre class="en">The security review below shows four git commands as placeholders of the
+form &lt;output of `&lt;command&gt;`&gt;. Before you start any sub-task, run each of them
+yourself in every repository listed in the Review target lines, with
+origin/HEAD replaced by that repository&#x27;s base (origin/&lt;base&gt;). Wherever you
+use or pass on the text of the security review, including the prompt of
+every sub-task, put each command&#x27;s output (per repository, under its name)
+in place of its placeholder, so no sub-task needs to run a command. Review
+each repository&#x27;s changes. The rule against running shell commands in the
+security review is for the sub-tasks; the git commands are run by you.</pre><pre class="hu">Az alábbi security review négy git parancsot &lt;output of `&lt;parancs&gt;`&gt; alakú
+helyőrzőként mutat. Mielőtt bármelyik sub-taskot elindítod, futtasd le mindegyiket
+te magad minden repóban, amely „A review tárgya” sorokban szerepel, az origin/HEAD
+helyett az adott repó base-ével (origin/&lt;base&gt;). Ahol a security review szövegét
+használod vagy továbbadod, minden sub-task promptjában is, a helyőrző helyére a
+parancs kimenete kerüljön (repónként, a repó nevével), így egyik sub-tasknak sem
+kell parancsot futtatnia. Minden repó változtatásait reviewzd. A security
+review tilalma a shell-parancsokra a sub-taskoknak szól; a git parancsokat te futtatod.</pre></div>
 <div class="row"><pre class="en"># Security review</pre><pre class="hu"># Security review</pre></div>
 <div class="row"><pre class="en">You are a senior security engineer conducting a focused security review of the changes on this branch.</pre><pre class="hu">Senior biztonsági mérnök vagy, aki egy fókuszált biztonsági review-t végez ennek a branchnek a változtatásain.</pre></div>
 <div class="row"><pre class="en">GIT STATUS:</pre><pre class="hu">GIT STATUS:</pre></div>
-<div class="row"><pre class="en">Run `git status` and read its output.</pre><pre class="hu">Futtasd a `git status` parancsot, és olvasd el a kimenetét.</pre></div>
+<div class="row code"><pre>```
+&lt;output of `git status`&gt;
+```</pre></div>
 <div class="row"><pre class="en">FILES MODIFIED:</pre><pre class="hu">MÓDOSÍTOTT FÁJLOK:</pre></div>
-<div class="row"><pre class="en">Run `git diff --name-only origin/HEAD...` and read its output.</pre><pre class="hu">Futtasd a `git diff --name-only origin/HEAD...` parancsot, és olvasd el a kimenetét.</pre></div>
+<div class="row code"><pre>```
+&lt;output of `git diff --name-only origin/HEAD...`&gt;
+```</pre></div>
 <div class="row"><pre class="en">COMMITS:</pre><pre class="hu">COMMITOK:</pre></div>
-<div class="row"><pre class="en">Run `git log --no-decorate origin/HEAD...` and read its output.</pre><pre class="hu">Futtasd a `git log --no-decorate origin/HEAD...` parancsot, és olvasd el a kimenetét.</pre></div>
+<div class="row code"><pre>```
+&lt;output of `git log --no-decorate origin/HEAD...`&gt;
+```</pre></div>
 <div class="row"><pre class="en">DIFF CONTENT:</pre><pre class="hu">A DIFF TARTALMA:</pre></div>
-<div class="row"><pre class="en">Run `git diff origin/HEAD...` and read its output.</pre><pre class="hu">Futtasd a `git diff origin/HEAD...` parancsot, és olvasd el a kimenetét.</pre></div>
+<div class="row code"><pre>```
+&lt;output of `git diff origin/HEAD...`&gt;
+```</pre></div>
 <div class="row"><pre class="en">Review the complete diff above. This contains all code changes in the PR.</pre><pre class="hu">Nézd át a fenti teljes diffet. Ez tartalmazza a PR összes kódváltozását.</pre></div>
 <div class="row"><pre class="en">OBJECTIVE:
 Perform a security-focused code review to identify HIGH-CONFIDENCE security vulnerabilities that could have real exploitation potential. This is not a general code review - focus ONLY on security implications newly added by this PR. Do not comment on existing security concerns.</pre><pre class="hu">CÉL:

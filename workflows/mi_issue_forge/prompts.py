@@ -728,11 +728,15 @@ def review_prompt(
             _commit_rules(issue.key),
             "",
             (
-                "In the security review below, run each git command in every repository\n"
-                "listed in the Review target lines, with origin/HEAD replaced by that\n"
-                "repository's base (origin/<base>), and review each repository's changes.\n"
-                "The rule in FALSE POSITIVE FILTERING not to run shell commands is for the\n"
-                "filtering sub-tasks; you run these git commands yourself."
+                "The security review below shows four git commands as placeholders of the\n"
+                "form <output of `<command>`>. Before you start any sub-task, run each of them\n"
+                "yourself in every repository listed in the Review target lines, with\n"
+                "origin/HEAD replaced by that repository's base (origin/<base>). Wherever you\n"
+                "use or pass on the text of the security review, including the prompt of\n"
+                "every sub-task, put each command's output (per repository, under its name)\n"
+                "in place of its placeholder, so no sub-task needs to run a command. Review\n"
+                "each repository's changes. The rule against running shell commands in the\n"
+                "security review is for the sub-tasks; the git commands are run by you."
             ),
             "",
             "# Security review",

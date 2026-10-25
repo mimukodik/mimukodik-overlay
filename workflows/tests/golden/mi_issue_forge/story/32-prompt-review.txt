@@ -182,11 +182,15 @@ review below.
 
 Commits: small, atomic commits with Conventional Commit messages (feat:, fix:, refactor:, test:, docs:, chore:). Add the footer `Refs BER-1042` to every commit. Push fixes as new commits; never amend or squash commits that are already pushed.
 
-In the security review below, run each git command in every repository
-listed in the Review target lines, with origin/HEAD replaced by that
-repository's base (origin/<base>), and review each repository's changes.
-The rule in FALSE POSITIVE FILTERING not to run shell commands is for the
-filtering sub-tasks; you run these git commands yourself.
+The security review below shows four git commands as placeholders of the
+form <output of `<command>`>. Before you start any sub-task, run each of them
+yourself in every repository listed in the Review target lines, with
+origin/HEAD replaced by that repository's base (origin/<base>). Wherever you
+use or pass on the text of the security review, including the prompt of
+every sub-task, put each command's output (per repository, under its name)
+in place of its placeholder, so no sub-task needs to run a command. Review
+each repository's changes. The rule against running shell commands in the
+security review is for the sub-tasks; the git commands are run by you.
 
 # Security review
 
@@ -194,19 +198,27 @@ You are a senior security engineer conducting a focused security review of the c
 
 GIT STATUS:
 
-Run `git status` and read its output.
+```
+<output of `git status`>
+```
 
 FILES MODIFIED:
 
-Run `git diff --name-only origin/HEAD...` and read its output.
+```
+<output of `git diff --name-only origin/HEAD...`>
+```
 
 COMMITS:
 
-Run `git log --no-decorate origin/HEAD...` and read its output.
+```
+<output of `git log --no-decorate origin/HEAD...`>
+```
 
 DIFF CONTENT:
 
-Run `git diff origin/HEAD...` and read its output.
+```
+<output of `git diff origin/HEAD...`>
+```
 
 Review the complete diff above. This contains all code changes in the PR.
 
