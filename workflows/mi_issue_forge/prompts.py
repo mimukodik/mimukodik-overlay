@@ -1027,8 +1027,8 @@ MAX_REPAIR_ANSWER_CHARS = 20_000
 
 
 def repair_prompt(errors: Sequence[str], previous: str) -> str:
-    """Ask for a corrected answer. The previous answer is quoted in full, so a
-    repair still works when the runtime had to give the turn a new sandbox."""
+    """Ask for a corrected answer. The previous answer is quoted (a very long one
+    loses its start), so a repair still works in a new sandbox."""
     answer = previous.strip() or "(the answer was empty)"
     if len(answer) > MAX_REPAIR_ANSWER_CHARS:
         cut = len(answer) - MAX_REPAIR_ANSWER_CHARS
@@ -1039,9 +1039,10 @@ def repair_prompt(errors: Sequence[str], previous: str) -> str:
             *[f"- {e}" for e in errors],
             "",
             (
-                "Your previous answer is quoted in full between the two marker lines "
-                "below. Correct it; if you do not see it earlier in this conversation, "
-                "work from this copy alone."
+                "Your previous answer is quoted between the two marker lines below; "
+                "if it was very long, its start is left out, as its first line says. "
+                "Correct it; if you do not see it earlier in this conversation, work "
+                "from this copy alone."
             ),
             "",
             "-----BEGIN PREVIOUS ANSWER-----",
