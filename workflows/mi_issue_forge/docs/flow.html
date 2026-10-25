@@ -355,7 +355,7 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
       <div class="col">
         <h3>Üzemeltetés</h3>
         <ul>
-          <li>linearbot: <code>MI_ISSUE_FORGE_ENABLED=true</code></li>
+          <li>linearbot: <code>MI_ISSUE_FORGE_MODE</code> = <code>on</code> (minden issue), <code>test</code> (csak a <code>MI_ISSUE_FORGE_TEST_ISSUES</code> tömbben lévő issue-k, például <code>["ENG-123"]</code>; üres listával semmi nem indul) vagy <code>off</code> (alapérték: új futás nem indul, jelzés nem megy; a már futó futásokat még nem állítja le). A <code>MI_ISSUE_FORGE_TEAM_KEYS</code> minden módban érvényes. Hibás értéknél error szintű <code>linearbot_forge_config_invalid</code> naplósor, és a linearbot <code>off</code>-ként, illetve üres listával működik.</li>
           <li><code>workflow-mi-issue-forge</code> principal: a Linear app OAuth-hitelesítője és a GitHub App tokenjét adó secret</li>
           <li>Az overlay PR a <code>main</code>-be kerül, és a pod repo-cache-e frissül (az api-rs a <code>WORKFLOW_DIRS</code>-ból tölti a workflow-kat)</li>
           <li>A workflow engedélyezve legyen (<code>WORKFLOW_ENABLE_MODE</code>, <code>WORKFLOW_ALLOWED_NAMES</code>; a Bereken <code>all</code>)</li>

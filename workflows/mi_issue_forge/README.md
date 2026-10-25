@@ -236,8 +236,10 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    attribution the author of a commit can be the person who asked, but the
    committer is always this address; the workflow uses it to tell the
    reviewer's own pushes from anybody else's.
-4. **linearbot (porta).** Set `MI_ISSUE_FORGE_ENABLED=true` (chart: `linearbot.extraEnv`).
-   Optional: `MI_ISSUE_FORGE_TEAM_KEYS=ENG,OPS` limits which teams' Triage starts runs;
+4. **linearbot (porta).** Set `MI_ISSUE_FORGE_MODE` (chart: `linearbot.extraEnv`): `test`
+   with `MI_ISSUE_FORGE_TEST_ISSUES=["ENG-123"]` to try it on chosen issues, then `on`.
+   The default is `off`; see Configuration.
+   Optional: `MI_ISSUE_FORGE_TEAM_KEYS=ENG,OPS` limits which teams' issues it handles, in every mode;
    `MI_ISSUE_FORGE_WORKFLOW_NAME` overrides the workflow name; api-rs only lets
    linearbot start `mi_issue_forge`, so another name also needs a code change in
    porta (`workflow_runs` of the linearbot ingress spec in `auth.rs`), or api-rs
@@ -268,7 +270,21 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 
 ## Configuration (`MI_ISSUE_FORGE_*`)
 
-An invalid value fails the run at its first step and writes an error-level
+linearbot (porta) decides which issues get a run at all:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MI_ISSUE_FORGE_MODE` | `off` | `on`: every issue. `test`: only the issues in `MI_ISSUE_FORGE_TEST_ISSUES`; every other issue is skipped without a comment or label. `off`: no run starts and no signal is sent; runs that are already running are not stopped yet. |
+| `MI_ISSUE_FORGE_TEST_ISSUES` | empty | JSON array of issue identifiers for `test`, for example `["ENG-123","ENG-456"]`. Empty or missing: `test` starts nothing. |
+| `MI_ISSUE_FORGE_TEAM_KEYS` | empty | Comma-separated team keys whose issues linearbot handles, in every mode; empty means every team. |
+| `MI_ISSUE_FORGE_WORKFLOW_NAME` | `mi_issue_forge` | Workflow linearbot starts. |
+
+linearbot reads these at startup. An invalid mode logs
+`linearbot_forge_config_invalid` at error level (setting, value, reason) and
+keeps the ingress off; an invalid test issue list logs the same line and lists
+no issue, so `test` starts nothing.
+
+The workflow's own settings follow. An invalid value fails the run at its first step and writes an error-level
 log line through `ctx.log`, for example `mi_issue_forge_config_invalid` with
 `setting=MI_ISSUE_FORGE_PLAN_MAX_ROUNDS`, `value=két` and `error=invalid
 MI_ISSUE_FORGE_PLAN_MAX_ROUNDS: 'két' is not an integer`. A durable wait that
