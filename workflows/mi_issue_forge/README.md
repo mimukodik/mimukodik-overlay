@@ -130,8 +130,8 @@ team, at the first run.
 | `pixi-needs-human` | workflow | Stuck; help, then remove the label. |
 | `pixi-review-ready` | workflow | Pull requests wait for human review. |
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
-| `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. |
-| `pixi-sampled` | workflow | Picked for after-the-fact human review. |
+| `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
+| `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
 
 Gate labels count only when a person changed them: the workflow checks the
 issue history and rejects changes made by the workflow's own API key, apps or
