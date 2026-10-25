@@ -273,6 +273,28 @@ def _pass() -> dict:
     return {"verdict": "pass", "summary": "ok", "objections": []}
 
 
+def test_plan_check_verdict_comes_from_the_objections_not_the_agent():
+    world = happy_world()
+    passes_with_a_major = lambda w, t, k: {
+        "verdict": "pass",
+        "summary": "looks fine",
+        "objections": [
+            {
+                "severity": "major",
+                "text": "The plan does not handle an empty order list.",
+                "evidence": "plan.test_plan",
+            }
+        ],
+    }
+    world.responses["plan_check"] = [passes_with_a_major, lambda w, t, k: _pass()]
+    assert run(world)["status"] == "merged"
+    steps = [c["step"] for c in world.agent_calls if c["role"] == "plan_check"]
+    assert "plancheck.repair" not in steps
+    assert world.roles()[:4] == ["planner", "plan_check", "re_planner", "plan_check"]
+    replan = world.calls("re_planner")[0]["text"]
+    assert "- O1: [major] The plan does not handle an empty order list." in replan
+
+
 def test_plan_check_failing_every_round_marks_the_plan_for_the_human():
     world = happy_world()
     fail = lambda w, t, k: {

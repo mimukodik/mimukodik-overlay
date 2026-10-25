@@ -72,14 +72,19 @@ def test_plan_schema_rules():
 
 
 def test_plan_check_verdict_must_match_the_objections():
-    data = {
+    # The verdict is derived from the severities; a mismatch is not an error.
+    major = {
         "verdict": "pass",
         "summary": "s",
         "objections": [{"severity": "major", "text": "t", "evidence": "e"}],
     }
-    assert "verdict must be 'fail'" in errors(S.PlanCheck, data)
-    data["verdict"] = "fail"
-    assert S.PlanCheck.model_validate(data)
+    assert S.PlanCheck.model_validate(major).verdict == "fail"
+    minor = {
+        "verdict": "fail",
+        "summary": "s",
+        "objections": [{"severity": "minor", "text": "t", "evidence": "e"}],
+    }
+    assert S.PlanCheck.model_validate(minor).verdict == "pass"
 
 
 def test_change_schemas():

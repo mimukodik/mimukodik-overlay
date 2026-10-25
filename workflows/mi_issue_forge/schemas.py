@@ -93,17 +93,15 @@ class PlanCheck(Strict):
     objections: list[Objection]
 
     @model_validator(mode="after")
-    def _verdict_matches(self) -> PlanCheck:
-        expected = (
+    def _derive_verdict(self) -> PlanCheck:
+        """The verdict is derived from the objections' severities: `fail`
+        exactly when there is a blocker or major objection. A different
+        verdict from the agent is overwritten, so its objections stay as given."""
+        self.verdict = (
             "fail"
             if any(o.severity in ("blocker", "major") for o in self.objections)
             else "pass"
         )
-        if self.verdict != expected:
-            raise ValueError(
-                f"verdict must be {expected!r}: it is 'fail' exactly when there is a "
-                "blocker or major objection"
-            )
         return self
 
 
