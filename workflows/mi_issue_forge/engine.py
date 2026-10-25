@@ -1344,6 +1344,13 @@ class ForgeEngine:
                     accepted[str(push["repo"])] = str(push["head_sha"])
                 else:
                     foreign.append(push)
+            if foreign:
+                # A PR merged by hand meanwhile gets its own comment and no new
+                # review: say "runs again" only for the ones still open.
+                open_repos = {
+                    str(pr["repo"]) for pr in await self._open_prs(adopt_head=False)
+                }
+                foreign = [p for p in foreign if str(p["repo"]) in open_repos]
             for push in foreign:
                 pr = next(p for p in self.prs if p["repo"] == push["repo"])
                 await self.comment(M.foreign_push(pr))

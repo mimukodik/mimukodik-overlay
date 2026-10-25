@@ -2356,3 +2356,23 @@ def test_risk_notes_leave_out_a_pull_request_merged_by_hand():
     risk = world.calls("risk")[0]["text"]
     assert "acme/web #2" in risk
     assert "passed only after re-running" not in risk
+
+
+# --------------------------------- review turns: hand merges, rounds, skips
+
+
+def test_no_new_review_comment_for_a_pull_request_merged_by_hand_in_the_review():
+    world = _two_repos(World())
+    world.humans = {"plan": [approve_plan]}
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        w.github.push("acme/api", BRANCH)
+        _merge_by_hand("acme/api", 1, "grace")(w)
+        return _review_clean(w, text, kwargs)
+
+    world.responses["review"] = [review]
+    assert run(world, AUTO)["status"] == "merged"
+    texts = world.tracker.bodies()
+    assert not any(b.startswith("🔁") for b in texts)
+    assert _outside_comment("acme/api", 1, "grace") in texts
+    assert len(world.calls("review")) == 1
