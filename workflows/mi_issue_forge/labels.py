@@ -88,7 +88,9 @@ LABEL_SPECS: dict[str, LabelSpec] = {
     ),
     PLAN_READY: LabelSpec(PLAN_READY, _BOT_COLOR, "Pixi: plan waits for approval."),
     PLAN_CHECK_FAILED: LabelSpec(
-        PLAN_CHECK_FAILED, _BOT_COLOR, "Pixi: the automatic plan check failed twice."
+        PLAN_CHECK_FAILED,
+        _BOT_COLOR,
+        "Pixi: the automatic plan check failed in every round; a person decides.",
     ),
     NEEDS_HUMAN: LabelSpec(
         NEEDS_HUMAN, _BOT_COLOR, "Pixi is stuck; remove after helping."
