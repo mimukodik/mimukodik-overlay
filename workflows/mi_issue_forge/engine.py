@@ -839,12 +839,20 @@ class ForgeEngine:
         await self.close_superseded_prs()
         return ""
 
+    def _delete_branch(self, repo: str, branch: str) -> dict[str, Any]:
+        try:
+            return {"deleted": self.github.delete_branch(repo, branch)}
+        except (GitHubError, ValueError) as exc:
+            return {"deleted": False, "error": str(exc)}
+
     async def close_superseded_prs(self) -> None:
-        """Close pull requests that earlier runs on this issue left open.
+        """Close pull requests that earlier runs on this issue left open, and
+        delete the branches they pushed without opening a pull request.
 
         They are found from the PR links in the workflow's comments and, for a
         run that stopped before posting its links, from the branches named in
-        its change summaries.
+        its change summaries. Only this issue's branches count, never this
+        run's own.
         """
         comments = await self.list_comments()
         seen: list[tuple[str, int]] = []
@@ -873,8 +881,16 @@ class ForgeEngine:
                     return {"error": str(exc)}
 
             found = await self._step(f"github.pr.supersede.find.{repo}.{branch}", find)
+            if found.get("error"):
+                continue
             number = int(found.get("number") or 0)
-            if number and (repo, number) not in seen:
+            if not number:
+                # Pushed, but no pull request was ever opened: delete the branch.
+                await self._step(
+                    f"github.branch.supersede.delete.{repo}.{branch}",
+                    lambda repo=repo, branch=branch: self._delete_branch(repo, branch),
+                )
+            elif (repo, number) not in seen:
                 seen.append((repo, number))
         closed: list[str] = []
         for repo, number in seen:

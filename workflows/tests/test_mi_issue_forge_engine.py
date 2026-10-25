@@ -333,6 +333,40 @@ def test_branch_search_reads_only_change_summaries():
     assert ("acme/api", named) not in world.github.deleted
 
 
+def test_an_earlier_runs_branch_without_a_pull_request_is_deleted():
+    world = happy_world()
+    orphan = "pixi/eng-1-ab12cd34"
+    _earlier_implementation_comment(world, orphan, ["acme/api", "acme/gone"])
+    # Never touched: another issue's branch and this run's own branch.
+    _earlier_implementation_comment(world, "pixi/eng-12-ab12cd34", ["acme/api"])
+    _earlier_implementation_comment(world, BRANCH, ["acme/web"])
+    assert run(world)["status"] == "merged"
+    assert ("acme/api", orphan) in world.github.deleted
+    # The branch search failed there, so nothing is known about the branch.
+    assert ("acme/gone", orphan) not in world.github.deleted
+    assert ("acme/api", "pixi/eng-12-ab12cd34") not in world.github.deleted
+    assert ("acme/web", BRANCH) not in world.github.deleted
+    assert world.github.closed == []
+
+
+def test_a_failed_branch_deletion_does_not_stop_the_run():
+    from workflows.mi_issue_forge.github import GitHubError
+
+    world = happy_world()
+    orphan = "pixi/eng-1-ab12cd34"
+    _earlier_implementation_comment(world, orphan, ["acme/api"])
+    delete = world.github.delete_branch
+
+    def failing_delete(repo, branch):
+        if branch == orphan:
+            raise GitHubError(500, "boom")
+        return delete(repo, branch)
+
+    world.github.delete_branch = failing_delete
+    assert run(world)["status"] == "merged"
+    assert ("acme/api", orphan) not in world.github.deleted
+
+
 # ------------------------------------------------------------------ plan
 
 
