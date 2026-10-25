@@ -606,7 +606,7 @@ def test_a_deeply_nested_answer_gets_a_repair_turn():
     world.responses["planner"] = [lambda w, t, k: deep]
     world.responses["planner.repair"] = [lambda w, t, k: default_plan(["acme/api"])]
     assert run(world)["status"] == "merged"
-    first, repair = world.calls("planner")[:2]
+    repair = world.calls("planner")[1]
     assert repair["step"] == "plan.repair"
     assert "the answer has no JSON object" in repair["text"]
 
