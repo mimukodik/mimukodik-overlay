@@ -31,6 +31,7 @@ from _mi_issue_forge_fakes import (
 )
 
 from workflows.mi_issue_forge import labels
+from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.engine import ForgeEngine
 
@@ -239,6 +240,56 @@ def test_earlier_run_prs_are_closed_at_start():
     assert world.github.closed == [("acme/api", 1)]
     assert ("acme/api", "pixi/eng-1-old") in world.github.deleted
     assert "Closed the open pull requests of an earlier Pixi run" in bodies(world)
+
+
+def _earlier_implementation_comment(
+    world: World, branch: str, repos: list[str]
+) -> None:
+    """What an earlier run posted after its implementer turn (no PR links yet)."""
+    pushes = [
+        {"repo": repo, "branch": branch, "head_sha": "", "moved": False, "commits": []}
+        for repo in repos
+    ]
+    body = M.change_summary(M.implement_title(), pushes, {})
+    world.tracker.comments.append(
+        dataclasses.replace(world.tracker.comment(None, "x"), body=body)
+    )
+
+
+def test_earlier_run_prs_without_a_link_are_found_by_their_branch():
+    from _mi_issue_forge_fakes import FakePull
+
+    world = happy_world()
+    old = "pixi/eng-1-old"
+    world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, old, "main")
+    world.github.pulls[("acme/web", 2)] = FakePull("acme/web", 2, old, "main")
+    _earlier_implementation_comment(world, old, ["acme/api", "acme/web", "acme/gone"])
+    # A later change summary of the same run names the same branch again.
+    _earlier_implementation_comment(world, old, ["acme/web"])
+    # Only one PR link made it into a comment before the earlier run stopped.
+    world.tracker.comments.append(
+        dataclasses.replace(
+            world.tracker.comment(None, "x"),
+            body="PRs: https://github.com/acme/api/pull/1",
+        )
+    )
+    assert run(world)["status"] == "merged"
+    assert world.github.closed == [("acme/api", 1), ("acme/web", 2)]
+    assert ("acme/api", old) in world.github.deleted
+    assert ("acme/web", old) in world.github.deleted
+    superseded = next(b for b in world.tracker.bodies() if "earlier Pixi run" in b)
+    assert "https://github.com/acme/api/pull/1" in superseded
+    assert "https://github.com/acme/web/pull/2" in superseded
+
+
+def test_branch_search_leaves_the_runs_own_branch_open():
+    from _mi_issue_forge_fakes import FakePull
+
+    world = happy_world()
+    world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, BRANCH, "main")
+    _earlier_implementation_comment(world, BRANCH, ["acme/api"])
+    assert run(world)["status"] == "merged"
+    assert world.github.closed == []
 
 
 # ------------------------------------------------------------------ plan

@@ -246,6 +246,19 @@ class FakeGitHub:
         subject = self.commit_subjects.get(head, f"fix: change in {full_name}")
         return [{"sha": head, "subject": subject}]
 
+    def find_open_pull(self, full_name, branch):
+        if full_name not in self.repos:
+            raise GitHubError(404, "Not Found")
+        for pull in self.pulls.values():
+            if (
+                pull.repo == full_name
+                and pull.branch == branch
+                and not pull.merged
+                and not pull.closed
+            ):
+                return self.pull(full_name, pull.number)
+        return None
+
     def create_pull(self, full_name, *, head, base, title, body):
         for pull in self.pulls.values():
             if (

@@ -108,6 +108,8 @@ GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
     "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
 }
 PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+# The first line of a push block in a change summary: **owner/repo** — `branch`.
+PUSH_BLOCK_RE = re.compile(r"^\*\*([\w.-]+/[\w.-]+)\*\* — `([^`]+)`$", re.MULTILINE)
 TIMEOUT_MARKER = "timed out waiting for event"
 # Pauses between in-process retries of one external call (seconds).
 RETRY_DELAYS: tuple[float, ...] = (2.0, 10.0)
@@ -810,16 +812,39 @@ class ForgeEngine:
         return ""
 
     async def close_superseded_prs(self) -> None:
-        """Close pull requests that earlier runs on this issue left open."""
+        """Close pull requests that earlier runs on this issue left open.
+
+        They are found from the PR links in the workflow's comments and, for a
+        run that stopped before posting its links, from the branches named in
+        its change summaries.
+        """
         comments = await self.list_comments()
         seen: list[tuple[str, int]] = []
+        branches: list[tuple[str, str]] = []
         for comment in comments:
             if not comment.from_workflow:
                 continue
             for repo, number in PR_URL_RE.findall(comment.body):
                 if (repo, int(number)) not in seen:
                     seen.append((repo, int(number)))
+            for repo, branch in PUSH_BLOCK_RE.findall(comment.body):
+                if (repo, branch) not in branches:
+                    branches.append((repo, branch))
         prefix = f"{self.cfg.branch_prefix}{self.key.lower()}"
+        for repo, branch in branches:
+            if not branch.startswith(prefix) or branch == self._branch():
+                continue
+
+            def find(repo: str = repo, branch: str = branch) -> dict[str, Any]:
+                try:
+                    return self.github.find_open_pull(repo, branch) or {}
+                except (GitHubError, ValueError) as exc:
+                    return {"error": str(exc)}
+
+            found = await self._step(f"github.pr.supersede.find.{repo}.{branch}", find)
+            number = int(found.get("number") or 0)
+            if number and (repo, number) not in seen:
+                seen.append((repo, number))
         closed: list[str] = []
         for repo, number in seen:
 
