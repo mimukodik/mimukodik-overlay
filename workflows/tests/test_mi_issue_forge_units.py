@@ -13,6 +13,7 @@ from workflows.mi_issue_forge.agent_output import extract_json_object, final_jso
 from workflows.mi_issue_forge.ci import evaluate_ci
 from workflows.mi_issue_forge.config import (
     DEFAULT_HIGH_RISK_PATTERNS,
+    ConfigError,
     ForgeConfig,
     load_config,
 )
@@ -352,16 +353,38 @@ def test_config_overrides_and_validation():
         "a/*",
         "b/*",
     )
-    for env in (
-        {"MI_ISSUE_FORGE_SAMPLE_RATE": "2"},
-        {"MI_ISSUE_FORGE_MERGE_METHOD": "fast"},
-        {"MI_ISSUE_FORGE_GRACE_SECONDS": "x"},
-        {"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "maybe"},
-        {"MI_ISSUE_FORGE_SAMPLE_RATE": "lots"},
-        {"MI_ISSUE_FORGE_PLAN_MAX_ROUNDS": "0"},
+    for env, message in (
+        (
+            {"MI_ISSUE_FORGE_SAMPLE_RATE": "2"},
+            "invalid MI_ISSUE_FORGE_SAMPLE_RATE: '2' is not between 0 and 1",
+        ),
+        (
+            {"MI_ISSUE_FORGE_MERGE_METHOD": "fast"},
+            "invalid MI_ISSUE_FORGE_MERGE_METHOD: 'fast' is not merge, squash or rebase",
+        ),
+        (
+            {"MI_ISSUE_FORGE_GRACE_SECONDS": "x"},
+            "invalid MI_ISSUE_FORGE_GRACE_SECONDS: 'x' is not an integer",
+        ),
+        (
+            {"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "maybe"},
+            "invalid MI_ISSUE_FORGE_AUTO_MERGE_ENABLED: 'maybe' is not a boolean",
+        ),
+        (
+            {"MI_ISSUE_FORGE_SAMPLE_RATE": "lots"},
+            "invalid MI_ISSUE_FORGE_SAMPLE_RATE: 'lots' is not a number",
+        ),
+        (
+            {"MI_ISSUE_FORGE_PLAN_MAX_ROUNDS": "0"},
+            "invalid MI_ISSUE_FORGE_PLAN_MAX_ROUNDS: '0' is less than 1",
+        ),
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ConfigError) as exc:
             load_config(env)
+        assert str(exc.value) == message
+        ((name, value),) = env.items()
+        assert (exc.value.setting, exc.value.value) == (name, value)
+        assert isinstance(exc.value, ValueError)
 
 
 # ------------------------------------------------------------------------- events

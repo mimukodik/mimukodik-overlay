@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 
+import pytest
 from _mi_issue_forge_fakes import (
     FakeContext,
     World,
@@ -80,3 +81,25 @@ def test_two_repositories_with_a_security_finding_go_to_human_review(monkeypatch
     ]
     assert world.waits == ["plan-1", "review-1"]
     assert sorted(m["repo"] for m in world.github.merges) == ["acme/api", "acme/web"]
+
+
+def test_an_invalid_setting_is_logged_at_error_level(monkeypatch):
+    world = World()
+    for name, value in {**FAST, "MI_ISSUE_FORGE_PLAN_MAX_ROUNDS": "két"}.items():
+        monkeypatch.setenv(name, value)
+    workflow = importlib.import_module("workflows.mi_issue_forge.workflow")
+    ctx = FakeContext(world)
+    params = {"tracker": "linear", "issue_id": world.tracker.issue.id}
+    with pytest.raises(ValueError, match="MI_ISSUE_FORGE_PLAN_MAX_ROUNDS"):
+        asyncio.run(workflow.handler(params, ctx))
+    assert ctx.logs == [
+        {
+            "event": "mi_issue_forge_config_invalid",
+            "level": "error",
+            "fields": {
+                "setting": "MI_ISSUE_FORGE_PLAN_MAX_ROUNDS",
+                "value": "két",
+                "error": "invalid MI_ISSUE_FORGE_PLAN_MAX_ROUNDS: 'két' is not an integer",
+            },
+        }
+    ]

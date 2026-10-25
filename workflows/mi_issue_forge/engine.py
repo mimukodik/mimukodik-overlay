@@ -318,9 +318,17 @@ class ForgeEngine:
                 await self.ctx.wait_for_event(
                     f"{name}:wait", event_type, correlation, timeout=timeout
                 )
-            except RuntimeError as exc:
-                if TIMEOUT_MARKER in str(exc):
+            except Exception as exc:
+                if isinstance(exc, RuntimeError) and TIMEOUT_MARKER in str(exc):
                     return {"event": False}
+                self.ctx.log(
+                    "mi_issue_forge_wait_failed",
+                    level="error",
+                    wait=f"{name}:wait",
+                    event_type=event_type,
+                    correlation_id=correlation,
+                    error=str(exc),
+                )
                 raise
             return {"event": True}
 

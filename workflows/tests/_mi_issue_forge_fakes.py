@@ -739,6 +739,12 @@ class FakeContext:
         self.memo: dict[str, Any] = memo if memo is not None else {}
         self.seen: set[str] = set()
         self.step_names: list[str] = []
+        #: ctx.log calls: event, level and fields.
+        self.logs: list[dict[str, Any]] = []
+
+    def log(self, event: str, *, level: str = "info", **fields: Any) -> None:
+        assert level in ("info", "warn", "error"), level
+        self.logs.append({"event": event, "level": level, "fields": fields})
 
     def _claim(self, name: str) -> None:
         if name in self.seen:

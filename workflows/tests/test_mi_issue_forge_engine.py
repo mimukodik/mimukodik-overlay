@@ -2591,3 +2591,41 @@ def test_an_invalid_earlier_skipped_entry_without_earlier_findings_needs_no_repa
     assert run(world, AUTO)["status"] == "merged"
     assert [c["step"].rsplit(".", 1)[-1] for c in world.calls("review")] == ["review"]
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
+
+
+def test_a_failed_wait_that_is_not_a_timeout_is_logged_at_error_level():
+    world = happy_world()
+
+    class BrokenWaitContext(FakeContext):
+        async def wait_for_event(
+            self, name, event_type, correlation_id, *, timeout=None
+        ):
+            if ":gate.plan" in name or "plan-1" in correlation_id:
+                raise RuntimeError("context RPC failed: database unavailable")
+            return await super().wait_for_event(
+                name, event_type, correlation_id, timeout=timeout
+            )
+
+    ctx = BrokenWaitContext(world)
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        run(world, CFG, ctx)
+    failed = [
+        entry for entry in ctx.logs if entry["event"] == "mi_issue_forge_wait_failed"
+    ]
+    assert len(failed) == 1
+    assert failed[0]["level"] == "error"
+    fields = failed[0]["fields"]
+    assert fields["error"] == "context RPC failed: database unavailable"
+    assert fields["event_type"] == "mi-issue-forge-signal"
+    assert "plan-1" in fields["correlation_id"]
+    assert fields["wait"].endswith(":wait")
+
+
+def test_a_timed_out_wait_is_not_logged():
+    world = happy_world()
+    world.gate_timeouts = 1
+    ctx = FakeContext(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert not [
+        entry for entry in ctx.logs if entry["event"] == "mi_issue_forge_wait_failed"
+    ]

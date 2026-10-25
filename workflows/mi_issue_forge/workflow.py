@@ -18,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from workflows.mi_issue_forge.config import ForgeConfig, load_config
+from workflows.mi_issue_forge.config import ConfigError, ForgeConfig, load_config
 from workflows.mi_issue_forge.engine import ForgeEngine
 from workflows.mi_issue_forge.github import GitHubClient
 from workflows.mi_issue_forge.tracker import IssueTracker
@@ -71,9 +71,19 @@ async def handler(params: Any, ctx: Any) -> dict[str, Any]:
     inp = parse_input(params)
     # Snapshot the configuration once per run: a changed MI_ISSUE_FORGE_* variable must
     # not change the path a replay takes.
-    cfg = ForgeConfig.from_dict(
-        await ctx.step("config", lambda: load_config().to_dict())
-    )
+    try:
+        snapshot = await ctx.step("config", lambda: load_config().to_dict())
+    except ConfigError as exc:
+        # The run fails with this error anyway; the log line is what alerting sees.
+        ctx.log(
+            "mi_issue_forge_config_invalid",
+            level="error",
+            setting=exc.setting,
+            value=exc.value,
+            error=str(exc),
+        )
+        raise
+    cfg = ForgeConfig.from_dict(snapshot)
     engine = ForgeEngine(
         ctx,
         cfg=cfg,

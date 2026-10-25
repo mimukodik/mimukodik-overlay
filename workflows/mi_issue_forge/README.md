@@ -268,6 +268,14 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 
 ## Configuration (`MI_ISSUE_FORGE_*`)
 
+An invalid value fails the run at its first step and writes an error-level
+log line through `ctx.log`, for example `mi_issue_forge_config_invalid` with
+`setting=MI_ISSUE_FORGE_PLAN_MAX_ROUNDS`, `value=két` and `error=invalid
+MI_ISSUE_FORGE_PLAN_MAX_ROUNDS: 'két' is not an integer`. A durable wait that
+fails for another reason than its timeout writes `mi_issue_forge_wait_failed`
+(the wait, the event type, the correlation id and the error) before the step
+fails.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `MI_ISSUE_FORGE_HARNESS` / `MI_ISSUE_FORGE_MODEL` | `codex` / `gpt-6.1-sol` | Harness and model for every agent turn. |

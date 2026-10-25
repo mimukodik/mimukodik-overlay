@@ -163,6 +163,15 @@ class ForgeConfig:
         return cls(**values)
 
 
+class ConfigError(ValueError):
+    """An invalid MI_ISSUE_FORGE_* value: the setting, the value and why."""
+
+    def __init__(self, setting: str, value: str, reason: str) -> None:
+        super().__init__(f"invalid {setting}: {value!r} {reason}")
+        self.setting = setting
+        self.value = value
+
+
 def _int(env: Mapping[str, str], name: str, default: int, *, minimum: int = 0) -> int:
     raw = str(env.get(name, "") or "").strip()
     if not raw:
@@ -170,9 +179,9 @@ def _int(env: Mapping[str, str], name: str, default: int, *, minimum: int = 0) -
     try:
         value = int(raw)
     except ValueError as exc:
-        raise ValueError(f"{name} must be an integer, got {raw!r}") from exc
+        raise ConfigError(name, raw, "is not an integer") from exc
     if value < minimum:
-        raise ValueError(f"{name} must be >= {minimum}, got {value}")
+        raise ConfigError(name, raw, f"is less than {minimum}")
     return value
 
 
@@ -183,9 +192,9 @@ def _float(env: Mapping[str, str], name: str, default: float) -> float:
     try:
         value = float(raw)
     except ValueError as exc:
-        raise ValueError(f"{name} must be a number, got {raw!r}") from exc
+        raise ConfigError(name, raw, "is not a number") from exc
     if not 0.0 <= value <= 1.0:
-        raise ValueError(f"{name} must be between 0 and 1, got {value}")
+        raise ConfigError(name, raw, "is not between 0 and 1")
     return value
 
 
@@ -197,7 +206,7 @@ def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
         return True
     if raw in {"0", "false", "no", "off"}:
         return False
-    raise ValueError(f"{name} must be a boolean, got {raw!r}")
+    raise ConfigError(name, raw, "is not a boolean")
 
 
 def _str(env: Mapping[str, str], name: str, default: str) -> str:
@@ -227,8 +236,10 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
             role_effort[role] = override
     merge_method = _str(env, "MI_ISSUE_FORGE_MERGE_METHOD", "merge")
     if merge_method not in {"merge", "squash", "rebase"}:
-        raise ValueError(
-            f"MI_ISSUE_FORGE_MERGE_METHOD must be merge|squash|rebase, got {merge_method!r}"
+        raise ConfigError(
+            "MI_ISSUE_FORGE_MERGE_METHOD",
+            merge_method,
+            "is not merge, squash or rebase",
         )
     return ForgeConfig(
         harness=_str(env, "MI_ISSUE_FORGE_HARNESS", "codex"),
