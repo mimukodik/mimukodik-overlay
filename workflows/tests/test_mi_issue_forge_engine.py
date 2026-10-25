@@ -1373,3 +1373,31 @@ def test_false_push_claim_after_an_earlier_real_push_still_goes_to_a_person():
     assert run(world)["status"] == "merged"
     assert "The agent reported a push to acme/api" in bodies(world)
     assert world.github.merges[0]["sha"] == "sha0001"
+
+
+def test_skip_before_a_change_turn_stops_before_any_github_read():
+    world = World()
+    approved = []
+
+    def approve(w: World) -> None:
+        approve_plan(w)
+        approved.append(True)
+
+    world.humans = {"plan": [approve], "human": [resolve_human()]}
+    original = world.tracker.list_comments
+
+    def list_comments(issue):
+        # The person adds pixi-skip right after the plan gate.
+        if approved and labels.SKIP not in world.tracker.label_names:
+            world.tracker.human_add(labels.SKIP)
+        return original(issue)
+
+    def github_down(repo, branch):
+        raise RuntimeError("GitHub 500")
+
+    world.tracker.list_comments = list_comments
+    world.github.branch_head = github_down
+    result = run(world)
+    assert result["reason"] == "pixi_skip"
+    assert "Technical failure" not in bodies(world)
+    assert labels.NEEDS_HUMAN not in world.tracker.label_names

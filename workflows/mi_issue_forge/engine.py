@@ -696,16 +696,16 @@ class ForgeEngine:
         """
         answers: list[str] = []
         repos = [str(r["repo"]) for r in scope]
-        start = {
-            str(r["repo"]): await self._head(str(r["repo"]), str(r["branch"]))
-            for r in scope
-        }
+        start: dict[str, str] = {}
         while True:
             await self.guard()
             round_before = {
                 str(r["repo"]): await self._head(str(r["repo"]), str(r["branch"]))
                 for r in scope
             }
+            if not start:
+                # Taken after the first guard: a stopped run reads nothing from GitHub.
+                start = round_before
             data = await self.agent(
                 role,
                 label,
