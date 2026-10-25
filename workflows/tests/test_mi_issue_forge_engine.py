@@ -1133,6 +1133,37 @@ def test_classifier_low_without_confidence_becomes_medium():
     assert "classifier confidence 6/10 is below 8 for low" in bodies(world)
 
 
+def test_an_unusable_classifier_answer_after_the_repair_means_high_and_gate_2():
+    world = happy_world()
+    world.responses["risk"] = [
+        lambda w, t, k: 'Risk: low because the change is tiny ```json\n{"level": "lo'
+    ]
+    world.responses["risk.repair"] = [lambda w, t, k: risk_answer(t, confidence=12)]
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert result["risk"] == "high"
+    assert [c["step"] for c in world.calls("risk")] == ["risk", "risk.repair"]
+    assert labels.NEEDS_HUMAN not in world.tracker.label_names
+    assert "failed the check twice" not in bodies(world)
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert "risk classifier gave no usable answer" in risk
+    assert "Human review required." in risk
+    assert [w for w in world.waits if w.startswith("review-")] == ["review-1"]
+
+
+def test_a_technical_failure_of_the_classifier_still_asks_a_person():
+    world = happy_world()
+    world.responses["risk"] = [
+        lambda w, t, k: RuntimeError("sandbox died"),
+        lambda w, t, k: RuntimeError("sandbox died again"),
+        _risk_low_answer,
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world, AUTO)["status"] == "merged"
+    assert [c["step"] for c in world.calls("risk")] == ["risk", "risk.retry", "risk"]
+    assert "RuntimeError: sandbox died again" in bodies(world)
+
+
 def test_sensitive_paths_force_high_risk():
     world = happy_world()
     world.github.files["acme/api"] = [

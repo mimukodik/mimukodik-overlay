@@ -121,7 +121,7 @@
    "id": "risk_classifier",
    "file": "prompts/risk_classifier.txt",
    "title": "Kockázatbesoroló (risk classifier)",
-   "lead": "Új sandbox, csak olvas. A low-t a workflow kódja csak akkor fogadja el, ha minden fájl safe kategóriás és a megbízhatóság legalább 8. Kimenet: schemas.Risk.",
+   "lead": "Új sandbox, csak olvas. A low-t a workflow kódja csak akkor fogadja el, ha minden fájl safe kategóriás és a megbízhatóság legalább 8. Ha a válasz a javító kör után sem használható, high szint jár, és a 2. kapu jön (pixi-needs-human nélkül). Kimenet: schemas.Risk.",
    "sources": [
     "<a href=\"https://arxiv.org/pdf/2605.30208\">Meta RADAR</a>: safe kategóriák és confidence ≥ 8",
     "<a href=\"https://docs.getunblocked.com/code-review/risk-assessment\">Unblocked</a>: kihagyott correctness találat → nincs auto-merge",
@@ -133,7 +133,7 @@
    "id": "repair",
    "file": "prompts/repair.txt",
    "title": "Séma-javító újrakérdezés",
-   "lead": "Ugyanabban a sandboxban, egyszer, a pontos pydantic hibával és az előző válasz teljes szövegével (az eleje levágva, ha 20 000 karakternél hosszabb), így akkor is működik, ha a runtime közben új sandboxot adott. Ha ez sem sikerül, pixi-needs-human, utána új sandboxban indul újra a lépés.",
+   "lead": "Ugyanabban a sandboxban, egyszer, a pontos pydantic hibával és az előző válasz teljes szövegével (az eleje levágva, ha 20 000 karakternél hosszabb), így akkor is működik, ha a runtime közben új sandboxot adott. Ha ez sem sikerül, pixi-needs-human, utána új sandboxban indul újra a lépés; a kockázatbesorolónál helyette high szint jár.",
    "sources": [
     "saját"
    ]

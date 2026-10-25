@@ -138,6 +138,8 @@ class StopRun(Exception):
 class TurnFailure:
     title: str
     details: tuple[str, ...]
+    #: The turns ran, but no answer passed the check (also after the repair).
+    invalid: bool = False
 
 
 def repo_check(expected: Sequence[str]) -> Check:
@@ -645,11 +647,13 @@ class ForgeEngine:
             role, f"{label}.repair", repair_prompt(errors, text), thread
         )
         if not ok:
-            return TurnFailure(M.invalid_answer_title(label), (*errors, error[:500]))
+            return TurnFailure(
+                M.invalid_answer_title(label), (*errors, error[:500]), invalid=True
+            )
         data, errors = self._validate(text, model, check)
         if data is not None:
             return data
-        return TurnFailure(M.invalid_answer_title(label), tuple(errors))
+        return TurnFailure(M.invalid_answer_title(label), tuple(errors), invalid=True)
 
     async def agent(
         self,
@@ -1564,14 +1568,21 @@ class ForgeEngine:
             max_changed_files=self.cfg.max_changed_files,
         )
         await self.guard()
-        assessment = await self.agent(
-            "risk",
-            "risk",
-            risk_prompt(
-                issue, self.plan, prs, files, self.code_findings, self._notes()
-            ),
-            Risk,
+        prompt = risk_prompt(
+            issue, self.plan, prs, files, self.code_findings, self._notes()
         )
+        assessment: dict[str, Any] | None
+        while True:
+            outcome = await self._agent_once("risk", "risk", prompt, Risk, None)
+            if not isinstance(outcome, TurnFailure):
+                assessment = outcome
+                break
+            if outcome.invalid:
+                # No usable answer even after the repair turn: decide() makes
+                # that high, and a person reviews at Gate 2.
+                assessment = None
+                break
+            await self.needs_human(outcome.title, outcome.details)
         issue = await self.guard()
         decision = decide(
             hard_reasons=hard,
