@@ -264,6 +264,14 @@ class FakeGitHub:
                 return self.pull(full_name, pull.number)
         return None
 
+    def any_pull_exists(self, full_name, branch):
+        if full_name not in self.repos:
+            raise GitHubError(404, "Not Found")
+        return any(
+            pull.repo == full_name and pull.branch == branch
+            for pull in self.pulls.values()
+        )
+
     def create_pull(self, full_name, *, head, base, title, body):
         for pull in self.pulls.values():
             if (

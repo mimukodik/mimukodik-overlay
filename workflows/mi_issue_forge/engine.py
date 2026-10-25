@@ -890,7 +890,21 @@ class ForgeEngine:
                 continue
             number = int(found.get("number") or 0)
             if not number:
-                # Pushed, but no pull request was ever opened: delete the branch.
+                # Pushed, but no pull request is open: a person may have closed
+                # or merged one, and that branch must stay.
+
+                def any_pull(repo: str = repo, branch: str = branch) -> dict[str, Any]:
+                    try:
+                        return {"exists": self.github.any_pull_exists(repo, branch)}
+                    except (GitHubError, ValueError) as exc:
+                        return {"error": str(exc)}
+
+                ever = await self._step(
+                    f"github.pr.supersede.any.{repo}.{branch}", any_pull
+                )
+                if ever.get("error") or ever.get("exists"):
+                    continue
+                # Never had a pull request: delete the branch.
                 await self._step(
                     f"github.branch.supersede.delete.{repo}.{branch}",
                     lambda repo=repo, branch=branch: self._delete_branch(repo, branch),
