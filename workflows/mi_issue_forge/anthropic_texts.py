@@ -482,10 +482,6 @@ KEEP_TESTS = (
 # flag only gaps ..." were addressed to the user).
 ROOT_CAUSE = "Address the root cause, don't suppress the error."
 SHOW_EVIDENCE = "Show evidence rather than asserting success."
-REVIEW_GAPS_ONLY = (
-    "Check that every requirement is implemented, the listed edge cases have tests, and "
-    "nothing outside the task's scope changed. Report gaps, not style preferences."
-)
 FLAG_ONLY_REAL_GAPS = (
     "Flag only gaps that affect correctness or the stated requirements, and treat the "
     "rest as optional."
