@@ -2,7 +2,7 @@
 mi-issue-forge flow. The golden tests store every prompt and every tracker
 comment of this run, and the documentation shows exactly these texts.
 
-Issue BER-1042 touches two repositories: acme/shop-api (with CI) and
+The invented issue touches two repositories: acme/shop-api (with CI) and
 acme/shop-web (no CI). On the way: a planner question, a plan-check objection
 and a re-plan, an implementer answer that fails the schema check and is
 repaired, red CI and a CI fix, a review that fixes a bug and finds an XSS, a
