@@ -973,11 +973,11 @@
   },
   {
     "en": "⚖️ **Switched to human review**",
-    "hu": "⚖️ **Váltás emberi reviewra**"
+    "hu": "⚖️ **Váltás emberi review-ra**"
   },
   {
     "en": "`pixi-human-review` was added after the risk decision. The earlier low-risk decision no longer applies: the pull requests not merged yet wait for human review.",
-    "hu": "A `pixi-human-review` a kockázati döntés után került fel. A korábbi alacsony kockázatú döntés már nem érvényes: a még nem merge-ölt PR-ok emberi reviewra várnak."
+    "hu": "A `pixi-human-review` a kockázati döntés után került fel. A korábbi alacsony kockázatú döntés már nem érvényes: a még nem merge-ölt PR-ok emberi review-ra várnak."
   },
   {
     "en": "- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2)",
@@ -985,11 +985,11 @@
   },
   {
     "en": "Already merged, not part of this review (reverting is up to a person):\n- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)",
-    "hu": "Már merge-ölve, nem része ennek a reviewnak (a visszavonás (revert) ember dolga):\n- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)"
+    "hu": "Már merge-ölve, nem része ennek a review-nak (a visszavonás (revert) ember dolga):\n- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)"
   },
   {
     "en": "Show the delivery estimate on the order page.",
-    "hu": "Mutasd meg a szállítási becslést a rendelés oldalán."
+    "hu": "A várható kézbesítés megjelenítése a rendelés oldalán."
   },
   {
     "en": "- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — approved: automatically, without human review (low)\n- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — approved: Ada\n- [acme/shop-docs#3](https://github.com/acme/shop-docs/pull/3) — merged outside the workflow by @lin",
