@@ -59,6 +59,7 @@ def comment_templates() -> dict[str, str]:
         "human_review_switch": M.human_review_switch(),
         "outside_merge": M.outside_merge({**PRS[0], "merged_by_login": "grace"}),
         "changes_not_made": M.changes_not_made(),
+        "foreign_push": M.foreign_push(PRS[0]),
         "review_gate_merged": M.review_gate(
             [PRS[1]], "task0001abcd:review-1", merged=[PRS[0]]
         ),

@@ -210,7 +210,8 @@ class GitHubClient:
         ]
 
     def compare(self, full_name: str, base: str, head: str) -> list[dict[str, str]]:
-        """Commits in `head` that are not in `base` (oldest first): sha and subject."""
+        """Commits in `head` that are not in `base` (oldest first): sha, subject
+        and committer e-mail."""
         owner, name = split_repo(full_name)
         body = self._request(
             "GET", f"/repos/{owner}/{name}/compare/{base}...{head}"
@@ -221,6 +222,9 @@ class GitHubClient:
                 "subject": str((c.get("commit") or {}).get("message") or "").split(
                     "\n"
                 )[0],
+                "committer_email": str(
+                    ((c.get("commit") or {}).get("committer") or {}).get("email") or ""
+                ),
             }
             for c in body.get("commits") or []
         ]

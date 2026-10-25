@@ -134,6 +134,9 @@ class ForgeConfig:
     max_changed_files: int = 15
     high_risk_patterns: tuple[str, ...] = DEFAULT_HIGH_RISK_PATTERNS
     merge_method: str = "merge"
+    #: Committer e-mail of the agents' commits (the sandbox's GIT_COMMITTER_EMAIL):
+    #: tells the reviewer's own pushes from anybody else's.
+    agent_committer_email: str = "pixi@mimukodik.hu"
     branch_prefix: str = "pixi/"
     agent_max_duration_ms: int = 60 * 60 * 1000
 
@@ -263,6 +266,9 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         max_changed_files=_int(env, "MI_ISSUE_FORGE_MAX_CHANGED_FILES", 15, minimum=1),
         high_risk_patterns=_patterns(env),
         merge_method=merge_method,
+        agent_committer_email=_str(
+            env, "MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL", "pixi@mimukodik.hu"
+        ).lower(),
         branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "pixi/"),
         agent_max_duration_ms=_int(
             env, "MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS", 60 * 60 * 1000, minimum=60_000

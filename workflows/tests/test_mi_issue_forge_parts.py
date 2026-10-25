@@ -450,7 +450,16 @@ def test_github_pull_files_compare_and_update_branch():
             return httpx.Response(
                 200,
                 json={
-                    "commits": [{"sha": "abc", "commit": {"message": "fix: x\n\nbody"}}]
+                    "commits": [
+                        {
+                            "sha": "abc",
+                            "commit": {
+                                "message": "fix: x\n\nbody",
+                                "committer": {"email": "pixi@mimukodik.hu"},
+                            },
+                        },
+                        {"sha": "def", "commit": {"message": "chore: y"}},
+                    ]
                 },
             )
         if path.endswith("/pulls/1/update-branch"):
@@ -464,7 +473,8 @@ def test_github_pull_files_compare_and_update_branch():
     client = github(handler)
     assert client.pull_files("acme/api", 1)[0]["filename"] == "a.ts"
     assert client.compare("acme/api", "main", "abc") == [
-        {"sha": "abc", "subject": "fix: x"}
+        {"sha": "abc", "subject": "fix: x", "committer_email": "pixi@mimukodik.hu"},
+        {"sha": "def", "subject": "chore: y", "committer_email": ""},
     ]
     assert client.update_branch("acme/api", 1, "s") is True
     assert client.update_branch("acme/api", 2, "s") is False

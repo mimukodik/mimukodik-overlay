@@ -211,6 +211,8 @@ class FakeGitHub:
         self.reruns: list[tuple[str, str]] = []
         #: Commit subject per sha, as `compare` reports it.
         self.commit_subjects: dict[str, str] = {}
+        #: Committer e-mail per sha (default: the agents' committer).
+        self.commit_committers: dict[str, str] = {}
         self.sha_n = 0
         self.fail_repo_reads = 0
 
@@ -246,7 +248,8 @@ class FakeGitHub:
 
     def compare(self, full_name, base, head):
         subject = self.commit_subjects.get(head, f"fix: change in {full_name}")
-        return [{"sha": head, "subject": subject}]
+        committer = self.commit_committers.get(head, "pixi@mimukodik.hu")
+        return [{"sha": head, "subject": subject, "committer_email": committer}]
 
     def find_open_pull(self, full_name, branch):
         if full_name not in self.repos:

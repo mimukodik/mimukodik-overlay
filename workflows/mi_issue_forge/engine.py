@@ -1100,15 +1100,21 @@ class ForgeEngine:
 
     # ------------------------------------------------------------------------ CI
 
-    async def _refresh_pr(self, pr: dict[str, Any]) -> dict[str, Any]:
+    async def _refresh_pr(
+        self, pr: dict[str, Any], *, adopt_head: bool = True
+    ) -> dict[str, Any]:
+        """Reads the PR from GitHub. `adopt_head=False` only notes a merge by
+        hand: the head the workflow works on stays, so a push made since then
+        is still a change for the merge phase (which runs the loop again)."""
         info = await self._step(
             f"github.pr.read.{pr['repo']}",
             lambda pr=pr: self.github.pull(str(pr["repo"]), int(pr["number"])),
         )
-        pr["head_sha"] = str(info.get("head_sha") or pr["head_sha"])
-        pr["changed_lines"] = int(
-            info.get("changed_lines") or pr.get("changed_lines") or 0
-        )
+        if adopt_head:
+            pr["head_sha"] = str(info.get("head_sha") or pr["head_sha"])
+            pr["changed_lines"] = int(
+                info.get("changed_lines") or pr.get("changed_lines") or 0
+            )
         if info.get("merged") and not pr.get("merged"):
             # Merged, but not by this workflow (it marks its own merges).
             pr["merged"] = True
@@ -1117,11 +1123,11 @@ class ForgeEngine:
             await self.comment(M.outside_merge(pr))
         return info
 
-    async def _open_prs(self) -> list[dict[str, Any]]:
+    async def _open_prs(self, *, adopt_head: bool = True) -> list[dict[str, Any]]:
         """The open pull requests after reading each from GitHub: one merged by
         hand in the meantime drops out here (and gets its comment)."""
         for pr in self._active():
-            await self._refresh_pr(pr)
+            await self._refresh_pr(pr, adopt_head=adopt_head)
         return self._active()
 
     async def _read_ci(self, repo: str, sha: str) -> tuple[CiResult, float]:
@@ -1211,7 +1217,7 @@ class ForgeEngine:
             red = [pr for pr in prs if results[str(pr["repo"])].state == "failure"]
             if red:
                 # Before a fix turn: a PR merged by hand while CI ran is left out.
-                await self._open_prs()
+                await self._open_prs(adopt_head=False)
                 prs = [pr for pr in prs if not pr.get("merged")]
                 if not prs:
                     return
@@ -1302,7 +1308,12 @@ class ForgeEngine:
 
     async def review_phase(self) -> None:
         """One review turn (code review --fix, then security review); security
-        findings go to a security fixer, then the review runs again."""
+        findings go to a security fixer, then the review runs again.
+
+        The review runs again as well when commits that are not the reviewer's
+        own arrived during its turn, and when the head moved after the turn
+        (a CI fix). At the end each open PR's `reviewed_sha` is the head the
+        review accepted; only that head is merged."""
         issue = self._require_issue()
         rounds = 0
         while True:
@@ -1310,6 +1321,7 @@ class ForgeEngine:
             prs = await self._open_prs()
             if not prs:
                 return
+            accepted = {str(pr["repo"]): str(pr["head_sha"]) for pr in prs}
             scope = self._pr_rows(prs)
             data, pushes = await self.change_turn(
                 "review",
@@ -1323,21 +1335,38 @@ class ForgeEngine:
                 ),
             )
             self._record_review(data)
+            claims = {str(r["repo"]): r for r in data["repositories"]}
+            foreign = []
+            for push in pushes:
+                if not push["moved"]:
+                    continue
+                if self._own_push(push, claims[str(push["repo"])]):
+                    accepted[str(push["repo"])] = str(push["head_sha"])
+                else:
+                    foreign.append(push)
+            for push in foreign:
+                pr = next(p for p in self.prs if p["repo"] == push["repo"])
+                await self.comment(M.foreign_push(pr))
             if any(p["moved"] for p in pushes):
                 await self.ci_phase()
+            if foreign:
+                continue
             findings = [
                 {"repo": r["repo"], **f}
                 for r in data["repositories"]
                 for f in r["security_review"]["findings"]
                 if f["confidence"] >= MIN_SECURITY_CONFIDENCE
             ]
+            if findings:
+                # Before the fix turn: a PR merged by hand during the review is
+                # left out.
+                open_prs = await self._open_prs(adopt_head=False)
+                open_repos = {str(pr["repo"]) for pr in open_prs}
+                findings = [f for f in findings if f["repo"] in open_repos]
             if not findings:
-                return
-            # Before the fix turn: a PR merged by hand during the review is left out.
-            open_repos = {str(pr["repo"]) for pr in await self._open_prs()}
-            findings = [f for f in findings if f["repo"] in open_repos]
-            if not findings:
-                return
+                if self._accept_review(accepted):
+                    return
+                continue
             if rounds >= self.cfg.security_fix_max_rounds:
                 await self.needs_human(
                     M.security_stuck_title(rounds),
@@ -1367,6 +1396,29 @@ class ForgeEngine:
             )
             if any(p["moved"] for p in fix_pushes):
                 await self.ci_phase()
+
+    def _own_push(self, push: Mapping[str, Any], claim: Mapping[str, Any]) -> bool:
+        """The reviewer's own push: it reported one, GitHub's head is the head
+        it reported, and the agents' committer made every new commit."""
+        committer = self.cfg.agent_committer_email
+        return (
+            claim["status"] == "pushed"
+            and push["head_sha"] == claim["head_sha"]
+            and all(
+                str(c.get("committer_email") or "").lower() == committer
+                for c in push["commits"]
+            )
+        )
+
+    def _accept_review(self, accepted: Mapping[str, str]) -> bool:
+        """False when an open PR's head is no longer the one the review
+        accepted (a CI fix after the review's push): review again."""
+        prs = self._active()
+        if any(str(pr["head_sha"]) != accepted[str(pr["repo"])] for pr in prs):
+            return False
+        for pr in prs:
+            pr["reviewed_sha"] = accepted[str(pr["repo"])]
+        return True
 
     def _record_review(self, data: Mapping[str, Any]) -> None:
         self.code_findings = [
@@ -1466,7 +1518,7 @@ class ForgeEngine:
         if outcome == "approved":
             self.approved_by = self._last_actor
             return "approved"
-        open_prs = await self._open_prs()
+        open_prs = await self._open_prs(adopt_head=False)
         if not open_prs:
             await self.comment(M.changes_not_made())
             await self.remove_label(labels.REVIEW_CHANGES)
@@ -1525,7 +1577,7 @@ class ForgeEngine:
         for pr in self.prs:
             if pr.get("merged"):
                 continue
-            approved_sha = str(pr["head_sha"])
+            approved_sha = str(pr["reviewed_sha"])
             polls = 0
             conflicts = 0
             while True:
@@ -1675,10 +1727,10 @@ class ForgeEngine:
                 await self.ci_phase()
                 await self.review_phase()
                 # Every PR merged by hand: nothing left to assess, review or merge.
-                if not await self._open_prs():
+                if not await self._open_prs(adopt_head=False):
                     return await self.finish(decision)
                 decision = await self.risk_phase()
-                if not await self._open_prs():
+                if not await self._open_prs(adopt_head=False):
                     return await self.finish(decision)
                 if decision.route == "human":
                     outcome = "review"

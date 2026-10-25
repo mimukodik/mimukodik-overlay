@@ -190,6 +190,10 @@
   {
    "file": "comments/changes_not_made.md",
    "title": "Kért változtatás, de minden PR merge-ölve"
+  },
+  {
+   "file": "comments/foreign_push.md",
+   "title": "Idegen push a review alatt"
   }
  ]
 }

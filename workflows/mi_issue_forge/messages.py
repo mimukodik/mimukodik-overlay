@@ -421,6 +421,13 @@ def outside_merge(pr: Mapping[str, Any]) -> str:
     )
 
 
+def foreign_push(pr: Mapping[str, Any]) -> str:
+    return (
+        f"🔁 New commits on {_pr_link(pr)} did not come from the reviewer: the "
+        "review runs again on the new state."
+    )
+
+
 def changes_not_made() -> str:
     return (
         "⚠️ The requested changes were not made: every pull request was merged "

@@ -2188,3 +2188,171 @@ def test_change_requests_after_every_pull_request_was_merged_by_hand_end_the_run
     ) in texts
     assert labels.REVIEW_CHANGES not in world.tracker.label_names
     assert texts[-1].endswith("merged outside the workflow by @grace\n\nRisk: medium.")
+
+
+# ---------------------------------- only the head the review accepted is merged
+
+
+def _risk_low_answer(w: World, text: str, kwargs: dict) -> dict:
+    return risk_answer(text)
+
+
+def test_a_push_during_the_risk_turn_runs_the_whole_loop_again():
+    world = _two_repos(World())
+    world.humans = {"plan": [approve_plan]}
+    pushed = []
+
+    def risk(w: World, text: str, kwargs: dict) -> dict:
+        pushed.append(w.github.push("acme/api", BRANCH))
+        return risk_answer(text)
+
+    world.responses["risk"] = [risk, _risk_low_answer]
+    assert run(world, AUTO)["status"] == "merged"
+    assert len(world.calls("review")) == 2
+    assert len(world.calls("risk")) == 2
+    api = next(m for m in world.github.merges if m["repo"] == "acme/api")
+    assert api["sha"] == pushed[0]
+
+
+def test_a_push_while_gate_2_waits_runs_the_whole_loop_again_after_an_answer():
+    world = _two_repos(World())
+    _medium_risk(world)
+
+    def push_and_request(w: World) -> None:
+        w.github.push("acme/api", BRANCH)
+        request_changes(labels.REVIEW_CHANGES, "Keep the old label.")(w)
+
+    def answer_only(w: World, text: str, kwargs: dict) -> dict:
+        return change_answer(
+            [repo_entry(r, b, "") for r, b in scope_of(text)],
+            responses=[
+                {"request": i, "outcome": "changed", "response": "kept as it is"}
+                for i in ids_of(text, "R")
+            ],
+        )
+
+    world.humans = {
+        "plan": [approve_plan],
+        "review": [push_and_request, approve_review, approve_review],
+    }
+    world.responses["fix"] = [answer_only]
+    assert run(world, AUTO)["status"] == "merged"
+    assert len(world.calls("review")) == 2
+    assert [w for w in world.waits if w.startswith("review-")] == [
+        "review-1",
+        "review-2",
+        "review-3",
+    ]
+
+
+def _foreign_comment(repo: str, number: int) -> str:
+    return (
+        f"🔁 New commits on [{repo}#{number}](https://github.com/{repo}/pull/{number}) "
+        "did not come from the reviewer: the review runs again on the new state."
+    )
+
+
+def test_a_foreign_push_during_the_review_turn_gets_a_new_review():
+    world = happy_world()
+    pushed = []
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        pushed.append(w.github.push("acme/api", BRANCH))
+        return _review_clean(w, text, kwargs)
+
+    world.responses["review"] = [review, _review_clean]
+    assert run(world)["status"] == "merged"
+    reviews = world.calls("review")
+    assert len(reviews) == 2
+    assert f"check that `git rev-parse HEAD` is `{pushed[0]}`" in reviews[1]["text"]
+    assert _foreign_comment("acme/api", 1) in world.tracker.bodies()
+    assert world.github.merges[0]["sha"] == pushed[0]
+
+
+def test_a_push_on_top_of_the_reviewers_push_gets_a_new_review():
+    world = happy_world()
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        entries = [review_entry(r, b, w.github.push(r, b)) for r, b in scope_of(text)]
+        w.github.push("acme/api", BRANCH)
+        return review_answer(entries)
+
+    world.responses["review"] = [review, _review_clean]
+    assert run(world)["status"] == "merged"
+    assert len(world.calls("review")) == 2
+    assert _foreign_comment("acme/api", 1) in world.tracker.bodies()
+
+
+def test_a_commit_another_committer_made_counts_as_foreign():
+    world = happy_world()
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        entries = []
+        for r, b in scope_of(text):
+            sha = w.github.push(r, b)
+            w.github.commit_committers[sha] = "ada@example.com"
+            entries.append(review_entry(r, b, sha))
+        return review_answer(entries)
+
+    world.responses["review"] = [review, _review_clean]
+    assert run(world)["status"] == "merged"
+    assert len(world.calls("review")) == 2
+
+
+def test_the_reviewers_own_push_needs_no_new_review():
+    world = happy_world()
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        return review_answer(
+            [review_entry(r, b, w.github.push(r, b)) for r, b in scope_of(text)]
+        )
+
+    world.responses["review"] = [review]
+    assert run(world)["status"] == "merged"
+    assert len(world.calls("review")) == 1
+    assert not any(b.startswith("🔁") for b in world.tracker.bodies())
+
+
+def test_a_ci_fix_after_the_reviewers_push_gets_a_new_review():
+    world = happy_world()
+    # implement head green, review head red, CI-fix head green
+    world.github.ci_by_repo = {"acme/api": [GREEN, RED]}
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        return review_answer(
+            [review_entry(r, b, w.github.push(r, b)) for r, b in scope_of(text)]
+        )
+
+    world.responses["review"] = [review, _review_clean]
+    assert run(world)["status"] == "merged"
+    assert world.roles().count("ci_fix") == 1
+    assert len(world.calls("review")) == 2
+    # The CI fixer's push is the agent's own: no foreign-push comment.
+    assert not any(b.startswith("🔁") for b in world.tracker.bodies())
+
+
+def test_risk_notes_leave_out_a_pull_request_merged_by_hand():
+    world = _two_repos(World())
+    world.humans = {"plan": [approve_plan]}
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    world.responses["ci_fix"] = [
+        lambda w, t, k: change_answer(
+            [
+                repo_entry(
+                    r, b, "", diagnosis={**DIAGNOSIS, "failure_type": "flaky_or_infra"}
+                )
+                for r, b in scope_of(t)
+            ]
+        )
+    ]
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        _merge_by_hand("acme/api", 1, "grace")(w)
+        return _review_clean(w, text, kwargs)
+
+    world.responses["review"] = [review]
+    assert run(world, AUTO)["status"] == "merged"
+    assert world.github.reruns == [("acme/api", "sha0001")]
+    risk = world.calls("risk")[0]["text"]
+    assert "acme/web #2" in risk
+    assert "passed only after re-running" not in risk

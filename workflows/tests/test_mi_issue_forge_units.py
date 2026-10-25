@@ -319,6 +319,7 @@ def test_config_defaults_match_the_agreed_setup():
     }
     assert cfg.auto_merge_enabled is False
     assert cfg.merge_method == "merge"
+    assert cfg.agent_committer_email == "pixi@mimukodik.hu"
     assert cfg.grace_seconds == 600 and cfg.plan_max_rounds == 2
     assert cfg.sample_rate == pytest.approx(0.10)
     assert (cfg.max_changed_lines, cfg.max_changed_files) == (400, 15)
@@ -334,8 +335,10 @@ def test_config_overrides_and_validation():
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*/payments-v2/*",
             "MI_ISSUE_FORGE_SAMPLE_RATE": "0.5",
             "MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "yes",
+            "MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL": "Bot@Example.com",
         }
     )
+    assert cfg.agent_committer_email == "bot@example.com"
     assert cfg.auto_merge_enabled and cfg.effort("risk") == "high"
     assert cfg.sample_rate == pytest.approx(0.5)
     assert (
