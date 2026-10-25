@@ -998,5 +998,13 @@
   {
     "en": "Risk: low. Approved: per pull request, see above.",
     "hu": "Kockázat: low. Jóváhagyás: PR-onként, lásd fent."
+  },
+  {
+    "en": "ℹ️ [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) was merged outside the workflow by @grace. The workflow no longer changes it; reverting it, if needed, is up to a person.",
+    "hu": "ℹ️ Az [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) PR-t @grace a workflow-n kívül merge-ölte. A workflow többé nem változtat rajta; ha vissza kell vonni (revert), az ember dolga."
+  },
+  {
+    "en": "⚠️ The requested changes were not made: every pull request was merged outside the workflow while Gate 2 was waiting. Open a new issue for them.",
+    "hu": "⚠️ A kért változtatások nem készültek el: a 2. kapu várakozása alatt minden PR-t a workflow-n kívül merge-öltek. Nyiss nekik új issue-t."
   }
 ]

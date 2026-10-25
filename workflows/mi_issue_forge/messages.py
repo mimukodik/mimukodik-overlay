@@ -413,6 +413,21 @@ def risk(level: str, route: str, shadow: bool, reasons: Sequence[str]) -> str:
     return _join([f"⚖️ **Risk: {level}**", _bullets(list(reasons)), route_text])
 
 
+def outside_merge(pr: Mapping[str, Any]) -> str:
+    return (
+        f"ℹ️ {_pr_link(pr)} was merged outside the workflow by "
+        f"@{pr['merged_by_login']}. The workflow no longer changes it; reverting "
+        "it, if needed, is up to a person."
+    )
+
+
+def changes_not_made() -> str:
+    return (
+        "⚠️ The requested changes were not made: every pull request was merged "
+        "outside the workflow while Gate 2 was waiting. Open a new issue for them."
+    )
+
+
 def human_review_switch() -> str:
     return _join(
         [
@@ -468,14 +483,15 @@ def done(
     prs: Sequence[Mapping[str, Any]],
     *,
     summary: str,
-    level: str,
+    level: str | None,
     approved_by: str,
     auto_merged: bool,
     sampled: bool,
 ) -> str:
     """`merged_by` on each pull request is "auto", "human" or "outside". When
     they are not all "auto" or all "human", every pull request gets its own
-    line saying how it went in."""
+    line saying how it went in. `level` is None when every pull request was
+    merged by hand before any risk decision: then there is no footer."""
     auto_text = "automatically, without human review (low)"
     person = approved_by or "a person"
     kinds = [pr.get("merged_by") for pr in prs]
@@ -489,7 +505,7 @@ def done(
         footer = (
             f"Risk: {level}. Approved: per pull request, see above."
             if {"auto", "human"} & set(kinds)
-            else f"Risk: {level}."
+            else (f"Risk: {level}." if level else "")
         )
     parts = ["✅ **Done, merged.**", summary, "\n".join(lines), footer]
     if sampled:

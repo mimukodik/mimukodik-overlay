@@ -57,6 +57,8 @@ def comment_templates() -> dict[str, str]:
         "stopped_by_skip": M.stopped_by_skip(),
         "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
         "human_review_switch": M.human_review_switch(),
+        "outside_merge": M.outside_merge({**PRS[0], "merged_by_login": "grace"}),
+        "changes_not_made": M.changes_not_made(),
         "review_gate_merged": M.review_gate(
             [PRS[1]], "task0001abcd:review-1", merged=[PRS[0]]
         ),

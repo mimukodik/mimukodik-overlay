@@ -1114,7 +1114,15 @@ class ForgeEngine:
             pr["merged"] = True
             pr["merged_by"] = "outside"
             pr["merged_by_login"] = str(info.get("merged_by") or "")
+            await self.comment(M.outside_merge(pr))
         return info
+
+    async def _open_prs(self) -> list[dict[str, Any]]:
+        """The open pull requests after reading each from GitHub: one merged by
+        hand in the meantime drops out here (and gets its comment)."""
+        for pr in self._active():
+            await self._refresh_pr(pr)
+        return self._active()
 
     async def _read_ci(self, repo: str, sha: str) -> tuple[CiResult, float]:
         data = await self._step(
@@ -1194,12 +1202,20 @@ class ForgeEngine:
         attempts = 0
         while True:
             await self.guard()
-            prs = self._active()
+            prs = await self._open_prs()
+            if not prs:
+                return
             results: dict[str, CiResult] = {}
             for pr in prs:
-                await self._refresh_pr(pr)
                 results[str(pr["repo"])] = await self.wait_ci(pr)
             red = [pr for pr in prs if results[str(pr["repo"])].state == "failure"]
+            if red:
+                # Before a fix turn: a PR merged by hand while CI ran is left out.
+                await self._open_prs()
+                prs = [pr for pr in prs if not pr.get("merged")]
+                if not prs:
+                    return
+                red = [pr for pr in red if not pr.get("merged")]
             if not red:
                 for pr in prs:
                     pr["no_ci"] = results[str(pr["repo"])].state == "none"
@@ -1291,9 +1307,9 @@ class ForgeEngine:
         rounds = 0
         while True:
             await self.guard()
-            prs = self._active()
-            for pr in prs:
-                await self._refresh_pr(pr)
+            prs = await self._open_prs()
+            if not prs:
+                return
             scope = self._pr_rows(prs)
             data, pushes = await self.change_turn(
                 "review",
@@ -1317,6 +1333,11 @@ class ForgeEngine:
             ]
             if not findings:
                 return
+            # Before the fix turn: a PR merged by hand during the review is left out.
+            open_repos = {str(pr["repo"]) for pr in await self._open_prs()}
+            findings = [f for f in findings if f["repo"] in open_repos]
+            if not findings:
+                return
             if rounds >= self.cfg.security_fix_max_rounds:
                 await self.needs_human(
                     M.security_stuck_title(rounds),
@@ -1326,7 +1347,9 @@ class ForgeEngine:
                 continue
             rounds += 1
             repos = list(dict.fromkeys(f["repo"] for f in findings))
-            fix_scope = self._pr_rows([pr for pr in prs if pr["repo"] in repos])
+            fix_scope = self._pr_rows(
+                [pr for pr in self._active() if pr["repo"] in repos]
+            )
             comments = await self.list_comments()
             ids = [f"S{n}" for n in range(1, len(findings) + 1)]
             _, fix_pushes = await self.change_turn(
@@ -1366,7 +1389,7 @@ class ForgeEngine:
     def _notes(self) -> list[str]:
         notes = [
             f"CI on {pr['repo']} passed only after re-running: {', '.join(pr['reran'])}"
-            for pr in self.prs
+            for pr in self._active()
             if pr.get("reran_sha") and pr.get("reran_sha") == pr.get("head_sha")
         ]
         if self.conflict_resolved:
@@ -1376,7 +1399,8 @@ class ForgeEngine:
     async def risk_phase(self) -> RiskDecision:
         issue = self._require_issue()
         files: list[dict[str, Any]] = []
-        for pr in self.prs:
+        prs = self._active()
+        for pr in prs:
             rows = await self._step(
                 f"github.pr.files.{pr['repo']}",
                 lambda pr=pr: self.github.pull_files(
@@ -1395,7 +1419,7 @@ class ForgeEngine:
             "risk",
             "risk",
             risk_prompt(
-                issue, self.plan, self.prs, files, self.code_findings, self._notes()
+                issue, self.plan, prs, files, self.code_findings, self._notes()
             ),
             Risk,
         )
@@ -1426,9 +1450,10 @@ class ForgeEngine:
 
     async def review_gate(self) -> str:
         """Gate 2. Returns "approved"; "changes" when the change-request fixer
-        pushed (the whole loop runs again); or "answered" when it pushed
+        pushed (the whole loop runs again); "answered" when it pushed
         nothing, only answered: the code, CI, review and risk still hold, so
-        the caller opens a new gate right away."""
+        the caller opens a new gate right away; or "merged" when changes were
+        asked for but every pull request had been merged by hand."""
         issue = self._require_issue()
         outcome, anchor = await self.labelled_gate(
             "review",
@@ -1441,9 +1466,14 @@ class ForgeEngine:
         if outcome == "approved":
             self.approved_by = self._last_actor
             return "approved"
+        open_prs = await self._open_prs()
+        if not open_prs:
+            await self.comment(M.changes_not_made())
+            await self.remove_label(labels.REVIEW_CHANGES)
+            return "merged"
         requests = await self.change_requests(anchor, labels.REVIEW_CHANGES)
         comments = await self.list_comments()
-        scope = self._pr_rows(self._active())
+        scope = self._pr_rows(open_prs)
         ids = [f"R{n}" for n in range(1, len(requests) + 1)]
         _, pushes = await self.change_turn(
             "fix",
@@ -1590,7 +1620,10 @@ class ForgeEngine:
 
     # ---------------------------------------------------------------------- done
 
-    async def finish(self, decision: RiskDecision) -> dict[str, Any]:
+    async def finish(self, decision: RiskDecision | None) -> dict[str, Any]:
+        """`decision` is None when every pull request was merged by hand
+        before the first risk decision."""
+        level = decision.level if decision else None
         issue = await self.read_issue()
         await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
         # pixi-auto-merged as soon as any pull request went in through the
@@ -1605,7 +1638,7 @@ class ForgeEngine:
             M.done(
                 self.prs,
                 summary=str(self.plan.get("summary") or ""),
-                level=decision.level,
+                level=level,
                 approved_by=self.approved_by,
                 auto_merged=auto_merged,
                 sampled=sampled,
@@ -1614,7 +1647,7 @@ class ForgeEngine:
         return {
             "status": "merged",
             "issue": issue.key,
-            "risk": decision.level,
+            "risk": level,
             "auto_merged": auto_merged,
             "sampled": sampled,
             "pull_requests": [
@@ -1637,10 +1670,16 @@ class ForgeEngine:
             await self.plan_phase()
             await self.implement_phase()
             await self.open_prs()
+            decision: RiskDecision | None = None
             while True:
                 await self.ci_phase()
                 await self.review_phase()
+                # Every PR merged by hand: nothing left to assess, review or merge.
+                if not await self._open_prs():
+                    return await self.finish(decision)
                 decision = await self.risk_phase()
+                if not await self._open_prs():
+                    return await self.finish(decision)
                 if decision.route == "human":
                     outcome = "review"
                 else:
@@ -1660,6 +1699,8 @@ class ForgeEngine:
                     gate = await self.review_gate()
                     while gate == "answered":
                         gate = await self.review_gate()
+                    if gate == "merged":
+                        return await self.finish(decision)
                     if gate == "changes":
                         continue
                     outcome = await self.merge_phase(auto=False)

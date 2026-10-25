@@ -71,6 +71,40 @@ gate's condition does not hold: "still waiting"). Moving the issue back to
 Triage replaces the run: the old run is cancelled, a new run starts from the
 beginning.
 
+A PR merged by hand on GitHub, outside the workflow, drops out of the run: the
+workflow re-reads every open PR before the CI wait, before and after the
+review, before any fix turn (CI fix, security fix, requested changes), after
+the risk decision and in the merge phase. When it finds a PR merged by hand it comments "ℹ️ … was merged
+outside the workflow by @login …", and from then on the PR gets no CI wait,
+review, fix, risk assessment or merge. The risk turn looks only at the PRs
+still open. When no PR is left open, the run ends right there with **Done**,
+without Gate 2; the final comment names every PR as merged outside the
+workflow, without a footer if no risk decision was made yet. While Gate 2
+waits the workflow does not read GitHub: a merge by hand is noticed after the
+next label. If that label is `pixi-review-changes` and every PR is merged by
+then, the changes are not made: the workflow comments "⚠️ The requested
+changes were not made: every pull request was merged outside the workflow
+while Gate 2 was waiting. Open a new issue for them.", removes
+`pixi-review-changes` and ends with **Done**.
+
+What to do after that ⚠️ comment:
+
+1. Read the final comment: each PR is listed as "merged outside the workflow
+   by @login", so the code is on the default branches.
+2. Decide whether the change you asked for is still needed; your
+   `pixi-review-changes` comment is right above the ⚠️ comment.
+3. If the merged code must not stay, revert the PR on GitHub (the **Revert**
+   button opens a revert PR); the workflow does not do this.
+4. Open a new issue for the change, linking the old issue and the merged PRs,
+   and put it in Triage (without `pixi-skip`). A new run starts for it.
+
+Example: at Gate 2 of BER-1042 Ada adds `pixi-review-changes` with the comment
+"Show the date as Delivery: <date>". Meanwhile Grace merged acme/shop-api#1
+and acme/shop-web#2 on GitHub. The run posts the ⚠️ comment and ends with
+**Done**. Ada keeps the merged code and opens BER-1043 "Show the delivery
+estimate as Delivery: <date>" in Triage, linking BER-1042 and both PRs; Pixi
+starts a new run for BER-1043.
+
 The only statuses the workflow writes are **In Progress** (when it starts) and
 **Done** (after the merge). It prefers states with those names and otherwise
 uses the team's first `started` / `completed` state.
@@ -87,7 +121,7 @@ team, at the first run.
 | `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
 | `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. |
 | `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
-| `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. |
+| `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. Also removed when every PR had been merged by hand (see below). |
 | `pixi-human-review` | person | Always require human code review. |
 | `pixi-needs-input` | workflow | A question is waiting; remove after answering. |
 | `pixi-plan-ready` | workflow | The plan waits for approval. |

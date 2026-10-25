@@ -7,6 +7,7 @@ import dataclasses
 
 import pytest
 from _mi_issue_forge_fakes import (
+    DEFAULTS,
     DIAGNOSIS,
     GREEN,
     RED,
@@ -19,6 +20,7 @@ from _mi_issue_forge_fakes import (
     change_answer,
     code_finding,
     default_plan,
+    ids_of,
     push_all,
     repo_entry,
     request_changes,
@@ -1941,6 +1943,8 @@ def test_done_without_approvals_when_every_pull_request_was_merged_by_hand():
     result = run(world, AUTO)
     assert result["auto_merged"] is False
     assert world.github.merges == []
+    # Noticed in the merge phase: the comment comes there as well.
+    assert world.tracker.bodies()[-2] == _outside_comment("acme/api", 1, "grace")
     done = world.tracker.bodies()[-1]
     assert done.endswith(
         "- [acme/api#1](https://github.com/acme/api/pull/1) — merged outside the "
@@ -1980,3 +1984,207 @@ def test_a_pull_request_the_workflow_merged_stays_merged_by_the_workflow():
     }
     asyncio.run(engine._refresh_pr(pr))
     assert pr["merged_by"] == "auto"
+
+
+# ------------------------------- pull requests merged by hand while the run works
+
+
+def _outside_comment(repo: str, number: int, login: str) -> str:
+    return (
+        f"ℹ️ [{repo}#{number}](https://github.com/{repo}/pull/{number}) was merged "
+        f"outside the workflow by @{login}. The workflow no longer changes it; "
+        "reverting it, if needed, is up to a person."
+    )
+
+
+def _two_repos(world: World) -> World:
+    world.plan_repos = ["acme/api", "acme/web"]
+    return world
+
+
+def _on_sleep_merge(world: World, sleep: str, *pulls: tuple[str, int]) -> None:
+    def on_sleep(w: World, name: str) -> None:
+        if name.endswith(sleep) and not all(w.github.pulls[p].merged for p in pulls):
+            for repo, number in pulls:
+                _merge_by_hand(repo, number, "grace")(w)
+
+    world.on_sleep = on_sleep
+
+
+def test_every_pull_request_merged_by_hand_during_ci_ends_the_run():
+    world = _two_repos(World())
+    world.humans = {"plan": [approve_plan]}
+    world.github.ci_by_repo["acme/api"] = [RED]
+    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1), ("acme/web", 2))
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert result["risk"] is None
+    assert world.roles() == ["planner", "plan_check", "implement"]
+    assert world.waits == ["plan-1"]
+    texts = world.tracker.bodies()
+    assert _outside_comment("acme/api", 1, "grace") in texts
+    assert _outside_comment("acme/web", 2, "grace") in texts
+    assert not any("CI results" in b for b in texts)
+    # No risk decision yet: the final comment has no footer.
+    assert texts[-1].endswith(
+        "- [acme/api#1](https://github.com/acme/api/pull/1) — merged outside the "
+        "workflow by @grace\n"
+        "- [acme/web#2](https://github.com/acme/web/pull/2) — merged outside the "
+        "workflow by @grace"
+    )
+    assert world.tracker.statuses[-1] == "done"
+    assert not set(labels.RISK_LABELS.values()) & set(world.tracker.label_names)
+
+
+def test_red_ci_on_a_pull_request_merged_by_hand_is_not_fixed():
+    world = _two_repos(happy_world())
+    world.github.ci_by_repo["acme/api"] = [RED]
+    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1))
+    assert run(world)["status"] == "merged"
+    assert "ci_fix" not in world.roles()
+    ci = next(b for b in world.tracker.bodies() if "CI results" in b)
+    assert "acme/web#2" in ci and "acme/api#1" not in ci
+    assert [m["repo"] for m in world.github.merges] == ["acme/web"]
+
+
+def test_a_pull_request_merged_by_hand_during_ci_leaves_the_review_scope():
+    world = _two_repos(happy_world())
+    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1))
+    assert run(world)["status"] == "merged"
+    assert scope_of(world.calls("review")[0]["text"]) == [("acme/web", BRANCH)]
+    assert "acme/api #1" not in world.calls("risk")[0]["text"]
+    assert world.tracker.bodies().count(_outside_comment("acme/api", 1, "grace")) == 1
+    gate = next(b for b in world.tracker.bodies() if "Human code review needed" in b)
+    assert "Already merged, not part of this review" in gate and "acme/api#1" in gate
+
+
+def test_merges_by_hand_during_the_review_turn_end_the_run():
+    world = _two_repos(World())
+    world.humans = {"plan": [approve_plan]}
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        entries = [
+            review_entry(r, b, w.github.push(r, b), security=[security_finding()])
+            for r, b in scope_of(text)
+        ]
+        _merge_by_hand("acme/api", 1, "grace")(w)
+        _merge_by_hand("acme/web", 2, "grace")(w)
+        return review_answer(entries)
+
+    world.responses["review"] = [review]
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert world.roles() == ["planner", "plan_check", "implement", "review"]
+    assert world.tracker.bodies()[-1].endswith("merged outside the workflow by @grace")
+
+
+def test_a_security_fix_skips_a_pull_request_merged_by_hand_during_the_review():
+    world = _two_repos(happy_world())
+
+    def review(w: World, text: str, kwargs: dict) -> dict:
+        entries = [
+            review_entry(r, b, security=[security_finding()]) for r, b in scope_of(text)
+        ]
+        _merge_by_hand("acme/api", 1, "grace")(w)
+        return review_answer(entries)
+
+    world.responses["review"] = [review, _review_clean]
+    assert run(world)["status"] == "merged"
+    fix = world.calls("security_fix")[0]["text"]
+    assert scope_of(fix) == [("acme/web", BRANCH)]
+    assert ids_of(fix, "S") == ["S1"]
+
+
+def _review_clean(w: World, text: str, kwargs: dict) -> dict:
+    return review_answer([review_entry(r, b) for r, b in scope_of(text)])
+
+
+def test_merges_by_hand_during_the_risk_turn_skip_gate_2():
+    world = _two_repos(World())
+    world.humans = {"plan": [approve_plan]}
+
+    def risk(w: World, text: str, kwargs: dict) -> dict:
+        _merge_by_hand("acme/api", 1, "grace")(w)
+        _merge_by_hand("acme/web", 2, "grace")(w)
+        return risk_answer(text, "medium")
+
+    world.responses["risk"] = [risk]
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert result["risk"] == "medium"
+    assert "review-1" not in world.waits
+    assert not any("Human code review needed" in b for b in world.tracker.bodies())
+    assert world.tracker.bodies()[-1].endswith(
+        "merged outside the workflow by @grace\n\nRisk: medium."
+    )
+
+
+def test_the_risk_turn_after_a_partial_merge_looks_only_at_open_pull_requests():
+    world = _two_repos(World())
+    world.humans = {"plan": [approve_plan]}
+    original = world.github.merge_pull
+    moved = []
+
+    def merge_pull(repo, number, **kwargs):
+        result = original(repo, number, **kwargs)
+        if repo == "acme/api" and not moved:
+            moved.append(world.github.push("acme/web", BRANCH))
+        return result
+
+    world.github.merge_pull = merge_pull
+    assert run(world, AUTO)["status"] == "merged"
+    risks = world.calls("risk")
+    assert len(risks) == 2
+    assert "acme/api #1" in risks[0]["text"]
+    assert "acme/api #1" not in risks[1]["text"]
+    assert "acme/web #2" in risks[1]["text"]
+
+
+def test_change_requests_skip_a_pull_request_merged_by_hand_at_gate_2():
+    world = _two_repos(World())
+    _medium_risk(world)
+
+    def merge_and_request(w: World) -> None:
+        _merge_by_hand("acme/api", 1, "grace")(w)
+        request_changes(labels.REVIEW_CHANGES, "Rename the button.")(w)
+
+    world.humans = {
+        "plan": [approve_plan],
+        "review": [merge_and_request, approve_review],
+    }
+    api_head = None
+
+    def fix(w: World, text: str, kwargs: dict) -> dict:
+        nonlocal api_head
+        api_head = w.github.branches[("acme/api", BRANCH)]
+        return DEFAULTS["fix"](w, text, kwargs)
+
+    world.responses["fix"] = [fix]
+    assert run(world, AUTO)["status"] == "merged"
+    assert scope_of(world.calls("fix")[0]["text"]) == [("acme/web", BRANCH)]
+    assert world.github.branches[("acme/api", BRANCH)] == api_head
+    assert world.tracker.bodies().count(_outside_comment("acme/api", 1, "grace")) == 1
+    gates = [b for b in world.tracker.bodies() if "Human code review needed" in b]
+    assert "Already merged" in gates[-1] and "acme/api#1" in gates[-1]
+
+
+def test_change_requests_after_every_pull_request_was_merged_by_hand_end_the_run():
+    world = _two_repos(World())
+    _medium_risk(world)
+
+    def merge_and_request(w: World) -> None:
+        _merge_by_hand("acme/api", 1, "grace")(w)
+        _merge_by_hand("acme/web", 2, "grace")(w)
+        request_changes(labels.REVIEW_CHANGES, "Rename the button.")(w)
+
+    world.humans = {"plan": [approve_plan], "review": [merge_and_request]}
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert "fix" not in world.roles()
+    texts = world.tracker.bodies()
+    assert (
+        "⚠️ The requested changes were not made: every pull request was merged "
+        "outside the workflow while Gate 2 was waiting. Open a new issue for them."
+    ) in texts
+    assert labels.REVIEW_CHANGES not in world.tracker.label_names
+    assert texts[-1].endswith("merged outside the workflow by @grace\n\nRisk: medium.")
