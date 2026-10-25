@@ -339,7 +339,10 @@ REVIEW_SCHEMA = (
       }
     }
   ],
-  "blockers": ["what stopped you, when status is blocked"]
+  "blockers": ["what stopped you, when status is blocked"],
+  "earlier_skipped": [
+    {"finding": "an id from Earlier skipped findings, e.g. K1; leave the list empty when there is no such section", "status": "fixed | still_present", "evidence": "the file and line you checked, in one sentence"}
+  ]
 }
 """
 )
@@ -661,10 +664,9 @@ def earlier_skipped_block(items: Sequence[Mapping[str, Any]]) -> str:
             "",
             (
                 "Check each one against the current code of its repository. In your final\n"
-                'JSON, next to "status", add "earlier_skipped" with exactly one entry per id:\n'
-                '{"finding": "K1", "status": "fixed or still_present", '
-                '"evidence": "the file and line you checked, in one sentence"}\n'
-                'Use "fixed" only when the current code no longer has the problem.'
+                'JSON, put exactly one entry per id into "earlier_skipped" (see the output\n'
+                "schema): status `fixed` only when the current code no longer has the problem,\n"
+                "otherwise `still_present`, and in evidence the file and line you checked."
             ),
         ]
     )

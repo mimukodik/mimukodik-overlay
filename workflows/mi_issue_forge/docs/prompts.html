@@ -1515,7 +1515,10 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
       }
     }
   ],
-  &quot;blockers&quot;: [&quot;what stopped you, when status is blocked&quot;]
+  &quot;blockers&quot;: [&quot;what stopped you, when status is blocked&quot;],
+  &quot;earlier_skipped&quot;: [
+    {&quot;finding&quot;: &quot;an id from Earlier skipped findings, e.g. K1; leave the list empty when there is no such section&quot;, &quot;status&quot;: &quot;fixed | still_present&quot;, &quot;evidence&quot;: &quot;the file and line you checked, in one sentence&quot;}
+  ]
 }
 ```</pre></div></div></section>
 <section id="reviewer_earlier_skipped"><h2>Reviewer, későbbi kör: korábban kihagyott leletek</h2><p class="lead">Ez a blokk csak akkor kerül a reviewer promptjába a security review után, ha a futás egy korábbi review-köre helyességi leletet hagyott ki. A reviewer mindegyikről megmondja, javítva van-e (<code>fixed</code>) vagy megvan-e még (<code>still_present</code>); a <code>fixed</code> lezárja a leletet, így az már nem zárja ki az automatikus merge-et. Kimenet: schemas.Review, <code>earlier_skipped</code> mező.</p><ul class="src"><li>Saját keret-bekezdés (a 782e332 utáni review döntése alapján): a kihagyott leletek listája így emberi beavatkozás és külön sandbox nélkül zárul le, abban a review-körben, amely úgyis lefut</li></ul><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -1524,12 +1527,12 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
 - K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow&#x27;s date; skipped: needs a product decision on the cut-off)</pre><pre class="hu">A futás egy korábbi review-köre kihagyta ezeket a helyességi leleteket:
 - K1: acme/shop-api src/orders/estimate.ts:41 — A becslés nem veszi figyelembe a raktári zárási időt (hiba: a 23:50-kor leadott rendelésnél a holnapi dátum látszik; kihagyva: termékdöntés kell a zárási időről)</pre></div>
 <div class="row"><pre class="en">Check each one against the current code of its repository. In your final
-JSON, next to &quot;status&quot;, add &quot;earlier_skipped&quot; with exactly one entry per id:
-{&quot;finding&quot;: &quot;K1&quot;, &quot;status&quot;: &quot;fixed or still_present&quot;, &quot;evidence&quot;: &quot;the file and line you checked, in one sentence&quot;}
-Use &quot;fixed&quot; only when the current code no longer has the problem.</pre><pre class="hu">Mindegyiket ellenőrizd a repója jelenlegi kódján. A végső JSON-ban a
-&quot;status&quot; mellé tegyél egy &quot;earlier_skipped&quot; mezőt, azonosítónként pontosan egy bejegyzéssel:
-{&quot;finding&quot;: &quot;K1&quot;, &quot;status&quot;: &quot;fixed vagy still_present&quot;, &quot;evidence&quot;: &quot;az ellenőrzött fájl és sor, egy mondatban&quot;}
-A &quot;fixed&quot; csak akkor jár, ha a jelenlegi kódban már nincs meg a hiba.</pre></div></div></section>
+JSON, put exactly one entry per id into &quot;earlier_skipped&quot; (see the output
+schema): status `fixed` only when the current code no longer has the problem,
+otherwise `still_present`, and in evidence the file and line you checked.</pre><pre class="hu">Mindegyiket ellenőrizd a repója jelenlegi kódján. A végső JSON-ban az
+&quot;earlier_skipped&quot; mezőbe azonosítónként pontosan egy bejegyzés kerüljön (lásd a
+kimeneti sémát): a status csak akkor `fixed`, ha a jelenlegi kódban már nincs meg a hiba,
+egyébként `still_present`; az evidence-be az ellenőrzött fájl és sor kerül.</pre></div></div></section>
 <section id="security_fixer"><h2>Biztonsági javító (security fixer)</h2><p class="lead">Új sandbox, egy turn minden érintett repóra; minden findingre (S1…) kötelező válasz. Utána új review turn jön. Kimenet: schemas.SecurityFix.</p><ul class="src"><li><a href="https://docs.github.com/en/enterprise-cloud@latest/code-security/responsible-use/responsible-use-autofix-code-scanning">GitHub Copilot Autofix – responsible use</a>: bemenet, szemantikai változás, dependency-ellenőrzés</li><li><a href="https://arxiv.org/pdf/2603.23633">Detect–Repair–Verify (2026)</a>: regresszió és hiányos javítás, exploit teszt + funkcionális teszt</li><li><a href="https://semgrep.dev/blog/2026/semgrep-autofix-public-beta">Semgrep Autofix</a>: csak magabiztos javítás</li><li>Anthropic <code>--fix</code> szótár és Google eng-practices: <code>no_change_needed</code> indoklással</li></ul><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: SECURITY FIXER. Fix every vulnerability listed below, in all listed repositories, in this one turn.</pre><pre class="hu">A szereped: BIZTONSÁGI JAVÍTÓ (SECURITY FIXER). Javíts ki minden alább felsorolt sebezhetőséget az összes felsorolt repóban, ebben az egy turnben.</pre></div>
 <div class="row"><pre class="en">Hard rules:

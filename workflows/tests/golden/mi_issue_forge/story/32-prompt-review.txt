@@ -427,6 +427,9 @@ Output schema:
       }
     }
   ],
-  "blockers": ["what stopped you, when status is blocked"]
+  "blockers": ["what stopped you, when status is blocked"],
+  "earlier_skipped": [
+    {"finding": "an id from Earlier skipped findings, e.g. K1; leave the list empty when there is no such section", "status": "fixed | still_present", "evidence": "the file and line you checked, in one sentence"}
+  ]
 }
 ```

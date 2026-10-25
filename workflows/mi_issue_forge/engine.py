@@ -1346,7 +1346,13 @@ class ForgeEngine:
                 Review,
                 scope,
                 "Review",
-                check=responses_check("finding", earlier_ids, key="earlier_skipped"),
+                # Without earlier findings the field is not asked for: an entry
+                # there is ignored instead of costing a repair round.
+                check=(
+                    responses_check("finding", earlier_ids, key="earlier_skipped")
+                    if earlier_ids
+                    else None
+                ),
                 summarize=lambda data, pushes: M.review_summary(
                     data["repositories"], pushes
                 ),

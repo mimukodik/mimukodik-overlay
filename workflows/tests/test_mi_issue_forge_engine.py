@@ -2495,3 +2495,82 @@ def test_an_earlier_skipped_finding_still_present_keeps_blocking_auto_merge():
     result = run(world, AUTO)
     assert result["auto_merged"] is False
     assert len(world.calls("review")) == 2
+
+
+def test_the_review_schema_shows_earlier_skipped_with_valid_values():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.responses["review"] = [_skip_then_security, _earlier("fixed")]
+    run(world, AUTO)
+    for call in world.calls("review"):
+        assert '"earlier_skipped": [' in call["text"]
+        assert '"status": "fixed | still_present"' in call["text"]
+    assert "fixed or still_present" not in world.calls("review")[1]["text"]
+
+
+def test_an_earlier_skipped_entry_without_earlier_findings_needs_no_repair():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+
+    def stray(w: World, text: str, kwargs: dict) -> dict:
+        answer = _review_clean(w, text, kwargs)
+        answer["earlier_skipped"] = [
+            {"finding": "K1", "status": "fixed", "evidence": "src/a.ts:1"}
+        ]
+        return answer
+
+    world.responses["review"] = [stray]
+    assert run(world, AUTO)["status"] == "merged"
+    assert [c["step"] for c in world.calls("review")] == [
+        c["step"] for c in world.calls("review") if not c["step"].endswith(".repair")
+    ]
+    assert len(world.calls("review")) == 1
+
+
+def test_a_made_up_earlier_id_closes_nothing():
+    world = happy_world()
+    world.humans["human"] = [resolve_human()]
+
+    def blocked_made_up(w: World, text: str, kwargs: dict) -> dict:
+        answer = _blocked_review([review_entry(r, b) for r, b in scope_of(text)])
+        answer["earlier_skipped"] = [
+            {"finding": "K7", "status": "fixed", "evidence": "src/cache.ts:3"}
+        ]
+        return answer
+
+    world.responses["review"] = [
+        _skip_then_security,
+        blocked_made_up,
+        _earlier("still_present"),
+    ]
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert "cache key misses the tenant id" in risk
+
+
+def test_an_earlier_skipped_finding_of_a_pull_request_out_of_scope_stays():
+    world = _two_repos(happy_world())
+
+    def first(w: World, text: str, kwargs: dict) -> dict:
+        entries = [
+            review_entry(
+                r,
+                b,
+                code=[_skipped_cache_finding()],
+                security=[security_finding()] if r == "acme/web" else [],
+            )
+            for r, b in scope_of(text)
+        ]
+        _merge_by_hand("acme/api", 1, "grace")(w)
+        return review_answer(entries)
+
+    world.responses["review"] = [first, _earlier("fixed")]
+    run(world, AUTO)
+    second = world.calls("review")[1]["text"]
+    assert ids_of(second, "K") == ["K1"]
+    assert "- K1: acme/web src/cache.ts:3" in second
+    assert "acme/api src/cache.ts" not in second
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert "a correctness finding was skipped: acme/api:src/cache.ts" in risk
+    assert "acme/web:src/cache.ts" not in risk
