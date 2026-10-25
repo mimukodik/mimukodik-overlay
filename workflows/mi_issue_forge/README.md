@@ -210,8 +210,8 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
      permissions: Metadata read, Contents write, Pull requests write, Actions
      write (re-running failed jobs), Checks read, Commit statuses read; install
      it on the organization. In the Console, create a GitHub App broker
-     credential (grant `github_app`: the App's client ID, its PEM private key,
-     and `https://api.github.com/app/installations/<installation id>/access_tokens`).
+     credential (grant `github_app`, with its own fields: the App ID, the
+     installation ID, and the App's PEM private key).
      The Console token broker renews the one-hour installation token before it
      expires. Then create a static secret with a `token_broker` source on that
      credential, in replace mode (`proxy_value` `GITHUB_TOKEN`, header
