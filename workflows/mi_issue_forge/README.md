@@ -77,7 +77,9 @@ uses the team's first `started` / `completed` state.
 
 ## Labels
 
-Missing labels are created on the issue's team at the first run.
+The workflow looks up each label first on the issue's team, then in the
+workspace. Only when neither exists does it create the label on the issue's
+team, at the first run.
 
 | Label | Set by | Meaning |
 |---|---|---|
@@ -197,9 +199,11 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    to **Check run**, **Check suite** and **Status** events. Webhooks work on
    every GitHub plan, private repositories included. Without githubbot the
    workflow still works by polling.
-6. **Linear.** Enable Triage for the teams. Use issue identifiers as usual; the
-   PR title is `<KEY>: <title>` and the body references the issue with
-   `Refs <KEY>`.
+6. **Linear.** Enable Triage for the teams. Create the 16 `pixi-` labels of the
+   [Labels](#labels) table once, as workspace labels, so the workflow finds
+   them there and does not create a copy on every team. Use issue identifiers
+   as usual; the PR title is `<KEY>: <title>` and the body references the
+   issue with `Refs <KEY>`.
 7. **GitHub.** Allow merge commits on the repositories. Branch protection is
    optional (GitHub Free private repositories do not have it); the workflow
    checks CI and approvals itself before merging.
