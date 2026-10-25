@@ -494,6 +494,25 @@ def test_re_planner_may_ask_about_a_request_of_people_before_following_it():
 # ------------------------------------------------------- answers and sandboxes
 
 
+def test_review_answer_ending_with_an_array_gets_a_precise_repair_message():
+    world = happy_world()
+    array = (
+        "Findings:\n```json\n"
+        '[{"file": "api/orders.py", "line": 3, "summary": "missing await"}]\n```'
+    )
+    world.responses["review"] = [lambda w, t, k: array]
+    world.responses["review.repair"] = [
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)])
+    ]
+    assert run(world)["status"] == "merged"
+    repair = next(c for c in world.agent_calls if c["step"] == "review.repair")
+    assert (
+        "- (root): the final JSON block is an array; reply with one JSON object "
+        "that matches the schema" in repair["text"]
+    )
+    assert "status: Field required" not in repair["text"]
+
+
 def test_invalid_answer_is_repaired_once_in_the_same_sandbox():
     world = happy_world()
     world.responses["planner"] = [lambda w, t, k: {"status": "plan"}]

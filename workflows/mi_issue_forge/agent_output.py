@@ -31,6 +31,40 @@ def extract_json_object(text: str) -> dict[str, Any] | None:
     return candidate
 
 
+def final_json_kind(text: str) -> str | None:
+    """ "object" or "array": the type of the JSON the answer ends with.
+
+    The last fenced block that parses wins; without one, the last JSON value
+    in the text, when nothing but whitespace follows it. None otherwise.
+    """
+    if not text:
+        return None
+    for block in reversed(_FENCE_RE.findall(text)):
+        try:
+            value = json.loads(block.strip())
+        except ValueError:
+            continue
+        return _kind(value)
+    decoder = json.JSONDecoder()
+    stripped = text.rstrip()
+    for index in range(len(stripped) - 1, -1, -1):
+        if stripped[index] not in "[{":
+            continue
+        try:
+            value, end = decoder.raw_decode(stripped, index)
+        except ValueError:
+            continue
+        if end == len(stripped):
+            return _kind(value)
+    return None
+
+
+def _kind(value: Any) -> str | None:
+    if isinstance(value, dict):
+        return "object"
+    return "array" if isinstance(value, list) else None
+
+
 def _load_object(raw: str) -> dict[str, Any] | None:
     try:
         value = json.loads(raw)

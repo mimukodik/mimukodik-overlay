@@ -39,7 +39,7 @@ from pydantic import BaseModel, ValidationError
 
 from workflows.mi_issue_forge import labels
 from workflows.mi_issue_forge import messages as M
-from workflows.mi_issue_forge.agent_output import extract_json_object
+from workflows.mi_issue_forge.agent_output import extract_json_object, final_json_kind
 from workflows.mi_issue_forge.ci import CiResult, evaluate_ci
 from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.events import (
@@ -584,6 +584,15 @@ class ForgeEngine:
     def _validate(
         text: str, model: type[BaseModel], check: Check | None
     ) -> tuple[dict[str, Any] | None, list[str]]:
+        if final_json_kind(text) == "array":
+            # The embedded /code-review asks for an array of findings; say so
+            # instead of validating one of its elements.
+            return None, [
+                (
+                    "(root): the final JSON block is an array; reply with one JSON "
+                    "object that matches the schema"
+                )
+            ]
         parsed = extract_json_object(text)
         if parsed is None:
             return None, ["the answer has no JSON object (a fenced ```json block)"]

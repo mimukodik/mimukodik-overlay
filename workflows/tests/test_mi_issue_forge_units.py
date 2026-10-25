@@ -9,7 +9,7 @@ import pytest
 
 from workflows.mi_issue_forge import events, labels
 from workflows.mi_issue_forge import workflow as forge_workflow
-from workflows.mi_issue_forge.agent_output import extract_json_object
+from workflows.mi_issue_forge.agent_output import extract_json_object, final_json_kind
 from workflows.mi_issue_forge.ci import evaluate_ci
 from workflows.mi_issue_forge.config import (
     DEFAULT_HIGH_RISK_PATTERNS,
@@ -282,6 +282,20 @@ def test_extract_json_falls_back_to_a_bare_object_and_rejects_garbage():
     assert extract_json_object('```json\n{broken\n```\nthen {"b": 1} and [2]') == {
         "b": 1
     }
+
+
+def test_final_json_kind_reports_what_the_answer_ends_with():
+    assert final_json_kind('Findings:\n```json\n[{"file": "a.py"}]\n```') == "array"
+    assert final_json_kind('Findings:\n[{"file": "a.py"}, {"file": "b.py"}]') == "array"
+    assert (
+        final_json_kind('```json\n[1]\n```\nthen\n```json\n{"a": 1}\n```') == "object"
+    )
+    assert final_json_kind('[1, 2] and then {"a": 1}') == "object"
+    assert final_json_kind('```json\n{"a": 1}\n```\n```json\n{broken\n```') == "object"
+    assert final_json_kind("no json here") is None
+    assert final_json_kind("see {broken") is None
+    assert final_json_kind('{"a": 1} and some words after it') is None
+    assert final_json_kind("") is None
 
 
 # ------------------------------------------------------------------------- config
