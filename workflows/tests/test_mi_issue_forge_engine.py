@@ -2376,3 +2376,70 @@ def test_no_new_review_comment_for_a_pull_request_merged_by_hand_in_the_review()
     assert not any(b.startswith("🔁") for b in texts)
     assert _outside_comment("acme/api", 1, "grace") in texts
     assert len(world.calls("review")) == 1
+
+
+def _blocked_review(entries: list[dict]) -> dict:
+    return {"status": "blocked", "repositories": entries, "blockers": ["npm is down"]}
+
+
+def test_a_skipped_finding_of_a_blocked_review_round_still_counts():
+    world = World()
+    world.humans = {
+        "plan": [approve_plan],
+        "human": [resolve_human()],
+        "review": [approve_review],
+    }
+
+    def blocked(w: World, text: str, kwargs: dict) -> dict:
+        return _blocked_review(
+            [
+                review_entry(r, b, code=[_skipped_cache_finding()])
+                for r, b in scope_of(text)
+            ]
+        )
+
+    world.responses["review"] = [blocked, _review_clean]
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert "a correctness finding was skipped: acme/api:src/cache.ts" in risk
+
+
+def test_the_push_of_a_blocked_review_round_is_the_reviewers_own():
+    world = World()
+    world.humans = {"plan": [approve_plan], "human": [resolve_human()]}
+
+    def blocked(w: World, text: str, kwargs: dict) -> dict:
+        return _blocked_review(
+            [review_entry(r, b, w.github.push(r, b)) for r, b in scope_of(text)]
+        )
+
+    world.responses["review"] = [blocked, _review_clean]
+    assert run(world, AUTO)["status"] == "merged"
+    assert not any(b.startswith("🔁") for b in world.tracker.bodies())
+    assert len(world.calls("review")) == 2
+
+
+def test_a_finding_repeated_after_a_blocked_review_round_is_listed_once():
+    world = happy_world()
+    world.humans["human"] = [resolve_human()]
+
+    def blocked(w: World, text: str, kwargs: dict) -> dict:
+        return _blocked_review(
+            [
+                review_entry(r, b, code=[_skipped_cache_finding()])
+                for r, b in scope_of(text)
+            ]
+        )
+
+    def again(w: World, text: str, kwargs: dict) -> dict:
+        return review_answer(
+            [
+                review_entry(r, b, code=[_skipped_cache_finding()])
+                for r, b in scope_of(text)
+            ]
+        )
+
+    world.responses["review"] = [blocked, again]
+    assert run(world, AUTO)["status"] == "merged"
+    assert world.calls("risk")[0]["text"].count("cache key misses the tenant id") == 1

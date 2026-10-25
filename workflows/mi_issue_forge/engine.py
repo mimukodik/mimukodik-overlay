@@ -713,6 +713,7 @@ class ForgeEngine:
         return_blocked: bool = False,
         summarize: Callable[[dict[str, Any], list[dict[str, Any]]], str] | None = None,
         details: Callable[[dict[str, Any]], list[str]] | None = None,
+        rounds: list[dict[str, Any]] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """One agent turn over every repository in `scope`, checked against GitHub.
 
@@ -725,6 +726,7 @@ class ForgeEngine:
         The returned pushes are measured from the heads before the first round,
         so a push made in a round that ended with a question or a block still
         counts for the caller; each round's comment shows that round's pushes.
+        `rounds`, when given, collects every round's answer, not only the last.
         """
         answers: list[str] = []
         repos = [str(r["repo"]) for r in scope]
@@ -745,6 +747,8 @@ class ForgeEngine:
                 model,
                 check=all_checks(repo_check(repos), check),
             )
+            if rounds is not None:
+                rounds.append(data)
             pushes = await self._pushes(scope, round_before)
             claims = {str(r["repo"]): r for r in data["repositories"]}
             mismatches = [
@@ -1323,6 +1327,7 @@ class ForgeEngine:
                 return
             accepted = {str(pr["repo"]): str(pr["head_sha"]) for pr in prs}
             scope = self._pr_rows(prs)
+            answers: list[dict[str, Any]] = []
             data, pushes = await self.change_turn(
                 "review",
                 "review",
@@ -1333,9 +1338,12 @@ class ForgeEngine:
                 summarize=lambda data, pushes: M.review_summary(
                     data["repositories"], pushes
                 ),
+                rounds=answers,
             )
-            self._record_review(data)
-            claims = {str(r["repo"]): r for r in data["repositories"]}
+            # Every round counts: a round that ended blocked or with a question
+            # may have pushed and skipped findings the last round does not repeat.
+            self._record_review(answers)
+            claims = _review_claims(answers)
             foreign = []
             for push in pushes:
                 if not push["moved"]:
@@ -1427,12 +1435,15 @@ class ForgeEngine:
             pr["reviewed_sha"] = accepted[str(pr["repo"])]
         return True
 
-    def _record_review(self, data: Mapping[str, Any]) -> None:
-        self.code_findings = [
-            {"repo": r["repo"], **f}
-            for r in data["repositories"]
-            for f in r["code_review"]["findings"]
-        ]
+    def _record_review(self, answers: Sequence[Mapping[str, Any]]) -> None:
+        findings: list[dict[str, Any]] = []
+        for data in answers:
+            for r in data["repositories"]:
+                for f in r["code_review"]["findings"]:
+                    finding = {"repo": r["repo"], **f}
+                    if finding not in findings:
+                        findings.append(finding)
+        self.code_findings = findings
         # Skipped correctness findings count for the whole run, like
         # conflict_resolved: a later round that does not report one again has
         # not judged it fixed, so it is never dropped.
@@ -1775,6 +1786,23 @@ class ForgeEngine:
                 "reason": stop.reason,
                 "issue_id": self.issue_id,
             }
+
+
+def _review_claims(
+    answers: Sequence[Mapping[str, Any]],
+) -> dict[str, Mapping[str, Any]]:
+    """Per repository the review's push claim over all rounds of one turn: the
+    latest round that reported a push, otherwise the last round."""
+    claims: dict[str, Mapping[str, Any]] = {}
+    for data in answers:
+        for r in data["repositories"]:
+            repo = str(r["repo"])
+            if (
+                r["status"] == "pushed"
+                or claims.get(repo, {}).get("status") != "pushed"
+            ):
+                claims[repo] = r
+    return claims
 
 
 def _without_responses(plan: Mapping[str, Any]) -> dict[str, Any]:
