@@ -1032,6 +1032,36 @@ def test_sensitive_paths_force_high_risk():
     assert run(world, AUTO)["risk"] == "high"
 
 
+def test_change_request_answered_without_a_push_goes_straight_to_a_new_review_gate():
+    world = happy_world()
+    world.humans["review"] = [
+        request_changes(labels.REVIEW_CHANGES, "Do not log the e-mail address."),
+        approve_review,
+    ]
+    answered = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "") for r, b in scope_of(t)],
+        responses=[
+            {
+                "request": "R1",
+                "outcome": "question",
+                "response": "The message already leaves the address out.",
+            }
+        ],
+    )
+    world.responses["fix"] = [answered]
+    assert run(world)["status"] == "merged"
+    roles = world.roles()
+    assert roles.count("fix") == 1
+    assert roles.count("review") == 1
+    assert roles.count("risk") == 1
+    assert [w for w in world.waits if w.startswith("review-")] == [
+        "review-1",
+        "review-2",
+    ]
+    assert labels.REVIEW_CHANGES not in world.tracker.label_names
+    assert "The message already leaves the address out." in bodies(world)
+
+
 def test_risk_level_does_not_go_down_after_changes():
     world = happy_world()
     world.humans["review"] = [

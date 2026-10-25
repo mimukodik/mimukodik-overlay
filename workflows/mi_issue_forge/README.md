@@ -85,7 +85,7 @@ Missing labels are created on the issue's team at the first run.
 | `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
 | `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. |
 | `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
-| `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed after the fix is pushed. |
+| `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. |
 | `pixi-human-review` | person | Always require human code review. |
 | `pixi-needs-input` | workflow | A question is waiting; remove after answering. |
 | `pixi-plan-ready` | workflow | The plan waits for approval. |

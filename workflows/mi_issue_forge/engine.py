@@ -1422,6 +1422,10 @@ class ForgeEngine:
     # -------------------------------------------------------------- human review
 
     async def review_gate(self) -> str:
+        """Gate 2. Returns "approved"; "changes" when the change-request fixer
+        pushed (the whole loop runs again); or "answered" when it pushed
+        nothing, only answered: the code, CI, review and risk still hold, so
+        the caller opens a new gate right away."""
         issue = self._require_issue()
         outcome, anchor = await self.labelled_gate(
             "review", [labels.REVIEW_READY], lambda t: M.review_gate(self._active(), t)
@@ -1434,7 +1438,7 @@ class ForgeEngine:
         comments = await self.list_comments()
         scope = self._pr_rows(self._active())
         ids = [f"R{n}" for n in range(1, len(requests) + 1)]
-        await self.change_turn(
+        _, pushes = await self.change_turn(
             "fix",
             "changes",
             lambda answers: change_request_prompt(
@@ -1446,7 +1450,7 @@ class ForgeEngine:
             check=responses_check("request", ids),
         )
         await self.remove_label(labels.REVIEW_CHANGES)
-        return "changes"
+        return "changes" if any(p["moved"] for p in pushes) else "answered"
 
     # --------------------------------------------------------------------- merge
 
@@ -1642,7 +1646,10 @@ class ForgeEngine:
                                 "human review requested with pixi-human-review",
                             ),
                         )
-                    if await self.review_gate() == "changes":
+                    gate = await self.review_gate()
+                    while gate == "answered":
+                        gate = await self.review_gate()
+                    if gate == "changes":
                         continue
                     outcome = await self.merge_phase(auto=False)
                 if outcome == "changed":
