@@ -1517,3 +1517,48 @@ def test_skip_during_a_flaky_ci_fix_turn_re_runs_nothing():
     world.responses["ci_fix"] = [flaky]
     _stopped_by_skip(run(world), world)
     assert world.github.reruns == []
+
+
+def test_skip_during_the_plan_check_turn_posts_no_plan_gate():
+    world = happy_world()
+    world.responses["plan_check"] = [_skip_during("plan_check")]
+    _stopped_by_skip(run(world), world)
+    assert labels.PLAN_READY not in world.tracker.label_names
+    assert "mi-issue-forge-gate:task0001abcd:plan-1" not in bodies(world)
+
+
+def test_skip_during_the_risk_turn_posts_no_review_gate():
+    world = happy_world()
+    world.responses["risk"] = [_skip_during("risk")]
+    _stopped_by_skip(run(world), world)
+    assert labels.REVIEW_READY not in world.tracker.label_names
+    assert "Human code review needed" not in bodies(world)
+
+
+def test_tracker_failure_inside_a_help_request_waits_quietly():
+    world = happy_world()
+    down = {"reads": 0}
+    original_repo = world.github.repo
+    original_get = world.tracker.get_issue
+
+    def repo(full_name):
+        if world.github.fail_repo_reads == 1:
+            # The GitHub step fails for good; the tracker goes down with it.
+            down["reads"] = 3
+        return original_repo(full_name)
+
+    def get_issue(issue_id):
+        if down["reads"] > 0:
+            down["reads"] -= 1
+            raise RuntimeError("tracker down")
+        return original_get(issue_id)
+
+    world.github.fail_repo_reads = 3
+    world.github.repo = repo
+    world.tracker.get_issue = get_issue
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    text = bodies(world)
+    assert text.count("Technical failure") == 1
+    assert "Technical failure in step “github.repo.acme/api”" in text
+    assert any(":retry.issue.read" in s for s in world.sleeps)

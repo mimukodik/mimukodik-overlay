@@ -500,14 +500,29 @@ class ForgeEngine:
                 self.cfg.gate_recheck_seconds,
             )
 
+    async def labelled_gate(
+        self, kind: str, gate_labels: Sequence[str], body: Callable[[str], str]
+    ) -> tuple[str, TrackerComment]:
+        """Check pixi-skip, add the gate's labels, then post the gate and wait.
+
+        The guard comes first so a stopped run puts up no labels or gate
+        comment.
+        """
+        await self.guard()
+        for label in gate_labels:
+            await self.add_label(label)
+        return await self.gate(kind, body)
+
     async def ask_input(self, questions: Sequence[str]) -> list[str]:
-        await self.add_label(labels.NEEDS_INPUT)
-        _, anchor = await self.gate("input", lambda t: M.question(questions, t))
+        _, anchor = await self.labelled_gate(
+            "input", [labels.NEEDS_INPUT], lambda t: M.question(questions, t)
+        )
         return await self.human_comments_since(anchor)
 
     async def needs_human(self, title: str, details: Sequence[str]) -> None:
-        await self.add_label(labels.NEEDS_HUMAN)
-        await self.gate("human", lambda t: M.needs_human(title, details, t))
+        await self.labelled_gate(
+            "human", [labels.NEEDS_HUMAN], lambda t: M.needs_human(title, details, t)
+        )
 
     async def change_requests(self, anchor: TrackerComment, label: str) -> list[str]:
         """Comments that explain a `*-changes` decision; waits for one if missing."""
@@ -934,11 +949,10 @@ class ForgeEngine:
                 continue
 
             check_failed = check["verdict"] == "fail"
-            if check_failed:
-                await self.add_label(labels.PLAN_CHECK_FAILED)
-            await self.add_label(labels.PLAN_READY)
-            outcome, anchor = await self.gate(
+            gate_labels = [labels.PLAN_CHECK_FAILED] if check_failed else []
+            outcome, anchor = await self.labelled_gate(
                 "plan",
+                [*gate_labels, labels.PLAN_READY],
                 lambda t, plan=plan, check=check, check_failed=check_failed: M.plan(
                     plan,
                     check,
@@ -1371,9 +1385,8 @@ class ForgeEngine:
 
     async def review_gate(self) -> str:
         issue = self._require_issue()
-        await self.add_label(labels.REVIEW_READY)
-        outcome, anchor = await self.gate(
-            "review", lambda t: M.review_gate(self._active(), t)
+        outcome, anchor = await self.labelled_gate(
+            "review", [labels.REVIEW_READY], lambda t: M.review_gate(self._active(), t)
         )
         await self.remove_label(labels.REVIEW_READY)
         if outcome == "approved":
