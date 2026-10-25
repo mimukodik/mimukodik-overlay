@@ -1,8 +1,10 @@
 """Linear adapter for the mi-issue-forge `IssueTracker` contract.
 
 Talks to Linear's GraphQL API with its own small client (`LinearHttpClient`).
-The workflow principal needs the `linear` tool secret (`LINEAR_API_KEY`); the
-real key is injected by iron-proxy, the workflow host only sees a placeholder.
+The workflow principal needs the existing mi-issue-forge Linear app's OAuth
+credential (client credentials, not the `linear` tool secret); iron-proxy
+replaces the `LINEAR_API_KEY` placeholder the workflow host sends with the
+app's token.
 
 Field names were checked against the `@linear/sdk` schema types
 (IssueHistory.actor/botActor/addedLabelIds, Comment.user/botActor, User.app).
