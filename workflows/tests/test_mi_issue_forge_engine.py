@@ -384,6 +384,40 @@ def test_re_planner_question_is_answered_and_asked_again():
     assert "Ada: safari_fix" in world.calls("re_planner")[1]["text"]
 
 
+def test_re_planner_may_ask_about_a_request_of_people_before_following_it():
+    world = happy_world()
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Extend the users table instead."),
+        approve_plan,
+    ]
+    ask = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Altering users locks the table during the migration. OK?"],
+        "responses": [
+            {
+                "request": "H1",
+                "outcome": "no_change_needed",
+                "response": "asking first: the migration would lock users",
+            }
+        ],
+    }
+    follow = lambda w, t, k: {
+        **default_plan(["acme/api"]),
+        "responses": [
+            {"request": "H1", "outcome": "changed", "response": "users extended"}
+        ],
+    }
+    world.responses["re_planner"] = [ask, follow]
+    world.humans["input"] = [answer("Yes, lock it.")]
+    assert run(world)["status"] == "merged"
+    steps = [c["step"] for c in world.agent_calls if c["role"] == "re_planner"]
+    assert steps == ["replan", "replan"]
+    assert "Altering users locks the table during the migration. OK?" in bodies(world)
+    assert world.waits[:3] == ["plan-1", "input-1", "plan-2"]
+    assert "Ada: Yes, lock it." in world.calls("re_planner")[1]["text"]
+
+
 # ------------------------------------------------------- answers and sandboxes
 
 

@@ -177,7 +177,13 @@ def responses_check(field: str, ids: Sequence[str], *, when_done: bool = True) -
 
 
 def human_requests_followed(data: dict[str, Any]) -> list[str]:
-    """A re-planner must follow people's requests (it may ask instead)."""
+    """A finished re-plan must follow people's requests.
+
+    Only checked when `status` is `plan`: a re-planner that asks a question
+    has not changed the plan yet, so its responses may say so.
+    """
+    if data.get("status") != "plan":
+        return []
     return [
         f"responses: {r['request']} is a request of people; follow it (outcome "
         "changed) or ask with status question"
