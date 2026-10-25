@@ -240,37 +240,40 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    attribution the author of a commit can be the person who asked, but the
    committer is always this address; the workflow uses it to tell the
    reviewer's own pushes from anybody else's.
-4. **linearbot (porta).** Set `MI_ISSUE_FORGE_MODE` (chart: `linearbot.extraEnv`): `test`
-   with `MI_ISSUE_FORGE_TEST_ISSUES=["ENG-123"]` to try it on chosen issues, then `on`.
-   The default is `off`; see Configuration.
-   Optional: `MI_ISSUE_FORGE_TEAM_KEYS=ENG,OPS` limits which teams' issues it handles, in every mode;
-   `MI_ISSUE_FORGE_WORKFLOW_NAME` overrides the workflow name; api-rs only lets
-   linearbot start `mi_issue_forge`, so another name also needs a code change in
-   porta (`workflow_runs` of the linearbot ingress spec in `auth.rs`), or api-rs
-   answers 403. The Linear webhook must
-   include **Issues** and **Comments** (both already required by linearbot).
-5. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
+4. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
    the githubbot GitHub App on the repositories Pixi works in, and subscribe it
    to **Check run**, **Check suite** and **Status** events. Webhooks work on
    every GitHub plan, private repositories included. Without githubbot the
    workflow still works by polling.
-6. **Linear.** Enable Triage for the teams. Create the 16 `pixi-` labels of the
+5. **Linear.** Enable Triage for the teams. Create the 16 `pixi-` labels of the
    [Labels](#labels) table once, as workspace labels, so the workflow finds
    them there and does not create a copy on every team. Use issue identifiers
    as usual; the PR title is `<KEY>: <title>` and the body references the
    issue with `Refs <KEY>`.
-7. **GitHub.** Allow merge commits on the repositories. Branch protection is
+6. **GitHub.** Allow merge commits on the repositories. Branch protection is
    optional (GitHub Free private repositories do not have it); the workflow
    checks CI and approvals itself before merging.
-8. **Workflow environment.** The workflow reads `MI_ISSUE_FORGE_*` variables at run time
+7. **Workflow environment.** The workflow reads `MI_ISSUE_FORGE_*` variables at run time
    inside the workflow-host sandbox. Add the ones you set to
    `SESSION_SANDBOX_PASSTHROUGH_ENV` on api-rs.
-9. **Workflow code.** api-rs loads workflows from `WORKFLOW_DIRS`, the pod's
+8. **Workflow code.** api-rs loads workflows from `WORKFLOW_DIRS`, the pod's
    repository cache of this repository. Merge the overlay pull request into
    `main` and refresh the pod's repository cache before the first run.
-10. **Enable the workflow.** `WORKFLOW_ENABLE_MODE` and `WORKFLOW_ALLOWED_NAMES`
-    decide which workflows api-rs runs. On Berek the mode is `all`; with an
-    allowlist, add `mi_issue_forge` to `WORKFLOW_ALLOWED_NAMES`.
+9. **Enable the workflow.** `WORKFLOW_ENABLE_MODE` and `WORKFLOW_ALLOWED_NAMES`
+   decide which workflows api-rs runs. On Berek the mode is `all`; with an
+   allowlist, add `mi_issue_forge` to `WORKFLOW_ALLOWED_NAMES`.
+10. **linearbot (porta), last.** Only after steps 8 and 9 (the workflow code is in the
+    pod's repository cache and the workflow is enabled): before that, an issue
+    entering Triage would make linearbot ask for a run that api-rs cannot find.
+    Set `MI_ISSUE_FORGE_MODE` (chart: `linearbot.extraEnv`): `test`
+    with `MI_ISSUE_FORGE_TEST_ISSUES=["ENG-123"]` to try it on chosen issues, then `on`.
+    The default is `off`; see Configuration.
+    Optional: `MI_ISSUE_FORGE_TEAM_KEYS=ENG,OPS` limits which teams' issues it handles, in every mode;
+    `MI_ISSUE_FORGE_WORKFLOW_NAME` overrides the workflow name; api-rs only lets
+    linearbot start `mi_issue_forge`, so another name also needs a code change in
+    porta (`workflow_runs` of the linearbot ingress spec in `auth.rs`), or api-rs
+    answers 403. The Linear webhook must
+    include **Issues** and **Comments** (both already required by linearbot).
 
 ## Configuration (`MI_ISSUE_FORGE_*`)
 
