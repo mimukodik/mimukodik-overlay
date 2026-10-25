@@ -1358,8 +1358,8 @@ class ForgeEngine:
                 ),
                 rounds=answers,
             )
-            # Every round counts: a round that ended blocked or with a question
-            # may have pushed and skipped findings the last round does not repeat.
+            # Every round counts: a round that ended blocked may have pushed and
+            # skipped findings the last round does not repeat.
             self._record_review(answers, dict(zip(earlier_ids, earlier, strict=True)))
             claims = _review_claims(answers)
             foreign = []

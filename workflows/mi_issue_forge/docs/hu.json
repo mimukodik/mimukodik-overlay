@@ -1013,11 +1013,11 @@
   },
   {
     "en": "# Earlier skipped findings",
-    "hu": "# Korábban kihagyott leletek"
+    "hu": "# Korábban kihagyott találatok"
   },
   {
     "en": "An earlier review round of this run skipped these correctness findings:\n- K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow's date; skipped: needs a product decision on the cut-off)",
-    "hu": "A futás egy korábbi review-köre kihagyta ezeket a helyességi leleteket:\n- K1: acme/shop-api src/orders/estimate.ts:41 — A becslés nem veszi figyelembe a raktári zárási időt (hiba: a 23:50-kor leadott rendelésnél a holnapi dátum látszik; kihagyva: termékdöntés kell a zárási időről)"
+    "hu": "A futás egy korábbi review-köre kihagyta ezeket a helyességi találatokat:\n- K1: acme/shop-api src/orders/estimate.ts:41 — A becslés nem veszi figyelembe a raktári zárási időt (hiba: a 23:50-kor leadott rendelésnél a holnapi dátum látszik; kihagyva: termékdöntés kell a zárási időről)"
   },
   {
     "en": "Check each one against the current code of its repository. In your final\nJSON, put exactly one entry per id into \"earlier_skipped\" (see the output\nschema): status `fixed` only when the current code no longer has the problem,\notherwise `still_present`, and in evidence the file and line you checked.",
