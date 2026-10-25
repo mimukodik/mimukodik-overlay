@@ -1,5 +1,5 @@
 /*
- * intro 1.4.0: a problem, solution or combined intro card for a screencast, drawn in the DOM of the page being recorded.
+ * intro 1.5.0: a problem, solution or combined intro card for a screencast, drawn in the DOM of the page being recorded.
  * Why: a demo video has to say what the issue was and what the fix is before the live app is recorded, but a
  * screencast can only be started once and cannot be edited afterwards. This card is injected with one
  * evaluate_script call, it is on screen while the screencast records, and it removes itself when it is done.
@@ -8,7 +8,7 @@
  * Both single-line modes hold and leave after typing, and all modes retain the float, sync mark and key voices.
  *
  * Install: paste this whole file's content as the `function` parameter of evaluate_script (one call). It returns
- *   { installed: true, version: '1.4.0', reused: false }   (reused: true when the same version is already there).
+ *   { installed: true, version: '1.5.0', reused: false }   (reused: true when the same version is already there).
  * An older version found on the page (window.__demoIntro) is uninstalled first.
  * A full page reload or navigation removes the card and window.__demoIntro: install again afterwards.
  *
@@ -25,11 +25,13 @@
  *                                 an empty string drops that emoji and the space after it
  *     speed     number, optional   > 0, default 1; every duration of the card is divided by it
  *     hold      number, optional   ms after typing/marker completes, default 1600, divided by speed
+ *     leadIn    number, optional   ms of still page before the card appears, default 1000; not divided by speed
  *   });
  *   opts.metric is not supported; problem mode rejects opts.highlight, even an empty string.
  *   It resolves { played: true, ms } after the card has left and its host has been removed. A play() or end() call while
  *   another card is still showing removes that card's host at once and resolves its play() with { played: false, ms };
- *   uninstall() does the same.
+ *   uninstall() does the same. An intro whose card has not appeared yet is cancelled the same way: its
+ *   pending start is dropped and its play() resolves with { played: false, ms }.
  *   await __demoIntro.end({
  *     text     string, optional   the red end card's text, default 'Vége a videónak'
  *     speed    number, optional   > 0, default 1; every duration of the card is divided by it
@@ -46,8 +48,9 @@
  *   t_ms is performance.timeOrigin plus the requestAnimationFrame timestamp of the frame in which the change is
  *   painted, rounded to 0.1 ms. This file writes 'key' (a grapheme was typed, with line: 'problem' or 'solution'
  *   so trim.mjs sound gives each line its own voice, and with that grapheme's measured cell as
- *   glyph: { x, y, w, h, index } plus the viewport's vw/vh, so trim.mjs sound can find the frame the
- *   grapheme is first painted in; the cell is left off when the page has no layout to measure), 'end' (the end
+ *   glyph: { x, y, w, h, index } plus the viewport's vw/vh (the client viewport) and iw/ih (the layout viewport
+ *   with scrollbars), so trim.mjs sound can find the frame the grapheme is first painted in; the cell is left off
+ *   when the page has no layout to measure), 'end' (the end
  *   card's first painted frame, which `trim.mjs trim --events` uses to cut the tail) and the sync mark: the scrim
  *   no longer fades in but snaps on
  *   in one frame, which gives the raw video a hard luminance step. overlay.js writes
@@ -128,7 +131,7 @@ var Factory = (() => {
     };
   }
   function event(value) {
-    if (!isRecord(value) || !isPlainNumber(value["t_ms"]) || typeof value["kind"] !== "string" || !(value["line"] === void 0 || value["line"] === "problem" || value["line"] === "solution") || ["x", "y", "vw", "vh"].some(
+    if (!isRecord(value) || !isPlainNumber(value["t_ms"]) || typeof value["kind"] !== "string" || !(value["line"] === void 0 || value["line"] === "problem" || value["line"] === "solution") || ["x", "y", "vw", "vh", "iw", "ih", "dpr"].some(
       (k) => value[k] !== void 0 && typeof value[k] !== "number"
     ))
       return false;
@@ -171,12 +174,16 @@ var Factory = (() => {
       ...extra.y === void 0 ? {} : { y: extra.y },
       ...extra.vw === void 0 ? {} : { vw: extra.vw },
       ...extra.vh === void 0 ? {} : { vh: extra.vh },
+      ...extra.iw === void 0 ? {} : { iw: extra.iw },
+      ...extra.ih === void 0 ? {} : { ih: extra.ih },
+      ...extra.dpr === void 0 ? {} : { dpr: extra.dpr },
       ...glyph === null ? {} : { glyph }
     });
     saveLog(log);
   }
 
   // tooling/skill/effects-browser/src/intro-timing.ts
+  var INTRO_LEAD_IN_MS = 1e3;
   var ENTER_MS = 400;
   var DEL_AT = 450;
   var PROBLEM_HOLD_MS = 1300;
@@ -391,6 +398,9 @@ var Factory = (() => {
       const hold = opts["hold"] === void 0 ? FINAL_HOLD_MS : opts["hold"];
       if (typeof hold !== "number" || !Number.isFinite(hold) || hold < 0)
         throw new TypeError("play: opts.hold must be a number >= 0");
+      const leadIn = opts["leadIn"] === void 0 ? INTRO_LEAD_IN_MS : opts["leadIn"];
+      if (typeof leadIn !== "number" || !Number.isFinite(leadIn) || leadIn < 0)
+        throw new TypeError("play: opts.leadIn must be a number >= 0");
       const highlight = slot(opts["highlight"], "highlight", false);
       if (highlight !== "" && !solution.includes(highlight))
         throw new Error("highlight must be a substring of solution");
@@ -406,259 +416,285 @@ var Factory = (() => {
       window.__demoEvents = ev;
       saveLog(ev);
       const {
-        host,
-        scrim,
-        drift,
-        card,
-        delText,
-        delBody,
-        addLine,
-        delChars,
-        delSpans,
-        chars,
-        spans,
-        hlEl
-      } = createIntroCard({
-        hasProblem,
-        hasSolution,
-        problem,
-        solution,
-        highlight,
-        issue,
-        title,
-        emo
-      });
-      const t0 = performance.now();
-      document.documentElement.appendChild(host);
-      const addH = full ? required(addLine).getBoundingClientRect().height : 0;
-      const rows = full ? strikeLines(required(delText), required(delBody)) : [];
-      const strikes = rows.map((r) => {
-        const st = mk("di-strike");
-        st.style.left = String(r.left) + "px";
-        st.style.width = String(r.width) + "px";
-        st.style.top = String(r.top) + "px";
-        required(delText).appendChild(st);
-        return st;
-      });
-      if (full) {
-        required(addLine).style.height = "0px";
-        required(addLine).style.overflow = "hidden";
-        required(addLine).style.opacity = "0";
-      }
-      const msPerChar = Math.min(TYPE_MS_PER_CHAR, TYPE_MAX_MS / spans.length) / speed;
-      const delMsPerChar = Math.min(TYPE_MS_PER_CHAR, TYPE_MAX_MS / delSpans.length) / speed;
-      const enter = sc(ENTER_MS);
-      const delAt = sc(DEL_AT);
-      const strikeAt = delAt + delSpans.length * delMsPerChar + sc(PROBLEM_HOLD_MS);
-      const strikeMs = sc(STRIKE_MS);
-      const stagger = sc(STRIKE_STAGGER_MS);
-      const addAt = strikeAt + strikeMs + Math.max(0, strikes.length - 1) * stagger + sc(ADD_GAP_MS);
-      const addExpand = sc(ADD_EXPAND_MS);
-      const typeAt = full ? addAt + addExpand : delAt;
-      const typedAt = hasSolution ? typeAt + spans.length * msPerChar : delAt + delSpans.length * delMsPerChar;
-      const hlAt = typedAt + sc(HL_GAP_MS);
-      const hlEnd = hlEl === null ? typedAt : hlAt + sc(HL_MS);
-      const exitAt = hlEnd + sc(hold);
-      const exitMs = sc(EXIT_MS);
-      const { promise: p, resolve: done } = Promise.withResolvers();
+        promise: p,
+        resolve: done,
+        reject: fail
+      } = Promise.withResolvers();
       const sess = {
-        host,
+        host: null,
         anims: [],
         raf: 0,
         syncRaf: 0,
         timers: [],
         done,
-        t0
+        t0: performance.now()
       };
       state.live = sess;
-      sess.syncRaf = requestAnimationFrame((ts) => {
-        sess.syncRaf = 0;
-        if (state.live !== sess) return;
-        ev.sync = { kind: "step", t_ms: epochMs(ts) };
-        saveLog(ev);
-      });
-      const anim = (el, frames, options) => {
-        const a = el.animate(frames, options);
-        sess.anims.push(a);
-        return a;
-      };
-      anim(
-        card,
-        [
-          { opacity: 0, transform: "translateY(16px)" },
-          { opacity: 1, transform: "translateY(0)" }
-        ],
-        { duration: enter, easing: "cubic-bezier(.2,.8,.2,1)", fill: "both" }
-      );
-      for (let i = 0; i < strikes.length; i++) {
+      const start = () => {
+        if (state.dead || state.live !== sess) return;
+        sess.t0 = performance.now();
+        const t0 = sess.t0;
+        const {
+          host,
+          scrim,
+          drift,
+          card,
+          delText,
+          delBody,
+          addLine,
+          delChars,
+          delSpans,
+          chars,
+          spans,
+          hlEl
+        } = createIntroCard({
+          hasProblem,
+          hasSolution,
+          problem,
+          solution,
+          highlight,
+          issue,
+          title,
+          emo
+        });
+        sess.host = host;
+        document.documentElement.appendChild(host);
+        const addH = full ? required(addLine).getBoundingClientRect().height : 0;
+        const rows = full ? strikeLines(required(delText), required(delBody)) : [];
+        const strikes = rows.map((r) => {
+          const st = mk("di-strike");
+          st.style.left = String(r.left) + "px";
+          st.style.width = String(r.width) + "px";
+          st.style.top = String(r.top) + "px";
+          required(delText).appendChild(st);
+          return st;
+        });
+        if (full) {
+          required(addLine).style.height = "0px";
+          required(addLine).style.overflow = "hidden";
+          required(addLine).style.opacity = "0";
+        }
+        const msPerChar = Math.min(TYPE_MS_PER_CHAR, TYPE_MAX_MS / spans.length) / speed;
+        const delMsPerChar = Math.min(TYPE_MS_PER_CHAR, TYPE_MAX_MS / delSpans.length) / speed;
+        const enter = sc(ENTER_MS);
+        const delAt = sc(DEL_AT);
+        const strikeAt = delAt + delSpans.length * delMsPerChar + sc(PROBLEM_HOLD_MS);
+        const strikeMs = sc(STRIKE_MS);
+        const stagger = sc(STRIKE_STAGGER_MS);
+        const addAt = strikeAt + strikeMs + Math.max(0, strikes.length - 1) * stagger + sc(ADD_GAP_MS);
+        const addExpand = sc(ADD_EXPAND_MS);
+        const typeAt = full ? addAt + addExpand : delAt;
+        const typedAt = hasSolution ? typeAt + spans.length * msPerChar : delAt + delSpans.length * delMsPerChar;
+        const hlAt = typedAt + sc(HL_GAP_MS);
+        const hlEnd = hlEl === null ? typedAt : hlAt + sc(HL_MS);
+        const exitAt = hlEnd + sc(hold);
+        const exitMs = sc(EXIT_MS);
+        sess.syncRaf = requestAnimationFrame((ts) => {
+          sess.syncRaf = 0;
+          if (state.live !== sess) return;
+          ev.sync = { kind: "step", t_ms: epochMs(ts) };
+          saveLog(ev);
+        });
+        const anim = (el, frames, options) => {
+          const a = el.animate(frames, options);
+          sess.anims.push(a);
+          return a;
+        };
         anim(
-          required(strikes[i]),
-          [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
-          {
+          card,
+          [
+            { opacity: 0, transform: "translateY(16px)" },
+            { opacity: 1, transform: "translateY(0)" }
+          ],
+          { duration: enter, easing: "cubic-bezier(.2,.8,.2,1)", fill: "both" }
+        );
+        for (let i = 0; i < strikes.length; i++) {
+          anim(
+            required(strikes[i]),
+            [{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }],
+            {
+              duration: strikeMs,
+              delay: strikeAt + i * stagger,
+              easing: "ease-in-out",
+              fill: "both"
+            }
+          );
+        }
+        if (full)
+          anim(required(delBody), [{ opacity: 1 }, { opacity: DIM_OPACITY }], {
             duration: strikeMs,
-            delay: strikeAt + i * stagger,
-            easing: "ease-in-out",
+            delay: strikeAt,
+            fill: "both"
+          });
+        const expand = full ? anim(
+          required(addLine),
+          [
+            { height: "0px", opacity: 0 },
+            { height: String(addH) + "px", opacity: 1 }
+          ],
+          {
+            duration: addExpand,
+            delay: addAt,
+            easing: "ease-out",
             fill: "both"
           }
-        );
-      }
-      if (full)
-        anim(required(delBody), [{ opacity: 1 }, { opacity: DIM_OPACITY }], {
-          duration: strikeMs,
-          delay: strikeAt,
-          fill: "both"
-        });
-      const expand = full ? anim(
-        required(addLine),
-        [
-          { height: "0px", opacity: 0 },
-          { height: String(addH) + "px", opacity: 1 }
-        ],
-        {
-          duration: addExpand,
-          delay: addAt,
-          easing: "ease-out",
-          fill: "both"
-        }
-      ) : null;
-      if (hlEl !== null) {
-        anim(
-          hlEl,
-          [{ backgroundSize: "0% 82%" }, { backgroundSize: "100% 82%" }],
-          {
+        ) : null;
+        if (hlEl !== null) {
+          anim(
+            hlEl,
+            [{ backgroundSize: "0% 82%" }, { backgroundSize: "100% 82%" }],
+            {
+              duration: sc(HL_MS),
+              delay: hlAt,
+              easing: "cubic-bezier(.33,1,.68,1)",
+              fill: "both"
+            }
+          );
+          anim(hlEl, [{ color: "#aff5b4" }, { color: "#0d1117" }], {
             duration: sc(HL_MS),
             delay: hlAt,
-            easing: "cubic-bezier(.33,1,.68,1)",
             fill: "both"
-          }
-        );
-        anim(hlEl, [{ color: "#aff5b4" }, { color: "#0d1117" }], {
-          duration: sc(HL_MS),
-          delay: hlAt,
-          fill: "both"
-        });
-      }
-      anim(
-        drift,
-        [
-          { transform: "translateY(0)" },
-          { transform: "translateY(" + String(-FLOAT_PX) + "px)" }
-        ],
-        {
-          duration: FLOAT_MS / 2,
-          delay: enter,
-          easing: "ease-in-out",
-          direction: "alternate",
-          iterations: Infinity
+          });
         }
-      );
-      anim(
-        card,
-        [
-          { opacity: 1, transform: "translateY(0)" },
-          { opacity: 0, transform: "translateY(12px)" }
-        ],
-        { duration: exitMs, delay: exitAt, easing: "ease-in", fill: "forwards" }
-      );
-      anim(scrim, [{ opacity: 1 }, { opacity: 0 }], {
-        duration: exitMs,
-        delay: exitAt,
-        easing: "ease-in",
-        fill: "forwards"
-      });
-      const typeLine = (lineSpans, lineChars, startAbs, msPer, line) => {
-        let n0 = 0;
-        const paint = (from, n) => {
-          const end = Math.min(lineSpans.length - 1, n + 1);
-          for (let i = Math.max(0, from - 1); i <= end; i++) {
-            required(lineSpans[i]).className = i < n ? "di-g" : i === n ? "di-g di-cur" : "di-g di-todo";
+        anim(
+          drift,
+          [
+            { transform: "translateY(0)" },
+            { transform: "translateY(" + String(-FLOAT_PX) + "px)" }
+          ],
+          {
+            duration: FLOAT_MS / 2,
+            delay: enter,
+            easing: "ease-in-out",
+            direction: "alternate",
+            iterations: Infinity
           }
-        };
-        const typed = (index) => {
-          const root = document.documentElement;
-          const vw = root.clientWidth, vh = root.clientHeight;
-          const r = required(lineSpans[index]).getBoundingClientRect();
-          if (!(vw > 0) || !(vh > 0) || !(r.width > 0) || !(r.height > 0))
-            return { line };
-          return {
-            line,
-            vw,
-            vh,
-            glyph: { x: r.left, y: r.top, w: r.width, h: r.height, index }
+        );
+        anim(
+          card,
+          [
+            { opacity: 1, transform: "translateY(0)" },
+            { opacity: 0, transform: "translateY(12px)" }
+          ],
+          {
+            duration: exitMs,
+            delay: exitAt,
+            easing: "ease-in",
+            fill: "forwards"
+          }
+        );
+        anim(scrim, [{ opacity: 1 }, { opacity: 0 }], {
+          duration: exitMs,
+          delay: exitAt,
+          easing: "ease-in",
+          fill: "forwards"
+        });
+        const typeLine = (lineSpans, lineChars, startAbs, msPer, line) => {
+          let n0 = 0;
+          const paint = (from, n) => {
+            const end = Math.min(lineSpans.length - 1, n + 1);
+            for (let i = Math.max(0, from - 1); i <= end; i++) {
+              required(lineSpans[i]).className = i < n ? "di-g" : i === n ? "di-g di-cur" : "di-g di-todo";
+            }
           };
-        };
-        const step = (ts) => {
-          if (state.dead || state.live !== sess) return;
-          const n = Math.min(
-            lineSpans.length,
-            Math.floor((performance.now() - startAbs) / msPer)
-          );
-          if (n !== n0) {
-            paint(n0, n);
-            for (let i = n0; i < n; i++)
-              if (!/^\s+$/.test(required(lineChars[i])))
-                logEvent("key", ts, typed(i));
-            n0 = n;
-          }
-          if (n >= lineSpans.length) return;
-          sess.raf = requestAnimationFrame(step);
-        };
-        return step;
-      };
-      const delTick = typeLine(
-        delSpans,
-        delChars,
-        t0 + delAt,
-        delMsPerChar,
-        "problem"
-      );
-      const tick = typeLine(spans, chars, t0 + typeAt, msPerChar, "solution");
-      if (hasProblem)
-        sess.timers.push(
-          setTimeout(
-            () => {
-              if (state.dead || state.live !== sess) return;
-              sess.raf = requestAnimationFrame(delTick);
-            },
-            Math.max(0, delAt - (performance.now() - t0))
-          )
-        );
-      if (hasSolution)
-        sess.timers.push(
-          setTimeout(
-            () => {
-              if (state.dead || state.live !== sess) return;
-              if (expand !== null) {
-                try {
-                  expand.cancel();
-                } catch {
-                }
-                const at2 = sess.anims.indexOf(expand);
-                if (at2 !== -1) sess.anims.splice(at2, 1);
-                required(addLine).style.height = "auto";
-                required(addLine).style.overflow = "visible";
-                required(addLine).style.opacity = "1";
-              }
-              sess.raf = requestAnimationFrame(tick);
-            },
-            Math.max(0, typeAt - (performance.now() - t0))
-          )
-        );
-      sess.timers.push(
-        setTimeout(
-          () => {
+          const typed = (index) => {
+            const root = document.documentElement;
+            const vw = root.clientWidth, vh = root.clientHeight;
+            const iw = innerWidth, ih = innerHeight, dpr = devicePixelRatio;
+            const r = required(lineSpans[index]).getBoundingClientRect();
+            if (!(vw > 0) || !(vh > 0) || !(r.width > 0) || !(r.height > 0))
+              return { line };
+            const glyph = { x: r.left, y: r.top, w: r.width, h: r.height, index };
+            return iw > 0 && ih > 0 ? { line, vw, vh, iw, ih, dpr, glyph } : { line, vw, vh, dpr, glyph };
+          };
+          const step = (ts) => {
             if (state.dead || state.live !== sess) return;
-            const finish = sess.done;
-            sess.done = null;
-            state.clearLive();
-            required(finish)({
-              played: true,
-              ms: Math.round(performance.now() - t0)
-            });
-          },
-          Math.max(0, exitAt + exitMs - (performance.now() - t0))
-        )
-      );
+            const n = Math.min(
+              lineSpans.length,
+              Math.floor((performance.now() - startAbs) / msPer)
+            );
+            if (n !== n0) {
+              paint(n0, n);
+              for (let i = n0; i < n; i++)
+                if (!/^\s+$/.test(required(lineChars[i])))
+                  logEvent("key", ts, typed(i));
+              n0 = n;
+            }
+            if (n >= lineSpans.length) return;
+            sess.raf = requestAnimationFrame(step);
+          };
+          return step;
+        };
+        const delTick = typeLine(
+          delSpans,
+          delChars,
+          t0 + delAt,
+          delMsPerChar,
+          "problem"
+        );
+        const tick = typeLine(spans, chars, t0 + typeAt, msPerChar, "solution");
+        if (hasProblem)
+          sess.timers.push(
+            setTimeout(
+              () => {
+                if (state.dead || state.live !== sess) return;
+                sess.raf = requestAnimationFrame(delTick);
+              },
+              Math.max(0, delAt - (performance.now() - t0))
+            )
+          );
+        if (hasSolution)
+          sess.timers.push(
+            setTimeout(
+              () => {
+                if (state.dead || state.live !== sess) return;
+                if (expand !== null) {
+                  try {
+                    expand.cancel();
+                  } catch {
+                  }
+                  const at2 = sess.anims.indexOf(expand);
+                  if (at2 !== -1) sess.anims.splice(at2, 1);
+                  required(addLine).style.height = "auto";
+                  required(addLine).style.overflow = "visible";
+                  required(addLine).style.opacity = "1";
+                }
+                sess.raf = requestAnimationFrame(tick);
+              },
+              Math.max(0, typeAt - (performance.now() - t0))
+            )
+          );
+        sess.timers.push(
+          setTimeout(
+            () => {
+              if (state.dead || state.live !== sess) return;
+              const finish = sess.done;
+              sess.done = null;
+              state.clearLive();
+              required(finish)({
+                played: true,
+                ms: Math.round(performance.now() - t0)
+              });
+            },
+            Math.max(0, exitAt + exitMs - (performance.now() - t0))
+          )
+        );
+      };
+      if (leadIn > 0)
+        sess.timers.push(
+          setTimeout(() => {
+            try {
+              start();
+            } catch (error) {
+              if (state.live === sess) {
+                sess.done = null;
+                state.clearLive();
+              }
+              fail(error);
+            }
+          }, leadIn)
+        );
+      else start();
       return p;
     };
   }
@@ -690,7 +726,7 @@ var Factory = (() => {
 `;
 
   // tooling/skill/effects-browser/src/intro.ts
-  var VERSION = "1.4.0";
+  var VERSION = "1.5.0";
   function installIntro() {
     const prev = window.__demoIntro;
     if (prev?.version === VERSION)
