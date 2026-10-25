@@ -1003,6 +1003,7 @@ def test_skipped_correctness_finding_reported_twice_is_listed_once():
     )
     world.responses["review"] = [again, once]
     run(world, AUTO)
+    assert world.roles().count("review") == 2
     risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
     assert risk.count("cache key misses the tenant id") == 1
 
