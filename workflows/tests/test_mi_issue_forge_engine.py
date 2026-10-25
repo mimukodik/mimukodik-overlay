@@ -1097,6 +1097,8 @@ def test_human_review_label_forces_the_review_gate():
     result = run(world, AUTO)
     assert result["auto_merged"] is False
     assert "human review requested with pixi-human-review" in bodies(world)
+    # Set before the risk decision: the risk comment already asks for a person.
+    assert "Switched to human review" not in bodies(world)
 
 
 # ------------------------------------------------------------------- merge
@@ -1755,11 +1757,25 @@ def test_human_review_label_after_the_first_merge_gates_the_remaining_pull_reque
 
     world.github.merge_pull = merge_pull
     result = run(world, AUTO)
-    assert result["auto_merged"] is False
+    # acme/api went in without human review.
+    assert result["auto_merged"] is True
+    assert labels.AUTO_MERGED in world.tracker.label_names
     assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
     gate = next(b for b in world.tracker.bodies() if "Human code review needed" in b)
-    assert "acme/web/pull/2" in gate
-    assert "acme/api/pull/1" not in gate
+    review_list, merged_block = gate.split("\n\nAlready merged", 1)
+    assert "acme/web/pull/2" in review_list
+    assert "acme/api/pull/1" not in review_list
+    assert merged_block.startswith(
+        ", not part of this review (reverting is up to a person):\n"
+        "- [acme/api#1](https://github.com/acme/api/pull/1)\n\n"
+    )
+    done = world.tracker.bodies()[-1]
+    assert (
+        "- [acme/api#1](https://github.com/acme/api/pull/1) — approved: "
+        "automatically, without human review (low)\n"
+        "- [acme/web#2](https://github.com/acme/web/pull/2) — approved: Ada\n\n"
+        "Risk: low. Approved: per pull request, see above."
+    ) in done
 
 
 def test_human_review_label_left_on_after_approval_asks_only_once():
@@ -1768,3 +1784,199 @@ def test_human_review_label_left_on_after_approval_asks_only_once():
     assert run(world, AUTO)["status"] == "merged"
     assert [w for w in world.waits if w.startswith("review-")] == ["review-1"]
     assert len(world.github.merges) == 1
+
+
+SWITCH_COMMENT = (
+    "⚖️ **Switched to human review**\n\n"
+    "`pixi-human-review` was added after the risk decision. The earlier "
+    "low-risk decision no longer applies: the pull requests not merged yet "
+    "wait for human review."
+)
+
+
+def test_switch_to_human_review_is_explained_in_a_comment():
+    world = happy_world()
+    _label_while_waiting_for_mergeability(world)
+    assert run(world, AUTO)["status"] == "merged"
+    texts = world.tracker.bodies()
+    assert texts.count(SWITCH_COMMENT) == 1
+    risk = next(
+        i for i, b in enumerate(texts) if "Low risk: merging without human review." in b
+    )
+    gate = next(i for i, b in enumerate(texts) if "Human code review needed" in b)
+    assert risk < texts.index(SWITCH_COMMENT) < gate
+
+
+def _medium_risk(world: World) -> None:
+    world.responses["risk"] = [lambda w, text, kwargs: risk_answer(text, "medium")]
+
+
+def test_review_gate_on_the_human_path_lists_pull_requests_already_merged():
+    world = World()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.humans = {"plan": [approve_plan], "review": [approve_review, approve_review]}
+    _medium_risk(world)
+    original = world.github.merge_pull
+    moved = []
+
+    def merge_pull(repo, number, **kwargs):
+        result = original(repo, number, **kwargs)
+        if repo == "acme/api" and not moved:
+            # The other branch moves before it is merged: the loop runs again.
+            moved.append(world.github.push("acme/web", BRANCH))
+        return result
+
+    world.github.merge_pull = merge_pull
+    assert run(world, AUTO)["status"] == "merged"
+    gates = [b for b in world.tracker.bodies() if "Human code review needed" in b]
+    assert len(gates) == 2
+    assert "Already merged" not in gates[0]
+    assert (
+        "Already merged, not part of this review (reverting is up to a person):\n"
+        "- [acme/api#1](https://github.com/acme/api/pull/1)"
+    ) in gates[1]
+
+
+def _merge_by_hand(repo: str, number: int, login: str):
+    def act(world: World) -> None:
+        pull = world.github.pulls[(repo, number)]
+        pull.merged = True
+        pull.merged_by = login
+
+    return act
+
+
+def test_done_names_a_pull_request_merged_by_hand_next_to_an_approved_one():
+    world = World()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.humans = {
+        "plan": [approve_plan],
+        "review": [
+            lambda w: (_merge_by_hand("acme/api", 1, "grace")(w), approve_review(w))
+        ],
+    }
+    _medium_risk(world)
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    assert [m["repo"] for m in world.github.merges] == ["acme/web"]
+    assert labels.AUTO_MERGED not in world.tracker.label_names
+    done = world.tracker.bodies()[-1]
+    assert (
+        "- [acme/api#1](https://github.com/acme/api/pull/1) — merged outside the "
+        "workflow by @grace\n"
+        "- [acme/web#2](https://github.com/acme/web/pull/2) — approved: Ada\n\n"
+        "Risk: medium. Approved: per pull request, see above."
+    ) in done
+
+
+def test_done_names_a_hand_merge_next_to_an_auto_merge_and_samples_the_run():
+    world = World()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.humans = {"plan": [approve_plan]}
+    world.github.mergeable_states["acme/api"] = ["unknown"]
+
+    def on_sleep(w: World, name: str) -> None:
+        if ":merge.wait.acme/api" in name:
+            _merge_by_hand("acme/api", 1, "grace")(w)
+            w.github.advance_mergeable("acme/api")
+
+    world.on_sleep = on_sleep
+    result = run(world, dataclasses.replace(AUTO, sample_rate=1.0))
+    assert result["auto_merged"] is True
+    assert result["sampled"] is True
+    assert {labels.AUTO_MERGED, labels.SAMPLED} <= set(world.tracker.label_names)
+    done = world.tracker.bodies()[-1]
+    assert (
+        "- [acme/api#1](https://github.com/acme/api/pull/1) — merged outside the "
+        "workflow by @grace\n"
+        "- [acme/web#2](https://github.com/acme/web/pull/2) — approved: "
+        "automatically, without human review (low)\n\n"
+        "Risk: low. Approved: per pull request, see above.\n\n"
+        "🔎 Selected for after-the-fact human review"
+    ) in done
+
+
+def test_done_names_auto_approved_and_hand_merged_pull_requests_in_one_run():
+    world = World()
+    world.github.repos["acme/docs"] = {"default_branch": "main"}
+    world.plan_repos = ["acme/api", "acme/web", "acme/docs"]
+    world.humans = {
+        "plan": [approve_plan],
+        "review": [
+            lambda w: (_merge_by_hand("acme/docs", 3, "lin")(w), approve_review(w))
+        ],
+    }
+    original = world.github.merge_pull
+
+    def merge_pull(repo, number, **kwargs):
+        result = original(repo, number, **kwargs)
+        if repo == "acme/api":
+            world.tracker.human_add(labels.HUMAN_REVIEW)
+        return result
+
+    world.github.merge_pull = merge_pull
+    result = run(world, AUTO)
+    assert result["auto_merged"] is True
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+    done = world.tracker.bodies()[-1]
+    assert (
+        "- [acme/api#1](https://github.com/acme/api/pull/1) — approved: "
+        "automatically, without human review (low)\n"
+        "- [acme/web#2](https://github.com/acme/web/pull/2) — approved: Ada\n"
+        "- [acme/docs#3](https://github.com/acme/docs/pull/3) — merged outside the "
+        "workflow by @lin\n\n"
+        "Risk: low. Approved: per pull request, see above."
+    ) in done
+
+
+def test_done_without_approvals_when_every_pull_request_was_merged_by_hand():
+    world = World()
+    world.humans = {
+        "plan": [approve_plan],
+        "review": [
+            lambda w: (_merge_by_hand("acme/api", 1, "grace")(w), approve_review(w))
+        ],
+    }
+    _medium_risk(world)
+    result = run(world, AUTO)
+    assert result["auto_merged"] is False
+    assert world.github.merges == []
+    done = world.tracker.bodies()[-1]
+    assert done.endswith(
+        "- [acme/api#1](https://github.com/acme/api/pull/1) — merged outside the "
+        "workflow by @grace\n\n"
+        "Risk: medium."
+    )
+
+
+def test_a_hand_merge_on_the_auto_route_is_not_an_auto_merge():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.github.mergeable_states["acme/api"] = ["unknown"]
+
+    def on_sleep(w: World, name: str) -> None:
+        if ":merge.wait.acme/api" in name:
+            _merge_by_hand("acme/api", 1, "grace")(w)
+
+    world.on_sleep = on_sleep
+    result = run(world, dataclasses.replace(AUTO, sample_rate=1.0))
+    assert result["auto_merged"] is False
+    assert result["sampled"] is False
+    assert not {labels.AUTO_MERGED, labels.SAMPLED} & set(world.tracker.label_names)
+    assert world.tracker.bodies()[-1].endswith("workflow by @grace\n\nRisk: low.")
+
+
+def test_a_pull_request_the_workflow_merged_stays_merged_by_the_workflow():
+    world = World()
+    world.github.create_pull("acme/api", head=BRANCH, base="main", title="t", body="b")
+    world.github.pulls[("acme/api", 1)].merged = True
+    engine = make_engine(world)
+    pr = {
+        "repo": "acme/api",
+        "number": 1,
+        "head_sha": "s",
+        "merged": True,
+        "merged_by": "auto",
+    }
+    asyncio.run(engine._refresh_pr(pr))
+    assert pr["merged_by"] == "auto"

@@ -2141,7 +2141,24 @@ Válaszolj újra, csak a javított ```json blokkal, ami megfelel a sémának.</p
 <div class="row"><pre class="en">🔁 The CI fixer found no fault in the change (flaky test or infrastructure), so I re-ran the failed jobs once: acme/shop-api: test.</pre><pre class="hu">🔁 A CI-javító nem talált hibát a változtatásban (flaky teszt vagy infrastruktúra), ezért egyszer újrafuttattam a bukott jobokat: acme/shop-api: test.</pre></div></div><h3>Korábbi futás PR-jei lezárva</h3><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">♻️ Closed the open pull requests of an earlier Pixi run (this run works on a new branch):</pre><pre class="hu">♻️ Lezártam egy korábbi Pixi-futás nyitott pull requestjeit (ez a futás új branchen dolgozik):</pre></div>
 <div class="row"><pre class="en">- https://github.com/acme/shop-api/pull/1</pre><pre class="hu">- https://github.com/acme/shop-api/pull/1</pre></div></div><h3>Leállás pixi-skip miatt</h3><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
-<div class="row"><pre class="en">⏹️ Stopped because of the `pixi-skip` label. To restart, remove the label and move the issue back to Triage.</pre><pre class="hu">⏹️ A `pixi-skip` címke miatt leálltam. Újraindításhoz vedd le a címkét, és tedd vissza az issue-t Triage-be.</pre></div></div></section>
+<div class="row"><pre class="en">⏹️ Stopped because of the `pixi-skip` label. To restart, remove the label and move the issue back to Triage.</pre><pre class="hu">⏹️ A `pixi-skip` címke miatt leálltam. Újraindításhoz vedd le a címkét, és tedd vissza az issue-t Triage-be.</pre></div></div><h3>Váltás emberi reviewra a merge előtt</h3><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<div class="row"><pre class="en">⚖️ **Switched to human review**</pre><pre class="hu">⚖️ **Váltás emberi reviewra**</pre></div>
+<div class="row"><pre class="en">`pixi-human-review` was added after the risk decision. The earlier low-risk decision no longer applies: the pull requests not merged yet wait for human review.</pre><pre class="hu">A `pixi-human-review` a kockázati döntés után került fel. A korábbi alacsony kockázatú döntés már nem érvényes: a még nem merge-ölt PR-ok emberi reviewra várnak.</pre></div></div><h3>2. kapu, már merge-ölt PR-ral</h3><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<div class="row"><pre class="en">👀 **Human code review needed**</pre><pre class="hu">👀 **Emberi code review kell**</pre></div>
+<div class="row"><pre class="en">- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2)</pre></div>
+<div class="row"><pre class="en">Already merged, not part of this review (reverting is up to a person):
+- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)</pre><pre class="hu">Már merge-ölve, nem része ennek a reviewnak (a visszavonás (revert) ember dolga):
+- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)</pre></div>
+<div class="row"><pre class="en">Approve with `pixi-review-approved`. Request changes with `pixi-review-changes` plus a comment.</pre><pre class="hu">Jóváhagyás: `pixi-review-approved`. Változtatás kérése: `pixi-review-changes` és egy komment.</pre></div>
+<div class="row"><pre class="en">`mi-issue-forge-gate:task0001abcd:review-1`</pre><pre class="hu">`mi-issue-forge-gate:task0001abcd:review-1`</pre></div></div><h3>Kész, PR-onként eltérő merge-dzsel</h3><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<div class="row"><pre class="en">✅ **Done, merged.**</pre><pre class="hu">✅ **Kész, merge-ölve.**</pre></div>
+<div class="row"><pre class="en">Show the delivery estimate on the order page.</pre><pre class="hu">Mutasd meg a szállítási becslést a rendelés oldalán.</pre></div>
+<div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — approved: automatically, without human review (low)
+- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — approved: Ada
+- [acme/shop-docs#3](https://github.com/acme/shop-docs/pull/3) — merged outside the workflow by @lin</pre><pre class="hu">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — jóváhagyta: automatikusan, emberi review nélkül (low)
+- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — jóváhagyta: Ada
+- [acme/shop-docs#3](https://github.com/acme/shop-docs/pull/3) — a workflow-n kívül merge-ölte @lin</pre></div>
+<div class="row"><pre class="en">Risk: low. Approved: per pull request, see above.</pre><pre class="hu">Kockázat: low. Jóváhagyás: PR-onként, lásd fent.</pre></div></div></section>
   <footer>
     <p>Generálva: <code>python workflows/mi_issue_forge/docs/build_docs.py</code>. A golden fájlok: <code>workflows/tests/golden/mi_issue_forge/</code>; frissítés: <code>UPDATE_GOLDEN=1</code>.</p>
   </footer>

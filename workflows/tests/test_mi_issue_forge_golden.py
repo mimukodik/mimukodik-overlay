@@ -22,6 +22,16 @@ from workflows.mi_issue_forge import messages as M
 
 GOLDEN = Path(__file__).parent / "golden" / "mi_issue_forge"
 UPDATE = os.environ.get("UPDATE_GOLDEN") == "1"
+PRS = [
+    {
+        "repo": repo,
+        "number": number,
+        "url": f"https://github.com/{repo}/pull/{number}",
+    }
+    for number, repo in enumerate(
+        ["acme/shop-api", "acme/shop-web", "acme/shop-docs"], 1
+    )
+]
 
 
 def comment_templates() -> dict[str, str]:
@@ -46,6 +56,22 @@ def comment_templates() -> dict[str, str]:
         "rerun_note": M.rerun_note(["acme/shop-api: test"]),
         "stopped_by_skip": M.stopped_by_skip(),
         "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
+        "human_review_switch": M.human_review_switch(),
+        "review_gate_merged": M.review_gate(
+            [PRS[1]], "task0001abcd:review-1", merged=[PRS[0]]
+        ),
+        "done_mixed": M.done(
+            [
+                {**PRS[0], "merged_by": "auto"},
+                {**PRS[1], "merged_by": "human"},
+                {**PRS[2], "merged_by": "outside", "merged_by_login": "lin"},
+            ],
+            summary="Show the delivery estimate on the order page.",
+            level="low",
+            approved_by="Ada",
+            auto_merged=True,
+            sampled=False,
+        ),
         "push_mismatch": M.needs_human(
             M.agent_blocked_title("impl"),
             [M.push_mismatch("acme/shop-api", "pixi/ber-1042-task0001")],

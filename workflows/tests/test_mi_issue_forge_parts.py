@@ -681,6 +681,21 @@ def test_github_pull_merge_and_statuses():
     assert client.statuses("acme/api", "s") == [{"context": "ci/x", "state": "success"}]
 
 
+def test_github_pull_reports_who_merged_it():
+    bodies = {
+        "/pulls/4": {"number": 4, "merged": True, "merged_by": {"login": "grace"}},
+        "/pulls/6": {"number": 6, "merged": False, "merged_by": None},
+    }
+
+    def handler(request):
+        return httpx.Response(200, json=bodies["/pulls/" + request.url.path[-1]])
+
+    client = github(handler)
+    assert client.pull("acme/api", 4)["merged_by"] == "grace"
+    # GitHub sends merged_by: null while the pull request is not merged.
+    assert client.pull("acme/api", 6)["merged_by"] == ""
+
+
 def test_linear_remove_existing_label():
     calls = []
     labels = {

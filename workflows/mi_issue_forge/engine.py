@@ -1109,8 +1109,11 @@ class ForgeEngine:
         pr["changed_lines"] = int(
             info.get("changed_lines") or pr.get("changed_lines") or 0
         )
-        if info.get("merged"):
+        if info.get("merged") and not pr.get("merged"):
+            # Merged, but not by this workflow (it marks its own merges).
             pr["merged"] = True
+            pr["merged_by"] = "outside"
+            pr["merged_by_login"] = str(info.get("merged_by") or "")
         return info
 
     async def _read_ci(self, repo: str, sha: str) -> tuple[CiResult, float]:
@@ -1428,7 +1431,11 @@ class ForgeEngine:
         the caller opens a new gate right away."""
         issue = self._require_issue()
         outcome, anchor = await self.labelled_gate(
-            "review", [labels.REVIEW_READY], lambda t: M.review_gate(self._active(), t)
+            "review",
+            [labels.REVIEW_READY],
+            lambda t: M.review_gate(
+                self._active(), t, merged=[p for p in self.prs if p.get("merged")]
+            ),
         )
         await self.remove_label(labels.REVIEW_READY)
         if outcome == "approved":
@@ -1564,6 +1571,7 @@ class ForgeEngine:
                 )
                 if result.get("merged"):
                     pr["merged"] = True
+                    pr["merged_by"] = "auto" if auto else "human"
                     pr["merge_sha"] = str(result.get("sha") or "")
                     await self._step(
                         f"github.branch.delete.{pr['repo']}",
@@ -1585,7 +1593,9 @@ class ForgeEngine:
     async def finish(self, decision: RiskDecision) -> dict[str, Any]:
         issue = await self.read_issue()
         await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
-        auto_merged = decision.route == "auto"
+        # pixi-auto-merged as soon as any pull request went in through the
+        # workflow's auto merge, also when others had a human review.
+        auto_merged = any(p.get("merged_by") == "auto" for p in self.prs)
         sampled = auto_merged and is_sampled(issue.id, self.cfg.sample_rate)
         if auto_merged:
             await self.add_label(labels.AUTO_MERGED)
@@ -1646,6 +1656,7 @@ class ForgeEngine:
                                 "human review requested with pixi-human-review",
                             ),
                         )
+                        await self.comment(M.human_review_switch())
                     gate = await self.review_gate()
                     while gate == "answered":
                         gate = await self.review_gate()

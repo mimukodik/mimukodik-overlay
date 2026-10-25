@@ -136,6 +136,7 @@ class GitHubClient:
             "url": str(body.get("html_url") or ""),
             "state": str(body.get("state") or ""),
             "merged": bool(body.get("merged")),
+            "merged_by": str((body.get("merged_by") or {}).get("login") or ""),
             "draft": bool(body.get("draft")),
             "mergeable": body.get("mergeable"),
             "mergeable_state": str(body.get("mergeable_state") or "unknown"),

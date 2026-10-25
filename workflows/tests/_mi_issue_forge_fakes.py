@@ -178,6 +178,8 @@ class FakePull:
     branch: str
     base: str
     merged: bool = False
+    #: GitHub login of whoever merged the pull request ("" when unknown).
+    merged_by: str = ""
     closed: bool = False
 
 
@@ -283,6 +285,7 @@ class FakeGitHub:
             "url": f"https://github.com/{full_name}/pull/{number}",
             "state": "closed" if pull.merged or pull.closed else "open",
             "merged": pull.merged,
+            "merged_by": pull.merged_by,
             "draft": False,
             "mergeable": None if state == "unknown" else state != "dirty",
             "mergeable_state": state,

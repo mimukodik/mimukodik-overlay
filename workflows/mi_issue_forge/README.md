@@ -55,8 +55,8 @@ only the `docs/` pages are Hungarian.
 | Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. A push → CI again. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
 | Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A skipped non-cleanup review finding or an agent-resolved merge conflict rules out auto-merge. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding or an agent-resolved conflict → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
-| Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Behind → the workflow updates the branch through the GitHub API; dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a refused merge → `pixi-needs-human`. |
-| Done | workflow | Status **Done**, summary comment. Low-risk auto-merges get `pixi-auto-merged`, 10% of them `pixi-sampled`. |
+| Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Behind → the workflow updates the branch through the GitHub API; dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a refused merge → `pixi-needs-human`. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
+| Done | workflow | Status **Done**, summary comment. When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). |
 
 Always: `pixi-skip` stops the run before its next step. An agent question adds
 `pixi-needs-input` and waits until a person removes the label; the answer is
@@ -95,7 +95,7 @@ team, at the first run.
 | `pixi-needs-human` | workflow | Stuck; help, then remove the label. |
 | `pixi-review-ready` | workflow | Pull requests wait for human review. |
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
-| `pixi-auto-merged` | workflow | Merged without human review. |
+| `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. |
 
 Gate labels count only when a person changed them: the workflow checks the

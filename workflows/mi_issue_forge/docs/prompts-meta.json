@@ -170,6 +170,18 @@
   {
    "file": "comments/stopped_by_skip.md",
    "title": "Leállás pixi-skip miatt"
+  },
+  {
+   "file": "comments/human_review_switch.md",
+   "title": "Váltás emberi reviewra a merge előtt"
+  },
+  {
+   "file": "comments/review_gate_merged.md",
+   "title": "2. kapu, már merge-ölt PR-ral"
+  },
+  {
+   "file": "comments/done_mixed.md",
+   "title": "Kész, PR-onként eltérő merge-dzsel"
   }
  ]
 }

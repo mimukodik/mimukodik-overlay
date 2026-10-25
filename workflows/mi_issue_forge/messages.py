@@ -413,12 +413,45 @@ def risk(level: str, route: str, shadow: bool, reasons: Sequence[str]) -> str:
     return _join([f"⚖️ **Risk: {level}**", _bullets(list(reasons)), route_text])
 
 
-def review_gate(prs: Sequence[Mapping[str, Any]], token: str) -> str:
-    lines = [f"- [{pr['repo']}#{pr['number']}]({pr['url']})" for pr in prs]
+def human_review_switch() -> str:
+    return _join(
+        [
+            "⚖️ **Switched to human review**",
+            (
+                f"{_code(labels.HUMAN_REVIEW)} was added after the risk decision. "
+                "The earlier low-risk decision no longer applies: the pull requests "
+                "not merged yet wait for human review."
+            ),
+        ]
+    )
+
+
+def _pr_link(pr: Mapping[str, Any]) -> str:
+    return f"[{pr['repo']}#{pr['number']}]({pr['url']})"
+
+
+def review_gate(
+    prs: Sequence[Mapping[str, Any]],
+    token: str,
+    merged: Sequence[Mapping[str, Any]] = (),
+) -> str:
+    lines = [f"- {_pr_link(pr)}" for pr in prs]
+    already = [
+        "\n".join(
+            [
+                (
+                    "Already merged, not part of this review (reverting is up to a "
+                    "person):"
+                ),
+                *(f"- {_pr_link(pr)}" for pr in merged),
+            ]
+        )
+    ]
     return _join(
         [
             "👀 **Human code review needed**",
             "\n".join(lines),
+            *(already if merged else []),
             (
                 f"Approve with {_code(labels.REVIEW_APPROVED)}. Request changes with "
                 f"{_code(labels.REVIEW_CHANGES)} plus a comment."
@@ -440,21 +473,37 @@ def done(
     auto_merged: bool,
     sampled: bool,
 ) -> str:
-    lines = [f"- [{pr['repo']}#{pr['number']}]({pr['url']})" for pr in prs]
-    approval = (
-        "automatically, without human review (low)"
-        if auto_merged
-        else (approved_by or "a person")
-    )
-    parts = [
-        "✅ **Done, merged.**",
-        summary,
-        "\n".join(lines),
-        f"Risk: {level}. Approved: {approval}.",
-    ]
+    """`merged_by` on each pull request is "auto", "human" or "outside". When
+    they are not all "auto" or all "human", every pull request gets its own
+    line saying how it went in."""
+    auto_text = "automatically, without human review (low)"
+    person = approved_by or "a person"
+    kinds = [pr.get("merged_by") for pr in prs]
+    if "outside" not in kinds and len(set(kinds)) <= 1:
+        lines = [f"- {_pr_link(pr)}" for pr in prs]
+        footer = f"Risk: {level}. Approved: {auto_text if auto_merged else person}."
+    else:
+        lines = [
+            f"- {_pr_link(pr)} — {_merged_how(pr, auto_text, person)}" for pr in prs
+        ]
+        footer = (
+            f"Risk: {level}. Approved: per pull request, see above."
+            if {"auto", "human"} & set(kinds)
+            else f"Risk: {level}."
+        )
+    parts = ["✅ **Done, merged.**", summary, "\n".join(lines), footer]
     if sampled:
         parts.append(
             f"🔎 Selected for after-the-fact human review ({_code(labels.SAMPLED)}). If it "
             "is wrong: revert PR and a new issue."
         )
     return _join(parts)
+
+
+def _merged_how(pr: Mapping[str, Any], auto_text: str, person: str) -> str:
+    kind = pr.get("merged_by")
+    if kind == "auto":
+        return f"approved: {auto_text}"
+    if kind == "outside":
+        return f"merged outside the workflow by @{pr['merged_by_login']}"
+    return f"approved: {person}"
