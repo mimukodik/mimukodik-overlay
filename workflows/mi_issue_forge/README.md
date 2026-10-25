@@ -34,7 +34,9 @@ workflow validates it strictly (`schemas.py`, pydantic, no unknown fields) and
 against the turn's context: only the repositories it was given, and exactly one
 response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`). An
 invalid answer gets one repair turn in the same sandbox (the only sandbox
-continuation); a failed turn is retried once in a new sandbox. After that,
+continuation); its prompt lists the errors and quotes the previous answer, so
+the repair also works when the runtime had to replace a cleaned-up sandbox. A
+failed turn is retried once in a new sandbox. After that,
 `pixi-needs-human`, and the step starts again in a new sandbox. What happened on
 GitHub is read from GitHub, not taken from the agent: the branch head before
 and after the turn, the commits in between, and CI per check. A push the agent

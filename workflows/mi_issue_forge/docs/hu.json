@@ -256,8 +256,24 @@
     "hu": "Kövesd az emberek minden kérését (outcome `changed`). Ha egy kérés nem világos, vagy elrontana valamit, állítsd a `status`-t `question`-re, és kérdezz.\nVálaszolj minden kifogásra és kérésre a `responses` mezőben, az azonosítója szerint."
   },
   {
-    "en": "Your previous answer did not pass the workflow's check:\n- repositories.1.checks: Field required\nReply again with only the corrected ```json block that matches the schema.",
-    "hu": "Az előző válaszod nem ment át a workflow ellenőrzésén:\n- repositories.1.checks: Kötelező mező\nVálaszolj újra, csak a javított ```json blokkal, ami megfelel a sémának."
+    "en": "Your previous answer did not pass the workflow's check:\n- repositories.1.checks: Field required",
+    "hu": "Az előző válaszod nem ment át a workflow ellenőrzésén:\n- repositories.1.checks: Kötelező mező"
+  },
+  {
+    "en": "Your previous answer is quoted in full between the two marker lines below. Correct it; if you do not see it earlier in this conversation, work from this copy alone.",
+    "hu": "Az előző válaszod teljes egészében ott van az alábbi két jelölősor között. Javítsd ki; ha korábban nem látod ebben a beszélgetésben, csak ebből a másolatból dolgozz."
+  },
+  {
+    "en": "-----BEGIN PREVIOUS ANSWER-----",
+    "hu": "-----AZ ELŐZŐ VÁLASZ KEZDETE-----"
+  },
+  {
+    "en": "-----END PREVIOUS ANSWER-----",
+    "hu": "-----AZ ELŐZŐ VÁLASZ VÉGE-----"
+  },
+  {
+    "en": "Reply again with only the corrected ```json block that matches the schema.",
+    "hu": "Válaszolj újra, csak a javított ```json blokkal, ami megfelel a sémának."
   },
   {
     "en": "Your role: REVIEWER. You did not write this change. Run the code review below and then the security review below on the pull requests of issue BER-1042: Show the delivery estimate on the order page, in this one turn.",

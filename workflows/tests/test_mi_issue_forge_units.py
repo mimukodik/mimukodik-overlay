@@ -25,6 +25,7 @@ from workflows.mi_issue_forge.linear_tracker import (
     LinearTrackerError,
     pick_state,
 )
+from workflows.mi_issue_forge.prompts import MAX_REPAIR_ANSWER_CHARS, repair_prompt
 from workflows.mi_issue_forge.risk import (
     decide,
     hard_rule_reasons,
@@ -1059,3 +1060,19 @@ def test_linear_issue_reads_attachments():
     )
     data = json.loads(json.dumps(issue.to_dict()))
     assert TrackerIssue.from_dict(data) == issue
+
+
+def test_repair_prompt_quotes_the_previous_answer_and_cuts_a_long_start():
+    short = repair_prompt(["x: Field required"], '  ```json\n{"a": 1}\n```  ')
+    assert (
+        '-----BEGIN PREVIOUS ANSWER-----\n\n```json\n{"a": 1}\n```\n\n-----END' in short
+    )
+    assert "(the answer was empty)" in repair_prompt(["x: Field required"], "  ")
+    long = "a" * 5 + "b" * MAX_REPAIR_ANSWER_CHARS
+    cut = repair_prompt(["x: Field required"], long)
+    assert (
+        "[the first 5 characters are left out]\n\n" + "b" * MAX_REPAIR_ANSWER_CHARS
+        in cut
+    )
+    quoted = cut.split("left out]")[1].split("-----END PREVIOUS ANSWER-----")[0]
+    assert "a" not in quoted

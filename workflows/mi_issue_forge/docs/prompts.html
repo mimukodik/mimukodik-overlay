@@ -2133,12 +2133,18 @@ Szintek: `low` = kicsi, helyi, jól tesztelt változtatás, aminek nincs hatása
   &quot;reasons&quot;: [&quot;…&quot;]
 }
 ```</pre></div></div></section>
-<section id="repair"><h2>Séma-javító újrakérdezés</h2><p class="lead">Ugyanabban a sandboxban, egyszer, a pontos pydantic hibával. Ha ez sem sikerül, pixi-needs-human, utána új sandboxban indul újra a lépés.</p><ul class="src"><li>saját</li></ul><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section id="repair"><h2>Séma-javító újrakérdezés</h2><p class="lead">Ugyanabban a sandboxban, egyszer, a pontos pydantic hibával és az előző válasz teljes szövegével (az eleje levágva, ha 20 000 karakternél hosszabb), így akkor is működik, ha a runtime közben új sandboxot adott. Ha ez sem sikerül, pixi-needs-human, utána új sandboxban indul újra a lépés.</p><ul class="src"><li>saját</li></ul><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your previous answer did not pass the workflow&#x27;s check:
-- repositories.1.checks: Field required
-Reply again with only the corrected ```json block that matches the schema.</pre><pre class="hu">Az előző válaszod nem ment át a workflow ellenőrzésén:
-- repositories.1.checks: Kötelező mező
-Válaszolj újra, csak a javított ```json blokkal, ami megfelel a sémának.</pre></div></div></section>
+- repositories.1.checks: Field required</pre><pre class="hu">Az előző válaszod nem ment át a workflow ellenőrzésén:
+- repositories.1.checks: Kötelező mező</pre></div>
+<div class="row"><pre class="en">Your previous answer is quoted in full between the two marker lines below. Correct it; if you do not see it earlier in this conversation, work from this copy alone.</pre><pre class="hu">Az előző válaszod teljes egészében ott van az alábbi két jelölősor között. Javítsd ki; ha korábban nem látod ebben a beszélgetésben, csak ebből a másolatból dolgozz.</pre></div>
+<div class="row"><pre class="en">-----BEGIN PREVIOUS ANSWER-----</pre><pre class="hu">-----AZ ELŐZŐ VÁLASZ KEZDETE-----</pre></div>
+<div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
+<div class="row code"><pre>```json
+{&quot;repositories&quot;: [{&quot;repo&quot;: &quot;acme/shop-api&quot;}]}
+```</pre></div>
+<div class="row"><pre class="en">-----END PREVIOUS ANSWER-----</pre><pre class="hu">-----AZ ELŐZŐ VÁLASZ VÉGE-----</pre></div>
+<div class="row"><pre class="en">Reply again with only the corrected ```json block that matches the schema.</pre><pre class="hu">Válaszolj újra, csak a javított ```json blokkal, ami megfelel a sémának.</pre></div></div></section>
 <section id="comments"><h2>Linear kommentek, amelyeket a user story nem mutat</h2><p class="lead">Minden Linear komment angol; a user story oldalon a többi komment is megvan.</p><h3>pixi-needs-human</h3><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🛑 **CI is still red after 3 fix attempts.**</pre><pre class="hu">🛑 **A CI 3 javítási próbálkozás után is piros.**</pre></div>
 <div class="row"><pre class="en">- acme/shop-api#1: test</pre><pre class="hu">- acme/shop-api#1: test</pre></div>

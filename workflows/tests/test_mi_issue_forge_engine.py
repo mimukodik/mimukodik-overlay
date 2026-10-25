@@ -614,6 +614,9 @@ def test_invalid_answer_is_repaired_once_in_the_same_sandbox():
     assert repair["kwargs"]["thread_key"] == first["kwargs"]["thread_key"]
     assert "Your previous answer did not pass the workflow's check:" in repair["text"]
     assert "- questions: Field required" in repair["text"]
+    # The previous answer travels along: a cleaned-up sandbox has lost it.
+    assert '"status": "plan"' in repair["text"]
+    assert "-----BEGIN PREVIOUS ANSWER-----" in repair["text"]
 
 
 def test_a_deeply_nested_answer_gets_a_repair_turn():

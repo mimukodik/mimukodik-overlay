@@ -639,9 +639,10 @@ class ForgeEngine:
         data, errors = self._validate(text, model, check)
         if data is not None:
             return data
-        # The only sandbox continuation: the repair needs the answer it fixes.
+        # The only sandbox continuation. The prompt also quotes the answer it
+        # fixes, in case the runtime had to replace a cleaned-up sandbox.
         ok, text, error = await self._agent_turn(
-            role, f"{label}.repair", repair_prompt(errors), thread
+            role, f"{label}.repair", repair_prompt(errors, text), thread
         )
         if not ok:
             return TurnFailure(M.invalid_answer_title(label), (*errors, error[:500]))
@@ -662,8 +663,8 @@ class ForgeEngine:
         """Run one agent turn in a new sandbox and return its checked answer.
 
         An answer that fails the check gets one repair turn in the same
-        sandbox; after that a person is asked to help, then the step starts
-        again in a new sandbox.
+        sandbox, with the previous answer quoted in the prompt; after that a
+        person is asked to help, then the step starts again in a new sandbox.
         """
         while True:
             outcome = await self._agent_once(role, label, prompt, model, check)

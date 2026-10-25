@@ -571,5 +571,8 @@ def template_prompts() -> dict[str, str]:
             [{"repo": API, **code_finding()}],
             ["an agent resolved merge conflicts in this run"],
         ),
-        "repair": P.repair_prompt(["repositories.1.checks: Field required"]),
+        "repair": P.repair_prompt(
+            ["repositories.1.checks: Field required"],
+            'Done.\n\n```json\n{"repositories": [{"repo": "acme/shop-api"}]}\n```',
+        ),
     }

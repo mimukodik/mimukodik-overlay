@@ -1425,10 +1425,49 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
 ```</pre></div></div></section>
 <section class="step prompt" id="step-16"><h2><span class="num">16</span> Séma-javítás — UGYANABBAN a sandboxban (#6)</h2><p class="lead">Az egyetlen eset, amikor a sandbox folytatódik: a javításhoz kell az előző válasz. A prompt a pontos hibát adja meg.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your previous answer did not pass the workflow&#x27;s check:
-- repositories.1.checks: Field required
-Reply again with only the corrected ```json block that matches the schema.</pre><pre class="hu">Az előző válaszod nem ment át a workflow ellenőrzésén:
-- repositories.1.checks: Kötelező mező
-Válaszolj újra, csak a javított ```json blokkal, ami megfelel a sémának.</pre></div></div></section>
+- repositories.1.checks: Field required</pre><pre class="hu">Az előző válaszod nem ment át a workflow ellenőrzésén:
+- repositories.1.checks: Kötelező mező</pre></div>
+<div class="row"><pre class="en">Your previous answer is quoted in full between the two marker lines below. Correct it; if you do not see it earlier in this conversation, work from this copy alone.</pre><pre class="hu">Az előző válaszod teljes egészében ott van az alábbi két jelölősor között. Javítsd ki; ha korábban nem látod ebben a beszélgetésben, csak ebből a másolatból dolgozz.</pre></div>
+<div class="row"><pre class="en">-----BEGIN PREVIOUS ANSWER-----</pre><pre class="hu">-----AZ ELŐZŐ VÁLASZ KEZDETE-----</pre></div>
+<div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
+<div class="row code"><pre>```json
+{
+  &quot;status&quot;: &quot;done&quot;,
+  &quot;repositories&quot;: [
+    {
+      &quot;repo&quot;: &quot;acme/shop-api&quot;,
+      &quot;status&quot;: &quot;pushed&quot;,
+      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;head_sha&quot;: &quot;sha0001&quot;,
+      &quot;commits&quot;: [
+        &quot;feat(orders): return the delivery estimate&quot;
+      ],
+      &quot;checks&quot;: [
+        {
+          &quot;command&quot;: &quot;npm test&quot;,
+          &quot;result&quot;: &quot;pass&quot;
+        }
+      ],
+      &quot;summary&quot;: &quot;The order response has `delivery_estimate` from `carrier_payload.eta`.&quot;
+    },
+    {
+      &quot;repo&quot;: &quot;acme/shop-web&quot;,
+      &quot;status&quot;: &quot;pushed&quot;,
+      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;head_sha&quot;: &quot;sha0002&quot;,
+      &quot;commits&quot;: [
+        &quot;feat(order): show the delivery estimate&quot;
+      ],
+      &quot;summary&quot;: &quot;OrderSummary shows “Arrives &lt;date&gt;” with formatDate.&quot;
+    }
+  ],
+  &quot;deviations&quot;: [],
+  &quot;questions&quot;: [],
+  &quot;responses&quot;: []
+}
+```</pre></div>
+<div class="row"><pre class="en">-----END PREVIOUS ANSWER-----</pre><pre class="hu">-----AZ ELŐZŐ VÁLASZ VÉGE-----</pre></div>
+<div class="row"><pre class="en">Reply again with only the corrected ```json block that matches the schema.</pre><pre class="hu">Válaszolj újra, csak a javított ```json blokkal, ami megfelel a sémának.</pre></div></div></section>
 <section class="step answer" id="step-17"><h2><span class="num">17</span> Implementáló — javított válasz</h2><p class="lead">Most már megfelel a sémának.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
 <div class="row code"><pre>```json

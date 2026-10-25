@@ -1021,11 +1021,35 @@ def risk_prompt(
     )
 
 
-def repair_prompt(errors: Sequence[str]) -> str:
+# Longest previous answer quoted in a repair prompt; the start is cut, the
+# final JSON block is at the end.
+MAX_REPAIR_ANSWER_CHARS = 20_000
+
+
+def repair_prompt(errors: Sequence[str], previous: str) -> str:
+    """Ask for a corrected answer. The previous answer is quoted in full, so a
+    repair still works when the runtime had to give the turn a new sandbox."""
+    answer = previous.strip() or "(the answer was empty)"
+    if len(answer) > MAX_REPAIR_ANSWER_CHARS:
+        cut = len(answer) - MAX_REPAIR_ANSWER_CHARS
+        answer = f"[the first {cut} characters are left out]\n\n{answer[-MAX_REPAIR_ANSWER_CHARS:]}"
     return "\n".join(
         [
             "Your previous answer did not pass the workflow's check:",
             *[f"- {e}" for e in errors],
+            "",
+            (
+                "Your previous answer is quoted in full between the two marker lines "
+                "below. Correct it; if you do not see it earlier in this conversation, "
+                "work from this copy alone."
+            ),
+            "",
+            "-----BEGIN PREVIOUS ANSWER-----",
+            "",
+            answer,
+            "",
+            "-----END PREVIOUS ANSWER-----",
+            "",
             "Reply again with only the corrected ```json block that matches the schema.",
         ]
     )

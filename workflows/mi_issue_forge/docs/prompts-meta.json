@@ -133,7 +133,7 @@
    "id": "repair",
    "file": "prompts/repair.txt",
    "title": "Séma-javító újrakérdezés",
-   "lead": "Ugyanabban a sandboxban, egyszer, a pontos pydantic hibával. Ha ez sem sikerül, pixi-needs-human, utána új sandboxban indul újra a lépés.",
+   "lead": "Ugyanabban a sandboxban, egyszer, a pontos pydantic hibával és az előző válasz teljes szövegével (az eleje levágva, ha 20 000 karakternél hosszabb), így akkor is működik, ha a runtime közben új sandboxot adott. Ha ez sem sikerül, pixi-needs-human, utána új sandboxban indul újra a lépés.",
    "sources": [
     "saját"
    ]
