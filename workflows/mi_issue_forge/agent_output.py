@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 _FENCE_RE = re.compile(r"```(?:json)?\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
+_OPEN_FENCE_RE = re.compile(r"\A```(?:json)?[ \t]*\n(.*)\Z", re.DOTALL | re.IGNORECASE)
 # Very deep nesting makes the decoder raise RecursionError instead of
 # ValueError; both mean the text holds no usable JSON there.
 _DECODE_ERRORS = (ValueError, RecursionError)
@@ -44,11 +45,21 @@ def extract_json_object(text: str) -> dict[str, Any] | None:
 def final_json_kind(text: str) -> str | None:
     """ "object" or "array": the type of the JSON the answer ends with.
 
-    The last fenced block that parses wins; without one, the last JSON value
-    in the text, when nothing but whitespace follows it. None otherwise.
+    The last fenced block (closed or not) decides when it parses, and also
+    when it is a broken array, so a repair asks for an object instead of
+    checking one of the array's elements. Otherwise the last fenced block that
+    parses wins; without one, the last JSON value in the text, when nothing
+    but whitespace follows it. None otherwise.
     """
     if not text:
         return None
+    last = _last_fenced_block(text)
+    if last is not None:
+        try:
+            return _kind(json.loads(last.strip()))
+        except _DECODE_ERRORS:
+            if last.lstrip().startswith("["):
+                return "array"
     for block in reversed(_FENCE_RE.findall(text)):
         try:
             value = json.loads(block.strip())
@@ -71,6 +82,15 @@ def final_json_kind(text: str) -> str | None:
         if end == len(stripped):
             return _kind(value)
     return None
+
+
+def _last_fenced_block(text: str) -> str | None:
+    """The content of the text's last fenced block, also when it was never closed."""
+    if text.count("```") % 2:
+        tail = _OPEN_FENCE_RE.search(text[text.rindex("```") :])
+        return tail.group(1) if tail else None
+    blocks = _FENCE_RE.findall(text)
+    return blocks[-1] if blocks else None
 
 
 def _nesting_exceeds(text: str, limit: int) -> bool:

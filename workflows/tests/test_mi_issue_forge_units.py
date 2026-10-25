@@ -285,6 +285,21 @@ def test_extract_json_falls_back_to_a_bare_object_and_rejects_garbage():
     }
 
 
+def test_a_broken_final_array_still_counts_as_an_array():
+    element = '{"file": "a.ts", "line": 3, "summary": "missing await"}'
+    unclosed = f"Findings:\n```json\n[{element}, {{broken}}]\n"
+    bad_element = f"Findings:\n```json\n[{element}, {{broken}}]\n```"
+    assert final_json_kind(unclosed) == "array"
+    assert final_json_kind(bad_element) == "array"
+    # An unclosed block after a closed one decides, too.
+    assert (
+        final_json_kind(f'```json\n{{"a": 1}}\n```\nand\n```json\n[{element},')
+        == "array"
+    )
+    # A broken final object still falls back to an earlier block that parses.
+    assert final_json_kind("```json\n[1]\n```\n```json\n{broken\n```") == "array"
+
+
 DEEP = '{"a": ' + "[" * 10000 + "]" * 10000 + "}"
 
 

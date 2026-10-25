@@ -588,6 +588,22 @@ def test_review_answer_ending_with_an_array_gets_a_precise_repair_message():
     assert "status: Field required" not in repair["text"]
 
 
+def test_review_answer_ending_with_a_broken_array_gets_the_array_message():
+    world = happy_world()
+    broken = (
+        "Findings:\n```json\n"
+        '[{"file": "a.ts", "line": 3, "summary": "missing await"}, {broken}]\n'
+    )
+    world.responses["review"] = [lambda w, t, k: broken]
+    world.responses["review.repair"] = [
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)])
+    ]
+    assert run(world)["status"] == "merged"
+    repair = next(c for c in world.agent_calls if c["step"] == "review.repair")
+    assert "- (root): the final JSON block is an array" in repair["text"]
+    assert "status: Field required" not in repair["text"]
+
+
 def test_invalid_answer_is_repaired_once_in_the_same_sandbox():
     world = happy_world()
     world.responses["planner"] = [lambda w, t, k: {"status": "plan"}]
