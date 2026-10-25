@@ -273,6 +273,14 @@ def prs_opened(prs: Sequence[Mapping[str, Any]]) -> str:
     )
 
 
+CHANGE_SUMMARY_HEAD = "🛠️ **"
+
+
+def is_change_summary(body: str) -> bool:
+    """Whether a workflow comment is a change summary (the only kind that names pushed branches)."""
+    return body.startswith(CHANGE_SUMMARY_HEAD)
+
+
 def _push_block(push: Mapping[str, Any], summary: str = "") -> str:
     repo = str(push["repo"])
     lines = [f"**{repo}** — `{push['branch']}`"]
@@ -297,7 +305,7 @@ def change_summary(
     details: Sequence[str] = (),
 ) -> str:
     """`pushes`: per repository what GitHub shows (branch, head, new commits)."""
-    parts = [f"🛠️ **{title}**"]
+    parts = [f"{CHANGE_SUMMARY_HEAD}{title}**"]
     parts += [_push_block(p, summaries.get(str(p["repo"]), "")) for p in pushes]
     if details:
         parts += ["**Details**", _bullets(details)]

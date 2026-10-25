@@ -855,6 +855,8 @@ class ForgeEngine:
             for repo, number in PR_URL_RE.findall(comment.body):
                 if (repo, int(number)) not in seen:
                     seen.append((repo, int(number)))
+            if not M.is_change_summary(comment.body):
+                continue
             for repo, branch in PUSH_BLOCK_RE.findall(comment.body):
                 if (repo, branch) not in branches:
                     branches.append((repo, branch))

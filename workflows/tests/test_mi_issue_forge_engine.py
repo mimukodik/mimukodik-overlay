@@ -314,6 +314,25 @@ def test_cleanup_leaves_the_branches_of_an_issue_whose_key_extends_this_one():
     assert ("acme/web", other) not in world.github.deleted
 
 
+def test_branch_search_reads_only_change_summaries():
+    from _mi_issue_forge_fakes import FakePull
+
+    world = happy_world()
+    named = "pixi/eng-1-ab12cd34"
+    world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, named, "main")
+    # An agent's question refers to that branch in the push-block form.
+    body = M.question(
+        [f"Should I keep the change on\n**acme/api** — `{named}`\nor start over?"],
+        "task0000old:input-1",
+    )
+    world.tracker.comments.append(
+        dataclasses.replace(world.tracker.comment(None, "x"), body=body)
+    )
+    assert run(world)["status"] == "merged"
+    assert world.github.closed == []
+    assert ("acme/api", named) not in world.github.deleted
+
+
 # ------------------------------------------------------------------ plan
 
 
