@@ -711,7 +711,8 @@ def review_prompt(
                 "intermediate results. Do not end your turn with them. Your final reply is\n"
                 "only the JSON below: put each code review finding (with its outcome) into\n"
                 "code_review.findings and each vulnerability from the security report into\n"
-                "security_review.findings of its repository."
+                "security_review.findings of its repository.\n"
+                "Use the confidence from the false-positive filtering step: an integer from 1 to 10."
             ),
             _schema(REVIEW_SCHEMA),
         ]

@@ -568,8 +568,8 @@
     "hu": "A végső válaszod a markdown riportot tartalmazza, és semmi mást."
   },
   {
-    "en": "The output instructions inside the two review sections above describe\nintermediate results. Do not end your turn with them. Your final reply is\nonly the JSON below: put each code review finding (with its outcome) into\ncode_review.findings and each vulnerability from the security report into\nsecurity_review.findings of its repository.",
-    "hu": "A fenti két review szakaszban lévő kimeneti utasítások\nköztes eredményeket írnak le. Ne ezekkel zárd a turnödet. A végső válaszod\ncsak az alábbi JSON: minden code review találatot (az outcome-jával) tegyél a\ncode_review.findings mezőbe, a security riport minden sebezhetőségét pedig\na repójának security_review.findings mezőjébe."
+    "en": "The output instructions inside the two review sections above describe\nintermediate results. Do not end your turn with them. Your final reply is\nonly the JSON below: put each code review finding (with its outcome) into\ncode_review.findings and each vulnerability from the security report into\nsecurity_review.findings of its repository.\nUse the confidence from the false-positive filtering step: an integer from 1 to 10.",
+    "hu": "A fenti két review szakaszban lévő kimeneti utasítások\nköztes eredményeket írnak le. Ne ezekkel zárd a turnödet. A végső válaszod\ncsak az alábbi JSON: minden code review találatot (az outcome-jával) tegyél a\ncode_review.findings mezőbe, a security riport minden sebezhetőségét pedig\na repójának security_review.findings mezőjébe.\nA konfidencia a hamis pozitívokat szűrő lépésből jöjjön: egész szám 1 és 10 között."
   },
   {
     "en": "Your role: RISK CLASSIFIER. Decide how risky it is to merge this change without a human code review.",

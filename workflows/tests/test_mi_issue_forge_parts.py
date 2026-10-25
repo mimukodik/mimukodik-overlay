@@ -271,6 +271,24 @@ def test_ci_fix_prompt_without_run_links():
     assert "failing checks: ?; runs: (no run links)" in text
 
 
+def test_review_prompt_names_the_confidence_scale_of_the_final_json():
+    pr = {
+        "repo": "a/b",
+        "number": 1,
+        "branch": "x",
+        "base": "main",
+        "head_sha": "s",
+        "url": "https://github.com/a/b/pull/1",
+        "changed_lines": 10,
+    }
+    text = P.review_prompt(ISSUE, [pr])
+    sentence = "Use the confidence from the false-positive filtering step: an integer from 1 to 10."
+    assert text.count(sentence) == 1
+    # After the embedded security review, in the final-JSON paragraph.
+    assert text.index("# Security review") < text.index(sentence)
+    assert text.index(sentence) < text.index('"security_review"')
+
+
 def test_anthropic_texts_carry_only_the_agreed_changes():
     from workflows.mi_issue_forge import anthropic_texts as A
 
