@@ -658,6 +658,59 @@ def test_reading_the_answers_to_a_help_request_shifts_no_step_name():
     assert names(True) == names(False)
 
 
+def test_creating_the_labels_on_resume_shifts_no_step_name():
+    """The label step of a resumed run is numbered on its own: every other
+    step keeps the name it would have without it."""
+
+    def names(ensure: bool) -> list[str]:
+        world = happy_world()
+        world.humans["review"] = [stop, approve_review]
+        stopped_run(world)
+        world.github.push("acme/api", BRANCH)
+        ctx = ResumeContext(world)
+        engine = make_engine(world, CFG, ctx)
+        engine.trigger = RESUME_TRIGGER
+        engine.resume_task = "task-0001-abcd"
+        if not ensure:
+
+            async def nothing() -> None:
+                return None
+
+            engine._ensure_labels_on_resume = nothing  # type: ignore[method-assign]
+        assert asyncio.run(engine.run())["status"] == "merged"
+        assert (
+            any(n.startswith("labels.ensure.resume.") for n in ctx.step_names) == ensure
+        )
+        return [
+            n
+            for n in ctx.step_names
+            if not n.startswith(
+                ("state.", "working.", "help.", "labels.ensure.resume.")
+            )
+        ]
+
+    assert names(True) == names(False)
+
+
+def test_a_failing_label_step_on_resume_asks_a_person_then_tries_again():
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    ensure = world.tracker.ensure_labels
+    failures = [3]
+
+    def flaky(issue, specs):
+        if failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("Linear is slow")
+        return ensure(issue, specs)
+
+    world.tracker.ensure_labels = flaky  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human()]
+    assert resume(world)["status"] == "merged"
+    assert "Technical failure in step “labels.ensure”" in bodies(world)
+
+
 def test_state_saved_by_another_run_is_not_resumed():
     world = happy_world()
     world.humans["review"] = [stop]

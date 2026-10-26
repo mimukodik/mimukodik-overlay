@@ -403,9 +403,11 @@ class ForgeEngine:
         # State steps count on their own, so the other steps keep the names a
         # run started before state saving existed replays with.
         self._state_seq = 0
-        # The same for the pixi-working label steps and the help comment reads.
+        # The same for the pixi-working label steps, the help comment reads
+        # and the label step of a resumed run.
         self._working_seq = 0
         self._help_seq = 0
+        self._resume_seq = 0
 
     # ------------------------------------------------------------------ plumbing
 
@@ -1311,11 +1313,7 @@ class ForgeEngine:
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True
-        # Labels a newer version added (pixi-working) exist only after this;
-        # a resumed run does not pass through start().
-        await self._step(
-            "labels.ensure", lambda: self.tracker.ensure_labels(issue, LABEL_SPECS)
-        )
+        await self._ensure_labels_on_resume()
         if issue.has(labels.WORKING):
             # The stopped run was cancelled in the middle of an agent turn.
             await self._set_working(False)
@@ -1344,6 +1342,22 @@ class ForgeEngine:
                     *await self.human_comments_since(anchor),
                 ]
         return self._phase, ""
+
+    async def _ensure_labels_on_resume(self) -> None:
+        """Create the labels a newer version added (pixi-working): a resumed
+        run does not pass through start(). Numbered on its own, like the state
+        steps, so the other steps keep their names; a failure asks a person
+        and tries again."""
+        issue = self._require_issue()
+        while True:
+            self._resume_seq += 1
+            data = await self._attempt(
+                f"labels.ensure.resume.{self._resume_seq:04d}",
+                lambda: self.tracker.ensure_labels(issue, LABEL_SPECS),
+            )
+            if data.get("ok"):
+                return
+            await self._on_failure("labels.ensure", str(data.get("error") or ""))
 
     async def _drop_stopped_branch(self, branch: str) -> None:
         """The implementation branch of the stopped run: its pull request (if
