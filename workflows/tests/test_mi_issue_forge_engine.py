@@ -150,7 +150,9 @@ def turn_sandbox_config(cfg: ForgeConfig) -> dict | None:
 
 
 def test_agent_turn_sandbox_settings_are_only_set_when_configured():
-    assert turn_sandbox_config(CFG) is None
+    assert "sandbox_config" not in make_engine(World(), CFG)._agent_kwargs(
+        "planner", "plan"
+    )
     assert turn_sandbox_config(dataclasses.replace(CFG, skills_off=("a",))) == {
         "skill_overrides": {"a": "off"},
         "skill_overrides_mode": "merge",
