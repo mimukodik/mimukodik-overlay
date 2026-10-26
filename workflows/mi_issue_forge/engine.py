@@ -1104,8 +1104,12 @@ class ForgeEngine:
             )
 
     async def _slot_back(self, hold: GateHold) -> None:
-        """The person decided: the run goes on, so it needs its slot back."""
+        """The person decided: the run goes on, so it needs its slot back. A
+        take behind a slot-step help request is a step of its own, so its
+        failure asks a person again instead of waiting quietly."""
         if not self.slot:
+            if self._slot_help:
+                self._escalating = False
             await self.acquire_slot(
                 returning=True,
                 still_wanted=self._still_working,

@@ -810,6 +810,16 @@ def test_a_slot_store_outage_at_the_next_renewal_asks_a_person():
     slept = _bound_sleeps(world)
     opened = _watch_help_label(world)
     waiting: list[tuple[list[str], list[str]]] = []
+    #: (the run's slot, slot-record calls) at every gate timeout after the
+    #: help: a later gate that renews and gives the slot back earns these.
+    gate_looks: list[tuple[str, int]] = []
+    answered = [False]
+
+    def watch_later(w: World) -> None:
+        if answered[0]:
+            gate_looks.append((mine(w), w.slot_calls))
+
+    world.on_gate_timeout = watch_later
 
     def help_arrives(w: World) -> None:
         assert opened, "the failed renewal never asked for help"
@@ -818,6 +828,8 @@ def test_a_slot_store_outage_at_the_next_renewal_asks_a_person():
             (w.tracker.bodies()[mark["comments"] :], list(w.tracker.label_names))
         )
         w.slot_store_down = False  # the store is back
+        answered[0] = True
+        w.gate_timeouts = 2  # the next gate looks past its grace period
         resolve_human()(w)
 
     world.humans["human"] = [help_arrives]
@@ -831,6 +843,12 @@ def test_a_slot_store_outage_at_the_next_renewal_asks_a_person():
     assert world.waits == ["plan-1", "human-1", "review-1"]
     assert any("ci.settle." in name for name in world.sleeps)  # it reached CI
     assert slept == []  # no quiet retry loop while the store was down
+    # The flag is off again: the later gate holds the slot, uses its record
+    # again, then gives it back after the grace period. A flag that stayed
+    # set keeps the look from the record and never lets the slot go.
+    assert [slot for slot, _ in gate_looks] == ["regular", ""]
+    assert gate_looks[0][1] > opened[0]
+    assert gate_looks[1][1] > gate_looks[0][1]
     assert mine(world) == ""
 
 
@@ -863,5 +881,46 @@ def test_a_slot_store_outage_while_a_gate_gives_the_slot_back_asks_a_person():
     assert run(world)["status"] == "merged"
     assert "Technical failure in step “slot.release”" in waiting[0][0]
     assert labels.NEEDS_HUMAN in waiting[0][1]
+    assert slept == []  # no quiet retry loop while the store was down
+    assert mine(world) == ""
+
+
+def test_a_slot_take_that_fails_behind_the_help_asks_again():
+    world = happy_world()
+    slept = _bound_sleeps(world)
+    bound = world.on_sleep
+    assert bound is not None
+
+    def go_down_after_the_grace(w: World, name: str) -> None:
+        bound(w, name)
+        if name.endswith(":grace"):
+            w.slot_store_down = True  # the first take meets a dead store
+
+    world.on_sleep = go_down_after_the_grace
+    opened = _watch_help_label(world)
+    asked: list[tuple[str, list[str]]] = []
+
+    def still_down(w: World) -> None:
+        assert opened, "the failed take never asked for help"
+        assert w.slot_store_down
+        asked.append((w.tracker.bodies()[-1], list(w.tracker.label_names)))
+        resolve_human()(w)  # the person answers while the store is still down
+
+    def store_back(w: World) -> None:
+        assert len(opened) == 2, "the take behind the help stayed quiet"
+        assert w.slot_store_down
+        asked.append((w.tracker.bodies()[-1], list(w.tracker.label_names)))
+        w.slot_store_down = False  # the store is back
+        resolve_human()(w)
+
+    world.humans["human"] = [still_down, store_back]
+    assert run(world)["status"] == "merged"
+
+    failed = "Technical failure in step “slot.take”"
+    assert failed in asked[0][0]
+    assert failed in asked[1][0]
+    assert labels.NEEDS_HUMAN in asked[1][1]  # the label is back
+    assert len(opened) == 2  # a second help request
+    assert world.waits == ["human-1", "human-2", "plan-1", "review-1"]
     assert slept == []  # no quiet retry loop while the store was down
     assert mine(world) == ""
