@@ -156,7 +156,7 @@ and the merge have their own diagrams below the table.
 
 | Phase | Who | What happens |
 |---|---|---|
-| Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
+| Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run on the issue posted its start comment, it is cancelled first (immediately; its sandboxes are not reused), also when `pixi-skip` is on; an earlier run still in its grace period or waiting for a slot ends at its next look. |
 | Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
 | Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
@@ -188,8 +188,8 @@ count (a gate label added or removed by a bot or an app, or a doorbell while
 the gate's condition does not hold: "still waiting"), or when a person reacted
 after the issue gave its slot up and no slot is free ("⏳ **Waiting for a free
 slot.**"). Moving the issue back to
-Triage replaces the run: the old run is cancelled, a new run starts from the
-beginning.
+Triage replaces the run: the old run is cancelled (or, when it has not
+started yet, ends at its next look), and a new run starts from the beginning.
 
 A PR merged by hand on GitHub, outside the workflow, drops out of the run: the
 workflow re-reads every open PR before the CI wait, before and after the
@@ -1174,15 +1174,21 @@ removal is undone (the label is put back) with a comment.
 ```
 Linear ──webhook──▶ linearbot ──POST /api/workflows/runs[/{id}/cancel]─▶ api-rs ──▶ mi_issue_forge
                        │      ──POST /api/workflows/events (mi-issue-forge-signal)─▶   (wait_for_event)
+                       │      ──GET /api/workflows/runs?…&state=active (mode switch)─▶
                        ▼
              src/mi-issue-forge.ts: replace/start runs, gate signals
+             src/mi-issue-forge-sweep.ts: mode switch (stop, stopped list, resume)
 GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-completed)─▶ api-rs
 ```
 
 - **Run marker.** Once a run starts working it posts a comment ending in
   `` `mi-issue-forge-run:<run-id>` ``. When the issue enters Triage again, linearbot
-  cancels the run of the newest marker posted before that Triage entry, then
-  starts the new run. A run that sees a newer run marker stops silently.
+  cancels the run of the newest marker posted before that Triage entry (also
+  when `pixi-skip` is on), then starts the new run unless `pixi-skip` is on. A
+  run that has posted no marker yet (in its grace period, or a new issue
+  waiting for a slot) is not cancelled: at its next look it sees the newer
+  Triage entry and ends silently. A run that sees a newer run marker stops
+  silently.
 - **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``.
   When a label change opens a gate kind (or adds `pixi-skip`), linearbot takes
   the newest marker of a gate that change opens (a gate opened inside another,
@@ -1199,7 +1205,8 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
 - **CI event.** githubbot emits `ci-completed` with correlation
   `<owner>/<repo>:<head-sha>` after every check on that commit settled.
 
-The contract lives in `events.py` and `services/linearbot/src/mi-issue-forge.ts`.
+The contract lives in `events.py`, `services/linearbot/src/mi-issue-forge.ts`
+and, for the mode switch, `services/linearbot/src/mi-issue-forge-sweep.ts`.
 
 ## Mode switch
 
@@ -1208,17 +1215,46 @@ Only a change of `MI_ISSUE_FORGE_MODE` is a switch; a changed
 current filters always decide what is resumed.
 
 **linearbot (porta).** linearbot keeps the last mode it applied, a switch
-number and a list of stopped issues in its own Postgres database. When a pod
-starts with another mode than the stored one, it sweeps: it lists the running
-`mi_issue_forge` runs (`GET /api/workflows/runs?workflow_name=mi_issue_forge&state=active`;
-api-rs lets the linearbot key list only this workflow), cancels each one that
-started before the switch and puts its issue on the stopped list. Then, for
-every issue on the list that the current mode handles (test list and team
-keys) and that Linear says is not finished, it starts a run with the trigger
-`mode-resume` and takes the issue off the list; a finished issue leaves the
-list, the others stay for a later switch. A pod that restarts without a switch
-(new image, crash) changes nothing, except that it finishes a sweep a crash
-interrupted. A database lock lets only one replica sweep.
+number and a list of stopped issues in its own Postgres database (the mode
+switch needs that database). A switch is a linearbot pod that starts with
+another `MI_ISSUE_FORGE_MODE` than the stored one. Step by step
+(`services/linearbot/src/mi-issue-forge-sweep.ts`):
+
+1. It takes a database lock first, so only one replica sweeps; a replica that
+   finds the lock taken tries again later.
+2. On the very first start (no stored mode) it only stores the mode: nothing
+   is stopped or resumed. The same mode with no unfinished sweep: nothing to
+   do, running runs go on.
+3. Another mode: the switch number goes up and the start of the sweep is
+   stored as the cutoff.
+4. It lists the running `mi_issue_forge` runs
+   (`GET /api/workflows/runs?workflow_name=mi_issue_forge&state=active&limit=1000`;
+   api-rs lets the linearbot key list only this workflow). Every run created
+   before the cutoff is stopped, whatever its team or test list: its issue
+   goes on the stopped list first (with the run's task id and its own
+   `resume_owners`), then the run is cancelled. With two runs on one issue the
+   newest is recorded and both are cancelled. A run this switch resumed is
+   never stopped by it.
+5. In mode `off` every stopped issue stays on the list; nothing is read from
+   Linear. Otherwise each stopped issue is read from Linear: a finished,
+   deleted or unknown issue leaves the list; one the current filters (test
+   list and team keys) do not handle stays for a later switch; any other gets
+   a `mode-resume` run (idempotency key
+   `mi-issue-forge:linear:<issue id>:resume:<switch number>`) and leaves the
+   list.
+6. Every api-rs call and Linear read has a 3-second limit. A failed or slow
+   call ends the attempt (`linearbot_forge_sweep_failed`, error level); one
+   unreadable issue does not stop the others but keeps the switch unfinished.
+   linearbot tries again after 30 seconds, doubling up to 5 minutes, and the
+   retry finishes the switch.
+
+A pod that restarts without a switch (new image, crash) changes nothing,
+except that it finishes a sweep a crash interrupted. A run whose issue the new
+filters no longer handle, but that was created after the cutoff, keeps
+running without doorbells: its gates react only at the 30-minute re-check. A
+cancelled run does not give its slot back: a resumed run takes it over, and
+otherwise it is free when its lease runs out (see [Concurrency
+limit](#concurrency-limit)).
 
 **The workflow.** A run saves its state in the workflow key-value store (key
 `<tracker>:<issue id>`) at every phase boundary: `planning`, `plan_gate`,
@@ -1231,13 +1267,17 @@ names. The saved state names its owner: the task id of the run that saved it.
 
 ```mermaid
 flowchart TD
-  A[linearbot pod starts] --> B{Stored mode equals the current one<br/>and no sweep was interrupted?}
-  B -- yes --> Z[Nothing to do: running runs go on]
-  B -- no --> C[Database lock: one replica sweeps]
-  C --> D[Running mi_issue_forge runs started<br/>before the switch are cancelled,<br/>their issues go on the stopped list]
-  D --> G{Stopped issue: in the current filters<br/>and not finished in Linear?}
-  G -- finished --> J[Leaves the list]
+  A[linearbot pod starts] --> LK[Database lock: one replica sweeps]
+  LK --> B{Stored mode?}
+  B -- "none: the first start" --> B0[Only stores the mode]
+  B -- "the same, no sweep interrupted" --> Z[Nothing to do: running runs go on]
+  B -- "another mode, or a sweep interrupted" --> D[Every running mi_issue_forge run<br/>created before the cutoff: its issue<br/>goes on the stopped list, then it is cancelled]
+  D --> OF{Current mode off?}
+  OF -- yes --> K0[Every stopped issue stays on the list]
+  OF -- no --> G{Stopped issue read from Linear:<br/>in the current filters, not finished?}
+  G -- "finished, deleted or not found" --> J[Leaves the list]
   G -- not in the filters --> K[Stays for a later switch]
+  G -- "read failed or over 3 s" --> RT[Stays; the switch stays unfinished;<br/>retry after 30 s, doubling to 5 min]
   G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners]
   H --> I{What does the issue show?}
   I -- Done or canceled --> I1[Saved state deleted, nothing to do]
@@ -1270,7 +1310,9 @@ period. Then it loads the saved state (a failed load asks a person with
 `pixi-needs-human` and tries again). Without state it may take over (nothing
 saved, a save that failed, or state another run saved) it starts from the
 beginning at once, without the grace period and without the Triage check: it
-removes the old `pixi-` labels, sets **In Progress**, posts the start comment,
+waits for a slot as a returning issue (see [Concurrency
+limit](#concurrency-limit)), removes the old `pixi-` labels (all except
+`pixi-skip` and `pixi-human-review`), sets **In Progress**, posts the start comment,
 cleans up after earlier runs (which also closes the stopped run's open pull
 requests, see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)) and
 writes a new plan for Gate 1. With such state it first creates any missing
@@ -1282,9 +1324,13 @@ and continues from the saved phase:
 
 - an open question, help request or comment request is waited out first (an
   answer given while nothing ran counts), then the phase starts again. What the asking
-  agent gets: the planner, the implementer, the security fixer, the
-  change-request fixer and the re-planner of a failed plan check read the
-  answer in the discussion of the issue, which their prompts show. The CI
+  agent gets: the planner, the implementer, the security fixer and the
+  change-request fixer read the answer in the discussion of the issue, which
+  their prompts show. A question the re-planner of a failed plan check asked
+  starts the planning phase over: a new planner reads the answer in the
+  discussion. At Gate 2 there is no exception like the re-planner's below: when
+  the change-request fixer asked and the run was resumed, the answer is one of
+  the change requests (R1, R2, …) the fixer answers. The CI
   fixer's and the conflict fixer's prompts show no issue discussion (only the
   comments since the run's latest help request), so they get the
   answers of the interrupted turn (the ones given before the stop and the one
@@ -1382,14 +1428,19 @@ The handler is replayed from the start after every suspension, so:
 The code lives in two repositories: this workflow in `mimukodik-overlay`, and
 the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 
-1. **api-rs (porta).** Deploy with this change: the `LINEARBOT_API_KEY`
-   ingress may now emit workflow events, and start and cancel runs of the
-   `mi_issue_forge` workflow only (its ingress spec names it). Keep
+1. **api-rs and the workflow host (porta).** Deploy with this change: the
+   `LINEARBOT_API_KEY` ingress may emit only `mi-issue-forge-signal` workflow
+   events, and start, cancel and list runs of the `mi_issue_forge` workflow
+   only (its ingress spec in `auth.rs` names it). Keep
    `apiRs.workflowHostSandbox=true` (default). The concurrency limit needs
-   the conditional `ctx.kv.put`, so deploy api-rs before the workflow (an
-   older api-rs makes the slot writes unconditional). When the limit first
-   reaches a running workflow, stop the runs in flight with the mode switch
-   before the deploy and resume them after it (see Durability).
+   the conditional `ctx.kv.put` in api-rs and `ctx.kv_put(..., expected=...)`
+   in the Python workflow host, so deploy porta before the workflow: an older
+   api-rs makes the slot writes unconditional, and an older host rejects the
+   `expected` argument, so every slot step fails and asks a person. When the
+   limit first reaches a running workflow, stop the runs in flight with the
+   mode switch before the deploy (restart linearbot with another
+   `MI_ISSUE_FORGE_MODE`, for example `off`) and resume them after it
+   (restart it with the old mode); see Durability.
 2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`. The
    code sends placeholders (`LINEAR_API_KEY`, `GITHUB_TOKEN`); iron-proxy puts
    the real credentials in.
@@ -1488,6 +1539,7 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
     porta (`workflow_runs` of the linearbot ingress spec in `auth.rs`), or api-rs
     answers 403. The Linear webhook must
     include **Issues** and **Comments** (both already required by linearbot).
+    The mode switch needs linearbot's Postgres database (`LINEARBOT_DATABASE_URL`).
 
 ## Configuration (`MI_ISSUE_FORGE_*`)
 
