@@ -236,7 +236,12 @@ run marker and continues from the saved phase:
 - a push to a pull request since its review sends the run through CI and
   review again;
 - during the implementation the stopped run's branch (and its pull request,
-  if it got one) is dropped and the work starts again on the new run's branch;
+  if it got one) is dropped and the work starts again on the new run's branch.
+  A GitHub failure while dropping (finding the pull request, closing it,
+  deleting the branch) is retried like any other GitHub call of the run (three
+  tries, 2 and 10 seconds apart) and then goes to a person with
+  `pixi-needs-human`, so no pull request of the stopped run stays open by
+  accident;
 - while merging it merges; a merge the stopped run asked for counts as its own.
   That holds only while GitHub has not answered: once the request was refused
   or failed (the run then asks for help with `pixi-needs-human`), a merge a

@@ -1040,15 +1040,13 @@ class ForgeEngine:
         if not branch or branch == self._branch():
             return
         for repo in self._plan_repos(self.plan):
-
+            # A failure is retried and then asked to a person like any other
+            # GitHub call; a retry after a half-done drop finds what is left.
             def drop(repo: str = repo) -> dict[str, Any]:
-                try:
-                    pull = self.github.find_open_pull(repo, branch)
-                    if pull:
-                        self.github.close_pull(repo, int(pull["number"]))
-                    return {"deleted": self.github.delete_branch(repo, branch)}
-                except (GitHubError, ValueError) as exc:
-                    return {"deleted": False, "error": str(exc)}
+                pull = self.github.find_open_pull(repo, branch)
+                if pull:
+                    self.github.close_pull(repo, int(pull["number"]))
+                return {"deleted": self.github.delete_branch(repo, branch)}
 
             await self._step(f"github.branch.stopped.{repo}", drop)
 

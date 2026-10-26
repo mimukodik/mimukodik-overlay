@@ -414,29 +414,63 @@ def test_pull_requests_merged_by_hand_while_stopped_end_the_issue():
     assert "was merged outside the workflow by @grace" in bodies(world)
 
 
-def test_a_failed_cleanup_of_the_stopped_branch_does_not_stop_the_resumed_run():
-    from workflows.mi_issue_forge.github import GitHubError
-
-    world = happy_world()
+def _stopped_with_an_open_pull_request(world: World) -> None:
+    from _mi_issue_forge_fakes import FakePull
 
     def partial(w: World, text: str, kwargs: dict) -> dict:
         w.github.push("acme/api", BRANCH)
+        w.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, BRANCH, "main")
         raise Stopped()
 
     world.responses["implement"] = [partial, DEFAULTS["implement"]]
     stopped_run(world)
-    find = world.github.find_open_pull
 
-    def failing_find(repo, branch):
-        if branch == BRANCH:
+
+def _fails_first(world: World, method: str, times: int) -> dict:
+    from workflows.mi_issue_forge.github import GitHubError
+
+    original = getattr(world.github, method)
+    state = {"left": times}
+
+    def failing(*args, **kwargs):
+        if state["left"] > 0:
+            state["left"] -= 1
             raise GitHubError(500, "boom")
-        return find(repo, branch)
+        return original(*args, **kwargs)
 
-    world.github.find_open_pull = failing_find
+    setattr(world.github, method, failing)
+    return state
+
+
+@pytest.mark.parametrize("method", ["find_open_pull", "close_pull", "delete_branch"])
+def test_a_failed_cleanup_of_the_stopped_branch_is_retried(method):
+    world = happy_world()
+    _stopped_with_an_open_pull_request(world)
+    failures = _fails_first(world, method, 2)
     world.humans["review"] = [approve_review]
 
     assert resume(world)["status"] == "merged"
-    assert ("acme/api", BRANCH) not in world.github.deleted
+
+    assert failures["left"] == 0
+    assert ("acme/api", 1) in world.github.closed
+    assert ("acme/api", BRANCH) in world.github.deleted
+    assert "pixi-needs-human" not in bodies(world)
+
+
+@pytest.mark.parametrize("method", ["find_open_pull", "close_pull", "delete_branch"])
+def test_a_cleanup_of_the_stopped_branch_that_keeps_failing_asks_a_person(method):
+    world = happy_world()
+    _stopped_with_an_open_pull_request(world)
+    failures = _fails_first(world, method, 3)
+    world.humans["human"] = [resolve_human()]
+    world.humans["review"] = [approve_review]
+
+    assert resume(world)["status"] == "merged"
+
+    assert failures["left"] == 0
+    assert "github.branch.stopped.acme/api" in bodies(world)
+    assert ("acme/api", 1) in world.github.closed
+    assert ("acme/api", BRANCH) in world.github.deleted
 
 
 def test_a_merge_the_stopped_run_asked_for_counts_as_its_own():
