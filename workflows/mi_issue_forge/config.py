@@ -144,11 +144,14 @@ class ForgeConfig:
     regular_slots: int = 2
     extra_slots: int = 1
     slot_poll_seconds: int = 300
-    #: Skills the agent turns run without (the platform switches them off).
+    #: Skills the agent turns run without (the platform switches them off; only
+    #: the Claude Code harness applies skill overrides).
     skills_off: tuple[str, ...] = ()
-    #: `merge` keeps the other skills, `replace` leaves only the ones above.
+    #: `merge` adds these to the deployment's skill overrides, `replace` drops
+    #: the deployment's overrides and keeps only these; unlisted skills stay.
     skills_mode: str = "merge"
-    #: System prompt files the agent turns run with.
+    #: System prompt files that replace the sandbox's system prompt in the
+    #: agent turns.
     system_prompt_paths: tuple[str, ...] = ()
 
     def effort(self, role: str) -> str:

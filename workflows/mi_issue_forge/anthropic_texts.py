@@ -5,8 +5,9 @@ Source: the npm package @anthropic-ai/claude-code-linux-x64 version 2.1.310
 otherwise. Only the changes listed next to each constant were made; the golden
 tests keep these texts byte for byte.
 
-Every change against the original is listed in docs/prompts.html; keep that
-page in sync when a text here changes.
+The changes are listed in the comment next to each constant;
+docs/prompts-meta.json (shown on docs/prompts.html) summarizes them per
+prompt. Keep both in sync when a text here changes.
 """
 
 from __future__ import annotations
@@ -465,10 +466,9 @@ complexity is the minimum needed for the current task.
 """
 
 # Anthropic prompting best practices, "Avoid focusing on passing tests and
-# hardcoding" sample prompt, plus the sentence on tests from the
-# multi-context-window workflow (same page). Change: "using the standard tools
-# available" -> "using the standard libraries and commands available", because
-# tool names are Claude-specific.
+# hardcoding" sample prompt. Change: "using the standard tools available" ->
+# "using the standard libraries and commands available", because tool names are
+# Claude-specific.
 GENERAL_SOLUTIONS = """\
 Please write a high-quality, general-purpose solution using the standard libraries
 and commands available. Do not create helper scripts or workarounds to accomplish the task more
@@ -485,6 +485,8 @@ inform me rather than working around them. The solution should be robust, mainta
 and extendable.
 """
 
+# Anthropic prompting best practices (same page), the sentence on tests from
+# the multi-context-window workflow. No changes.
 KEEP_TESTS = (
     "It is unacceptable to remove or edit tests because this could lead to missing "
     "or buggy functionality."

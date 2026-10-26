@@ -183,7 +183,8 @@ class StopRun(Exception):
 class TurnFailure:
     title: str
     details: tuple[str, ...]
-    #: The turns ran, but no answer passed the check (also after the repair).
+    #: No answer passed the check: the first answer failed it, and the repair
+    #: turn failed it too or did not complete (not a model provider stop).
     invalid: bool = False
 
 
@@ -304,8 +305,8 @@ def repo_check(expected: Sequence[str]) -> Check:
 def responses_check(
     field: str, ids: Sequence[str], *, when_done: bool = True, key: str = "responses"
 ) -> Check:
-    """Every id gets exactly one entry in `key` (only checked when the turn is
-    done)."""
+    """Every id gets exactly one entry in `key` (with `when_done`, only for a
+    final answer: status `done`, or `plan` for a re-plan)."""
 
     def check(data: dict[str, Any]) -> list[str]:
         if when_done and data.get("status") not in ("done", "plan"):
@@ -1029,9 +1030,13 @@ class ForgeEngine:
     ) -> tuple[str, TrackerComment]:
         """Post the gate comment and wait until a human opens the gate.
 
-        The tracker ingress rings the doorbell (a `mi-issue-forge-signal` event); the
-        gate also re-checks every `gate_recheck_seconds` in case a webhook was
-        lost. Waiting is silent and has no time limit. `resume` is a gate an
+        The tracker ingress rings the doorbell (a `mi-issue-forge-signal` event)
+        for the gate's own label change, pixi-skip, and a comment at a comment
+        gate; the gate also looks again at least every `gate_recheck_seconds`
+        (sooner while it holds a slot or waits in the slot queue, see
+        `_hold_at_gate`), which also covers a lost webhook. Waiting has no time
+        limit; the gate comments only when a label change does not open it or
+        when the issue has to wait for a slot. `resume` is a gate an
         earlier run posted (token, anchor): no new comment, and its decision
         labels stay, so a decision made while no run waited still counts.
         `extra` is saved with the open gate (GATE_EXTRA_KEYS); once the gate is
@@ -1588,8 +1593,6 @@ class ForgeEngine:
                 pushes = await self._pushes(scope, start)
             return data, pushes
 
-    # --------------------------------------------------------------------- start
-
     # --------------------------------------------------------------------- state
 
     def _state_key(self) -> str:
@@ -1787,6 +1790,8 @@ class ForgeEngine:
                 return {"deleted": self.github.delete_branch(repo, branch)}
 
             await self._step(f"github.branch.stopped.{repo}", drop)
+
+    # --------------------------------------------------------------------- start
 
     async def start(self, *, resumed: bool = False) -> str:
         """Returns "" when the run proceeds, otherwise the skip reason.
