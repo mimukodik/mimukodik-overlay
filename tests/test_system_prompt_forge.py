@@ -1,8 +1,8 @@
 """The forge's system prompt is the main one without the delivery skill.
 
 The forge's agent turns run with the delivery skill switched off, so their
-system prompt is services/sandbox/SYSTEM_PROMPT.md with the sentences that
-point at that skill taken out. The five replacements below are the whole
+system prompt is services/sandbox/SYSTEM_PROMPT.md with the text that points
+at that skill taken out or reworded. The replacements below are the whole
 difference between the two files: when the main prompt changes, the forge
 prompt has to change the same way, and this test says which file to update.
 """
@@ -16,6 +16,10 @@ MAIN_PROMPT = SANDBOX / "SYSTEM_PROMPT.md"
 FORGE_PROMPT = SANDBOX / "SYSTEM_PROMPT.forge.md"
 
 REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    (
+        "is quoted verbatim where the delivery procedure asks for it;",
+        "is quoted verbatim where the task uses it;",
+    ),
     (
         " Use `berek-delivery` for the delivery procedure.",
         "",
