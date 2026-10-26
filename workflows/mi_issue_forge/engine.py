@@ -31,6 +31,7 @@ import asyncio
 import inspect
 import re
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any
@@ -626,13 +627,16 @@ class ForgeEngine:
             "human", [labels.NEEDS_HUMAN], lambda t: M.needs_human(title, details, t)
         )
 
-    async def change_requests(self, anchor: TrackerComment, label: str) -> list[str]:
-        """Comments that explain a `*-changes` decision; waits for one if missing."""
-        requests = await self.human_comments_since(anchor)
+    async def change_requests(
+        self, anchor: TrackerComment, label: str, *, answered: Sequence[str] = ()
+    ) -> list[str]:
+        """Comments that explain a `*-changes` decision; waits for one if missing.
+        `answered`: comments that already were answers to an agent's question."""
+        requests = _without(await self.human_comments_since(anchor), answered)
         if requests:
             return requests
         await self.gate("comment", lambda t: M.comment_request(label, t))
-        return await self.human_comments_since(anchor)
+        return _without(await self.human_comments_since(anchor), answered)
 
     # -------------------------------------------------------------------- agents
 
@@ -1016,9 +1020,13 @@ class ForgeEngine:
             # the phase starts again with the answer in the comments.
             _, anchor = await self.gate(str(gate["kind"]), lambda t: "", resume=gate)
             role = str(gate.get("role") or "")
-            if gate["kind"] == "input" and role in ANSWERED_ROLES:
-                # That agent's prompt shows no comments: the answer goes to
-                # its next turn like an answer given while the run waited.
+            if gate["kind"] == "input" and (
+                role in ANSWERED_ROLES
+                or (role == "re_planner" and self._phase == "plan_gate")
+            ):
+                # The answer goes to that agent's next turn like an answer
+                # given while the run waited. (The re-planner of Gate 1 reads
+                # the comments, but the old Gate 1 would count them as requests.)
                 self.answered[role] = [
                     *gate.get("answers", []),
                     *await self.human_comments_since(anchor),
@@ -1201,14 +1209,17 @@ class ForgeEngine:
         *,
         objections: Sequence[Mapping[str, Any]] = (),
         requests: Sequence[str] = (),
+        answers: Sequence[str] = (),
     ) -> dict[str, Any]:
         """A planner turn, or a re-planner turn when there is a previous plan.
 
         Questions and unreachable repositories go to people; the same role
-        then runs again, in a new sandbox, with their answers.
+        then runs again, in a new sandbox, with their answers (`answers`: the
+        ones a resumed run already has).
         """
         issue = self._require_issue()
-        answers: list[str] = []
+        role = "planner" if previous is None else "re_planner"
+        answers = list(answers)
         ids = [f"O{n}" for n in range(1, len(objections) + 1)] + [
             f"H{n}" for n in range(1, len(requests) + 1)
         ]
@@ -1240,12 +1251,14 @@ class ForgeEngine:
                     ),
                 )
             if plan["status"] != "plan":
-                answers = answers + await self.ask_input(plan["questions"])
+                answers = answers + await self.ask_input(
+                    plan["questions"], role=role, earlier=answers
+                )
                 continue
             unreachable = await self._check_repos(self._plan_repos(plan))
             if unreachable:
                 answers = answers + await self.ask_input(
-                    M.unreachable_repos(unreachable)
+                    M.unreachable_repos(unreachable), role=role, earlier=answers
                 )
                 continue
             return plan
@@ -1307,11 +1320,18 @@ class ForgeEngine:
             await self.remove_label(labels.PLAN_READY)
             if check_failed:
                 await self.remove_label(labels.PLAN_CHECK_FAILED)
+            # A resumed run: the re-planner asked a question while the saved
+            # Gate 1 was still the old one. The answers are not change requests.
+            answered = self.answered.pop("re_planner", [])
             if outcome == "approved":
                 self.plan = _without_responses(plan)
                 return self.plan
-            requests = await self.change_requests(anchor, labels.PLAN_CHANGES)
-            plan = await self._make_plan(_without_responses(plan), requests=requests)
+            requests = await self.change_requests(
+                anchor, labels.PLAN_CHANGES, answered=answered
+            )
+            plan = await self._make_plan(
+                _without_responses(plan), requests=requests, answers=answered
+            )
             check_round = 0
 
     # ----------------------------------------------------------------- implement
@@ -2303,6 +2323,18 @@ def _review_claims(
             ):
                 claims[repo] = r
     return claims
+
+
+def _without(comments: Sequence[str], answers: Sequence[str]) -> list[str]:
+    """`comments` without the answers (each answer takes out one comment)."""
+    skip = Counter(answers)
+    kept = []
+    for comment in comments:
+        if skip[comment] > 0:
+            skip[comment] -= 1
+        else:
+            kept.append(comment)
+    return kept
 
 
 def _without_responses(plan: Mapping[str, Any]) -> dict[str, Any]:

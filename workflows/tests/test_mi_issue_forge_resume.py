@@ -26,6 +26,7 @@ from _mi_issue_forge_fakes import (
     change_answer,
     default_plan,
     repo_entry,
+    request_changes,
     resolve_human,
     review_answer,
     review_entry,
@@ -729,3 +730,31 @@ def test_a_merge_by_hand_after_a_failed_merge_request_is_not_counted_as_the_work
     assert result["auto_merged"] is False
     assert "was merged outside the workflow by @grace" in bodies(world)
     assert labels.AUTO_MERGED not in world.tracker.label_names
+
+
+def test_the_answer_to_a_replanner_question_is_not_a_change_request_after_a_resume():
+    world = happy_world()
+    asks = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Keep the v1 endpoint?"],
+        "responses": [],
+    }
+    world.responses["re_planner"] = [asks, DEFAULTS["re_planner"]]
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Split the migration."),
+        approve_plan,
+    ]
+    world.humans["input"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "plan_gate"
+    answer("Yes, keep it.")(world)
+
+    assert resume(world)["status"] == "merged"
+
+    prompt = world.calls("re_planner")[1]["text"]
+    assert "- H1: Ada: Split the migration." in prompt
+    assert "H2" not in prompt
+    assert (
+        "Answers from people to your earlier questions:\n- Ada: Yes, keep it." in prompt
+    )
