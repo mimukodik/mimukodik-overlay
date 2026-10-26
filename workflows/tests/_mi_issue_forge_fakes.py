@@ -455,6 +455,9 @@ class World:
     kv_failures: int = 0
     #: Writes of the slot record that find it changed by another run.
     slot_conflicts: int = 0
+    #: Called after a refused slot write found the record changed: the
+    #: competing run's write is simulated here.
+    on_slot_conflict: Callable[[World], None] | None = None
     #: Called when a gate wait times out, before the workflow looks again.
     on_gate_timeout: Callable[[World], None] | None = None
 
@@ -932,6 +935,8 @@ class FakeContext:
             record = dict(self.world.kv.get(key) or {"holders": {}, "queue": []})
             record["touched"] = record.get("touched", 0) + 1
             self.world.kv[key] = record
+            if self.world.on_slot_conflict:
+                self.world.on_slot_conflict(self.world)
         if expected is not _UNSET and self.world.kv.get(key) != expected:
             return False
         self.world.kv[key] = json.loads(json.dumps(value))

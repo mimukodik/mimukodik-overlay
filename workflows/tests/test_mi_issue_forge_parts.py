@@ -910,6 +910,36 @@ def test_linear_last_human_activity_takes_comments_labels_and_status_by_people()
     )
 
 
+def test_linear_last_human_activity_takes_a_persons_label_removal():
+    person = {"id": "u1", "name": "Ada", "app": False}
+    history = [
+        {
+            "createdAt": "2026-01-01T10:00:00Z",
+            "removedLabelIds": ["l1"],
+            "actor": person,
+        },
+        # Newer, but an app removed the label, so it does not count.
+        {
+            "createdAt": "2026-01-01T10:05:00Z",
+            "removedLabelIds": ["l2"],
+            "actor": {"id": "a1", "app": True},
+        },
+    ]
+    graphql = FakeGraphQL(
+        {
+            "ForgeHumanHistory": {
+                "viewer": {"id": "me"},
+                "issue": {"history": {"nodes": history}},
+            },
+            "ForgeComments": {
+                "viewer": {"id": "me"},
+                "issue": {"comments": {"nodes": []}},
+            },
+        }
+    )
+    assert LinearTracker(graphql).last_human_activity(ISSUE) == "2026-01-01T10:00:00Z"
+
+
 def test_linear_errors_and_missing_pieces():
     issue_missing = FakeGraphQL(
         {"ForgeComments": {"viewer": {"id": "me"}, "issue": None}}

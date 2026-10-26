@@ -186,6 +186,23 @@ def test_a_reaction_within_the_grace_period_keeps_the_slot():
     assert states == ["regular"]
 
 
+def test_a_persons_label_change_at_a_gate_keeps_the_slot():
+    world = happy_world()
+    world.now = _gate_opens_at(9, 40)
+    world.gate_timeouts = 1
+
+    def label_change(w: World) -> None:
+        w.tracker.human_add("docs-needed")
+        # The label change happens five minutes after the gate opened.
+        w.tracker.human_label_times[-1] = stamp(w.now - 300)
+
+    world.on_gate_timeout = label_change
+    states: list[str] = []
+    world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
+    assert run(world)["status"] == "merged"
+    assert states == ["regular"]
+
+
 def _gate_opens_at(hour: int, minute: int) -> float:
     """The fake wall clock a run starts from so that Gate 1 opens at a time."""
     return datetime(2026, 1, 1, hour, minute, tzinfo=UTC).timestamp()
@@ -705,6 +722,32 @@ def test_another_run_writing_the_slot_record_first_makes_this_one_read_again():
     assert world.slot_conflicts == 0  # both refused writes were tried again
     assert "touched" not in world.kv[SLOTS]  # rewritten from the newer record
     assert "Technical failure" not in bodies(world)
+
+
+def test_a_conflicting_write_that_takes_the_last_slot_makes_this_run_wait():
+    world = happy_world()
+    busy(world, "a")  # one regular slot is free
+    world.slot_conflicts = 1
+
+    def competitor_takes_the_last_slot(w: World) -> None:
+        w.kv[SLOTS]["holders"]["b"] = holder("b")
+
+    world.on_slot_conflict = competitor_takes_the_last_slot
+    seen: list[tuple[bool, int]] = []
+
+    def act(w: World, name: str) -> None:
+        if name.startswith("slot.wait."):
+            queued = any(e["issue"] == ME for e in w.kv[SLOTS]["queue"])
+            regular = sum(
+                h["kind"] == "regular" for h in w.kv[SLOTS]["holders"].values()
+            )
+            seen.append((queued, regular))
+            del w.kv[SLOTS]["holders"]["a"]
+
+    world.on_sleep = act
+    assert run(world)["status"] == "merged"
+    assert seen and seen[0][0]  # the retry saw the last slot taken and queued
+    assert max(regular for _, regular in seen) == CFG.regular_slots
 
 
 def test_a_slot_record_that_keeps_changing_asks_a_person():
