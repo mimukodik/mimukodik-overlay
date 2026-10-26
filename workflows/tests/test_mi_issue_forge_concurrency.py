@@ -475,6 +475,25 @@ def test_a_comment_while_every_slot_is_taken_queues_the_issue_at_the_gate():
     assert bodies(world).count("⏳ **Waiting for a free slot.**") == 1
 
 
+def test_an_issue_queued_at_a_gate_frees_the_slot_of_a_closed_issue():
+    world = happy_world()
+    world.gate_timeouts = 3
+    timeouts = [0]
+
+    def at_timeout(w: World) -> None:
+        timeouts[0] += 1
+        if timeouts[0] == 2:
+            busy(w, "a", "b", extra="c")
+            w.tracker.human_comment("Still thinking about it.")
+            w.tracker.other_issues["c"] = other_issue("c", status_kind="canceled")
+
+    world.on_gate_timeout = at_timeout
+    states: list[str] = []
+    world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
+    assert run(world)["status"] == "merged"
+    assert states == ["extra"]  # c's run is gone; its slot freed while queued
+
+
 def test_another_run_writing_the_slot_record_first_makes_this_one_read_again():
     world = happy_world()
     world.slot_conflicts = 2

@@ -855,6 +855,10 @@ class ForgeEngine:
                 return recheck
             return max(1, min(recheck, math.ceil(hold.until - now)))
         if reacted or hold.queued:
+            if hold.queued:
+                # Waiting in the queue, like acquire_slot: free the slots of
+                # closed or skipped issues first.
+                await self._drop_finished_holders()
             if await self._take_slot(returning=True):
                 hold.queued = False
                 hold.until = now + grace
