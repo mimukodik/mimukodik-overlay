@@ -757,3 +757,111 @@ def test_a_slot_record_that_keeps_changing_asks_a_person():
     assert run(world)["status"] == "merged"
     assert "Technical failure in step “slot.take”" in bodies(world)
     assert "the slot record kept changing" in bodies(world)
+
+
+# ------------------------------------------------------- an unreachable store
+
+
+def _watch_help_label(world: World) -> list[int]:
+    """Record the slot-record calls when a help request's label goes on."""
+    opened: list[int] = []
+    add_label = world.tracker.add_label
+
+    def watching(issue, name):
+        add_label(issue, name)
+        if name == labels.NEEDS_HUMAN:
+            opened.append(world.slot_calls)
+
+    world.tracker.add_label = watching  # type: ignore[method-assign]
+    return opened
+
+
+def _bound_sleeps(world: World) -> list[str]:
+    """Fail instead of sleeping for ever while the slot store is down; returns
+    the sleeps the fake clock saw meanwhile."""
+    slept: list[str] = []
+
+    def bound(w: World, name: str) -> None:
+        if not w.slot_store_down:
+            return
+        slept.append(name)
+        assert len(slept) <= 4, (
+            f"the run slept on while the slot store was down: {name}"
+        )
+
+    world.on_sleep = bound
+    return slept
+
+
+def test_a_slot_store_outage_at_the_next_renewal_asks_a_person():
+    world = happy_world()
+    implement = DEFAULTS["implement"]
+    mark = {"comments": 0, "labels": []}
+
+    def go_down_after_implementing(w: World, text: str, kwargs: dict) -> dict:
+        value = implement(w, text, kwargs)
+        mark["comments"] = len(w.tracker.bodies())
+        mark["labels"] = list(w.tracker.label_names)
+        w.slot_store_down = True
+        w.gate_timeouts = 2  # the help gate looks again while it waits
+        return value
+
+    world.responses["implement"] = [go_down_after_implementing]
+    slept = _bound_sleeps(world)
+    opened = _watch_help_label(world)
+    waiting: list[tuple[list[str], list[str]]] = []
+
+    def help_arrives(w: World) -> None:
+        assert opened, "the failed renewal never asked for help"
+        assert w.slot_calls == opened[0]  # the wait touched no slot record
+        waiting.append(
+            (w.tracker.bodies()[mark["comments"] :], list(w.tracker.label_names))
+        )
+        w.slot_store_down = False  # the store is back
+        resolve_human()(w)
+
+    world.humans["human"] = [help_arrives]
+    assert run(world)["status"] == "merged"
+
+    later = world.tracker.bodies()[mark["comments"] :]
+    assert later[0].startswith("🛠️ **Implementation**")
+    assert "Technical failure in step “slot.renew”" in later[1]
+    assert labels.NEEDS_HUMAN not in mark["labels"]
+    assert labels.NEEDS_HUMAN in waiting[0][1]
+    assert world.waits == ["plan-1", "human-1", "review-1"]
+    assert any("ci.settle." in name for name in world.sleeps)  # it reached CI
+    assert slept == []  # no quiet retry loop while the store was down
+    assert mine(world) == ""
+
+
+def test_a_slot_store_outage_while_a_gate_gives_the_slot_back_asks_a_person():
+    world = happy_world()
+    world.gate_timeouts = 1  # nobody reacts within the grace period
+    looks = [0]
+    activity = world.tracker.last_human_activity
+
+    def at_the_grace_end(issue):
+        value = activity(issue)
+        looks[0] += 1
+        if looks[0] == 2:  # the look that would give the slot back
+            world.slot_store_down = True
+        return value
+
+    world.tracker.last_human_activity = at_the_grace_end  # type: ignore[method-assign]
+    slept = _bound_sleeps(world)
+    opened = _watch_help_label(world)
+    waiting: list[tuple[str, list[str]]] = []
+
+    def help_arrives(w: World) -> None:
+        assert opened, "the failed release never asked for help"
+        assert w.slot_calls == opened[0]  # the wait touched no slot record
+        waiting.append((w.tracker.bodies()[-1], list(w.tracker.label_names)))
+        w.slot_store_down = False  # the store is back
+        resolve_human()(w)
+
+    world.humans["human"] = [help_arrives]
+    assert run(world)["status"] == "merged"
+    assert "Technical failure in step “slot.release”" in waiting[0][0]
+    assert labels.NEEDS_HUMAN in waiting[0][1]
+    assert slept == []  # no quiet retry loop while the store was down
+    assert mine(world) == ""

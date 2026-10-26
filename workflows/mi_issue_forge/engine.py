@@ -386,6 +386,9 @@ class ForgeEngine:
         self.provider_max_wait = PROVIDER_MAX_WAIT_SECONDS
         self.now_fn: Callable[[], float] = time.time
         self._escalating = False
+        #: A slot step failed and its help request is open: the guard and the
+        #: gate leave the slot alone (its store is the thing that failed).
+        self._slot_help = False
         self.issue: TrackerIssue | None = None
         self.plan: dict[str, Any] = {}
         self.repo_info: dict[str, dict[str, Any]] = {}
@@ -494,9 +497,13 @@ class ForgeEngine:
             await self._sleep(f"retry.{label}", self.cfg.failure_retry_seconds)
             return
         self._escalating = True
+        # A failed slot step means the slot record's store is unreachable, so
+        # the help request must not touch the slot until a person answers.
+        self._slot_help = label.startswith("slot.")
         try:
             await self.needs_human(M.technical_failure_title(label), [error])
         finally:
+            self._slot_help = False
             self._escalating = False
 
     async def _sleep(self, label: str, seconds: int) -> None:
@@ -637,8 +644,9 @@ class ForgeEngine:
         ]
 
     async def guard(self, issue: TrackerIssue | None = None) -> TrackerIssue:
-        """Check the newer run and pixi-skip, then renew the slot. `issue` is a
-        fresh read the caller already has."""
+        """Check the newer run and pixi-skip, then renew the slot, unless a
+        slot-step help request is open: its store is the thing that failed.
+        `issue` is a fresh read the caller already has."""
         if issue is None:
             issue = await self.read_issue()
         if self.my_run:
@@ -650,7 +658,8 @@ class ForgeEngine:
         if issue.has(labels.SKIP):
             await self.comment(M.stopped_by_skip())
             raise StopRun("pixi_skip")
-        await self._renew_slot()
+        if not self._slot_help:
+            await self._renew_slot()
         return issue
 
     # --------------------------------------------------------------------- slots
@@ -891,9 +900,14 @@ class ForgeEngine:
     async def _hold_at_gate(self, hold: GateHold) -> int:
         """One look at a human step: keep the slot while people react (the
         grace period from the last reaction), give it back after that, and
-        take one back on a later reaction. Returns how long to wait next."""
+        take one back on a later reaction. Returns how long to wait next. A
+        slot-step help request in flight leaves the slot as it is."""
         recheck = self.cfg.gate_recheck_seconds
         grace = self.cfg.grace_seconds
+        if self._slot_help:
+            # The slot record's store failed and a person is being asked about
+            # it: no slot step runs here until help arrives.
+            return recheck
         activity = await self._human_activity()
         reacted = activity > hold.seen
         if reacted:

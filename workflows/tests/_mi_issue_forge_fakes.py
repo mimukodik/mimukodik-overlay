@@ -455,6 +455,11 @@ class World:
     kv_failures: int = 0
     #: Writes of the slot record that find it changed by another run.
     slot_conflicts: int = 0
+    #: The slot record's store fails: every read or write of it raises, until
+    #: the test turns it back.
+    slot_store_down: bool = False
+    #: Every read or write of the slot record, whether it reached the store.
+    slot_calls: int = 0
     #: Called after a refused slot write found the record changed: the
     #: competing run's write is simulated here.
     on_slot_conflict: Callable[[World], None] | None = None
@@ -918,6 +923,10 @@ class FakeContext:
         return payload
 
     def _kv_fail(self, key: str) -> None:
+        if key.startswith("slots:"):
+            self.world.slot_calls += 1
+            if self.world.slot_store_down:
+                raise RuntimeError("context RPC failed: slot store unavailable")
         if self.world.kv_failures > 0 and not key.startswith("slots:"):
             self.world.kv_failures -= 1
             raise RuntimeError("context RPC failed: kv store unavailable")
