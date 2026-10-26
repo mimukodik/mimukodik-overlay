@@ -393,8 +393,9 @@ class ForgeEngine:
         # State steps count on their own, so the other steps keep the names a
         # run started before state saving existed replays with.
         self._state_seq = 0
-        # The same for the pixi-working label steps.
+        # The same for the pixi-working label steps and the help comment reads.
         self._working_seq = 0
+        self._help_seq = 0
 
     # ------------------------------------------------------------------ plumbing
 
@@ -778,13 +779,25 @@ class ForgeEngine:
         await self.save_state()
 
     async def _read_help_comments(self) -> list[TrackerComment]:
-        """People's comments since the latest help request (none before one)."""
+        """People's comments since the latest help request (none before one).
+        The reads are numbered on their own, like the state steps, so a run
+        that had a help request before they existed keeps its step names."""
         anchor = self.help_anchor
         if anchor is None:
             return []
+        issue = self._require_issue()
+        while True:
+            self._help_seq += 1
+            data = await self._attempt(
+                f"help.comments.{self._help_seq:04d}",
+                lambda: [c.to_dict() for c in self.tracker.list_comments(issue)],
+            )
+            if data.get("ok"):
+                break
+            await self._on_failure("help.comments", str(data.get("error") or ""))
         return [
             c
-            for c in await self.list_comments()
+            for c in (TrackerComment.from_dict(d) for d in data.get("value") or [])
             if not c.from_workflow
             and c.body.strip()
             and c.created_at > anchor.created_at

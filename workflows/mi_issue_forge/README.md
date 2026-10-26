@@ -998,9 +998,10 @@ The handler is replayed from the start after every suspension, so:
   (`mi_issue_forge_state_failed`, error level) without stopping the run. The
   log call runs inside the step too, so it happens once, when the save fails,
   and not again each time the handler replays that step;
-- the state steps and the `pixi-working` label steps are numbered on their
-  own, so adding them left the names of every other step unchanged and a run
-  started before they existed replays with the names it checkpointed.
+- the state steps, the `pixi-working` label steps and the reads of the
+  comments since the latest help request are numbered on their own, so adding
+  them left the names of every other step unchanged and a run started before
+  they existed replays with the names it checkpointed.
 
 ## Setup
 

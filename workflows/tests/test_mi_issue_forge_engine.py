@@ -1325,6 +1325,39 @@ def test_the_conflict_turn_gets_the_answer_to_its_own_help_request():
     assert HELP not in first and HELP in second
 
 
+def test_a_failing_read_of_the_help_answers_asks_a_person_then_reads_again():
+    import inspect
+
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    stuck = lambda w, t, k: {
+        **change_answer(
+            [repo_entry(r, b, "", diagnosis=dict(DIAGNOSIS)) for r, b in scope_of(t)]
+        ),
+        "status": "blocked",
+        "questions": ["the date test fails only in CI"],
+    }
+    world.responses["ci_fix"] = [
+        stuck,
+        lambda w, t, k: change_answer(push_all(w, t, diagnosis=dict(DIAGNOSIS))),
+    ]
+    read = world.tracker.list_comments
+    failures = [3]
+
+    def flaky(issue):
+        in_help = any(f.function == "_read_help_comments" for f in inspect.stack())
+        if in_help and failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("Linear is slow")
+        return read(issue)
+
+    world.tracker.list_comments = flaky  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human(with_help_answer), resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "Technical failure in step “help.comments”" in bodies(world)
+    assert HELP in world.calls("ci_fix")[1]["text"]
+
+
 def test_no_help_request_no_comment_block():
     world = happy_world()
     world.github.ci_by_repo = {"acme/api": [RED]}

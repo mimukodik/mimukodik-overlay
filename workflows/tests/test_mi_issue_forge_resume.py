@@ -26,6 +26,7 @@ from _mi_issue_forge_fakes import (
     approve_review,
     change_answer,
     default_plan,
+    push_all,
     repo_entry,
     request_changes,
     resolve_human,
@@ -612,6 +613,49 @@ def test_state_and_working_steps_leave_the_numbers_of_the_other_steps_alone():
     assert numbers == list(range(1, len(numbers) + 1))
     assert any(name.startswith("state.save.") for name in ctx.step_names)
     assert any(name.startswith("working.add.") for name in ctx.step_names)
+
+
+def test_reading_the_answers_to_a_help_request_shifts_no_step_name():
+    """A run in flight that had a help request before this version replays
+    with the step names it checkpointed."""
+
+    def names(read_help: bool) -> list[str]:
+        world = happy_world()
+        world.github.ci_by_repo = {"acme/api": [RED]}
+        stuck = lambda w, t, k: {
+            **change_answer(
+                [
+                    repo_entry(r, b, "", diagnosis=dict(DIAGNOSIS))
+                    for r, b in scope_of(t)
+                ]
+            ),
+            "status": "blocked",
+            "questions": ["the date test fails only in CI"],
+        }
+        world.responses["ci_fix"] = [
+            stuck,
+            lambda w, t, k: change_answer(push_all(w, t, diagnosis=dict(DIAGNOSIS))),
+        ]
+        world.humans["human"] = [resolve_human(lambda w: w.tracker.human_comment("TZ"))]
+        ctx = FakeContext(world)
+        engine = make_engine(world, CFG, ctx)
+        if not read_help:
+
+            async def nothing() -> list:
+                return []
+
+            engine._read_help_comments = nothing  # type: ignore[method-assign]
+        assert asyncio.run(engine.run())["status"] == "merged"
+        if read_help:
+            assert "TZ" in world.calls("ci_fix")[1]["text"]
+            assert any(n.startswith("help.comments.") for n in ctx.step_names)
+        return [
+            n
+            for n in ctx.step_names
+            if not n.startswith(("state.", "working.", "help."))
+        ]
+
+    assert names(True) == names(False)
 
 
 def test_state_saved_by_another_run_is_not_resumed():
