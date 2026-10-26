@@ -63,6 +63,8 @@ class FakeTracker:
         self.ensured = 0
         self.mutations = 0
         self.fail_comments = 0
+        #: Every label change by the workflow: ("add" | "remove", name).
+        self.label_events: list[tuple[str, str]] = []
         #: Shared event log (prompts and workflow comments in order).
         self.log: list[dict[str, str]] = []
 
@@ -112,12 +114,14 @@ class FakeTracker:
 
     def add_label(self, issue, name):
         self.mutations += 1
+        self.label_events.append(("add", name))
         self.labels[name] = False
         if name not in self.label_names:
             self.label_names.append(name)
 
     def remove_label(self, issue, name):
         self.mutations += 1
+        self.label_events.append(("remove", name))
         if name in self.labels:
             self.removed_by[name] = False
         self.labels.pop(name, None)

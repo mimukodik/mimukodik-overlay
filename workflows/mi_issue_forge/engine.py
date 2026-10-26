@@ -9,7 +9,8 @@ from the beginning without the grace period when there is no such state.
 Sandboxes: every agent turn runs in a new sandbox (a new thread key). The
 only continuation is the single repair turn after an answer failed the schema
 check: it goes to the same sandbox, because the answer it fixes is there. One
-turn covers every repository of the step.
+turn covers every repository of the step. While a turn runs (its retry and
+repair included), the issue carries `pixi-working`.
 
 Facts: branches, heads, commits and CI come from GitHub; an agent's answer
 only adds its summary, deviations and responses.
@@ -288,6 +289,8 @@ class ForgeEngine:
         # State steps count on their own, so the other steps keep the names a
         # run started before state saving existed replays with.
         self._state_seq = 0
+        # The same for the pixi-working label steps.
+        self._working_seq = 0
 
     # ------------------------------------------------------------------ plumbing
 
@@ -435,6 +438,30 @@ class ForgeEngine:
             return True
 
         await self._step(f"label.remove.{name}", remove)
+
+    async def _set_working(self, on: bool) -> None:
+        """Put `pixi-working` on the issue or take it off. A failure asks a
+        person like any other label change, then tries again."""
+        issue = self._require_issue()
+        action = "add" if on else "remove"
+
+        def change() -> bool:
+            if on:
+                self.tracker.add_label(issue, labels.WORKING)
+            else:
+                self.tracker.remove_label(issue, labels.WORKING)
+            return True
+
+        while True:
+            self._working_seq += 1
+            data = await self._attempt(
+                f"working.{action}.{self._working_seq:04d}", change
+            )
+            if data.get("ok"):
+                return
+            await self._on_failure(
+                f"label.{action}.{labels.WORKING}", str(data.get("error") or "")
+            )
 
     async def remove_labels_present(self, names: Sequence[str]) -> None:
         issue = self._require_issue()
@@ -721,6 +748,22 @@ class ForgeEngine:
         return (None, errors) if errors else (data, [])
 
     async def _agent_once(
+        self,
+        role: str,
+        label: str,
+        prompt: str,
+        model: type[BaseModel],
+        check: Check | None,
+    ) -> dict[str, Any] | TurnFailure:
+        """One turn with its retry and repair; `pixi-working` is on the issue
+        from its start to its end, also when it fails. (Not in a `finally`:
+        the label call must not run while a cancelled run unwinds.)"""
+        await self._set_working(True)
+        outcome = await self._turn_with_repair(role, label, prompt, model, check)
+        await self._set_working(False)
+        return outcome
+
+    async def _turn_with_repair(
         self,
         role: str,
         label: str,
@@ -1030,6 +1073,9 @@ class ForgeEngine:
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True
+        if issue.has(labels.WORKING):
+            # The stopped run was cancelled in the middle of an agent turn.
+            await self._set_working(False)
         run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
         resumed = await self.comment(M.resumed(run_id))
         self.my_run = run_marker(resumed.body) or run_id

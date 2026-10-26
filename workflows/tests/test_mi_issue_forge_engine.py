@@ -738,6 +738,97 @@ def test_two_failed_turns_ask_a_person():
     assert "Technical failure in step “plan”" in bodies(world)
 
 
+# ------------------------------------------------------------ pixi-working
+
+
+def watch_working(world: World) -> list[tuple[str, bool]]:
+    """(step, pixi-working on the issue) at the moment each agent turn starts."""
+    seen: list[tuple[str, bool]] = []
+    agent = world.agent
+
+    def watched(text: str, kwargs: dict) -> dict:
+        on = labels.WORKING in world.tracker.label_names
+        seen.append((kwargs["metadata"]["forge_step"], on))
+        return agent(text, kwargs)
+
+    world.agent = watched  # type: ignore[method-assign]
+    return seen
+
+
+def working_events(world: World) -> list[str]:
+    return [a for a, name in world.tracker.label_events if name == labels.WORKING]
+
+
+def test_pixi_working_is_on_during_every_agent_turn_and_off_after_it():
+    world = happy_world()
+    seen = watch_working(world)
+    assert run(world)["status"] == "merged"
+    assert [step for step, _ in seen] == ["plan", "plancheck", "impl", "review", "risk"]
+    assert all(on for _, on in seen)
+    assert working_events(world) == ["add", "remove"] * 5
+    assert labels.WORKING not in world.tracker.label_names
+
+
+def test_pixi_working_stays_on_between_the_attempts_of_a_turn_and_its_repair():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("boom"),
+        lambda w, t, k: "no json",
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    world.responses["planner.repair"] = [lambda w, t, k: default_plan(["acme/api"])]
+    seen = watch_working(world)
+    assert run(world)["status"] == "merged"
+    assert seen[:3] == [("plan", True), ("plan.retry", True), ("plan.repair", True)]
+    assert working_events(world) == ["add", "remove"] * 5
+
+
+def test_pixi_working_is_off_while_a_person_is_asked_after_failed_turns():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("boom"),
+        lambda w, t, k: RuntimeError("boom again"),
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    during: list[bool] = []
+    world.humans["human"] = [
+        resolve_human(lambda w: during.append(labels.WORKING in w.tracker.label_names))
+    ]
+    assert run(world)["status"] == "merged"
+    assert during == [False]
+    assert labels.WORKING not in world.tracker.label_names
+
+
+def test_a_failing_pixi_working_label_asks_a_person_then_tries_again():
+    world = happy_world()
+    add = world.tracker.add_label
+    failures = [3]  # the call and both in-process retries
+
+    def flaky(issue, name):
+        if name == labels.WORKING and failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("label service down")
+        add(issue, name)
+
+    world.tracker.add_label = flaky  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "label service down" in bodies(world)
+    assert "label.add.pixi-working" in bodies(world)
+    assert working_events(world) == ["add", "remove"] * 5
+
+
+def test_a_new_run_removes_the_pixi_working_label_a_dead_run_left():
+    world = happy_world()
+    world.tracker.add_label(world.tracker.issue, labels.WORKING)
+    world.tracker.label_events.clear()
+    seen = watch_working(world)
+    assert run(world)["status"] == "merged"
+    assert working_events(world)[:2] == ["remove", "add"]
+    assert all(on for _, on in seen)
+    assert labels.WORKING not in world.tracker.label_names
+
+
 # --------------------------------------------------------------- implement
 
 

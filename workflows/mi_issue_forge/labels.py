@@ -28,6 +28,7 @@ RISK_MEDIUM = "pixi-risk-medium"
 RISK_HIGH = "pixi-risk-high"
 AUTO_MERGED = "pixi-auto-merged"
 SAMPLED = "pixi-sampled"
+WORKING = "pixi-working"
 
 RISK_LABELS: dict[str, str] = {
     "low": RISK_LOW,
@@ -50,6 +51,7 @@ BOT_LABELS = frozenset(
         RISK_HIGH,
         AUTO_MERGED,
         SAMPLED,
+        WORKING,
     }
 )
 
@@ -106,5 +108,8 @@ LABEL_SPECS: dict[str, LabelSpec] = {
     ),
     SAMPLED: LabelSpec(
         SAMPLED, _BOT_COLOR, "Pixi: selected for after-the-fact human review."
+    ),
+    WORKING: LabelSpec(
+        WORKING, _BOT_COLOR, "Pixi: an agent is working on this issue right now."
     ),
 }

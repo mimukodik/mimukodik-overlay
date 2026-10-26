@@ -154,6 +154,18 @@ def test_a_failed_save_is_logged_once_and_not_again_on_a_replay():
     assert [e for e in replay.logs if e["event"] == "mi_issue_forge_state_failed"] == []
 
 
+def test_a_resumed_run_removes_the_pixi_working_label_of_the_turn_that_was_stopped():
+    world = happy_world()
+    world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+    stopped_run(world)
+    assert labels.WORKING in world.tracker.label_names  # stopped mid-turn
+    world.tracker.label_events.clear()
+    assert resume(world)["status"] == "merged"
+    working = [a for a, n in world.tracker.label_events if n == labels.WORKING]
+    assert working[0] == "remove"
+    assert labels.WORKING not in world.tracker.label_names
+
+
 # ----------------------------------------------------------- resuming at gates
 
 
@@ -510,18 +522,20 @@ def test_a_merge_the_stopped_run_asked_for_counts_as_its_own():
     assert ("acme/api", BRANCH) in world.github.deleted
 
 
-def test_state_steps_leave_the_numbers_of_the_other_steps_alone():
-    """Runs started before state saving existed replay with the same step names."""
+def test_state_and_working_steps_leave_the_numbers_of_the_other_steps_alone():
+    """Runs started before state saving or pixi-working existed replay with the
+    same step names."""
     world = happy_world()
     ctx = FakeContext(world)
     assert run(world, CFG, ctx)["status"] == "merged"
     numbers = [
         int(name.split(":", 1)[0])
         for name in ctx.step_names
-        if not name.startswith("state.") and not name.endswith(":wait")
+        if not name.startswith(("state.", "working.")) and not name.endswith(":wait")
     ]
     assert numbers == list(range(1, len(numbers) + 1))
     assert any(name.startswith("state.save.") for name in ctx.step_names)
+    assert any(name.startswith("working.add.") for name in ctx.step_names)
 
 
 def test_state_saved_by_another_run_is_not_resumed():

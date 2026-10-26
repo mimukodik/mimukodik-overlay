@@ -41,7 +41,9 @@ the repair also works when the runtime had to replace a cleaned-up sandbox. A
 failed turn is retried once in a new sandbox. After that,
 `pixi-needs-human`, and the step starts again in a new sandbox (the risk
 classifier is the exception: an answer that is still invalid means high risk,
-see Risk below). What happened on
+see Risk below). While a turn runs, its retry and repair included, the issue
+carries `pixi-working`; the workflow takes it off when the turn ends, also when
+it failed, so the label is never on while Pixi waits for a person. What happened on
 GitHub is read from GitHub, not taken from the agent: the branch head before
 and after the turn, the commits in between, and CI per check. A push the agent
 reports but GitHub does not show goes to a person. Prompts and tracker comments are in English;
@@ -640,6 +642,7 @@ team, at the first run.
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
+| `pixi-working` | workflow | An agent turn runs on the issue right now (any role). On from the start of the turn to its end, also between the two attempts of a failed turn and during its repair; off when the turn ends, with or without success. A run that dies in the middle of a turn leaves it on: the next run on the issue removes it (a new run with the other old `pixi-*` labels, a run resumed after a mode switch before it goes on). |
 
 Gate labels count only when a person changed them: the workflow checks the
 issue history and rejects changes made by the workflow's own API key, apps or
@@ -842,7 +845,10 @@ The handler is replayed from the start after every suspension, so:
   (`ctx.kv_put`) inside a step, and a failed save is logged
   (`mi_issue_forge_state_failed`, error level) without stopping the run. The
   log call runs inside the step too, so it happens once, when the save fails,
-  and not again each time the handler replays that step.
+  and not again each time the handler replays that step;
+- the state steps and the `pixi-working` label steps are numbered on their
+  own, so adding them left the names of every other step unchanged and a run
+  started before they existed replays with the names it checkpointed.
 
 ## Setup
 
@@ -911,7 +917,7 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    to **Check run**, **Check suite** and **Status** events. Webhooks work on
    every GitHub plan, private repositories included. Without githubbot the
    workflow still works by polling.
-5. **Linear.** Enable Triage for the teams. Create the 16 `pixi-` labels of the
+5. **Linear.** Enable Triage for the teams. Create the 17 `pixi-` labels of the
    [Labels](#labels) table once, as workspace labels, so the workflow finds
    them there and does not create a copy on every team. Use issue identifiers
    as usual; the PR title is `<KEY>: <title>` and the body references the
