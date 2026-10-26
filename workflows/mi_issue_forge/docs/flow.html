@@ -501,7 +501,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 - ContextRequestError: agent turn … ended with session.execution_failed: Claude AI usage limit reached|1793030400
 
 Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.</pre>
-    <p class="note">Ha a hiba nem adott visszaállási időt, és a szolgáltató 15 perc után is hibázott, az első sor például: „The model is at capacity. The error gave no reset time, and Pixi waited 15 minutes in vain.”</p>
+    <p class="note">Ha a hiba nem adott visszaállási időt, és a szolgáltató 15 perc után is hibázott, az első sor például: „The model is at capacity. The error gave no reset time, and Pixi waited 15 minutes in vain.” Ha a hiba által megadott visszaállási idő már elmúlt, Pixi ugyanígy, visszalépéssel vár, utána ezt írja: „The usage limit was reached. The reset time the error gave (2026-10-26 15:00 UTC) has already passed, and Pixi waited 15 minutes in vain.”</p>
     <ol class="note">
       <li>Megvárod a visszaállás idejét (vagy megemelteted a korlátot); ha a hiba nem adott időt, megnézed a szolgáltató állapotoldalát.</li>
       <li>Leveszed a <code>pixi-needs-human</code> címkét. A lépés új sandboxban indul újra.</li>

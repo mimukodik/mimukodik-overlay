@@ -76,12 +76,17 @@ class ProviderFailure:
     kind: str
     #: Seconds from now until the provider's limit resets, when the error says.
     reset_in: float | None
-    #: Unix time of that reset.
+    #: Unix time of the reset the error gave (also when it already passed).
     reset_at: float | None
 
     @property
     def description(self) -> str:
         return DESCRIPTIONS[self.kind]
+
+    @property
+    def reset_passed(self) -> bool:
+        """The error gave a reset time that is already over."""
+        return self.reset_at is not None and self.reset_in is None
 
 
 def provider_failure(
@@ -99,11 +104,11 @@ def provider_failure(
     kind = _kind(text, str(detail.get("error_code") or "").strip())
     if kind is None:
         return None
-    reset_in = _reset_in(text, now)
+    reset_at = _reset_at(text, now)
     return ProviderFailure(
         kind=kind,
-        reset_in=reset_in,
-        reset_at=None if reset_in is None else now + reset_in,
+        reset_in=None if reset_at is None or reset_at <= now else reset_at - now,
+        reset_at=reset_at,
     )
 
 
@@ -163,22 +168,23 @@ def _json_body(text: str) -> dict[str, Any] | None:
     return None
 
 
-def _reset_in(text: str, now: float) -> float | None:
+def _reset_at(text: str, now: float) -> float | None:
+    """The Unix time of the reset the text gives, or None."""
     match = _EPOCH_RE.search(text)
     if match:
-        return max(0.0, int(match.group(1)) - now)
+        return float(match.group(1))
     match = _DURATION_RE.search(text)
     if match:
-        return sum(
+        return now + sum(
             _seconds(float(n), unit) for n, unit in _PART_RE.findall(match.group(1))
         )
     match = _RETRY_AFTER_RE.search(text)
     if match:
-        return float(match.group(1))
+        return now + float(match.group(1))
     match = _ISO_RE.search(text)
     if match:
         stamp = match.group(1).replace("Z", "+00:00")
-        return max(0.0, datetime.fromisoformat(stamp).timestamp() - now)
+        return datetime.fromisoformat(stamp).timestamp()
     return None
 
 

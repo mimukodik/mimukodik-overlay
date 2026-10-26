@@ -326,15 +326,24 @@ def test_provider_failures_follow_the_run_failure_card():
 def test_provider_failure_reset_times():
     from workflows.mi_issue_forge.provider_errors import provider_failure
 
-    def reset(error: str, now: float = 1_780_000_000.0) -> float | None:
+    def failure_of(error: str, now: float = 1_780_000_000.0):
         detail = {"status": "session.execution_failed", "error": error}
         failure = provider_failure(detail, now)
         assert failure is not None
-        assert (failure.reset_at is None) == (failure.reset_in is None)
+        return failure
+
+    def reset(error: str, now: float = 1_780_000_000.0) -> float | None:
+        failure = failure_of(error, now)
+        if failure.reset_in is not None:
+            assert failure.reset_at == now + failure.reset_in
+            assert not failure.reset_passed
         return failure.reset_in
 
     assert reset("Claude AI usage limit reached|1780000600") == 600
-    assert reset("Claude AI usage limit reached|1779999000") == 0
+    past = failure_of("Claude AI usage limit reached|1779999000")
+    assert (past.reset_in, past.reset_at, past.reset_passed) == (None, 1779999000, True)
+    none = failure_of("usage limit reached")
+    assert (none.reset_in, none.reset_at, none.reset_passed) == (None, None, False)
     assert reset("Rate limit reached. Please try again in 20s.") == 20
     assert reset("rate limit: try again in 1m30s") == 90
     assert reset("rate limit: retry after 2 hours") == 7200
@@ -349,7 +358,7 @@ def test_provider_failure_reset_times():
     assert reset("API Error: 429 Retry-After: 45") == 45
     assert reset("usage limit, resets at 2026-05-28T20:36:40Z") == 600
     assert reset("usage limit, resets 2026-05-28T22:36:40+02:00") == 600
-    assert reset("usage limit, resets at 2026-05-28T00:00:00Z") == 0
+    assert reset("usage limit, resets at 2026-05-28T00:00:00Z") is None
     assert reset("usage limit reached") is None
 
 
@@ -363,6 +372,12 @@ def test_provider_failure_messages():
     )
     assert M.provider_failure_reason("the usage limit was reached", 1_780_000_000) == (
         "The usage limit was reached. It resets at 2026-05-28 20:26 UTC."
+    )
+    assert M.provider_failure_reason(
+        "the usage limit was reached", 1_780_000_000, passed=True
+    ) == (
+        "The usage limit was reached. The reset time the error gave (2026-05-28 20:26 "
+        "UTC) has already passed, and Pixi waited 15 minutes in vain."
     )
 
 

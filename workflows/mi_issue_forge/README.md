@@ -636,7 +636,10 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 
 When the error gave no reset time and the provider still failed after 15
 minutes, the first bullet is, for example, "The model is at capacity. The
-error gave no reset time, and Pixi waited 15 minutes in vain."
+error gave no reset time, and Pixi waited 15 minutes in vain." When the reset
+time it gave was already over, Pixi backs off the same way and then says so:
+"The usage limit was reached. The reset time the error gave (2026-10-26 15:00
+UTC) has already passed, and Pixi waited 15 minutes in vain."
 
 1. Wait until the reset time (or raise the limit), or check the provider's
    status page when the error gave no reset time.

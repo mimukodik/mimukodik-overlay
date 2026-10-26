@@ -119,8 +119,11 @@ def provider_failure_title(step: str) -> str:
     return f"The model provider stopped step “{step}”."
 
 
-def provider_failure_reason(description: str, reset_at: float | None) -> str:
-    """What the provider error was and when its limit resets, if it said."""
+def provider_failure_reason(
+    description: str, reset_at: float | None, *, passed: bool = False
+) -> str:
+    """What the provider error was and when its limit resets, if it said
+    (`passed`: the time it gave was already over)."""
     first = description[:1].upper() + description[1:]
     if reset_at is None:
         return (
@@ -128,6 +131,11 @@ def provider_failure_reason(description: str, reset_at: float | None) -> str:
             "in vain."
         )
     when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(reset_at))
+    if passed:
+        return (
+            f"{first}. The reset time the error gave ({when}) has already passed, "
+            "and Pixi waited 15 minutes in vain."
+        )
     return f"{first}. It resets at {when}."
 
 

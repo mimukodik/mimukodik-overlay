@@ -935,7 +935,9 @@ class ForgeEngine:
                 M.provider_failure_title(label),
                 (
                     M.provider_failure_reason(
-                        turn.provider.description, turn.provider.reset_at
+                        turn.provider.description,
+                        turn.provider.reset_at,
+                        passed=turn.provider.reset_passed,
                     ),
                     turn.error[:500],
                 ),

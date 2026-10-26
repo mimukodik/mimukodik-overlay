@@ -1094,6 +1094,11 @@ def test_a_reset_already_past_backs_off_instead_of_looping():
     assert run(world, CFG, ctx)["status"] == "merged"
     assert seconds == [30, 60, 120, 240, 450]
     assert "The model provider stopped step “plan”" in bodies(world)
+    assert (
+        "The usage limit was reached. The reset time the error gave "
+        "(2026-05-28 20:50 UTC) has already passed, and Pixi waited 15 minutes in vain."
+    ) in bodies(world)
+    assert "It resets at" not in bodies(world)
 
 
 def test_a_reset_beyond_15_minutes_asks_a_person_with_the_reset_time():
