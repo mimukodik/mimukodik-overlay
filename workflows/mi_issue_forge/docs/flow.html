@@ -229,7 +229,9 @@ flowchart TD
   T[Az issue pixi-skip nélkül a Triage-be kerül] --> G[Türelmi idő, 10 perc]
   G --> C{Ugyanaz a Triage-belépés,<br/>és nincs pixi-skip?}
   C -- nem --> X[A futás csendben véget ér]
-  C -- igen --> S[Régi címkék le, In Progress,<br/>kezdő komment, régi futások takarítása]
+  C -- igen --> SL{Első a sorban, és van<br/>szabad rendes hely?}
+  SL -- "nem: érintetlenül a Triage-ben vár,<br/>pollozási időközönként újranéz" --> C
+  SL -- igen --> S[Régi címkék le, In Progress,<br/>kezdő komment, régi futások takarítása]
   S --> P[A tervező tervet ír]
   P --> PC{Átmegy a tervellenőrzésen?}
   PC -- "nem, van még kör" --> RP[Az újratervező válaszol a kifogásokra]
@@ -251,7 +253,7 @@ flowchart TD
   M -- "új fej: branch-frissítés, konfliktus-feloldás, push" --> L
   M -- minden PR bent --> D[Címkék, összefoglaló komment, Done]
     </pre>
-    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép (teendők: <a href="#stops-h">Amikor Pixi rád vár</a>). Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>) vagy <code>pixi-skip</code> miatt; ezeket az ábra nem mutatja. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön.</p>
+    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép (teendők: <a href="#stops-h">Amikor Pixi rád vár</a>). Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>), kommentkérésnél vagy <code>pixi-skip</code> miatt, és egy emberi lépés után helyre várhat, mielőtt továbbmegy (lásd: Egyszerre futó issue-k); ezeket az ábra nem mutatja. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön.</p>
 
     <h3>CI és review kör</h3>
     <pre class="mermaid" aria-label="A CI és a review köre">
@@ -339,7 +341,7 @@ flowchart TD
     <pre class="mermaid" aria-label="Egy kapu várakozása">
 flowchart TD
   O[A kapu megnyílik: a címkéi fel,<br/>a régi döntési címkék le,<br/>komment kapujelölővel] --> SV[Állapotmentés a nyitott kapuval]
-  SV --> GU{pixi-skip, újabb futásjelölő,<br/>vagy lezárt issue?}
+  SV --> GU{pixi-skip, az issue újabb futása,<br/>vagy lezárt issue?}
   GU -- pixi-skip --> SK[Leállás-komment, a mentett<br/>állapot törlődik, vége]
   GU -- újabb futás --> SU[A futás csendben véget ér]
   GU -- "lezárt issue" --> FI[A mentett állapot törlődik, a hely<br/>felszabadul; a futás csendben véget ér]
@@ -348,36 +350,62 @@ flowchart TD
   C -- "címkekapu: a címke fent, illetve lent" --> HU{Ember változtatta a címkét?}
   HU -- igen --> GO
   HU -- "nem, vagy nem ellenőrizhető" --> UV[A címke le, illetve vissza,<br/>komment, új kapujelölő]
-  UV --> WT
+  UV --> GU
   C -- "nem, pedig jött jelzés" --> SW[Still waiting komment,<br/>új kapujelölő]
   SW --> WT
-  C -- nem --> WT[Várakozás a linearbot jelzésére, vagy a türelmi<br/>idő végéig, ha helyet fog, vagy minden hely-pollozási<br/>időközben, ha a sorban vár, vagy hely nélkül<br/>a 30 perces újraellenőrzésig]
+  C -- nem --> HS[Hely a kapunál: megtartja, visszaadja,<br/>vagy reakció után visszaveszi]
+  HS --> WT[Várakozás a linearbot jelzésére, vagy amíg a<br/>helye lejár, ha helyet fog, vagy minden hely-pollozási<br/>időközben, ha a sorban vár, vagy hely nélkül<br/>a 30 perces újraellenőrzésig]
   WT --> GU
     </pre>
-    <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető. A nem döntés jellegű reakciót a türelmi idő végén veszi észre, ha az issue helyet fog, a sorban várakozás alatt minden hely-pollozási időközben, hely nélkül pedig a 30 perces újraellenőrzéskor. Hogy az ember mit csinál az egyes megállóknál: <a href="#stops-h">Amikor Pixi rád vár</a>.</p>
+    <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető. Az „issue újabb futása” egy újabb futásjelölő az issue-n, vagy az issue egy későbbi futása, amely a helyét foglalja; ilyenkor a futás csendben véget ér. Lezárt issue-nál (Done vagy Canceled) is csendben véget ér: nincs komment, a mentett állapot törlődik, a hely felszabadul, a címkék maradnak. A lezárás nem csönget, ezért a kapu a következő ránézéskor veszi észre. Csak az Egyszerre futó issue-k alatt felsorolt változások csöngetnek; minden más reakciót akkor vesz észre, amikor a helye lejár (ha helyet fog), a sorban várakozás alatt minden hely-pollozási időközben, hely nélkül pedig a 30 perces újraellenőrzéskor. Hogy az ember mit csinál az egyes megállóknál: <a href="#stops-h">Amikor Pixi rád vár</a>.</p>
 
     <h3>Egyszerre futó issue-k</h3>
     <pre class="mermaid" aria-label="Egyszerre futó issue-k és a helyek">
 flowchart TD
-  G[Türelmi idő vége,<br/>még a Triage-ben, nincs pixi-skip] --> F{Van szabad rendes hely,<br/>és nem vár előtte más issue?}
+  G[Türelmi idő vége,<br/>még a Triage-ben, nincs pixi-skip] --> F{Első a sorban, és van<br/>szabad rendes hely?}
   F -- nem --> W[Érintetlenül a Triage-ben marad;<br/>pollozási időközönként újranéz]
   W --> L{Kikerült a Triage-ből, pixi-skip,<br/>vagy újra a Triage-be került?}
-  L -- igen --> E[A futás véget ér, kilép a sorból]
+  L -- igen --> E[A futás csendben véget ér,<br/>kilép a sorból]
   L -- nem --> F
-  F -- igen --> S[Indulás: címkék, In Progress,<br/>kezdő komment; foglalja a helyet]
+  F -- igen --> S[Indulás: címkék, In Progress,<br/>kezdő komment; rendes helyet foglal]
   S --> H{Emberi lépés?}
-  H -- nem --> R[A munka megy tovább;<br/>a bérlet megújul]
+  H -- nem --> R[A munka megy tovább; a bérlet<br/>minden agent-turn előtt megújul]
   R --> H
   R -- a futás véget ér --> FR[A hely felszabadul]
-  H -- igen --> K{Reagál ember<br/>a türelmi időn belül?}
-  K -- "igen: a türelmi idő újraindul" --> K
-  K -- nem --> P[A hely a következő várakozóé]
-  P --> Q{Ember később reagál}
+  H -- igen --> K{Foglalt hely: 10 perc a kaputól,<br/>vagy az ember utolsó reakciójától}
+  K -- döntés --> R
+  K -- "más reakció: a reakció<br/>után 10 percig foglalja" --> K
+  K -- "nincs reakció: lejárt" --> P[A hely visszaadva; az első várakozó<br/>a következő ránézésekor veszi el]
+  P --> Q[Ember később reagál]
   Q --> T{Szabad rendes hely?<br/>Ha nincs, szabad soron kívüli?}
-  T -- igen --> R
-  T -- "nem: komment, szabad helyre vár" --> T2[Első a sorban,<br/>minden új issue előtt] --> T
+  T -- "nem: Waiting for a free slot, egyszer;<br/>a sorban minden új issue előtt" --> T
+  T -- "igen, döntés után" --> R
+  T -- "igen, más reakció után" --> K2[A kapunál foglalja a helyet, 10 percig<br/>attól, hogy észrevette a reakciót] --> K
     </pre>
-    <p class="note">Pixi egyszerre legfeljebb <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (alapból 2) issue-n dolgozik; a korlát a kezelt csapatokra (<code>MI_ISSUE_FORGE_TEAM_KEYS</code>) közös, nem csapatonkénti. Az issue a türelmi idő utáni indulásától a futása végéig foglal egy rendes helyet. Emberi lépésnél (1. kapu, 2. kapu, kérdés, segítségkérés, kommentkérés) a türelmi ideig (<code>MI_ISSUE_FORGE_GRACE_SECONDS</code>, 10 perc) tartja a helyét; egy emberi reakció (bármilyen komment, címke- vagy státuszváltás) ezen belül megtartja, és a türelmi idő az ember utolsó lépésétől újraindul, különben a hely a következő várakozóé. Ha az ember később reagál, az issue szabad rendes helyet kap, ha nincs, a soron kívülit (<code>MI_ISSUE_FORGE_EXTRA_SLOTS</code>, alapból 1); ha az is foglalt, a „⏳ Waiting for a free slot.” kommenttel vár, és ő kapja a következő szabad helyet, minden új issue előtt. Várakozás közben a <code>pixi-skip</code> vagy az issue lezárása leállítja a futást (és kilép a sorból). A döntés mindig reakció; egy komment vagy státuszváltás önmagában akkor derül ki, amikor a kapu legközelebb újranéz (amikor a helye lejárna, vagy a következő újraellenőrzéskor). Az üzemmód-váltás utáni folytatás megtartja az elődje helyét; ha az már nincs meg, visszatérő issue-nak számít. Új issue soron kívüli helyet sosem kap: ha nincs szabad rendes hely, érintetlenül a Triage-ben marad (címke és komment nélkül), <code>MI_ISSUE_FORGE_SLOT_POLL_SECONDS</code> (alapból 300 mp) időközönként újranéz, és mindig a legrégebbi indul elsőnek. A helyek egyetlen rekordban vannak a workflow kv-tárában, és compare-and-swap írással változnak (<code>ctx.kv_put(..., expected=...)</code>, porta), így két futás sosem kapja meg ugyanazt az utolsó helyet. A hely megnevezi a foglaló futást és azt, mikor indult: ugyanannak az issue-nak egy későbbi futása (egy új Triage-belépésé vagy egy folytatás) átveszi, egy korábbi futás pedig, amely későbbit talál a helyén, felszabadítás nélkül leáll. A helyet foglaló futás minden agent-turn előtt teljes hosszra (egy turn a teljes turn-korlátig tarthat), és minden ellenőrzésnél megújítja a bérletét; amíg egy, a slot-tárról szóló segítségkérés várakozik, nem fut helylépés (a tár az, ami elromlott), és amikor az ember eltávolítja a címkét, az elbukott lépés újra lefut, és ha ismét elbukik, újra kérdez; egy elhalt futás helye a bérlet lejártával (az agent-turn korlátja, <code>MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS</code>, plusz 30 perc) szabadul fel, egy lezárt vagy <code>pixi-skip</code> címkés issue helye pedig azonnal, amint egy várakozó ránéz.</p>
+    <p class="note">Pixi egyszerre legfeljebb <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (alapból 2) issue-n dolgozik, és ezen felül legfeljebb <code>MI_ISSUE_FORGE_EXTRA_SLOTS</code> (alapból 1) olyanon, amely egy emberi lépés után tér vissza hozzá, alapból tehát háromon. A korlát a kezelt csapatokra (<code>MI_ISSUE_FORGE_TEAM_KEYS</code>) közös, nem csapatonkénti. Minden futás az indulásakor olvassa be a korlátokat: egy megváltoztatott érték az utána induló futásokra érvényes, a már várakozóra nem.</p>
+    <ul class="note">
+      <li><b>Indulás.</b> Az issue a türelmi idő utáni indulásakor rendes helyet foglal, és a futása végéig tartja. Új issue soron kívüli helyet sosem kap: ha nincs szabad rendes hely, érintetlenül a Triage-ben marad (címke, komment és státuszváltás nélkül), és <code>MI_ISSUE_FORGE_SLOT_POLL_SECONDS</code> (alapból 5 perc) időközönként újranéz. Ha kikerül a Triage-ből, <code>pixi-skip</code> kerül rá, vagy újra a Triage-be kerül, a várakozó futás csendben véget ér.</li>
+      <li><b>Sor.</b> Csak a sor elején álló issue vehet el helyet: elöl a visszatérő issue-k, utánuk az újak, mindkét csoportban a legrégebbi elöl. A felszabadult helyet senki nem adja át: az első várakozó a következő ránézésekor veszi el, legfeljebb egy pollozási időközön belül.</li>
+      <li><b>Emberi lépés.</b> Az 1. kapunál, a 2. kapunál, kérdésnél, segítségkérésnél és kommentkérésnél az issue a türelmi ideig (<code>MI_ISSUE_FORGE_GRACE_SECONDS</code>, 10 perc) tartja a helyét, a kapu első ránézésétől, vagyis közvetlenül a kapu kommentje után. Ha ezen belül ember reagál, a hely a reakció után 10 percig marad. Reakció egy ember kommentje, vagy egy ember címke- vagy státuszváltása; a cím vagy a leírás szerkesztése, a hozzárendelés, egy emoji vagy egy app változtatása nem az. A kapu akkor néz újra, amikor a helye lejár; ha addig nem jött újabb reakció, visszaadja a helyet, és az első várakozó a következő ránézésekor veszi el. Ha az ember döntése akkor jön, amikor az issue még tartja a helyét, az emberi lépés véget ér, és a munka ezzel a hellyel megy tovább. Példa: a terv 9:50-től jóváhagyásra vár; Ada 9:55-kor kommentel. A tervkaput csak döntés ébreszti azonnal, ezért a kommentet a 10:00-s ránézéskor veszi észre, és a helyet 10:05-ig tartja; ha addig nincs jóváhagyás vagy újabb reakció, a hely továbbmegy.</li>
+      <li><b>Mi ébreszti azonnal a kaput.</b> A linearbot csak ezekre csönget: <code>pixi-plan-approved</code> vagy <code>pixi-plan-changes</code> felkerülése (1. kapu); <code>pixi-review-approved</code> vagy <code>pixi-review-changes</code> felkerülése (2. kapu); a <code>pixi-needs-input</code> levétele (kérdés); a <code>pixi-needs-human</code> levétele (segítségkérés); a <code>pixi-skip</code> felkerülése (a legújabb kapunak, bármilyen fajta); és egy ember kommentje, ha a legújabb kapu kommentkérés. Minden más reakciót (komment egy másik kapunál, státuszváltás, a lezárást is beleértve, bármely más címke) a kapu a következő ránézésekor vesz észre: amikor a helye lejár, ha helyet fog; a következő pollozáskor, ha a sorban vár; és az újraellenőrzéskor (<code>MI_ISSUE_FORGE_GATE_RECHECK_SECONDS</code>, 30 perc), ha nem fog helyet.</li>
+      <li><b>Visszatérő issue.</b> Ha az issue már visszaadta a helyét, egy emberi reakció visszatérő issue-vá teszi: szabad rendes helyet kap, ha nincs, soron kívülit; ha minden hely foglalt, egyszer kiírja a „⏳ Waiting for a free slot.” kommentet, és a sorban a nála régebben váró visszatérő issue-k után, minden új issue előtt vár. Döntés után a munka akkor megy tovább, amikor helyet kap; addig a döntési címke és a kapu kész-címkéje (<code>pixi-plan-ready</code>, <code>pixi-review-ready</code>) fent marad. Más reakció (például egy kérdés kommentben) is helyet foglal vagy sorba áll, de ilyenkor az issue csak ugyanannál a kapunál tartja a helyet, 10 percig attól, hogy a reakciót észrevette, és ha más nem történik, újra visszaadja. Amíg egy visszatérő issue helyre vár, a <code>pixi-skip</code>, az issue lezárása vagy az issue egy újabb futása leállítja a futást, és az kilép a sorból. Az üzemmód-váltás utáni folytatás megtartja az elődje helyét; ha az már nincs meg, és az állapot nélküli folytató indulásnál is, visszatérő issue-nak számít.</li>
+      <li><b>A rekord.</b> A helyek egyetlen rekordban vannak a workflow kulcs-érték tárában (<code>slots:&lt;tracker&gt;</code>), és compare-and-swap írással változnak (<code>ctx.kv_put(..., expected=...)</code>, porta), így két futás sosem kapja meg ugyanazt az utolsó helyet. A hely megnevezi a foglaló futást és azt, mikor indult: ugyanannak az issue-nak egy későbbi futása (egy új Triage-belépésé vagy egy folytatás) átveszi, egy korábbi futás pedig, amely későbbit talál a helyén, felszabadítás nélkül leáll.</li>
+      <li><b>Bérlet.</b> A helyet foglaló futás minden agent-turn előtt teljes hosszra megújítja a bérletét (egy turn a teljes turn-korlátig tarthat), minden ellenőrzésnél pedig akkor, ha a bérlet fele már letelt. A bérlet az agent-turn korlátja (<code>MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS</code>) plusz 30 perc, alapból 90 perc. Egy elhalt futás nem újít, a helye a bérlet lejártával szabadul fel. Egy várakozó issue a lezárt és a <code>pixi-skip</code> címkés issue-k helyét ránézéskor felszabadítja, és a következő ránézésekor foglal helyet. A senki által nem megújított sorbejegyzés három pollozási időköz (alapból 15 perc) után lejár; amíg a sor elején áll, mögötte senki nem kaphat helyet. A futás végén vagy leállásakor a hely visszaadása legjobb igyekezettel történik: ha elbukik, a futás <code>mi_issue_forge_slot_step_failed</code> (error szintű) naplósort ír, és a helyet a bérlet szabadítja fel.</li>
+      <li><b>A slot-tár hibája.</b> Minden más helylépést (elvétel, megújítás, visszaadás a kapunál, kilépés a sorból, a lezárt foglalók felszabadítása, átvétel, az óra leolvasása) háromszor próbál meg, 2 és 10 másodperc szünettel; az a compare-and-swap is hibának számít, amely 20-szor egymás után elveszti a versenyt („the slot record kept changing”). Utána Pixi segítséget kér: <code>pixi-needs-human</code>, és „🛑 Technical failure in step “slot.renew”, also after retrying.” (a lépés nevével) a hibával. Csendben sosem vár, akkor sem, ha a lépés egy másik segítségkérés kiírása közben vagy alatt bukik el: ilyenkor egy második segítségkérés nyílik az első belsejében, és a címke egyszeri levétele mindkettőre válasz. Amíg ez a segítségkérés vár, nem fut helylépés (nincs megújítás, visszaadás, elvétel), így az issue megtartja a helyét. Amikor ember leveszi a címkét, a futás visszavesz egy helyet, ha nincs neki (ez is helylépés, és ha a tár még mindig hibás, újra kérdez), majd újra lefuttatja az elbukott lépést; újabb hibánál újra kérdez. Az a lépés, amely egy várakozó kapunál bukott el, utána ugyanahhoz a kapuhoz tér vissza várni. Két olvasás csendben bukik el, és „nem változott semmi”-nek számít: a lezárt vagy <code>pixi-skip</code> címkés foglalók ellenőrzése és az utolsó emberi reakció beolvasása. Teendők: lásd: A slot-tár hibája.</li>
+    </ul>
+    <pre class="mermaid" aria-label="A slot-tár hibája">
+flowchart TD
+  A[Helylépés: elvétel, megújítás, visszaadás,<br/>kilépés, felszabadítás, átvétel vagy óra] --> B{Sikerül 3 próbán belül,<br/>2 és 10 mp szünettel?}
+  B -- igen --> C[A futás megy tovább]
+  B -- nem --> H[pixi-needs-human: Technical failure in<br/>step slot.lépés, also after retrying;<br/>egy másik segítségkérésen belül is]
+  H --> N[Amíg vár, nem fut helylépés;<br/>az issue megtartja a helyét]
+  N --> RM[Ember leveszi a címkét]
+  RM --> T{Van helye a futásnak?}
+  T -- nincs --> TK[Visszatérő issue-ként visszavesz egyet;<br/>ha ez bukik el, újra kérdez]
+  TK --> A
+  T -- van --> A
+    </pre>
+    <p class="note">Az első ábra egy issue útját követi: az első doboz egy új issue indulása, az alsó rész a visszatérő issue, amely minden új issue előtt áll sorba. A második ábra azt mutatja, mi történik, ha bármelyik dobozban elbukik egy helylépés.</p>
 
     <h3>UI-t érintő változás</h3>
     <pre class="mermaid" aria-label="UI-t érintő változás felvételei">
@@ -425,7 +453,7 @@ flowchart TD
 
   <section aria-labelledby="stops-h">
     <h2 id="stops-h">Amikor Pixi rád vár</h2>
-    <p class="note">Minden megálló egy Linear-komment, és a csak tájékoztató kommentek kivételével egy címke is. Az új issue, amely helyre vár, az indulásáig sem kommentet, sem címkét nem kap; a visszatérő issue, amely nem talál szabad helyet, kiírja a csak tájékoztató „⏳ Waiting for a free slot.” kommentet (lásd: Emberi lépésnél elvesztett hely). Pixi nem emlékeztet, és nincs időkorlát: csak az itt leírt változás után megy tovább. A példákban az ENG-123 („Show the delivery estimate on the order page”) szerepel, az acme/shop-api#1 és az acme/shop-web#2 PR-ral. A kommenteket szó szerint idézzük, angolul, ahogy Pixi írja; a várakozó komment utolsó sora a kapujelölő (<code>mi-issue-forge-gate:…</code>), ehhez nem kell nyúlni.</p>
+    <p class="note">Minden megálló egy Linear-komment, és a csak tájékoztató kommentek és a kommentkérés kivételével egy címke is. Az új issue, amely helyre vár, az indulásáig sem kommentet, sem címkét nem kap; a visszatérő issue, amely nem talál szabad helyet, kiírja a csak tájékoztató „⏳ Waiting for a free slot.” kommentet (lásd: Emberi lépésnél elvesztett hely). Az a futás, amely azért ér véget, mert az issue-t lezárták, semmit nem ír ki (lásd: Lezárt issue várakozás közben). Pixi nem emlékeztet, és nincs időkorlát: csak az itt leírt változás után megy tovább. A példákban az ENG-123 („Show the delivery estimate on the order page”) szerepel, az acme/shop-api#1 és az acme/shop-web#2 PR-ral. A kommenteket szó szerint idézzük, angolul, ahogy Pixi írja; a várakozó komment utolsó sora a kapujelölő (<code>mi-issue-forge-gate:…</code>), ehhez nem kell nyúlni.</p>
 
     <h3>1. kapu: a terv jóváhagyása</h3>
     <p class="note">Az ENG-123 az 1. kapunál vár. Linearben a „📝 Plan” kommentet látod (összefoglaló, Context, Repositories a fájlokkal, Approach, Acceptance criteria, Test plan, Risks, Out of scope, Reuses), utána: „✅ Automatic plan check: …”, a végén: „Approve with <code>pixi-plan-approved</code>. Request changes with <code>pixi-plan-changes</code> plus a comment.” Az issue-n a <code>pixi-plan-ready</code> címke van. Ha a tervellenőrzés minden körben elbukott, a komment ezt írja: „⚠️ The automatic plan check rejected the plan in all 2 rounds (<code>pixi-plan-check-failed</code>). Objections:”, alatta a kifogások, és az issue a <code>pixi-plan-check-failed</code> címkét is megkapja; a döntés ugyanígy a tiéd.</p>
@@ -459,14 +487,53 @@ flowchart TD
     </ol>
 
     <h3>Helyre vár</h3>
-    <p class="note">Az ENG-130 a Triage-be kerül, miközben az ENG-123 és az ENG-124 foglalja mindkét rendes helyet. A türelmi idő után semmi sem történik: az ENG-130 nem kap címkét, kommentet, és a Triage-ben marad. Amikor az ENG-124 merge-ölődik, az ENG-130 (a legrégebben váró issue) a szokásos módon indul („🤖 Pixi started working on this issue.”). Hogy hamarabb induljon, emeld a <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> értékét; hogy kikerüljön a sorból, tedd fel a <code>pixi-skip</code> címkét, vagy vedd ki a Triage-ből.</p>
+    <p class="note">Az ENG-130 9:00-kor kerül a Triage-be, miközben az ENG-123 és az ENG-124 foglalja mindkét rendes helyet. A türelmi idő után (9:10) semmi sem történik: az ENG-130 nem kap címkét, kommentet, és a Triage-ben marad. 5 percenként újranéz (<code>MI_ISSUE_FORGE_SLOT_POLL_SECONDS</code>). Az ENG-124 11:02-kor merge-ölődik; a következő ránézésekor, legkésőbb 11:07-kor az ENG-130 (a legrégebben váró issue) a szokásos módon indul („🤖 Pixi started working on this issue.”).</p>
+    <ol class="note">
+      <li>Ha várhat, nincs teendő.</li>
+      <li>Hogy kikerüljön a sorból, tedd fel a <code>pixi-skip</code> címkét, vagy vedd ki a Triage-ből: a következő ránézésekor a várakozó futás csendben véget ér.</li>
+      <li>A <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> megemelése (a <code>SESSION_SANDBOX_PASSTHROUGH_ENV</code>-en át) az utána induló futásokra érvényes; az ENG-130 várakozó futása az induláskori korlátot tartja. Hogy az új korláttal induljon újra, vedd ki az ENG-130-at a Triage-ből, és tedd vissza.</li>
+    </ol>
 
     <h3>Emberi lépésnél elvesztett hely</h3>
-    <p class="note">Az ENG-123 terve 9:50-től jóváhagyásra vár. 10:00-ig senki sem reagál, ezért az ENG-123 átadja a helyét a váró ENG-130-nak. Ada 11:20-kor jóváhagyja a tervet: az ENG-123 szabad rendes helyet vagy a soron kívüli helyet kapja, és megy tovább. Ha minden hely foglalt, ezt írja:</p>
+    <p class="note">Az ENG-123 terve 9:50-től jóváhagyásra vár. 10:00-ig senki sem reagál, ezért az ENG-123 visszaadja a helyét, és a váró ENG-130 a következő ránézésekor elveszi. Ada 11:20-kor jóváhagyja a tervet: a linearbot csönget, az ENG-123 szabad rendes helyet vagy a soron kívüli helyet kap, és indul az implementáló. Ha minden hely foglalt, ezt írja:</p>
     <pre class="note" style="white-space: pre-wrap; margin: 0;">⏳ **Waiting for a free slot.**
 
 Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming back to it, and every slot is taken. This issue goes on as soon as one is free, before any new issue.</pre>
-    <p class="note">Nincs teendő: amint felszabadul egy hely, folytatja, minden új issue előtt. Ha a kapu vagy az ember utolsó lépése utáni 10 percen belül valaki kommentel vagy más módon reagál, a hely megmarad.</p>
+    <p class="note">Várakozás közben a <code>pixi-plan-approved</code> és a <code>pixi-plan-ready</code> is fent marad; Pixi 5 percenként újranéz.</p>
+    <ol class="note">
+      <li>Nincs teendő: amint felszabadul egy hely, folytatja, minden új issue előtt (a nála régebben váró visszatérő issue-k után). Ekkor kerül le a <code>pixi-plan-ready</code>, és indul az implementálás.</li>
+      <li>Ha inkább leállítanád, tedd fel a <code>pixi-skip</code> címkét, vagy zárd le az issue-t; a futás a következő ránézéskor véget ér, és kilép a sorból.</li>
+    </ol>
+    <p class="note">Ha a kapu vagy az ember utolsó reakciója utáni 10 percen belül valaki kommentel vagy más módon reagál, a hely megmarad.</p>
+
+    <h3>Reakció a hely elvesztése után</h3>
+    <p class="note">Az ENG-123 terve 9:50 óta vár, és 10:00-kor visszaadta a helyét. Ada 10:20-kor kommentben kérdez: „Does the estimate need the customer's time zone?”. Az 1. kapunál a komment nem csönget, ezért Pixi a 30 perces újraellenőrzéskor, 10:30-kor veszi észre. Visszavesz egy helyet (szabad rendes helyet, ha nincs, a soron kívülit), és 10:40-ig az 1. kapunál tartja; ha minden hely foglalt, kiírja a „⏳ Waiting for a free slot.” kommentet, és minden új issue előtt sorba áll. Ada kommentjére senki nem válaszol: a tervkapu döntésre vár, nem beszélgetésre.</p>
+    <ol class="note">
+      <li>A szokott módon címkével döntesz: <code>pixi-plan-approved</code>, vagy <code>pixi-plan-changes</code> kommenttel. A kommentben feltett kérdés magában nem viszi tovább a munkát.</li>
+      <li>Ha 10:40-ig döntesz, a munka az ENG-123 által tartott hellyel megy tovább; később a fentiek szerint vesz vissza helyet.</li>
+    </ol>
+
+    <h3>A slot-tár hibája</h3>
+    <p class="note">14:00-kor indulna az ENG-123 implementálója, de az api-rs nem éri el a workflow kulcs-érték tárát. Három próba után (2 és 10 másodperc szünettel) ezt látod:</p>
+    <pre class="note" style="white-space: pre-wrap; margin: 0;">🛑 **Technical failure in step “slot.renew”, also after retrying.**
+
+- &lt;the error api-rs gave&gt;
+
+Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.</pre>
+    <p class="note">A lépés neve mondja meg, melyik helylépés bukott el (<code>slot.take</code>, <code>slot.renew</code>, <code>slot.release</code>, <code>slot.leave</code>, <code>slot.drop</code>, <code>slot.adopt</code> vagy <code>slot.clock</code>). Amíg a segítségkérés vár, Pixi nem futtat helylépést: az ENG-123 megtartja a helyét (nem újítja meg), és más issue a bérlet lejártáig (alapból 90 perc) nem veheti el.</p>
+    <ol class="note">
+      <li>Megnézed a portát: az api-rs-nek és az adatbázisának (a <code>workflow_kv</code> tábla) válaszolnia kell; a felsorolásban ott a hiba. A „the slot record kept changing” azt jelenti, hogy 20 írás egymás után elveszítette a compare-and-swap versenyt; próbáld újra.</li>
+      <li>Amikor a tár újra működik, leveszed a <code>pixi-needs-human</code> címkét. Pixi visszavesz egy helyet, ha az ENG-123 közben elvesztette (ilyenkor kiírhatja a „⏳ Waiting for a free slot.” kommentet), majd újra lefuttatja az elbukott lépést. Ha a tár még mindig hibás, új segítségkérés nyílik.</li>
+      <li>Ha az ENG-123 már egy másik kapunál vagy segítségkérésnél várt, ez a 🛑-komment arra kerül rá; a címke egyszeri levétele mindkettőre válasz, és a futás visszatér a korábbi kapuhoz várni.</li>
+    </ol>
+
+    <h3>Lezárt issue várakozás közben</h3>
+    <p class="note">Az ENG-123 a 2. kapunál vár, és Ada Linearben lezárja (Canceled). A lezárás nem csönget: a következő ránézéskor (amikor a helye lejár, a sorban legfeljebb 5 percen belül, egyébként legfeljebb 30 percen belül) a futás csendben véget ér. Nincs komment; a mentett állapot törlődik, a hely felszabadul; a címkék (<code>pixi-review-ready</code>, <code>pixi-risk-medium</code>) és a nyitott PR-ok maradnak.</p>
+    <ol class="note">
+      <li>Nincs teendő. Ha szeretnéd, leveszed a címkéket, és a GitHubon lezárod a PR-okat.</li>
+      <li>Ha később elölről kezdenéd, visszateszed az issue-t a Triage-be.</li>
+    </ol>
+    <p class="note">A dolgozó futás (agent-turn, CI-várakozás, merge) nem nézi a státuszt: a következő kapujáig vagy helyre várásáig megy tovább. Ha hamarabb leállítanád, tedd fel a <code>pixi-skip</code> címkét, amelyet a következő lépése előtt megnéz.</p>
 
     <h3>Kommentkérés</h3>
     <p class="note">Komment nélkül tetted fel a <code>pixi-plan-changes</code> vagy a <code>pixi-review-changes</code> címkét. Pixi ezt írja: „✍️ I saw the <code>pixi-review-changes</code> label but no comment with it. Write what to change in a comment; I continue at your next new comment.”</p>
@@ -490,7 +557,7 @@ Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming ba
       <table>
         <thead><tr><th>Cím</th><th>Ok</th></tr></thead>
         <tbody>
-          <tr><td>Technical failure in step “…”, also after retrying.</td><td>Egy agent-turn kétszer is elbukott (két sandboxban), egy Linear- vagy GitHub-hívás háromszor, vagy a workflow slot-tára háromszor nem volt olvasható vagy írható.</td></tr>
+          <tr><td>Technical failure in step “…”, also after retrying.</td><td>Egy agent-turn kétszer is elbukott (két sandboxban), egy Linear- vagy GitHub-hívás háromszor, vagy egy helylépés háromszor (lásd: A slot-tár hibája).</td></tr>
           <tr><td>The agent's answer in step “…” failed the check twice.</td><td>A válasz és a javító újrakérdezésre adott válasz sem ment át a séma- vagy tartalmi ellenőrzésen.</td></tr>
           <tr><td>I am stuck in step “…”.</td><td>Az agent <code>blocked</code> státuszt adott; vagy pusht jelentett, amelyet a GitHub nem mutat („The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub.”); vagy az implementálás sehol nem változtatott semmit; vagy a CI-javító nem pusholt, és nem minden hibát minősített flakynek.</td></tr>
           <tr><td>CI is still red after 3 fix attempts.</td><td>Lásd: CI-javítási korlát.</td></tr>
@@ -569,7 +636,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 
     <h3>Leállítás <code>pixi-skip</code> címkével</h3>
     <ul class="note">
-      <li>A türelmi idő alatt a futás csendben véget ér; az issue a Triage-ben marad.</li>
+      <li>A türelmi idő alatt, vagy amíg egy új issue helyre vár, a futás a következő ránézéskor csendben véget ér; az issue a Triage-ben marad.</li>
       <li>Később a futás a következő lépés előtt leáll, és kiírja: „⏹️ Stopped because of the <code>pixi-skip</code> label. To restart, remove the label and move the issue back to Triage.” A mentett állapot törlődik; a címkék, a státusz és a nyitott PR-ok maradnak. Egy már futó agent-turnt nem szakít meg; egy várakozó kapu azonnal észreveszi a címkét (a <code>pixi-skip</code> minden kapunak jelez).</li>
     </ul>
     <p class="note">Újraindítás: leveszed a <code>pixi-skip</code> címkét, és visszateszed az issue-t a Triage-be. Új futás indul elölről a türelmi idő után, és lezárja a leállt futás nyitott PR-jeit (lásd: <a href="#cleanup-h">Korábbi futás takarítása</a>).</p>
@@ -589,7 +656,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
     </ol>
 
     <h3>Vissza a Triage-be</h3>
-    <p class="note">Ha elölről kezdenéd, visszateszed az ENG-123-at a Triage-be (<code>pixi-skip</code> nélkül). A linearbot leállítja a régi futást, és újat indít. A türelmi idő után új kezdő kommentet látsz, és ha a régi futásnak nyitott PR-jai voltak, ezt: „♻️ Closed the open pull requests of an earlier Pixi run (this run works on a new branch):”, a linkjeikkel; utána új terv jön az 1. kapura (lásd: <a href="#cleanup-h">Korábbi futás takarítása</a>).</p>
+    <p class="note">Ha elölről kezdenéd, visszateszed az ENG-123-at a Triage-be (<code>pixi-skip</code> nélkül). A linearbot leállítja a régi futást, és újat indít. A türelmi idő után az új futásnak hely kell: átveszi a régi futás helyét, vagy ha az nincs meg, új issue-ként érintetlenül a Triage-ben vár (lásd: Helyre vár). Utána új kezdő kommentet látsz, és ha a régi futásnak nyitott PR-jai voltak, ezt: „♻️ Closed the open pull requests of an earlier Pixi run (this run works on a new branch):”, a linkjeikkel; utána új terv jön az 1. kapura (lásd: <a href="#cleanup-h">Korábbi futás takarítása</a>).</p>
   </section>
 
   <section aria-labelledby="dec-h">
@@ -598,8 +665,8 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
       <table>
         <thead><tr><th>Kérdés</th><th>Döntés</th><th>Miért</th></tr></thead>
         <tbody>
-          <tr><td>Egyszerre futó issue-k</td><td>Legfeljebb <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (alapból 2) issue fut egyszerre, a beállított csapatokra (<code>MI_ISSUE_FORGE_TEAM_KEYS</code>) közösen. Emberi lépésnél a hely a türelmi ideig (10 perc) marad, és minden emberi reakció újraindítja; utána a következő várakozóé. A később visszatérő issue szabad rendes helyet, vagy a <code>MI_ISSUE_FORGE_EXTRA_SLOTS</code> (alapból 1) soron kívüli helyét kapja, vagy minden új issue előtt vár. Új issue soron kívüli helyet sosem kap.</td><td>A sandboxok és a review-zók figyelme véges; a soron kívüli hely miatt az emberre váró munka nem ragad be a sor végén.</td></tr>
-          <tr><td>Indulás</td><td>Automatikusan, ha az issue a Triage-ben van, és nincs rajta <code>pixi-skip</code>. 10 perc türelmi idő után a workflow újra megnézi a címkét. Ha addigra felkerült, a workflow csendben leáll: nem kommentel, és az issue a Triage-ben marad. Indulás előtt rendes helyet foglal (lásd: Egyszerre futó issue-k); ha nincs szabad, az issue érintetlenül a Triage-ben vár, és mindig a legrégebbi indul elsőnek.</td><td>A türelmi idő alatt az ember még leállíthatja. A Triage-be külső forrásból is jöhet szöveg, ezért a tervező csak olvas, és kód csak az 1. kapu után készül.</td></tr>
+          <tr><td>Egyszerre futó issue-k</td><td>Legfeljebb <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (alapból 2) issue fut egyszerre, a beállított csapatokra (<code>MI_ISSUE_FORGE_TEAM_KEYS</code>) közösen. Emberi lépésnél a hely a türelmi ideig (10 perc) marad, és minden emberi reakció a reakció idejétől újraindítja; utána a következő várakozóé. A később visszatérő issue szabad rendes helyet, vagy a <code>MI_ISSUE_FORGE_EXTRA_SLOTS</code> (alapból 1) soron kívüli helyét kapja, vagy minden új issue előtt vár. Új issue soron kívüli helyet sosem kap.</td><td>A sandboxok és a review-zók figyelme véges; a soron kívüli hely miatt az emberre váró munka nem ragad be a sor végén.</td></tr>
+          <tr><td>Indulás</td><td>Automatikusan, ha az issue a Triage-ben van, és nincs rajta <code>pixi-skip</code>. 10 perc türelmi idő után a workflow újra megnézi a címkét. Ha addigra felkerült, a workflow csendben leáll: nem kommentel, és az issue a Triage-ben marad. Indulás előtt rendes helyet foglal (lásd: Egyszerre futó issue-k); ha nincs szabad, az issue érintetlenül a Triage-ben vár, és mindig a legrégebbi indul elsőnek. Ha várakozás közben kikerül a Triage-ből vagy <code>pixi-skip</code> kerül rá, a futás a következő ránézéskor csendben véget ér.</td><td>A türelmi idő alatt az ember még leállíthatja. A Triage-be külső forrásból is jöhet szöveg, ezért a tervező csak olvas, és kód csak az 1. kapu után készül.</td></tr>
           <tr><td>Tervezés és ellenőrzés</td><td>Külön lépések, mindegyik új sandboxban. Ha az ellenőrzés elbuktatja a tervet, az újratervező kapja meg az előző tervet és a blocker vagy major súlyú kifogásokat, és mindegyikre pontonként válaszol (O1, O2…). Az 1. kapun kért módosításokat (H1, H2…) ugyanígy az újratervező dolgozza fel, és ezeket nem utasíthatja el. Az új terv mindig újra ellenőrzésre megy. Két bukott kör után a terv a kifogásokkal együtt az ember elé kerül <code>pixi-plan-check-failed</code> címkével, és az 1. kapun az ember dönt. A terv <code>ui</code> mezője kimondja, érinti-e a változás a UI-t (interakció: videó kell; statikus, csak másképp néz ki: képernyőkép), és kell-e „előtte” felvétel: meglévő elem változásánál (például egy form) igen, új elemnél (például új menüpont) nem; a terv-komment „UI” szakaszban mutatja.</td><td>Az ítéletet így a workflow kódja érvényesíti, nem a tervező agent. Az ellenőrző ugyanaz a modell (alapból <code>gpt-6.1-sol</code>), de új sandboxban, a tervező előzményei nélkül. Az ellenőrző ítéletét a kód a kifogások súlyából újraszámolja.</td></tr>
           <tr><td>Miért 2 kör?</td><td>Az első terv és egy javított változat kerül ellenőrzésre. Ez beállítás (<code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code>), 3-ra is emelhető.</td><td>Ez az én választásom volt, nem egy forrás előírása. A Self-Refine kísérletekben a javulás nagy része az első 1–2 javító körben jön, utána egy-egy kör alig hoz. Ha két kör után sincs egyezés, az inkább emberi döntést kíván, mint újabb kört.</td></tr>
           <tr><td>Címke-elnevezés</td><td>A <code>disputed</code> helyett <code>pixi-plan-check-failed</code>.</td><td>A „check failed” a CI-ből ismert, egyértelmű kifejezés: az automatikus ellenőrzés bukott, a döntés az emberé.</td></tr>
@@ -680,12 +747,12 @@ flowchart TD
   I -- újra Triage --> I3[Friss futás erre a Triage-belépésre,<br/>türelmi idővel]
   I -- egyéb --> L{Van mentett állapot, amelynek a gazdája<br/>a resume_task vagy a resume_owners egyike?}
   L -- nincs --> N[Friss indulás türelmi idő nélkül: régi címkék le,<br/>In Progress, kezdő komment, takarítás,<br/>új terv, 1. kapu]
-  L -- van --> O[Folytató komment saját futásjelölővel,<br/>az állapot a saját feladat-azonosító alá kerül]
+  L -- van --> O[Átveszi a leállt futás helyét, ha van;<br/>folytató komment saját futásjelölővel,<br/>az állapot a saját feladat-azonosító alá kerül]
   O --> P[Nyitott kérdés, segítségkérés vagy<br/>kommentkérés kivárása]
   P --> Q[Folytatás a mentett fázisból]
     </pre>
     <p class="note">Az ábra felső fele a linearbot (porta), az alsó a workflow. Váltásnak csak a <code>MI_ISSUE_FORGE_MODE</code> változása számít; a <code>MI_ISSUE_FORGE_TEST_ISSUES</code> és a <code>MI_ISSUE_FORGE_TEAM_KEYS</code> változása nem, de a folytatáskor mindig a mostani szűrők érvényesek. A linearbot a saját adatbázisában tárolja az utoljára alkalmazott módot, a váltás sorszámát és a felfüggesztett issue-kat; ha egy pod váltás nélkül indul újra (új image, összeomlás), nem történik semmi, csak egy félbeszakadt söprést fejez be. Leálláskor nincs komment, a PR-ek és a címkék maradnak.</p>
-    <p class="note"><b>Mentett állapot.</b> A workflow minden fázishatáron (tervezés, 1. kapu, implementálás, CI–review–kockázat kör, 2. kapu, merge) elmenti az állapotát a workflow kulcs-érték tárába (kulcs: <code>&lt;tracker&gt;:&lt;issue-azonosító&gt;</code>), a várakozó kapuval együtt; Done vagy <code>pixi-skip</code> után törli. Az állapot gazdája az a futás, amelyik mentette: a mentés a futás feladat-azonosítóját is tartalmazza.</p>
+    <p class="note"><b>Mentett állapot.</b> A workflow minden fázishatáron (tervezés, 1. kapu, implementálás, CI–review–kockázat kör, 2. kapu, merge) elmenti az állapotát a workflow kulcs-érték tárába (kulcs: <code>&lt;tracker&gt;:&lt;issue-azonosító&gt;</code>), a várakozó kapuval együtt; Done vagy <code>pixi-skip</code> után törli, és akkor is, ha a futás egy kapunál, helyre várás közben vagy folytatáskor lezártnak (Done vagy Canceled) találja az issue-t. Az állapot gazdája az a futás, amelyik mentette: a mentés a futás feladat-azonosítóját is tartalmazza.</p>
     <p class="note"><b>A <code>resume_task</code> és a <code>resume_owners</code> szerepe.</b> A linearbot a folytató futásnak két bemenetet ad. A <code>resume_task</code> a leállított futás feladat-azonosítója. A <code>resume_owners</code> egy JSON-tömb azokról a feladat-azonosítókról, amelyeknek a mentett állapotát a futás átveheti: elöl a leállított futásé, utána, ha az maga is folytató futás volt, annak saját <code>resume_owners</code> listája. A futás csak olyan állapotot folytat, amelynek a gazdája ezek egyike, más futás állapotát soha. A folytató futás előbb létrehozza a hiányzó <code>pixi-</code> címkéket (amelyet egy újabb verzió vezetett be, például a <code>pixi-working</code>-ot), leveszi a leállított turn által fent hagyott <code>pixi-working</code> címkét, és a folytató kommentje után rögtön átveszi az állapotot (a saját feladat-azonosítója alatt menti), így a következő váltás már őt állítja le, és az ő azonosítója lesz a <code>resume_task</code>. Ha egy folytató futást még az átvétel előtt leállítanak, az állapot a korábbi gazdáé marad, és a következő folytató futás a <code>resume_owners</code> listán keresztül megtalálja.</p>
     <p class="note"><b>Sorrend.</b> A folytató futás előbb az issue-t nézi: Done vagy Canceled esetén törli a mentett állapotot, és nincs teendő; <code>pixi-skip</code> esetén törli, és leáll; ha az issue közben visszakerült a Triage-be, friss futás indul erre a Triage-belépésre, a szokásos türelmi idővel. Ezután tölti be az állapotot (ha a betöltés hibázik, <code>pixi-needs-human</code>-nal embert kér, és újrapróbálja).</p>
     <p class="note"><b>Nincs átvehető állapot: friss indulás türelmi idő nélkül.</b> Ha nincs mentett állapot, a mentés annak idején elbukott, vagy az állapotot egy másik futás mentette, a futás azonnal elölről indul, türelmi idő és Triage-ellenőrzés nélkül: leveszi a régi <code>pixi-</code> címkéket, In Progressbe teszi az issue-t, kiírja a kezdő kommentet („🤖 Pixi started working on this issue. I will post a plan here for approval first.”), elvégzi a régi futások takarítását (ez a leállított futás nyitott PR-jeit is lezárja, lásd: <a href="#cleanup-h">Korábbi futás takarítása</a>), és új tervet készít, amelyet az 1. kapun újra jóvá kell hagyni.</p>
@@ -812,7 +879,7 @@ flowchart TD
           <li>Az overlay PR a <code>main</code>-be kerül, és a pod repo-cache-e frissül (az api-rs a <code>WORKFLOW_DIRS</code>-ból tölti a workflow-kat)</li>
           <li>A workflow engedélyezve legyen (<code>WORKFLOW_ENABLE_MODE</code>, <code>WORKFLOW_ALLOWED_NAMES</code>; a Bereken <code>all</code>)</li>
           <li><code>MI_ISSUE_FORGE_AGENT_PRINCIPAL</code>: nélküle az agent nem tud pusholni</li>
-          <li>Egyszerre futó issue-k: <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (2), <code>MI_ISSUE_FORGE_EXTRA_SLOTS</code> (1), <code>MI_ISSUE_FORGE_SLOT_POLL_SECONDS</code> (300); a korláthoz az api-rs feltételes <code>ctx.kv.put</code>-ja kell (porta), ezért az api-rs a workflow előtt települjön; amikor a korlát először ér el egy futó workflow-t, a futó runokat a telepítés előtt az üzemmód-váltással állítsd le, és utána folytasd (egy korábban indult run az indulásának visszajátszásakor foglalna először helyet)</li>
+          <li>Egyszerre futó issue-k: <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (2, legalább 1), <code>MI_ISSUE_FORGE_EXTRA_SLOTS</code> (1, a 0 kikapcsolja), <code>MI_ISSUE_FORGE_SLOT_POLL_SECONDS</code> (300, legalább 30); egy helylépés hibája segítségkérést nyit, a futás végén elbukott visszaadás <code>mi_issue_forge_slot_step_failed</code> naplósort ír; a korláthoz az api-rs feltételes <code>ctx.kv.put</code>-ja kell (porta), ezért az api-rs a workflow előtt települjön; amikor a korlát először ér el egy futó workflow-t, a futó runokat a telepítés előtt az üzemmód-váltással állítsd le, és utána folytasd (egy korábban indult run az indulásának visszajátszásakor foglalna először helyet)</li>
           <li>UI-t érintő változáshoz a sandboxban böngésző, a <code>chrome-video-recorder</code> MCP, az <code>ux-verification</code> és a <code>chrome-devtools-screencast</code> skill, valamint Linear-hozzáféréssel a <code>linear</code> parancs kell (<code>linear upload &lt;path&gt; --json</code>); nélkülük a munka megy tovább, de a felvételek hiányzóként szerepelnek</li>
           <li>A beállított <code>MI_ISSUE_FORGE_*</code> változók a <code>SESSION_SANDBOX_PASSTHROUGH_ENV</code>-be. Hibás érték esetén a futás az első lépésnél elbukik, és error szintű naplósor jelzi (<code>mi_issue_forge_config_invalid</code>: a beállítás, az érték és az ok); ugyanígy error szintű sort ír a nem időtúllépés miatt elbukott várakozás (<code>mi_issue_forge_wait_failed</code>)</li>
           <li>Utoljára, a workflow-kód betöltése és engedélyezése után a linearbot: <code>MI_ISSUE_FORGE_MODE</code> = <code>on</code> (minden issue), <code>test</code> (csak a <code>MI_ISSUE_FORGE_TEST_ISSUES</code> tömbben lévő issue-k, például <code>["ENG-123"]</code>; üres listával semmi nem indul) vagy <code>off</code> (alapérték: új futás nem indul, jelzés nem megy). Módváltáskor minden futó futás leáll, és ami az új módba belefér, folytatódik (lásd: Üzemmód-váltás). A <code>MI_ISSUE_FORGE_TEAM_KEYS</code> minden módban érvényes. Hibás értéknél error szintű <code>linearbot_forge_config_invalid</code> naplósor, és a linearbot <code>off</code>-ként, illetve üres listával működik. Korábban egy Triage-be kerülő issue-ra a linearbot olyan futást kérne, amelyet az api-rs nem talál.</li>
