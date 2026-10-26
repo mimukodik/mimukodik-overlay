@@ -373,10 +373,12 @@ teams of `MI_ISSUE_FORGE_TEAM_KEYS`), not counted per team.
   request) it keeps the slot for the grace period
   (`MI_ISSUE_FORGE_GRACE_SECONDS`, 10 minutes). A reaction of a person within
   that time (any comment, or a label or status change by a person) keeps the
-  slot and starts the grace period again from that reaction. Without one the
-  slot goes to the next waiting issue. Example: the plan waits for approval
-  from 9:50; Ada comments at 9:55, so the issue keeps its slot until 10:05;
-  without an approval or another reaction by then, the slot goes on.
+  slot and starts the grace period again from when the workflow notices it.
+  Without one the slot goes to the next waiting issue. Example: the plan
+  waits for approval from 9:50; Ada comments at 9:55. Only a decision wakes
+  the plan gate at once, so it notices the comment when it looks again at
+  10:00 and keeps the slot until 10:10; without an approval or another
+  reaction by then, the slot goes on.
 - When a person reacts after the issue gave its slot up, it is a returning
   issue: it takes a free regular slot, or else one of the
   `MI_ISSUE_FORGE_EXTRA_SLOTS` (default 1); when those are taken too it posts
@@ -610,8 +612,8 @@ Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming ba
 ```
 
 Nothing to do: it goes on as soon as a slot is free, before any new issue.
-A comment or another reaction within 10 minutes of the gate (or of the last
-reaction) keeps the slot.
+A comment or another reaction within 10 minutes of the gate (or of the time
+the workflow noticed the last reaction) keeps the slot.
 
 ### Comment request
 
@@ -1107,18 +1109,25 @@ The handler is replayed from the start after every suspension, so:
   comments since the latest help request, the label step of a resumed run and
   the slot steps (`slot.*`) are numbered on their own, so adding
   them left the names of every other step unchanged and a run started before
-  they existed replays with the names it checkpointed.
+  they existed replays with the names it checkpointed. The slot steps are the
+  exception to the replay: a run started before the concurrency limit takes
+  its first slot when it replays its start, and having to wait for one would
+  change its path. Stop such runs with the mode switch before the deploy that
+  brings the limit and resume them after it (Setup, step 1).
 
 ## Setup
 
 The code lives in two repositories: this workflow in `mimukodik-overlay`, and
 the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 
-1. **api-rs (porta).** Deploy with this change (the concurrency limit needs
-   the conditional `ctx.kv.put`): the `LINEARBOT_API_KEY` ingress may now
-   emit workflow events, and start and cancel runs of the `mi_issue_forge`
-   workflow only (its ingress spec names it). Keep
-   `apiRs.workflowHostSandbox=true` (default).
+1. **api-rs (porta).** Deploy with this change: the `LINEARBOT_API_KEY`
+   ingress may now emit workflow events, and start and cancel runs of the
+   `mi_issue_forge` workflow only (its ingress spec names it). Keep
+   `apiRs.workflowHostSandbox=true` (default). The concurrency limit needs
+   the conditional `ctx.kv.put`, so deploy api-rs before the workflow (an
+   older api-rs makes the slot writes unconditional). When the limit first
+   reaches a running workflow, stop the runs in flight with the mode switch
+   before the deploy and resume them after it (see Durability).
 2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`. The
    code sends placeholders (`LINEAR_API_KEY`, `GITHUB_TOKEN`); iron-proxy puts
    the real credentials in.
