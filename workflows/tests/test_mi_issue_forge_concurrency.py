@@ -7,8 +7,10 @@ by every run; the other runs are simulated by writing it directly.
 from __future__ import annotations
 
 import asyncio
+import copy
 import dataclasses
 from datetime import UTC, datetime
+from typing import Any
 
 from _mi_issue_forge_fakes import (
     DEFAULTS,
@@ -989,3 +991,98 @@ def test_a_slot_take_at_the_answer_to_another_help_request_asks_again():
     assert world.waits == ["human-1", "human-2", "plan-1", "review-1"]
     assert slept == []  # no quiet retry loop while the store was down
     assert mine(world) == ""
+
+
+STATE = f"linear:{ME}"
+
+
+class StateRecordingContext(FakeContext):
+    """Records every save of the issue's state, in order."""
+
+    def __init__(self, world: World) -> None:
+        super().__init__(world)
+        self.saved: list[dict[str, Any]] = []
+
+    async def kv_put(self, key: str, value: Any, **kwargs: Any) -> bool:
+        ok = await super().kv_put(key, value, **kwargs)
+        if ok and key == STATE:
+            # A deep copy: the engine keeps mutating its open gate in place.
+            self.saved.append(copy.deepcopy(value))
+        return ok
+
+
+def _store_dies_at_the_plan_look(
+    world: World, outer: list[dict[str, Any]] | None = None
+) -> None:
+    """The plan gate's next look meets a dead slot store."""
+
+    def act(w: World) -> None:
+        if outer is not None:
+            outer.append(copy.deepcopy(w.kv[STATE]["open_gate"]))
+        w.slot_store_down = True
+
+    world.on_gate_timeout = act
+
+
+def test_a_run_stopped_during_the_slot_help_writes_no_state_after_the_newer_run():
+    world = happy_world()
+    world.gate_timeouts = 1  # the plan gate looks again and the store is dead
+    _store_dies_at_the_plan_look(world)
+    written: list[int] = []
+
+    def newer_run(w: World) -> None:
+        # The help request for the slot store is open; meanwhile the issue
+        # entered Triage again and a newer run left its marker.
+        assert labels.NEEDS_HUMAN in w.tracker.label_names
+        w.tracker.comments.append(
+            TrackerComment(
+                id="newer",
+                body="A newer run took the issue.\n\n`mi-issue-forge-run:run-0002`",
+                author="pixi",
+                from_workflow=True,
+                created_at=w.clock.now(),
+            )
+        )
+        written.append(len(w.kv_puts))
+
+    world.humans["human"] = [newer_run]
+    result = run(world)
+
+    assert result == {
+        "status": "stopped",
+        "reason": "superseded",
+        "issue_id": ME,
+    }
+    assert written, "the newer run marker showed up outside the help request"
+    # The stopped run leaves the newer run's state alone: the last save before
+    # the marker is the help request's own, and nothing follows it.
+    assert world.kv_puts[written[0] :] == []
+
+
+def test_a_nested_slot_help_request_restores_the_outer_gate_in_the_saved_state():
+    world = happy_world()
+    world.gate_timeouts = 1  # the plan gate looks again and the store is dead
+    ctx = StateRecordingContext(world)
+    outer: list[dict[str, Any]] = []
+    answered: list[int] = []
+    _store_dies_at_the_plan_look(world, outer)
+
+    def help_arrives(w: World) -> None:
+        assert labels.NEEDS_HUMAN in w.tracker.label_names
+        w.slot_store_down = False  # the store is back
+        resolve_human()(w)  # the person answers the nested request
+        answered.append(len(ctx.saved))
+
+    world.humans["human"] = [help_arrives]
+    assert run(world, ctx=ctx)["status"] == "merged"
+
+    assert answered, "the nested help request never ended"
+    mark = answered[0]
+    assert outer[0]["kind"] == "plan"
+    # The request's own end saves no gate; the save right after it puts the
+    # outer plan gate back, so a resume in between still waits there.
+    assert ctx.saved[mark]["open_gate"] is None
+    assert ctx.saved[mark + 1]["phase"] == "plan_gate"
+    assert ctx.saved[mark + 1]["open_gate"] == outer[0]
+    assert labels.NEEDS_HUMAN not in world.tracker.label_names
+    assert world.slot_store_down is False

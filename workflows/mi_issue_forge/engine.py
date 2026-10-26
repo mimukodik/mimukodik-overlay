@@ -513,7 +513,11 @@ class ForgeEngine:
             self._escalating = False
             if outer_gate is not None:
                 self._open_gate = outer_gate
-                await self.save_state()
+        if outer_gate is not None:
+            # Only a request that ended normally saves: a run that stops (or a
+            # cancellation) while the request is open writes no state, so it
+            # cannot overwrite the newer run's.
+            await self.save_state()
 
     async def _sleep(self, label: str, seconds: int) -> None:
         await self.ctx.sleep(self._name(label), seconds)
