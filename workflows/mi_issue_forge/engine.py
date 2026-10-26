@@ -535,7 +535,8 @@ class ForgeEngine:
         lost. Waiting is silent and has no time limit. `resume` is a gate an
         earlier run posted (token, anchor): no new comment, and its decision
         labels stay, so a decision made while no run waited still counts.
-        `extra` is saved with the open gate (GATE_EXTRA_KEYS).
+        `extra` is saved with the open gate (GATE_EXTRA_KEYS); once the gate is
+        over it is no longer the open gate, so a later save does not hold it.
         """
         if resume:
             token = str(resume["token"])
@@ -556,6 +557,7 @@ class ForgeEngine:
             if outcome is not None:
                 result, label = outcome
                 if not label:
+                    self._open_gate = None
                     return result, anchor
                 # input/human gates open when their label is removed; the
                 # others when a decision label is added. Either way only a
@@ -572,6 +574,7 @@ class ForgeEngine:
                 actor = LabelActor.from_dict(actor_data)
                 if actor.by_human:
                     self._last_actor = actor.actor_name
+                    self._open_gate = None
                     return result, anchor
                 token = self._next_token(kind)
                 if removed:

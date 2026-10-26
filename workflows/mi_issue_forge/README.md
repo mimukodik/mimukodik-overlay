@@ -226,6 +226,9 @@ run marker and continues from the saved phase:
   answer given while the run waited. The answers are saved with the state and
   dropped at the end of the pass that resumed: when that pass needs no CI fix
   or conflict turn any more (a person fixed it meanwhile), they are not used.
+  Only a question still open at the stop is waited out and answered this way:
+  once a question or help request is over, the saved state no longer holds it,
+  so a resume never waits for it again or hands its old answer to a later turn.
   The re-planner of Gate 1 (`pixi-plan-changes`) gets them the same way, as its
   answers: the resumed run goes back to the old Gate 1, where
   `pixi-plan-changes` still stands, and only the comments from before the

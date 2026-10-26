@@ -17,6 +17,7 @@ import pytest
 from _mi_issue_forge_fakes import (
     DEFAULTS,
     DIAGNOSIS,
+    GREEN,
     RED,
     FakeContext,
     World,
@@ -668,6 +669,39 @@ def test_findings_recorded_before_a_stop_still_block_the_auto_merge():
     assert "# Earlier skipped findings" in world.calls("review")[-1]["text"]
     risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
     assert "a correctness finding was skipped: acme/api:src/cache.ts" in risk
+
+
+def test_a_gate_answered_before_a_mid_phase_save_is_not_waited_out_again():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED, GREEN, RED]}
+    world.responses["ci_fix"] = [
+        _asks("Is the new timeout acceptable?", diagnosis=dict(DIAGNOSIS)),
+        DEFAULTS["ci_fix"],
+        DEFAULTS["ci_fix"],
+    ]
+    world.humans["input"] = [answer("Yes, 30 seconds is fine.")]
+
+    def pushes_and_stops_in_ci(w: World, text: str, kwargs: dict) -> dict:
+        check_runs = w.github.check_runs
+
+        def stop_in_ci(repo, sha):
+            w.github.check_runs = check_runs
+            raise Stopped()
+
+        w.github.check_runs = stop_in_ci
+        return review_answer(
+            [review_entry(r, b, w.github.push(r, b)) for r, b in scope_of(text)]
+        )
+
+    world.responses["review"] = [pushes_and_stops_in_ci, DEFAULTS["review"]]
+    stopped_run(world)
+    assert phase(world) == "loop"
+    assert world.kv[KEY]["open_gate"] is None
+
+    assert resume(world)["status"] == "merged"
+
+    assert world.roles().count("ci_fix") == 3
+    assert "Yes, 30 seconds is fine." not in world.calls("ci_fix")[2]["text"]
 
 
 def test_a_resume_run_stopped_before_it_took_the_state_over_leaves_it_to_the_next():
