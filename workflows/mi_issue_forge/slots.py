@@ -129,7 +129,9 @@ def take(
         key=key,
         owner=owner,
         until=now + queue_lease,
-        returning=bool(entry.get("returning")) or returning,
+        # The current run decides: a fresh start of the issue never keeps an
+        # older run's returning rank or takes the extra slot.
+        returning=returning,
     )
     result["queue"].sort(key=_order)
     if result["queue"][0]["issue"] != issue_id:

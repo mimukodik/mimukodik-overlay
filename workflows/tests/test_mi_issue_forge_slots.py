@@ -60,6 +60,33 @@ def test_a_returning_issue_gets_an_extra_slot_and_goes_before_new_ones():
     assert kind == "regular"
 
 
+def test_a_fresh_run_of_a_queued_issue_clears_an_older_runs_returning_flag():
+    # a and b hold the regular slots, c the extra one. A gate run of x queues
+    # as returning, then a new issue y; x goes back to Triage and a fresh run
+    # of x takes the entry over without the returning flag.
+    record = take(S.EMPTY, "a", 0)[0]
+    record = take(record, "b", 0)[0]
+    record, kind = take(record, "c", 1, returning=True)
+    assert kind == "extra"
+    record, kind = take(record, "x", 2, returning=True, owner="old")
+    assert kind == ""
+    record, kind = take(record, "y", 3)
+    assert kind == ""
+    assert [e["issue"] for e in record["queue"]] == ["x", "y"]
+    record, kind = take(record, "x", 4, returning=False, owner="new")
+    assert kind == ""
+    entry = next(e for e in record["queue"] if e["issue"] == "x")
+    assert entry["returning"] is False
+    assert entry["owner"] == "new"
+    record = S.release(record, "c", "task-c")
+    # The free extra slot goes to nobody: x is no longer a returning issue.
+    record, kind = take(record, "x", 5, returning=False, owner="new")
+    assert kind == ""
+    record, kind = take(record, "y", 6)
+    assert kind == ""
+    assert record["holders"].get("x") is None
+
+
 def test_a_later_run_takes_the_slot_over_and_a_release_needs_the_owner():
     record, _ = take(S.EMPTY, "a", 0, owner="old", born=0)
     record, kind = take(record, "a", 1, owner="new", born=1)
