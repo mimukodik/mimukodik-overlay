@@ -1465,6 +1465,25 @@ def test_objections_of_a_rejected_plan_a_person_approved_are_not_notes():
     assert "Notes for the reviewer" not in world.github.pr_bodies[("acme/api", 1)]
 
 
+def test_deviations_of_an_implementation_that_changed_nothing_are_kept():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            [repo_entry(r, b, "") for r, b in scope_of(t)],
+            deviations=["the handler already existed upstream"],
+        ),
+        lambda w, t, k: change_answer(push_all(w, t), deviations=["renamed the hook"]),
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    body = world.github.pr_bodies[("acme/api", 1)]
+    assert "Deviation from the plan: the handler already existed upstream" in body
+    assert "Deviation from the plan: renamed the hook" in body
+    assert "Deviation from the plan: the handler already existed upstream" in (
+        gate_2_comment(world)
+    )
+
+
 def test_deviations_of_every_implementer_round_are_noted_once():
     world = happy_world()
     world.responses["implement"] = [

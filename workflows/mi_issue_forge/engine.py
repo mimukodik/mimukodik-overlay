@@ -1688,8 +1688,10 @@ class ForgeEngine:
         ]
         ui = dict(self.plan.get("ui") or {})
         before_video = existing_video(issue) if ui.get("touches_ui") else ""
+        # Every round's answer, also of an implementation that changed nothing
+        # and was asked again after a person's help.
+        rounds: list[dict[str, Any]] = []
         while True:
-            rounds: list[dict[str, Any]] = []
             data, pushes = await self.change_turn(
                 "implement",
                 "impl",
@@ -1708,7 +1710,7 @@ class ForgeEngine:
                 rounds=rounds,
             )
             # Every round's deviations, each once (a round that asked a
-            # question may already have deviated).
+            # question, or pushed nothing, may already have deviated).
             self.reviewer_notes["deviations"] = list(
                 dict.fromkeys(str(d) for r in rounds for d in r.get("deviations") or [])
             )
