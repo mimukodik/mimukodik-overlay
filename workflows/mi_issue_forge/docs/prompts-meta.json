@@ -110,7 +110,7 @@
    "id": "conflict_fixer",
    "file": "prompts/conflict_fixer.txt",
    "title": "Branch-frissítő (conflict fixer)",
-   "lead": "Csak valódi konfliktusnál fut (lemaradásnál a workflow a GitHub update-branch API-ját hívja). Új sandbox, egy turn; feloldás után nincs auto-merge. Kimenet: schemas.ConflictFix.",
+   "lead": "Konfliktusnál fut (lemaradásnál a workflow a GitHub update-branch API-ját hívja; ha a GitHub ezt elutasítja, a PR-t konfliktusosnak veszi, és ez a turn jön). Új sandbox, egy turn; feloldás után nincs auto-merge. Kimenet: schemas.ConflictFix.",
    "sources": [
     "<a href=\"https://agentpatterns.ai/code-review/agent-proposed-merge-resolution/\">Agent-proposed merge resolution</a>: új commit, soha force push, indoklás fájlonként",
     "<a href=\"https://homes.cs.washington.edu/~mernst/pubs/merge-bench-icpr2026.pdf\">Merge-Bench (2026)</a>: „Outputting a conflict does no harm”",

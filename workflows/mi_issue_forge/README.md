@@ -18,9 +18,11 @@ are generated from the golden test files:
 python workflows/mi_issue_forge/docs/build_docs.py   # after UPDATE_GOLDEN=1
 ```
 
-The Hungarian texts live in `docs/hu.json` (one entry per English paragraph),
-`docs/prompts-meta.json` and `docs/story-captions.json`; the docs test fails
-when a page is stale or a paragraph has no translation.
+The Hungarian texts live in `docs/hu.json` (one entry per English paragraph of
+the golden files), `docs/prompts-meta.json` and `docs/story-captions.json`; the
+docs test fails when a page is stale, a paragraph has no translation, or a
+translation or caption is no longer used. `flow.html` is written by hand; the
+two generated pages take their styles from it.
 
 The agent is Pixi: every agent turn of the workflow runs as Pixi, the agent
 of every Berek sandbox, and the workflow only gives it the task of the role
@@ -50,16 +52,16 @@ only the `docs/` pages are Hungarian.
 | Phase | Who | What happens |
 |---|---|---|
 | Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
-| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, closes PRs an earlier run left open and deletes the branches an earlier run pushed without opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own); otherwise the run ends silently. |
-| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. |
-| Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. |
-| Implement | agent | One turn for every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 characters of the run id, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. |
-| Pull requests | workflow | Opens one PR per repository through the GitHub API. |
-| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → one CI-fix turn for every red PR (max 3 in a row) → `pixi-needs-human`. When the CI fixer pushed nothing and diagnosed every failure as flaky or infrastructure, the failed jobs are re-run once per head sha (with a comment). No checks after 10 minutes → the repository has no CI; the CI comment says so, and it does not change the risk level. |
+| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
+| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. |
+| Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
+| Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). |
+| Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, the issue link and `Refs <KEY>`. An open PR that already exists for the branch is reused. |
+| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → one CI-fix turn that covers every red PR (max 3 in a row) → `pixi-needs-human`. When the CI fixer pushed nothing and diagnosed every failure as flaky or infrastructure, the failed jobs are re-run once per head sha (with a comment; this does not count as a fix attempt). A CI fixer that pushed nothing in any other case (not every failure flaky, or the jobs were already re-run on that head) → `pixi-needs-human`. No checks after 10 minutes → the repository has no CI; the CI comment says so, and it does not change the risk level. |
 | Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
 | Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well. When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox; only a technical failure of the first turn asks a person; a technical failure of the repair turn also gives high and Gate 2. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding or an agent-resolved conflict → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
-| Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Only the head the review accepted is merged; any other head on GitHub (a push after the review, during the risk turn or while Gate 2 waits) runs the whole loop again. Behind → the workflow updates the branch through the GitHub API; dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a refused merge → `pixi-needs-human`. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
+| Merge | workflow | CI is re-checked on exactly the sha being merged (not green → the CI step runs again first), then the merge (`MI_ISSUE_FORGE_MERGE_METHOD`, by default a merge commit, history kept), and the PR's branch is deleted. Only the head the review accepted is merged; any other head on GitHub (a push after the review, during the risk turn or while Gate 2 waits) runs the whole loop again. Behind → the workflow updates the branch through the GitHub API (when GitHub refuses the update, the PR is handled as dirty); dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a merge GitHub refuses as not mergeable (405) → `pixi-needs-human`; a merge GitHub refuses because the head moved (409) runs the whole loop again. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
 | Done | workflow | Labels, summary comment, then status **Done** (last: a Done issue gets no resumed run, so a run stopped on the way finishes again and does not post the summary twice). When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
 
 Always: `pixi-skip` stops the run before its next step. An agent question adds
@@ -67,8 +69,11 @@ Always: `pixi-skip` stops the run before its next step. An agent question adds
 read from the comments people wrote since the question (a comment is not
 required). A technical failure is retried: a failed agent turn once in a new
 sandbox (an invalid answer gets one repair turn in the same sandbox), a Linear
-or GitHub call three times within the step (2 and 10 seconds apart). Then `pixi-needs-human`; after
-the person removes the label the step runs again. The bot waits for people
+or GitHub call is tried three times within the step (2 and 10 seconds apart). Then `pixi-needs-human`; after
+the person removes the label the step runs again. When even that help request
+cannot be posted (the tracker itself fails), the workflow waits
+`MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` and tries the step again, without a
+comment. The bot waits for people
 without a time limit and without reminders; it only comments again when a
 change it saw does not count (a label set by a bot, or a doorbell while the
 gate's condition does not hold: "still waiting"). Moving the issue back to
@@ -113,6 +118,39 @@ starts a new run for BER-1043.
 The only statuses the workflow writes are **In Progress** (when it starts) and
 **Done** (after the merge). It prefers states with those names and otherwise
 uses the team's first `started` / `completed` state.
+
+## Cleanup of an earlier run
+
+A run that starts from the beginning (after the grace period, or a
+`mode-resume` run without state it may take over, see [Mode switch](#mode-switch))
+cleans up what earlier runs on the issue left on GitHub, right after its start
+comment. Each run works on its own branch, so nothing of an earlier run is
+reused:
+
+1. It reads the workflow's own comments on the issue. Every pull request link
+   in them is a candidate; every branch named in a change summary (a 🛠️
+   comment, whose push blocks start with the repository and the branch) is
+   checked too, because a run can stop after pushing and before opening its
+   pull request.
+2. For each such branch that belongs to this issue (`pixi/<issue-key>-`) and is
+   not the run's own: an open pull request on it becomes a candidate. Without
+   one, the workflow asks GitHub whether the branch ever had a pull request
+   (open, closed or merged). Only a branch that never had one is deleted; a
+   branch whose pull request a person closed or merged stays.
+3. Each candidate pull request is read again. Only one that is still open, on a
+   branch of this issue and not on the run's own branch is closed (no comment
+   on GitHub), and its branch is deleted.
+4. When it closed any, it comments: "♻️ Closed the open pull requests of an
+   earlier Pixi run (this run works on a new branch):" with the links.
+
+A GitHub error while finding a pull request, checking for an earlier one or
+reading a candidate skips that item. A failure while closing a pull request is
+retried like any GitHub call and then goes to a person with
+`pixi-needs-human`. A failure while deleting a branch that never had a
+pull request is ignored (the branch stays).
+
+A `mode-resume` run that resumes the implementation phase does not run this
+cleanup; it drops the stopped run's branch instead (see [Mode switch](#mode-switch)).
 
 ## Labels
 
@@ -271,8 +309,9 @@ once, so a stop does not lose it:
   the CI wait that follows the reviewer's push, so a stop during that CI wait
   does not lose them. The resumed review is asked about the earlier skipped
   findings again, and an unfixed one still rules out the auto merge. A round
-  that ends with a question, a block or a push mismatch makes the turn wait
-  at that gate before the turn ends, so its findings are not saved yet: a stop
+  that ends blocked or with a push mismatch (the reviewer cannot ask a
+  question) makes the turn wait at that help request before the turn ends, so
+  its findings are not saved yet: a stop
   while the run waits there loses the skipped findings of the rounds of that
   turn, and the resumed review turn does not know them.
 
@@ -443,9 +482,11 @@ fails.
 1. Implement `IssueTracker` (`tracker.py`) for it and register it in
    `TRACKERS` in `workflow.py`.
 2. Give it an ingress that starts runs with
-   `{"tracker": "<name>", "issue_id": "...", "issue_key": "...", "triage_key": "..."}`
+   `{"tracker": "<name>", "issue_id": "...", "issue_key": "...", "trigger": "triage-create", "triage_key": "..."}`
    and an idempotency key per Triage entry, cancels the previous run on
    re-entry, and emits `mi-issue-forge-signal` events as described in `events.py`.
+   A mode switch like linearbot's starts runs with `"trigger": "mode-resume"`,
+   `"resume_task"` and `"resume_owners"` (see [Mode switch](#mode-switch)).
 
 ## Tests
 
