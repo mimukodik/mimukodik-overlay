@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 import pytest
 from _mi_issue_forge_fakes import (
@@ -100,6 +101,13 @@ def stopped_run(world: World, cfg=CFG) -> None:
 
 def phase(world: World) -> str:
     return str(world.kv[KEY]["phase"])
+
+
+def slot_kind(world: World) -> str:
+    """The kind of slot the issue holds ("" when it holds none)."""
+    holders = (world.kv.get("slots:linear") or {}).get("holders") or {}
+    entry = holders.get(world.tracker.issue.id)
+    return str(entry["kind"]) if entry else ""
 
 
 def review_gates(world: World) -> int:
@@ -274,6 +282,37 @@ def test_resume_at_gate_2_waits_on_the_open_gate_without_posting_it_again():
     assert review_gates(world) == 1
     # The resumed run waits on the gate the first run posted.
     assert world.waits[-1] == "review-1"
+
+
+def test_a_resumed_gate_without_a_seen_key_counts_a_later_comment_as_new():
+    # An older saved gate has no "seen" key: the run did not record the
+    # newest activity it handled. The resumed gate starts from the gate
+    # comment's time, so a comment written after it is a new reaction, and
+    # the run takes a free slot back before it waits again.
+    world = happy_world()
+    world.now = datetime(2026, 1, 1, 9, 40, tzinfo=UTC).timestamp()
+    world.gate_timeouts = 2  # the grace period ends; the slot goes
+    commented = [0]
+
+    def at_timeout(w: World) -> None:
+        commented[0] += 1
+        if commented[0] == 1:
+            w.tracker.human_comment("Looking at it now.")
+
+    world.on_gate_timeout = at_timeout
+    world.humans["plan"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "plan_gate"
+    assert slot_kind(world) == ""
+    # An older state kept no seen value in either copy of the open gate.
+    del world.kv[KEY]["open_gate"]["seen"]
+    del world.kv[KEY]["phase_data"]["decision_gate"]["seen"]
+
+    kinds: list[str] = []
+    world.humans["plan"] = [lambda w: (kinds.append(slot_kind(w)), approve_plan(w))]
+    assert resume(world)["status"] == "merged"
+    assert kinds == ["regular"]  # the comment after the gate brought it back
+    assert "Waiting for a free slot" not in bodies(world)
 
 
 def test_a_push_while_stopped_sends_the_resumed_run_through_ci_and_review_again():
