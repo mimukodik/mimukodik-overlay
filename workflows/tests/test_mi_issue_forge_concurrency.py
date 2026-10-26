@@ -420,6 +420,21 @@ def test_pixi_skip_gives_the_slot_back():
     assert mine(world) == ""
 
 
+def test_a_failing_slot_release_at_a_pixi_skip_stop_still_returns_it():
+    world = happy_world()
+
+    def skip_and_break_the_store(w: World) -> None:
+        w.tracker.human_add(labels.SKIP)
+        w.slot_conflicts = 60  # every write of the slot record is refused
+
+    world.humans["plan"] = [skip_and_break_the_store]
+    context = FakeContext(world)
+    result = run(world, CFG, context)
+    assert (result["status"], result["reason"]) == ("stopped", "pixi_skip")
+    assert bodies(world).count("⏹️ Stopped because of the") == 1
+    assert [log["event"] for log in context.logs] == ["mi_issue_forge_slot_step_failed"]
+
+
 def test_a_resumed_run_keeps_the_slot_of_the_run_it_follows():
     world = happy_world()
     world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]

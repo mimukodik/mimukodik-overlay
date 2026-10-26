@@ -665,18 +665,46 @@ class ForgeEngine:
     def _slot_lease(self) -> float:
         return self.cfg.agent_max_duration_ms / 1000 + SLOT_LEASE_MARGIN_SECONDS
 
-    async def _own_step(self, kind: str, fn: Callable[[], Any]) -> Any:
+    async def _own_step(
+        self, kind: str, fn: Callable[[], Any], *, best_effort: bool = False
+    ) -> Any:
         """A slot step, numbered on its own (like the state steps) so the other
-        steps keep their names; a failure asks a person and tries again."""
+        steps keep their names; a failure asks a person and tries again. A
+        `best_effort` step logs the failure instead and returns None: a stop
+        path must not open a gate."""
         while True:
             self._slot_seq += 1
-            data = await self._attempt(f"slot.{kind}.{self._slot_seq:04d}", fn)
+            data = await self._attempt(
+                f"slot.{kind}.{self._slot_seq:04d}",
+                fn,
+                on_failed=(
+                    (lambda error: self._log_slot_failure(kind, error))
+                    if best_effort
+                    else None
+                ),
+            )
             if data.get("ok"):
                 return data.get("value")
+            if best_effort:
+                return None
             await self._on_failure(f"slot.{kind}", str(data.get("error") or ""))
 
+    def _log_slot_failure(self, kind: str, error: str) -> None:
+        """A best-effort slot step failed: the lease frees the slot later."""
+        self.ctx.log(
+            "mi_issue_forge_slot_step_failed",
+            level="error",
+            step=f"slot.{kind}",
+            issue=self.issue_id,
+            error=error,
+        )
+
     async def _slot_change(
-        self, kind: str, change: Callable[[dict[str, Any], float], tuple[Any, Any]]
+        self,
+        kind: str,
+        change: Callable[[dict[str, Any], float], tuple[Any, Any]],
+        *,
+        best_effort: bool = False,
     ) -> Any:
         """Apply `change(record, now) -> (new record, result)` to the shared slot
         record with a compare-and-swap write, reading again when another run
@@ -695,7 +723,7 @@ class ForgeEngine:
                     return result
             raise RuntimeError("the slot record kept changing")
 
-        return await self._own_step(kind, apply)
+        return await self._own_step(kind, apply, best_effort=best_effort)
 
     async def _slot_now(self) -> float:
         return float(await self._own_step("clock", self.now_fn))
@@ -802,9 +830,13 @@ class ForgeEngine:
             self.slot = ""
             await self.acquire_slot(returning=True, still_wanted=self._still_working)
 
-    async def release_slot(self, *, owner_only: bool = True) -> None:
+    async def release_slot(
+        self, *, owner_only: bool = True, best_effort: bool = False
+    ) -> None:
         """Give the slot back and leave the queue (`owner_only`: only what this
-        run holds; otherwise the issue's, which a resumed run inherits)."""
+        run holds; otherwise the issue's, which a resumed run inherits).
+        `best_effort`: a failure is logged and the lease frees the slot later
+        (a stop path must not open a gate)."""
         await self._slot_change(
             "release",
             lambda record, now: (
@@ -813,6 +845,7 @@ class ForgeEngine:
                 ),
                 None,
             ),
+            best_effort=best_effort,
         )
         self.slot = ""
 
@@ -2880,7 +2913,7 @@ class ForgeEngine:
             )
         await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
         await self.clear_state()
-        await self.release_slot()
+        await self.release_slot(best_effort=True)
         return {
             "status": "merged",
             "issue": issue.key,
@@ -2919,7 +2952,7 @@ class ForgeEngine:
         except StopRun as stop:
             if stop.reason in ("pixi_skip", "finished"):
                 await self.clear_state()
-            await self.release_slot()
+            await self.release_slot(best_effort=True)
             return {
                 "status": "stopped",
                 "reason": stop.reason,
