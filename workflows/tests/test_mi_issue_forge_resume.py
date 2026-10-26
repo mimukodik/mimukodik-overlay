@@ -180,6 +180,35 @@ def test_a_resumed_run_keeps_the_notes_for_the_reviewer():
     assert "From the plan check (minor): name the helper" in gates[1]
 
 
+def test_a_help_answer_given_while_stopped_reaches_the_resumed_runs_turns():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        DEFAULTS["implement"],
+    ]
+    world.humans["human"] = [stop]
+    stopped_run(world)
+    world.tracker.human_comment("Change only the API; the web side is fine.")
+    world.tracker.human_remove(labels.NEEDS_HUMAN)
+    assert resume(world)["status"] == "merged"
+    assert "Change only the API" in world.calls("review")[0]["text"]
+
+
+def test_a_help_answer_survives_a_stop_after_the_help_request():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        DEFAULTS["implement"],
+    ]
+    world.humans["human"] = [
+        resolve_human(lambda w: w.tracker.human_comment("Only the API needs it."))
+    ]
+    world.responses["review"] = [stopper, DEFAULTS["review"]]
+    stopped_run(world)
+    assert resume(world)["status"] == "merged"
+    assert "Only the API needs it." in world.calls("review")[-1]["text"]
+
+
 # ----------------------------------------------------------- resuming at gates
 
 

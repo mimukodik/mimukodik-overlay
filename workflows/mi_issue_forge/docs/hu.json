@@ -1062,5 +1062,9 @@
   {
     "en": "- [minor] The test plan could also cover an estimate in the past. (web/src/components/OrderSummary.tsx:41)",
     "hu": "- [minor] A tesztterv a múltbeli becslést is lefedhetné. (web/src/components/OrderSummary.tsx:41)"
+  },
+  {
+    "en": "Comments by people since the workflow last asked them for help (oldest first):\n--- Ada at 2026-10-20T10:12:00.000Z\nThe serializer test needs TZ=UTC; set it in the test script, not in CI.",
+    "hu": "Emberek hozzászólásai azóta, hogy a workflow legutóbb segítséget kért tőlük (a legrégebbi elöl):\n--- Ada, 2026-10-20T10:12:00.000Z\nA serializer-tesztnek TZ=UTC kell; a tesztszkriptben állítsd be, ne a CI-ban."
   }
 ]

@@ -411,7 +411,7 @@ flowchart TD
     </div>
     <ol class="note">
       <li>Elolvasod a címet és a felsorolást: ott a hibaüzenet vagy az ágens kérdései.</li>
-      <li>Megszünteted az okot: javítást pusholsz a PR ágára, rendbe teszed a CI-t vagy egy jogosultságot, vagy módosítod az issue-t. A kommentben adott útmutatás csak azokhoz az ágensekhez jut el, amelyeknek a promptja mutatja az issue megbeszélését: a tervezőhöz, az újratervezőhöz, a tervellenőrzőhöz, az implementálóhoz, a biztonsági javítóhoz és a változtatás-kérés javítóhoz. A CI-javító, a konfliktus-feloldó, a reviewer és a kockázatbesoroló nem lát kommentet; náluk csak a GitHubon vagy a CI-ban végzett változtatás segít.</li>
+      <li>Megszünteted az okot: javítást pusholsz a PR ágára, rendbe teszed a CI-t vagy egy jogosultságot, módosítod az issue-t, vagy kommentben útmutatást írsz. A tervező, az újratervező, a tervellenőrző, az implementáló, a biztonsági javító és a változtatás-kérés javító az issue teljes megbeszélését látja. A CI-javító, a konfliktus-feloldó, a reviewer és a kockázatbesoroló a futás legutóbbi segítségkérése óta írt emberi kommenteket kapja („Comments by people since the workflow last asked them for help”); így a kommented a következő turnhöz eljut, bármelyik szerepről van szó. (Akkor is, ha a segítségkérésre egy üzemmód-váltás miatti leállás alatt válaszoltál.)</li>
       <li>Magad veszed le a <code>pixi-needs-human</code> címkét. A lépés újra lefut (agent-lépés új sandboxban).</li>
     </ol>
 

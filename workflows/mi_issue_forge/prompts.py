@@ -140,6 +140,27 @@ def _review_copies(prs: Sequence[Mapping[str, Any]], key: str) -> str:
     return "\n".join(lines)
 
 
+def _discussion(title: str, comments: Iterable[TrackerComment]) -> list[str]:
+    """People's comments under `title`, oldest first; nothing without any."""
+    discussion = [c for c in comments if not c.from_workflow and c.body.strip()]
+    if not discussion:
+        return []
+    lines = ["", title]
+    for comment in discussion:
+        lines.append(f"--- {comment.author or 'someone'} at {comment.created_at}")
+        lines.append(comment.body.strip())
+    return lines
+
+
+def _help_answers(comments: Iterable[TrackerComment]) -> list[str]:
+    """For the roles whose prompt shows no discussion: what people wrote since
+    the workflow last asked them for help (pixi-needs-human)."""
+    return _discussion(
+        "Comments by people since the workflow last asked them for help (oldest first):",
+        comments,
+    )
+
+
 def _issue_block(issue: TrackerIssue, comments: Iterable[TrackerComment] = ()) -> str:
     lines = [
         f"Issue {issue.key}: {issue.title}",
@@ -147,13 +168,8 @@ def _issue_block(issue: TrackerIssue, comments: Iterable[TrackerComment] = ()) -
         "",
         "Description:",
         issue.description.strip() or "(empty)",
+        *_discussion("Discussion by people (oldest first):", comments),
     ]
-    discussion = [c for c in comments if not c.from_workflow and c.body.strip()]
-    if discussion:
-        lines += ["", "Discussion by people (oldest first):"]
-        for comment in discussion:
-            lines.append(f"--- {comment.author or 'someone'} at {comment.created_at}")
-            lines.append(comment.body.strip())
     if issue.attachments:
         lines += [
             "",
@@ -586,6 +602,7 @@ def ci_fix_prompt(
     attempt: int,
     max_attempts: int,
     answers: Sequence[str] = (),
+    help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     rows = []
     for item in failing:
@@ -608,6 +625,7 @@ def ci_fix_prompt(
             "Failing pull requests (from GitHub):",
             *rows,
             *_answers(answers),
+            *_help_answers(help_comments),
             *_block(
                 "The approved plan, so you know which behavior changes are intended:",
                 plan,
@@ -680,6 +698,7 @@ def review_prompt(
     issue: TrackerIssue,
     prs: Sequence[Mapping[str, Any]],
     earlier_skipped: Sequence[Mapping[str, Any]] = (),
+    help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     targets = [
         f"Review target ({pr['repo']}, PR #{pr['number']}): `origin/{pr['base']}...HEAD`"
@@ -705,6 +724,7 @@ def review_prompt(
             "",
             "Pull requests:",
             *_pr_lines(prs),
+            *_help_answers(help_comments),
             "",
             _review_copies(prs, issue.key),
             "",
@@ -914,6 +934,7 @@ def conflict_prompt(
     prs: Sequence[Mapping[str, Any]],
     *,
     answers: Sequence[str] = (),
+    help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     return "\n".join(
         [
@@ -927,6 +948,7 @@ def conflict_prompt(
             "Pull requests (from GitHub):",
             *_pr_lines(prs),
             *_answers(answers),
+            *_help_answers(help_comments),
             "",
             f"Issue {issue.key}: {issue.title} ({issue.url})",
             *_block("The approved plan, so you know the intent of this side:", plan),
@@ -970,6 +992,7 @@ def risk_prompt(
     files: Sequence[Mapping[str, Any]],
     code_findings: Sequence[Mapping[str, Any]],
     notes: Sequence[str],
+    help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     file_lines = [
         f"- {f.get('repo')}:{f.get('filename')} (+{f.get('additions', 0)} "
@@ -1006,6 +1029,7 @@ def risk_prompt(
             "",
             "Facts from the workflow:",
             *([f"- {n}" for n in notes] or ["- (none)"]),
+            *_help_answers(help_comments),
             "",
             # Meta RADAR: safe categories and the confidence rule.
             (

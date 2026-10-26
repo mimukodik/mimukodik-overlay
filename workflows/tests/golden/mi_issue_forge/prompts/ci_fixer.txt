@@ -11,6 +11,10 @@ Hard rules:
 Failing pull requests (from GitHub):
 - acme/shop-api #1: branch pixi/ber-1042-task0001, head sha0001; failing checks: test; runs: https://github.com/acme/shop-api/actions/runs/7
 
+Comments by people since the workflow last asked them for help (oldest first):
+--- Ada at 2026-10-20T10:12:00.000Z
+The serializer test needs TZ=UTC; set it in the test script, not in CI.
+
 The approved plan, so you know which behavior changes are intended:
 ```json
 {

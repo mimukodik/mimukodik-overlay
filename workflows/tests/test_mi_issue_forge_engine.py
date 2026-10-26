@@ -830,6 +830,88 @@ def test_a_new_run_removes_the_pixi_working_label_a_dead_run_left():
     assert labels.WORKING not in world.tracker.label_names
 
 
+# ------------------------------------------------------ answers to help requests
+
+HELP = "Set TZ=UTC in the test script; CI runs in UTC."
+HELP_TITLE = "Comments by people since the workflow last asked them for help"
+
+
+def with_help_answer(world: World) -> None:
+    world.tracker.human_comment(HELP)
+
+
+def test_the_answer_to_a_help_request_reaches_the_next_ci_fix_turn():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    stuck = lambda w, t, k: {
+        **change_answer(
+            [repo_entry(r, b, "", diagnosis=dict(DIAGNOSIS)) for r, b in scope_of(t)]
+        ),
+        "status": "blocked",
+        "questions": ["the date test fails only in CI"],
+    }
+    world.responses["ci_fix"] = [
+        stuck,
+        lambda w, t, k: change_answer(push_all(w, t, diagnosis=dict(DIAGNOSIS))),
+    ]
+    world.humans["human"] = [resolve_human(with_help_answer)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("ci_fix"))
+    assert HELP_TITLE not in first
+    assert f"{HELP_TITLE} (oldest first):\n--- Ada at " in second
+    assert HELP in second
+
+
+def test_review_and_risk_get_the_comments_since_the_last_help_request():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        DEFAULTS["implement"],
+    ]
+    world.tracker.human_comment("An old remark before any help request.")
+    world.humans["human"] = [resolve_human(with_help_answer)]
+    assert run(world)["status"] == "merged"
+    for role in ("review", "risk"):
+        prompt = world.calls(role)[0]["text"]
+        assert HELP in prompt
+        assert "An old remark" not in prompt
+
+
+def test_the_conflict_turn_gets_the_answer_to_its_own_help_request():
+    world = happy_world()
+    world.github.mergeable_states["acme/api"] = ["dirty"]
+    unsure = [{"file": "a.ts", "rationale": "unsure which side"}]
+    blocked = lambda w, t, k: {
+        **change_answer(
+            [repo_entry(r, b, "", resolutions=unsure) for r, b in scope_of(t)]
+        ),
+        "status": "blocked",
+        "questions": ["both sides rename the same function"],
+    }
+
+    def resolved(w, t, k):
+        w.github.mergeable_states.clear()
+        return change_answer(
+            push_all(w, t, resolutions=[{"file": "a.ts", "rationale": "kept ours"}])
+        )
+
+    world.responses["conflict"] = [blocked, resolved]
+    world.humans["human"] = [resolve_human(with_help_answer)]
+    world.humans["review"] = [approve_review, approve_review]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("conflict"))
+    assert HELP not in first and HELP in second
+
+
+def test_no_help_request_no_comment_block():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    world.tracker.human_comment("A remark, but nobody asked for help.")
+    assert run(world)["status"] == "merged"
+    for role in ("ci_fix", "review", "risk"):
+        assert HELP_TITLE not in world.calls(role)[0]["text"]
+
+
 # ------------------------------------------------------- notes for the reviewer
 
 

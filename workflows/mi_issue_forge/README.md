@@ -473,12 +473,14 @@ and I will continue." The title says why:
 1. Read the title and the bullets: the error text or the agent's questions are
    there.
 2. Fix the cause: push a fix to the pull request's branch, repair the CI or
-   an access right, or change the issue. Guidance in a comment reaches only
-   the agents whose prompt shows the issue discussion: the planner, the
-   re-planner, the plan checker, the implementer, the security fixer and the
-   change-request fixer. The CI fixer, the conflict fixer, the reviewer and
-   the risk classifier see no comments; for them only a change on GitHub or in
-   the CI helps.
+   an access right, or change the issue, or write guidance in a comment. The
+   planner, the re-planner, the plan checker, the implementer, the security
+   fixer and the change-request fixer see the whole issue discussion. The CI
+   fixer, the conflict fixer, the reviewer and the risk classifier see the
+   comments people wrote since the run's latest help request, under "Comments
+   by people since the workflow last asked them for help"; so your comment
+   reaches the next turn whichever role it is. (This also holds for a help
+   request answered while a mode switch had stopped the run.)
 3. Remove `pixi-needs-human` yourself. The step runs again (an agent step in a
    new sandbox).
 

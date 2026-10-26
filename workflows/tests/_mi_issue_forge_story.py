@@ -527,6 +527,15 @@ def template_prompts() -> dict[str, str]:
             ],
             attempt=1,
             max_attempts=3,
+            help_comments=[
+                TrackerComment(
+                    id="c9",
+                    body="The serializer test needs TZ=UTC; set it in the test script, not in CI.",
+                    author="Ada",
+                    from_workflow=False,
+                    created_at="2026-10-20T10:12:00.000Z",
+                )
+            ],
         ),
         "reviewer": P.review_prompt(ISSUE, [pr_api, pr_web]),
         "reviewer_earlier_skipped": P.earlier_skipped_block(

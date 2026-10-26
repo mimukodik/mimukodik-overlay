@@ -55,7 +55,7 @@
    "id": "ci_fixer",
    "file": "prompts/ci_fixer.txt",
    "title": "CI-javító (CI fixer)",
-   "lead": "Új sandbox, egy turn minden piros repóra. Minden repóhoz kötelező a diagnózis; flaky vagy infra esetén a workflow egyszer újrafuttatja a bukott jobokat. Kimenet: schemas.CiFix.",
+   "lead": "Új sandbox, egy turn minden piros repóra. Minden repóhoz kötelező a diagnózis; flaky vagy infra esetén a workflow egyszer újrafuttatja a bukott jobokat. Kimenet: schemas.CiFix. Ha a futás korábban segítséget kért (<code>pixi-needs-human</code>), a prompt megkapja az emberek azóta írt kommentjeit (ugyanígy a review-, a konfliktusfeloldó és a kockázati turn is); a példában Ada válasza.",
    "sources": [
     "<a href=\"https://www.augmentcode.com/workflows/devops/ci-build-failure-autofix\">Augment CI autofix</a>: assertion nem gyengíthető, flaky: „Do not touch the code”, diagnózis",
     "<a href=\"https://docs.trunk.io/flaky-tests/agents/autofix-ci-failures\">Trunk</a> / <a href=\"https://cursor.com/workflows/autonomous-agents/ci-autofix\">Cursor CI autofix</a>: gyökérok a logokból, „If you are not confident … do nothing”",

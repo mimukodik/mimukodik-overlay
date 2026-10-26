@@ -115,8 +115,9 @@ REMOVAL_GATES = frozenset({"input", "human"})
 # What an open question gate also saves, so a resumed run can give the answer
 # to the agent that asked: the agent's role and the answers of its turn so far.
 GATE_EXTRA_KEYS = ("role", "answers")
-# Agents whose prompt shows no tracker comments: an answer given while nothing
-# ran reaches them only through the answers of their turn.
+# Agents whose prompt shows no issue discussion (only the comments since the
+# latest help request): an answer to their question given while nothing ran
+# reaches them only through the answers of their turn.
 ANSWERED_ROLES = ("ci_fix", "conflict")
 # Decision labels cleared right before a gate is posted: only a decision made
 # for this gate counts.
@@ -278,6 +279,11 @@ class ForgeEngine:
         #: check that accepted the plan (`plan_check`) and the implementer's
         #: deviations from the plan (`deviations`).
         self.reviewer_notes: dict[str, list[Any]] = {"plan_check": [], "deviations": []}
+        #: The run's latest help request (pixi-needs-human): the comments people
+        #: wrote since then go to the roles whose prompt shows no discussion.
+        self.help_anchor: TrackerComment | None = None
+        #: Those comments, read at the start of each such turn's round.
+        self.help_comments: list[TrackerComment] = []
         self._seq = 0
         self._threads = 0
         self._gate_seq: dict[str, int] = {}
@@ -667,9 +673,28 @@ class ForgeEngine:
         return await self.human_comments_since(anchor)
 
     async def needs_human(self, title: str, details: Sequence[str]) -> None:
-        await self.labelled_gate(
+        _, anchor = await self.labelled_gate(
             "human", [labels.NEEDS_HUMAN], lambda t: M.needs_human(title, details, t)
         )
+        await self._helped(anchor)
+
+    async def _helped(self, anchor: TrackerComment) -> None:
+        """A help request is over: from now on its answers go to the next turns."""
+        self.help_anchor = anchor
+        await self.save_state()
+
+    async def _read_help_comments(self) -> list[TrackerComment]:
+        """People's comments since the latest help request (none before one)."""
+        anchor = self.help_anchor
+        if anchor is None:
+            return []
+        return [
+            c
+            for c in await self.list_comments()
+            if not c.from_workflow
+            and c.body.strip()
+            and c.created_at > anchor.created_at
+        ]
 
     async def change_requests(
         self, anchor: TrackerComment, label: str, *, answered: Sequence[str] = ()
@@ -881,6 +906,7 @@ class ForgeEngine:
         summarize: Callable[[dict[str, Any], list[dict[str, Any]]], str] | None = None,
         details: Callable[[dict[str, Any]], list[str]] | None = None,
         rounds: list[dict[str, Any]] | None = None,
+        with_help: bool = False,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """One agent turn over every repository in `scope`, checked against GitHub.
 
@@ -894,6 +920,8 @@ class ForgeEngine:
         so a push made in a round that ended with a question or a block still
         counts for the caller; each round's comment shows that round's pushes.
         `rounds`, when given, collects every round's answer, not only the last.
+        `with_help`: before each round, `help_comments` is read again, for a
+        prompt that shows the answers to the latest help request.
         """
         # The answers a resumed run got while nothing ran, to the question this
         # agent asked before the stop.
@@ -909,6 +937,8 @@ class ForgeEngine:
             if not start:
                 # Taken after the first guard: a stopped run reads nothing from GitHub.
                 start = round_before
+            if with_help:
+                self.help_comments = await self._read_help_comments()
             data = await self.agent(
                 role,
                 label,
@@ -987,6 +1017,7 @@ class ForgeEngine:
             "max_level": self.max_level,
             "approved_by": self.approved_by,
             "reviewer_notes": self.reviewer_notes,
+            "help_anchor": self.help_anchor.to_dict() if self.help_anchor else None,
         }
 
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -1005,6 +1036,8 @@ class ForgeEngine:
         }
         self.max_level = snapshot.get("max_level") or None
         self.approved_by = str(snapshot.get("approved_by") or "")
+        anchor = snapshot.get("help_anchor")
+        self.help_anchor = TrackerComment.from_dict(anchor) if anchor else None
         notes = snapshot.get("reviewer_notes") or {}
         self.reviewer_notes = {
             "plan_check": list(notes.get("plan_check") or []),
@@ -1096,6 +1129,8 @@ class ForgeEngine:
             # A question, help request or comment request: wait it out, then
             # the phase starts again with the answer in the comments.
             _, anchor = await self.gate(str(gate["kind"]), lambda t: "", resume=gate)
+            if gate["kind"] == "human":
+                await self._helped(anchor)
             role = str(gate.get("role") or "")
             if gate["kind"] == "input" and (
                 role in ANSWERED_ROLES
@@ -1688,10 +1723,12 @@ class ForgeEngine:
                     attempt=attempt,
                     max_attempts=self.cfg.ci_fix_max_attempts,
                     answers=answers,
+                    help_comments=self.help_comments,
                 ),
                 CiFix,
                 items,
                 M.ci_fix_title(attempt, self.cfg.ci_fix_max_attempts),
+                with_help=True,
                 return_blocked=True,
                 details=_diagnoses,
             )
@@ -1754,13 +1791,14 @@ class ForgeEngine:
                 "review",
                 "review",
                 lambda _answers, scope=scope, earlier=earlier: review_prompt(
-                    issue, scope, earlier
+                    issue, scope, earlier, self.help_comments
                 ),
                 # Without earlier findings the field is not asked for: it is
                 # dropped before checking instead of costing a repair round.
                 Review if earlier_ids else ReviewWithoutEarlier,
                 scope,
                 "Review",
+                with_help=True,
                 check=(
                     responses_check("finding", earlier_ids, key="earlier_skipped")
                     if earlier_ids
@@ -1951,11 +1989,18 @@ class ForgeEngine:
             max_changed_files=self.cfg.max_changed_files,
         )
         await self.guard()
-        prompt = risk_prompt(
-            issue, self.plan, prs, files, self.code_findings, self._notes()
-        )
         assessment: dict[str, Any] | None
         while True:
+            # Read again after each help request: its answer is for this turn.
+            prompt = risk_prompt(
+                issue,
+                self.plan,
+                prs,
+                files,
+                self.code_findings,
+                self._notes(),
+                await self._read_help_comments(),
+            )
             outcome = await self._agent_once("risk", "risk", prompt, Risk, None)
             if not isinstance(outcome, TurnFailure):
                 assessment = outcome
@@ -2062,10 +2107,17 @@ class ForgeEngine:
         _, pushes = await self.change_turn(
             "conflict",
             "conflict",
-            lambda answers: conflict_prompt(issue, self.plan, scope, answers=answers),
+            lambda answers: conflict_prompt(
+                issue,
+                self.plan,
+                scope,
+                answers=answers,
+                help_comments=self.help_comments,
+            ),
             ConflictFix,
             scope,
             M.conflict_fix_title(),
+            with_help=True,
             details=_resolutions,
         )
         self._phase_data.pop("conflict_turn", None)
