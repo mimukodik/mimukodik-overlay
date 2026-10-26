@@ -490,7 +490,7 @@ Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming ba
       <table>
         <thead><tr><th>Cím</th><th>Ok</th></tr></thead>
         <tbody>
-          <tr><td>Technical failure in step “…”, also after retrying.</td><td>Egy agent-turn kétszer is elbukott (két sandboxban), vagy egy Linear- vagy GitHub-hívás háromszor.</td></tr>
+          <tr><td>Technical failure in step “…”, also after retrying.</td><td>Egy agent-turn kétszer is elbukott (két sandboxban), egy Linear- vagy GitHub-hívás háromszor, vagy a workflow slot-tára háromszor nem volt olvasható vagy írható.</td></tr>
           <tr><td>The agent's answer in step “…” failed the check twice.</td><td>A válasz és a javító újrakérdezésre adott válasz sem ment át a séma- vagy tartalmi ellenőrzésen.</td></tr>
           <tr><td>I am stuck in step “…”.</td><td>Az agent <code>blocked</code> státuszt adott; vagy pusht jelentett, amelyet a GitHub nem mutat („The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub.”); vagy az implementálás sehol nem változtatott semmit; vagy a CI-javító nem pusholt, és nem minden hibát minősített flakynek.</td></tr>
           <tr><td>CI is still red after 3 fix attempts.</td><td>Lásd: CI-javítási korlát.</td></tr>

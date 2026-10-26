@@ -404,8 +404,10 @@ teams of `MI_ISSUE_FORGE_TEAM_KEYS`), not counted per team.
   when that run began: a later run of the same issue (one for a new Triage
   entry, or a resumed run) takes it over, and an earlier run that finds a
   later one on its slot stops without freeing it. A holder renews its lease in full before
-  every agent turn (a turn may last the whole turn limit) and at every check; a run that dies stops renewing, and its slot
-  is free once the lease runs out (the agent turn limit,
+  every agent turn (a turn may last the whole turn limit) and at every check; while a
+  help request about the slot store is open, no slot step runs (the store is the thing
+  that failed), and the renewal goes on once a person answers. A run that dies stops
+  renewing, and its slot is free once the lease runs out (the agent turn limit,
   `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS`, plus 30 minutes). A waiting issue
   frees the slot of a closed issue or one with `pixi-skip` at once, and a
   queue entry nobody renews runs out after three poll intervals.
@@ -661,7 +663,7 @@ and I will continue." The title says why:
 
 | Title | Cause |
 |---|---|
-| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), or a Linear or GitHub call failed three times. |
+| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a Linear or GitHub call failed three times, or the workflow's slot store could not be read or written three times. |
 | The agent's answer in step “…” failed the check twice. | The answer and its repair turn both failed the schema or context check. |
 | I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing without a flaky diagnosis for every failure. |
 | CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
