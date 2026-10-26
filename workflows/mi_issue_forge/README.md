@@ -324,10 +324,13 @@ UI:
   fix works. A video already in the issue (an attachment with a video file
   name, or a link to a video file in the description) counts as the "before"
   recording; then the implementer does not make one.
-- The implementer uploads each recording with the sandbox's `linear upload`
-  (Linear's `fileUpload`: a signed upload URL, then a `PUT` of the file; the
-  workflow host cannot read sandbox files) and reports the
-  `https://uploads.linear.app/…` URLs in `ui_verification`. The workflow
+- The implementer uploads each recording with the sandbox's
+  `linear upload <path> --json` (Linear's `fileUpload`: a signed upload URL,
+  then a `PUT` of the file; the workflow host cannot read sandbox files) and
+  reports the `asset_url` value of its JSON output, a
+  `https://uploads.linear.app/…` URL, in `ui_verification`. The prompt also
+  says that this upload is allowed: the hard rules forbid comments, reviews,
+  reactions, pull request actions, labels and status changes, not uploads. The workflow
   accepts only such URLs, and only a complete report: the browser test, and
   every needed recording or, in `missing`, why it was not made; otherwise the
   repair turn asks again.
@@ -349,7 +352,7 @@ flowchart TD
   B0 --> F[Fix, browser test, after recording]
   B1 --> F
   B2 --> F
-  F --> U[linear upload; the URLs<br/>in ui_verification]
+  F --> U[linear upload --json; the asset_url<br/>values in ui_verification]
   U --> C{Complete report?<br/>Linear URLs, browser test, every<br/>recording or why it is missing}
   C -- no --> R[Repair turn] --> C
   C -- yes --> K[Comment: UI recordings]
@@ -1081,8 +1084,8 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    **Sandbox tools for UI changes.** The agents' sandbox needs a browser, the
    `chrome-video-recorder` MCP, the `ux-verification` and
    `chrome-devtools-screencast` skills, and the `linear` CLI with Linear access
-   (`linear upload` puts the recordings into Linear). Without them a UI change
-   still goes on, but its recordings are reported missing.
+   (`linear upload <path> --json` puts the recordings into Linear). Without
+   them a UI change still goes on, but its recordings are reported missing.
 4. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
    the githubbot GitHub App on the repositories Pixi works in, and subscribe it
    to **Check run**, **Check suite** and **Status** events. Webhooks work on

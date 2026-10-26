@@ -214,7 +214,8 @@ class _ChangeBase(Strict):
 class Recording(Strict):
     moment: Literal["before", "after"]
     kind: Literal["video", "screenshot"]
-    #: What `linear upload` printed: the file in Linear's storage.
+    #: The `asset_url` value that `linear upload <path> --json` printed: the
+    #: file in Linear's storage.
     url: Annotated[str, Field(pattern=r"^https://uploads\.linear\.app/\S+$")]
     shows: Text
 

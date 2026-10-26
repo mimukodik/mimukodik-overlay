@@ -1261,7 +1261,7 @@ A változás érinti a UI-t (statikus: egy képernyőkép a javítás után). A 
 <div class="row"><pre class="en">- [minor] The test plan could also cover an estimate in the past. (web/src/components/OrderSummary.tsx:41)</pre><pre class="hu">- [minor] A tesztterv a múltbeli becslést is lefedhetné. (web/src/components/OrderSummary.tsx:41)</pre></div>
 <div class="row"><pre class="en">Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes` plus a comment.</pre><pre class="hu">Jóváhagyás: `pixi-plan-approved`. Változtatás kérése: `pixi-plan-changes` és egy komment.</pre></div>
 <div class="row"><pre class="en">`mi-issue-forge-gate:task0001abcd:plan-1`</pre><pre class="hu">`mi-issue-forge-gate:task0001abcd:plan-1`</pre></div></div></section>
-<section class="step prompt" id="step-14"><h2><span class="num">14</span> Implementáló — ÚJ SANDBOX #6 — prompt</h2><p class="lead">Egy agent, egy turn, mindkét repó. Mivel a terv szerint a változás érinti a UI-t, a prompt kötelező böngészős tesztet és képernyőképet kér, <code>linear upload</code>-dal feltöltve.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step prompt" id="step-14"><h2><span class="num">14</span> Implementáló — ÚJ SANDBOX #6 — prompt</h2><p class="lead">Egy agent, egy turn, mindkét repó. Mivel a terv szerint a változás érinti a UI-t, a prompt kötelező böngészős tesztet és képernyőképet kér, <code>linear upload &lt;path&gt; --json</code>-nal feltöltve.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: IMPLEMENTER. Implement the approved plan in every repository it lists, in this one turn: acme/shop-api, acme/shop-web.</pre><pre class="hu">A szereped: IMPLEMENTÁLÓ (IMPLEMENTER). Valósítsd meg a jóváhagyott tervet minden repóban, amit felsorol, ebben az egy turnben: acme/shop-api, acme/shop-web.</pre></div>
 <div class="row"><pre class="en">Hard rules:
 - The workflow, not you, talks to the issue tracker and to GitHub pull requests. Never post comments, reviews or reactions on GitHub or in the issue tracker. Never open, close or merge pull requests. Never change labels or issue status.
@@ -1420,13 +1420,13 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
 - Record a screenshot.
 - No before recording is needed: The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.
 - When the fix works, record the same steps again (moment `after`).
-- Upload every recording with `linear upload &lt;path&gt;` and put the URL it prints (https://uploads.linear.app/...) into `ui_verification.recordings`; never a local path.
+- Upload every recording with `linear upload &lt;path&gt; --json`. It prints JSON; put its `asset_url` value (https://uploads.linear.app/...) into `ui_verification.recordings`, never a local path. Uploading recordings this way is allowed: the rule above forbids comments, reviews, reactions, pull request actions, labels and status changes, not uploads.
 - If the browser test or a recording cannot be made, go on with the work and say in `ui_verification.missing` what is missing and why.</pre><pre class="hu">UI-ellenőrzés: a jóváhagyott terv szerint a változás érinti a UI-t (statikus).
 - A böngészős teszt kötelező: nyisd meg a megváltozott UI-t böngészőben, és ott ellenőrizd az elfogadási feltételeket (az `ux-verification` skill segít).
 - Készíts egy képernyőképet.
 - „Előtte” felvétel nem kell: A rendelési oldal új „Arrives &lt;date&gt;” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni.
 - Amikor a javítás működik, rögzítsd újra ugyanazokat a lépéseket (`after` pillanat).
-- Minden felvételt tölts fel a `linear upload &lt;path&gt;` paranccsal, és az általa kiírt URL-t (https://uploads.linear.app/...) tedd a `ui_verification.recordings` listába; helyi útvonalat soha.
+- Minden felvételt a `linear upload &lt;path&gt; --json` paranccsal tölts fel. Ez JSON-t ír ki; az `asset_url` értékét (https://uploads.linear.app/...) tedd a `ui_verification.recordings` listába, helyi útvonalat soha. A felvételek így feltölthetők: a fenti szabály a kommenteket, review-kat, reakciókat, pull request-műveleteket, címkéket és státuszváltásokat tiltja, a feltöltést nem.
 - Ha a böngészős teszt vagy egy felvétel nem készíthető el, folytasd a munkát, és a `ui_verification.missing` listában írd meg, mi hiányzik és miért.</pre></div>
 <div class="row"><pre class="en">Working copies (one per repository):
 - acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
@@ -1459,7 +1459,7 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     &quot;browser_test&quot;: &quot;done | not_done&quot;,
     &quot;summary&quot;: &quot;what the browser test checked and found, or why it was not done&quot;,
     &quot;recordings&quot;: [
-      {&quot;moment&quot;: &quot;before | after&quot;, &quot;kind&quot;: &quot;video | screenshot&quot;, &quot;url&quot;: &quot;the URL `linear upload` printed&quot;, &quot;shows&quot;: &quot;what the recording shows&quot;}
+      {&quot;moment&quot;: &quot;before | after&quot;, &quot;kind&quot;: &quot;video | screenshot&quot;, &quot;url&quot;: &quot;the asset_url value `linear upload &lt;path&gt; --json` printed&quot;, &quot;shows&quot;: &quot;what the recording shows&quot;}
     ],
     &quot;missing&quot;: [
       {&quot;what&quot;: &quot;browser_test | before | after&quot;, &quot;reason&quot;: &quot;why it is missing&quot;}
@@ -1663,7 +1663,7 @@ Pixi: Az OrderSummary „Arrives &lt;date&gt;” szöveget mutat a formatDate-te
 ![after the fix](https://uploads.linear.app/3f1c/order-1042-after.png) — the order summary with “Arrives 24 October”</pre><pre class="hu">A javítás után:
 ![a javítás után](https://uploads.linear.app/3f1c/order-1042-after.png) — a rendelés összegzője „Arrives 24 October” sorral</pre></div>
 <div class="row"><pre class="en">Browser test: done — Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.</pre><pre class="hu">Böngészős teszt: kész — Megnyitottam az 1042-es rendelést a böngészőben: az összegző „Arrives 24 October”-t mutat; becslés nélküli rendelésnél nincs szállítási sor.</pre></div></div></section>
-<section class="step comment" id="step-20"><h2><span class="num">20</span> Linear komment: UI-felvételek</h2><p class="lead">A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a <code>linear upload</code>-dal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-20"><h2><span class="num">20</span> Linear komment: UI-felvételek</h2><p class="lead">A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a <code>linear upload &lt;path&gt; --json</code>-nal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🔀 **Pull requests opened**</pre><pre class="hu">🔀 **Pull requestek megnyitva**</pre></div>
 <div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `pixi/ber-1042-task0001`
 - [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — `pixi/ber-1042-task0001`</pre><pre class="hu">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `pixi/ber-1042-task0001`

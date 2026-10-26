@@ -781,7 +781,16 @@ def test_a_ui_interaction_needs_a_browser_test_and_videos_before_and_after():
     assert "A browser test is mandatory" in prompt
     assert "a video" in prompt
     assert "Before you change anything, record the current behaviour" in prompt
-    assert "`linear upload <path>`" in prompt
+    assert (
+        "- Upload every recording with `linear upload <path> --json`. It prints JSON; "
+        "put its `asset_url` value (https://uploads.linear.app/...) into "
+        "`ui_verification.recordings`, never a local path. Uploading recordings this "
+        "way is allowed: the rule above forbids comments, reviews, reactions, pull "
+        "request actions, labels and status changes, not uploads."
+    ) in prompt
+    assert (
+        '"url": "the asset_url value `linear upload <path> --json` printed"' in prompt
+    )
     assert '"ui_verification"' in prompt
     text = recordings_comment(world)
     assert (

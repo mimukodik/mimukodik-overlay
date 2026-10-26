@@ -311,7 +311,7 @@ IMPLEMENT_UI_SCHEMA = (
     "browser_test": "done | not_done",
     "summary": "what the browser test checked and found, or why it was not done",
     "recordings": [
-      {"moment": "before | after", "kind": "video | screenshot", "url": "the URL `linear upload` printed", "shows": "what the recording shows"}
+      {"moment": "before | after", "kind": "video | screenshot", "url": "the asset_url value `linear upload <path> --json` printed", "shows": "what the recording shows"}
     ],
     "missing": [
       {"what": "browser_test | before | after", "reason": "why it is missing"}
@@ -621,9 +621,11 @@ def _ui_verification(ui: Mapping[str, Any], before_video: str) -> list[str]:
         f"- {before}",
         "- When the fix works, record the same steps again (moment `after`).",
         (
-            "- Upload every recording with `linear upload <path>` and put the URL it prints "
-            "(https://uploads.linear.app/...) into `ui_verification.recordings`; never a "
-            "local path."
+            "- Upload every recording with `linear upload <path> --json`. It prints JSON; "
+            "put its `asset_url` value (https://uploads.linear.app/...) into "
+            "`ui_verification.recordings`, never a local path. Uploading recordings this "
+            "way is allowed: the rule above forbids comments, reviews, reactions, pull "
+            "request actions, labels and status changes, not uploads."
         ),
         (
             "- If the browser test or a recording cannot be made, go on with the work and "

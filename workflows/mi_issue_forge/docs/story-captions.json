@@ -53,7 +53,7 @@
  },
  "story/14-prompt-impl.txt": {
   "title": "Implementáló — ÚJ SANDBOX #6 — prompt",
-  "note": "Egy agent, egy turn, mindkét repó. Mivel a terv szerint a változás érinti a UI-t, a prompt kötelező böngészős tesztet és képernyőképet kér, `linear upload`-dal feltöltve."
+  "note": "Egy agent, egy turn, mindkét repó. Mivel a terv szerint a változás érinti a UI-t, a prompt kötelező böngészős tesztet és képernyőképet kér, `linear upload <path> --json`-nal feltöltve."
  },
  "story/15-answer-impl.txt": {
   "title": "Implementáló — válasz (hibás)",
@@ -77,7 +77,7 @@
  },
  "story/20-comment-comment.md": {
   "title": "Linear komment: UI-felvételek",
-  "note": "A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a `linear upload`-dal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt."
+  "note": "A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a `linear upload <path> --json`-nal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt."
  },
  "story/21-prompt-cifix.txt": {
   "title": "CI-javító — ÚJ SANDBOX #7 — prompt",
