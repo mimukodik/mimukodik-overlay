@@ -74,6 +74,8 @@ class FakeTracker:
         self.ensured = 0
         self.mutations = 0
         self.fail_comments = 0
+        #: When set, only these labels exist (ensure_labels adds to them).
+        self.known_labels: set[str] | None = None
         #: Every label change by the workflow: ("add" | "remove", name).
         self.label_events: list[tuple[str, str]] = []
         #: Shared event log (prompts and workflow comments in order).
@@ -121,9 +123,14 @@ class FakeTracker:
 
     def ensure_labels(self, issue, specs):
         self.ensured += 1
+        if self.known_labels is not None:
+            self.known_labels |= set(specs)
         return list(specs)
 
     def add_label(self, issue, name):
+        if self.known_labels is not None and name not in self.known_labels:
+            # Like Linear: a label nobody created cannot be added.
+            raise RuntimeError(f"Linear label {name!r} does not exist for this team")
         self.mutations += 1
         self.label_events.append(("add", name))
         self.labels[name] = False

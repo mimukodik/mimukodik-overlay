@@ -229,6 +229,19 @@ def test_a_resumed_run_still_names_the_missing_ui_verification_at_gate_2():
     )
 
 
+def test_a_resumed_run_creates_the_labels_a_newer_version_added():
+    world = happy_world()
+    world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+    stopped_run(world)
+    # The labels as an older version created them: no pixi-working yet.
+    world.tracker.known_labels = {
+        name for name in labels.LABEL_SPECS if name != labels.WORKING
+    }
+    assert resume(world)["status"] == "merged"
+    assert labels.WORKING in world.tracker.known_labels
+    assert "does not exist" not in bodies(world)
+
+
 # ----------------------------------------------------------- resuming at gates
 
 

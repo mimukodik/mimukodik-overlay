@@ -1285,6 +1285,11 @@ class ForgeEngine:
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True
+        # Labels a newer version added (pixi-working) exist only after this;
+        # a resumed run does not pass through start().
+        await self._step(
+            "labels.ensure", lambda: self.tracker.ensure_labels(issue, LABEL_SPECS)
+        )
         if issue.has(labels.WORKING):
             # The stopped run was cancelled in the middle of an agent turn.
             await self._set_working(False)

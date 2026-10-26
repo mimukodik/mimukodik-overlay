@@ -904,7 +904,9 @@ beginning at once, without the grace period and without the Triage check: it
 removes the old `pixi-` labels, sets **In Progress**, posts the start comment,
 cleans up after earlier runs (which also closes the stopped run's open pull
 requests, see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)) and
-writes a new plan for Gate 1. With such state it posts "▶️ **Pixi is
+writes a new plan for Gate 1. With such state it first creates any missing
+`pixi-` label (one a newer version added, such as `pixi-working`), takes a
+`pixi-working` left by the stopped turn off, then posts "▶️ **Pixi is
 continuing this issue.** The earlier run was stopped when mi-issue-forge's
 mode changed; this run picks up where the issue is." with its own run marker,
 and continues from the saved phase:
