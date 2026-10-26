@@ -22,11 +22,16 @@ from _mi_issue_forge_fakes import (
     approve_review,
     default_plan,
     resolve_human,
+    review_answer,
+    review_entry,
+    scope_of,
 )
 from test_mi_issue_forge_engine import (
     AUTO,
     BRANCH,
     CFG,
+    _earlier,
+    _skipped_cache_finding,
     bodies,
     happy_world,
     make_engine,
@@ -567,3 +572,40 @@ def test_a_conflict_resolved_before_a_stop_still_blocks_the_auto_merge(owner, na
     assert result["auto_merged"] is False
     assert "mi-issue-forge-gate:task0002efgh:review-1" in bodies(world)
     assert "an agent resolved merge conflicts" in bodies(world)
+
+
+def test_findings_recorded_before_a_stop_still_block_the_auto_merge():
+    world = happy_world()
+
+    def pushes_and_skips(w: World, text: str, kwargs: dict) -> dict:
+        check_runs = w.github.check_runs
+
+        def stop_in_ci(repo, sha):
+            w.github.check_runs = check_runs
+            raise Stopped()
+
+        w.github.check_runs = stop_in_ci
+        return review_answer(
+            [
+                review_entry(
+                    r,
+                    b,
+                    w.github.push(r, b),
+                    code=[_skipped_cache_finding()],
+                )
+                for r, b in scope_of(text)
+            ]
+        )
+
+    world.responses["review"] = [pushes_and_skips, _earlier("still_present")]
+    stopped_run(world, AUTO)
+    assert phase(world) == "loop"
+    world.humans["review"] = [approve_review]
+
+    result = resume(world, AUTO)
+
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is False
+    assert "# Earlier skipped findings" in world.calls("review")[-1]["text"]
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert "a correctness finding was skipped: acme/api:src/cache.ts" in risk

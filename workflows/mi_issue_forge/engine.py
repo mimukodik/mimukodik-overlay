@@ -1607,6 +1607,9 @@ class ForgeEngine:
             # Every round counts: a round that ended blocked may have pushed and
             # skipped findings the last round does not repeat.
             self._record_review(answers, dict(zip(earlier_ids, earlier, strict=True)))
+            # Only the run knows the findings: saved before the CI wait that
+            # follows a push, so a stop there does not lose them.
+            await self.save_state()
             claims = _review_claims(answers)
             foreign = []
             for push in pushes:
