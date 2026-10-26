@@ -24,6 +24,12 @@ docs test fails when a page is stale, a paragraph has no translation, or a
 translation or caption is no longer used. `flow.html` is written by hand; the
 two generated pages take their styles from it.
 
+Changing the workflow: follow [`AGENTS.md`](AGENTS.md). Every prompt change
+(any text an agent receives: `prompts.py`, `anthropic_texts.py`, the repair
+prompt, every message sent to an agent) is reviewed by at least two models
+from two different vendors, neither of them the model that wrote it, and the
+pull request lists the reviewers and how each finding was handled.
+
 The agent is Pixi: every agent turn of the workflow runs as Pixi, the agent
 of every Berek sandbox, and the workflow only gives it the task of the role
 (planner, re-planner, plan checker, implementer, CI fixer, reviewer, security
