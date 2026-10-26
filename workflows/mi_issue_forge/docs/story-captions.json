@@ -61,7 +61,7 @@
  },
  "story/16-prompt-impl-repair.txt": {
   "title": "Séma-javítás — UGYANABBAN a sandboxban (#6)",
-  "note": "Az egyetlen eset, amikor a sandbox folytatódik: a javításhoz kell az előző válasz. A prompt a pontos hibát adja meg."
+  "note": "A sandbox két esetben folytatódik: ez az egyik, mert a javításhoz kell az előző válasz; a másik a modell szolgáltatójának hibája utáni folytatás. A prompt a pontos hibát adja meg."
  },
  "story/17-answer-impl-repair.txt": {
   "title": "Implementáló — javított válasz",

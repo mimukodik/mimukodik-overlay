@@ -41,8 +41,9 @@ before) with one self-contained prompt, and ends with one JSON block. The
 workflow validates it strictly (`schemas.py`, pydantic, no unknown fields) and
 against the turn's context: only the repositories it was given, and exactly one
 response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`). An
-invalid answer gets one repair turn in the same sandbox (the only sandbox
-continuation); its prompt lists the errors and quotes the previous answer, so
+invalid answer gets one repair turn in the same sandbox (one of the two
+sandbox continuations; the other is going on after a model provider error,
+below); its prompt lists the errors and quotes the previous answer, so
 the repair also works when the runtime had to replace a cleaned-up sandbox. A
 turn the model provider stopped (429, 5xx, overload, a dropped model stream, a
 model-API timeout) waits and then goes on in the same sandbox and thread with
