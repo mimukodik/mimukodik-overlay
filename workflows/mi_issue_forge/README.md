@@ -505,7 +505,8 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 1. Open the failing check of acme/shop-api#1 on GitHub.
 2. Push a fix to the pull request's branch (for example
    `pixi/eng-123-0190a1b2`), or repair what makes CI fail (a runner, a secret,
-   a service the tests need). A comment alone does not reach the CI fixer.
+   a service the tests need), or write guidance in a comment: the CI fixer's
+   next turn gets the comments written since this help request.
 3. Remove `pixi-needs-human`. Pixi reads the pull requests again (your push is
    the new head), waits for CI again, and the fix counter starts at 0: if CI is
    still red, the CI fixer gets up to three more turns. When CI is green,
@@ -524,7 +525,8 @@ The estimate label is set with dangerouslySetInnerHTML".
 
 1. Look at the finding in the pull request.
 2. Push a fix to the branch, or write guidance in a comment (the security
-   fixer reads the issue discussion; the reviewer does not).
+   fixer reads the issue discussion; the reviewer gets the comments written
+   since this help request).
 3. Remove `pixi-needs-human`. The review runs again; if it still reports
    findings with confidence 8 or more, the security fixer gets up to two more
    rounds (the counter starts at 0).
@@ -781,7 +783,8 @@ and continues from the saved phase:
   agent gets: the planner, the implementer, the security fixer, the
   change-request fixer and the re-planner of a failed plan check read the
   answer in the discussion of the issue, which their prompts show. The CI
-  fixer's and the conflict fixer's prompts show no comments, so they get the
+  fixer's and the conflict fixer's prompts show no issue discussion (only the
+  comments since the run's latest help request), so they get the
   answers of the interrupted turn (the ones given before the stop and the one
   given while nothing ran) as the answers of their next turn, exactly like an
   answer given while the run waited. The answers are saved with the state and
