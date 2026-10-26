@@ -453,6 +453,43 @@ def test_a_resumed_run_keeps_the_slot_of_the_run_it_follows():
     assert "Waiting for a free slot" not in bodies(world)
 
 
+def test_a_resumed_gate_does_not_count_a_reaction_already_handled():
+    world = happy_world()
+    world.now = _gate_opens_at(9, 40)
+    world.gate_timeouts = 2
+    timeouts = [0]
+
+    def at_timeout(w: World) -> None:
+        timeouts[0] += 1
+        if timeouts[0] == 1:
+            # Ada comments; the stopped run sees it at this look and keeps
+            # the slot until the moment the grace period ends.
+            w.tracker.human_comment("Looking at it now.")
+
+    world.on_gate_timeout = at_timeout
+    world.humans["plan"] = [lambda w: stop(w)]  # the mode switch stops it here
+    stopped_run(world)
+    assert ME not in world.kv[SLOTS]["holders"]  # given back after the grace
+    busy(world, "a", "b", extra="c")
+    free_on(world, "c")
+    before: list[tuple[str, list[str], int]] = []
+
+    def approve_now(w: World) -> None:
+        # The state after the resumed gate's first look, before anything else.
+        before.append(
+            (
+                mine(w),
+                [e["issue"] for e in w.kv[SLOTS]["queue"]],
+                bodies(w).count("⏳ **Waiting for a free slot.**"),
+            )
+        )
+        approve_plan(w)
+
+    world.humans["plan"] = [approve_now]
+    assert resume(world)["status"] == "merged"
+    assert before == [("", [], 0)]  # no take, no queue entry, no comment
+
+
 def test_a_resumed_run_stops_when_a_later_run_of_the_issue_holds_the_slot():
     world = happy_world()
     world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]

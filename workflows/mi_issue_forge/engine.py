@@ -898,6 +898,12 @@ class ForgeEngine:
         reacted = activity > hold.seen
         if reacted:
             hold.seen = activity
+            # A resumed run must not count this reaction again: it goes into
+            # the saved open gate.
+            open_gate = self._open_gate
+            assert open_gate is not None  # the gate opened before the loop
+            open_gate["seen"] = activity
+            await self.save_state()
         now = await self._slot_now()
         if self.slot:
             if hold.until is None:
@@ -967,12 +973,17 @@ class ForgeEngine:
         token: str,
         anchor: TrackerComment,
         extra: Mapping[str, Any],
+        *,
+        seen: str = "",
     ) -> None:
-        """Save which gate the run waits at, so a resumed run waits there too."""
+        """Save which gate the run waits at, so a resumed run waits there too.
+        `seen` is the newest human activity this run has already handled at
+        the gate."""
         self._open_gate = {
             "kind": kind,
             "token": token,
             "anchor": anchor.to_dict(),
+            "seen": seen or anchor.created_at,
             **extra,
         }
         if kind in DECISION_GATES:
@@ -1001,6 +1012,9 @@ class ForgeEngine:
             token = str(resume["token"])
             anchor = TrackerComment.from_dict(resume["anchor"])
             extra = {k: resume[k] for k in GATE_EXTRA_KEYS if k in resume}
+            # A resumed gate starts from the activity the stopped run had
+            # already handled; without it (an older state) from the comment.
+            seen = str(resume.get("seen") or anchor.created_at)
         else:
             decision_labels = GATE_DECISION_LABELS.get(kind, ())
             if decision_labels:
@@ -1008,10 +1022,11 @@ class ForgeEngine:
                 await self.remove_labels_present(decision_labels)
             token = self._next_token(kind)
             anchor = await self.comment(body(token))
-        await self._gate_opened(kind, token, anchor, extra or {})
+            seen = anchor.created_at
+        await self._gate_opened(kind, token, anchor, extra or {}, seen=seen)
         # A person's step: the slot is kept for the grace period from the last
         # reaction (BER-1024).
-        hold = GateHold(seen=anchor.created_at)
+        hold = GateHold(seen=seen)
         spent = False
         while True:
             issue = await self.read_issue()
@@ -1053,7 +1068,9 @@ class ForgeEngine:
                 else:
                     await self.remove_label(label)
                     await self.comment(M.unverified_label(label, token))
-                await self._gate_opened(kind, token, anchor, extra or {})
+                await self._gate_opened(
+                    kind, token, anchor, extra or {}, seen=hold.seen
+                )
                 spent = False
                 continue
             if spent:
@@ -1061,7 +1078,9 @@ class ForgeEngine:
                 # latched per token, so open a fresh one.
                 token = self._next_token(kind)
                 await self.comment(M.still_waiting(token))
-                await self._gate_opened(kind, token, anchor, extra or {})
+                await self._gate_opened(
+                    kind, token, anchor, extra or {}, seen=hold.seen
+                )
             wait = await self._hold_at_gate(hold)
             spent = await self._wait(
                 f"gate.{token}",
