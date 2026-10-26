@@ -393,8 +393,8 @@ teams of `MI_ISSUE_FORGE_TEAM_KEYS`), not counted per team.
   waiting run ends.
 - The slots are one record in the workflow's key-value store, changed with
   compare-and-swap writes (`ctx.kv_put(..., expected=...)`, porta), so two
-  runs never take the same last slot. A holder renews its lease before every
-  agent turn and at every check; a run that dies stops renewing, and its slot
+  runs never take the same last slot. A holder renews its lease in full before
+  every agent turn (a turn may last the whole turn limit) and at every check; a run that dies stops renewing, and its slot
   is free once the lease runs out (the agent turn limit,
   `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS`, plus 30 minutes). A waiting issue
   frees the slot of a closed issue or one with `pixi-skip` at once, and a

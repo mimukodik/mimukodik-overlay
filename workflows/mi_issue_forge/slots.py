@@ -150,14 +150,22 @@ def adopt(
 
 
 def renew(
-    record: Any, issue_id: str, owner: str, now: float, lease: float
+    record: Any,
+    issue_id: str,
+    owner: str,
+    now: float,
+    lease: float,
+    *,
+    full: bool = False,
 ) -> tuple[dict[str, Any], bool]:
-    """Renew the holder's lease once half of it is gone: (record, still held)."""
+    """Renew the holder's lease once half of it is gone, or always with
+    `full` (before an agent turn, which may last the whole turn limit):
+    (record, still held)."""
     result = normalized(record)
     held = result["holders"].get(issue_id)
     if not held or held.get("owner") != owner or float(held.get("until") or 0) <= now:
         return normalized(record), False
-    if float(held["until"]) - now < lease / 2:
+    if full or float(held["until"]) - now < lease / 2:
         held["until"] = now + lease
     return result, True
 

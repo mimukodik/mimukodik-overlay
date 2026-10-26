@@ -12,6 +12,7 @@ import dataclasses
 from _mi_issue_forge_fakes import (
     DEFAULTS,
     FakeContext,
+    TurnError,
     World,
     approve_plan,
     change_answer,
@@ -261,6 +262,30 @@ def test_a_long_run_renews_its_lease_and_takes_a_lost_slot_back():
     assert untils[0] < untils[1]  # renewed before the next turn
     assert untils[3] > untils[2]  # taken back after it was lost
     assert mine(world) == ""
+
+
+def test_every_agent_turn_starts_with_a_full_lease():
+    # A turn may run for the whole agent turn limit, so the lease is renewed
+    # in full before each one, also before a turn that goes on after a
+    # provider error.
+    world = happy_world()
+    lease = CFG.agent_max_duration_ms / 1000 + 1800
+    left: list[float] = []
+    agent = world.agent
+    calls = [0]
+
+    def turn(text: str, kwargs: dict) -> dict:
+        left.append(world.kv[SLOTS]["holders"][ME]["until"] - world.now)
+        world.now += 100
+        calls[0] += 1
+        if calls[0] == 2:
+            raise TurnError("API Error: 529 overloaded")
+        return agent(text, kwargs)
+
+    world.agent = turn  # type: ignore[method-assign]
+    assert run(world)["status"] == "merged"
+    assert len(left) > 3
+    assert set(left) == {lease}
 
 
 def test_slot_steps_leave_the_other_step_names_alone():

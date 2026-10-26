@@ -90,6 +90,8 @@ def test_renew_writes_only_in_the_second_half_of_the_lease_and_notices_a_lost_sl
     assert held and same == record
     assert S.renew(record, "a", "someone-else", 400, 600.0) == (record, False)
     assert S.renew(S.EMPTY, "a", "task-a", 400, 600.0) == (S.EMPTY, False)
+    renewed, held = S.renew(record, "a", "task-a", 100, 600.0, full=True)
+    assert held and renewed["holders"]["a"]["until"] == 700
 
 
 def test_leaving_the_queue_and_dropping_finished_holders():

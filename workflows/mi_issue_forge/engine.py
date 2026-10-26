@@ -744,14 +744,15 @@ class ForgeEngine:
         if not self.slot:
             await self.acquire_slot(returning=True)
 
-    async def _renew_slot(self) -> None:
-        """Renew the lease; a run that lost its slot takes one again."""
+    async def _renew_slot(self, *, full: bool = False) -> None:
+        """Renew the lease (`full`: in full, before an agent turn); a run that
+        lost its slot takes one again."""
         if not self.slot:
             return
         held = await self._slot_change(
             "renew",
             lambda record, now: slots.renew(
-                record, self.issue_id, self._owner, now, self._slot_lease()
+                record, self.issue_id, self._owner, now, self._slot_lease(), full=full
             ),
         )
         if not held:
@@ -1087,7 +1088,9 @@ class ForgeEngine:
         self, role: str, label: str, prompt: str, thread: str
     ) -> TurnResult:
         """One turn. A failed turn is checkpointed as a failure, with the
-        detail the host reported."""
+        detail the host reported. The slot's lease is renewed in full first:
+        the turn may last the whole turn limit."""
+        await self._renew_slot(full=True)
         name = self._name(f"agent.{label}")
         task = str(getattr(self.ctx, "task_id", "") or "")
 
@@ -1136,7 +1139,6 @@ class ForgeEngine:
         30 seconds), or 30 seconds doubling, at most 15 minutes in total over
         the whole turn (`budget`). A reset farther away, or an error that
         outlasts the wait, is returned with `provider` set."""
-        await self._renew_slot()
         turn = await self._agent_turn(role, label, prompt, thread)
         n = 0
         while not turn.ok:
