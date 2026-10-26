@@ -623,8 +623,12 @@ flowchart TD
 A GitHub error while finding a pull request, checking for an earlier one or
 reading a candidate skips that item. A failure while closing a pull request is
 retried like any GitHub call and then goes to a person with
-`pixi-needs-human`. A failure while deleting a branch that never had a
-pull request is ignored (the branch stays).
+`pixi-needs-human`. Closing and deleting the branch are one step: when the
+pull request closes but deleting its branch fails, the retry reads the pull
+request again, finds it closed and skips it, so that branch stays, nobody is
+asked, and the ♻️ comment does not list that pull request. A failure while
+deleting a branch that never had a pull request is ignored (the branch
+stays).
 
 A `mode-resume` run that resumes the implementation phase does not run this
 cleanup; it drops the stopped run's branch instead (see [Mode switch](#mode-switch)).
@@ -661,7 +665,9 @@ same way.
    follows the approved plan as its contract.
 2. To approve, add `pixi-plan-approved` yourself. Pixi removes
    `pixi-plan-ready` (and `pixi-plan-check-failed`), the implementer starts in
-   a new sandbox, and you see "🛠️ **Implementation**" with the commits GitHub
+   a new sandbox (when the plan waited longer than 10 minutes since the gate or
+   your last reaction, Pixi first takes a slot back, see [Slot lost at a human
+   step](#slot-lost-at-a-human-step)), and you see "🛠️ **Implementation**" with the commits GitHub
    shows, for a UI change "🎬 **UI recordings**", then "🔀 **Pull requests
    opened**" ending with "Waiting for CI now." `pixi-plan-approved` stays on
    the issue as a record.
@@ -703,8 +709,10 @@ verification](#missing-ui-verification)), and for low risk in shadow mode
 
 1. Open the pull requests on GitHub and review the diff there. Write your
    feedback in Linear: Pixi does not read GitHub comments.
-2. To approve, add `pixi-review-approved`. Pixi removes `pixi-review-ready`,
-   checks that each pull request is still at the head the review accepted and
+2. To approve, add `pixi-review-approved`. Pixi takes a slot back first when
+   it gave its slot up (see [Slot lost at a human
+   step](#slot-lost-at-a-human-step)), removes `pixi-review-ready`, checks
+   that each pull request is still at the head the review accepted and
    that CI is green on exactly that sha, merges, and posts "✅ **Done,
    merged.**" ending with "Risk: medium. Approved: Ada." (the person who added
    the label). The status becomes **Done**.
