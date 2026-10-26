@@ -76,6 +76,17 @@ def comment_templates() -> dict[str, str]:
             auto_merged=True,
             sampled=False,
         ),
+        "provider_failure": M.needs_human(
+            M.provider_failure_title("impl"),
+            [
+                M.provider_failure_reason("the usage limit was reached", 1_780_000_000),
+                (
+                    "ContextRequestError: agent turn e1 for thread t1 ended with "
+                    "session.execution_failed: Claude AI usage limit reached|1780000000"
+                ),
+            ],
+            token,
+        ),
         "push_mismatch": M.needs_human(
             M.agent_blocked_title("impl"),
             [M.push_mismatch("acme/shop-api", "pixi/ber-1042-task0001")],

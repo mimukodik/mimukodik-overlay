@@ -138,6 +138,15 @@
    "sources": [
     "saját"
    ]
+  },
+  {
+   "id": "continue",
+   "file": "prompts/continue.txt",
+   "title": "Folytatás szolgáltatói hiba után",
+   "lead": "Ugyanabban a sandboxban és threadben, ha egy turn a modell szolgáltatójának hibája miatt állt meg (429, 5xx, túlterhelés, megszakadt modellkapcsolat, a modell-API időtúllépése). A workflow előbb vár: a hiba által megadott visszaállásig, vagy ha nincs ilyen, 30 másodperctől duplázva, összesen legfeljebb 15 percig. Ha a visszaállás ennél messzebb van, vagy a hiba a várakozás után is marad, nem küldi el, hanem pixi-needs-human jön, a visszaállás idejével, ha a hiba megadta.",
+   "sources": [
+    "saját"
+   ]
   }
  ],
  "comments_title": "Linear kommentek, amelyeket a user story nem mutat",
@@ -150,6 +159,10 @@
   {
    "file": "comments/push_mismatch.md",
    "title": "Az agent pusht jelentett, de a branch nem mozdult"
+  },
+  {
+   "file": "comments/provider_failure.md",
+   "title": "A modell szolgáltatójának korlátja: a visszaállás 15 percnél messzebb van"
   },
   {
    "file": "comments/question.md",

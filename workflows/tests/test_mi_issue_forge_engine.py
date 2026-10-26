@@ -13,6 +13,7 @@ from _mi_issue_forge_fakes import (
     RED,
     FakeContext,
     FakeTracker,
+    TurnError,
     World,
     answer,
     approve_plan,
@@ -737,6 +738,208 @@ def test_two_failed_turns_ask_a_person():
     world.humans["human"] = [resolve_human()]
     assert run(world)["status"] == "merged"
     assert "Technical failure in step “plan”" in bodies(world)
+
+
+# ------------------------------------------------------------ provider errors
+
+OVERLOADED = TurnError(
+    'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'
+)
+
+
+def provider_sleeps(world: World) -> list[str]:
+    return [name for name in world.sleeps if ":provider." in name]
+
+
+def test_a_provider_error_waits_and_continues_in_the_same_sandbox():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: OVERLOADED, DEFAULTS["planner"]]
+    before = world.now
+    assert run(world)["status"] == "merged"
+    first, going_on = world.calls("planner")[:2]
+    assert going_on["step"] == "plan.continue1"
+    assert going_on["kwargs"]["thread_key"] == first["kwargs"]["thread_key"]
+    assert "error at the model provider (the model is at capacity)" in going_on["text"]
+    assert "Your role: PLANNER" not in going_on["text"]
+    assert provider_sleeps(world) == [world.sleeps[1]]
+    assert world.now - before >= 30
+    assert "Technical failure" not in bodies(world)
+
+
+def test_a_provider_error_backs_off_from_30_seconds():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(
+            "stream disconnected", error_code="responseStreamDisconnected"
+        ),
+        lambda w, t, k: TurnError("", error_code="internalServerError"),
+        DEFAULTS["planner"],
+    ]
+    durations = []
+    world.on_sleep = lambda w, name: durations.append(name)
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30, 60]
+    steps = [c["step"] for c in world.calls("planner")]
+    assert steps[:3] == ["plan", "plan.continue1", "plan.continue2"]
+
+
+def test_a_provider_error_waits_until_the_reset_it_gives():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) + 400}"),
+        DEFAULTS["planner"],
+    ]
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert len(seconds) == 1 and 395 <= seconds[0] <= 400
+
+
+def test_a_reset_already_past_backs_off_instead_of_looping():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    past = lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) - 60}")
+    world.responses["planner"] = [past] * 6 + [DEFAULTS["planner"]]
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human()]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30, 60, 120, 240, 450]
+    assert "The model provider stopped step “plan”" in bodies(world)
+
+
+def test_a_reset_beyond_15_minutes_asks_a_person_with_the_reset_time():
+    world = happy_world()
+    reset = 1_780_000_000  # 2026-05-28 20:26:40 UTC
+    world.now = reset - 3 * 3600
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{reset}"),
+        DEFAULTS["planner"],
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert provider_sleeps(world) == []
+    text = bodies(world)
+    assert "The model provider stopped step “plan”" in text
+    assert "The usage limit was reached. It resets at 2026-05-28 20:26 UTC." in text
+    retry = world.calls("planner")[1]
+    assert retry["step"] == "plan"
+    assert (
+        retry["kwargs"]["thread_key"]
+        != world.calls("planner")[0]["kwargs"]["thread_key"]
+    )
+
+
+def test_a_provider_error_that_outlasts_15_minutes_asks_a_person():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: OVERLOADED] * 6 + [
+        DEFAULTS["planner"]
+    ]
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human()]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30, 60, 120, 240, 450]
+    assert sum(seconds) == 900
+    assert "The model is at capacity. The error gave no reset time" in bodies(world)
+
+
+def test_other_failed_turns_still_retry_once_in_a_new_sandbox():
+    for error in (
+        TurnError("execution reached its 2 h limit", reason="max_duration"),
+        TurnError("prompt exceeds the context window of this model"),
+        TurnError('{"type":"error","error":{"message":"bad"},"status":400}'),
+        RuntimeError("sandbox could not start"),
+    ):
+        world = happy_world()
+        world.responses["planner"] = [lambda w, t, k, e=error: e, DEFAULTS["planner"]]
+        assert run(world)["status"] == "merged"
+        first, retry = world.calls("planner")[:2]
+        assert retry["step"] == "plan.retry"
+        assert retry["kwargs"]["thread_key"] != first["kwargs"]["thread_key"]
+        assert provider_sleeps(world) == []
+
+
+def test_a_provider_error_in_the_repair_turn_waits_and_continues():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: "no json", DEFAULTS["planner"]]
+    world.responses["planner.repair"] = [lambda w, t, k: OVERLOADED]
+    seen = []
+    agent = world.agent
+
+    def watched(text, kwargs):
+        seen.append(kwargs["metadata"]["forge_step"])
+        return agent(text, kwargs)
+
+    world.agent = watched  # type: ignore[method-assign]
+    assert run(world)["status"] == "merged"
+    assert seen[:3] == ["plan", "plan.repair", "plan.repair.continue1"]
+
+
+def test_a_far_reset_in_the_repair_turn_asks_a_person():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    world.responses["planner"] = [lambda w, t, k: "no json", DEFAULTS["planner"]]
+    world.responses["planner.repair"] = [
+        lambda w, t, k: TurnError("Rate limit hit. Please try again in 2 hours.")
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "The model provider stopped step “plan”" in bodies(world)
+    assert "The usage limit was reached. It resets at 2026-05-28" in bodies(world)
+
+
+def test_a_turn_failure_checkpointed_before_this_version_still_counts():
+    world = happy_world()
+    ctx = FakeContext(world)
+    step = ctx.step
+    old = {"done": False}
+
+    async def replayed(name: str, fn):
+        if name.endswith(":agent.plan") and not old["done"]:
+            old["done"] = True
+            ctx._claim(name)
+            return {"ok": False, "error": "RuntimeError: boom"}
+        return await step(name, fn)
+
+    ctx.step = replayed  # type: ignore[method-assign]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert world.calls("planner")[0]["step"] == "plan.retry"
 
 
 # ------------------------------------------------------------ pixi-working

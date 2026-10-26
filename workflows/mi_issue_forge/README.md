@@ -44,7 +44,14 @@ response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`). An
 invalid answer gets one repair turn in the same sandbox (the only sandbox
 continuation); its prompt lists the errors and quotes the previous answer, so
 the repair also works when the runtime had to replace a cleaned-up sandbox. A
-failed turn is retried once in a new sandbox. After that,
+turn the model provider stopped (429, 5xx, overload, a dropped model stream, a
+model-API timeout) waits and then goes on in the same sandbox and thread with
+a short continue message: until the reset the error gives, or, without one,
+30 seconds doubling, at most 15 minutes in total. A reset farther away, or an
+error that outlasts the 15 minutes, asks a person (`pixi-needs-human`, with
+the reset time when the error gave one); see [Model provider
+limit](#model-provider-limit). Any other failed turn is retried once in a new
+sandbox. After that,
 `pixi-needs-human`, and the step starts again in a new sandbox (the risk
 classifier is the exception: an answer that is still invalid means high risk,
 see Risk below). While a turn runs, its retry and repair included, the issue
@@ -475,6 +482,7 @@ and I will continue." The title says why:
 | The security review still finds vulnerabilities after 2 fix rounds. | See [Security-fix limit](#security-fix-limit). |
 | Cannot merge acme/shop-api#1 (state: …) | See [Stuck merge](#stuck-merge). |
 | Could not resolve the merge conflicts after 3 attempts. | See [Stuck merge](#stuck-merge). |
+| The model provider stopped step “…”. | See [Model provider limit](#model-provider-limit). |
 
 1. Read the title and the bullets: the error text or the agent's questions are
    there.
@@ -530,6 +538,54 @@ The estimate label is set with dangerouslySetInnerHTML".
 3. Remove `pixi-needs-human`. The review runs again; if it still reports
    findings with confidence 8 or more, the security fixer gets up to two more
    rounds (the counter starts at 0).
+
+### Model provider limit
+
+ENG-123's implementer runs into the model provider's usage limit. When the
+limit resets within 15 minutes, or the provider is only overloaded for a
+while, Pixi waits and lets the agent go on in the same sandbox: you see no
+comment, only `pixi-working` staying on. Without a reset time in the error,
+Pixi waits 30 seconds, then 1, 2, 4 and 7.5 minutes, 15 minutes in all.
+
+When the limit resets later, Pixi does not wait. You see:
+
+```
+🛑 **The model provider stopped step “impl”.**
+
+- The usage limit was reached. It resets at 2026-10-26 16:00 UTC.
+- ContextRequestError: agent turn … ended with session.execution_failed: Claude AI usage limit reached|1793030400
+
+Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.
+```
+
+When the error gave no reset time and the provider still failed after 15
+minutes, the first bullet is, for example, "The model is at capacity. The
+error gave no reset time, and Pixi waited 15 minutes in vain."
+
+1. Wait until the reset time (or raise the limit), or check the provider's
+   status page when the error gave no reset time.
+2. Remove `pixi-needs-human`. The step starts again in a new sandbox.
+
+`pixi-working` is off while Pixi waits for you.
+
+```mermaid
+flowchart TD
+  S[Agent turn starts:<br/>pixi-working on] --> T[Turn in a new sandbox]
+  T --> R{How did the turn end?}
+  R -- answer --> V{The answer passes the check?}
+  R -- "provider error: 429, 5xx, overload,<br/>dropped stream, model-API timeout" --> P{The reset, or the next wait<br/>of 30 s doubling, fits in 15 min?}
+  P -- yes --> W[Wait] --> C[Continue message in the<br/>same sandbox and thread] --> R
+  P -- "no: reset later, or 15 min used up" --> HP[pixi-working off;<br/>pixi-needs-human with the reset time]
+  R -- "other failure,<br/>first attempt" --> N[Once more, in a new sandbox] --> R
+  R -- "other failure,<br/>second attempt" --> HT[pixi-working off;<br/>pixi-needs-human: technical failure]
+  V -- yes --> D[pixi-working off;<br/>the step goes on with the answer]
+  V -- "no, first time" --> RP[Repair turn in the same sandbox;<br/>a provider error is waited out here too] --> V2{The repaired answer passes?}
+  V2 -- yes --> D
+  V2 -- no --> HI[pixi-working off; pixi-needs-human:<br/>the answer failed the check twice<br/>risk classifier: high risk, Gate 2]
+  HP -- "a person removes the label" --> S
+  HT -- "a person removes the label" --> S
+  HI -- "a person removes the label" --> S
+```
 
 ### Stuck merge
 
@@ -660,7 +716,7 @@ team, at the first run.
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
-| `pixi-working` | workflow | An agent turn runs on the issue right now (any role). On from the start of the turn to its end, also between the two attempts of a failed turn and during its repair; off when the turn ends, with or without success. A run that dies in the middle of a turn leaves it on: the next run on the issue removes it (a new run with the other old `pixi-*` labels, a run resumed after a mode switch before it goes on). |
+| `pixi-working` | workflow | An agent turn runs on the issue right now (any role). On from the start of the turn to its end, also between the two attempts of a failed turn, during its repair and while the turn waits out a model provider error; off when the turn ends, with or without success. A run that dies in the middle of a turn leaves it on: the next run on the issue removes it (a new run with the other old `pixi-*` labels, a run resumed after a mode switch before it goes on). |
 
 Gate labels count only when a person changed them: the workflow checks the
 issue history and rejects changes made by the workflow's own API key, apps or

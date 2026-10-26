@@ -351,6 +351,27 @@ flowchart TD
   WT --> GU
     </pre>
     <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető. Hogy az ember mit csinál az egyes megállóknál: <a href="#stops-h">Amikor Pixi rád vár</a>.</p>
+
+    <h3>Egy agent-turn: várakozás és újrapróbálás</h3>
+    <pre class="mermaid" aria-label="Egy agent-turn várakozása és újrapróbálása">
+flowchart TD
+  S[Az agent-turn indul:<br/>pixi-working fel] --> T[Turn új sandboxban]
+  T --> R{Hogyan ért véget a turn?}
+  R -- válasz --> V{Átmegy a válasz az ellenőrzésen?}
+  R -- "szolgáltatói hiba: 429, 5xx, túlterhelés,<br/>megszakadt kapcsolat, modell-API időtúllépés" --> P{A visszaállás vagy a következő,<br/>30 mp-től duplázódó várakozás<br/>belefér a 15 percbe?}
+  P -- igen --> W[Várakozás] --> C[Folytató üzenet ugyanabban<br/>a sandboxban és threadben] --> R
+  P -- "nem: későbbi visszaállás,<br/>vagy elfogyott a 15 perc" --> HP[pixi-working le; pixi-needs-human<br/>a visszaállás idejével]
+  R -- "más hiba,<br/>első kísérlet" --> N[Még egyszer, új sandboxban] --> R
+  R -- "más hiba,<br/>második kísérlet" --> HT[pixi-working le;<br/>pixi-needs-human: technikai hiba]
+  V -- igen --> D[pixi-working le;<br/>a lépés a válasszal megy tovább]
+  V -- "nem, először" --> RP[Javító kör ugyanabban a sandboxban;<br/>a szolgáltatói hibát itt is kivárja] --> V2{Átmegy a javított válasz?}
+  V2 -- igen --> D
+  V2 -- nem --> HI[pixi-working le; pixi-needs-human:<br/>a válasz kétszer sem ment át<br/>kockázatbesoroló: high szint, 2. kapu]
+  HP -- "ember leveszi a címkét" --> S
+  HT -- "ember leveszi a címkét" --> S
+  HI -- "ember leveszi a címkét" --> S
+    </pre>
+    <p class="note">A modell szolgáltatójának hibájánál (429, 5xx, túlterhelés, megszakadt modellkapcsolat, a modell-API időtúllépése) a turn nem kezdődik elölről: a workflow vár, és ugyanabban a sandboxban és threadben egy rövid folytató üzenettel megy tovább. A várakozás a hiba által megadott visszaállásig tart; ha nincs ilyen, 30 másodperc, majd 1, 2, 4 és 7,5 perc, összesen legfeljebb 15 perc. Ha a visszaállás ennél messzebb van, vagy a hiba a 15 perc után is marad, nem vár tovább: <code>pixi-needs-human</code> jön, a kommentben a visszaállás idejével, ha a hiba megadta. Minden más hibánál (a sandbox nem indul el, elveszett a session, futásidő-korlát, memóriahiány) a turn egyszer új sandboxban indul újra, mint eddig. A <code>pixi-working</code> a várakozás alatt is fent marad.</p>
   </section>
 
   <section aria-labelledby="stops-h">
@@ -406,6 +427,7 @@ flowchart TD
           <tr><td>The security review still finds vulnerabilities after 2 fix rounds.</td><td>Lásd: Biztonsági javítási korlát.</td></tr>
           <tr><td>Cannot merge acme/shop-api#1 (state: …)</td><td>Lásd: Elakadt merge.</td></tr>
           <tr><td>Could not resolve the merge conflicts after 3 attempts.</td><td>Lásd: Elakadt merge.</td></tr>
+          <tr><td>The model provider stopped step “…”.</td><td>Lásd: A modell szolgáltatójának korlátja.</td></tr>
         </tbody>
       </table>
     </div>
@@ -436,6 +458,22 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
       <li>Javítást pusholsz az ágra, vagy kommentben útmutatást írsz (a biztonsági javító olvassa az issue megbeszélését, a reviewer pedig megkapja az e segítségkérés óta írt kommenteket).</li>
       <li>Leveszed a <code>pixi-needs-human</code> címkét. A review újra lefut; ha továbbra is talál legalább 8-as bizonyosságú találatot, a biztonsági javító még legfeljebb két kört kap (a számláló nulláról indul).</li>
     </ol>
+
+    <h3>A modell szolgáltatójának korlátja</h3>
+    <p class="note">Az ENG-123 implementálója beleütközik a modell szolgáltatójának használati korlátjába. Ha a korlát 15 percen belül visszaáll, vagy a szolgáltató csak egy ideig túlterhelt, Pixi vár, és az agent ugyanabban a sandboxban folytatja: kommentet nem látsz, csak azt, hogy a <code>pixi-working</code> fent marad. Ha a hibában nincs visszaállási idő, Pixi 30 másodpercet vár, majd 1, 2, 4 és 7,5 percet, összesen 15-öt.</p>
+    <p class="note">Ha a korlát később áll vissza, Pixi nem vár. Ezt látod:</p>
+    <pre class="note" style="white-space: pre-wrap; margin: 0;">🛑 **The model provider stopped step “impl”.**
+
+- The usage limit was reached. It resets at 2026-10-26 16:00 UTC.
+- ContextRequestError: agent turn … ended with session.execution_failed: Claude AI usage limit reached|1793030400
+
+Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.</pre>
+    <p class="note">Ha a hiba nem adott visszaállási időt, és a szolgáltató 15 perc után is hibázott, az első sor például: „The model is at capacity. The error gave no reset time, and Pixi waited 15 minutes in vain.”</p>
+    <ol class="note">
+      <li>Megvárod a visszaállás idejét (vagy megemelteted a korlátot); ha a hiba nem adott időt, megnézed a szolgáltató állapotoldalát.</li>
+      <li>Leveszed a <code>pixi-needs-human</code> címkét. A lépés új sandboxban indul újra.</li>
+    </ol>
+    <p class="note">Amíg Pixi rád vár, a <code>pixi-working</code> nincs fent.</p>
 
     <h3>Elakadt merge</h3>
     <p class="note">Ezt látod: „🛑 Cannot merge acme/shop-api#1 (state: draft)” (vagy <code>blocked</code>, <code>unknown</code>; ha a GitHub elutasította a merge-et, a felsorolásban a GitHub üzenete áll).</p>
@@ -495,7 +533,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
           <tr><td>Miért 2 kör?</td><td>Az első terv és egy javított változat kerül ellenőrzésre. Ez beállítás (<code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code>), 3-ra is emelhető.</td><td>Ez az én választásom volt, nem egy forrás előírása. A Self-Refine kísérletekben a javulás nagy része az első 1–2 javító körben jön, utána egy-egy kör alig hoz. Ha két kör után sincs egyezés, az inkább emberi döntést kíván, mint újabb kört.</td></tr>
           <tr><td>Címke-elnevezés</td><td>A <code>disputed</code> helyett <code>pixi-plan-check-failed</code>.</td><td>A „check failed” a CI-ből ismert, egyértelmű kifejezés: az automatikus ellenőrzés bukott, a döntés az emberé.</td></tr>
           <tr><td>Implementálás</td><td>Új sandboxban, egyetlen turnben az összes érintett repóra. Bemenete a jóváhagyott terv, az issue leírása, az emberek kommentjei és a csatolmánylista; a tervezés teljes előzménye nem. A terv a szerződés: ha a kettő eltér, a tervet követi, és jelzi az eltérést. Az eltérései (minden körből, mindegyik egyszer) és a tervet elfogadó ellenőrzési kör apró megjegyzései „Notes for the reviewer” szakaszként a PR leírásába és a 2. kapu kommentjébe kerülnek.</td><td>A tervezés során felgyűlt fájl- és keresési zaj rontja a modell figyelmét. A jóváhagyott terv a szerződés. Egy turn az összes repóra: a repók közti szerződés (például egy API-mező és a kliense) egy kézben marad.</td></tr>
-          <tr><td>Agent-turnök</td><td>Minden turn új sandbox, egyetlen prompttal; a válasz végén egy JSON-blokk. A workflow kódja szigorúan ellenőrzi (pydantic, ismeretlen mező nélkül), és a tartalmat is: csak a kapott repókról szólhat, és minden kifogásra, kérésre vagy találatra pontosan egy válasz jár. Ha nem felel meg, ugyanabban a sandboxban egyszer újrakérdez a hibalistával és az előző válasz teljes szövegével; ez az egyetlen eset, amikor egy sandbox folytatódik.</td><td>Egy hosszú session előzményei rontják a modell figyelmét. A javító újrakérdezésnek viszont látnia kell a saját hibás válaszát, ezért az marad ugyanott.</td></tr>
+          <tr><td>Agent-turnök</td><td>Minden turn új sandbox, egyetlen prompttal; a válasz végén egy JSON-blokk. A workflow kódja szigorúan ellenőrzi (pydantic, ismeretlen mező nélkül), és a tartalmat is: csak a kapott repókról szólhat, és minden kifogásra, kérésre vagy találatra pontosan egy válasz jár. Ha nem felel meg, ugyanabban a sandboxban egyszer újrakérdez a hibalistával és az előző válasz teljes szövegével. A sandbox ezen kívül csak a modell szolgáltatójának hibája után folytatódik: a workflow kivárja (a visszaállásig, vagy 30 mp-től duplázva, legfeljebb 15 percig), és egy folytató üzenetet küld; minden más hibánál egyszer új sandboxban próbálja újra.</td><td>Egy hosszú session előzményei rontják a modell figyelmét. A javító újrakérdezésnek viszont látnia kell a saját hibás válaszát, ezért az marad ugyanott.</td></tr>
           <tr><td>Tények a GitHubról</td><td>Hogy mi került fel, azt a workflow a GitHubról olvassa ki: a branch fejét a turn előtt és után, a commitokat a kettő között, és a CI-t checkenként. Ha az agent pusht jelentett, de a branch nem mozdult, <code>pixi-needs-human</code> jön. Ha nem jelentett, de a branch mozdult, a GitHubon látott push számít. Kivétel a review-turn: ott a push csak akkor a reviewer sajátja, ha jelentette, a GitHub feje az általa jelentett fej, és minden új commit committere a beállított Pixi-cím (<code>MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL</code>, a Bereken <code>pixi@mimukodik.hu</code>); minden más esetben 🔁-komment, CI, majd új review jön az ág új állapotára; ha a PR-t közben kézzel merge-ölték, csak az ℹ️-komment jár.</td><td>Az agent jelentése csak állítás; a merge-döntés ellenőrzött tényekre épül.</td></tr>
           <tr><td>Review</td><td>Egy új sandbox, két Anthropic-recept egymás után: a Claude Code <code>/code-review</code> high szintje <code>--fix</code> módban (subagentekkel keres, a javításokat commitolja és pusholja), utána a <code>/security-review</code>. A válasz finderenként felsorolja, mi lett az eredménye; ha egy finder nem jelentett (<code>not_reported</code>, például mert még a háttérben fut), a workflow nem fogadja el a választ: javító kör jön ugyanabban a sandboxban, és ez nem számít kész review-nak. Ha a review pusholt, előbb újra CI. Ha a CI-javító ezután pusholt, vagy a review-turn alatt idegen commit érkezett (🔁-komment), előbb CI fut, majd új review jön az ág új állapotára; ha a PR-t közben kézzel merge-ölték, csak az ℹ️-komment jár. A review-turn minden köre számít, az elakadt is: a pusha és a kihagyott találatai. Az a review-kör, amely úgyis lefut (biztonsági javítás, CI-javítás vagy idegen push után), megkapja a repói korábban kihagyott találatait (K1, K2…), és mindegyikre megmondja: <code>fixed</code> vagy <code>still_present</code>; a <code>fixed</code> lezárja a találatot. A legalább 8/10 bizonyosságú biztonsági találatokat a biztonsági javító javítja (max. 2 kör), utána új review jön. A merge csak a review által elfogadott fejet viszi be.</td><td>A promptok szó szerint az Anthropic szövegei, a mi keretünkkel (<a href="prompts.html#reviewer">Promptok</a>). Ha a code review egy nem takarítás jellegű találatot kihagyott, az kizárja az automatikus merge-et.</td></tr>
           <tr><td>Linear-státusz</td><td>A Triage csak indítóként számít. Induláskor In Progress, lezáráskor Done. Más státuszt a bot nem ír.</td><td>A folyamatot a címkékből követitek, nem a Linear-táblából, ezért a státusznak nem kell a részleteket mutatnia.</td></tr>
@@ -621,7 +659,7 @@ flowchart TD
           <tr><td><span class="chip ">pixi-risk-low</span><br><span class="chip ">pixi-risk-medium</span><br><span class="chip ">pixi-risk-high</span></td><td class="who">bot</td><td>A kockázati szint. Egyszerre csak egy van fent. Low esetén, bekapcsolt automatikus merge mellett nincs emberi review.</td><td>Új besorolásnál cserélődik.</td><td class="ex">Csak egy hibaüzenet szövege változik: low. Migrációt tartalmaz: high.</td></tr>
           <tr><td><span class="chip ">pixi-auto-merged</span></td><td class="who">bot</td><td>Legalább egy PR-t a workflow emberi review nélkül merge-ölt (low szint), akkor is, ha a többit ember hagyta jóvá. Ha a PR-ok nem mind ugyanúgy mentek be, a záró komment PR-onként írja, hogyan; ha mind auto merge-dzsel, a megszokott egysoros formát. Szűrhető, visszakereshető.</td><td>Rajta marad, amíg az issue-n új futás nem indul: az leveszi.</td><td class="ex">Havonta szűrsz rá, és megnézed, hány ilyen változás volt.</td></tr>
           <tr><td><span class="chip ">pixi-sampled</span></td><td class="who">bot</td><td>Az automatikusan merge-ölt PR-ek 10%-a (beállítható) utólagos átnézésre kiválasztva.</td><td>Átnézés után leveheted; egy új futás az issue-n mindenképp leveszi.</td><td class="ex">Átnézed a merge-ölt változást; ha hibás, revert PR és új issue.</td></tr>
-          <tr><td><span class="chip ">pixi-working</span></td><td class="who">bot</td><td>Egy agent éppen dolgozik az issue-n, bármilyen szerepben. A turn elején kerül fel, és a technikai újrapróbálás két kísérlete között, valamint a javító kör alatt is fent marad.</td><td>A turn végén a bot leveszi, sikernél és hibánál is, így sosem marad fent, amíg Pixi emberre vár. Ha a futás turn közben meghal, az issue következő futása veszi le: egy új futás a többi régi <code>pixi-*</code> címkével együtt, egy üzemmód-váltás utáni folytatás pedig mielőtt továbbmegy.</td><td class="ex">Ránézel a listára, és látod, mely issue-kon fut éppen agent.</td></tr>
+          <tr><td><span class="chip ">pixi-working</span></td><td class="who">bot</td><td>Egy agent éppen dolgozik az issue-n, bármilyen szerepben. A turn elején kerül fel, és a technikai újrapróbálás két kísérlete között, a javító kör alatt és a szolgáltatói hiba kivárása alatt is fent marad.</td><td>A turn végén a bot leveszi, sikernél és hibánál is, így sosem marad fent, amíg Pixi emberre vár. Ha a futás turn közben meghal, az issue következő futása veszi le: egy új futás a többi régi <code>pixi-*</code> címkével együtt, egy üzemmód-váltás utáni folytatás pedig mielőtt továbbmegy.</td><td class="ex">Ránézel a listára, és látod, mely issue-kon fut éppen agent.</td></tr>
         </tbody>
       </table>
     </div>

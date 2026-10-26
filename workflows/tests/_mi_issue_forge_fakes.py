@@ -17,6 +17,17 @@ from workflows.mi_issue_forge.github import GitHubError
 from workflows.mi_issue_forge.tracker import LabelActor, TrackerComment, TrackerIssue
 
 
+class TurnError(RuntimeError):
+    """A failed agent turn as the workflow host raises it: the terminal
+    event's detail (status, error, error_code, reason) in `.detail`."""
+
+    def __init__(self, error: str = "", **detail: Any) -> None:
+        super().__init__(
+            f"agent turn exec for thread t ended with session.execution_failed: {error}"
+        )
+        self.detail = {"status": "session.execution_failed", "error": error, **detail}
+
+
 def agent_text(payload: dict[str, Any]) -> str:
     return f"Done.\n\n```json\n{json.dumps(payload, ensure_ascii=False, indent=2)}\n```"
 
@@ -437,6 +448,10 @@ class World:
             # A repair turn continues the sandbox: the agent still has the
             # original prompt, which is what the scripted responder reads.
             key = f"{role}.repair"
+            text = self.thread_prompts.get(thread, text)
+        elif ".continue" in step:
+            # Going on after a provider error, in the same sandbox: the
+            # scripted responder answers the original prompt of its role.
             text = self.thread_prompts.get(thread, text)
         else:
             self.thread_prompts[thread] = text

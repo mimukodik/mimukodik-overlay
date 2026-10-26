@@ -1057,6 +1057,27 @@ def risk_prompt(
     )
 
 
+def continue_prompt(reason: str) -> str:
+    """After a model provider error, in the same sandbox and conversation."""
+    return "\n".join(
+        [
+            (
+                f"Your previous turn stopped because of an error at the model provider "
+                f"({reason}), not because of anything you did."
+            ),
+            (
+                "Continue the task of this conversation from where you stopped. Do not "
+                "redo the steps you already finished; when you are not sure how far you "
+                "got, check the state of your working copies first."
+            ),
+            (
+                "End your answer with exactly one fenced ```json block that matches the "
+                "schema of the task, and nothing after it."
+            ),
+        ]
+    )
+
+
 # Longest previous answer quoted in a repair prompt; the start is cut, the
 # final JSON block is at the end.
 MAX_REPAIR_ANSWER_CHARS = 20_000

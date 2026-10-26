@@ -598,4 +598,5 @@ def template_prompts() -> dict[str, str]:
             ["repositories.1.checks: Field required"],
             'Done.\n\n```json\n{"repositories": [{"repo": "acme/shop-api"}]}\n```',
         ),
+        "continue": P.continue_prompt("the model is at capacity"),
     }

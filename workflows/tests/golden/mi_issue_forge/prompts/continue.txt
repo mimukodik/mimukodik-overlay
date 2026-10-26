@@ -1,0 +1,3 @@
+Your previous turn stopped because of an error at the model provider (the model is at capacity), not because of anything you did.
+Continue the task of this conversation from where you stopped. Do not redo the steps you already finished; when you are not sure how far you got, check the state of your working copies first.
+End your answer with exactly one fenced ```json block that matches the schema of the task, and nothing after it.

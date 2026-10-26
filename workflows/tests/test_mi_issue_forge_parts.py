@@ -167,6 +167,92 @@ def test_review_schema_needs_every_finder_with_a_result():
     )
 
 
+def test_provider_failures_follow_the_run_failure_card():
+    from workflows.mi_issue_forge.provider_errors import provider_failure
+
+    def kind(error: str = "", **extra) -> str | None:
+        detail = {"status": "session.execution_failed", "error": error, **extra}
+        failure = provider_failure(detail, 0.0)
+        return failure.kind if failure else None
+
+    assert kind(error_code="serverOverloaded") == "capacity"
+    assert kind(error_code="usageLimitExceeded") == "usage_limit"
+    assert kind(error_code="internalServerError") == "server_error"
+    assert kind(error_code="httpConnectionFailed") == "stream_dropped"
+    assert kind(
+        'API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}'
+    ) == ("capacity")
+    assert kind(
+        'API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}'
+    ) == ("usage_limit")
+    assert kind('API Error: 500 {"type":"error","error":{"type":"api_error"}}') == (
+        "server_error"
+    )
+    assert kind('{"error":{"type":"timeout_error","message":"x"}}') == "timeout"
+    assert kind("The model is at capacity") == "capacity"
+    assert kind("API Error: 503 Service Unavailable") == "capacity"
+    assert kind("usage limit reached") == "usage_limit"
+    assert kind('{"type":"error","error":{"message":"slow down"},"status":429}') == (
+        "usage_limit"
+    )
+    assert kind("Reconnecting... 5/5: stream disconnected") == "stream_dropped"
+    assert kind("API Error: Request timed out.") == "timeout"
+    assert kind('{"error":{"message":"upstream failure"},"status":502} : {x}') == (
+        "server_error"
+    )
+    assert kind("API Error: 504 gateway") == "server_error"
+    assert kind('{"error":"busy","status":503}') == "capacity"
+    # Not the provider's fault: the turn starts over in a new sandbox.
+    assert kind("exceeds the context window of this model") is None
+    assert kind('{"type":"error","error":{"message":"bad"},"status":400}') is None
+    assert kind("the sandbox ran out of memory and was killed") is None
+    assert kind("sandbox exited with code 137") is None
+    assert kind("{not json} still not") is None
+    assert kind("[1, 2]") is None
+    assert kind("overloaded", reason="max_duration") is None
+    assert provider_failure({"status": "session.execution_cancelled"}, 0.0) is None
+    assert provider_failure({}, 0.0) is None
+    assert provider_failure(None, 0.0) is None
+
+
+def test_provider_failure_reset_times():
+    from workflows.mi_issue_forge.provider_errors import provider_failure
+
+    def reset(error: str, now: float = 1_780_000_000.0) -> float | None:
+        detail = {"status": "session.execution_failed", "error": error}
+        failure = provider_failure(detail, now)
+        assert failure is not None
+        assert (failure.reset_at is None) == (failure.reset_in is None)
+        return failure.reset_in
+
+    assert reset("Claude AI usage limit reached|1780000600") == 600
+    assert reset("Claude AI usage limit reached|1779999000") == 0
+    assert reset("Rate limit reached. Please try again in 20s.") == 20
+    assert reset("rate limit: try again in 1m30s") == 90
+    assert reset("rate limit: retry after 2 hours") == 7200
+    assert reset("rate limit: try again in 1 minute 5 seconds") == 65
+    assert reset("rate limit: try again in 250ms") == 0.25
+    assert reset("rate limit: try again in 3 mins") == 180
+    assert reset("API Error: 429 Retry-After: 45") == 45
+    assert reset("usage limit, resets at 2026-05-28T20:36:40Z") == 600
+    assert reset("usage limit, resets 2026-05-28T22:36:40+02:00") == 600
+    assert reset("usage limit, resets at 2026-05-28T00:00:00Z") == 0
+    assert reset("usage limit reached") is None
+
+
+def test_provider_failure_messages():
+    assert (
+        M.provider_failure_title("cifix") == "The model provider stopped step “cifix”."
+    )
+    assert M.provider_failure_reason("the model is at capacity", None) == (
+        "The model is at capacity. The error gave no reset time, and Pixi waited "
+        "15 minutes in vain."
+    )
+    assert M.provider_failure_reason("the usage limit was reached", 1_780_000_000) == (
+        "The usage limit was reached. It resets at 2026-05-28 20:26 UTC."
+    )
+
+
 def test_format_errors_names_the_root():
     with pytest.raises(ValidationError) as exc:
         S.Risk.model_validate("not an object")

@@ -7,9 +7,13 @@ risk → (gate 2) → merge] until merged → done. A run started by a mode swit
 from the beginning without the grace period when there is no such state.
 
 Sandboxes: every agent turn runs in a new sandbox (a new thread key). The
-only continuation is the single repair turn after an answer failed the schema
-check: it goes to the same sandbox, because the answer it fixes is there. One
-turn covers every repository of the step. While a turn runs (its retry and
+continuations are the single repair turn after an answer failed the schema
+check (it goes to the same sandbox, because the answer it fixes is there) and
+going on after a model provider error (429, 5xx, overload, a model-API
+timeout): the turn waits, until the reset the error gives or 30 seconds
+doubling, at most 15 minutes in total, and goes on in the same sandbox;
+a reset farther away asks a person. Any other failed turn is retried once in
+a new sandbox. One turn covers every repository of the step. While a turn runs (its retry and
 repair included), the issue carries `pixi-working`.
 
 Facts: branches, heads, commits and CI come from GitHub; an agent's answer
@@ -32,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import math
 import re
 import time
 from collections import Counter
@@ -63,6 +68,7 @@ from workflows.mi_issue_forge.prompts import (
     change_request_prompt,
     ci_fix_prompt,
     conflict_prompt,
+    continue_prompt,
     implement_prompt,
     plan_check_prompt,
     planner_prompt,
@@ -72,6 +78,7 @@ from workflows.mi_issue_forge.prompts import (
     risk_prompt,
     security_fix_prompt,
 )
+from workflows.mi_issue_forge.provider_errors import ProviderFailure, provider_failure
 from workflows.mi_issue_forge.risk import (
     Level,
     RiskDecision,
@@ -131,6 +138,10 @@ PUSH_BLOCK_RE = re.compile(r"^\*\*([\w.-]+/[\w.-]+)\*\* — `([^`]+)`$", re.MULT
 TIMEOUT_MARKER = "timed out waiting for event"
 # Pauses between in-process retries of one external call (seconds).
 RETRY_DELAYS: tuple[float, ...] = (2.0, 10.0)
+# A model provider error: the longest a turn waits in total before it asks a
+# person, and the first wait when the error gives no reset time (it doubles).
+PROVIDER_MAX_WAIT_SECONDS = 15 * 60
+PROVIDER_FIRST_WAIT_SECONDS = 30
 # Code review categories that are cleanup, not correctness (Claude Code
 # 2.1.310 /code-review). A skipped finding of any other category is treated as
 # a correctness finding.
@@ -157,6 +168,20 @@ class TurnFailure:
     details: tuple[str, ...]
     #: The turns ran, but no answer passed the check (also after the repair).
     invalid: bool = False
+
+
+@dataclass(frozen=True)
+class TurnResult:
+    """One agent turn: its answer, or why it failed."""
+
+    ok: bool
+    text: str = ""
+    error: str = ""
+    #: The failed turn's terminal event as the host reports it (status,
+    #: error, error_code, reason); empty when the turn had none.
+    detail: Mapping[str, Any] | None = None
+    #: Set when a provider error outlasted the wait: a person must help.
+    provider: ProviderFailure | None = None
 
 
 def repo_check(expected: Sequence[str]) -> Check:
@@ -258,6 +283,7 @@ class ForgeEngine:
         self.tag = run_tag(str(getattr(ctx, "task_id", "") or ""))
         self.my_run = ""
         self.retry_delays = RETRY_DELAYS
+        self.provider_max_wait = PROVIDER_MAX_WAIT_SECONDS
         self.now_fn: Callable[[], float] = time.time
         self._escalating = False
         self.issue: TrackerIssue | None = None
@@ -728,30 +754,100 @@ class ForgeEngine:
 
     async def _agent_turn(
         self, role: str, label: str, prompt: str, thread: str
-    ) -> tuple[bool, str, str]:
-        """(ok, result text, error). A failed turn is checkpointed as a failure."""
+    ) -> TurnResult:
+        """One turn. A failed turn is checkpointed as a failure, with the
+        detail the host reported."""
         name = self._name(f"agent.{label}")
         task = str(getattr(self.ctx, "task_id", "") or "")
 
         async def run() -> dict[str, Any]:
             message_id = f"mi-issue-forge:{task}:{name}"
-            result = await self.ctx.agent_turn(
-                prompt,
-                thread_key=thread,
-                message_id=message_id,
-                idempotency_key=message_id,
-                **self._agent_kwargs(role, label),
-            )
+            try:
+                result = await self.ctx.agent_turn(
+                    prompt,
+                    thread_key=thread,
+                    message_id=message_id,
+                    idempotency_key=message_id,
+                    **self._agent_kwargs(role, label),
+                )
+            except Exception as exc:  # noqa: BLE001 - checkpointed as a failure value
+                detail = getattr(exc, "detail", None)
+                return {
+                    "failed": True,
+                    "error": f"{exc.__class__.__name__}: {exc}"[:800],
+                    "detail": dict(detail) if isinstance(detail, Mapping) else {},
+                }
             return {
                 "result_text": str((result or {}).get("result_text") or ""),
                 "execution_id": str((result or {}).get("execution_id") or ""),
             }
 
         data = await self._attempt(name, run, retries=0)
-        if not data.get("ok"):
-            return False, "", str(data.get("error") or "agent turn failed")
         value = data.get("value") or {}
-        return True, str(value.get("result_text") or ""), ""
+        if not data.get("ok"):
+            # A failure checkpointed before turns kept their detail.
+            return TurnResult(
+                False, error=str(data.get("error") or "agent turn failed")
+            )
+        if value.get("failed"):
+            return TurnResult(
+                False,
+                error=str(value.get("error") or "agent turn failed"),
+                detail=value.get("detail") or {},
+            )
+        return TurnResult(True, text=str(value.get("result_text") or ""))
+
+    async def _patient_turn(
+        self, role: str, label: str, prompt: str, thread: str
+    ) -> TurnResult:
+        """A turn that waits out a model provider error and then goes on in
+        the same sandbox and thread: until the reset the error gives, or 30
+        seconds doubling, at most 15 minutes in total. A reset farther away,
+        or an error that outlasts the wait, is returned with `provider` set."""
+        turn = await self._agent_turn(role, label, prompt, thread)
+        waited = 0
+        n = 0
+        while not turn.ok:
+            if not turn.detail:
+                return turn
+            now = await self._now(f"provider.{label}")
+            failure = provider_failure(turn.detail, now)
+            if failure is None:
+                return turn
+            if failure.reset_in is not None and failure.reset_in > 0:
+                delay = math.ceil(failure.reset_in)
+            else:
+                # No reset time, or one already past: back off.
+                delay = min(
+                    PROVIDER_FIRST_WAIT_SECONDS * 2**n, self.provider_max_wait - waited
+                )
+                if delay <= 0:
+                    return replace(turn, provider=failure)
+            if waited + delay > self.provider_max_wait:
+                return replace(turn, provider=failure)
+            await self._sleep(f"provider.{label}", delay)
+            waited += delay
+            n += 1
+            turn = await self._agent_turn(
+                role,
+                f"{label}.continue{n}",
+                continue_prompt(failure.description),
+                thread,
+            )
+        return turn
+
+    def _turn_failure(self, label: str, turn: TurnResult) -> TurnFailure:
+        if turn.provider is not None:
+            return TurnFailure(
+                M.provider_failure_title(label),
+                (
+                    M.provider_failure_reason(
+                        turn.provider.description, turn.provider.reset_at
+                    ),
+                    turn.error[:500],
+                ),
+            )
+        return TurnFailure(M.technical_failure_title(label), (turn.error[:500],))
 
     @staticmethod
     def _validate(
@@ -801,28 +897,31 @@ class ForgeEngine:
         check: Check | None,
     ) -> dict[str, Any] | TurnFailure:
         thread = self._new_thread(role)
-        ok, text, error = await self._agent_turn(role, label, prompt, thread)
-        if not ok:
+        turn = await self._patient_turn(role, label, prompt, thread)
+        if not turn.ok and turn.provider is None:
             # The turn itself failed: try once more, in a new sandbox.
             thread = self._new_thread(role)
-            ok, text, error = await self._agent_turn(
-                role, f"{label}.retry", prompt, thread
-            )
-            if not ok:
-                return TurnFailure(M.technical_failure_title(label), (error[:500],))
-        data, errors = self._validate(text, model, check)
+            turn = await self._patient_turn(role, f"{label}.retry", prompt, thread)
+        if not turn.ok:
+            return self._turn_failure(label, turn)
+        data, errors = self._validate(turn.text, model, check)
         if data is not None:
             return data
-        # The only sandbox continuation. The prompt also quotes the answer it
-        # fixes, in case the runtime had to replace a cleaned-up sandbox.
-        ok, text, error = await self._agent_turn(
-            role, f"{label}.repair", repair_prompt(errors, text), thread
+        # The only sandbox continuation besides going on after a provider
+        # error. The prompt also quotes the answer it fixes, in case the
+        # runtime had to replace a cleaned-up sandbox.
+        repair = await self._patient_turn(
+            role, f"{label}.repair", repair_prompt(errors, turn.text), thread
         )
-        if not ok:
+        if repair.provider is not None:
+            return self._turn_failure(label, repair)
+        if not repair.ok:
             return TurnFailure(
-                M.invalid_answer_title(label), (*errors, error[:500]), invalid=True
+                M.invalid_answer_title(label),
+                (*errors, repair.error[:500]),
+                invalid=True,
             )
-        data, errors = self._validate(text, model, check)
+        data, errors = self._validate(repair.text, model, check)
         if data is not None:
             return data
         return TurnFailure(M.invalid_answer_title(label), tuple(errors), invalid=True)

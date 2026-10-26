@@ -7,6 +7,7 @@ agent contributes only its summary, deviations and responses.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -112,6 +113,22 @@ def needs_human(title: str, details: Sequence[str], token: str) -> str:
 
 def technical_failure_title(step: str) -> str:
     return f"Technical failure in step “{step}”, also after retrying."
+
+
+def provider_failure_title(step: str) -> str:
+    return f"The model provider stopped step “{step}”."
+
+
+def provider_failure_reason(description: str, reset_at: float | None) -> str:
+    """What the provider error was and when its limit resets, if it said."""
+    first = description[:1].upper() + description[1:]
+    if reset_at is None:
+        return (
+            f"{first}. The error gave no reset time, and Pixi waited 15 minutes "
+            "in vain."
+        )
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(reset_at))
+    return f"{first}. It resets at {when}."
 
 
 def invalid_answer_title(step: str) -> str:
