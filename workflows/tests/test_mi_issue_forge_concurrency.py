@@ -454,6 +454,34 @@ def test_a_waiting_resumed_issue_stops_when_finished_or_skipped():
         assert result["reason"] == ("finished" if finish else "pixi_skip")
 
 
+def test_an_issue_waiting_for_a_slot_mid_run_stops_when_skipped_or_closed():
+    for change, reason in (
+        ({"labels": (labels.SKIP,)}, "pixi_skip"),
+        ({"status_kind": "canceled"}, "finished"),
+    ):
+        world = happy_world()
+        world.gate_timeouts = 1
+
+        def approve_when_full(w: World) -> None:
+            busy(w, "a", "b", extra="c")
+            approve_plan(w)
+
+        world.humans["plan"] = [approve_when_full]
+
+        def act(w: World, name: str, change=change) -> None:
+            if name.startswith("slot.wait."):
+                if "labels" in change:
+                    w.tracker.human_add(labels.SKIP)
+                else:
+                    w.tracker.issue = dataclasses.replace(w.tracker.issue, **change)
+
+        world.on_sleep = act
+        result = run(world)
+        assert (result["status"], result["reason"]) == ("stopped", reason)
+        assert world.kv[SLOTS]["queue"] == []  # it no longer blocks new issues
+        assert f"linear:{ME}" not in world.kv  # its saved state is gone
+
+
 def test_a_comment_while_every_slot_is_taken_queues_the_issue_at_the_gate():
     world = happy_world()
     world.gate_timeouts = 4

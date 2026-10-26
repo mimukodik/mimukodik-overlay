@@ -381,7 +381,8 @@ teams of `MI_ISSUE_FORGE_TEAM_KEYS`), not counted per team.
   issue: it takes a free regular slot, or else one of the
   `MI_ISSUE_FORGE_EXTRA_SLOTS` (default 1); when those are taken too it posts
   "⏳ **Waiting for a free slot.**" and gets the next free slot, before any
-  new issue. A decision is always a reaction; a comment or a status change
+  new issue. While it waits, `pixi-skip` or closing the issue stops the run
+  (and it leaves the queue). A decision is always a reaction; a comment or a status change
   alone is noticed when the gate looks again (when its slot is due back, or
   at the next re-check, `MI_ISSUE_FORGE_GATE_RECHECK_SECONDS`). A run resumed
   after a mode switch keeps the slot its predecessor held; without one it is

@@ -722,12 +722,13 @@ class ForgeEngine:
         self,
         *,
         returning: bool,
-        still_wanted: Callable[[], Any] | None = None,
+        still_wanted: Callable[[], Any],
         announced: bool = False,
     ) -> str:
         """Wait until the issue holds a slot; "" then. A returning issue that has
         to wait says so once. `still_wanted` (after each wait) names a reason
-        to stop waiting; the issue then leaves the queue and that is returned."""
+        to stop waiting, or stops the run itself; the issue then leaves the
+        queue and that reason is returned."""
         while not await self._take_slot(returning=returning):
             if returning and not announced:
                 await self.comment(
@@ -739,24 +740,31 @@ class ForgeEngine:
             await self.ctx.sleep(
                 f"slot.wait.{self._slot_seq:04d}", self.cfg.slot_poll_seconds
             )
-            if still_wanted is not None:
-                reason = await still_wanted()
-                if reason:
-                    await self._slot_change(
-                        "leave",
-                        lambda record, now: (
-                            slots.leave_queue(record, self.issue_id, self._owner),
-                            None,
-                        ),
-                    )
-                    return str(reason)
+            reason = await still_wanted()
+            if reason:
+                await self._slot_change(
+                    "leave",
+                    lambda record, now: (
+                        slots.leave_queue(record, self.issue_id, self._owner),
+                        None,
+                    ),
+                )
+                return str(reason)
         return ""
 
     async def _ensure_slot(self) -> None:
         """Work needs a slot: a run without one (back from a person, or resumed)
         takes one as a returning issue."""
         if not self.slot:
-            await self.acquire_slot(returning=True)
+            await self.acquire_slot(returning=True, still_wanted=self._still_working)
+
+    async def _still_working(self) -> str:
+        """While a run waits for a slot mid-run: a newer run, pixi-skip (the
+        guard) or a closed issue stops it, so it leaves the queue."""
+        issue = await self.guard()
+        if issue.status_kind in ("completed", "canceled"):
+            raise StopRun("finished")
+        return ""
 
     async def _renew_slot(self, *, full: bool = False) -> None:
         """Renew the lease (`full`: in full, before an agent turn); a run that
@@ -780,7 +788,7 @@ class ForgeEngine:
             raise StopRun("superseded")
         if held != "held":
             self.slot = ""
-            await self.acquire_slot(returning=True)
+            await self.acquire_slot(returning=True, still_wanted=self._still_working)
 
     async def release_slot(self, *, owner_only: bool = True) -> None:
         """Give the slot back and leave the queue (`owner_only`: only what this
@@ -1009,7 +1017,11 @@ class ForgeEngine:
     async def _slot_back(self, hold: GateHold) -> None:
         """The person decided: the run goes on, so it needs its slot back."""
         if not self.slot:
-            await self.acquire_slot(returning=True, announced=hold.announced)
+            await self.acquire_slot(
+                returning=True,
+                still_wanted=self._still_working,
+                announced=hold.announced,
+            )
 
     async def labelled_gate(
         self,
@@ -2882,7 +2894,7 @@ class ForgeEngine:
                 entry = "planning"
             return await self._run_from(entry)
         except StopRun as stop:
-            if stop.reason == "pixi_skip":
+            if stop.reason in ("pixi_skip", "finished"):
                 await self.clear_state()
             await self.release_slot()
             return {
