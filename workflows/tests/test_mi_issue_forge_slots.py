@@ -7,7 +7,7 @@ from workflows.mi_issue_forge import slots as S
 LIMITS = {"regular": 2, "extra": 1, "lease": 600.0, "queue_lease": 90.0}
 
 
-def take(record, issue, now, *, returning=False, owner=""):
+def take(record, issue, now, *, returning=False, owner="", born=0.0):
     return S.take(
         record,
         issue_id=issue,
@@ -15,6 +15,7 @@ def take(record, issue, now, *, returning=False, owner=""):
         owner=owner or f"task-{issue}",
         returning=returning,
         now=now,
+        born=born,
         **LIMITS,
     )
 
@@ -59,15 +60,19 @@ def test_a_returning_issue_gets_an_extra_slot_and_goes_before_new_ones():
     assert kind == "regular"
 
 
-def test_a_holder_takes_its_own_slot_over_and_a_release_needs_the_owner():
-    record, _ = take(S.EMPTY, "a", 0, owner="old")
-    record, kind = take(record, "a", 1, owner="new")
+def test_a_later_run_takes_the_slot_over_and_a_release_needs_the_owner():
+    record, _ = take(S.EMPTY, "a", 0, owner="old", born=0)
+    record, kind = take(record, "a", 1, owner="new", born=1)
     assert kind == "regular"
     assert record["holders"]["a"]["owner"] == "new"
+    # The earlier run neither takes it back nor renews it.
+    assert take(record, "a", 2, owner="old", born=0) == (record, S.TAKEN)
+    assert S.renew(record, "a", "old", 2, 600.0, born=0) == (record, S.TAKEN)
+    assert S.adopt(record, "a", "old", 2, 600.0, born=0) == (record, S.TAKEN)
     assert S.release(record, "a", "old") == record  # the superseded run frees nothing
     assert S.holding(S.release(record, "a", "new"), "a") == ""
     assert S.holding(S.release(record, "a", None), "a") == ""
-    record, kind = S.adopt(record, "a", "third", 2, 600.0)
+    record, kind = S.adopt(record, "a", "third", 2, 600.0, born=2)
     assert (kind, record["holders"]["a"]["owner"]) == ("regular", "third")
     assert S.adopt(S.EMPTY, "a", "third", 2, 600.0) == (S.EMPTY, "")
 
@@ -77,7 +82,7 @@ def test_leases_run_out_for_dead_holders_and_waiters():
     record = take(record, "c", 1)[0]
     # "a" renews its lease, "b" is dead, "c" stopped waiting.
     record, held = S.renew(record, "a", "task-a", 500, 600.0)
-    assert held and record["holders"]["a"]["until"] == 1100
+    assert held == "held" and record["holders"]["a"]["until"] == 1100
     record, kind = take(record, "d", 700)
     assert kind == "regular"  # b's lease ran out at 600, c's queue entry at 91
     assert set(record["holders"]) == {"a", "d"}
@@ -87,11 +92,13 @@ def test_leases_run_out_for_dead_holders_and_waiters():
 def test_renew_writes_only_in_the_second_half_of_the_lease_and_notices_a_lost_slot():
     record = take(S.EMPTY, "a", 0)[0]
     same, held = S.renew(record, "a", "task-a", 100, 600.0)
-    assert held and same == record
-    assert S.renew(record, "a", "someone-else", 400, 600.0) == (record, False)
-    assert S.renew(S.EMPTY, "a", "task-a", 400, 600.0) == (S.EMPTY, False)
+    assert held == "held" and same == record
+    # An earlier run of the issue holding it (a resumed run's predecessor).
+    assert S.renew(record, "a", "later", 400, 600.0, born=5) == (record, "lost")
+    assert S.renew(record, "a", "task-a", 700, 600.0) == (record, "lost")
+    assert S.renew(S.EMPTY, "a", "task-a", 400, 600.0) == (S.EMPTY, "lost")
     renewed, held = S.renew(record, "a", "task-a", 100, 600.0, full=True)
-    assert held and renewed["holders"]["a"]["until"] == 700
+    assert held == "held" and renewed["holders"]["a"]["until"] == 700
 
 
 def test_leaving_the_queue_and_dropping_finished_holders():

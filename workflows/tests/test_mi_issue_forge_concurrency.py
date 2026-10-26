@@ -288,6 +288,39 @@ def test_every_agent_turn_starts_with_a_full_lease():
     assert set(left) == {lease}
 
 
+def test_a_run_whose_slot_a_newer_run_of_the_issue_took_stops_and_leaves_it():
+    # The newer run (the issue entered Triage again) took the slot over; the
+    # older run neither takes it back nor frees it.
+    world = happy_world()
+    agent = world.agent
+    calls = [0]
+
+    def turn(text: str, kwargs: dict) -> dict:
+        calls[0] += 1
+        if calls[0] == 2:
+            world.kv[SLOTS]["holders"][ME].update(owner="task-newer", born=FAR)
+        return agent(text, kwargs)
+
+    world.agent = turn  # type: ignore[method-assign]
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "superseded")
+    assert world.kv[SLOTS]["holders"][ME]["owner"] == "task-newer"
+
+
+def test_a_late_reaction_does_not_take_the_slot_a_newer_run_holds():
+    world = happy_world()
+    world.gate_timeouts = 1
+
+    def newer_then_approve(w: World) -> None:
+        w.kv[SLOTS]["holders"][ME] = dict(holder("x"), owner="task-newer", born=FAR)
+        approve_plan(w)
+
+    world.humans["plan"] = [newer_then_approve]
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "superseded")
+    assert world.kv[SLOTS]["holders"][ME]["owner"] == "task-newer"
+
+
 def test_slot_steps_leave_the_other_step_names_alone():
     world = happy_world()
     ctx = FakeContext(world)
@@ -328,6 +361,16 @@ def test_a_resumed_run_keeps_the_slot_of_the_run_it_follows():
     assert resume(world)["status"] == "merged"
     assert owners == ["task-0002-efgh"]
     assert "Waiting for a free slot" not in bodies(world)
+
+
+def test_a_resumed_run_stops_when_a_later_run_of_the_issue_holds_the_slot():
+    world = happy_world()
+    world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]
+    stopped_run(world)
+    world.kv[SLOTS]["holders"][ME].update(owner="task-newer", born=FAR)
+    result = resume(world)
+    assert (result["status"], result["reason"]) == ("stopped", "superseded")
+    assert world.kv[SLOTS]["holders"][ME]["owner"] == "task-newer"
 
 
 def test_a_resumed_run_without_a_slot_counts_as_returning_and_says_it_waits():

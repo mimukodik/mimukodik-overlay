@@ -13,6 +13,10 @@ pure and take the time as an argument.
   it) when every regular slot is taken. A new issue never gets one.
 - Queue: returning issues first, then new ones, each oldest first. Only the
   head of the queue may take a slot, so a new issue never overtakes.
+- Runs of one issue: a holder entry names the run that holds it (`owner`)
+  and when that run began (`born`, its first slot step). A later run of the
+  issue (a resumed run, or one for a new Triage entry) takes the slot over;
+  an older one never takes it back.
 - Leases: a holder renews `until`; a holder that stops renewing (a dead run)
   is dropped when its lease runs out, and so is a queue entry nobody renews.
 
@@ -27,6 +31,8 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 EMPTY: dict[str, Any] = {"holders": {}, "queue": []}
+#: Returned when a later run of the same issue holds its slot.
+TAKEN = "taken"
 
 
 def normalized(record: Any) -> dict[str, Any]:
@@ -76,6 +82,11 @@ def holders(record: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _newer_holds(held: Mapping[str, Any], owner: str, born: float) -> bool:
+    """Another run of the issue that began later holds the slot."""
+    return held.get("owner") != owner and float(held.get("born") or 0) > born
+
+
 def _order(entry: Mapping[str, Any]) -> tuple[int, float, str]:
     return (
         0 if entry.get("returning") else 1,
@@ -96,14 +107,18 @@ def take(
     extra: int,
     lease: float,
     queue_lease: float,
+    born: float = 0.0,
 ) -> tuple[dict[str, Any], str]:
     """Try to take a slot: (new record, "regular" | "extra" | ""). Without a
-    slot the issue is (or stays) in the queue, with its lease renewed. An issue
-    that already holds a slot takes it over (a new run of the same issue)."""
+    slot the issue is (or stays) in the queue, with its lease renewed. A run
+    takes over the slot an earlier run of the issue holds; when a later run
+    holds it, the record stays as it is and TAKEN is returned."""
     result = prune(normalized(record), now)
     held = result["holders"].get(issue_id)
+    if held and _newer_holds(held, owner, born):
+        return normalized(record), TAKEN
     if held:
-        held.update(owner=owner, until=now + lease)
+        held.update(owner=owner, born=born, until=now + lease)
         result["queue"] = [e for e in result["queue"] if e["issue"] != issue_id]
         return result, str(held["kind"])
     entry = next((e for e in result["queue"] if e["issue"] == issue_id), None)
@@ -131,6 +146,7 @@ def take(
             "kind": kind,
             "key": key,
             "owner": owner,
+            "born": born,
             "since": now,
             "until": now + lease,
         }
@@ -138,14 +154,22 @@ def take(
 
 
 def adopt(
-    record: Any, issue_id: str, owner: str, now: float, lease: float
+    record: Any,
+    issue_id: str,
+    owner: str,
+    now: float,
+    lease: float,
+    born: float = 0.0,
 ) -> tuple[dict[str, Any], str]:
-    """A resumed run takes the slot its predecessor held, if it still has one."""
+    """A resumed run takes the slot its predecessor held, if it still has one
+    (and no later run of the issue holds it)."""
     result = prune(normalized(record), now)
     held = result["holders"].get(issue_id)
     if not held:
         return normalized(record), ""
-    held.update(owner=owner, until=now + lease)
+    if _newer_holds(held, owner, born):
+        return normalized(record), TAKEN
+    held.update(owner=owner, born=born, until=now + lease)
     return result, str(held["kind"])
 
 
@@ -157,17 +181,21 @@ def renew(
     lease: float,
     *,
     full: bool = False,
-) -> tuple[dict[str, Any], bool]:
+    born: float = 0.0,
+) -> tuple[dict[str, Any], str]:
     """Renew the holder's lease once half of it is gone, or always with
     `full` (before an agent turn, which may last the whole turn limit):
-    (record, still held)."""
+    (record, "held" | "lost" | TAKEN when a later run of the issue holds it)."""
     result = normalized(record)
     held = result["holders"].get(issue_id)
-    if not held or held.get("owner") != owner or float(held.get("until") or 0) <= now:
-        return normalized(record), False
+    alive = bool(held) and float(held.get("until") or 0) > now
+    if alive and _newer_holds(held, owner, born):
+        return normalized(record), TAKEN
+    if not alive or held.get("owner") != owner:
+        return normalized(record), "lost"
     if full or float(held["until"]) - now < lease / 2:
         held["until"] = now + lease
-    return result, True
+    return result, "held"
 
 
 def release(record: Any, issue_id: str, owner: str | None) -> dict[str, Any]:

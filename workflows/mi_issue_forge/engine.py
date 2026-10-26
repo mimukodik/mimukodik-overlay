@@ -428,6 +428,9 @@ class ForgeEngine:
         self._slot_seq = 0
         #: The kind of slot this run holds ("regular", "extra"), or "".
         self.slot = ""
+        #: When this run began (its first slot step): a later run of the issue
+        #: takes its slot over, an earlier one never takes it back.
+        self._born: float | None = None
 
     # ------------------------------------------------------------------ plumbing
 
@@ -685,7 +688,15 @@ class ForgeEngine:
     async def _slot_now(self) -> float:
         return float(await self._own_step("clock", self.now_fn))
 
+    async def _run_born(self) -> float:
+        if self._born is None:
+            self._born = await self._slot_now()
+        return self._born
+
     async def _take_slot(self, *, returning: bool) -> str:
+        """Take a slot or queue for one. A later run of the issue holding the
+        slot means this run is superseded."""
+        born = await self._run_born()
         kind = await self._slot_change(
             "take",
             lambda record, now: slots.take(
@@ -699,8 +710,11 @@ class ForgeEngine:
                 extra=self.cfg.extra_slots,
                 lease=self._slot_lease(),
                 queue_lease=3 * self.cfg.slot_poll_seconds,
+                born=born,
             ),
         )
+        if kind == slots.TAKEN:
+            raise StopRun("superseded")
         self.slot = str(kind or "")
         return self.slot
 
@@ -749,13 +763,22 @@ class ForgeEngine:
         lost its slot takes one again."""
         if not self.slot:
             return
+        born = await self._run_born()
         held = await self._slot_change(
             "renew",
             lambda record, now: slots.renew(
-                record, self.issue_id, self._owner, now, self._slot_lease(), full=full
+                record,
+                self.issue_id,
+                self._owner,
+                now,
+                self._slot_lease(),
+                full=full,
+                born=born,
             ),
         )
-        if not held:
+        if held == slots.TAKEN:
+            raise StopRun("superseded")
+        if held != "held":
             self.slot = ""
             await self.acquire_slot(returning=True)
 
@@ -1560,15 +1583,16 @@ class ForgeEngine:
         self._state_ready = True
         await self._ensure_labels_on_resume()
         # The slot the stopped run held, if it still has one (BER-1024).
-        self.slot = str(
-            await self._slot_change(
-                "adopt",
-                lambda record, now: slots.adopt(
-                    record, self.issue_id, self._owner, now, self._slot_lease()
-                ),
-            )
-            or ""
+        born = await self._run_born()
+        kind = await self._slot_change(
+            "adopt",
+            lambda record, now: slots.adopt(
+                record, self.issue_id, self._owner, now, self._slot_lease(), born
+            ),
         )
+        if kind == slots.TAKEN:
+            raise StopRun("superseded")
+        self.slot = str(kind or "")
         if issue.has(labels.WORKING):
             # The stopped run was cancelled in the middle of an agent turn.
             await self._set_working(False)
