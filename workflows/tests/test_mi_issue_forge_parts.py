@@ -837,6 +837,69 @@ def test_linear_http_client_reads_the_key_from_the_sdk(monkeypatch):
     assert client._http.headers["authorization"] == "linear-placeholder"
 
 
+def test_linear_last_human_activity_takes_comments_labels_and_status_by_people():
+    person = {"id": "u1", "name": "Ada", "app": False}
+    history = [
+        {"createdAt": "2026-01-01T09:00:00Z", "addedLabelIds": ["l1"], "actor": person},
+        {
+            "createdAt": "2026-01-01T09:30:00Z",
+            "toStateId": "s2",
+            "fromStateId": "s1",
+            "actor": person,
+        },
+        # Not people: the workflow's own key, an app, a bot; and a title edit.
+        {
+            "createdAt": "2026-01-01T11:00:00Z",
+            "addedLabelIds": ["l1"],
+            "actor": {"id": "me"},
+        },
+        {
+            "createdAt": "2026-01-01T11:01:00Z",
+            "removedLabelIds": ["l1"],
+            "actor": {"id": "a1", "app": True},
+        },
+        {
+            "createdAt": "2026-01-01T11:02:00Z",
+            "toStateId": "s3",
+            "botActor": {"name": "GitHub"},
+        },
+        {"createdAt": "2026-01-01T11:03:00Z", "actor": person},
+    ]
+    comments = [
+        {"id": "c1", "body": "ok", "createdAt": "2026-01-01T09:45:00Z", "user": person},
+        {
+            "id": "c2",
+            "body": "bot",
+            "createdAt": "2026-01-01T12:00:00Z",
+            "user": {"id": "me"},
+        },
+    ]
+
+    def gql(history_nodes, comment_nodes):
+        return FakeGraphQL(
+            {
+                "ForgeHumanHistory": {
+                    "viewer": {"id": "me"},
+                    "issue": {"history": {"nodes": history_nodes}},
+                },
+                "ForgeComments": {
+                    "viewer": {"id": "me"},
+                    "issue": {"comments": {"nodes": comment_nodes}},
+                },
+            }
+        )
+
+    assert LinearTracker(gql(history, comments)).last_human_activity(ISSUE) == (
+        "2026-01-01T09:45:00Z"
+    )
+    assert LinearTracker(gql(history, comments[1:])).last_human_activity(ISSUE) == (
+        "2026-01-01T09:30:00Z"
+    )
+    assert (
+        LinearTracker(gql(history[2:], comments[1:])).last_human_activity(ISSUE) == ""
+    )
+
+
 def test_linear_errors_and_missing_pieces():
     issue_missing = FakeGraphQL(
         {"ForgeComments": {"viewer": {"id": "me"}, "issue": None}}

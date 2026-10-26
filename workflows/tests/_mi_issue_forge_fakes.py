@@ -38,6 +38,11 @@ class Clock:
         self.day = day
         self.hour = hour
 
+    def peek(self) -> str:
+        """The current time without moving the clock."""
+        h = self.hour + self.n // 3600
+        return f"{self.day}T{h:02d}:{(self.n // 60) % 60:02d}:{self.n % 60:02d}.000Z"
+
     def now(self) -> str:
         self.n += 1
         h = self.hour + self.n // 3600
@@ -74,6 +79,8 @@ class FakeTracker:
         self.ensured = 0
         self.mutations = 0
         self.fail_comments = 0
+        #: When people changed labels (last_human_activity).
+        self.human_label_times: list[str] = []
         #: When set, only these labels exist (ensure_labels adds to them).
         self.known_labels: set[str] | None = None
         #: Every label change by the workflow: ("add" | "remove", name).
@@ -83,11 +90,13 @@ class FakeTracker:
 
     # helpers for scripted humans ---------------------------------------------
     def human_add(self, name: str) -> None:
+        self.human_label_times.append(self.clock.peek())
         self.labels[name] = True
         if name not in self.label_names:
             self.label_names.append(name)
 
     def human_remove(self, name: str) -> None:
+        self.human_label_times.append(self.clock.peek())
         self.removed_by[name] = True
         self.labels.pop(name, None)
         if name in self.label_names:
@@ -176,6 +185,10 @@ class FakeTracker:
             }  # type: ignore[arg-type]
         )
         return "In Progress" if target == "in_progress" else "Done"
+
+    def last_human_activity(self, issue):
+        times = [c.created_at for c in self.comments if not c.from_workflow]
+        return max(times + self.human_label_times, default="")
 
     def label_actor(self, issue, name, *, removed=False):
         if removed:
