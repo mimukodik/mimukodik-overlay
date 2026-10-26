@@ -138,6 +138,21 @@ def test_a_failed_save_is_logged_and_the_run_goes_on():
     assert "kv store unavailable" in failed[0]["fields"]["error"]
 
 
+def test_a_failed_save_is_logged_once_and_not_again_on_a_replay():
+    world = happy_world()
+    world.kv_failures = 3
+    world.humans["review"] = [stop, approve_review]
+    ctx = FakeContext(world)
+    with pytest.raises(Stopped):
+        run(world, CFG, ctx)
+    assert [e["event"] for e in ctx.logs] == ["mi_issue_forge_state_failed"]
+    replay = FakeContext(world, memo=ctx.memo)
+
+    assert run(world, CFG, replay)["status"] == "merged"
+
+    assert [e for e in replay.logs if e["event"] == "mi_issue_forge_state_failed"] == []
+
+
 # ----------------------------------------------------------- resuming at gates
 
 

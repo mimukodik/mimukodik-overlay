@@ -290,7 +290,9 @@ The handler is replayed from the start after every suspension, so:
 - wall-clock time is only read inside steps, and sampling hashes the issue id;
 - the run's resumable state goes to the workflow key-value store
   (`ctx.kv_put`) inside a step, and a failed save is logged
-  (`mi_issue_forge_state_failed`, error level) without stopping the run.
+  (`mi_issue_forge_state_failed`, error level) without stopping the run. The
+  log call runs inside the step too, so it happens once, when the save fails,
+  and not again each time the handler replays that step.
 
 ## Setup
 

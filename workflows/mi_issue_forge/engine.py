@@ -294,11 +294,17 @@ class ForgeEngine:
         return f"{self._seq:04d}:{label}"
 
     async def _attempt(
-        self, name: str, fn: Callable[[], Any], *, retries: int | None = None
+        self,
+        name: str,
+        fn: Callable[[], Any],
+        *,
+        retries: int | None = None,
+        on_failed: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         """One checkpointed call. Errors are retried in process, then returned
         as `{"ok": False, "error": ...}` instead of raised, so a replay reads
-        the same outcome and follows the same path."""
+        the same outcome and follows the same path. `on_failed` runs inside the
+        step when the call failed for good, so a replay does not run it again."""
         delays = self.retry_delays if retries is None else self.retry_delays[:retries]
 
         async def run() -> dict[str, Any]:
@@ -313,6 +319,8 @@ class ForgeEngine:
                     error = f"{exc.__class__.__name__}: {exc}"[:800]
                 if attempt < len(delays) and delays[attempt] > 0:
                     await asyncio.sleep(delays[attempt])
+            if on_failed is not None:
+                on_failed(error)
             return {"ok": False, "error": error}
 
         return await self.ctx.step(name, run)
@@ -949,15 +957,19 @@ class ForgeEngine:
         """A save or delete; a failure is logged, the run goes on (only a later
         resume would miss the state)."""
         self._state_seq += 1
-        data = await self._attempt(f"state.{action}.{self._state_seq:04d}", fn)
-        if not data.get("ok"):
+
+        def log_failure(error: str) -> None:
             self.ctx.log(
                 "mi_issue_forge_state_failed",
                 level="error",
                 action=action,
                 key=self._state_key(),
-                error=str(data.get("error") or ""),
+                error=error,
             )
+
+        await self._attempt(
+            f"state.{action}.{self._state_seq:04d}", fn, on_failed=log_failure
+        )
 
     async def save_state(
         self, phase: str | None = None, data: Mapping[str, Any] | None = None
