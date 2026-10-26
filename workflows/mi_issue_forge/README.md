@@ -240,21 +240,59 @@ interrupted. A database lock lets only one replica sweep.
 together with the gate it waits at. The state is deleted when the issue is
 done or stopped with `pixi-skip`. State steps are counted apart from the other
 steps, so a run started before state saving existed replays with the same step
-names. A `mode-resume` run carries the task id of the run linearbot stopped
-(`resume_task`) and `resume_owners`, a JSON array of the task ids whose saved
-state it may take over: the stopped run's task id first, then, when the stopped
-run was a `mode-resume` run itself, that run's own `resume_owners`. It resumes
-only state one of them saved; a resumed run takes the state over (saves it
-under its own task id) soon after it started, and a resume run stopped before
-that leaves the state with its predecessor, which the next resume run still
-finds through `resume_owners`. Without such state it starts like a fresh run,
-without the grace period. It first reads the issue:
-finished means nothing to do; `pixi-skip` ends the run; back in Triage means
-a fresh run for that Triage entry. Otherwise it posts a comment with its own
-run marker and continues from the saved phase:
+names. The saved state names its owner: the task id of the run that saved it.
 
-- an open question or help request is waited out first (an answer given
-  while nothing ran counts), then the phase starts again. What the asking
+```mermaid
+flowchart TD
+  A[linearbot pod starts] --> B{Stored mode equals the current one<br/>and no sweep was interrupted?}
+  B -- yes --> Z[Nothing to do: running runs go on]
+  B -- no --> C[Database lock: one replica sweeps]
+  C --> D[Running mi_issue_forge runs started<br/>before the switch are cancelled,<br/>their issues go on the stopped list]
+  D --> G{Stopped issue: in the current filters<br/>and not finished in Linear?}
+  G -- finished --> J[Leaves the list]
+  G -- not in the filters --> K[Stays for a later switch]
+  G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners]
+  H --> I{What does the issue show?}
+  I -- Done or canceled --> I1[Saved state deleted, nothing to do]
+  I -- pixi-skip --> I2[Saved state deleted, the run ends]
+  I -- back in Triage --> I3[Fresh run for that Triage entry,<br/>with the grace period]
+  I -- otherwise --> L{Saved state whose owner is<br/>resume_task or in resume_owners?}
+  L -- no --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
+  L -- yes --> O[Continuing comment with its own run marker,<br/>state saved under its own task id]
+  O --> P[Open question, help request or<br/>comment request waited out]
+  P --> Q[Goes on from the saved phase]
+```
+
+A `mode-resume` run gets two inputs from linearbot:
+
+- `resume_task`: the task id of the run linearbot stopped;
+- `resume_owners`: a JSON array of the task ids whose saved state it may take
+  over: the stopped run's task id first, then, when the stopped run was a
+  `mode-resume` run itself, that run's own `resume_owners`.
+
+It resumes only state whose owner is one of them, never state another run
+saved. A resumed run takes the state over (saves it under its own task id)
+right after its continuing comment, so the next switch stops it and names it
+in `resume_task`. A resume run stopped before that leaves the state with its
+predecessor, which the next resume run still finds through `resume_owners`.
+
+The run first reads the issue: finished (Done or canceled) deletes the saved
+state and ends the run, with nothing to do; `pixi-skip` deletes it and ends the
+run; back in Triage means a fresh run for that Triage entry, with the grace
+period. Then it loads the saved state (a failed load asks a person with
+`pixi-needs-human` and tries again). Without state it may take over (nothing
+saved, a save that failed, or state another run saved) it starts from the
+beginning at once, without the grace period and without the Triage check: it
+removes the old `pixi-` labels, sets **In Progress**, posts the start comment,
+cleans up after earlier runs (which also closes the stopped run's open pull
+requests, see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)) and
+writes a new plan for Gate 1. With such state it posts "▶️ **Pixi is
+continuing this issue.** The earlier run was stopped when mi-issue-forge's
+mode changed; this run picks up where the issue is." with its own run marker,
+and continues from the saved phase:
+
+- an open question, help request or comment request is waited out first (an
+  answer given while nothing ran counts), then the phase starts again. What the asking
   agent gets: the planner, the implementer, the security fixer, the
   change-request fixer and the re-planner of a failed plan check read the
   answer in the discussion of the issue, which their prompts show. The CI
