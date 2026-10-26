@@ -46,8 +46,9 @@ continuation); its prompt lists the errors and quotes the previous answer, so
 the repair also works when the runtime had to replace a cleaned-up sandbox. A
 turn the model provider stopped (429, 5xx, overload, a dropped model stream, a
 model-API timeout) waits and then goes on in the same sandbox and thread with
-a short continue message: until the reset the error gives, or, without one,
-30 seconds doubling, at most 15 minutes in total. A reset farther away, or an
+a short continue message: until the reset the error gives (at least 30
+seconds), or, without one, 30 seconds doubling, at most 15 minutes in total
+for the turn with its retry and repair. A reset farther away, or an
 error that outlasts the 15 minutes, asks a person (`pixi-needs-human`, with
 the reset time when the error gave one); see [Model provider
 limit](#model-provider-limit). Any other failed turn is retried once in a new

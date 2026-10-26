@@ -341,6 +341,11 @@ def test_provider_failure_reset_times():
     assert reset("rate limit: try again in 1 minute 5 seconds") == 65
     assert reset("rate limit: try again in 250ms") == 0.25
     assert reset("rate limit: try again in 3 mins") == 180
+    assert (
+        reset("usage limit reached; try again in 2 days 3 hours")
+        == 2 * 86400 + 3 * 3600
+    )
+    assert reset("usage limit reached; try again in 1d") == 86400
     assert reset("API Error: 429 Retry-After: 45") == 45
     assert reset("usage limit, resets at 2026-05-28T20:36:40Z") == 600
     assert reset("usage limit, resets 2026-05-28T22:36:40+02:00") == 600

@@ -1033,6 +1033,48 @@ def test_a_provider_error_waits_until_the_reset_it_gives():
     assert len(seconds) == 1 and 395 <= seconds[0] <= 400
 
 
+def provider_seconds(world: World) -> tuple[FakeContext, list[int]]:
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    return ctx, seconds
+
+
+def test_the_15_minutes_are_for_the_whole_turn_with_its_retry():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: OVERLOADED,
+        lambda w, t, k: RuntimeError("sandbox died"),
+        *[lambda w, t, k: OVERLOADED] * 5,
+        DEFAULTS["planner"],
+    ]
+    world.humans["human"] = [resolve_human()]
+    ctx, seconds = provider_seconds(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30, 60, 120, 240, 450]
+    assert sum(seconds) == 900
+    assert "The model provider stopped step “plan”" in bodies(world)
+
+
+def test_a_reset_within_seconds_still_waits_30_seconds():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) + 1}"),
+        DEFAULTS["planner"],
+    ]
+    ctx, seconds = provider_seconds(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30]
+
+
 def test_a_reset_already_past_backs_off_instead_of_looping():
     world = happy_world()
     world.now = 1_780_000_000.0

@@ -11,7 +11,8 @@ continuations are the single repair turn after an answer failed the schema
 check (it goes to the same sandbox, because the answer it fixes is there) and
 going on after a model provider error (429, 5xx, overload, a model-API
 timeout): the turn waits, until the reset the error gives or 30 seconds
-doubling, at most 15 minutes in total, and goes on in the same sandbox;
+doubling, at most 15 minutes in total for the turn with its retry and
+repair, and goes on in the same sandbox;
 a reset farther away asks a person. Any other failed turn is retried once in
 a new sandbox. One turn covers every repository of the step. While a turn runs (its retry and
 repair included), the issue carries `pixi-working`.
@@ -171,6 +172,15 @@ class TurnFailure:
     details: tuple[str, ...]
     #: The turns ran, but no answer passed the check (also after the repair).
     invalid: bool = False
+
+
+@dataclass
+class WaitBudget:
+    """The provider waits of one turn with its retry and repair: at most 15
+    minutes in all, and the backoff goes on where it was."""
+
+    waited: int = 0
+    waits: int = 0
 
 
 @dataclass(frozen=True)
@@ -879,14 +889,14 @@ class ForgeEngine:
         return TurnResult(True, text=str(value.get("result_text") or ""))
 
     async def _patient_turn(
-        self, role: str, label: str, prompt: str, thread: str
+        self, role: str, label: str, prompt: str, thread: str, budget: WaitBudget
     ) -> TurnResult:
         """A turn that waits out a model provider error and then goes on in
-        the same sandbox and thread: until the reset the error gives, or 30
-        seconds doubling, at most 15 minutes in total. A reset farther away,
-        or an error that outlasts the wait, is returned with `provider` set."""
+        the same sandbox and thread: until the reset the error gives (at least
+        30 seconds), or 30 seconds doubling, at most 15 minutes in total over
+        the whole turn (`budget`). A reset farther away, or an error that
+        outlasts the wait, is returned with `provider` set."""
         turn = await self._agent_turn(role, label, prompt, thread)
-        waited = 0
         n = 0
         while not turn.ok:
             if not turn.detail:
@@ -895,19 +905,19 @@ class ForgeEngine:
             failure = provider_failure(turn.detail, now)
             if failure is None:
                 return turn
+            left = self.provider_max_wait - budget.waited
             if failure.reset_in is not None and failure.reset_in > 0:
-                delay = math.ceil(failure.reset_in)
+                delay = max(math.ceil(failure.reset_in), PROVIDER_FIRST_WAIT_SECONDS)
             else:
                 # No reset time, or one already past: back off.
-                delay = min(
-                    PROVIDER_FIRST_WAIT_SECONDS * 2**n, self.provider_max_wait - waited
-                )
+                delay = min(PROVIDER_FIRST_WAIT_SECONDS * 2**budget.waits, left)
                 if delay <= 0:
                     return replace(turn, provider=failure)
-            if waited + delay > self.provider_max_wait:
+            if delay > left:
                 return replace(turn, provider=failure)
             await self._sleep(f"provider.{label}", delay)
-            waited += delay
+            budget.waited += delay
+            budget.waits += 1
             n += 1
             turn = await self._agent_turn(
                 role,
@@ -977,12 +987,15 @@ class ForgeEngine:
         model: type[BaseModel],
         check: Check | None,
     ) -> dict[str, Any] | TurnFailure:
+        budget = WaitBudget()
         thread = self._new_thread(role)
-        turn = await self._patient_turn(role, label, prompt, thread)
+        turn = await self._patient_turn(role, label, prompt, thread, budget)
         if not turn.ok and turn.provider is None:
             # The turn itself failed: try once more, in a new sandbox.
             thread = self._new_thread(role)
-            turn = await self._patient_turn(role, f"{label}.retry", prompt, thread)
+            turn = await self._patient_turn(
+                role, f"{label}.retry", prompt, thread, budget
+            )
         if not turn.ok:
             return self._turn_failure(label, turn)
         data, errors = self._validate(turn.text, model, check)
@@ -992,7 +1005,7 @@ class ForgeEngine:
         # error. The prompt also quotes the answer it fixes, in case the
         # runtime had to replace a cleaned-up sandbox.
         repair = await self._patient_turn(
-            role, f"{label}.repair", repair_prompt(errors, turn.text), thread
+            role, f"{label}.repair", repair_prompt(errors, turn.text), thread, budget
         )
         if repair.provider is not None:
             return self._turn_failure(label, repair)

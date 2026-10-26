@@ -15,7 +15,7 @@ the status as `API Error: <status>` and an Anthropic error type
 
 Reset times the error text may give: Claude Code's `usage limit reached|<unix
 seconds>`, "try again in" / "retry after" followed by a duration (for example
-`20s`, `1m30s`, `2 hours`), `retry-after: <seconds>`, and "reset(s) (at)"
+`20s`, `1m30s`, `2 hours`, `2 days 3 hours`), `retry-after: <seconds>`, and "reset(s) (at)"
 followed by an ISO 8601 time.
 """
 
@@ -57,7 +57,7 @@ DESCRIPTIONS = {
 
 _STATUS_RE = re.compile(r"API Error: (\d{3})\b")
 _EPOCH_RE = re.compile(r"limit reached\|(\d{10})\b", re.IGNORECASE)
-_UNIT = r"(?:ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)"
+_UNIT = r"(?:ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?)"
 _DURATION_RE = re.compile(
     rf"(?:try again|retry) (?:in|after) ((?:\d+(?:\.\d+)?\s*{_UNIT}(?![A-Za-z])\s*)+)",
     re.IGNORECASE,
@@ -186,6 +186,8 @@ def _seconds(value: float, unit: str) -> float:
     unit = unit.lower()
     if unit.startswith(("ms", "milli")):
         return value / 1000
+    if unit.startswith("d"):
+        return value * 86400
     if unit.startswith("h"):
         return value * 3600
     if unit.startswith("m"):
