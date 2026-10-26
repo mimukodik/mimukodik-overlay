@@ -636,8 +636,11 @@ class ForgeEngine:
             and c.created_at > anchor.created_at
         ]
 
-    async def guard(self) -> TrackerIssue:
-        issue = await self.read_issue()
+    async def guard(self, issue: TrackerIssue | None = None) -> TrackerIssue:
+        """Check the newer run and pixi-skip, then renew the slot. `issue` is a
+        fresh read the caller already has."""
+        if issue is None:
+            issue = await self.read_issue()
         if self.my_run:
             comments = await self.list_comments()
             newest = latest_run([c.body for c in comments if c.from_workflow])
@@ -978,7 +981,13 @@ class ForgeEngine:
         hold = GateHold(seen=anchor.created_at)
         spent = False
         while True:
-            issue = await self.guard()
+            issue = await self.read_issue()
+            if issue.status_kind in ("completed", "canceled"):
+                # A closed issue ends the run here, like a resume: the run
+                # leaves the queue and frees its slot, and the closing status
+                # change does not count as a reaction.
+                raise StopRun("finished")
+            issue = await self.guard(issue)
             outcome = await self._gate_outcome(kind, issue, anchor)
             if outcome is not None:
                 result, label = outcome

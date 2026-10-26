@@ -557,6 +557,55 @@ def test_an_issue_waiting_for_a_slot_mid_run_stops_when_skipped_or_closed():
         assert f"linear:{ME}" not in world.kv  # its saved state is gone
 
 
+def person_closes(world: World, kind: str = "completed") -> None:
+    """A person moves the issue to a done state: a human status change, which
+    the fake reports as the newest human activity."""
+    world.tracker.human_label_times.append(world.tracker.clock.peek())
+    world.tracker.issue = dataclasses.replace(world.tracker.issue, status_kind=kind)
+
+
+def test_a_closed_issue_stops_a_run_waiting_at_a_gate_without_a_slot():
+    world = happy_world()
+    world.gate_timeouts = 2
+    timeouts = [0]
+
+    def at_timeout(w: World) -> None:
+        timeouts[0] += 1
+        if timeouts[0] == 2:
+            person_closes(w)  # the slot went after the grace period
+
+    world.on_gate_timeout = at_timeout
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
+    assert mine(world) == ""  # the closing status change took no slot
+    assert world.kv[SLOTS]["holders"] == {}
+    assert world.kv[SLOTS]["queue"] == []
+    assert f"linear:{ME}" not in world.kv
+
+
+def test_a_closed_issue_stops_a_run_queued_at_a_gate():
+    world = happy_world()
+    world.gate_timeouts = 3
+    timeouts = [0]
+
+    def at_timeout(w: World) -> None:
+        timeouts[0] += 1
+        if timeouts[0] == 2:
+            busy(w, "a", "b", extra="c")
+            w.tracker.human_comment("Still thinking about it.")
+        if timeouts[0] == 3:
+            del w.kv[SLOTS]["holders"]["c"]  # a slot is free when it closes
+            person_closes(w, "canceled")
+
+    world.on_gate_timeout = at_timeout
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
+    assert [e["issue"] for e in world.kv[SLOTS]["queue"]] == []
+    assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
+    assert mine(world) == ""  # the closing status change took no slot
+    assert f"linear:{ME}" not in world.kv
+
+
 def test_a_comment_while_every_slot_is_taken_queues_the_issue_at_the_gate():
     world = happy_world()
     world.gate_timeouts = 4
