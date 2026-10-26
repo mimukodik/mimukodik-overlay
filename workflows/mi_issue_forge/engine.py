@@ -47,7 +47,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from workflows.mi_issue_forge import labels
+from workflows.mi_issue_forge import labels, slots
 from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.agent_output import extract_json_object, final_json_kind
 from workflows.mi_issue_forge.ci import CiResult, evaluate_ci
@@ -146,6 +146,10 @@ RETRY_DELAYS: tuple[float, ...] = (2.0, 10.0)
 # person, and the first wait when the error gives no reset time (it doubles).
 PROVIDER_MAX_WAIT_SECONDS = 15 * 60
 PROVIDER_FIRST_WAIT_SECONDS = 30
+# Concurrency slots (slots.py): a holder's lease outlasts one agent turn by
+# this much, and a compare-and-swap of the shared record is tried this often.
+SLOT_LEASE_MARGIN_SECONDS = 30 * 60
+SLOT_CAS_ATTEMPTS = 20
 # Code review categories that are cleanup, not correctness (Claude Code
 # 2.1.310 /code-review). A skipped finding of any other category is treated as
 # a correctness finding.
@@ -172,6 +176,18 @@ class TurnFailure:
     details: tuple[str, ...]
     #: The turns ran, but no answer passed the check (also after the repair).
     invalid: bool = False
+
+
+@dataclass
+class GateHold:
+    """A run at a human step: when its slot is due back (wall clock), the
+    newest human activity it has seen (tracker time), and whether it waits in
+    the slot queue (and said so)."""
+
+    seen: str
+    until: float | None = None
+    queued: bool = False
+    announced: bool = False
 
 
 @dataclass
@@ -408,6 +424,10 @@ class ForgeEngine:
         self._working_seq = 0
         self._help_seq = 0
         self._resume_seq = 0
+        # The same for the slot steps (slots.py).
+        self._slot_seq = 0
+        #: The kind of slot this run holds ("regular", "extra"), or "".
+        self.slot = ""
 
     # ------------------------------------------------------------------ plumbing
 
@@ -615,7 +635,214 @@ class ForgeEngine:
         if issue.has(labels.SKIP):
             await self.comment(M.stopped_by_skip())
             raise StopRun("pixi_skip")
+        await self._renew_slot()
         return issue
+
+    # --------------------------------------------------------------------- slots
+
+    @property
+    def _owner(self) -> str:
+        return str(getattr(self.ctx, "task_id", "") or self.tag)
+
+    def _slot_key(self) -> str:
+        return f"slots:{self.tracker.name}"
+
+    def _slot_lease(self) -> float:
+        return self.cfg.agent_max_duration_ms / 1000 + SLOT_LEASE_MARGIN_SECONDS
+
+    async def _own_step(self, kind: str, fn: Callable[[], Any]) -> Any:
+        """A slot step, numbered on its own (like the state steps) so the other
+        steps keep their names; a failure asks a person and tries again."""
+        while True:
+            self._slot_seq += 1
+            data = await self._attempt(f"slot.{kind}.{self._slot_seq:04d}", fn)
+            if data.get("ok"):
+                return data.get("value")
+            await self._on_failure(f"slot.{kind}", str(data.get("error") or ""))
+
+    async def _slot_change(
+        self, kind: str, change: Callable[[dict[str, Any], float], tuple[Any, Any]]
+    ) -> Any:
+        """Apply `change(record, now) -> (new record, result)` to the shared slot
+        record with a compare-and-swap write, reading again when another run
+        wrote first; returns the result."""
+        key = self._slot_key()
+
+        async def apply() -> Any:
+            for _ in range(SLOT_CAS_ATTEMPTS):
+                current = await self.ctx.kv_get(key)
+                record = slots.normalized(current)
+                new, result = change(record, float(self.now_fn()))
+                if new == record:
+                    return result
+                stored = await self.ctx.kv_put(key, new, expected=current)
+                if stored is not False:
+                    return result
+            raise RuntimeError("the slot record kept changing")
+
+        return await self._own_step(kind, apply)
+
+    async def _slot_now(self) -> float:
+        return float(await self._own_step("clock", self.now_fn))
+
+    async def _take_slot(self, *, returning: bool) -> str:
+        kind = await self._slot_change(
+            "take",
+            lambda record, now: slots.take(
+                record,
+                issue_id=self.issue_id,
+                key=self.key,
+                owner=self._owner,
+                returning=returning,
+                now=now,
+                regular=self.cfg.regular_slots,
+                extra=self.cfg.extra_slots,
+                lease=self._slot_lease(),
+                queue_lease=3 * self.cfg.slot_poll_seconds,
+            ),
+        )
+        self.slot = str(kind or "")
+        return self.slot
+
+    async def acquire_slot(
+        self,
+        *,
+        returning: bool,
+        still_wanted: Callable[[], Any] | None = None,
+        announced: bool = False,
+    ) -> str:
+        """Wait until the issue holds a slot; "" then. A returning issue that has
+        to wait says so once. `still_wanted` (after each wait) names a reason
+        to stop waiting; the issue then leaves the queue and that is returned."""
+        while not await self._take_slot(returning=returning):
+            if returning and not announced:
+                await self.comment(
+                    M.waiting_for_slot(self.cfg.regular_slots, self.cfg.extra_slots)
+                )
+                announced = True
+            await self._drop_finished_holders()
+            self._slot_seq += 1
+            await self.ctx.sleep(
+                f"slot.wait.{self._slot_seq:04d}", self.cfg.slot_poll_seconds
+            )
+            if still_wanted is not None:
+                reason = await still_wanted()
+                if reason:
+                    await self._slot_change(
+                        "leave",
+                        lambda record, now: (
+                            slots.leave_queue(record, self.issue_id, self._owner),
+                            None,
+                        ),
+                    )
+                    return str(reason)
+        return ""
+
+    async def _ensure_slot(self) -> None:
+        """Work needs a slot: a run without one (back from a person, or resumed)
+        takes one as a returning issue."""
+        if not self.slot:
+            await self.acquire_slot(returning=True)
+
+    async def _renew_slot(self) -> None:
+        """Renew the lease; a run that lost its slot takes one again."""
+        if not self.slot:
+            return
+        held = await self._slot_change(
+            "renew",
+            lambda record, now: slots.renew(
+                record, self.issue_id, self._owner, now, self._slot_lease()
+            ),
+        )
+        if not held:
+            self.slot = ""
+            await self.acquire_slot(returning=True)
+
+    async def release_slot(self, *, owner_only: bool = True) -> None:
+        """Give the slot back and leave the queue (`owner_only`: only what this
+        run holds; otherwise the issue's, which a resumed run inherits)."""
+        await self._slot_change(
+            "release",
+            lambda record, now: (
+                slots.release(
+                    record, self.issue_id, self._owner if owner_only else None
+                ),
+                None,
+            ),
+        )
+        self.slot = ""
+
+    async def _drop_finished_holders(self) -> None:
+        """Free the slots of other issues that are closed or have pixi-skip
+        (their runs may be gone). Best effort: a failed read changes nothing."""
+        key = self._slot_key()
+
+        async def finished() -> list[str]:
+            record = slots.normalized(await self.ctx.kv_get(key))
+            done = []
+            for issue_id in slots.holders(record):
+                try:
+                    other = self.tracker.get_issue(issue_id)
+                except Exception:  # noqa: BLE001, S112 - kept until its lease runs out
+                    continue
+                if other.status_kind in ("completed", "canceled") or other.has(
+                    labels.SKIP
+                ):
+                    done.append(issue_id)
+            return done
+
+        self._slot_seq += 1
+        data = await self._attempt(
+            f"slot.check.{self._slot_seq:04d}", finished, retries=0
+        )
+        done = list(data.get("value") or []) if data.get("ok") else []
+        if done:
+            await self._slot_change(
+                "drop", lambda record, now: (slots.drop(record, done), None)
+            )
+
+    async def _human_activity(self) -> str:
+        """When a person last acted on the issue; "" when it cannot be read."""
+        issue = self._require_issue()
+        self._slot_seq += 1
+        data = await self._attempt(
+            f"slot.activity.{self._slot_seq:04d}",
+            lambda: self.tracker.last_human_activity(issue),
+        )
+        return str(data.get("value") or "") if data.get("ok") else ""
+
+    async def _hold_at_gate(self, hold: GateHold) -> int:
+        """One look at a human step: keep the slot while people react (the
+        grace period from the last reaction), give it back after that, and
+        take one back on a later reaction. Returns how long to wait next."""
+        recheck = self.cfg.gate_recheck_seconds
+        grace = self.cfg.grace_seconds
+        activity = await self._human_activity()
+        reacted = activity > hold.seen
+        if reacted:
+            hold.seen = activity
+        now = await self._slot_now()
+        if self.slot:
+            if reacted or hold.until is None:
+                hold.until = now + grace
+            if now >= hold.until:
+                await self.release_slot()
+                hold.until = None
+                return recheck
+            return max(1, min(recheck, math.ceil(hold.until - now)))
+        if reacted or hold.queued:
+            if await self._take_slot(returning=True):
+                hold.queued = False
+                hold.until = now + grace
+                return max(1, min(recheck, grace))
+            if not hold.announced:
+                await self.comment(
+                    M.waiting_for_slot(self.cfg.regular_slots, self.cfg.extra_slots)
+                )
+                hold.announced = True
+            hold.queued = True
+            return min(recheck, self.cfg.slot_poll_seconds)
+        return recheck
 
     # --------------------------------------------------------------------- gates
 
@@ -696,6 +923,9 @@ class ForgeEngine:
             token = self._next_token(kind)
             anchor = await self.comment(body(token))
         await self._gate_opened(kind, token, anchor, extra or {})
+        # A person's step: the slot is kept for the grace period from the last
+        # reaction (BER-1024).
+        hold = GateHold(seen=anchor.created_at)
         spent = False
         while True:
             issue = await self.guard()
@@ -704,6 +934,7 @@ class ForgeEngine:
                 result, label = outcome
                 if not label:
                     self._open_gate = None
+                    await self._slot_back(hold)
                     return result, anchor
                 # input/human gates open when their label is removed; the
                 # others when a decision label is added. Either way only a
@@ -721,6 +952,7 @@ class ForgeEngine:
                 if actor.by_human:
                     self._last_actor = actor.actor_name
                     self._open_gate = None
+                    await self._slot_back(hold)
                     return result, anchor
                 token = self._next_token(kind)
                 if removed:
@@ -738,12 +970,18 @@ class ForgeEngine:
                 token = self._next_token(kind)
                 await self.comment(M.still_waiting(token))
                 await self._gate_opened(kind, token, anchor, extra or {})
+            wait = await self._hold_at_gate(hold)
             spent = await self._wait(
                 f"gate.{token}",
                 EVENT_TYPE,
                 correlation_id(self.tracker.name, issue.id, token),
-                self.cfg.gate_recheck_seconds,
+                wait,
             )
+
+    async def _slot_back(self, hold: GateHold) -> None:
+        """The person decided: the run goes on, so it needs its slot back."""
+        if not self.slot:
+            await self.acquire_slot(returning=True, announced=hold.announced)
 
     async def labelled_gate(
         self,
@@ -898,6 +1136,7 @@ class ForgeEngine:
         30 seconds), or 30 seconds doubling, at most 15 minutes in total over
         the whole turn (`budget`). A reset farther away, or an error that
         outlasts the wait, is returned with `provider` set."""
+        await self._renew_slot()
         turn = await self._agent_turn(role, label, prompt, thread)
         n = 0
         while not turn.ok:
@@ -1294,9 +1533,11 @@ class ForgeEngine:
         issue = await self.read_issue()
         if issue.status_kind in ("completed", "canceled"):
             await self.clear_state()
+            await self.release_slot(owner_only=False)
             return "", "finished"
         if issue.has(labels.SKIP):
             await self.clear_state()
+            await self.release_slot(owner_only=False)
             return "", "pixi_skip"
         if issue.status_kind == "triage":
             # It went back to Triage while no run watched: a fresh run for that entry.
@@ -1316,6 +1557,16 @@ class ForgeEngine:
         self._restore(snapshot)
         self._state_ready = True
         await self._ensure_labels_on_resume()
+        # The slot the stopped run held, if it still has one (BER-1024).
+        self.slot = str(
+            await self._slot_change(
+                "adopt",
+                lambda record, now: slots.adopt(
+                    record, self.issue_id, self._owner, now, self._slot_lease()
+                ),
+            )
+            or ""
+        )
         if issue.has(labels.WORKING):
             # The stopped run was cancelled in the middle of an agent turn.
             await self._set_working(False)
@@ -1401,6 +1652,15 @@ class ForgeEngine:
             return "superseded"
         if issue.has(labels.SKIP):
             return "pixi_skip"
+        # A slot first (BER-1024). A new issue without a free regular slot
+        # stays untouched in Triage; a mode switch's start is a returning issue.
+        reason = await self.acquire_slot(
+            returning=resumed,
+            still_wanted=self._still_resumable if resumed else self._still_in_triage,
+        )
+        if reason:
+            return reason
+        issue = self._require_issue()
         await self._step(
             "labels.ensure", lambda: self.tracker.ensure_labels(issue, LABEL_SPECS)
         )
@@ -1412,6 +1672,30 @@ class ForgeEngine:
         started = await self.comment(M.started(run_id))
         self.my_run = run_marker(started.body) or run_id
         await self.close_superseded_prs()
+        return ""
+
+    async def _still_in_triage(self) -> str:
+        """Why a new issue waiting for a slot should stop waiting, or ""."""
+        issue = await self.read_issue()
+        if issue.status_kind != "triage":
+            return "not_in_triage"
+        if (
+            self.triage_key
+            and issue.triage_entered_at
+            and issue.triage_entered_at != self.triage_key
+        ):
+            return "superseded"
+        if issue.has(labels.SKIP):
+            return "pixi_skip"
+        return ""
+
+    async def _still_resumable(self) -> str:
+        """Why a resumed issue waiting for a slot should stop waiting, or ""."""
+        issue = await self.read_issue()
+        if issue.status_kind in ("completed", "canceled"):
+            return "finished"
+        if issue.has(labels.SKIP):
+            return "pixi_skip"
         return ""
 
     def _delete_branch(self, repo: str, branch: str) -> dict[str, Any]:
@@ -1597,6 +1881,8 @@ class ForgeEngine:
         """`resume`: the saved Gate 1 (plan, check, the posted gate) to wait at."""
         issue = self._require_issue()
         pending = dict(resume) if resume else None
+        if not pending:
+            await self._ensure_slot()
         plan = dict(pending["plan"]) if pending else await self._make_plan()
         check_round = 0
         while True:
@@ -1676,6 +1962,7 @@ class ForgeEngine:
         return [pr for pr in self.prs if not pr.get("merged")]
 
     async def implement_phase(self) -> list[dict[str, Any]]:
+        await self._ensure_slot()
         issue = self._require_issue()
         comments = await self.list_comments()
         scope = [
@@ -2528,6 +2815,7 @@ class ForgeEngine:
             )
         await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
         await self.clear_state()
+        await self.release_slot()
         return {
             "status": "merged",
             "issue": issue.key,
@@ -2566,6 +2854,7 @@ class ForgeEngine:
         except StopRun as stop:
             if stop.reason == "pixi_skip":
                 await self.clear_state()
+            await self.release_slot()
             return {
                 "status": "stopped",
                 "reason": stop.reason,
@@ -2590,6 +2879,7 @@ class ForgeEngine:
         return await self._loop(entry)
 
     async def _merge(self, decision: RiskDecision, *, auto: bool) -> str:
+        await self._ensure_slot()
         await self.save_state("merging", {"decision": asdict(decision), "auto": auto})
         return await self.merge_phase(auto=auto)
 
@@ -2648,6 +2938,7 @@ class ForgeEngine:
                 entry = "loop"
         while True:
             if entry == "loop":
+                await self._ensure_slot()
                 await self.save_state("loop", {"decision": _decision_dict(decision)})
                 await self.ci_phase()
                 await self.review_phase()

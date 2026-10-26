@@ -180,6 +180,10 @@
    "title": "Még vár a döntésre"
   },
   {
+   "file": "comments/waiting_for_slot.md",
+   "title": "Helyre vár: a visszatérő issue minden helyet foglaltnak talál"
+  },
+  {
    "file": "comments/unverified_label.md",
    "title": "Nem ember tette fel a címkét"
   },

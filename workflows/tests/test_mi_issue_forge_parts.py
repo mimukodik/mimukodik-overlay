@@ -381,6 +381,16 @@ def test_provider_failure_messages():
     )
 
 
+def test_waiting_for_slot_message():
+    assert "at most 1 issue at a time, and every slot is taken" in M.waiting_for_slot(
+        1, 0
+    )
+    assert "at most 2 issues at a time, plus 1 extra slot for issues" in (
+        M.waiting_for_slot(2, 1)
+    )
+    assert "plus 2 extra slots" in M.waiting_for_slot(2, 2)
+
+
 def test_format_errors_names_the_root():
     with pytest.raises(ValidationError) as exc:
         S.Risk.model_validate("not an object")

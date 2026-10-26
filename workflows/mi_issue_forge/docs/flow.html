@@ -355,6 +355,29 @@ flowchart TD
     </pre>
     <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető. Hogy az ember mit csinál az egyes megállóknál: <a href="#stops-h">Amikor Pixi rád vár</a>.</p>
 
+    <h3>Egyszerre futó issue-k</h3>
+    <pre class="mermaid" aria-label="Egyszerre futó issue-k és a helyek">
+flowchart TD
+  G[Türelmi idő vége,<br/>még a Triage-ben, nincs pixi-skip] --> F{Van szabad rendes hely,<br/>és nem vár előtte más issue?}
+  F -- nem --> W[Érintetlenül a Triage-ben marad;<br/>pollozási időközönként újranéz]
+  W --> L{Kikerült a Triage-ből, pixi-skip,<br/>vagy újra a Triage-be került?}
+  L -- igen --> E[A futás véget ér, kilép a sorból]
+  L -- nem --> F
+  F -- igen --> S[Indulás: címkék, In Progress,<br/>kezdő komment; foglalja a helyet]
+  S --> H{Emberi lépés?}
+  H -- nem --> R[A munka megy tovább;<br/>a bérlet megújul]
+  R --> H
+  R -- a futás véget ér --> FR[A hely felszabadul]
+  H -- igen --> K{Reagál ember<br/>a türelmi időn belül?}
+  K -- "igen: a türelmi idő újraindul" --> K
+  K -- nem --> P[A hely a következő várakozóé]
+  P --> Q{Ember később reagál}
+  Q --> T{Szabad rendes hely?<br/>Ha nincs, szabad soron kívüli?}
+  T -- igen --> R
+  T -- "nem: komment, szabad helyre vár" --> T2[Első a sorban,<br/>minden új issue előtt] --> T
+    </pre>
+    <p class="note">Pixi egyszerre legfeljebb <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (alapból 2) issue-n dolgozik; a korlát a kezelt csapatokra (<code>MI_ISSUE_FORGE_TEAM_KEYS</code>) közös, nem csapatonkénti. Az issue a türelmi idő utáni indulásától a futása végéig foglal egy rendes helyet. Emberi lépésnél (1. kapu, 2. kapu, kérdés, segítségkérés, kommentkérés) a türelmi ideig (<code>MI_ISSUE_FORGE_GRACE_SECONDS</code>, 10 perc) tartja a helyét; egy emberi reakció (bármilyen komment, címke- vagy státuszváltás) ezen belül megtartja, és a türelmi idő tőle újraindul, különben a hely a következő várakozóé. Ha az ember később reagál, az issue szabad rendes helyet kap, ha nincs, a soron kívülit (<code>MI_ISSUE_FORGE_EXTRA_SLOTS</code>, alapból 1); ha az is foglalt, a „⏳ Waiting for a free slot.” kommenttel vár, és ő kapja a következő szabad helyet, minden új issue előtt. A döntés mindig reakció; egy komment vagy státuszváltás önmagában akkor derül ki, amikor a kapu legközelebb újranéz (amikor a helye lejárna, vagy a következő újraellenőrzéskor). Az üzemmód-váltás utáni folytatás megtartja az elődje helyét; ha az már nincs meg, visszatérő issue-nak számít. Új issue soron kívüli helyet sosem kap: ha nincs szabad rendes hely, érintetlenül a Triage-ben marad (címke és komment nélkül), <code>MI_ISSUE_FORGE_SLOT_POLL_SECONDS</code> (alapból 300 mp) időközönként újranéz, és mindig a legrégebbi indul elsőnek. A helyek egyetlen rekordban vannak a workflow kv-tárában, és compare-and-swap írással változnak (<code>ctx.kv_put(..., expected=...)</code>, porta), így két futás sosem kapja meg ugyanazt az utolsó helyet. A helyet foglaló futás minden agent-turn előtt és minden ellenőrzésnél megújítja a bérletét; egy elhalt futás helye a bérlet lejártával (az agent-turn korlátja, <code>MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS</code>, plusz 30 perc) szabadul fel, egy lezárt vagy <code>pixi-skip</code> címkés issue helye pedig azonnal, amint egy várakozó ránéz.</p>
+
     <h3>UI-t érintő változás</h3>
     <pre class="mermaid" aria-label="UI-t érintő változás felvételei">
 flowchart TD
@@ -433,6 +456,16 @@ flowchart TD
       <li>Magad ellenőrzöd a változást a UI-ban (a PR előnézetében vagy helyben futtatva), vagy felveszed.</li>
       <li>Utána a 2. kapun a szokásos módon döntesz: <code>pixi-review-approved</code>, vagy <code>pixi-review-changes</code> kommenttel (például „Record the after video again.”).</li>
     </ol>
+
+    <h3>Helyre vár</h3>
+    <p class="note">Az ENG-130 a Triage-be kerül, miközben az ENG-123 és az ENG-124 foglalja mindkét rendes helyet. A türelmi idő után semmi sem történik: az ENG-130 nem kap címkét, kommentet, és a Triage-ben marad. Amikor az ENG-124 merge-ölődik, az ENG-130 (a legrégebben váró issue) a szokásos módon indul („🤖 Pixi started working on this issue.”). Hogy hamarabb induljon, emeld a <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> értékét; hogy kikerüljön a sorból, tedd fel a <code>pixi-skip</code> címkét, vagy vedd ki a Triage-ből.</p>
+
+    <h3>Emberi lépésnél elvesztett hely</h3>
+    <p class="note">Az ENG-123 terve 9:50-től jóváhagyásra vár. 10:00-ig senki sem reagál, ezért az ENG-123 átadja a helyét a váró ENG-130-nak. Ada 11:20-kor jóváhagyja a tervet: az ENG-123 szabad rendes helyet vagy a soron kívüli helyet kapja, és megy tovább. Ha minden hely foglalt, ezt írja:</p>
+    <pre class="note" style="white-space: pre-wrap; margin: 0;">⏳ **Waiting for a free slot.**
+
+Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming back to it, and every slot is taken. This issue goes on as soon as one is free, before any new issue.</pre>
+    <p class="note">Nincs teendő: amint felszabadul egy hely, folytatja, minden új issue előtt. Ha a kapu (vagy az utolsó reakció) utáni 10 percen belül valaki kommentel vagy más módon reagál, a hely megmarad.</p>
 
     <h3>Kommentkérés</h3>
     <p class="note">Komment nélkül tetted fel a <code>pixi-plan-changes</code> vagy a <code>pixi-review-changes</code> címkét. Pixi ezt írja: „✍️ I saw the <code>pixi-review-changes</code> label but no comment with it. Write what to change in a comment; I continue at your next new comment.”</p>
@@ -564,7 +597,8 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
       <table>
         <thead><tr><th>Kérdés</th><th>Döntés</th><th>Miért</th></tr></thead>
         <tbody>
-          <tr><td>Indulás</td><td>Automatikusan, ha az issue a Triage-ben van, és nincs rajta <code>pixi-skip</code>. 10 perc türelmi idő után a workflow újra megnézi a címkét. Ha addigra felkerült, a workflow csendben leáll: nem kommentel, és az issue a Triage-ben marad.</td><td>A türelmi idő alatt az ember még leállíthatja. A Triage-be külső forrásból is jöhet szöveg, ezért a tervező csak olvas, és kód csak az 1. kapu után készül.</td></tr>
+          <tr><td>Egyszerre futó issue-k</td><td>Legfeljebb <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (alapból 2) issue fut egyszerre, a beállított csapatokra (<code>MI_ISSUE_FORGE_TEAM_KEYS</code>) közösen. Emberi lépésnél a hely a türelmi ideig (10 perc) marad, és minden emberi reakció újraindítja; utána a következő várakozóé. A később visszatérő issue szabad rendes helyet, vagy a <code>MI_ISSUE_FORGE_EXTRA_SLOTS</code> (alapból 1) soron kívüli helyét kapja, vagy minden új issue előtt vár. Új issue soron kívüli helyet sosem kap.</td><td>A sandboxok és a review-zók figyelme véges; a soron kívüli hely miatt az emberre váró munka nem ragad be a sor végén.</td></tr>
+          <tr><td>Indulás</td><td>Automatikusan, ha az issue a Triage-ben van, és nincs rajta <code>pixi-skip</code>. 10 perc türelmi idő után a workflow újra megnézi a címkét. Ha addigra felkerült, a workflow csendben leáll: nem kommentel, és az issue a Triage-ben marad. Indulás előtt rendes helyet foglal (lásd: Egyszerre futó issue-k); ha nincs szabad, az issue érintetlenül a Triage-ben vár, és mindig a legrégebbi indul elsőnek.</td><td>A türelmi idő alatt az ember még leállíthatja. A Triage-be külső forrásból is jöhet szöveg, ezért a tervező csak olvas, és kód csak az 1. kapu után készül.</td></tr>
           <tr><td>Tervezés és ellenőrzés</td><td>Külön lépések, mindegyik új sandboxban. Ha az ellenőrzés elbuktatja a tervet, az újratervező kapja meg az előző tervet és a blocker vagy major súlyú kifogásokat, és mindegyikre pontonként válaszol (O1, O2…). Az 1. kapun kért módosításokat (H1, H2…) ugyanígy az újratervező dolgozza fel, és ezeket nem utasíthatja el. Az új terv mindig újra ellenőrzésre megy. Két bukott kör után a terv a kifogásokkal együtt az ember elé kerül <code>pixi-plan-check-failed</code> címkével, és az 1. kapun az ember dönt. A terv <code>ui</code> mezője kimondja, érinti-e a változás a UI-t (interakció: videó kell; statikus, csak másképp néz ki: képernyőkép), és kell-e „előtte” felvétel: meglévő elem változásánál (például egy form) igen, új elemnél (például új menüpont) nem; a terv-komment „UI” szakaszban mutatja.</td><td>Az ítéletet így a workflow kódja érvényesíti, nem a tervező agent. Az ellenőrző ugyanaz a modell (alapból <code>gpt-6.1-sol</code>), de új sandboxban, a tervező előzményei nélkül. Az ellenőrző ítéletét a kód a kifogások súlyából újraszámolja.</td></tr>
           <tr><td>Miért 2 kör?</td><td>Az első terv és egy javított változat kerül ellenőrzésre. Ez beállítás (<code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code>), 3-ra is emelhető.</td><td>Ez az én választásom volt, nem egy forrás előírása. A Self-Refine kísérletekben a javulás nagy része az első 1–2 javító körben jön, utána egy-egy kör alig hoz. Ha két kör után sincs egyezés, az inkább emberi döntést kíván, mint újabb kört.</td></tr>
           <tr><td>Címke-elnevezés</td><td>A <code>disputed</code> helyett <code>pixi-plan-check-failed</code>.</td><td>A „check failed” a CI-ből ismert, egyértelmű kifejezés: az automatikus ellenőrzés bukott, a döntés az emberé.</td></tr>
@@ -777,6 +811,7 @@ flowchart TD
           <li>Az overlay PR a <code>main</code>-be kerül, és a pod repo-cache-e frissül (az api-rs a <code>WORKFLOW_DIRS</code>-ból tölti a workflow-kat)</li>
           <li>A workflow engedélyezve legyen (<code>WORKFLOW_ENABLE_MODE</code>, <code>WORKFLOW_ALLOWED_NAMES</code>; a Bereken <code>all</code>)</li>
           <li><code>MI_ISSUE_FORGE_AGENT_PRINCIPAL</code>: nélküle az agent nem tud pusholni</li>
+          <li>Egyszerre futó issue-k: <code>MI_ISSUE_FORGE_REGULAR_SLOTS</code> (2), <code>MI_ISSUE_FORGE_EXTRA_SLOTS</code> (1), <code>MI_ISSUE_FORGE_SLOT_POLL_SECONDS</code> (300); a korláthoz az api-rs feltételes <code>ctx.kv.put</code>-ja kell (porta)</li>
           <li>UI-t érintő változáshoz a sandboxban böngésző, a <code>chrome-video-recorder</code> MCP, az <code>ux-verification</code> és a <code>chrome-devtools-screencast</code> skill, valamint Linear-hozzáféréssel a <code>linear</code> parancs kell (<code>linear upload &lt;path&gt; --json</code>); nélkülük a munka megy tovább, de a felvételek hiányzóként szerepelnek</li>
           <li>A beállított <code>MI_ISSUE_FORGE_*</code> változók a <code>SESSION_SANDBOX_PASSTHROUGH_ENV</code>-be. Hibás érték esetén a futás az első lépésnél elbukik, és error szintű naplósor jelzi (<code>mi_issue_forge_config_invalid</code>: a beállítás, az érték és az ok); ugyanígy error szintű sort ír a nem időtúllépés miatt elbukott várakozás (<code>mi_issue_forge_wait_failed</code>)</li>
           <li>Utoljára, a workflow-kód betöltése és engedélyezése után a linearbot: <code>MI_ISSUE_FORGE_MODE</code> = <code>on</code> (minden issue), <code>test</code> (csak a <code>MI_ISSUE_FORGE_TEST_ISSUES</code> tömbben lévő issue-k, például <code>["ENG-123"]</code>; üres listával semmi nem indul) vagy <code>off</code> (alapérték: új futás nem indul, jelzés nem megy). Módváltáskor minden futó futás leáll, és ami az új módba belefér, folytatódik (lásd: Üzemmód-váltás). A <code>MI_ISSUE_FORGE_TEAM_KEYS</code> minden módban érvényes. Hibás értéknél error szintű <code>linearbot_forge_config_invalid</code> naplósor, és a linearbot <code>off</code>-ként, illetve üres listával működik. Korábban egy Triage-be kerülő issue-ra a linearbot olyan futást kérne, amelyet az api-rs nem talál.</li>

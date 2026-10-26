@@ -44,6 +44,7 @@ def comment_templates() -> dict[str, str]:
             ["Which locale should the date use?"], "task0001abcd:input-1"
         ),
         "still_waiting": M.still_waiting("task0001abcd:plan-2"),
+        "waiting_for_slot": M.waiting_for_slot(2, 1),
         "unverified_label": M.unverified_label(
             "pixi-plan-approved", "task0001abcd:plan-2"
         ),

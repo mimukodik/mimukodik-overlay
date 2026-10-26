@@ -104,7 +104,7 @@ and the merge have their own diagrams below the table.
 | Phase | Who | What happens |
 |---|---|---|
 | Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
-| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
+| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
 | Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
 | Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
@@ -361,6 +361,66 @@ flowchart TD
   M -- yes --> H[No auto-merge; Gate 2 comment<br/>starts with what is missing and why]
 ```
 
+## Concurrency limit
+
+Pixi works on at most `MI_ISSUE_FORGE_REGULAR_SLOTS` issues (default 2) at
+the same time. The limit is shared by every issue the workflow handles (the
+teams of `MI_ISSUE_FORGE_TEAM_KEYS`), not counted per team.
+
+- An issue takes a regular slot when it starts, after the grace period, and
+  holds it until its run ends.
+- At a human step (Gate 1, Gate 2, a question, a help request, a comment
+  request) it keeps the slot for the grace period
+  (`MI_ISSUE_FORGE_GRACE_SECONDS`, 10 minutes). A reaction of a person within
+  that time (any comment, or a label or status change by a person) keeps the
+  slot and starts the grace period again from that reaction. Without one the
+  slot goes to the next waiting issue. Example: the plan waits for approval
+  from 9:50; Ada comments at 9:55, so the issue keeps its slot until 10:05;
+  without an approval or another reaction by then, the slot goes on.
+- When a person reacts after the issue gave its slot up, it is a returning
+  issue: it takes a free regular slot, or else one of the
+  `MI_ISSUE_FORGE_EXTRA_SLOTS` (default 1); when those are taken too it posts
+  "⏳ **Waiting for a free slot.**" and gets the next free slot, before any
+  new issue. A decision is always a reaction; a comment or a status change
+  alone is noticed when the gate looks again (when its slot is due back, or
+  at the next re-check, `MI_ISSUE_FORGE_GATE_RECHECK_SECONDS`). A run resumed
+  after a mode switch keeps the slot its predecessor held; without one it is
+  a returning issue too.
+- A new issue never takes an extra slot. Without a free regular slot it stays
+  untouched in Triage (no label, no comment, status unchanged) and looks again
+  every `MI_ISSUE_FORGE_SLOT_POLL_SECONDS`; the oldest waiting issue starts
+  first. When it leaves Triage, gets `pixi-skip` or enters Triage again, the
+  waiting run ends.
+- The slots are one record in the workflow's key-value store, changed with
+  compare-and-swap writes (`ctx.kv_put(..., expected=...)`, porta), so two
+  runs never take the same last slot. A holder renews its lease before every
+  agent turn and at every check; a run that dies stops renewing, and its slot
+  is free once the lease runs out (the agent turn limit,
+  `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS`, plus 30 minutes). A waiting issue
+  frees the slot of a closed issue or one with `pixi-skip` at once, and a
+  queue entry nobody renews runs out after three poll intervals.
+
+```mermaid
+flowchart TD
+  G[Grace period over,<br/>still in Triage, no pixi-skip] --> F{Free regular slot,<br/>and no issue waiting before it?}
+  F -- no --> W[Stays untouched in Triage;<br/>looks again every poll interval]
+  W --> L{Left Triage, pixi-skip<br/>or a new Triage entry?}
+  L -- yes --> E[The run ends, leaves the queue]
+  L -- no --> F
+  F -- yes --> S[Start: labels, In Progress,<br/>start comment; holds the slot]
+  S --> H{A human step?}
+  H -- no --> R[Work goes on; the lease is renewed]
+  R --> H
+  R -- the run ends --> FR[Slot freed]
+  H -- yes --> K{A person reacts within<br/>the grace period?}
+  K -- "yes: the grace period starts again" --> K
+  K -- no --> P[Slot given to the next waiting issue]
+  P --> Q{A person reacts later}
+  Q --> T{Free regular slot?<br/>Else a free extra slot?}
+  T -- yes --> R
+  T -- "no: comment Waiting for a free slot" --> T2[First in the queue,<br/>before every new issue] --> T
+```
+
 ## Cleanup of an earlier run
 
 A run that starts from the beginning (after the grace period, or a
@@ -522,6 +582,32 @@ The "🎬 **UI recordings**" comment after the implementation also ends with
 2. Then decide at Gate 2 as usual: `pixi-review-approved`, or
    `pixi-review-changes` with a comment (for example "Record the after video
    again.").
+
+### Waiting for a slot
+
+ENG-130 enters Triage while ENG-123 and ENG-124 hold both regular slots.
+After the grace period nothing happens: ENG-130 gets no label, no comment and
+stays in Triage. When ENG-124 is merged, ENG-130 (the oldest waiting issue)
+starts as usual with "🤖 **Pixi started working on this issue.**". To start
+it earlier, raise `MI_ISSUE_FORGE_REGULAR_SLOTS`; to drop it from the queue,
+add `pixi-skip` or move it out of Triage.
+
+### Slot lost at a human step
+
+The plan of ENG-123 waits for approval from 9:50. Nobody reacts by 10:00, so
+ENG-123 gives its slot to ENG-130, which was waiting. Ada approves the plan
+at 11:20: ENG-123 takes a free regular slot, or the extra slot, and goes on.
+When every slot is taken, it posts:
+
+```
+⏳ **Waiting for a free slot.**
+
+Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming back to it, and every slot is taken. This issue goes on as soon as one is free, before any new issue.
+```
+
+Nothing to do: it goes on as soon as a slot is free, before any new issue.
+A comment or another reaction within 10 minutes of the gate (or of the last
+reaction) keeps the slot.
 
 ### Comment request
 
@@ -1014,8 +1100,8 @@ The handler is replayed from the start after every suspension, so:
   log call runs inside the step too, so it happens once, when the save fails,
   and not again each time the handler replays that step;
 - the state steps, the `pixi-working` label steps, the reads of the
-  comments since the latest help request and the label step of a resumed run
-  are numbered on their own, so adding
+  comments since the latest help request, the label step of a resumed run and
+  the slot steps (`slot.*`) are numbered on their own, so adding
   them left the names of every other step unchanged and a run started before
   they existed replays with the names it checkpointed.
 
@@ -1024,7 +1110,8 @@ The handler is replayed from the start after every suspension, so:
 The code lives in two repositories: this workflow in `mimukodik-overlay`, and
 the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 
-1. **api-rs (porta).** Deploy with this change: the `LINEARBOT_API_KEY` ingress may now
+1. **api-rs (porta).** Deploy with this change (the concurrency limit needs
+   the conditional `ctx.kv.put`): the `LINEARBOT_API_KEY` ingress may now
    emit workflow events, and start and cancel runs of the `mi_issue_forge`
    workflow only (its ingress spec names it). Keep
    `apiRs.workflowHostSandbox=true` (default).
@@ -1150,7 +1237,10 @@ fails.
 | `MI_ISSUE_FORGE_HARNESS` / `MI_ISSUE_FORGE_MODEL` | `codex` / `gpt-6.1-sol` | Harness and model for every agent turn. |
 | `MI_ISSUE_FORGE_EFFORT_<ROLE>` | high: planner, plan_check, implement, fix, review; medium: ci_fix, conflict, risk | Reasoning effort per role. The re-planner uses `PLANNER`, the security and change-request fixers use `FIX`. |
 | `MI_ISSUE_FORGE_AGENT_PRINCIPAL` | unset | Principal for agent turns. |
-| `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting. |
+| `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting; also how long an issue keeps its slot at a human step after the last human reaction. |
+| `MI_ISSUE_FORGE_REGULAR_SLOTS` | `2` | Issues worked on at the same time, shared by every handled team (see [Concurrency limit](#concurrency-limit)). At least 1. |
+| `MI_ISSUE_FORGE_EXTRA_SLOTS` | `1` | Extra slots, only for an issue coming back from a person (or resumed after a mode switch) when every regular slot is taken. |
+| `MI_ISSUE_FORGE_SLOT_POLL_SECONDS` | `300` | How often an issue waiting for a slot looks again. At least 30. |
 | `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` | `2` | Plan check rounds before people decide. |
 | `MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS` | `3` | CI fixes in a row before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS` | `2` | Security-fix rounds before `pixi-needs-human`. |

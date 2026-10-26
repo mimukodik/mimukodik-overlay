@@ -213,6 +213,23 @@ def conflict_stuck_title(attempts: int) -> str:
     return f"Could not resolve the merge conflicts after {attempts} attempts."
 
 
+def waiting_for_slot(regular: int, extra: int) -> str:
+    """A returning issue (a person reacted after it gave its slot up, or a
+    mode switch resumed it) finds every slot taken."""
+    slots = f"{regular} issue{'s' if regular != 1 else ''} at a time"
+    if extra:
+        slots += f", plus {extra} extra slot{'s' if extra != 1 else ''} for issues coming back to it"
+    return _join(
+        [
+            "⏳ **Waiting for a free slot.**",
+            (
+                f"Pixi works on at most {slots}, and every slot is taken. This issue "
+                "goes on as soon as one is free, before any new issue."
+            ),
+        ]
+    )
+
+
 def still_waiting(token: str) -> str:
     return _join(
         [

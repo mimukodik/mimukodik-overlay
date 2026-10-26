@@ -1122,5 +1122,13 @@
   {
     "en": "UI verification: the approved plan says this change touches the UI (static).\n- A browser test is mandatory: open the changed UI in a browser and check the acceptance criteria there (the `ux-verification` skill helps).\n- Record a screenshot.\n- No before recording is needed: The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.\n- When the fix works, record the same steps again (moment `after`).\n- Upload every recording with `linear upload <path> --json`. It prints JSON; put its `asset_url` value (https://uploads.linear.app/...) into `ui_verification.recordings`, never a local path. Uploading recordings this way is allowed: the rule above forbids comments, reviews, reactions, pull request actions, labels and status changes, not uploads.\n- If the browser test or a recording cannot be made, go on with the work and say in `ui_verification.missing` what is missing and why.",
     "hu": "UI-ellenőrzés: a jóváhagyott terv szerint a változás érinti a UI-t (statikus).\n- A böngészős teszt kötelező: nyisd meg a megváltozott UI-t böngészőben, és ott ellenőrizd az elfogadási feltételeket (az `ux-verification` skill segít).\n- Készíts egy képernyőképet.\n- „Előtte” felvétel nem kell: A rendelési oldal új „Arrives <date>” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni.\n- Amikor a javítás működik, rögzítsd újra ugyanazokat a lépéseket (`after` pillanat).\n- Minden felvételt a `linear upload <path> --json` paranccsal tölts fel. Ez JSON-t ír ki; az `asset_url` értékét (https://uploads.linear.app/...) tedd a `ui_verification.recordings` listába, helyi útvonalat soha. A felvételek így feltölthetők: a fenti szabály a kommenteket, review-kat, reakciókat, pull request-műveleteket, címkéket és státuszváltásokat tiltja, a feltöltést nem.\n- Ha a böngészős teszt vagy egy felvétel nem készíthető el, folytasd a munkát, és a `ui_verification.missing` listában írd meg, mi hiányzik és miért."
+  },
+  {
+    "en": "Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming back to it, and every slot is taken. This issue goes on as soon as one is free, before any new issue.",
+    "hu": "Pixi egyszerre legfeljebb 2 issue-n dolgozik, plusz 1 soron kívüli hely a hozzá visszatérő issue-knak, és most minden hely foglalt. Ez az issue azonnal folytatódik, amint egy hely felszabadul, minden új issue előtt."
+  },
+  {
+    "en": "⏳ **Waiting for a free slot.**",
+    "hu": "⏳ **Szabad helyre vár.**"
   }
 ]
