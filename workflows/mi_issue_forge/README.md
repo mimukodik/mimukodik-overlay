@@ -78,7 +78,8 @@ flowchart TD
 ```
 
 The diagram is the whole issue flow; the table below says what each phase
-does. The two parallelograms are the decision gates where a person acts. Any phase can also stop
+does. The two parallelograms are the decision gates where a person acts (see
+[When Pixi waits for you](#when-pixi-waits-for-you)). Any phase can also stop
 at a question (`pixi-needs-input`), a help request (`pixi-needs-human`) or
 `pixi-skip`; those stops are left out of the diagram. The CI and review loop
 and the merge have their own diagrams below the table.
@@ -278,7 +279,8 @@ Gate 2 (`review`), a question (`input`, opens when `pixi-needs-input` is
 removed), a help request (`human`, opens when `pixi-needs-human` is removed)
 and a comment request (`comment`, opens at a person's new comment). A decision
 gate (Gate 1, Gate 2) first removes its old decision labels, so only a label
-added for this gate counts. There is no time limit and no reminder.
+added for this gate counts. There is no time limit and no reminder. What the
+person does at each one is in [When Pixi waits for you](#when-pixi-waits-for-you).
 
 ## Cleanup of an earlier run
 
@@ -331,6 +333,290 @@ pull request is ignored (the branch stays).
 
 A `mode-resume` run that resumes the implementation phase does not run this
 cleanup; it drops the stopped run's branch instead (see [Mode switch](#mode-switch)).
+
+## When Pixi waits for you
+
+Every stop below is a Linear comment and, except for the information-only
+comments, a label. Pixi never reminds you and has no time limit; it goes on
+only after the change described here. The examples use ENG-123, "Show the
+delivery estimate on the order page", with the pull requests acme/shop-api#1
+and acme/shop-web#2. Comments are quoted as Pixi writes them; the last line
+of a waiting comment is its gate marker (`mi-issue-forge-gate:…`), which you
+leave alone.
+
+### Gate 1: approve the plan
+
+ENG-123 waits at Gate 1. In Linear you see the "📝 **Plan**" comment (summary,
+Context, Repositories with their files, Approach, Acceptance criteria, Test
+plan, Risks, Out of scope, Reuses), then "✅ **Automatic plan check:** …" and
+"Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes`
+plus a comment." The issue has `pixi-plan-ready`. When the plan check failed in
+every round, the comment says "⚠️ **The automatic plan check rejected the plan
+in all 2 rounds** (`pixi-plan-check-failed`). Objections:" with the
+objections, and the issue also has `pixi-plan-check-failed`; you decide the
+same way.
+
+1. Read the plan, including the repositories and the files: the implementer
+   follows the approved plan as its contract.
+2. To approve, add `pixi-plan-approved` yourself. Pixi removes
+   `pixi-plan-ready` (and `pixi-plan-check-failed`), the implementer starts in
+   a new sandbox, and you see "🛠️ **Implementation**" with the commits GitHub
+   shows, then "🔀 **Pull requests opened**" ending with "Waiting for CI now."
+3. To change it, write a comment first, for example "Show the time of day too,
+   not only the date.", then add `pixi-plan-changes`. Every comment people
+   wrote since the plan comment is a request (H1, H2, …). The re-planner must
+   follow each one, the plan check runs again, and a new "📝 **Plan**" comment
+   with "**What changed since the previous plan**" opens a new Gate 1
+   (`pixi-plan-changes` is removed right before it).
+4. If you add `pixi-plan-changes` without a comment, see
+   [Comment request](#comment-request). If both labels are on the issue,
+   `pixi-plan-changes` wins.
+
+Only a label a person added after the plan comment counts: Pixi removes old
+decision labels before it posts the gate, and rejects a label added by a bot
+or an app (see [Unverified label or removal](#unverified-label-or-removal)).
+
+### Gate 2: review the pull requests
+
+ENG-123 waits at Gate 2. In Linear you see "⚖️ **Risk: medium**" with its
+reasons (for example "risk signal: adds a field to a public API response")
+and "Human review required.", then "👀 **Human code review needed**" with
+links to acme/shop-api#1 and acme/shop-web#2 and "Approve with
+`pixi-review-approved`. Request changes with `pixi-review-changes` plus a
+comment." Labels: `pixi-review-ready` and `pixi-risk-medium`. Gate 2 comes for
+medium or high risk, for `pixi-human-review`, for a skipped correctness
+finding, for a merge conflict an agent resolved, and for low risk in shadow
+mode ("Low risk, but auto-merge is in shadow mode: human review required.").
+
+1. Open the pull requests on GitHub and review the diff there. Write your
+   feedback in Linear: Pixi does not read GitHub comments.
+2. To approve, add `pixi-review-approved`. Pixi removes `pixi-review-ready`,
+   checks that each pull request is still at the head the review accepted and
+   that CI is green on exactly that sha, merges, and posts "✅ **Done,
+   merged.**" ending with "Risk: medium. Approved: Ada." (the person who added
+   the label). The status becomes **Done**.
+3. To change it, write a comment first, for example "Show “Arrives today” when
+   the estimate is today.", then add `pixi-review-changes`. The change-request
+   fixer gets every comment people wrote since the Gate 2 comment (R1, R2, …)
+   and answers each one in "🛠️ **Applying requested changes**". Pixi removes
+   `pixi-review-changes` when the fixer is done. If it pushed, the whole loop
+   runs again: CI, review, risk and, when needed, a new Gate 2. If it pushed
+   nothing (it only answered, for example with a question back), a new Gate 2
+   follows at once.
+4. Without a comment, see [Comment request](#comment-request).
+
+A push to a pull request after your approval (a person's push, a branch
+update, a conflict fix) removes `pixi-review-approved` and runs the loop
+again; approve the new state at the next Gate 2. When `pixi-human-review` is
+added after a low-risk decision but before the auto merge, Pixi posts
+"⚖️ **Switched to human review**" and the pull requests not merged yet come to
+Gate 2; that Gate 2 comment lists the ones already merged under "Already
+merged, not part of this review (reverting is up to a person):".
+
+### Comment request
+
+You added `pixi-plan-changes` or `pixi-review-changes` without a comment. Pixi
+posts "✍️ I saw the `pixi-review-changes` label but no comment with it. Write
+what to change in a comment; I continue at your next new comment."
+
+1. Write one comment with what to change. Leave the labels as they are.
+2. At your next new comment Pixi goes on as in step 3 of Gate 1 or Gate 2.
+   Every comment people wrote since the gate comment is a request.
+
+### Question: `pixi-needs-input`
+
+The planner has a question about ENG-123. You see "❓ **I need input before I
+continue:**", the question ("Should the order page show only the date, or
+also the time of day?") and "Answer in a comment, then remove the
+`pixi-needs-input` label." The planner, the re-planner, the implementer, the
+CI fixer, the security fixer, the change-request fixer and the conflict fixer
+can ask; the plan checker, the reviewer and the risk classifier cannot. The
+same comment comes when the planner finds the issue not actionable, and when
+the plan names a repository the workflow cannot reach ("I cannot reach
+repository acme/shop-cms from the plan. Which repository should I use?").
+
+1. Answer in a comment, for example "Only the date, in the customer's
+   locale." A comment is not required; you may have changed the issue instead.
+2. Remove `pixi-needs-input` yourself.
+3. The agent that asked runs again in a new sandbox, with every comment people
+   wrote since the question as its answers.
+
+If a bot or an app removes the label, Pixi puts it back (see
+[Unverified label or removal](#unverified-label-or-removal)).
+
+### Help request: `pixi-needs-human`
+
+Pixi is stuck. You see "🛑 **<title>**", the details as bullets, and "Please
+help (a fix or guidance in a comment), then remove the `pixi-needs-human` label
+and I will continue." The title says why:
+
+| Title | Cause |
+|---|---|
+| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), or a Linear or GitHub call failed three times. |
+| The agent's answer in step “…” failed the check twice. | The answer and its repair turn both failed the schema or context check. |
+| I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing without a flaky diagnosis for every failure. |
+| CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
+| The security review still finds vulnerabilities after 2 fix rounds. | See [Security-fix limit](#security-fix-limit). |
+| Cannot merge acme/shop-api#1 (state: …) | See [Stuck merge](#stuck-merge). |
+| Could not resolve the merge conflicts after 3 attempts. | See [Stuck merge](#stuck-merge). |
+
+1. Read the title and the bullets: the error text or the agent's questions are
+   there.
+2. Fix the cause: push a fix to the pull request's branch, repair the CI or
+   an access right, or change the issue. Guidance in a comment reaches only
+   the agents whose prompt shows the issue discussion: the planner, the
+   re-planner, the plan checker, the implementer, the security fixer and the
+   change-request fixer. The CI fixer, the conflict fixer, the reviewer and
+   the risk classifier see no comments; for them only a change on GitHub or in
+   the CI helps.
+3. Remove `pixi-needs-human` yourself. The step runs again (an agent step in a
+   new sandbox).
+
+### CI-fix limit
+
+CI on acme/shop-api stays red after three CI-fix turns. You see:
+
+```
+🛑 **CI is still red after 3 fix attempts.**
+
+- acme/shop-api#1: test
+
+Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.
+```
+
+1. Open the failing check of acme/shop-api#1 on GitHub.
+2. Push a fix to the pull request's branch (for example
+   `pixi/eng-123-0190a1b2`), or repair what makes CI fail (a runner, a secret,
+   a service the tests need). A comment alone does not reach the CI fixer.
+3. Remove `pixi-needs-human`. Pixi reads the pull requests again (your push is
+   the new head), waits for CI again, and the fix counter starts at 0: if CI is
+   still red, the CI fixer gets up to three more turns. When CI is green,
+   "🚦 **CI results**" follows and the review runs on the new state.
+
+When the CI fixer finds no fault in the change, Pixi re-runs the failed jobs
+once and says so: "🔁 The CI fixer found no fault in the change (flaky test or
+infrastructure), so I re-ran the failed jobs once: acme/shop-api: test."
+Nothing to do there.
+
+### Security-fix limit
+
+You see "🛑 **The security review still finds vulnerabilities after 2 fix
+rounds.**" with one bullet per finding, for example "acme/shop-web:src/pages/order/OrderSummary.tsx
+The estimate label is set with dangerouslySetInnerHTML".
+
+1. Look at the finding in the pull request.
+2. Push a fix to the branch, or write guidance in a comment (the security
+   fixer reads the issue discussion; the reviewer does not).
+3. Remove `pixi-needs-human`. The review runs again; if it still reports
+   findings with confidence 8 or more, the security fixer gets up to two more
+   rounds (the counter starts at 0).
+
+### Stuck merge
+
+You see "🛑 **Cannot merge acme/shop-api#1 (state: draft)**" (or `blocked`, or
+`unknown`; when GitHub refused the merge, GitHub's message is the bullet).
+
+1. On GitHub, remove what blocks the merge: mark a draft ready for review,
+   satisfy a branch protection rule or a required check, or allow the merge
+   method (`MI_ISSUE_FORGE_MERGE_METHOD`) on the repository. `unknown` means
+   GitHub did not compute the merge state in 40 checks 15 seconds apart.
+2. Remove `pixi-needs-human`. Pixi reads the pull request again and goes on
+   with the merge; a new head (for example after you pushed) runs the whole
+   loop again.
+
+You see "🛑 **Could not resolve the merge conflicts after 3 attempts.**":
+
+1. Merge the base branch into the pull request's branch, resolve the conflicts
+   yourself and push.
+2. Remove `pixi-needs-human`. Pixi sees the new head and runs the whole loop
+   again: CI, review, risk and, when needed, Gate 2. Without a push the
+   conflict fixer gets up to three more tries.
+
+### Unverified label or removal
+
+A bot, an automation or an app changed a gate label. Pixi checks the issue
+history and accepts only a person's change. You see "⚠️ The
+`pixi-plan-approved` label was not added by a person (or I cannot verify it),
+so I do not accept it. Please add it again yourself." and the label is removed
+again; or "⚠️ The `pixi-needs-human` label was not removed by a person (or I
+cannot verify it), so I put it back. Remove it yourself when you are done."
+
+1. Make the change yourself in Linear.
+2. The gate goes on as usual.
+
+### Still waiting
+
+You see "⏳ Still waiting for your decision (I saw a label change, but the
+condition is not met)." linearbot rang the doorbell for the gate, but when
+Pixi read the issue the gate's condition did not hold, for example
+`pixi-plan-approved` was added and removed again before Pixi looked. Nothing
+to do; decide when you are ready.
+
+### Stop with `pixi-skip`
+
+Add `pixi-skip` at any time.
+
+- During the grace period the run ends silently; the issue stays in Triage.
+- Later the run stops before its next step and posts "⏹️ Stopped because of
+  the `pixi-skip` label. To restart, remove the label and move the issue back
+  to Triage." The saved state is deleted; labels, status and open pull
+  requests stay as they are. An agent turn that is already running is not
+  interrupted; a waiting gate notices the label at once (linearbot rings the
+  doorbell of every gate for `pixi-skip`).
+
+To restart, remove `pixi-skip` and move the issue back to Triage. A new run
+starts from the beginning after the grace period and closes the stopped run's
+open pull requests (see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)).
+
+### A pull request merged by hand
+
+You see "ℹ️ [acme/shop-api#1](…) was merged outside the workflow by @grace. The
+workflow no longer changes it; reverting it, if needed, is up to a person."
+Nothing to do. The pull request drops out of the run: no more CI wait, review,
+fix, risk assessment or merge. When no pull request is left open, the run
+ends with **Done** without Gate 2. If changes were asked for at Gate 2 and
+every pull request was merged meanwhile, see the ⚠️ comment under
+[Flow](#flow).
+
+### After a mode switch
+
+ENG-123 waited at Gate 2 when `MI_ISSUE_FORGE_MODE` went from `on` to `off`;
+its run stopped without a comment. While the mode was `off`, Ada reviewed the
+pull requests and added `pixi-review-approved`. When the mode goes back to
+`on`, linearbot starts a `mode-resume` run, and you see "▶️ **Pixi is
+continuing this issue.** The earlier run was stopped when mi-issue-forge's
+mode changed; this run picks up where the issue is." Pixi waits at the old
+Gate 2 without posting it again, takes Ada's approval and merges. Nothing to
+do: a decision made while nothing ran counts. When the stopped run had saved
+no state the new run may take over, the new run starts from the beginning at
+once, without the grace period: "🤖 **Pixi started working on this issue.** I
+will post a plan here for approval first.", the earlier pull requests closed
+with the ♻️ comment, and a new plan at Gate 1 (see [Mode switch](#mode-switch)).
+
+### Done, and the after-the-fact sample
+
+With low risk and the auto merge on you see "⚖️ **Risk: low**", its reasons
+and "Low risk: merging without human review.", then "✅ **Done, merged.**"
+ending with "Risk: low. Approved: automatically, without human review (low)."
+and the label `pixi-auto-merged`. A share of these issues
+(`MI_ISSUE_FORGE_SAMPLE_RATE`, default 10%, picked by a hash of the issue id)
+also gets `pixi-sampled` and the line "🔎 Selected for after-the-fact human
+review (`pixi-sampled`). If it is wrong: revert PR and a new issue."
+
+1. Review the merged pull requests on GitHub.
+2. If something is wrong, revert the pull request on GitHub and open a new
+   issue; Pixi does not revert.
+3. Remove `pixi-sampled` after the review if you like; a new run on the issue
+   removes it anyway.
+
+### Moving the issue back to Triage
+
+To start over, move ENG-123 back to Triage (without `pixi-skip`). linearbot
+cancels the old run and starts a new one. After the grace period you see a new
+start comment and, when the old run had open pull requests, "♻️ Closed the
+open pull requests of an earlier Pixi run (this run works on a new branch):"
+with their links; then a new plan at Gate 1 (see
+[Cleanup of an earlier run](#cleanup-of-an-earlier-run)).
 
 ## Labels
 

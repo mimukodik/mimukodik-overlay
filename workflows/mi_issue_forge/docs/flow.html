@@ -251,7 +251,7 @@ flowchart TD
   M -- "új fej: branch-frissítés, konfliktus-feloldás, push" --> L
   M -- minden PR bent --> D[Címkék, összefoglaló komment, Done]
     </pre>
-    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép. Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>) vagy <code>pixi-skip</code> miatt; ezeket az ábra nem mutatja. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön.</p>
+    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép (teendők: <a href="#stops-h">Amikor Pixi rád vár</a>). Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>) vagy <code>pixi-skip</code> miatt; ezeket az ábra nem mutatja. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön.</p>
 
     <h3>CI és review kör</h3>
     <pre class="mermaid" aria-label="A CI és a review köre">
@@ -347,7 +347,138 @@ flowchart TD
   C -- nem --> WT[Várakozás a linearbot jelzésére<br/>vagy a 30 perces újraellenőrzésre]
   WT --> GU
     </pre>
-    <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető.</p>
+    <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető. Hogy az ember mit csinál az egyes megállóknál: <a href="#stops-h">Amikor Pixi rád vár</a>.</p>
+  </section>
+
+  <section aria-labelledby="stops-h">
+    <h2 id="stops-h">Amikor Pixi rád vár</h2>
+    <p class="note">Minden megálló egy Linear-komment, és a csak tájékoztató kommentek kivételével egy címke is. Pixi nem emlékeztet, és nincs időkorlát: csak az itt leírt változás után megy tovább. A példákban az ENG-123 („Show the delivery estimate on the order page”) szerepel, az acme/shop-api#1 és az acme/shop-web#2 PR-ral. A kommenteket szó szerint idézzük, angolul, ahogy Pixi írja; a várakozó komment utolsó sora a kapujelölő (<code>mi-issue-forge-gate:…</code>), ehhez nem kell nyúlni.</p>
+
+    <h3>1. kapu: a terv jóváhagyása</h3>
+    <p class="note">Az ENG-123 az 1. kapunál vár. Linearben a „📝 Plan” kommentet látod (összefoglaló, Context, Repositories a fájlokkal, Approach, Acceptance criteria, Test plan, Risks, Out of scope, Reuses), utána: „✅ Automatic plan check: …”, a végén: „Approve with <code>pixi-plan-approved</code>. Request changes with <code>pixi-plan-changes</code> plus a comment.” Az issue-n a <code>pixi-plan-ready</code> címke van. Ha a tervellenőrzés minden körben elbukott, a komment ezt írja: „⚠️ The automatic plan check rejected the plan in all 2 rounds (<code>pixi-plan-check-failed</code>). Objections:”, alatta a kifogások, és az issue a <code>pixi-plan-check-failed</code> címkét is megkapja; a döntés ugyanígy a tiéd.</p>
+    <ol class="note">
+      <li>Elolvasod a tervet, a repókkal és a fájlokkal együtt: az implementáló a jóváhagyott tervet szerződésként követi.</li>
+      <li>Jóváhagyás: magad teszed fel a <code>pixi-plan-approved</code> címkét. Pixi leveszi a <code>pixi-plan-ready</code> (és a <code>pixi-plan-check-failed</code>) címkét, új sandboxban indul az implementáló, és megjelenik a „🛠️ Implementation” komment a GitHub szerinti commitokkal, majd a „🔀 Pull requests opened”, a végén „Waiting for CI now.”</li>
+      <li>Módosítás: előbb kommentet írsz, például „Show the time of day too, not only the date.”, utána felteszed a <code>pixi-plan-changes</code> címkét. A terv-komment óta írt minden emberi komment egy kérés (H1, H2…). Az újratervezőnek mindegyiket követnie kell, a tervellenőrzés újra lefut, és egy új „📝 Plan” komment „What changed since the previous plan” résszel új 1. kaput nyit (a <code>pixi-plan-changes</code> közvetlenül előtte lekerül).</li>
+      <li>Ha a <code>pixi-plan-changes</code> komment nélkül kerül fel, lásd: Kommentkérés. Ha mindkét címke fent van, a <code>pixi-plan-changes</code> számít.</li>
+    </ol>
+    <p class="note">Csak az a címke számít, amelyet ember tett fel a terv-komment után: Pixi a kapu kiírása előtt leveszi a régi döntési címkéket, és nem fogadja el, amit bot vagy app tett fel (lásd: Nem ember változtatott a címkén).</p>
+
+    <h3>2. kapu: a PR-ok átnézése</h3>
+    <p class="note">Az ENG-123 a 2. kapunál vár. Linearben ezt látod: „⚖️ Risk: medium”, az okokkal (például „risk signal: adds a field to a public API response”) és „Human review required.”, utána „👀 Human code review needed”, az acme/shop-api#1 és az acme/shop-web#2 linkjével, a végén: „Approve with <code>pixi-review-approved</code>. Request changes with <code>pixi-review-changes</code> plus a comment.” Címkék: <code>pixi-review-ready</code> és <code>pixi-risk-medium</code>. A 2. kapu jön medium vagy high kockázatnál, <code>pixi-human-review</code> címkénél, kihagyott helyességi találatnál, agent által feloldott merge-konfliktusnál, és árnyék módban low kockázatnál is („Low risk, but auto-merge is in shadow mode: human review required.”).</p>
+    <ol class="note">
+      <li>Megnyitod a PR-okat a GitHubon, és ott nézed át a diffet. A véleményedet Linearbe írod: a GitHub-kommenteket Pixi nem olvassa.</li>
+      <li>Jóváhagyás: felteszed a <code>pixi-review-approved</code> címkét. Pixi leveszi a <code>pixi-review-ready</code> címkét, ellenőrzi, hogy minden PR még a review által elfogadott fejen áll, és pontosan azon a sha-n zöld a CI, merge-öl, és kiírja: „✅ Done, merged.”, a végén „Risk: medium. Approved: Ada.” (aki a címkét feltette). A státusz Done lesz.</li>
+      <li>Módosítás: előbb kommentet írsz, például „Show “Arrives today” when the estimate is today.”, utána felteszed a <code>pixi-review-changes</code> címkét. A változtatás-kérés javító megkapja a 2. kapu kommentje óta írt összes emberi kommentet (R1, R2…), és mindegyikre válaszol a „🛠️ Applying requested changes” kommentben. Amikor végzett, Pixi leveszi a <code>pixi-review-changes</code> címkét. Ha pusholt, a teljes kör újrafut: CI, review, kockázat, és ha kell, új 2. kapu. Ha nem pusholt (csak válaszolt, például visszakérdezett), rögtön új 2. kapu jön.</li>
+      <li>Komment nélkül lásd: Kommentkérés.</li>
+    </ol>
+    <p class="note">Ha a jóváhagyásod után push érkezik egy PR-ra (emberé, branch-frissítés vagy konfliktus-feloldás), a <code>pixi-review-approved</code> lekerül, és a kör újrafut; az új állapotot a következő 2. kapun hagyod jóvá. Ha a <code>pixi-human-review</code> egy low döntés után, de az automatikus merge előtt kerül fel, Pixi kiírja: „⚖️ Switched to human review”, és a még nem merge-ölt PR-ok a 2. kapura kerülnek; ennek a kommentje a már merge-ölteket külön sorolja fel: „Already merged, not part of this review (reverting is up to a person):”.</p>
+
+    <h3>Kommentkérés</h3>
+    <p class="note">Komment nélkül tetted fel a <code>pixi-plan-changes</code> vagy a <code>pixi-review-changes</code> címkét. Pixi ezt írja: „✍️ I saw the <code>pixi-review-changes</code> label but no comment with it. Write what to change in a comment; I continue at your next new comment.”</p>
+    <ol class="note">
+      <li>Írsz egy kommentet arról, mit változtasson. A címkékhez nem nyúlsz.</li>
+      <li>A következő új kommentednél Pixi úgy folytatja, mint az 1. vagy 2. kapu 3. lépésében. A kapu kommentje óta írt minden emberi komment kérésnek számít.</li>
+    </ol>
+
+    <h3>Kérdés: <code>pixi-needs-input</code></h3>
+    <p class="note">A tervezőnek kérdése van az ENG-123-ról. Ezt látod: „❓ I need input before I continue:”, a kérdés („Should the order page show only the date, or also the time of day?”), és „Answer in a comment, then remove the <code>pixi-needs-input</code> label.” Kérdezhet a tervező, az újratervező, az implementáló, a CI-javító, a biztonsági javító, a változtatás-kérés javító és a konfliktus-feloldó; a tervellenőrző, a reviewer és a kockázatbesoroló nem. Ugyanez a komment jön, ha a tervező szerint az issue nem fejlesztési feladat, és ha a terv olyan repót nevez meg, amelyet a workflow nem ér el („I cannot reach repository acme/shop-cms from the plan. Which repository should I use?”).</p>
+    <ol class="note">
+      <li>Kommentben válaszolsz, például „Only the date, in the customer's locale.” A komment nem kötelező; az issue-t is módosíthattad helyette.</li>
+      <li>Magad veszed le a <code>pixi-needs-input</code> címkét.</li>
+      <li>A kérdező ágens új sandboxban újra lefut, és válaszként megkap minden emberi kommentet, amely a kérdés óta született.</li>
+    </ol>
+    <p class="note">Ha a címkét bot vagy app veszi le, Pixi visszateszi (lásd: Nem ember változtatott a címkén).</p>
+
+    <h3>Segítségkérés: <code>pixi-needs-human</code></h3>
+    <p class="note">Pixi elakadt. Ezt látod: „🛑 &lt;cím&gt;”, a részletek felsorolásként, és „Please help (a fix or guidance in a comment), then remove the <code>pixi-needs-human</code> label and I will continue.” A cím mondja meg, mi történt:</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Cím</th><th>Ok</th></tr></thead>
+        <tbody>
+          <tr><td>Technical failure in step “…”, also after retrying.</td><td>Egy agent-turn kétszer is elbukott (két sandboxban), vagy egy Linear- vagy GitHub-hívás háromszor.</td></tr>
+          <tr><td>The agent's answer in step “…” failed the check twice.</td><td>A válasz és a javító újrakérdezésre adott válasz sem ment át a séma- vagy tartalmi ellenőrzésen.</td></tr>
+          <tr><td>I am stuck in step “…”.</td><td>Az agent <code>blocked</code> státuszt adott; vagy pusht jelentett, amelyet a GitHub nem mutat („The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub.”); vagy az implementálás sehol nem változtatott semmit; vagy a CI-javító nem pusholt, és nem minden hibát minősített flakynek.</td></tr>
+          <tr><td>CI is still red after 3 fix attempts.</td><td>Lásd: CI-javítási korlát.</td></tr>
+          <tr><td>The security review still finds vulnerabilities after 2 fix rounds.</td><td>Lásd: Biztonsági javítási korlát.</td></tr>
+          <tr><td>Cannot merge acme/shop-api#1 (state: …)</td><td>Lásd: Elakadt merge.</td></tr>
+          <tr><td>Could not resolve the merge conflicts after 3 attempts.</td><td>Lásd: Elakadt merge.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ol class="note">
+      <li>Elolvasod a címet és a felsorolást: ott a hibaüzenet vagy az ágens kérdései.</li>
+      <li>Megszünteted az okot: javítást pusholsz a PR ágára, rendbe teszed a CI-t vagy egy jogosultságot, vagy módosítod az issue-t. A kommentben adott útmutatás csak azokhoz az ágensekhez jut el, amelyeknek a promptja mutatja az issue megbeszélését: a tervezőhöz, az újratervezőhöz, a tervellenőrzőhöz, az implementálóhoz, a biztonsági javítóhoz és a változtatás-kérés javítóhoz. A CI-javító, a konfliktus-feloldó, a reviewer és a kockázatbesoroló nem lát kommentet; náluk csak a GitHubon vagy a CI-ban végzett változtatás segít.</li>
+      <li>Magad veszed le a <code>pixi-needs-human</code> címkét. A lépés újra lefut (agent-lépés új sandboxban).</li>
+    </ol>
+
+    <h3>CI-javítási korlát</h3>
+    <p class="note">Az acme/shop-api CI-ja három CI-javító turn után is piros. Ezt látod:</p>
+    <pre class="note" style="white-space: pre-wrap; margin: 0;">🛑 **CI is still red after 3 fix attempts.**
+
+- acme/shop-api#1: test
+
+Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.</pre>
+    <ol class="note">
+      <li>Megnyitod az acme/shop-api#1 bukó checkjét a GitHubon.</li>
+      <li>Javítást pusholsz a PR ágára (például <code>pixi/eng-123-0190a1b2</code>), vagy rendbe teszed, ami miatt a CI bukik (runner, secret, a tesztekhez kellő szolgáltatás). A komment önmagában nem jut el a CI-javítóhoz.</li>
+      <li>Leveszed a <code>pixi-needs-human</code> címkét. Pixi újraolvassa a PR-okat (a pushod lesz az új fej), újra a CI-re vár, és a javítás-számláló nulláról indul: ha a CI továbbra is piros, a CI-javító még legfeljebb három turnt kap. Ha a CI zöld, jön a „🚦 CI results” komment, és a review az új állapotot nézi.</li>
+    </ol>
+    <p class="note">Ha a CI-javító szerint a változásban nincs hiba, Pixi egyszer újrafuttatja a bukott jobokat, és ezt jelzi: „🔁 The CI fixer found no fault in the change (flaky test or infrastructure), so I re-ran the failed jobs once: acme/shop-api: test.” Ilyenkor nincs teendő.</p>
+
+    <h3>Biztonsági javítási korlát</h3>
+    <p class="note">Ezt látod: „🛑 The security review still finds vulnerabilities after 2 fix rounds.”, találatonként egy sorral, például „acme/shop-web:src/pages/order/OrderSummary.tsx The estimate label is set with dangerouslySetInnerHTML”.</p>
+    <ol class="note">
+      <li>Megnézed a találatot a PR-ban.</li>
+      <li>Javítást pusholsz az ágra, vagy kommentben útmutatást írsz (a biztonsági javító olvassa az issue megbeszélését, a reviewer nem).</li>
+      <li>Leveszed a <code>pixi-needs-human</code> címkét. A review újra lefut; ha továbbra is talál legalább 8-as bizonyosságú találatot, a biztonsági javító még legfeljebb két kört kap (a számláló nulláról indul).</li>
+    </ol>
+
+    <h3>Elakadt merge</h3>
+    <p class="note">Ezt látod: „🛑 Cannot merge acme/shop-api#1 (state: draft)” (vagy <code>blocked</code>, <code>unknown</code>; ha a GitHub elutasította a merge-et, a felsorolásban a GitHub üzenete áll).</p>
+    <ol class="note">
+      <li>A GitHubon megszünteted, ami a merge-et akadályozza: a draftot késznek jelölöd, teljesíted a branch protection szabályát vagy a kötelező checket, vagy engedélyezed a repón a merge-módszert (<code>MI_ISSUE_FORGE_MERGE_METHOD</code>). Az <code>unknown</code> azt jelenti, hogy a GitHub 40, egymástól 15 másodpercre lévő ellenőrzés alatt sem számolta ki a merge-állapotot.</li>
+      <li>Leveszed a <code>pixi-needs-human</code> címkét. Pixi újraolvassa a PR-t, és folytatja a merge-et; egy új fej (például a pushod után) a teljes kört újraindítja.</li>
+    </ol>
+    <p class="note">Ezt látod: „🛑 Could not resolve the merge conflicts after 3 attempts.”</p>
+    <ol class="note">
+      <li>Az alapágat bemerge-eled a PR ágába, magad oldod fel a konfliktusokat, és pusholsz.</li>
+      <li>Leveszed a <code>pixi-needs-human</code> címkét. Pixi látja az új fejet, és a teljes kör újrafut: CI, review, kockázat, és ha kell, 2. kapu. Push nélkül a konfliktus-feloldó még legfeljebb három próbát kap.</li>
+    </ol>
+
+    <h3>Nem ember változtatott a címkén</h3>
+    <p class="note">Egy bot, automatizmus vagy app változtatott egy kapu-címkén. Pixi az issue előzményeiből ellenőrzi, és csak ember változtatását fogadja el. Ezt látod: „⚠️ The <code>pixi-plan-approved</code> label was not added by a person (or I cannot verify it), so I do not accept it. Please add it again yourself.”, és a címke lekerül; vagy: „⚠️ The <code>pixi-needs-human</code> label was not removed by a person (or I cannot verify it), so I put it back. Remove it yourself when you are done.”</p>
+    <ol class="note">
+      <li>Magad végzed el a változtatást Linearben.</li>
+      <li>A kapu a szokott módon folytatódik.</li>
+    </ol>
+
+    <h3>Még vár</h3>
+    <p class="note">Ezt látod: „⏳ Still waiting for your decision (I saw a label change, but the condition is not met).” A linearbot jelzett a kapunak, de amikor Pixi beolvasta az issue-t, a kapu feltétele nem teljesült, például a <code>pixi-plan-approved</code> felkerült, majd lekerült, mielőtt Pixi ránézett. Nincs teendő; akkor döntesz, amikor készen állsz.</p>
+
+    <h3>Leállítás <code>pixi-skip</code> címkével</h3>
+    <ul class="note">
+      <li>A türelmi idő alatt a futás csendben véget ér; az issue a Triage-ben marad.</li>
+      <li>Később a futás a következő lépés előtt leáll, és kiírja: „⏹️ Stopped because of the <code>pixi-skip</code> label. To restart, remove the label and move the issue back to Triage.” A mentett állapot törlődik; a címkék, a státusz és a nyitott PR-ok maradnak. Egy már futó agent-turnt nem szakít meg; egy várakozó kapu azonnal észreveszi a címkét (a <code>pixi-skip</code> minden kapunak jelez).</li>
+    </ul>
+    <p class="note">Újraindítás: leveszed a <code>pixi-skip</code> címkét, és visszateszed az issue-t a Triage-be. Új futás indul elölről a türelmi idő után, és lezárja a leállt futás nyitott PR-jeit (lásd: <a href="#cleanup-h">Korábbi futás takarítása</a>).</p>
+
+    <h3>Kézzel merge-ölt PR</h3>
+    <p class="note">Ezt látod: „ℹ️ [acme/shop-api#1](…) was merged outside the workflow by @grace. The workflow no longer changes it; reverting it, if needed, is up to a person.” Nincs teendő. A PR kiesik a futásból: nincs rajta több CI-várakozás, review, javítás, kockázati besorolás vagy merge. Ha egy PR sem marad nyitva, a futás 2. kapu nélkül Done-nal zárul. Ha a 2. kapun változtatást kértél, és közben minden PR-t merge-öltek, lásd a ⚠️-kommentről szóló részt a Döntések táblában (Kézi merge a GitHubon).</p>
+
+    <h3>Üzemmód-váltás után</h3>
+    <p class="note">Az ENG-123 a 2. kapunál várt, amikor a <code>MI_ISSUE_FORGE_MODE</code> <code>on</code>-ról <code>off</code>-ra váltott; a futása komment nélkül leállt. Az <code>off</code> idő alatt Ada átnézte a PR-okat, és feltette a <code>pixi-review-approved</code> címkét. Amikor a mód visszavált <code>on</code>-ra, a linearbot <code>mode-resume</code> futást indít, és ezt látod: „▶️ Pixi is continuing this issue. The earlier run was stopped when mi-issue-forge's mode changed; this run picks up where the issue is.” Pixi a régi 2. kapunál vár, újra kiírás nélkül, elfogadja Ada jóváhagyását, és merge-öl. Nincs teendő: a leállás alatt hozott döntés számít. Ha a leállt futás nem mentett olyan állapotot, amelyet az új futás átvehet, az új futás azonnal, türelmi idő nélkül elölről indul: „🤖 Pixi started working on this issue. I will post a plan here for approval first.”, a korábbi PR-ok a ♻️-kommenttel lezárulnak, és új terv jön az 1. kapura (lásd: Üzemmód-váltás és folytatás).</p>
+
+    <h3>Kész, és az utólagos minta</h3>
+    <p class="note">Low kockázatnál, bekapcsolt automatikus merge mellett ezt látod: „⚖️ Risk: low”, az okokkal és „Low risk: merging without human review.”, utána „✅ Done, merged.”, a végén „Risk: low. Approved: automatically, without human review (low).”, és a <code>pixi-auto-merged</code> címkét. Ezeknek az issue-knak egy része (<code>MI_ISSUE_FORGE_SAMPLE_RATE</code>, alapból 10%, az issue-azonosító hash-e alapján) a <code>pixi-sampled</code> címkét és ezt a sort is megkapja: „🔎 Selected for after-the-fact human review (<code>pixi-sampled</code>). If it is wrong: revert PR and a new issue.”</p>
+    <ol class="note">
+      <li>Átnézed a merge-ölt PR-okat a GitHubon.</li>
+      <li>Ha valami hibás, a GitHubon revertálod a PR-t, és új issue-t nyitsz; Pixi nem revertál.</li>
+      <li>Az átnézés után leveheted a <code>pixi-sampled</code> címkét; egy új futás az issue-n mindenképp leveszi.</li>
+    </ol>
+
+    <h3>Vissza a Triage-be</h3>
+    <p class="note">Ha elölről kezdenéd, visszateszed az ENG-123-at a Triage-be (<code>pixi-skip</code> nélkül). A linearbot leállítja a régi futást, és újat indít. A türelmi idő után új kezdő kommentet látsz, és ha a régi futásnak nyitott PR-jai voltak, ezt: „♻️ Closed the open pull requests of an earlier Pixi run (this run works on a new branch):”, a linkjeikkel; utána új terv jön az 1. kapura (lásd: <a href="#cleanup-h">Korábbi futás takarítása</a>).</p>
   </section>
 
   <section aria-labelledby="dec-h">
