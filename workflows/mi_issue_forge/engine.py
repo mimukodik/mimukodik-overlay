@@ -1025,7 +1025,7 @@ class ForgeEngine:
             seen = anchor.created_at
         await self._gate_opened(kind, token, anchor, extra or {}, seen=seen)
         # A person's step: the slot is kept for the grace period from the last
-        # reaction (BER-1024).
+        # reaction.
         hold = GateHold(seen=seen)
         spent = False
         while True:
@@ -1673,7 +1673,7 @@ class ForgeEngine:
         self._restore(snapshot)
         self._state_ready = True
         await self._ensure_labels_on_resume()
-        # The slot the stopped run held, if it still has one (BER-1024).
+        # The slot the stopped run held, if it still has one.
         born = await self._run_born()
         kind = await self._slot_change(
             "adopt",
@@ -1769,7 +1769,7 @@ class ForgeEngine:
             return "superseded"
         if issue.has(labels.SKIP):
             return "pixi_skip"
-        # A slot first (BER-1024). A new issue without a free regular slot
+        # A slot first. A new issue without a free regular slot
         # stays untouched in Triage; a mode switch's start is a returning issue.
         reason = await self.acquire_slot(
             returning=resumed,

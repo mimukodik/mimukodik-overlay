@@ -350,10 +350,10 @@ flowchart TD
   UV --> WT
   C -- "nem, pedig jött jelzés" --> SW[Still waiting komment,<br/>új kapujelölő]
   SW --> WT
-  C -- nem --> WT[Várakozás a linearbot jelzésére<br/>vagy a 30 perces újraellenőrzésre]
+  C -- nem --> WT[Várakozás a linearbot jelzésére, vagy a türelmi<br/>idő végéig, ha helyet fog, vagy minden hely-pollozási<br/>időközben, ha a sorban vár, vagy hely nélkül<br/>a 30 perces újraellenőrzésig]
   WT --> GU
     </pre>
-    <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető. Hogy az ember mit csinál az egyes megállóknál: <a href="#stops-h">Amikor Pixi rád vár</a>.</p>
+    <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető. A nem döntés jellegű reakciót a türelmi idő végén veszi észre, ha az issue helyet fog, a sorban várakozás alatt minden hely-pollozási időközben, hely nélkül pedig a 30 perces újraellenőrzéskor. Hogy az ember mit csinál az egyes megállóknál: <a href="#stops-h">Amikor Pixi rád vár</a>.</p>
 
     <h3>Egyszerre futó issue-k</h3>
     <pre class="mermaid" aria-label="Egyszerre futó issue-k és a helyek">
@@ -424,7 +424,7 @@ flowchart TD
 
   <section aria-labelledby="stops-h">
     <h2 id="stops-h">Amikor Pixi rád vár</h2>
-    <p class="note">Minden megálló egy Linear-komment, és a csak tájékoztató kommentek kivételével egy címke is. Pixi nem emlékeztet, és nincs időkorlát: csak az itt leírt változás után megy tovább. A példákban az ENG-123 („Show the delivery estimate on the order page”) szerepel, az acme/shop-api#1 és az acme/shop-web#2 PR-ral. A kommenteket szó szerint idézzük, angolul, ahogy Pixi írja; a várakozó komment utolsó sora a kapujelölő (<code>mi-issue-forge-gate:…</code>), ehhez nem kell nyúlni.</p>
+    <p class="note">Minden megálló egy Linear-komment, és a csak tájékoztató kommentek kivételével egy címke is. A kivétel a helyre váró issue: az indulásáig sem kommentet, sem címkét nem kap. Pixi nem emlékeztet, és nincs időkorlát: csak az itt leírt változás után megy tovább. A példákban az ENG-123 („Show the delivery estimate on the order page”) szerepel, az acme/shop-api#1 és az acme/shop-web#2 PR-ral. A kommenteket szó szerint idézzük, angolul, ahogy Pixi írja; a várakozó komment utolsó sora a kapujelölő (<code>mi-issue-forge-gate:…</code>), ehhez nem kell nyúlni.</p>
 
     <h3>1. kapu: a terv jóváhagyása</h3>
     <p class="note">Az ENG-123 az 1. kapunál vár. Linearben a „📝 Plan” kommentet látod (összefoglaló, Context, Repositories a fájlokkal, Approach, Acceptance criteria, Test plan, Risks, Out of scope, Reuses), utána: „✅ Automatic plan check: …”, a végén: „Approve with <code>pixi-plan-approved</code>. Request changes with <code>pixi-plan-changes</code> plus a comment.” Az issue-n a <code>pixi-plan-ready</code> címke van. Ha a tervellenőrzés minden körben elbukott, a komment ezt írja: „⚠️ The automatic plan check rejected the plan in all 2 rounds (<code>pixi-plan-check-failed</code>). Objections:”, alatta a kifogások, és az issue a <code>pixi-plan-check-failed</code> címkét is megkapja; a döntés ugyanígy a tiéd.</p>

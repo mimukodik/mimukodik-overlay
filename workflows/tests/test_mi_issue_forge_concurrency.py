@@ -1,4 +1,4 @@
-"""mi-issue-forge: how many issues run at once (BER-1024), against the fakes.
+"""mi-issue-forge: how many issues run at once, against the fakes.
 
 The slot record lives in the workflow's key-value store under SLOTS, shared
 by every run; the other runs are simulated by writing it directly.

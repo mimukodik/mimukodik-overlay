@@ -295,7 +295,7 @@ flowchart TD
   UV --> WT
   C -- "no, and the doorbell rang" --> SW[Still waiting comment,<br/>new gate marker]
   SW --> WT
-  C -- no --> WT[Wait for linearbot's doorbell<br/>or the 30-minute re-check]
+  C -- no --> WT[Wait for the doorbell, or until the grace<br/>period ends while it holds a slot, or every<br/>slot-poll interval while queued, or the<br/>30-minute re-check without a slot]
   WT --> GU
 ```
 
@@ -304,7 +304,10 @@ Gate 2 (`review`), a question (`input`, opens when `pixi-needs-input` is
 removed), a help request (`human`, opens when `pixi-needs-human` is removed)
 and a comment request (`comment`, opens at a person's new comment). A decision
 gate (Gate 1, Gate 2) first removes its old decision labels, so only a label
-added for this gate counts. There is no time limit and no reminder. What the
+added for this gate counts. There is no time limit and no reminder. A
+reaction that is not a decision is noticed when the grace period ends while
+the issue holds a slot, at every slot-poll interval while it waits in the
+queue, and at the 30-minute re-check without a slot. What the
 person does at each one is in [When Pixi waits for you](#when-pixi-waits-for-you).
 
 ## UI changes
@@ -482,12 +485,13 @@ cleanup; it drops the stopped run's branch instead (see [Mode switch](#mode-swit
 ## When Pixi waits for you
 
 Every stop below is a Linear comment and, except for the information-only
-comments, a label. Pixi never reminds you and has no time limit; it goes on
-only after the change described here. The examples use ENG-123, "Show the
-delivery estimate on the order page", with the pull requests acme/shop-api#1
-and acme/shop-web#2. Comments are quoted as Pixi writes them; the last line
-of a waiting comment is its gate marker (`mi-issue-forge-gate:…`), which you
-leave alone.
+comments, a label. The exception is an issue waiting for a slot: it gets no
+comment and no label until it starts. Pixi never reminds you and has no time
+limit; it goes on only after the change described here. The examples use
+ENG-123, "Show the delivery estimate on the order page", with the pull
+requests acme/shop-api#1 and acme/shop-web#2. Comments are quoted as Pixi
+writes them; the last line of a waiting comment is its gate marker
+(`mi-issue-forge-gate:…`), which you leave alone.
 
 ### Gate 1: approve the plan
 
