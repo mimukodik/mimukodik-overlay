@@ -518,3 +518,52 @@ def test_a_stop_while_dropping_the_stopped_branch_drops_it_on_the_next_resume():
         == "merged"
     )
     assert ("acme/api", BRANCH) in world.github.deleted
+
+
+# ------------------------------------------------- facts only the run knows
+
+
+def stop_after_conflict_push(world: World, owner: object, name: str) -> None:
+    """The conflict agent resolves the conflict and pushes; the run is stopped
+    at the next `name` call of `owner`."""
+    original = getattr(owner, name)
+    pushed = {"yes": False}
+
+    def conflict(w: World, text: str, kwargs: dict) -> dict:
+        w.github.mergeable_states.clear()
+        pushed["yes"] = True
+        return DEFAULTS["conflict"](w, text, kwargs)
+
+    def wrapped(*args, **kwargs):
+        if pushed["yes"]:
+            pushed["yes"] = False
+            raise Stopped()
+        return original(*args, **kwargs)
+
+    world.responses["conflict"] = [conflict]
+    setattr(owner, name, wrapped)
+
+
+@pytest.mark.parametrize(
+    "owner, name",
+    [
+        ("github", "branch_head"),
+        ("github", "compare"),
+        ("tracker", "comment"),
+        ("tracker", "get_issue"),
+    ],
+)
+def test_a_conflict_resolved_before_a_stop_still_blocks_the_auto_merge(owner, name):
+    world = happy_world()
+    world.github.mergeable_states["acme/api"] = ["dirty"]
+    stop_after_conflict_push(world, getattr(world, owner), name)
+    stopped_run(world, AUTO)
+    assert phase(world) == "merging"
+    world.humans["review"] = [approve_review]
+
+    result = resume(world, AUTO)
+
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is False
+    assert "mi-issue-forge-gate:task0002efgh:review-1" in bodies(world)
+    assert "an agent resolved merge conflicts" in bodies(world)

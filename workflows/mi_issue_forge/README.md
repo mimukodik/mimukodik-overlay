@@ -220,6 +220,10 @@ run marker and continues from the saved phase:
 - during the implementation the stopped run's branch (and its pull request,
   if it got one) is dropped and the work starts again on the new run's branch;
 - while merging it merges; a merge the stopped run asked for counts as its own.
+  An agent-resolved merge conflict is not lost either: the state is saved when
+  the conflict turn starts and when it ends, and a resumed run that finds a
+  pull request head moved since a conflict turn started counts the conflict as
+  resolved by the agent (no auto merge, a person checks it at Gate 2).
 
 Examples: ENG-123 waits at Gate 2 (open PR, `pixi-review-ready`). `test` →
 `on`: its run stops and a new one starts right away, waiting for the review at

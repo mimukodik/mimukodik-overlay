@@ -1881,6 +1881,11 @@ class ForgeEngine:
             if str(info.get("mergeable_state") or "") == "dirty":
                 dirty.append(other)
         scope = self._pr_rows(dirty)
+        # A run stopped while the agent works cannot know from its own memory
+        # whether the agent pushed: the saved marker lets the resumed run read
+        # that from the pull request heads.
+        self._phase_data["conflict_turn"] = True
+        await self.save_state()
         _, pushes = await self.change_turn(
             "conflict",
             "conflict",
@@ -1890,10 +1895,12 @@ class ForgeEngine:
             M.conflict_fix_title(),
             details=_resolutions,
         )
-        if any(p["moved"] for p in pushes):
+        self._phase_data.pop("conflict_turn", None)
+        pushed = any(p["moved"] for p in pushes)
+        if pushed:
             self.conflict_resolved = True
-            return True
-        return False
+        await self.save_state()
+        return pushed
 
     async def merge_phase(self, *, auto: bool) -> str:
         """Returns "merged", "changed" when a branch moved and the loop must re-run,
@@ -2144,6 +2151,10 @@ class ForgeEngine:
             if not await self._open_prs():
                 return await self.finish(decision)
             if not self._reviewed_heads_hold():
+                if self._phase_data.get("conflict_turn"):
+                    # Stopped while the conflict agent worked, and a head moved:
+                    # the agent's resolution, as far as the run can tell.
+                    self.conflict_resolved = True
                 entry = "loop"
         while True:
             if entry == "loop":
