@@ -270,8 +270,11 @@ flowchart TD
   H2 -- az ember leveszi a címkét --> A
   CC --> RV["Review-turn: /code-review high --fix,<br/>utána /security-review"]
   RV --> FL{Minden finder jelentett?}
-  FL -- "nem: not_reported" --> RP[Javító kör ugyanabban a sandboxban:<br/>gyűjtse be a hiányzó eredményt]
-  RP --> FL
+  FL -- "nem: not_reported" --> RP[Egy javító kör ugyanabban a sandboxban:<br/>gyűjtse be a hiányzó eredményt]
+  RP --> FL2{A javított válasz minden<br/>finder eredményét felsorolja?}
+  FL2 -- nem --> H4[pixi-needs-human: a válasz<br/>kétszer sem ment át]
+  H4 -- "az ember leveszi a címkét:<br/>új review új sandboxban" --> RV
+  FL2 -- igen --> MV
   FL -- igen --> MV{Mozdult ág a turn alatt?}
   MV -- nem --> SF
   MV -- "igen, a reviewer saját pusha" --> CI1[CI-kör az új fejre]
@@ -290,7 +293,7 @@ flowchart TD
   CI3 --> RV
   SX -- nem pusholt --> RV
     </pre>
-    <p class="note">A felső fele a CI-lépés, az alsó a review-lépés; minden „CI-kör” doboz a felső felet futtatja újra. A workflow minden nyitott PR CI-ját olvassa, és egy CI-javító turn az összes piros PR-t kapja. 3 egymás utáni javítás után, vagy ha a CI-javító úgy nem pusholt, hogy nem minden hibát minősített flakynek, embert kér; a címke levétele után újraolvassa a PR-okat, és újra a CI-re vár (a korlát után nullázott számlálóval). A review-válasz csak akkor kész, ha minden finder eredménye benne van; ha egy finder nem jelentett, egy javító kör gyűjti be, és ha az sem sikerül, a szokásos módon ember jön. A review-turn pusha csak akkor a reviewer sajátja, ha jelentette, a GitHub feje az általa jelentett fej, és minden új commit committere <code>MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL</code>; minden más commit 🔁-kommentet, CI-t és új review-t kap. A legalább 8-as bizonyosságú (high vagy medium) biztonsági találatok a biztonsági javítóhoz mennek, legfeljebb <code>MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS</code> körig (alapból 2), utána ember jön; a javító után a review mindig újra lefut. A kör akkor ér véget, ha a review nem talál ilyen találatot, és a fejek a review óta nem mozdultak; a merge csak ezeket a fejeket viszi be.</p>
+    <p class="note">A felső fele a CI-lépés, az alsó a review-lépés; minden „CI-kör” doboz a felső felet futtatja újra. A workflow minden nyitott PR CI-ját olvassa, és egy CI-javító turn az összes piros PR-t kapja. 3 egymás utáni javítás után, vagy ha a CI-javító úgy nem pusholt, hogy nem minden hibát minősített flakynek, embert kér; a címke levétele után újraolvassa a PR-okat, és újra a CI-re vár (a korlát után nullázott számlálóval). A review-válasz csak akkor kész, ha minden finder eredménye benne van; ha egy finder nem jelentett, egy javító kör jön ugyanabban a sandboxban, és ha az sem sikerül, <code>pixi-needs-human</code>; amikor az ember leveszi a címkét, új review indul új sandboxban. A review-turn pusha csak akkor a reviewer sajátja, ha jelentette, a GitHub feje az általa jelentett fej, és minden új commit committere <code>MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL</code>; minden más commit 🔁-kommentet, CI-t és új review-t kap. A legalább 8-as bizonyosságú (high vagy medium) biztonsági találatok a biztonsági javítóhoz mennek, legfeljebb <code>MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS</code> körig (alapból 2), utána ember jön; a javító után a review mindig újra lefut. A kör akkor ér véget, ha a review nem talál ilyen találatot, és a fejek a review óta nem mozdultak; a merge csak ezeket a fejeket viszi be.</p>
 
     <h3>Merge</h3>
     <pre class="mermaid" aria-label="A merge lépései">

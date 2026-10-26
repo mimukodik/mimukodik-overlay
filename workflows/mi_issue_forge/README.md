@@ -188,8 +188,11 @@ flowchart TD
   H2 -- a person removes the label --> A
   CC --> RV["Review turn: /code-review high --fix,<br/>then /security-review"]
   RV --> FL{Did every finder report?}
-  FL -- "no: not_reported" --> RP[Repair turn in the same sandbox:<br/>collect the missing result]
-  RP --> FL
+  FL -- "no: not_reported" --> RP[One repair turn in the same sandbox:<br/>collect the missing result]
+  RP --> FL2{Does the repaired answer<br/>list every finder's result?}
+  FL2 -- "no" --> H4[pixi-needs-human: the answer<br/>failed the check twice]
+  H4 -- "a person removes the label:<br/>a new review in a new sandbox" --> RV
+  FL2 -- yes --> MV
   FL -- yes --> MV{Did a branch move during the turn?}
   MV -- no --> SF
   MV -- "yes, the reviewer's own push" --> CI1[CI loop for the new head]
