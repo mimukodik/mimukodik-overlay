@@ -89,10 +89,12 @@ with each listed skill set to `off`, `skill_overrides_mode`
 - `merge` (the default) adds the forge's `off` entries to the deployment's own
   skill overrides. `replace` drops the deployment's skill overrides for these
   turns and keeps only the forge's entries, so a skill the deployment switched
-  off or limited is fully on again. In both modes every skill the forge does
-  not list stays available.
+  off or limited is fully on again. A skill the forge does not list keeps the
+  deployment's setting with `merge` (it may be off there) and is available
+  with `replace`.
 - The system prompt files replace the sandbox's whole system prompt (its base
-  prompt and the home overlay); a persona prompt is still appended. This works
+  prompt and the home overlay); a persona prompt and, without observability
+  access, the observability notice are still appended. This works
   with every harness. A missing or empty file fails the sandbox start, so
   every turn fails and asks a person.
 
@@ -982,7 +984,7 @@ The estimate label is set with dangerouslySetInnerHTML".
 
 ENG-123's implementer runs into the model provider's usage limit. When the
 limit resets within what is left of the 15 minutes (one budget for the turn,
-its retry and its repair; every wait is at least 30 seconds), or the provider
+its retry and its repair; a wait for a reset is at least 30 seconds), or the provider
 is only overloaded for a while, Pixi waits and lets the agent go on in the
 same sandbox: you see no comment, only `pixi-working` staying on. Without a
 reset time in the error, Pixi waits 30 seconds, then 1, 2, 4 and 7.5 minutes,
@@ -1266,7 +1268,9 @@ another `MI_ISSUE_FORGE_MODE` than the stored one. Step by step
 A pod that restarts without a switch (new image, crash) changes nothing,
 except that it finishes a sweep a crash interrupted. A run whose issue the new
 filters no longer handle, but that was created after the cutoff, keeps
-running without doorbells: its gates react only at the 30-minute re-check. A
+running without doorbells: its gates notice a decision only at their next
+look (when the slot is due back, at the slot poll, or at the 30-minute
+re-check). A
 cancelled run does not give its slot back: a resumed run takes it over, and
 otherwise it is free when its lease runs out (see [Concurrency
 limit](#concurrency-limit)).
@@ -1613,7 +1617,7 @@ fails.
 | `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
 | `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS` | `3600000` | Maximum length of one agent turn; plus 30 minutes it is also the slot lease. At least 60000. |
 | `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated). Only with the Claude Code harness; with `codex` api-rs ignores them. See [Skills and system prompt](#mi-issue-forge). |
-| `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | Sent only together with `MI_ISSUE_FORGE_SKILLS_OFF`. `merge`: the forge's entries are added to the deployment's skill overrides; `replace`: the deployment's skill overrides are dropped and only the forge's entries apply. Unlisted skills stay available in both. Anything else fails the run's configuration step. |
+| `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | Sent only together with `MI_ISSUE_FORGE_SKILLS_OFF`. `merge`: the forge's entries are added to the deployment's skill overrides; `replace`: the deployment's skill overrides are dropped and only the forge's entries apply. An unlisted skill keeps the deployment's setting with `merge` and is available with `replace`. Anything else fails the run's configuration step. |
 | `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). A relative path fails the configuration step; api-rs also rejects a path with `..` or `:`, which then fails every agent turn. |
 
 Every whole-number setting must be at least 0, and these at least the value
@@ -1639,12 +1643,14 @@ passed to the harness as they are.
    A mode switch like linearbot's starts runs with `"trigger": "mode-resume"`,
    `"resume_task"` and `"resume_owners"` (see [Mode switch](#mode-switch)).
    Every trigger other than `mode-resume` starts a run from the beginning.
-3. Let api-rs accept it: the ingress's spec in porta's `auth.rs` names the
-   workflow (`workflow_runs`) and the event type (`workflow_event_types`), or
-   api-rs answers 403.
-4. The adapter's `label_actor`, `last_human_activity` and `ensure_labels` must
-   tell a person's change from the workflow's, an app's and a bot's, like
-   `linear_tracker.py`: the gates and the slot hold depend on it.
+3. Let api-rs accept it: the ingress's spec in porta's `auth.rs` must name the
+   workflow (`workflow_runs`) and allow events (`workflow_events: true`), or
+   api-rs answers 403; `workflow_event_types` limits the event types it may
+   emit (empty: any).
+4. The adapter's `label_actor`, `last_human_activity` and `list_comments`
+   (its `from_workflow` flag) must tell a person's change from the
+   workflow's, an app's and a bot's, like `linear_tracker.py`: the gates and
+   the slot hold depend on it.
 
 ## Tests
 

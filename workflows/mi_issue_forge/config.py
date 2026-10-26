@@ -148,10 +148,10 @@ class ForgeConfig:
     #: the Claude Code harness applies skill overrides).
     skills_off: tuple[str, ...] = ()
     #: `merge` adds these to the deployment's skill overrides, `replace` drops
-    #: the deployment's overrides and keeps only these; unlisted skills stay.
+    #: the deployment's overrides and keeps only these.
     skills_mode: str = "merge"
-    #: System prompt files that replace the sandbox's system prompt in the
-    #: agent turns.
+    #: System prompt files that replace the sandbox's base prompt and home
+    #: overlay in the agent turns.
     system_prompt_paths: tuple[str, ...] = ()
 
     def effort(self, role: str) -> str:
