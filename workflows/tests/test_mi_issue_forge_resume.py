@@ -45,6 +45,7 @@ from test_mi_issue_forge_engine import (
 )
 
 from workflows.mi_issue_forge import labels
+from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.events import RESUME_TRIGGER
 
 KEY = "linear:issue-uuid-1"
@@ -758,3 +759,59 @@ def test_the_answer_to_a_replanner_question_is_not_a_change_request_after_a_resu
     assert (
         "Answers from people to your earlier questions:\n- Ada: Yes, keep it." in prompt
     )
+
+
+@pytest.mark.parametrize(
+    "owner, name, nth",
+    [
+        ("tracker", "add_label", 1),
+        ("tracker", "add_label", 2),
+        ("tracker", "comment", 1),
+        ("tracker", "set_status", 1),
+        ("ctx", "kv_delete", 1),
+    ],
+)
+def test_a_stop_while_finishing_loses_no_label_and_no_comment(owner, name, nth):
+    cfg = dataclasses.replace(AUTO, sample_rate=1.0)
+    world = happy_world()
+    ctx = FakeContext(world)
+    target = ctx if owner == "ctx" else world.tracker
+    original = getattr(target, name)
+    merge = world.github.merge_pull
+    merged = {"yes": False, "calls": 0}
+
+    def merge_then_arm(*args, **kwargs):
+        result = merge(*args, **kwargs)
+        merged["yes"] = True
+        return result
+
+    def stop_at_nth(*args, **kwargs):
+        if merged["yes"]:
+            merged["calls"] += 1
+            if merged["calls"] == nth:
+                raise Stopped()
+        return original(*args, **kwargs)
+
+    world.github.merge_pull = merge_then_arm
+    setattr(target, name, stop_at_nth)
+    with pytest.raises(Stopped):
+        run(world, cfg, ctx)
+    setattr(target, name, original)
+
+    resume(world, cfg)
+
+    assert labels.AUTO_MERGED in world.tracker.label_names
+    assert labels.SAMPLED in world.tracker.label_names
+    assert sum(M.is_done(b) for b in world.tracker.bodies()) == 1
+    assert world.tracker.statuses[-1] == "done"
+    assert KEY not in world.kv
+
+
+def test_the_done_comment_of_an_earlier_delivery_does_not_count():
+    world = happy_world()
+    world.tracker.comment(None, f"{M.DONE_HEAD}\n\nAn earlier delivery.")
+
+    assert run(world)["status"] == "merged"
+
+    done = [b for b in world.tracker.bodies() if M.is_done(b)]
+    assert len(done) == 2

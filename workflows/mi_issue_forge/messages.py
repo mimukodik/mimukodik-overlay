@@ -34,13 +34,18 @@ def commit_link(repo: str, sha: str) -> str:
     return f"[`{short(sha)}`](https://github.com/{repo}/commit/{sha})"
 
 
+STARTED_HEAD = "🤖 **Pixi started working on this issue.**"
+
+
+def is_started(body: str) -> bool:
+    """Whether a workflow comment is the one a run posts when it starts."""
+    return body.startswith(STARTED_HEAD)
+
+
 def started(run_id: str) -> str:
     return _join(
         [
-            (
-                "🤖 **Pixi started working on this issue.** I will post a plan here for "
-                "approval first."
-            ),
+            f"{STARTED_HEAD} I will post a plan here for approval first.",
             run_marker_line(run_id),
         ]
     )
@@ -505,6 +510,13 @@ def review_gate(
 
 # -- done -------------------------------------------------------------------------
 
+DONE_HEAD = "✅ **Done, merged.**"
+
+
+def is_done(body: str) -> bool:
+    """Whether a workflow comment is the summary a finished issue gets."""
+    return body.startswith(DONE_HEAD)
+
 
 def done(
     prs: Sequence[Mapping[str, Any]],
@@ -534,7 +546,7 @@ def done(
             if {"auto", "human"} & set(kinds)
             else (f"Risk: {level}." if level else "")
         )
-    parts = ["✅ **Done, merged.**", summary, "\n".join(lines), footer]
+    parts = [DONE_HEAD, summary, "\n".join(lines), footer]
     if sampled:
         parts.append(
             f"🔎 Selected for after-the-fact human review ({_code(labels.SAMPLED)}). If it "

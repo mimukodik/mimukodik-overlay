@@ -2095,31 +2095,45 @@ class ForgeEngine:
 
     # ---------------------------------------------------------------------- done
 
+    async def _done_posted(self) -> bool:
+        """Whether the Done comment of this delivery is on the issue already:
+        a run stopped in `finish` after posting it. Only the comments since the
+        newest run start count, so an earlier delivery's one does not."""
+        bodies = [c.body for c in await self.list_comments() if c.from_workflow]
+        last_start = max(
+            (i for i, b in enumerate(bodies) if M.is_started(b)), default=-1
+        )
+        return any(M.is_done(b) for b in bodies[last_start + 1 :])
+
     async def finish(self, decision: RiskDecision | None) -> dict[str, Any]:
         """`decision` is None when every pull request was merged by hand
         before the first risk decision."""
         level = decision.level if decision else None
         issue = await self.read_issue()
-        await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
-        await self.clear_state()
         # pixi-auto-merged as soon as any pull request went in through the
         # workflow's auto merge, also when others had a human review.
         auto_merged = any(p.get("merged_by") == "auto" for p in self.prs)
         sampled = auto_merged and is_sampled(issue.id, self.cfg.sample_rate)
+        # The status comes last: a Done issue gets no resumed run, so a stop
+        # after it would lose the labels and the comment. A run stopped before
+        # it finishes again here.
         if auto_merged:
             await self.add_label(labels.AUTO_MERGED)
         if sampled:
             await self.add_label(labels.SAMPLED)
-        await self.comment(
-            M.done(
-                self.prs,
-                summary=str(self.plan.get("summary") or ""),
-                level=level,
-                approved_by=self.approved_by,
-                auto_merged=auto_merged,
-                sampled=sampled,
+        if not await self._done_posted():
+            await self.comment(
+                M.done(
+                    self.prs,
+                    summary=str(self.plan.get("summary") or ""),
+                    level=level,
+                    approved_by=self.approved_by,
+                    auto_merged=auto_merged,
+                    sampled=sampled,
+                )
             )
-        )
+        await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
+        await self.clear_state()
         return {
             "status": "merged",
             "issue": issue.key,

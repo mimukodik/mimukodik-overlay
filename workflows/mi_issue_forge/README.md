@@ -60,7 +60,7 @@ only the `docs/` pages are Hungarian.
 | Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well. When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox; only a technical failure of the first turn asks a person; a technical failure of the repair turn also gives high and Gate 2. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding or an agent-resolved conflict → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
 | Merge | workflow | CI is re-checked on exactly the sha being merged, then a merge commit (history kept). Only the head the review accepted is merged; any other head on GitHub (a push after the review, during the risk turn or while Gate 2 waits) runs the whole loop again. Behind → the workflow updates the branch through the GitHub API; dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a refused merge → `pixi-needs-human`. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
-| Done | workflow | Status **Done**, summary comment. When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
+| Done | workflow | Labels, summary comment, then status **Done** (last: a Done issue gets no resumed run, so a run stopped on the way finishes again and does not post the summary twice). When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
 
 Always: `pixi-skip` stops the run before its next step. An agent question adds
 `pixi-needs-input` and waits until a person removes the label; the answer is
@@ -244,6 +244,12 @@ run marker and continues from the saved phase:
   a stop at that help request. A stop between the saved marker and GitHub's
   answer cannot tell whether the request got through, so a merge found then
   counts as the workflow's own.
+
+A run stopped while it finishes (after the last merge) is resumed too, because
+the Done status is the last step: the labels `pixi-auto-merged` and
+`pixi-sampled` come first, then the summary comment, which the resumed run does
+not post again when the issue already has one since the newest run start, and
+then the status and the end of the saved state.
 
 What only the run knows (GitHub and the tracker do not show it) is saved at
 once, so a stop does not lose it:
