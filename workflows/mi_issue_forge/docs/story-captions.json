@@ -61,7 +61,7 @@
  },
  "story/16-prompt-impl-repair.txt": {
   "title": "Séma-javítás — UGYANABBAN a sandboxban (#6)",
-  "note": "A sandbox két esetben folytatódik: ez az egyik, mert a javításhoz kell az előző válasz; a másik a modell szolgáltatójának hibája utáni folytatás. A prompt a pontos hibát adja meg."
+  "note": "A sandbox két esetben folytatódik: ez az egyik, mert a javító körnek látnia kell a saját hibás válaszát; a másik a modell szolgáltatójának hibája utáni folytatás. A prompt a pontos hibát adja meg, és idézi az előző választ, így akkor is működik, ha a runtime közben új sandboxot adott."
  },
  "story/17-answer-impl-repair.txt": {
   "title": "Implementáló — javított válasz",
@@ -72,12 +72,12 @@
   "note": "A branch, a head és a commitok a GitHubról jönnek (nem az agent válaszából); Pixitől csak az összefoglaló és az eltérés a tervtől."
  },
  "story/19-comment-comment.md": {
-  "title": "Linear komment: PR-ok megnyitva",
-  "note": "A PR-okat a workflow nyitja meg, nem az agent."
+  "title": "Linear komment: UI-felvételek",
+  "note": "A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a `linear upload <path> --json`-nal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt, a PR-ok megnyitása előtt."
  },
  "story/20-comment-comment.md": {
-  "title": "Linear komment: UI-felvételek",
-  "note": "A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a `linear upload <path> --json`-nal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt."
+  "title": "Linear komment: PR-ok megnyitva",
+  "note": "A PR-okat a workflow nyitja meg, nem az agent."
  },
  "story/21-prompt-cifix.txt": {
   "title": "CI-javító — ÚJ SANDBOX #7 — prompt",
@@ -97,7 +97,7 @@
  },
  "story/25-prompt-review.txt": {
   "title": "Reviewer — ÚJ SANDBOX #8 — prompt",
-  "note": "Egy turn: code-review high --fix (subagentekkel, max. 3 egyszerre), push, utána security-review. A két Anthropic szöveg szó szerint benne van."
+  "note": "Egy turn: code-review high --fix (subagentekkel, max. 3 egyszerre), push, utána security-review. A két Anthropic szöveg benne van, a prompts oldalon felsorolt változtatásokkal."
  },
  "story/26-answer-review.txt": {
   "title": "Reviewer — válasz",
