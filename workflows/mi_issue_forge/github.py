@@ -1,7 +1,8 @@
 """Minimal GitHub REST client for the mi-issue-forge workflow host.
 
-The workflow host (not the agent) opens pull requests, reads CI, updates and
-merges branches. Authentication uses the SDK placeholder `GITHUB_TOKEN`:
+The workflow host (not the agent) opens pull requests, reads CI, re-runs failed
+jobs, updates and merges branches, and closes the pull requests and deletes
+the branches of earlier runs. Authentication uses the SDK placeholder `GITHUB_TOKEN`:
 iron-proxy swaps it for the real token granted to the workflow principal on
 requests to api.github.com. Nothing here ever posts a comment or review.
 """

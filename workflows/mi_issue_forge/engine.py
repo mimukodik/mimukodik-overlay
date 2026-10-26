@@ -2,7 +2,9 @@
 
 Phases: start → plan (planner, plan check, re-planner, gate 1) → implement →
 open PRs → [CI → review (code review + security review, security fixer) →
-risk → (gate 2) → merge] until merged → done.
+risk → (gate 2) → merge] until merged → done. A run started by a mode switch
+(RESUME_TRIGGER) continues from the phase its predecessor saved, or starts
+from the beginning without the grace period when there is no such state.
 
 Sandboxes: every agent turn runs in a new sandbox (a new thread key). The
 only continuation is the single repair turn after an answer failed the schema
@@ -996,9 +998,13 @@ class ForgeEngine:
     async def resume(self) -> tuple[str, str]:
         """Where a run started by a mode switch goes on: (entry, skip reason).
 
-        The issue decides first: finished or `pixi-skip` ends it, back in
-        Triage means a fresh run. Otherwise the run continues from the saved
-        phase, after waiting out an open question or help request first.
+        The issue decides first: finished or `pixi-skip` ends it (and deletes
+        the saved state), back in Triage means a fresh run with the grace
+        period. Then the saved state: only state owned by `resume_task` or one
+        of `resume_owners` is resumed; without it the run starts from the
+        beginning without the grace period ("start_resumed"). Otherwise the
+        run takes the state over and continues from the saved phase, after
+        waiting out an open question, help request or comment request first.
         """
         issue = await self.read_issue()
         if issue.status_kind in ("completed", "canceled"):
@@ -1068,8 +1074,9 @@ class ForgeEngine:
     async def start(self, *, resumed: bool = False) -> str:
         """Returns "" when the run proceeds, otherwise the skip reason.
 
-        `resumed`: a mode switch started the run and no state was saved; the
-        issue already left Triage, so there is no grace period or Triage check.
+        `resumed`: a mode switch started the run and no state it may take over
+        was saved; the issue already left Triage, so there is no grace period
+        or Triage check.
         """
         if not resumed:
             await self._sleep("grace", self.cfg.grace_seconds)
@@ -1107,13 +1114,14 @@ class ForgeEngine:
             return {"deleted": False, "error": str(exc)}
 
     async def close_superseded_prs(self) -> None:
-        """Close pull requests that earlier runs on this issue left open, and
-        delete the branches they pushed without opening a pull request.
+        """Close pull requests that earlier runs on this issue left open (and
+        delete their branches), and delete the branches they pushed that never
+        had a pull request.
 
         They are found from the PR links in the workflow's comments and, for a
         run that stopped before posting its links, from the branches named in
-        its change summaries. Only this issue's branches count, never this
-        run's own.
+        its change summaries. A branch whose pull request a person closed or
+        merged stays. Only this issue's branches count, never this run's own.
         """
         comments = await self.list_comments()
         seen: list[tuple[str, int]] = []
@@ -1991,9 +1999,11 @@ class ForgeEngine:
         return pushed
 
     async def merge_phase(self, *, auto: bool) -> str:
-        """Returns "merged", "changed" when a branch moved and the loop must re-run,
-        or "review" when an auto merge must go to a person after all: someone
-        added pixi-human-review after the risk decision."""
+        """Returns "merged", "changed" when a branch moved and the loop must re-run
+        (a new head on GitHub, an updated branch, a pushed conflict fix, or a
+        merge GitHub refused with 409), or "review" when an auto merge must go
+        to a person after all: someone added pixi-human-review after the risk
+        decision."""
         issue = self._require_issue()
         for pr in self.prs:
             if pr.get("merged"):

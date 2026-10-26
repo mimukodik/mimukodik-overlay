@@ -13,7 +13,8 @@ durable workflow event:
     event_type     = "mi-issue-forge-signal"
     correlation_id = "mi-issue-forge:<tracker>:<issue_id>:<run>:<kind>-<n>"
 
-`<run>` identifies the run (the first 12 hex digits of its task id), so a later
+`<run>` identifies the run (the first 12 letters and digits of its task id, in
+lower case), so a later
 run on the same issue never reuses an earlier run's events. The tracker
 ingress (linearbot for Linear) watches label changes and new comments. On a
 label change it takes the newest gate marker whose kind that change opens (see
@@ -30,13 +31,14 @@ quote, so a person quoting an older gate comment does not move the gate.
 Resume. When linearbot's MI_ISSUE_FORGE_MODE changes, linearbot cancels every
 running run and starts a new run with the trigger `mode-resume` for each
 stopped issue that the new mode handles and that is not finished. That run
-continues from the state its predecessor saved at its last phase boundary
-(the workflow key-value store, key `<tracker>:<issue_id>`), and posts its own
-run marker. The input names the stopped run's task (`resume_task`) and a JSON
-array of the task ids whose saved state the run may take over (`resume_owners`:
-the stopped run's task id first, then, when the stopped run was a resume run
-itself, that run's own `resume_owners`, because it may have been stopped before
-it took the state over); state another run saved is not resumed.
+continues from the state its predecessor saved last (the workflow key-value
+store, key `<tracker>:<issue_id>`), and posts its own run marker. The input
+names the stopped run's task (`resume_task`) and a JSON array of the task ids
+whose saved state the run may take over (`resume_owners`: the stopped run's
+task id first, then, when the stopped run was a resume run itself, that run's
+own `resume_owners`, because it may have been stopped before it took the state
+over); state another run saved is not resumed. Without such state the run
+starts from the beginning at once, without the grace period.
 
 CI. The workflow also listens for githubbot's `ci-completed` event
 (correlation `<owner>/<repo>:<head_sha>`, lowercased), with polling as the
