@@ -435,20 +435,25 @@ flowchart TD
   S[Az agent-turn indul:<br/>pixi-working fel] --> T[Turn új sandboxban]
   T --> R{Hogyan ért véget a turn?}
   R -- válasz --> V{Átmegy a válasz az ellenőrzésen?}
-  R -- "szolgáltatói hiba: 429, 5xx, túlterhelés,<br/>megszakadt kapcsolat, modell-API időtúllépés" --> P{A visszaállás vagy a következő,<br/>30 mp-től duplázódó várakozás<br/>belefér a 15 percbe?}
-  P -- igen --> W[Várakozás] --> C[Folytató üzenet ugyanabban<br/>a sandboxban és threadben] --> R
-  P -- "nem: későbbi visszaállás,<br/>vagy elfogyott a 15 perc" --> HP[pixi-working le; pixi-needs-human<br/>a visszaállás idejével]
-  R -- "más hiba,<br/>első kísérlet" --> N[Még egyszer, új sandboxban] --> R
+  R -- "szolgáltatói hiba: 429, 5xx, túlterhelés,<br/>megszakadt kapcsolat, modell-API időtúllépés" --> P{Maradt várakozás a turn, az újrapróbálás<br/>és a javító kör közös 15 percéből?}
+  P -- "igen: a visszaállásig, legalább 30 mp,<br/>vagy 30 mp-től duplázva, a maradékig vágva" --> W[Várakozás] --> C[Folytató üzenet ugyanabban<br/>a sandboxban és threadben] --> R
+  P -- "nem: a visszaállás messzebb van,<br/>vagy elfogyott a keret" --> HP[pixi-working le; pixi-needs-human<br/>a visszaállás idejével]
+  R -- "más hiba, vagy nincs részlet,<br/>első kísérlet" --> N[Még egyszer, új sandboxban] --> R
   R -- "más hiba,<br/>második kísérlet" --> HT[pixi-working le;<br/>pixi-needs-human: technikai hiba]
   V -- igen --> D[pixi-working le;<br/>a lépés a válasszal megy tovább]
-  V -- "nem, először" --> RP[Javító kör ugyanabban a sandboxban;<br/>a szolgáltatói hibát itt is kivárja] --> V2{Átmegy a javított válasz?}
+  V -- "nem, először" --> RP[Javító kör ugyanabban a sandboxban:<br/>a hibák és az előző válasz] --> RR{Hogyan ért véget a javító kör?}
+  RR -- "szolgáltatói hiba: kivárja, mint fent;<br/>ha a keret végén is hibázik" --> HP
+  RR -- válasz --> V2{Átmegy a javított válasz?}
+  RR -- más hiba --> INV
   V2 -- igen --> D
-  V2 -- nem --> HI[pixi-working le; pixi-needs-human:<br/>a válasz kétszer sem ment át<br/>kockázatbesoroló: high szint, 2. kapu]
-  HP -- "ember leveszi a címkét" --> S
+  V2 -- nem --> INV{Kockázatbesoroló?}
+  INV -- igen --> RK[pixi-working le; nincs segítségkérés:<br/>high szint, 2. kapu]
+  INV -- nem --> HI[pixi-working le; pixi-needs-human:<br/>a válasz kétszer sem ment át]
+  HP -- "ember leveszi a címkét:<br/>a lépés újra, ugyanazzal a prompttal" --> S
   HT -- "ember leveszi a címkét" --> S
   HI -- "ember leveszi a címkét" --> S
     </pre>
-    <p class="note">A modell szolgáltatójának hibájánál (429, 5xx, túlterhelés, megszakadt modellkapcsolat, a modell-API időtúllépése) a turn nem kezdődik elölről: a workflow vár, és ugyanabban a sandboxban és threadben egy rövid folytató üzenettel megy tovább. A várakozás a hiba által megadott visszaállásig tart (legalább 30 másodpercig); ha nincs ilyen, 30 másodperc, majd 1, 2, 4 és 7,5 perc, összesen legfeljebb 15 perc a turnre az újrapróbálással és a javító körrel együtt. Ha a visszaállás ennél messzebb van, vagy a hiba a 15 perc után is marad, nem vár tovább: <code>pixi-needs-human</code> jön, a kommentben a visszaállás idejével, ha a hiba megadta. Minden más hibánál (a sandbox nem indul el, elveszett a session, futásidő-korlát, memóriahiány) a turn egyszer új sandboxban indul újra, mint eddig. A <code>pixi-working</code> a várakozás alatt is fent marad.</p>
+    <p class="note">A modell szolgáltatójának hibájánál (429, 5xx, túlterhelés, megszakadt modellkapcsolat, a modell-API időtúllépése) a turn nem kezdődik elölről: a workflow vár, és ugyanabban a sandboxban és threadben egy rövid folytató üzenettel megy tovább. A várakozás a hiba által megadott visszaállásig tart (legalább 30 másodpercig); ha nincs ilyen, 30 másodperc, majd 1, 2, 4 és 7,5 perc, összesen legfeljebb 15 perc a turnre az újrapróbálással és a javító körrel együtt. Ha a visszaállás ennél messzebb van, vagy a hiba a 15 perc után is marad, nem vár tovább: <code>pixi-needs-human</code> jön, a kommentben a visszaállás idejével, ha a hiba megadta. Minden más hibánál (a sandbox nem indul el, elveszett a session, futásidő-korlát vagy megszakított turn, memóriahiány, betelt kontextusablak) a turn egyszer új sandboxban indul újra. Ha a javító kör nem szolgáltatói hibával bukik el, az „a válasz kétszer sem ment át” segítségkérést adja; a kockázatbesorolónál ilyenkor és a kétszer is érvénytelen válasznál nincs segítségkérés: a szint high, és a 2. kapu jön. A segítségkérés után a lépés ugyanazzal a prompttal fut újra. A <code>pixi-working</code> a várakozás alatt is fent marad.</p>
   </section>
 
   <section aria-labelledby="stops-h">
@@ -558,8 +563,8 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
         <thead><tr><th>Cím</th><th>Ok</th></tr></thead>
         <tbody>
           <tr><td>Technical failure in step “…”, also after retrying.</td><td>Egy agent-turn kétszer is elbukott (két sandboxban), egy Linear- vagy GitHub-hívás háromszor, vagy egy helylépés háromszor (lásd: A slot-tár hibája).</td></tr>
-          <tr><td>The agent's answer in step “…” failed the check twice.</td><td>A válasz és a javító újrakérdezésre adott válasz sem ment át a séma- vagy tartalmi ellenőrzésen.</td></tr>
-          <tr><td>I am stuck in step “…”.</td><td>Az agent <code>blocked</code> státuszt adott; vagy pusht jelentett, amelyet a GitHub nem mutat („The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub.”); vagy az implementálás sehol nem változtatott semmit; vagy a CI-javító nem pusholt, és nem minden hibát minősített flakynek.</td></tr>
+          <tr><td>The agent's answer in step “…” failed the check twice.</td><td>A válasz nem ment át a séma- vagy tartalmi ellenőrzésen, és a javító kör (ugyanabban a sandboxban) sem ment át, vagy maga is elbukott (ilyenkor a hibája az utolsó sor).</td></tr>
+          <tr><td>I am stuck in step “…”.</td><td>Az agent <code>blocked</code> státuszt adott; vagy pusht jelentett, amelyet a GitHub nem mutat („The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub.”); vagy az implementálás sehol nem változtatott semmit; vagy a CI-javító nem pusholt, és vagy nem minden hibát minősített flakynek, vagy olyan fejen tette ezt újra, amelynek a bukott jobjait már egyszer újrafuttatta.</td></tr>
           <tr><td>CI is still red after 3 fix attempts.</td><td>Lásd: CI-javítási korlát.</td></tr>
           <tr><td>The security review still finds vulnerabilities after 2 fix rounds.</td><td>Lásd: Biztonsági javítási korlát.</td></tr>
           <tr><td>Cannot merge acme/shop-api#1 (state: …)</td><td>Lásd: Elakadt merge.</td></tr>
@@ -604,7 +609,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
     </ol>
 
     <h3>A modell szolgáltatójának korlátja</h3>
-    <p class="note">Az ENG-123 implementálója beleütközik a modell szolgáltatójának használati korlátjába. Ha a korlát 15 percen belül visszaáll, vagy a szolgáltató csak egy ideig túlterhelt, Pixi vár, és az agent ugyanabban a sandboxban folytatja: kommentet nem látsz, csak azt, hogy a <code>pixi-working</code> fent marad. Ha a hibában nincs visszaállási idő, Pixi 30 másodpercet vár, majd 1, 2, 4 és 7,5 percet, összesen 15-öt.</p>
+    <p class="note">Az ENG-123 implementálója beleütközik a modell szolgáltatójának használati korlátjába. Ha a korlát a 15 percből még megmaradt időn belül visszaáll (a turn, az újrapróbálás és a javító kör közös kerete; minden várakozás legalább 30 másodperc), vagy a szolgáltató csak egy ideig túlterhelt, Pixi vár, és az agent ugyanabban a sandboxban folytatja: kommentet nem látsz, csak azt, hogy a <code>pixi-working</code> fent marad. Ha a hibában nincs visszaállási idő, Pixi 30 másodpercet vár, majd 1, 2, 4 és 7,5 percet, összesen 15-öt. A futás által leállított turn (időkorlát vagy megszakítás), a sandbox memóriahiánya és a betelt kontextusablak nem szolgáltatói hiba: ezek az új sandboxos újrapróbálást kapják.</p>
     <p class="note">Ha a korlát később áll vissza, Pixi nem vár. Ezt látod:</p>
     <pre class="note" style="white-space: pre-wrap; margin: 0;">🛑 **The model provider stopped step “impl”.**
 

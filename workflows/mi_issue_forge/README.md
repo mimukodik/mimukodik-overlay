@@ -52,11 +52,12 @@ seconds), or, without one, 30 seconds doubling, at most 15 minutes in total
 for the turn with its retry and repair. A reset farther away, or an
 error that outlasts the 15 minutes, asks a person (`pixi-needs-human`, with
 the reset time when the error gave one); see [Model provider
-limit](#model-provider-limit). Any other failed turn is retried once in a new
-sandbox. After that,
-`pixi-needs-human`, and the step starts again in a new sandbox (the risk
-classifier is the exception: an answer that is still invalid means high risk,
-see Risk below). While a turn runs, its retry and repair included, the issue
+limit](#model-provider-limit). Any other failed turn, also one that left no
+detail (the sandbox did not start, the session was lost), is retried once in a
+new sandbox. After that,
+`pixi-needs-human`, and the step starts again in a new sandbox with the same
+prompt (the risk classifier is the exception: an answer that is still invalid
+means high risk, see Risk below). While a turn runs, its retry and repair included, the issue
 carries `pixi-working`; the workflow takes it off when the turn ends, also when
 it failed, so the label is never on while Pixi waits for a person. What happened on
 GitHub is read from GitHub, not taken from the agent: the branch head before
@@ -159,7 +160,7 @@ and the merge have their own diagrams below the table.
 | Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, a "Notes for the reviewer" section (when there is anything to note: every note of the plan check round that accepted the plan, and every deviation the implementer reported in any of its rounds, also in a round that changed nothing and was run again after a help request), the issue link and `Refs <KEY>`. An open PR that already exists for the branch is reused. |
 | CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → one CI-fix turn that covers every red PR (max 3 in a row) → `pixi-needs-human`. When the CI fixer pushed nothing and diagnosed every failure as flaky or infrastructure, the failed jobs are re-run once per head sha (with a comment; this does not count as a fix attempt). A CI fixer that pushed nothing in any other case (not every failure flaky, or the jobs were already re-run on that head) → `pixi-needs-human`. No checks after 10 minutes → the repository has no CI; the CI comment says so, and it does not change the risk level. |
 | Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The answer lists every finder subagent of the code review with its result (`findings`, `no_findings` or `not_reported`); a finder that did not report (for example one still running in the background) makes the answer invalid, so the repair turn in the same sandbox collects the missing result, and that round does not count as a finished review. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
-| Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well, and so does a UI change whose browser test or recording is missing ("UI verification is missing: …"). When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox; only a technical failure of the first turn asks a person; a technical failure of the repair turn also gives high and Gate 2. Labels `pixi-risk-low/medium/high`. |
+| Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well, and so does a UI change whose browser test or recording is missing ("UI verification is missing: …"). When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox; a failure of the repair turn that is not a model provider error gives high and Gate 2 too. A failure of the first turn (after its retry in a new sandbox) and a model provider stop in either turn ask a person; after the label is removed the classifier runs again with the comments written since then. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding, an agent-resolved conflict, or a UI change whose browser test or recording is missing → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
 | Merge | workflow | CI is re-checked on exactly the sha being merged (not green → the CI step runs again first), then the merge (`MI_ISSUE_FORGE_MERGE_METHOD`, by default a merge commit, history kept), and the PR's branch is deleted. Only the head the review accepted is merged; any other head on GitHub (a push after the review, during the risk turn or while Gate 2 waits) runs the whole loop again. Behind → the workflow updates the branch through the GitHub API (when GitHub refuses the update, the PR is handled as dirty); dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a merge GitHub refuses as not mergeable (405) → `pixi-needs-human`; a merge GitHub refuses because the head moved (409) runs the whole loop again. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
 | Done | workflow | Labels, summary comment, then status **Done** (last: a Done issue gets no resumed run, so a run stopped on the way finishes again and does not post the summary twice). When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
@@ -875,8 +876,8 @@ and I will continue." The title says why:
 | Title | Cause |
 |---|---|
 | Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a Linear or GitHub call failed three times, or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
-| The agent's answer in step “…” failed the check twice. | The answer and its repair turn both failed the schema or context check. |
-| I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing without a flaky diagnosis for every failure. |
+| The agent's answer in step “…” failed the check twice. | The answer failed the schema or context check, and its repair turn (in the same sandbox) failed the check too or failed itself (then its error is the last bullet). |
+| I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing and either did not diagnose every failure as flaky, or did so again for a head whose failed jobs were already re-run once. |
 | CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
 | The security review still finds vulnerabilities after 2 fix rounds. | See [Security-fix limit](#security-fix-limit). |
 | Cannot merge acme/shop-api#1 (state: …) | See [Stuck merge](#stuck-merge). |
@@ -952,10 +953,14 @@ The estimate label is set with dangerouslySetInnerHTML".
 ### Model provider limit
 
 ENG-123's implementer runs into the model provider's usage limit. When the
-limit resets within 15 minutes, or the provider is only overloaded for a
-while, Pixi waits and lets the agent go on in the same sandbox: you see no
-comment, only `pixi-working` staying on. Without a reset time in the error,
-Pixi waits 30 seconds, then 1, 2, 4 and 7.5 minutes, 15 minutes in all.
+limit resets within what is left of the 15 minutes (one budget for the turn,
+its retry and its repair; every wait is at least 30 seconds), or the provider
+is only overloaded for a while, Pixi waits and lets the agent go on in the
+same sandbox: you see no comment, only `pixi-working` staying on. Without a
+reset time in the error, Pixi waits 30 seconds, then 1, 2, 4 and 7.5 minutes,
+15 minutes in all. A turn the run stopped (at its time limit or cancelled), a
+sandbox out of memory and a full context window are not provider errors: they
+get the retry in a new sandbox.
 
 When the limit resets later, Pixi does not wait. You see:
 
@@ -986,16 +991,21 @@ flowchart TD
   S[Agent turn starts:<br/>pixi-working on] --> T[Turn in a new sandbox]
   T --> R{How did the turn end?}
   R -- answer --> V{The answer passes the check?}
-  R -- "provider error: 429, 5xx, overload,<br/>dropped stream, model-API timeout" --> P{The reset, or the next wait<br/>of 30 s doubling, fits in 15 min?}
-  P -- yes --> W[Wait] --> C[Continue message in the<br/>same sandbox and thread] --> R
-  P -- "no: reset later, or 15 min used up" --> HP[pixi-working off;<br/>pixi-needs-human with the reset time]
-  R -- "other failure,<br/>first attempt" --> N[Once more, in a new sandbox] --> R
+  R -- "provider error: 429, 5xx, overload,<br/>dropped stream, model-API timeout" --> P{Wait left in the 15-minute budget<br/>of the turn, its retry and repair?}
+  P -- "yes: until the reset, at least 30 s,<br/>or 30 s doubling, cut to what is left" --> W[Wait] --> C[Continue message in the<br/>same sandbox and thread] --> R
+  P -- "no: the reset is farther,<br/>or the budget is used up" --> HP[pixi-working off;<br/>pixi-needs-human with the reset time]
+  R -- "other failure, or no detail,<br/>first attempt" --> N[Once more, in a new sandbox] --> R
   R -- "other failure,<br/>second attempt" --> HT[pixi-working off;<br/>pixi-needs-human: technical failure]
   V -- yes --> D[pixi-working off;<br/>the step goes on with the answer]
-  V -- "no, first time" --> RP[Repair turn in the same sandbox;<br/>a provider error is waited out here too] --> V2{The repaired answer passes?}
+  V -- "no, first time" --> RP[Repair turn in the same sandbox:<br/>the errors and the previous answer] --> RR{How did the repair end?}
+  RR -- "provider error: waited out as above;<br/>still failing when the budget is used up" --> HP
+  RR -- answer --> V2{The repaired answer passes?}
+  RR -- other failure --> INV
   V2 -- yes --> D
-  V2 -- no --> HI[pixi-working off; pixi-needs-human:<br/>the answer failed the check twice<br/>risk classifier: high risk, Gate 2]
-  HP -- "a person removes the label" --> S
+  V2 -- no --> INV{Risk classifier?}
+  INV -- yes --> RK[pixi-working off; no help request:<br/>high risk, Gate 2]
+  INV -- no --> HI[pixi-working off; pixi-needs-human:<br/>the answer failed the check twice]
+  HP -- "a person removes the label:<br/>the step again, same prompt" --> S
   HT -- "a person removes the label" --> S
   HI -- "a person removes the label" --> S
 ```
