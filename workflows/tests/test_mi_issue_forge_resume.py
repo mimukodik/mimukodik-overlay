@@ -16,12 +16,16 @@ from collections.abc import Sequence
 import pytest
 from _mi_issue_forge_fakes import (
     DEFAULTS,
+    DIAGNOSIS,
+    RED,
     FakeContext,
     World,
     answer,
     approve_plan,
     approve_review,
+    change_answer,
     default_plan,
+    repo_entry,
     resolve_human,
     review_answer,
     review_entry,
@@ -643,3 +647,60 @@ def test_a_resume_run_stopped_before_it_took_the_state_over_leaves_it_to_the_nex
     assert len(world.agent_calls) == turns  # the saved review gate, not a new plan
     assert "mi-issue-forge-gate:task0001abcd:review-1" in bodies(world)
     assert "Pixi is continuing this issue" in bodies(world)
+
+
+def _asks(question: str, **repo_extra):
+    def ask(w: World, text: str, kwargs: dict) -> dict:
+        return {
+            **change_answer(
+                [repo_entry(r, b, "", **repo_extra) for r, b in scope_of(text)]
+            ),
+            "status": "question",
+            "questions": [question],
+        }
+
+    return ask
+
+
+def test_an_answer_given_while_stopped_reaches_the_ci_fixer():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    world.responses["ci_fix"] = [
+        _asks("Is the new timeout acceptable?", diagnosis=dict(DIAGNOSIS)),
+        DEFAULTS["ci_fix"],
+    ]
+    world.humans["input"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "loop"
+    assert world.kv[KEY]["open_gate"]["kind"] == "input"
+    answer("Yes, 30 seconds is fine.")(world)
+
+    assert resume(world)["status"] == "merged"
+
+    assert world.roles().count("ci_fix") == 2
+    assert "Ada: Yes, 30 seconds is fine." in world.calls("ci_fix")[1]["text"]
+
+
+def test_an_answer_given_while_stopped_reaches_the_conflict_fixer():
+    world = happy_world()
+    world.github.mergeable_states["acme/api"] = ["dirty"]
+    world.humans["review"] = [approve_review, approve_review]
+    solved = DEFAULTS["conflict"]
+
+    def resolves(w: World, text: str, kwargs: dict) -> dict:
+        w.github.mergeable_states.clear()
+        return solved(w, text, kwargs)
+
+    world.responses["conflict"] = [
+        _asks("Keep the old handler?", resolutions=[]),
+        resolves,
+    ]
+    world.humans["input"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "merging"
+    answer("Keep both.")(world)
+
+    assert resume(world)["status"] == "merged"
+
+    assert world.roles().count("conflict") == 2
+    assert "Ada: Keep both." in world.calls("conflict")[1]["text"]

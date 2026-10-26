@@ -108,6 +108,12 @@ PHASES = ("planning", "plan_gate", "implementing", "loop", "review_gate", "mergi
 DECISION_GATES = ("plan", "review")
 # Gates a person opens by removing a label (the others: by adding one).
 REMOVAL_GATES = frozenset({"input", "human"})
+# What an open question gate also saves, so a resumed run can give the answer
+# to the agent that asked: the agent's role and the answers of its turn so far.
+GATE_EXTRA_KEYS = ("role", "answers")
+# Agents whose prompt shows no tracker comments: an answer given while nothing
+# ran reaches them only through the answers of their turn.
+ANSWERED_ROLES = ("ci_fix", "conflict")
 # Decision labels cleared right before a gate is posted: only a decision made
 # for this gate counts.
 GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
@@ -259,6 +265,9 @@ class ForgeEngine:
         #: when it reports it fixed.
         self.skipped_findings: list[dict[str, Any]] = []
         self.conflict_resolved = False
+        #: Per role (ANSWERED_ROLES): the answers a resumed run got to the
+        #: question its predecessor's agent asked, for that agent's next turn.
+        self.answered: dict[str, list[str]] = {}
         self.max_level: Level | None = None
         self.approved_by = ""
         self._seq = 0
@@ -484,9 +493,20 @@ class ForgeEngine:
             return ("resolved", labels.NEEDS_HUMAN)
         return None
 
-    async def _gate_opened(self, kind: str, token: str, anchor: TrackerComment) -> None:
+    async def _gate_opened(
+        self,
+        kind: str,
+        token: str,
+        anchor: TrackerComment,
+        extra: Mapping[str, Any],
+    ) -> None:
         """Save which gate the run waits at, so a resumed run waits there too."""
-        self._open_gate = {"kind": kind, "token": token, "anchor": anchor.to_dict()}
+        self._open_gate = {
+            "kind": kind,
+            "token": token,
+            "anchor": anchor.to_dict(),
+            **extra,
+        }
         if kind in DECISION_GATES:
             self._phase_data["decision_gate"] = self._open_gate
         await self.save_state()
@@ -497,6 +517,7 @@ class ForgeEngine:
         body: Callable[[str], str],
         *,
         resume: Mapping[str, Any] | None = None,
+        extra: Mapping[str, Any] | None = None,
     ) -> tuple[str, TrackerComment]:
         """Post the gate comment and wait until a human opens the gate.
 
@@ -505,10 +526,12 @@ class ForgeEngine:
         lost. Waiting is silent and has no time limit. `resume` is a gate an
         earlier run posted (token, anchor): no new comment, and its decision
         labels stay, so a decision made while no run waited still counts.
+        `extra` is saved with the open gate (GATE_EXTRA_KEYS).
         """
         if resume:
             token = str(resume["token"])
             anchor = TrackerComment.from_dict(resume["anchor"])
+            extra = {k: resume[k] for k in GATE_EXTRA_KEYS if k in resume}
         else:
             decision_labels = GATE_DECISION_LABELS.get(kind, ())
             if decision_labels:
@@ -516,7 +539,7 @@ class ForgeEngine:
                 await self.remove_labels_present(decision_labels)
             token = self._next_token(kind)
             anchor = await self.comment(body(token))
-        await self._gate_opened(kind, token, anchor)
+        await self._gate_opened(kind, token, anchor, extra or {})
         spent = False
         while True:
             issue = await self.guard()
@@ -548,7 +571,7 @@ class ForgeEngine:
                 else:
                     await self.remove_label(label)
                     await self.comment(M.unverified_label(label, token))
-                await self._gate_opened(kind, token, anchor)
+                await self._gate_opened(kind, token, anchor, extra or {})
                 spent = False
                 continue
             if spent:
@@ -556,7 +579,7 @@ class ForgeEngine:
                 # latched per token, so open a fresh one.
                 token = self._next_token(kind)
                 await self.comment(M.still_waiting(token))
-                await self._gate_opened(kind, token, anchor)
+                await self._gate_opened(kind, token, anchor, extra or {})
             spent = await self._wait(
                 f"gate.{token}",
                 EVENT_TYPE,
@@ -571,6 +594,7 @@ class ForgeEngine:
         body: Callable[[str], str],
         *,
         resume: Mapping[str, Any] | None = None,
+        extra: Mapping[str, Any] | None = None,
     ) -> tuple[str, TrackerComment]:
         """Check pixi-skip, add the gate's labels, then post the gate and wait.
 
@@ -582,11 +606,18 @@ class ForgeEngine:
         await self.guard()
         for label in gate_labels:
             await self.add_label(label)
-        return await self.gate(kind, body)
+        return await self.gate(kind, body, extra=extra)
 
-    async def ask_input(self, questions: Sequence[str]) -> list[str]:
+    async def ask_input(
+        self, questions: Sequence[str], *, role: str = "", earlier: Sequence[str] = ()
+    ) -> list[str]:
+        """Ask people and return their answers. `role` and the answers of the
+        turn so far (`earlier`) are saved with the gate."""
         _, anchor = await self.labelled_gate(
-            "input", [labels.NEEDS_INPUT], lambda t: M.question(questions, t)
+            "input",
+            [labels.NEEDS_INPUT],
+            lambda t: M.question(questions, t),
+            extra={"role": role, "answers": list(earlier)} if role else None,
         )
         return await self.human_comments_since(anchor)
 
@@ -800,7 +831,9 @@ class ForgeEngine:
         counts for the caller; each round's comment shows that round's pushes.
         `rounds`, when given, collects every round's answer, not only the last.
         """
-        answers: list[str] = []
+        # The answers a resumed run got while nothing ran, to the question this
+        # agent asked before the stop.
+        answers: list[str] = self.answered.pop(role, [])
         repos = [str(r["repo"]) for r in scope]
         start: dict[str, str] = {}
         while True:
@@ -853,7 +886,9 @@ class ForgeEngine:
                     )
                 await self.comment(body)
             if status == "question":
-                answers = answers + await self.ask_input(data["questions"])
+                answers = answers + await self.ask_input(
+                    data["questions"], role=role, earlier=answers
+                )
                 continue
             if status == "blocked" and not return_blocked:
                 lines = list(data.get("questions") or data.get("blockers") or [])
@@ -884,6 +919,7 @@ class ForgeEngine:
             "code_findings": self.code_findings,
             "skipped_findings": self.skipped_findings,
             "conflict_resolved": self.conflict_resolved,
+            "answered": self.answered,
             "max_level": self.max_level,
             "approved_by": self.approved_by,
         }
@@ -898,6 +934,10 @@ class ForgeEngine:
         self.code_findings = list(snapshot.get("code_findings") or [])
         self.skipped_findings = list(snapshot.get("skipped_findings") or [])
         self.conflict_resolved = bool(snapshot.get("conflict_resolved"))
+        self.answered = {
+            str(role): [str(a) for a in answers]
+            for role, answers in (snapshot.get("answered") or {}).items()
+        }
         self.max_level = snapshot.get("max_level") or None
         self.approved_by = str(snapshot.get("approved_by") or "")
 
@@ -974,7 +1014,15 @@ class ForgeEngine:
         if gate and gate["kind"] not in DECISION_GATES:
             # A question, help request or comment request: wait it out, then
             # the phase starts again with the answer in the comments.
-            await self.gate(str(gate["kind"]), lambda t: "", resume=gate)
+            _, anchor = await self.gate(str(gate["kind"]), lambda t: "", resume=gate)
+            role = str(gate.get("role") or "")
+            if gate["kind"] == "input" and role in ANSWERED_ROLES:
+                # That agent's prompt shows no comments: the answer goes to
+                # its next turn like an answer given while the run waited.
+                self.answered[role] = [
+                    *gate.get("answers", []),
+                    *await self.human_comments_since(anchor),
+                ]
         return self._phase, ""
 
     async def _drop_stopped_branch(self, branch: str) -> None:
@@ -2186,6 +2234,8 @@ class ForgeEngine:
                     decision, auto=bool(self._phase_data.get("auto"))
                 )
             entry = "loop"
+            # An answer not used in the pass that resumed is not for a later turn.
+            self.answered.clear()
             assert decision is not None
             if outcome == "review":
                 if decision.route == "auto":

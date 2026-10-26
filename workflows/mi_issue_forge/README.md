@@ -216,7 +216,16 @@ a fresh run for that Triage entry. Otherwise it posts a comment with its own
 run marker and continues from the saved phase:
 
 - an open question or help request is waited out first (an answer given
-  while nothing ran counts), then the phase starts again;
+  while nothing ran counts), then the phase starts again. What the asking
+  agent gets: the planner, the re-planner, the implementer, the security fixer
+  and the change-request fixer read the answer in the discussion of the issue,
+  which their prompts show. The CI fixer's and the conflict fixer's prompts
+  show no comments, so they get the answers of the interrupted turn (the ones
+  given before the stop and the one given while nothing ran) as the answers of
+  their next turn, exactly like an answer given while the run waited. The
+  answers are saved with the state and dropped at the end of the pass that
+  resumed: when that pass needs no CI fix or conflict turn any more (a person
+  fixed it meanwhile), they are not used;
 - at Gate 1 or Gate 2 it waits at the gate the stopped run posted, without
   posting it again, so a decision made while nothing ran counts (a
   `pixi-review-approved` added during `off` approves);
