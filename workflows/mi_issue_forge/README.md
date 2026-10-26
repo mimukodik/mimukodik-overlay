@@ -234,6 +234,12 @@ run marker and continues from the saved phase:
 - during the implementation the stopped run's branch (and its pull request,
   if it got one) is dropped and the work starts again on the new run's branch;
 - while merging it merges; a merge the stopped run asked for counts as its own.
+  That holds only while GitHub has not answered: once the request was refused
+  or failed (the run then asks for help with `pixi-needs-human`), a merge a
+  person makes by hand is recorded as merged outside the workflow, also after
+  a stop at that help request. A stop between the saved marker and GitHub's
+  answer cannot tell whether the request got through, so a merge found then
+  counts as the workflow's own.
 
 What only the run knows (GitHub and the tracker do not show it) is saved at
 once, so a stop does not lose it:

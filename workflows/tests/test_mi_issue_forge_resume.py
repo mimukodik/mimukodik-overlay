@@ -704,3 +704,28 @@ def test_an_answer_given_while_stopped_reaches_the_conflict_fixer():
 
     assert world.roles().count("conflict") == 2
     assert "Ada: Keep both." in world.calls("conflict")[1]["text"]
+
+
+def test_a_merge_by_hand_after_a_failed_merge_request_is_not_counted_as_the_workflows():
+    from workflows.mi_issue_forge.github import GitHubError
+
+    world = happy_world()
+
+    def refused(full_name, number, **kwargs):
+        raise GitHubError(403, "Resource not accessible by integration")
+
+    world.github.merge_pull = refused
+    world.humans["human"] = [stop]
+    stopped_run(world, AUTO)
+    assert phase(world) == "merging"
+    assert "merging_pr" not in world.kv[KEY]["phase_data"]
+    pull = world.github.pulls[("acme/api", 1)]
+    pull.merged, pull.merged_by = True, "grace"
+    world.tracker.human_remove(labels.NEEDS_HUMAN)
+
+    result = resume(world, AUTO)
+
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is False
+    assert "was merged outside the workflow by @grace" in bodies(world)
+    assert labels.AUTO_MERGED not in world.tracker.label_names

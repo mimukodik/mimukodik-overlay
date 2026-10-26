@@ -2029,21 +2029,28 @@ class ForgeEngine:
                         return "changed"
                     continue
                 # A run resumed after a stop here knows a merge it finds was its own.
-                self._phase_data["merging_pr"] = [pr["repo"], pr["number"]]
-                await self.save_state()
-                result = await self._step(
-                    f"github.pr.merge.{pr['repo']}",
-                    lambda pr=pr, approved_sha=approved_sha: self.github.merge_pull(
-                        str(pr["repo"]),
-                        int(pr["number"]),
-                        sha=approved_sha,
-                        method=self.cfg.merge_method,
-                        title=f"Merge {issue.key}: {issue.title} (#{pr['number']})",
-                        message=f"Refs {issue.key}\n\n{issue.url}".strip(),
-                    ),
-                )
-                # GitHub answered: a later merge of this PR is no longer ours.
-                self._phase_data.pop("merging_pr", None)
+                label = f"github.pr.merge.{pr['repo']}"
+                while True:
+                    self._phase_data["merging_pr"] = [pr["repo"], pr["number"]]
+                    await self.save_state()
+                    attempt = await self._attempt(
+                        self._name(label),
+                        lambda pr=pr, approved_sha=approved_sha: self.github.merge_pull(
+                            str(pr["repo"]),
+                            int(pr["number"]),
+                            sha=approved_sha,
+                            method=self.cfg.merge_method,
+                            title=f"Merge {issue.key}: {issue.title} (#{pr['number']})",
+                            message=f"Refs {issue.key}\n\n{issue.url}".strip(),
+                        ),
+                    )
+                    # GitHub answered, or the request failed: a later merge of
+                    # this PR is no longer the workflow's own.
+                    self._phase_data.pop("merging_pr", None)
+                    if attempt.get("ok"):
+                        break
+                    await self._on_failure(label, str(attempt.get("error") or ""))
+                result = attempt["value"]
                 merged = bool(result.get("merged"))
                 if merged:
                     pr["merged"] = True
