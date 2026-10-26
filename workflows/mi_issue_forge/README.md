@@ -284,9 +284,10 @@ counts as green here when it still has no checks.
 ```mermaid
 flowchart TD
   O[Gate opens: its labels added,<br/>old decision labels removed,<br/>comment with a gate marker] --> SV[State saved with the open gate]
-  SV --> GU{pixi-skip, or a newer<br/>run marker on the issue?}
+  SV --> GU{pixi-skip, a newer run<br/>marker, or the issue closed?}
   GU -- pixi-skip --> SK[Stop comment, saved state<br/>deleted, the run ends]
   GU -- newer run --> SU[The run ends silently]
+  GU -- closed --> FI[Saved state deleted, the slot<br/>freed; the run ends silently]
   GU -- no --> C{Gate condition holds?}
   C -- "comment gate: a new comment by a person" --> GO[The run goes on]
   C -- "label gate: label added or removed" --> HU{Did a person change the label?}
@@ -485,9 +486,11 @@ cleanup; it drops the stopped run's branch instead (see [Mode switch](#mode-swit
 ## When Pixi waits for you
 
 Every stop below is a Linear comment and, except for the information-only
-comments, a label. The exception is an issue waiting for a slot: it gets no
-comment and no label until it starts. Pixi never reminds you and has no time
-limit; it goes on only after the change described here. The examples use
+comments, a label. A new issue waiting for a slot gets no comment and no label
+until it starts; a returning issue that finds no free slot posts the
+information-only "⏳ **Waiting for a free slot.**" comment (see [Slot lost at
+a human step](#slot-lost-at-a-human-step)). Pixi never reminds you and has no
+time limit; it goes on only after the change described here. The examples use
 ENG-123, "Show the delivery estimate on the order page", with the pull
 requests acme/shop-api#1 and acme/shop-web#2. Comments are quoted as Pixi
 writes them; the last line of a waiting comment is its gate marker

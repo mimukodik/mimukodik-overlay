@@ -339,9 +339,10 @@ flowchart TD
     <pre class="mermaid" aria-label="Egy kapu várakozása">
 flowchart TD
   O[A kapu megnyílik: a címkéi fel,<br/>a régi döntési címkék le,<br/>komment kapujelölővel] --> SV[Állapotmentés a nyitott kapuval]
-  SV --> GU{pixi-skip, vagy újabb<br/>futásjelölő az issue-n?}
+  SV --> GU{pixi-skip, újabb futásjelölő,<br/>vagy lezárt issue?}
   GU -- pixi-skip --> SK[Leállás-komment, a mentett<br/>állapot törlődik, vége]
   GU -- újabb futás --> SU[A futás csendben véget ér]
+  GU -- "lezárt issue" --> FI[A mentett állapot törlődik, a hely<br/>felszabadul; a futás csendben véget ér]
   GU -- nem --> C{Teljesül a kapu feltétele?}
   C -- "kommentkapu: új emberi komment" --> GO[A futás továbbmegy]
   C -- "címkekapu: a címke fent, illetve lent" --> HU{Ember változtatta a címkét?}
@@ -424,7 +425,7 @@ flowchart TD
 
   <section aria-labelledby="stops-h">
     <h2 id="stops-h">Amikor Pixi rád vár</h2>
-    <p class="note">Minden megálló egy Linear-komment, és a csak tájékoztató kommentek kivételével egy címke is. A kivétel a helyre váró issue: az indulásáig sem kommentet, sem címkét nem kap. Pixi nem emlékeztet, és nincs időkorlát: csak az itt leírt változás után megy tovább. A példákban az ENG-123 („Show the delivery estimate on the order page”) szerepel, az acme/shop-api#1 és az acme/shop-web#2 PR-ral. A kommenteket szó szerint idézzük, angolul, ahogy Pixi írja; a várakozó komment utolsó sora a kapujelölő (<code>mi-issue-forge-gate:…</code>), ehhez nem kell nyúlni.</p>
+    <p class="note">Minden megálló egy Linear-komment, és a csak tájékoztató kommentek kivételével egy címke is. Az új issue, amely helyre vár, az indulásáig sem kommentet, sem címkét nem kap; a visszatérő issue, amely nem talál szabad helyet, kiírja a csak tájékoztató „⏳ Waiting for a free slot.” kommentet (lásd: Emberi lépésnél elvesztett hely). Pixi nem emlékeztet, és nincs időkorlát: csak az itt leírt változás után megy tovább. A példákban az ENG-123 („Show the delivery estimate on the order page”) szerepel, az acme/shop-api#1 és az acme/shop-web#2 PR-ral. A kommenteket szó szerint idézzük, angolul, ahogy Pixi írja; a várakozó komment utolsó sora a kapujelölő (<code>mi-issue-forge-gate:…</code>), ehhez nem kell nyúlni.</p>
 
     <h3>1. kapu: a terv jóváhagyása</h3>
     <p class="note">Az ENG-123 az 1. kapunál vár. Linearben a „📝 Plan” kommentet látod (összefoglaló, Context, Repositories a fájlokkal, Approach, Acceptance criteria, Test plan, Risks, Out of scope, Reuses), utána: „✅ Automatic plan check: …”, a végén: „Approve with <code>pixi-plan-approved</code>. Request changes with <code>pixi-plan-changes</code> plus a comment.” Az issue-n a <code>pixi-plan-ready</code> címke van. Ha a tervellenőrzés minden körben elbukott, a komment ezt írja: „⚠️ The automatic plan check rejected the plan in all 2 rounds (<code>pixi-plan-check-failed</code>). Objections:”, alatta a kifogások, és az issue a <code>pixi-plan-check-failed</code> címkét is megkapja; a döntés ugyanígy a tiéd.</p>
