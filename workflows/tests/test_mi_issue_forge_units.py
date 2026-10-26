@@ -920,6 +920,7 @@ def test_workflow_metadata_and_input_parsing():
         "trigger": "",
         "triage_key": "",
         "resume_task": "",
+        "resume_owners": [],
     }
     assert (
         forge_workflow.parse_input(
@@ -927,6 +928,17 @@ def test_workflow_metadata_and_input_parsing():
         )["resume_task"]
         == "task-1"
     )
+    owners = forge_workflow.parse_input(
+        {"issue_id": "abc", "resume_owners": [" task-2 ", "task-1"]}
+    )["resume_owners"]
+    assert owners == ["task-2", "task-1"]
+    for bad_owners in ("task-1", ["task-1", ""], ["task-1", 2], [" "], {"a": 1}, None):
+        assert (
+            forge_workflow.parse_input(
+                {"issue_id": "abc", "resume_owners": bad_owners}
+            )["resume_owners"]
+            == []
+        )
     for bad in (None, {}, {"issue_id": "x", "tracker": "jira"}):
         with pytest.raises((TypeError, ValueError)):
             forge_workflow.parse_input(bad)

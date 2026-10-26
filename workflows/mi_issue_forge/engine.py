@@ -229,6 +229,7 @@ class ForgeEngine:
         trigger: str = "",
         triage_key: str = "",
         resume_task: str = "",
+        resume_owners: Sequence[str] = (),
     ) -> None:
         self.ctx = ctx
         self.cfg = cfg
@@ -238,8 +239,11 @@ class ForgeEngine:
         self.trigger = trigger
         self.triage_key = triage_key
         #: For a mode-resume run: the task id of the run linearbot stopped.
-        #: Only state that run saved is resumed.
         self.resume_task = resume_task
+        #: The task ids whose saved state this run may take over: the stopped
+        #: run first, then (when that was a mode-resume run itself, stopped
+        #: before it took the state over) the runs it could take it from.
+        self.resume_owners = tuple(resume_owners)
         self.tag = run_tag(str(getattr(ctx, "task_id", "") or ""))
         self.my_run = ""
         self.retry_delays = RETRY_DELAYS
@@ -954,10 +958,10 @@ class ForgeEngine:
         if (
             not snapshot
             or snapshot.get("phase") not in PHASES
-            or snapshot.get("owner") != self.resume_task
+            or snapshot.get("owner") not in (self.resume_task, *self.resume_owners)
         ):
-            # Nothing saved, or saved by another run than the stopped one (an
-            # earlier run, when the stopped one had not saved yet).
+            # Nothing saved, or saved by a run that is not the stopped one nor
+            # one it could take the state over from.
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True

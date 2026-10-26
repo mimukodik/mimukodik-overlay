@@ -203,9 +203,14 @@ together with the gate it waits at. The state is deleted when the issue is
 done or stopped with `pixi-skip`. State steps are counted apart from the other
 steps, so a run started before state saving existed replays with the same step
 names. A `mode-resume` run carries the task id of the run linearbot stopped
-(`resume_task`) and resumes only state that run saved (a resumed run takes the
-state over at once); without such state it starts like a fresh run, without
-the grace period. It first reads the issue:
+(`resume_task`) and `resume_owners`, a JSON array of the task ids whose saved
+state it may take over: the stopped run's task id first, then, when the stopped
+run was a `mode-resume` run itself, that run's own `resume_owners`. It resumes
+only state one of them saved; a resumed run takes the state over (saves it
+under its own task id) soon after it started, and a resume run stopped before
+that leaves the state with its predecessor, which the next resume run still
+finds through `resume_owners`. Without such state it starts like a fresh run,
+without the grace period. It first reads the issue:
 finished means nothing to do; `pixi-skip` ends the run; back in Triage means
 a fresh run for that Triage entry. Otherwise it posts a comment with its own
 run marker and continues from the saved phase:

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from collections.abc import Sequence
 
 import pytest
 from _mi_issue_forge_fakes import (
@@ -73,11 +74,14 @@ def resume(
     *,
     stopped: str = "task-0001-abcd",
     ctx: FakeContext | None = None,
+    owners: Sequence[str] = (),
 ) -> dict:
-    """A mode-resume run for the task linearbot stopped."""
+    """A mode-resume run for the task linearbot stopped (`owners`: the task ids
+    whose saved state it may take over)."""
     engine = make_engine(world, cfg, ctx or ResumeContext(world))
     engine.trigger = RESUME_TRIGGER
     engine.resume_task = stopped
+    engine.resume_owners = tuple(owners)
     return asyncio.run(engine.run())
 
 
@@ -609,3 +613,33 @@ def test_findings_recorded_before_a_stop_still_block_the_auto_merge():
     assert "# Earlier skipped findings" in world.calls("review")[-1]["text"]
     risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
     assert "a correctness finding was skipped: acme/api:src/cache.ts" in risk
+
+
+def test_a_resume_run_stopped_before_it_took_the_state_over_leaves_it_to_the_next():
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    comment = world.tracker.comment
+
+    def stop_resumed_comment(issue, body):
+        raise Stopped()
+
+    world.tracker.comment = stop_resumed_comment
+    with pytest.raises(Stopped):
+        resume(world)
+    world.tracker.comment = comment
+    assert world.kv[KEY]["owner"] == "task-0001-abcd"
+    world.humans["plan"] = [approve_plan]
+    turns = len(world.agent_calls)
+
+    result = resume(
+        world,
+        stopped="task-0002-efgh",
+        ctx=ThirdContext(world),
+        owners=["task-0002-efgh", "task-0001-abcd"],
+    )
+
+    assert result["status"] == "merged"
+    assert len(world.agent_calls) == turns  # the saved review gate, not a new plan
+    assert "mi-issue-forge-gate:task0001abcd:review-1" in bodies(world)
+    assert "Pixi is continuing this issue" in bodies(world)
