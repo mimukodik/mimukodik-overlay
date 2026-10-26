@@ -144,6 +144,49 @@ def test_every_agent_turn_runs_in_a_new_sandbox_with_configured_settings():
     assert planner["thread_key"].startswith("mi-issue-forge-planner:ENG-1:")
 
 
+def turn_sandbox_config(cfg: ForgeConfig) -> dict | None:
+    kwargs = make_engine(World(), cfg)._agent_kwargs("planner", "plan")
+    return kwargs.get("sandbox_config")
+
+
+def test_agent_turn_sandbox_settings_are_only_set_when_configured():
+    assert turn_sandbox_config(CFG) is None
+    assert turn_sandbox_config(dataclasses.replace(CFG, skills_off=("a",))) == {
+        "skill_overrides": {"a": "off"},
+        "skill_overrides_mode": "merge",
+    }
+    assert turn_sandbox_config(
+        dataclasses.replace(CFG, system_prompt_paths=("/srv/prompt.md",))
+    ) == {"system_prompt_paths": ["/srv/prompt.md"]}
+    assert turn_sandbox_config(
+        dataclasses.replace(
+            CFG,
+            skills_off=("a", "b"),
+            skills_mode="replace",
+            system_prompt_paths=("/srv/prompt.md",),
+        )
+    ) == {
+        "skill_overrides": {"a": "off", "b": "off"},
+        "skill_overrides_mode": "replace",
+        "system_prompt_paths": ["/srv/prompt.md"],
+    }
+
+
+def test_every_agent_turn_gets_the_same_sandbox_settings():
+    cfg = dataclasses.replace(
+        CFG, skills_off=("a",), skills_mode="replace", system_prompt_paths=("/p.md",)
+    )
+    world = happy_world()
+    run(world, cfg)
+    assert world.agent_calls
+    for call in world.agent_calls:
+        assert call["kwargs"]["sandbox_config"] == {
+            "skill_overrides": {"a": "off"},
+            "skill_overrides_mode": "replace",
+            "system_prompt_paths": ["/p.md"],
+        }
+
+
 def test_one_implementer_turn_covers_every_repository():
     world = happy_world()
     world.plan_repos = ["acme/api", "acme/web"]

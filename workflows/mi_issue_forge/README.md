@@ -64,6 +64,15 @@ and after the turn, the commits in between, and CI per check. A push the agent
 reports but GitHub does not show goes to a person. Prompts and tracker comments are in English;
 only the `docs/` pages are Hungarian.
 
+**Skills and system prompt.** The forge can switch skills off for its agent
+turns and give the turns their own system prompt files:
+`MI_ISSUE_FORGE_SKILLS_OFF` and `MI_ISSUE_FORGE_SKILLS_MODE` switch skills off,
+`MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` names the system prompt files. The
+platform applies them when it creates the turn's sandbox. On Berek the forge
+switches the `berek-delivery` skill off in `replace` mode and runs its turns
+with `services/sandbox/SYSTEM_PROMPT.forge.md`, the main system prompt without
+that skill.
+
 ## Flow
 
 ```mermaid
@@ -1286,6 +1295,9 @@ fails.
 | `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` | `pixi@mimukodik.hu` | Committer e-mail of the agents' commits (the sandbox's `GIT_COMMITTER_EMAIL`); tells the reviewer's own pushes from anybody else's. |
 | `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
 | `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS` | `3600000` | Maximum length of one agent turn. |
+| `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated). |
+| `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | `merge`: the other skills stay; `replace`: only the skills above are left. |
+| `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files for the agent turns (comma separated absolute paths). |
 
 ## Adding another tracker
 

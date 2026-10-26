@@ -1228,6 +1228,16 @@ class ForgeEngine:
         }
         if self.cfg.agent_principal:
             kwargs["principal"] = self.cfg.agent_principal
+        sandbox_config: dict[str, Any] = {}
+        if self.cfg.skills_off:
+            sandbox_config["skill_overrides"] = {
+                name: "off" for name in self.cfg.skills_off
+            }
+            sandbox_config["skill_overrides_mode"] = self.cfg.skills_mode
+        if self.cfg.system_prompt_paths:
+            sandbox_config["system_prompt_paths"] = list(self.cfg.system_prompt_paths)
+        if sandbox_config:
+            kwargs["sandbox_config"] = sandbox_config
         return kwargs
 
     async def _agent_turn(

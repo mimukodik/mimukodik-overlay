@@ -820,6 +820,18 @@ flowchart TD
         </ul>
       </div>
     </div>
+    <h3>Az agent-turn beállításai</h3>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Változó</th><th>Alapérték</th><th>Jelentés</th></tr></thead>
+        <tbody>
+          <tr><td><code>MI_ISSUE_FORGE_SKILLS_OFF</code></td><td>üres</td><td>A skill-ek, amelyeket a forge kikapcsol az agent-turnjeiben (vesszővel elválasztva).</td></tr>
+          <tr><td><code>MI_ISSUE_FORGE_SKILLS_MODE</code></td><td><code>merge</code></td><td><code>merge</code>: a többi skill megmarad; <code>replace</code>: csak a fentiek maradnak.</td></tr>
+          <tr><td><code>MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS</code></td><td>üres</td><td>Az agent-turnök saját system prompt fájljai (vesszővel elválasztott abszolút útvonalak).</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">A platform akkor alkalmazza ezeket, amikor létrehozza az agent-turn sandboxát. A Bereken a forge a <code>berek-delivery</code> skillt kikapcsolja (<code>replace</code> módban), és a turnjei a <code>services/sandbox/SYSTEM_PROMPT.forge.md</code> system promptot kapják: ez a fő system prompt anélkül, hogy ez a skill benne lenne.</p>
   </section>
 
   <footer>
