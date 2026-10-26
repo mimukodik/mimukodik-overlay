@@ -405,10 +405,12 @@ teams of `MI_ISSUE_FORGE_TEAM_KEYS`), not counted per team.
   entry, or a resumed run) takes it over, and an earlier run that finds a
   later one on its slot stops without freeing it. A holder renews its lease in full before
   every agent turn (a turn may last the whole turn limit) and at every check; while a
-  help request about the slot store is open, no slot step runs (the store is the thing
-  that failed), and the renewal goes on once a person answers. A run that dies stops
-  renewing, and its slot is free once the lease runs out (the agent turn limit,
-  `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS`, plus 30 minutes). A waiting issue
+  help request about the slot store waits, no slot step runs (the store is the thing
+  that failed), and when a person removes the label the failed step is tried again,
+  and asks a person again if it fails. A slot step that fails while another gate
+  waits asks inside that gate, with the same technical failure comment. A run
+  that dies stops renewing, and its slot is free once the lease runs out (the agent turn
+  limit, `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS`, plus 30 minutes). A waiting issue
   frees the slot of a closed issue or one with `pixi-skip` at once, and a
   queue entry nobody renews runs out after three poll intervals.
 
