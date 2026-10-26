@@ -1757,6 +1757,12 @@ batch.</pre><pre class="hu">Subagentek: az alábbi review-utasításokban a „s
 subagent, amit te magad indítasz. Soha ne fusson egyszerre 3-nál több subagent:
 indíts legfeljebb 3-at, várd meg, amíg végeznek, utána indítsd a következő
 adagot.</pre></div>
+<div class="row"><pre class="en">Finders: wait for the result of every finder subagent of the code review
+before you go on, also when it runs in the background. In your final JSON,
+list every finder you started in code_review.finders of its repository,
+with its result: `findings`, `no_findings`, or `not_reported` when no result
+arrived from it. A code review with a `not_reported` finder is not finished:
+the workflow does not accept it and asks you to collect the missing result.</pre><pre class="hu">Finderek: mielőtt továbblépsz, várd meg a code review minden finder-subagentjének eredményét, akkor is, ha a háttérben fut. A záró JSON-ban sorold fel minden elindított findert a repójának code_review.finders listájában, az eredményével: `findings`, `no_findings`, vagy `not_reported`, ha nem érkezett tőle eredmény. Az a code review, amelyben van `not_reported` finder, nincs kész: a workflow nem fogadja el, és kéri, hogy gyűjtsd be a hiányzó eredményt.</pre></div>
 <div class="row"><pre class="en"># Code review</pre><pre class="hu"># Code review</pre></div>
 <div class="row"><pre class="en">`high effort → 3+5 angles × 6 candidates → 1-vote verify (recall-biased) → ≤10 findings`</pre><pre class="hu">`high effort → 3+5 angles × 6 candidates → 1-vote verify (recall-biased) → ≤10 findings`</pre></div>
 <div class="row"><pre class="en">You are reviewing for **recall** at high effort: catch every real bug a careful
@@ -2237,6 +2243,9 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
       &quot;summary&quot;: &quot;what you did in this repository, for people&quot;,
       &quot;code_review&quot;: {
         &quot;level&quot;: &quot;high&quot;,
+        &quot;finders&quot;: [
+          {&quot;finder&quot;: &quot;what this finder subagent looked for&quot;, &quot;result&quot;: &quot;findings | no_findings | not_reported&quot;, &quot;summary&quot;: &quot;its result in one sentence&quot;}
+        ],
         &quot;findings&quot;: [
           {
             &quot;file&quot;: &quot;src/x.ts&quot;,
@@ -2294,6 +2303,18 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
       &quot;summary&quot;: &quot;Fixed one correctness finding.&quot;,
       &quot;code_review&quot;: {
         &quot;level&quot;: &quot;high&quot;,
+        &quot;finders&quot;: [
+          {
+            &quot;finder&quot;: &quot;correctness&quot;,
+            &quot;result&quot;: &quot;findings&quot;,
+            &quot;summary&quot;: &quot;reported findings&quot;
+          },
+          {
+            &quot;finder&quot;: &quot;conventions&quot;,
+            &quot;result&quot;: &quot;no_findings&quot;,
+            &quot;summary&quot;: &quot;found nothing&quot;
+          }
+        ],
         &quot;findings&quot;: [
           {
             &quot;file&quot;: &quot;src/orders/serialize.ts&quot;,
@@ -2325,6 +2346,18 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
       &quot;summary&quot;: &quot;reviewed&quot;,
       &quot;code_review&quot;: {
         &quot;level&quot;: &quot;high&quot;,
+        &quot;finders&quot;: [
+          {
+            &quot;finder&quot;: &quot;correctness&quot;,
+            &quot;result&quot;: &quot;findings&quot;,
+            &quot;summary&quot;: &quot;reported findings&quot;
+          },
+          {
+            &quot;finder&quot;: &quot;conventions&quot;,
+            &quot;result&quot;: &quot;no_findings&quot;,
+            &quot;summary&quot;: &quot;found nothing&quot;
+          }
+        ],
         &quot;findings&quot;: [
           {
             &quot;file&quot;: &quot;src/pages/order/OrderSummary.tsx&quot;,
@@ -2620,6 +2653,12 @@ batch.</pre><pre class="hu">Subagentek: az alábbi review-utasításokban a „s
 subagent, amit te magad indítasz. Soha ne fusson egyszerre 3-nál több subagent:
 indíts legfeljebb 3-at, várd meg, amíg végeznek, utána indítsd a következő
 adagot.</pre></div>
+<div class="row"><pre class="en">Finders: wait for the result of every finder subagent of the code review
+before you go on, also when it runs in the background. In your final JSON,
+list every finder you started in code_review.finders of its repository,
+with its result: `findings`, `no_findings`, or `not_reported` when no result
+arrived from it. A code review with a `not_reported` finder is not finished:
+the workflow does not accept it and asks you to collect the missing result.</pre><pre class="hu">Finderek: mielőtt továbblépsz, várd meg a code review minden finder-subagentjének eredményét, akkor is, ha a háttérben fut. A záró JSON-ban sorold fel minden elindított findert a repójának code_review.finders listájában, az eredményével: `findings`, `no_findings`, vagy `not_reported`, ha nem érkezett tőle eredmény. Az a code review, amelyben van `not_reported` finder, nincs kész: a workflow nem fogadja el, és kéri, hogy gyűjtsd be a hiányzó eredményt.</pre></div>
 <div class="row"><pre class="en"># Code review</pre><pre class="hu"># Code review</pre></div>
 <div class="row"><pre class="en">`high effort → 3+5 angles × 6 candidates → 1-vote verify (recall-biased) → ≤10 findings`</pre><pre class="hu">`high effort → 3+5 angles × 6 candidates → 1-vote verify (recall-biased) → ≤10 findings`</pre></div>
 <div class="row"><pre class="en">You are reviewing for **recall** at high effort: catch every real bug a careful
@@ -3100,6 +3139,9 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
       &quot;summary&quot;: &quot;what you did in this repository, for people&quot;,
       &quot;code_review&quot;: {
         &quot;level&quot;: &quot;high&quot;,
+        &quot;finders&quot;: [
+          {&quot;finder&quot;: &quot;what this finder subagent looked for&quot;, &quot;result&quot;: &quot;findings | no_findings | not_reported&quot;, &quot;summary&quot;: &quot;its result in one sentence&quot;}
+        ],
         &quot;findings&quot;: [
           {
             &quot;file&quot;: &quot;src/x.ts&quot;,
@@ -3155,6 +3197,18 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
       &quot;summary&quot;: &quot;reviewed&quot;,
       &quot;code_review&quot;: {
         &quot;level&quot;: &quot;high&quot;,
+        &quot;finders&quot;: [
+          {
+            &quot;finder&quot;: &quot;correctness&quot;,
+            &quot;result&quot;: &quot;no_findings&quot;,
+            &quot;summary&quot;: &quot;found nothing&quot;
+          },
+          {
+            &quot;finder&quot;: &quot;conventions&quot;,
+            &quot;result&quot;: &quot;no_findings&quot;,
+            &quot;summary&quot;: &quot;found nothing&quot;
+          }
+        ],
         &quot;findings&quot;: []
       },
       &quot;security_review&quot;: {
@@ -3176,6 +3230,18 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
       &quot;summary&quot;: &quot;reviewed&quot;,
       &quot;code_review&quot;: {
         &quot;level&quot;: &quot;high&quot;,
+        &quot;finders&quot;: [
+          {
+            &quot;finder&quot;: &quot;correctness&quot;,
+            &quot;result&quot;: &quot;no_findings&quot;,
+            &quot;summary&quot;: &quot;found nothing&quot;
+          },
+          {
+            &quot;finder&quot;: &quot;conventions&quot;,
+            &quot;result&quot;: &quot;no_findings&quot;,
+            &quot;summary&quot;: &quot;found nothing&quot;
+          }
+        ],
         &quot;findings&quot;: []
       },
       &quot;security_review&quot;: {

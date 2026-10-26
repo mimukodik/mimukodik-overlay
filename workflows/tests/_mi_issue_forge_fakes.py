@@ -615,6 +615,15 @@ def _change_requests(world: World, text: str, kwargs: dict[str, Any]) -> dict[st
     )
 
 
+def finder(name: str, result: str = "no_findings") -> dict[str, Any]:
+    summary = {
+        "findings": "reported findings",
+        "no_findings": "found nothing",
+        "not_reported": "no result arrived",
+    }[result]
+    return {"finder": name, "result": result, "summary": summary}
+
+
 def review_entry(
     repo: str,
     branch: str,
@@ -622,10 +631,16 @@ def review_entry(
     *,
     code: list[dict[str, Any]] | None = None,
     security: list[dict[str, Any]] | None = None,
+    finders: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     entry = repo_entry(repo, branch, sha)
     entry["summary"] = "reviewed"
-    entry["code_review"] = {"level": "high", "findings": code or []}
+    if finders is None:
+        finders = [
+            finder("correctness", "findings" if code else "no_findings"),
+            finder("conventions"),
+        ]
+    entry["code_review"] = {"level": "high", "finders": finders, "findings": code or []}
     entry["security_review"] = {"findings": security or []}
     return entry
 

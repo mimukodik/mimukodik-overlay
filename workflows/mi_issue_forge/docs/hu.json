@@ -1042,5 +1042,9 @@
   {
     "en": "▶️ **Pixi is continuing this issue.** The earlier run was stopped when mi-issue-forge's mode changed; this run picks up where the issue is.",
     "hu": "▶️ **Pixi folytatja ezt az issue-t.** A korábbi futás leállt, amikor a mi-issue-forge üzemmódja megváltozott; ez a futás onnan folytatja, ahol az issue tart."
+  },
+  {
+    "en": "Finders: wait for the result of every finder subagent of the code review\nbefore you go on, also when it runs in the background. In your final JSON,\nlist every finder you started in code_review.finders of its repository,\nwith its result: `findings`, `no_findings`, or `not_reported` when no result\narrived from it. A code review with a `not_reported` finder is not finished:\nthe workflow does not accept it and asks you to collect the missing result.",
+    "hu": "Finderek: mielőtt továbblépsz, várd meg a code review minden finder-subagentjének eredményét, akkor is, ha a háttérben fut. A záró JSON-ban sorold fel minden elindított findert a repójának code_review.finders listájában, az eredményével: `findings`, `no_findings`, vagy `not_reported`, ha nem érkezett tőle eredmény. Az a code review, amelyben van `not_reported` finder, nincs kész: a workflow nem fogadja el, és kéri, hogy gyűjtsd be a hiányzó eredményt."
   }
 ]

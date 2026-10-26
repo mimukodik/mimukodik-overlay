@@ -13,6 +13,7 @@ from _mi_issue_forge_fakes import (
     change_answer,
     code_finding,
     default_plan,
+    finder,
     repo_entry,
     review_answer,
     review_entry,
@@ -134,10 +135,35 @@ def test_review_schema_rules():
             "repositories": [
                 {
                     **review_entry("acme/api", "b"),
-                    "code_review": {"level": "low", "findings": []},
+                    "code_review": {"level": "low", "finders": [], "findings": []},
                 }
             ],
         },
+    )
+
+
+def test_review_schema_needs_every_finder_with_a_result():
+    def code_review(finders: list[dict] | None) -> dict:
+        entry = review_entry("acme/api", "b")
+        if finders is None:
+            del entry["code_review"]["finders"]
+        else:
+            entry["code_review"]["finders"] = finders
+        return review_answer([entry])
+
+    S.Review.model_validate(code_review([finder("correctness")]))
+    assert "code_review.finders" in errors(S.Review, code_review(None))
+    assert "list every finder subagent you started" in errors(S.Review, code_review([]))
+    twice = code_review([finder("correctness"), finder("correctness")])
+    assert "each finder may appear only once" in errors(S.Review, twice)
+    silent = code_review([finder("correctness"), finder("security", "not_reported")])
+    assert (
+        "finder security did not report: the code review is not finished; collect "
+        "its result (wait for it, or run it again) and answer again with the result "
+        "of every finder"
+    ) in errors(S.Review, silent)
+    assert "result" in errors(
+        S.Review, code_review([finder("x") | {"result": "maybe"}])
     )
 
 

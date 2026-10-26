@@ -21,6 +21,18 @@ Done.
       "summary": "Fixed one correctness finding.",
       "code_review": {
         "level": "high",
+        "finders": [
+          {
+            "finder": "correctness",
+            "result": "findings",
+            "summary": "reported findings"
+          },
+          {
+            "finder": "conventions",
+            "result": "no_findings",
+            "summary": "found nothing"
+          }
+        ],
         "findings": [
           {
             "file": "src/orders/serialize.ts",
@@ -52,6 +64,18 @@ Done.
       "summary": "reviewed",
       "code_review": {
         "level": "high",
+        "finders": [
+          {
+            "finder": "correctness",
+            "result": "findings",
+            "summary": "reported findings"
+          },
+          {
+            "finder": "conventions",
+            "result": "no_findings",
+            "summary": "found nothing"
+          }
+        ],
         "findings": [
           {
             "file": "src/pages/order/OrderSummary.tsx",

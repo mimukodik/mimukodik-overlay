@@ -228,9 +228,35 @@ class CodeReviewFinding(Strict):
         return self
 
 
+class Finder(Strict):
+    finder: Text
+    result: Literal["findings", "no_findings", "not_reported"]
+    summary: Text
+
+
 class CodeReview(Strict):
     level: Literal["high"]
+    #: Every finder subagent the reviewer started, with its result.
+    finders: list[Finder]
     findings: list[CodeReviewFinding]
+
+    @model_validator(mode="after")
+    def _finders(self) -> CodeReview:
+        if not self.finders:
+            raise ValueError("list every finder subagent you started, with its result")
+        names = [f.finder for f in self.finders]
+        if len(set(names)) != len(names):
+            raise ValueError("each finder may appear only once")
+        for f in self.finders:
+            if f.result == "not_reported":
+                # A finder that may still run in the background: the review
+                # is not finished, so the answer goes to the repair turn.
+                raise ValueError(
+                    f"finder {f.finder} did not report: the code review is not "
+                    "finished; collect its result (wait for it, or run it again) "
+                    "and answer again with the result of every finder"
+                )
+        return self
 
 
 class SecurityFinding(Strict):

@@ -312,6 +312,9 @@ REVIEW_SCHEMA = (
     + """,
       "code_review": {
         "level": "high",
+        "finders": [
+          {"finder": "what this finder subagent looked for", "result": "findings | no_findings | not_reported", "summary": "its result in one sentence"}
+        ],
         "findings": [
           {
             "file": "src/x.ts",
@@ -714,6 +717,15 @@ def review_prompt(
                 "subagent you start yourself. Never run more than 3 subagents at the same\n"
                 "time: start at most 3, wait until they have finished, then start the next\n"
                 "batch."
+            ),
+            "",
+            (
+                "Finders: wait for the result of every finder subagent of the code review\n"
+                "before you go on, also when it runs in the background. In your final JSON,\n"
+                "list every finder you started in code_review.finders of its repository,\n"
+                "with its result: `findings`, `no_findings`, or `not_reported` when no result\n"
+                "arrived from it. A code review with a `not_reported` finder is not finished:\n"
+                "the workflow does not accept it and asks you to collect the missing result."
             ),
             "",
             "# Code review",

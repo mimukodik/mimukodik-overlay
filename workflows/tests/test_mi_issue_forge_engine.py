@@ -20,6 +20,7 @@ from _mi_issue_forge_fakes import (
     change_answer,
     code_finding,
     default_plan,
+    finder,
     ids_of,
     push_all,
     repo_entry,
@@ -827,6 +828,38 @@ def test_a_new_run_removes_the_pixi_working_label_a_dead_run_left():
     assert working_events(world)[:2] == ["remove", "add"]
     assert all(on for _, on in seen)
     assert labels.WORKING not in world.tracker.label_names
+
+
+# ------------------------------------------------------------------ finders
+
+
+def test_a_review_with_a_finder_that_did_not_report_gets_a_repair_turn():
+    world = happy_world()
+    silent = lambda w, t, k: review_answer(
+        [
+            review_entry(r, b, finders=[finder("correctness", "not_reported")])
+            for r, b in scope_of(t)
+        ]
+    )
+    world.responses["review"] = [silent, DEFAULTS["review"]]
+    world.responses["review.repair"] = [DEFAULTS["review"]]
+    assert run(world)["status"] == "merged"
+    assert [c["step"] for c in world.calls("review")] == ["review", "review.repair"]
+    repair = world.calls("review")[1]["text"]
+    assert "finder correctness did not report" in repair
+    assert (
+        world.calls("review")[1]["kwargs"]["thread_key"]
+        == (world.calls("review")[0]["kwargs"]["thread_key"])
+    )
+
+
+def test_the_review_prompt_asks_for_every_finder_result():
+    world = happy_world()
+    run(world)
+    prompt = world.calls("review")[0]["text"]
+    assert "code_review.finders" in prompt
+    assert "`not_reported`" in prompt
+    assert "also when it runs in the background" in prompt
 
 
 # --------------------------------------------------------------- implement
