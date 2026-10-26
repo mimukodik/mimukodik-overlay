@@ -65,13 +65,48 @@ reports but GitHub does not show goes to a person. Prompts and tracker comments 
 only the `docs/` pages are Hungarian.
 
 **Skills and system prompt.** The forge can switch skills off for its agent
-turns and give the turns their own system prompt files:
-`MI_ISSUE_FORGE_SKILLS_OFF` and `MI_ISSUE_FORGE_SKILLS_MODE` switch skills off,
-`MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` names the system prompt files. The
-platform applies them when it creates the turn's sandbox. On Berek the forge
-switches the `berek-delivery` skill off in `replace` mode and runs its turns
-with `services/sandbox/SYSTEM_PROMPT.forge.md`, the main system prompt without
-that skill.
+turns and give the turns their own system prompt files. When
+`MI_ISSUE_FORGE_SKILLS_OFF` or `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` is set,
+every agent turn carries a `sandbox_config` argument (porta): `skill_overrides`
+with each listed skill set to `off`, `skill_overrides_mode`
+(`MI_ISSUE_FORGE_SKILLS_MODE`) and `system_prompt_paths`. Without them no
+`sandbox_config` is sent and the turns run like any other session.
+
+- api-rs applies it when it creates the turn's sandbox (every forge turn has a
+  new sandbox; a repair or continue turn runs in the sandbox it already has,
+  with the same settings). A turn with these settings never gets a sandbox
+  from the warm pool, so it starts a little slower.
+- Skills are switched off only with the Claude Code harness
+  (`MI_ISSUE_FORGE_HARNESS=claudecode`): Claude Code reads them from its
+  `skillOverrides`. With another harness, the default `codex` included, api-rs
+  skips them (it logs `sandbox_config_skill_overrides_skipped`) and every skill
+  stays available.
+- `merge` (the default) adds the forge's `off` entries to the deployment's own
+  skill overrides. `replace` drops the deployment's skill overrides for these
+  turns and keeps only the forge's entries, so a skill the deployment switched
+  off or limited is fully on again. In both modes every skill the forge does
+  not list stays available.
+- The system prompt files replace the sandbox's whole system prompt (its base
+  prompt and the home overlay); a persona prompt is still appended. This works
+  with every harness. A missing or empty file fails the sandbox start, so
+  every turn fails and asks a person.
+
+On Berek the forge turns run with these skills off: `berek-delivery`,
+`docmost-authoring`, `docmost-design`, `execution-retro`, `issue-to-records`
+and the nine `mibolt-*` skills (`mibolt-admin-frontend`,
+`mibolt-backend-code-standards`, `mibolt-commerce-backend`,
+`mibolt-cross-package-changes`, `mibolt-frontend-code-standards`,
+`mibolt-project-map`, `mibolt-shop-frontend`, `mibolt-verification`,
+`mibolt-workspace-ops`); `portal-delivery` stays on, and the forge prompt still
+points to it for dhammaorg repositories. These values belong to the Berek
+deployment's environment, not to this repository; the code's default switches
+nothing off. The turns run with `services/sandbox/SYSTEM_PROMPT.forge.md`: the
+main system prompt (`services/sandbox/SYSTEM_PROMPT.md`) with exactly six
+replacements that take out or reword every pointer to `berek-delivery` (the
+delivery procedure, its efficient-execution policy and its `ci-wait`
+script). `tests/test_system_prompt_forge.py` lists the six replacements and
+fails when the main prompt changes without the forge prompt, or when the
+forge prompt names `berek-delivery`.
 
 ## Flow
 
@@ -1401,7 +1436,13 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    checks CI and approvals itself before merging.
 7. **Workflow environment.** The workflow reads `MI_ISSUE_FORGE_*` variables at run time
    inside the workflow-host sandbox. Add the ones you set to
-   `SESSION_SANDBOX_PASSTHROUGH_ENV` on api-rs.
+   `SESSION_SANDBOX_PASSTHROUGH_ENV` on api-rs. For the skill switch, deploy
+   porta with the `sandbox_config` agent turn argument first (an older api-rs
+   ignores it), set `MI_ISSUE_FORGE_HARNESS=claudecode` if skills are to be
+   switched off, set `MI_ISSUE_FORGE_SKILLS_OFF` and `MI_ISSUE_FORGE_SKILLS_MODE`,
+   and set `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` to the absolute path where the
+   agent sandbox has `SYSTEM_PROMPT.forge.md` (see [Skills and system
+   prompt](#mi-issue-forge)).
 8. **Workflow code.** api-rs loads workflows from `WORKFLOW_DIRS`, the pod's
    repository cache of this repository. Merge the overlay pull request into
    `main` and refresh the pod's repository cache before the first run.
@@ -1475,9 +1516,9 @@ fails.
 | `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` | `pixi@mimukodik.hu` | Committer e-mail of the agents' commits (the sandbox's `GIT_COMMITTER_EMAIL`); tells the reviewer's own pushes from anybody else's. |
 | `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
 | `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS` | `3600000` | Maximum length of one agent turn; plus 30 minutes it is also the slot lease. At least 60000. |
-| `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated). |
-| `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | `merge`: the other skills stay; `replace`: only the skills above are left. |
-| `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files for the agent turns (comma separated absolute paths). |
+| `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated). Only with the Claude Code harness; with `codex` api-rs ignores them. See [Skills and system prompt](#mi-issue-forge). |
+| `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | Sent only together with `MI_ISSUE_FORGE_SKILLS_OFF`. `merge`: the forge's entries are added to the deployment's skill overrides; `replace`: the deployment's skill overrides are dropped and only the forge's entries apply. Unlisted skills stay available in both. Anything else fails the run's configuration step. |
+| `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). A relative path fails the configuration step; api-rs also rejects a path with `..` or `:`, which then fails every agent turn. |
 
 ## Adding another tracker
 
