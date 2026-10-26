@@ -491,11 +491,17 @@ class ForgeEngine:
             await self._on_failure(label, str(data.get("error") or ""))
 
     async def _on_failure(self, label: str, error: str) -> None:
-        if self._escalating:
+        if self._escalating and not label.startswith("slot."):
             # The tracker itself is failing while we report a failure: wait
-            # quietly and let the caller retry.
+            # quietly and let the caller retry. A failed slot step never waits
+            # quietly: its help request opens, or re-opens, even while another
+            # help request is open, so a person hears about the store.
             await self._sleep(f"retry.{label}", self.cfg.failure_retry_seconds)
             return
+        # A step that fails while a gate is open asks inside that gate; the
+        # run waits at the gate again once the request is answered, so a
+        # resume in between must not forget it.
+        outer_gate = self._open_gate
         self._escalating = True
         # A failed slot step means the slot record's store is unreachable, so
         # the help request must not touch the slot until a person answers.
@@ -505,6 +511,9 @@ class ForgeEngine:
         finally:
             self._slot_help = False
             self._escalating = False
+            if outer_gate is not None:
+                self._open_gate = outer_gate
+                await self.save_state()
 
     async def _sleep(self, label: str, seconds: int) -> None:
         await self.ctx.sleep(self._name(label), seconds)
@@ -646,7 +655,9 @@ class ForgeEngine:
     async def guard(self, issue: TrackerIssue | None = None) -> TrackerIssue:
         """Check the newer run and pixi-skip, then renew the slot, unless a
         slot-step help request is open: its store is the thing that failed.
-        `issue` is a fresh read the caller already has."""
+        `issue` is a fresh read the caller already has; the newest read is
+        returned, because a help request answered during the renewal reads the
+        issue again."""
         if issue is None:
             issue = await self.read_issue()
         if self.my_run:
@@ -660,7 +671,7 @@ class ForgeEngine:
             raise StopRun("pixi_skip")
         if not self._slot_help:
             await self._renew_slot()
-        return issue
+        return self._require_issue()
 
     # --------------------------------------------------------------------- slots
 
@@ -1104,12 +1115,11 @@ class ForgeEngine:
             )
 
     async def _slot_back(self, hold: GateHold) -> None:
-        """The person decided: the run goes on, so it needs its slot back. A
-        take behind a slot-step help request is a step of its own, so its
-        failure asks a person again instead of waiting quietly."""
+        """The person decided: the run goes on, so it needs its slot back. The
+        take is a step of its own, so its failure asks a person again instead
+        of waiting quietly, whatever help request the person just answered."""
         if not self.slot:
-            if self._slot_help:
-                self._escalating = False
+            self._escalating = False
             await self.acquire_slot(
                 returning=True,
                 still_wanted=self._still_working,

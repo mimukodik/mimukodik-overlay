@@ -924,3 +924,68 @@ def test_a_slot_take_that_fails_behind_the_help_asks_again():
     assert world.waits == ["human-1", "human-2", "plan-1", "review-1"]
     assert slept == []  # no quiet retry loop while the store was down
     assert mine(world) == ""
+
+
+def test_a_slot_store_outage_at_another_help_request_asks_a_person():
+    world = happy_world()
+    world.github.fail_repo_reads = 3  # the repository probe fails for good
+    world.gate_timeouts = 1  # the help gate looks again while it waits
+    slept = _bound_sleeps(world)
+    opened = _watch_help_label(world)
+    waiting: list[tuple[str, list[str]]] = []
+
+    def store_dies_at_the_look(w: World) -> None:
+        w.slot_store_down = True  # the store fails at the gate's next look
+
+    world.on_gate_timeout = store_dies_at_the_look
+
+    def help_arrives(w: World) -> None:
+        assert len(opened) == 2, "the failed renewal stayed quiet"
+        assert w.slot_store_down
+        assert w.slot_calls == opened[1]  # no slot record call while it waits
+        waiting.append((w.tracker.bodies()[-1], list(w.tracker.label_names)))
+        w.slot_store_down = False  # the store is back
+        resolve_human()(w)
+
+    world.humans["human"] = [help_arrives]
+    assert run(world)["status"] == "merged"
+
+    assert "Technical failure in step “slot.renew”" in waiting[0][0]
+    assert labels.NEEDS_HUMAN in waiting[0][1]  # the label stayed on
+    assert world.waits == ["human-2", "plan-1", "review-1"]
+    assert slept == []  # no quiet retry loop while the store was down
+    assert mine(world) == ""
+
+
+def test_a_slot_take_at_the_answer_to_another_help_request_asks_again():
+    world = happy_world()
+    world.github.fail_repo_reads = 3  # the repository probe fails for good
+    world.gate_timeouts = 1  # nobody reacts within the grace period
+    slept = _bound_sleeps(world)
+    opened = _watch_help_label(world)
+    asked: list[tuple[str, list[str]]] = []
+
+    def answer_with_the_store_down(w: World) -> None:
+        assert mine(w) == ""  # the grace period gave the slot back
+        asked.append((w.tracker.bodies()[-1], list(w.tracker.label_names)))
+        w.slot_store_down = True  # the store fails when the take would run
+        resolve_human()(w)
+
+    def store_back(w: World) -> None:
+        assert len(opened) == 2, "the failed take behind the help stayed quiet"
+        assert w.slot_store_down
+        asked.append((w.tracker.bodies()[-1], list(w.tracker.label_names)))
+        w.slot_store_down = False  # the store is back
+        resolve_human()(w)
+
+    world.humans["human"] = [answer_with_the_store_down, store_back]
+    assert run(world)["status"] == "merged"
+
+    failed = "Technical failure in step “slot.take”"
+    assert "Technical failure in step “github.repo.acme/api”" in asked[0][0]
+    assert failed in asked[1][0]
+    assert labels.NEEDS_HUMAN in asked[1][1]  # the label is back
+    assert len(opened) == 2  # a slot-store help request
+    assert world.waits == ["human-1", "human-2", "plan-1", "review-1"]
+    assert slept == []  # no quiet retry loop while the store was down
+    assert mine(world) == ""
