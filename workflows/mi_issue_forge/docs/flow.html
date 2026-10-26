@@ -545,7 +545,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
     <h3>Kérdés: <code>pixi-needs-input</code></h3>
     <p class="note">A tervezőnek kérdése van az ENG-123-ról. Ezt látod: „❓ I need input before I continue:”, a kérdés („Should the order page show only the date, or also the time of day?”), és „Answer in a comment, then remove the <code>pixi-needs-input</code> label.” Kérdezhet a tervező, az újratervező, az implementáló, a CI-javító, a biztonsági javító, a változtatás-kérés javító és a konfliktus-feloldó; a tervellenőrző, a reviewer és a kockázatbesoroló nem. Ugyanez a komment jön, ha a tervező szerint az issue nem fejlesztési feladat, és ha a terv olyan repót nevez meg, amelyet a workflow nem ér el („I cannot reach repository acme/shop-cms from the plan. Which repository should I use?”).</p>
     <ol class="note">
-      <li>Kommentben válaszolsz, például „Only the date, in the customer's locale.” A komment nem kötelező; az issue-t is módosíthattad helyette.</li>
+      <li>Kommentben válaszolsz, például „Only the date, in the customer's locale.” A komment nem kötelező, de csak ezt kapja meg válaszként az agent a következő turnjében: az issue címének vagy leírásának módosítása csak a következő lépésükben jut el az agentekhez, az most újra lefutó turnhöz nem.</li>
       <li>Magad veszed le a <code>pixi-needs-input</code> címkét.</li>
       <li>A kérdező ágens új sandboxban újra lefut, és válaszként megkap minden emberi kommentet, amely a kérdés óta született.</li>
     </ol>
@@ -570,7 +570,14 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
     </div>
     <ol class="note">
       <li>Elolvasod a címet és a felsorolást: ott a hibaüzenet vagy az ágens kérdései.</li>
-      <li>Megszünteted az okot: javítást pusholsz a PR ágára, rendbe teszed a CI-t vagy egy jogosultságot, módosítod az issue-t, vagy kommentben útmutatást írsz. A tervező, az újratervező, a tervellenőrző, az implementáló, a biztonsági javító és a változtatás-kérés javító az issue teljes megbeszélését látja. A CI-javító, a konfliktus-feloldó, a reviewer és a kockázatbesoroló a futás legutóbbi segítségkérése óta írt emberi kommenteket kapja („Comments by people since the workflow last asked them for help”); így a kommented a következő turnhöz eljut, bármelyik szerepről van szó. (Akkor is, ha a segítségkérésre egy üzemmód-váltás miatti leállás alatt válaszoltál.)</li>
+      <li>Megszünteted az okot: javítást pusholsz a PR ágára, rendbe teszed a CI-t vagy egy jogosultságot, vagy kommentben útmutatást írsz. Hogy a kommented eljut-e az újra lefutó turnhöz, a segítségkéréstől függ:
+        <ul>
+          <li>Technikai hiba, kétszer is elbukott válasz vagy a modell szolgáltatójának leállása után a lépés a korábbi promptjával fut újra, így az ekkor írt komment nem jut el ahhoz a turnhöz; csak a kockázatbesoroló olvassa újra a segítségkérés óta írt kommenteket. Ilyenkor magát az okot szünteted meg (a CI-t, egy jogosultságot, a szolgáltatót).</li>
+          <li>„I am stuck” után (az agent <code>blocked</code> státuszt adott, vagy olyan pusht jelentett, amelyet a GitHub nem mutat) a CI-javító, a konfliktus-feloldó és a reviewer megkapja az e segítségkérés óta írt emberi kommenteket („Comments by people since the workflow last asked them for help”). Az implementáló, a biztonsági javító és a változtatás-kérés javító a megbeszélést úgy kapja, ahogy a lépésük indulásakor volt, így az ekkor írt komment csak a következő lépésükben jut el hozzájuk.</li>
+          <li>A CI-javítási és a biztonsági javítási korlát után a következő CI-javító vagy biztonsági javító turn új lépés: olvassa a kommentedet (a CI-javító a fenti fejléc alatt, a biztonsági javító a megbeszélésben).</li>
+          <li>Egy későbbi lépésben, és üzemmód-váltás utáni folytatáskor minden szerep látja a kommenteket.</li>
+        </ul>
+      </li>
       <li>Magad veszed le a <code>pixi-needs-human</code> címkét. A lépés újra lefut (agent-lépés új sandboxban).</li>
     </ol>
 

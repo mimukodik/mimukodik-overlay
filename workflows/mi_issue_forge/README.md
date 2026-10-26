@@ -137,7 +137,8 @@ sandbox (an invalid answer gets one repair turn in the same sandbox, and a
 model provider error is waited out in the same sandbox, see [Model provider
 limit](#model-provider-limit)), a Linear
 or GitHub call is tried three times within the step (2 and 10 seconds apart). Then `pixi-needs-human`; after
-the person removes the label the step runs again. When even that help request
+the person removes the label the step runs again (which comments its next
+turn sees is under [Help request](#help-request-pixi-needs-human)). When even that help request
 cannot be posted (the tracker itself fails), the workflow waits
 `MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` and tries the step again, without a
 comment; a failed slot step is the exception, it always asks (see [Slot store
@@ -820,7 +821,9 @@ the plan names a repository the workflow cannot reach ("I cannot reach
 repository acme/shop-cms from the plan. Which repository should I use?").
 
 1. Answer in a comment, for example "Only the date, in the customer's
-   locale." A comment is not required; you may have changed the issue instead.
+   locale." A comment is not required, but it is the only answer the agent
+   gets in its next turn: an edit to the issue's title or description reaches
+   the agents only at their next step, not the turn that runs again now.
 2. Remove `pixi-needs-input` yourself.
 3. The agent that asked runs again in a new sandbox, with every comment people
    wrote since the question as its answers.
@@ -848,14 +851,25 @@ and I will continue." The title says why:
 1. Read the title and the bullets: the error text or the agent's questions are
    there.
 2. Fix the cause: push a fix to the pull request's branch, repair the CI or
-   an access right, or change the issue, or write guidance in a comment. The
-   planner, the re-planner, the plan checker, the implementer, the security
-   fixer and the change-request fixer see the whole issue discussion. The CI
-   fixer, the conflict fixer, the reviewer and the risk classifier see the
-   comments people wrote since the run's latest help request, under "Comments
-   by people since the workflow last asked them for help"; so your comment
-   reaches the next turn whichever role it is. (This also holds for a help
-   request answered while a mode switch had stopped the run.)
+   an access right, or write guidance in a comment. Whether your comment
+   reaches the turn that runs again depends on the help request:
+   - After a technical failure, an answer that failed the check twice or a
+     model provider stop, the step runs again with the prompt it had before,
+     so a comment written now does not reach that turn; only the risk
+     classifier reads the comments since the help request again. Fix the
+     cause itself (the CI, an access right, the provider) for these.
+   - After "I am stuck" (the agent reported `blocked`, or a push GitHub does
+     not show), the CI fixer, the conflict fixer and the reviewer get the
+     comments people wrote since this help request, under "Comments by people
+     since the workflow last asked them for help". The implementer, the
+     security fixer and the change-request fixer get the discussion as it was
+     when their step started, so a comment written now reaches them only at
+     their next step.
+   - After the CI-fix limit and the security-fix limit, the next CI fixer or
+     security fixer turn is a new step: it reads your comment (the CI fixer
+     under the heading above, the security fixer in the discussion).
+   - Every role sees the comments in a later step, and after a mode switch
+     resumed the run.
 3. Remove `pixi-needs-human` yourself. The step runs again (an agent step in a
    new sandbox).
 
