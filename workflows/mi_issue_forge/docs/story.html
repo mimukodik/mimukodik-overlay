@@ -1148,13 +1148,19 @@ Súlyosság: `blocker` = a terv nem oldaná meg az issue-t, vagy elrontana valam
   ]
 }
 ```</pre></div></div></section>
-<section class="step answer" id="step-12"><h2><span class="num">12</span> Tervellenőrző — válasz: pass</h2><p class="lead">Nincs kifogás.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step answer" id="step-12"><h2><span class="num">12</span> Tervellenőrző — válasz: pass</h2><p class="lead">Blokkoló vagy jelentős kifogás nincs, csak egy apró (minor) megjegyzés; ez a review-hoz szóló megjegyzések közé kerül.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
 <div class="row code"><pre>```json
 {
   &quot;verdict&quot;: &quot;pass&quot;,
   &quot;summary&quot;: &quot;The plan covers the issue, both repositories and both cases.&quot;,
-  &quot;objections&quot;: []
+  &quot;objections&quot;: [
+    {
+      &quot;severity&quot;: &quot;minor&quot;,
+      &quot;text&quot;: &quot;The test plan could also cover an estimate in the past.&quot;,
+      &quot;evidence&quot;: &quot;web/src/components/OrderSummary.tsx:41&quot;
+    }
+  ]
 }
 ```</pre></div></div></section>
 <section class="step comment" id="step-13"><h2><span class="num">13</span> Linear komment: a terv (1. kapu)</h2><p class="lead">A terv jóváhagyásra kerül ki; benne van, mi változott az előző terv óta. Ada felteszi a pixi-plan-approved címkét (a workflow ellenőrzi, hogy ember tette fel).</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -1207,6 +1213,7 @@ Súlyosság: `blocker` = a terv nem oldaná meg az issue-t, vagy elrontana valam
 <div class="row"><pre class="en">**What changed since the previous plan**</pre><pre class="hu">**Mi változott az előző terv óta**</pre></div>
 <div class="row"><pre class="en">- O1 (changed): Added tests without an estimate and with an empty payload.</pre><pre class="hu">- O1 (changed): Hozzáadtam teszteket becslés nélküli rendelésre és üres adatokra.</pre></div>
 <div class="row"><pre class="en">✅ **Automatic plan check:** The plan covers the issue, both repositories and both cases.</pre><pre class="hu">✅ **Automatikus tervellenőrzés:** A terv lefedi az issue-t, mindkét repót és mindkét esetet.</pre></div>
+<div class="row"><pre class="en">- [minor] The test plan could also cover an estimate in the past. (web/src/components/OrderSummary.tsx:41)</pre><pre class="hu">- [minor] A tesztterv a múltbeli becslést is lefedhetné. (web/src/components/OrderSummary.tsx:41)</pre></div>
 <div class="row"><pre class="en">Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes` plus a comment.</pre><pre class="hu">Jóváhagyás: `pixi-plan-approved`. Változtatás kérése: `pixi-plan-changes` és egy komment.</pre></div>
 <div class="row"><pre class="en">`mi-issue-forge-gate:task0001abcd:plan-1`</pre><pre class="hu">`mi-issue-forge-gate:task0001abcd:plan-1`</pre></div></div></section>
 <section class="step prompt" id="step-14"><h2><span class="num">14</span> Implementáló — ÚJ SANDBOX #6 — prompt</h2><p class="lead">Egy agent, egy turn, mindkét repó.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -1419,7 +1426,9 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
       &quot;summary&quot;: &quot;OrderSummary shows “Arrives &lt;date&gt;” with formatDate.&quot;
     }
   ],
-  &quot;deviations&quot;: [],
+  &quot;deviations&quot;: [
+    &quot;OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.&quot;
+  ],
   &quot;questions&quot;: [],
   &quot;responses&quot;: []
 }
@@ -1462,7 +1471,9 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
       &quot;summary&quot;: &quot;OrderSummary shows “Arrives &lt;date&gt;” with formatDate.&quot;
     }
   ],
-  &quot;deviations&quot;: [],
+  &quot;deviations&quot;: [
+    &quot;OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.&quot;
+  ],
   &quot;questions&quot;: [],
   &quot;responses&quot;: []
 }
@@ -1508,12 +1519,14 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
       &quot;summary&quot;: &quot;OrderSummary shows “Arrives &lt;date&gt;” with formatDate.&quot;
     }
   ],
-  &quot;deviations&quot;: [],
+  &quot;deviations&quot;: [
+    &quot;OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.&quot;
+  ],
   &quot;questions&quot;: [],
   &quot;responses&quot;: []
 }
 ```</pre></div></div></section>
-<section class="step comment" id="step-18"><h2><span class="num">18</span> Linear komment: implementálás</h2><p class="lead">A branch, a head és a commitok a GitHubról jönnek (nem az agent válaszából); Pixitől csak az összefoglaló.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-18"><h2><span class="num">18</span> Linear komment: implementálás</h2><p class="lead">A branch, a head és a commitok a GitHubról jönnek (nem az agent válaszából); Pixitől csak az összefoglaló és az eltérés a tervtől.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🛠️ **Implementation**</pre><pre class="hu">🛠️ **Implementálás**</pre></div>
 <div class="row"><pre class="en">**acme/shop-api** — `pixi/ber-1042-task0001`
 head [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) (GitHub)
@@ -1528,7 +1541,9 @@ head [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)
 Pixi: OrderSummary shows “Arrives &lt;date&gt;” with formatDate.</pre><pre class="hu">**acme/shop-web** — `pixi/ber-1042-task0001`
 head [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)
 - [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate
-Pixi: Az OrderSummary „Arrives &lt;date&gt;” szöveget mutat a formatDate-tel.</pre></div></div></section>
+Pixi: Az OrderSummary „Arrives &lt;date&gt;” szöveget mutat a formatDate-tel.</pre></div>
+<div class="row"><pre class="en">**Deviations from the plan**</pre><pre class="hu">**Eltérések a tervtől**</pre></div>
+<div class="row"><pre class="en">- OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.</pre><pre class="hu">- Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor.</pre></div></div></section>
 <section class="step comment" id="step-19"><h2><span class="num">19</span> Linear komment: PR-ok megnyitva</h2><p class="lead">A PR-okat a workflow nyitja meg, nem az agent.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🔀 **Pull requests opened**</pre><pre class="hu">🔀 **Pull requestek megnyitva**</pre></div>
 <div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `pixi/ber-1042-task0001`
@@ -3445,11 +3460,16 @@ Szintek: `low` = kicsi, helyi, jól tesztelt változtatás, aminek nincs hatása
 - risk signal: adds a field to a public API response</pre><pre class="hu">- felhasználó által látható viselkedés és egy publikus API szerződés változik
 - kockázati jel: egy mezőt ad egy publikus API válaszhoz</pre></div>
 <div class="row"><pre class="en">Human review required.</pre><pre class="hu">Emberi review kell.</pre></div></div></section>
-<section class="step comment" id="step-38"><h2><span class="num">38</span> Linear komment: emberi review (2. kapu)</h2><p class="lead">Ada átnézi, és felteszi a pixi-review-approved címkét.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-38"><h2><span class="num">38</span> Linear komment: emberi review (2. kapu)</h2><p class="lead">A „Notes for the reviewer” szakaszban ott van a tervellenőrzés apró megjegyzése és az implementáló eltérése a tervtől; ugyanez a PR leírásába is bekerül. Ada átnézi, és felteszi a pixi-review-approved címkét.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">👀 **Human code review needed**</pre><pre class="hu">👀 **Emberi code review kell**</pre></div>
 <div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)
 - [acme/shop-web#2](https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)
 - [acme/shop-web#2](https://github.com/acme/shop-web/pull/2)</pre></div>
+<div class="row"><pre class="en">**Notes for the reviewer**
+- From the plan check (minor): The test plan could also cover an estimate in the past. (evidence: web/src/components/OrderSummary.tsx:41)
+- Deviation from the plan: OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.</pre><pre class="hu">**Megjegyzések a review-hoz**
+- A tervellenőrzésből (minor): A tesztterv a múltbeli becslést is lefedhetné. (bizonyíték: web/src/components/OrderSummary.tsx:41)
+- Eltérés a tervtől: Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor.</pre></div>
 <div class="row"><pre class="en">Approve with `pixi-review-approved`. Request changes with `pixi-review-changes` plus a comment.</pre><pre class="hu">Jóváhagyás: `pixi-review-approved`. Változtatás kérése: `pixi-review-changes` és egy komment.</pre></div>
 <div class="row"><pre class="en">`mi-issue-forge-gate:task0001abcd:review-1`</pre><pre class="hu">`mi-issue-forge-gate:task0001abcd:review-1`</pre></div></div></section>
 <section class="step comment" id="step-39"><h2><span class="num">39</span> Linear komment: kész</h2><p class="lead">A workflow mindkét PR-t merge-öli a jóváhagyott sha-n, és az issue Done lesz.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>

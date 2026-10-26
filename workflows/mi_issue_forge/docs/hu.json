@@ -1046,5 +1046,21 @@
   {
     "en": "Finders: wait for the result of every finder subagent of the code review\nbefore you go on, also when it runs in the background. In your final JSON,\nlist every finder you started in code_review.finders of its repository,\nwith its result: `findings`, `no_findings`, or `not_reported` when no result\narrived from it. A code review with a `not_reported` finder is not finished:\nthe workflow does not accept it and asks you to collect the missing result.",
     "hu": "Finderek: mielőtt továbblépsz, várd meg a code review minden finder-subagentjének eredményét, akkor is, ha a háttérben fut. A záró JSON-ban sorold fel minden elindított findert a repójának code_review.finders listájában, az eredményével: `findings`, `no_findings`, vagy `not_reported`, ha nem érkezett tőle eredmény. Az a code review, amelyben van `not_reported` finder, nincs kész: a workflow nem fogadja el, és kéri, hogy gyűjtsd be a hiányzó eredményt."
+  },
+  {
+    "en": "**Deviations from the plan**",
+    "hu": "**Eltérések a tervtől**"
+  },
+  {
+    "en": "**Notes for the reviewer**\n- From the plan check (minor): The test plan could also cover an estimate in the past. (evidence: web/src/components/OrderSummary.tsx:41)\n- Deviation from the plan: OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.",
+    "hu": "**Megjegyzések a review-hoz**\n- A tervellenőrzésből (minor): A tesztterv a múltbeli becslést is lefedhetné. (bizonyíték: web/src/components/OrderSummary.tsx:41)\n- Eltérés a tervtől: Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor."
+  },
+  {
+    "en": "- OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.",
+    "hu": "- Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor."
+  },
+  {
+    "en": "- [minor] The test plan could also cover an estimate in the past. (web/src/components/OrderSummary.tsx:41)",
+    "hu": "- [minor] A tesztterv a múltbeli becslést is lefedhetné. (web/src/components/OrderSummary.tsx:41)"
   }
 ]

@@ -199,6 +199,8 @@ class FakeGitHub:
         }
         self.branches: dict[tuple[str, str], str] = {}
         self.pulls: dict[tuple[str, int], FakePull] = {}
+        #: The description of every pull request the workflow opened.
+        self.pr_bodies: dict[tuple[str, int], str] = {}
         #: Check runs per head sha, consumed one read at a time (last one sticks).
         self.ci: dict[str, list[list[dict[str, Any]]]] = {}
         self.ci_default: list[dict[str, Any]] = GREEN
@@ -287,6 +289,7 @@ class FakeGitHub:
                 return self.pull(full_name, pull.number)
         number = len(self.pulls) + 1
         self.pulls[(full_name, number)] = FakePull(full_name, number, head, base)
+        self.pr_bodies[(full_name, number)] = body
         return self.pull(full_name, number)
 
     def pull(self, full_name, number):

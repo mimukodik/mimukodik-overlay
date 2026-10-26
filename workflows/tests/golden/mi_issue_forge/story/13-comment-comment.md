@@ -54,6 +54,8 @@ Customers ask support when their parcel arrives, although the carrier already se
 
 ✅ **Automatic plan check:** The plan covers the issue, both repositories and both cases.
 
+- [minor] The test plan could also cover an estimate in the past. (web/src/components/OrderSummary.tsx:41)
+
 Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes` plus a comment.
 
 `mi-issue-forge-gate:task0001abcd:plan-1`

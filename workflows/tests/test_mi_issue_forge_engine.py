@@ -830,6 +830,82 @@ def test_a_new_run_removes_the_pixi_working_label_a_dead_run_left():
     assert labels.WORKING not in world.tracker.label_names
 
 
+# ------------------------------------------------------- notes for the reviewer
+
+
+MINOR = {"severity": "minor", "text": "name the helper", "evidence": "src/press.ts:3"}
+
+
+def noted_world() -> World:
+    world = happy_world()
+    world.responses["plan_check"] = [
+        lambda w, t, k: {"verdict": "pass", "summary": "Fine.", "objections": [MINOR]}
+    ]
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            push_all(w, t), deviations=["kept the old helper for the signup form"]
+        )
+    ]
+    return world
+
+
+def gate_2_comment(world: World) -> str:
+    return next(b for b in world.tracker.bodies() if "Human code review needed" in b)
+
+
+def test_plan_check_notes_and_deviations_reach_the_pr_and_gate_2():
+    world = noted_world()
+    assert run(world)["status"] == "merged"
+    body = world.github.pr_bodies[("acme/api", 1)]
+    notes = (
+        "- From the plan check (minor): name the helper (evidence: src/press.ts:3)\n"
+        "- Deviation from the plan: kept the old helper for the signup form"
+    )
+    assert f"## Notes for the reviewer\n\n{notes}" in body
+    assert body.index("Notes for the reviewer") < body.index("Refs ENG-1")
+    assert f"**Notes for the reviewer**\n{notes}" in gate_2_comment(world)
+
+
+def test_no_notes_section_when_there_is_nothing_to_note():
+    world = happy_world()
+    assert run(world)["status"] == "merged"
+    assert "Notes for the reviewer" not in world.github.pr_bodies[("acme/api", 1)]
+    assert "Notes for the reviewer" not in gate_2_comment(world)
+
+
+def test_objections_of_a_rejected_plan_a_person_approved_are_not_notes():
+    world = happy_world()
+    world.responses["plan_check"] = [
+        lambda w, t, k: {
+            "verdict": "fail",
+            "summary": "No.",
+            "objections": [{**MINOR, "severity": "major"}, MINOR],
+        }
+    ]
+    assert run(world)["status"] == "merged"
+    assert "Notes for the reviewer" not in world.github.pr_bodies[("acme/api", 1)]
+
+
+def test_deviations_of_every_implementer_round_are_noted_once():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            [repo_entry(r, b, "") for r, b in scope_of(t)],
+            status="question",
+            questions=["Which form?"],
+            deviations=["skipped the old test"],
+        ),
+        lambda w, t, k: change_answer(
+            push_all(w, t), deviations=["skipped the old test", "renamed the hook"]
+        ),
+    ]
+    world.humans["input"] = [answer("The login form.")]
+    assert run(world)["status"] == "merged"
+    body = world.github.pr_bodies[("acme/api", 1)]
+    assert body.count("Deviation from the plan: skipped the old test") == 1
+    assert "Deviation from the plan: renamed the hook" in body
+
+
 # ------------------------------------------------------------------ finders
 
 

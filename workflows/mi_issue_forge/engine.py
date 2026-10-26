@@ -274,6 +274,10 @@ class ForgeEngine:
         self.answered: dict[str, list[str]] = {}
         self.max_level: Level | None = None
         self.approved_by = ""
+        #: For the pull request descriptions and Gate 2: the notes of the plan
+        #: check that accepted the plan (`plan_check`) and the implementer's
+        #: deviations from the plan (`deviations`).
+        self.reviewer_notes: dict[str, list[Any]] = {"plan_check": [], "deviations": []}
         self._seq = 0
         self._threads = 0
         self._gate_seq: dict[str, int] = {}
@@ -982,6 +986,7 @@ class ForgeEngine:
             "answered": self.answered,
             "max_level": self.max_level,
             "approved_by": self.approved_by,
+            "reviewer_notes": self.reviewer_notes,
         }
 
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -1000,6 +1005,11 @@ class ForgeEngine:
         }
         self.max_level = snapshot.get("max_level") or None
         self.approved_by = str(snapshot.get("approved_by") or "")
+        notes = snapshot.get("reviewer_notes") or {}
+        self.reviewer_notes = {
+            "plan_check": list(notes.get("plan_check") or []),
+            "deviations": [str(d) for d in notes.get("deviations") or []],
+        }
 
     async def _state_call(self, action: str, fn: Callable[[], Any]) -> None:
         """A save or delete; a failure is logged, the run goes on (only a later
@@ -1392,6 +1402,10 @@ class ForgeEngine:
             answered = self.answered.pop("re_planner", [])
             if outcome == "approved":
                 self.plan = _without_responses(plan)
+                # A plan approved over a failed check has no accepting round.
+                self.reviewer_notes["plan_check"] = (
+                    list(check["objections"]) if not check_failed else []
+                )
                 return self.plan
             requests = await self.change_requests(
                 anchor, labels.PLAN_CHANGES, answered=answered
@@ -1424,6 +1438,7 @@ class ForgeEngine:
             for repo in self._plan_repos(self.plan)
         ]
         while True:
+            rounds: list[dict[str, Any]] = []
             _, pushes = await self.change_turn(
                 "implement",
                 "impl",
@@ -1433,6 +1448,12 @@ class ForgeEngine:
                 Implementation,
                 scope,
                 M.implement_title(),
+                rounds=rounds,
+            )
+            # Every round's deviations, each once (a round that asked a
+            # question may already have deviated).
+            self.reviewer_notes["deviations"] = list(
+                dict.fromkeys(str(d) for r in rounds for d in r.get("deviations") or [])
             )
             bases = {str(r["repo"]): str(r["base"]) for r in scope}
             self.prs = [
@@ -1458,15 +1479,22 @@ class ForgeEngine:
                 M.agent_blocked_title("impl"), M.no_changes_anywhere()
             )
 
+    def _notes_for_reviewer(self) -> list[str]:
+        return M.reviewer_notes(
+            self.reviewer_notes["plan_check"], self.reviewer_notes["deviations"]
+        )
+
     async def open_prs(self) -> None:
         await self.guard()
         issue = self._require_issue()
         summary = str(self.plan.get("summary") or "")
+        notes = M.pr_notes(self._notes_for_reviewer())
         for pr in self.prs:
             body = "\n\n".join(
                 p
                 for p in [
                     summary,
+                    notes,
                     f"Tracker issue: {issue.url}" if issue.url else "",
                     f"Refs {issue.key}",
                     (
@@ -1978,7 +2006,10 @@ class ForgeEngine:
             "review",
             [labels.REVIEW_READY],
             lambda t: M.review_gate(
-                self._active(), t, merged=[p for p in self.prs if p.get("merged")]
+                self._active(),
+                t,
+                merged=[p for p in self.prs if p.get("merged")],
+                notes=self._notes_for_reviewer(),
             ),
             resume=resume,
         )

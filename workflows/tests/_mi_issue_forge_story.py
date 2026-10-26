@@ -172,7 +172,13 @@ def _answers() -> dict[str, list]:
         return {
             "verdict": "pass",
             "summary": "The plan covers the issue, both repositories and both cases.",
-            "objections": [],
+            "objections": [
+                {
+                    "severity": "minor",
+                    "text": "The test plan could also cover an estimate in the past.",
+                    "evidence": "web/src/components/OrderSummary.tsx:41",
+                }
+            ],
         }
 
     def replan(w, t, k):
@@ -216,7 +222,15 @@ def _answers() -> dict[str, list]:
                     "OrderSummary shows “Arrives <date>” with formatDate."
                 )
             entries.append(entry)
-        return change_answer(entries)
+        return change_answer(
+            entries,
+            deviations=[
+                (
+                    "OrderSummary hides the line when the estimate is in the past; the "
+                    "plan did not say what to show then."
+                )
+            ],
+        )
 
     def ci_fix(w, t, k):
         ((repo, branch),) = scope_of(t)

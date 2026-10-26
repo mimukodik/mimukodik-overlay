@@ -166,6 +166,20 @@ def test_a_resumed_run_removes_the_pixi_working_label_of_the_turn_that_was_stopp
     assert labels.WORKING not in world.tracker.label_names
 
 
+def test_a_resumed_run_keeps_the_notes_for_the_reviewer():
+    from test_mi_issue_forge_engine import noted_world
+
+    world = noted_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    world.github.push("acme/api", BRANCH)  # a new loop and a new Gate 2
+    assert resume(world)["status"] == "merged"
+    gates = [b for b in world.tracker.bodies() if "Human code review needed" in b]
+    assert len(gates) == 2
+    assert "Deviation from the plan: kept the old helper" in gates[1]
+    assert "From the plan check (minor): name the helper" in gates[1]
+
+
 # ----------------------------------------------------------- resuming at gates
 
 

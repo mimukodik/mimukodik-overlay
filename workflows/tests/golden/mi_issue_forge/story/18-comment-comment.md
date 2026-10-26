@@ -9,3 +9,7 @@ Pixi: The order response has `delivery_estimate` from `carrier_payload.eta`.
 head [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)
 - [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate
 Pixi: OrderSummary shows “Arrives <date>” with formatDate.
+
+**Deviations from the plan**
+
+- OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.

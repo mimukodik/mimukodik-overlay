@@ -4,6 +4,12 @@ Done.
 {
   "verdict": "pass",
   "summary": "The plan covers the issue, both repositories and both cases.",
-  "objections": []
+  "objections": [
+    {
+      "severity": "minor",
+      "text": "The test plan could also cover an estimate in the past.",
+      "evidence": "web/src/components/OrderSummary.tsx:41"
+    }
+  ]
 }
 ```

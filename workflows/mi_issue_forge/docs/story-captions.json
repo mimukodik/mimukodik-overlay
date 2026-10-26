@@ -45,7 +45,7 @@
  },
  "story/12-answer-plancheck.txt": {
   "title": "Tervellenőrző — válasz: pass",
-  "note": "Nincs kifogás."
+  "note": "Blokkoló vagy jelentős kifogás nincs, csak egy apró (minor) megjegyzés; ez a review-hoz szóló megjegyzések közé kerül."
  },
  "story/13-comment-comment.md": {
   "title": "Linear komment: a terv (1. kapu)",
@@ -69,7 +69,7 @@
  },
  "story/18-comment-comment.md": {
   "title": "Linear komment: implementálás",
-  "note": "A branch, a head és a commitok a GitHubról jönnek (nem az agent válaszából); Pixitől csak az összefoglaló."
+  "note": "A branch, a head és a commitok a GitHubról jönnek (nem az agent válaszából); Pixitől csak az összefoglaló és az eltérés a tervtől."
  },
  "story/19-comment-comment.md": {
   "title": "Linear komment: PR-ok megnyitva",
@@ -149,7 +149,7 @@
  },
  "story/38-comment-comment.md": {
   "title": "Linear komment: emberi review (2. kapu)",
-  "note": "Ada átnézi, és felteszi a pixi-review-approved címkét."
+  "note": "A „Notes for the reviewer” szakaszban ott van a tervellenőrzés apró megjegyzése és az implementáló eltérése a tervtől; ugyanez a PR leírásába is bekerül. Ada átnézi, és felteszi a pixi-review-approved címkét."
  },
  "story/39-comment-comment.md": {
   "title": "Linear komment: kész",

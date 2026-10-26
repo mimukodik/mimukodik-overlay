@@ -37,7 +37,9 @@ Done.
       "summary": "OrderSummary shows “Arrives <date>” with formatDate."
     }
   ],
-  "deviations": [],
+  "deviations": [
+    "OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then."
+  ],
   "questions": [],
   "responses": []
 }

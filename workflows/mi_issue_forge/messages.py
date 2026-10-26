@@ -477,10 +477,32 @@ def _pr_link(pr: Mapping[str, Any]) -> str:
     return f"[{pr['repo']}#{pr['number']}]({pr['url']})"
 
 
+NOTES_TITLE = "Notes for the reviewer"
+
+
+def reviewer_notes(
+    plan_check: Sequence[Mapping[str, Any]], deviations: Sequence[str]
+) -> list[str]:
+    """The items of "Notes for the reviewer": the notes of the plan check that
+    accepted the plan, then the implementer's deviations from it."""
+    return [
+        f"From the plan check ({o['severity']}): {o['text']} (evidence: {o['evidence']})"
+        for o in plan_check
+    ] + [f"Deviation from the plan: {d}" for d in deviations]
+
+
+def pr_notes(notes: Sequence[str]) -> str:
+    """The section in a pull request description; empty without notes."""
+    if not notes:
+        return ""
+    return f"## {NOTES_TITLE}\n\n{_bullets(notes)}"
+
+
 def review_gate(
     prs: Sequence[Mapping[str, Any]],
     token: str,
     merged: Sequence[Mapping[str, Any]] = (),
+    notes: Sequence[str] = (),
 ) -> str:
     lines = [f"- {_pr_link(pr)}" for pr in prs]
     already = [
@@ -499,6 +521,7 @@ def review_gate(
             "👀 **Human code review needed**",
             "\n".join(lines),
             *(already if merged else []),
+            f"**{NOTES_TITLE}**\n{_bullets(notes)}" if notes else "",
             (
                 f"Approve with {_code(labels.REVIEW_APPROVED)}. Request changes with "
                 f"{_code(labels.REVIEW_CHANGES)} plus a comment."
