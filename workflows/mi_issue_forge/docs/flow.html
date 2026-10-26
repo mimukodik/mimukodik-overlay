@@ -219,6 +219,137 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
     <p class="note">A bal szélső sáv a Linear-státusz: a bot csak induláskor (In Progress) és a végén (Done) vált. A lezárásnál a Done az utolsó lépés: előbb a címkék és az összefoglaló komment kerül fel, mert a Done issue-hoz már nem indul folytató futás, ami egy közbeni leállás után pótolhatná őket. Minden más állapotot a címkék mutatnak. A review saját javító pusha után csak a CI fut újra; új review a biztonsági javítás után, a review utáni CI-javítás után, és akkor jön, ha a review-turn alatt idegen push érkezett az ágra (🔁-komment). Minden más push a zöld CI után (kért változtatás, branch-frissítés, kézi push) a jobb szélső vonalon tér vissza, és onnan a teljes kör újrafut: merge-ölni csak azt a fejet lehet, amelyet a review elfogadott. Minden agent-turn Pixiként, új sandboxban fut; a session-név <code>mi-issue-forge-&lt;szerep&gt;:&lt;issue&gt;:&lt;futás&gt;:&lt;sorszám&gt;</code>, minden turnnél új. A lila dobozok alján a ↺ sor: ha a válasz nem felel meg a sémának, a workflow ugyanabban a sandboxban egyszer megmutatja a hibákat és az előző választ, és újrakérdez (az előző válasz miatt akkor is működik, ha a runtime közben új sandboxot adott). Ha ez sem sikerül, vagy a turn technikai hibával áll le (ilyenkor előbb még egyszer új sandboxban próbálja), <code>pixi-needs-human</code> jön, és a címke levétele után a lépés új sandboxban indul újra. Ha az issue újra a Triage-be kerül, a régi futás azonnal leáll, és egy új indul elölről. Minden kapu 30 percenként csendben magától is újraellenőriz, ha egy Linear-jelzés elveszne.</p>
   </section>
 
+  <section aria-labelledby="mm-h">
+    <h2 id="mm-h">Folyamatok ábrán</h2>
+    <p class="note">A fenti sávos ábra mellett itt minden folyamat külön ábrát kap, alatta a leírásával. Az ábrákon a Linear-kommentek szövege angol, ahogy a bot írja.</p>
+
+    <h3>Az issue útja Triage-től Done-ig</h3>
+    <pre class="mermaid" aria-label="Az issue teljes útja">
+flowchart TD
+  T[Az issue pixi-skip nélkül a Triage-be kerül] --> G[Türelmi idő, 10 perc]
+  G --> C{Ugyanaz a Triage-belépés,<br/>és nincs pixi-skip?}
+  C -- nem --> X[A futás csendben véget ér]
+  C -- igen --> S[Régi címkék le, In Progress,<br/>kezdő komment, régi futások takarítása]
+  S --> P[A tervező tervet ír]
+  P --> PC{Átmegy a tervellenőrzésen?}
+  PC -- "nem, van még kör" --> RP[Az újratervező válaszol a kifogásokra]
+  RP --> PC
+  PC -- "igen, vagy minden kör bukott" --> G1[/Kapu 1: ember dönt a tervről/]
+  G1 -- "pixi-plan-changes és komment" --> RQ[Az újratervező minden kérést követ]
+  RQ --> PC
+  G1 -- pixi-plan-approved --> I[Az implementáló egy turnben<br/>minden repó ágára pushol]
+  I --> PR[A workflow megnyitja a PR-okat]
+  PR --> L[CI és review kör]
+  L -- minden PR-t kézzel merge-öltek --> D
+  L --> R[Kockázati döntés]
+  R -- "low, auto merge be, semmi nem zárja ki" --> M[Merge]
+  R -- egyébként --> G2[/Kapu 2: ember nézi át a PR-okat/]
+  G2 -- pixi-review-approved --> M
+  G2 -- "pixi-review-changes, a javító pusholt" --> L
+  G2 -- "pixi-review-changes, a javító csak válaszolt" --> G2
+  M -- "pixi-human-review az auto merge előtt" --> G2
+  M -- "új fej: branch-frissítés, konfliktus-feloldás, push" --> L
+  M -- minden PR bent --> D[Címkék, összefoglaló komment, Done]
+    </pre>
+    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép. Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>) vagy <code>pixi-skip</code> miatt; ezeket az ábra nem mutatja. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön.</p>
+
+    <h3>CI és review kör</h3>
+    <pre class="mermaid" aria-label="A CI és a review köre">
+flowchart TD
+  A[A nyitott PR-ok újraolvasása;<br/>a kézzel merge-ölt PR kiesik] --> W[CI-várakozás minden fejen: jelzés vagy<br/>5 perces lekérdezés, 3 perc ülepedés,<br/>két zöld olvasás egymás után]
+  W --> Q{Van piros PR?}
+  Q -- nincs --> CC[CI-komment; 10 perc után<br/>check nélkül: CI nélküli repó]
+  Q -- van --> LIM{Már 3 CI-javítás egymás után?}
+  LIM -- igen --> H1[pixi-needs-human:<br/>CI is still red after 3 fix attempts]
+  H1 -- "az ember leveszi a címkét, a számláló nullázódik" --> A
+  LIM -- nem --> F[CI-javító: egy turn minden piros PR-ra]
+  F -- pusholt --> A
+  F -- "nem pusholt, minden hiba flaky,<br/>ezen a fejen még nem futott újra" --> RR[A bukott jobok egyszeri<br/>újrafuttatása, komment]
+  RR --> A
+  F -- "nem pusholt, minden más eset" --> H2[pixi-needs-human:<br/>I am stuck in step cifix]
+  H2 -- az ember leveszi a címkét --> A
+  CC --> RV["Review-turn: /code-review high --fix,<br/>utána /security-review"]
+  RV --> MV{Mozdult ág a turn alatt?}
+  MV -- nem --> SF
+  MV -- "igen, a reviewer saját pusha" --> CI1[CI-kör az új fejre]
+  CI1 --> SF{Biztonsági találat legalább<br/>8-as bizonyossággal?}
+  MV -- "igen, más commitok" --> FP[Komment: az új commitok<br/>nem a reviewertől jöttek]
+  FP --> CI2[CI-kör az új fejre]
+  CI2 --> RV
+  SF -- nincs --> AC{A fejek még azok, amelyeket<br/>a review elfogadott?}
+  AC -- igen --> OUT[Az átnézett fejek rögzítve; jön a kockázat]
+  AC -- "nem, CI-javítás pusholt" --> RV
+  SF -- van --> SL{Elfogytak a biztonsági javítókörök?}
+  SL -- igen --> H3[pixi-needs-human: a security review<br/>még mindig talál sérülékenységet]
+  H3 -- "az ember leveszi a címkét, a számláló nullázódik" --> RV
+  SL -- nem --> SX[Biztonsági javító]
+  SX -- pusholt --> CI3[CI-kör az új fejre]
+  CI3 --> RV
+  SX -- nem pusholt --> RV
+    </pre>
+    <p class="note">A felső fele a CI-lépés, az alsó a review-lépés; minden „CI-kör” doboz a felső felet futtatja újra. A workflow minden nyitott PR CI-ját olvassa, és egy CI-javító turn az összes piros PR-t kapja. 3 egymás utáni javítás után, vagy ha a CI-javító úgy nem pusholt, hogy nem minden hibát minősített flakynek, embert kér; a címke levétele után újraolvassa a PR-okat, és újra a CI-re vár (a korlát után nullázott számlálóval). A review-turn pusha csak akkor a reviewer sajátja, ha jelentette, a GitHub feje az általa jelentett fej, és minden új commit committere <code>MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL</code>; minden más commit 🔁-kommentet, CI-t és új review-t kap. A legalább 8-as bizonyosságú (high vagy medium) biztonsági találatok a biztonsági javítóhoz mennek, legfeljebb <code>MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS</code> körig (alapból 2), utána ember jön; a javító után a review mindig újra lefut. A kör akkor ér véget, ha a review nem talál ilyen találatot, és a fejek a review óta nem mozdultak; a merge csak ezeket a fejeket viszi be.</p>
+
+    <h3>Merge</h3>
+    <pre class="mermaid" aria-label="A merge lépései">
+flowchart TD
+  S[A következő, még nem merge-ölt PR] --> HR{pixi-human-review került fel<br/>az auto merge előtt?}
+  HR -- igen --> G2[Váltás emberi review-ra, Kapu 2]
+  HR -- nem --> RD[A PR beolvasása]
+  RD -- kézzel merge-ölték --> NX[Következő PR; az utolsó után Done]
+  RD --> HD{A feje az átnézett fej?}
+  HD -- nem --> LP[Teljes új kör: CI, review,<br/>kockázat, szükség esetén Kapu 2]
+  HD -- igen --> ST{Merge-állapot}
+  ST -- unknown --> UK{Megvolt a 40 ellenőrzés?}
+  UK -- nem --> WT[15 másodperc várakozás]
+  WT --> RD
+  UK -- igen --> H1[pixi-needs-human: Cannot merge]
+  H1 --> RD
+  ST -- behind --> UB[Branch-frissítés a GitHub API-n]
+  UB -- sikerült --> LP
+  UB -- elutasítva --> CT
+  ST -- dirty --> CT{Elfogyott a 3 konfliktus-próba?}
+  CT -- igen --> H2[pixi-needs-human: Could not<br/>resolve the merge conflicts]
+  H2 --> RD
+  CT -- nem --> CF[Konfliktus-feloldó]
+  CF -- pusholt --> LP
+  CF -- nem pusholt --> RD
+  ST -- "blocked, draft vagy nem merge-ölhető" --> H3[pixi-needs-human: Cannot merge]
+  H3 --> RD
+  ST -- "egyéb, például clean" --> CI{Zöld a CI az átnézett sha-n?}
+  CI -- nem --> CL[CI-kör]
+  CL --> CH{Mozdult a fej?}
+  CH -- igen --> LP
+  CH -- nem --> RD
+  CI -- igen --> MG[Merge-kérés]
+  MG -- merge-ölve --> DB[A PR ága törlődik]
+  DB --> NX
+  MG -- "409: mozdult a fej" --> LP
+  MG -- "405: nem merge-ölhető" --> H4[pixi-needs-human: Cannot merge]
+  H4 --> RD
+    </pre>
+    <p class="note">A merge a PR-okat egyenként veszi. Minden ellenőrzés a <code>pixi-skip</code>-pel kezdődik, auto merge-nél a <code>pixi-human-review</code>-val is. Minden „pixi-needs-human” doboz addig vár, amíg ember le nem veszi a címkét, utána a PR-t újra beolvassa. A „teljes új kör” leveszi a korábbi <code>pixi-review-approved</code> címkét, és visszamegy a CI-hez, a review-hoz és a kockázathoz; a 2. kapu akkor jön, ha az új kockázati döntés embert kíván. A CI nélküli repó PR-ja (a CI-kommentben „no CI”) itt is zöldnek számít, ha továbbra sincs rajta check.</p>
+
+    <h3>Hogyan vár a workflow egy kapunál</h3>
+    <pre class="mermaid" aria-label="Egy kapu várakozása">
+flowchart TD
+  O[A kapu megnyílik: a címkéi fel,<br/>a régi döntési címkék le,<br/>komment kapujelölővel] --> SV[Állapotmentés a nyitott kapuval]
+  SV --> GU{pixi-skip, vagy újabb<br/>futásjelölő az issue-n?}
+  GU -- pixi-skip --> SK[Leállás-komment, a mentett<br/>állapot törlődik, vége]
+  GU -- újabb futás --> SU[A futás csendben véget ér]
+  GU -- nem --> C{Teljesül a kapu feltétele?}
+  C -- "kommentkapu: új emberi komment" --> GO[A futás továbbmegy]
+  C -- "címkekapu: a címke fent, illetve lent" --> HU{Ember változtatta a címkét?}
+  HU -- igen --> GO
+  HU -- "nem, vagy nem ellenőrizhető" --> UV[A címke le, illetve vissza,<br/>komment, új kapujelölő]
+  UV --> WT
+  C -- "nem, pedig jött jelzés" --> SW[Still waiting komment,<br/>új kapujelölő]
+  SW --> WT
+  C -- nem --> WT[Várakozás a linearbot jelzésére<br/>vagy a 30 perces újraellenőrzésre]
+  WT --> GU
+    </pre>
+    <p class="note">Minden megálló, ahol a workflow emberre vár, így működik: az 1. kapu (<code>plan</code>), a 2. kapu (<code>review</code>), a kérdés (<code>input</code>, a <code>pixi-needs-input</code> levételére nyílik), a segítségkérés (<code>human</code>, a <code>pixi-needs-human</code> levételére nyílik) és a kommentkérés (<code>comment</code>, egy ember új kommentjére nyílik). A döntési kapu (1. és 2. kapu) a komment előtt leveszi a régi döntési címkéit, így csak az erre a kapura feltett címke számít. Nincs időkorlát és nincs emlékeztető.</p>
+  </section>
+
   <section aria-labelledby="dec-h">
     <h2 id="dec-h">Döntések a kommentjeid alapján</h2>
     <div class="tbl">
@@ -259,6 +390,24 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
   <section aria-labelledby="cleanup-h">
     <h2 id="cleanup-h">Korábbi futás takarítása</h2>
     <p class="note">Az a futás, amely elölről indul (a türelmi idő után, vagy átvehető állapot nélküli folytató futásként), a kezdő kommentje után rendet tesz a GitHubon az issue korábbi futásai után. Minden futás a saját ágán dolgozik, ezért egy korábbi futásból semmi nem kerül újra felhasználásra.</p>
+    <pre class="mermaid" aria-label="Korábbi futás takarítása">
+flowchart TD
+  A[Friss indulás, a kezdő komment után] --> B[A workflow saját kommentjeinek olvasása]
+  B --> C[Jelölt PR-ok: a kommentekben lévő PR-linkek]
+  B --> D[Ágak a változás-összefoglalókból]
+  D --> E{Az issue ága, és nem<br/>a futás saját ága?}
+  E -- nem --> K[Marad, ahogy van]
+  E -- igen --> F{Van nyitott PR az ágon?}
+  F -- GitHub-hiba --> K
+  F -- van --> C
+  F -- nincs --> G{Volt valaha PR az ágon?}
+  G -- "igen, vagy GitHub-hiba" --> K
+  G -- soha --> X[Az ág törlődik]
+  C --> P{A PR még nyitott, az issue ágán van,<br/>és nem a futás saját ágán?}
+  P -- "nem, vagy GitHub-hiba" --> K
+  P -- igen --> Q[A PR lezárva GitHub-komment nélkül,<br/>az ága törölve]
+  Q --> R[Komment: Closed the open pull<br/>requests of an earlier Pixi run]
+    </pre>
     <ol class="note">
       <li>Elolvassa a workflow saját kommentjeit az issue-n. Minden bennük lévő PR-link jelölt; a változás-összefoglalókban (🛠️ kommentek) megnevezett ágakat is megnézi, mert egy futás pusholás után, a PR megnyitása előtt is leállhatott.</li>
       <li>Minden olyan ágnál, amely ehhez az issue-hoz tartozik (<code>pixi/&lt;issue&gt;-</code>), és nem a futás saját ága: ha nyitott PR van rajta, az jelölt lesz. Ha nincs, megkérdezi a GitHubot, volt-e valaha PR az ágon (nyitott, lezárt vagy merge-ölt). Csak azt az ágat törli, amelyen soha nem volt PR; az az ág megmarad, amelynek a PR-jét ember lezárta vagy merge-ölte.</li>

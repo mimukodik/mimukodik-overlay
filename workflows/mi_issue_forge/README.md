@@ -49,6 +49,40 @@ only the `docs/` pages are Hungarian.
 
 ## Flow
 
+```mermaid
+flowchart TD
+  T[Issue enters Triage without pixi-skip] --> G[Grace period, 10 minutes]
+  G --> C{Same Triage entry<br/>and no pixi-skip?}
+  C -- no --> X[The run ends silently]
+  C -- yes --> S[Old labels removed, In Progress,<br/>start comment, cleanup of earlier runs]
+  S --> P[Planner writes a plan]
+  P --> PC{Plan check passes?}
+  PC -- "fails, rounds left" --> RP[Re-planner answers the objections]
+  RP --> PC
+  PC -- "passes, or failed in every round" --> G1[/Gate 1: a person decides on the plan/]
+  G1 -- "pixi-plan-changes and a comment" --> RQ[Re-planner applies every request]
+  RQ --> PC
+  G1 -- pixi-plan-approved --> I[Implementer pushes the branch<br/>of every repository, in one turn]
+  I --> PR[Workflow opens the pull requests]
+  PR --> L[CI and review loop]
+  L -- every PR merged by hand --> D
+  L --> R[Risk decision]
+  R -- "low, auto merge on, nothing rules it out" --> M[Merge]
+  R -- otherwise --> G2[/Gate 2: a person reviews the pull requests/]
+  G2 -- pixi-review-approved --> M
+  G2 -- "pixi-review-changes, the fixer pushed" --> L
+  G2 -- "pixi-review-changes, the fixer only answered" --> G2
+  M -- "pixi-human-review added before an auto merge" --> G2
+  M -- "a new head: branch update, conflict fix or push" --> L
+  M -- every PR merged --> D[Labels, summary comment, status Done]
+```
+
+The diagram is the whole issue flow; the table below says what each phase
+does. The two parallelograms are the decision gates where a person acts. Any phase can also stop
+at a question (`pixi-needs-input`), a help request (`pixi-needs-human`) or
+`pixi-skip`; those stops are left out of the diagram. The CI and review loop
+and the merge have their own diagrams below the table.
+
 | Phase | Who | What happens |
 |---|---|---|
 | Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
@@ -119,6 +153,133 @@ The only statuses the workflow writes are **In Progress** (when it starts) and
 **Done** (after the merge). It prefers states with those names and otherwise
 uses the team's first `started` / `completed` state.
 
+### CI and review loop
+
+```mermaid
+flowchart TD
+  A[Re-read the open PRs;<br/>a PR merged by hand drops out] --> W[Wait for CI on every head: event or<br/>5-minute poll, 3-minute settle,<br/>two green reads in a row]
+  W --> Q{Any PR red?}
+  Q -- no --> CC[CI comment; no checks after<br/>10 minutes means no CI]
+  Q -- yes --> LIM{3 CI fixes in a row already?}
+  LIM -- yes --> H1[pixi-needs-human:<br/>CI is still red after 3 fix attempts]
+  H1 -- "a person removes the label, counter reset" --> A
+  LIM -- no --> F[CI fixer: one turn for every red PR]
+  F -- pushed --> A
+  F -- "nothing pushed, every failure flaky,<br/>not re-run on this head yet" --> RR[Failed jobs re-run once, comment]
+  RR --> A
+  F -- "nothing pushed, any other case" --> H2[pixi-needs-human:<br/>I am stuck in step cifix]
+  H2 -- a person removes the label --> A
+  CC --> RV["Review turn: /code-review high --fix,<br/>then /security-review"]
+  RV --> MV{Did a branch move during the turn?}
+  MV -- no --> SF
+  MV -- "yes, the reviewer's own push" --> CI1[CI loop for the new head]
+  CI1 --> SF{Security findings with<br/>confidence 8 or more?}
+  MV -- "yes, other commits" --> FP[Comment: the new commits did<br/>not come from the reviewer]
+  FP --> CI2[CI loop for the new head]
+  CI2 --> RV
+  SF -- no --> AC{Heads still the ones<br/>the review accepted?}
+  AC -- yes --> OUT[Reviewed heads recorded; risk next]
+  AC -- "no, a CI fix pushed" --> RV
+  SF -- yes --> SL{Security fix rounds used up?}
+  SL -- yes --> H3[pixi-needs-human: the security review<br/>still finds vulnerabilities]
+  H3 -- "a person removes the label, counter reset" --> RV
+  SL -- no --> SX[Security fixer]
+  SX -- pushed --> CI3[CI loop for the new head]
+  CI3 --> RV
+  SX -- nothing pushed --> RV
+```
+
+The upper half is the CI step (`ci_phase`), the lower half the review step
+(`review_phase`); every "CI loop" box runs the upper half again. CI is read
+for every open pull request; one CI-fix turn covers every red one. After 3 fix
+turns in a row, or when the CI fixer pushed nothing without a flaky diagnosis
+for every failure, a person is asked; after the label is removed the step
+re-reads the pull requests and waits for CI again (after the limit with the
+counter at 0). The review turn counts a push as the reviewer's own only when
+it reported the push, GitHub's head is the head it reported, and every new
+commit's committer is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`; any other commit
+gets the 🔁 comment, CI, and a new review. Security findings (confidence 8 or
+more, high or medium) go to the security fixer, at most
+`MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS` times (default 2) before a person is
+asked; after the fixer the review always runs again. The loop ends when the
+review finds no such findings and the heads did not move since the review
+accepted them; those heads are the only ones the merge takes.
+
+### Merge
+
+```mermaid
+flowchart TD
+  S[Next PR not merged yet] --> HR{pixi-human-review added<br/>before an auto merge?}
+  HR -- yes --> G2[Switched to human review, Gate 2]
+  HR -- no --> RD[Read the PR]
+  RD -- merged by hand --> NX[Next PR; after the last one, Done]
+  RD --> HD{Head is the reviewed head?}
+  HD -- no --> LP[Whole loop again: CI, review,<br/>risk, Gate 2 when needed]
+  HD -- yes --> ST{Merge state}
+  ST -- unknown --> UK{40 checks done?}
+  UK -- no --> WT[Wait 15 seconds]
+  WT --> RD
+  UK -- yes --> H1[pixi-needs-human: Cannot merge]
+  H1 --> RD
+  ST -- behind --> UB[Update branch through the GitHub API]
+  UB -- updated --> LP
+  UB -- refused --> CT
+  ST -- dirty --> CT{3 conflict tries used?}
+  CT -- yes --> H2[pixi-needs-human: Could not<br/>resolve the merge conflicts]
+  H2 --> RD
+  CT -- no --> CF[Conflict fixer]
+  CF -- pushed --> LP
+  CF -- nothing pushed --> RD
+  ST -- "blocked, draft or not mergeable" --> H3[pixi-needs-human: Cannot merge]
+  H3 --> RD
+  ST -- "other, for example clean" --> CI{CI green on the reviewed sha?}
+  CI -- no --> CL[CI loop]
+  CL --> CH{Did the head move?}
+  CH -- yes --> LP
+  CH -- no --> RD
+  CI -- yes --> MG[Merge request]
+  MG -- merged --> DB[The PR's branch is deleted]
+  DB --> NX
+  MG -- "409, the head moved" --> LP
+  MG -- "405, not mergeable" --> H4[pixi-needs-human: Cannot merge]
+  H4 --> RD
+```
+
+The merge takes the pull requests one by one (`merge_phase`). Each check
+starts with `pixi-skip` and, for an auto merge, `pixi-human-review`. Every
+"pixi-needs-human" box waits until a person removes the label, then reads the
+pull request again. "Whole loop again" drops an earlier `pixi-review-approved`
+and goes back to CI, review and risk; Gate 2 follows when the new risk
+decision needs a person. A pull request without CI (`no CI` in the CI comment)
+counts as green here when it still has no checks.
+
+### How a gate waits
+
+```mermaid
+flowchart TD
+  O[Gate opens: its labels added,<br/>old decision labels removed,<br/>comment with a gate marker] --> SV[State saved with the open gate]
+  SV --> GU{pixi-skip, or a newer<br/>run marker on the issue?}
+  GU -- pixi-skip --> SK[Stop comment, saved state<br/>deleted, the run ends]
+  GU -- newer run --> SU[The run ends silently]
+  GU -- no --> C{Gate condition holds?}
+  C -- "comment gate: a new comment by a person" --> GO[The run goes on]
+  C -- "label gate: label added or removed" --> HU{Did a person change the label?}
+  HU -- yes --> GO
+  HU -- "no, or cannot verify" --> UV[Label removed again or put back,<br/>comment, new gate marker]
+  UV --> WT
+  C -- "no, and the doorbell rang" --> SW[Still waiting comment,<br/>new gate marker]
+  SW --> WT
+  C -- no --> WT[Wait for linearbot's doorbell<br/>or the 30-minute re-check]
+  WT --> GU
+```
+
+Every stop that waits for a person works this way (`gate`): Gate 1 (`plan`),
+Gate 2 (`review`), a question (`input`, opens when `pixi-needs-input` is
+removed), a help request (`human`, opens when `pixi-needs-human` is removed)
+and a comment request (`comment`, opens at a person's new comment). A decision
+gate (Gate 1, Gate 2) first removes its old decision labels, so only a label
+added for this gate counts. There is no time limit and no reminder.
+
 ## Cleanup of an earlier run
 
 A run that starts from the beginning (after the grace period, or a
@@ -126,6 +287,25 @@ A run that starts from the beginning (after the grace period, or a
 cleans up what earlier runs on the issue left on GitHub, right after its start
 comment. Each run works on its own branch, so nothing of an earlier run is
 reused:
+
+```mermaid
+flowchart TD
+  A[Fresh start, after the start comment] --> B[Read the workflow's own comments]
+  B --> C[Candidate PRs: the PR links in the comments]
+  B --> D[Branches named in the change summaries]
+  D --> E{Branch of this issue and<br/>not the run's own?}
+  E -- no --> K[Left alone]
+  E -- yes --> F{Open PR on the branch?}
+  F -- GitHub error --> K
+  F -- yes --> C
+  F -- no --> G{Did the branch ever have a PR?}
+  G -- "yes, or GitHub error" --> K
+  G -- never --> X[Branch deleted]
+  C --> P{PR still open, on a branch of<br/>this issue, not the run's own?}
+  P -- "no, or GitHub error" --> K
+  P -- yes --> Q[PR closed without a GitHub comment,<br/>its branch deleted]
+  Q --> R[Comment: Closed the open pull<br/>requests of an earlier Pixi run]
+```
 
 1. It reads the workflow's own comments on the issue. Every pull request link
    in them is a candidate; every branch named in a change summary (a 🛠️
