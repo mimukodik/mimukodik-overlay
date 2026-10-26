@@ -59,7 +59,11 @@ new sandbox. After that,
 prompt (the risk classifier is the exception: an answer that is still invalid
 means high risk, see Risk below). While a turn runs, its retry and repair included, the issue
 carries `pixi-working`; the workflow takes it off when the turn ends, also when
-it failed, so the label is never on while Pixi waits for a person. What happened on
+it failed, so the label is not on while Pixi waits for a person. The exception
+is the slot renewal right before a turn: when it finds the slot lost and every
+slot taken, or the slot store fails, the issue waits for a slot or for a
+person with `pixi-working` on, and a run that stops there (`pixi-skip`, a
+closed issue, a newer run) leaves it on until the next run on the issue. What happened on
 GitHub is read from GitHub, not taken from the agent: the branch head before
 and after the turn, the commits in between, and CI per check. A push the agent
 reports but GitHub does not show goes to a person. Prompts and tracker comments are in English;
@@ -984,7 +988,8 @@ UTC) has already passed, and Pixi waited 15 minutes in vain."
    status page when the error gave no reset time.
 2. Remove `pixi-needs-human`. The step starts again in a new sandbox.
 
-`pixi-working` is off while Pixi waits for you.
+`pixi-working` is off while Pixi waits for you (except after a failed slot
+renewal right before a turn, see [Labels](#labels)).
 
 ```mermaid
 flowchart TD
@@ -1142,7 +1147,7 @@ team, at the first run.
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
-| `pixi-working` | workflow | An agent turn runs on the issue right now (any role). On from the start of the turn to its end, also between the two attempts of a failed turn, during its repair and while the turn waits out a model provider error; off when the turn ends, with or without success. A run that dies in the middle of a turn leaves it on: the next run on the issue removes it (a new run with the other old `pixi-*` labels, a run resumed after a mode switch before it goes on). |
+| `pixi-working` | workflow | An agent turn runs on the issue right now (any role). On from the start of the turn to its end, also between the two attempts of a failed turn, during its repair and while the turn waits out a model provider error; off when the turn ends, with or without success. It is already on while the slot is renewed right before the turn, so when that renewal waits for a slot or asks a person about the slot store, the label stays on meanwhile. A run that dies in the middle of a turn, or stops during that renewal, leaves it on: the next run on the issue removes it (a new run with the other old `pixi-*` labels, a run resumed after a mode switch before it goes on). |
 
 Gate labels count only when a person changed them: the workflow checks the
 issue history and rejects changes made by the workflow's own API key, apps or
