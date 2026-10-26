@@ -1,0 +1,287 @@
+"""Runtime configuration for the mi-issue-forge workflow.
+
+Every value has a default and can be overridden with a `MI_ISSUE_FORGE_*` environment
+variable. The workflow host runs in a sandbox, so variables read at run time
+must be forwarded with `SESSION_SANDBOX_PASSTHROUGH_ENV` (see README.md).
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+ROLES = (
+    "planner",
+    "plan_check",
+    "implement",
+    "fix",
+    "review",
+    "ci_fix",
+    "conflict",
+    "risk",
+)
+
+# High effort for the judgment-heavy roles; medium for mechanical repair and
+# classification. `fix` (security findings and human change requests) is
+# implementation work, so it runs at the implementer's effort.
+DEFAULT_ROLE_EFFORT: dict[str, str] = {
+    "planner": "high",
+    "plan_check": "high",
+    "implement": "high",
+    "fix": "high",
+    "review": "high",
+    "ci_fix": "medium",
+    "conflict": "medium",
+    "risk": "medium",
+}
+
+DEFAULT_HIGH_RISK_PATTERNS: tuple[str, ...] = (
+    # Authentication, authorization, sessions, secrets.
+    "*auth*",
+    "*permission*",
+    "*rbac*",
+    "*acl*",
+    "*login*",
+    "*oauth*",
+    "*password*",
+    "*session*",
+    "*secret*",
+    "*credential*",
+    "*.env",
+    "*.env.*",
+    # Payments and billing.
+    "*payment*",
+    "*billing*",
+    "*invoice*",
+    "*checkout*",
+    "*subscription*",
+    # Database migrations and schema.
+    "*migration*",
+    "*.sql",
+    "*schema.prisma",
+    # Infrastructure.
+    "*.tf",
+    "*.tfvars",
+    "*terraform*",
+    "*k8s*",
+    "*kubernetes*",
+    "*helm*",
+    "*chart*/templates/*",
+    "*dockerfile*",
+    "*docker-compose*",
+    # CI configuration.
+    ".github/workflows/*",
+    ".gitlab-ci.yml",
+    ".circleci/*",
+    "*jenkinsfile*",
+    # Dependency manifests and lockfiles.
+    "package.json",
+    "*/package.json",
+    "*package-lock.json",
+    "*yarn.lock",
+    "*pnpm-lock.yaml",
+    "*bun.lock",
+    "*bun.lockb",
+    "*pyproject.toml",
+    "*requirements*.txt",
+    "*poetry.lock",
+    "*uv.lock",
+    "*pipfile",
+    "*pipfile.lock",
+    "*cargo.toml",
+    "*cargo.lock",
+    "*go.mod",
+    "*go.sum",
+    "*gemfile",
+    "*gemfile.lock",
+    "*composer.json",
+    "*composer.lock",
+)
+
+# Agent roles that share another role's effort setting.
+ROLE_EFFORT_ALIASES: dict[str, str] = {
+    "re_planner": "planner",
+    "security_fix": "fix",
+}
+
+
+@dataclass(frozen=True)
+class ForgeConfig:
+    harness: str = "codex"
+    model: str = "gpt-6.1-sol"
+    role_effort: Mapping[str, str] = field(
+        default_factory=lambda: dict(DEFAULT_ROLE_EFFORT)
+    )
+    agent_principal: str = ""
+    grace_seconds: int = 600
+    plan_max_rounds: int = 2
+    ci_fix_max_attempts: int = 3
+    security_fix_max_rounds: int = 2
+    ci_poll_seconds: int = 60
+    ci_fallback_poll_seconds: int = 300
+    ci_settle_seconds: int = 180
+    no_ci_grace_seconds: int = 600
+    conflict_max_attempts: int = 3
+    gate_recheck_seconds: int = 1800
+    failure_retry_seconds: int = 300
+    mergeable_poll_seconds: int = 15
+    mergeable_max_polls: int = 40
+    auto_merge_enabled: bool = False
+    sample_rate: float = 0.10
+    max_changed_lines: int = 400
+    max_changed_files: int = 15
+    high_risk_patterns: tuple[str, ...] = DEFAULT_HIGH_RISK_PATTERNS
+    merge_method: str = "merge"
+    #: Committer e-mail of the agents' commits (the sandbox's GIT_COMMITTER_EMAIL):
+    #: tells the reviewer's own pushes from anybody else's.
+    agent_committer_email: str = "pixi@mimukodik.hu"
+    branch_prefix: str = "pixi/"
+    agent_max_duration_ms: int = 60 * 60 * 1000
+
+    def effort(self, role: str) -> str:
+        role = ROLE_EFFORT_ALIASES.get(role, role)
+        return str(
+            self.role_effort.get(role) or DEFAULT_ROLE_EFFORT.get(role) or "medium"
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["role_effort"] = dict(self.role_effort)
+        data["high_risk_patterns"] = list(self.high_risk_patterns)
+        return data
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> ForgeConfig:
+        known = {f for f in cls.__dataclass_fields__}
+        values = {k: v for k, v in data.items() if k in known}
+        if "role_effort" in values:
+            values["role_effort"] = dict(values["role_effort"])
+        if "high_risk_patterns" in values:
+            values["high_risk_patterns"] = tuple(values["high_risk_patterns"])
+        return cls(**values)
+
+
+class ConfigError(ValueError):
+    """An invalid MI_ISSUE_FORGE_* value: the setting, the value and why."""
+
+    def __init__(self, setting: str, value: str, reason: str) -> None:
+        super().__init__(f"invalid {setting}: {value!r} {reason}")
+        self.setting = setting
+        self.value = value
+
+
+def _int(env: Mapping[str, str], name: str, default: int, *, minimum: int = 0) -> int:
+    raw = str(env.get(name, "") or "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ConfigError(name, raw, "is not an integer") from exc
+    if value < minimum:
+        raise ConfigError(name, raw, f"is less than {minimum}")
+    return value
+
+
+def _float(env: Mapping[str, str], name: str, default: float) -> float:
+    raw = str(env.get(name, "") or "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigError(name, raw, "is not a number") from exc
+    if not 0.0 <= value <= 1.0:
+        raise ConfigError(name, raw, "is not between 0 and 1")
+    return value
+
+
+def _bool(env: Mapping[str, str], name: str, default: bool) -> bool:
+    raw = str(env.get(name, "") or "").strip().lower()
+    if not raw:
+        return default
+    if raw in {"1", "true", "yes", "on"}:
+        return True
+    if raw in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigError(name, raw, "is not a boolean")
+
+
+def _str(env: Mapping[str, str], name: str, default: str) -> str:
+    raw = str(env.get(name, "") or "").strip()
+    return raw or default
+
+
+def _patterns(env: Mapping[str, str]) -> tuple[str, ...]:
+    base = DEFAULT_HIGH_RISK_PATTERNS
+    replace = str(env.get("MI_ISSUE_FORGE_HIGH_RISK_PATTERNS", "") or "").strip()
+    if replace:
+        base = tuple(p.strip().lower() for p in replace.split(",") if p.strip())
+    extra = str(env.get("MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS", "") or "").strip()
+    if extra:
+        base = base + tuple(p.strip().lower() for p in extra.split(",") if p.strip())
+    return tuple(dict.fromkeys(p.lower() for p in base))
+
+
+def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
+    env = os.environ if env is None else env
+    role_effort = dict(DEFAULT_ROLE_EFFORT)
+    for role in ROLES:
+        override = str(
+            env.get(f"MI_ISSUE_FORGE_EFFORT_{role.upper()}", "") or ""
+        ).strip()
+        if override:
+            role_effort[role] = override
+    merge_method = _str(env, "MI_ISSUE_FORGE_MERGE_METHOD", "merge")
+    if merge_method not in {"merge", "squash", "rebase"}:
+        raise ConfigError(
+            "MI_ISSUE_FORGE_MERGE_METHOD",
+            merge_method,
+            "is not merge, squash or rebase",
+        )
+    return ForgeConfig(
+        harness=_str(env, "MI_ISSUE_FORGE_HARNESS", "codex"),
+        model=_str(env, "MI_ISSUE_FORGE_MODEL", "gpt-6.1-sol"),
+        role_effort=role_effort,
+        agent_principal=_str(env, "MI_ISSUE_FORGE_AGENT_PRINCIPAL", ""),
+        grace_seconds=_int(env, "MI_ISSUE_FORGE_GRACE_SECONDS", 600),
+        plan_max_rounds=_int(env, "MI_ISSUE_FORGE_PLAN_MAX_ROUNDS", 2, minimum=1),
+        ci_fix_max_attempts=_int(env, "MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS", 3),
+        security_fix_max_rounds=_int(env, "MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS", 2),
+        ci_poll_seconds=_int(env, "MI_ISSUE_FORGE_CI_POLL_SECONDS", 60, minimum=5),
+        ci_fallback_poll_seconds=_int(
+            env, "MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS", 300, minimum=30
+        ),
+        ci_settle_seconds=_int(env, "MI_ISSUE_FORGE_CI_SETTLE_SECONDS", 180),
+        no_ci_grace_seconds=_int(env, "MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS", 600),
+        conflict_max_attempts=_int(
+            env, "MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS", 3, minimum=1
+        ),
+        gate_recheck_seconds=_int(
+            env, "MI_ISSUE_FORGE_GATE_RECHECK_SECONDS", 1800, minimum=60
+        ),
+        failure_retry_seconds=_int(
+            env, "MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS", 300, minimum=30
+        ),
+        mergeable_poll_seconds=_int(
+            env, "MI_ISSUE_FORGE_MERGEABLE_POLL_SECONDS", 15, minimum=1
+        ),
+        mergeable_max_polls=_int(
+            env, "MI_ISSUE_FORGE_MERGEABLE_MAX_POLLS", 40, minimum=1
+        ),
+        auto_merge_enabled=_bool(env, "MI_ISSUE_FORGE_AUTO_MERGE_ENABLED", False),
+        sample_rate=_float(env, "MI_ISSUE_FORGE_SAMPLE_RATE", 0.10),
+        max_changed_lines=_int(env, "MI_ISSUE_FORGE_MAX_CHANGED_LINES", 400, minimum=1),
+        max_changed_files=_int(env, "MI_ISSUE_FORGE_MAX_CHANGED_FILES", 15, minimum=1),
+        high_risk_patterns=_patterns(env),
+        merge_method=merge_method,
+        agent_committer_email=_str(
+            env, "MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL", "pixi@mimukodik.hu"
+        ).lower(),
+        branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "pixi/"),
+        agent_max_duration_ms=_int(
+            env, "MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS", 60 * 60 * 1000, minimum=60_000
+        ),
+    )

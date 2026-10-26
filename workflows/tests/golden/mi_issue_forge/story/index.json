@@ -1,0 +1,197 @@
+[
+  {
+    "file": "story/01-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/02-prompt-plan.txt",
+    "kind": "prompt",
+    "step": "plan"
+  },
+  {
+    "file": "story/03-answer-plan.txt",
+    "kind": "answer",
+    "step": "plan"
+  },
+  {
+    "file": "story/04-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/05-prompt-plan.txt",
+    "kind": "prompt",
+    "step": "plan"
+  },
+  {
+    "file": "story/06-answer-plan.txt",
+    "kind": "answer",
+    "step": "plan"
+  },
+  {
+    "file": "story/07-prompt-plancheck.txt",
+    "kind": "prompt",
+    "step": "plancheck"
+  },
+  {
+    "file": "story/08-answer-plancheck.txt",
+    "kind": "answer",
+    "step": "plancheck"
+  },
+  {
+    "file": "story/09-prompt-replan.txt",
+    "kind": "prompt",
+    "step": "replan"
+  },
+  {
+    "file": "story/10-answer-replan.txt",
+    "kind": "answer",
+    "step": "replan"
+  },
+  {
+    "file": "story/11-prompt-plancheck.txt",
+    "kind": "prompt",
+    "step": "plancheck"
+  },
+  {
+    "file": "story/12-answer-plancheck.txt",
+    "kind": "answer",
+    "step": "plancheck"
+  },
+  {
+    "file": "story/13-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/14-prompt-impl.txt",
+    "kind": "prompt",
+    "step": "impl"
+  },
+  {
+    "file": "story/15-answer-impl.txt",
+    "kind": "answer",
+    "step": "impl"
+  },
+  {
+    "file": "story/16-prompt-impl-repair.txt",
+    "kind": "prompt",
+    "step": "impl.repair"
+  },
+  {
+    "file": "story/17-answer-impl-repair.txt",
+    "kind": "answer",
+    "step": "impl.repair"
+  },
+  {
+    "file": "story/18-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/19-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/20-prompt-cifix.txt",
+    "kind": "prompt",
+    "step": "cifix"
+  },
+  {
+    "file": "story/21-answer-cifix.txt",
+    "kind": "answer",
+    "step": "cifix"
+  },
+  {
+    "file": "story/22-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/23-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/24-prompt-review.txt",
+    "kind": "prompt",
+    "step": "review"
+  },
+  {
+    "file": "story/25-answer-review.txt",
+    "kind": "answer",
+    "step": "review"
+  },
+  {
+    "file": "story/26-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/27-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/28-prompt-secfix.txt",
+    "kind": "prompt",
+    "step": "secfix"
+  },
+  {
+    "file": "story/29-answer-secfix.txt",
+    "kind": "answer",
+    "step": "secfix"
+  },
+  {
+    "file": "story/30-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/31-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/32-prompt-review.txt",
+    "kind": "prompt",
+    "step": "review"
+  },
+  {
+    "file": "story/33-answer-review.txt",
+    "kind": "answer",
+    "step": "review"
+  },
+  {
+    "file": "story/34-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/35-prompt-risk.txt",
+    "kind": "prompt",
+    "step": "risk"
+  },
+  {
+    "file": "story/36-answer-risk.txt",
+    "kind": "answer",
+    "step": "risk"
+  },
+  {
+    "file": "story/37-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/38-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/39-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  }
+]

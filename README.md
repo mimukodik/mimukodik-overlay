@@ -294,7 +294,7 @@ cleanup of detached tool processes; use a disposable container when testing
 uncooperative tools. Live sandbox cleanup is verified through Porta's harness.
 
 ```sh
-uv run --with pytest --with openai python -m pytest workflows/tests tests
+uv run --with pytest --with openai --with httpx python -m pytest workflows/tests tests
 ```
 
 `tests/` covers the skill scripts; `workflows/tests` covers the workflows.
@@ -327,8 +327,16 @@ with `_` and files without a top-level string `WORKFLOW_NAME`. That makes
 and test modules do not declare workflow names. The four Műhely workflows
 are on-demand; none declares a webhook or schedule.
 
+`mi_issue_forge` (`workflows/mi_issue_forge/workflow.py`) is the issue
+forge: a Linear issue in Triage goes through plan, plan check, human plan
+approval, Pixi's implementation, pull requests, CI, AI review, risk tiering,
+optional human review and a merge commit. Its engine and setup live in
+`workflows/mi_issue_forge/` (see its `README.md`); linearbot in porta starts
+its runs.
+
 The available workflow names are:
 
+- `mi_issue_forge`
 - `muhely_transcript_cleanup`
 - `muhely_recording_title`
 - `muhely_recording_summary`

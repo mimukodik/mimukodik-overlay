@@ -1,0 +1,40 @@
+Done.
+
+```json
+{
+  "level": "medium",
+  "confidence": 8,
+  "changes": [
+    {
+      "repo": "acme/shop-api",
+      "file": "src/orders/serialize.ts",
+      "category": "other",
+      "reason": "new field in the public order API"
+    },
+    {
+      "repo": "acme/shop-api",
+      "file": "src/orders/serialize.test.ts",
+      "category": "test_addition",
+      "reason": "tests only"
+    },
+    {
+      "repo": "acme/shop-web",
+      "file": "src/pages/order/OrderSummary.tsx",
+      "category": "other",
+      "reason": "customer-visible text"
+    },
+    {
+      "repo": "acme/shop-web",
+      "file": "src/pages/order/OrderSummary.test.tsx",
+      "category": "test_addition",
+      "reason": "tests only"
+    }
+  ],
+  "risk_signals": [
+    "adds a field to a public API response"
+  ],
+  "reasons": [
+    "user-visible behaviour and a public API contract change"
+  ]
+}
+```

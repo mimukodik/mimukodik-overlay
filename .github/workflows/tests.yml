@@ -27,4 +27,9 @@ jobs:
       - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
 
       - name: Test overlay scripts and workflows
-        run: uv run --with pytest --with openai python -m pytest workflows/tests tests -q
+        # mi_issue_forge must stay at 100% line and branch coverage.
+        run: >-
+          uv run --with pytest --with pytest-cov --with openai --with httpx --with "pydantic>=2"
+          python -m pytest workflows/tests tests -q
+          --cov=workflows/mi_issue_forge --cov-branch --cov-report=term-missing
+          --cov-fail-under=100

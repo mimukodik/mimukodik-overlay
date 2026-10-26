@@ -1,0 +1,1 @@
+ℹ️ [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) was merged outside the workflow by @grace. The workflow no longer changes it; reverting it, if needed, is up to a person.

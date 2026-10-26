@@ -1,0 +1,785 @@
+"""Unit tests for the mi-issue-forge schemas, messages, prompts and clients."""
+
+from __future__ import annotations
+
+import re
+import sys
+import types
+from pathlib import Path
+
+import httpx
+import pytest
+from _mi_issue_forge_fakes import (
+    change_answer,
+    code_finding,
+    default_plan,
+    repo_entry,
+    review_answer,
+    review_entry,
+    security_finding,
+)
+from pydantic import ValidationError
+
+from workflows.mi_issue_forge import events
+from workflows.mi_issue_forge import messages as M
+from workflows.mi_issue_forge import prompts as P
+from workflows.mi_issue_forge import schemas as S
+from workflows.mi_issue_forge.ci import evaluate_ci
+from workflows.mi_issue_forge.config import ForgeConfig
+from workflows.mi_issue_forge.github import GitHubClient, GitHubError
+from workflows.mi_issue_forge.linear_tracker import (
+    LinearHttpClient,
+    LinearTracker,
+    LinearTrackerError,
+)
+from workflows.mi_issue_forge.tracker import TrackerIssue
+
+ISSUE = TrackerIssue(
+    id="i1",
+    key="ENG-1",
+    title="t",
+    description="",
+    url="",
+    team_id="team-1",
+    team_key="ENG",
+    status_kind="triage",
+    status_name="Triage",
+)
+
+
+def errors(model, data) -> str:
+    with pytest.raises(ValidationError) as exc:
+        model.model_validate(data)
+    return "\n".join(S.format_errors(exc.value))
+
+
+# --------------------------------------------------------------------- schemas
+
+
+def test_plan_schema_rules():
+    assert S.Plan.model_validate(default_plan(["acme/api"]))
+    empty = {**default_plan(["acme/api"]), "acceptance_criteria": [], "context": ""}
+    assert "status plan needs non-empty context, acceptance_criteria" in errors(
+        S.Plan, empty
+    )
+    twice = default_plan(["acme/api", "acme/api"])
+    assert "each repository may appear only once" in errors(S.Plan, twice)
+    question = {**default_plan([]), "status": "question", "questions": []}
+    assert "status question needs at least one question" in errors(S.Plan, question)
+    assert "Extra inputs are not permitted" in errors(
+        S.Plan, {**default_plan([]), "x": 1}
+    )
+    bad_repo = default_plan(["not a repo"])
+    assert "repositories.0.repo" in errors(S.Plan, bad_repo)
+
+
+def test_plan_check_verdict_must_match_the_objections():
+    # The verdict is derived from the severities; a mismatch is not an error.
+    major = {
+        "verdict": "pass",
+        "summary": "s",
+        "objections": [{"severity": "major", "text": "t", "evidence": "e"}],
+    }
+    assert S.PlanCheck.model_validate(major).verdict == "fail"
+    minor = {
+        "verdict": "fail",
+        "summary": "s",
+        "objections": [{"severity": "minor", "text": "t", "evidence": "e"}],
+    }
+    assert S.PlanCheck.model_validate(minor).verdict == "pass"
+
+
+def test_change_schemas():
+    pushed_without_sha = change_answer([repo_entry("acme/api", "b", "")])
+    pushed_without_sha["repositories"][0]["status"] = "pushed"
+    assert "a pushed repository needs head_sha and commits" in errors(
+        S.Implementation, pushed_without_sha
+    )
+    question = {**change_answer([repo_entry("acme/api", "b", "")]), "status": "blocked"}
+    assert "status blocked needs at least one question" in errors(
+        S.Implementation, question
+    )
+    twice = change_answer(
+        [repo_entry("acme/api", "b", ""), repo_entry("acme/api", "b", "")]
+    )
+    assert "each repository may appear only once" in errors(S.Implementation, twice)
+    assert "repositories.0.diagnosis" in errors(
+        S.CiFix, change_answer([repo_entry("acme/api", "b", "")])
+    )
+
+
+def test_review_schema_rules():
+    skipped = review_answer(
+        [
+            review_entry(
+                "acme/api", "b", code=[code_finding(outcome="skipped", skip_reason=" ")]
+            )
+        ]
+    )
+    assert "a skipped finding needs skip_reason" in errors(S.Review, skipped)
+    blocked = {**review_answer([review_entry("acme/api", "b")]), "status": "blocked"}
+    assert "status blocked needs at least one blocker" in errors(S.Review, blocked)
+    twice = review_answer(
+        [review_entry("acme/api", "b"), review_entry("acme/api", "b")]
+    )
+    assert "each repository may appear only once" in errors(S.Review, twice)
+    weak = review_answer(
+        [review_entry("acme/api", "b", security=[security_finding(confidence=11)])]
+    )
+    assert "confidence" in errors(S.Review, weak)
+    assert "level" in errors(
+        S.Review,
+        {
+            **review_answer([review_entry("acme/api", "b")]),
+            "repositories": [
+                {
+                    **review_entry("acme/api", "b"),
+                    "code_review": {"level": "low", "findings": []},
+                }
+            ],
+        },
+    )
+
+
+def test_format_errors_names_the_root():
+    with pytest.raises(ValidationError) as exc:
+        S.Risk.model_validate("not an object")
+    assert S.format_errors(exc.value)[0].startswith("(root): ")
+
+
+# -------------------------------------------------------------------- messages
+
+
+def test_plan_message_without_optional_parts():
+    plan = {
+        **default_plan([]),
+        "context": "",
+        "reuse": [],
+        "repositories": [{"repo": "a/b", "reason": "", "changes": [], "files": []}],
+    }
+    text = M.plan(
+        plan,
+        {
+            "summary": "fine",
+            "objections": [{"severity": "minor", "text": "x", "evidence": "y"}],
+        },
+        check_failed=False,
+        token="t:plan-1",
+        rounds=2,
+    )
+    assert "**Context**" not in text and "**Reuses**" not in text
+    assert "**a/b**" in text
+    assert "✅ **Automatic plan check:** fine" in text and "[minor] x (y)" in text
+
+
+def test_change_summary_and_ci_results():
+    text = M.change_summary(
+        "T",
+        [{"repo": "a/b", "branch": "x", "head_sha": "", "moved": False, "commits": []}],
+        {},
+    )
+    assert "no new commits on GitHub" in text and "Pixi:" not in text
+    rows = [
+        {
+            "repo": "a/b",
+            "number": 1,
+            "head_sha": "abc1234",
+            "state": "none",
+            "checks": [],
+            "reran": [],
+        },
+        {
+            "repo": "a/c",
+            "number": 2,
+            "head_sha": "def5678",
+            "state": "success",
+            "checks": [("lint", "success")],
+            "reran": ["lint"],
+        },
+    ]
+    text = M.ci_results(rows)
+    assert "this repo has no CI." in text and "- lint: success" in text
+    assert "CI passed only after re-running: lint" in text
+
+
+def test_diagnosis_lines_without_a_log():
+    lines = M.diagnosis_lines(
+        "a/b",
+        {"failure_type": "lint", "root_cause": "r", "attempted": [], "log_excerpt": ""},
+    )
+    assert lines == ["a/b: lint — r"]
+
+
+def test_review_summary_without_findings_and_without_lines():
+    repo = review_entry("a/b", "x", security=[security_finding(line=None)])
+    text = M.review_summary([repo], [])
+    assert "Code review: no findings." in text
+    assert "[security high] src/button.ts (xss)" in text
+    clean = review_entry(
+        "a/b", "x", code=[code_finding(line=None, outcome="no_change_needed")]
+    )
+    text = M.review_summary([clean], [])
+    assert "Security review: no vulnerabilities." in text
+    assert "[no_change_needed] src/button.ts (correctness)" in text
+
+
+def test_done_message_names_the_approver():
+    text = M.done(
+        [], summary="", level="medium", approved_by="", auto_merged=False, sampled=False
+    )
+    assert "Approved: a person." in text
+
+
+# --------------------------------------------------------------------- prompts
+
+
+def test_prompts_without_attachments_or_comments():
+    text = P.planner_prompt(ISSUE, [])
+    assert "Attachments" not in text and "Discussion by people" not in text
+    assert "Description:\n(empty)" in text
+
+
+def test_finder_budget_matches_claude_code():
+    assert [P.finder_budget(n) for n in (0, 100, 151, 600, 5000)] == [2, 2, 2, 4, 8]
+
+
+def test_working_copies_without_an_issue_key():
+    assert "`git-branch a/b pixi`" in P._working_copies(
+        [{"repo": "a/b", "branch": "x", "base": "main"}], ""
+    )
+    assert "`git-branch a/b pixi-review`" in P._review_copies(
+        [{"repo": "a/b", "branch": "x", "head_sha": "s"}], ""
+    )
+
+
+def test_ci_fix_prompt_without_run_links():
+    text = P.ci_fix_prompt(
+        ISSUE,
+        {},
+        [
+            {
+                "repo": "a/b",
+                "number": 1,
+                "branch": "x",
+                "base": "main",
+                "head_sha": "s",
+                "failing": [],
+                "run_urls": [],
+            }
+        ],
+        attempt=1,
+        max_attempts=3,
+    )
+    assert "failing checks: ?; runs: (no run links)" in text
+
+
+def test_review_prompt_names_the_confidence_scale_of_the_final_json():
+    pr = {
+        "repo": "a/b",
+        "number": 1,
+        "branch": "x",
+        "base": "main",
+        "head_sha": "s",
+        "url": "https://github.com/a/b/pull/1",
+        "changed_lines": 10,
+    }
+    text = P.review_prompt(ISSUE, [pr])
+    sentence = "Use the confidence from the false-positive filtering step: an integer from 1 to 10."
+    assert text.count(sentence) == 1
+    # After the embedded security review, in the final-JSON paragraph.
+    assert text.index("# Security review") < text.index(sentence)
+    assert text.index(sentence) < text.index('"security_review"')
+
+
+def test_anthropic_texts_carry_only_the_agreed_changes():
+    from workflows.mi_issue_forge import anthropic_texts as A
+
+    assert "via subagents. Each" in A.CODE_REVIEW_HIGH_FIX
+    assert "via a subagent:" in A.CODE_REVIEW_HIGH_FIX
+    assert "Agent tool" not in A.CODE_REVIEW_HIGH_FIX
+    assert "CLAUDE" not in A.CODE_REVIEW_HIGH_FIX
+    assert "### Conventions (AGENTS.md)" in A.CODE_REVIEW_HIGH_FIX
+    assert A.SECURITY_REVIEW.startswith("You are a senior security engineer")
+    assert A.SECURITY_REVIEW.rstrip().endswith(
+        "Your final reply must contain the markdown report and nothing else."
+    )
+    # No tool names and no !`command` blocks: both are Claude-specific.
+    assert "If you cannot start subagents, do not error" in A.CODE_REVIEW_HIGH_FIX
+    assert "Do not report the\nfindings any other way" in A.CODE_REVIEW_HIGH_FIX
+    assert "```\n<output of `git diff origin/HEAD...`>\n```" in A.SECURITY_REVIEW
+    assert "read its output" not in A.SECURITY_REVIEW
+    assert "(search the files)" in A.SECURITY_REVIEW
+    assert "Do not run shell commands or write to any files." in A.SECURITY_REVIEW
+    assert "Explore the repository to understand" in A.SECURITY_REVIEW
+    assert A.READ_ONLY_TOOLS == "Do not edit files."
+    assert "use the connected services" in A.PLAN_WRITING
+    assert "using the standard libraries\nand commands available" in A.GENERAL_SOLUTIONS
+    assert "command output, the file as it now reads" in A.REPORTING_OUTCOMES
+    texts = [v for k, v in vars(A).items() if k.isupper() and isinstance(v, str)]
+    for text in texts:
+        assert not re.search(r"\btools?\b", text), text[:80]
+        assert "!`" not in text
+
+
+def test_no_prompt_names_a_tool_or_has_a_command_block():
+    golden = Path(__file__).parent / "golden" / "mi_issue_forge"
+    prompts = [*golden.glob("prompts/*.txt"), *golden.glob("story/*-prompt-*.txt")]
+    assert prompts
+    for path in prompts:
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"\btools?\b", text, re.IGNORECASE), path.name
+        assert "!`" not in text, path.name
+
+
+# ------------------------------------------------------------------- config/CI
+
+
+def test_config_from_partial_snapshot():
+    cfg = ForgeConfig.from_dict({"grace_seconds": 5, "unknown": 1})
+    assert cfg.grace_seconds == 5 and cfg.harness == "codex"
+
+
+def test_ci_statuses_pending_failure_and_skip():
+    result = evaluate_ci([], [{"context": "deploy", "state": "pending"}])
+    assert result.state == "pending" and result.checks == (("deploy", "pending"),)
+    result = evaluate_ci(
+        [],
+        [
+            {"context": "lint", "state": "error"},
+            {"context": "x centaur-skip", "state": "error"},
+        ],
+    )
+    assert result.state == "failure" and result.failing == ("lint",)
+    result = evaluate_ci([], [{"context": "ok", "state": "success"}])
+    assert result.state == "success"
+
+
+# ---------------------------------------------------------------------- events
+
+
+def test_events_helpers():
+    assert events.gate_marker("") is None
+    assert events.latest_run(["no marker"]) is None
+    assert events.transition_opens_gate("unknown", {"pixi-x"}, set()) is False
+    assert events.transition_opens_gate("plan", {"pixi-skip"}, set()) is True
+
+
+# ----------------------------------------------------------------- GitHub client
+
+
+def github(handler):
+    return GitHubClient(
+        token="t",
+        http_client=httpx.Client(
+            base_url="https://api.github.com", transport=httpx.MockTransport(handler)
+        ),
+    )
+
+
+def test_github_token_comes_from_the_sdk_by_default(monkeypatch):
+    sdk = types.ModuleType("centaur_sdk")
+    sdk.secret = lambda name, default: f"placeholder-{name}"  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "centaur_sdk", sdk)
+    client = GitHubClient()
+    assert client._http.headers["authorization"] == "Bearer placeholder-GITHUB_TOKEN"
+
+
+def test_github_errors_keep_plain_text_bodies():
+    client = github(lambda r: httpx.Response(500, text="gateway down"))
+    with pytest.raises(GitHubError, match="gateway down"):
+        client.repo("acme/api")
+    client = github(lambda r: httpx.Response(502, json=["not", "a", "dict"]))
+    with pytest.raises(GitHubError):
+        client.repo("acme/api")
+
+
+def test_github_repo_branch_and_delete():
+    def handler(request):
+        path = request.url.path
+        if path == "/repos/acme/api":
+            return httpx.Response(
+                200,
+                json={
+                    "full_name": "acme/api",
+                    "default_branch": "deploy",
+                    "permissions": {"push": False},
+                },
+            )
+        if path.endswith("/git/ref/heads/missing"):
+            return httpx.Response(404, json={"message": "Not Found"})
+        if path.endswith("/git/ref/heads/broken"):
+            return httpx.Response(500, json={"message": "boom"})
+        if path.endswith("/git/ref/heads/x"):
+            return httpx.Response(200, json={"object": {"sha": "abc"}})
+        if request.method == "DELETE" and path.endswith("/gone"):
+            return httpx.Response(422, json={"message": "Reference does not exist"})
+        if request.method == "DELETE" and path.endswith("/locked"):
+            return httpx.Response(500, json={"message": "boom"})
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        raise AssertionError(path)
+
+    client = github(handler)
+    assert client.repo("acme/api") == {
+        "full_name": "acme/api",
+        "default_branch": "deploy",
+        "private": False,
+        "can_push": False,
+    }
+    assert client.branch_head("acme/api", "x") == "abc"
+    assert client.branch_head("acme/api", "missing") is None
+    with pytest.raises(GitHubError):
+        client.branch_head("acme/api", "broken")
+    assert client.delete_branch("acme/api", "x") is True
+    assert client.delete_branch("acme/api", "gone") is False
+    with pytest.raises(GitHubError):
+        client.delete_branch("acme/api", "locked")
+
+
+def test_github_create_pull_when_none_is_open():
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, json=[])
+        return httpx.Response(
+            201,
+            json={
+                "number": 3,
+                "html_url": "u",
+                "head": {"ref": "b", "sha": "s"},
+                "base": {"ref": "main"},
+                "additions": 4,
+                "deletions": 2,
+            },
+        )
+
+    created = github(handler).create_pull(
+        "acme/api", head="b", base="main", title="t", body="x"
+    )
+    assert (created["number"], created["changed_lines"]) == (3, 6)
+
+
+def test_github_pull_files_compare_and_update_branch():
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/pulls/1/files"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "filename": "a.ts",
+                        "status": "modified",
+                        "additions": 1,
+                        "deletions": 0,
+                    }
+                ],
+            )
+        if "/compare/" in path:
+            assert path.endswith("/compare/main...abc")
+            return httpx.Response(
+                200,
+                json={
+                    "commits": [
+                        {
+                            "sha": "abc",
+                            "commit": {
+                                "message": "fix: x\n\nbody",
+                                "committer": {"email": "pixi@mimukodik.hu"},
+                            },
+                        },
+                        {"sha": "def", "commit": {"message": "chore: y"}},
+                    ]
+                },
+            )
+        if path.endswith("/pulls/1/update-branch"):
+            return httpx.Response(202, json={})
+        if path.endswith("/pulls/2/update-branch"):
+            return httpx.Response(422, json={"message": "merge conflict"})
+        if path.endswith("/pulls/3/update-branch"):
+            return httpx.Response(403, json={"message": "forbidden"})
+        raise AssertionError(path)
+
+    client = github(handler)
+    assert client.pull_files("acme/api", 1)[0]["filename"] == "a.ts"
+    assert client.compare("acme/api", "main", "abc") == [
+        {"sha": "abc", "subject": "fix: x", "committer_email": "pixi@mimukodik.hu"},
+        {"sha": "def", "subject": "chore: y", "committer_email": ""},
+    ]
+    assert client.update_branch("acme/api", 1, "s") is True
+    assert client.update_branch("acme/api", 2, "s") is False
+    with pytest.raises(GitHubError):
+        client.update_branch("acme/api", 3, "s")
+
+
+def test_github_merge_raises_unexpected_errors():
+    client = github(lambda r: httpx.Response(500, json={"message": "boom"}))
+    with pytest.raises(GitHubError):
+        client.merge_pull(
+            "acme/api", 1, sha="s", method="merge", title="t", message="m"
+        )
+
+
+def test_github_check_runs_reraise_other_errors_and_paging_stops_on_non_lists():
+    client = github(lambda r: httpx.Response(500, json={"message": "boom"}))
+    with pytest.raises(GitHubError):
+        client.check_runs("acme/api", "s")
+    client = github(lambda r: httpx.Response(200, json={"check_runs": {"oops": 1}}))
+    assert client.check_runs("acme/api", "s") == []
+
+
+def test_github_failed_runs_and_rerun():
+    posted = []
+
+    def handler(request):
+        if request.method == "POST":
+            posted.append(request.url.path)
+            return httpx.Response(201)
+        return httpx.Response(
+            200,
+            json={
+                "workflow_runs": [
+                    {
+                        "id": 1,
+                        "workflow_id": 10,
+                        "name": "test",
+                        "run_number": 5,
+                        "run_attempt": 1,
+                        "conclusion": "failure",
+                        "html_url": "u1",
+                    },
+                    {
+                        "id": 2,
+                        "workflow_id": 11,
+                        "name": "lint",
+                        "run_number": 5,
+                        "run_attempt": 1,
+                        "conclusion": "success",
+                        "html_url": "u2",
+                    },
+                    {
+                        "id": 0,
+                        "workflow_id": 10,
+                        "name": "test",
+                        "run_number": 4,
+                        "run_attempt": 1,
+                        "conclusion": "success",
+                    },
+                ]
+            },
+        )
+
+    client = github(handler)
+    assert client.failed_runs("acme/api", "s") == [
+        {"id": 1, "name": "test", "url": "u1"}
+    ]
+    assert client.rerun_failed_jobs("acme/api", "s") == ["test"]
+    assert posted == ["/repos/acme/api/actions/runs/1/rerun-failed-jobs"]
+
+
+# ---------------------------------------------------------------- Linear adapter
+
+
+class FakeGraphQL:
+    def __init__(self, handlers):
+        self.handlers = handlers
+
+    def execute(self, query, variables=None):
+        op = query.split("(")[0].split()[-1]
+        handler = self.handlers[op]
+        return handler(variables) if callable(handler) else handler
+
+
+def test_linear_http_client_reads_the_key_from_the_sdk(monkeypatch):
+    sdk = types.ModuleType("centaur_sdk")
+    sdk.secret = lambda name, default: "linear-placeholder"  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "centaur_sdk", sdk)
+    client = LinearHttpClient()
+    assert client._http.headers["authorization"] == "linear-placeholder"
+
+
+def test_linear_errors_and_missing_pieces():
+    issue_missing = FakeGraphQL(
+        {"ForgeComments": {"viewer": {"id": "me"}, "issue": None}}
+    )
+    with pytest.raises(LinearTrackerError, match="not found"):
+        LinearTracker(issue_missing).list_comments(ISSUE)
+
+    endless = FakeGraphQL(
+        {
+            "ForgeComments": {
+                "viewer": {"id": "me"},
+                "issue": {
+                    "comments": {
+                        "nodes": [],
+                        "pageInfo": {"hasNextPage": True, "endCursor": "c"},
+                    }
+                },
+            }
+        }
+    )
+    with pytest.raises(LinearTrackerError, match="too many"):
+        LinearTracker(endless).list_comments(ISSUE)
+
+    no_labels = FakeGraphQL({"ForgeLabels": {"issueLabels": {"nodes": [{"name": ""}]}}})
+    tracker = LinearTracker(no_labels)
+    assert tracker.label_actor(ISSUE, "pixi-skip").added is False
+    tracker.remove_label(ISSUE, "pixi-skip")  # nothing to remove
+
+    labels = {
+        "issueLabels": {"nodes": [{"id": "l1", "name": "pixi-skip", "team": None}]}
+    }
+    unrelated = FakeGraphQL(
+        {
+            "ForgeLabels": labels,
+            "ForgeLabelHistory": {
+                "viewer": {"id": "me"},
+                "issue": {
+                    "history": {
+                        "nodes": [{"addedLabelIds": ["other"], "createdAt": "1"}]
+                    }
+                },
+            },
+        }
+    )
+    assert LinearTracker(unrelated).label_actor(ISSUE, "pixi-skip").added is False
+
+    failed_create = FakeGraphQL(
+        {
+            "ForgeLabels": {"issueLabels": {"nodes": []}},
+            "ForgeLabelCreate": {"issueLabelCreate": {"success": False}},
+        }
+    )
+    with pytest.raises(LinearTrackerError, match="could not create"):
+        LinearTracker(failed_create).ensure_labels(
+            ISSUE, {"pixi-skip": types.SimpleNamespace(color="#000", description="d")}
+        )
+
+    failed_comment = FakeGraphQL(
+        {"ForgeComment": {"commentCreate": {"success": False}}}
+    )
+    with pytest.raises(LinearTrackerError, match="commentCreate failed"):
+        LinearTracker(failed_comment).comment(ISSUE, "hi")
+    ok_comment = FakeGraphQL(
+        {
+            "ForgeComment": {
+                "commentCreate": {
+                    "success": True,
+                    "comment": {"id": "c1", "createdAt": "2026"},
+                }
+            }
+        }
+    )
+    assert LinearTracker(ok_comment).comment(ISSUE, "hi").body == "hi"
+
+    no_states = FakeGraphQL({"ForgeTeamStates": {"team": {"states": {"nodes": []}}}})
+    with pytest.raises(LinearTrackerError, match="has no 'completed' state"):
+        LinearTracker(no_states).set_status(ISSUE, "done")
+
+    failed_mutation = FakeGraphQL(
+        {"ForgeLabels": labels, "ForgeAddLabel": {"issueAddLabel": {"success": False}}}
+    )
+    with pytest.raises(LinearTrackerError, match="issueAddLabel failed"):
+        LinearTracker(failed_mutation).add_label(ISSUE, "pixi-skip")
+
+
+def test_github_paging_stops_at_the_page_limit(monkeypatch):
+    from workflows.mi_issue_forge import github as gh
+
+    monkeypatch.setattr(gh, "MAX_PAGES", 2)
+    pages = []
+
+    def handler(request):
+        pages.append(request.url.params["page"])
+        return httpx.Response(200, json=[{"filename": f"f{i}"} for i in range(100)])
+
+    assert len(github(handler).pull_files("acme/api", 1)) == 200
+    assert pages == ["1", "2"]
+
+
+def test_github_pull_merge_and_statuses():
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/pulls/4"):
+            return httpx.Response(
+                200,
+                json={"number": 4, "merged": True, "head": {"sha": "s"}, "base": {}},
+            )
+        if path.endswith("/merge"):
+            return httpx.Response(200, json={"merged": True, "sha": "m1"})
+        if path.endswith("/status"):
+            return httpx.Response(
+                200, json={"statuses": [{"context": "ci/x", "state": "success"}]}
+            )
+        raise AssertionError(path)
+
+    client = github(handler)
+    assert client.pull("acme/api", 4)["merged"] is True
+    assert client.merge_pull(
+        "acme/api", 4, sha="s", method="merge", title="t", message="m"
+    ) == {"merged": True, "sha": "m1"}
+    assert client.statuses("acme/api", "s") == [{"context": "ci/x", "state": "success"}]
+
+
+def test_github_pull_reports_who_merged_it():
+    bodies = {
+        "/pulls/4": {"number": 4, "merged": True, "merged_by": {"login": "grace"}},
+        "/pulls/6": {"number": 6, "merged": False, "merged_by": None},
+    }
+
+    def handler(request):
+        return httpx.Response(200, json=bodies["/pulls/" + request.url.path[-1]])
+
+    client = github(handler)
+    assert client.pull("acme/api", 4)["merged_by"] == "grace"
+    # GitHub sends merged_by: null while the pull request is not merged.
+    assert client.pull("acme/api", 6)["merged_by"] == ""
+
+
+def test_linear_remove_existing_label():
+    calls = []
+    labels = {
+        "issueLabels": {"nodes": [{"id": "l1", "name": "pixi-skip", "team": None}]}
+    }
+    gql = FakeGraphQL(
+        {
+            "ForgeLabels": labels,
+            "ForgeRemoveLabel": lambda v: (
+                calls.append(v),
+                {"issueRemoveLabel": {"success": True}},
+            )[1],
+        }
+    )
+    LinearTracker(gql).remove_label(ISSUE, "pixi-skip")
+    assert calls == [{"id": "i1", "labelId": "l1"}]
+
+
+def test_plan_message_without_repositories_and_marker_with_trailing_blank_lines():
+    text = M.plan(
+        {**default_plan([])},
+        {"summary": "", "objections": []},
+        check_failed=False,
+        token="t:plan-1",
+        rounds=2,
+    )
+    assert "**Repositories**" not in text
+    assert (
+        events.gate_marker("hello\n`mi-issue-forge-gate:abc:plan-1`\n\n  \n")
+        == "abc:plan-1"
+    )
+
+
+def test_review_without_earlier_drops_only_earlier_skipped():
+    with pytest.raises(ValidationError):
+        S.ReviewWithoutEarlier.model_validate("not an object")
+    review = S.ReviewWithoutEarlier.model_validate(
+        {
+            "status": "blocked",
+            "repositories": [],
+            "blockers": ["npm is down"],
+            "earlier_skipped": [{"finding": "K1", "status": "still present"}],
+        }
+    )
+    assert review.earlier_skipped == []
+    with pytest.raises(ValidationError):
+        S.ReviewWithoutEarlier.model_validate(
+            {"status": "done", "repositories": [], "blockers": [], "extra": 1}
+        )

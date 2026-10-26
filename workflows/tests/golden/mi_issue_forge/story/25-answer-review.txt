@@ -1,0 +1,85 @@
+Done.
+
+```json
+{
+  "status": "done",
+  "repositories": [
+    {
+      "repo": "acme/shop-api",
+      "status": "pushed",
+      "branch": "pixi/ber-1042-task0001",
+      "head_sha": "sha0004",
+      "commits": [
+        "fix(orders): null estimate without a carrier payload"
+      ],
+      "checks": [
+        {
+          "command": "npm test",
+          "result": "pass"
+        }
+      ],
+      "summary": "Fixed one correctness finding.",
+      "code_review": {
+        "level": "high",
+        "findings": [
+          {
+            "file": "src/orders/serialize.ts",
+            "line": 41,
+            "summary": "An order without `carrier_payload` throws instead of returning null",
+            "failure_scenario": "GET /orders/:id for an order created before 2024 returns 500",
+            "category": "correctness",
+            "outcome": "fixed",
+            "skip_reason": ""
+          }
+        ]
+      },
+      "security_review": {
+        "findings": []
+      }
+    },
+    {
+      "repo": "acme/shop-web",
+      "status": "no_changes",
+      "branch": "pixi/ber-1042-task0001",
+      "head_sha": "",
+      "commits": [],
+      "checks": [
+        {
+          "command": "npm test",
+          "result": "pass"
+        }
+      ],
+      "summary": "reviewed",
+      "code_review": {
+        "level": "high",
+        "findings": [
+          {
+            "file": "src/pages/order/OrderSummary.tsx",
+            "line": 18,
+            "summary": "The date formatting duplicates formatDate's locale fallback",
+            "failure_scenario": "two places to change when the fallback locale changes",
+            "category": "simplification",
+            "outcome": "skipped",
+            "skip_reason": "the duplicate is outside the reviewed diff"
+          }
+        ]
+      },
+      "security_review": {
+        "findings": [
+          {
+            "file": "src/pages/order/OrderSummary.tsx",
+            "line": 24,
+            "severity": "medium",
+            "category": "xss",
+            "description": "The estimate label is set with dangerouslySetInnerHTML",
+            "exploit_scenario": "a carrier payload with `<img onerror=…>` in eta runs script in the customer's browser",
+            "recommendation": "render the label as text",
+            "confidence": 8
+          }
+        ]
+      }
+    }
+  ],
+  "blockers": []
+}
+```

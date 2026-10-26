@@ -52,6 +52,7 @@ def test_host_style_discovery_finds_the_workflows() -> None:
         discovered[workflow_name] = str(path.relative_to(WORKFLOWS_DIR))
 
     assert discovered == {
+        "mi_issue_forge": "mi_issue_forge/workflow.py",
         "muhely_recording_summary": "muhely_recording_summary.py",
         "muhely_recording_title": "muhely_recording_title.py",
         "muhely_thread_title": "muhely_thread_title.py",

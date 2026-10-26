@@ -1,0 +1,9 @@
+Done.
+
+```json
+{
+  "verdict": "pass",
+  "summary": "The plan covers the issue, both repositories and both cases.",
+  "objections": []
+}
+```

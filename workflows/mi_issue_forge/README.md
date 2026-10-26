@@ -1,0 +1,1020 @@
+# mi-issue-forge
+
+`mi_issue_forge` takes an issue from the tracker's Triage to merged pull
+requests: plan → automatic plan check → human plan approval → implementation →
+pull requests → CI → automatic code review → risk tiering → (human code review)
+→ merge commit → done. People work only in the tracker; every message, label
+and status goes back there. GitHub only receives branches, pull requests, CI
+and the merge — nobody comments on GitHub.
+
+A visual walkthrough in Hungarian is in `docs/`: [`flow.html`](docs/flow.html)
+(flow diagram, label table, risk tiers and settings),
+[`prompts.html`](docs/prompts.html) (every prompt in English with a Hungarian
+translation) and [`story.html`](docs/story.html) (one issue from Triage to
+Done: every prompt, answer and comment). Open them in a browser. The last two
+are generated from the golden test files:
+
+```bash
+python workflows/mi_issue_forge/docs/build_docs.py   # after UPDATE_GOLDEN=1
+```
+
+The Hungarian texts live in `docs/hu.json` (one entry per English paragraph of
+the golden files), `docs/prompts-meta.json` and `docs/story-captions.json`; the
+docs test fails when a page is stale, a paragraph has no translation, or a
+translation or caption is no longer used. `flow.html` is written by hand; the
+two generated pages take their styles from it.
+
+The agent is Pixi: every agent turn of the workflow runs as Pixi, the agent
+of every Berek sandbox, and the workflow only gives it the task of the role
+(planner, re-planner, plan checker, implementer, CI fixer, reviewer, security
+fixer, change-request fixer, conflict fixer, risk classifier).
+The engine is tracker-neutral. Linear is the first adapter.
+
+**Agent turns.** Every turn runs in a new sandbox (a thread key nobody used
+before) with one self-contained prompt, and ends with one JSON block. The
+workflow validates it strictly (`schemas.py`, pydantic, no unknown fields) and
+against the turn's context: only the repositories it was given, and exactly one
+response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`). An
+invalid answer gets one repair turn in the same sandbox (the only sandbox
+continuation); its prompt lists the errors and quotes the previous answer, so
+the repair also works when the runtime had to replace a cleaned-up sandbox. A
+failed turn is retried once in a new sandbox. After that,
+`pixi-needs-human`, and the step starts again in a new sandbox (the risk
+classifier is the exception: an answer that is still invalid means high risk,
+see Risk below). What happened on
+GitHub is read from GitHub, not taken from the agent: the branch head before
+and after the turn, the commits in between, and CI per check. A push the agent
+reports but GitHub does not show goes to a person. Prompts and tracker comments are in English;
+only the `docs/` pages are Hungarian.
+
+## Flow
+
+```mermaid
+flowchart TD
+  T[Issue enters Triage without pixi-skip] --> G[Grace period, 10 minutes]
+  G --> C{Same Triage entry<br/>and no pixi-skip?}
+  C -- no --> X[The run ends silently]
+  C -- yes --> S[Old labels removed, In Progress,<br/>start comment, cleanup of earlier runs]
+  S --> P[Planner writes a plan]
+  P --> PC{Plan check passes?}
+  PC -- "fails, rounds left" --> RP[Re-planner answers the objections]
+  RP --> PC
+  PC -- "passes, or failed in every round" --> G1[/Gate 1: a person decides on the plan/]
+  G1 -- "pixi-plan-changes and a comment" --> RQ[Re-planner applies every request]
+  RQ --> PC
+  G1 -- pixi-plan-approved --> I[Implementer pushes the branch<br/>of every repository, in one turn]
+  I --> PR[Workflow opens the pull requests]
+  PR --> L[CI and review loop]
+  L -- every PR merged by hand --> D
+  L --> R[Risk decision]
+  R -- "low, auto merge on, nothing rules it out" --> M[Merge]
+  R -- otherwise --> G2[/Gate 2: a person reviews the pull requests/]
+  G2 -- pixi-review-approved --> M
+  G2 -- "pixi-review-changes, the fixer pushed" --> L
+  G2 -- "pixi-review-changes, the fixer only answered" --> G2
+  M -- "pixi-human-review added before an auto merge" --> G2
+  M -- "a new head: branch update, conflict fix or push" --> L
+  M -- every PR merged --> D[Labels, summary comment, status Done]
+```
+
+The diagram is the whole issue flow; the table below says what each phase
+does. The two parallelograms are the decision gates where a person acts (see
+[When Pixi waits for you](#when-pixi-waits-for-you)). Any phase can also stop
+at a question (`pixi-needs-input`), a help request (`pixi-needs-human`) or
+`pixi-skip`; those stops are left out of the diagram. The CI and review loop
+and the merge have their own diagrams below the table.
+
+| Phase | Who | What happens |
+|---|---|---|
+| Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
+| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
+| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. |
+| Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
+| Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). |
+| Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, the issue link and `Refs <KEY>`. An open PR that already exists for the branch is reused. |
+| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → one CI-fix turn that covers every red PR (max 3 in a row) → `pixi-needs-human`. When the CI fixer pushed nothing and diagnosed every failure as flaky or infrastructure, the failed jobs are re-run once per head sha (with a comment; this does not count as a fix attempt). A CI fixer that pushed nothing in any other case (not every failure flaky, or the jobs were already re-run on that head) → `pixi-needs-human`. No checks after 10 minutes → the repository has no CI; the CI comment says so, and it does not change the risk level. |
+| Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
+| Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well. When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox; only a technical failure of the first turn asks a person; a technical failure of the repair turn also gives high and Gate 2. Labels `pixi-risk-low/medium/high`. |
+| Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding or an agent-resolved conflict → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
+| Merge | workflow | CI is re-checked on exactly the sha being merged (not green → the CI step runs again first), then the merge (`MI_ISSUE_FORGE_MERGE_METHOD`, by default a merge commit, history kept), and the PR's branch is deleted. Only the head the review accepted is merged; any other head on GitHub (a push after the review, during the risk turn or while Gate 2 waits) runs the whole loop again. Behind → the workflow updates the branch through the GitHub API (when GitHub refuses the update, the PR is handled as dirty); dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a merge GitHub refuses as not mergeable (405) → `pixi-needs-human`; a merge GitHub refuses because the head moved (409) runs the whole loop again. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
+| Done | workflow | Labels, summary comment, then status **Done** (last: a Done issue gets no resumed run, so a run stopped on the way finishes again and does not post the summary twice). When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
+
+Always: `pixi-skip` stops the run before its next step. An agent question adds
+`pixi-needs-input` and waits until a person removes the label; the answer is
+read from the comments people wrote since the question (a comment is not
+required). A technical failure is retried: a failed agent turn once in a new
+sandbox (an invalid answer gets one repair turn in the same sandbox), a Linear
+or GitHub call is tried three times within the step (2 and 10 seconds apart). Then `pixi-needs-human`; after
+the person removes the label the step runs again. When even that help request
+cannot be posted (the tracker itself fails), the workflow waits
+`MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` and tries the step again, without a
+comment. The bot waits for people
+without a time limit and without reminders; it only comments again when a
+change it saw does not count (a label set by a bot, or a doorbell while the
+gate's condition does not hold: "still waiting"). Moving the issue back to
+Triage replaces the run: the old run is cancelled, a new run starts from the
+beginning.
+
+A PR merged by hand on GitHub, outside the workflow, drops out of the run: the
+workflow re-reads every open PR before the CI wait, before and after the
+review, before any fix turn (CI fix, security fix, requested changes), after
+the risk decision and in the merge phase. When it finds a PR merged by hand it comments "ℹ️ … was merged
+outside the workflow by @login …", and from then on the PR gets no CI wait,
+review, fix, risk assessment or merge. The risk turn looks only at the PRs
+still open. When no PR is left open, the run ends right there with **Done**,
+without Gate 2; the final comment names every PR as merged outside the
+workflow, without a footer if no risk decision was made yet. While Gate 2
+waits the workflow does not read GitHub: a merge by hand is noticed after the
+next label. If that label is `pixi-review-changes` and every PR is merged by
+then, the changes are not made: the workflow comments "⚠️ The requested
+changes were not made: every pull request was merged outside the workflow
+while Gate 2 was waiting. Open a new issue for them.", removes
+`pixi-review-changes` and ends with **Done**.
+
+What to do after that ⚠️ comment:
+
+1. Read the final comment: each PR is listed as "merged outside the workflow
+   by @login", so the code is on the default branches.
+2. Decide whether the change you asked for is still needed. Your
+   `pixi-review-changes` comment is above the ⚠️ comment; between the two are
+   the ℹ️ comments about the merges by hand the workflow noticed just then.
+3. If the merged code must not stay, revert the PR on GitHub (the **Revert**
+   button opens a revert PR); the workflow does not do this.
+4. Open a new issue for the change, linking the old issue and the merged PRs,
+   and put it in Triage (without `pixi-skip`). A new run starts for it.
+
+Example: at Gate 2 of BER-1042 Ada adds `pixi-review-changes` with the comment
+"Show the date as Delivery: <date>". Meanwhile Grace merged acme/shop-api#1
+and acme/shop-web#2 on GitHub. The run posts the ⚠️ comment and ends with
+**Done**. Ada keeps the merged code and opens BER-1043 "Show the delivery
+estimate as Delivery: <date>" in Triage, linking BER-1042 and both PRs; Pixi
+starts a new run for BER-1043.
+
+The only statuses the workflow writes are **In Progress** (when it starts) and
+**Done** (after the merge). It prefers states with those names and otherwise
+uses the team's first `started` / `completed` state.
+
+### CI and review loop
+
+```mermaid
+flowchart TD
+  A[Re-read the open PRs;<br/>a PR merged by hand drops out] --> W[Wait for CI on every head: event or<br/>5-minute poll, 3-minute settle,<br/>two green reads in a row]
+  W --> Q{Any PR red?}
+  Q -- no --> CC[CI comment; no checks after<br/>10 minutes means no CI]
+  Q -- yes --> LIM{3 CI fixes in a row already?}
+  LIM -- yes --> H1[pixi-needs-human:<br/>CI is still red after 3 fix attempts]
+  H1 -- "a person removes the label, counter reset" --> A
+  LIM -- no --> F[CI fixer: one turn for every red PR]
+  F -- pushed --> A
+  F -- "nothing pushed, every failure flaky,<br/>not re-run on this head yet" --> RR[Failed jobs re-run once, comment]
+  RR --> A
+  F -- "nothing pushed, any other case" --> H2[pixi-needs-human:<br/>I am stuck in step cifix]
+  H2 -- a person removes the label --> A
+  CC --> RV["Review turn: /code-review high --fix,<br/>then /security-review"]
+  RV --> MV{Did a branch move during the turn?}
+  MV -- no --> SF
+  MV -- "yes, the reviewer's own push" --> CI1[CI loop for the new head]
+  CI1 --> SF{Security findings with<br/>confidence 8 or more?}
+  MV -- "yes, other commits" --> FP[Comment: the new commits did<br/>not come from the reviewer]
+  FP --> CI2[CI loop for the new head]
+  CI2 --> RV
+  SF -- no --> AC{Heads still the ones<br/>the review accepted?}
+  AC -- yes --> OUT[Reviewed heads recorded; risk next]
+  AC -- "no, a CI fix pushed" --> RV
+  SF -- yes --> SL{Security fix rounds used up?}
+  SL -- yes --> H3[pixi-needs-human: the security review<br/>still finds vulnerabilities]
+  H3 -- "a person removes the label, counter reset" --> RV
+  SL -- no --> SX[Security fixer]
+  SX -- pushed --> CI3[CI loop for the new head]
+  CI3 --> RV
+  SX -- nothing pushed --> RV
+```
+
+The upper half is the CI step (`ci_phase`), the lower half the review step
+(`review_phase`); every "CI loop" box runs the upper half again. CI is read
+for every open pull request; one CI-fix turn covers every red one. After 3 fix
+turns in a row, or when the CI fixer pushed nothing without a flaky diagnosis
+for every failure, a person is asked; after the label is removed the step
+re-reads the pull requests and waits for CI again (after the limit with the
+counter at 0). The review turn counts a push as the reviewer's own only when
+it reported the push, GitHub's head is the head it reported, and every new
+commit's committer is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`; any other commit
+gets the 🔁 comment, CI, and a new review. Security findings (confidence 8 or
+more, high or medium) go to the security fixer, at most
+`MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS` times (default 2) before a person is
+asked; after the fixer the review always runs again. The loop ends when the
+review finds no such findings and the heads did not move since the review
+accepted them; those heads are the only ones the merge takes.
+
+### Merge
+
+```mermaid
+flowchart TD
+  S[Next PR not merged yet] --> HR{pixi-human-review added<br/>before an auto merge?}
+  HR -- yes --> G2[Switched to human review, Gate 2]
+  HR -- no --> RD[Read the PR]
+  RD -- merged by hand --> NX[Next PR; after the last one, Done]
+  RD --> HD{Head is the reviewed head?}
+  HD -- no --> LP[Whole loop again: CI, review,<br/>risk, Gate 2 when needed]
+  HD -- yes --> ST{Merge state}
+  ST -- unknown --> UK{40 checks done?}
+  UK -- no --> WT[Wait 15 seconds]
+  WT --> RD
+  UK -- yes --> H1[pixi-needs-human: Cannot merge]
+  H1 --> RD
+  ST -- behind --> UB[Update branch through the GitHub API]
+  UB -- updated --> LP
+  UB -- refused --> CT
+  ST -- dirty --> CT{3 conflict tries used?}
+  CT -- yes --> H2[pixi-needs-human: Could not<br/>resolve the merge conflicts]
+  H2 --> RD
+  CT -- no --> CF[Conflict fixer]
+  CF -- pushed --> LP
+  CF -- nothing pushed --> RD
+  ST -- "blocked, draft or not mergeable" --> H3[pixi-needs-human: Cannot merge]
+  H3 --> RD
+  ST -- "other, for example clean" --> CI{CI green on the reviewed sha?}
+  CI -- no --> CL[CI loop]
+  CL --> CH{Did the head move?}
+  CH -- yes --> LP
+  CH -- no --> RD
+  CI -- yes --> MG[Merge request]
+  MG -- merged --> DB[The PR's branch is deleted]
+  DB --> NX
+  MG -- "409, the head moved" --> LP
+  MG -- "405, not mergeable" --> H4[pixi-needs-human: Cannot merge]
+  H4 --> RD
+```
+
+The merge takes the pull requests one by one (`merge_phase`). Each check
+starts with `pixi-skip` and, for an auto merge, `pixi-human-review`. Every
+"pixi-needs-human" box waits until a person removes the label, then reads the
+pull request again. "Whole loop again" drops an earlier `pixi-review-approved`
+and goes back to CI, review and risk; Gate 2 follows when the new risk
+decision needs a person. A pull request without CI (`no CI` in the CI comment)
+counts as green here when it still has no checks.
+
+### How a gate waits
+
+```mermaid
+flowchart TD
+  O[Gate opens: its labels added,<br/>old decision labels removed,<br/>comment with a gate marker] --> SV[State saved with the open gate]
+  SV --> GU{pixi-skip, or a newer<br/>run marker on the issue?}
+  GU -- pixi-skip --> SK[Stop comment, saved state<br/>deleted, the run ends]
+  GU -- newer run --> SU[The run ends silently]
+  GU -- no --> C{Gate condition holds?}
+  C -- "comment gate: a new comment by a person" --> GO[The run goes on]
+  C -- "label gate: label added or removed" --> HU{Did a person change the label?}
+  HU -- yes --> GO
+  HU -- "no, or cannot verify" --> UV[Label removed again or put back,<br/>comment, new gate marker]
+  UV --> WT
+  C -- "no, and the doorbell rang" --> SW[Still waiting comment,<br/>new gate marker]
+  SW --> WT
+  C -- no --> WT[Wait for linearbot's doorbell<br/>or the 30-minute re-check]
+  WT --> GU
+```
+
+Every stop that waits for a person works this way (`gate`): Gate 1 (`plan`),
+Gate 2 (`review`), a question (`input`, opens when `pixi-needs-input` is
+removed), a help request (`human`, opens when `pixi-needs-human` is removed)
+and a comment request (`comment`, opens at a person's new comment). A decision
+gate (Gate 1, Gate 2) first removes its old decision labels, so only a label
+added for this gate counts. There is no time limit and no reminder. What the
+person does at each one is in [When Pixi waits for you](#when-pixi-waits-for-you).
+
+## Cleanup of an earlier run
+
+A run that starts from the beginning (after the grace period, or a
+`mode-resume` run without state it may take over, see [Mode switch](#mode-switch))
+cleans up what earlier runs on the issue left on GitHub, right after its start
+comment. Each run works on its own branch, so nothing of an earlier run is
+reused:
+
+```mermaid
+flowchart TD
+  A[Fresh start, after the start comment] --> B[Read the workflow's own comments]
+  B --> C[Candidate PRs: the PR links in the comments]
+  B --> D[Branches named in the change summaries]
+  D --> E{Branch of this issue and<br/>not the run's own?}
+  E -- no --> K[Left alone]
+  E -- yes --> F{Open PR on the branch?}
+  F -- GitHub error --> K
+  F -- yes --> C
+  F -- no --> G{Did the branch ever have a PR?}
+  G -- "yes, or GitHub error" --> K
+  G -- never --> X[Branch deleted]
+  C --> P{PR still open, on a branch of<br/>this issue, not the run's own?}
+  P -- "no, or GitHub error" --> K
+  P -- yes --> Q[PR closed without a GitHub comment,<br/>its branch deleted]
+  Q --> R[Comment: Closed the open pull<br/>requests of an earlier Pixi run]
+```
+
+1. It reads the workflow's own comments on the issue. Every pull request link
+   in them is a candidate; every branch named in a change summary (a 🛠️
+   comment, whose push blocks start with the repository and the branch) is
+   checked too, because a run can stop after pushing and before opening its
+   pull request.
+2. For each such branch that belongs to this issue (`pixi/<issue-key>-`) and is
+   not the run's own: an open pull request on it becomes a candidate. Without
+   one, the workflow asks GitHub whether the branch ever had a pull request
+   (open, closed or merged). Only a branch that never had one is deleted; a
+   branch whose pull request a person closed or merged stays.
+3. Each candidate pull request is read again. Only one that is still open, on a
+   branch of this issue and not on the run's own branch is closed (no comment
+   on GitHub), and its branch is deleted.
+4. When it closed any, it comments: "♻️ Closed the open pull requests of an
+   earlier Pixi run (this run works on a new branch):" with the links.
+
+A GitHub error while finding a pull request, checking for an earlier one or
+reading a candidate skips that item. A failure while closing a pull request is
+retried like any GitHub call and then goes to a person with
+`pixi-needs-human`. A failure while deleting a branch that never had a
+pull request is ignored (the branch stays).
+
+A `mode-resume` run that resumes the implementation phase does not run this
+cleanup; it drops the stopped run's branch instead (see [Mode switch](#mode-switch)).
+
+## When Pixi waits for you
+
+Every stop below is a Linear comment and, except for the information-only
+comments, a label. Pixi never reminds you and has no time limit; it goes on
+only after the change described here. The examples use ENG-123, "Show the
+delivery estimate on the order page", with the pull requests acme/shop-api#1
+and acme/shop-web#2. Comments are quoted as Pixi writes them; the last line
+of a waiting comment is its gate marker (`mi-issue-forge-gate:…`), which you
+leave alone.
+
+### Gate 1: approve the plan
+
+ENG-123 waits at Gate 1. In Linear you see the "📝 **Plan**" comment (summary,
+Context, Repositories with their files, Approach, Acceptance criteria, Test
+plan, Risks, Out of scope, Reuses), then "✅ **Automatic plan check:** …" and
+"Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes`
+plus a comment." The issue has `pixi-plan-ready`. When the plan check failed in
+every round, the comment says "⚠️ **The automatic plan check rejected the plan
+in all 2 rounds** (`pixi-plan-check-failed`). Objections:" with the
+objections, and the issue also has `pixi-plan-check-failed`; you decide the
+same way.
+
+1. Read the plan, including the repositories and the files: the implementer
+   follows the approved plan as its contract.
+2. To approve, add `pixi-plan-approved` yourself. Pixi removes
+   `pixi-plan-ready` (and `pixi-plan-check-failed`), the implementer starts in
+   a new sandbox, and you see "🛠️ **Implementation**" with the commits GitHub
+   shows, then "🔀 **Pull requests opened**" ending with "Waiting for CI now."
+3. To change it, write a comment first, for example "Show the time of day too,
+   not only the date.", then add `pixi-plan-changes`. Every comment people
+   wrote since the plan comment is a request (H1, H2, …). The re-planner must
+   follow each one, the plan check runs again, and a new "📝 **Plan**" comment
+   with "**What changed since the previous plan**" opens a new Gate 1
+   (`pixi-plan-changes` is removed right before it).
+4. If you add `pixi-plan-changes` without a comment, see
+   [Comment request](#comment-request). If both labels are on the issue,
+   `pixi-plan-changes` wins.
+
+Only a label a person added after the plan comment counts: Pixi removes old
+decision labels before it posts the gate, and rejects a label added by a bot
+or an app (see [Unverified label or removal](#unverified-label-or-removal)).
+
+### Gate 2: review the pull requests
+
+ENG-123 waits at Gate 2. In Linear you see "⚖️ **Risk: medium**" with its
+reasons (for example "risk signal: adds a field to a public API response")
+and "Human review required.", then "👀 **Human code review needed**" with
+links to acme/shop-api#1 and acme/shop-web#2 and "Approve with
+`pixi-review-approved`. Request changes with `pixi-review-changes` plus a
+comment." Labels: `pixi-review-ready` and `pixi-risk-medium`. Gate 2 comes for
+medium or high risk, for `pixi-human-review`, for a skipped correctness
+finding, for a merge conflict an agent resolved, and for low risk in shadow
+mode ("Low risk, but auto-merge is in shadow mode: human review required.").
+
+1. Open the pull requests on GitHub and review the diff there. Write your
+   feedback in Linear: Pixi does not read GitHub comments.
+2. To approve, add `pixi-review-approved`. Pixi removes `pixi-review-ready`,
+   checks that each pull request is still at the head the review accepted and
+   that CI is green on exactly that sha, merges, and posts "✅ **Done,
+   merged.**" ending with "Risk: medium. Approved: Ada." (the person who added
+   the label). The status becomes **Done**.
+3. To change it, write a comment first, for example "Show “Arrives today” when
+   the estimate is today.", then add `pixi-review-changes`. The change-request
+   fixer gets every comment people wrote since the Gate 2 comment (R1, R2, …)
+   and answers each one in "🛠️ **Applying requested changes**". Pixi removes
+   `pixi-review-changes` when the fixer is done. If it pushed, the whole loop
+   runs again: CI, review, risk and, when needed, a new Gate 2. If it pushed
+   nothing (it only answered, for example with a question back), a new Gate 2
+   follows at once.
+4. Without a comment, see [Comment request](#comment-request).
+
+A push to a pull request after your approval (a person's push, a branch
+update, a conflict fix) removes `pixi-review-approved` and runs the loop
+again; approve the new state at the next Gate 2. When `pixi-human-review` is
+added after a low-risk decision but before the auto merge, Pixi posts
+"⚖️ **Switched to human review**" and the pull requests not merged yet come to
+Gate 2; that Gate 2 comment lists the ones already merged under "Already
+merged, not part of this review (reverting is up to a person):".
+
+### Comment request
+
+You added `pixi-plan-changes` or `pixi-review-changes` without a comment. Pixi
+posts "✍️ I saw the `pixi-review-changes` label but no comment with it. Write
+what to change in a comment; I continue at your next new comment."
+
+1. Write one comment with what to change. Leave the labels as they are.
+2. At your next new comment Pixi goes on as in step 3 of Gate 1 or Gate 2.
+   Every comment people wrote since the gate comment is a request.
+
+### Question: `pixi-needs-input`
+
+The planner has a question about ENG-123. You see "❓ **I need input before I
+continue:**", the question ("Should the order page show only the date, or
+also the time of day?") and "Answer in a comment, then remove the
+`pixi-needs-input` label." The planner, the re-planner, the implementer, the
+CI fixer, the security fixer, the change-request fixer and the conflict fixer
+can ask; the plan checker, the reviewer and the risk classifier cannot. The
+same comment comes when the planner finds the issue not actionable, and when
+the plan names a repository the workflow cannot reach ("I cannot reach
+repository acme/shop-cms from the plan. Which repository should I use?").
+
+1. Answer in a comment, for example "Only the date, in the customer's
+   locale." A comment is not required; you may have changed the issue instead.
+2. Remove `pixi-needs-input` yourself.
+3. The agent that asked runs again in a new sandbox, with every comment people
+   wrote since the question as its answers.
+
+If a bot or an app removes the label, Pixi puts it back (see
+[Unverified label or removal](#unverified-label-or-removal)).
+
+### Help request: `pixi-needs-human`
+
+Pixi is stuck. You see "🛑 **<title>**", the details as bullets, and "Please
+help (a fix or guidance in a comment), then remove the `pixi-needs-human` label
+and I will continue." The title says why:
+
+| Title | Cause |
+|---|---|
+| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), or a Linear or GitHub call failed three times. |
+| The agent's answer in step “…” failed the check twice. | The answer and its repair turn both failed the schema or context check. |
+| I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing without a flaky diagnosis for every failure. |
+| CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
+| The security review still finds vulnerabilities after 2 fix rounds. | See [Security-fix limit](#security-fix-limit). |
+| Cannot merge acme/shop-api#1 (state: …) | See [Stuck merge](#stuck-merge). |
+| Could not resolve the merge conflicts after 3 attempts. | See [Stuck merge](#stuck-merge). |
+
+1. Read the title and the bullets: the error text or the agent's questions are
+   there.
+2. Fix the cause: push a fix to the pull request's branch, repair the CI or
+   an access right, or change the issue. Guidance in a comment reaches only
+   the agents whose prompt shows the issue discussion: the planner, the
+   re-planner, the plan checker, the implementer, the security fixer and the
+   change-request fixer. The CI fixer, the conflict fixer, the reviewer and
+   the risk classifier see no comments; for them only a change on GitHub or in
+   the CI helps.
+3. Remove `pixi-needs-human` yourself. The step runs again (an agent step in a
+   new sandbox).
+
+### CI-fix limit
+
+CI on acme/shop-api stays red after three CI-fix turns. You see:
+
+```
+🛑 **CI is still red after 3 fix attempts.**
+
+- acme/shop-api#1: test
+
+Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.
+```
+
+1. Open the failing check of acme/shop-api#1 on GitHub.
+2. Push a fix to the pull request's branch (for example
+   `pixi/eng-123-0190a1b2`), or repair what makes CI fail (a runner, a secret,
+   a service the tests need). A comment alone does not reach the CI fixer.
+3. Remove `pixi-needs-human`. Pixi reads the pull requests again (your push is
+   the new head), waits for CI again, and the fix counter starts at 0: if CI is
+   still red, the CI fixer gets up to three more turns. When CI is green,
+   "🚦 **CI results**" follows and the review runs on the new state.
+
+When the CI fixer finds no fault in the change, Pixi re-runs the failed jobs
+once and says so: "🔁 The CI fixer found no fault in the change (flaky test or
+infrastructure), so I re-ran the failed jobs once: acme/shop-api: test."
+Nothing to do there.
+
+### Security-fix limit
+
+You see "🛑 **The security review still finds vulnerabilities after 2 fix
+rounds.**" with one bullet per finding, for example "acme/shop-web:src/pages/order/OrderSummary.tsx
+The estimate label is set with dangerouslySetInnerHTML".
+
+1. Look at the finding in the pull request.
+2. Push a fix to the branch, or write guidance in a comment (the security
+   fixer reads the issue discussion; the reviewer does not).
+3. Remove `pixi-needs-human`. The review runs again; if it still reports
+   findings with confidence 8 or more, the security fixer gets up to two more
+   rounds (the counter starts at 0).
+
+### Stuck merge
+
+You see "🛑 **Cannot merge acme/shop-api#1 (state: draft)**" (or `blocked`, or
+`unknown`; when GitHub refused the merge, GitHub's message is the bullet).
+
+1. On GitHub, remove what blocks the merge: mark a draft ready for review,
+   satisfy a branch protection rule or a required check, or allow the merge
+   method (`MI_ISSUE_FORGE_MERGE_METHOD`) on the repository. `unknown` means
+   GitHub did not compute the merge state in 40 checks 15 seconds apart.
+2. Remove `pixi-needs-human`. Pixi reads the pull request again and goes on
+   with the merge; a new head (for example after you pushed) runs the whole
+   loop again.
+
+You see "🛑 **Could not resolve the merge conflicts after 3 attempts.**":
+
+1. Merge the base branch into the pull request's branch, resolve the conflicts
+   yourself and push.
+2. Remove `pixi-needs-human`. Pixi sees the new head and runs the whole loop
+   again: CI, review, risk and, when needed, Gate 2. Without a push the
+   conflict fixer gets up to three more tries.
+
+### Unverified label or removal
+
+A bot, an automation or an app changed a gate label. Pixi checks the issue
+history and accepts only a person's change. You see "⚠️ The
+`pixi-plan-approved` label was not added by a person (or I cannot verify it),
+so I do not accept it. Please add it again yourself." and the label is removed
+again; or "⚠️ The `pixi-needs-human` label was not removed by a person (or I
+cannot verify it), so I put it back. Remove it yourself when you are done."
+
+1. Make the change yourself in Linear.
+2. The gate goes on as usual.
+
+### Still waiting
+
+You see "⏳ Still waiting for your decision (I saw a label change, but the
+condition is not met)." linearbot rang the doorbell for the gate, but when
+Pixi read the issue the gate's condition did not hold, for example
+`pixi-plan-approved` was added and removed again before Pixi looked. Nothing
+to do; decide when you are ready.
+
+### Stop with `pixi-skip`
+
+Add `pixi-skip` at any time.
+
+- During the grace period the run ends silently; the issue stays in Triage.
+- Later the run stops before its next step and posts "⏹️ Stopped because of
+  the `pixi-skip` label. To restart, remove the label and move the issue back
+  to Triage." The saved state is deleted; labels, status and open pull
+  requests stay as they are. An agent turn that is already running is not
+  interrupted; a waiting gate notices the label at once (linearbot rings the
+  doorbell of every gate for `pixi-skip`).
+
+To restart, remove `pixi-skip` and move the issue back to Triage. A new run
+starts from the beginning after the grace period and closes the stopped run's
+open pull requests (see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)).
+
+### A pull request merged by hand
+
+You see "ℹ️ [acme/shop-api#1](…) was merged outside the workflow by @grace. The
+workflow no longer changes it; reverting it, if needed, is up to a person."
+Nothing to do. The pull request drops out of the run: no more CI wait, review,
+fix, risk assessment or merge. When no pull request is left open, the run
+ends with **Done** without Gate 2. If changes were asked for at Gate 2 and
+every pull request was merged meanwhile, see the ⚠️ comment under
+[Flow](#flow).
+
+### After a mode switch
+
+ENG-123 waited at Gate 2 when `MI_ISSUE_FORGE_MODE` went from `on` to `off`;
+its run stopped without a comment. While the mode was `off`, Ada reviewed the
+pull requests and added `pixi-review-approved`. When the mode goes back to
+`on`, linearbot starts a `mode-resume` run, and you see "▶️ **Pixi is
+continuing this issue.** The earlier run was stopped when mi-issue-forge's
+mode changed; this run picks up where the issue is." Pixi waits at the old
+Gate 2 without posting it again, takes Ada's approval and merges. Nothing to
+do: a decision made while nothing ran counts. When the stopped run had saved
+no state the new run may take over, the new run starts from the beginning at
+once, without the grace period: "🤖 **Pixi started working on this issue.** I
+will post a plan here for approval first.", the earlier pull requests closed
+with the ♻️ comment, and a new plan at Gate 1 (see [Mode switch](#mode-switch)).
+
+### Done, and the after-the-fact sample
+
+With low risk and the auto merge on you see "⚖️ **Risk: low**", its reasons
+and "Low risk: merging without human review.", then "✅ **Done, merged.**"
+ending with "Risk: low. Approved: automatically, without human review (low)."
+and the label `pixi-auto-merged`. A share of these issues
+(`MI_ISSUE_FORGE_SAMPLE_RATE`, default 10%, picked by a hash of the issue id)
+also gets `pixi-sampled` and the line "🔎 Selected for after-the-fact human
+review (`pixi-sampled`). If it is wrong: revert PR and a new issue."
+
+1. Review the merged pull requests on GitHub.
+2. If something is wrong, revert the pull request on GitHub and open a new
+   issue; Pixi does not revert.
+3. Remove `pixi-sampled` after the review if you like; a new run on the issue
+   removes it anyway.
+
+### Moving the issue back to Triage
+
+To start over, move ENG-123 back to Triage (without `pixi-skip`). linearbot
+cancels the old run and starts a new one. After the grace period you see a new
+start comment and, when the old run had open pull requests, "♻️ Closed the
+open pull requests of an earlier Pixi run (this run works on a new branch):"
+with their links; then a new plan at Gate 1 (see
+[Cleanup of an earlier run](#cleanup-of-an-earlier-run)).
+
+## Labels
+
+The workflow looks up each label first on the issue's team, then in the
+workspace. Only when neither exists does it create the label on the issue's
+team, at the first run.
+
+| Label | Set by | Meaning |
+|---|---|---|
+| `pixi-skip` | person | Do not start, or stop before the next step. |
+| `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
+| `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. |
+| `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
+| `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. Also removed when every PR had been merged by hand (see the paragraph on PRs merged by hand under [Flow](#flow)). |
+| `pixi-human-review` | person | Always require human code review. |
+| `pixi-needs-input` | workflow | A question is waiting; remove after answering. |
+| `pixi-plan-ready` | workflow | The plan waits for approval. |
+| `pixi-plan-check-failed` | workflow | The automatic plan check failed in every round (`MI_ISSUE_FORGE_PLAN_MAX_ROUNDS`, default 2); a person decides. |
+| `pixi-needs-human` | workflow | Stuck; help, then remove the label. |
+| `pixi-review-ready` | workflow | Pull requests wait for human review. |
+| `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
+| `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
+| `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
+
+Gate labels count only when a person changed them: the workflow checks the
+issue history and rejects changes made by the workflow's own API key, apps or
+bots. For Gate 1 and Gate 2 the person must have added the decision label
+after the gate was posted (the workflow clears a gate's decision labels before
+posting it); a bot's label is removed again. For questions and help requests
+the person must have removed `pixi-needs-input` / `pixi-needs-human`; a bot's
+removal is undone (the label is put back) with a comment.
+
+## How the parts talk
+
+```
+Linear ──webhook──▶ linearbot ──POST /api/workflows/runs[/{id}/cancel]─▶ api-rs ──▶ mi_issue_forge
+                       │      ──POST /api/workflows/events (mi-issue-forge-signal)─▶   (wait_for_event)
+                       ▼
+             src/mi-issue-forge.ts: replace/start runs, gate signals
+GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-completed)─▶ api-rs
+```
+
+- **Run marker.** Once a run starts working it posts a comment ending in
+  `` `mi-issue-forge-run:<run-id>` ``. When the issue enters Triage again, linearbot
+  cancels the run of the newest marker posted before that Triage entry, then
+  starts the new run. A run that sees a newer run marker stops silently.
+- **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``.
+  When a label change opens a gate kind (or adds `pixi-skip`), linearbot takes
+  the newest marker of a gate that change opens (a gate opened inside another,
+  like a help request during the plan gate, can be newer than the outer one);
+  when a person comments while the newest marker is a `comment` gate, it takes
+  that one. Then it emits `mi-issue-forge-signal` with
+  correlation id `mi-issue-forge:linear:<issue-id>:<run>:<kind>-<n>`. Workflow events are
+  first-write-wins, so every gate uses a new token, and `<run>` keeps runs on
+  the same issue apart. The event is only a doorbell: the workflow then
+  re-reads the issue. Markers count only on a comment's last line and never in
+  a quote.
+- **Lost webhooks.** Every gate re-checks the issue every 30 minutes on its
+  own, silently; CI falls back to polling every 5 minutes.
+- **CI event.** githubbot emits `ci-completed` with correlation
+  `<owner>/<repo>:<head-sha>` after every check on that commit settled.
+
+The contract lives in `events.py` and `services/linearbot/src/mi-issue-forge.ts`.
+
+## Mode switch
+
+Only a change of `MI_ISSUE_FORGE_MODE` is a switch; a changed
+`MI_ISSUE_FORGE_TEST_ISSUES` or `MI_ISSUE_FORGE_TEAM_KEYS` is not, but the
+current filters always decide what is resumed.
+
+**linearbot (porta).** linearbot keeps the last mode it applied, a switch
+number and a list of stopped issues in its own Postgres database. When a pod
+starts with another mode than the stored one, it sweeps: it lists the running
+`mi_issue_forge` runs (`GET /api/workflows/runs?workflow_name=mi_issue_forge&state=active`;
+api-rs lets the linearbot key list only this workflow), cancels each one that
+started before the switch and puts its issue on the stopped list. Then, for
+every issue on the list that the current mode handles (test list and team
+keys) and that Linear says is not finished, it starts a run with the trigger
+`mode-resume` and takes the issue off the list; a finished issue leaves the
+list, the others stay for a later switch. A pod that restarts without a switch
+(new image, crash) changes nothing, except that it finishes a sweep a crash
+interrupted. A database lock lets only one replica sweep.
+
+**The workflow.** A run saves its state in the workflow key-value store (key
+`<tracker>:<issue id>`) at every phase boundary: `planning`, `plan_gate`,
+`implementing`, `loop` (CI, review, risk), `review_gate` and `merging`,
+together with the gate it waits at. The state is deleted when the issue is
+done or stopped with `pixi-skip`. State steps are counted apart from the other
+steps, so a run started before state saving existed replays with the same step
+names. The saved state names its owner: the task id of the run that saved it.
+
+```mermaid
+flowchart TD
+  A[linearbot pod starts] --> B{Stored mode equals the current one<br/>and no sweep was interrupted?}
+  B -- yes --> Z[Nothing to do: running runs go on]
+  B -- no --> C[Database lock: one replica sweeps]
+  C --> D[Running mi_issue_forge runs started<br/>before the switch are cancelled,<br/>their issues go on the stopped list]
+  D --> G{Stopped issue: in the current filters<br/>and not finished in Linear?}
+  G -- finished --> J[Leaves the list]
+  G -- not in the filters --> K[Stays for a later switch]
+  G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners]
+  H --> I{What does the issue show?}
+  I -- Done or canceled --> I1[Saved state deleted, nothing to do]
+  I -- pixi-skip --> I2[Saved state deleted, the run ends]
+  I -- back in Triage --> I3[Fresh run for that Triage entry,<br/>with the grace period]
+  I -- otherwise --> L{Saved state whose owner is<br/>resume_task or in resume_owners?}
+  L -- no --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
+  L -- yes --> O[Continuing comment with its own run marker,<br/>state saved under its own task id]
+  O --> P[Open question, help request or<br/>comment request waited out]
+  P --> Q[Goes on from the saved phase]
+```
+
+A `mode-resume` run gets two inputs from linearbot:
+
+- `resume_task`: the task id of the run linearbot stopped;
+- `resume_owners`: a JSON array of the task ids whose saved state it may take
+  over: the stopped run's task id first, then, when the stopped run was a
+  `mode-resume` run itself, that run's own `resume_owners`.
+
+It resumes only state whose owner is one of them, never state another run
+saved. A resumed run takes the state over (saves it under its own task id)
+right after its continuing comment, so the next switch stops it and names it
+in `resume_task`. A resume run stopped before that leaves the state with its
+predecessor, which the next resume run still finds through `resume_owners`.
+
+The run first reads the issue: finished (Done or canceled) deletes the saved
+state and ends the run, with nothing to do; `pixi-skip` deletes it and ends the
+run; back in Triage means a fresh run for that Triage entry, with the grace
+period. Then it loads the saved state (a failed load asks a person with
+`pixi-needs-human` and tries again). Without state it may take over (nothing
+saved, a save that failed, or state another run saved) it starts from the
+beginning at once, without the grace period and without the Triage check: it
+removes the old `pixi-` labels, sets **In Progress**, posts the start comment,
+cleans up after earlier runs (which also closes the stopped run's open pull
+requests, see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)) and
+writes a new plan for Gate 1. With such state it posts "▶️ **Pixi is
+continuing this issue.** The earlier run was stopped when mi-issue-forge's
+mode changed; this run picks up where the issue is." with its own run marker,
+and continues from the saved phase:
+
+- an open question, help request or comment request is waited out first (an
+  answer given while nothing ran counts), then the phase starts again. What the asking
+  agent gets: the planner, the implementer, the security fixer, the
+  change-request fixer and the re-planner of a failed plan check read the
+  answer in the discussion of the issue, which their prompts show. The CI
+  fixer's and the conflict fixer's prompts show no comments, so they get the
+  answers of the interrupted turn (the ones given before the stop and the one
+  given while nothing ran) as the answers of their next turn, exactly like an
+  answer given while the run waited. The answers are saved with the state and
+  dropped at the end of the pass that resumed: when that pass needs no CI fix
+  or conflict turn any more (a person fixed it meanwhile), they are not used.
+  Only a question still open at the stop is waited out and answered this way:
+  once a question or help request is over, the saved state no longer holds it,
+  so a resume never waits for it again or hands its old answer to a later turn.
+  The re-planner of Gate 1 (`pixi-plan-changes`) gets them the same way, as its
+  answers: the resumed run goes back to the old Gate 1, where
+  `pixi-plan-changes` still stands, and only the comments from before the
+  question are the change requests, so the answer is not counted as one;
+- at Gate 1 or Gate 2 it waits at the gate the stopped run posted, without
+  posting it again, so a decision made while nothing ran counts (a
+  `pixi-review-approved` added during `off` approves);
+- a push to a pull request since its review sends the run through CI and
+  review again;
+- during the implementation the stopped run's branch (and its pull request,
+  if it got one) is dropped and the work starts again on the new run's branch.
+  A GitHub failure while dropping (finding the pull request, closing it,
+  deleting the branch) is retried like any other GitHub call of the run (three
+  tries, 2 and 10 seconds apart) and then goes to a person with
+  `pixi-needs-human`, so no pull request of the stopped run stays open by
+  accident;
+- while merging it merges; a merge the stopped run asked for counts as its own.
+  That holds only while GitHub has not answered: once the request was refused
+  or failed (the run then asks for help with `pixi-needs-human`), a merge a
+  person makes by hand is recorded as merged outside the workflow, also after
+  a stop at that help request. A stop between the saved marker and GitHub's
+  answer cannot tell whether the request got through, so a merge found then
+  counts as the workflow's own.
+
+A run stopped while it finishes (after the last merge) is resumed too, because
+the Done status is the last step: the labels `pixi-auto-merged` and
+`pixi-sampled` come first, then the summary comment, which the resumed run does
+not post again when the issue already has one since the newest run start, and
+then the status and the end of the saved state.
+
+What only the run knows (GitHub and the tracker do not show it) is saved at
+once, so a stop does not lose it:
+
+- an agent-resolved merge conflict: the state is saved when the conflict turn
+  starts and when it ends, and a resumed run that finds a pull request head
+  moved since a conflict turn started counts the conflict as resolved by the
+  agent (no auto merge, a person checks it at Gate 2);
+- the review's findings, the skipped correctness ones included: saved once per
+  review turn, right after the turn ends (all its rounds together) and before
+  the CI wait that follows the reviewer's push, so a stop during that CI wait
+  does not lose them. The resumed review is asked about the earlier skipped
+  findings again, and an unfixed one still rules out the auto merge. A round
+  that ends blocked or with a push mismatch (the reviewer cannot ask a
+  question) makes the turn wait at that help request before the turn ends, so
+  its findings are not saved yet: a stop
+  while the run waits there loses the skipped findings of the rounds of that
+  turn, and the resumed review turn does not know them.
+
+Examples: ENG-123 waits at Gate 2 (open PR, `pixi-review-ready`). `test` →
+`on`: its run stops and a new one starts right away, waiting for the review at
+Gate 2. `on` → `off`: the run stops and nothing starts. Later `off` → `on`:
+ENG-123 continues at Gate 2 by itself, though nothing ran at the switch. `on`
+→ `test` with `["ENG-123"]`: ENG-123 continues; ENG-130's run stops and stays
+stopped, because it is not on the list.
+
+## Durability
+
+The handler is replayed from the start after every suspension, so:
+
+- every Linear, GitHub and agent call runs inside a checkpointed step with a
+  deterministic name; a failure is checkpointed as a value (never raised out
+  of the step), so a replay takes exactly the same path;
+- waits with a timeout run inside a step, because the runtime does not record
+  a timeout;
+- the `MI_ISSUE_FORGE_*` configuration is snapshotted in the first step of the run, so
+  changing a variable affects new runs only;
+- wall-clock time is only read inside steps, and sampling hashes the issue id;
+- the run's resumable state goes to the workflow key-value store
+  (`ctx.kv_put`) inside a step, and a failed save is logged
+  (`mi_issue_forge_state_failed`, error level) without stopping the run. The
+  log call runs inside the step too, so it happens once, when the save fails,
+  and not again each time the handler replays that step.
+
+## Setup
+
+The code lives in two repositories: this workflow in `mimukodik-overlay`, and
+the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
+
+1. **api-rs (porta).** Deploy with this change: the `LINEARBOT_API_KEY` ingress may now
+   emit workflow events, and start and cancel runs of the `mi_issue_forge`
+   workflow only (its ingress spec names it). Keep
+   `apiRs.workflowHostSandbox=true` (default).
+2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`. The
+   code sends placeholders (`LINEAR_API_KEY`, `GITHUB_TOKEN`); iron-proxy puts
+   the real credentials in.
+   - **Linear.** Not the `linear` tool: give the principal the existing
+     mi-issue-forge Linear app's OAuth credential (`LINEAR_MI_ISSUE_FORGE_OAUTH`,
+     client credentials, host `api.linear.app`). The token never reaches the
+     workflow host. How it gets into the request:
+     1. The Linear client reads `secret("LINEAR_API_KEY", "")` from the SDK
+        (`linear_tracker.py`, `LinearHttpClient`). The workflow host gets only
+        a placeholder for that name, not the token.
+     2. It sends that placeholder as the whole value of the `Authorization`
+        header (no `Bearer` prefix) with every GraphQL request, a POST to
+        `https://api.linear.app/graphql`.
+     3. iron-proxy (`oauth_token`) sees the placeholder in the outgoing request
+        and replaces it with `Authorization: Bearer <token>`, where `<token>` is
+        the access token of the Linear app's OAuth credential.
+
+     When `secret()` gives nothing for that name (its default is empty), the
+     run fails right after its configuration step with
+     `LINEAR_API_KEY is not available to the workflow`. The key belongs to the
+     app, so label changes made by people count as human; only changes by the
+     workflow's own key, by apps and by bots do not (see Gate labels above).
+   - **GitHub.** The workflow calls GitHub as a mimukodik organization GitHub
+     App; its pull requests are authored by `mi-issue-forge[bot]`. App
+     permissions: Metadata read, Contents write, Pull requests write, Actions
+     write (re-running failed jobs), Checks read, Commit statuses read; install
+     it on the organization. In the Console, create a GitHub App broker
+     credential (grant `github_app`, with its own fields: the App ID, the
+     installation ID, and the App's PEM private key).
+     The Console token broker renews the one-hour installation token before it
+     expires. Then create a static secret with a `token_broker` source on that
+     credential, in replace mode (`proxy_value` `GITHUB_TOKEN`, header
+     `Authorization`), with the rule host `api.github.com`, path
+     `/repos/<owner>/*`, methods GET, POST, PATCH, PUT and DELETE. With the App
+     token the workflow reads the Checks API; a 403 there means the App lacks
+     Checks read, and the workflow falls back to the GitHub Actions runs.
+
+   Grant both secrets to the principal, in the Console or with
+   `cargo run -p centaur-perms -- principals grant workflow-mi-issue-forge --secret <secret id>`.
+   See `docs/pages/secrets/advanced-permissioning.mdx` for registering secrets.
+
+3. **Agent principal.** Set `MI_ISSUE_FORGE_AGENT_PRINCIPAL` to a principal whose GitHub
+   token can only push (Contents read/write, Actions read for CI logs) — no Pull
+   requests or Issues write, so agents cannot comment on GitHub even by mistake.
+   Without it, porta registers a new principal for every agent session, named
+   after its thread key (`thread-<thread key>`), which has no grants, so the
+   agents cannot clone private repositories or push.
+   **Agent committer.** Set `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` to the
+   sandbox's `GIT_COMMITTER_EMAIL`; on Berek it is `pixi@mimukodik.hu` (with
+   `GIT_COMMITTER_NAME=Pixi`), which is also the default. With commit
+   attribution the author of a commit can be the person who asked, but the
+   committer is always this address; the workflow uses it to tell the
+   reviewer's own pushes from anybody else's.
+4. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
+   the githubbot GitHub App on the repositories Pixi works in, and subscribe it
+   to **Check run**, **Check suite** and **Status** events. Webhooks work on
+   every GitHub plan, private repositories included. Without githubbot the
+   workflow still works by polling.
+5. **Linear.** Enable Triage for the teams. Create the 16 `pixi-` labels of the
+   [Labels](#labels) table once, as workspace labels, so the workflow finds
+   them there and does not create a copy on every team. Use issue identifiers
+   as usual; the PR title is `<KEY>: <title>` and the body references the
+   issue with `Refs <KEY>`.
+6. **GitHub.** Allow merge commits on the repositories. Branch protection is
+   optional (GitHub Free private repositories do not have it); the workflow
+   checks CI and approvals itself before merging.
+7. **Workflow environment.** The workflow reads `MI_ISSUE_FORGE_*` variables at run time
+   inside the workflow-host sandbox. Add the ones you set to
+   `SESSION_SANDBOX_PASSTHROUGH_ENV` on api-rs.
+8. **Workflow code.** api-rs loads workflows from `WORKFLOW_DIRS`, the pod's
+   repository cache of this repository. Merge the overlay pull request into
+   `main` and refresh the pod's repository cache before the first run.
+9. **Enable the workflow.** `WORKFLOW_ENABLE_MODE` and `WORKFLOW_ALLOWED_NAMES`
+   decide which workflows api-rs runs. On Berek the mode is `all`; with an
+   allowlist, add `mi_issue_forge` to `WORKFLOW_ALLOWED_NAMES`.
+10. **linearbot (porta), last.** Only after steps 8 and 9 (the workflow code is in the
+    pod's repository cache and the workflow is enabled): before that, an issue
+    entering Triage would make linearbot ask for a run that api-rs cannot find.
+    Set `MI_ISSUE_FORGE_MODE` (chart: `linearbot.extraEnv`): `test`
+    with `MI_ISSUE_FORGE_TEST_ISSUES=["ENG-123"]` to try it on chosen issues, then `on`.
+    The default is `off`; see Configuration.
+    Optional: `MI_ISSUE_FORGE_TEAM_KEYS=ENG,OPS` limits which teams' issues it handles, in every mode;
+    `MI_ISSUE_FORGE_WORKFLOW_NAME` overrides the workflow name; api-rs only lets
+    linearbot start `mi_issue_forge`, so another name also needs a code change in
+    porta (`workflow_runs` of the linearbot ingress spec in `auth.rs`), or api-rs
+    answers 403. The Linear webhook must
+    include **Issues** and **Comments** (both already required by linearbot).
+
+## Configuration (`MI_ISSUE_FORGE_*`)
+
+linearbot (porta) decides which issues get a run at all:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MI_ISSUE_FORGE_MODE` | `off` | `on`: every issue. `test`: only the issues in `MI_ISSUE_FORGE_TEST_ISSUES`; every other issue is skipped without a comment or label. `off`: no run starts and no signal is sent. A change of the mode stops every running run and resumes the stopped issues the new mode handles (see [Mode switch](#mode-switch)). |
+| `MI_ISSUE_FORGE_TEST_ISSUES` | empty | JSON array of issue identifiers for `test`, for example `["ENG-123","ENG-456"]`. Empty or missing: `test` starts nothing. |
+| `MI_ISSUE_FORGE_TEAM_KEYS` | empty | Comma-separated team keys whose issues linearbot handles, in every mode; empty means every team. |
+| `MI_ISSUE_FORGE_WORKFLOW_NAME` | `mi_issue_forge` | Workflow linearbot starts. |
+
+linearbot reads these at startup. An invalid mode logs
+`linearbot_forge_config_invalid` at error level (setting, value, reason) and
+keeps the ingress off; an invalid test issue list logs the same line and lists
+no issue, so `test` starts nothing.
+
+The workflow's own settings follow. An invalid value fails the run at its first step and writes an error-level
+log line through `ctx.log`, for example `mi_issue_forge_config_invalid` with
+`setting=MI_ISSUE_FORGE_PLAN_MAX_ROUNDS`, `value=két` and `error=invalid
+MI_ISSUE_FORGE_PLAN_MAX_ROUNDS: 'két' is not an integer`. A durable wait that
+fails for another reason than its timeout writes `mi_issue_forge_wait_failed`
+(the wait, the event type, the correlation id and the error) before the step
+fails.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MI_ISSUE_FORGE_HARNESS` / `MI_ISSUE_FORGE_MODEL` | `codex` / `gpt-6.1-sol` | Harness and model for every agent turn. |
+| `MI_ISSUE_FORGE_EFFORT_<ROLE>` | high: planner, plan_check, implement, fix, review; medium: ci_fix, conflict, risk | Reasoning effort per role. The re-planner uses `PLANNER`, the security and change-request fixers use `FIX`. |
+| `MI_ISSUE_FORGE_AGENT_PRINCIPAL` | unset | Principal for agent turns. |
+| `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting. |
+| `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` | `2` | Plan check rounds before people decide. |
+| `MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS` | `3` | CI fixes in a row before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS` | `2` | Security-fix rounds before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_CI_POLL_SECONDS` | `60` | Poll interval after the CI event, and during the settle time. |
+| `MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS` | `300` | Re-check interval while waiting for githubbot's CI event. |
+| `MI_ISSUE_FORGE_CI_SETTLE_SECONDS` | `180` | Minimum time, from when the workflow starts watching a commit, before green counts. |
+| `MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS` | `600` | No checks after this long = no CI. |
+| `MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS` | `3` | Merge-conflict agent tries before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_MERGEABLE_POLL_SECONDS` | `15` | Wait between checks while GitHub computes the merge state. |
+| `MI_ISSUE_FORGE_MERGEABLE_MAX_POLLS` | `40` | Checks of an unknown merge state before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_GATE_RECHECK_SECONDS` | `1800` | Silent re-check of an open gate (lost webhooks). |
+| `MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` | `300` | Wait before retrying when even reporting a failure fails. |
+| `MI_ISSUE_FORGE_AUTO_MERGE_ENABLED` | `false` | Shadow mode when false: low risk still goes to people. |
+| `MI_ISSUE_FORGE_SAMPLE_RATE` | `0.10` | Share of auto-merges marked `pixi-sampled`. |
+| `MI_ISSUE_FORGE_MAX_CHANGED_LINES` / `MI_ISSUE_FORGE_MAX_CHANGED_FILES` | `400` / `15` | Size limits that force high risk. |
+| `MI_ISSUE_FORGE_HIGH_RISK_PATTERNS` | see `config.py` | Replace the sensitive path globs (comma separated). |
+| `MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS` | empty | Add globs to the defaults. |
+| `MI_ISSUE_FORGE_MERGE_METHOD` | `merge` | `merge`, `squash` or `rebase`. |
+| `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` | `pixi@mimukodik.hu` | Committer e-mail of the agents' commits (the sandbox's `GIT_COMMITTER_EMAIL`); tells the reviewer's own pushes from anybody else's. |
+| `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
+| `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS` | `3600000` | Maximum length of one agent turn. |
+
+## Adding another tracker
+
+1. Implement `IssueTracker` (`tracker.py`) for it and register it in
+   `TRACKERS` in `workflow.py`.
+2. Give it an ingress that starts runs with
+   `{"tracker": "<name>", "issue_id": "...", "issue_key": "...", "trigger": "triage-create", "triage_key": "..."}`
+   and an idempotency key per Triage entry, cancels the previous run on
+   re-entry, and emits `mi-issue-forge-signal` events as described in `events.py`.
+   A mode switch like linearbot's starts runs with `"trigger": "mode-resume"`,
+   `"resume_task"` and `"resume_owners"` (see [Mode switch](#mode-switch)).
+
+## Tests
+
+```bash
+# mimukodik-overlay
+uv run --with pytest --with pytest-cov --with openai --with httpx --with "pydantic>=2" \
+  python -m pytest workflows/tests tests -q --cov=workflows/mi_issue_forge --cov-branch \
+  --cov-report=term-missing --cov-fail-under=100
+# after an intentional text change: regenerate, review the diff, rebuild the pages
+UPDATE_GOLDEN=1 python -m pytest workflows/tests/test_mi_issue_forge_golden.py
+python workflows/mi_issue_forge/docs/build_docs.py
+# porta
+cd services/linearbot && bun run test   # includes the 100% coverage gate for src/mi-issue-forge.ts
+cd services/api-rs && cargo test -p centaur-api-server --lib
+```

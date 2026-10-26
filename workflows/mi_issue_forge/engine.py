@@ -1,0 +1,2393 @@
+"""The mi-issue-forge delivery state machine.
+
+Phases: start → plan (planner, plan check, re-planner, gate 1) → implement →
+open PRs → [CI → review (code review + security review, security fixer) →
+risk → (gate 2) → merge] until merged → done. A run started by a mode switch
+(RESUME_TRIGGER) continues from the phase its predecessor saved, or starts
+from the beginning without the grace period when there is no such state.
+
+Sandboxes: every agent turn runs in a new sandbox (a new thread key). The
+only continuation is the single repair turn after an answer failed the schema
+check: it goes to the same sandbox, because the answer it fixes is there. One
+turn covers every repository of the step.
+
+Facts: branches, heads, commits and CI come from GitHub; an agent's answer
+only adds its summary, deviations and responses.
+
+Durability rules (the handler may replay from the top after any suspension):
+- Every external call runs inside `ctx.step` with a deterministic name built
+  from a monotonic sequence, so a replay reuses the checkpointed result.
+- A failed call is checkpointed as a failure value, never raised out of the
+  step, so a replay takes exactly the same path; the retry runs under the next
+  step name. After the retries a person is asked to help (pixi-needs-human).
+- Agent turns carry stable `message_id` / `idempotency_key` values derived from
+  the step name, so a replayed turn returns the original execution.
+- Waits with a timeout run inside a step, so the timeout outcome is
+  checkpointed too.
+- Wall-clock time is only read inside steps; sampling hashes the issue id.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import re
+import time
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass, replace
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+
+from workflows.mi_issue_forge import labels
+from workflows.mi_issue_forge import messages as M
+from workflows.mi_issue_forge.agent_output import extract_json_object, final_json_kind
+from workflows.mi_issue_forge.ci import CiResult, evaluate_ci
+from workflows.mi_issue_forge.config import ForgeConfig
+from workflows.mi_issue_forge.events import (
+    CI_EVENT_TYPE,
+    EVENT_TYPE,
+    RESUME_TRIGGER,
+    ci_correlation_id,
+    correlation_id,
+    gate_token,
+    latest_run,
+    run_marker,
+    run_tag,
+)
+from workflows.mi_issue_forge.github import GitHubClient, GitHubError
+from workflows.mi_issue_forge.labels import LABEL_SPECS
+from workflows.mi_issue_forge.prompts import (
+    change_request_prompt,
+    ci_fix_prompt,
+    conflict_prompt,
+    implement_prompt,
+    plan_check_prompt,
+    planner_prompt,
+    re_planner_prompt,
+    repair_prompt,
+    review_prompt,
+    risk_prompt,
+    security_fix_prompt,
+)
+from workflows.mi_issue_forge.risk import (
+    Level,
+    RiskDecision,
+    decide,
+    hard_rule_reasons,
+    is_sampled,
+)
+from workflows.mi_issue_forge.schemas import (
+    ChangeRequestFix,
+    CiFix,
+    ConflictFix,
+    Implementation,
+    Plan,
+    PlanCheck,
+    RePlan,
+    Review,
+    ReviewWithoutEarlier,
+    Risk,
+    SecurityFix,
+    format_errors,
+)
+from workflows.mi_issue_forge.tracker import (
+    IssueTracker,
+    LabelActor,
+    TrackerComment,
+    TrackerIssue,
+)
+
+# Labels a new run removes when it starts, so nothing from an earlier run
+# (an old approval, a stale risk level) carries over.
+STALE_LABELS = tuple(
+    name for name in LABEL_SPECS if name not in (labels.SKIP, labels.HUMAN_REVIEW)
+)
+# Phases at which a run saves its state (workflow key-value store); a run
+# started with RESUME_TRIGGER continues from the saved one.
+PHASES = ("planning", "plan_gate", "implementing", "loop", "review_gate", "merging")
+# Decision gates: a resumed run waits on the one its predecessor posted.
+DECISION_GATES = ("plan", "review")
+# Gates a person opens by removing a label (the others: by adding one).
+REMOVAL_GATES = frozenset({"input", "human"})
+# What an open question gate also saves, so a resumed run can give the answer
+# to the agent that asked: the agent's role and the answers of its turn so far.
+GATE_EXTRA_KEYS = ("role", "answers")
+# Agents whose prompt shows no tracker comments: an answer given while nothing
+# ran reaches them only through the answers of their turn.
+ANSWERED_ROLES = ("ci_fix", "conflict")
+# Decision labels cleared right before a gate is posted: only a decision made
+# for this gate counts.
+GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
+    "plan": (labels.PLAN_APPROVED, labels.PLAN_CHANGES),
+    "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
+}
+PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+# The first line of a push block in a change summary: **owner/repo** — `branch`.
+PUSH_BLOCK_RE = re.compile(r"^\*\*([\w.-]+/[\w.-]+)\*\* — `([^`]+)`$", re.MULTILINE)
+TIMEOUT_MARKER = "timed out waiting for event"
+# Pauses between in-process retries of one external call (seconds).
+RETRY_DELAYS: tuple[float, ...] = (2.0, 10.0)
+# Code review categories that are cleanup, not correctness (Claude Code
+# 2.1.310 /code-review). A skipped finding of any other category is treated as
+# a correctness finding.
+CLEANUP_CATEGORIES = frozenset(
+    {"reuse", "simplification", "efficiency", "altitude", "conventions"}
+)
+# The security review keeps findings with confidence 8 or more (its step 3).
+MIN_SECURITY_CONFIDENCE = 8
+
+Check = Callable[[dict[str, Any]], list[str]]
+
+
+class StopRun(Exception):
+    """Ends the run early (pixi-skip)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class TurnFailure:
+    title: str
+    details: tuple[str, ...]
+    #: The turns ran, but no answer passed the check (also after the repair).
+    invalid: bool = False
+
+
+def repo_check(expected: Sequence[str]) -> Check:
+    """Every expected repository appears once, nothing else."""
+
+    def check(data: dict[str, Any]) -> list[str]:
+        got = [str(r["repo"]) for r in data.get("repositories") or []]
+        errors = []
+        missing = [r for r in expected if r not in got]
+        extra = [r for r in got if r not in expected]
+        if missing:
+            errors.append(f"repositories: missing {', '.join(missing)}")
+        if extra:
+            errors.append(f"repositories: not part of this step: {', '.join(extra)}")
+        return errors
+
+    return check
+
+
+def responses_check(
+    field: str, ids: Sequence[str], *, when_done: bool = True, key: str = "responses"
+) -> Check:
+    """Every id gets exactly one entry in `key` (only checked when the turn is
+    done)."""
+
+    def check(data: dict[str, Any]) -> list[str]:
+        if when_done and data.get("status") not in ("done", "plan"):
+            return []
+        got = [str(r[field]) for r in data.get(key) or []]
+        errors = []
+        missing = [i for i in ids if i not in got]
+        if missing:
+            errors.append(f"{key}: no response for {', '.join(missing)}")
+        unknown = sorted({i for i in got if i not in ids})
+        if unknown:
+            errors.append(f"{key}: unknown ids {', '.join(unknown)}")
+        twice = sorted({i for i in got if got.count(i) > 1})
+        if twice:
+            errors.append(f"{key}: more than one response for {', '.join(twice)}")
+        return errors
+
+    return check
+
+
+def human_requests_followed(data: dict[str, Any]) -> list[str]:
+    """A finished re-plan must follow people's requests.
+
+    Only checked when `status` is `plan`: a re-planner that asks a question
+    has not changed the plan yet, so its responses may say so.
+    """
+    if data.get("status") != "plan":
+        return []
+    return [
+        f"responses: {r['request']} is a request of people; follow it (outcome "
+        "changed) or ask with status question"
+        for r in data.get("responses") or []
+        if str(r["request"]).startswith("H") and r["outcome"] != "changed"
+    ]
+
+
+def all_checks(*checks: Check | None) -> Check:
+    def check(data: dict[str, Any]) -> list[str]:
+        errors: list[str] = []
+        for item in checks:
+            if item is not None:
+                errors += item(data)
+        return errors
+
+    return check
+
+
+class ForgeEngine:
+    def __init__(
+        self,
+        ctx: Any,
+        *,
+        cfg: ForgeConfig,
+        tracker: IssueTracker,
+        github: GitHubClient,
+        issue_id: str,
+        trigger: str = "",
+        triage_key: str = "",
+        resume_task: str = "",
+        resume_owners: Sequence[str] = (),
+    ) -> None:
+        self.ctx = ctx
+        self.cfg = cfg
+        self.tracker = tracker
+        self.github = github
+        self.issue_id = issue_id
+        self.trigger = trigger
+        self.triage_key = triage_key
+        #: For a mode-resume run: the task id of the run linearbot stopped.
+        self.resume_task = resume_task
+        #: The task ids whose saved state this run may take over: the stopped
+        #: run first, then (when that was a mode-resume run itself, stopped
+        #: before it took the state over) the runs it could take it from.
+        self.resume_owners = tuple(resume_owners)
+        self.tag = run_tag(str(getattr(ctx, "task_id", "") or ""))
+        self.my_run = ""
+        self.retry_delays = RETRY_DELAYS
+        self.now_fn: Callable[[], float] = time.time
+        self._escalating = False
+        self.issue: TrackerIssue | None = None
+        self.plan: dict[str, Any] = {}
+        self.repo_info: dict[str, dict[str, Any]] = {}
+        self.prs: list[dict[str, Any]] = []
+        self.code_findings: list[dict[str, Any]] = []
+        #: Skipped correctness findings of the run (repo, file, line, summary,
+        #: failure_scenario, skip_reason); a later review round closes one
+        #: when it reports it fixed.
+        self.skipped_findings: list[dict[str, Any]] = []
+        self.conflict_resolved = False
+        #: Per role (ANSWERED_ROLES): the answers a resumed run got to the
+        #: question its predecessor's agent asked, for that agent's next turn.
+        self.answered: dict[str, list[str]] = {}
+        self.max_level: Level | None = None
+        self.approved_by = ""
+        self._seq = 0
+        self._threads = 0
+        self._gate_seq: dict[str, int] = {}
+        self._last_actor = ""
+        #: The saved phase, its data, and the gate the run waits at (if any).
+        self._phase = ""
+        self._phase_data: dict[str, Any] = {}
+        self._open_gate: dict[str, Any] | None = None
+        #: False until the run has state of its own (a phase started, or the
+        #: saved state was loaded): nothing is saved before, so a gate opened
+        #: while loading cannot overwrite the saved state.
+        self._state_ready = False
+        # State steps count on their own, so the other steps keep the names a
+        # run started before state saving existed replays with.
+        self._state_seq = 0
+
+    # ------------------------------------------------------------------ plumbing
+
+    def _name(self, label: str) -> str:
+        self._seq += 1
+        return f"{self._seq:04d}:{label}"
+
+    async def _attempt(
+        self,
+        name: str,
+        fn: Callable[[], Any],
+        *,
+        retries: int | None = None,
+        on_failed: Callable[[str], None] | None = None,
+    ) -> dict[str, Any]:
+        """One checkpointed call. Errors are retried in process, then returned
+        as `{"ok": False, "error": ...}` instead of raised, so a replay reads
+        the same outcome and follows the same path. `on_failed` runs inside the
+        step when the call failed for good, so a replay does not run it again."""
+        delays = self.retry_delays if retries is None else self.retry_delays[:retries]
+
+        async def run() -> dict[str, Any]:
+            error = ""
+            for attempt in range(len(delays) + 1):
+                try:
+                    value = fn()
+                    if inspect.isawaitable(value):
+                        value = await value
+                    return {"ok": True, "value": value}
+                except Exception as exc:  # noqa: BLE001 - checkpointed as a failure value
+                    error = f"{exc.__class__.__name__}: {exc}"[:800]
+                if attempt < len(delays) and delays[attempt] > 0:
+                    await asyncio.sleep(delays[attempt])
+            if on_failed is not None:
+                on_failed(error)
+            return {"ok": False, "error": error}
+
+        return await self.ctx.step(name, run)
+
+    async def _step(self, label: str, fn: Callable[[], Any]) -> Any:
+        """Run an external call; on failure ask a person, then try again."""
+        while True:
+            data = await self._attempt(self._name(label), fn)
+            if data.get("ok"):
+                return data.get("value")
+            await self._on_failure(label, str(data.get("error") or ""))
+
+    async def _on_failure(self, label: str, error: str) -> None:
+        if self._escalating:
+            # The tracker itself is failing while we report a failure: wait
+            # quietly and let the caller retry.
+            await self._sleep(f"retry.{label}", self.cfg.failure_retry_seconds)
+            return
+        self._escalating = True
+        try:
+            await self.needs_human(M.technical_failure_title(label), [error])
+        finally:
+            self._escalating = False
+
+    async def _sleep(self, label: str, seconds: int) -> None:
+        await self.ctx.sleep(self._name(label), seconds)
+
+    async def _wait(
+        self, label: str, event_type: str, correlation: str, timeout: int
+    ) -> bool:
+        """Wait for a durable event or the timeout; True when the event came.
+
+        The wait runs inside a step so the timeout outcome is checkpointed:
+        the runtime does not record timeouts itself.
+        """
+        name = self._name(label)
+
+        async def run() -> dict[str, Any]:
+            try:
+                await self.ctx.wait_for_event(
+                    f"{name}:wait", event_type, correlation, timeout=timeout
+                )
+            except Exception as exc:
+                if isinstance(exc, RuntimeError) and TIMEOUT_MARKER in str(exc):
+                    return {"event": False}
+                self.ctx.log(
+                    "mi_issue_forge_wait_failed",
+                    level="error",
+                    wait=f"{name}:wait",
+                    event_type=event_type,
+                    correlation_id=correlation,
+                    error=str(exc),
+                )
+                raise
+            return {"event": True}
+
+        data = await self.ctx.step(name, run)
+        return bool(data.get("event"))
+
+    async def _now(self, label: str) -> float:
+        return float(await self.ctx.step(self._name(f"clock.{label}"), self.now_fn))
+
+    @property
+    def key(self) -> str:
+        if self.issue and self.issue.key:
+            return self.issue.key
+        return self.issue_id
+
+    def _new_thread(self, role: str) -> str:
+        """A thread key nobody used before: a new sandbox."""
+        self._threads += 1
+        return f"mi-issue-forge-{role}:{self.key}:{self.tag}:{self._threads}"
+
+    def _require_issue(self) -> TrackerIssue:
+        if self.issue is None:
+            raise RuntimeError("issue not loaded")
+        return self.issue
+
+    # ---------------------------------------------------------------- tracker ops
+
+    async def read_issue(self) -> TrackerIssue:
+        issue_id = self.issue_id
+        data = await self._step(
+            "issue.read", lambda: self.tracker.get_issue(issue_id).to_dict()
+        )
+        self.issue = TrackerIssue.from_dict(data)
+        return self.issue
+
+    async def comment(self, body: str) -> TrackerComment:
+        issue = self._require_issue()
+        data = await self._step(
+            "comment", lambda: self.tracker.comment(issue, body).to_dict()
+        )
+        return TrackerComment.from_dict(data)
+
+    async def add_label(self, name: str) -> None:
+        issue = self._require_issue()
+
+        def add() -> bool:
+            self.tracker.add_label(issue, name)
+            return True
+
+        await self._step(f"label.add.{name}", add)
+
+    async def remove_label(self, name: str) -> None:
+        issue = self._require_issue()
+
+        def remove() -> bool:
+            self.tracker.remove_label(issue, name)
+            return True
+
+        await self._step(f"label.remove.{name}", remove)
+
+    async def remove_labels_present(self, names: Sequence[str]) -> None:
+        issue = self._require_issue()
+        for name in names:
+            if issue.has(name):
+                await self.remove_label(name)
+
+    async def list_comments(self) -> list[TrackerComment]:
+        issue = self._require_issue()
+        data = await self._step(
+            "comments.list",
+            lambda: [c.to_dict() for c in self.tracker.list_comments(issue)],
+        )
+        return [TrackerComment.from_dict(c) for c in data]
+
+    async def human_comments_since(self, anchor: TrackerComment) -> list[str]:
+        comments = await self.list_comments()
+        return [
+            f"{c.author or 'someone'}: {c.body.strip()}"
+            for c in comments
+            if not c.from_workflow
+            and c.body.strip()
+            and c.created_at > anchor.created_at
+        ]
+
+    async def guard(self) -> TrackerIssue:
+        issue = await self.read_issue()
+        if self.my_run:
+            comments = await self.list_comments()
+            newest = latest_run([c.body for c in comments if c.from_workflow])
+            if newest and newest != self.my_run:
+                # A newer run owns the issue now (it re-entered Triage).
+                raise StopRun("superseded")
+        if issue.has(labels.SKIP):
+            await self.comment(M.stopped_by_skip())
+            raise StopRun("pixi_skip")
+        return issue
+
+    # --------------------------------------------------------------------- gates
+
+    def _next_token(self, kind: str) -> str:
+        self._gate_seq[kind] = self._gate_seq.get(kind, 0) + 1
+        return gate_token(self.tag, kind, self._gate_seq[kind])
+
+    async def _gate_outcome(
+        self, kind: str, issue: TrackerIssue, anchor: TrackerComment
+    ) -> tuple[str, str] | None:
+        """(outcome, label to verify) when the gate's condition holds."""
+        if kind == "comment":
+            if await self.human_comments_since(anchor):
+                return ("commented", "")
+            return None
+        if kind == "plan":
+            if issue.has(labels.PLAN_CHANGES):
+                return ("changes", labels.PLAN_CHANGES)
+            if issue.has(labels.PLAN_APPROVED):
+                return ("approved", labels.PLAN_APPROVED)
+        elif kind == "review":
+            if issue.has(labels.REVIEW_CHANGES):
+                return ("changes", labels.REVIEW_CHANGES)
+            if issue.has(labels.REVIEW_APPROVED):
+                return ("approved", labels.REVIEW_APPROVED)
+        elif kind == "input":
+            if not issue.has(labels.NEEDS_INPUT):
+                return ("answered", labels.NEEDS_INPUT)
+        elif not issue.has(labels.NEEDS_HUMAN):  # the "human" gate
+            return ("resolved", labels.NEEDS_HUMAN)
+        return None
+
+    async def _gate_opened(
+        self,
+        kind: str,
+        token: str,
+        anchor: TrackerComment,
+        extra: Mapping[str, Any],
+    ) -> None:
+        """Save which gate the run waits at, so a resumed run waits there too."""
+        self._open_gate = {
+            "kind": kind,
+            "token": token,
+            "anchor": anchor.to_dict(),
+            **extra,
+        }
+        if kind in DECISION_GATES:
+            self._phase_data["decision_gate"] = self._open_gate
+        await self.save_state()
+
+    async def gate(
+        self,
+        kind: str,
+        body: Callable[[str], str],
+        *,
+        resume: Mapping[str, Any] | None = None,
+        extra: Mapping[str, Any] | None = None,
+    ) -> tuple[str, TrackerComment]:
+        """Post the gate comment and wait until a human opens the gate.
+
+        The tracker ingress rings the doorbell (a `mi-issue-forge-signal` event); the
+        gate also re-checks every `gate_recheck_seconds` in case a webhook was
+        lost. Waiting is silent and has no time limit. `resume` is a gate an
+        earlier run posted (token, anchor): no new comment, and its decision
+        labels stay, so a decision made while no run waited still counts.
+        `extra` is saved with the open gate (GATE_EXTRA_KEYS); once the gate is
+        over it is no longer the open gate, so a later save does not hold it.
+        """
+        if resume:
+            token = str(resume["token"])
+            anchor = TrackerComment.from_dict(resume["anchor"])
+            extra = {k: resume[k] for k in GATE_EXTRA_KEYS if k in resume}
+        else:
+            decision_labels = GATE_DECISION_LABELS.get(kind, ())
+            if decision_labels:
+                await self.read_issue()
+                await self.remove_labels_present(decision_labels)
+            token = self._next_token(kind)
+            anchor = await self.comment(body(token))
+        await self._gate_opened(kind, token, anchor, extra or {})
+        spent = False
+        while True:
+            issue = await self.guard()
+            outcome = await self._gate_outcome(kind, issue, anchor)
+            if outcome is not None:
+                result, label = outcome
+                if not label:
+                    self._open_gate = None
+                    return result, anchor
+                # input/human gates open when their label is removed; the
+                # others when a decision label is added. Either way only a
+                # person's change counts.
+                removed = kind in REMOVAL_GATES
+                actor_data = await self._step(
+                    f"label.actor.{label}",
+                    lambda label=label, issue=issue, removed=removed: (
+                        self.tracker.label_actor(
+                            issue, label, removed=removed
+                        ).to_dict()
+                    ),
+                )
+                actor = LabelActor.from_dict(actor_data)
+                if actor.by_human:
+                    self._last_actor = actor.actor_name
+                    self._open_gate = None
+                    return result, anchor
+                token = self._next_token(kind)
+                if removed:
+                    await self.add_label(label)
+                    await self.comment(M.unverified_removal(label, token))
+                else:
+                    await self.remove_label(label)
+                    await self.comment(M.unverified_label(label, token))
+                await self._gate_opened(kind, token, anchor, extra or {})
+                spent = False
+                continue
+            if spent:
+                # The doorbell rang but the condition does not hold; events are
+                # latched per token, so open a fresh one.
+                token = self._next_token(kind)
+                await self.comment(M.still_waiting(token))
+                await self._gate_opened(kind, token, anchor, extra or {})
+            spent = await self._wait(
+                f"gate.{token}",
+                EVENT_TYPE,
+                correlation_id(self.tracker.name, issue.id, token),
+                self.cfg.gate_recheck_seconds,
+            )
+
+    async def labelled_gate(
+        self,
+        kind: str,
+        gate_labels: Sequence[str],
+        body: Callable[[str], str],
+        *,
+        resume: Mapping[str, Any] | None = None,
+        extra: Mapping[str, Any] | None = None,
+    ) -> tuple[str, TrackerComment]:
+        """Check pixi-skip, add the gate's labels, then post the gate and wait.
+
+        The guard comes first so a stopped run puts up no labels or gate
+        comment. A resumed gate already has its labels.
+        """
+        if resume:
+            return await self.gate(kind, body, resume=resume)
+        await self.guard()
+        for label in gate_labels:
+            await self.add_label(label)
+        return await self.gate(kind, body, extra=extra)
+
+    async def ask_input(
+        self, questions: Sequence[str], *, role: str = "", earlier: Sequence[str] = ()
+    ) -> list[str]:
+        """Ask people and return their answers. `role` and the answers of the
+        turn so far (`earlier`) are saved with the gate."""
+        _, anchor = await self.labelled_gate(
+            "input",
+            [labels.NEEDS_INPUT],
+            lambda t: M.question(questions, t),
+            extra={"role": role, "answers": list(earlier)} if role else None,
+        )
+        return await self.human_comments_since(anchor)
+
+    async def needs_human(self, title: str, details: Sequence[str]) -> None:
+        await self.labelled_gate(
+            "human", [labels.NEEDS_HUMAN], lambda t: M.needs_human(title, details, t)
+        )
+
+    async def change_requests(
+        self, anchor: TrackerComment, label: str, *, answered: Sequence[str] = ()
+    ) -> list[str]:
+        """Comments that explain a `*-changes` decision; waits for one if missing.
+        `answered`: comments that already were answers to an agent's question."""
+        requests = _without(await self.human_comments_since(anchor), answered)
+        if requests:
+            return requests
+        await self.gate("comment", lambda t: M.comment_request(label, t))
+        return _without(await self.human_comments_since(anchor), answered)
+
+    # -------------------------------------------------------------------- agents
+
+    def _agent_kwargs(self, role: str, label: str) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {
+            "harness": self.cfg.harness,
+            "model": self.cfg.model,
+            "reasoning": self.cfg.effort(role),
+            "max_duration_ms": self.cfg.agent_max_duration_ms,
+            "metadata": {
+                "forge_role": role,
+                "forge_step": label,
+                "forge_issue": self.key,
+                "forge_tracker": self.tracker.name,
+            },
+        }
+        if self.cfg.agent_principal:
+            kwargs["principal"] = self.cfg.agent_principal
+        return kwargs
+
+    async def _agent_turn(
+        self, role: str, label: str, prompt: str, thread: str
+    ) -> tuple[bool, str, str]:
+        """(ok, result text, error). A failed turn is checkpointed as a failure."""
+        name = self._name(f"agent.{label}")
+        task = str(getattr(self.ctx, "task_id", "") or "")
+
+        async def run() -> dict[str, Any]:
+            message_id = f"mi-issue-forge:{task}:{name}"
+            result = await self.ctx.agent_turn(
+                prompt,
+                thread_key=thread,
+                message_id=message_id,
+                idempotency_key=message_id,
+                **self._agent_kwargs(role, label),
+            )
+            return {
+                "result_text": str((result or {}).get("result_text") or ""),
+                "execution_id": str((result or {}).get("execution_id") or ""),
+            }
+
+        data = await self._attempt(name, run, retries=0)
+        if not data.get("ok"):
+            return False, "", str(data.get("error") or "agent turn failed")
+        value = data.get("value") or {}
+        return True, str(value.get("result_text") or ""), ""
+
+    @staticmethod
+    def _validate(
+        text: str, model: type[BaseModel], check: Check | None
+    ) -> tuple[dict[str, Any] | None, list[str]]:
+        if final_json_kind(text) == "array":
+            # The embedded /code-review asks for an array of findings; say so
+            # instead of validating one of its elements.
+            return None, [
+                (
+                    "(root): the final JSON block is an array; reply with one JSON "
+                    "object that matches the schema"
+                )
+            ]
+        parsed = extract_json_object(text)
+        if parsed is None:
+            return None, ["the answer has no JSON object (a fenced ```json block)"]
+        try:
+            data = model.model_validate(parsed).model_dump(mode="json")
+        except ValidationError as exc:
+            return None, format_errors(exc)
+        errors = check(data) if check else []
+        return (None, errors) if errors else (data, [])
+
+    async def _agent_once(
+        self,
+        role: str,
+        label: str,
+        prompt: str,
+        model: type[BaseModel],
+        check: Check | None,
+    ) -> dict[str, Any] | TurnFailure:
+        thread = self._new_thread(role)
+        ok, text, error = await self._agent_turn(role, label, prompt, thread)
+        if not ok:
+            # The turn itself failed: try once more, in a new sandbox.
+            thread = self._new_thread(role)
+            ok, text, error = await self._agent_turn(
+                role, f"{label}.retry", prompt, thread
+            )
+            if not ok:
+                return TurnFailure(M.technical_failure_title(label), (error[:500],))
+        data, errors = self._validate(text, model, check)
+        if data is not None:
+            return data
+        # The only sandbox continuation. The prompt also quotes the answer it
+        # fixes, in case the runtime had to replace a cleaned-up sandbox.
+        ok, text, error = await self._agent_turn(
+            role, f"{label}.repair", repair_prompt(errors, text), thread
+        )
+        if not ok:
+            return TurnFailure(
+                M.invalid_answer_title(label), (*errors, error[:500]), invalid=True
+            )
+        data, errors = self._validate(text, model, check)
+        if data is not None:
+            return data
+        return TurnFailure(M.invalid_answer_title(label), tuple(errors), invalid=True)
+
+    async def agent(
+        self,
+        role: str,
+        label: str,
+        prompt: str,
+        model: type[BaseModel],
+        *,
+        check: Check | None = None,
+    ) -> dict[str, Any]:
+        """Run one agent turn in a new sandbox and return its checked answer.
+
+        An answer that fails the check gets one repair turn in the same
+        sandbox, with the previous answer quoted in the prompt; after that a
+        person is asked to help, then the step starts again in a new sandbox.
+        """
+        while True:
+            outcome = await self._agent_once(role, label, prompt, model, check)
+            if not isinstance(outcome, TurnFailure):
+                return outcome
+            await self.needs_human(outcome.title, outcome.details)
+
+    # ------------------------------------------------------------ change turns
+
+    async def _head(self, repo: str, branch: str) -> str:
+        head = await self._step(
+            f"github.branch.{repo}",
+            lambda: self.github.branch_head(repo, branch),
+        )
+        return str(head or "")
+
+    async def _pushes(
+        self, scope: Sequence[Mapping[str, Any]], before: Mapping[str, str]
+    ) -> list[dict[str, Any]]:
+        """What GitHub shows per repository after a turn."""
+        pushes = []
+        for row in scope:
+            repo, branch = str(row["repo"]), str(row["branch"])
+            after = await self._head(repo, branch)
+            moved = bool(after) and after != before.get(repo, "")
+            commits: list[dict[str, str]] = []
+            if moved:
+                since = before.get(repo) or str(row["base"])
+                commits = await self._step(
+                    f"github.compare.{repo}",
+                    lambda repo=repo, since=since, after=after: self.github.compare(
+                        repo, since, after
+                    ),
+                )
+            pushes.append(
+                {
+                    "repo": repo,
+                    "branch": branch,
+                    "head_sha": after,
+                    "moved": moved,
+                    "commits": commits,
+                }
+            )
+        return pushes
+
+    def _apply_pushes(self, pushes: Sequence[Mapping[str, Any]]) -> None:
+        for push in pushes:
+            for pr in self.prs:
+                if pr["repo"] == push["repo"] and push["moved"]:
+                    pr["head_sha"] = push["head_sha"]
+
+    async def change_turn(
+        self,
+        role: str,
+        label: str,
+        make_prompt: Callable[[Sequence[str]], str],
+        model: type[BaseModel],
+        scope: Sequence[Mapping[str, Any]],
+        title: str,
+        *,
+        check: Check | None = None,
+        return_blocked: bool = False,
+        summarize: Callable[[dict[str, Any], list[dict[str, Any]]], str] | None = None,
+        details: Callable[[dict[str, Any]], list[str]] | None = None,
+        rounds: list[dict[str, Any]] | None = None,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """One agent turn over every repository in `scope`, checked against GitHub.
+
+        Questions go to the tracker (pixi-needs-input) and the turn runs again
+        with the answers; `blocked` asks a person (pixi-needs-human) and runs
+        again, unless `return_blocked`. A repository the agent says it pushed
+        but whose branch did not move on GitHub during that round is a mismatch
+        for a person.
+
+        The returned pushes are measured from the heads before the first round,
+        so a push made in a round that ended with a question or a block still
+        counts for the caller; each round's comment shows that round's pushes.
+        `rounds`, when given, collects every round's answer, not only the last.
+        """
+        # The answers a resumed run got while nothing ran, to the question this
+        # agent asked before the stop.
+        answers: list[str] = self.answered.pop(role, [])
+        repos = [str(r["repo"]) for r in scope]
+        start: dict[str, str] = {}
+        while True:
+            await self.guard()
+            round_before = {
+                str(r["repo"]): await self._head(str(r["repo"]), str(r["branch"]))
+                for r in scope
+            }
+            if not start:
+                # Taken after the first guard: a stopped run reads nothing from GitHub.
+                start = round_before
+            data = await self.agent(
+                role,
+                label,
+                make_prompt(answers),
+                model,
+                check=all_checks(repo_check(repos), check),
+            )
+            if rounds is not None:
+                rounds.append(data)
+            pushes = await self._pushes(scope, round_before)
+            claims = {str(r["repo"]): r for r in data["repositories"]}
+            mismatches = [
+                M.push_mismatch(p["repo"], p["branch"])
+                for p in pushes
+                if claims[p["repo"]]["status"] == "pushed" and not p["moved"]
+            ]
+            if mismatches:
+                await self.needs_human(M.agent_blocked_title(label), mismatches)
+                continue
+            self._apply_pushes(pushes)
+            status = str(data.get("status"))
+            if status == "done" or any(p["moved"] for p in pushes):
+                if summarize is not None:
+                    body = summarize(data, pushes)
+                else:
+                    body = M.change_summary(
+                        title,
+                        pushes,
+                        {
+                            str(r["repo"]): str(r["summary"])
+                            for r in data["repositories"]
+                        },
+                        deviations=data.get("deviations") or [],
+                        responses=[
+                            " — ".join(str(v) for v in r.values() if str(v))
+                            for r in data.get("responses") or []
+                        ],
+                        details=details(data) if details else [],
+                    )
+                await self.comment(body)
+            if status == "question":
+                answers = answers + await self.ask_input(
+                    data["questions"], role=role, earlier=answers
+                )
+                continue
+            if status == "blocked" and not return_blocked:
+                lines = list(data.get("questions") or data.get("blockers") or [])
+                if details:
+                    lines += details(data)
+                await self.needs_human(M.agent_blocked_title(label), lines)
+                continue
+            if round_before != start:
+                pushes = await self._pushes(scope, start)
+            return data, pushes
+
+    # --------------------------------------------------------------------- start
+
+    # --------------------------------------------------------------------- state
+
+    def _state_key(self) -> str:
+        return f"{self.tracker.name}:{self.issue_id}"
+
+    def _snapshot(self) -> dict[str, Any]:
+        return {
+            "owner": str(getattr(self.ctx, "task_id", "") or ""),
+            "phase": self._phase,
+            "phase_data": self._phase_data,
+            "open_gate": self._open_gate,
+            "plan": self.plan,
+            "repo_info": self.repo_info,
+            "prs": self.prs,
+            "code_findings": self.code_findings,
+            "skipped_findings": self.skipped_findings,
+            "conflict_resolved": self.conflict_resolved,
+            "answered": self.answered,
+            "max_level": self.max_level,
+            "approved_by": self.approved_by,
+        }
+
+    def _restore(self, snapshot: Mapping[str, Any]) -> None:
+        self._phase = str(snapshot.get("phase") or "")
+        self._phase_data = dict(snapshot.get("phase_data") or {})
+        self._open_gate = snapshot.get("open_gate") or None
+        self.plan = dict(snapshot.get("plan") or {})
+        self.repo_info = dict(snapshot.get("repo_info") or {})
+        self.prs = [dict(pr) for pr in snapshot.get("prs") or []]
+        self.code_findings = list(snapshot.get("code_findings") or [])
+        self.skipped_findings = list(snapshot.get("skipped_findings") or [])
+        self.conflict_resolved = bool(snapshot.get("conflict_resolved"))
+        self.answered = {
+            str(role): [str(a) for a in answers]
+            for role, answers in (snapshot.get("answered") or {}).items()
+        }
+        self.max_level = snapshot.get("max_level") or None
+        self.approved_by = str(snapshot.get("approved_by") or "")
+
+    async def _state_call(self, action: str, fn: Callable[[], Any]) -> None:
+        """A save or delete; a failure is logged, the run goes on (only a later
+        resume would miss the state)."""
+        self._state_seq += 1
+
+        def log_failure(error: str) -> None:
+            self.ctx.log(
+                "mi_issue_forge_state_failed",
+                level="error",
+                action=action,
+                key=self._state_key(),
+                error=error,
+            )
+
+        await self._attempt(
+            f"state.{action}.{self._state_seq:04d}", fn, on_failed=log_failure
+        )
+
+    async def save_state(
+        self, phase: str | None = None, data: Mapping[str, Any] | None = None
+    ) -> None:
+        """Save the run's state; with `phase`, a new phase starts (no gate open)."""
+        if phase is not None:
+            self._phase = phase
+            self._phase_data = dict(data or {})
+            self._open_gate = None
+            self._state_ready = True
+        if not self._state_ready:
+            return
+        snapshot = self._snapshot()
+        await self._state_call(
+            "save", lambda: self.ctx.kv_put(self._state_key(), snapshot)
+        )
+
+    async def clear_state(self) -> None:
+        await self._state_call("delete", lambda: self.ctx.kv_delete(self._state_key()))
+
+    async def resume(self) -> tuple[str, str]:
+        """Where a run started by a mode switch goes on: (entry, skip reason).
+
+        The issue decides first: finished or `pixi-skip` ends it (and deletes
+        the saved state), back in Triage means a fresh run with the grace
+        period. Then the saved state: only state owned by `resume_task` or one
+        of `resume_owners` is resumed; without it the run starts from the
+        beginning without the grace period ("start_resumed"). Otherwise the
+        run takes the state over and continues from the saved phase, after
+        waiting out an open question, help request or comment request first.
+        """
+        issue = await self.read_issue()
+        if issue.status_kind in ("completed", "canceled"):
+            await self.clear_state()
+            return "", "finished"
+        if issue.has(labels.SKIP):
+            await self.clear_state()
+            return "", "pixi_skip"
+        if issue.status_kind == "triage":
+            # It went back to Triage while no run watched: a fresh run for that entry.
+            self.triage_key = issue.triage_entered_at
+            return "start", ""
+        snapshot = await self._step(
+            "state.load", lambda: self.ctx.kv_get(self._state_key())
+        )
+        if (
+            not snapshot
+            or snapshot.get("phase") not in PHASES
+            or snapshot.get("owner") not in (self.resume_task, *self.resume_owners)
+        ):
+            # Nothing saved, or saved by a run that is not the stopped one nor
+            # one it could take the state over from.
+            return "start_resumed", ""
+        self._restore(snapshot)
+        self._state_ready = True
+        run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
+        resumed = await self.comment(M.resumed(run_id))
+        self.my_run = run_marker(resumed.body) or run_id
+        # The state is this run's now: stopped by the next switch, it resumes.
+        await self.save_state()
+        gate = self._open_gate
+        if gate and gate["kind"] not in DECISION_GATES:
+            # A question, help request or comment request: wait it out, then
+            # the phase starts again with the answer in the comments.
+            _, anchor = await self.gate(str(gate["kind"]), lambda t: "", resume=gate)
+            role = str(gate.get("role") or "")
+            if gate["kind"] == "input" and (
+                role in ANSWERED_ROLES
+                or (role == "re_planner" and self._phase == "plan_gate")
+            ):
+                # The answer goes to that agent's next turn like an answer
+                # given while the run waited. (The re-planner of Gate 1 reads
+                # the comments, but the old Gate 1 would count them as requests.)
+                self.answered[role] = [
+                    *gate.get("answers", []),
+                    *await self.human_comments_since(anchor),
+                ]
+        return self._phase, ""
+
+    async def _drop_stopped_branch(self, branch: str) -> None:
+        """The implementation branch of the stopped run: its pull request (if
+        it got one) is closed and the branch deleted, the work starts again on
+        this run's branch."""
+        if not branch or branch == self._branch():
+            return
+        for repo in self._plan_repos(self.plan):
+            # A failure is retried and then asked to a person like any other
+            # GitHub call; a retry after a half-done drop finds what is left.
+            def drop(repo: str = repo) -> dict[str, Any]:
+                pull = self.github.find_open_pull(repo, branch)
+                if pull:
+                    self.github.close_pull(repo, int(pull["number"]))
+                return {"deleted": self.github.delete_branch(repo, branch)}
+
+            await self._step(f"github.branch.stopped.{repo}", drop)
+
+    async def start(self, *, resumed: bool = False) -> str:
+        """Returns "" when the run proceeds, otherwise the skip reason.
+
+        `resumed`: a mode switch started the run and no state it may take over
+        was saved; the issue already left Triage, so there is no grace period
+        or Triage check.
+        """
+        if not resumed:
+            await self._sleep("grace", self.cfg.grace_seconds)
+        issue = await self.read_issue()
+        if not resumed and issue.status_kind != "triage":
+            return "not_in_triage"
+        if (
+            not resumed
+            and self.triage_key
+            and issue.triage_entered_at
+            and issue.triage_entered_at != self.triage_key
+        ):
+            # The issue left Triage and came back during the grace period; the
+            # run started for the newer Triage entry takes over.
+            return "superseded"
+        if issue.has(labels.SKIP):
+            return "pixi_skip"
+        await self._step(
+            "labels.ensure", lambda: self.tracker.ensure_labels(issue, LABEL_SPECS)
+        )
+        await self.remove_labels_present(STALE_LABELS)
+        await self._step(
+            "status.in_progress", lambda: self.tracker.set_status(issue, "in_progress")
+        )
+        run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
+        started = await self.comment(M.started(run_id))
+        self.my_run = run_marker(started.body) or run_id
+        await self.close_superseded_prs()
+        return ""
+
+    def _delete_branch(self, repo: str, branch: str) -> dict[str, Any]:
+        try:
+            return {"deleted": self.github.delete_branch(repo, branch)}
+        except (GitHubError, ValueError) as exc:
+            return {"deleted": False, "error": str(exc)}
+
+    async def close_superseded_prs(self) -> None:
+        """Close pull requests that earlier runs on this issue left open (and
+        delete their branches), and delete the branches they pushed that never
+        had a pull request.
+
+        They are found from the PR links in the workflow's comments and, for a
+        run that stopped before posting its links, from the branches named in
+        its change summaries. A branch whose pull request a person closed or
+        merged stays. Only this issue's branches count, never this run's own.
+        """
+        comments = await self.list_comments()
+        seen: list[tuple[str, int]] = []
+        branches: list[tuple[str, str]] = []
+        for comment in comments:
+            if not comment.from_workflow:
+                continue
+            for repo, number in PR_URL_RE.findall(comment.body):
+                if (repo, int(number)) not in seen:
+                    seen.append((repo, int(number)))
+            if not M.is_change_summary(comment.body):
+                continue
+            for repo, branch in PUSH_BLOCK_RE.findall(comment.body):
+                if (repo, branch) not in branches:
+                    branches.append((repo, branch))
+        # The trailing hyphen keeps one issue's branches apart from a longer
+        # key that starts with the same characters.
+        prefix = f"{self.cfg.branch_prefix}{self.key.lower()}-"
+        for repo, branch in branches:
+            if not branch.startswith(prefix) or branch == self._branch():
+                continue
+
+            def find(repo: str = repo, branch: str = branch) -> dict[str, Any]:
+                try:
+                    return self.github.find_open_pull(repo, branch) or {}
+                except (GitHubError, ValueError) as exc:
+                    return {"error": str(exc)}
+
+            found = await self._step(f"github.pr.supersede.find.{repo}.{branch}", find)
+            if found.get("error"):
+                continue
+            number = int(found.get("number") or 0)
+            if not number:
+                # Pushed, but no pull request is open: a person may have closed
+                # or merged one, and that branch must stay.
+
+                def any_pull(repo: str = repo, branch: str = branch) -> dict[str, Any]:
+                    try:
+                        return {"exists": self.github.any_pull_exists(repo, branch)}
+                    except (GitHubError, ValueError) as exc:
+                        return {"error": str(exc)}
+
+                ever = await self._step(
+                    f"github.pr.supersede.any.{repo}.{branch}", any_pull
+                )
+                if ever.get("error") or ever.get("exists"):
+                    continue
+                # Never had a pull request: delete the branch.
+                await self._step(
+                    f"github.branch.supersede.delete.{repo}.{branch}",
+                    lambda repo=repo, branch=branch: self._delete_branch(repo, branch),
+                )
+            elif (repo, number) not in seen:
+                seen.append((repo, number))
+        closed: list[str] = []
+        for repo, number in seen:
+
+            def close(repo: str = repo, number: int = number) -> dict[str, Any]:
+                try:
+                    info = self.github.pull(repo, number)
+                except (GitHubError, ValueError) as exc:
+                    return {"closed": False, "error": str(exc)}
+                head = str(info.get("head_ref") or "")
+                if (
+                    info.get("state") != "open"
+                    or not head.startswith(prefix)
+                    or head == self._branch()
+                ):
+                    return {"closed": False}
+                self.github.close_pull(repo, number)
+                self.github.delete_branch(repo, head)
+                return {"closed": True, "url": str(info.get("url") or "")}
+
+            result = await self._step(f"github.pr.supersede.{repo}.{number}", close)
+            if result.get("closed"):
+                closed.append(str(result.get("url") or f"{repo}#{number}"))
+        if closed:
+            await self.comment(M.superseded_prs(closed))
+
+    # ---------------------------------------------------------------------- plan
+
+    @staticmethod
+    def _plan_repos(plan: Mapping[str, Any]) -> list[str]:
+        return [str(entry["repo"]) for entry in plan.get("repositories") or []]
+
+    async def _check_repos(self, repos: Sequence[str]) -> list[str]:
+        unreachable = []
+        for repo in repos:
+
+            def probe(repo: str = repo) -> dict[str, Any]:
+                try:
+                    return {"ok": True, **self.github.repo(repo)}
+                except (GitHubError, ValueError) as exc:
+                    return {"ok": False, "error": str(exc)}
+
+            info = await self._step(f"github.repo.{repo}", probe)
+            if info.get("ok"):
+                self.repo_info[repo] = info
+            else:
+                unreachable.append(repo)
+        return unreachable
+
+    async def _make_plan(
+        self,
+        previous: Mapping[str, Any] | None = None,
+        *,
+        objections: Sequence[Mapping[str, Any]] = (),
+        requests: Sequence[str] = (),
+        answers: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """A planner turn, or a re-planner turn when there is a previous plan.
+
+        Questions and unreachable repositories go to people; the same role
+        then runs again, in a new sandbox, with their answers (`answers`: the
+        ones a resumed run already has).
+        """
+        issue = self._require_issue()
+        role = "planner" if previous is None else "re_planner"
+        answers = list(answers)
+        ids = [f"O{n}" for n in range(1, len(objections) + 1)] + [
+            f"H{n}" for n in range(1, len(requests) + 1)
+        ]
+        while True:
+            await self.guard()
+            comments = await self.list_comments()
+            if previous is None:
+                plan = await self.agent(
+                    "planner",
+                    "plan",
+                    planner_prompt(issue, comments, answers=answers),
+                    Plan,
+                )
+            else:
+                plan = await self.agent(
+                    "re_planner",
+                    "replan",
+                    re_planner_prompt(
+                        issue,
+                        comments,
+                        previous,
+                        objections=objections,
+                        requests=requests,
+                        answers=answers,
+                    ),
+                    RePlan,
+                    check=all_checks(
+                        responses_check("request", ids), human_requests_followed
+                    ),
+                )
+            if plan["status"] != "plan":
+                answers = answers + await self.ask_input(
+                    plan["questions"], role=role, earlier=answers
+                )
+                continue
+            unreachable = await self._check_repos(self._plan_repos(plan))
+            if unreachable:
+                answers = answers + await self.ask_input(
+                    M.unreachable_repos(unreachable), role=role, earlier=answers
+                )
+                continue
+            return plan
+
+    async def plan_phase(
+        self, resume: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """`resume`: the saved Gate 1 (plan, check, the posted gate) to wait at."""
+        issue = self._require_issue()
+        pending = dict(resume) if resume else None
+        plan = dict(pending["plan"]) if pending else await self._make_plan()
+        check_round = 0
+        while True:
+            resume_gate: Mapping[str, Any] | None = None
+            if pending:
+                check = dict(pending["check"])
+                resume_gate = pending.get("decision_gate")
+                pending = None
+            else:
+                check_round += 1
+                await self.guard()
+                comments = await self.list_comments()
+                check = await self.agent(
+                    "plan_check",
+                    "plancheck",
+                    plan_check_prompt(issue, comments, _without_responses(plan)),
+                    PlanCheck,
+                )
+                if (
+                    check["verdict"] == "fail"
+                    and check_round < self.cfg.plan_max_rounds
+                ):
+                    plan = await self._make_plan(
+                        _without_responses(plan),
+                        objections=[
+                            o
+                            for o in check["objections"]
+                            if o["severity"] in ("blocker", "major")
+                        ],
+                    )
+                    continue
+                await self.save_state("plan_gate", {"plan": plan, "check": check})
+
+            check_failed = check["verdict"] == "fail"
+            gate_labels = [labels.PLAN_CHECK_FAILED] if check_failed else []
+            outcome, anchor = await self.labelled_gate(
+                "plan",
+                [*gate_labels, labels.PLAN_READY],
+                lambda t, plan=plan, check=check, check_failed=check_failed: M.plan(
+                    plan,
+                    check,
+                    check_failed=check_failed,
+                    token=t,
+                    rounds=self.cfg.plan_max_rounds,
+                    responses=plan.get("responses") or [],
+                ),
+                resume=resume_gate,
+            )
+            await self.remove_label(labels.PLAN_READY)
+            if check_failed:
+                await self.remove_label(labels.PLAN_CHECK_FAILED)
+            # A resumed run: the re-planner asked a question while the saved
+            # Gate 1 was still the old one. The answers are not change requests.
+            answered = self.answered.pop("re_planner", [])
+            if outcome == "approved":
+                self.plan = _without_responses(plan)
+                return self.plan
+            requests = await self.change_requests(
+                anchor, labels.PLAN_CHANGES, answered=answered
+            )
+            plan = await self._make_plan(
+                _without_responses(plan), requests=requests, answers=answered
+            )
+            check_round = 0
+
+    # ----------------------------------------------------------------- implement
+
+    def _branch(self) -> str:
+        # One branch per run: a superseded run's agent may still push to its own.
+        return f"{self.cfg.branch_prefix}{self.key.lower()}-{self.tag[:8]}"
+
+    def _active(self) -> list[dict[str, Any]]:
+        return [pr for pr in self.prs if not pr.get("merged")]
+
+    async def implement_phase(self) -> list[dict[str, Any]]:
+        issue = self._require_issue()
+        comments = await self.list_comments()
+        scope = [
+            {
+                "repo": repo,
+                "base": str(
+                    self.repo_info.get(repo, {}).get("default_branch") or "main"
+                ),
+                "branch": self._branch(),
+            }
+            for repo in self._plan_repos(self.plan)
+        ]
+        while True:
+            _, pushes = await self.change_turn(
+                "implement",
+                "impl",
+                lambda answers: implement_prompt(
+                    issue, comments, self.plan, scope, answers=answers
+                ),
+                Implementation,
+                scope,
+                M.implement_title(),
+            )
+            bases = {str(r["repo"]): str(r["base"]) for r in scope}
+            self.prs = [
+                {
+                    "repo": p["repo"],
+                    "base": bases[p["repo"]],
+                    "branch": p["branch"],
+                    "number": 0,
+                    "url": "",
+                    "head_sha": p["head_sha"],
+                    "merged": False,
+                    "no_ci": False,
+                    "changed_lines": 0,
+                    "reran_sha": "",
+                    "reran": [],
+                }
+                for p in pushes
+                if p["moved"]
+            ]
+            if self.prs:
+                return self.prs
+            await self.needs_human(
+                M.agent_blocked_title("impl"), M.no_changes_anywhere()
+            )
+
+    async def open_prs(self) -> None:
+        await self.guard()
+        issue = self._require_issue()
+        summary = str(self.plan.get("summary") or "")
+        for pr in self.prs:
+            body = "\n\n".join(
+                p
+                for p in [
+                    summary,
+                    f"Tracker issue: {issue.url}" if issue.url else "",
+                    f"Refs {issue.key}",
+                    (
+                        "Opened by Pixi (mi-issue-forge). Discussion and approvals happen on the "
+                        "tracker issue, not on this pull request."
+                    ),
+                ]
+                if p
+            )
+
+            def create(pr: dict[str, Any] = pr, body: str = body) -> dict[str, Any]:
+                return self.github.create_pull(
+                    str(pr["repo"]),
+                    head=str(pr["branch"]),
+                    base=str(pr["base"]),
+                    title=f"{issue.key}: {issue.title}",
+                    body=body,
+                )
+
+            created = await self._step(f"github.pr.create.{pr['repo']}", create)
+            pr["number"] = int(created.get("number") or 0)
+            pr["url"] = str(created.get("url") or "")
+            pr["head_sha"] = str(created.get("head_sha") or pr["head_sha"])
+            pr["changed_lines"] = int(created.get("changed_lines") or 0)
+        await self.comment(M.prs_opened(self.prs))
+
+    # ------------------------------------------------------------------------ CI
+
+    async def _refresh_pr(
+        self, pr: dict[str, Any], *, adopt_head: bool = True
+    ) -> dict[str, Any]:
+        """Reads the PR from GitHub. `adopt_head=False` only notes a merge by
+        hand: the head the workflow works on stays, so a push made since then
+        is still a change for the merge phase (which runs the loop again)."""
+        info = await self._step(
+            f"github.pr.read.{pr['repo']}",
+            lambda pr=pr: self.github.pull(str(pr["repo"]), int(pr["number"])),
+        )
+        if adopt_head:
+            pr["head_sha"] = str(info.get("head_sha") or pr["head_sha"])
+            pr["changed_lines"] = int(
+                info.get("changed_lines") or pr.get("changed_lines") or 0
+            )
+        if info.get("merged") and not pr.get("merged"):
+            # Merged, but not by this workflow (it marks its own merges).
+            pr["merged"] = True
+            pr["merged_by"] = "outside"
+            pr["merged_by_login"] = str(info.get("merged_by") or "")
+            await self.comment(M.outside_merge(pr))
+        return info
+
+    async def _open_prs(self, *, adopt_head: bool = True) -> list[dict[str, Any]]:
+        """The open pull requests after reading each from GitHub: one merged by
+        hand in the meantime drops out here (and gets its comment)."""
+        for pr in self._active():
+            await self._refresh_pr(pr, adopt_head=adopt_head)
+        return self._active()
+
+    async def _read_ci(self, repo: str, sha: str) -> tuple[CiResult, float]:
+        data = await self._step(
+            f"ci.read.{repo}",
+            lambda: {
+                **evaluate_ci(
+                    self.github.check_runs(repo, sha), self.github.statuses(repo, sha)
+                ).to_dict(),
+                "now": self.now_fn(),
+            },
+        )
+        return CiResult.from_dict(data), float(data.get("now") or 0)
+
+    async def wait_ci(self, pr: Mapping[str, Any]) -> CiResult:
+        """Wait until CI on the PR head settles.
+
+        githubbot's `ci-completed` event wakes the run early; without it the
+        run re-checks every `ci_fallback_poll_seconds`. Green only counts once
+        `ci_settle_seconds` passed since this head was first seen and two
+        reads in a row were green, because right after a push a fast check can
+        finish before GitHub Actions has even created its checks. There is no
+        upper time limit.
+        """
+        repo, sha = str(pr["repo"]), str(pr["head_sha"])
+        first_seen = await self._now(f"ci.{repo}")
+        event_seen = False
+        green_reads = 0
+        while True:
+            result, now = await self._read_ci(repo, sha)
+            elapsed = now - first_seen
+            if result.state == "failure":
+                return result
+            if result.state == "success":
+                green_reads += 1
+                if green_reads >= 2 and elapsed >= self.cfg.ci_settle_seconds:
+                    return result
+                await self._sleep(f"ci.settle.{repo}", self.cfg.ci_poll_seconds)
+                continue
+            green_reads = 0
+            if result.state == "none" and elapsed >= self.cfg.no_ci_grace_seconds:
+                return result
+            if event_seen:
+                # The event is latched per head; after it, poll.
+                await self._sleep(f"ci.wait.{repo}", self.cfg.ci_poll_seconds)
+            else:
+                event_seen = await self._wait(
+                    f"ci.event.{repo}",
+                    CI_EVENT_TYPE,
+                    ci_correlation_id(repo, sha),
+                    self.cfg.ci_fallback_poll_seconds,
+                )
+            await self.guard()
+
+    def _ci_rows(
+        self, results: Mapping[str, CiResult], prs: Sequence[Mapping[str, Any]]
+    ) -> list[dict[str, Any]]:
+        return [
+            {
+                "repo": pr["repo"],
+                "number": pr["number"],
+                "head_sha": pr["head_sha"],
+                "state": results[str(pr["repo"])].state,
+                "checks": list(results[str(pr["repo"])].checks),
+                "reran": pr["reran"] if pr.get("reran_sha") == pr["head_sha"] else [],
+            }
+            for pr in prs
+        ]
+
+    async def ci_phase(self) -> None:
+        """Wait for CI on every open PR; one CI-fix turn covers every red one.
+
+        When the CI fixer finds no fault in the change (flaky test or
+        infrastructure) and pushed nothing, the failed jobs are re-run once
+        per head; a second time a person is asked.
+        """
+        issue = self._require_issue()
+        attempts = 0
+        while True:
+            await self.guard()
+            prs = await self._open_prs()
+            if not prs:
+                return
+            results: dict[str, CiResult] = {}
+            for pr in prs:
+                results[str(pr["repo"])] = await self.wait_ci(pr)
+            red = [pr for pr in prs if results[str(pr["repo"])].state == "failure"]
+            if red:
+                # Before a fix turn: a PR merged by hand while CI ran is left out.
+                await self._open_prs(adopt_head=False)
+                prs = [pr for pr in prs if not pr.get("merged")]
+                if not prs:
+                    return
+                red = [pr for pr in red if not pr.get("merged")]
+            if not red:
+                for pr in prs:
+                    pr["no_ci"] = results[str(pr["repo"])].state == "none"
+                await self.comment(M.ci_results(self._ci_rows(results, prs)))
+                return
+            if attempts >= self.cfg.ci_fix_max_attempts:
+                await self.needs_human(
+                    M.ci_stuck_title(attempts),
+                    [
+                        f"{pr['repo']}#{pr['number']}: "
+                        + ", ".join(results[str(pr["repo"])].failing)
+                        for pr in red
+                    ],
+                )
+                attempts = 0
+                continue
+            attempts += 1
+            items = []
+            for pr in red:
+                runs = await self._step(
+                    f"github.runs.failed.{pr['repo']}",
+                    lambda pr=pr: self.github.failed_runs(
+                        str(pr["repo"]), str(pr["head_sha"])
+                    ),
+                )
+                items.append(
+                    {
+                        **pr,
+                        "failing": list(results[str(pr["repo"])].failing),
+                        "run_urls": [str(r["url"]) for r in runs if r.get("url")],
+                    }
+                )
+            attempt = attempts
+            data, pushes = await self.change_turn(
+                "ci_fix",
+                "cifix",
+                lambda answers, items=items, attempt=attempt: ci_fix_prompt(
+                    issue,
+                    self.plan,
+                    items,
+                    attempt=attempt,
+                    max_attempts=self.cfg.ci_fix_max_attempts,
+                    answers=answers,
+                ),
+                CiFix,
+                items,
+                M.ci_fix_title(attempt, self.cfg.ci_fix_max_attempts),
+                return_blocked=True,
+                details=_diagnoses,
+            )
+            if any(p["moved"] for p in pushes):
+                continue
+            flaky = all(
+                r["diagnosis"]["failure_type"] == "flaky_or_infra"
+                for r in data["repositories"]
+            )
+            fresh = [pr for pr in red if pr.get("reran_sha") != pr["head_sha"]]
+            if flaky and len(fresh) == len(red):
+                await self.guard()
+                jobs: list[str] = []
+                for pr in red:
+                    names = await self._step(
+                        f"github.runs.rerun.{pr['repo']}",
+                        lambda pr=pr: self.github.rerun_failed_jobs(
+                            str(pr["repo"]), str(pr["head_sha"])
+                        ),
+                    )
+                    pr["reran_sha"] = pr["head_sha"]
+                    pr["reran"] = list(names)
+                    jobs += [f"{pr['repo']}: {n}" for n in names]
+                await self.comment(M.rerun_note(jobs))
+                await self._sleep("ci.rerun", self.cfg.ci_poll_seconds)
+                attempts -= 1
+                continue
+            await self.needs_human(
+                M.agent_blocked_title("cifix"),
+                list(data.get("questions") or []) + _diagnoses(data),
+            )
+
+    # -------------------------------------------------------------------- review
+
+    def _pr_rows(self, prs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        return [dict(pr) for pr in prs]
+
+    async def review_phase(self) -> None:
+        """One review turn (code review --fix, then security review); security
+        findings go to a security fixer, then the review runs again.
+
+        The review runs again as well when commits that are not the reviewer's
+        own arrived during its turn, and when the head moved after the turn
+        (a CI fix). At the end each open PR's `reviewed_sha` is the head the
+        review accepted; only that head is merged."""
+        issue = self._require_issue()
+        rounds = 0
+        while True:
+            await self.guard()
+            prs = await self._open_prs()
+            if not prs:
+                return
+            accepted = {str(pr["repo"]): str(pr["head_sha"]) for pr in prs}
+            scope = self._pr_rows(prs)
+            in_scope = {str(pr["repo"]) for pr in prs}
+            earlier = [f for f in self.skipped_findings if f["repo"] in in_scope]
+            earlier_ids = [f"K{n}" for n in range(1, len(earlier) + 1)]
+            answers: list[dict[str, Any]] = []
+            data, pushes = await self.change_turn(
+                "review",
+                "review",
+                lambda _answers, scope=scope, earlier=earlier: review_prompt(
+                    issue, scope, earlier
+                ),
+                # Without earlier findings the field is not asked for: it is
+                # dropped before checking instead of costing a repair round.
+                Review if earlier_ids else ReviewWithoutEarlier,
+                scope,
+                "Review",
+                check=(
+                    responses_check("finding", earlier_ids, key="earlier_skipped")
+                    if earlier_ids
+                    else None
+                ),
+                summarize=lambda data, pushes: M.review_summary(
+                    data["repositories"], pushes
+                ),
+                rounds=answers,
+            )
+            # Every round counts: a round that ended blocked may have pushed and
+            # skipped findings the last round does not repeat.
+            self._record_review(answers, dict(zip(earlier_ids, earlier, strict=True)))
+            # Only the run knows the findings: saved before the CI wait that
+            # follows a push, so a stop there does not lose them.
+            await self.save_state()
+            claims = _review_claims(answers)
+            foreign = []
+            for push in pushes:
+                if not push["moved"]:
+                    continue
+                if self._own_push(push, claims[str(push["repo"])]):
+                    accepted[str(push["repo"])] = str(push["head_sha"])
+                else:
+                    foreign.append(push)
+            if foreign:
+                # A PR merged by hand meanwhile gets its own comment and no new
+                # review: say "runs again" only for the ones still open.
+                open_repos = {
+                    str(pr["repo"]) for pr in await self._open_prs(adopt_head=False)
+                }
+                foreign = [p for p in foreign if str(p["repo"]) in open_repos]
+            for push in foreign:
+                pr = next(p for p in self.prs if p["repo"] == push["repo"])
+                await self.comment(M.foreign_push(pr))
+            if any(p["moved"] for p in pushes):
+                await self.ci_phase()
+            if foreign:
+                continue
+            findings = [
+                {"repo": r["repo"], **f}
+                for r in data["repositories"]
+                for f in r["security_review"]["findings"]
+                if f["confidence"] >= MIN_SECURITY_CONFIDENCE
+            ]
+            if findings:
+                # Before the fix turn: a PR merged by hand during the review is
+                # left out.
+                open_prs = await self._open_prs(adopt_head=False)
+                open_repos = {str(pr["repo"]) for pr in open_prs}
+                findings = [f for f in findings if f["repo"] in open_repos]
+            if not findings:
+                if self._accept_review(accepted):
+                    return
+                continue
+            if rounds >= self.cfg.security_fix_max_rounds:
+                await self.needs_human(
+                    M.security_stuck_title(rounds),
+                    [f"{f['repo']}:{f['file']} {f['description']}" for f in findings],
+                )
+                rounds = 0
+                continue
+            rounds += 1
+            repos = list(dict.fromkeys(f["repo"] for f in findings))
+            fix_scope = self._pr_rows(
+                [pr for pr in self._active() if pr["repo"] in repos]
+            )
+            comments = await self.list_comments()
+            ids = [f"S{n}" for n in range(1, len(findings) + 1)]
+            _, fix_pushes = await self.change_turn(
+                "security_fix",
+                "secfix",
+                lambda answers, fix_scope=fix_scope, findings=findings, comments=comments: (
+                    security_fix_prompt(
+                        issue, comments, self.plan, fix_scope, findings, answers=answers
+                    )
+                ),
+                SecurityFix,
+                fix_scope,
+                M.security_fix_title(rounds, self.cfg.security_fix_max_rounds),
+                check=responses_check("finding", ids),
+            )
+            if any(p["moved"] for p in fix_pushes):
+                await self.ci_phase()
+
+    def _own_push(self, push: Mapping[str, Any], claim: Mapping[str, Any]) -> bool:
+        """The reviewer's own push: it reported one, GitHub's head is the head
+        it reported, and the agents' committer made every new commit."""
+        committer = self.cfg.agent_committer_email
+        return (
+            claim["status"] == "pushed"
+            and push["head_sha"] == claim["head_sha"]
+            and all(
+                str(c.get("committer_email") or "").lower() == committer
+                for c in push["commits"]
+            )
+        )
+
+    def _accept_review(self, accepted: Mapping[str, str]) -> bool:
+        """False when an open PR's head is no longer the one the review
+        accepted (a CI fix after the review's push): review again."""
+        prs = self._active()
+        if any(str(pr["head_sha"]) != accepted[str(pr["repo"])] for pr in prs):
+            return False
+        for pr in prs:
+            pr["reviewed_sha"] = accepted[str(pr["repo"])]
+        return True
+
+    def _record_review(
+        self,
+        answers: Sequence[Mapping[str, Any]],
+        earlier: Mapping[str, Mapping[str, Any]],
+    ) -> None:
+        findings: list[dict[str, Any]] = []
+        for data in answers:
+            for r in data["repositories"]:
+                for f in r["code_review"]["findings"]:
+                    finding = {"repo": r["repo"], **f}
+                    if finding not in findings:
+                        findings.append(finding)
+        self.code_findings = findings
+        # Skipped correctness findings count for the whole run, from any review
+        # round: a later round that does not report one again has not judged it
+        # fixed. Only a later round that was asked about it (K1, K2, ...) and
+        # answered `fixed` closes it.
+        fixed_ids = {
+            str(a["finding"])
+            for data in answers
+            for a in data.get("earlier_skipped") or []
+            if a["status"] == "fixed"
+        }
+        # A round that ended blocked is not checked: ignore ids it made up.
+        fixed = [earlier[i] for i in fixed_ids if i in earlier]
+        self.skipped_findings = [f for f in self.skipped_findings if f not in fixed]
+        for f in self.code_findings:
+            if f["outcome"] != "skipped" or f["category"] in CLEANUP_CATEGORIES:
+                continue
+            item = {
+                k: f[k]
+                for k in (
+                    "repo",
+                    "file",
+                    "line",
+                    "summary",
+                    "failure_scenario",
+                    "skip_reason",
+                )
+            }
+            if item not in self.skipped_findings:
+                self.skipped_findings.append(item)
+
+    def _skipped_lines(self) -> list[str]:
+        return list(
+            dict.fromkeys(
+                f"{f['repo']}:{f['file']} {f['summary']} ({f['skip_reason']})"
+                for f in self.skipped_findings
+            )
+        )
+
+    # ---------------------------------------------------------------------- risk
+
+    def _notes(self) -> list[str]:
+        notes = [
+            f"CI on {pr['repo']} passed only after re-running: {', '.join(pr['reran'])}"
+            for pr in self._active()
+            if pr.get("reran_sha") and pr.get("reran_sha") == pr.get("head_sha")
+        ]
+        if self.conflict_resolved:
+            notes.append("an agent resolved merge conflicts in this run")
+        return notes
+
+    async def risk_phase(self) -> RiskDecision:
+        issue = self._require_issue()
+        files: list[dict[str, Any]] = []
+        prs = self._active()
+        for pr in prs:
+            rows = await self._step(
+                f"github.pr.files.{pr['repo']}",
+                lambda pr=pr: self.github.pull_files(
+                    str(pr["repo"]), int(pr["number"])
+                ),
+            )
+            files.extend({**row, "repo": pr["repo"]} for row in rows)
+        hard = hard_rule_reasons(
+            files,
+            patterns=self.cfg.high_risk_patterns,
+            max_changed_lines=self.cfg.max_changed_lines,
+            max_changed_files=self.cfg.max_changed_files,
+        )
+        await self.guard()
+        prompt = risk_prompt(
+            issue, self.plan, prs, files, self.code_findings, self._notes()
+        )
+        assessment: dict[str, Any] | None
+        while True:
+            outcome = await self._agent_once("risk", "risk", prompt, Risk, None)
+            if not isinstance(outcome, TurnFailure):
+                assessment = outcome
+                break
+            if outcome.invalid:
+                # No usable answer even after the repair turn: decide() makes
+                # that high, and a person reviews at Gate 2.
+                assessment = None
+                break
+            await self.needs_human(outcome.title, outcome.details)
+        issue = await self.guard()
+        decision = decide(
+            hard_reasons=hard,
+            classifier=assessment,
+            changed_files=[(str(f["repo"]), str(f["filename"])) for f in files],
+            previous_level=self.max_level,
+            skipped_correctness=self._skipped_lines(),
+            conflict_resolved=self.conflict_resolved,
+            human_review_requested=issue.has(labels.HUMAN_REVIEW),
+            auto_merge_enabled=self.cfg.auto_merge_enabled,
+        )
+        self.max_level = decision.level
+        target = labels.RISK_LABELS[decision.level]
+        await self.remove_labels_present(
+            [lab for lab in labels.RISK_LABELS.values() if lab != target]
+        )
+        if not issue.has(target):
+            await self.add_label(target)
+        await self.comment(
+            M.risk(decision.level, decision.route, decision.shadow, decision.reasons)
+        )
+        return decision
+
+    # -------------------------------------------------------------- human review
+
+    async def review_gate(
+        self, decision: RiskDecision, resume: Mapping[str, Any] | None = None
+    ) -> str:
+        """Gate 2. Returns "approved"; "changes" when the change-request fixer
+        pushed (the whole loop runs again); "answered" when it pushed
+        nothing, only answered: the code, CI, review and risk still hold, so
+        the caller opens a new gate right away; or "merged" when changes were
+        asked for but every pull request had been merged by hand."""
+        issue = self._require_issue()
+        if not resume:
+            await self.save_state("review_gate", {"decision": asdict(decision)})
+        outcome, anchor = await self.labelled_gate(
+            "review",
+            [labels.REVIEW_READY],
+            lambda t: M.review_gate(
+                self._active(), t, merged=[p for p in self.prs if p.get("merged")]
+            ),
+            resume=resume,
+        )
+        await self.remove_label(labels.REVIEW_READY)
+        if outcome == "approved":
+            self.approved_by = self._last_actor
+            return "approved"
+        open_prs = await self._open_prs(adopt_head=False)
+        if not open_prs:
+            await self.comment(M.changes_not_made())
+            await self.remove_label(labels.REVIEW_CHANGES)
+            return "merged"
+        requests = await self.change_requests(anchor, labels.REVIEW_CHANGES)
+        comments = await self.list_comments()
+        scope = self._pr_rows(open_prs)
+        ids = [f"R{n}" for n in range(1, len(requests) + 1)]
+        _, pushes = await self.change_turn(
+            "fix",
+            "changes",
+            lambda answers: change_request_prompt(
+                issue, comments, self.plan, scope, requests, answers=answers
+            ),
+            ChangeRequestFix,
+            scope,
+            M.change_fix_title(),
+            check=responses_check("request", ids),
+        )
+        await self.remove_label(labels.REVIEW_CHANGES)
+        return "changes" if any(p["moved"] for p in pushes) else "answered"
+
+    # --------------------------------------------------------------------- merge
+
+    async def _resolve_conflicts(self, pr: dict[str, Any]) -> bool:
+        """One conflict turn for every PR that conflicts now; True when it pushed."""
+        issue = self._require_issue()
+        dirty = []
+        for other in self._active():
+            if other is pr:
+                dirty.append(other)
+                continue
+            info = await self._refresh_pr(other)
+            if str(info.get("mergeable_state") or "") == "dirty":
+                dirty.append(other)
+        scope = self._pr_rows(dirty)
+        # A run stopped while the agent works cannot know from its own memory
+        # whether the agent pushed: the saved marker lets the resumed run read
+        # that from the pull request heads.
+        self._phase_data["conflict_turn"] = True
+        await self.save_state()
+        _, pushes = await self.change_turn(
+            "conflict",
+            "conflict",
+            lambda answers: conflict_prompt(issue, self.plan, scope, answers=answers),
+            ConflictFix,
+            scope,
+            M.conflict_fix_title(),
+            details=_resolutions,
+        )
+        self._phase_data.pop("conflict_turn", None)
+        pushed = any(p["moved"] for p in pushes)
+        if pushed:
+            self.conflict_resolved = True
+        await self.save_state()
+        return pushed
+
+    async def merge_phase(self, *, auto: bool) -> str:
+        """Returns "merged", "changed" when a branch moved and the loop must re-run
+        (a new head on GitHub, an updated branch, a pushed conflict fix, or a
+        merge GitHub refused with 409), or "review" when an auto merge must go
+        to a person after all: someone added pixi-human-review after the risk
+        decision."""
+        issue = self._require_issue()
+        for pr in self.prs:
+            if pr.get("merged"):
+                continue
+            approved_sha = str(pr["reviewed_sha"])
+            polls = 0
+            conflicts = 0
+            while True:
+                current = await self.guard()
+                if auto and current.has(labels.HUMAN_REVIEW):
+                    return "review"
+                info = await self._refresh_pr(pr)
+                if info.get("merged"):
+                    break
+                if str(info.get("head_sha") or "") != approved_sha:
+                    return "changed"
+                state = str(info.get("mergeable_state") or "unknown")
+                if info.get("mergeable") is None or state == "unknown":
+                    if polls < self.cfg.mergeable_max_polls:
+                        polls += 1
+                        await self._sleep(
+                            f"merge.wait.{pr['repo']}", self.cfg.mergeable_poll_seconds
+                        )
+                        continue
+                    await self.needs_human(
+                        M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
+                        [],
+                    )
+                    polls = 0
+                    continue
+                if state == "behind":
+                    # No conflict: GitHub's "Update branch" (a merge commit), no
+                    # sandbox needed.
+                    updated = await self._step(
+                        f"github.pr.update.{pr['repo']}",
+                        lambda pr=pr: self.github.update_branch(
+                            str(pr["repo"]), int(pr["number"]), str(pr["head_sha"])
+                        ),
+                    )
+                    if updated:
+                        return "changed"
+                    state = "dirty"
+                if state == "dirty":
+                    if conflicts >= self.cfg.conflict_max_attempts:
+                        await self.needs_human(M.conflict_stuck_title(conflicts), [])
+                        conflicts = 0
+                        continue
+                    conflicts += 1
+                    if await self._resolve_conflicts(pr):
+                        return "changed"
+                    continue
+                if state in ("blocked", "draft") or info.get("mergeable") is False:
+                    await self.needs_human(
+                        M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
+                        [],
+                    )
+                    continue
+                # Re-check CI on exactly the sha that will be merged.
+                ci, _ = await self._read_ci(str(pr["repo"]), approved_sha)
+                ci_ok = ci.state == "success" or (
+                    pr.get("no_ci") and ci.state == "none"
+                )
+                if not ci_ok:
+                    await self.ci_phase()
+                    if str(pr["head_sha"]) != approved_sha:
+                        return "changed"
+                    continue
+                # A run resumed after a stop here knows a merge it finds was its own.
+                label = f"github.pr.merge.{pr['repo']}"
+                while True:
+                    self._phase_data["merging_pr"] = [pr["repo"], pr["number"]]
+                    await self.save_state()
+                    attempt = await self._attempt(
+                        self._name(label),
+                        lambda pr=pr, approved_sha=approved_sha: self.github.merge_pull(
+                            str(pr["repo"]),
+                            int(pr["number"]),
+                            sha=approved_sha,
+                            method=self.cfg.merge_method,
+                            title=f"Merge {issue.key}: {issue.title} (#{pr['number']})",
+                            message=f"Refs {issue.key}\n\n{issue.url}".strip(),
+                        ),
+                    )
+                    # GitHub answered, or the request failed: a later merge of
+                    # this PR is no longer the workflow's own.
+                    self._phase_data.pop("merging_pr", None)
+                    if attempt.get("ok"):
+                        break
+                    await self._on_failure(label, str(attempt.get("error") or ""))
+                result = attempt["value"]
+                merged = bool(result.get("merged"))
+                if merged:
+                    pr["merged"] = True
+                    pr["merged_by"] = "auto" if auto else "human"
+                    pr["merge_sha"] = str(result.get("sha") or "")
+                await self.save_state()
+                if merged:
+                    await self._step(
+                        f"github.branch.delete.{pr['repo']}",
+                        lambda pr=pr: self.github.delete_branch(
+                            str(pr["repo"]), str(pr["branch"])
+                        ),
+                    )
+                    break
+                if result.get("status") == 409:
+                    return "changed"
+                await self.needs_human(
+                    M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
+                    [str(result.get("message") or "")],
+                )
+        return "merged"
+
+    # ---------------------------------------------------------------------- done
+
+    async def _done_posted(self) -> bool:
+        """Whether the Done comment of this delivery is on the issue already:
+        a run stopped in `finish` after posting it. Only the comments since the
+        newest run start count, so an earlier delivery's one does not."""
+        bodies = [c.body for c in await self.list_comments() if c.from_workflow]
+        last_start = max(
+            (i for i, b in enumerate(bodies) if M.is_started(b)), default=-1
+        )
+        return any(M.is_done(b) for b in bodies[last_start + 1 :])
+
+    async def finish(self, decision: RiskDecision | None) -> dict[str, Any]:
+        """`decision` is None when every pull request was merged by hand
+        before the first risk decision."""
+        level = decision.level if decision else None
+        issue = await self.read_issue()
+        # pixi-auto-merged as soon as any pull request went in through the
+        # workflow's auto merge, also when others had a human review.
+        auto_merged = any(p.get("merged_by") == "auto" for p in self.prs)
+        sampled = auto_merged and is_sampled(issue.id, self.cfg.sample_rate)
+        # The status comes last: a Done issue gets no resumed run, so a stop
+        # after it would lose the labels and the comment. A run stopped before
+        # it finishes again here.
+        if auto_merged:
+            await self.add_label(labels.AUTO_MERGED)
+        if sampled:
+            await self.add_label(labels.SAMPLED)
+        if not await self._done_posted():
+            await self.comment(
+                M.done(
+                    self.prs,
+                    summary=str(self.plan.get("summary") or ""),
+                    level=level,
+                    approved_by=self.approved_by,
+                    auto_merged=auto_merged,
+                    sampled=sampled,
+                )
+            )
+        await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
+        await self.clear_state()
+        return {
+            "status": "merged",
+            "issue": issue.key,
+            "risk": level,
+            "auto_merged": auto_merged,
+            "sampled": sampled,
+            "pull_requests": [
+                {"repo": p["repo"], "number": p["number"], "url": p["url"]}
+                for p in self.prs
+            ],
+        }
+
+    # ----------------------------------------------------------------------- run
+
+    async def run(self) -> dict[str, Any]:
+        try:
+            entry = "start"
+            if self.trigger == RESUME_TRIGGER:
+                entry, reason = await self.resume()
+                if reason:
+                    return {
+                        "status": "skipped",
+                        "reason": reason,
+                        "issue_id": self.issue_id,
+                    }
+            if entry in ("start", "start_resumed"):
+                skipped = await self.start(resumed=entry == "start_resumed")
+                if skipped:
+                    return {
+                        "status": "skipped",
+                        "reason": skipped,
+                        "issue_id": self.issue_id,
+                    }
+                entry = "planning"
+            return await self._run_from(entry)
+        except StopRun as stop:
+            if stop.reason == "pixi_skip":
+                await self.clear_state()
+            return {
+                "status": "stopped",
+                "reason": stop.reason,
+                "issue_id": self.issue_id,
+            }
+
+    async def _run_from(self, entry: str) -> dict[str, Any]:
+        if entry in ("planning", "plan_gate"):
+            resume = self._phase_data if entry == "plan_gate" else None
+            if not resume:
+                await self.save_state("planning")
+            await self.plan_phase(resume)
+            entry = "implementing"
+        if entry == "implementing":
+            # Drop the stopped run's branch before the new state names this
+            # run's branch: stopped in between, the next resume drops it again.
+            await self._drop_stopped_branch(str(self._phase_data.get("branch") or ""))
+            await self.save_state("implementing", {"branch": self._branch()})
+            await self.implement_phase()
+            await self.open_prs()
+            entry = "loop"
+        return await self._loop(entry)
+
+    async def _merge(self, decision: RiskDecision, *, auto: bool) -> str:
+        await self.save_state("merging", {"decision": asdict(decision), "auto": auto})
+        return await self.merge_phase(auto=auto)
+
+    async def _claim_own_merge(self) -> None:
+        """The stopped run asked GitHub to merge a pull request and stopped
+        before it saw the answer: a merge found now is the workflow's own, not
+        one made outside the workflow."""
+        merging = self._phase_data.get("merging_pr")
+        pr = next(
+            (
+                p
+                for p in self._active()
+                if merging and [p["repo"], p["number"]] == list(merging)
+            ),
+            None,
+        )
+        if pr is None:
+            return
+        info = await self._step(
+            f"github.pr.read.{pr['repo']}",
+            lambda pr=pr: self.github.pull(str(pr["repo"]), int(pr["number"])),
+        )
+        if info.get("merged"):
+            pr["merged"] = True
+            pr["merged_by"] = "auto" if self._phase_data.get("auto") else "human"
+            await self._step(
+                f"github.branch.delete.{pr['repo']}",
+                lambda pr=pr: self.github.delete_branch(
+                    str(pr["repo"]), str(pr["branch"])
+                ),
+            )
+
+    def _reviewed_heads_hold(self) -> bool:
+        """Every open pull request is still at the head its review saw."""
+        return all(
+            pr.get("head_sha") and pr.get("head_sha") == pr.get("reviewed_sha")
+            for pr in self._active()
+        )
+
+    async def _loop(self, entry: str) -> dict[str, Any]:
+        """CI, review, risk, Gate 2 and merge until done. `entry` is "loop", or
+        "review_gate" / "merging" for a run that resumes there."""
+        decision = _decision(self._phase_data.get("decision"))
+        resume_gate = self._phase_data.get("decision_gate")
+        if entry != "loop":
+            # A resumed run checks GitHub first: merged by hand, or a push
+            # since the review, sends it back through the loop.
+            await self._claim_own_merge()
+            if not await self._open_prs():
+                return await self.finish(decision)
+            if not self._reviewed_heads_hold():
+                if self._phase_data.get("conflict_turn"):
+                    # Stopped while the conflict agent worked, and a head moved:
+                    # the agent's resolution, as far as the run can tell.
+                    self.conflict_resolved = True
+                entry = "loop"
+        while True:
+            if entry == "loop":
+                await self.save_state("loop", {"decision": _decision_dict(decision)})
+                await self.ci_phase()
+                await self.review_phase()
+                # Every PR merged by hand: nothing left to assess, review or merge.
+                if not await self._open_prs(adopt_head=False):
+                    return await self.finish(decision)
+                decision = await self.risk_phase()
+                if not await self._open_prs(adopt_head=False):
+                    return await self.finish(decision)
+                if decision.route == "human":
+                    outcome = "review"
+                else:
+                    outcome = await self._merge(decision, auto=True)
+                resume_gate = None
+            elif entry == "review_gate":
+                outcome = "review"
+            else:
+                outcome = await self._merge(
+                    decision, auto=bool(self._phase_data.get("auto"))
+                )
+            entry = "loop"
+            # An answer not used in the pass that resumed is not for a later turn.
+            self.answered.clear()
+            assert decision is not None
+            if outcome == "review":
+                if decision.route == "auto":
+                    decision = replace(
+                        decision,
+                        route="human",
+                        shadow=False,
+                        reasons=(
+                            *decision.reasons,
+                            "human review requested with pixi-human-review",
+                        ),
+                    )
+                    await self.comment(M.human_review_switch())
+                gate = await self.review_gate(decision, resume_gate)
+                resume_gate = None
+                while gate == "answered":
+                    gate = await self.review_gate(decision)
+                if gate == "merged":
+                    return await self.finish(decision)
+                if gate == "changes":
+                    continue
+                outcome = await self._merge(decision, auto=False)
+            if outcome == "changed":
+                # A new push invalidates an earlier human approval.
+                await self.read_issue()
+                await self.remove_labels_present([labels.REVIEW_APPROVED])
+                continue
+            return await self.finish(decision)
+
+
+def _decision_dict(decision: RiskDecision | None) -> dict[str, Any] | None:
+    return asdict(decision) if decision else None
+
+
+def _decision(data: Mapping[str, Any] | None) -> RiskDecision | None:
+    if not data:
+        return None
+    return RiskDecision(
+        level=data["level"],
+        route=data["route"],
+        shadow=bool(data["shadow"]),
+        reasons=tuple(data.get("reasons") or ()),
+    )
+
+
+def _review_claims(
+    answers: Sequence[Mapping[str, Any]],
+) -> dict[str, Mapping[str, Any]]:
+    """Per repository the review's push claim over all rounds of one turn: the
+    latest round that reported a push, otherwise the last round."""
+    claims: dict[str, Mapping[str, Any]] = {}
+    for data in answers:
+        for r in data["repositories"]:
+            repo = str(r["repo"])
+            if (
+                r["status"] == "pushed"
+                or claims.get(repo, {}).get("status") != "pushed"
+            ):
+                claims[repo] = r
+    return claims
+
+
+def _without(comments: Sequence[str], answers: Sequence[str]) -> list[str]:
+    """`comments` without the answers (each answer takes out one comment)."""
+    skip = Counter(answers)
+    kept = []
+    for comment in comments:
+        if skip[comment] > 0:
+            skip[comment] -= 1
+        else:
+            kept.append(comment)
+    return kept
+
+
+def _without_responses(plan: Mapping[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in plan.items() if k != "responses"}
+
+
+def _diagnoses(data: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for repo in data.get("repositories") or []:
+        lines += M.diagnosis_lines(str(repo["repo"]), repo["diagnosis"])
+    return lines
+
+
+def _resolutions(data: Mapping[str, Any]) -> list[str]:
+    return [
+        f"{repo['repo']}:{r['file']} — resolved: {r['rationale']}"
+        for repo in data.get("repositories") or []
+        for r in repo["resolutions"]
+    ]
