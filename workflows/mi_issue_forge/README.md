@@ -266,11 +266,15 @@ once, so a stop does not lose it:
   starts and when it ends, and a resumed run that finds a pull request head
   moved since a conflict turn started counts the conflict as resolved by the
   agent (no auto merge, a person checks it at Gate 2);
-- the review's findings, the skipped correctness ones included: saved right
-  after every review round, so a stop during the CI wait that follows the
-  reviewer's push does not lose them. The resumed review is asked about the
-  earlier skipped findings again, and an unfixed one still rules out the auto
-  merge.
+- the review's findings, the skipped correctness ones included: saved once per
+  review turn, right after the turn ends (all its rounds together) and before
+  the CI wait that follows the reviewer's push, so a stop during that CI wait
+  does not lose them. The resumed review is asked about the earlier skipped
+  findings again, and an unfixed one still rules out the auto merge. A round
+  that ends with a question, a block or a push mismatch makes the turn wait
+  at that gate before the turn ends, so its findings are not saved yet: a stop
+  while the run waits there loses the skipped findings of the rounds of that
+  turn, and the resumed review turn does not know them.
 
 Examples: ENG-123 waits at Gate 2 (open PR, `pixi-review-ready`). `test` →
 `on`: its run stops and a new one starts right away, waiting for the review at
