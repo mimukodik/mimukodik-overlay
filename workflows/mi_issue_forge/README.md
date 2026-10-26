@@ -354,11 +354,23 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    the real credentials in.
    - **Linear.** Not the `linear` tool: give the principal the existing
      mi-issue-forge Linear app's OAuth credential (`LINEAR_MI_ISSUE_FORGE_OAUTH`,
-     client credentials, host `api.linear.app`). iron-proxy (`oauth_token`)
-     replaces the `LINEAR_API_KEY` placeholder with `Authorization: Bearer
-     <token>`. The key belongs to the app, so label changes made by people
-     count as human; only changes by the workflow's own key, by apps and by
-     bots do not (see Gate labels above).
+     client credentials, host `api.linear.app`). The token never reaches the
+     workflow host. How it gets into the request:
+     1. The Linear client reads `secret("LINEAR_API_KEY", "")` from the SDK
+        (`linear_tracker.py`, `LinearHttpClient`). The workflow host gets only
+        a placeholder for that name, not the token.
+     2. It sends that placeholder as the whole value of the `Authorization`
+        header (no `Bearer` prefix) with every GraphQL request, a POST to
+        `https://api.linear.app/graphql`.
+     3. iron-proxy (`oauth_token`) sees the placeholder in the outgoing request
+        and replaces it with `Authorization: Bearer <token>`, where `<token>` is
+        the access token of the Linear app's OAuth credential.
+
+     When `secret()` gives nothing for that name (its default is empty), the
+     run fails right after its configuration step with
+     `LINEAR_API_KEY is not available to the workflow`. The key belongs to the
+     app, so label changes made by people count as human; only changes by the
+     workflow's own key, by apps and by bots do not (see Gate labels above).
    - **GitHub.** The workflow calls GitHub as a mimukodik organization GitHub
      App; its pull requests are authored by `mi-issue-forge[bot]`. App
      permissions: Metadata read, Contents write, Pull requests write, Actions

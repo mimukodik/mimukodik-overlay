@@ -2,9 +2,11 @@
 
 Talks to Linear's GraphQL API with its own small client (`LinearHttpClient`).
 The workflow principal needs the existing mi-issue-forge Linear app's OAuth
-credential (client credentials, not the `linear` tool secret); iron-proxy
-replaces the `LINEAR_API_KEY` placeholder the workflow host sends with the
-app's token.
+credential (client credentials, not the `linear` tool secret). The workflow
+host never holds the token: `secret("LINEAR_API_KEY")` gives it a placeholder,
+which the client sends as the whole `Authorization` header value with every
+request; iron-proxy replaces it with `Bearer <token>`, the access token of the
+app's OAuth credential (README.md, Setup step 2).
 
 Field names were checked against the `@linear/sdk` schema types
 (IssueHistory.actor/botActor/addedLabelIds, Comment.user/botActor, User.app).

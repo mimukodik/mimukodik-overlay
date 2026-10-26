@@ -365,7 +365,7 @@ flowchart TD
           <li>Nem kell új státusz: a bot csak In Progress-t és Done-t állít.</li>
           <li>Branch-név és PR-cím tartalmazza az issue-azonosítót, a body-ban <code>Refs ENG-123</code> áll.</li>
           <li>A 16 <code>pixi-</code> címkét egyszer, workspace-szinten kell létrehozni; ha valamelyik mégis hiányzik, a workflow az issue csapatában hozza létre.</li>
-          <li>A workflow a meglévő mi-issue-forge Linear app OAuth-hitelesítőjével hív (<code>LINEAR_MI_ISSUE_FORGE_OAUTH</code>); mivel a kulcs az appé, az emberek címkéit embertől jövőnek veszi.</li>
+          <li>A workflow a meglévő mi-issue-forge Linear app OAuth-hitelesítőjével hív (<code>LINEAR_MI_ISSUE_FORGE_OAUTH</code>, client credentials, host <code>api.linear.app</code>); ezt a <code>workflow-mi-issue-forge</code> principal kapja meg. A token sosem jut el a workflow hostjára: a Linear-kliens a <code>LINEAR_API_KEY</code> secretet kéri, de ehelyett csak egy helyőrzőt kap, és ezt teszi az <code>Authorization</code> fejléc teljes értékébe (<code>Bearer</code> előtag nélkül) minden <code>https://api.linear.app/graphql</code> kérésben. Az iron-proxy (<code>oauth_token</code>) a kimenő kérésben a helyőrzőt <code>Authorization: Bearer &lt;token&gt;</code> fejlécre cseréli, ahol a token a Linear app OAuth-hitelesítőjének hozzáférési tokenje. Ha a secret üres, a futás a konfigurációs lépés után elbukik (<code>LINEAR_API_KEY is not available to the workflow</code>). Mivel a kulcs az appé, az emberek címkéit embertől jövőnek veszi.</li>
           <li>A csapatokon legyen bekapcsolva a Triage.</li>
         </ul>
       </div>
