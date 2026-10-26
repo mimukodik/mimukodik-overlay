@@ -120,7 +120,9 @@ Always: `pixi-skip` stops the run before its next step. An agent question adds
 `pixi-needs-input` and waits until a person removes the label; the answer is
 read from the comments people wrote since the question (a comment is not
 required). A technical failure is retried: a failed agent turn once in a new
-sandbox (an invalid answer gets one repair turn in the same sandbox), a Linear
+sandbox (an invalid answer gets one repair turn in the same sandbox, and a
+model provider error is waited out in the same sandbox, see [Model provider
+limit](#model-provider-limit)), a Linear
 or GitHub call is tried three times within the step (2 and 10 seconds apart). Then `pixi-needs-human`; after
 the person removes the label the step runs again. When even that help request
 cannot be posted (the tracker itself fails), the workflow waits
