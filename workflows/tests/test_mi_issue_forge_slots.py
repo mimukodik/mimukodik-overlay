@@ -1,0 +1,110 @@
+"""mi-issue-forge concurrency slots: the pure record logic (slots.py)."""
+
+from __future__ import annotations
+
+from workflows.mi_issue_forge import slots as S
+
+LIMITS = {"regular": 2, "extra": 1, "lease": 600.0, "queue_lease": 90.0}
+
+
+def take(record, issue, now, *, returning=False, owner=""):
+    return S.take(
+        record,
+        issue_id=issue,
+        key=issue.upper(),
+        owner=owner or f"task-{issue}",
+        returning=returning,
+        now=now,
+        **LIMITS,
+    )
+
+
+def test_new_issues_take_regular_slots_until_they_are_gone():
+    record, kind = take(S.EMPTY, "a", 0)
+    assert kind == "regular"
+    record, kind = take(record, "b", 1)
+    assert kind == "regular"
+    record, kind = take(record, "c", 2)
+    assert kind == ""  # a new issue never gets an extra slot
+    assert [e["issue"] for e in record["queue"]] == ["c"]
+    assert S.holding(record, "a") == "regular"
+    assert S.holding(record, "c") == ""
+
+
+def test_the_oldest_waiting_issue_goes_first():
+    record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
+    record = take(record, "c", 1)[0]
+    record = take(record, "d", 2)[0]
+    record = S.release(record, "a", "task-a")
+    record, kind = take(record, "d", 3)
+    assert kind == ""  # c waits longer
+    record, kind = take(record, "c", 4)
+    assert kind == "regular"
+    assert [e["issue"] for e in record["queue"]] == ["d"]
+
+
+def test_a_returning_issue_gets_an_extra_slot_and_goes_before_new_ones():
+    record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
+    record = take(record, "n", 1)[0]  # a new issue waits
+    record, kind = take(record, "r", 2, returning=True)
+    assert kind == "extra"
+    record, kind = take(record, "r2", 3, returning=True)
+    assert kind == ""
+    order = [e["issue"] for e in record["queue"]]
+    assert order == ["r2", "n"]  # returning first, then the older new one
+    record = S.release(record, "a", "task-a")
+    record, kind = take(record, "n", 4)
+    assert kind == ""  # r2 is ahead
+    record, kind = take(record, "r2", 5, returning=True)
+    assert kind == "regular"
+
+
+def test_a_holder_takes_its_own_slot_over_and_a_release_needs_the_owner():
+    record, _ = take(S.EMPTY, "a", 0, owner="old")
+    record, kind = take(record, "a", 1, owner="new")
+    assert kind == "regular"
+    assert record["holders"]["a"]["owner"] == "new"
+    assert S.release(record, "a", "old") == record  # the superseded run frees nothing
+    assert S.holding(S.release(record, "a", "new"), "a") == ""
+    assert S.holding(S.release(record, "a", None), "a") == ""
+    record, kind = S.adopt(record, "a", "third", 2, 600.0)
+    assert (kind, record["holders"]["a"]["owner"]) == ("regular", "third")
+    assert S.adopt(S.EMPTY, "a", "third", 2, 600.0) == (S.EMPTY, "")
+
+
+def test_leases_run_out_for_dead_holders_and_waiters():
+    record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
+    record = take(record, "c", 1)[0]
+    # "a" renews its lease, "b" is dead, "c" stopped waiting.
+    record, held = S.renew(record, "a", "task-a", 500, 600.0)
+    assert held and record["holders"]["a"]["until"] == 1100
+    record, kind = take(record, "d", 700)
+    assert kind == "regular"  # b's lease ran out at 600, c's queue entry at 91
+    assert set(record["holders"]) == {"a", "d"}
+    assert record["queue"] == []
+
+
+def test_renew_writes_only_in_the_second_half_of_the_lease_and_notices_a_lost_slot():
+    record = take(S.EMPTY, "a", 0)[0]
+    same, held = S.renew(record, "a", "task-a", 100, 600.0)
+    assert held and same == record
+    assert S.renew(record, "a", "someone-else", 400, 600.0) == (record, False)
+    assert S.renew(S.EMPTY, "a", "task-a", 400, 600.0) == (S.EMPTY, False)
+
+
+def test_leaving_the_queue_and_dropping_finished_holders():
+    record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
+    record = take(record, "c", 1)[0]
+    assert S.leave_queue(record, "c", "task-c")["queue"] == []
+    assert S.leave_queue(record, "c", "other")["queue"] != []
+    assert set(S.drop(record, ["a", "x"])["holders"]) == {"b"}
+    assert S.holders(record) == {"a": "A", "b": "B"}
+
+
+def test_a_broken_or_missing_record_counts_as_empty():
+    assert S.normalized(None) == S.EMPTY
+    assert S.normalized("junk") == S.EMPTY
+    assert S.normalized({"holders": [], "queue": {}}) == S.EMPTY
+    record, kind = take({"holders": {"x": "junk"}, "queue": ["junk"]}, "a", 0)
+    assert kind == "regular"
+    assert set(record["holders"]) == {"a"}

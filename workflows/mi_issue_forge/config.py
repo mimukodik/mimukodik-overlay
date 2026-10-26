@@ -139,6 +139,11 @@ class ForgeConfig:
     agent_committer_email: str = "pixi@mimukodik.hu"
     branch_prefix: str = "pixi/"
     agent_max_duration_ms: int = 60 * 60 * 1000
+    #: Issues worked on at the same time (slots.py): regular slots, extra
+    #: slots only for returning issues, and how often a waiting run looks again.
+    regular_slots: int = 2
+    extra_slots: int = 1
+    slot_poll_seconds: int = 300
 
     def effort(self, role: str) -> str:
         role = ROLE_EFFORT_ALIASES.get(role, role)
@@ -283,5 +288,10 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "pixi/"),
         agent_max_duration_ms=_int(
             env, "MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS", 60 * 60 * 1000, minimum=60_000
+        ),
+        regular_slots=_int(env, "MI_ISSUE_FORGE_REGULAR_SLOTS", 2, minimum=1),
+        extra_slots=_int(env, "MI_ISSUE_FORGE_EXTRA_SLOTS", 1),
+        slot_poll_seconds=_int(
+            env, "MI_ISSUE_FORGE_SLOT_POLL_SECONDS", 300, minimum=30
         ),
     )
