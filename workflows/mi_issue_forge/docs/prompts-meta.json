@@ -67,11 +67,12 @@
    "id": "reviewer",
    "file": "prompts/reviewer.txt",
    "title": "Reviewer: code-review + security-review",
-   "lead": "Új sandbox, egy turn: <code>/code-review high --fix</code>, commit és push, utána <code>/security-review</code>. Kimenet: schemas.Review.",
+   "lead": "Új sandbox, egy turn: <code>/code-review high --fix</code>, commit és push, utána <code>/security-review</code>. A válasz repónként felsorolja a code review minden finderét az eredményével; egy nem jelentő finder (<code>not_reported</code>) miatt a workflow nem fogadja el a választ, és javító kör jön. Kimenet: schemas.Review.",
    "sources": [
     "<code>/code-review high --fix</code> és <code>/security-review</code> szó szerint (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>). Változtatások: 3 helyen „the Agent tool” → „subagents” / „a subagent”; „CLAUDE.md” → „AGENTS.md” (a felhasználói szintű fájl és a CLAUDE.local.md kimaradt); „If subagents are not available in your current tool set” → „If you cannot start subagents”; „Do not call the ReportFindings tool even if it is available” → „Do not report the findings any other way”. A <code>/security-review</code>-ban: minden !`git …` blokk helyett, ugyanabban a kódblokkban, „&lt;output of `git …`&gt;” helyőrző, amelynek a helyére a reviewer a kimenetet teszi, a sub-taskoknak átadott szövegben is; „(Use file search tools)” → „(search the files)”; „Do not use the bash tool or write to any files.” → „Do not run shell commands or write to any files.”; „Use the repository exploration tools to understand” → „Explore the repository to understand” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)",
     "A repónkénti „This diff is about N lines. Spawn about K finder subagents (min 2, max 8) …” mondat is a Claude Code 2.1.310 saját szövege: a /code-review prompthoz maga számolja ki a K-t (max(2, min(8, ceil(sorok/150)))), és maga írja a 8 szempont mellé; mi ugyanígy, ugyanezzel a képlettel írjuk be",
-    "Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, max. 3 subagent egyszerre, commit és push a security review előtt, a git parancsokat Pixi futtatja origin/&lt;base&gt;-zel, és a sub-taskok a helyőrzők helyén a kimenetet kapják (a shell-tilalom a sub-taskoknak szól, nem neki), a végső válasz csak a JSON"
+    "Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, max. 3 subagent egyszerre, commit és push a security review előtt, a git parancsokat Pixi futtatja origin/&lt;base&gt;-zel, és a sub-taskok a helyőrzők helyén a kimenetet kapják (a shell-tilalom a sub-taskoknak szól, nem neki), a végső válasz csak a JSON",
+    "saját: a „Finders” bekezdés és a <code>code_review.finders</code> lista (finderenként <code>findings</code>, <code>no_findings</code> vagy <code>not_reported</code>); háttérben futó subagentekkel is működik"
    ]
   },
   {
