@@ -341,6 +341,7 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
 - Legyen benne egy ellenőrzési szakasz, ami leírja, hogyan kell végponttól végpontig tesztelni a változtatásokat (a kód futtatása, a csatlakoztatott szolgáltatások használata, tesztek futtatása) (`test_plan`)
 - Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`).</pre></div>
 <div class="row"><pre class="en">Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.</pre><pre class="hu">Döntsd el az issue alapján, mely repókban kell változtatás. Több repó is megengedett; mindegyiket a saját konkrét változtatásaival sorold fel. Csak olyan repót sorolj fel, amit ténylegesen megnéztél.</pre></div>
+<div class="row"><pre class="en">UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.</pre><pre class="hu">UI: a `ui` mezőben mondd meg, érinti-e a változás a felhasználói felületet (`touches_ui`). A `kind` értéke `interaction`, ha az emberek használják a megváltozott részt (kattintanak, gépelnek, navigálnak), ehhez videó kell; `static`, ha csak másképp néz ki, ehhez elég az előtte és utána képernyőkép; `none`, ha a UI nem változik. A `before_recording` igaz, ha meglévő elem változik (például egy form), hamis új elemnél (például új menüpont) és akkor, ha a UI nem változik. A `reason` mezőben írd le, mi változik a UI-ban, és miért kell vagy nem kell „előtte” felvétel.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
 <div class="row code"><pre>```json
 {
@@ -361,7 +362,8 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   &quot;test_plan&quot;: [&quot;end-to-end verification: tests to add or run&quot;],
   &quot;risks&quot;: [&quot;risks, migrations, compatibility concerns&quot;],
   &quot;reuse&quot;: [{&quot;what&quot;: &quot;existing function/utility&quot;, &quot;path&quot;: &quot;path/to/file&quot;}],
-  &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;]
+  &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;],
+  &quot;ui&quot;: {&quot;touches_ui&quot;: true, &quot;kind&quot;: &quot;interaction | static | none&quot;, &quot;before_recording&quot;: true, &quot;reason&quot;: &quot;what changes in the UI, and why a before recording is or is not needed&quot;}
 }
 ```</pre></div></div></section>
 <section class="step answer" id="step-3"><h2><span class="num">3</span> Tervező — válasz</h2><p class="lead">A tervező nem talál egyértelmű választ a dátum formájára, ezért <code>question</code> státusszal kérdez. A workflow ellenőrzi a JSON-t (schemas.py).</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -395,7 +397,13 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div></div></section>
 <section class="step comment" id="step-4"><h2><span class="num">4</span> Linear komment: kérdés (pixi-needs-input)</h2><p class="lead">A workflow kiteszi a kérdést, és várja, hogy egy ember válaszoljon és levegye a címkét. Ada válaszol: csak a dátumot, a vásárló nyelvi beállítása szerint.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -511,6 +519,7 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
 - Legyen benne egy ellenőrzési szakasz, ami leírja, hogyan kell végponttól végpontig tesztelni a változtatásokat (a kód futtatása, a csatlakoztatott szolgáltatások használata, tesztek futtatása) (`test_plan`)
 - Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`).</pre></div>
 <div class="row"><pre class="en">Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.</pre><pre class="hu">Döntsd el az issue alapján, mely repókban kell változtatás. Több repó is megengedett; mindegyiket a saját konkrét változtatásaival sorold fel. Csak olyan repót sorolj fel, amit ténylegesen megnéztél.</pre></div>
+<div class="row"><pre class="en">UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.</pre><pre class="hu">UI: a `ui` mezőben mondd meg, érinti-e a változás a felhasználói felületet (`touches_ui`). A `kind` értéke `interaction`, ha az emberek használják a megváltozott részt (kattintanak, gépelnek, navigálnak), ehhez videó kell; `static`, ha csak másképp néz ki, ehhez elég az előtte és utána képernyőkép; `none`, ha a UI nem változik. A `before_recording` igaz, ha meglévő elem változik (például egy form), hamis új elemnél (például új menüpont) és akkor, ha a UI nem változik. A `reason` mezőben írd le, mi változik a UI-ban, és miért kell vagy nem kell „előtte” felvétel.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
 <div class="row code"><pre>```json
 {
@@ -531,10 +540,11 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   &quot;test_plan&quot;: [&quot;end-to-end verification: tests to add or run&quot;],
   &quot;risks&quot;: [&quot;risks, migrations, compatibility concerns&quot;],
   &quot;reuse&quot;: [{&quot;what&quot;: &quot;existing function/utility&quot;, &quot;path&quot;: &quot;path/to/file&quot;}],
-  &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;]
+  &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;],
+  &quot;ui&quot;: {&quot;touches_ui&quot;: true, &quot;kind&quot;: &quot;interaction | static | none&quot;, &quot;before_recording&quot;: true, &quot;reason&quot;: &quot;what changes in the UI, and why a before recording is or is not needed&quot;}
 }
 ```</pre></div></div></section>
-<section class="step answer" id="step-6"><h2><span class="num">6</span> Tervező — válasz: a terv</h2><p class="lead">Mindkét repóra kiterjedő terv. A tesztterv még hiányos (nincs benne a becslés nélküli eset).</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step answer" id="step-6"><h2><span class="num">6</span> Tervező — válasz: a terv</h2><p class="lead">Mindkét repóra kiterjedő terv. A tesztterv még hiányos (nincs benne a becslés nélküli eset). A <code>ui</code> mező szerint a változás érinti a UI-t: statikus, új elem, ezért nem kell „előtte” felvétel.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
 <div class="row code"><pre>```json
 {
@@ -595,7 +605,13 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div></div></section>
 <section class="step prompt" id="step-7"><h2><span class="num">7</span> Tervellenőrző — ÚJ SANDBOX #3 — prompt</h2><p class="lead">Független ellenőrzés: nem ő írta a tervet, a kód és az issue alapján nézi.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -710,7 +726,13 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div>
 <div class="row"><pre class="en">Check that every requirement of the issue is covered by the plan, that the test plan proves the acceptance criteria, and that nothing outside the task&#x27;s scope is planned. Report gaps, not style preferences. Flag only gaps that affect correctness or the stated requirements, and treat the rest as optional.
@@ -857,7 +879,13 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div>
 <div class="row"><pre class="en">The automatic plan check rejected it:
@@ -919,6 +947,7 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
 - Legyen benne egy ellenőrzési szakasz, ami leírja, hogyan kell végponttól végpontig tesztelni a változtatásokat (a kód futtatása, a csatlakoztatott szolgáltatások használata, tesztek futtatása) (`test_plan`)
 - Mondd ki, mi van a scope-on kívül (`out_of_scope`), és azokat a megfigyelhető feltételeket, amelyek bizonyítják, hogy az issue megoldódott, a „kész, ha” mércét (`acceptance_criteria`).</pre></div>
 <div class="row"><pre class="en">Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.</pre><pre class="hu">Döntsd el az issue alapján, mely repókban kell változtatás. Több repó is megengedett; mindegyiket a saját konkrét változtatásaival sorold fel. Csak olyan repót sorolj fel, amit ténylegesen megnéztél.</pre></div>
+<div class="row"><pre class="en">UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.</pre><pre class="hu">UI: a `ui` mezőben mondd meg, érinti-e a változás a felhasználói felületet (`touches_ui`). A `kind` értéke `interaction`, ha az emberek használják a megváltozott részt (kattintanak, gépelnek, navigálnak), ehhez videó kell; `static`, ha csak másképp néz ki, ehhez elég az előtte és utána képernyőkép; `none`, ha a UI nem változik. A `before_recording` igaz, ha meglévő elem változik (például egy form), hamis új elemnél (például új menüpont) és akkor, ha a UI nem változik. A `reason` mezőben írd le, mi változik a UI-ban, és miért kell vagy nem kell „előtte” felvétel.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
 <div class="row code"><pre>```json
 {
@@ -940,6 +969,7 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   &quot;risks&quot;: [&quot;risks, migrations, compatibility concerns&quot;],
   &quot;reuse&quot;: [{&quot;what&quot;: &quot;existing function/utility&quot;, &quot;path&quot;: &quot;path/to/file&quot;}],
   &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;],
+  &quot;ui&quot;: {&quot;touches_ui&quot;: true, &quot;kind&quot;: &quot;interaction | static | none&quot;, &quot;before_recording&quot;: true, &quot;reason&quot;: &quot;what changes in the UI, and why a before recording is or is not needed&quot;},
   &quot;responses&quot;: [
     {&quot;request&quot;: &quot;the id of the objection or request, e.g. O1 or H1&quot;, &quot;outcome&quot;: &quot;changed | no_change_needed&quot;, &quot;response&quot;: &quot;what changed in the plan, or why no change is needed&quot;}
   ]
@@ -1007,6 +1037,12 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
   ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  },
   &quot;responses&quot;: [
     {
       &quot;request&quot;: &quot;O1&quot;,
@@ -1128,7 +1164,13 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div>
 <div class="row"><pre class="en">Check that every requirement of the issue is covered by the plan, that the test plan proves the acceptance criteria, and that nothing outside the task&#x27;s scope is planned. Report gaps, not style preferences. Flag only gaps that affect correctness or the stated requirements, and treat the rest as optional.
@@ -1210,13 +1252,16 @@ Súlyosság: `blocker` = a terv nem oldaná meg az issue-t, vagy elrontana valam
 - e-mail értesítések</pre></div>
 <div class="row"><pre class="en">**Reuses**</pre><pre class="hu">**Újrahasznosít**</pre></div>
 <div class="row"><pre class="en">- `src/lib/formatDate.ts` — formatDate(date, locale)</pre><pre class="hu">- `src/lib/formatDate.ts` — formatDate(date, locale)</pre></div>
+<div class="row"><pre class="en">**UI**
+The change touches the UI (static: a screenshot after the fix). The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.</pre><pre class="hu">**UI**
+A változás érinti a UI-t (statikus: egy képernyőkép a javítás után). A rendelési oldal új „Arrives &lt;date&gt;” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni.</pre></div>
 <div class="row"><pre class="en">**What changed since the previous plan**</pre><pre class="hu">**Mi változott az előző terv óta**</pre></div>
 <div class="row"><pre class="en">- O1 (changed): Added tests without an estimate and with an empty payload.</pre><pre class="hu">- O1 (changed): Hozzáadtam teszteket becslés nélküli rendelésre és üres adatokra.</pre></div>
 <div class="row"><pre class="en">✅ **Automatic plan check:** The plan covers the issue, both repositories and both cases.</pre><pre class="hu">✅ **Automatikus tervellenőrzés:** A terv lefedi az issue-t, mindkét repót és mindkét esetet.</pre></div>
 <div class="row"><pre class="en">- [minor] The test plan could also cover an estimate in the past. (web/src/components/OrderSummary.tsx:41)</pre><pre class="hu">- [minor] A tesztterv a múltbeli becslést is lefedhetné. (web/src/components/OrderSummary.tsx:41)</pre></div>
 <div class="row"><pre class="en">Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes` plus a comment.</pre><pre class="hu">Jóváhagyás: `pixi-plan-approved`. Változtatás kérése: `pixi-plan-changes` és egy komment.</pre></div>
 <div class="row"><pre class="en">`mi-issue-forge-gate:task0001abcd:plan-1`</pre><pre class="hu">`mi-issue-forge-gate:task0001abcd:plan-1`</pre></div></div></section>
-<section class="step prompt" id="step-14"><h2><span class="num">14</span> Implementáló — ÚJ SANDBOX #6 — prompt</h2><p class="lead">Egy agent, egy turn, mindkét repó.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step prompt" id="step-14"><h2><span class="num">14</span> Implementáló — ÚJ SANDBOX #6 — prompt</h2><p class="lead">Egy agent, egy turn, mindkét repó. Mivel a terv szerint a változás érinti a UI-t, a prompt kötelező böngészős tesztet és képernyőképet kér, <code>linear upload</code>-dal feltöltve.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: IMPLEMENTER. Implement the approved plan in every repository it lists, in this one turn: acme/shop-api, acme/shop-web.</pre><pre class="hu">A szereped: IMPLEMENTÁLÓ (IMPLEMENTER). Valósítsd meg a jóváhagyott tervet minden repóban, amit felsorol, ebben az egy turnben: acme/shop-api, acme/shop-web.</pre></div>
 <div class="row"><pre class="en">Hard rules:
 - The workflow, not you, talks to the issue tracker and to GitHub pull requests. Never post comments, reviews or reactions on GitHub or in the issue tracker. Never open, close or merge pull requests. Never change labels or issue status.
@@ -1308,7 +1353,13 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div>
 <div class="row"><pre class="en">Understand the work before touching anything: read the approved plan, the issue, its comments and attachments given above, and the referenced code in context. If it&#x27;s a bug, reproduce it first so you can prove your fix. Never speculate about code you have not opened.
@@ -1364,6 +1415,19 @@ Do not open or merge pull requests; the workflow opens and merges them.</pre><pr
 Ha bármikor nem tudsz magabiztosan haladni, állj meg és kérdezz (status `question`), ahelyett hogy egy találgatást pusholnál.
 Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-öli.</pre></div>
 <div class="row"><pre class="en">Reporting: Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — command output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.</pre><pre class="hu">Jelentés: Azt jelentsd, ami ténylegesen történt, ne azt, amit szándékoztál. Ha azt mondod, hogy valami kész, elküldve, mentve, javítva vagy ellenőrizve, ennek az állításnak egy ebben a sessionben megfigyelt eredményen kell alapulnia — parancskimeneten, a fájl jelenlegi tartalmán, az oldal jelenlegi betöltésén —, nem azon, aminek a lépésnek elvileg ki kellett volna jönnie. Ha nem ellenőrizted, mondd, hogy nem ellenőrizted. Ha bármelyik lépés elbukott, kimaradt, vagy mást adott, mint vártad, ezt a jelentésed első mondatában mondd, mindenek előtt, akkor is, ha a munka többi része sikerült. Soha ne kerülj meg csendben egy hibát úgy, hogy megoldottnak tűnjön; egy probléma, amit a felhasználó lát, helyrehozható, amit az összefoglalód elrejt, az nem. Ha a feladat befejezése előtt megállsz, az első sorod ezt egyértelműen kimondja, és megnevezi, mi maradt hátra. Ne írd le a részleges munkát késznek, és ne hagyd, hogy egy összefoglaló biztosabbnak hangozzon, mint amennyire a mögötte lévő bizonyíték alátámasztja.</pre></div>
+<div class="row"><pre class="en">UI verification: the approved plan says this change touches the UI (static).
+- A browser test is mandatory: open the changed UI in a browser and check the acceptance criteria there (the `ux-verification` skill helps).
+- Record a screenshot.
+- No before recording is needed: The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.
+- When the fix works, record the same steps again (moment `after`).
+- Upload every recording with `linear upload &lt;path&gt;` and put the URL it prints (https://uploads.linear.app/...) into `ui_verification.recordings`; never a local path.
+- If the browser test or a recording cannot be made, go on with the work and say in `ui_verification.missing` what is missing and why.</pre><pre class="hu">UI-ellenőrzés: a jóváhagyott terv szerint a változás érinti a UI-t (statikus).
+- A böngészős teszt kötelező: nyisd meg a megváltozott UI-t böngészőben, és ott ellenőrizd az elfogadási feltételeket (az `ux-verification` skill segít).
+- Készíts egy képernyőképet.
+- „Előtte” felvétel nem kell: A rendelési oldal új „Arrives &lt;date&gt;” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni.
+- Amikor a javítás működik, rögzítsd újra ugyanazokat a lépéseket (`after` pillanat).
+- Minden felvételt tölts fel a `linear upload &lt;path&gt;` paranccsal, és az általa kiírt URL-t (https://uploads.linear.app/...) tedd a `ui_verification.recordings` listába; helyi útvonalat soha.
+- Ha a böngészős teszt vagy egy felvétel nem készíthető el, folytasd a munkát, és a `ui_verification.missing` listában írd meg, mi hiányzik és miért.</pre></div>
 <div class="row"><pre class="en">Working copies (one per repository):
 - acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
 - acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
@@ -1390,7 +1454,17 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
   &quot;questions&quot;: [&quot;questions for people, when status is question or blocked&quot;],
   &quot;responses&quot;: [
     {&quot;request&quot;: &quot;a request or answer from people&quot;, &quot;response&quot;: &quot;what you did about it&quot;}
-  ]
+  ],
+  &quot;ui_verification&quot;: {
+    &quot;browser_test&quot;: &quot;done | not_done&quot;,
+    &quot;summary&quot;: &quot;what the browser test checked and found, or why it was not done&quot;,
+    &quot;recordings&quot;: [
+      {&quot;moment&quot;: &quot;before | after&quot;, &quot;kind&quot;: &quot;video | screenshot&quot;, &quot;url&quot;: &quot;the URL `linear upload` printed&quot;, &quot;shows&quot;: &quot;what the recording shows&quot;}
+    ],
+    &quot;missing&quot;: [
+      {&quot;what&quot;: &quot;browser_test | before | after&quot;, &quot;reason&quot;: &quot;why it is missing&quot;}
+    ]
+  }
 }
 ```</pre></div></div></section>
 <section class="step answer" id="step-15"><h2><span class="num">15</span> Implementáló — válasz (hibás)</h2><p class="lead">Az acme/shop-web elemből hiányzik a kötelező <code>checks</code> mező, ezért a válasz nem megy át a séma-ellenőrzésen.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -1430,7 +1504,20 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     &quot;OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.&quot;
   ],
   &quot;questions&quot;: [],
-  &quot;responses&quot;: []
+  &quot;responses&quot;: [],
+  &quot;ui_verification&quot;: {
+    &quot;browser_test&quot;: &quot;done&quot;,
+    &quot;summary&quot;: &quot;Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.&quot;,
+    &quot;recordings&quot;: [
+      {
+        &quot;moment&quot;: &quot;after&quot;,
+        &quot;kind&quot;: &quot;screenshot&quot;,
+        &quot;url&quot;: &quot;https://uploads.linear.app/3f1c/order-1042-after.png&quot;,
+        &quot;shows&quot;: &quot;the order summary with “Arrives 24 October”&quot;
+      }
+    ],
+    &quot;missing&quot;: []
+  }
 }
 ```</pre></div></div></section>
 <section class="step prompt" id="step-16"><h2><span class="num">16</span> Séma-javítás — UGYANABBAN a sandboxban (#6)</h2><p class="lead">Az egyetlen eset, amikor a sandbox folytatódik: a javításhoz kell az előző válasz. A prompt a pontos hibát adja meg.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -1475,7 +1562,20 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     &quot;OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.&quot;
   ],
   &quot;questions&quot;: [],
-  &quot;responses&quot;: []
+  &quot;responses&quot;: [],
+  &quot;ui_verification&quot;: {
+    &quot;browser_test&quot;: &quot;done&quot;,
+    &quot;summary&quot;: &quot;Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.&quot;,
+    &quot;recordings&quot;: [
+      {
+        &quot;moment&quot;: &quot;after&quot;,
+        &quot;kind&quot;: &quot;screenshot&quot;,
+        &quot;url&quot;: &quot;https://uploads.linear.app/3f1c/order-1042-after.png&quot;,
+        &quot;shows&quot;: &quot;the order summary with “Arrives 24 October”&quot;
+      }
+    ],
+    &quot;missing&quot;: []
+  }
 }
 ```</pre></div>
 <div class="row"><pre class="en">-----END PREVIOUS ANSWER-----</pre><pre class="hu">-----AZ ELŐZŐ VÁLASZ VÉGE-----</pre></div>
@@ -1523,7 +1623,20 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     &quot;OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.&quot;
   ],
   &quot;questions&quot;: [],
-  &quot;responses&quot;: []
+  &quot;responses&quot;: [],
+  &quot;ui_verification&quot;: {
+    &quot;browser_test&quot;: &quot;done&quot;,
+    &quot;summary&quot;: &quot;Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.&quot;,
+    &quot;recordings&quot;: [
+      {
+        &quot;moment&quot;: &quot;after&quot;,
+        &quot;kind&quot;: &quot;screenshot&quot;,
+        &quot;url&quot;: &quot;https://uploads.linear.app/3f1c/order-1042-after.png&quot;,
+        &quot;shows&quot;: &quot;the order summary with “Arrives 24 October”&quot;
+      }
+    ],
+    &quot;missing&quot;: []
+  }
 }
 ```</pre></div></div></section>
 <section class="step comment" id="step-18"><h2><span class="num">18</span> Linear komment: implementálás</h2><p class="lead">A branch, a head és a commitok a GitHubról jönnek (nem az agent válaszából); Pixitől csak az összefoglaló és az eltérés a tervtől.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -1545,12 +1658,18 @@ Pixi: Az OrderSummary „Arrives &lt;date&gt;” szöveget mutat a formatDate-te
 <div class="row"><pre class="en">**Deviations from the plan**</pre><pre class="hu">**Eltérések a tervtől**</pre></div>
 <div class="row"><pre class="en">- OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.</pre><pre class="hu">- Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor.</pre></div></div></section>
 <section class="step comment" id="step-19"><h2><span class="num">19</span> Linear komment: PR-ok megnyitva</h2><p class="lead">A PR-okat a workflow nyitja meg, nem az agent.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<div class="row"><pre class="en">🎬 **UI recordings** (static: screenshots)</pre><pre class="hu">🎬 **UI-felvételek** (statikus: képernyőképek)</pre></div>
+<div class="row"><pre class="en">After the fix:
+![after the fix](https://uploads.linear.app/3f1c/order-1042-after.png) — the order summary with “Arrives 24 October”</pre><pre class="hu">A javítás után:
+![a javítás után](https://uploads.linear.app/3f1c/order-1042-after.png) — a rendelés összegzője „Arrives 24 October” sorral</pre></div>
+<div class="row"><pre class="en">Browser test: done — Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.</pre><pre class="hu">Böngészős teszt: kész — Megnyitottam az 1042-es rendelést a böngészőben: az összegző „Arrives 24 October”-t mutat; becslés nélküli rendelésnél nincs szállítási sor.</pre></div></div></section>
+<section class="step comment" id="step-20"><h2><span class="num">20</span> Linear komment: UI-felvételek</h2><p class="lead">A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a <code>linear upload</code>-dal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🔀 **Pull requests opened**</pre><pre class="hu">🔀 **Pull requestek megnyitva**</pre></div>
 <div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `pixi/ber-1042-task0001`
 - [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — `pixi/ber-1042-task0001`</pre><pre class="hu">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `pixi/ber-1042-task0001`
 - [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — `pixi/ber-1042-task0001`</pre></div>
 <div class="row"><pre class="en">Waiting for CI now.</pre><pre class="hu">Most a CI-ra várok.</pre></div></div></section>
-<section class="step prompt" id="step-20"><h2><span class="num">20</span> CI-javító — ÚJ SANDBOX #7 — prompt</h2><p class="lead">Az acme/shop-api CI-ja piros. A bukó check és a run linkje a GitHubról jön.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step prompt" id="step-21"><h2><span class="num">21</span> CI-javító — ÚJ SANDBOX #7 — prompt</h2><p class="lead">Az acme/shop-api CI-ja piros. A bukó check és a run linkje a GitHubról jön.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: CI FIXER. CI failed on the pull requests below. Fix every failing repository in this one turn.
 This is attempt 1 of 3.</pre><pre class="hu">A szereped: CI-JAVÍTÓ (CI FIXER). A CI elbukott az alábbi pull requesteken. Javíts meg minden bukó repót ebben az egy turnben.
 Ez a 3-ból az 1. próbálkozás.</pre></div>
@@ -1628,7 +1747,13 @@ Ez a 3-ból az 1. próbálkozás.</pre></div>
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div>
 <div class="row"><pre class="en">Find the root cause from the logs. Read only the failed part (`gh run view &lt;run-id&gt; -R &lt;repo&gt; --log-failed`), and only as much as you need. Address the root cause, don&#x27;t suppress the error.
@@ -1679,7 +1804,7 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
   ]
 }
 ```</pre></div></div></section>
-<section class="step answer" id="step-21"><h2><span class="num">21</span> CI-javító — válasz</h2><p class="lead">Diagnózis (test) és egy új commit. A fixture volt hibás, nem a kód.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step answer" id="step-22"><h2><span class="num">22</span> CI-javító — válasz</h2><p class="lead">Diagnózis (test) és egy új commit. A fixture volt hibás, nem a kód.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
 <div class="row code"><pre>```json
 {
@@ -1715,7 +1840,7 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
   &quot;responses&quot;: []
 }
 ```</pre></div></div></section>
-<section class="step comment" id="step-22"><h2><span class="num">22</span> Linear komment: CI-javítás</h2><p class="lead">GitHub szerinti új head és commit, mellette a diagnózis.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-23"><h2><span class="num">23</span> Linear komment: CI-javítás</h2><p class="lead">GitHub szerinti új head és commit, mellette a diagnózis.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🛠️ **CI fix, attempt 1/3**</pre><pre class="hu">🛠️ **CI-javítás, 1/3. próbálkozás**</pre></div>
 <div class="row"><pre class="en">**acme/shop-api** — `pixi/ber-1042-task0001`
 head [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) (GitHub)
@@ -1730,13 +1855,13 @@ Pixi: Kijavítottam a fixture-t; az API a tervnek megfelelően sima ISO dátumot
 - acme/shop-api: log: Expected: 2026-10-24T00:00:00.000Z  Received: &quot;2026-10-24&quot;</pre><pre class="hu">- acme/shop-api: test — a serializer teszt Date objektumot várt, az API ISO szöveget ad vissza
 - acme/shop-api: próbálkozás: az ISO szöveggel való összehasonlítás a teszt fixture-ben
 - acme/shop-api: log: Expected: 2026-10-24T00:00:00.000Z  Received: &quot;2026-10-24&quot;</pre></div></div></section>
-<section class="step comment" id="step-23"><h2><span class="num">23</span> Linear komment: CI eredmények</h2><p class="lead">Checkenként a GitHub szerint; az acme/shop-web-nek nincs CI-ja, ezt a komment kimondja, és ez nem emeli a kockázatot.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-24"><h2><span class="num">24</span> Linear komment: CI eredmények</h2><p class="lead">Checkenként a GitHub szerint; az acme/shop-web-nek nincs CI-ja, ezt a komment kimondja, és ez nem emeli a kockázatot.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🚦 **CI results** (GitHub)</pre><pre class="hu">🚦 **CI eredmények** (GitHub)</pre></div>
 <div class="row"><pre class="en">acme/shop-api#1 at [`sha0003`](https://github.com/acme/shop-api/commit/sha0003): success
 - test: success</pre><pre class="hu">acme/shop-api#1, [`sha0003`](https://github.com/acme/shop-api/commit/sha0003): success
 - test: success</pre></div>
 <div class="row"><pre class="en">acme/shop-web#2 at [`sha0002`](https://github.com/acme/shop-web/commit/sha0002): this repo has no CI.</pre><pre class="hu">acme/shop-web#2, [`sha0002`](https://github.com/acme/shop-web/commit/sha0002): ennek a repónak nincs CI-ja.</pre></div></div></section>
-<section class="step prompt" id="step-24"><h2><span class="num">24</span> Reviewer — ÚJ SANDBOX #8 — prompt</h2><p class="lead">Egy turn: code-review high --fix (subagentekkel, max. 3 egyszerre), push, utána security-review. A két Anthropic szöveg szó szerint benne van.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step prompt" id="step-25"><h2><span class="num">25</span> Reviewer — ÚJ SANDBOX #8 — prompt</h2><p class="lead">Egy turn: code-review high --fix (subagentekkel, max. 3 egyszerre), push, utána security-review. A két Anthropic szöveg szó szerint benne van.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: REVIEWER. You did not write this change. Run the code review below and then the security review below on the pull requests of issue BER-1042: Show the delivery estimate on the order page, in this one turn.</pre><pre class="hu">A szereped: REVIEWER. Nem te írtad ezt a változtatást. Futtasd le az alábbi code review-t, majd az alábbi security review-t a BER-1042 issue pull requestjein (A várható kézbesítés megjelenítése a rendelés oldalán), ebben az egy turnben.</pre></div>
 <div class="row"><pre class="en">Hard rules:
 - The workflow, not you, talks to the issue tracker and to GitHub pull requests. Never post comments, reviews or reactions on GitHub or in the issue tracker. Never open, close or merge pull requests. Never change labels or issue status.
@@ -2295,7 +2420,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
   ]
 }
 ```</pre></div></div></section>
-<section class="step answer" id="step-25"><h2><span class="num">25</span> Reviewer — válasz</h2><p class="lead">Az acme/shop-api-ban kijavított és pusholt egy correctness bugot; az acme/shop-web-ben egy kihagyott cleanup és egy XSS (medium, megbízhatóság 8).</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step answer" id="step-26"><h2><span class="num">26</span> Reviewer — válasz</h2><p class="lead">Az acme/shop-api-ban kijavított és pusholt egy correctness bugot; az acme/shop-web-ben egy kihagyott cleanup és egy XSS (medium, megbízhatóság 8).</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
 <div class="row code"><pre>```json
 {
@@ -2404,7 +2529,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
   &quot;blockers&quot;: []
 }
 ```</pre></div></div></section>
-<section class="step comment" id="step-26"><h2><span class="num">26</span> Linear komment: automatikus review</h2><p class="lead">A találatok az outcome-jukkal; a pusholt javítás a GitHub szerint.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-27"><h2><span class="num">27</span> Linear komment: automatikus review</h2><p class="lead">A találatok az outcome-jukkal; a pusholt javítás a GitHub szerint.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🔍 **Automatic review** (code review, then security review)</pre><pre class="hu">🔍 **Automatikus review** (code review, utána security review)</pre></div>
 <div class="row"><pre class="en">**acme/shop-api**
 - [fixed] src/orders/serialize.ts:41 (correctness) An order without `carrier_payload` throws instead of returning null
@@ -2422,13 +2547,13 @@ head [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) (GitHub)
 - [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) fix(orders): null estimate without a carrier payload</pre><pre class="hu">**acme/shop-api** — `pixi/ber-1042-task0001`
 head [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) (GitHub)
 - [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) fix(orders): null estimate without a carrier payload</pre></div></div></section>
-<section class="step comment" id="step-27"><h2><span class="num">27</span> Linear komment: CI eredmények</h2><p class="lead">A review pusholt, ezért a CI újra lefut.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-28"><h2><span class="num">28</span> Linear komment: CI eredmények</h2><p class="lead">A review pusholt, ezért a CI újra lefut.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🚦 **CI results** (GitHub)</pre><pre class="hu">🚦 **CI eredmények** (GitHub)</pre></div>
 <div class="row"><pre class="en">acme/shop-api#1 at [`sha0004`](https://github.com/acme/shop-api/commit/sha0004): success
 - test: success</pre><pre class="hu">acme/shop-api#1, [`sha0004`](https://github.com/acme/shop-api/commit/sha0004): success
 - test: success</pre></div>
 <div class="row"><pre class="en">acme/shop-web#2 at [`sha0002`](https://github.com/acme/shop-web/commit/sha0002): this repo has no CI.</pre><pre class="hu">acme/shop-web#2, [`sha0002`](https://github.com/acme/shop-web/commit/sha0002): ennek a repónak nincs CI-ja.</pre></div></div></section>
-<section class="step prompt" id="step-28"><h2><span class="num">28</span> Biztonsági javító — ÚJ SANDBOX #9 — prompt</h2><p class="lead">Csak az érintett repó (acme/shop-web), a finding S1 azonosítóval.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step prompt" id="step-29"><h2><span class="num">29</span> Biztonsági javító — ÚJ SANDBOX #9 — prompt</h2><p class="lead">Csak az érintett repó (acme/shop-web), a finding S1 azonosítóval.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: SECURITY FIXER. Fix every vulnerability listed below, in all listed repositories, in this one turn.</pre><pre class="hu">A szereped: BIZTONSÁGI JAVÍTÓ (SECURITY FIXER). Javíts ki minden alább felsorolt sebezhetőséget az összes felsorolt repóban, ebben az egy turnben.</pre></div>
 <div class="row"><pre class="en">Hard rules:
 - The workflow, not you, talks to the issue tracker and to GitHub pull requests. Never post comments, reviews or reactions on GitHub or in the issue tracker. Never open, close or merge pull requests. Never change labels or issue status.
@@ -2532,7 +2657,13 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div>
 <div class="row"><pre class="en">Address the root cause, don&#x27;t suppress the error. Do not silence a finding with a suppression comment or by turning a check off.
@@ -2580,7 +2711,7 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
   ]
 }
 ```</pre></div></div></section>
-<section class="step answer" id="step-29"><h2><span class="num">29</span> Biztonsági javító — válasz</h2><p class="lead">Szövegként jeleníti meg a címkét, és egy teszt bizonyítja, hogy a markup nem fut le. Válasz az S1-re.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step answer" id="step-30"><h2><span class="num">30</span> Biztonsági javító — válasz</h2><p class="lead">Szövegként jeleníti meg a címkét, és egy teszt bizonyítja, hogy a markup nem fut le. Válasz az S1-re.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
 <div class="row code"><pre>```json
 {
@@ -2615,7 +2746,7 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
   ]
 }
 ```</pre></div></div></section>
-<section class="step comment" id="step-30"><h2><span class="num">30</span> Linear komment: biztonsági javítás</h2><p class="lead">GitHub szerinti commit és a válasz a findingre.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-31"><h2><span class="num">31</span> Linear komment: biztonsági javítás</h2><p class="lead">GitHub szerinti commit és a válasz a findingre.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🛠️ **Fixing security findings, round 1/2**</pre><pre class="hu">🛠️ **Biztonsági találatok javítása, 1/2. kör**</pre></div>
 <div class="row"><pre class="en">**acme/shop-web** — `pixi/ber-1042-task0001`
 head [`sha0005`](https://github.com/acme/shop-web/commit/sha0005) (GitHub)
@@ -2626,13 +2757,13 @@ head [`sha0005`](https://github.com/acme/shop-web/commit/sha0005) (GitHub)
 Pixi: A címke most sima szöveg; egy teszt markupot ad be, és ellenőrzi, hogy szövegként jelenik meg.</pre></div>
 <div class="row"><pre class="en">**Responses**</pre><pre class="hu">**Válaszok**</pre></div>
 <div class="row"><pre class="en">- S1 — fixed — Rendered the label as text instead of HTML. — OrderSummary.test.tsx: shows markup in eta as text</pre><pre class="hu">- S1 — fixed — A címkét HTML helyett szövegként jelenítettem meg. — OrderSummary.test.tsx: shows markup in eta as text</pre></div></div></section>
-<section class="step comment" id="step-31"><h2><span class="num">31</span> Linear komment: CI eredmények</h2><p class="lead">Az acme/shop-web-nek továbbra sincs CI-ja.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-32"><h2><span class="num">32</span> Linear komment: CI eredmények</h2><p class="lead">Az acme/shop-web-nek továbbra sincs CI-ja.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🚦 **CI results** (GitHub)</pre><pre class="hu">🚦 **CI eredmények** (GitHub)</pre></div>
 <div class="row"><pre class="en">acme/shop-api#1 at [`sha0004`](https://github.com/acme/shop-api/commit/sha0004): success
 - test: success</pre><pre class="hu">acme/shop-api#1, [`sha0004`](https://github.com/acme/shop-api/commit/sha0004): success
 - test: success</pre></div>
 <div class="row"><pre class="en">acme/shop-web#2 at [`sha0005`](https://github.com/acme/shop-web/commit/sha0005): this repo has no CI.</pre><pre class="hu">acme/shop-web#2, [`sha0005`](https://github.com/acme/shop-web/commit/sha0005): ennek a repónak nincs CI-ja.</pre></div></div></section>
-<section class="step prompt" id="step-32"><h2><span class="num">32</span> Reviewer — ÚJ SANDBOX #10 — prompt</h2><p class="lead">Új review turn a javítás után, friss sandboxban.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step prompt" id="step-33"><h2><span class="num">33</span> Reviewer — ÚJ SANDBOX #10 — prompt</h2><p class="lead">Új review turn a javítás után, friss sandboxban.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: REVIEWER. You did not write this change. Run the code review below and then the security review below on the pull requests of issue BER-1042: Show the delivery estimate on the order page, in this one turn.</pre><pre class="hu">A szereped: REVIEWER. Nem te írtad ezt a változtatást. Futtasd le az alábbi code review-t, majd az alábbi security review-t a BER-1042 issue pull requestjein (A várható kézbesítés megjelenítése a rendelés oldalán), ebben az egy turnben.</pre></div>
 <div class="row"><pre class="en">Hard rules:
 - The workflow, not you, talks to the issue tracker and to GitHub pull requests. Never post comments, reviews or reactions on GitHub or in the issue tracker. Never open, close or merge pull requests. Never change labels or issue status.
@@ -3191,7 +3322,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
   ]
 }
 ```</pre></div></div></section>
-<section class="step answer" id="step-33"><h2><span class="num">33</span> Reviewer — válasz</h2><p class="lead">Nincs találat.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step answer" id="step-34"><h2><span class="num">34</span> Reviewer — válasz</h2><p class="lead">Nincs találat.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
 <div class="row code"><pre>```json
 {
@@ -3267,7 +3398,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
   &quot;blockers&quot;: []
 }
 ```</pre></div></div></section>
-<section class="step comment" id="step-34"><h2><span class="num">34</span> Linear komment: automatikus review</h2><p class="lead">Mindkét repó tiszta.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-35"><h2><span class="num">35</span> Linear komment: automatikus review</h2><p class="lead">Mindkét repó tiszta.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🔍 **Automatic review** (code review, then security review)</pre><pre class="hu">🔍 **Automatikus review** (code review, utána security review)</pre></div>
 <div class="row"><pre class="en">**acme/shop-api**
 Code review: no findings.
@@ -3279,7 +3410,7 @@ Code review: no findings.
 Security review: no vulnerabilities.</pre><pre class="hu">**acme/shop-web**
 Code review: nincs találat.
 Security review: nincs sebezhetőség.</pre></div></div></section>
-<section class="step prompt" id="step-35"><h2><span class="num">35</span> Kockázatbesoroló — ÚJ SANDBOX #11 — prompt</h2><p class="lead">A változott fájlok a GitHubról, a review-találatok az outcome-jukkal.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step prompt" id="step-36"><h2><span class="num">36</span> Kockázatbesoroló — ÚJ SANDBOX #11 — prompt</h2><p class="lead">A változott fájlok a GitHubról, a review-találatok az outcome-jukkal.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: RISK CLASSIFIER. Decide how risky it is to merge this change without a human code review.</pre><pre class="hu">A szereped: KOCKÁZATBESOROLÓ (RISK CLASSIFIER). Döntsd el, mennyire kockázatos ezt a változtatást emberi code review nélkül merge-ölni.</pre></div>
 <div class="row"><pre class="en">=== CRITICAL: READ-ONLY MODE - NO FILE MODIFICATIONS ===
 This is a READ-ONLY planning task. You are STRICTLY PROHIBITED from:
@@ -3373,7 +3504,13 @@ Kivétel a csak olvasható szabályok alól: elolvashatod egy repó gyorsítót�
   &quot;out_of_scope&quot;: [
     &quot;estimates for orders that are not shipped yet&quot;,
     &quot;email notifications&quot;
-  ]
+  ],
+  &quot;ui&quot;: {
+    &quot;touches_ui&quot;: true,
+    &quot;kind&quot;: &quot;static&quot;,
+    &quot;before_recording&quot;: false,
+    &quot;reason&quot;: &quot;The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.&quot;
+  }
 }
 ```</pre></div>
 <div class="row"><pre class="en">Pull requests:
@@ -3414,7 +3551,7 @@ Szintek: `low` = kicsi, helyi, jól tesztelt változtatás, aminek nincs hatása
   &quot;reasons&quot;: [&quot;…&quot;]
 }
 ```</pre></div></div></section>
-<section class="step answer" id="step-36"><h2><span class="num">36</span> Kockázatbesoroló — válasz: medium</h2><p class="lead">A két nem teszt fájl <code>other</code> kategóriás (publikus API mező, a vásárló által látható szöveg), ezért nem lehet low.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step answer" id="step-37"><h2><span class="num">37</span> Kockázatbesoroló — válasz: medium</h2><p class="lead">A két nem teszt fájl <code>other</code> kategóriás (publikus API mező, a vásárló által látható szöveg), ezért nem lehet low.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Done.</pre><pre class="hu">Kész.</pre></div>
 <div class="row code"><pre>```json
 {
@@ -3454,13 +3591,13 @@ Szintek: `low` = kicsi, helyi, jól tesztelt változtatás, aminek nincs hatása
   ]
 }
 ```</pre></div></div></section>
-<section class="step comment" id="step-37"><h2><span class="num">37</span> Linear komment: kockázat</h2><p class="lead">medium: emberi review kell.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-38"><h2><span class="num">38</span> Linear komment: kockázat</h2><p class="lead">medium: emberi review kell.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">⚖️ **Risk: medium**</pre><pre class="hu">⚖️ **Kockázat: medium**</pre></div>
 <div class="row"><pre class="en">- user-visible behaviour and a public API contract change
 - risk signal: adds a field to a public API response</pre><pre class="hu">- felhasználó által látható viselkedés és egy publikus API szerződés változik
 - kockázati jel: egy mezőt ad egy publikus API válaszhoz</pre></div>
 <div class="row"><pre class="en">Human review required.</pre><pre class="hu">Emberi review kell.</pre></div></div></section>
-<section class="step comment" id="step-38"><h2><span class="num">38</span> Linear komment: emberi review (2. kapu)</h2><p class="lead">A „Notes for the reviewer” szakaszban ott van a tervellenőrzés apró megjegyzése és az implementáló eltérése a tervtől; ugyanez a PR leírásába is bekerül. Ada átnézi, és felteszi a pixi-review-approved címkét.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-39"><h2><span class="num">39</span> Linear komment: emberi review (2. kapu)</h2><p class="lead">A „Notes for the reviewer” szakaszban ott van a tervellenőrzés apró megjegyzése és az implementáló eltérése a tervtől; ugyanez a PR leírásába is bekerül. Ada átnézi, és felteszi a pixi-review-approved címkét.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">👀 **Human code review needed**</pre><pre class="hu">👀 **Emberi code review kell**</pre></div>
 <div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)
 - [acme/shop-web#2](https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)
@@ -3472,7 +3609,7 @@ Szintek: `low` = kicsi, helyi, jól tesztelt változtatás, aminek nincs hatása
 - Eltérés a tervtől: Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor.</pre></div>
 <div class="row"><pre class="en">Approve with `pixi-review-approved`. Request changes with `pixi-review-changes` plus a comment.</pre><pre class="hu">Jóváhagyás: `pixi-review-approved`. Változtatás kérése: `pixi-review-changes` és egy komment.</pre></div>
 <div class="row"><pre class="en">`mi-issue-forge-gate:task0001abcd:review-1`</pre><pre class="hu">`mi-issue-forge-gate:task0001abcd:review-1`</pre></div></div></section>
-<section class="step comment" id="step-39"><h2><span class="num">39</span> Linear komment: kész</h2><p class="lead">A workflow mindkét PR-t merge-öli a jóváhagyott sha-n, és az issue Done lesz.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
+<section class="step comment" id="step-40"><h2><span class="num">40</span> Linear komment: kész</h2><p class="lead">A workflow mindkét PR-t merge-öli a jóváhagyott sha-n, és az issue Done lesz.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">✅ **Done, merged.**</pre><pre class="hu">✅ **Kész, merge-ölve.**</pre></div>
 <div class="row"><pre class="en">Return the carrier&#x27;s delivery estimate from the order API as `delivery_estimate` and show it as “Arrives &lt;date&gt;” on the order page, using the customer&#x27;s locale.</pre><pre class="hu">A rendelés API adja vissza a futárcég becsült kézbesítési idejét `delivery_estimate` néven, és a rendelés oldala mutassa „Arrives &lt;date&gt;” formában, a vásárló nyelvi beállítása szerint.</pre></div>
 <div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1)

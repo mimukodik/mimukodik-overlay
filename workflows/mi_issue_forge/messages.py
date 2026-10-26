@@ -266,6 +266,9 @@ def plan(
     reuse = [f"`{r['path']}` — {r['what']}" for r in plan_data.get("reuse") or []]
     if reuse:
         sections += ["**Reuses**", _bullets(reuse)]
+    ui = plan_data.get("ui")
+    if ui:
+        sections += ["**UI**\n" + _ui_line(ui)]
     if responses:
         sections += [
             "**What changed since the previous plan**",
@@ -293,6 +296,68 @@ def plan(
     )
     sections.append(marker_line(token))
     return _join(sections)
+
+
+def _ui_line(ui: Mapping[str, Any]) -> str:
+    reason = str(ui.get("reason") or "")
+    if not ui.get("touches_ui"):
+        return f"The change does not touch the UI. {reason}".rstrip()
+    what = "a video" if ui.get("kind") == "interaction" else "screenshots"
+    when = "before and after the fix" if ui.get("before_recording") else "after the fix"
+    if what == "screenshots" and not ui.get("before_recording"):
+        what = "a screenshot"
+    return f"The change touches the UI ({ui.get('kind')}: {what} {when}). {reason}".rstrip()
+
+
+# -- UI recordings ----------------------------------------------------------------
+
+MISSING_LABELS = {
+    "browser_test": "the browser test",
+    "before": "the before recording",
+    "after": "the after recording",
+}
+
+
+def missing_ui(verification: Mapping[str, Any] | None) -> list[str]:
+    """Each missing part of the UI verification with its reason."""
+    return [
+        f"{MISSING_LABELS[m['what']]} ({m['reason']})"
+        for m in (verification or {}).get("missing") or []
+    ]
+
+
+def missing_ui_line(missing: Sequence[str]) -> str:
+    return f"⚠️ Missing UI verification: {'; '.join(missing)}." if missing else ""
+
+
+def _recording(title: str, rec: Mapping[str, Any]) -> str:
+    shows = f" — {rec['shows']}" if rec.get("shows") else ""
+    if rec["kind"] == "screenshot":
+        return f"{title}:\n![{title.lower()}]({rec['url']}){shows}"
+    return f"{title}: [video]({rec['url']}){shows}"
+
+
+def ui_recordings(kind: str, before_video: str, verification: Mapping[str, Any]) -> str:
+    """The recordings of a UI change, linked from Linear; the after (verifying)
+    recording's comment carries the before recording too."""
+    recordings = verification.get("recordings") or []
+    lines = []
+    if before_video:
+        lines.append(f"Before the fix (from the issue): [video]({before_video})")
+    lines += [
+        _recording("Before the fix", r) for r in recordings if r["moment"] == "before"
+    ]
+    lines += [
+        _recording("After the fix", r) for r in recordings if r["moment"] == "after"
+    ]
+    lines.append(
+        f"Browser test: {verification['browser_test'].replace('_', ' ')} — {verification['summary']}"
+    )
+    missing = missing_ui(verification)
+    if missing:
+        lines.append(f"Missing: {'; '.join(missing)}")
+    what = "video" if kind == "interaction" else "screenshots"
+    return _join([f"🎬 **UI recordings** ({kind}: {what})", "\n\n".join(lines)])
 
 
 # -- implementation / PR / CI ---------------------------------------------------
@@ -520,6 +585,7 @@ def review_gate(
     token: str,
     merged: Sequence[Mapping[str, Any]] = (),
     notes: Sequence[str] = (),
+    missing_ui: Sequence[str] = (),
 ) -> str:
     lines = [f"- {_pr_link(pr)}" for pr in prs]
     already = [
@@ -535,6 +601,8 @@ def review_gate(
     ]
     return _join(
         [
+            # The first line says what of the UI verification is missing.
+            missing_ui_line(missing_ui),
             "👀 **Human code review needed**",
             "\n".join(lines),
             *(already if merged else []),

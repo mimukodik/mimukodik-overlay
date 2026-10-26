@@ -531,6 +531,12 @@ def default_plan(repos: list[str]) -> dict[str, Any]:
         "risks": [],
         "reuse": [{"what": "onPress helper", "path": "src/press.ts"}],
         "out_of_scope": ["the signup form"],
+        "ui": {
+            "touches_ui": False,
+            "kind": "none",
+            "before_recording": False,
+            "reason": "only the handler changes; nothing looks or works differently",
+        },
     }
 
 
@@ -631,6 +637,32 @@ def _change_requests(world: World, text: str, kwargs: dict[str, Any]) -> dict[st
             for i in ids_of(text, "R")
         ],
     )
+
+
+UPLOADS = "https://uploads.linear.app/ws-1"
+
+
+def recording(moment: str, kind: str = "video") -> dict[str, Any]:
+    ext = "webm" if kind == "video" else "png"
+    return {
+        "moment": moment,
+        "kind": kind,
+        "url": f"{UPLOADS}/{moment}.{ext}",
+        "shows": f"the login button {moment} the fix",
+    }
+
+
+def ui_verification(
+    recordings: list[dict[str, Any]] | None = None,
+    missing: list[dict[str, Any]] | None = None,
+    browser_test: str = "done",
+) -> dict[str, Any]:
+    return {
+        "browser_test": browser_test,
+        "summary": "clicked the login button in Safari: it logs in",
+        "recordings": recordings if recordings is not None else [],
+        "missing": missing or [],
+    }
 
 
 def finder(name: str, result: str = "no_findings") -> dict[str, Any]:

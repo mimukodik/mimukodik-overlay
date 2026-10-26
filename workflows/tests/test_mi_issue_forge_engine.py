@@ -24,6 +24,7 @@ from _mi_issue_forge_fakes import (
     finder,
     ids_of,
     push_all,
+    recording,
     repo_entry,
     request_changes,
     resolve_human,
@@ -32,6 +33,7 @@ from _mi_issue_forge_fakes import (
     risk_answer,
     scope_of,
     security_finding,
+    ui_verification,
 )
 
 from workflows.mi_issue_forge import labels
@@ -738,6 +740,223 @@ def test_two_failed_turns_ask_a_person():
     world.humans["human"] = [resolve_human()]
     assert run(world)["status"] == "merged"
     assert "Technical failure in step “plan”" in bodies(world)
+
+
+# ------------------------------------------------------------------ UI changes
+
+
+def ui_plan(kind: str = "interaction", before: bool = True) -> dict:
+    plan = default_plan(["acme/api"])
+    plan["ui"] = {
+        "touches_ui": True,
+        "kind": kind,
+        "before_recording": before,
+        "reason": "the login form changes" if before else "a new menu item",
+    }
+    return plan
+
+
+def ui_world(
+    kind: str = "interaction", before: bool = True, verification=None
+) -> World:
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: ui_plan(kind, before)]
+    moments = ["before", "after"] if before else ["after"]
+    video = "video" if kind == "interaction" else "screenshot"
+    check = verification or ui_verification([recording(m, video) for m in moments])
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(push_all(w, t), ui_verification=check)
+    ]
+    return world
+
+
+def recordings_comment(world: World) -> str:
+    return next(b for b in world.tracker.bodies() if b.startswith("🎬"))
+
+
+def test_a_ui_interaction_needs_a_browser_test_and_videos_before_and_after():
+    world = ui_world()
+    assert run(world)["status"] == "merged"
+    prompt = world.calls("implement")[0]["text"]
+    assert "A browser test is mandatory" in prompt
+    assert "a video" in prompt
+    assert "Before you change anything, record the current behaviour" in prompt
+    assert "`linear upload <path>`" in prompt
+    assert '"ui_verification"' in prompt
+    text = recordings_comment(world)
+    assert (
+        "Before the fix: [video](https://uploads.linear.app/ws-1/before.webm)" in text
+    )
+    assert "After the fix: [video](https://uploads.linear.app/ws-1/after.webm)" in text
+    assert "Browser test: done — clicked the login button" in text
+    assert "Missing UI verification" not in bodies(world)
+
+
+def test_a_new_ui_element_needs_no_before_recording_and_screenshots_show_inline():
+    world = ui_world(kind="static", before=False)
+    assert run(world)["status"] == "merged"
+    prompt = world.calls("implement")[0]["text"]
+    assert "a screenshot" in prompt
+    assert "No before recording is needed: a new menu item." in prompt
+    text = recordings_comment(world)
+    assert (
+        "After the fix:\n![after the fix](https://uploads.linear.app/ws-1/after.png)"
+        in text
+    )
+    assert "Before the fix" not in text
+
+
+def test_a_video_in_the_description_counts_as_the_before_recording():
+    world = ui_world(verification=ui_verification([recording("after")]))
+    issue = world.tracker.issue
+    world.tracker.issue = dataclasses.replace(
+        issue, description=issue.description + "\nSee https://cdn.example/bug.mp4?x=1"
+    )
+    assert run(world)["status"] == "merged"
+    prompt = world.calls("implement")[0]["text"]
+    assert "the issue already has a video of the current behaviour" in prompt
+    assert "https://cdn.example/bug.mp4?x=1" in prompt
+    text = recordings_comment(world)
+    assert (
+        "Before the fix (from the issue): [video](https://cdn.example/bug.mp4?x=1)"
+        in text
+    )
+
+
+def test_a_video_attachment_counts_as_the_before_recording():
+    world = ui_world(verification=ui_verification([recording("after")]))
+    issue = world.tracker.issue
+    world.tracker.issue = dataclasses.replace(
+        issue,
+        attachments=(
+            *issue.attachments,
+            {"title": "safari.mov", "url": "https://uploads.linear.app/ws-1/a1"},
+        ),
+    )
+    assert run(world)["status"] == "merged"
+    text = recordings_comment(world)
+    assert (
+        "Before the fix (from the issue): [video](https://uploads.linear.app/ws-1/a1)"
+        in text
+    )
+
+
+def test_a_missing_recording_goes_on_and_heads_the_gate_2_comment():
+    world = ui_world(
+        verification=ui_verification(
+            [recording("after")],
+            missing=[
+                {"what": "before", "reason": "the old page crashed in the browser"}
+            ],
+        )
+    )
+    world.humans = {"plan": [approve_plan], "review": [approve_review]}
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is False
+    gate = gate_2_comment(world)
+    assert gate.splitlines()[0] == (
+        "⚠️ Missing UI verification: the before recording (the old page crashed in "
+        "the browser)."
+    )
+    assert "Missing: the before recording (the old page crashed in the browser)" in (
+        recordings_comment(world)
+    )
+    assert "UI verification is missing: the before recording" in bodies(world)
+
+
+def test_a_browser_test_that_was_not_run_is_named_first_at_gate_2():
+    world = ui_world(
+        verification=ui_verification(
+            [recording("before"), recording("after")],
+            missing=[{"what": "browser_test", "reason": "no browser in the sandbox"}],
+            browser_test="not_done",
+        )
+    )
+    assert run(world)["status"] == "merged"
+    assert gate_2_comment(world).splitlines()[0] == (
+        "⚠️ Missing UI verification: the browser test (no browser in the sandbox)."
+    )
+
+
+def test_an_incomplete_ui_verification_gets_a_repair_turn():
+    cases = {
+        "ui_verification: the plan changes the UI; report the browser test and the recordings": None,
+        "ui_verification: no after recording; record it or say in missing why not": ui_verification(
+            [recording("before")]
+        ),
+        "ui_verification: an interaction needs a video, not a screenshot (after)": ui_verification(
+            [recording("before"), recording("after", "screenshot")]
+        ),
+        "ui_verification: the browser test was not done; say in missing why not": ui_verification(
+            [recording("before"), recording("after")], browser_test="not_done"
+        ),
+    }
+    for error, check in cases.items():
+        world = happy_world()
+        world.responses["planner"] = [lambda w, t, k: ui_plan()]
+        extra = {} if check is None else {"ui_verification": check}
+        world.responses["implement"] = [
+            lambda w, t, k, extra=extra: change_answer(push_all(w, t), **extra),
+            lambda w, t, k: change_answer(
+                push_all(w, t),
+                ui_verification=ui_verification(
+                    [recording("before"), recording("after")]
+                ),
+            ),
+        ]
+        world.responses["implement.repair"] = [
+            lambda w, t, k: change_answer(
+                [repo_entry(r, b, w.github.branches[(r, b)]) for r, b in scope_of(t)],
+                ui_verification=ui_verification(
+                    [recording("before"), recording("after")]
+                ),
+            )
+        ]
+        assert run(world)["status"] == "merged", error
+        repair = world.calls("implement")[1]
+        assert repair["step"] == "impl.repair"
+        assert error in repair["text"], repair["text"][:600]
+
+
+def test_a_recording_must_be_a_linear_upload():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: ui_plan(before=False)]
+    local = {**recording("after"), "url": "/home/agent/after.webm"}
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            push_all(w, t), ui_verification=ui_verification([local])
+        )
+    ]
+    world.responses["implement.repair"] = [
+        lambda w, t, k: change_answer(
+            [repo_entry(r, b, w.github.branches[(r, b)]) for r, b in scope_of(t)],
+            ui_verification=ui_verification([recording("after")]),
+        )
+    ]
+    assert run(world)["status"] == "merged"
+    assert "ui_verification.recordings.0.url" in world.calls("implement")[1]["text"]
+
+
+def test_a_change_without_ui_has_no_ui_block_and_no_recordings_comment():
+    world = happy_world()
+    assert run(world)["status"] == "merged"
+    assert "browser test" not in world.calls("implement")[0]["text"]
+    assert not any(b.startswith("🎬") for b in world.tracker.bodies())
+
+
+def test_the_plan_comment_says_whether_the_ui_changes():
+    world = ui_world()
+    run(world)
+    plan = next(b for b in world.tracker.bodies() if b.startswith("📝"))
+    assert (
+        "**UI**\nThe change touches the UI (interaction: a video before and after the "
+        "fix). the login form changes" in plan
+    )
+    world = happy_world()
+    run(world)
+    plan = next(b for b in world.tracker.bodies() if b.startswith("📝"))
+    assert "**UI**\nThe change does not touch the UI." in plan
 
 
 # ------------------------------------------------------------ provider errors

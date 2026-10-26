@@ -63,6 +63,18 @@ MULTI_REPO_PLAN = (
     "actually inspected."
 )
 
+# Ours: whether the change touches the UI, and what to record.
+UI_PLAN = (
+    "UI: in `ui`, say whether the change touches the user interface (`touches_ui`). "
+    "`kind` is `interaction` when people use the changed part (click, type, navigate), "
+    "which needs a video; `static` when it only looks different, for which screenshots "
+    "before and after are enough; `none` when the UI does not change. "
+    "`before_recording` is true when an existing element changes (for example a form), "
+    "false for a new element (for example a new menu item) and when the UI does not "
+    "change. In `reason`, say what changes in the UI and why a before recording is or "
+    "is not needed."
+)
+
 # Ours: how to read code without changing it, in the sandbox.
 READ_CODE = (
     "Exception to the read-only rules: you may read the cached copy of a repository at "
@@ -237,7 +249,8 @@ PLAN_FIELDS = """
   "test_plan": ["end-to-end verification: tests to add or run"],
   "risks": ["risks, migrations, compatibility concerns"],
   "reuse": [{"what": "existing function/utility", "path": "path/to/file"}],
-  "out_of_scope": ["what this change deliberately does not do"]"""
+  "out_of_scope": ["what this change deliberately does not do"],
+  "ui": {"touches_ui": true, "kind": "interaction | static | none", "before_recording": true, "reason": "what changes in the UI, and why a before recording is or is not needed"}"""
 
 PLAN_SCHEMA = "{" + PLAN_FIELDS + "\n}"
 
@@ -291,6 +304,21 @@ def _change_schema(repo_extra: str, responses: str) -> str:
 FREE_RESPONSE = '{"request": "a request or answer from people", "response": "what you did about it"}'
 
 IMPLEMENT_SCHEMA = _change_schema("", FREE_RESPONSE)
+IMPLEMENT_UI_SCHEMA = (
+    IMPLEMENT_SCHEMA.removesuffix("\n}")
+    + """,
+  "ui_verification": {
+    "browser_test": "done | not_done",
+    "summary": "what the browser test checked and found, or why it was not done",
+    "recordings": [
+      {"moment": "before | after", "kind": "video | screenshot", "url": "the URL `linear upload` printed", "shows": "what the recording shows"}
+    ],
+    "missing": [
+      {"what": "browser_test | before | after", "reason": "why it is missing"}
+    ]
+  }
+}"""
+)
 CI_FIX_SCHEMA = _change_schema(
     """,
       "diagnosis": {
@@ -414,6 +442,8 @@ def planner_prompt(
         ),
         "",
         MULTI_REPO_PLAN,
+        "",
+        UI_PLAN,
         _schema(PLAN_SCHEMA),
     ]
     return "\n".join(parts)
@@ -483,6 +513,8 @@ def re_planner_prompt(
         ),
         "",
         MULTI_REPO_PLAN,
+        "",
+        UI_PLAN,
         _schema(RE_PLAN_SCHEMA),
     ]
     return "\n".join(parts)
@@ -555,6 +587,51 @@ def _change_rules(key: str) -> list[str]:
     ]
 
 
+def _ui_verification(ui: Mapping[str, Any], before_video: str) -> list[str]:
+    """What the implementer records when the plan touches the UI."""
+    if ui.get("kind") == "interaction":
+        record = (
+            "a video of every step (use the chrome-video-recorder MCP or the "
+            "`chrome-devtools-screencast` skill)"
+        )
+    else:
+        record = "a screenshot"
+    if before_video:
+        before = (
+            "No before recording is needed: the issue already has a video of the current "
+            f"behaviour ({before_video}); it counts as the before recording."
+        )
+    elif ui.get("before_recording"):
+        before = (
+            "Before you change anything, record the current behaviour (moment `before`), "
+            "then make the fix."
+        )
+    else:
+        before = (
+            f"No before recording is needed: {str(ui.get('reason') or '').rstrip('.')}."
+        )
+    return [
+        "",
+        f"UI verification: the approved plan says this change touches the UI ({ui.get('kind')}).",
+        (
+            "- A browser test is mandatory: open the changed UI in a browser and check the "
+            "acceptance criteria there (the `ux-verification` skill helps)."
+        ),
+        f"- Record {record}.",
+        f"- {before}",
+        "- When the fix works, record the same steps again (moment `after`).",
+        (
+            "- Upload every recording with `linear upload <path>` and put the URL it prints "
+            "(https://uploads.linear.app/...) into `ui_verification.recordings`; never a "
+            "local path."
+        ),
+        (
+            "- If the browser test or a recording cannot be made, go on with the work and "
+            "say in `ui_verification.missing` what is missing and why."
+        ),
+    ]
+
+
 def implement_prompt(
     issue: TrackerIssue,
     comments: Sequence[TrackerComment],
@@ -562,8 +639,11 @@ def implement_prompt(
     repos: Sequence[Mapping[str, Any]],
     *,
     answers: Sequence[str] = (),
+    before_video: str = "",
 ) -> str:
     names = ", ".join(str(r["repo"]) for r in repos)
+    ui = plan.get("ui") or {}
+    touches_ui = bool(ui.get("touches_ui"))
     return "\n".join(
         [
             (
@@ -583,13 +663,14 @@ def implement_prompt(
             "",
             UNDERSTAND_CHANGE,
             *_change_rules(issue.key),
+            *(_ui_verification(ui, before_video) if touches_ui else []),
             "",
             _working_copies(repos, issue.key),
             (
                 "Report every listed repository once: `pushed`, or `no_changes` when it needs "
                 "no change after all."
             ),
-            _schema(IMPLEMENT_SCHEMA),
+            _schema(IMPLEMENT_UI_SCHEMA if touches_ui else IMPLEMENT_SCHEMA),
         ]
     )
 

@@ -119,6 +119,15 @@ PLAN: dict[str, Any] = {
         "estimates for orders that are not shipped yet",
         "email notifications",
     ],
+    "ui": {
+        "touches_ui": True,
+        "kind": "static",
+        "before_recording": False,
+        "reason": (
+            "The order page gets a new “Arrives <date>” line; nothing that exists "
+            "changes, so there is nothing to record before."
+        ),
+    },
 }
 
 FIRST_PLAN = {
@@ -224,6 +233,22 @@ def _answers() -> dict[str, list]:
             entries.append(entry)
         return change_answer(
             entries,
+            ui_verification={
+                "browser_test": "done",
+                "summary": (
+                    "Opened order 1042 in the browser: the summary shows “Arrives "
+                    "24 October”; an order without an estimate shows no delivery line."
+                ),
+                "recordings": [
+                    {
+                        "moment": "after",
+                        "kind": "screenshot",
+                        "url": "https://uploads.linear.app/3f1c/order-1042-after.png",
+                        "shows": "the order summary with “Arrives 24 October”",
+                    }
+                ],
+                "missing": [],
+            },
             deviations=[
                 (
                     "OrderSummary hides the line when the estimate is in the past; the "

@@ -103,13 +103,13 @@ and the merge have their own diagrams below the table.
 |---|---|---|
 | Start | ingress | An issue enters Triage without `pixi-skip` → one run starts. If an earlier run exists on the issue, it is cancelled first (immediately; its sandboxes are not reused). |
 | Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip` and `pixi-human-review`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
-| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. |
+| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
-| Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). |
+| Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
 | Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, a "Notes for the reviewer" section (when there is anything to note: every note of the plan check round that accepted the plan, and every deviation the implementer reported in any of its rounds), the issue link and `Refs <KEY>`. An open PR that already exists for the branch is reused. |
 | CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → one CI-fix turn that covers every red PR (max 3 in a row) → `pixi-needs-human`. When the CI fixer pushed nothing and diagnosed every failure as flaky or infrastructure, the failed jobs are re-run once per head sha (with a comment; this does not count as a fix attempt). A CI fixer that pushed nothing in any other case (not every failure flaky, or the jobs were already re-run on that head) → `pixi-needs-human`. No checks after 10 minutes → the repository has no CI; the CI comment says so, and it does not change the risk level. |
 | Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The answer lists every finder subagent of the code review with its result (`findings`, `no_findings` or `not_reported`); a finder that did not report (for example one still running in the background) makes the answer invalid, so the repair turn in the same sandbox collects the missing result, and that round does not count as a finished review. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
-| Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well. When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox; only a technical failure of the first turn asks a person; a technical failure of the repair turn also gives high and Gate 2. Labels `pixi-risk-low/medium/high`. |
+| Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well, and so does a UI change whose browser test or recording is missing ("UI verification is missing: …"). When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox; only a technical failure of the first turn asks a person; a technical failure of the repair turn also gives high and Gate 2. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding or an agent-resolved conflict → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
 | Merge | workflow | CI is re-checked on exactly the sha being merged (not green → the CI step runs again first), then the merge (`MI_ISSUE_FORGE_MERGE_METHOD`, by default a merge commit, history kept), and the PR's branch is deleted. Only the head the review accepted is merged; any other head on GitHub (a push after the review, during the risk turn or while Gate 2 waits) runs the whole loop again. Behind → the workflow updates the branch through the GitHub API (when GitHub refuses the update, the PR is handled as dirty); dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a merge GitHub refuses as not mergeable (405) → `pixi-needs-human`; a merge GitHub refuses because the head moved (409) runs the whole loop again. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
 | Done | workflow | Labels, summary comment, then status **Done** (last: a Done issue gets no resumed run, so a run stopped on the way finishes again and does not post the summary twice). When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
@@ -300,6 +300,57 @@ gate (Gate 1, Gate 2) first removes its old decision labels, so only a label
 added for this gate counts. There is no time limit and no reminder. What the
 person does at each one is in [When Pixi waits for you](#when-pixi-waits-for-you).
 
+## UI changes
+
+The planner says in the plan's `ui` whether the change touches the UI, which
+`kind` it is and whether a "before" recording is needed. When it touches the
+UI:
+
+- The implementer's browser test is mandatory: it opens the changed UI in a
+  browser and checks the acceptance criteria there (the sandbox has the
+  `ux-verification` skill).
+- An interaction (people click, type or navigate) needs a video
+  (`chrome-video-recorder` MCP or the `chrome-devtools-screencast` skill); a
+  static change (it only looks different) needs screenshots.
+- The implementer makes both recordings: the "before" one before it changes
+  anything (only for a changed existing element), the "after" one when the
+  fix works. A video already in the issue (an attachment with a video file
+  name, or a link to a video file in the description) counts as the "before"
+  recording; then the implementer does not make one.
+- The implementer uploads each recording with the sandbox's `linear upload`
+  (Linear's `fileUpload`: a signed upload URL, then a `PUT` of the file; the
+  workflow host cannot read sandbox files) and reports the
+  `https://uploads.linear.app/…` URLs in `ui_verification`. The workflow
+  accepts only such URLs, and only a complete report: the browser test, and
+  every needed recording or, in `missing`, why it was not made; otherwise the
+  repair turn asks again.
+- The workflow posts "🎬 **UI recordings**" with the links (screenshots shown
+  inline); the comment of the verifying ("after") recording links the
+  "before" one too.
+- When the browser test or a recording is missing, the work goes on, but
+  auto-merge is ruled out, and the first line of the Gate 2 comment says what
+  is missing and why (see [Missing UI verification](#missing-ui-verification)).
+
+```mermaid
+flowchart TD
+  P{Plan: does the change<br/>touch the UI?} -- no --> I0[Implement as usual]
+  P -- yes --> V{A video in the issue?<br/>attachment or link to a video file}
+  V -- yes --> B0[It is the before recording]
+  V -- no --> BR{before_recording?<br/>existing element changes}
+  BR -- yes --> B1[Implementer records before the fix:<br/>video for an interaction,<br/>screenshot for a static change]
+  BR -- "no: new element" --> B2[No before recording]
+  B0 --> F[Fix, browser test, after recording]
+  B1 --> F
+  B2 --> F
+  F --> U[linear upload; the URLs<br/>in ui_verification]
+  U --> C{Complete report?<br/>Linear URLs, browser test, every<br/>recording or why it is missing}
+  C -- no --> R[Repair turn] --> C
+  C -- yes --> K[Comment: UI recordings]
+  K --> M{Anything missing?}
+  M -- no --> G[CI, review, risk as usual]
+  M -- yes --> H[No auto-merge; Gate 2 comment<br/>starts with what is missing and why]
+```
+
 ## Cleanup of an earlier run
 
 A run that starts from the beginning (after the grace period, or a
@@ -399,8 +450,10 @@ or an app (see [Unverified label or removal](#unverified-label-or-removal)).
 ENG-123 waits at Gate 2. In Linear you see "⚖️ **Risk: medium**" with its
 reasons (for example "risk signal: adds a field to a public API response")
 and "Human review required.", then "👀 **Human code review needed**" with
-links to acme/shop-api#1 and acme/shop-web#2, then, when there is anything
-to note, "**Notes for the reviewer**": the minor notes of the plan check round
+links to acme/shop-api#1 and acme/shop-web#2 (when the browser test or a
+recording of a UI change is missing, a line before it says what is missing and
+why, see [Missing UI verification](#missing-ui-verification)), then, when
+there is anything to note, "**Notes for the reviewer**": the minor notes of the plan check round
 that accepted the plan ("From the plan check (minor): …") and the
 implementer's deviations from the plan ("Deviation from the plan: …"); the
 same section is in each pull request's description. A plan a person approved
@@ -435,6 +488,28 @@ added after a low-risk decision but before the auto merge, Pixi posts
 "⚖️ **Switched to human review**" and the pull requests not merged yet come to
 Gate 2; that Gate 2 comment lists the ones already merged under "Already
 merged, not part of this review (reverting is up to a person):".
+
+### Missing UI verification
+
+ENG-123's order page changes, so the plan says the change touches the UI.
+The implementer could not make the "after" recording: the recorder MCP did not
+start in the sandbox. Pixi goes on: CI, review and risk run as usual, but
+there is no auto-merge, and the Gate 2 comment starts with:
+
+```
+⚠️ Missing UI verification: the after recording (the recorder MCP did not start in the sandbox).
+
+👀 **Human code review needed**
+```
+
+The "🎬 **UI recordings**" comment after the implementation also ends with
+"Missing: the after recording (…)".
+
+1. Check the change in the UI yourself (the pull request's preview, or a local
+   run), or record it.
+2. Then decide at Gate 2 as usual: `pixi-review-approved`, or
+   `pixi-review-changes` with a comment (for example "Record the after video
+   again.").
 
 ### Comment request
 
@@ -987,6 +1062,11 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    attribution the author of a commit can be the person who asked, but the
    committer is always this address; the workflow uses it to tell the
    reviewer's own pushes from anybody else's.
+   **Sandbox tools for UI changes.** The agents' sandbox needs a browser, the
+   `chrome-video-recorder` MCP, the `ux-verification` and
+   `chrome-devtools-screencast` skills, and the `linear` CLI with Linear access
+   (`linear upload` puts the recordings into Linear). Without them a UI change
+   still goes on, but its recordings are reported missing.
 4. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
    the githubbot GitHub App on the repositories Pixi works in, and subscribe it
    to **Check run**, **Check suite** and **Status** events. Webhooks work on

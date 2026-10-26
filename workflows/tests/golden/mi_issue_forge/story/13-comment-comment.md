@@ -48,6 +48,9 @@ Customers ask support when their parcel arrives, although the carrier already se
 
 - `src/lib/formatDate.ts` — formatDate(date, locale)
 
+**UI**
+The change touches the UI (static: a screenshot after the fix). The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.
+
 **What changed since the previous plan**
 
 - O1 (changed): Added tests without an estimate and with an empty payload.

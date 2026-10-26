@@ -1078,5 +1078,49 @@
   {
     "en": "🛑 **The model provider stopped step “impl”.**",
     "hu": "🛑 **A modell szolgáltatója megállította az „impl” lépést.**"
+  },
+  {
+    "en": "**UI**\nThe change touches the UI (static: a screenshot after the fix). The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.",
+    "hu": "**UI**\nA változás érinti a UI-t (statikus: egy képernyőkép a javítás után). A rendelési oldal új „Arrives <date>” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni."
+  },
+  {
+    "en": "After the fix:\n![after the fix](https://uploads.linear.app/3f1c/order-1042-after.png) — the order summary with “Arrives 24 October”",
+    "hu": "A javítás után:\n![a javítás után](https://uploads.linear.app/3f1c/order-1042-after.png) — a rendelés összegzője „Arrives 24 October” sorral"
+  },
+  {
+    "en": "Browser test: done — Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.",
+    "hu": "Böngészős teszt: kész — Megnyitottam az 1042-es rendelést a böngészőben: az összegző „Arrives 24 October”-t mutat; becslés nélküli rendelésnél nincs szállítási sor."
+  },
+  {
+    "en": "UI verification: the approved plan says this change touches the UI (static).\n- A browser test is mandatory: open the changed UI in a browser and check the acceptance criteria there (the `ux-verification` skill helps).\n- Record a screenshot.\n- No before recording is needed: The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.\n- When the fix works, record the same steps again (moment `after`).\n- Upload every recording with `linear upload <path>` and put the URL it prints (https://uploads.linear.app/...) into `ui_verification.recordings`; never a local path.\n- If the browser test or a recording cannot be made, go on with the work and say in `ui_verification.missing` what is missing and why.",
+    "hu": "UI-ellenőrzés: a jóváhagyott terv szerint a változás érinti a UI-t (statikus).\n- A böngészős teszt kötelező: nyisd meg a megváltozott UI-t böngészőben, és ott ellenőrizd az elfogadási feltételeket (az `ux-verification` skill segít).\n- Készíts egy képernyőképet.\n- „Előtte” felvétel nem kell: A rendelési oldal új „Arrives <date>” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni.\n- Amikor a javítás működik, rögzítsd újra ugyanazokat a lépéseket (`after` pillanat).\n- Minden felvételt tölts fel a `linear upload <path>` paranccsal, és az általa kiírt URL-t (https://uploads.linear.app/...) tedd a `ui_verification.recordings` listába; helyi útvonalat soha.\n- Ha a böngészős teszt vagy egy felvétel nem készíthető el, folytasd a munkát, és a `ui_verification.missing` listában írd meg, mi hiányzik és miért."
+  },
+  {
+    "en": "UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.",
+    "hu": "UI: a `ui` mezőben mondd meg, érinti-e a változás a felhasználói felületet (`touches_ui`). A `kind` értéke `interaction`, ha az emberek használják a megváltozott részt (kattintanak, gépelnek, navigálnak), ehhez videó kell; `static`, ha csak másképp néz ki, ehhez elég az előtte és utána képernyőkép; `none`, ha a UI nem változik. A `before_recording` igaz, ha meglévő elem változik (például egy form), hamis új elemnél (például új menüpont) és akkor, ha a UI nem változik. A `reason` mezőben írd le, mi változik a UI-ban, és miért kell vagy nem kell „előtte” felvétel."
+  },
+  {
+    "en": "🎬 **UI recordings** (static: screenshots)",
+    "hu": "🎬 **UI-felvételek** (statikus: képernyőképek)"
+  },
+  {
+    "en": "After the fix: [video](https://uploads.linear.app/3f1c/checkout-after.webm) — the form keeps the new address after saving",
+    "hu": "A javítás után: [videó](https://uploads.linear.app/3f1c/checkout-after.webm) — a form mentés után megtartja az új címet"
+  },
+  {
+    "en": "Before the fix (from the issue): [video](https://uploads.linear.app/3f1c/issue-recording.mov)",
+    "hu": "A javítás előtt (az issue-ból): [videó](https://uploads.linear.app/3f1c/issue-recording.mov)"
+  },
+  {
+    "en": "Browser test: done — Changed the delivery address in the checkout form and saved it.",
+    "hu": "Böngészős teszt: kész — A pénztár formjában megváltoztattam a szállítási címet, és elmentettem."
+  },
+  {
+    "en": "⚠️ Missing UI verification: the after recording (the recorder MCP did not start in the sandbox).",
+    "hu": "⚠️ Hiányzó UI-ellenőrzés: az „utána” felvétel (a rögzítő MCP nem indult el a sandboxban)."
+  },
+  {
+    "en": "🎬 **UI recordings** (interaction: video)",
+    "hu": "🎬 **UI-felvételek** (interakció: videó)"
   }
 ]

@@ -95,19 +95,19 @@
     "step": "comment"
   },
   {
-    "file": "story/20-prompt-cifix.txt",
+    "file": "story/20-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/21-prompt-cifix.txt",
     "kind": "prompt",
     "step": "cifix"
   },
   {
-    "file": "story/21-answer-cifix.txt",
+    "file": "story/22-answer-cifix.txt",
     "kind": "answer",
     "step": "cifix"
-  },
-  {
-    "file": "story/22-comment-comment.md",
-    "kind": "comment",
-    "step": "comment"
   },
   {
     "file": "story/23-comment-comment.md",
@@ -115,19 +115,19 @@
     "step": "comment"
   },
   {
-    "file": "story/24-prompt-review.txt",
+    "file": "story/24-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/25-prompt-review.txt",
     "kind": "prompt",
     "step": "review"
   },
   {
-    "file": "story/25-answer-review.txt",
+    "file": "story/26-answer-review.txt",
     "kind": "answer",
     "step": "review"
-  },
-  {
-    "file": "story/26-comment-comment.md",
-    "kind": "comment",
-    "step": "comment"
   },
   {
     "file": "story/27-comment-comment.md",
@@ -135,19 +135,19 @@
     "step": "comment"
   },
   {
-    "file": "story/28-prompt-secfix.txt",
+    "file": "story/28-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/29-prompt-secfix.txt",
     "kind": "prompt",
     "step": "secfix"
   },
   {
-    "file": "story/29-answer-secfix.txt",
+    "file": "story/30-answer-secfix.txt",
     "kind": "answer",
     "step": "secfix"
-  },
-  {
-    "file": "story/30-comment-comment.md",
-    "kind": "comment",
-    "step": "comment"
   },
   {
     "file": "story/31-comment-comment.md",
@@ -155,34 +155,34 @@
     "step": "comment"
   },
   {
-    "file": "story/32-prompt-review.txt",
-    "kind": "prompt",
-    "step": "review"
-  },
-  {
-    "file": "story/33-answer-review.txt",
-    "kind": "answer",
-    "step": "review"
-  },
-  {
-    "file": "story/34-comment-comment.md",
+    "file": "story/32-comment-comment.md",
     "kind": "comment",
     "step": "comment"
   },
   {
-    "file": "story/35-prompt-risk.txt",
+    "file": "story/33-prompt-review.txt",
+    "kind": "prompt",
+    "step": "review"
+  },
+  {
+    "file": "story/34-answer-review.txt",
+    "kind": "answer",
+    "step": "review"
+  },
+  {
+    "file": "story/35-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/36-prompt-risk.txt",
     "kind": "prompt",
     "step": "risk"
   },
   {
-    "file": "story/36-answer-risk.txt",
+    "file": "story/37-answer-risk.txt",
     "kind": "answer",
     "step": "risk"
-  },
-  {
-    "file": "story/37-comment-comment.md",
-    "kind": "comment",
-    "step": "comment"
   },
   {
     "file": "story/38-comment-comment.md",
@@ -191,6 +191,11 @@
   },
   {
     "file": "story/39-comment-comment.md",
+    "kind": "comment",
+    "step": "comment"
+  },
+  {
+    "file": "story/40-comment-comment.md",
     "kind": "comment",
     "step": "comment"
   }

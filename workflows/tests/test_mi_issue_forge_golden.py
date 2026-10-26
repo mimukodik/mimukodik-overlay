@@ -61,6 +61,30 @@ def comment_templates() -> dict[str, str]:
         "outside_merge": M.outside_merge({**PRS[0], "merged_by_login": "grace"}),
         "changes_not_made": M.changes_not_made(),
         "foreign_push": M.foreign_push(PRS[0]),
+        "ui_recordings_video": M.ui_recordings(
+            "interaction",
+            "https://uploads.linear.app/3f1c/issue-recording.mov",
+            {
+                "browser_test": "done",
+                "summary": "Changed the delivery address in the checkout form and saved it.",
+                "recordings": [
+                    {
+                        "moment": "after",
+                        "kind": "video",
+                        "url": "https://uploads.linear.app/3f1c/checkout-after.webm",
+                        "shows": "the form keeps the new address after saving",
+                    }
+                ],
+                "missing": [],
+            },
+        ),
+        "review_gate_missing_ui": M.review_gate(
+            [PRS[1]],
+            "task0001abcd:review-1",
+            missing_ui=[
+                "the after recording (the recorder MCP did not start in the sandbox)"
+            ],
+        ),
         "review_gate_merged": M.review_gate(
             [PRS[1]], "task0001abcd:review-1", merged=[PRS[0]]
         ),

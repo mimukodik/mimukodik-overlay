@@ -72,6 +72,8 @@ The plan:
 
 Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.
 
+UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.
+
 Output schema:
 ```json
 {
@@ -92,6 +94,7 @@ Output schema:
   "test_plan": ["end-to-end verification: tests to add or run"],
   "risks": ["risks, migrations, compatibility concerns"],
   "reuse": [{"what": "existing function/utility", "path": "path/to/file"}],
-  "out_of_scope": ["what this change deliberately does not do"]
+  "out_of_scope": ["what this change deliberately does not do"],
+  "ui": {"touches_ui": true, "kind": "interaction | static | none", "before_recording": true, "reason": "what changes in the UI, and why a before recording is or is not needed"}
 }
 ```

@@ -21,7 +21,7 @@
  },
  "story/06-answer-plan.txt": {
   "title": "Tervező — válasz: a terv",
-  "note": "Mindkét repóra kiterjedő terv. A tesztterv még hiányos (nincs benne a becslés nélküli eset)."
+  "note": "Mindkét repóra kiterjedő terv. A tesztterv még hiányos (nincs benne a becslés nélküli eset). A `ui` mező szerint a változás érinti a UI-t: statikus, új elem, ezért nem kell „előtte” felvétel."
  },
  "story/07-prompt-plancheck.txt": {
   "title": "Tervellenőrző — ÚJ SANDBOX #3 — prompt",
@@ -53,7 +53,7 @@
  },
  "story/14-prompt-impl.txt": {
   "title": "Implementáló — ÚJ SANDBOX #6 — prompt",
-  "note": "Egy agent, egy turn, mindkét repó."
+  "note": "Egy agent, egy turn, mindkét repó. Mivel a terv szerint a változás érinti a UI-t, a prompt kötelező böngészős tesztet és képernyőképet kér, `linear upload`-dal feltöltve."
  },
  "story/15-answer-impl.txt": {
   "title": "Implementáló — válasz (hibás)",
@@ -75,83 +75,87 @@
   "title": "Linear komment: PR-ok megnyitva",
   "note": "A PR-okat a workflow nyitja meg, nem az agent."
  },
- "story/20-prompt-cifix.txt": {
+ "story/20-comment-comment.md": {
+  "title": "Linear komment: UI-felvételek",
+  "note": "A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a `linear upload`-dal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt."
+ },
+ "story/21-prompt-cifix.txt": {
   "title": "CI-javító — ÚJ SANDBOX #7 — prompt",
   "note": "Az acme/shop-api CI-ja piros. A bukó check és a run linkje a GitHubról jön."
  },
- "story/21-answer-cifix.txt": {
+ "story/22-answer-cifix.txt": {
   "title": "CI-javító — válasz",
   "note": "Diagnózis (test) és egy új commit. A fixture volt hibás, nem a kód."
  },
- "story/22-comment-comment.md": {
+ "story/23-comment-comment.md": {
   "title": "Linear komment: CI-javítás",
   "note": "GitHub szerinti új head és commit, mellette a diagnózis."
  },
- "story/23-comment-comment.md": {
+ "story/24-comment-comment.md": {
   "title": "Linear komment: CI eredmények",
   "note": "Checkenként a GitHub szerint; az acme/shop-web-nek nincs CI-ja, ezt a komment kimondja, és ez nem emeli a kockázatot."
  },
- "story/24-prompt-review.txt": {
+ "story/25-prompt-review.txt": {
   "title": "Reviewer — ÚJ SANDBOX #8 — prompt",
   "note": "Egy turn: code-review high --fix (subagentekkel, max. 3 egyszerre), push, utána security-review. A két Anthropic szöveg szó szerint benne van."
  },
- "story/25-answer-review.txt": {
+ "story/26-answer-review.txt": {
   "title": "Reviewer — válasz",
   "note": "Az acme/shop-api-ban kijavított és pusholt egy correctness bugot; az acme/shop-web-ben egy kihagyott cleanup és egy XSS (medium, megbízhatóság 8)."
  },
- "story/26-comment-comment.md": {
+ "story/27-comment-comment.md": {
   "title": "Linear komment: automatikus review",
   "note": "A találatok az outcome-jukkal; a pusholt javítás a GitHub szerint."
  },
- "story/27-comment-comment.md": {
+ "story/28-comment-comment.md": {
   "title": "Linear komment: CI eredmények",
   "note": "A review pusholt, ezért a CI újra lefut."
  },
- "story/28-prompt-secfix.txt": {
+ "story/29-prompt-secfix.txt": {
   "title": "Biztonsági javító — ÚJ SANDBOX #9 — prompt",
   "note": "Csak az érintett repó (acme/shop-web), a finding S1 azonosítóval."
  },
- "story/29-answer-secfix.txt": {
+ "story/30-answer-secfix.txt": {
   "title": "Biztonsági javító — válasz",
   "note": "Szövegként jeleníti meg a címkét, és egy teszt bizonyítja, hogy a markup nem fut le. Válasz az S1-re."
  },
- "story/30-comment-comment.md": {
+ "story/31-comment-comment.md": {
   "title": "Linear komment: biztonsági javítás",
   "note": "GitHub szerinti commit és a válasz a findingre."
  },
- "story/31-comment-comment.md": {
+ "story/32-comment-comment.md": {
   "title": "Linear komment: CI eredmények",
   "note": "Az acme/shop-web-nek továbbra sincs CI-ja."
  },
- "story/32-prompt-review.txt": {
+ "story/33-prompt-review.txt": {
   "title": "Reviewer — ÚJ SANDBOX #10 — prompt",
   "note": "Új review turn a javítás után, friss sandboxban."
  },
- "story/33-answer-review.txt": {
+ "story/34-answer-review.txt": {
   "title": "Reviewer — válasz",
   "note": "Nincs találat."
  },
- "story/34-comment-comment.md": {
+ "story/35-comment-comment.md": {
   "title": "Linear komment: automatikus review",
   "note": "Mindkét repó tiszta."
  },
- "story/35-prompt-risk.txt": {
+ "story/36-prompt-risk.txt": {
   "title": "Kockázatbesoroló — ÚJ SANDBOX #11 — prompt",
   "note": "A változott fájlok a GitHubról, a review-találatok az outcome-jukkal."
  },
- "story/36-answer-risk.txt": {
+ "story/37-answer-risk.txt": {
   "title": "Kockázatbesoroló — válasz: medium",
   "note": "A két nem teszt fájl `other` kategóriás (publikus API mező, a vásárló által látható szöveg), ezért nem lehet low."
  },
- "story/37-comment-comment.md": {
+ "story/38-comment-comment.md": {
   "title": "Linear komment: kockázat",
   "note": "medium: emberi review kell."
  },
- "story/38-comment-comment.md": {
+ "story/39-comment-comment.md": {
   "title": "Linear komment: emberi review (2. kapu)",
   "note": "A „Notes for the reviewer” szakaszban ott van a tervellenőrzés apró megjegyzése és az implementáló eltérése a tervtől; ugyanez a PR leírásába is bekerül. Ada átnézi, és felteszi a pixi-review-approved címkét."
  },
- "story/39-comment-comment.md": {
+ "story/40-comment-comment.md": {
   "title": "Linear komment: kész",
   "note": "A workflow mindkét PR-t merge-öli a jóváhagyott sha-n, és az issue Done lesz."
  }

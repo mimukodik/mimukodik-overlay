@@ -133,6 +133,9 @@ GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
     "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
 }
 PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+# A link in an issue description, and the file types that count as a video.
+LINK_RE = re.compile(r"https?://[^\s)\]>\"'<]+")
+VIDEO_EXTENSIONS = (".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi")
 # The first line of a push block in a change summary: **owner/repo** — `branch`.
 PUSH_BLOCK_RE = re.compile(r"^\*\*([\w.-]+/[\w.-]+)\*\* — `([^`]+)`$", re.MULTILINE)
 TIMEOUT_MARKER = "timed out waiting for event"
@@ -182,6 +185,68 @@ class TurnResult:
     detail: Mapping[str, Any] | None = None
     #: Set when a provider error outlasted the wait: a person must help.
     provider: ProviderFailure | None = None
+
+
+def _is_video(name: str) -> bool:
+    path = name.split("?", 1)[0].split("#", 1)[0].rstrip(".,;:!")
+    return path.lower().endswith(VIDEO_EXTENSIONS)
+
+
+def existing_video(issue: TrackerIssue) -> str:
+    """A video of the issue (an attachment, or a link to a video file in the
+    description): it counts as the before recording of a UI change."""
+    for attachment in issue.attachments:
+        url = str(attachment.get("url") or "")
+        if url and (_is_video(str(attachment.get("title") or "")) or _is_video(url)):
+            return url
+    for link in LINK_RE.findall(issue.description):
+        link = link.rstrip(".,;:!")
+        if _is_video(link):
+            return link
+    return ""
+
+
+def ui_check(ui: Mapping[str, Any], before_video: str) -> Check:
+    """A finished implementation of a UI change reports the browser test and
+    every recording it needs, or says in `missing` why one was not made."""
+
+    def check(data: dict[str, Any]) -> list[str]:
+        if data.get("status") != "done":
+            return []
+        verification = data.get("ui_verification")
+        if not verification:
+            return [
+                (
+                    "ui_verification: the plan changes the UI; report the browser test "
+                    "and the recordings"
+                )
+            ]
+        missing = {m["what"] for m in verification["missing"]}
+        errors = []
+        if verification["browser_test"] == "not_done" and "browser_test" not in missing:
+            errors.append(
+                "ui_verification: the browser test was not done; say in missing why not"
+            )
+        moments = ["after"]
+        if ui.get("before_recording") and not before_video:
+            moments.insert(0, "before")
+        for moment in moments:
+            made = [r for r in verification["recordings"] if r["moment"] == moment]
+            if not made and moment not in missing:
+                errors.append(
+                    f"ui_verification: no {moment} recording; record it or say in "
+                    "missing why not"
+                )
+            if ui.get("kind") == "interaction" and any(
+                r["kind"] != "video" for r in made
+            ):
+                errors.append(
+                    "ui_verification: an interaction needs a video, not a screenshot "
+                    f"({moment})"
+                )
+        return errors
+
+    return check
 
 
 def repo_check(expected: Sequence[str]) -> Check:
@@ -305,6 +370,9 @@ class ForgeEngine:
         #: check that accepted the plan (`plan_check`) and the implementer's
         #: deviations from the plan (`deviations`).
         self.reviewer_notes: dict[str, list[Any]] = {"plan_check": [], "deviations": []}
+        #: A UI change: the plan's `ui`, the video of the issue that counts as
+        #: the before recording, and the implementer's `ui_verification`.
+        self.ui_state: dict[str, Any] = {}
         #: The run's latest help request (pixi-needs-human): the comments people
         #: wrote since then go to the roles whose prompt shows no discussion.
         self.help_anchor: TrackerComment | None = None
@@ -1116,6 +1184,7 @@ class ForgeEngine:
             "max_level": self.max_level,
             "approved_by": self.approved_by,
             "reviewer_notes": self.reviewer_notes,
+            "ui_state": self.ui_state,
             "help_anchor": self.help_anchor.to_dict() if self.help_anchor else None,
         }
 
@@ -1135,6 +1204,7 @@ class ForgeEngine:
         }
         self.max_level = snapshot.get("max_level") or None
         self.approved_by = str(snapshot.get("approved_by") or "")
+        self.ui_state = dict(snapshot.get("ui_state") or {})
         anchor = snapshot.get("help_anchor")
         self.help_anchor = TrackerComment.from_dict(anchor) if anchor else None
         notes = snapshot.get("reviewer_notes") or {}
@@ -1571,17 +1641,25 @@ class ForgeEngine:
             }
             for repo in self._plan_repos(self.plan)
         ]
+        ui = dict(self.plan.get("ui") or {})
+        before_video = existing_video(issue) if ui.get("touches_ui") else ""
         while True:
             rounds: list[dict[str, Any]] = []
-            _, pushes = await self.change_turn(
+            data, pushes = await self.change_turn(
                 "implement",
                 "impl",
                 lambda answers: implement_prompt(
-                    issue, comments, self.plan, scope, answers=answers
+                    issue,
+                    comments,
+                    self.plan,
+                    scope,
+                    answers=answers,
+                    before_video=before_video,
                 ),
                 Implementation,
                 scope,
                 M.implement_title(),
+                check=ui_check(ui, before_video) if ui.get("touches_ui") else None,
                 rounds=rounds,
             )
             # Every round's deviations, each once (a round that asked a
@@ -1608,10 +1686,24 @@ class ForgeEngine:
                 if p["moved"]
             ]
             if self.prs:
+                if ui.get("touches_ui") and data.get("ui_verification"):
+                    self.ui_state = {
+                        "kind": ui.get("kind"),
+                        "before_video": before_video,
+                        "verification": data["ui_verification"],
+                    }
+                    await self.comment(
+                        M.ui_recordings(
+                            str(ui.get("kind")), before_video, data["ui_verification"]
+                        )
+                    )
                 return self.prs
             await self.needs_human(
                 M.agent_blocked_title("impl"), M.no_changes_anywhere()
             )
+
+    def _missing_ui(self) -> list[str]:
+        return M.missing_ui(self.ui_state.get("verification"))
 
     def _notes_for_reviewer(self) -> list[str]:
         return M.reviewer_notes(
@@ -2120,6 +2212,7 @@ class ForgeEngine:
             conflict_resolved=self.conflict_resolved,
             human_review_requested=issue.has(labels.HUMAN_REVIEW),
             auto_merge_enabled=self.cfg.auto_merge_enabled,
+            missing_ui=self._missing_ui(),
         )
         self.max_level = decision.level
         target = labels.RISK_LABELS[decision.level]
@@ -2154,6 +2247,7 @@ class ForgeEngine:
                 t,
                 merged=[p for p in self.prs if p.get("merged")],
                 notes=self._notes_for_reviewer(),
+                missing_ui=self._missing_ui(),
             ),
             resume=resume,
         )

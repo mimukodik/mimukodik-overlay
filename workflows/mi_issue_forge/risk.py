@@ -1,7 +1,8 @@
 """Risk tiering: deterministic hard rules first, the LLM classifier may only
 raise the level, never lower it. Low risk may merge without a human only when
 auto-merge is enabled (shadow mode otherwise), nobody set `pixi-human-review`,
-no correctness finding was skipped and no agent resolved a merge conflict. A
+no correctness finding was skipped, no agent resolved a merge conflict and
+nothing of a UI change's verification (browser test, recordings) is missing. A
 repository without CI is the repository's own responsibility and does not
 change the level.
 """
@@ -89,6 +90,7 @@ def decide(
     conflict_resolved: bool,
     human_review_requested: bool,
     auto_merge_enabled: bool,
+    missing_ui: Iterable[str] = (),
 ) -> RiskDecision:
     """Combine the hard rules, the classifier and the run's history.
 
@@ -97,8 +99,9 @@ def decide(
       category and its confidence is at least 8 (Meta RADAR); otherwise it
       becomes `medium`.
     - The level never goes below an earlier level of the same run (Qodo).
-    - A skipped correctness finding or an agent-resolved merge conflict rules
-      out merging without a person, whatever the level.
+    - A skipped correctness finding, an agent-resolved merge conflict or a
+      UI change whose browser test or recording is missing rules out merging
+      without a person, whatever the level.
     """
     hard_reasons = tuple(hard_reasons)
     reasons: list[str] = list(hard_reasons)
@@ -132,6 +135,7 @@ def decide(
         blocks.append(
             "an agent resolved merge conflicts; a person must check the resolution"
         )
+    blocks += [f"UI verification is missing: {m}" for m in missing_ui]
     reasons.extend(blocks)
     eligible = level == "low" and not human_review_requested and not blocks
     route: Route = "auto" if eligible and auto_merge_enabled else "human"

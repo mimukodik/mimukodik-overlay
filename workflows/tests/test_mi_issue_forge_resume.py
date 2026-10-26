@@ -209,6 +209,26 @@ def test_a_help_answer_survives_a_stop_after_the_help_request():
     assert "Only the API needs it." in world.calls("review")[-1]["text"]
 
 
+def test_a_resumed_run_still_names_the_missing_ui_verification_at_gate_2():
+    from _mi_issue_forge_fakes import recording, ui_verification
+    from test_mi_issue_forge_engine import ui_world
+
+    world = ui_world(
+        verification=ui_verification(
+            [recording("after")],
+            missing=[{"what": "before", "reason": "the old page did not load"}],
+        )
+    )
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    world.github.push("acme/api", BRANCH)  # a new loop and a new Gate 2
+    assert resume(world)["status"] == "merged"
+    gates = [b for b in world.tracker.bodies() if "Human code review needed" in b]
+    assert gates[-1].startswith(
+        "⚠️ Missing UI verification: the before recording (the old page did not load)."
+    )
+
+
 # ----------------------------------------------------------- resuming at gates
 
 

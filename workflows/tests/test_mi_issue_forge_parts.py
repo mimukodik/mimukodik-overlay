@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import sys
 import types
@@ -106,6 +107,113 @@ def test_change_schemas():
     assert "each repository may appear only once" in errors(S.Implementation, twice)
     assert "repositories.0.diagnosis" in errors(
         S.CiFix, change_answer([repo_entry("acme/api", "b", "")])
+    )
+
+
+def test_plan_ui_rules():
+    plan = default_plan(["acme/api"])
+    S.Plan.model_validate(plan)
+    for bad, error in (
+        ({"touches_ui": False, "kind": "static"}, "a plan that does not touch the UI"),
+        (
+            {"touches_ui": False, "before_recording": True},
+            "a plan that does not touch the UI",
+        ),
+        ({"touches_ui": True, "kind": "none"}, "a plan that touches the UI needs kind"),
+    ):
+        assert error in errors(S.Plan, {**plan, "ui": {**plan["ui"], **bad}})
+    assert "status plan needs ui" in errors(S.Plan, {**plan, "ui": None})
+    S.Plan.model_validate(
+        {
+            **plan,
+            "status": "question",
+            "questions": ["which form?"],
+            "repositories": [],
+            "ui": None,
+        }
+    )
+
+
+def test_ui_verification_rules():
+    entry = repo_entry("acme/api", "b", "sha1")
+    base = change_answer([entry])
+    S.Implementation.model_validate(base)
+    good = {
+        "browser_test": "done",
+        "summary": "s",
+        "recordings": [
+            {
+                "moment": "after",
+                "kind": "video",
+                "url": "https://uploads.linear.app/x/a.webm",
+                "shows": "s",
+            }
+        ],
+        "missing": [{"what": "before", "reason": "r"}],
+    }
+    S.Implementation.model_validate({**base, "ui_verification": good})
+    assert "url" in errors(
+        S.Implementation,
+        {
+            **base,
+            "ui_verification": {
+                **good,
+                "recordings": [{**good["recordings"][0], "url": "x"}],
+            },
+        },
+    )
+    assert "what" in errors(
+        S.Implementation,
+        {
+            **base,
+            "ui_verification": {**good, "missing": [{"what": "x", "reason": "r"}]},
+        },
+    )
+
+
+def test_ui_check_waits_for_the_finished_answer():
+    from workflows.mi_issue_forge.engine import ui_check
+
+    check = ui_check(
+        {"touches_ui": True, "kind": "static", "before_recording": True}, ""
+    )
+    assert check({"status": "question"}) == []
+    assert check({"status": "done", "ui_verification": None}) != []
+
+
+def test_existing_video_links():
+    from workflows.mi_issue_forge.engine import existing_video
+
+    def issue(description: str = "", attachments=()) -> TrackerIssue:
+        return dataclasses.replace(
+            ISSUE, description=description, attachments=attachments
+        )
+
+    assert existing_video(issue()) == ""
+    assert existing_video(issue("see [the bug](https://x.example/a/b.MOV)")) == (
+        "https://x.example/a/b.MOV"
+    )
+    assert existing_video(issue("clip: https://x.example/c.webm, then")) == (
+        "https://x.example/c.webm"
+    )
+    assert existing_video(issue("image https://x.example/c.png only")) == ""
+    assert existing_video(
+        issue("", ({"title": "", "url": "https://x.example/v.m4v"},))
+    ) == ("https://x.example/v.m4v")
+    assert (
+        existing_video(
+            issue(
+                "https://x.example/d.mp4",
+                ({"title": "rec.mkv", "url": "https://u.example/1"},),
+            )
+        )
+        == "https://u.example/1"
+    )
+    assert (
+        existing_video(
+            issue("", ({"title": "Figma", "url": "https://figma.example/x"},))
+        )
+        == ""
     )
 
 
@@ -267,6 +375,7 @@ def test_plan_message_without_optional_parts():
         **default_plan([]),
         "context": "",
         "reuse": [],
+        "ui": None,  # a plan saved before the UI field existed
         "repositories": [{"repo": "a/b", "reason": "", "changes": [], "files": []}],
     }
     text = M.plan(
