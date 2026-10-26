@@ -402,12 +402,17 @@ UI:
   accepts only such URLs, and only a complete report: the browser test, and
   every needed recording or, in `missing`, why it was not made; otherwise the
   repair turn asks again.
-- The workflow posts "🎬 **UI recordings**" with the links (screenshots shown
-  inline); the comment of the verifying ("after") recording links the
-  "before" one too.
+- After the implementation, before "🔀 **Pull requests opened**", the
+  workflow posts one "🎬 **UI recordings**" comment with every recording: the
+  issue's own "before" video, the "before" and "after" recordings, the
+  browser test's result and, as "Missing: …", what is missing. Screenshots are
+  shown inline. The comment comes only when a branch moved (so pull requests
+  open) and the implementer reported its UI verification.
 - When the browser test or a recording is missing, the work goes on, but
-  auto-merge is ruled out, and the first line of the Gate 2 comment says what
-  is missing and why (see [Missing UI verification](#missing-ui-verification)).
+  auto-merge is ruled out: the "⚖️ **Risk: …**" comment lists "UI verification
+  is missing: …" among its reasons, and the first line of the Gate 2 comment
+  says what is missing and why (see [Missing UI
+  verification](#missing-ui-verification)).
 
 ```mermaid
 flowchart TD
@@ -422,7 +427,10 @@ flowchart TD
   B2 --> F
   F --> U[linear upload --json; the asset_url<br/>values in ui_verification]
   U --> C{Complete report?<br/>Linear URLs, browser test, every<br/>recording or why it is missing}
-  C -- no --> R[Repair turn] --> C
+  C -- "no, first time" --> R[Repair turn in the same sandbox] --> C2{Complete now?}
+  C2 -- yes --> K
+  C2 -- no --> HN[pixi-needs-human: the answer failed<br/>the check twice; then the implementer<br/>again in a new sandbox]
+  HN --> F
   C -- yes --> K[Comment: UI recordings]
   K --> M{Anything missing?}
   M -- no --> G[CI, review, risk as usual]
@@ -636,7 +644,8 @@ writes them; the last line of a waiting comment is its gate marker
 
 ENG-123 waits at Gate 1. In Linear you see the "📝 **Plan**" comment (summary,
 Context, Repositories with their files, Approach, Acceptance criteria, Test
-plan, Risks, Out of scope, Reuses), then "✅ **Automatic plan check:** …" and
+plan, Risks, Out of scope, Reuses, and **UI**: whether the change touches the
+UI, its kind and whether a "before" recording is made), then "✅ **Automatic plan check:** …" and
 "Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes`
 plus a comment." The issue has `pixi-plan-ready`. When the plan check failed in
 every round, the comment says "⚠️ **The automatic plan check rejected the plan
@@ -649,7 +658,9 @@ same way.
 2. To approve, add `pixi-plan-approved` yourself. Pixi removes
    `pixi-plan-ready` (and `pixi-plan-check-failed`), the implementer starts in
    a new sandbox, and you see "🛠️ **Implementation**" with the commits GitHub
-   shows, then "🔀 **Pull requests opened**" ending with "Waiting for CI now."
+   shows, for a UI change "🎬 **UI recordings**", then "🔀 **Pull requests
+   opened**" ending with "Waiting for CI now." `pixi-plan-approved` stays on
+   the issue as a record.
 3. To change it, write a comment first, for example "Show the time of day too,
    not only the date.", then add `pixi-plan-changes`. Every comment people
    wrote since the plan comment is a request (H1, H2, …). The re-planner must
