@@ -1,6 +1,6 @@
-🔀 **Pull requests opened**
+🎬 **UI recordings** (static: screenshots)
 
-- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `pixi/ber-1042-task0001`
-- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — `pixi/ber-1042-task0001`
+After the fix:
+![after the fix](https://uploads.linear.app/3f1c/order-1042-after.png) — the order summary with “Arrives 24 October”
 
-Waiting for CI now.
+Browser test: done — Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.

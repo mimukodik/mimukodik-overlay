@@ -158,3 +158,8 @@ class IssueTracker(Protocol):
         """Who most recently added `name` to the issue, or removed it from the
         issue when `removed` is True (human vs. integration)."""
         ...
+
+    def last_human_activity(self, issue: TrackerIssue) -> str:
+        """When a person last commented on the issue or changed its labels or
+        status (an ISO timestamp, as the tracker reports it), or ""."""
+        ...

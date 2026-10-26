@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 from collections.abc import Sequence
+from datetime import UTC, datetime
 
 import pytest
 from _mi_issue_forge_fakes import (
@@ -26,6 +27,7 @@ from _mi_issue_forge_fakes import (
     approve_review,
     change_answer,
     default_plan,
+    push_all,
     repo_entry,
     request_changes,
     resolve_human,
@@ -101,6 +103,13 @@ def phase(world: World) -> str:
     return str(world.kv[KEY]["phase"])
 
 
+def slot_kind(world: World) -> str:
+    """The kind of slot the issue holds ("" when it holds none)."""
+    holders = (world.kv.get("slots:linear") or {}).get("holders") or {}
+    entry = holders.get(world.tracker.issue.id)
+    return str(entry["kind"]) if entry else ""
+
+
 def review_gates(world: World) -> int:
     return sum(
         "mi-issue-forge-gate:task0001abcd:review-" in b
@@ -154,6 +163,94 @@ def test_a_failed_save_is_logged_once_and_not_again_on_a_replay():
     assert [e for e in replay.logs if e["event"] == "mi_issue_forge_state_failed"] == []
 
 
+def test_a_resumed_run_removes_the_pixi_working_label_of_the_turn_that_was_stopped():
+    world = happy_world()
+    world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+    stopped_run(world)
+    assert labels.WORKING in world.tracker.label_names  # stopped mid-turn
+    world.tracker.label_events.clear()
+    assert resume(world)["status"] == "merged"
+    working = [a for a, n in world.tracker.label_events if n == labels.WORKING]
+    assert working[0] == "remove"
+    assert labels.WORKING not in world.tracker.label_names
+
+
+def test_a_resumed_run_keeps_the_notes_for_the_reviewer():
+    from test_mi_issue_forge_engine import noted_world
+
+    world = noted_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    world.github.push("acme/api", BRANCH)  # a new loop and a new Gate 2
+    assert resume(world)["status"] == "merged"
+    gates = [b for b in world.tracker.bodies() if "Human code review needed" in b]
+    assert len(gates) == 2
+    assert "Deviation from the plan: kept the old helper" in gates[1]
+    assert "From the plan check (minor): name the helper" in gates[1]
+
+
+def test_a_help_answer_given_while_stopped_reaches_the_resumed_runs_turns():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        DEFAULTS["implement"],
+    ]
+    world.humans["human"] = [stop]
+    stopped_run(world)
+    world.tracker.human_comment("Change only the API; the web side is fine.")
+    world.tracker.human_remove(labels.NEEDS_HUMAN)
+    assert resume(world)["status"] == "merged"
+    assert "Change only the API" in world.calls("review")[0]["text"]
+
+
+def test_a_help_answer_survives_a_stop_after_the_help_request():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        DEFAULTS["implement"],
+    ]
+    world.humans["human"] = [
+        resolve_human(lambda w: w.tracker.human_comment("Only the API needs it."))
+    ]
+    world.responses["review"] = [stopper, DEFAULTS["review"]]
+    stopped_run(world)
+    assert resume(world)["status"] == "merged"
+    assert "Only the API needs it." in world.calls("review")[-1]["text"]
+
+
+def test_a_resumed_run_still_names_the_missing_ui_verification_at_gate_2():
+    from _mi_issue_forge_fakes import recording, ui_verification
+    from test_mi_issue_forge_engine import ui_world
+
+    world = ui_world(
+        verification=ui_verification(
+            [recording("after")],
+            missing=[{"what": "before", "reason": "the old page did not load"}],
+        )
+    )
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    world.github.push("acme/api", BRANCH)  # a new loop and a new Gate 2
+    assert resume(world)["status"] == "merged"
+    gates = [b for b in world.tracker.bodies() if "Human code review needed" in b]
+    assert gates[-1].startswith(
+        "⚠️ Missing UI verification: the before recording (the old page did not load)."
+    )
+
+
+def test_a_resumed_run_creates_the_labels_a_newer_version_added():
+    world = happy_world()
+    world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+    stopped_run(world)
+    # The labels as an older version created them: no pixi-working yet.
+    world.tracker.known_labels = {
+        name for name in labels.LABEL_SPECS if name != labels.WORKING
+    }
+    assert resume(world)["status"] == "merged"
+    assert labels.WORKING in world.tracker.known_labels
+    assert "does not exist" not in bodies(world)
+
+
 # ----------------------------------------------------------- resuming at gates
 
 
@@ -185,6 +282,37 @@ def test_resume_at_gate_2_waits_on_the_open_gate_without_posting_it_again():
     assert review_gates(world) == 1
     # The resumed run waits on the gate the first run posted.
     assert world.waits[-1] == "review-1"
+
+
+def test_a_resumed_gate_without_a_seen_key_counts_a_later_comment_as_new():
+    # An older saved gate has no "seen" key: the run did not record the
+    # newest activity it handled. The resumed gate starts from the gate
+    # comment's time, so a comment written after it is a new reaction, and
+    # the run takes a free slot back before it waits again.
+    world = happy_world()
+    world.now = datetime(2026, 1, 1, 9, 40, tzinfo=UTC).timestamp()
+    world.gate_timeouts = 2  # the grace period ends; the slot goes
+    commented = [0]
+
+    def at_timeout(w: World) -> None:
+        commented[0] += 1
+        if commented[0] == 1:
+            w.tracker.human_comment("Looking at it now.")
+
+    world.on_gate_timeout = at_timeout
+    world.humans["plan"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "plan_gate"
+    assert slot_kind(world) == ""
+    # An older state kept no seen value in either copy of the open gate.
+    del world.kv[KEY]["open_gate"]["seen"]
+    del world.kv[KEY]["phase_data"]["decision_gate"]["seen"]
+
+    kinds: list[str] = []
+    world.humans["plan"] = [lambda w: (kinds.append(slot_kind(w)), approve_plan(w))]
+    assert resume(world)["status"] == "merged"
+    assert kinds == ["regular"]  # the comment after the gate brought it back
+    assert "Waiting for a free slot" not in bodies(world)
 
 
 def test_a_push_while_stopped_sends_the_resumed_run_through_ci_and_review_again():
@@ -510,18 +638,117 @@ def test_a_merge_the_stopped_run_asked_for_counts_as_its_own():
     assert ("acme/api", BRANCH) in world.github.deleted
 
 
-def test_state_steps_leave_the_numbers_of_the_other_steps_alone():
-    """Runs started before state saving existed replay with the same step names."""
+def test_state_and_working_steps_leave_the_numbers_of_the_other_steps_alone():
+    """Runs started before state saving or pixi-working existed replay with the
+    same step names."""
     world = happy_world()
     ctx = FakeContext(world)
     assert run(world, CFG, ctx)["status"] == "merged"
     numbers = [
         int(name.split(":", 1)[0])
         for name in ctx.step_names
-        if not name.startswith("state.") and not name.endswith(":wait")
+        if not name.startswith(("state.", "working.", "slot."))
+        and not name.endswith(":wait")
     ]
     assert numbers == list(range(1, len(numbers) + 1))
     assert any(name.startswith("state.save.") for name in ctx.step_names)
+    assert any(name.startswith("working.add.") for name in ctx.step_names)
+
+
+def test_reading_the_answers_to_a_help_request_shifts_no_step_name():
+    """A run in flight that had a help request before this version replays
+    with the step names it checkpointed."""
+
+    def names(read_help: bool) -> list[str]:
+        world = happy_world()
+        world.github.ci_by_repo = {"acme/api": [RED]}
+        stuck = lambda w, t, k: {
+            **change_answer(
+                [
+                    repo_entry(r, b, "", diagnosis=dict(DIAGNOSIS))
+                    for r, b in scope_of(t)
+                ]
+            ),
+            "status": "blocked",
+            "questions": ["the date test fails only in CI"],
+        }
+        world.responses["ci_fix"] = [
+            stuck,
+            lambda w, t, k: change_answer(push_all(w, t, diagnosis=dict(DIAGNOSIS))),
+        ]
+        world.humans["human"] = [resolve_human(lambda w: w.tracker.human_comment("TZ"))]
+        ctx = FakeContext(world)
+        engine = make_engine(world, CFG, ctx)
+        if not read_help:
+
+            async def nothing() -> list:
+                return []
+
+            engine._read_help_comments = nothing  # type: ignore[method-assign]
+        assert asyncio.run(engine.run())["status"] == "merged"
+        if read_help:
+            assert "TZ" in world.calls("ci_fix")[1]["text"]
+            assert any(n.startswith("help.comments.") for n in ctx.step_names)
+        return [
+            n
+            for n in ctx.step_names
+            if not n.startswith(("state.", "working.", "help."))
+        ]
+
+    assert names(True) == names(False)
+
+
+def test_creating_the_labels_on_resume_shifts_no_step_name():
+    """The label step of a resumed run is numbered on its own: every other
+    step keeps the name it would have without it."""
+
+    def names(ensure: bool) -> list[str]:
+        world = happy_world()
+        world.humans["review"] = [stop, approve_review]
+        stopped_run(world)
+        world.github.push("acme/api", BRANCH)
+        ctx = ResumeContext(world)
+        engine = make_engine(world, CFG, ctx)
+        engine.trigger = RESUME_TRIGGER
+        engine.resume_task = "task-0001-abcd"
+        if not ensure:
+
+            async def nothing() -> None:
+                return None
+
+            engine._ensure_labels_on_resume = nothing  # type: ignore[method-assign]
+        assert asyncio.run(engine.run())["status"] == "merged"
+        assert (
+            any(n.startswith("labels.ensure.resume.") for n in ctx.step_names) == ensure
+        )
+        return [
+            n
+            for n in ctx.step_names
+            if not n.startswith(
+                ("state.", "working.", "help.", "labels.ensure.resume.")
+            )
+        ]
+
+    assert names(True) == names(False)
+
+
+def test_a_failing_label_step_on_resume_asks_a_person_then_tries_again():
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    ensure = world.tracker.ensure_labels
+    failures = [3]
+
+    def flaky(issue, specs):
+        if failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("Linear is slow")
+        return ensure(issue, specs)
+
+    world.tracker.ensure_labels = flaky  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human()]
+    assert resume(world)["status"] == "merged"
+    assert "Technical failure in step “labels.ensure”" in bodies(world)
 
 
 def test_state_saved_by_another_run_is_not_resumed():

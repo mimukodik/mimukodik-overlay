@@ -84,7 +84,13 @@ The approved plan is your contract; its acceptance criteria are "done when". Whe
   "out_of_scope": [
     "estimates for orders that are not shipped yet",
     "email notifications"
-  ]
+  ],
+  "ui": {
+    "touches_ui": true,
+    "kind": "static",
+    "before_recording": false,
+    "reason": "The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before."
+  }
 }
 ```
 
@@ -137,6 +143,14 @@ Do not open or merge pull requests; the workflow opens and merges them.
 
 Reporting: Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — command output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.
 
+UI verification: the approved plan says this change touches the UI (static).
+- A browser test is mandatory: open the changed UI in a browser and check the acceptance criteria there (the `ux-verification` skill helps).
+- Record a screenshot.
+- No before recording is needed: The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.
+- When the fix works, record the same steps again (moment `after`).
+- Upload every recording with `linear upload <path> --json`. It prints JSON; put its `asset_url` value (https://uploads.linear.app/...) into `ui_verification.recordings`, never a local path. Uploading recordings this way is allowed: the rule above forbids comments, reviews, reactions, pull request actions, labels and status changes, not uploads.
+- If the browser test or a recording cannot be made, go on with the work and say in `ui_verification.missing` what is missing and why.
+
 Working copies (one per repository):
 - acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
 - acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
@@ -161,6 +175,16 @@ Output schema:
   "questions": ["questions for people, when status is question or blocked"],
   "responses": [
     {"request": "a request or answer from people", "response": "what you did about it"}
-  ]
+  ],
+  "ui_verification": {
+    "browser_test": "done | not_done",
+    "summary": "what the browser test checked and found, or why it was not done",
+    "recordings": [
+      {"moment": "before | after", "kind": "video | screenshot", "url": "the asset_url value `linear upload <path> --json` printed", "shows": "what the recording shows"}
+    ],
+    "missing": [
+      {"what": "browser_test | before | after", "reason": "why it is missing"}
+    ]
+  }
 }
 ```

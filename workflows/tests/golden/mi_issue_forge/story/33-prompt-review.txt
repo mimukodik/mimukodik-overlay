@@ -8,12 +8,12 @@ Hard rules:
 - End your answer with exactly one fenced ```json block that matches the schema below, and nothing after it.
 
 Pull requests:
-- acme/shop-api #1: branch pixi/ber-1042-task0001 into main, head sha0003 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: branch pixi/ber-1042-task0001 into main, head sha0002 (https://github.com/acme/shop-web/pull/2)
+- acme/shop-api #1: branch pixi/ber-1042-task0001 into main, head sha0004 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: branch pixi/ber-1042-task0001 into main, head sha0005 (https://github.com/acme/shop-web/pull/2)
 
 Working copies (one per repository):
-- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0003`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
-- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0002`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
+- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0004`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
+- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0005`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
 
 Review target (acme/shop-api, PR #1): `origin/main...HEAD`
 Review target (acme/shop-web, PR #2): `origin/main...HEAD`
@@ -25,6 +25,13 @@ Subagents: in the review instructions below, a "subagent" or "sub-task" is a
 subagent you start yourself. Never run more than 3 subagents at the same
 time: start at most 3, wait until they have finished, then start the next
 batch.
+
+Finders: wait for the result of every finder subagent of the code review
+before you go on, also when it runs in the background. In your final JSON,
+list every finder you started in code_review.finders of its repository,
+with its result: `findings`, `no_findings`, or `not_reported` when no result
+arrived from it. A code review with a `not_reported` finder is not finished:
+the workflow does not accept it and asks you to collect the missing result.
 
 # Code review
 
@@ -403,6 +410,9 @@ Output schema:
       "summary": "what you did in this repository, for people",
       "code_review": {
         "level": "high",
+        "finders": [
+          {"finder": "what this finder subagent looked for", "result": "findings | no_findings | not_reported", "summary": "its result in one sentence"}
+        ],
         "findings": [
           {
             "file": "src/x.ts",

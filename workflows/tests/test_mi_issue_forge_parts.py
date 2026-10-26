@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import sys
 import types
@@ -13,6 +14,7 @@ from _mi_issue_forge_fakes import (
     change_answer,
     code_finding,
     default_plan,
+    finder,
     repo_entry,
     review_answer,
     review_entry,
@@ -108,6 +110,113 @@ def test_change_schemas():
     )
 
 
+def test_plan_ui_rules():
+    plan = default_plan(["acme/api"])
+    S.Plan.model_validate(plan)
+    for bad, error in (
+        ({"touches_ui": False, "kind": "static"}, "a plan that does not touch the UI"),
+        (
+            {"touches_ui": False, "before_recording": True},
+            "a plan that does not touch the UI",
+        ),
+        ({"touches_ui": True, "kind": "none"}, "a plan that touches the UI needs kind"),
+    ):
+        assert error in errors(S.Plan, {**plan, "ui": {**plan["ui"], **bad}})
+    assert "status plan needs ui" in errors(S.Plan, {**plan, "ui": None})
+    S.Plan.model_validate(
+        {
+            **plan,
+            "status": "question",
+            "questions": ["which form?"],
+            "repositories": [],
+            "ui": None,
+        }
+    )
+
+
+def test_ui_verification_rules():
+    entry = repo_entry("acme/api", "b", "sha1")
+    base = change_answer([entry])
+    S.Implementation.model_validate(base)
+    good = {
+        "browser_test": "done",
+        "summary": "s",
+        "recordings": [
+            {
+                "moment": "after",
+                "kind": "video",
+                "url": "https://uploads.linear.app/x/a.webm",
+                "shows": "s",
+            }
+        ],
+        "missing": [{"what": "before", "reason": "r"}],
+    }
+    S.Implementation.model_validate({**base, "ui_verification": good})
+    assert "url" in errors(
+        S.Implementation,
+        {
+            **base,
+            "ui_verification": {
+                **good,
+                "recordings": [{**good["recordings"][0], "url": "x"}],
+            },
+        },
+    )
+    assert "what" in errors(
+        S.Implementation,
+        {
+            **base,
+            "ui_verification": {**good, "missing": [{"what": "x", "reason": "r"}]},
+        },
+    )
+
+
+def test_ui_check_waits_for_the_finished_answer():
+    from workflows.mi_issue_forge.engine import ui_check
+
+    check = ui_check(
+        {"touches_ui": True, "kind": "static", "before_recording": True}, ""
+    )
+    assert check({"status": "question"}) == []
+    assert check({"status": "done", "ui_verification": None}) != []
+
+
+def test_existing_video_links():
+    from workflows.mi_issue_forge.engine import existing_video
+
+    def issue(description: str = "", attachments=()) -> TrackerIssue:
+        return dataclasses.replace(
+            ISSUE, description=description, attachments=attachments
+        )
+
+    assert existing_video(issue()) == ""
+    assert existing_video(issue("see [the bug](https://x.example/a/b.MOV)")) == (
+        "https://x.example/a/b.MOV"
+    )
+    assert existing_video(issue("clip: https://x.example/c.webm, then")) == (
+        "https://x.example/c.webm"
+    )
+    assert existing_video(issue("image https://x.example/c.png only")) == ""
+    assert existing_video(
+        issue("", ({"title": "", "url": "https://x.example/v.m4v"},))
+    ) == ("https://x.example/v.m4v")
+    assert (
+        existing_video(
+            issue(
+                "https://x.example/d.mp4",
+                ({"title": "rec.mkv", "url": "https://u.example/1"},),
+            )
+        )
+        == "https://u.example/1"
+    )
+    assert (
+        existing_video(
+            issue("", ({"title": "Figma", "url": "https://figma.example/x"},))
+        )
+        == ""
+    )
+
+
 def test_review_schema_rules():
     skipped = review_answer(
         [
@@ -134,11 +243,152 @@ def test_review_schema_rules():
             "repositories": [
                 {
                     **review_entry("acme/api", "b"),
-                    "code_review": {"level": "low", "findings": []},
+                    "code_review": {"level": "low", "finders": [], "findings": []},
                 }
             ],
         },
     )
+
+
+def test_review_schema_needs_every_finder_with_a_result():
+    def code_review(finders: list[dict] | None) -> dict:
+        entry = review_entry("acme/api", "b")
+        if finders is None:
+            del entry["code_review"]["finders"]
+        else:
+            entry["code_review"]["finders"] = finders
+        return review_answer([entry])
+
+    S.Review.model_validate(code_review([finder("correctness")]))
+    assert "code_review.finders" in errors(S.Review, code_review(None))
+    assert "list every finder subagent you started" in errors(S.Review, code_review([]))
+    twice = code_review([finder("correctness"), finder("correctness")])
+    assert "each finder may appear only once" in errors(S.Review, twice)
+    silent = code_review([finder("correctness"), finder("security", "not_reported")])
+    assert (
+        "finder security did not report: the code review is not finished; collect "
+        "its result (wait for it, or run it again) and answer again with the result "
+        "of every finder"
+    ) in errors(S.Review, silent)
+    assert "result" in errors(
+        S.Review, code_review([finder("x") | {"result": "maybe"}])
+    )
+
+
+def test_provider_failures_follow_the_run_failure_card():
+    from workflows.mi_issue_forge.provider_errors import provider_failure
+
+    def kind(error: str = "", **extra) -> str | None:
+        detail = {"status": "session.execution_failed", "error": error, **extra}
+        failure = provider_failure(detail, 0.0)
+        return failure.kind if failure else None
+
+    assert kind(error_code="serverOverloaded") == "capacity"
+    assert kind(error_code="usageLimitExceeded") == "usage_limit"
+    assert kind(error_code="internalServerError") == "server_error"
+    assert kind(error_code="httpConnectionFailed") == "stream_dropped"
+    assert kind(
+        'API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}'
+    ) == ("capacity")
+    assert kind(
+        'API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}'
+    ) == ("usage_limit")
+    assert kind('API Error: 500 {"type":"error","error":{"type":"api_error"}}') == (
+        "server_error"
+    )
+    assert kind('{"error":{"type":"timeout_error","message":"x"}}') == "timeout"
+    assert kind("The model is at capacity") == "capacity"
+    assert kind("API Error: 503 Service Unavailable") == "capacity"
+    assert kind("usage limit reached") == "usage_limit"
+    assert kind('{"type":"error","error":{"message":"slow down"},"status":429}') == (
+        "usage_limit"
+    )
+    assert kind("Reconnecting... 5/5: stream disconnected") == "stream_dropped"
+    assert kind("API Error: Request timed out.") == "timeout"
+    assert kind('{"error":{"message":"upstream failure"},"status":502} : {x}') == (
+        "server_error"
+    )
+    assert kind("API Error: 504 gateway") == "server_error"
+    assert kind('{"error":"busy","status":503}') == "capacity"
+    # Not the provider's fault: the turn starts over in a new sandbox.
+    assert kind("exceeds the context window of this model") is None
+    assert kind('{"type":"error","error":{"message":"bad"},"status":400}') is None
+    assert kind("the sandbox ran out of memory and was killed") is None
+    assert kind("sandbox exited with code 137") is None
+    assert kind("{not json} still not") is None
+    assert kind("[1, 2]") is None
+    assert kind("overloaded", reason="max_duration") is None
+    assert provider_failure({"status": "session.execution_cancelled"}, 0.0) is None
+    assert provider_failure({}, 0.0) is None
+    assert provider_failure(None, 0.0) is None
+
+
+def test_provider_failure_reset_times():
+    from workflows.mi_issue_forge.provider_errors import provider_failure
+
+    def failure_of(error: str, now: float = 1_780_000_000.0):
+        detail = {"status": "session.execution_failed", "error": error}
+        failure = provider_failure(detail, now)
+        assert failure is not None
+        return failure
+
+    def reset(error: str, now: float = 1_780_000_000.0) -> float | None:
+        failure = failure_of(error, now)
+        if failure.reset_in is not None:
+            assert failure.reset_at == now + failure.reset_in
+            assert not failure.reset_passed
+        return failure.reset_in
+
+    assert reset("Claude AI usage limit reached|1780000600") == 600
+    past = failure_of("Claude AI usage limit reached|1779999000")
+    assert (past.reset_in, past.reset_at, past.reset_passed) == (None, 1779999000, True)
+    none = failure_of("usage limit reached")
+    assert (none.reset_in, none.reset_at, none.reset_passed) == (None, None, False)
+    assert reset("Rate limit reached. Please try again in 20s.") == 20
+    assert reset("rate limit: try again in 1m30s") == 90
+    assert reset("rate limit: retry after 2 hours") == 7200
+    assert reset("rate limit: try again in 1 minute 5 seconds") == 65
+    assert reset("rate limit: try again in 250ms") == 0.25
+    assert reset("rate limit: try again in 3 mins") == 180
+    assert (
+        reset("usage limit reached; try again in 2 days 3 hours")
+        == 2 * 86400 + 3 * 3600
+    )
+    assert reset("usage limit reached; try again in 1d") == 86400
+    assert reset("API Error: 429 Retry-After: 45") == 45
+    assert reset("usage limit, resets at 2026-05-28T20:36:40Z") == 600
+    assert reset("usage limit, resets 2026-05-28T22:36:40+02:00") == 600
+    assert reset("usage limit, resets at 2026-05-28T00:00:00Z") is None
+    assert reset("usage limit reached") is None
+
+
+def test_provider_failure_messages():
+    assert (
+        M.provider_failure_title("cifix") == "The model provider stopped step “cifix”."
+    )
+    assert M.provider_failure_reason("the model is at capacity", None) == (
+        "The model is at capacity. The error gave no reset time, and Pixi waited "
+        "15 minutes in vain."
+    )
+    assert M.provider_failure_reason("the usage limit was reached", 1_780_000_000) == (
+        "The usage limit was reached. It resets at 2026-05-28 20:26 UTC."
+    )
+    assert M.provider_failure_reason(
+        "the usage limit was reached", 1_780_000_000, passed=True
+    ) == (
+        "The usage limit was reached. The reset time the error gave (2026-05-28 20:26 "
+        "UTC) has already passed, and Pixi waited 15 minutes in vain."
+    )
+
+
+def test_waiting_for_slot_message():
+    assert "at most 1 issue at a time, and every slot is taken" in M.waiting_for_slot(
+        1, 0
+    )
+    assert "at most 2 issues at a time, plus 1 extra slot for issues" in (
+        M.waiting_for_slot(2, 1)
+    )
+    assert "plus 2 extra slots" in M.waiting_for_slot(2, 2)
 
 
 def test_format_errors_names_the_root():
@@ -155,6 +405,7 @@ def test_plan_message_without_optional_parts():
         **default_plan([]),
         "context": "",
         "reuse": [],
+        "ui": None,  # a plan saved before the UI field existed
         "repositories": [{"repo": "a/b", "reason": "", "changes": [], "files": []}],
     }
     text = M.plan(
@@ -594,6 +845,99 @@ def test_linear_http_client_reads_the_key_from_the_sdk(monkeypatch):
     monkeypatch.setitem(sys.modules, "centaur_sdk", sdk)
     client = LinearHttpClient()
     assert client._http.headers["authorization"] == "linear-placeholder"
+
+
+def test_linear_last_human_activity_takes_comments_labels_and_status_by_people():
+    person = {"id": "u1", "name": "Ada", "app": False}
+    history = [
+        {"createdAt": "2026-01-01T09:00:00Z", "addedLabelIds": ["l1"], "actor": person},
+        {
+            "createdAt": "2026-01-01T09:30:00Z",
+            "toStateId": "s2",
+            "fromStateId": "s1",
+            "actor": person,
+        },
+        # Not people: the workflow's own key, an app, a bot; and a title edit.
+        {
+            "createdAt": "2026-01-01T11:00:00Z",
+            "addedLabelIds": ["l1"],
+            "actor": {"id": "me"},
+        },
+        {
+            "createdAt": "2026-01-01T11:01:00Z",
+            "removedLabelIds": ["l1"],
+            "actor": {"id": "a1", "app": True},
+        },
+        {
+            "createdAt": "2026-01-01T11:02:00Z",
+            "toStateId": "s3",
+            "botActor": {"name": "GitHub"},
+        },
+        {"createdAt": "2026-01-01T11:03:00Z", "actor": person},
+    ]
+    comments = [
+        {"id": "c1", "body": "ok", "createdAt": "2026-01-01T09:45:00Z", "user": person},
+        {
+            "id": "c2",
+            "body": "bot",
+            "createdAt": "2026-01-01T12:00:00Z",
+            "user": {"id": "me"},
+        },
+    ]
+
+    def gql(history_nodes, comment_nodes):
+        return FakeGraphQL(
+            {
+                "ForgeHumanHistory": {
+                    "viewer": {"id": "me"},
+                    "issue": {"history": {"nodes": history_nodes}},
+                },
+                "ForgeComments": {
+                    "viewer": {"id": "me"},
+                    "issue": {"comments": {"nodes": comment_nodes}},
+                },
+            }
+        )
+
+    assert LinearTracker(gql(history, comments)).last_human_activity(ISSUE) == (
+        "2026-01-01T09:45:00Z"
+    )
+    assert LinearTracker(gql(history, comments[1:])).last_human_activity(ISSUE) == (
+        "2026-01-01T09:30:00Z"
+    )
+    assert (
+        LinearTracker(gql(history[2:], comments[1:])).last_human_activity(ISSUE) == ""
+    )
+
+
+def test_linear_last_human_activity_takes_a_persons_label_removal():
+    person = {"id": "u1", "name": "Ada", "app": False}
+    history = [
+        {
+            "createdAt": "2026-01-01T10:00:00Z",
+            "removedLabelIds": ["l1"],
+            "actor": person,
+        },
+        # Newer, but an app removed the label, so it does not count.
+        {
+            "createdAt": "2026-01-01T10:05:00Z",
+            "removedLabelIds": ["l2"],
+            "actor": {"id": "a1", "app": True},
+        },
+    ]
+    graphql = FakeGraphQL(
+        {
+            "ForgeHumanHistory": {
+                "viewer": {"id": "me"},
+                "issue": {"history": {"nodes": history}},
+            },
+            "ForgeComments": {
+                "viewer": {"id": "me"},
+                "issue": {"comments": {"nodes": []}},
+            },
+        }
+    )
+    assert LinearTracker(graphql).last_human_activity(ISSUE) == "2026-01-01T10:00:00Z"
 
 
 def test_linear_errors_and_missing_pieces():

@@ -9,7 +9,8 @@ request; iron-proxy replaces it with `Bearer <token>`, the access token of the
 app's OAuth credential (README.md, Setup step 2).
 
 Field names were checked against the `@linear/sdk` schema types
-(IssueHistory.actor/botActor/addedLabelIds, Comment.user/botActor, User.app).
+(IssueHistory.actor/botActor/addedLabelIds/removedLabelIds/fromStateId/
+toStateId, Comment.user/botActor, User.app).
 """
 
 from __future__ import annotations
@@ -133,6 +134,26 @@ query ForgeLabelHistory($id: String!, $after: String) {
 }
 """
 
+HUMAN_HISTORY_QUERY = """
+query ForgeHumanHistory($id: String!, $after: String) {
+  viewer { id }
+  issue(id: $id) {
+    history(first: 100, after: $after, orderBy: createdAt) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        createdAt
+        addedLabelIds
+        removedLabelIds
+        fromStateId
+        toStateId
+        actor { id name app }
+        botActor { name }
+      }
+    }
+  }
+}
+"""
+
 # Preferred state names for the two statuses the workflow writes; when a team
 # renamed them, the first state of the matching type (by position) is used.
 STATUS_TARGETS: dict[str, tuple[str, str]] = {
@@ -192,6 +213,19 @@ class LinearHttpClient:
             message = first.get("message") if isinstance(first, dict) else str(first)
             raise LinearTrackerError(f"Linear API error: {message}")
         return data.get("data") or {}
+
+
+def _by_person(node: Mapping[str, Any], viewer_id: str) -> bool:
+    """A history entry made by a person: not the workflow's own key, an app
+    or a bot."""
+    actor = node.get("actor") or {}
+    actor_id = str(actor.get("id") or "")
+    return (
+        bool(actor_id)
+        and actor_id != viewer_id
+        and not bool(actor.get("app"))
+        and not node.get("botActor")
+    )
 
 
 class LinearTracker:
@@ -310,16 +344,30 @@ class LinearTracker:
         if latest is None:
             return LabelActor(added=False, by_human=False)
         actor = latest.get("actor") or {}
-        actor_id = str(actor.get("id") or "")
-        by_human = (
-            bool(actor_id)
-            and actor_id != viewer_id
-            and not bool(actor.get("app"))
-            and not latest.get("botActor")
-        )
         return LabelActor(
-            added=True, by_human=by_human, actor_name=str(actor.get("name") or "")
+            added=True,
+            by_human=_by_person(latest, viewer_id),
+            actor_name=str(actor.get("name") or ""),
         )
+
+    def last_human_activity(self, issue: TrackerIssue) -> str:
+        viewer_id, nodes = self._issue_connection(
+            HUMAN_HISTORY_QUERY, issue.id, "history"
+        )
+        times = [
+            str(node.get("createdAt") or "")
+            for node in nodes
+            if (
+                node.get("addedLabelIds")
+                or node.get("removedLabelIds")
+                or node.get("toStateId")
+            )
+            and _by_person(node, viewer_id)
+        ]
+        times += [
+            c.created_at for c in self.list_comments(issue) if not c.from_workflow
+        ]
+        return max(times, default="")
 
     # -- writes --------------------------------------------------------------
 

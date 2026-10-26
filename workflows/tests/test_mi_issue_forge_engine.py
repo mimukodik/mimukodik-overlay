@@ -13,6 +13,7 @@ from _mi_issue_forge_fakes import (
     RED,
     FakeContext,
     FakeTracker,
+    TurnError,
     World,
     answer,
     approve_plan,
@@ -20,8 +21,10 @@ from _mi_issue_forge_fakes import (
     change_answer,
     code_finding,
     default_plan,
+    finder,
     ids_of,
     push_all,
+    recording,
     repo_entry,
     request_changes,
     resolve_human,
@@ -30,6 +33,7 @@ from _mi_issue_forge_fakes import (
     risk_answer,
     scope_of,
     security_finding,
+    ui_verification,
 )
 
 from workflows.mi_issue_forge import labels
@@ -138,6 +142,51 @@ def test_every_agent_turn_runs_in_a_new_sandbox_with_configured_settings():
     planner = by_role["planner"]
     assert planner["message_id"] == planner["idempotency_key"]
     assert planner["thread_key"].startswith("mi-issue-forge-planner:ENG-1:")
+
+
+def turn_sandbox_config(cfg: ForgeConfig) -> dict | None:
+    kwargs = make_engine(World(), cfg)._agent_kwargs("planner", "plan")
+    return kwargs.get("sandbox_config")
+
+
+def test_agent_turn_sandbox_settings_are_only_set_when_configured():
+    assert "sandbox_config" not in make_engine(World(), CFG)._agent_kwargs(
+        "planner", "plan"
+    )
+    assert turn_sandbox_config(dataclasses.replace(CFG, skills_off=("a",))) == {
+        "skill_overrides": {"a": "off"},
+        "skill_overrides_mode": "merge",
+    }
+    assert turn_sandbox_config(
+        dataclasses.replace(CFG, system_prompt_paths=("/srv/prompt.md",))
+    ) == {"system_prompt_paths": ["/srv/prompt.md"]}
+    assert turn_sandbox_config(
+        dataclasses.replace(
+            CFG,
+            skills_off=("a", "b"),
+            skills_mode="replace",
+            system_prompt_paths=("/srv/prompt.md",),
+        )
+    ) == {
+        "skill_overrides": {"a": "off", "b": "off"},
+        "skill_overrides_mode": "replace",
+        "system_prompt_paths": ["/srv/prompt.md"],
+    }
+
+
+def test_every_agent_turn_gets_the_same_sandbox_settings():
+    cfg = dataclasses.replace(
+        CFG, skills_off=("a",), skills_mode="replace", system_prompt_paths=("/p.md",)
+    )
+    world = happy_world()
+    run(world, cfg)
+    assert world.agent_calls
+    for call in world.agent_calls:
+        assert call["kwargs"]["sandbox_config"] == {
+            "skill_overrides": {"a": "off"},
+            "skill_overrides_mode": "replace",
+            "system_prompt_paths": ["/p.md"],
+        }
 
 
 def test_one_implementer_turn_covers_every_repository():
@@ -736,6 +785,814 @@ def test_two_failed_turns_ask_a_person():
     world.humans["human"] = [resolve_human()]
     assert run(world)["status"] == "merged"
     assert "Technical failure in step “plan”" in bodies(world)
+
+
+# ------------------------------------------------------------------ UI changes
+
+
+def ui_plan(kind: str = "interaction", before: bool = True) -> dict:
+    plan = default_plan(["acme/api"])
+    plan["ui"] = {
+        "touches_ui": True,
+        "kind": kind,
+        "before_recording": before,
+        "reason": "the login form changes" if before else "a new menu item",
+    }
+    return plan
+
+
+def ui_world(
+    kind: str = "interaction", before: bool = True, verification=None
+) -> World:
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: ui_plan(kind, before)]
+    moments = ["before", "after"] if before else ["after"]
+    video = "video" if kind == "interaction" else "screenshot"
+    check = verification or ui_verification([recording(m, video) for m in moments])
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(push_all(w, t), ui_verification=check)
+    ]
+    return world
+
+
+def recordings_comment(world: World) -> str:
+    return next(b for b in world.tracker.bodies() if b.startswith("🎬"))
+
+
+def test_a_ui_interaction_needs_a_browser_test_and_videos_before_and_after():
+    world = ui_world()
+    assert run(world)["status"] == "merged"
+    prompt = world.calls("implement")[0]["text"]
+    assert "A browser test is mandatory" in prompt
+    assert "a video" in prompt
+    assert "Before you change anything, record the current behaviour" in prompt
+    assert (
+        "- Upload every recording with `linear upload <path> --json`. It prints JSON; "
+        "put its `asset_url` value (https://uploads.linear.app/...) into "
+        "`ui_verification.recordings`, never a local path. Uploading recordings this "
+        "way is allowed: the rule above forbids comments, reviews, reactions, pull "
+        "request actions, labels and status changes, not uploads."
+    ) in prompt
+    assert (
+        '"url": "the asset_url value `linear upload <path> --json` printed"' in prompt
+    )
+    assert '"ui_verification"' in prompt
+    text = recordings_comment(world)
+    assert (
+        "Before the fix: [video](https://uploads.linear.app/ws-1/before.webm)" in text
+    )
+    assert "After the fix: [video](https://uploads.linear.app/ws-1/after.webm)" in text
+    assert "Browser test: done — clicked the login button" in text
+    assert "Missing UI verification" not in bodies(world)
+
+
+def test_a_new_ui_element_needs_no_before_recording_and_screenshots_show_inline():
+    world = ui_world(kind="static", before=False)
+    assert run(world)["status"] == "merged"
+    prompt = world.calls("implement")[0]["text"]
+    assert "a screenshot" in prompt
+    assert "No before recording is needed: a new menu item." in prompt
+    text = recordings_comment(world)
+    assert (
+        "After the fix:\n![after the fix](https://uploads.linear.app/ws-1/after.png)"
+        in text
+    )
+    assert "Before the fix" not in text
+
+
+def test_a_video_in_the_description_counts_as_the_before_recording():
+    world = ui_world(verification=ui_verification([recording("after")]))
+    issue = world.tracker.issue
+    world.tracker.issue = dataclasses.replace(
+        issue, description=issue.description + "\nSee https://cdn.example/bug.mp4?x=1"
+    )
+    assert run(world)["status"] == "merged"
+    prompt = world.calls("implement")[0]["text"]
+    assert "the issue already has a video of the current behaviour" in prompt
+    assert "https://cdn.example/bug.mp4?x=1" in prompt
+    text = recordings_comment(world)
+    assert (
+        "Before the fix (from the issue): [video](https://cdn.example/bug.mp4?x=1)"
+        in text
+    )
+
+
+def test_a_video_attachment_counts_as_the_before_recording():
+    world = ui_world(verification=ui_verification([recording("after")]))
+    issue = world.tracker.issue
+    world.tracker.issue = dataclasses.replace(
+        issue,
+        attachments=(
+            *issue.attachments,
+            {"title": "safari.mov", "url": "https://uploads.linear.app/ws-1/a1"},
+        ),
+    )
+    assert run(world)["status"] == "merged"
+    text = recordings_comment(world)
+    assert (
+        "Before the fix (from the issue): [video](https://uploads.linear.app/ws-1/a1)"
+        in text
+    )
+
+
+def test_a_missing_recording_goes_on_and_heads_the_gate_2_comment():
+    world = ui_world(
+        verification=ui_verification(
+            [recording("after")],
+            missing=[
+                {"what": "before", "reason": "the old page crashed in the browser"}
+            ],
+        )
+    )
+    world.humans = {"plan": [approve_plan], "review": [approve_review]}
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert result["auto_merged"] is False
+    gate = gate_2_comment(world)
+    assert gate.splitlines()[0] == (
+        "⚠️ Missing UI verification: the before recording (the old page crashed in "
+        "the browser)."
+    )
+    assert "Missing: the before recording (the old page crashed in the browser)" in (
+        recordings_comment(world)
+    )
+    assert "UI verification is missing: the before recording" in bodies(world)
+
+
+def test_a_browser_test_that_was_not_run_is_named_first_at_gate_2():
+    world = ui_world(
+        verification=ui_verification(
+            [recording("before"), recording("after")],
+            missing=[{"what": "browser_test", "reason": "no browser in the sandbox"}],
+            browser_test="not_done",
+        )
+    )
+    assert run(world)["status"] == "merged"
+    assert gate_2_comment(world).splitlines()[0] == (
+        "⚠️ Missing UI verification: the browser test (no browser in the sandbox)."
+    )
+
+
+def test_an_incomplete_ui_verification_gets_a_repair_turn():
+    cases = {
+        "ui_verification: the plan changes the UI; report the browser test and the recordings": None,
+        "ui_verification: no after recording; record it or say in missing why not": ui_verification(
+            [recording("before")]
+        ),
+        "ui_verification: an interaction needs a video, not a screenshot (after)": ui_verification(
+            [recording("before"), recording("after", "screenshot")]
+        ),
+        "ui_verification: the browser test was not done; say in missing why not": ui_verification(
+            [recording("before"), recording("after")], browser_test="not_done"
+        ),
+    }
+    for error, check in cases.items():
+        world = happy_world()
+        world.responses["planner"] = [lambda w, t, k: ui_plan()]
+        extra = {} if check is None else {"ui_verification": check}
+        world.responses["implement"] = [
+            lambda w, t, k, extra=extra: change_answer(push_all(w, t), **extra),
+            lambda w, t, k: change_answer(
+                push_all(w, t),
+                ui_verification=ui_verification(
+                    [recording("before"), recording("after")]
+                ),
+            ),
+        ]
+        world.responses["implement.repair"] = [
+            lambda w, t, k: change_answer(
+                [repo_entry(r, b, w.github.branches[(r, b)]) for r, b in scope_of(t)],
+                ui_verification=ui_verification(
+                    [recording("before"), recording("after")]
+                ),
+            )
+        ]
+        assert run(world)["status"] == "merged", error
+        repair = world.calls("implement")[1]
+        assert repair["step"] == "impl.repair"
+        assert error in repair["text"], repair["text"][:600]
+
+
+def test_a_recording_must_be_a_linear_upload():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: ui_plan(before=False)]
+    local = {**recording("after"), "url": "/home/agent/after.webm"}
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            push_all(w, t), ui_verification=ui_verification([local])
+        )
+    ]
+    world.responses["implement.repair"] = [
+        lambda w, t, k: change_answer(
+            [repo_entry(r, b, w.github.branches[(r, b)]) for r, b in scope_of(t)],
+            ui_verification=ui_verification([recording("after")]),
+        )
+    ]
+    assert run(world)["status"] == "merged"
+    assert "ui_verification.recordings.0.url" in world.calls("implement")[1]["text"]
+
+
+def test_a_change_without_ui_has_no_ui_block_and_no_recordings_comment():
+    world = happy_world()
+    assert run(world)["status"] == "merged"
+    assert "browser test" not in world.calls("implement")[0]["text"]
+    assert not any(b.startswith("🎬") for b in world.tracker.bodies())
+
+
+def test_the_plan_comment_says_whether_the_ui_changes():
+    world = ui_world()
+    run(world)
+    plan = next(b for b in world.tracker.bodies() if b.startswith("📝"))
+    assert (
+        "**UI**\nThe change touches the UI (interaction: a video before and after the "
+        "fix). the login form changes" in plan
+    )
+    world = happy_world()
+    run(world)
+    plan = next(b for b in world.tracker.bodies() if b.startswith("📝"))
+    assert "**UI**\nThe change does not touch the UI." in plan
+
+
+# ------------------------------------------------------------ provider errors
+
+OVERLOADED = TurnError(
+    'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'
+)
+
+
+def provider_sleeps(world: World) -> list[str]:
+    return [name for name in world.sleeps if ":provider." in name]
+
+
+def test_a_provider_error_waits_and_continues_in_the_same_sandbox():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: OVERLOADED, DEFAULTS["planner"]]
+    before = world.now
+    assert run(world)["status"] == "merged"
+    first, going_on = world.calls("planner")[:2]
+    assert going_on["step"] == "plan.continue1"
+    assert going_on["kwargs"]["thread_key"] == first["kwargs"]["thread_key"]
+    assert "error at the model provider (the model is at capacity)" in going_on["text"]
+    assert "Your role: PLANNER" not in going_on["text"]
+    assert provider_sleeps(world) == [world.sleeps[1]]
+    assert world.now - before >= 30
+    assert "Technical failure" not in bodies(world)
+
+
+def test_a_provider_error_backs_off_from_30_seconds():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(
+            "stream disconnected", error_code="responseStreamDisconnected"
+        ),
+        lambda w, t, k: TurnError("", error_code="internalServerError"),
+        DEFAULTS["planner"],
+    ]
+    durations = []
+    world.on_sleep = lambda w, name: durations.append(name)
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30, 60]
+    steps = [c["step"] for c in world.calls("planner")]
+    assert steps[:3] == ["plan", "plan.continue1", "plan.continue2"]
+
+
+def test_a_provider_error_waits_until_the_reset_it_gives():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) + 400}"),
+        DEFAULTS["planner"],
+    ]
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert len(seconds) == 1 and 395 <= seconds[0] <= 400
+
+
+def provider_seconds(world: World) -> tuple[FakeContext, list[int]]:
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    return ctx, seconds
+
+
+def test_the_15_minutes_are_for_the_whole_turn_with_its_retry():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: OVERLOADED,
+        lambda w, t, k: RuntimeError("sandbox died"),
+        *[lambda w, t, k: OVERLOADED] * 5,
+        DEFAULTS["planner"],
+    ]
+    world.humans["human"] = [resolve_human()]
+    ctx, seconds = provider_seconds(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30, 60, 120, 240, 450]
+    assert sum(seconds) == 900
+    assert "The model provider stopped step “plan”" in bodies(world)
+
+
+def test_a_reset_within_seconds_still_waits_30_seconds():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) + 1}"),
+        DEFAULTS["planner"],
+    ]
+    ctx, seconds = provider_seconds(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30]
+
+
+def test_a_reset_already_past_backs_off_instead_of_looping():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    past = lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) - 60}")
+    world.responses["planner"] = [past] * 6 + [DEFAULTS["planner"]]
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human()]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30, 60, 120, 240, 450]
+    assert "The model provider stopped step “plan”" in bodies(world)
+    assert (
+        "The usage limit was reached. The reset time the error gave "
+        "(2026-05-28 20:50 UTC) has already passed, and Pixi waited 15 minutes in vain."
+    ) in bodies(world)
+    assert "It resets at" not in bodies(world)
+
+
+def test_a_reset_beyond_15_minutes_asks_a_person_with_the_reset_time():
+    world = happy_world()
+    reset = 1_780_000_000  # 2026-05-28 20:26:40 UTC
+    world.now = reset - 3 * 3600
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{reset}"),
+        DEFAULTS["planner"],
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert provider_sleeps(world) == []
+    text = bodies(world)
+    assert "The model provider stopped step “plan”" in text
+    assert "The usage limit was reached. It resets at 2026-05-28 20:26 UTC." in text
+    retry = world.calls("planner")[1]
+    assert retry["step"] == "plan"
+    assert (
+        retry["kwargs"]["thread_key"]
+        != world.calls("planner")[0]["kwargs"]["thread_key"]
+    )
+
+
+def test_a_provider_error_that_outlasts_15_minutes_asks_a_person():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: OVERLOADED] * 6 + [
+        DEFAULTS["planner"]
+    ]
+    ctx = FakeContext(world)
+    seconds: list[int] = []
+    sleep = ctx.sleep
+
+    async def timed(name: str, secs: int) -> None:
+        if ":provider." in name:
+            seconds.append(secs)
+        await sleep(name, secs)
+
+    ctx.sleep = timed  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human()]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert seconds == [30, 60, 120, 240, 450]
+    assert sum(seconds) == 900
+    assert "The model is at capacity. The error gave no reset time" in bodies(world)
+
+
+def test_other_failed_turns_still_retry_once_in_a_new_sandbox():
+    for error in (
+        TurnError("execution reached its 2 h limit", reason="max_duration"),
+        TurnError("prompt exceeds the context window of this model"),
+        TurnError('{"type":"error","error":{"message":"bad"},"status":400}'),
+        RuntimeError("sandbox could not start"),
+    ):
+        world = happy_world()
+        world.responses["planner"] = [lambda w, t, k, e=error: e, DEFAULTS["planner"]]
+        assert run(world)["status"] == "merged"
+        first, retry = world.calls("planner")[:2]
+        assert retry["step"] == "plan.retry"
+        assert retry["kwargs"]["thread_key"] != first["kwargs"]["thread_key"]
+        assert provider_sleeps(world) == []
+
+
+def test_a_provider_error_in_the_repair_turn_waits_and_continues():
+    world = happy_world()
+    world.responses["planner"] = [lambda w, t, k: "no json", DEFAULTS["planner"]]
+    world.responses["planner.repair"] = [lambda w, t, k: OVERLOADED]
+    seen = []
+    agent = world.agent
+
+    def watched(text, kwargs):
+        seen.append(kwargs["metadata"]["forge_step"])
+        return agent(text, kwargs)
+
+    world.agent = watched  # type: ignore[method-assign]
+    assert run(world)["status"] == "merged"
+    assert seen[:3] == ["plan", "plan.repair", "plan.repair.continue1"]
+
+
+def test_a_far_reset_in_the_repair_turn_asks_a_person():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    world.responses["planner"] = [lambda w, t, k: "no json", DEFAULTS["planner"]]
+    world.responses["planner.repair"] = [
+        lambda w, t, k: TurnError("Rate limit hit. Please try again in 2 hours.")
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "The model provider stopped step “plan”" in bodies(world)
+    assert "The usage limit was reached. It resets at 2026-05-28" in bodies(world)
+
+
+def test_a_turn_failure_checkpointed_before_this_version_still_counts():
+    world = happy_world()
+    ctx = FakeContext(world)
+    step = ctx.step
+    old = {"done": False}
+
+    async def replayed(name: str, fn):
+        if name.endswith(":agent.plan") and not old["done"]:
+            old["done"] = True
+            ctx._claim(name)
+            return {"ok": False, "error": "RuntimeError: boom"}
+        return await step(name, fn)
+
+    ctx.step = replayed  # type: ignore[method-assign]
+    assert run(world, CFG, ctx)["status"] == "merged"
+    assert world.calls("planner")[0]["step"] == "plan.retry"
+
+
+# ------------------------------------------------------------ pixi-working
+
+
+def watch_working(world: World) -> list[tuple[str, bool]]:
+    """(step, pixi-working on the issue) at the moment each agent turn starts."""
+    seen: list[tuple[str, bool]] = []
+    agent = world.agent
+
+    def watched(text: str, kwargs: dict) -> dict:
+        on = labels.WORKING in world.tracker.label_names
+        seen.append((kwargs["metadata"]["forge_step"], on))
+        return agent(text, kwargs)
+
+    world.agent = watched  # type: ignore[method-assign]
+    return seen
+
+
+def working_events(world: World) -> list[str]:
+    return [a for a, name in world.tracker.label_events if name == labels.WORKING]
+
+
+def test_pixi_working_is_on_during_every_agent_turn_and_off_after_it():
+    world = happy_world()
+    seen = watch_working(world)
+    assert run(world)["status"] == "merged"
+    assert [step for step, _ in seen] == ["plan", "plancheck", "impl", "review", "risk"]
+    assert all(on for _, on in seen)
+    assert working_events(world) == ["add", "remove"] * 5
+    assert labels.WORKING not in world.tracker.label_names
+
+
+def test_pixi_working_stays_on_between_the_attempts_of_a_turn_and_its_repair():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("boom"),
+        lambda w, t, k: "no json",
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    world.responses["planner.repair"] = [lambda w, t, k: default_plan(["acme/api"])]
+    seen = watch_working(world)
+    assert run(world)["status"] == "merged"
+    assert seen[:3] == [("plan", True), ("plan.retry", True), ("plan.repair", True)]
+    assert working_events(world) == ["add", "remove"] * 5
+
+
+def test_pixi_working_is_off_while_a_person_is_asked_after_failed_turns():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("boom"),
+        lambda w, t, k: RuntimeError("boom again"),
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+    during: list[bool] = []
+    world.humans["human"] = [
+        resolve_human(lambda w: during.append(labels.WORKING in w.tracker.label_names))
+    ]
+    assert run(world)["status"] == "merged"
+    assert during == [False]
+    assert labels.WORKING not in world.tracker.label_names
+
+
+def test_a_failing_pixi_working_label_asks_a_person_then_tries_again():
+    world = happy_world()
+    add = world.tracker.add_label
+    failures = [3]  # the call and both in-process retries
+
+    def flaky(issue, name):
+        if name == labels.WORKING and failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("label service down")
+        add(issue, name)
+
+    world.tracker.add_label = flaky  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "label service down" in bodies(world)
+    assert "label.add.pixi-working" in bodies(world)
+    assert working_events(world) == ["add", "remove"] * 5
+
+
+def test_a_new_run_removes_the_pixi_working_label_a_dead_run_left():
+    world = happy_world()
+    world.tracker.add_label(world.tracker.issue, labels.WORKING)
+    world.tracker.label_events.clear()
+    seen = watch_working(world)
+    assert run(world)["status"] == "merged"
+    assert working_events(world)[:2] == ["remove", "add"]
+    assert all(on for _, on in seen)
+    assert labels.WORKING not in world.tracker.label_names
+
+
+# ------------------------------------------------------ answers to help requests
+
+HELP = "Set TZ=UTC in the test script; CI runs in UTC."
+HELP_TITLE = "Comments by people since the workflow last asked them for help"
+
+
+def with_help_answer(world: World) -> None:
+    world.tracker.human_comment(HELP)
+
+
+def test_the_answer_to_a_help_request_reaches_the_next_ci_fix_turn():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    stuck = lambda w, t, k: {
+        **change_answer(
+            [repo_entry(r, b, "", diagnosis=dict(DIAGNOSIS)) for r, b in scope_of(t)]
+        ),
+        "status": "blocked",
+        "questions": ["the date test fails only in CI"],
+    }
+    world.responses["ci_fix"] = [
+        stuck,
+        lambda w, t, k: change_answer(push_all(w, t, diagnosis=dict(DIAGNOSIS))),
+    ]
+    world.humans["human"] = [resolve_human(with_help_answer)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("ci_fix"))
+    assert HELP_TITLE not in first
+    assert f"{HELP_TITLE} (oldest first):\n--- Ada at " in second
+    assert HELP in second
+
+
+def test_review_and_risk_get_the_comments_since_the_last_help_request():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        DEFAULTS["implement"],
+    ]
+    world.tracker.human_comment("An old remark before any help request.")
+    world.humans["human"] = [resolve_human(with_help_answer)]
+    assert run(world)["status"] == "merged"
+    for role in ("review", "risk"):
+        prompt = world.calls(role)[0]["text"]
+        assert HELP in prompt
+        assert "An old remark" not in prompt
+
+
+def test_the_conflict_turn_gets_the_answer_to_its_own_help_request():
+    world = happy_world()
+    world.github.mergeable_states["acme/api"] = ["dirty"]
+    unsure = [{"file": "a.ts", "rationale": "unsure which side"}]
+    blocked = lambda w, t, k: {
+        **change_answer(
+            [repo_entry(r, b, "", resolutions=unsure) for r, b in scope_of(t)]
+        ),
+        "status": "blocked",
+        "questions": ["both sides rename the same function"],
+    }
+
+    def resolved(w, t, k):
+        w.github.mergeable_states.clear()
+        return change_answer(
+            push_all(w, t, resolutions=[{"file": "a.ts", "rationale": "kept ours"}])
+        )
+
+    world.responses["conflict"] = [blocked, resolved]
+    world.humans["human"] = [resolve_human(with_help_answer)]
+    world.humans["review"] = [approve_review, approve_review]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("conflict"))
+    assert HELP not in first and HELP in second
+
+
+def test_a_failing_read_of_the_help_answers_asks_a_person_then_reads_again():
+    import inspect
+
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    stuck = lambda w, t, k: {
+        **change_answer(
+            [repo_entry(r, b, "", diagnosis=dict(DIAGNOSIS)) for r, b in scope_of(t)]
+        ),
+        "status": "blocked",
+        "questions": ["the date test fails only in CI"],
+    }
+    world.responses["ci_fix"] = [
+        stuck,
+        lambda w, t, k: change_answer(push_all(w, t, diagnosis=dict(DIAGNOSIS))),
+    ]
+    read = world.tracker.list_comments
+    failures = [3]
+
+    def flaky(issue):
+        in_help = any(f.function == "_read_help_comments" for f in inspect.stack())
+        if in_help and failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("Linear is slow")
+        return read(issue)
+
+    world.tracker.list_comments = flaky  # type: ignore[method-assign]
+    world.humans["human"] = [resolve_human(with_help_answer), resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert "Technical failure in step “help.comments”" in bodies(world)
+    assert HELP in world.calls("ci_fix")[1]["text"]
+
+
+def test_no_help_request_no_comment_block():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    world.tracker.human_comment("A remark, but nobody asked for help.")
+    assert run(world)["status"] == "merged"
+    for role in ("ci_fix", "review", "risk"):
+        assert HELP_TITLE not in world.calls(role)[0]["text"]
+
+
+# ------------------------------------------------------- notes for the reviewer
+
+
+MINOR = {"severity": "minor", "text": "name the helper", "evidence": "src/press.ts:3"}
+
+
+def noted_world() -> World:
+    world = happy_world()
+    world.responses["plan_check"] = [
+        lambda w, t, k: {"verdict": "pass", "summary": "Fine.", "objections": [MINOR]}
+    ]
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            push_all(w, t), deviations=["kept the old helper for the signup form"]
+        )
+    ]
+    return world
+
+
+def gate_2_comment(world: World) -> str:
+    return next(b for b in world.tracker.bodies() if "Human code review needed" in b)
+
+
+def test_plan_check_notes_and_deviations_reach_the_pr_and_gate_2():
+    world = noted_world()
+    assert run(world)["status"] == "merged"
+    body = world.github.pr_bodies[("acme/api", 1)]
+    notes = (
+        "- From the plan check (minor): name the helper (evidence: src/press.ts:3)\n"
+        "- Deviation from the plan: kept the old helper for the signup form"
+    )
+    assert f"## Notes for the reviewer\n\n{notes}" in body
+    assert body.index("Notes for the reviewer") < body.index("Refs ENG-1")
+    assert f"**Notes for the reviewer**\n{notes}" in gate_2_comment(world)
+
+
+def test_no_notes_section_when_there_is_nothing_to_note():
+    world = happy_world()
+    assert run(world)["status"] == "merged"
+    assert "Notes for the reviewer" not in world.github.pr_bodies[("acme/api", 1)]
+    assert "Notes for the reviewer" not in gate_2_comment(world)
+
+
+def test_objections_of_a_rejected_plan_a_person_approved_are_not_notes():
+    world = happy_world()
+    world.responses["plan_check"] = [
+        lambda w, t, k: {
+            "verdict": "fail",
+            "summary": "No.",
+            "objections": [{**MINOR, "severity": "major"}, MINOR],
+        }
+    ]
+    assert run(world)["status"] == "merged"
+    assert "Notes for the reviewer" not in world.github.pr_bodies[("acme/api", 1)]
+
+
+def test_deviations_of_an_implementation_that_changed_nothing_are_kept():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            [repo_entry(r, b, "") for r, b in scope_of(t)],
+            deviations=["the handler already existed upstream"],
+        ),
+        lambda w, t, k: change_answer(push_all(w, t), deviations=["renamed the hook"]),
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    body = world.github.pr_bodies[("acme/api", 1)]
+    assert "Deviation from the plan: the handler already existed upstream" in body
+    assert "Deviation from the plan: renamed the hook" in body
+    assert "Deviation from the plan: the handler already existed upstream" in (
+        gate_2_comment(world)
+    )
+
+
+def test_deviations_of_every_implementer_round_are_noted_once():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            [repo_entry(r, b, "") for r, b in scope_of(t)],
+            status="question",
+            questions=["Which form?"],
+            deviations=["skipped the old test"],
+        ),
+        lambda w, t, k: change_answer(
+            push_all(w, t), deviations=["skipped the old test", "renamed the hook"]
+        ),
+    ]
+    world.humans["input"] = [answer("The login form.")]
+    assert run(world)["status"] == "merged"
+    body = world.github.pr_bodies[("acme/api", 1)]
+    assert body.count("Deviation from the plan: skipped the old test") == 1
+    assert "Deviation from the plan: renamed the hook" in body
+
+
+# ------------------------------------------------------------------ finders
+
+
+def test_a_review_with_a_finder_that_did_not_report_gets_a_repair_turn():
+    world = happy_world()
+    silent = lambda w, t, k: review_answer(
+        [
+            review_entry(r, b, finders=[finder("correctness", "not_reported")])
+            for r, b in scope_of(t)
+        ]
+    )
+    world.responses["review"] = [silent, DEFAULTS["review"]]
+    world.responses["review.repair"] = [DEFAULTS["review"]]
+    assert run(world)["status"] == "merged"
+    assert [c["step"] for c in world.calls("review")] == ["review", "review.repair"]
+    repair = world.calls("review")[1]["text"]
+    assert "finder correctness did not report" in repair
+    assert (
+        world.calls("review")[1]["kwargs"]["thread_key"]
+        == (world.calls("review")[0]["kwargs"]["thread_key"])
+    )
+
+
+def test_the_review_prompt_asks_for_every_finder_result():
+    world = happy_world()
+    run(world)
+    prompt = world.calls("review")[0]["text"]
+    assert "code_review.finders" in prompt
+    assert "`not_reported`" in prompt
+    assert "also when it runs in the background" in prompt
 
 
 # --------------------------------------------------------------- implement

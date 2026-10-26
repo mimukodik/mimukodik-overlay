@@ -1042,5 +1042,93 @@
   {
     "en": "▶️ **Pixi is continuing this issue.** The earlier run was stopped when mi-issue-forge's mode changed; this run picks up where the issue is.",
     "hu": "▶️ **Pixi folytatja ezt az issue-t.** A korábbi futás leállt, amikor a mi-issue-forge üzemmódja megváltozott; ez a futás onnan folytatja, ahol az issue tart."
+  },
+  {
+    "en": "Finders: wait for the result of every finder subagent of the code review\nbefore you go on, also when it runs in the background. In your final JSON,\nlist every finder you started in code_review.finders of its repository,\nwith its result: `findings`, `no_findings`, or `not_reported` when no result\narrived from it. A code review with a `not_reported` finder is not finished:\nthe workflow does not accept it and asks you to collect the missing result.",
+    "hu": "Finderek: mielőtt továbblépsz, várd meg a code review minden finder-subagentjének eredményét, akkor is, ha a háttérben fut. A záró JSON-ban sorold fel minden elindított findert a repójának code_review.finders listájában, az eredményével: `findings`, `no_findings`, vagy `not_reported`, ha nem érkezett tőle eredmény. Az a code review, amelyben van `not_reported` finder, nincs kész: a workflow nem fogadja el, és kéri, hogy gyűjtsd be a hiányzó eredményt."
+  },
+  {
+    "en": "**Deviations from the plan**",
+    "hu": "**Eltérések a tervtől**"
+  },
+  {
+    "en": "**Notes for the reviewer**\n- From the plan check (minor): The test plan could also cover an estimate in the past. (evidence: web/src/components/OrderSummary.tsx:41)\n- Deviation from the plan: OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.",
+    "hu": "**Megjegyzések a review-hoz**\n- A tervellenőrzésből (minor): A tesztterv a múltbeli becslést is lefedhetné. (bizonyíték: web/src/components/OrderSummary.tsx:41)\n- Eltérés a tervtől: Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor."
+  },
+  {
+    "en": "- OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.",
+    "hu": "- Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor."
+  },
+  {
+    "en": "- [minor] The test plan could also cover an estimate in the past. (web/src/components/OrderSummary.tsx:41)",
+    "hu": "- [minor] A tesztterv a múltbeli becslést is lefedhetné. (web/src/components/OrderSummary.tsx:41)"
+  },
+  {
+    "en": "Comments by people since the workflow last asked them for help (oldest first):\n--- Ada at 2026-10-20T10:12:00.000Z\nThe serializer test needs TZ=UTC; set it in the test script, not in CI.",
+    "hu": "Emberek hozzászólásai azóta, hogy a workflow legutóbb segítséget kért tőlük (a legrégebbi elöl):\n--- Ada, 2026-10-20T10:12:00.000Z\nA serializer-tesztnek TZ=UTC kell; a tesztszkriptben állítsd be, ne a CI-ban."
+  },
+  {
+    "en": "- The usage limit was reached. It resets at 2026-05-28 20:26 UTC.\n- ContextRequestError: agent turn e1 for thread t1 ended with session.execution_failed: Claude AI usage limit reached|1780000000",
+    "hu": "- Elérte a használati korlátot. 2026-05-28 20:26 UTC-kor áll vissza.\n- ContextRequestError: az e1 agent-turn a t1 threadben session.execution_failed állapottal ért véget: Claude AI usage limit reached|1780000000"
+  },
+  {
+    "en": "Your previous turn stopped because of an error at the model provider (the model is at capacity), not because of anything you did.\nContinue the task of this conversation from where you stopped. Do not redo the steps you already finished; when you are not sure how far you got, check the state of your working copies first.\nEnd your answer with exactly one fenced ```json block that matches the schema of the task, and nothing after it.",
+    "hu": "Az előző turnöd a modell szolgáltatójának hibája miatt állt meg (a modell túlterhelt), nem miattad.\nFolytasd ennek a beszélgetésnek a feladatát onnan, ahol abbahagytad. A már elkészült lépéseket ne csináld meg újra; ha nem biztos, meddig jutottál, előbb nézd meg a munkapéldányaid állapotát.\nA válaszod végén pontosan egy, a feladat sémájának megfelelő ```json blokk legyen, utána semmi."
+  },
+  {
+    "en": "🛑 **The model provider stopped step “impl”.**",
+    "hu": "🛑 **A modell szolgáltatója megállította az „impl” lépést.**"
+  },
+  {
+    "en": "**UI**\nThe change touches the UI (static: a screenshot after the fix). The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.",
+    "hu": "**UI**\nA változás érinti a UI-t (statikus: egy képernyőkép a javítás után). A rendelési oldal új „Arrives <date>” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni."
+  },
+  {
+    "en": "After the fix:\n![after the fix](https://uploads.linear.app/3f1c/order-1042-after.png) — the order summary with “Arrives 24 October”",
+    "hu": "A javítás után:\n![a javítás után](https://uploads.linear.app/3f1c/order-1042-after.png) — a rendelés összegzője „Arrives 24 October” sorral"
+  },
+  {
+    "en": "Browser test: done — Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.",
+    "hu": "Böngészős teszt: kész — Megnyitottam az 1042-es rendelést a böngészőben: az összegző „Arrives 24 October”-t mutat; becslés nélküli rendelésnél nincs szállítási sor."
+  },
+  {
+    "en": "UI: in `ui`, say whether the change touches the user interface (`touches_ui`). `kind` is `interaction` when people use the changed part (click, type, navigate), which needs a video; `static` when it only looks different, for which screenshots before and after are enough; `none` when the UI does not change. `before_recording` is true when an existing element changes (for example a form), false for a new element (for example a new menu item) and when the UI does not change. In `reason`, say what changes in the UI and why a before recording is or is not needed.",
+    "hu": "UI: a `ui` mezőben mondd meg, érinti-e a változás a felhasználói felületet (`touches_ui`). A `kind` értéke `interaction`, ha az emberek használják a megváltozott részt (kattintanak, gépelnek, navigálnak), ehhez videó kell; `static`, ha csak másképp néz ki, ehhez elég az előtte és utána képernyőkép; `none`, ha a UI nem változik. A `before_recording` igaz, ha meglévő elem változik (például egy form), hamis új elemnél (például új menüpont) és akkor, ha a UI nem változik. A `reason` mezőben írd le, mi változik a UI-ban, és miért kell vagy nem kell „előtte” felvétel."
+  },
+  {
+    "en": "🎬 **UI recordings** (static: screenshots)",
+    "hu": "🎬 **UI-felvételek** (statikus: képernyőképek)"
+  },
+  {
+    "en": "After the fix: [video](https://uploads.linear.app/3f1c/checkout-after.webm) — the form keeps the new address after saving",
+    "hu": "A javítás után: [videó](https://uploads.linear.app/3f1c/checkout-after.webm) — a form mentés után megtartja az új címet"
+  },
+  {
+    "en": "Before the fix (from the issue): [video](https://uploads.linear.app/3f1c/issue-recording.mov)",
+    "hu": "A javítás előtt (az issue-ból): [videó](https://uploads.linear.app/3f1c/issue-recording.mov)"
+  },
+  {
+    "en": "Browser test: done — Changed the delivery address in the checkout form and saved it.",
+    "hu": "Böngészős teszt: kész — A pénztár formjában megváltoztattam a szállítási címet, és elmentettem."
+  },
+  {
+    "en": "⚠️ Missing UI verification: the after recording (the recorder MCP did not start in the sandbox).",
+    "hu": "⚠️ Hiányzó UI-ellenőrzés: az „utána” felvétel (a rögzítő MCP nem indult el a sandboxban)."
+  },
+  {
+    "en": "🎬 **UI recordings** (interaction: video)",
+    "hu": "🎬 **UI-felvételek** (interakció: videó)"
+  },
+  {
+    "en": "UI verification: the approved plan says this change touches the UI (static).\n- A browser test is mandatory: open the changed UI in a browser and check the acceptance criteria there (the `ux-verification` skill helps).\n- Record a screenshot.\n- No before recording is needed: The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.\n- When the fix works, record the same steps again (moment `after`).\n- Upload every recording with `linear upload <path> --json`. It prints JSON; put its `asset_url` value (https://uploads.linear.app/...) into `ui_verification.recordings`, never a local path. Uploading recordings this way is allowed: the rule above forbids comments, reviews, reactions, pull request actions, labels and status changes, not uploads.\n- If the browser test or a recording cannot be made, go on with the work and say in `ui_verification.missing` what is missing and why.",
+    "hu": "UI-ellenőrzés: a jóváhagyott terv szerint a változás érinti a UI-t (statikus).\n- A böngészős teszt kötelező: nyisd meg a megváltozott UI-t böngészőben, és ott ellenőrizd az elfogadási feltételeket (az `ux-verification` skill segít).\n- Készíts egy képernyőképet.\n- „Előtte” felvétel nem kell: A rendelési oldal új „Arrives <date>” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni.\n- Amikor a javítás működik, rögzítsd újra ugyanazokat a lépéseket (`after` pillanat).\n- Minden felvételt a `linear upload <path> --json` paranccsal tölts fel. Ez JSON-t ír ki; az `asset_url` értékét (https://uploads.linear.app/...) tedd a `ui_verification.recordings` listába, helyi útvonalat soha. A felvételek így feltölthetők: a fenti szabály a kommenteket, review-kat, reakciókat, pull request-műveleteket, címkéket és státuszváltásokat tiltja, a feltöltést nem.\n- Ha a böngészős teszt vagy egy felvétel nem készíthető el, folytasd a munkát, és a `ui_verification.missing` listában írd meg, mi hiányzik és miért."
+  },
+  {
+    "en": "Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming back to it, and every slot is taken. This issue goes on as soon as one is free, before any new issue.",
+    "hu": "Pixi egyszerre legfeljebb 2 issue-n dolgozik, plusz 1 soron kívüli hely a hozzá visszatérő issue-knak, és most minden hely foglalt. Ez az issue azonnal folytatódik, amint egy hely felszabadul, minden új issue előtt."
+  },
+  {
+    "en": "⏳ **Waiting for a free slot.**",
+    "hu": "⏳ **Szabad helyre vár.**"
   }
 ]

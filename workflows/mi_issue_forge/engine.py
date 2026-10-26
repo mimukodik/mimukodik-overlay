@@ -7,9 +7,15 @@ risk → (gate 2) → merge] until merged → done. A run started by a mode swit
 from the beginning without the grace period when there is no such state.
 
 Sandboxes: every agent turn runs in a new sandbox (a new thread key). The
-only continuation is the single repair turn after an answer failed the schema
-check: it goes to the same sandbox, because the answer it fixes is there. One
-turn covers every repository of the step.
+continuations are the single repair turn after an answer failed the schema
+check (it goes to the same sandbox, because the answer it fixes is there) and
+going on after a model provider error (429, 5xx, overload, a model-API
+timeout): the turn waits, until the reset the error gives or 30 seconds
+doubling, at most 15 minutes in total for the turn with its retry and
+repair, and goes on in the same sandbox;
+a reset farther away asks a person. Any other failed turn is retried once in
+a new sandbox. One turn covers every repository of the step. While a turn runs (its retry and
+repair included), the issue carries `pixi-working`.
 
 Facts: branches, heads, commits and CI come from GitHub; an agent's answer
 only adds its summary, deviations and responses.
@@ -31,16 +37,18 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import math
 import re
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from workflows.mi_issue_forge import labels
+from workflows.mi_issue_forge import labels, slots
 from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.agent_output import extract_json_object, final_json_kind
 from workflows.mi_issue_forge.ci import CiResult, evaluate_ci
@@ -62,6 +70,7 @@ from workflows.mi_issue_forge.prompts import (
     change_request_prompt,
     ci_fix_prompt,
     conflict_prompt,
+    continue_prompt,
     implement_prompt,
     plan_check_prompt,
     planner_prompt,
@@ -71,6 +80,7 @@ from workflows.mi_issue_forge.prompts import (
     risk_prompt,
     security_fix_prompt,
 )
+from workflows.mi_issue_forge.provider_errors import ProviderFailure, provider_failure
 from workflows.mi_issue_forge.risk import (
     Level,
     RiskDecision,
@@ -114,8 +124,9 @@ REMOVAL_GATES = frozenset({"input", "human"})
 # What an open question gate also saves, so a resumed run can give the answer
 # to the agent that asked: the agent's role and the answers of its turn so far.
 GATE_EXTRA_KEYS = ("role", "answers")
-# Agents whose prompt shows no tracker comments: an answer given while nothing
-# ran reaches them only through the answers of their turn.
+# Agents whose prompt shows no issue discussion (only the comments since the
+# latest help request): an answer to their question given while nothing ran
+# reaches them only through the answers of their turn.
 ANSWERED_ROLES = ("ci_fix", "conflict")
 # Decision labels cleared right before a gate is posted: only a decision made
 # for this gate counts.
@@ -124,11 +135,22 @@ GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
     "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
 }
 PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
+# A link in an issue description, and the file types that count as a video.
+LINK_RE = re.compile(r"https?://[^\s)\]>\"'<]+")
+VIDEO_EXTENSIONS = (".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi")
 # The first line of a push block in a change summary: **owner/repo** — `branch`.
 PUSH_BLOCK_RE = re.compile(r"^\*\*([\w.-]+/[\w.-]+)\*\* — `([^`]+)`$", re.MULTILINE)
 TIMEOUT_MARKER = "timed out waiting for event"
 # Pauses between in-process retries of one external call (seconds).
 RETRY_DELAYS: tuple[float, ...] = (2.0, 10.0)
+# A model provider error: the longest a turn waits in total before it asks a
+# person, and the first wait when the error gives no reset time (it doubles).
+PROVIDER_MAX_WAIT_SECONDS = 15 * 60
+PROVIDER_FIRST_WAIT_SECONDS = 30
+# Concurrency slots (slots.py): a holder's lease outlasts one agent turn by
+# this much, and a compare-and-swap of the shared record is tried this often.
+SLOT_LEASE_MARGIN_SECONDS = 30 * 60
+SLOT_CAS_ATTEMPTS = 20
 # Code review categories that are cleanup, not correctness (Claude Code
 # 2.1.310 /code-review). A skipped finding of any other category is treated as
 # a correctness finding.
@@ -139,6 +161,14 @@ CLEANUP_CATEGORIES = frozenset(
 MIN_SECURITY_CONFIDENCE = 8
 
 Check = Callable[[dict[str, Any]], list[str]]
+
+
+def _epoch_seconds(text: str) -> float | None:
+    """A tracker timestamp as Unix time, or None when it cannot be read."""
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
 
 
 class StopRun(Exception):
@@ -155,6 +185,103 @@ class TurnFailure:
     details: tuple[str, ...]
     #: The turns ran, but no answer passed the check (also after the repair).
     invalid: bool = False
+
+
+@dataclass
+class GateHold:
+    """A run at a human step: when its slot is due back (wall clock), the
+    newest human activity it has seen (tracker time), and whether it waits in
+    the slot queue (and said so)."""
+
+    seen: str
+    until: float | None = None
+    queued: bool = False
+    announced: bool = False
+
+
+@dataclass
+class WaitBudget:
+    """The provider waits of one turn with its retry and repair: at most 15
+    minutes in all, and the backoff goes on where it was."""
+
+    waited: int = 0
+    waits: int = 0
+
+
+@dataclass(frozen=True)
+class TurnResult:
+    """One agent turn: its answer, or why it failed."""
+
+    ok: bool
+    text: str = ""
+    error: str = ""
+    #: The failed turn's terminal event as the host reports it (status,
+    #: error, error_code, reason); empty when the turn had none.
+    detail: Mapping[str, Any] | None = None
+    #: Set when a provider error outlasted the wait: a person must help.
+    provider: ProviderFailure | None = None
+
+
+def _is_video(name: str) -> bool:
+    path = name.split("?", 1)[0].split("#", 1)[0].rstrip(".,;:!")
+    return path.lower().endswith(VIDEO_EXTENSIONS)
+
+
+def existing_video(issue: TrackerIssue) -> str:
+    """A video of the issue (an attachment, or a link to a video file in the
+    description): it counts as the before recording of a UI change."""
+    for attachment in issue.attachments:
+        url = str(attachment.get("url") or "")
+        if url and (_is_video(str(attachment.get("title") or "")) or _is_video(url)):
+            return url
+    for link in LINK_RE.findall(issue.description):
+        link = link.rstrip(".,;:!")
+        if _is_video(link):
+            return link
+    return ""
+
+
+def ui_check(ui: Mapping[str, Any], before_video: str) -> Check:
+    """A finished implementation of a UI change reports the browser test and
+    every recording it needs, or says in `missing` why one was not made."""
+
+    def check(data: dict[str, Any]) -> list[str]:
+        if data.get("status") != "done":
+            return []
+        verification = data.get("ui_verification")
+        if not verification:
+            return [
+                (
+                    "ui_verification: the plan changes the UI; report the browser test "
+                    "and the recordings"
+                )
+            ]
+        missing = {m["what"] for m in verification["missing"]}
+        errors = []
+        if verification["browser_test"] == "not_done" and "browser_test" not in missing:
+            errors.append(
+                "ui_verification: the browser test was not done; say in missing why not"
+            )
+        moments = ["after"]
+        if ui.get("before_recording") and not before_video:
+            moments.insert(0, "before")
+        for moment in moments:
+            made = [r for r in verification["recordings"] if r["moment"] == moment]
+            if not made and moment not in missing:
+                errors.append(
+                    f"ui_verification: no {moment} recording; record it or say in "
+                    "missing why not"
+                )
+            if ui.get("kind") == "interaction" and any(
+                r["kind"] != "video" for r in made
+            ):
+                errors.append(
+                    "ui_verification: an interaction needs a video, not a screenshot "
+                    f"({moment})"
+                )
+        return errors
+
+    return check
 
 
 def repo_check(expected: Sequence[str]) -> Check:
@@ -256,8 +383,12 @@ class ForgeEngine:
         self.tag = run_tag(str(getattr(ctx, "task_id", "") or ""))
         self.my_run = ""
         self.retry_delays = RETRY_DELAYS
+        self.provider_max_wait = PROVIDER_MAX_WAIT_SECONDS
         self.now_fn: Callable[[], float] = time.time
         self._escalating = False
+        #: A slot step failed and its help request is open: the guard and the
+        #: gate leave the slot alone (its store is the thing that failed).
+        self._slot_help = False
         self.issue: TrackerIssue | None = None
         self.plan: dict[str, Any] = {}
         self.repo_info: dict[str, dict[str, Any]] = {}
@@ -273,6 +404,18 @@ class ForgeEngine:
         self.answered: dict[str, list[str]] = {}
         self.max_level: Level | None = None
         self.approved_by = ""
+        #: For the pull request descriptions and Gate 2: the notes of the plan
+        #: check that accepted the plan (`plan_check`) and the implementer's
+        #: deviations from the plan (`deviations`).
+        self.reviewer_notes: dict[str, list[Any]] = {"plan_check": [], "deviations": []}
+        #: A UI change: the plan's `ui`, the video of the issue that counts as
+        #: the before recording, and the implementer's `ui_verification`.
+        self.ui_state: dict[str, Any] = {}
+        #: The run's latest help request (pixi-needs-human): the comments people
+        #: wrote since then go to the roles whose prompt shows no discussion.
+        self.help_anchor: TrackerComment | None = None
+        #: Those comments, read at the start of each such turn's round.
+        self.help_comments: list[TrackerComment] = []
         self._seq = 0
         self._threads = 0
         self._gate_seq: dict[str, int] = {}
@@ -288,6 +431,18 @@ class ForgeEngine:
         # State steps count on their own, so the other steps keep the names a
         # run started before state saving existed replays with.
         self._state_seq = 0
+        # The same for the pixi-working label steps, the help comment reads
+        # and the label step of a resumed run.
+        self._working_seq = 0
+        self._help_seq = 0
+        self._resume_seq = 0
+        # The same for the slot steps (slots.py).
+        self._slot_seq = 0
+        #: The kind of slot this run holds ("regular", "extra"), or "".
+        self.slot = ""
+        #: When this run began (its first slot step): a later run of the issue
+        #: takes its slot over, an earlier one never takes it back.
+        self._born: float | None = None
 
     # ------------------------------------------------------------------ plumbing
 
@@ -336,16 +491,33 @@ class ForgeEngine:
             await self._on_failure(label, str(data.get("error") or ""))
 
     async def _on_failure(self, label: str, error: str) -> None:
-        if self._escalating:
+        if self._escalating and not label.startswith("slot."):
             # The tracker itself is failing while we report a failure: wait
-            # quietly and let the caller retry.
+            # quietly and let the caller retry. A failed slot step never waits
+            # quietly: its help request opens, or re-opens, even while another
+            # help request is open, so a person hears about the store.
             await self._sleep(f"retry.{label}", self.cfg.failure_retry_seconds)
             return
+        # A step that fails while a gate is open asks inside that gate; the
+        # run waits at the gate again once the request is answered, so a
+        # resume in between must not forget it.
+        outer_gate = self._open_gate
         self._escalating = True
+        # A failed slot step means the slot record's store is unreachable, so
+        # the help request must not touch the slot until a person answers.
+        self._slot_help = label.startswith("slot.")
         try:
             await self.needs_human(M.technical_failure_title(label), [error])
         finally:
+            self._slot_help = False
             self._escalating = False
+            if outer_gate is not None:
+                self._open_gate = outer_gate
+        if outer_gate is not None:
+            # Only a request that ended normally saves: a run that stops (or a
+            # cancellation) while the request is open writes no state, so it
+            # cannot overwrite the newer run's.
+            await self.save_state()
 
     async def _sleep(self, label: str, seconds: int) -> None:
         await self.ctx.sleep(self._name(label), seconds)
@@ -436,6 +608,30 @@ class ForgeEngine:
 
         await self._step(f"label.remove.{name}", remove)
 
+    async def _set_working(self, on: bool) -> None:
+        """Put `pixi-working` on the issue or take it off. A failure asks a
+        person like any other label change, then tries again."""
+        issue = self._require_issue()
+        action = "add" if on else "remove"
+
+        def change() -> bool:
+            if on:
+                self.tracker.add_label(issue, labels.WORKING)
+            else:
+                self.tracker.remove_label(issue, labels.WORKING)
+            return True
+
+        while True:
+            self._working_seq += 1
+            data = await self._attempt(
+                f"working.{action}.{self._working_seq:04d}", change
+            )
+            if data.get("ok"):
+                return
+            await self._on_failure(
+                f"label.{action}.{labels.WORKING}", str(data.get("error") or "")
+            )
+
     async def remove_labels_present(self, names: Sequence[str]) -> None:
         issue = self._require_issue()
         for name in names:
@@ -460,8 +656,14 @@ class ForgeEngine:
             and c.created_at > anchor.created_at
         ]
 
-    async def guard(self) -> TrackerIssue:
-        issue = await self.read_issue()
+    async def guard(self, issue: TrackerIssue | None = None) -> TrackerIssue:
+        """Check the newer run and pixi-skip, then renew the slot, unless a
+        slot-step help request is open: its store is the thing that failed.
+        `issue` is a fresh read the caller already has; the newest read is
+        returned, because a help request answered during the renewal reads the
+        issue again."""
+        if issue is None:
+            issue = await self.read_issue()
         if self.my_run:
             comments = await self.list_comments()
             newest = latest_run([c.body for c in comments if c.from_workflow])
@@ -471,7 +673,297 @@ class ForgeEngine:
         if issue.has(labels.SKIP):
             await self.comment(M.stopped_by_skip())
             raise StopRun("pixi_skip")
-        return issue
+        if not self._slot_help:
+            await self._renew_slot()
+        return self._require_issue()
+
+    # --------------------------------------------------------------------- slots
+
+    @property
+    def _owner(self) -> str:
+        return str(getattr(self.ctx, "task_id", "") or self.tag)
+
+    def _slot_key(self) -> str:
+        return f"slots:{self.tracker.name}"
+
+    def _slot_lease(self) -> float:
+        return self.cfg.agent_max_duration_ms / 1000 + SLOT_LEASE_MARGIN_SECONDS
+
+    async def _own_step(
+        self, kind: str, fn: Callable[[], Any], *, best_effort: bool = False
+    ) -> Any:
+        """A slot step, numbered on its own (like the state steps) so the other
+        steps keep their names; a failure asks a person and tries again. A
+        `best_effort` step logs the failure instead and returns None: a stop
+        path must not open a gate."""
+        while True:
+            self._slot_seq += 1
+            data = await self._attempt(
+                f"slot.{kind}.{self._slot_seq:04d}",
+                fn,
+                on_failed=(
+                    (lambda error: self._log_slot_failure(kind, error))
+                    if best_effort
+                    else None
+                ),
+            )
+            if data.get("ok"):
+                return data.get("value")
+            if best_effort:
+                return None
+            await self._on_failure(f"slot.{kind}", str(data.get("error") or ""))
+
+    def _log_slot_failure(self, kind: str, error: str) -> None:
+        """A best-effort slot step failed: the lease frees the slot later."""
+        self.ctx.log(
+            "mi_issue_forge_slot_step_failed",
+            level="error",
+            step=f"slot.{kind}",
+            issue=self.issue_id,
+            error=error,
+        )
+
+    async def _slot_change(
+        self,
+        kind: str,
+        change: Callable[[dict[str, Any], float], tuple[Any, Any]],
+        *,
+        best_effort: bool = False,
+    ) -> Any:
+        """Apply `change(record, now) -> (new record, result)` to the shared slot
+        record with a compare-and-swap write, reading again when another run
+        wrote first; returns the result."""
+        key = self._slot_key()
+
+        async def apply() -> Any:
+            for _ in range(SLOT_CAS_ATTEMPTS):
+                current = await self.ctx.kv_get(key)
+                record = slots.normalized(current)
+                new, result = change(record, float(self.now_fn()))
+                if new == record:
+                    return result
+                stored = await self.ctx.kv_put(key, new, expected=current)
+                if stored is not False:
+                    return result
+            raise RuntimeError("the slot record kept changing")
+
+        return await self._own_step(kind, apply, best_effort=best_effort)
+
+    async def _slot_now(self) -> float:
+        return float(await self._own_step("clock", self.now_fn))
+
+    async def _run_born(self) -> float:
+        if self._born is None:
+            self._born = await self._slot_now()
+        return self._born
+
+    async def _take_slot(self, *, returning: bool) -> str:
+        """Take a slot or queue for one. A later run of the issue holding the
+        slot means this run is superseded."""
+        born = await self._run_born()
+        kind = await self._slot_change(
+            "take",
+            lambda record, now: slots.take(
+                record,
+                issue_id=self.issue_id,
+                key=self.key,
+                owner=self._owner,
+                returning=returning,
+                now=now,
+                regular=self.cfg.regular_slots,
+                extra=self.cfg.extra_slots,
+                lease=self._slot_lease(),
+                queue_lease=3 * self.cfg.slot_poll_seconds,
+                born=born,
+            ),
+        )
+        if kind == slots.TAKEN:
+            raise StopRun("superseded")
+        self.slot = str(kind or "")
+        return self.slot
+
+    async def acquire_slot(
+        self,
+        *,
+        returning: bool,
+        still_wanted: Callable[[], Any],
+        announced: bool = False,
+    ) -> str:
+        """Wait until the issue holds a slot; "" then. A returning issue that has
+        to wait says so once. `still_wanted` (after each wait) names a reason
+        to stop waiting, or stops the run itself; the issue then leaves the
+        queue and that reason is returned."""
+        while not await self._take_slot(returning=returning):
+            if returning and not announced:
+                await self.comment(
+                    M.waiting_for_slot(self.cfg.regular_slots, self.cfg.extra_slots)
+                )
+                announced = True
+            await self._drop_finished_holders()
+            self._slot_seq += 1
+            await self.ctx.sleep(
+                f"slot.wait.{self._slot_seq:04d}", self.cfg.slot_poll_seconds
+            )
+            reason = await still_wanted()
+            if reason:
+                await self._slot_change(
+                    "leave",
+                    lambda record, now: (
+                        slots.leave_queue(record, self.issue_id, self._owner),
+                        None,
+                    ),
+                )
+                return str(reason)
+        return ""
+
+    async def _ensure_slot(self) -> None:
+        """Work needs a slot: a run without one (back from a person, or resumed)
+        takes one as a returning issue."""
+        if not self.slot:
+            await self.acquire_slot(returning=True, still_wanted=self._still_working)
+
+    async def _still_working(self) -> str:
+        """While a run waits for a slot mid-run: a newer run, pixi-skip (the
+        guard) or a closed issue stops it, so it leaves the queue."""
+        issue = await self.guard()
+        if issue.status_kind in ("completed", "canceled"):
+            raise StopRun("finished")
+        return ""
+
+    async def _renew_slot(self, *, full: bool = False) -> None:
+        """Renew the lease (`full`: in full, before an agent turn); a run that
+        lost its slot takes one again."""
+        if not self.slot:
+            return
+        born = await self._run_born()
+        held = await self._slot_change(
+            "renew",
+            lambda record, now: slots.renew(
+                record,
+                self.issue_id,
+                self._owner,
+                now,
+                self._slot_lease(),
+                full=full,
+                born=born,
+            ),
+        )
+        if held == slots.TAKEN:
+            raise StopRun("superseded")
+        if held != "held":
+            self.slot = ""
+            await self.acquire_slot(returning=True, still_wanted=self._still_working)
+
+    async def release_slot(
+        self, *, owner_only: bool = True, best_effort: bool = False
+    ) -> None:
+        """Give the slot back and leave the queue (`owner_only`: only what this
+        run holds; otherwise the issue's, which a resumed run inherits).
+        `best_effort`: a failure is logged and the lease frees the slot later
+        (a stop path must not open a gate)."""
+        await self._slot_change(
+            "release",
+            lambda record, now: (
+                slots.release(
+                    record, self.issue_id, self._owner if owner_only else None
+                ),
+                None,
+            ),
+            best_effort=best_effort,
+        )
+        self.slot = ""
+
+    async def _drop_finished_holders(self) -> None:
+        """Free the slots of other issues that are closed or have pixi-skip
+        (their runs may be gone). Best effort: a failed read changes nothing."""
+        key = self._slot_key()
+
+        async def finished() -> list[str]:
+            record = slots.normalized(await self.ctx.kv_get(key))
+            done = []
+            for issue_id in slots.holders(record):
+                try:
+                    other = self.tracker.get_issue(issue_id)
+                except Exception:  # noqa: BLE001, S112 - kept until its lease runs out
+                    continue
+                if other.status_kind in ("completed", "canceled") or other.has(
+                    labels.SKIP
+                ):
+                    done.append(issue_id)
+            return done
+
+        self._slot_seq += 1
+        data = await self._attempt(
+            f"slot.check.{self._slot_seq:04d}", finished, retries=0
+        )
+        done = list(data.get("value") or []) if data.get("ok") else []
+        if done:
+            await self._slot_change(
+                "drop", lambda record, now: (slots.drop(record, done), None)
+            )
+
+    async def _human_activity(self) -> str:
+        """When a person last acted on the issue; "" when it cannot be read."""
+        issue = self._require_issue()
+        self._slot_seq += 1
+        data = await self._attempt(
+            f"slot.activity.{self._slot_seq:04d}",
+            lambda: self.tracker.last_human_activity(issue),
+        )
+        return str(data.get("value") or "") if data.get("ok") else ""
+
+    async def _hold_at_gate(self, hold: GateHold) -> int:
+        """One look at a human step: keep the slot while people react (the
+        grace period from the last reaction), give it back after that, and
+        take one back on a later reaction. Returns how long to wait next. A
+        slot-step help request in flight leaves the slot as it is."""
+        recheck = self.cfg.gate_recheck_seconds
+        grace = self.cfg.grace_seconds
+        if self._slot_help:
+            # The slot record's store failed and a person is being asked about
+            # it: no slot step runs here until help arrives.
+            return recheck
+        activity = await self._human_activity()
+        reacted = activity > hold.seen
+        if reacted:
+            hold.seen = activity
+            # A resumed run must not count this reaction again: it goes into
+            # the saved open gate.
+            open_gate = self._open_gate
+            assert open_gate is not None  # the gate opened before the loop
+            open_gate["seen"] = activity
+            await self.save_state()
+        now = await self._slot_now()
+        if self.slot:
+            if hold.until is None:
+                hold.until = now + grace
+            elif reacted:
+                # The grace period runs from the person's step, not from the
+                # look that noticed it; an unreadable time counts as now.
+                seen_at = _epoch_seconds(activity)
+                hold.until = max(hold.until, (seen_at or now) + grace)
+            if now >= hold.until:
+                await self.release_slot()
+                hold.until = None
+                return recheck
+            return max(1, min(recheck, math.ceil(hold.until - now)))
+        if reacted or hold.queued:
+            if hold.queued:
+                # Waiting in the queue, like acquire_slot: free the slots of
+                # closed or skipped issues first.
+                await self._drop_finished_holders()
+            if await self._take_slot(returning=True):
+                hold.queued = False
+                hold.until = now + grace
+                return max(1, min(recheck, grace))
+            if not hold.announced:
+                await self.comment(
+                    M.waiting_for_slot(self.cfg.regular_slots, self.cfg.extra_slots)
+                )
+                hold.announced = True
+            hold.queued = True
+            return min(recheck, self.cfg.slot_poll_seconds)
+        return recheck
 
     # --------------------------------------------------------------------- gates
 
@@ -510,12 +1002,17 @@ class ForgeEngine:
         token: str,
         anchor: TrackerComment,
         extra: Mapping[str, Any],
+        *,
+        seen: str = "",
     ) -> None:
-        """Save which gate the run waits at, so a resumed run waits there too."""
+        """Save which gate the run waits at, so a resumed run waits there too.
+        `seen` is the newest human activity this run has already handled at
+        the gate."""
         self._open_gate = {
             "kind": kind,
             "token": token,
             "anchor": anchor.to_dict(),
+            "seen": seen or anchor.created_at,
             **extra,
         }
         if kind in DECISION_GATES:
@@ -544,6 +1041,9 @@ class ForgeEngine:
             token = str(resume["token"])
             anchor = TrackerComment.from_dict(resume["anchor"])
             extra = {k: resume[k] for k in GATE_EXTRA_KEYS if k in resume}
+            # A resumed gate starts from the activity the stopped run had
+            # already handled; without it (an older state) from the comment.
+            seen = str(resume.get("seen") or anchor.created_at)
         else:
             decision_labels = GATE_DECISION_LABELS.get(kind, ())
             if decision_labels:
@@ -551,15 +1051,26 @@ class ForgeEngine:
                 await self.remove_labels_present(decision_labels)
             token = self._next_token(kind)
             anchor = await self.comment(body(token))
-        await self._gate_opened(kind, token, anchor, extra or {})
+            seen = anchor.created_at
+        await self._gate_opened(kind, token, anchor, extra or {}, seen=seen)
+        # A person's step: the slot is kept for the grace period from the last
+        # reaction.
+        hold = GateHold(seen=seen)
         spent = False
         while True:
-            issue = await self.guard()
+            issue = await self.read_issue()
+            if issue.status_kind in ("completed", "canceled"):
+                # A closed issue ends the run here, like a resume: the run
+                # leaves the queue and frees its slot, and the closing status
+                # change does not count as a reaction.
+                raise StopRun("finished")
+            issue = await self.guard(issue)
             outcome = await self._gate_outcome(kind, issue, anchor)
             if outcome is not None:
                 result, label = outcome
                 if not label:
                     self._open_gate = None
+                    await self._slot_back(hold)
                     return result, anchor
                 # input/human gates open when their label is removed; the
                 # others when a decision label is added. Either way only a
@@ -577,6 +1088,7 @@ class ForgeEngine:
                 if actor.by_human:
                     self._last_actor = actor.actor_name
                     self._open_gate = None
+                    await self._slot_back(hold)
                     return result, anchor
                 token = self._next_token(kind)
                 if removed:
@@ -585,7 +1097,9 @@ class ForgeEngine:
                 else:
                     await self.remove_label(label)
                     await self.comment(M.unverified_label(label, token))
-                await self._gate_opened(kind, token, anchor, extra or {})
+                await self._gate_opened(
+                    kind, token, anchor, extra or {}, seen=hold.seen
+                )
                 spent = False
                 continue
             if spent:
@@ -593,12 +1107,27 @@ class ForgeEngine:
                 # latched per token, so open a fresh one.
                 token = self._next_token(kind)
                 await self.comment(M.still_waiting(token))
-                await self._gate_opened(kind, token, anchor, extra or {})
+                await self._gate_opened(
+                    kind, token, anchor, extra or {}, seen=hold.seen
+                )
+            wait = await self._hold_at_gate(hold)
             spent = await self._wait(
                 f"gate.{token}",
                 EVENT_TYPE,
                 correlation_id(self.tracker.name, issue.id, token),
-                self.cfg.gate_recheck_seconds,
+                wait,
+            )
+
+    async def _slot_back(self, hold: GateHold) -> None:
+        """The person decided: the run goes on, so it needs its slot back. The
+        take is a step of its own, so its failure asks a person again instead
+        of waiting quietly, whatever help request the person just answered."""
+        if not self.slot:
+            self._escalating = False
+            await self.acquire_slot(
+                returning=True,
+                still_wanted=self._still_working,
+                announced=hold.announced,
             )
 
     async def labelled_gate(
@@ -636,9 +1165,40 @@ class ForgeEngine:
         return await self.human_comments_since(anchor)
 
     async def needs_human(self, title: str, details: Sequence[str]) -> None:
-        await self.labelled_gate(
+        _, anchor = await self.labelled_gate(
             "human", [labels.NEEDS_HUMAN], lambda t: M.needs_human(title, details, t)
         )
+        await self._helped(anchor)
+
+    async def _helped(self, anchor: TrackerComment) -> None:
+        """A help request is over: from now on its answers go to the next turns."""
+        self.help_anchor = anchor
+        await self.save_state()
+
+    async def _read_help_comments(self) -> list[TrackerComment]:
+        """People's comments since the latest help request (none before one).
+        The reads are numbered on their own, like the state steps, so a run
+        that had a help request before they existed keeps its step names."""
+        anchor = self.help_anchor
+        if anchor is None:
+            return []
+        issue = self._require_issue()
+        while True:
+            self._help_seq += 1
+            data = await self._attempt(
+                f"help.comments.{self._help_seq:04d}",
+                lambda: [c.to_dict() for c in self.tracker.list_comments(issue)],
+            )
+            if data.get("ok"):
+                break
+            await self._on_failure("help.comments", str(data.get("error") or ""))
+        return [
+            c
+            for c in (TrackerComment.from_dict(d) for d in data.get("value") or [])
+            if not c.from_workflow
+            and c.body.strip()
+            and c.created_at > anchor.created_at
+        ]
 
     async def change_requests(
         self, anchor: TrackerComment, label: str, *, answered: Sequence[str] = ()
@@ -668,34 +1228,118 @@ class ForgeEngine:
         }
         if self.cfg.agent_principal:
             kwargs["principal"] = self.cfg.agent_principal
+        sandbox_config: dict[str, Any] = {}
+        if self.cfg.skills_off:
+            sandbox_config["skill_overrides"] = {
+                name: "off" for name in self.cfg.skills_off
+            }
+            sandbox_config["skill_overrides_mode"] = self.cfg.skills_mode
+        if self.cfg.system_prompt_paths:
+            sandbox_config["system_prompt_paths"] = list(self.cfg.system_prompt_paths)
+        if sandbox_config:
+            kwargs["sandbox_config"] = sandbox_config
         return kwargs
 
     async def _agent_turn(
         self, role: str, label: str, prompt: str, thread: str
-    ) -> tuple[bool, str, str]:
-        """(ok, result text, error). A failed turn is checkpointed as a failure."""
+    ) -> TurnResult:
+        """One turn. A failed turn is checkpointed as a failure, with the
+        detail the host reported. The slot's lease is renewed in full first:
+        the turn may last the whole turn limit."""
+        await self._renew_slot(full=True)
         name = self._name(f"agent.{label}")
         task = str(getattr(self.ctx, "task_id", "") or "")
 
         async def run() -> dict[str, Any]:
             message_id = f"mi-issue-forge:{task}:{name}"
-            result = await self.ctx.agent_turn(
-                prompt,
-                thread_key=thread,
-                message_id=message_id,
-                idempotency_key=message_id,
-                **self._agent_kwargs(role, label),
-            )
+            try:
+                result = await self.ctx.agent_turn(
+                    prompt,
+                    thread_key=thread,
+                    message_id=message_id,
+                    idempotency_key=message_id,
+                    **self._agent_kwargs(role, label),
+                )
+            except Exception as exc:  # noqa: BLE001 - checkpointed as a failure value
+                detail = getattr(exc, "detail", None)
+                return {
+                    "failed": True,
+                    "error": f"{exc.__class__.__name__}: {exc}"[:800],
+                    "detail": dict(detail) if isinstance(detail, Mapping) else {},
+                }
             return {
                 "result_text": str((result or {}).get("result_text") or ""),
                 "execution_id": str((result or {}).get("execution_id") or ""),
             }
 
         data = await self._attempt(name, run, retries=0)
-        if not data.get("ok"):
-            return False, "", str(data.get("error") or "agent turn failed")
         value = data.get("value") or {}
-        return True, str(value.get("result_text") or ""), ""
+        if not data.get("ok"):
+            # A failure checkpointed before turns kept their detail.
+            return TurnResult(
+                False, error=str(data.get("error") or "agent turn failed")
+            )
+        if value.get("failed"):
+            return TurnResult(
+                False,
+                error=str(value.get("error") or "agent turn failed"),
+                detail=value.get("detail") or {},
+            )
+        return TurnResult(True, text=str(value.get("result_text") or ""))
+
+    async def _patient_turn(
+        self, role: str, label: str, prompt: str, thread: str, budget: WaitBudget
+    ) -> TurnResult:
+        """A turn that waits out a model provider error and then goes on in
+        the same sandbox and thread: until the reset the error gives (at least
+        30 seconds), or 30 seconds doubling, at most 15 minutes in total over
+        the whole turn (`budget`). A reset farther away, or an error that
+        outlasts the wait, is returned with `provider` set."""
+        turn = await self._agent_turn(role, label, prompt, thread)
+        n = 0
+        while not turn.ok:
+            if not turn.detail:
+                return turn
+            now = await self._now(f"provider.{label}")
+            failure = provider_failure(turn.detail, now)
+            if failure is None:
+                return turn
+            left = self.provider_max_wait - budget.waited
+            if failure.reset_in is not None and failure.reset_in > 0:
+                delay = max(math.ceil(failure.reset_in), PROVIDER_FIRST_WAIT_SECONDS)
+            else:
+                # No reset time, or one already past: back off.
+                delay = min(PROVIDER_FIRST_WAIT_SECONDS * 2**budget.waits, left)
+                if delay <= 0:
+                    return replace(turn, provider=failure)
+            if delay > left:
+                return replace(turn, provider=failure)
+            await self._sleep(f"provider.{label}", delay)
+            budget.waited += delay
+            budget.waits += 1
+            n += 1
+            turn = await self._agent_turn(
+                role,
+                f"{label}.continue{n}",
+                continue_prompt(failure.description),
+                thread,
+            )
+        return turn
+
+    def _turn_failure(self, label: str, turn: TurnResult) -> TurnFailure:
+        if turn.provider is not None:
+            return TurnFailure(
+                M.provider_failure_title(label),
+                (
+                    M.provider_failure_reason(
+                        turn.provider.description,
+                        turn.provider.reset_at,
+                        passed=turn.provider.reset_passed,
+                    ),
+                    turn.error[:500],
+                ),
+            )
+        return TurnFailure(M.technical_failure_title(label), (turn.error[:500],))
 
     @staticmethod
     def _validate(
@@ -728,29 +1372,51 @@ class ForgeEngine:
         model: type[BaseModel],
         check: Check | None,
     ) -> dict[str, Any] | TurnFailure:
+        """One turn with its retry and repair; `pixi-working` is on the issue
+        from its start to its end, also when it fails. (Not in a `finally`:
+        the label call must not run while a cancelled run unwinds.)"""
+        await self._set_working(True)
+        outcome = await self._turn_with_repair(role, label, prompt, model, check)
+        await self._set_working(False)
+        return outcome
+
+    async def _turn_with_repair(
+        self,
+        role: str,
+        label: str,
+        prompt: str,
+        model: type[BaseModel],
+        check: Check | None,
+    ) -> dict[str, Any] | TurnFailure:
+        budget = WaitBudget()
         thread = self._new_thread(role)
-        ok, text, error = await self._agent_turn(role, label, prompt, thread)
-        if not ok:
+        turn = await self._patient_turn(role, label, prompt, thread, budget)
+        if not turn.ok and turn.provider is None:
             # The turn itself failed: try once more, in a new sandbox.
             thread = self._new_thread(role)
-            ok, text, error = await self._agent_turn(
-                role, f"{label}.retry", prompt, thread
+            turn = await self._patient_turn(
+                role, f"{label}.retry", prompt, thread, budget
             )
-            if not ok:
-                return TurnFailure(M.technical_failure_title(label), (error[:500],))
-        data, errors = self._validate(text, model, check)
+        if not turn.ok:
+            return self._turn_failure(label, turn)
+        data, errors = self._validate(turn.text, model, check)
         if data is not None:
             return data
-        # The only sandbox continuation. The prompt also quotes the answer it
-        # fixes, in case the runtime had to replace a cleaned-up sandbox.
-        ok, text, error = await self._agent_turn(
-            role, f"{label}.repair", repair_prompt(errors, text), thread
+        # The only sandbox continuation besides going on after a provider
+        # error. The prompt also quotes the answer it fixes, in case the
+        # runtime had to replace a cleaned-up sandbox.
+        repair = await self._patient_turn(
+            role, f"{label}.repair", repair_prompt(errors, turn.text), thread, budget
         )
-        if not ok:
+        if repair.provider is not None:
+            return self._turn_failure(label, repair)
+        if not repair.ok:
             return TurnFailure(
-                M.invalid_answer_title(label), (*errors, error[:500]), invalid=True
+                M.invalid_answer_title(label),
+                (*errors, repair.error[:500]),
+                invalid=True,
             )
-        data, errors = self._validate(text, model, check)
+        data, errors = self._validate(repair.text, model, check)
         if data is not None:
             return data
         return TurnFailure(M.invalid_answer_title(label), tuple(errors), invalid=True)
@@ -834,6 +1500,7 @@ class ForgeEngine:
         summarize: Callable[[dict[str, Any], list[dict[str, Any]]], str] | None = None,
         details: Callable[[dict[str, Any]], list[str]] | None = None,
         rounds: list[dict[str, Any]] | None = None,
+        with_help: bool = False,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """One agent turn over every repository in `scope`, checked against GitHub.
 
@@ -847,6 +1514,8 @@ class ForgeEngine:
         so a push made in a round that ended with a question or a block still
         counts for the caller; each round's comment shows that round's pushes.
         `rounds`, when given, collects every round's answer, not only the last.
+        `with_help`: before each round, `help_comments` is read again, for a
+        prompt that shows the answers to the latest help request.
         """
         # The answers a resumed run got while nothing ran, to the question this
         # agent asked before the stop.
@@ -862,6 +1531,8 @@ class ForgeEngine:
             if not start:
                 # Taken after the first guard: a stopped run reads nothing from GitHub.
                 start = round_before
+            if with_help:
+                self.help_comments = await self._read_help_comments()
             data = await self.agent(
                 role,
                 label,
@@ -939,6 +1610,9 @@ class ForgeEngine:
             "answered": self.answered,
             "max_level": self.max_level,
             "approved_by": self.approved_by,
+            "reviewer_notes": self.reviewer_notes,
+            "ui_state": self.ui_state,
+            "help_anchor": self.help_anchor.to_dict() if self.help_anchor else None,
         }
 
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -957,6 +1631,14 @@ class ForgeEngine:
         }
         self.max_level = snapshot.get("max_level") or None
         self.approved_by = str(snapshot.get("approved_by") or "")
+        self.ui_state = dict(snapshot.get("ui_state") or {})
+        anchor = snapshot.get("help_anchor")
+        self.help_anchor = TrackerComment.from_dict(anchor) if anchor else None
+        notes = snapshot.get("reviewer_notes") or {}
+        self.reviewer_notes = {
+            "plan_check": list(notes.get("plan_check") or []),
+            "deviations": [str(d) for d in notes.get("deviations") or []],
+        }
 
     async def _state_call(self, action: str, fn: Callable[[], Any]) -> None:
         """A save or delete; a failure is logged, the run goes on (only a later
@@ -1009,9 +1691,11 @@ class ForgeEngine:
         issue = await self.read_issue()
         if issue.status_kind in ("completed", "canceled"):
             await self.clear_state()
+            await self.release_slot(owner_only=False)
             return "", "finished"
         if issue.has(labels.SKIP):
             await self.clear_state()
+            await self.release_slot(owner_only=False)
             return "", "pixi_skip"
         if issue.status_kind == "triage":
             # It went back to Triage while no run watched: a fresh run for that entry.
@@ -1030,6 +1714,21 @@ class ForgeEngine:
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True
+        await self._ensure_labels_on_resume()
+        # The slot the stopped run held, if it still has one.
+        born = await self._run_born()
+        kind = await self._slot_change(
+            "adopt",
+            lambda record, now: slots.adopt(
+                record, self.issue_id, self._owner, now, self._slot_lease(), born
+            ),
+        )
+        if kind == slots.TAKEN:
+            raise StopRun("superseded")
+        self.slot = str(kind or "")
+        if issue.has(labels.WORKING):
+            # The stopped run was cancelled in the middle of an agent turn.
+            await self._set_working(False)
         run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
         resumed = await self.comment(M.resumed(run_id))
         self.my_run = run_marker(resumed.body) or run_id
@@ -1040,6 +1739,8 @@ class ForgeEngine:
             # A question, help request or comment request: wait it out, then
             # the phase starts again with the answer in the comments.
             _, anchor = await self.gate(str(gate["kind"]), lambda t: "", resume=gate)
+            if gate["kind"] == "human":
+                await self._helped(anchor)
             role = str(gate.get("role") or "")
             if gate["kind"] == "input" and (
                 role in ANSWERED_ROLES
@@ -1053,6 +1754,22 @@ class ForgeEngine:
                     *await self.human_comments_since(anchor),
                 ]
         return self._phase, ""
+
+    async def _ensure_labels_on_resume(self) -> None:
+        """Create the labels a newer version added (pixi-working): a resumed
+        run does not pass through start(). Numbered on its own, like the state
+        steps, so the other steps keep their names; a failure asks a person
+        and tries again."""
+        issue = self._require_issue()
+        while True:
+            self._resume_seq += 1
+            data = await self._attempt(
+                f"labels.ensure.resume.{self._resume_seq:04d}",
+                lambda: self.tracker.ensure_labels(issue, LABEL_SPECS),
+            )
+            if data.get("ok"):
+                return
+            await self._on_failure("labels.ensure", str(data.get("error") or ""))
 
     async def _drop_stopped_branch(self, branch: str) -> None:
         """The implementation branch of the stopped run: its pull request (if
@@ -1094,6 +1811,15 @@ class ForgeEngine:
             return "superseded"
         if issue.has(labels.SKIP):
             return "pixi_skip"
+        # A slot first. A new issue without a free regular slot
+        # stays untouched in Triage; a mode switch's start is a returning issue.
+        reason = await self.acquire_slot(
+            returning=resumed,
+            still_wanted=self._still_resumable if resumed else self._still_in_triage,
+        )
+        if reason:
+            return reason
+        issue = self._require_issue()
         await self._step(
             "labels.ensure", lambda: self.tracker.ensure_labels(issue, LABEL_SPECS)
         )
@@ -1105,6 +1831,30 @@ class ForgeEngine:
         started = await self.comment(M.started(run_id))
         self.my_run = run_marker(started.body) or run_id
         await self.close_superseded_prs()
+        return ""
+
+    async def _still_in_triage(self) -> str:
+        """Why a new issue waiting for a slot should stop waiting, or ""."""
+        issue = await self.read_issue()
+        if issue.status_kind != "triage":
+            return "not_in_triage"
+        if (
+            self.triage_key
+            and issue.triage_entered_at
+            and issue.triage_entered_at != self.triage_key
+        ):
+            return "superseded"
+        if issue.has(labels.SKIP):
+            return "pixi_skip"
+        return ""
+
+    async def _still_resumable(self) -> str:
+        """Why a resumed issue waiting for a slot should stop waiting, or ""."""
+        issue = await self.read_issue()
+        if issue.status_kind in ("completed", "canceled"):
+            return "finished"
+        if issue.has(labels.SKIP):
+            return "pixi_skip"
         return ""
 
     def _delete_branch(self, repo: str, branch: str) -> dict[str, Any]:
@@ -1290,6 +2040,8 @@ class ForgeEngine:
         """`resume`: the saved Gate 1 (plan, check, the posted gate) to wait at."""
         issue = self._require_issue()
         pending = dict(resume) if resume else None
+        if not pending:
+            await self._ensure_slot()
         plan = dict(pending["plan"]) if pending else await self._make_plan()
         check_round = 0
         while True:
@@ -1346,6 +2098,10 @@ class ForgeEngine:
             answered = self.answered.pop("re_planner", [])
             if outcome == "approved":
                 self.plan = _without_responses(plan)
+                # A plan approved over a failed check has no accepting round.
+                self.reviewer_notes["plan_check"] = (
+                    list(check["objections"]) if not check_failed else []
+                )
                 return self.plan
             requests = await self.change_requests(
                 anchor, labels.PLAN_CHANGES, answered=answered
@@ -1365,6 +2121,7 @@ class ForgeEngine:
         return [pr for pr in self.prs if not pr.get("merged")]
 
     async def implement_phase(self) -> list[dict[str, Any]]:
+        await self._ensure_slot()
         issue = self._require_issue()
         comments = await self.list_comments()
         scope = [
@@ -1377,16 +2134,33 @@ class ForgeEngine:
             }
             for repo in self._plan_repos(self.plan)
         ]
+        ui = dict(self.plan.get("ui") or {})
+        before_video = existing_video(issue) if ui.get("touches_ui") else ""
+        # Every round's answer, also of an implementation that changed nothing
+        # and was asked again after a person's help.
+        rounds: list[dict[str, Any]] = []
         while True:
-            _, pushes = await self.change_turn(
+            data, pushes = await self.change_turn(
                 "implement",
                 "impl",
                 lambda answers: implement_prompt(
-                    issue, comments, self.plan, scope, answers=answers
+                    issue,
+                    comments,
+                    self.plan,
+                    scope,
+                    answers=answers,
+                    before_video=before_video,
                 ),
                 Implementation,
                 scope,
                 M.implement_title(),
+                check=ui_check(ui, before_video) if ui.get("touches_ui") else None,
+                rounds=rounds,
+            )
+            # Every round's deviations, each once (a round that asked a
+            # question, or pushed nothing, may already have deviated).
+            self.reviewer_notes["deviations"] = list(
+                dict.fromkeys(str(d) for r in rounds for d in r.get("deviations") or [])
             )
             bases = {str(r["repo"]): str(r["base"]) for r in scope}
             self.prs = [
@@ -1407,20 +2181,41 @@ class ForgeEngine:
                 if p["moved"]
             ]
             if self.prs:
+                if ui.get("touches_ui") and data.get("ui_verification"):
+                    self.ui_state = {
+                        "kind": ui.get("kind"),
+                        "before_video": before_video,
+                        "verification": data["ui_verification"],
+                    }
+                    await self.comment(
+                        M.ui_recordings(
+                            str(ui.get("kind")), before_video, data["ui_verification"]
+                        )
+                    )
                 return self.prs
             await self.needs_human(
                 M.agent_blocked_title("impl"), M.no_changes_anywhere()
             )
 
+    def _missing_ui(self) -> list[str]:
+        return M.missing_ui(self.ui_state.get("verification"))
+
+    def _notes_for_reviewer(self) -> list[str]:
+        return M.reviewer_notes(
+            self.reviewer_notes["plan_check"], self.reviewer_notes["deviations"]
+        )
+
     async def open_prs(self) -> None:
         await self.guard()
         issue = self._require_issue()
         summary = str(self.plan.get("summary") or "")
+        notes = M.pr_notes(self._notes_for_reviewer())
         for pr in self.prs:
             body = "\n\n".join(
                 p
                 for p in [
                     summary,
+                    notes,
                     f"Tracker issue: {issue.url}" if issue.url else "",
                     f"Refs {issue.key}",
                     (
@@ -1614,10 +2409,12 @@ class ForgeEngine:
                     attempt=attempt,
                     max_attempts=self.cfg.ci_fix_max_attempts,
                     answers=answers,
+                    help_comments=self.help_comments,
                 ),
                 CiFix,
                 items,
                 M.ci_fix_title(attempt, self.cfg.ci_fix_max_attempts),
+                with_help=True,
                 return_blocked=True,
                 details=_diagnoses,
             )
@@ -1680,13 +2477,14 @@ class ForgeEngine:
                 "review",
                 "review",
                 lambda _answers, scope=scope, earlier=earlier: review_prompt(
-                    issue, scope, earlier
+                    issue, scope, earlier, self.help_comments
                 ),
                 # Without earlier findings the field is not asked for: it is
                 # dropped before checking instead of costing a repair round.
                 Review if earlier_ids else ReviewWithoutEarlier,
                 scope,
                 "Review",
+                with_help=True,
                 check=(
                     responses_check("finding", earlier_ids, key="earlier_skipped")
                     if earlier_ids
@@ -1877,11 +2675,18 @@ class ForgeEngine:
             max_changed_files=self.cfg.max_changed_files,
         )
         await self.guard()
-        prompt = risk_prompt(
-            issue, self.plan, prs, files, self.code_findings, self._notes()
-        )
         assessment: dict[str, Any] | None
         while True:
+            # Read again after each help request: its answer is for this turn.
+            prompt = risk_prompt(
+                issue,
+                self.plan,
+                prs,
+                files,
+                self.code_findings,
+                self._notes(),
+                await self._read_help_comments(),
+            )
             outcome = await self._agent_once("risk", "risk", prompt, Risk, None)
             if not isinstance(outcome, TurnFailure):
                 assessment = outcome
@@ -1902,6 +2707,7 @@ class ForgeEngine:
             conflict_resolved=self.conflict_resolved,
             human_review_requested=issue.has(labels.HUMAN_REVIEW),
             auto_merge_enabled=self.cfg.auto_merge_enabled,
+            missing_ui=self._missing_ui(),
         )
         self.max_level = decision.level
         target = labels.RISK_LABELS[decision.level]
@@ -1932,7 +2738,11 @@ class ForgeEngine:
             "review",
             [labels.REVIEW_READY],
             lambda t: M.review_gate(
-                self._active(), t, merged=[p for p in self.prs if p.get("merged")]
+                self._active(),
+                t,
+                merged=[p for p in self.prs if p.get("merged")],
+                notes=self._notes_for_reviewer(),
+                missing_ui=self._missing_ui(),
             ),
             resume=resume,
         )
@@ -1985,10 +2795,17 @@ class ForgeEngine:
         _, pushes = await self.change_turn(
             "conflict",
             "conflict",
-            lambda answers: conflict_prompt(issue, self.plan, scope, answers=answers),
+            lambda answers: conflict_prompt(
+                issue,
+                self.plan,
+                scope,
+                answers=answers,
+                help_comments=self.help_comments,
+            ),
             ConflictFix,
             scope,
             M.conflict_fix_title(),
+            with_help=True,
             details=_resolutions,
         )
         self._phase_data.pop("conflict_turn", None)
@@ -2157,6 +2974,7 @@ class ForgeEngine:
             )
         await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
         await self.clear_state()
+        await self.release_slot(best_effort=True)
         return {
             "status": "merged",
             "issue": issue.key,
@@ -2193,8 +3011,9 @@ class ForgeEngine:
                 entry = "planning"
             return await self._run_from(entry)
         except StopRun as stop:
-            if stop.reason == "pixi_skip":
+            if stop.reason in ("pixi_skip", "finished"):
                 await self.clear_state()
+            await self.release_slot(best_effort=True)
             return {
                 "status": "stopped",
                 "reason": stop.reason,
@@ -2219,6 +3038,7 @@ class ForgeEngine:
         return await self._loop(entry)
 
     async def _merge(self, decision: RiskDecision, *, auto: bool) -> str:
+        await self._ensure_slot()
         await self.save_state("merging", {"decision": asdict(decision), "auto": auto})
         return await self.merge_phase(auto=auto)
 
@@ -2277,6 +3097,7 @@ class ForgeEngine:
                 entry = "loop"
         while True:
             if entry == "loop":
+                await self._ensure_slot()
                 await self.save_state("loop", {"decision": _decision_dict(decision)})
                 await self.ci_phase()
                 await self.review_phase()

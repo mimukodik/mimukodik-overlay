@@ -63,6 +63,18 @@ MULTI_REPO_PLAN = (
     "actually inspected."
 )
 
+# Ours: whether the change touches the UI, and what to record.
+UI_PLAN = (
+    "UI: in `ui`, say whether the change touches the user interface (`touches_ui`). "
+    "`kind` is `interaction` when people use the changed part (click, type, navigate), "
+    "which needs a video; `static` when it only looks different, for which screenshots "
+    "before and after are enough; `none` when the UI does not change. "
+    "`before_recording` is true when an existing element changes (for example a form), "
+    "false for a new element (for example a new menu item) and when the UI does not "
+    "change. In `reason`, say what changes in the UI and why a before recording is or "
+    "is not needed."
+)
+
 # Ours: how to read code without changing it, in the sandbox.
 READ_CODE = (
     "Exception to the read-only rules: you may read the cached copy of a repository at "
@@ -140,6 +152,27 @@ def _review_copies(prs: Sequence[Mapping[str, Any]], key: str) -> str:
     return "\n".join(lines)
 
 
+def _discussion(title: str, comments: Iterable[TrackerComment]) -> list[str]:
+    """People's comments under `title`, oldest first; nothing without any."""
+    discussion = [c for c in comments if not c.from_workflow and c.body.strip()]
+    if not discussion:
+        return []
+    lines = ["", title]
+    for comment in discussion:
+        lines.append(f"--- {comment.author or 'someone'} at {comment.created_at}")
+        lines.append(comment.body.strip())
+    return lines
+
+
+def _help_answers(comments: Iterable[TrackerComment]) -> list[str]:
+    """For the roles whose prompt shows no discussion: what people wrote since
+    the workflow last asked them for help (pixi-needs-human)."""
+    return _discussion(
+        "Comments by people since the workflow last asked them for help (oldest first):",
+        comments,
+    )
+
+
 def _issue_block(issue: TrackerIssue, comments: Iterable[TrackerComment] = ()) -> str:
     lines = [
         f"Issue {issue.key}: {issue.title}",
@@ -147,13 +180,8 @@ def _issue_block(issue: TrackerIssue, comments: Iterable[TrackerComment] = ()) -
         "",
         "Description:",
         issue.description.strip() or "(empty)",
+        *_discussion("Discussion by people (oldest first):", comments),
     ]
-    discussion = [c for c in comments if not c.from_workflow and c.body.strip()]
-    if discussion:
-        lines += ["", "Discussion by people (oldest first):"]
-        for comment in discussion:
-            lines.append(f"--- {comment.author or 'someone'} at {comment.created_at}")
-            lines.append(comment.body.strip())
     if issue.attachments:
         lines += [
             "",
@@ -221,7 +249,8 @@ PLAN_FIELDS = """
   "test_plan": ["end-to-end verification: tests to add or run"],
   "risks": ["risks, migrations, compatibility concerns"],
   "reuse": [{"what": "existing function/utility", "path": "path/to/file"}],
-  "out_of_scope": ["what this change deliberately does not do"]"""
+  "out_of_scope": ["what this change deliberately does not do"],
+  "ui": {"touches_ui": true, "kind": "interaction | static | none", "before_recording": true, "reason": "what changes in the UI, and why a before recording is or is not needed"}"""
 
 PLAN_SCHEMA = "{" + PLAN_FIELDS + "\n}"
 
@@ -275,6 +304,21 @@ def _change_schema(repo_extra: str, responses: str) -> str:
 FREE_RESPONSE = '{"request": "a request or answer from people", "response": "what you did about it"}'
 
 IMPLEMENT_SCHEMA = _change_schema("", FREE_RESPONSE)
+IMPLEMENT_UI_SCHEMA = (
+    IMPLEMENT_SCHEMA.removesuffix("\n}")
+    + """,
+  "ui_verification": {
+    "browser_test": "done | not_done",
+    "summary": "what the browser test checked and found, or why it was not done",
+    "recordings": [
+      {"moment": "before | after", "kind": "video | screenshot", "url": "the asset_url value `linear upload <path> --json` printed", "shows": "what the recording shows"}
+    ],
+    "missing": [
+      {"what": "browser_test | before | after", "reason": "why it is missing"}
+    ]
+  }
+}"""
+)
 CI_FIX_SCHEMA = _change_schema(
     """,
       "diagnosis": {
@@ -312,6 +356,9 @@ REVIEW_SCHEMA = (
     + """,
       "code_review": {
         "level": "high",
+        "finders": [
+          {"finder": "what this finder subagent looked for", "result": "findings | no_findings | not_reported", "summary": "its result in one sentence"}
+        ],
         "findings": [
           {
             "file": "src/x.ts",
@@ -395,6 +442,8 @@ def planner_prompt(
         ),
         "",
         MULTI_REPO_PLAN,
+        "",
+        UI_PLAN,
         _schema(PLAN_SCHEMA),
     ]
     return "\n".join(parts)
@@ -464,6 +513,8 @@ def re_planner_prompt(
         ),
         "",
         MULTI_REPO_PLAN,
+        "",
+        UI_PLAN,
         _schema(RE_PLAN_SCHEMA),
     ]
     return "\n".join(parts)
@@ -536,6 +587,53 @@ def _change_rules(key: str) -> list[str]:
     ]
 
 
+def _ui_verification(ui: Mapping[str, Any], before_video: str) -> list[str]:
+    """What the implementer records when the plan touches the UI."""
+    if ui.get("kind") == "interaction":
+        record = (
+            "a video of every step (use the chrome-video-recorder MCP or the "
+            "`chrome-devtools-screencast` skill)"
+        )
+    else:
+        record = "a screenshot"
+    if before_video:
+        before = (
+            "No before recording is needed: the issue already has a video of the current "
+            f"behaviour ({before_video}); it counts as the before recording."
+        )
+    elif ui.get("before_recording"):
+        before = (
+            "Before you change anything, record the current behaviour (moment `before`), "
+            "then make the fix."
+        )
+    else:
+        before = (
+            f"No before recording is needed: {str(ui.get('reason') or '').rstrip('.')}."
+        )
+    return [
+        "",
+        f"UI verification: the approved plan says this change touches the UI ({ui.get('kind')}).",
+        (
+            "- A browser test is mandatory: open the changed UI in a browser and check the "
+            "acceptance criteria there (the `ux-verification` skill helps)."
+        ),
+        f"- Record {record}.",
+        f"- {before}",
+        "- When the fix works, record the same steps again (moment `after`).",
+        (
+            "- Upload every recording with `linear upload <path> --json`. It prints JSON; "
+            "put its `asset_url` value (https://uploads.linear.app/...) into "
+            "`ui_verification.recordings`, never a local path. Uploading recordings this "
+            "way is allowed: the rule above forbids comments, reviews, reactions, pull "
+            "request actions, labels and status changes, not uploads."
+        ),
+        (
+            "- If the browser test or a recording cannot be made, go on with the work and "
+            "say in `ui_verification.missing` what is missing and why."
+        ),
+    ]
+
+
 def implement_prompt(
     issue: TrackerIssue,
     comments: Sequence[TrackerComment],
@@ -543,8 +641,11 @@ def implement_prompt(
     repos: Sequence[Mapping[str, Any]],
     *,
     answers: Sequence[str] = (),
+    before_video: str = "",
 ) -> str:
     names = ", ".join(str(r["repo"]) for r in repos)
+    ui = plan.get("ui") or {}
+    touches_ui = bool(ui.get("touches_ui"))
     return "\n".join(
         [
             (
@@ -564,13 +665,14 @@ def implement_prompt(
             "",
             UNDERSTAND_CHANGE,
             *_change_rules(issue.key),
+            *(_ui_verification(ui, before_video) if touches_ui else []),
             "",
             _working_copies(repos, issue.key),
             (
                 "Report every listed repository once: `pushed`, or `no_changes` when it needs "
                 "no change after all."
             ),
-            _schema(IMPLEMENT_SCHEMA),
+            _schema(IMPLEMENT_UI_SCHEMA if touches_ui else IMPLEMENT_SCHEMA),
         ]
     )
 
@@ -583,6 +685,7 @@ def ci_fix_prompt(
     attempt: int,
     max_attempts: int,
     answers: Sequence[str] = (),
+    help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     rows = []
     for item in failing:
@@ -605,6 +708,7 @@ def ci_fix_prompt(
             "Failing pull requests (from GitHub):",
             *rows,
             *_answers(answers),
+            *_help_answers(help_comments),
             *_block(
                 "The approved plan, so you know which behavior changes are intended:",
                 plan,
@@ -677,6 +781,7 @@ def review_prompt(
     issue: TrackerIssue,
     prs: Sequence[Mapping[str, Any]],
     earlier_skipped: Sequence[Mapping[str, Any]] = (),
+    help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     targets = [
         f"Review target ({pr['repo']}, PR #{pr['number']}): `origin/{pr['base']}...HEAD`"
@@ -702,6 +807,7 @@ def review_prompt(
             "",
             "Pull requests:",
             *_pr_lines(prs),
+            *_help_answers(help_comments),
             "",
             _review_copies(prs, issue.key),
             "",
@@ -714,6 +820,15 @@ def review_prompt(
                 "subagent you start yourself. Never run more than 3 subagents at the same\n"
                 "time: start at most 3, wait until they have finished, then start the next\n"
                 "batch."
+            ),
+            "",
+            (
+                "Finders: wait for the result of every finder subagent of the code review\n"
+                "before you go on, also when it runs in the background. In your final JSON,\n"
+                "list every finder you started in code_review.finders of its repository,\n"
+                "with its result: `findings`, `no_findings`, or `not_reported` when no result\n"
+                "arrived from it. A code review with a `not_reported` finder is not finished:\n"
+                "the workflow does not accept it and asks you to collect the missing result."
             ),
             "",
             "# Code review",
@@ -902,6 +1017,7 @@ def conflict_prompt(
     prs: Sequence[Mapping[str, Any]],
     *,
     answers: Sequence[str] = (),
+    help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     return "\n".join(
         [
@@ -915,6 +1031,7 @@ def conflict_prompt(
             "Pull requests (from GitHub):",
             *_pr_lines(prs),
             *_answers(answers),
+            *_help_answers(help_comments),
             "",
             f"Issue {issue.key}: {issue.title} ({issue.url})",
             *_block("The approved plan, so you know the intent of this side:", plan),
@@ -958,6 +1075,7 @@ def risk_prompt(
     files: Sequence[Mapping[str, Any]],
     code_findings: Sequence[Mapping[str, Any]],
     notes: Sequence[str],
+    help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     file_lines = [
         f"- {f.get('repo')}:{f.get('filename')} (+{f.get('additions', 0)} "
@@ -994,6 +1112,7 @@ def risk_prompt(
             "",
             "Facts from the workflow:",
             *([f"- {n}" for n in notes] or ["- (none)"]),
+            *_help_answers(help_comments),
             "",
             # Meta RADAR: safe categories and the confidence rule.
             (
@@ -1017,6 +1136,27 @@ def risk_prompt(
                 "the higher level."
             ),
             _schema(RISK_SCHEMA),
+        ]
+    )
+
+
+def continue_prompt(reason: str) -> str:
+    """After a model provider error, in the same sandbox and conversation."""
+    return "\n".join(
+        [
+            (
+                f"Your previous turn stopped because of an error at the model provider "
+                f"({reason}), not because of anything you did."
+            ),
+            (
+                "Continue the task of this conversation from where you stopped. Do not "
+                "redo the steps you already finished; when you are not sure how far you "
+                "got, check the state of your working copies first."
+            ),
+            (
+                "End your answer with exactly one fenced ```json block that matches the "
+                "schema of the task, and nothing after it."
+            ),
         ]
     )
 

@@ -38,9 +38,24 @@ Done.
       "summary": "OrderSummary shows “Arrives <date>” with formatDate."
     }
   ],
-  "deviations": [],
+  "deviations": [
+    "OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then."
+  ],
   "questions": [],
-  "responses": []
+  "responses": [],
+  "ui_verification": {
+    "browser_test": "done",
+    "summary": "Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.",
+    "recordings": [
+      {
+        "moment": "after",
+        "kind": "screenshot",
+        "url": "https://uploads.linear.app/3f1c/order-1042-after.png",
+        "shows": "the order summary with “Arrives 24 October”"
+      }
+    ],
+    "missing": []
+  }
 }
 ```
 

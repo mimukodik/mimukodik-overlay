@@ -11,7 +11,8 @@
     "Centaur githubbot <code>DEFAULT_ISSUE_PROMPT</code> (services/githubbot/src/issue-prompt.ts), Linear issue-ra igazítva: megértés, „do NOT guess” → <code>question</code>",
     "Centaur linearbot <code>OWNERSHIP_CONTEXT</code>: ismétlődő feladat („with the `linear` tool” → „in Linear” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak))",
     "Az issue-blokk csatolmány-sora (minden olyan promptban, amely az issue csatolmányait felsorolja): „need the linear tool” → „need your Linear access” (a tool-nevek Claude-specifikusak)",
-    "saját (a mi-issue-forge szabályai: a workflow beszél a Linearrel és a GitHubbal, egy turn minden repóra, JSON a végén)"
+    "saját (a mi-issue-forge szabályai: a workflow beszél a Linearrel és a GitHubbal, egy turn minden repóra, JSON a végén)",
+    "saját: a <code>ui</code> mező (érinti-e a UI-t; interakció: videó, statikus: képernyőkép; „előtte” felvétel meglévő elem változásánál kell, új elemnél nem)"
    ]
   },
   {
@@ -24,7 +25,8 @@
     "Új sandbox: <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a> („A clean session with a better prompt …”)",
     "<a href=\"https://www.anthropic.com/engineering/building-effective-agents\">Anthropic: Building effective agents</a> (evaluator-optimizer)",
     "<a href=\"https://google.github.io/eng-practices/review/developer/handling-comments.html\">Google eng-practices</a> és az Anthropic <code>no_change_needed</code>: AI kifogással indokolva nem lehet egyetérteni",
-    "saját: a kötelező <code>responses</code> mező, és hogy az ember kérését követni kell"
+    "saját: a kötelező <code>responses</code> mező, és hogy az ember kérését követni kell",
+    "saját: a <code>ui</code> mező, mint a tervezőnél"
    ]
   },
   {
@@ -42,20 +44,21 @@
    "id": "implementer",
    "file": "prompts/implementer.txt",
    "title": "Implementáló (implementer)",
-   "lead": "Új sandbox, egy turn minden repóra. Kimenet: schemas.Implementation; a tényeket (branch, head, commitok) a workflow a GitHubról olvassa.",
+   "lead": "Új sandbox, egy turn minden repóra. Kimenet: schemas.Implementation; a tényeket (branch, head, commitok) a workflow a GitHubról olvassa. Ha a terv szerint a változás érinti a UI-t, kötelező a böngészős teszt, és az implementáló készíti az „előtte” (a javítás előtt) és „utána” felvételt: interakciónál videót, statikus elemnél képernyőképet; a `linear upload <path> --json` paranccsal tölti fel őket (a JSON `asset_url` értékét adja vissza; a prompt kimondja, hogy ez a feltöltés megengedett), és a workflow kommentben linkeli. A leírásban vagy a csatolmányok közt már meglévő videó számít „előtte” felvételnek. Ha valami nem készül el, a munka megy tovább, a 2. kapu kommentjének első sora pedig kimondja, mi hiányzik.",
    "sources": [
     "Centaur githubbot <code>DEFAULT_ISSUE_PROMPT</code> (services/githubbot/src/issue-prompt.ts), Linear issue-ra igazítva: megértés, reprodukálás, legkisebb koherens változtatás, tesztek, zöld checkek, nincs merge",
     "<a href=\"https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices\">Anthropic prompting best practices</a>: túltervezés kerülése, általános megoldás és tesztek (szó szerint, egy változtatással: „the standard tools available” → „the standard libraries and commands available” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)), „Never speculate about code you have not opened”",
     "Claude Code rendszerprompt: <em>Reporting outcomes</em> és <em>security</em> (szó szerint, egy változtatással: „tool output” → „command output” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)), <a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a>: gyökérok",
     "<a href=\"https://developers.openai.com/codex/learn/best-practices.md\">OpenAI Codex best practices</a> (Goal / Context / Constraints / Done when)",
-    "saját: a tesztmódosítás kivétele szándékos viselkedésváltozásnál, a commit footer, a <code>git-branch</code> munkapéldány"
+    "saját: a tesztmódosítás kivétele szándékos viselkedésváltozásnál, a commit footer, a <code>git-branch</code> munkapéldány",
+    "saját: a UI-ellenőrzés blokk és a <code>ui_verification</code> mező (a sandboxban adott a <code>chrome-video-recorder</code> MCP, az <code>ux-verification</code> és a <code>chrome-devtools-screencast</code> skill, és a <code>linear upload &lt;path&gt; --json</code> parancs)"
    ]
   },
   {
    "id": "ci_fixer",
    "file": "prompts/ci_fixer.txt",
    "title": "CI-javító (CI fixer)",
-   "lead": "Új sandbox, egy turn minden piros repóra. Minden repóhoz kötelező a diagnózis; flaky vagy infra esetén a workflow egyszer újrafuttatja a bukott jobokat. Kimenet: schemas.CiFix.",
+   "lead": "Új sandbox, egy turn minden piros repóra. Minden repóhoz kötelező a diagnózis; flaky vagy infra esetén a workflow egyszer újrafuttatja a bukott jobokat. Kimenet: schemas.CiFix. Ha a futás korábban segítséget kért (<code>pixi-needs-human</code>), a prompt megkapja az emberek azóta írt kommentjeit (ugyanígy a review-, a konfliktusfeloldó és a kockázati turn is); a példában Ada válasza.",
    "sources": [
     "<a href=\"https://www.augmentcode.com/workflows/devops/ci-build-failure-autofix\">Augment CI autofix</a>: assertion nem gyengíthető, flaky: „Do not touch the code”, diagnózis",
     "<a href=\"https://docs.trunk.io/flaky-tests/agents/autofix-ci-failures\">Trunk</a> / <a href=\"https://cursor.com/workflows/autonomous-agents/ci-autofix\">Cursor CI autofix</a>: gyökérok a logokból, „If you are not confident … do nothing”",
@@ -67,11 +70,12 @@
    "id": "reviewer",
    "file": "prompts/reviewer.txt",
    "title": "Reviewer: code-review + security-review",
-   "lead": "Új sandbox, egy turn: <code>/code-review high --fix</code>, commit és push, utána <code>/security-review</code>. Kimenet: schemas.Review.",
+   "lead": "Új sandbox, egy turn: <code>/code-review high --fix</code>, commit és push, utána <code>/security-review</code>. A válasz repónként felsorolja a code review minden finderét az eredményével; egy nem jelentő finder (<code>not_reported</code>) miatt a workflow nem fogadja el a választ, és javító kör jön. Kimenet: schemas.Review.",
    "sources": [
     "<code>/code-review high --fix</code> és <code>/security-review</code> szó szerint (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>). Változtatások: 3 helyen „the Agent tool” → „subagents” / „a subagent”; „CLAUDE.md” → „AGENTS.md” (a felhasználói szintű fájl és a CLAUDE.local.md kimaradt); „If subagents are not available in your current tool set” → „If you cannot start subagents”; „Do not call the ReportFindings tool even if it is available” → „Do not report the findings any other way”. A <code>/security-review</code>-ban: minden !`git …` blokk helyett, ugyanabban a kódblokkban, „&lt;output of `git …`&gt;” helyőrző, amelynek a helyére a reviewer a kimenetet teszi, a sub-taskoknak átadott szövegben is; „(Use file search tools)” → „(search the files)”; „Do not use the bash tool or write to any files.” → „Do not run shell commands or write to any files.”; „Use the repository exploration tools to understand” → „Explore the repository to understand” (a tool-nevek és a !`parancs` blokkok Claude-specifikusak)",
     "A repónkénti „This diff is about N lines. Spawn about K finder subagents (min 2, max 8) …” mondat is a Claude Code 2.1.310 saját szövege: a /code-review prompthoz maga számolja ki a K-t (max(2, min(8, ceil(sorok/150)))), és maga írja a 8 szempont mellé; mi ugyanígy, ugyanezzel a képlettel írjuk be",
-    "Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, max. 3 subagent egyszerre, commit és push a security review előtt, a git parancsokat Pixi futtatja origin/&lt;base&gt;-zel, és a sub-taskok a helyőrzők helyén a kimenetet kapják (a shell-tilalom a sub-taskoknak szól, nem neki), a végső válasz csak a JSON"
+    "Keret-bekezdések (saját, egyenként jóváhagyva): „Review target” sorok repónként, max. 3 subagent egyszerre, commit és push a security review előtt, a git parancsokat Pixi futtatja origin/&lt;base&gt;-zel, és a sub-taskok a helyőrzők helyén a kimenetet kapják (a shell-tilalom a sub-taskoknak szól, nem neki), a végső válasz csak a JSON",
+    "saját: a „Finders” bekezdés és a <code>code_review.finders</code> lista (finderenként <code>findings</code>, <code>no_findings</code> vagy <code>not_reported</code>); háttérben futó subagentekkel is működik"
    ]
   },
   {
@@ -137,6 +141,15 @@
    "sources": [
     "saját"
    ]
+  },
+  {
+   "id": "continue",
+   "file": "prompts/continue.txt",
+   "title": "Folytatás szolgáltatói hiba után",
+   "lead": "Ugyanabban a sandboxban és threadben, ha egy turn a modell szolgáltatójának hibája miatt állt meg (429, 5xx, túlterhelés, megszakadt modellkapcsolat, a modell-API időtúllépése). A workflow előbb vár: a hiba által megadott visszaállásig, vagy ha nincs ilyen, 30 másodperctől duplázva, összesen legfeljebb 15 percig. Ha a visszaállás ennél messzebb van, vagy a hiba a várakozás után is marad, nem küldi el, hanem pixi-needs-human jön, a visszaállás idejével, ha a hiba megadta.",
+   "sources": [
+    "saját"
+   ]
   }
  ],
  "comments_title": "Linear kommentek, amelyeket a user story nem mutat",
@@ -151,6 +164,10 @@
    "title": "Az agent pusht jelentett, de a branch nem mozdult"
   },
   {
+   "file": "comments/provider_failure.md",
+   "title": "A modell szolgáltatójának korlátja: a visszaállás 15 percnél messzebb van"
+  },
+  {
    "file": "comments/question.md",
    "title": "Kérdés (pixi-needs-input)"
   },
@@ -161,6 +178,10 @@
   {
    "file": "comments/still_waiting.md",
    "title": "Még vár a döntésre"
+  },
+  {
+   "file": "comments/waiting_for_slot.md",
+   "title": "Helyre vár: a visszatérő issue minden helyet foglaltnak talál"
   },
   {
    "file": "comments/unverified_label.md",
@@ -189,6 +210,14 @@
   {
    "file": "comments/human_review_switch.md",
    "title": "Váltás emberi review-ra a merge előtt"
+  },
+  {
+   "file": "comments/ui_recordings_video.md",
+   "title": "UI-felvételek: interakció, a leírásban meglévő videó számít „előtte” felvételnek"
+  },
+  {
+   "file": "comments/review_gate_missing_ui.md",
+   "title": "2. kapu hiányzó UI-felvétellel: az első sor kimondja, mi hiányzik és miért"
   },
   {
    "file": "comments/review_gate_merged.md",

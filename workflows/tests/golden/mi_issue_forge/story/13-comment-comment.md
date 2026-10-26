@@ -48,11 +48,16 @@ Customers ask support when their parcel arrives, although the carrier already se
 
 - `src/lib/formatDate.ts` — formatDate(date, locale)
 
+**UI**
+The change touches the UI (static: a screenshot after the fix). The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.
+
 **What changed since the previous plan**
 
 - O1 (changed): Added tests without an estimate and with an empty payload.
 
 ✅ **Automatic plan check:** The plan covers the issue, both repositories and both cases.
+
+- [minor] The test plan could also cover an estimate in the past. (web/src/components/OrderSummary.tsx:41)
 
 Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes` plus a comment.
 

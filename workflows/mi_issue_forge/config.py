@@ -139,6 +139,17 @@ class ForgeConfig:
     agent_committer_email: str = "pixi@mimukodik.hu"
     branch_prefix: str = "pixi/"
     agent_max_duration_ms: int = 60 * 60 * 1000
+    #: Issues worked on at the same time (slots.py): regular slots, extra
+    #: slots only for returning issues, and how often a waiting run looks again.
+    regular_slots: int = 2
+    extra_slots: int = 1
+    slot_poll_seconds: int = 300
+    #: Skills the agent turns run without (the platform switches them off).
+    skills_off: tuple[str, ...] = ()
+    #: `merge` keeps the other skills, `replace` leaves only the ones above.
+    skills_mode: str = "merge"
+    #: System prompt files the agent turns run with.
+    system_prompt_paths: tuple[str, ...] = ()
 
     def effort(self, role: str) -> str:
         role = ROLE_EFFORT_ALIASES.get(role, role)
@@ -150,6 +161,8 @@ class ForgeConfig:
         data = asdict(self)
         data["role_effort"] = dict(self.role_effort)
         data["high_risk_patterns"] = list(self.high_risk_patterns)
+        data["skills_off"] = list(self.skills_off)
+        data["system_prompt_paths"] = list(self.system_prompt_paths)
         return data
 
     @classmethod
@@ -160,6 +173,10 @@ class ForgeConfig:
             values["role_effort"] = dict(values["role_effort"])
         if "high_risk_patterns" in values:
             values["high_risk_patterns"] = tuple(values["high_risk_patterns"])
+        if "skills_off" in values:
+            values["skills_off"] = tuple(values["skills_off"])
+        if "system_prompt_paths" in values:
+            values["system_prompt_paths"] = tuple(values["system_prompt_paths"])
         return cls(**values)
 
 
@@ -225,6 +242,28 @@ def _patterns(env: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(p.lower() for p in base))
 
 
+def _skills_off(env: Mapping[str, str]) -> tuple[str, ...]:
+    raw = str(env.get("MI_ISSUE_FORGE_SKILLS_OFF", "") or "").strip()
+    return tuple(name for name in (part.strip() for part in raw.split(",")) if name)
+
+
+def _system_prompt_paths(env: Mapping[str, str]) -> tuple[str, ...]:
+    raw = str(env.get("MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS", "") or "").strip()
+    paths: list[str] = []
+    for part in raw.split(","):
+        path = part.strip()
+        if not path:
+            continue
+        if not os.path.isabs(path):
+            raise ConfigError(
+                "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+                path,
+                "is not an absolute path",
+            )
+        paths.append(path)
+    return tuple(paths)
+
+
 def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
     env = os.environ if env is None else env
     role_effort = dict(DEFAULT_ROLE_EFFORT)
@@ -240,6 +279,13 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
             "MI_ISSUE_FORGE_MERGE_METHOD",
             merge_method,
             "is not merge, squash or rebase",
+        )
+    skills_mode = _str(env, "MI_ISSUE_FORGE_SKILLS_MODE", "merge")
+    if skills_mode not in {"merge", "replace"}:
+        raise ConfigError(
+            "MI_ISSUE_FORGE_SKILLS_MODE",
+            skills_mode,
+            "is not merge or replace",
         )
     return ForgeConfig(
         harness=_str(env, "MI_ISSUE_FORGE_HARNESS", "codex"),
@@ -284,4 +330,12 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         agent_max_duration_ms=_int(
             env, "MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS", 60 * 60 * 1000, minimum=60_000
         ),
+        regular_slots=_int(env, "MI_ISSUE_FORGE_REGULAR_SLOTS", 2, minimum=1),
+        extra_slots=_int(env, "MI_ISSUE_FORGE_EXTRA_SLOTS", 1),
+        slot_poll_seconds=_int(
+            env, "MI_ISSUE_FORGE_SLOT_POLL_SECONDS", 300, minimum=30
+        ),
+        skills_off=_skills_off(env),
+        skills_mode=skills_mode,
+        system_prompt_paths=_system_prompt_paths(env),
     )

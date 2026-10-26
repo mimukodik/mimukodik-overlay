@@ -19,6 +19,18 @@ Done.
       "summary": "reviewed",
       "code_review": {
         "level": "high",
+        "finders": [
+          {
+            "finder": "correctness",
+            "result": "no_findings",
+            "summary": "found nothing"
+          },
+          {
+            "finder": "conventions",
+            "result": "no_findings",
+            "summary": "found nothing"
+          }
+        ],
         "findings": []
       },
       "security_review": {
@@ -40,6 +52,18 @@ Done.
       "summary": "reviewed",
       "code_review": {
         "level": "high",
+        "finders": [
+          {
+            "finder": "correctness",
+            "result": "no_findings",
+            "summary": "found nothing"
+          },
+          {
+            "finder": "conventions",
+            "result": "no_findings",
+            "summary": "found nothing"
+          }
+        ],
         "findings": []
       },
       "security_review": {

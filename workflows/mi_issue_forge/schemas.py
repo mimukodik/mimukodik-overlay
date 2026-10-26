@@ -33,6 +33,29 @@ class Reuse(Strict):
     path: Text
 
 
+class PlanUi(Strict):
+    """Whether the change touches the user interface, and how to record it."""
+
+    touches_ui: bool
+    #: `interaction` needs a video, `static` (only looks different) screenshots.
+    kind: Literal["interaction", "static", "none"]
+    #: True when an existing element changes; false for a new element.
+    before_recording: bool
+    reason: Text
+
+    @model_validator(mode="after")
+    def _consistent(self) -> PlanUi:
+        if not self.touches_ui and (self.kind != "none" or self.before_recording):
+            raise ValueError(
+                "a plan that does not touch the UI has kind none and no before recording"
+            )
+        if self.touches_ui and self.kind == "none":
+            raise ValueError(
+                "a plan that touches the UI needs kind interaction or static"
+            )
+        return self
+
+
 class Plan(Strict):
     status: Literal["plan", "question", "not_actionable"]
     questions: list[Text]
@@ -45,10 +68,14 @@ class Plan(Strict):
     risks: list[Text]
     reuse: list[Reuse]
     out_of_scope: list[Text]
+    #: Required with status plan.
+    ui: PlanUi | None = None
 
     @model_validator(mode="after")
     def _status_fields(self) -> Plan:
         if self.status == "plan":
+            if self.ui is None:
+                raise ValueError("status plan needs ui")
             missing = [
                 name
                 for name in (
@@ -184,9 +211,33 @@ class _ChangeBase(Strict):
         return self
 
 
+class Recording(Strict):
+    moment: Literal["before", "after"]
+    kind: Literal["video", "screenshot"]
+    #: The `asset_url` value that `linear upload <path> --json` printed: the
+    #: file in Linear's storage.
+    url: Annotated[str, Field(pattern=r"^https://uploads\.linear\.app/\S+$")]
+    shows: Text
+
+
+class MissingVerification(Strict):
+    what: Literal["browser_test", "before", "after"]
+    reason: Text
+
+
+class UiVerification(Strict):
+    browser_test: Literal["done", "not_done"]
+    #: What the browser test checked and found, or why it was not done.
+    summary: Text
+    recordings: list[Recording]
+    missing: list[MissingVerification]
+
+
 class Implementation(_ChangeBase):
     repositories: list[ChangeRepository]
     responses: list[FreeResponse]
+    #: Asked for (and checked) only when the plan touches the UI.
+    ui_verification: UiVerification | None = None
 
 
 class CiFix(_ChangeBase):
@@ -228,9 +279,35 @@ class CodeReviewFinding(Strict):
         return self
 
 
+class Finder(Strict):
+    finder: Text
+    result: Literal["findings", "no_findings", "not_reported"]
+    summary: Text
+
+
 class CodeReview(Strict):
     level: Literal["high"]
+    #: Every finder subagent the reviewer started, with its result.
+    finders: list[Finder]
     findings: list[CodeReviewFinding]
+
+    @model_validator(mode="after")
+    def _finders(self) -> CodeReview:
+        if not self.finders:
+            raise ValueError("list every finder subagent you started, with its result")
+        names = [f.finder for f in self.finders]
+        if len(set(names)) != len(names):
+            raise ValueError("each finder may appear only once")
+        for f in self.finders:
+            if f.result == "not_reported":
+                # A finder that may still run in the background: the review
+                # is not finished, so the answer goes to the repair turn.
+                raise ValueError(
+                    f"finder {f.finder} did not report: the code review is not "
+                    "finished; collect its result (wait for it, or run it again) "
+                    "and answer again with the result of every finder"
+                )
+        return self
 
 
 class SecurityFinding(Strict):

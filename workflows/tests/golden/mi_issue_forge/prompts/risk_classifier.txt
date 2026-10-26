@@ -82,7 +82,13 @@ Approved plan:
   "out_of_scope": [
     "estimates for orders that are not shipped yet",
     "email notifications"
-  ]
+  ],
+  "ui": {
+    "touches_ui": true,
+    "kind": "static",
+    "before_recording": false,
+    "reason": "The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before."
+  }
 }
 ```
 

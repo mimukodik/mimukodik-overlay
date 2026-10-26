@@ -44,6 +44,7 @@ def comment_templates() -> dict[str, str]:
             ["Which locale should the date use?"], "task0001abcd:input-1"
         ),
         "still_waiting": M.still_waiting("task0001abcd:plan-2"),
+        "waiting_for_slot": M.waiting_for_slot(2, 1),
         "unverified_label": M.unverified_label(
             "pixi-plan-approved", "task0001abcd:plan-2"
         ),
@@ -61,6 +62,30 @@ def comment_templates() -> dict[str, str]:
         "outside_merge": M.outside_merge({**PRS[0], "merged_by_login": "grace"}),
         "changes_not_made": M.changes_not_made(),
         "foreign_push": M.foreign_push(PRS[0]),
+        "ui_recordings_video": M.ui_recordings(
+            "interaction",
+            "https://uploads.linear.app/3f1c/issue-recording.mov",
+            {
+                "browser_test": "done",
+                "summary": "Changed the delivery address in the checkout form and saved it.",
+                "recordings": [
+                    {
+                        "moment": "after",
+                        "kind": "video",
+                        "url": "https://uploads.linear.app/3f1c/checkout-after.webm",
+                        "shows": "the form keeps the new address after saving",
+                    }
+                ],
+                "missing": [],
+            },
+        ),
+        "review_gate_missing_ui": M.review_gate(
+            [PRS[1]],
+            "task0001abcd:review-1",
+            missing_ui=[
+                "the after recording (the recorder MCP did not start in the sandbox)"
+            ],
+        ),
         "review_gate_merged": M.review_gate(
             [PRS[1]], "task0001abcd:review-1", merged=[PRS[0]]
         ),
@@ -75,6 +100,17 @@ def comment_templates() -> dict[str, str]:
             approved_by="Ada",
             auto_merged=True,
             sampled=False,
+        ),
+        "provider_failure": M.needs_human(
+            M.provider_failure_title("impl"),
+            [
+                M.provider_failure_reason("the usage limit was reached", 1_780_000_000),
+                (
+                    "ContextRequestError: agent turn e1 for thread t1 ended with "
+                    "session.execution_failed: Claude AI usage limit reached|1780000000"
+                ),
+            ],
+            token,
         ),
         "push_mismatch": M.needs_human(
             M.agent_blocked_title("impl"),

@@ -7,6 +7,7 @@ agent contributes only its summary, deviations and responses.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -114,6 +115,30 @@ def technical_failure_title(step: str) -> str:
     return f"Technical failure in step “{step}”, also after retrying."
 
 
+def provider_failure_title(step: str) -> str:
+    return f"The model provider stopped step “{step}”."
+
+
+def provider_failure_reason(
+    description: str, reset_at: float | None, *, passed: bool = False
+) -> str:
+    """What the provider error was and when its limit resets, if it said
+    (`passed`: the time it gave was already over)."""
+    first = description[:1].upper() + description[1:]
+    if reset_at is None:
+        return (
+            f"{first}. The error gave no reset time, and Pixi waited 15 minutes "
+            "in vain."
+        )
+    when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(reset_at))
+    if passed:
+        return (
+            f"{first}. The reset time the error gave ({when}) has already passed, "
+            "and Pixi waited 15 minutes in vain."
+        )
+    return f"{first}. It resets at {when}."
+
+
 def invalid_answer_title(step: str) -> str:
     return f"The agent's answer in step “{step}” failed the check twice."
 
@@ -188,6 +213,23 @@ def conflict_stuck_title(attempts: int) -> str:
     return f"Could not resolve the merge conflicts after {attempts} attempts."
 
 
+def waiting_for_slot(regular: int, extra: int) -> str:
+    """A returning issue (a person reacted after it gave its slot up, or a
+    mode switch resumed it) finds every slot taken."""
+    slots = f"{regular} issue{'s' if regular != 1 else ''} at a time"
+    if extra:
+        slots += f", plus {extra} extra slot{'s' if extra != 1 else ''} for issues coming back to it"
+    return _join(
+        [
+            "⏳ **Waiting for a free slot.**",
+            (
+                f"Pixi works on at most {slots}, and every slot is taken. This issue "
+                "goes on as soon as one is free, before any new issue."
+            ),
+        ]
+    )
+
+
 def still_waiting(token: str) -> str:
     return _join(
         [
@@ -249,6 +291,9 @@ def plan(
     reuse = [f"`{r['path']}` — {r['what']}" for r in plan_data.get("reuse") or []]
     if reuse:
         sections += ["**Reuses**", _bullets(reuse)]
+    ui = plan_data.get("ui")
+    if ui:
+        sections += ["**UI**\n" + _ui_line(ui)]
     if responses:
         sections += [
             "**What changed since the previous plan**",
@@ -276,6 +321,68 @@ def plan(
     )
     sections.append(marker_line(token))
     return _join(sections)
+
+
+def _ui_line(ui: Mapping[str, Any]) -> str:
+    reason = str(ui.get("reason") or "")
+    if not ui.get("touches_ui"):
+        return f"The change does not touch the UI. {reason}".rstrip()
+    what = "a video" if ui.get("kind") == "interaction" else "screenshots"
+    when = "before and after the fix" if ui.get("before_recording") else "after the fix"
+    if what == "screenshots" and not ui.get("before_recording"):
+        what = "a screenshot"
+    return f"The change touches the UI ({ui.get('kind')}: {what} {when}). {reason}".rstrip()
+
+
+# -- UI recordings ----------------------------------------------------------------
+
+MISSING_LABELS = {
+    "browser_test": "the browser test",
+    "before": "the before recording",
+    "after": "the after recording",
+}
+
+
+def missing_ui(verification: Mapping[str, Any] | None) -> list[str]:
+    """Each missing part of the UI verification with its reason."""
+    return [
+        f"{MISSING_LABELS[m['what']]} ({m['reason']})"
+        for m in (verification or {}).get("missing") or []
+    ]
+
+
+def missing_ui_line(missing: Sequence[str]) -> str:
+    return f"⚠️ Missing UI verification: {'; '.join(missing)}." if missing else ""
+
+
+def _recording(title: str, rec: Mapping[str, Any]) -> str:
+    shows = f" — {rec['shows']}" if rec.get("shows") else ""
+    if rec["kind"] == "screenshot":
+        return f"{title}:\n![{title.lower()}]({rec['url']}){shows}"
+    return f"{title}: [video]({rec['url']}){shows}"
+
+
+def ui_recordings(kind: str, before_video: str, verification: Mapping[str, Any]) -> str:
+    """The recordings of a UI change, linked from Linear; the after (verifying)
+    recording's comment carries the before recording too."""
+    recordings = verification.get("recordings") or []
+    lines = []
+    if before_video:
+        lines.append(f"Before the fix (from the issue): [video]({before_video})")
+    lines += [
+        _recording("Before the fix", r) for r in recordings if r["moment"] == "before"
+    ]
+    lines += [
+        _recording("After the fix", r) for r in recordings if r["moment"] == "after"
+    ]
+    lines.append(
+        f"Browser test: {verification['browser_test'].replace('_', ' ')} — {verification['summary']}"
+    )
+    missing = missing_ui(verification)
+    if missing:
+        lines.append(f"Missing: {'; '.join(missing)}")
+    what = "video" if kind == "interaction" else "screenshots"
+    return _join([f"🎬 **UI recordings** ({kind}: {what})", "\n\n".join(lines)])
 
 
 # -- implementation / PR / CI ---------------------------------------------------
@@ -477,10 +584,33 @@ def _pr_link(pr: Mapping[str, Any]) -> str:
     return f"[{pr['repo']}#{pr['number']}]({pr['url']})"
 
 
+NOTES_TITLE = "Notes for the reviewer"
+
+
+def reviewer_notes(
+    plan_check: Sequence[Mapping[str, Any]], deviations: Sequence[str]
+) -> list[str]:
+    """The items of "Notes for the reviewer": the notes of the plan check that
+    accepted the plan, then the implementer's deviations from it."""
+    return [
+        f"From the plan check ({o['severity']}): {o['text']} (evidence: {o['evidence']})"
+        for o in plan_check
+    ] + [f"Deviation from the plan: {d}" for d in deviations]
+
+
+def pr_notes(notes: Sequence[str]) -> str:
+    """The section in a pull request description; empty without notes."""
+    if not notes:
+        return ""
+    return f"## {NOTES_TITLE}\n\n{_bullets(notes)}"
+
+
 def review_gate(
     prs: Sequence[Mapping[str, Any]],
     token: str,
     merged: Sequence[Mapping[str, Any]] = (),
+    notes: Sequence[str] = (),
+    missing_ui: Sequence[str] = (),
 ) -> str:
     lines = [f"- {_pr_link(pr)}" for pr in prs]
     already = [
@@ -496,9 +626,12 @@ def review_gate(
     ]
     return _join(
         [
+            # The first line says what of the UI verification is missing.
+            missing_ui_line(missing_ui),
             "👀 **Human code review needed**",
             "\n".join(lines),
             *(already if merged else []),
+            f"**{NOTES_TITLE}**\n{_bullets(notes)}" if notes else "",
             (
                 f"Approve with {_code(labels.REVIEW_APPROVED)}. Request changes with "
                 f"{_code(labels.REVIEW_CHANGES)} plus a comment."

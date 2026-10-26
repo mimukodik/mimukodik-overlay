@@ -17,6 +17,17 @@ from workflows.mi_issue_forge.github import GitHubError
 from workflows.mi_issue_forge.tracker import LabelActor, TrackerComment, TrackerIssue
 
 
+class TurnError(RuntimeError):
+    """A failed agent turn as the workflow host raises it: the terminal
+    event's detail (status, error, error_code, reason) in `.detail`."""
+
+    def __init__(self, error: str = "", **detail: Any) -> None:
+        super().__init__(
+            f"agent turn exec for thread t ended with session.execution_failed: {error}"
+        )
+        self.detail = {"status": "session.execution_failed", "error": error, **detail}
+
+
 def agent_text(payload: dict[str, Any]) -> str:
     return f"Done.\n\n```json\n{json.dumps(payload, ensure_ascii=False, indent=2)}\n```"
 
@@ -26,6 +37,11 @@ class Clock:
         self.n = 0
         self.day = day
         self.hour = hour
+
+    def peek(self) -> str:
+        """The current time without moving the clock."""
+        h = self.hour + self.n // 3600
+        return f"{self.day}T{h:02d}:{(self.n // 60) % 60:02d}:{self.n % 60:02d}.000Z"
 
     def now(self) -> str:
         self.n += 1
@@ -63,16 +79,26 @@ class FakeTracker:
         self.ensured = 0
         self.mutations = 0
         self.fail_comments = 0
+        #: Other issues of the team (the slot holders), by id.
+        self.other_issues: dict[str, TrackerIssue] = {}
+        #: When people changed labels (last_human_activity).
+        self.human_label_times: list[str] = []
+        #: When set, only these labels exist (ensure_labels adds to them).
+        self.known_labels: set[str] | None = None
+        #: Every label change by the workflow: ("add" | "remove", name).
+        self.label_events: list[tuple[str, str]] = []
         #: Shared event log (prompts and workflow comments in order).
         self.log: list[dict[str, str]] = []
 
     # helpers for scripted humans ---------------------------------------------
     def human_add(self, name: str) -> None:
+        self.human_label_times.append(self.clock.peek())
         self.labels[name] = True
         if name not in self.label_names:
             self.label_names.append(name)
 
     def human_remove(self, name: str) -> None:
+        self.human_label_times.append(self.clock.peek())
         self.removed_by[name] = True
         self.labels.pop(name, None)
         if name in self.label_names:
@@ -101,6 +127,8 @@ class FakeTracker:
 
     # IssueTracker -------------------------------------------------------------
     def get_issue(self, issue_id: str) -> TrackerIssue:
+        if issue_id in self.other_issues:
+            return self.other_issues[issue_id]
         assert issue_id == self.issue.id
         return TrackerIssue(
             **{**self.issue.to_dict(), "labels": tuple(self.label_names)}  # type: ignore[arg-type]
@@ -108,16 +136,23 @@ class FakeTracker:
 
     def ensure_labels(self, issue, specs):
         self.ensured += 1
+        if self.known_labels is not None:
+            self.known_labels |= set(specs)
         return list(specs)
 
     def add_label(self, issue, name):
+        if self.known_labels is not None and name not in self.known_labels:
+            # Like Linear: a label nobody created cannot be added.
+            raise RuntimeError(f"Linear label {name!r} does not exist for this team")
         self.mutations += 1
+        self.label_events.append(("add", name))
         self.labels[name] = False
         if name not in self.label_names:
             self.label_names.append(name)
 
     def remove_label(self, issue, name):
         self.mutations += 1
+        self.label_events.append(("remove", name))
         if name in self.labels:
             self.removed_by[name] = False
         self.labels.pop(name, None)
@@ -154,6 +189,10 @@ class FakeTracker:
             }  # type: ignore[arg-type]
         )
         return "In Progress" if target == "in_progress" else "Done"
+
+    def last_human_activity(self, issue):
+        times = [c.created_at for c in self.comments if not c.from_workflow]
+        return max(times + self.human_label_times, default="")
 
     def label_actor(self, issue, name, *, removed=False):
         if removed:
@@ -195,6 +234,8 @@ class FakeGitHub:
         }
         self.branches: dict[tuple[str, str], str] = {}
         self.pulls: dict[tuple[str, int], FakePull] = {}
+        #: The description of every pull request the workflow opened.
+        self.pr_bodies: dict[tuple[str, int], str] = {}
         #: Check runs per head sha, consumed one read at a time (last one sticks).
         self.ci: dict[str, list[list[dict[str, Any]]]] = {}
         self.ci_default: list[dict[str, Any]] = GREEN
@@ -283,6 +324,7 @@ class FakeGitHub:
                 return self.pull(full_name, pull.number)
         number = len(self.pulls) + 1
         self.pulls[(full_name, number)] = FakePull(full_name, number, head, base)
+        self.pr_bodies[(full_name, number)] = body
         return self.pull(full_name, number)
 
     def pull(self, full_name, number):
@@ -408,8 +450,21 @@ class World:
     kv: dict[str, Any] = field(default_factory=dict)
     #: Every kv_put: (key, saved phase).
     kv_puts: list[tuple[str, str]] = field(default_factory=list)
-    #: kv calls that fail before they reach the store.
+    #: State kv calls that fail before they reach the store (the slot record
+    #: is not affected).
     kv_failures: int = 0
+    #: Writes of the slot record that find it changed by another run.
+    slot_conflicts: int = 0
+    #: The slot record's store fails: every read or write of it raises, until
+    #: the test turns it back.
+    slot_store_down: bool = False
+    #: Every read or write of the slot record, whether it reached the store.
+    slot_calls: int = 0
+    #: Called after a refused slot write found the record changed: the
+    #: competing run's write is simulated here.
+    on_slot_conflict: Callable[[World], None] | None = None
+    #: Called when a gate wait times out, before the workflow looks again.
+    on_gate_timeout: Callable[[World], None] | None = None
 
     def __post_init__(self) -> None:
         if self.tracker is None:
@@ -430,6 +485,10 @@ class World:
             # A repair turn continues the sandbox: the agent still has the
             # original prompt, which is what the scripted responder reads.
             key = f"{role}.repair"
+            text = self.thread_prompts.get(thread, text)
+        elif ".continue" in step:
+            # Going on after a provider error, in the same sandbox: the
+            # scripted responder answers the original prompt of its role.
             text = self.thread_prompts.get(thread, text)
         else:
             self.thread_prompts[thread] = text
@@ -509,6 +568,12 @@ def default_plan(repos: list[str]) -> dict[str, Any]:
         "risks": [],
         "reuse": [{"what": "onPress helper", "path": "src/press.ts"}],
         "out_of_scope": ["the signup form"],
+        "ui": {
+            "touches_ui": False,
+            "kind": "none",
+            "before_recording": False,
+            "reason": "only the handler changes; nothing looks or works differently",
+        },
     }
 
 
@@ -611,6 +676,41 @@ def _change_requests(world: World, text: str, kwargs: dict[str, Any]) -> dict[st
     )
 
 
+UPLOADS = "https://uploads.linear.app/ws-1"
+
+
+def recording(moment: str, kind: str = "video") -> dict[str, Any]:
+    ext = "webm" if kind == "video" else "png"
+    return {
+        "moment": moment,
+        "kind": kind,
+        "url": f"{UPLOADS}/{moment}.{ext}",
+        "shows": f"the login button {moment} the fix",
+    }
+
+
+def ui_verification(
+    recordings: list[dict[str, Any]] | None = None,
+    missing: list[dict[str, Any]] | None = None,
+    browser_test: str = "done",
+) -> dict[str, Any]:
+    return {
+        "browser_test": browser_test,
+        "summary": "clicked the login button in Safari: it logs in",
+        "recordings": recordings if recordings is not None else [],
+        "missing": missing or [],
+    }
+
+
+def finder(name: str, result: str = "no_findings") -> dict[str, Any]:
+    summary = {
+        "findings": "reported findings",
+        "no_findings": "found nothing",
+        "not_reported": "no result arrived",
+    }[result]
+    return {"finder": name, "result": result, "summary": summary}
+
+
 def review_entry(
     repo: str,
     branch: str,
@@ -618,10 +718,16 @@ def review_entry(
     *,
     code: list[dict[str, Any]] | None = None,
     security: list[dict[str, Any]] | None = None,
+    finders: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     entry = repo_entry(repo, branch, sha)
     entry["summary"] = "reviewed"
-    entry["code_review"] = {"level": "high", "findings": code or []}
+    if finders is None:
+        finders = [
+            finder("correctness", "findings" if code else "no_findings"),
+            finder("conventions"),
+        ]
+    entry["code_review"] = {"level": "high", "finders": finders, "findings": code or []}
     entry["security_review"] = {"findings": security or []}
     return entry
 
@@ -742,6 +848,9 @@ def resolve_human(
     return act
 
 
+_UNSET: Any = object()
+
+
 class FakeContext:
     """Mimics the durable context: steps, sleeps and waits are checkpointed by name."""
 
@@ -806,27 +915,46 @@ class FakeContext:
             if self.world.gate_timeouts > 0:
                 self.world.gate_timeouts -= 1
                 self.world.now += timeout or 0
+                if self.world.on_gate_timeout:
+                    self.world.on_gate_timeout(self.world)
                 raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
             payload = self.world.on_wait(name, correlation_id)
         self.memo[name] = payload
         return payload
 
-    def _kv_fail(self) -> None:
-        if self.world.kv_failures > 0:
+    def _kv_fail(self, key: str) -> None:
+        if key.startswith("slots:"):
+            self.world.slot_calls += 1
+            if self.world.slot_store_down:
+                raise RuntimeError("context RPC failed: slot store unavailable")
+        if self.world.kv_failures > 0 and not key.startswith("slots:"):
             self.world.kv_failures -= 1
             raise RuntimeError("context RPC failed: kv store unavailable")
 
     async def kv_get(self, key: str) -> Any:
-        self._kv_fail()
+        self._kv_fail(key)
         return json.loads(json.dumps(self.world.kv.get(key)))
 
-    async def kv_put(self, key: str, value: Any) -> None:
-        self._kv_fail()
+    async def kv_put(self, key: str, value: Any, *, expected: Any = _UNSET) -> bool:
+        """Like api-rs: with `expected`, a compare-and-swap."""
+        self._kv_fail(key)
+        if key.startswith("slots:") and self.world.slot_conflicts > 0:
+            # Another run wrote the record between this run's read and write.
+            self.world.slot_conflicts -= 1
+            record = dict(self.world.kv.get(key) or {"holders": {}, "queue": []})
+            record["touched"] = record.get("touched", 0) + 1
+            self.world.kv[key] = record
+            if self.world.on_slot_conflict:
+                self.world.on_slot_conflict(self.world)
+        if expected is not _UNSET and self.world.kv.get(key) != expected:
+            return False
         self.world.kv[key] = json.loads(json.dumps(value))
-        self.world.kv_puts.append((key, str((value or {}).get("phase") or "")))
+        if not key.startswith("slots:"):
+            self.world.kv_puts.append((key, str((value or {}).get("phase") or "")))
+        return True
 
     async def kv_delete(self, key: str) -> None:
-        self._kv_fail()
+        self._kv_fail(key)
         self.world.kv.pop(key, None)
 
     async def agent_turn(self, text: str, **kwargs: Any) -> dict[str, Any]:

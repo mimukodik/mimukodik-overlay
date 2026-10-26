@@ -385,6 +385,24 @@ def test_config_defaults_match_the_agreed_setup():
     assert cfg.security_fix_max_rounds == 2
     assert cfg.effort("re_planner") == "high" and cfg.effort("security_fix") == "high"
     assert cfg.effort("unknown-role") == "medium"
+    assert (cfg.regular_slots, cfg.extra_slots, cfg.slot_poll_seconds) == (2, 1, 300)
+
+
+def test_config_slot_settings():
+    cfg = load_config(
+        {
+            "MI_ISSUE_FORGE_REGULAR_SLOTS": "4",
+            "MI_ISSUE_FORGE_EXTRA_SLOTS": "0",
+            "MI_ISSUE_FORGE_SLOT_POLL_SECONDS": "60",
+        }
+    )
+    assert (cfg.regular_slots, cfg.extra_slots, cfg.slot_poll_seconds) == (4, 0, 60)
+    for name, value in (
+        ("MI_ISSUE_FORGE_REGULAR_SLOTS", "0"),
+        ("MI_ISSUE_FORGE_SLOT_POLL_SECONDS", "10"),
+    ):
+        with pytest.raises(ConfigError):
+            load_config({name: value})
 
 
 def test_config_overrides_and_validation():
@@ -435,6 +453,53 @@ def test_config_overrides_and_validation():
         (
             {"MI_ISSUE_FORGE_PLAN_MAX_ROUNDS": "0"},
             "invalid MI_ISSUE_FORGE_PLAN_MAX_ROUNDS: '0' is less than 1",
+        ),
+    ):
+        with pytest.raises(ConfigError) as exc:
+            load_config(env)
+        assert str(exc.value) == message
+        ((name, value),) = env.items()
+        assert (exc.value.setting, exc.value.value) == (name, value)
+        assert isinstance(exc.value, ValueError)
+
+
+def test_config_skill_and_system_prompt_settings():
+    cfg = load_config({})
+    assert cfg.skills_off == ()
+    assert cfg.skills_mode == "merge"
+    assert cfg.system_prompt_paths == ()
+    cfg = load_config(
+        {
+            "MI_ISSUE_FORGE_SKILLS_OFF": " berek-delivery , , ux-verification ",
+            "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/sandbox/prompt.md",
+        }
+    )
+    assert cfg.skills_off == ("berek-delivery", "ux-verification")
+    assert cfg.skills_mode == "replace"
+    assert cfg.system_prompt_paths == ("/srv/sandbox/prompt.md",)
+    cfg = load_config(
+        {
+            "MI_ISSUE_FORGE_SKILLS_OFF": "a,b",
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/a.md, /b.md",
+        }
+    )
+    assert cfg.skills_off == ("a", "b")
+    assert cfg.system_prompt_paths == ("/a.md", "/b.md")
+
+
+def test_config_rejects_invalid_skill_and_system_prompt_settings():
+    for env, message in (
+        (
+            {"MI_ISSUE_FORGE_SKILLS_MODE": "off"},
+            "invalid MI_ISSUE_FORGE_SKILLS_MODE: 'off' is not merge or replace",
+        ),
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "sandbox/prompt.md"},
+            (
+                "invalid MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: "
+                "'sandbox/prompt.md' is not an absolute path"
+            ),
         ),
     ):
         with pytest.raises(ConfigError) as exc:
@@ -953,12 +1018,16 @@ def test_config_snapshot_round_trips():
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*vault*",
             "MI_ISSUE_FORGE_CI_SETTLE_SECONDS": "90",
+            "MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery",
+            "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/sandbox/prompt.md",
         }
     )
     data = json.loads(json.dumps(cfg.to_dict()))
     assert ForgeConfig.from_dict(data) == cfg
     assert ForgeConfig.from_dict({**data, "unknown_future_key": 1}) == cfg
     assert cfg.ci_settle_seconds == 90
+    assert cfg.skills_off == ("berek-delivery",)
 
 
 def test_linear_issue_reads_triage_time():

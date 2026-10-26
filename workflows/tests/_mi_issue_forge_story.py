@@ -119,6 +119,15 @@ PLAN: dict[str, Any] = {
         "estimates for orders that are not shipped yet",
         "email notifications",
     ],
+    "ui": {
+        "touches_ui": True,
+        "kind": "static",
+        "before_recording": False,
+        "reason": (
+            "The order page gets a new “Arrives <date>” line; nothing that exists "
+            "changes, so there is nothing to record before."
+        ),
+    },
 }
 
 FIRST_PLAN = {
@@ -172,7 +181,13 @@ def _answers() -> dict[str, list]:
         return {
             "verdict": "pass",
             "summary": "The plan covers the issue, both repositories and both cases.",
-            "objections": [],
+            "objections": [
+                {
+                    "severity": "minor",
+                    "text": "The test plan could also cover an estimate in the past.",
+                    "evidence": "web/src/components/OrderSummary.tsx:41",
+                }
+            ],
         }
 
     def replan(w, t, k):
@@ -216,7 +231,31 @@ def _answers() -> dict[str, list]:
                     "OrderSummary shows “Arrives <date>” with formatDate."
                 )
             entries.append(entry)
-        return change_answer(entries)
+        return change_answer(
+            entries,
+            ui_verification={
+                "browser_test": "done",
+                "summary": (
+                    "Opened order 1042 in the browser: the summary shows “Arrives "
+                    "24 October”; an order without an estimate shows no delivery line."
+                ),
+                "recordings": [
+                    {
+                        "moment": "after",
+                        "kind": "screenshot",
+                        "url": "https://uploads.linear.app/3f1c/order-1042-after.png",
+                        "shows": "the order summary with “Arrives 24 October”",
+                    }
+                ],
+                "missing": [],
+            },
+            deviations=[
+                (
+                    "OrderSummary hides the line when the estimate is in the past; the "
+                    "plan did not say what to show then."
+                )
+            ],
+        )
 
     def ci_fix(w, t, k):
         ((repo, branch),) = scope_of(t)
@@ -513,6 +552,15 @@ def template_prompts() -> dict[str, str]:
             ],
             attempt=1,
             max_attempts=3,
+            help_comments=[
+                TrackerComment(
+                    id="c9",
+                    body="The serializer test needs TZ=UTC; set it in the test script, not in CI.",
+                    author="Ada",
+                    from_workflow=False,
+                    created_at="2026-10-20T10:12:00.000Z",
+                )
+            ],
         ),
         "reviewer": P.review_prompt(ISSUE, [pr_api, pr_web]),
         "reviewer_earlier_skipped": P.earlier_skipped_block(
@@ -575,4 +623,5 @@ def template_prompts() -> dict[str, str]:
             ["repositories.1.checks: Field required"],
             'Done.\n\n```json\n{"repositories": [{"repo": "acme/shop-api"}]}\n```',
         ),
+        "continue": P.continue_prompt("the model is at capacity"),
     }
