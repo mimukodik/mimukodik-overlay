@@ -373,11 +373,11 @@ teams of `MI_ISSUE_FORGE_TEAM_KEYS`), not counted per team.
   request) it keeps the slot for the grace period
   (`MI_ISSUE_FORGE_GRACE_SECONDS`, 10 minutes). A reaction of a person within
   that time (any comment, or a label or status change by a person) keeps the
-  slot and starts the grace period again from when the workflow notices it.
+  slot and starts the grace period again from the person's last step.
   Without one the slot goes to the next waiting issue. Example: the plan
   waits for approval from 9:50; Ada comments at 9:55. Only a decision wakes
   the plan gate at once, so it notices the comment when it looks again at
-  10:00 and keeps the slot until 10:10; without an approval or another
+  10:00 and keeps the slot until 10:05; without an approval or another
   reaction by then, the slot goes on.
 - When a person reacts after the issue gave its slot up, it is a returning
   issue: it takes a free regular slot, or else one of the
@@ -612,8 +612,8 @@ Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming ba
 ```
 
 Nothing to do: it goes on as soon as a slot is free, before any new issue.
-A comment or another reaction within 10 minutes of the gate (or of the time
-the workflow noticed the last reaction) keeps the slot.
+A comment or another reaction within 10 minutes of the gate, or of the
+person's last step, keeps the slot.
 
 ### Comment request
 

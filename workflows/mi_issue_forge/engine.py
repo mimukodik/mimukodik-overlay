@@ -43,6 +43,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
@@ -160,6 +161,14 @@ CLEANUP_CATEGORIES = frozenset(
 MIN_SECURITY_CONFIDENCE = 8
 
 Check = Callable[[dict[str, Any]], list[str]]
+
+
+def _epoch_seconds(text: str) -> float | None:
+    """A tracker timestamp as Unix time, or None when it cannot be read."""
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
 
 
 class StopRun(Exception):
@@ -855,8 +864,13 @@ class ForgeEngine:
             hold.seen = activity
         now = await self._slot_now()
         if self.slot:
-            if reacted or hold.until is None:
+            if hold.until is None:
                 hold.until = now + grace
+            elif reacted:
+                # The grace period runs from the person's step, not from the
+                # look that noticed it; an unreadable time counts as now.
+                seen_at = _epoch_seconds(activity)
+                hold.until = max(hold.until, (seen_at or now) + grace)
             if now >= hold.until:
                 await self.release_slot()
                 hold.until = None

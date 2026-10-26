@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+from datetime import UTC, datetime
 
 from _mi_issue_forge_fakes import (
     DEFAULTS,
@@ -24,7 +25,7 @@ from test_mi_issue_forge_engine import CFG, bodies, happy_world, make_engine, ru
 from test_mi_issue_forge_resume import ResumeContext, resume, stop, stopped_run
 
 from workflows.mi_issue_forge import labels
-from workflows.mi_issue_forge.tracker import TrackerIssue
+from workflows.mi_issue_forge.tracker import TrackerComment, TrackerIssue
 
 SLOTS = "slots:linear"
 ME = "issue-uuid-1"
@@ -62,6 +63,11 @@ def free_on(world: World, issue: str, after: str = "slot.wait.") -> None:
 def mine(world: World) -> str:
     entry = (world.kv.get(SLOTS) or {}).get("holders", {}).get(ME)
     return entry["kind"] if entry else ""
+
+
+def stamp(seconds: float) -> str:
+    """A tracker timestamp for a moment of the fake wall clock."""
+    return datetime.fromtimestamp(seconds, UTC).isoformat()
 
 
 def other_issue(issue_id: str, **changes) -> TrackerIssue:
@@ -178,6 +184,75 @@ def test_a_reaction_within_the_grace_period_keeps_the_slot():
     world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
     assert run(world)["status"] == "merged"
     assert states == ["regular"]
+
+
+def _gate_opens_at(hour: int, minute: int) -> float:
+    """The fake wall clock a run starts from so that Gate 1 opens at a time."""
+    return datetime(2026, 1, 1, hour, minute, tzinfo=UTC).timestamp()
+
+
+def test_the_grace_period_restarts_from_the_reactions_own_time():
+    # The owner's example: the gate opens at 9:50, a person comments at 9:55,
+    # the slot is kept until 10:05, not until the notice at 10:00 plus grace.
+    world = happy_world()
+    world.now = _gate_opens_at(9, 40)  # the grace period before the start
+    world.gate_timeouts = 2
+    opened = [0.0]
+    looks: list[float] = []
+    held: list[str] = []
+
+    def at_timeout(w: World) -> None:
+        if not looks:
+            opened[0] = w.now - 600  # the gate opened one grace period ago
+        looks.append(w.now - opened[0])
+        held.append(mine(w))
+        if len(looks) == 1:
+            # Ada comments five minutes after the gate opened.
+            w.tracker.comments.append(
+                TrackerComment(
+                    id="c-early",
+                    body="Looking at it now.",
+                    author="Ada",
+                    from_workflow=False,
+                    created_at=stamp(opened[0] + 300),
+                )
+            )
+
+    world.on_gate_timeout = at_timeout
+    states: list[str] = []
+    world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
+    assert run(world)["status"] == "merged"
+    assert looks == [600, 900]  # the second look comes 5 minutes later
+    assert held == ["regular", "regular"]  # still held at 10:05, freed there
+    assert states == [""]
+
+
+def test_an_unreadable_reaction_time_falls_back_to_the_notice_time():
+    world = happy_world()
+    world.now = _gate_opens_at(9, 40)
+    world.gate_timeouts = 2
+    opened = [0.0]
+    looks: list[float] = []
+
+    def at_timeout(w: World) -> None:
+        if not looks:
+            opened[0] = w.now - 600
+        looks.append(w.now - opened[0])
+        if len(looks) == 1:
+            w.tracker.comments.append(
+                TrackerComment(
+                    id="c-early",
+                    body="Looking at it now.",
+                    author="Ada",
+                    from_workflow=False,
+                    created_at=stamp(opened[0] + 300) + " (clock skew)",
+                )
+            )
+
+    world.on_gate_timeout = at_timeout
+    world.humans["plan"] = [approve_plan]
+    assert run(world)["status"] == "merged"
+    assert looks == [600, 1200]  # noticed at 10:00, the full grace from then
 
 
 def test_a_late_reaction_takes_the_extra_slot_when_the_regular_ones_are_gone():
