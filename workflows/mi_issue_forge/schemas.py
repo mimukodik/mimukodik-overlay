@@ -1,7 +1,8 @@
 """Strict schemas for every agent answer of mi-issue-forge (pydantic 2).
 
 Each prompt describes its JSON in words (see prompts.py); the workflow checks
-the answer here. Unknown fields are rejected. A failed check is sent back to
+the answer here. Unknown fields are rejected (except `earlier_skipped` in a
+review round that does not ask for it). A failed check is sent back to
 the same sandbox once, with the errors (see engine.ForgeEngine.agent).
 """
 

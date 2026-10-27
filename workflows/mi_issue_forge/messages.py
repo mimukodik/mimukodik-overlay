@@ -363,8 +363,9 @@ def _recording(title: str, rec: Mapping[str, Any]) -> str:
 
 
 def ui_recordings(kind: str, before_video: str, verification: Mapping[str, Any]) -> str:
-    """The recordings of a UI change, linked from Linear; the after (verifying)
-    recording's comment carries the before recording too."""
+    """One comment with every recording of a UI change (files in Linear's
+    storage), the issue's own before video included, plus the browser test and
+    what is missing."""
     recordings = verification.get("recordings") or []
     lines = []
     if before_video:

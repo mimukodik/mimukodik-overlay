@@ -1,6 +1,7 @@
 """Agent prompts for every role of mi-issue-forge.
 
-Every prompt is English and starts with the role. The texts come from three
+Every role prompt is English and starts with the role; the continue and
+repair prompts are follow-ups in the same conversation. The texts come from three
 sources, named next to each block: Centaur's issue prompts (githubbot
 `DEFAULT_ISSUE_PROMPT`, linearbot `OWNERSHIP_CONTEXT`) adapted to a Linear
 issue handled by this workflow; Anthropic's Claude Code prompts, kept word for
