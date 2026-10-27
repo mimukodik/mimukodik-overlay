@@ -15,17 +15,20 @@ pure and take the time as an argument.
   added), then issues that gave their slot to a priority issue (`yielded`),
   then returning issues, then new ones, each oldest first. Only the head of
   the queue may take a slot, so a new issue never overtakes.
-- Priority: a priority issue takes a free regular slot, else the extra one
-  (also as a new issue). When both are taken, a holder at a step boundary
-  (waiting for CI or for a person, never during an agent turn) gives it its
-  slot: the one that started latest among those at a boundary, or else the
-  first holder to reach one (`boundary`). A priority holder never gives way.
-  The holder that gave way gets a mark (`yielded`, for one holder lease);
-  when its run asks for a slot again it queues right after the priority
-  issues, so it gets the next free slot. A run that gave way at a CI wait
-  also gets a queue entry with an ordinary queue lease (it asks again at its
-  next check); one at a person's step does not, so it blocks nobody until
-  the person reacts.
+- Priority: a priority issue (a person added `pixi-priority`) takes a free
+  regular slot, else the extra one (also as a new issue). When both are
+  taken, a holder that no agent works on right now (`boundary`: WORK or
+  PERSON; never during an agent turn) and that stands behind it in label
+  order (no label, or a later one) gives it its slot: without the label the
+  run that started latest first, then the latest label. With no such holder
+  the first one to stop its agent turn or to start waiting for a person
+  hands its slot over (`boundary`), and the caller rings the new holder's
+  `bell` so it starts at once.
+  The holder that gave way gets a `yielded` mark without a time limit: when
+  its run asks for a slot again it queues right after the priority issues,
+  until it gets a slot. A run that was working also queues at once (it asks
+  again at its next check); one waiting for a person does not, so it blocks
+  nobody until the person reacts.
 - Runs of one issue: a holder entry names the run that holds it (`owner`)
   and when that run began (`born`, its first slot step). A later run of the
   issue (a resumed run, or one for a new Triage entry) takes the slot over;
@@ -48,9 +51,21 @@ EMPTY: dict[str, Any] = {"holders": {}, "queue": [], "yielded": {}}
 TAKEN = "taken"
 #: Returned when the holder gave its slot to a priority issue.
 YIELDED = "yielded"
-#: Step boundaries a holder can be at (its `boundary`; False: none).
-CI = "ci"
+#: Where a holder is (its `boundary`): False during an agent turn, WORK when
+#: no agent works on the issue (CI, GitHub, merge, labels), PERSON while it
+#: waits for a person.
+WORK = "work"
 PERSON = "person"
+
+
+def _priority_of(value: Any) -> float | None:
+    """A holder's or entry's label time; a record from before the time was
+    kept stores True for "priority"."""
+    if value is None or value is False:
+        return None
+    if value is True:
+        return 0.0
+    return float(value)
 
 
 def normalized(record: Any) -> dict[str, Any]:
@@ -65,6 +80,8 @@ def normalized(record: Any) -> dict[str, Any]:
         )
         if isinstance(entry, Mapping) and entry.get("kind") in ("regular", "extra")
     }
+    for entry in holders.values():
+        entry["priority"] = _priority_of(entry.get("priority"))
     raw_queue = record.get("queue")
     queue = [
         dict(entry)
@@ -83,7 +100,8 @@ def normalized(record: Any) -> dict[str, Any]:
 
 
 def prune(record: Mapping[str, Any], now: float) -> dict[str, Any]:
-    """Drop the holders and queue entries whose lease ran out."""
+    """Drop the holders and queue entries whose lease ran out. A `yielded`
+    mark has no lease: it stays until its issue gets a slot or its run ends."""
     result = normalized(record)
     result["holders"] = {
         issue: entry
@@ -91,11 +109,6 @@ def prune(record: Mapping[str, Any], now: float) -> dict[str, Any]:
         if float(entry.get("until") or 0) > now
     }
     result["queue"] = [e for e in result["queue"] if float(e.get("until") or 0) > now]
-    result["yielded"] = {
-        issue: entry
-        for issue, entry in result["yielded"].items()
-        if float(entry.get("until") or 0) > now
-    }
     return result
 
 
@@ -153,15 +166,42 @@ def _free_kind(
     return ""
 
 
+def _outranked(held: Mapping[str, Any], priority: float) -> bool:
+    """The holder stands behind an issue whose label was added at `priority`:
+    it has no label, or its label was added later."""
+    own = held.get("priority")
+    return own is None or float(own) > priority
+
+
+def _victim(holders: Mapping[str, Mapping[str, Any]], priority: float) -> str:
+    """The holder that gives its slot to the priority issue, or "": one that
+    no agent works on and that stands behind it. Holders without the label
+    go first, the run that started latest (it has done the least work so
+    far); then priority holders, the latest label first."""
+    candidates = [
+        (
+            (1, float(h.get("born") or 0))
+            if h.get("priority") is None
+            else (0, float(h["priority"])),
+            float(h.get("since") or 0),
+            issue,
+        )
+        for issue, h in holders.items()
+        if h.get("boundary") and _outranked(h, priority)
+    ]
+    return max(candidates)[2] if candidates else ""
+
+
 def _give_way(
-    result: dict[str, Any], victim: str, now: float, lease: float, queue_lease: float
+    result: dict[str, Any], victim: str, now: float, queue_lease: float
 ) -> str:
     """The holder `victim` gives its slot up for a priority issue. It gets a
-    `yielded` mark for one lease; at a CI wait it also queues (see the module
-    docstring). Returns the kind of the freed slot."""
+    `yielded` mark; a run that was working (not waiting for a person) also
+    queues at once (see the module docstring). Returns the kind of the freed
+    slot."""
     held = result["holders"].pop(victim)
-    result["yielded"][victim] = {"owner": held.get("owner"), "until": now + lease}
-    if held.get("boundary") == CI:
+    result["yielded"][victim] = {"owner": held.get("owner")}
+    if held.get("boundary") != PERSON:
         result["queue"].append(
             {
                 "issue": victim,
@@ -184,7 +224,7 @@ def _holder(
     born: float,
     now: float,
     lease: float,
-    priority: bool,
+    priority: float | None,
     at_boundary: str | bool = False,
 ) -> dict[str, Any]:
     return {
@@ -214,21 +254,36 @@ def take(
     born: float = 0.0,
     priority: float | None = None,
     at_boundary: str | bool = False,
+    bell: str = "",
+    known: Mapping[str, float | None] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Try to take a slot: (new record, "regular" | "extra" | ""). Without a
     slot the issue is (or stays) in the queue, with its lease renewed. A run
     takes over the slot an earlier run of the issue holds; when a later run
-    holds it, the record stays as it is and TAKEN is returned. `priority` is
-    when the issue's `pixi-priority` label was added (None: no label);
-    `at_boundary` (CI, PERSON or False): the step boundary the run is at
-    while it takes the slot (after a reaction at a gate, for example)."""
+    holds it, the record stays as it is and TAKEN is returned.
+
+    `priority`: when a person added the issue's `pixi-priority` (None: no
+    such label). `at_boundary` (WORK, PERSON or False): where the run is
+    while it takes the slot. `bell`: the token a holder that hands its slot
+    over rings for this waiter. `known`: the label times of other holders as
+    the caller just read them, which count over the ones in the record."""
     result = prune(normalized(record), now)
+    for other, when in (known or {}).items():
+        if other in result["holders"] and other != issue_id:
+            result["holders"][other]["priority"] = _priority_of(when)
     held = result["holders"].get(issue_id)
     if held and _newer_holds(held, owner, born):
         return normalized(record), TAKEN
     if held:
-        held.update(owner=owner, born=born, until=now + lease, boundary=at_boundary)
+        held.update(
+            owner=owner,
+            born=born,
+            until=now + lease,
+            boundary=at_boundary,
+            priority=priority,
+        )
         result["queue"] = [e for e in result["queue"] if e["issue"] != issue_id]
+        result["yielded"].pop(issue_id, None)
         return result, str(held["kind"])
     entry = next((e for e in result["queue"] if e["issue"] == issue_id), None)
     if entry is None:
@@ -237,7 +292,6 @@ def take(
     yielded = (bool(entry.get("yielded")) and entry.get("owner") == owner) or (
         _gave_way(result, issue_id, owner)
     )
-    result["yielded"].pop(issue_id, None)
     entry.update(
         key=key,
         owner=owner,
@@ -248,25 +302,21 @@ def take(
         returning=returning,
         yielded=yielded,
         priority=priority,
+        bell=bell,
     )
     result["queue"].sort(key=_order)
     if result["queue"][0]["issue"] != issue_id:
         return result, ""
     kind = _free_kind(result["holders"], entry, regular, extra)
     if not kind and priority is not None:
-        # The run that started latest gives way (then the latest to take
-        # its slot): it has done the least work so far.
-        candidates = [
-            (float(h.get("born") or 0), float(h.get("since") or 0), issue)
-            for issue, h in result["holders"].items()
-            if h.get("boundary") and not h.get("priority")
-        ]
-        if candidates:
-            kind = _give_way(result, max(candidates)[2], now, lease, queue_lease)
+        victim = _victim(result["holders"], priority)
+        if victim:
+            kind = _give_way(result, victim, now, queue_lease)
     if kind:
         result["queue"] = [e for e in result["queue"] if e is not entry]
+        result["yielded"].pop(issue_id, None)
         result["holders"][issue_id] = _holder(
-            key, owner, kind, born, now, lease, priority is not None, at_boundary
+            key, owner, kind, born, now, lease, priority, at_boundary
         )
     result["queue"].sort(key=_order)
     return result, kind
@@ -301,20 +351,24 @@ def renew(
     *,
     full: bool = False,
     born: float = 0.0,
+    priority: float | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Renew the holder's lease once half of it is gone, or always with
     `full` (before an agent turn, which may last the whole turn limit):
-    (record, "held" | "lost" | TAKEN when a later run of the issue holds it)."""
+    (record, "held" | "lost" | YIELDED | TAKEN when a later run of the issue
+    holds it). `priority` is the holder's label time as the run read it
+    last; it replaces the one in the record."""
     result = normalized(record)
     held = result["holders"].get(issue_id)
     alive = bool(held) and float(held.get("until") or 0) > now
     if alive and _newer_holds(held, owner, born):
         return normalized(record), TAKEN
     if not alive or held.get("owner") != owner:
-        gave_way = _gave_way(prune(result, now), issue_id, owner)
+        gave_way = _gave_way(result, issue_id, owner)
         return normalized(record), YIELDED if gave_way else "lost"
+    held["priority"] = priority
     if full:
-        # Before an agent turn: the run leaves its step boundary.
+        # Before an agent turn: an agent works on the issue from now on.
         held.update(until=now + lease, boundary=False)
     elif float(held["until"]) - now < lease / 2:
         held["until"] = now + lease
@@ -332,28 +386,36 @@ def boundary(
     extra: int,
     lease: float,
     queue_lease: float,
-) -> tuple[dict[str, Any], str]:
-    """The holder reaches a step boundary (`at`: CI or PERSON) or leaves it
-    (False): (record, "held" | "lost" | YIELDED). Reaching one while a
-    priority issue heads the queue without a free slot, it gives that issue
-    its slot at once."""
+    priority: float | None = None,
+    born: float = 0.0,
+) -> tuple[dict[str, Any], tuple[str, str]]:
+    """The holder's place changes (`at`: WORK, PERSON, or False for an agent
+    turn): (record, (status, bell)), status "held" | "lost" | YIELDED, or
+    TAKEN when a later run of the issue (born later) holds the slot. When
+    no agent works on the issue and a priority issue it stands behind heads
+    the queue without a free slot, it hands that issue its slot at once;
+    `bell` is then the token to ring for that issue ("" otherwise)."""
     result = prune(normalized(record), now)
     held = result["holders"].get(issue_id)
+    if held and _newer_holds(held, owner, born):
+        return normalized(record), (TAKEN, "")
     if not held or held.get("owner") != owner:
         gave_way = _gave_way(result, issue_id, owner)
-        return normalized(record), YIELDED if gave_way else "lost"
+        return normalized(record), (YIELDED if gave_way else "lost", "")
     held["boundary"] = at
+    held["priority"] = priority
     queue = sorted(result["queue"], key=_order)
     head = queue[0] if queue else None
     if (
         at
-        and not held.get("priority")
         and head is not None
         and head.get("priority") is not None
+        and _outranked(held, float(head["priority"]))
         and not _free_kind(result["holders"], head, regular, extra)
     ):
-        kind = _give_way(result, issue_id, now, lease, queue_lease)
+        kind = _give_way(result, issue_id, now, queue_lease)
         result["queue"] = [e for e in result["queue"] if e is not head]
+        result["yielded"].pop(str(head["issue"]), None)
         result["holders"][str(head["issue"])] = _holder(
             str(head.get("key") or ""),
             str(head.get("owner") or ""),
@@ -361,11 +423,12 @@ def boundary(
             float(head.get("born") or 0),
             now,
             lease,
-            True,
+            float(head["priority"]),
+            WORK,
         )
         result["queue"].sort(key=_order)
-        return result, YIELDED
-    return result, "held"
+        return result, (YIELDED, str(head.get("bell") or ""))
+    return result, ("held", "")
 
 
 def release(record: Any, issue_id: str, owner: str | None) -> dict[str, Any]:
@@ -402,4 +465,5 @@ def drop(record: Any, issue_ids: Iterable[str]) -> dict[str, Any]:
     result = normalized(record)
     for issue in issue_ids:
         result["holders"].pop(issue, None)
+        result["yielded"].pop(issue, None)
     return result

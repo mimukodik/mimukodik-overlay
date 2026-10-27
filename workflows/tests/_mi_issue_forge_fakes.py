@@ -82,6 +82,8 @@ class FakeTracker:
         self.fail_comments = 0
         #: Other issues of the team (the slot holders), by id.
         self.other_issues: dict[str, TrackerIssue] = {}
+        #: Who added a label on another issue: (issue id, label) -> actor.
+        self.other_actors: dict[tuple[str, str], LabelActor] = {}
         #: When people changed labels (last_human_activity).
         self.human_label_times: list[str] = []
         #: When set, only these labels exist (ensure_labels adds to them).
@@ -116,6 +118,13 @@ class FakeTracker:
                 created_at=self.clock.now(),
             )
         )
+
+    def bot_add(self, name: str) -> None:
+        """Another integration adds a label (not a person, not the workflow)."""
+        self.added_at[name] = self.clock.peek()
+        self.labels[name] = False
+        if name not in self.label_names:
+            self.label_names.append(name)
 
     def bot_remove(self, name: str) -> None:
         """Another integration removes a label (not a person, not the workflow)."""
@@ -197,6 +206,10 @@ class FakeTracker:
         return max(times + self.human_label_times, default="")
 
     def label_actor(self, issue, name, *, removed=False):
+        if issue.id in self.other_issues:
+            return self.other_actors.get(
+                (issue.id, name), LabelActor(added=False, by_human=False)
+            )
         if removed:
             if name not in self.removed_by:
                 return LabelActor(added=False, by_human=False)
@@ -476,6 +489,13 @@ class World:
     priority_doorbell: Callable[[World, str], bool] | None = None
     priority_rung: bool = False
     priority_waits: list[str] = field(default_factory=list)
+    #: Events workflow runs emitted (ctx.emit_event), by correlation id; a
+    #: slot bell wait returns at once when its bell is among them.
+    emitted: list[str] = field(default_factory=list)
+    #: Called at each slot bell wait before it times out, with the bell: the
+    #: test may hand a slot over and emit the bell there (another run).
+    on_bell_wait: Callable[[World, str], None] | None = None
+    bell_waits: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.tracker is None:
@@ -921,6 +941,18 @@ class FakeContext:
                 raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
             self.world.now += 30
             payload: Any = {"failed": False, "failing": []}
+        elif ":slot:" in correlation_id:
+            self.world.bell_waits.append(name)
+            if self.world.on_bell_wait:
+                self.world.on_bell_wait(self.world, correlation_id)
+            if correlation_id not in self.world.emitted:
+                # A timed-out bell wait is a sleep for the tests' hooks.
+                self.world.now += timeout or 0
+                self.world.sleeps.append(name)
+                if self.world.on_sleep:
+                    self.world.on_sleep(self.world, name)
+                raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
+            payload = {"slot": "handed_over"}
         elif ":priority:" in correlation_id:
             self.world.priority_waits.append(name)
             if not self.world.priority_rung and self.world.priority_doorbell:
@@ -983,6 +1015,10 @@ class FakeContext:
     async def kv_delete(self, key: str) -> None:
         self._kv_fail(key)
         self.world.kv.pop(key, None)
+
+    def emit_event(self, event_type: str, correlation_id: str, payload: Any) -> None:
+        assert event_type == EVENT_TYPE
+        self.world.emitted.append(correlation_id)
 
     async def agent_turn(self, text: str, **kwargs: Any) -> dict[str, Any]:
         return self.world.agent(text, kwargs)

@@ -23,11 +23,18 @@ from _mi_issue_forge_fakes import (
     resolve_human,
     scope_of,
 )
-from test_mi_issue_forge_engine import CFG, bodies, happy_world, make_engine, run
+from test_mi_issue_forge_engine import (
+    CFG,
+    OVERLOADED,
+    bodies,
+    happy_world,
+    make_engine,
+    run,
+)
 from test_mi_issue_forge_resume import ResumeContext, resume, stop, stopped_run
 
 from workflows.mi_issue_forge import labels, slots
-from workflows.mi_issue_forge.tracker import TrackerComment, TrackerIssue
+from workflows.mi_issue_forge.tracker import LabelActor, TrackerComment, TrackerIssue
 
 SLOTS = "slots:linear"
 ME = "issue-uuid-1"
@@ -403,6 +410,19 @@ def test_a_run_whose_slot_a_newer_run_of_the_issue_took_stops_and_leaves_it():
         return agent(text, kwargs)
 
     world.agent = turn  # type: ignore[method-assign]
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "superseded")
+    assert world.kv[SLOTS]["holders"][ME]["owner"] == "task-newer"
+
+
+def test_a_run_at_a_gate_whose_slot_a_newer_run_took_stops_at_its_next_look():
+    world = happy_world()
+    world.gate_timeouts = 1
+
+    def newer_run(w: World) -> None:
+        w.kv[SLOTS]["holders"][ME].update(owner="task-newer", born=FAR)
+
+    world.on_gate_timeout = newer_run
     result = run(world)
     assert (result["status"], result["reason"]) == ("stopped", "superseded")
     assert world.kv[SLOTS]["holders"][ME]["owner"] == "task-newer"
@@ -802,7 +822,9 @@ def _bound_sleeps(world: World) -> list[str]:
     return slept
 
 
-def test_a_slot_store_outage_at_the_next_renewal_asks_a_person():
+def test_a_slot_store_outage_at_the_next_slot_write_asks_a_person():
+    # The first slot write after the implementer's turn is the one that
+    # marks the holder as no longer in an agent turn.
     world = happy_world()
     implement = DEFAULTS["implement"]
     mark = {"comments": 0, "labels": []}
@@ -831,7 +853,7 @@ def test_a_slot_store_outage_at_the_next_renewal_asks_a_person():
     world.on_gate_timeout = watch_later
 
     def help_arrives(w: World) -> None:
-        assert opened, "the failed renewal never asked for help"
+        assert opened, "the failed slot write never asked for help"
         assert w.slot_calls == opened[0]  # the wait touched no slot record
         waiting.append(
             (w.tracker.bodies()[mark["comments"] :], list(w.tracker.label_names))
@@ -845,8 +867,8 @@ def test_a_slot_store_outage_at_the_next_renewal_asks_a_person():
     assert run(world)["status"] == "merged"
 
     later = world.tracker.bodies()[mark["comments"] :]
-    assert later[0].startswith("🛠️ **Implementation**")
-    assert "Technical failure in step “slot.renew”" in later[1]
+    assert "Technical failure in step “slot.boundary”" in later[0]
+    assert later[1].startswith("🛠️ **Implementation**")
     assert labels.NEEDS_HUMAN not in mark["labels"]
     assert labels.NEEDS_HUMAN in waiting[0][1]
     assert world.waits == ["plan-1", "human-1", "review-1"]
@@ -1175,9 +1197,12 @@ def test_after_the_doorbell_rang_the_run_sleeps_between_slot_tries():
     assert len(world.priority_waits) == 1  # the grace period only
 
 
-def test_a_help_request_inside_a_ci_wait_keeps_the_ci_mark_when_it_ends():
+def test_the_holder_entry_says_whether_an_agent_works_on_the_issue():
+    # In an agent turn, also while it waits out a model provider error: no
+    # agent-free moment. Waiting for CI: no agent works. A help request
+    # inside the CI wait: a person's step, then back to work.
     world = happy_world()
-    marks: list[object] = []
+    marks: list[tuple[str, object]] = []
     failures = [3]  # the call and both in-process retries
     read = world.github.check_runs
 
@@ -1188,12 +1213,26 @@ def test_a_help_request_inside_a_ci_wait_keeps_the_ci_mark_when_it_ends():
         return read(full_name, sha)
 
     world.github.check_runs = flaky  # type: ignore[method-assign]
+    implement = DEFAULTS["implement"]
+    overloaded = [True]
 
-    def ci_mark(w: World, name: str) -> None:
+    def busy_provider(w: World, text: str, kwargs: dict):
+        marks.append(("turn", w.kv[SLOTS]["holders"][ME].get("boundary")))
+        if overloaded[0]:
+            overloaded[0] = False
+            return OVERLOADED
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [busy_provider]
+
+    def look(w: World, name: str) -> None:
+        where = (w.kv.get(SLOTS) or {}).get("holders", {}).get(ME, {}).get("boundary")
         if ":ci." in name:
-            marks.append(w.kv[SLOTS]["holders"][ME].get("boundary"))
+            marks.append(("ci", where))
+        if ":provider." in name:
+            marks.append(("provider", where))
 
-    world.on_sleep = ci_mark
+    world.on_sleep = look
     at_help: list[object] = []
     world.humans["human"] = [
         resolve_human(
@@ -1201,8 +1240,48 @@ def test_a_help_request_inside_a_ci_wait_keeps_the_ci_mark_when_it_ends():
         )
     ]
     assert run(world)["status"] == "merged"
-    assert at_help == [slots.PERSON]  # the help request is a person's step
-    assert marks and set(marks) == {slots.CI}  # back to the CI wait
+    assert at_help == [slots.PERSON]
+    assert ("provider", False) in marks and ("turn", False) in marks
+    assert {where for kind, where in marks if kind == "ci"} == {slots.WORK}
+
+
+def test_a_holder_waiting_for_the_merge_state_gives_its_slot_to_a_priority_issue():
+    # No agent works while the run waits for GitHub's mergeable state: a
+    # priority issue with no free slot takes the slot, and the run waits for
+    # the next one before it merges.
+    world = happy_world()
+    world.github.mergeable_states["acme/api"] = ["unknown", "clean"]
+    taken = [False]
+
+    def merge_wait(w: World, name: str) -> None:
+        if ":merge.wait." in name:
+            w.github.advance_mergeable("acme/api")
+        if ":merge.wait." in name and not taken[0]:
+            taken[0] = True
+            record = w.kv[SLOTS]
+            assert record["holders"][ME]["boundary"] == slots.WORK
+            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
+            w.kv[SLOTS], kind = slots.take(
+                record,
+                issue_id="p",
+                key="P",
+                owner="task-p",
+                returning=False,
+                now=w.now,
+                regular=CFG.regular_slots,
+                extra=CFG.extra_slots,
+                lease=FAR,
+                queue_lease=FAR,
+                priority=1.0,
+            )
+            assert kind == "regular"
+        if "slot.wait." in name and "p" in w.kv[SLOTS]["holders"]:
+            del w.kv[SLOTS]["holders"]["p"]
+
+    world.on_sleep = merge_wait
+    assert run(world)["status"] == "merged"
+    assert taken[0]
+    assert bodies(world).count("⏳ **Waiting for a free slot.**") == 1
 
 
 def test_a_new_priority_issue_takes_the_extra_slot():
@@ -1222,11 +1301,14 @@ def test_a_new_priority_issue_takes_the_extra_slot():
     assert not any("slot.wait." in n for n in world.sleeps)
 
 
-def test_a_priority_issue_takes_the_slot_of_the_latest_holder_at_a_boundary():
+def test_a_priority_issue_takes_the_slot_of_the_latest_started_holder_no_agent_works_on():
+    # a waits at a gate, b waits for CI (no agent on either), c's agent works:
+    # the priority issue takes the slot of the one that started later (b),
+    # never c's.
     world = happy_world()
     busy(world, "a", "b", extra="c")
-    world.kv[SLOTS]["holders"]["a"].update(boundary=slots.PERSON, since=1)
-    world.kv[SLOTS]["holders"]["b"].update(boundary=slots.CI, since=2)
+    world.kv[SLOTS]["holders"]["a"].update(boundary=slots.PERSON, born=1)
+    world.kv[SLOTS]["holders"]["b"].update(boundary=slots.WORK, born=2)
     world.tracker.human_add(labels.PRIORITY)
     taken: list[dict] = []
     agent = world.agent
@@ -1240,82 +1322,237 @@ def test_a_priority_issue_takes_the_slot_of_the_latest_holder_at_a_boundary():
     assert run(world)["status"] == "merged"
     record = taken[0]
     assert set(record["holders"]) == {"a", "c", ME}
-    assert record["holders"][ME]["priority"] is True
-    # b waits for CI: it queues at once, first among issues without the label.
+    assert record["holders"][ME]["priority"] is not None
+    # b was working: it queues at once, first among issues without the label.
     assert [(e["issue"], e["yielded"]) for e in record["queue"]] == [("b", True)]
     assert set(record["yielded"]) == {"b"}
 
 
-def test_a_priority_issue_waits_for_the_first_holder_to_reach_a_boundary():
+def test_a_waiting_priority_issue_starts_at_once_when_a_holder_rings_its_bell():
     world = happy_world()
     busy(world, "a", "b", extra="c")  # every holder runs an agent turn
     world.tracker.human_add(labels.PRIORITY)
-    waits: list[str] = []
+    started: list[float] = []
 
-    def a_reaches_ci(w: World, name: str) -> None:
-        if "slot.wait." in name:
-            waits.append(name)
-            if len(waits) == 2:
-                # a's run starts waiting for CI: it hands its slot over.
-                w.kv[SLOTS], status = slots.boundary(
-                    w.kv[SLOTS],
-                    "a",
-                    "task-a",
-                    w.now,
-                    at=slots.CI,
-                    regular=CFG.regular_slots,
-                    extra=CFG.extra_slots,
-                    lease=FAR,
-                    queue_lease=FAR,
-                )
-                assert status == slots.YIELDED
-
-    world.on_sleep = a_reaches_ci
-    assert run(world)["status"] == "merged"
-    assert len(waits) == 2
-    queue = world.kv[SLOTS]["queue"]
-    assert [(e["issue"], e.get("yielded")) for e in queue] == [("a", True)]
-
-
-def test_a_run_that_gave_its_slot_to_a_priority_issue_waits_for_the_next_one():
-    world = happy_world()
-    taken = [False]
-
-    def priority_takes_it(w: World, name: str) -> None:
-        # While this issue waits for CI (a step boundary), a priority issue
-        # with no free slot takes its slot.
-        if ":ci." in name and not taken[0]:
-            taken[0] = True
-            record = w.kv[SLOTS]
-            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
-            w.kv[SLOTS], kind = slots.take(
-                record,
-                issue_id="p",
-                key="P",
-                owner="task-p",
-                returning=False,
-                now=w.now,
+    def a_finishes_its_turn(w: World, bell: str) -> None:
+        if len(w.bell_waits) == 2 and bell not in w.emitted:
+            # a's agent turn ends: it hands its slot over and rings.
+            w.kv[SLOTS], (status, rung) = slots.boundary(
+                w.kv[SLOTS],
+                "a",
+                "task-a",
+                w.now,
+                at=slots.WORK,
                 regular=CFG.regular_slots,
                 extra=CFG.extra_slots,
                 lease=FAR,
                 queue_lease=FAR,
-                priority=1.0,
             )
-            assert kind == "regular"
-        if "slot.wait." in name and taken[0] and "p" in w.kv[SLOTS]["holders"]:
-            del w.kv[SLOTS]["holders"]["p"]  # the priority issue is done
+            assert (status, rung) == (slots.YIELDED, bell)
+            started.append(w.now)
+            w.emitted.append(rung)
 
-    world.ci_events = False
-    world.on_sleep = priority_takes_it
+    world.on_bell_wait = a_finishes_its_turn
+    agent = world.agent
+
+    def first(text: str, kwargs: dict) -> dict:
+        started.append(world.now)
+        return agent(text, kwargs)
+
+    world.agent = first  # type: ignore[method-assign]
     assert run(world)["status"] == "merged"
-    assert taken[0]
+    assert len(world.bell_waits) == 2
+    # The second wait ended at the ring, not after a poll interval.
+    assert started[1] - started[0] < CFG.slot_poll_seconds
+    assert [n for n in world.sleeps if "slot.wait.bell" in n] == [world.bell_waits[0]]
+
+
+def test_a_holder_that_hands_its_slot_over_rings_the_bell_and_waits_for_the_next():
+    world = happy_world()
+    queued = [False]
+    implement = DEFAULTS["implement"]
+
+    def queue_priority(w: World, text: str, kwargs: dict):
+        if not queued[0]:
+            queued[0] = True
+            record = w.kv[SLOTS]
+            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
+            entry = priority_entry("p")
+            entry["bell"] = "bell-p"
+            record["queue"].append(entry)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [queue_priority]
+    free_on(world, "p")
+    assert run(world)["status"] == "merged"
+    assert world.emitted == ["bell-p"]
     assert bodies(world).count("⏳ **Waiting for a free slot.**") == 1
+
+
+def test_without_the_hosts_event_call_the_handover_only_logs_it():
+    world = happy_world()
+    queued = [False]
+    implement = DEFAULTS["implement"]
+
+    def queue_priority(w: World, text: str, kwargs: dict):
+        if not queued[0]:
+            queued[0] = True
+            record = w.kv[SLOTS]
+            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
+            entry = priority_entry("p")
+            entry["bell"] = "bell-p"
+            record["queue"].append(entry)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [queue_priority]
+    free_on(world, "p")
+    ctx = FakeContext(world)
+    ctx.emit_event = None  # type: ignore[assignment,method-assign]
+    assert run(world, ctx=ctx)["status"] == "merged"
+    assert world.emitted == []
+    assert any(e["event"] == "mi_issue_forge_bell_unavailable" for e in ctx.logs)
+
+
+def test_a_failed_ring_is_logged_and_the_run_goes_on():
+    world = happy_world()
+    queued = [False]
+    implement = DEFAULTS["implement"]
+
+    def queue_priority(w: World, text: str, kwargs: dict):
+        if not queued[0]:
+            queued[0] = True
+            record = w.kv[SLOTS]
+            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
+            entry = priority_entry("p")
+            entry["bell"] = "bell-p"
+            record["queue"].append(entry)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [queue_priority]
+    free_on(world, "p")
+    ctx = FakeContext(world)
+
+    def broken(event_type: str, correlation_id: str, payload: object) -> None:
+        raise RuntimeError("events down")
+
+    ctx.emit_event = broken  # type: ignore[method-assign]
+    assert run(world, ctx=ctx)["status"] == "merged"
+    assert any(e["event"] == "mi_issue_forge_bell_failed" for e in ctx.logs)
+
+
+def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():
+    world = happy_world()
+    world.tracker.human_add(labels.PRIORITY)  # this issue's label: now
+    queued = [False]
+    implement = DEFAULTS["implement"]
+
+    def earlier_priority(w: World, text: str, kwargs: dict):
+        if not queued[0]:
+            queued[0] = True
+            record = w.kv[SLOTS]
+            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
+            entry = priority_entry("p", when=1.0)  # its label came first
+            entry["bell"] = "bell-p"
+            record["queue"].append(entry)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [earlier_priority]
+    free_on(world, "p")
+    assert run(world)["status"] == "merged"
+    assert world.emitted == ["bell-p"]
+
+
+def test_a_priority_holder_keeps_its_slot_before_an_issue_whose_label_came_later():
+    world = happy_world()
+    world.tracker.human_add(labels.PRIORITY)
+    queued = [False]
+    implement = DEFAULTS["implement"]
+
+    def later_priority(w: World, text: str, kwargs: dict):
+        if not queued[0]:
+            queued[0] = True
+            record = w.kv[SLOTS]
+            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
+            record["queue"].append(priority_entry("p", when=FAR))
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [later_priority]
+    assert run(world)["status"] == "merged"
+    assert world.emitted == [] and "Waiting for a free slot" not in bodies(world)
+
+
+def test_a_holders_label_counts_from_when_a_person_added_it():
+    # b took its slot without the label; a person added it before this
+    # issue's label. This priority issue leaves b alone and takes c's slot,
+    # also though the slot record still says b has no label.
+    world = happy_world()
+    world.now = 1_000_000.0
+    busy(world, "a", "b", extra="c")
+    for issue in ("b", "c"):
+        world.kv[SLOTS]["holders"][issue].update(boundary=slots.WORK, born=5)
+    world.kv[SLOTS]["holders"]["b"]["born"] = 9  # b started later than c
+    world.tracker.other_issues.update(
+        a=other_issue("a"),
+        b=other_issue("b", labels=(labels.PRIORITY,)),
+        c=other_issue("c"),
+    )
+    world.tracker.other_actors[("b", labels.PRIORITY)] = LabelActor(
+        added=True, by_human=True, actor_name="Ada", added_at=stamp(10)
+    )
+    # c's label was added by an app: it does not count.
+    world.tracker.other_issues["c"] = other_issue("c", labels=(labels.PRIORITY,))
+    world.tracker.other_actors[("c", labels.PRIORITY)] = LabelActor(
+        added=True, by_human=False, actor_name="bot", added_at=stamp(1)
+    )
+    world.kv[SLOTS]["holders"]["a"]["until"] = FAR
+    world.tracker.human_add(labels.PRIORITY)  # this issue's label: now
+    # Every holder is busy at first, so the run reads the holders' labels.
+    for issue in ("b", "c"):
+        world.kv[SLOTS]["holders"][issue]["boundary"] = False
+
+    def turns_end(w: World, bell: str) -> None:
+        for issue in ("b", "c"):
+            if issue in w.kv[SLOTS]["holders"]:
+                w.kv[SLOTS]["holders"][issue]["boundary"] = slots.WORK
+
+    world.on_bell_wait = turns_end
+    taken: list[dict] = []
+    agent = world.agent
+
+    def seen(text: str, kwargs: dict) -> dict:
+        if not taken:
+            taken.append(copy.deepcopy(world.kv[SLOTS]))
+        return agent(text, kwargs)
+
+    world.agent = seen  # type: ignore[method-assign]
+    assert run(world)["status"] == "merged"
+    assert set(taken[0]["holders"]) == {"a", "b", ME}
+    assert taken[0]["holders"]["b"]["priority"] == 10.0
+
+
+def test_a_pixi_priority_an_app_added_does_not_count():
+    world = happy_world()
+    world.tracker.bot_add(labels.PRIORITY)
+    seen: list[object] = []
+    agent = world.agent
+
+    def first(text: str, kwargs: dict) -> dict:
+        if not seen:
+            seen.append(world.kv[SLOTS]["holders"][ME]["priority"])
+        return agent(text, kwargs)
+
+    world.agent = first  # type: ignore[method-assign]
+    assert run(world)["status"] == "merged"
+    # The grace period ran in full, and the slot counts as one without it.
+    assert any(s.endswith(":grace.wait:wait") for s in world.priority_waits)
+    assert any(":grace.wait" in s for s in world.sleeps)
+    assert seen == [None]
 
 
 def test_a_priority_issue_takes_the_slot_of_a_run_waiting_at_a_gate():
     # The run keeps its slot at the gate for the grace period; meanwhile a
-    # priority issue with no free slot takes it, as the run is at a step
-    # boundary. The run notices at its next renewal and waits without a slot.
+    # priority issue with no free slot takes it, as no agent works on the
+    # issue. The run notices at its next look and waits without a slot.
     world = happy_world()
     world.now = _gate_opens_at(9, 40)
     world.gate_timeouts = 1
@@ -1357,38 +1594,30 @@ def test_a_priority_issue_takes_the_slot_of_a_run_waiting_at_a_gate():
 
     world.humans["plan"] = [approve]
     assert run(world)["status"] == "merged"
-    # No slot while the person decides; its yielded queue entry keeps its
-    # place for when the decision comes.
+    # No slot while the person decides (the comment queued it at the gate);
+    # its yielded mark keeps it first among issues without the label.
     assert states == [("", [ME])]
 
 
-def test_at_a_gate_a_run_gives_its_slot_to_a_waiting_priority_issue_at_once():
+def test_a_priority_issue_queued_during_a_turn_gets_the_slot_when_the_turn_ends():
     world = happy_world()
-
-    def queue_priority(w: World) -> None:
-        record = w.kv[SLOTS]
-        record["holders"]["a"] = holder("a")
-        record["holders"]["c"] = holder("c", "extra")
-        record["queue"].append(priority_entry("p"))
-
     plan_turns = [0]
     agent = world.agent
 
-    def before_gate(text: str, kwargs: dict) -> dict:
+    def queue_priority(text: str, kwargs: dict) -> dict:
         if kwargs["metadata"]["forge_step"] == "plancheck" and not plan_turns[0]:
             plan_turns[0] = 1
-            queue_priority(world)
+            record = world.kv[SLOTS]
+            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
+            record["queue"].append(priority_entry("p"))
         return agent(text, kwargs)
 
-    world.agent = before_gate  # type: ignore[method-assign]
-    at_gate: list[tuple[str, str]] = []
-
-    def approve(w: World) -> None:
-        at_gate.append((mine(w), w.kv[SLOTS]["holders"].get("p", {}).get("kind", "")))
-        del w.kv[SLOTS]["holders"]["p"]
-        approve_plan(w)
-
-    world.humans["plan"] = [approve]
+    world.agent = queue_priority  # type: ignore[method-assign]
+    at_gate: list[str] = []
+    world.humans["plan"] = [lambda w: (at_gate.append(mine(w)), approve_plan(w))]
+    free_on(world, "p")
     assert run(world)["status"] == "merged"
-    assert at_gate == [("", "regular")]  # given way at the gate, at once
-    assert "Waiting for a free slot" not in bodies(world)
+    # The plan check's turn ended: the slot went to p at once, and the run
+    # waited for the next free one before it posted the plan.
+    assert bodies(world).count("⏳ **Waiting for a free slot.**") == 1
+    assert at_gate == ["regular"]

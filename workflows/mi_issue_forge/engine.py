@@ -450,11 +450,17 @@ class ForgeEngine:
         # label), whether linearbot's priority doorbell rang for this Triage
         # entry, and the own counter of the priority steps.
         self._priority_at: float | None = None
+        self._priority_read = False
         self._priority_rung = False
         self._priority_seq = 0
-        # The step boundaries (slots.CI, slots.PERSON) the run is in right
-        # now, innermost last: a help gate may open inside a CI wait.
-        self._boundaries: list[str] = []
+        # Where the run is for the slot record: how many gates (waits for a
+        # person) are open, and whether an agent works on the issue.
+        self._person_waits = 0
+        self._agent_active = False
+        # pixi-priority label times of the other holders, as last read.
+        self._holder_priority: dict[str, float | None] = {}
+        # The bell this run waits on while a priority issue queues for a slot.
+        self._bell_seq = 1
 
     # ------------------------------------------------------------------ plumbing
 
@@ -795,6 +801,8 @@ class ForgeEngine:
                 born=born,
                 priority=priority,
                 at_boundary=self._boundary(),
+                bell=self._bell_correlation(),
+                known=dict(self._holder_priority),
             ),
         )
         if kind == slots.TAKEN:
@@ -821,7 +829,17 @@ class ForgeEngine:
                 announced = True
             await self._drop_finished_holders()
             self._slot_seq += 1
-            if returning or self._priority_rung or self._priority_at is not None:
+            if self._priority_at is not None:
+                # A holder that hands its slot over rings this bell, so the
+                # run starts at once; otherwise it looks again after a poll.
+                await self._wait_named(
+                    f"slot.wait.bell.{self._slot_seq:04d}",
+                    EVENT_TYPE,
+                    self._bell_correlation(),
+                    self.cfg.slot_poll_seconds,
+                )
+                self._bell_seq += 1
+            elif returning or self._priority_rung:
                 await self.ctx.sleep(
                     f"slot.wait.{self._slot_seq:04d}", self.cfg.slot_poll_seconds
                 )
@@ -867,6 +885,7 @@ class ForgeEngine:
         if not self.slot:
             return
         born = await self._run_born()
+        priority = await self._priority()
         held = await self._slot_change(
             "renew",
             lambda record, now: slots.renew(
@@ -877,42 +896,42 @@ class ForgeEngine:
                 self._slot_lease(),
                 full=full,
                 born=born,
+                priority=priority,
             ),
         )
         if held == slots.TAKEN:
             raise StopRun("superseded")
-        if held == slots.YIELDED:
+        if held != "held":
             await self._slot_gone()
-        elif held != "held":
-            self.slot = ""
-            await self.acquire_slot(returning=True, still_wanted=self._still_working)
 
     async def _slot_gone(self) -> None:
-        """The run gave its slot to a priority issue. At a gate it waits for
-        the person without one (the decision takes a slot back); elsewhere it
-        waits for the next free slot, which it gets before returning issues."""
+        """The run lost its slot: it gave it to a priority issue, or its lease
+        ran out. At a gate it waits for the person without one (the decision
+        takes a slot back); elsewhere it waits for the next free slot (before
+        returning issues when it gave way)."""
         self.slot = ""
         if self._open_gate is None:
             await self.acquire_slot(returning=True, still_wanted=self._still_working)
 
     def _boundary(self) -> str | bool:
-        return self._boundaries[-1] if self._boundaries else False
+        """Where the run is: waiting for a person, in an agent turn (False),
+        or working without an agent (CI, GitHub, merge, labels)."""
+        if self._person_waits:
+            return slots.PERSON
+        return False if self._agent_active else slots.WORK
 
-    async def _at_boundary(self, kind: str | None) -> None:
-        """The run reaches a step boundary (`kind`: waiting for CI or a
-        person) or leaves the innermost one (None). At one, a priority issue
-        without a free slot may take its slot, at once or later (see
-        slots.py). Not while a help request about the slot store is open: the
-        store is the thing that failed. Leaving an inner boundary (a help gate
-        inside a CI wait) keeps the outer mark."""
-        if kind:
-            self._boundaries.append(kind)
-        else:
-            self._boundaries.pop()
+    async def _mark(self) -> None:
+        """Write where the run is into its holder entry. When no agent works
+        on the issue, a priority issue it stands behind may take its slot, at
+        once (this run hands it over and rings that run's bell) or later
+        (see slots.py). Not while a help request about the slot store is
+        open: the store is the thing that failed."""
         if not self.slot or self._slot_help:
             return
         marked = self._boundary()
-        status = await self._slot_change(
+        priority = await self._priority()
+        born = await self._run_born()
+        status, bell = await self._slot_change(
             "boundary",
             lambda record, now: slots.boundary(
                 record,
@@ -924,10 +943,51 @@ class ForgeEngine:
                 extra=self.cfg.extra_slots,
                 lease=self._slot_lease(),
                 queue_lease=3 * self.cfg.slot_poll_seconds,
+                priority=priority,
+                born=born,
             ),
         )
+        if status == slots.TAKEN:
+            raise StopRun("superseded")
+        if bell:
+            await self._ring(bell)
         if status != "held":
             await self._slot_gone()
+
+    async def _person_wait(self, start: bool) -> None:
+        """A gate starts or stops waiting for a person."""
+        self._person_waits += 1 if start else -1
+        await self._mark()
+
+    def _bell_correlation(self) -> str:
+        """The event a holder emits when it hands its slot to this run."""
+        return correlation_id(
+            self.tracker.name,
+            self.issue_id,
+            f"slot:{self._owner}:{self._bell_seq:04d}",
+        )
+
+    async def _ring(self, bell: str) -> None:
+        """Wake the run this one handed its slot to, so it starts at once.
+        Needs the host's `ctx.emit_event`; without it the run finds the slot
+        at its next look (one poll interval at most). Best effort: a failure
+        is logged, the next look still finds the slot."""
+        emit = getattr(self.ctx, "emit_event", None)
+        self._slot_seq += 1
+        name = f"slot.bell.{self._slot_seq:04d}"
+        if emit is None:
+            self.ctx.log("mi_issue_forge_bell_unavailable", level="warn", bell=bell)
+            return
+        data = await self._attempt(
+            name, lambda: emit(EVENT_TYPE, bell, {"slot": "handed_over"}), retries=0
+        )
+        if not data.get("ok"):
+            self.ctx.log(
+                "mi_issue_forge_bell_failed",
+                level="warn",
+                bell=bell,
+                error=str(data.get("error") or ""),
+            )
 
     def _priority_correlation(self) -> str:
         """linearbot's doorbell for pixi-priority added in this Triage entry."""
@@ -936,20 +996,25 @@ class ForgeEngine:
         )
 
     async def _priority(self) -> float | None:
-        """When pixi-priority was added to the issue (its latest read), or
-        None without the label. The time is read once per label."""
+        """When a person added pixi-priority to the issue (its latest read),
+        or None: no label, or one added by an app. Read once per label."""
         issue = self.issue
         if issue is None or not issue.has(labels.PRIORITY):
             self._priority_at = None
+            self._priority_read = False
             return None
-        if self._priority_at is None:
+        if not self._priority_read:
             self._priority_seq += 1
             data = await self._attempt(
                 f"priority.when.{self._priority_seq:04d}",
                 lambda: self.tracker.label_actor(issue, labels.PRIORITY).to_dict(),
             )
-            added = str((data.get("value") or {}).get("added_at") or "")
-            self._priority_at = _epoch_seconds(added) or await self._slot_now()
+            value = data.get("value") or {}
+            self._priority_read = True
+            self._priority_at = None
+            if value.get("by_human"):
+                added = str(value.get("added_at") or "")
+                self._priority_at = _epoch_seconds(added) or await self._slot_now()
         return self._priority_at
 
     async def release_slot(
@@ -976,25 +1041,35 @@ class ForgeEngine:
         (their runs may be gone). Best effort: a failed read changes nothing."""
         key = self._slot_key()
 
-        async def finished() -> list[str]:
+        async def finished() -> dict[str, Any]:
             record = slots.normalized(await self.ctx.kv_get(key))
             done = []
+            priority: dict[str, float | None] = {}
             for issue_id in slots.holders(record):
                 try:
                     other = self.tracker.get_issue(issue_id)
+                    if other.status_kind in ("completed", "canceled") or other.has(
+                        labels.SKIP
+                    ):
+                        done.append(issue_id)
+                        continue
+                    priority[issue_id] = None
+                    if other.has(labels.PRIORITY):
+                        actor = self.tracker.label_actor(other, labels.PRIORITY)
+                        if actor.by_human:
+                            when = _epoch_seconds(actor.added_at)
+                            priority[issue_id] = when or float(self.now_fn())
                 except Exception:  # noqa: BLE001, S112 - kept until its lease runs out
                     continue
-                if other.status_kind in ("completed", "canceled") or other.has(
-                    labels.SKIP
-                ):
-                    done.append(issue_id)
-            return done
+            return {"done": done, "priority": priority}
 
         self._slot_seq += 1
         data = await self._attempt(
             f"slot.check.{self._slot_seq:04d}", finished, retries=0
         )
-        done = list(data.get("value") or []) if data.get("ok") else []
+        value = data.get("value") if data.get("ok") else None
+        done = list((value or {}).get("done") or [])
+        self._holder_priority = dict((value or {}).get("priority") or {})
         if done:
             await self._slot_change(
                 "drop", lambda record, now: (slots.drop(record, done), None)
@@ -1158,7 +1233,7 @@ class ForgeEngine:
         # A person's step: a step boundary, where a priority issue may take
         # the slot; otherwise it is kept for the grace period from the last
         # reaction.
-        await self._at_boundary(slots.PERSON)
+        await self._person_wait(True)
         hold = GateHold(seen=seen)
         spent = False
         while True:
@@ -1173,7 +1248,7 @@ class ForgeEngine:
             if outcome is not None:
                 result, label = outcome
                 if not label:
-                    await self._at_boundary(None)
+                    await self._person_wait(False)
                     self._open_gate = None
                     await self._slot_back(hold)
                     return result, anchor
@@ -1192,7 +1267,7 @@ class ForgeEngine:
                 actor = LabelActor.from_dict(actor_data)
                 if actor.by_human:
                     self._last_actor = actor.actor_name
-                    await self._at_boundary(None)
+                    await self._person_wait(False)
                     self._open_gate = None
                     await self._slot_back(hold)
                     return result, anchor
@@ -1482,8 +1557,13 @@ class ForgeEngine:
         from its start to its end, also when it fails. (Not in a `finally`:
         the label call must not run while a cancelled run unwinds.)"""
         await self._set_working(True)
+        self._agent_active = True
         outcome = await self._turn_with_repair(role, label, prompt, model, check)
+        self._agent_active = False
         await self._set_working(False)
+        # No agent works on the issue now: a priority issue it stands behind
+        # may take its slot.
+        await self._mark()
         return outcome
 
     async def _turn_with_repair(
@@ -1947,9 +2027,9 @@ class ForgeEngine:
         return ""
 
     async def _priority_from_the_start(self) -> bool:
-        """Whether the issue entered Triage with pixi-priority: it then skips
-        the grace period. A failed read counts as no label (numbered on its
-        own, so the other steps keep their names)."""
+        """Whether the issue entered Triage with a pixi-priority a person
+        added: it then skips the grace period. A failed read counts as no
+        label (numbered on its own, so the other steps keep their names)."""
         self._priority_seq += 1
         data = await self._attempt(
             f"priority.issue.{self._priority_seq:04d}",
@@ -1957,7 +2037,8 @@ class ForgeEngine:
         )
         if not data.get("ok"):
             return False
-        return TrackerIssue.from_dict(data["value"]).has(labels.PRIORITY)
+        self.issue = TrackerIssue.from_dict(data["value"])
+        return await self._priority() is not None
 
     async def _still_in_triage(self) -> str:
         """Why a new issue waiting for a slot should stop waiting, or ""."""
@@ -2413,14 +2494,6 @@ class ForgeEngine:
         return CiResult.from_dict(data), float(data.get("now") or 0)
 
     async def wait_ci(self, pr: Mapping[str, Any]) -> CiResult:
-        """Wait for CI at a step boundary: a priority issue may take the slot
-        meanwhile (the run then waits for the next free one)."""
-        await self._at_boundary(slots.CI)
-        result = await self._wait_ci(pr)
-        await self._at_boundary(None)
-        return result
-
-    async def _wait_ci(self, pr: Mapping[str, Any]) -> CiResult:
         """Wait until CI on the PR head settles.
 
         githubbot's `ci-completed` event wakes the run early; without it the
