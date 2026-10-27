@@ -163,15 +163,38 @@ def test_a_failed_save_is_logged_once_and_not_again_on_a_replay():
     assert [e for e in replay.logs if e["event"] == "mi_issue_forge_state_failed"] == []
 
 
-def test_a_resumed_run_removes_the_pixi_working_label_of_the_turn_that_was_stopped():
+def test_a_resumed_run_goes_on_with_the_pixi_working_label_of_the_stopped_run():
+    # The label follows the whole run: the resumed run keeps it on through
+    # the implementation and takes it off first at Gate 2.
     world = happy_world()
     world.responses["implement"] = [stopper, DEFAULTS["implement"]]
     stopped_run(world)
-    assert labels.WORKING in world.tracker.label_names  # stopped mid-turn
+    assert labels.WORKING in world.tracker.label_names  # stopped mid-run
     world.tracker.label_events.clear()
+    seen: list[bool] = []
+    implement = DEFAULTS["implement"]
+    world.responses["implement"] = [
+        lambda w, t, k: (
+            seen.append(labels.WORKING in w.tracker.label_names),
+            implement(w, t, k),
+        )[1]
+    ]
     assert resume(world)["status"] == "merged"
     working = [a for a, n in world.tracker.label_events if n == labels.WORKING]
+    assert seen == [True]
     assert working[0] == "remove"
+    assert labels.WORKING not in world.tracker.label_names
+
+
+def test_a_resumed_run_of_a_finished_issue_takes_the_stopped_runs_pixi_working_off():
+    world = happy_world()
+    world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+    stopped_run(world)
+    assert labels.WORKING in world.tracker.label_names
+    world.tracker.issue = dataclasses.replace(
+        world.tracker.issue, status_kind="canceled"
+    )
+    assert resume(world)["reason"] == "finished"
     assert labels.WORKING not in world.tracker.label_names
 
 
@@ -652,7 +675,7 @@ def test_state_and_working_steps_leave_the_numbers_of_the_other_steps_alone():
     ]
     assert numbers == list(range(1, len(numbers) + 1))
     assert any(name.startswith("state.save.") for name in ctx.step_names)
-    assert any(name.startswith("working.add.") for name in ctx.step_names)
+    assert any(name.startswith("working.run.add.") for name in ctx.step_names)
 
 
 def test_reading_the_answers_to_a_help_request_shifts_no_step_name():

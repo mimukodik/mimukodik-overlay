@@ -1283,13 +1283,39 @@ def working_events(world: World) -> list[str]:
     return [a for a, name in world.tracker.label_events if name == labels.WORKING]
 
 
-def test_pixi_working_is_on_during_every_agent_turn_and_off_after_it():
+def test_pixi_working_is_on_for_the_whole_run_except_at_the_human_gates():
+    # On from the start comment to the end, also while CI runs; off while a
+    # human-gate label is out (Gate 1, Gate 2) and on again when the run goes on.
     world = happy_world()
     seen = watch_working(world)
+    at_ci: list[bool] = []
+    world.on_sleep = lambda w, name: (
+        at_ci.append(labels.WORKING in w.tracker.label_names)
+        if ":ci." in name
+        else None
+    )
+    at_gates: list[tuple[bool, bool]] = []
+
+    def gate_check(label: str):
+        def check(w: World) -> None:
+            at_gates.append(
+                (
+                    labels.WORKING in w.tracker.label_names,
+                    label in w.tracker.label_names,
+                )
+            )
+
+        return check
+
+    plan, review = world.humans["plan"][0], world.humans["review"][0]
+    world.humans["plan"] = [lambda w: (gate_check(labels.PLAN_READY)(w), plan(w))]
+    world.humans["review"] = [lambda w: (gate_check(labels.REVIEW_READY)(w), review(w))]
     assert run(world)["status"] == "merged"
     assert [step for step, _ in seen] == ["plan", "plancheck", "impl", "review", "risk"]
     assert all(on for _, on in seen)
-    assert working_events(world) == ["add", "remove"] * 5
+    assert at_ci and all(at_ci)
+    assert at_gates == [(False, True), (False, True)]
+    assert working_events(world) == ["add", "remove"] * 3
     assert labels.WORKING not in world.tracker.label_names
 
 
@@ -1304,7 +1330,7 @@ def test_pixi_working_stays_on_between_the_attempts_of_a_turn_and_its_repair():
     seen = watch_working(world)
     assert run(world)["status"] == "merged"
     assert seen[:3] == [("plan", True), ("plan.retry", True), ("plan.repair", True)]
-    assert working_events(world) == ["add", "remove"] * 5
+    assert working_events(world) == ["add", "remove"] * 3
 
 
 def test_pixi_working_is_off_while_a_person_is_asked_after_failed_turns():
@@ -1339,7 +1365,110 @@ def test_a_failing_pixi_working_label_asks_a_person_then_tries_again():
     assert run(world)["status"] == "merged"
     assert "label service down" in bodies(world)
     assert "label.add.pixi-working" in bodies(world)
-    assert working_events(world) == ["add", "remove"] * 5
+    assert working_events(world) == ["add", "remove"] * 3
+
+
+def test_pixi_working_comes_off_for_a_question_and_a_nested_help_request():
+    # A help request opened while Gate 1 waits keeps the label off until the
+    # run goes on after Gate 1.
+    world = happy_world()
+    states: list[str] = []
+    world.responses["planner"] = [
+        lambda w, t, k: {
+            **default_plan([]),
+            "status": "question",
+            "questions": ["Date or time?"],
+        },
+        lambda w, t, k: default_plan(["acme/api"]),
+    ]
+
+    def answer(w: World) -> None:
+        states.append(f"input:{labels.WORKING in w.tracker.label_names}")
+        w.tracker.human_comment("Only the date.")
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    world.humans["input"] = [answer]
+    world.humans["human"] = [
+        resolve_human(
+            lambda w: states.append(f"help:{labels.WORKING in w.tracker.label_names}")
+        )
+    ]
+    plan = world.humans["plan"][0]
+    calls = [0]
+    read = world.tracker.get_issue
+
+    def flaky_read(issue_id):
+        # The second read during Gate 1 fails three times: a help request
+        # opens inside the gate.
+        if labels.PLAN_READY in world.tracker.label_names and calls[0] < 3:
+            calls[0] += 1
+            raise RuntimeError("Linear down")
+        return read(issue_id)
+
+    world.tracker.get_issue = flaky_read  # type: ignore[method-assign]
+    world.humans["plan"] = [
+        lambda w: (
+            states.append(f"plan:{labels.WORKING in w.tracker.label_names}"),
+            plan(w),
+        )
+    ]
+    assert run(world)["status"] == "merged"
+    assert states == ["input:False", "help:False", "plan:False"]
+    assert labels.WORKING not in world.tracker.label_names
+
+
+def test_pixi_working_stays_on_during_a_comment_request():
+    # The comment request adds no human-gate label, so the label stays on.
+    world = happy_world()
+    seen: list[bool] = []
+    world.humans["plan"] = [lambda w: w.tracker.human_add(labels.PLAN_CHANGES)]
+    world.humans["comment"] = [
+        lambda w: (
+            seen.append(labels.WORKING in w.tracker.label_names),
+            w.tracker.human_comment("Show the time too."),
+        ),
+    ]
+    world.humans["plan"].append(approve_plan)
+    assert run(world)["status"] == "merged"
+    assert seen == [True]
+
+
+def test_a_pixi_skip_stop_takes_pixi_working_off():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: (
+            w.tracker.human_add(labels.SKIP),
+            DEFAULTS["implement"](w, t, k),
+        )[1]
+    ]
+    assert run(world)["status"] == "stopped"
+    assert labels.WORKING not in world.tracker.label_names
+
+
+def test_a_stop_that_cannot_take_pixi_working_off_logs_it_and_asks_nobody():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: (
+            w.tracker.human_add(labels.SKIP),
+            DEFAULTS["implement"](w, t, k),
+        )[1]
+    ]
+    remove = world.tracker.remove_label
+
+    def broken(issue, name):
+        # Broken only once the stop is under way.
+        if name == labels.WORKING and labels.SKIP in world.tracker.label_names:
+            raise RuntimeError("label service down")
+        remove(issue, name)
+
+    world.tracker.remove_label = broken  # type: ignore[method-assign]
+    ctx = FakeContext(world)
+    assert run(world, CFG, ctx)["status"] == "stopped"
+    failed = [e for e in ctx.logs if e["event"] == "mi_issue_forge_label_failed"]
+    assert [(e["fields"]["label"], e["fields"]["action"]) for e in failed] == [
+        (labels.WORKING, "remove")
+    ]
+    assert "Technical failure" not in bodies(world)
 
 
 def test_a_new_run_removes_the_pixi_working_label_a_dead_run_left():
