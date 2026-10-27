@@ -1417,8 +1417,9 @@ def test_pixi_working_comes_off_for_a_question_and_a_nested_help_request():
     assert labels.WORKING not in world.tracker.label_names
 
 
-def test_pixi_working_stays_on_during_a_comment_request():
-    # The comment request adds no human-gate label, so the label stays on.
+def test_pixi_working_comes_off_during_a_comment_request():
+    # The comment request waits for a person too (pixi-plan-changes without
+    # a comment), so the label comes off, and back on when the run goes on.
     world = happy_world()
     seen: list[bool] = []
     world.humans["plan"] = [lambda w: w.tracker.human_add(labels.PLAN_CHANGES)]
@@ -1430,7 +1431,9 @@ def test_pixi_working_stays_on_during_a_comment_request():
     ]
     world.humans["plan"].append(approve_plan)
     assert run(world)["status"] == "merged"
-    assert seen == [True]
+    assert seen == [False]
+    events = [e for e in world.tracker.label_events if e[1] == labels.WORKING]
+    assert events[-1][0] == "remove"
 
 
 def test_a_pixi_skip_stop_takes_pixi_working_off():

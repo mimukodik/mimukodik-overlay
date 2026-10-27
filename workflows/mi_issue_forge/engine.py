@@ -1065,17 +1065,14 @@ class ForgeEngine:
         resume: Mapping[str, Any] | None = None,
         extra: Mapping[str, Any] | None = None,
     ) -> tuple[str, TrackerComment]:
-        """A gate with a human-gate label (Gate 1, Gate 2, a question, a help
-        request) takes `pixi-working` off while it waits and puts it back when
-        the run goes on; a comment request has no such label and leaves it."""
-        human = kind != "comment"
-        if human:
-            self._human_waits += 1
-            await self._working_off()
+        """Every gate waits for a person (Gate 1, Gate 2, a question, a help
+        request, a comment request): `pixi-working` is off while it waits and
+        back on when the run goes on."""
+        self._human_waits += 1
+        await self._working_off()
         outcome = await self._gate(kind, body, resume=resume, extra=extra)
-        if human:
-            self._human_waits -= 1
-            await self._working_on()
+        self._human_waits -= 1
+        await self._working_on()
         return outcome
 
     async def _gate(
