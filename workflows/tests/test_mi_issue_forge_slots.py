@@ -223,6 +223,38 @@ def test_a_priority_issue_takes_the_slot_of_the_latest_holder_at_a_step_boundary
     assert [e["issue"] for e in record["queue"]] == ["b", "a", "r"]
 
 
+def test_the_run_that_started_latest_gives_way_not_the_latest_slot_taker():
+    # a's run started at 0 and came back for its slot at 5 (after a gate);
+    # b's run started at 1. b started later, so b gives way.
+    record = take(S.EMPTY, "b", 1)[0]
+    record = S.take(
+        record,
+        issue_id="a",
+        key="A",
+        owner="task-a",
+        returning=True,
+        now=5,
+        born=0.0,
+        **LIMITS,
+    )[0]
+    record = S.take(
+        record,
+        issue_id="x",
+        key="X",
+        owner="task-x",
+        returning=True,
+        now=6,
+        born=6.0,
+        **LIMITS,
+    )[0]
+    record["holders"]["b"]["born"] = 1.0
+    record = bnd(record, "a", 7, True)[0]
+    record = bnd(record, "b", 7, True)[0]
+    record, kind = ptake(record, "p", 8, priority=8.0)
+    assert kind == "regular"
+    assert set(record["holders"]) == {"a", "x", "p"}
+
+
 def test_without_a_holder_at_a_boundary_the_first_one_to_reach_one_gives_way():
     record = full_record()
     record, kind = ptake(record, "p", 3, priority=3.0)

@@ -216,13 +216,15 @@ def take(
         return result, ""
     kind = _free_kind(result["holders"], entry, regular, extra)
     if not kind and priority is not None:
+        # The run that started latest gives way (then the latest to take
+        # its slot): it has done the least work so far.
         at_boundary = [
-            (float(h.get("since") or 0), issue)
+            (float(h.get("born") or 0), float(h.get("since") or 0), issue)
             for issue, h in result["holders"].items()
             if h.get("boundary") and not h.get("priority")
         ]
         if at_boundary:
-            kind = _give_way(result, max(at_boundary)[1], now, lease)
+            kind = _give_way(result, max(at_boundary)[2], now, lease)
     if kind:
         result["queue"] = [e for e in result["queue"] if e is not entry]
         result["holders"][issue_id] = _holder(
