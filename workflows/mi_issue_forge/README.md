@@ -818,6 +818,54 @@ for a conversation.
 2. If you decide by 10:40, the work goes on with the slot ENG-123 holds;
    later, it takes a slot back as above.
 
+### Missing label
+
+ENG-123's run starts after the grace period, but the team has only 16 of
+the 17 `pixi-` labels: `pixi-working` is missing, and Linear does not let
+the forge's app user create it. After three tries (2 and 10 seconds apart)
+you see, while the issue is still in Triage:
+
+```
+🛑 **Technical failure in step “labels.ensure”, also after retrying.**
+
+- LinearTrackerError: Linear API error: not allowed to take action
+
+Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.
+```
+
+The issue also gets `pixi-needs-human`. A resumed run asks the same way
+(its step is `labels.ensure.resume.…`, the title still says
+`labels.ensure`).
+
+```mermaid
+flowchart TD
+  A[Run starts or resumes: labels.ensure] --> B{Every pixi- label in the team<br/>or the workspace?}
+  B -- yes --> S[Old labels removed, In Progress,<br/>start comment]
+  B -- no --> C{Linear lets the app user<br/>create the missing one?}
+  C -- yes --> S
+  C -- "no, three tries" --> H[pixi-needs-human: Technical failure<br/>in step labels.ensure]
+  H --> P[A person creates the label in the team<br/>with the LABEL_SPECS name, color, description]
+  P --> RM[The person removes pixi-needs-human]
+  RM --> A
+```
+
+1. Find which `pixi-` label is missing in the issue's team (and not in the
+   workspace either): compare with the table in [Setup](#setup), step 5.
+2. Create it in the team (or as a workspace label) with exactly that name,
+   color and description, for example `pixi-working`, `#8A93A6`, "Pixi: an
+   agent is working on this issue right now.".
+3. Remove `pixi-needs-human`. Pixi runs `labels.ensure` again (when the help
+   request waited more than 10 minutes it first takes a slot back, see
+   [Slot lost at a human step](#slot-lost-at-a-human-step)); with every label
+   there it creates nothing, removes the labels an earlier run left, sets the
+   issue **In Progress** and posts "🤖 **Pixi started working on this
+   issue.**". If a label is still missing, the help request comes again.
+
+When `pixi-needs-human` itself is missing, the help request cannot be posted:
+the run waits without a comment and tries again every
+`MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` (5 minutes); create the label and it
+goes on.
+
 ### Slot store failure
 
 At 14:00 ENG-123's implementer is about to start, but api-rs cannot reach the
@@ -905,7 +953,7 @@ and I will continue." The title says why:
 
 | Title | Cause |
 |---|---|
-| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a Linear or GitHub call failed three times, or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
+| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a Linear or GitHub call failed three times (for `labels.ensure` see [Missing label](#missing-label)), or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
 | The agent's answer in step “…” failed the check twice. | The answer failed the schema or context check, and its repair turn (in the same sandbox) failed the check too or failed itself (then its error is the last bullet). |
 | I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing and either did not diagnose every failure as flaky, or did so again for a head whose failed jobs were already re-run once. |
 | CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
@@ -1158,7 +1206,8 @@ with their links; then a new plan at Gate 1 (see
 
 The workflow looks up each label first on the issue's team, then in the
 workspace. Only when neither exists does it create the label on the issue's
-team; it checks this whenever a run starts or resumes.
+team; it checks this whenever a run starts or resumes. Linear may refuse to
+let the forge's app user create a label; see [Missing label](#missing-label).
 
 | Label | Set by | Meaning |
 |---|---|---|
@@ -1524,11 +1573,37 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    to **Check run**, **Check suite** and **Status** events. Webhooks work on
    every GitHub plan, private repositories included. Without githubbot the
    workflow still works by polling.
-5. **Linear.** Enable Triage for the teams. Create the 17 `pixi-` labels of the
-   [Labels](#labels) table once, as workspace labels, so the workflow finds
-   them there and does not create a copy on every team. Use issue identifiers
-   as usual; the PR title is `<KEY>: <title>` and the body references the
-   issue with `Refs <KEY>`.
+5. **Linear.** Enable Triage for the teams. Create the 17 `pixi-` labels
+   before the first run, with the name, color and description below (the
+   `LABEL_SPECS` of `labels.py`): in every team Pixi works in, or once as
+   workspace labels, which every team sees (the workflow looks in the issue's
+   team first, then in the workspace). Every run checks them when it starts or
+   resumes (step `labels.ensure`) and tries to create a missing one in the
+   issue's team, but Linear may refuse that to the forge's app user ("Linear
+   API error: not allowed to take action"); the run then stops with a help
+   request (see [Missing label](#missing-label)). Use issue identifiers as
+   usual; the PR title is `<KEY>: <title>` and the body references the issue
+   with `Refs <KEY>`.
+
+   | Name | Color | Description |
+   |---|---|---|
+   | `pixi-skip` | `#E2A03F` | Pixi: do not start, or stop before the next step. |
+   | `pixi-plan-approved` | `#E2A03F` | Pixi gate 1: the plan is approved. |
+   | `pixi-plan-changes` | `#E2A03F` | Pixi gate 1: change the plan (see comment). |
+   | `pixi-review-approved` | `#E2A03F` | Pixi gate 2: the code is approved for merge. |
+   | `pixi-review-changes` | `#E2A03F` | Pixi gate 2: change the code (see comment). |
+   | `pixi-human-review` | `#E2A03F` | Pixi: always require human code review. |
+   | `pixi-needs-input` | `#8A93A6` | Pixi asked a question; remove after answering. |
+   | `pixi-plan-ready` | `#8A93A6` | Pixi: plan waits for approval. |
+   | `pixi-plan-check-failed` | `#8A93A6` | Pixi: the automatic plan check failed in every round; a person decides. |
+   | `pixi-needs-human` | `#8A93A6` | Pixi is stuck; remove after helping. |
+   | `pixi-review-ready` | `#8A93A6` | Pixi: pull requests wait for human review. |
+   | `pixi-risk-low` | `#8A93A6` | Pixi risk level: low. |
+   | `pixi-risk-medium` | `#8A93A6` | Pixi risk level: medium. |
+   | `pixi-risk-high` | `#8A93A6` | Pixi risk level: high. |
+   | `pixi-auto-merged` | `#8A93A6` | Pixi merged without human code review. |
+   | `pixi-sampled` | `#8A93A6` | Pixi: selected for after-the-fact human review. |
+   | `pixi-working` | `#8A93A6` | Pixi: an agent is working on this issue right now. |
 6. **GitHub.** Allow merge commits on the repositories. Branch protection is
    optional (GitHub Free private repositories do not have it); the workflow
    checks CI and approvals itself before merging.

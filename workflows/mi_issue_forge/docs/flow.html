@@ -523,6 +523,32 @@ Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming ba
       <li>Ha 10:40-ig döntesz, a munka az ENG-123 által tartott hellyel megy tovább; később a fentiek szerint vesz vissza helyet.</li>
     </ol>
 
+    <h3>Hiányzó címke</h3>
+    <p class="note">Az ENG-123 futása a türelmi idő után indul, de a csapatban a 17 <code>pixi-</code> címkéből csak 16 van: a <code>pixi-working</code> hiányzik, és a Linear nem engedi, hogy a forge alkalmazás-felhasználója létrehozza. Három próba után (2 és 10 másodperc szünettel), miközben az issue még a Triage-ben van, ezt látod:</p>
+    <pre class="note" style="white-space: pre-wrap; margin: 0;">🛑 **Technical failure in step “labels.ensure”, also after retrying.**
+
+- LinearTrackerError: Linear API error: not allowed to take action
+
+Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.</pre>
+    <p class="note">Az issue a <code>pixi-needs-human</code> címkét is megkapja. Egy folytató futás ugyanígy kérdez (a lépése <code>labels.ensure.resume.…</code>, a cím ilyenkor is <code>labels.ensure</code>).</p>
+    <pre class="mermaid" aria-label="Hiányzó címke">
+flowchart TD
+  A[A futás indul vagy folytatódik: labels.ensure] --> B{Minden pixi- címke megvan<br/>a csapatban vagy a workspace-ben?}
+  B -- igen --> S[Régi címkék le, In Progress,<br/>kezdő komment]
+  B -- nem --> C{A Linear engedi, hogy az alkalmazás-<br/>felhasználó létrehozza a hiányzót?}
+  C -- igen --> S
+  C -- "nem, három próba" --> H[pixi-needs-human: Technical failure<br/>in step labels.ensure]
+  H --> P[Ember létrehozza a címkét a csapatban<br/>a LABEL_SPECS nevével, színével, leírásával]
+  P --> RM[Ember leveszi a pixi-needs-human címkét]
+  RM --> A
+    </pre>
+    <ol class="note">
+      <li>Megkeresed, melyik <code>pixi-</code> címke hiányzik az issue csapatából (és a workspace-ből is): vesd össze a Beállítások alatti 17 címke táblájával.</li>
+      <li>Létrehozod a csapatban (vagy workspace-címkeként) pontosan azzal a névvel, színnel és leírással, például <code>pixi-working</code>, <code>#8A93A6</code>, „Pixi: an agent is working on this issue right now.”.</li>
+      <li>Leveszed a <code>pixi-needs-human</code> címkét. Pixi újra lefuttatja a <code>labels.ensure</code> lépést (ha a segítségkérés 10 percnél tovább várt, előbb visszavesz egy helyet, lásd: Emberi lépésnél elvesztett hely); ha minden címke megvan, semmit nem hoz létre, leveszi a korábbi futás címkéit, In Progressbe teszi az issue-t, és kiírja: „🤖 Pixi started working on this issue.”. Ha még mindig hiányzik egy címke, a segítségkérés újra jön.</li>
+    </ol>
+    <p class="note">Ha maga a <code>pixi-needs-human</code> hiányzik, a segítségkérés nem kerülhet ki: a futás komment nélkül vár, és <code>MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS</code> (5 perc) időközönként újrapróbálja; amint létrehozod a címkét, továbbmegy.</p>
+
     <h3>A slot-tár hibája</h3>
     <p class="note">14:00-kor indulna az ENG-123 implementálója, de az api-rs nem éri el a workflow kulcs-érték tárát. Három próba után (2 és 10 másodperc szünettel) ezt látod:</p>
     <pre class="note" style="white-space: pre-wrap; margin: 0;">🛑 **Technical failure in step “slot.renew”, also after retrying.**
@@ -567,7 +593,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
       <table>
         <thead><tr><th>Cím</th><th>Ok</th></tr></thead>
         <tbody>
-          <tr><td>Technical failure in step “…”, also after retrying.</td><td>Egy agent-turn kétszer is elbukott (két sandboxban), egy Linear- vagy GitHub-hívás háromszor, vagy egy helylépés háromszor (lásd: A slot-tár hibája).</td></tr>
+          <tr><td>Technical failure in step “…”, also after retrying.</td><td>Egy agent-turn kétszer is elbukott (két sandboxban), egy Linear- vagy GitHub-hívás háromszor (a <code>labels.ensure</code> lépésnél lásd: Hiányzó címke), vagy egy helylépés háromszor (lásd: A slot-tár hibája).</td></tr>
           <tr><td>The agent's answer in step “…” failed the check twice.</td><td>A válasz nem ment át a séma- vagy tartalmi ellenőrzésen, és a javító kör (ugyanabban a sandboxban) sem ment át, vagy maga is elbukott (ilyenkor a hibája az utolsó sor).</td></tr>
           <tr><td>I am stuck in step “…”.</td><td>Az agent <code>blocked</code> státuszt adott; vagy pusht jelentett, amelyet a GitHub nem mutat („The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub.”); vagy az implementálás sehol nem változtatott semmit; vagy a CI-javító nem pusholt, és vagy nem minden hibát minősített flakynek, vagy olyan fejen tette ezt újra, amelynek a bukott jobjait már egyszer újrafuttatta.</td></tr>
           <tr><td>CI is still red after 3 fix attempts.</td><td>Lásd: CI-javítási korlát.</td></tr>
@@ -885,7 +911,7 @@ flowchart TD
         <ul>
           <li>Nem kell új státusz: a bot csak In Progress-t és Done-t állít.</li>
           <li>Branch-név és PR-cím tartalmazza az issue-azonosítót, a body-ban <code>Refs ENG-123</code> áll.</li>
-          <li>A 17 <code>pixi-</code> címkét egyszer, workspace-szinten kell létrehozni; ha valamelyik mégis hiányzik, a workflow minden indulásnál és folytatásnál az issue csapatában hozza létre.</li>
+          <li>A 17 <code>pixi-</code> címkét az első futás előtt létre kell hozni, az alábbi névvel, színnel és leírással (a <code>labels.py</code> <code>LABEL_SPECS</code> listája): minden csapatban, ahol Pixi dolgozik, vagy egyszer workspace-címkeként, amelyet minden csapat lát (a workflow előbb az issue csapatában, utána a workspace-ben keresi). Minden futás az indulásakor és folytatáskor ellenőrzi őket (<code>labels.ensure</code> lépés), és a hiányzót megpróbálja létrehozni az issue csapatában, de a Linear ezt a forge alkalmazás-felhasználójának megtagadhatja („Linear API error: not allowed to take action”); ilyenkor a futás segítségkéréssel megáll (lásd: Hiányzó címke).</li>
           <li>A workflow a meglévő mi-issue-forge Linear app OAuth-hitelesítőjével hív (<code>LINEAR_MI_ISSUE_FORGE_OAUTH</code>, client credentials, host <code>api.linear.app</code>); ezt a <code>workflow-mi-issue-forge</code> principal kapja meg. A token sosem jut el a workflow hostjára: a Linear-kliens a <code>LINEAR_API_KEY</code> secretet kéri, de ehelyett csak egy helyőrzőt kap, és ezt teszi az <code>Authorization</code> fejléc teljes értékébe (<code>Bearer</code> előtag nélkül) minden <code>https://api.linear.app/graphql</code> kérésben. Az iron-proxy (<code>oauth_token</code>) a kimenő kérésben a helyőrzőt <code>Authorization: Bearer &lt;token&gt;</code> fejlécre cseréli, ahol a token a Linear app OAuth-hitelesítőjének hozzáférési tokenje. Ha a secret üres, a futás a konfigurációs lépés után elbukik (<code>LINEAR_API_KEY is not available to the workflow</code>). Mivel a kulcs az appé, az emberek címkéit embertől jövőnek veszi.</li>
           <li>A csapatokon legyen bekapcsolva a Triage.</li>
         </ul>
@@ -915,6 +941,31 @@ flowchart TD
           <li>Részletek és az összes változó: <code>workflows/mi_issue_forge/README.md</code></li>
         </ul>
       </div>
+    </div>
+    <h3>A 17 címke (<code>LABEL_SPECS</code>)</h3>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Név</th><th>Szín</th><th>Leírás</th></tr></thead>
+        <tbody>
+          <tr><td><code>pixi-skip</code></td><td><code>#E2A03F</code></td><td>Pixi: do not start, or stop before the next step.</td></tr>
+          <tr><td><code>pixi-plan-approved</code></td><td><code>#E2A03F</code></td><td>Pixi gate 1: the plan is approved.</td></tr>
+          <tr><td><code>pixi-plan-changes</code></td><td><code>#E2A03F</code></td><td>Pixi gate 1: change the plan (see comment).</td></tr>
+          <tr><td><code>pixi-review-approved</code></td><td><code>#E2A03F</code></td><td>Pixi gate 2: the code is approved for merge.</td></tr>
+          <tr><td><code>pixi-review-changes</code></td><td><code>#E2A03F</code></td><td>Pixi gate 2: change the code (see comment).</td></tr>
+          <tr><td><code>pixi-human-review</code></td><td><code>#E2A03F</code></td><td>Pixi: always require human code review.</td></tr>
+          <tr><td><code>pixi-needs-input</code></td><td><code>#8A93A6</code></td><td>Pixi asked a question; remove after answering.</td></tr>
+          <tr><td><code>pixi-plan-ready</code></td><td><code>#8A93A6</code></td><td>Pixi: plan waits for approval.</td></tr>
+          <tr><td><code>pixi-plan-check-failed</code></td><td><code>#8A93A6</code></td><td>Pixi: the automatic plan check failed in every round; a person decides.</td></tr>
+          <tr><td><code>pixi-needs-human</code></td><td><code>#8A93A6</code></td><td>Pixi is stuck; remove after helping.</td></tr>
+          <tr><td><code>pixi-review-ready</code></td><td><code>#8A93A6</code></td><td>Pixi: pull requests wait for human review.</td></tr>
+          <tr><td><code>pixi-risk-low</code></td><td><code>#8A93A6</code></td><td>Pixi risk level: low.</td></tr>
+          <tr><td><code>pixi-risk-medium</code></td><td><code>#8A93A6</code></td><td>Pixi risk level: medium.</td></tr>
+          <tr><td><code>pixi-risk-high</code></td><td><code>#8A93A6</code></td><td>Pixi risk level: high.</td></tr>
+          <tr><td><code>pixi-auto-merged</code></td><td><code>#8A93A6</code></td><td>Pixi merged without human code review.</td></tr>
+          <tr><td><code>pixi-sampled</code></td><td><code>#8A93A6</code></td><td>Pixi: selected for after-the-fact human review.</td></tr>
+          <tr><td><code>pixi-working</code></td><td><code>#8A93A6</code></td><td>Pixi: an agent is working on this issue right now.</td></tr>
+        </tbody>
+      </table>
     </div>
     <h3>Az agent-turn beállításai</h3>
     <div class="tbl">
