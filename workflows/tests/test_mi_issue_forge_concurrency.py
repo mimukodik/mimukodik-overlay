@@ -315,10 +315,17 @@ def test_a_comment_after_the_slot_went_takes_it_back_while_the_gate_still_waits(
     world.on_gate_timeout = lambda w: (
         w.tracker.human_comment("One question first.") if w.gate_timeouts == 0 else None
     )
-    states: list[str] = []
-    world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
+    states: list[tuple[str, object]] = []
+    world.humans["plan"] = [
+        lambda w: (
+            states.append((mine(w), w.kv[SLOTS]["holders"][ME].get("boundary"))),
+            approve_plan(w),
+        )
+    ]
     assert run(world)["status"] == "merged"
-    assert states == ["regular"]  # the comment brought the slot back
+    # The comment brought the slot back; the run still waits for a person,
+    # so a priority issue may take that slot.
+    assert states == [("regular", slots.PERSON)]
 
 
 def test_a_help_request_gives_the_slot_back_too():
@@ -1168,6 +1175,36 @@ def test_after_the_doorbell_rang_the_run_sleeps_between_slot_tries():
     assert len(world.priority_waits) == 1  # the grace period only
 
 
+def test_a_help_request_inside_a_ci_wait_keeps_the_ci_mark_when_it_ends():
+    world = happy_world()
+    marks: list[object] = []
+    failures = [3]  # the call and both in-process retries
+    read = world.github.check_runs
+
+    def flaky(full_name: str, sha: str) -> list:
+        if failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("GitHub is down")
+        return read(full_name, sha)
+
+    world.github.check_runs = flaky  # type: ignore[method-assign]
+
+    def ci_mark(w: World, name: str) -> None:
+        if ":ci." in name:
+            marks.append(w.kv[SLOTS]["holders"][ME].get("boundary"))
+
+    world.on_sleep = ci_mark
+    at_help: list[object] = []
+    world.humans["human"] = [
+        resolve_human(
+            lambda w: at_help.append(w.kv[SLOTS]["holders"].get(ME, {}).get("boundary"))
+        )
+    ]
+    assert run(world)["status"] == "merged"
+    assert at_help == [slots.PERSON]  # the help request is a person's step
+    assert marks and set(marks) == {slots.CI}  # back to the CI wait
+
+
 def test_a_new_priority_issue_takes_the_extra_slot():
     world = happy_world()
     busy(world, "a", "b")
@@ -1188,8 +1225,8 @@ def test_a_new_priority_issue_takes_the_extra_slot():
 def test_a_priority_issue_takes_the_slot_of_the_latest_holder_at_a_boundary():
     world = happy_world()
     busy(world, "a", "b", extra="c")
-    world.kv[SLOTS]["holders"]["a"].update(boundary=True, since=1)
-    world.kv[SLOTS]["holders"]["b"].update(boundary=True, since=2)
+    world.kv[SLOTS]["holders"]["a"].update(boundary=slots.PERSON, since=1)
+    world.kv[SLOTS]["holders"]["b"].update(boundary=slots.CI, since=2)
     world.tracker.human_add(labels.PRIORITY)
     taken: list[dict] = []
     agent = world.agent
@@ -1204,7 +1241,9 @@ def test_a_priority_issue_takes_the_slot_of_the_latest_holder_at_a_boundary():
     record = taken[0]
     assert set(record["holders"]) == {"a", "c", ME}
     assert record["holders"][ME]["priority"] is True
+    # b waits for CI: it queues at once, first among issues without the label.
     assert [(e["issue"], e["yielded"]) for e in record["queue"]] == [("b", True)]
+    assert set(record["yielded"]) == {"b"}
 
 
 def test_a_priority_issue_waits_for_the_first_holder_to_reach_a_boundary():
@@ -1223,10 +1262,11 @@ def test_a_priority_issue_waits_for_the_first_holder_to_reach_a_boundary():
                     "a",
                     "task-a",
                     w.now,
-                    at=True,
+                    at=slots.CI,
                     regular=CFG.regular_slots,
                     extra=CFG.extra_slots,
                     lease=FAR,
+                    queue_lease=FAR,
                 )
                 assert status == slots.YIELDED
 

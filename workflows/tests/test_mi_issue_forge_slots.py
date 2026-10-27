@@ -163,15 +163,17 @@ def ptake(record, issue, now, *, priority=None, returning=False, owner=""):
 
 
 def bnd(record, issue, now, at=True):
+    """`at`: True for a CI wait, or the boundary kind, or False."""
     return S.boundary(
         record,
         issue,
         f"task-{issue}",
         now,
-        at=at,
+        at=S.CI if at is True else at,
         regular=LIMITS["regular"],
         extra=LIMITS["extra"],
         lease=LIMITS["lease"],
+        queue_lease=LIMITS["queue_lease"],
     )
 
 
@@ -274,11 +276,78 @@ def test_without_a_holder_at_a_boundary_the_first_one_to_reach_one_gives_way():
     assert take(record, "x", 8, returning=True)[1] == "regular"
 
 
+def test_a_run_that_gave_way_at_a_person_step_blocks_nobody_and_keeps_its_rank():
+    record = full_record()
+    record = bnd(record, "a", 3, S.PERSON)[0]  # a waits at a gate
+    record, kind = ptake(record, "p", 4, priority=4.0)
+    assert kind == "regular" and "a" not in record["holders"]
+    assert record["queue"] == []  # no queue entry: the gate blocks nobody
+    assert record["yielded"]["a"]["owner"] == "task-a"
+    assert S.renew(record, "a", "task-a", 5, 600.0)[1] == S.YIELDED
+    # A returning issue queues meanwhile; when a's person decides, a goes
+    # before it (its mark is used up by that take).
+    record = take(record, "r", 6, returning=True)[0]
+    record, kind = take(record, "a", 7, returning=True)
+    assert kind == "" and [e["issue"] for e in record["queue"]] == ["a", "r"]
+    assert record["queue"][0]["yielded"] and record["yielded"] == {}
+    # The mark lasts one lease: later the run queues as a returning issue.
+    late = bnd(full_record(), "b", 3, S.PERSON)[0]
+    late = ptake(late, "p", 4, priority=4.0)[0]
+    assert S.prune(late, 4 + LIMITS["lease"])["yielded"] == {}
+    late["yielded"]["b"]["until"] = 5
+    late = take(late, "r", 6, returning=True)[0]
+    late = take(late, "b", 7, returning=True)[0]
+    assert [(e["issue"], e["yielded"]) for e in late["queue"]] == [
+        ("r", False),
+        ("b", False),
+    ]
+    # Leaving the queue or releasing drops the mark; another run's does not.
+    marked = bnd(full_record(), "b", 3, S.PERSON)[0]
+    marked = ptake(marked, "p", 4, priority=4.0)[0]
+    assert S.leave_queue(marked, "b", "task-other")["yielded"] != {}
+    assert S.leave_queue(marked, "b", "task-b")["yielded"] == {}
+    assert S.release(marked, "b", "task-b")["yielded"] == {}
+    assert S.release(marked, "b", None)["yielded"] == {}
+    assert S.normalized({"yielded": {"b": {}, "c": 1}})["yielded"] == {}
+
+
+def test_a_slot_taken_at_a_boundary_is_marked_and_can_be_given_way():
+    record = take(S.EMPTY, "a", 0)[0]
+    record = take(record, "b", 0)[0]
+    record, kind = S.take(
+        record,
+        issue_id="g",
+        key="G",
+        owner="task-g",
+        returning=True,
+        now=1,
+        at_boundary=S.PERSON,  # back at a gate after a reaction
+        **LIMITS,
+    )
+    assert kind == "extra" and record["holders"]["g"]["boundary"] == S.PERSON
+    record, kind = ptake(record, "p", 2, priority=2.0)
+    assert kind == "extra" and "g" not in record["holders"]
+
+
+def test_a_boundary_ignores_expired_entries():
+    record = full_record()
+    record = ptake(record, "p", 3, priority=3.0)[0]  # queued, lease 90 s
+    # p's run died: its queue entry runs out, and b only marks itself.
+    record, status = bnd(record, "b", 3 + LIMITS["queue_lease"], True)
+    assert status == "held" and "p" not in record["holders"]
+    # A holder whose lease ran out (a, at 600) does not count as taking a
+    # slot: x keeps its slot, and q takes the free one at its own look.
+    record = ptake(full_record(), "q", 4, priority=4.0)[0]
+    record, status = bnd(record, "x", 600.5, True)
+    assert status == "held" and "q" not in record["holders"]
+    assert "a" not in record["holders"]
+
+
 def test_a_boundary_without_a_waiting_priority_issue_only_marks_the_holder():
     record = full_record()
     record = take(record, "n", 3)[0]  # a new issue waits, no priority
     record, status = bnd(record, "a", 4, True)
-    assert status == "held" and record["holders"]["a"]["boundary"] is True
+    assert status == "held" and record["holders"]["a"]["boundary"] == S.CI
     record, status = bnd(record, "a", 5, False)
     assert status == "held" and record["holders"]["a"]["boundary"] is False
     record = bnd(record, "a", 5, True)[0]

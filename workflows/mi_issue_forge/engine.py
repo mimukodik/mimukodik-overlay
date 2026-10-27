@@ -452,6 +452,9 @@ class ForgeEngine:
         self._priority_at: float | None = None
         self._priority_rung = False
         self._priority_seq = 0
+        # The step boundaries (slots.CI, slots.PERSON) the run is in right
+        # now, innermost last: a help gate may open inside a CI wait.
+        self._boundaries: list[str] = []
 
     # ------------------------------------------------------------------ plumbing
 
@@ -791,6 +794,7 @@ class ForgeEngine:
                 queue_lease=3 * self.cfg.slot_poll_seconds,
                 born=born,
                 priority=priority,
+                at_boundary=self._boundary(),
             ),
         )
         if kind == slots.TAKEN:
@@ -891,13 +895,23 @@ class ForgeEngine:
         if self._open_gate is None:
             await self.acquire_slot(returning=True, still_wanted=self._still_working)
 
-    async def _at_boundary(self, at: bool) -> None:
-        """The run reaches a step boundary (waiting for CI or a person) or
-        leaves it. At one, a priority issue without a free slot may take its
-        slot, at once or later (see slots.py). Not while a help request about
-        the slot store is open: the store is the thing that failed."""
+    def _boundary(self) -> str | bool:
+        return self._boundaries[-1] if self._boundaries else False
+
+    async def _at_boundary(self, kind: str | None) -> None:
+        """The run reaches a step boundary (`kind`: waiting for CI or a
+        person) or leaves the innermost one (None). At one, a priority issue
+        without a free slot may take its slot, at once or later (see
+        slots.py). Not while a help request about the slot store is open: the
+        store is the thing that failed. Leaving an inner boundary (a help gate
+        inside a CI wait) keeps the outer mark."""
+        if kind:
+            self._boundaries.append(kind)
+        else:
+            self._boundaries.pop()
         if not self.slot or self._slot_help:
             return
+        marked = self._boundary()
         status = await self._slot_change(
             "boundary",
             lambda record, now: slots.boundary(
@@ -905,10 +919,11 @@ class ForgeEngine:
                 self.issue_id,
                 self._owner,
                 now,
-                at=at,
+                at=marked,
                 regular=self.cfg.regular_slots,
                 extra=self.cfg.extra_slots,
                 lease=self._slot_lease(),
+                queue_lease=3 * self.cfg.slot_poll_seconds,
             ),
         )
         if status != "held":
@@ -1143,7 +1158,7 @@ class ForgeEngine:
         # A person's step: a step boundary, where a priority issue may take
         # the slot; otherwise it is kept for the grace period from the last
         # reaction.
-        await self._at_boundary(True)
+        await self._at_boundary(slots.PERSON)
         hold = GateHold(seen=seen)
         spent = False
         while True:
@@ -1158,7 +1173,7 @@ class ForgeEngine:
             if outcome is not None:
                 result, label = outcome
                 if not label:
-                    await self._at_boundary(False)
+                    await self._at_boundary(None)
                     self._open_gate = None
                     await self._slot_back(hold)
                     return result, anchor
@@ -1177,7 +1192,7 @@ class ForgeEngine:
                 actor = LabelActor.from_dict(actor_data)
                 if actor.by_human:
                     self._last_actor = actor.actor_name
-                    await self._at_boundary(False)
+                    await self._at_boundary(None)
                     self._open_gate = None
                     await self._slot_back(hold)
                     return result, anchor
@@ -2400,9 +2415,9 @@ class ForgeEngine:
     async def wait_ci(self, pr: Mapping[str, Any]) -> CiResult:
         """Wait for CI at a step boundary: a priority issue may take the slot
         meanwhile (the run then waits for the next free one)."""
-        await self._at_boundary(True)
+        await self._at_boundary(slots.CI)
         result = await self._wait_ci(pr)
-        await self._at_boundary(False)
+        await self._at_boundary(None)
         return result
 
     async def _wait_ci(self, pr: Mapping[str, Any]) -> CiResult:
