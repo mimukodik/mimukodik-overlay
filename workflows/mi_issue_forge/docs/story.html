@@ -3604,9 +3604,15 @@ Szintek: `low` = kicsi, helyi, jól tesztelt változtatás, aminek nincs hatása
 - [acme/shop-web#2](https://github.com/acme/shop-web/pull/2)</pre></div>
 <div class="row"><pre class="en">**Notes for the reviewer**
 - From the plan check (minor): The test plan could also cover an estimate in the past. (evidence: web/src/components/OrderSummary.tsx:41)
-- Deviation from the plan: OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.</pre><pre class="hu">**Megjegyzések a review-hoz**
-- A tervellenőrzésből (minor): A tesztterv a múltbeli becslést is lefedhetné. (bizonyíték: web/src/components/OrderSummary.tsx:41)
-- Eltérés a tervtől: Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor.</pre></div>
+- Deviation from the plan: OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.
+- Changed later by CI fix, attempt 1/3 in acme/shop-api: Fixed the fixture; the API returns a plain ISO date as planned.
+- Changed later by Review in acme/shop-api: Fixed one correctness finding. (fixed: src/orders/serialize.ts:41 An order without `carrier_payload` throws instead of returning null)
+- Changed later by Fixing security findings, round 1/2 in acme/shop-web: The label is plain text now; a test feeds markup and checks it is shown as text.</pre><pre class="hu">**Notes for the reviewer**
+- From the plan check (minor): The test plan could also cover an estimate in the past. (evidence: web/src/components/OrderSummary.tsx:41)
+- Deviation from the plan: OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.
+- Changed later by CI fix, attempt 1/3 in acme/shop-api: Fixed the fixture; the API returns a plain ISO date as planned.
+- Changed later by Review in acme/shop-api: Fixed one correctness finding. (fixed: src/orders/serialize.ts:41 An order without `carrier_payload` throws instead of returning null)
+- Changed later by Fixing security findings, round 1/2 in acme/shop-web: The label is plain text now; a test feeds markup and checks it is shown as text.</pre></div>
 <div class="row"><pre class="en">Approve with `pixi-review-approved`. Request changes with `pixi-review-changes` plus a comment.</pre><pre class="hu">Jóváhagyás: `pixi-review-approved`. Változtatás kérése: `pixi-review-changes` és egy komment.</pre></div>
 <div class="row"><pre class="en">`mi-issue-forge-gate:task0001abcd:review-1`</pre><pre class="hu">`mi-issue-forge-gate:task0001abcd:review-1`</pre></div></div></section>
 <section class="step comment" id="step-40"><h2><span class="num">40</span> Linear komment: kész</h2><p class="lead">A workflow mindkét PR-t merge-öli a jóváhagyott sha-n, és az issue Done lesz.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>

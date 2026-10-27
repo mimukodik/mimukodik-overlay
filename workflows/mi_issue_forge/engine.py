@@ -410,7 +410,11 @@ class ForgeEngine:
         #: For the pull request descriptions and Gate 2: the notes of the plan
         #: check that accepted the plan (`plan_check`) and the implementer's
         #: deviations from the plan (`deviations`).
-        self.reviewer_notes: dict[str, list[Any]] = {"plan_check": [], "deviations": []}
+        self.reviewer_notes: dict[str, list[Any]] = {
+            "plan_check": [],
+            "deviations": [],
+            "later": [],
+        }
         #: A UI change: the plan's `ui`, the video of the issue that counts as
         #: the before recording, and the implementer's `ui_verification`.
         self.ui_state: dict[str, Any] = {}
@@ -1739,6 +1743,8 @@ class ForgeEngine:
                 await self.needs_human(M.agent_blocked_title(label), mismatches)
                 continue
             self._apply_pushes(pushes)
+            if role != "implement":
+                self._note_later_changes(title, data, pushes)
             status = str(data.get("status"))
             if status == "done" or any(p["moved"] for p in pushes):
                 if summarize is not None:
@@ -1773,6 +1779,33 @@ class ForgeEngine:
             if round_before != start:
                 pushes = await self._pushes(scope, start)
             return data, pushes
+
+    def _note_later_changes(
+        self,
+        title: str,
+        data: Mapping[str, Any],
+        pushes: Sequence[Mapping[str, Any]],
+    ) -> None:
+        """A round after the implementation pushed: Gate 2's notes say what it
+        changed, so a deviation the implementer reported earlier is not the
+        last word (the review may have changed that very file)."""
+        claims = {str(r["repo"]): r for r in data.get("repositories") or []}
+        for push in pushes:
+            if not push["moved"]:
+                continue
+            claim = claims.get(str(push["repo"])) or {}
+            fixed = [
+                f"{f['file']}:{f['line']} {f['summary']}"
+                if f.get("line") is not None
+                else f"{f['file']} {f['summary']}"
+                for f in (claim.get("code_review") or {}).get("findings") or []
+                if f.get("outcome") == "fixed"
+            ]
+            self.reviewer_notes["later"].append(
+                M.later_change(
+                    title, str(push["repo"]), str(claim.get("summary") or ""), fixed
+                )
+            )
 
     # --------------------------------------------------------------------- state
 
@@ -1822,6 +1855,7 @@ class ForgeEngine:
         self.reviewer_notes = {
             "plan_check": list(notes.get("plan_check") or []),
             "deviations": [str(d) for d in notes.get("deviations") or []],
+            "later": [str(d) for d in notes.get("later") or []],
         }
 
     async def _state_call(self, action: str, fn: Callable[[], Any]) -> None:
@@ -2407,16 +2441,18 @@ class ForgeEngine:
     def _missing_ui(self) -> list[str]:
         return M.missing_ui(self.ui_state.get("verification"))
 
-    def _notes_for_reviewer(self) -> list[str]:
+    def _notes_for_reviewer(self, *, later: bool = True) -> list[str]:
         return M.reviewer_notes(
-            self.reviewer_notes["plan_check"], self.reviewer_notes["deviations"]
+            self.reviewer_notes["plan_check"],
+            self.reviewer_notes["deviations"],
+            self.reviewer_notes["later"] if later else [],
         )
 
     async def open_prs(self) -> None:
         await self.guard()
         issue = self._require_issue()
         summary = str(self.plan.get("summary") or "")
-        notes = M.pr_notes(self._notes_for_reviewer())
+        notes = M.pr_notes(self._notes_for_reviewer(later=False))
         for pr in self.prs:
             body = "\n\n".join(
                 p

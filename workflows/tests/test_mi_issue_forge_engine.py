@@ -1504,6 +1504,43 @@ def test_plan_check_notes_and_deviations_reach_the_pr_and_gate_2():
     assert f"**Notes for the reviewer**\n{notes}" in gate_2_comment(world)
 
 
+def test_gate_2_notes_show_what_later_rounds_changed_after_the_deviation():
+    # The implementer reported the profile file as left alone; the review
+    # then fixed it. Gate 2 must not show only the stale deviation.
+    world = noted_world()
+    pushed = [False]
+
+    def review_fixes(w: World, text: str, kwargs: dict) -> dict:
+        entries = []
+        for repo, branch in scope_of(text):
+            if pushed[0]:
+                entries.append(review_entry(repo, branch))
+                continue
+            pushed[0] = True
+            entries.append(
+                review_entry(
+                    repo,
+                    branch,
+                    w.github.push(repo, branch),
+                    code=[code_finding(file="src/app-profile.ts", line=12)],
+                )
+            )
+        return review_answer(entries)
+
+    world.responses["review"] = [review_fixes]
+    assert run(world)["status"] == "merged"
+    comment = gate_2_comment(world)
+    assert (
+        "- Deviation from the plan: kept the old helper for the signup form" in comment
+    )
+    assert (
+        "- Changed later by Review in acme/api: reviewed (fixed: "
+        "src/app-profile.ts:12 missing await)" in comment
+    )
+    # The description, written when the pull request opened, keeps its notes.
+    assert "Changed later" not in world.github.pr_bodies[("acme/api", 1)]
+
+
 def test_no_notes_section_when_there_is_nothing_to_note():
     world = happy_world()
     assert run(world)["status"] == "merged"

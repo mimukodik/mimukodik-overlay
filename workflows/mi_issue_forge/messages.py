@@ -589,14 +589,30 @@ NOTES_TITLE = "Notes for the reviewer"
 
 
 def reviewer_notes(
-    plan_check: Sequence[Mapping[str, Any]], deviations: Sequence[str]
+    plan_check: Sequence[Mapping[str, Any]],
+    deviations: Sequence[str],
+    later: Sequence[str] = (),
 ) -> list[str]:
     """The items of "Notes for the reviewer": the notes of the plan check that
-    accepted the plan, then the implementer's deviations from it."""
-    return [
-        f"From the plan check ({o['severity']}): {o['text']} (evidence: {o['evidence']})"
-        for o in plan_check
-    ] + [f"Deviation from the plan: {d}" for d in deviations]
+    accepted the plan, the implementer's deviations from it, then what later
+    rounds (review, fixes) changed after the implementation."""
+    return (
+        [
+            f"From the plan check ({o['severity']}): {o['text']} "
+            f"(evidence: {o['evidence']})"
+            for o in plan_check
+        ]
+        + [f"Deviation from the plan: {d}" for d in deviations]
+        + list(later)
+    )
+
+
+def later_change(title: str, repo: str, summary: str, fixed: Sequence[str]) -> str:
+    """One note on a push after the implementation."""
+    text = f"Changed later by {title} in {repo}: {summary}"
+    if fixed:
+        text += f" (fixed: {'; '.join(fixed)})"
+    return text
 
 
 def pr_notes(notes: Sequence[str]) -> str:
