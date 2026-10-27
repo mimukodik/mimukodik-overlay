@@ -144,3 +144,124 @@ def test_a_broken_or_missing_record_counts_as_empty():
     record, kind = take({"holders": {"x": "junk"}, "queue": ["junk"]}, "a", 0)
     assert kind == "regular"
     assert set(record["holders"]) == {"a"}
+
+
+# ------------------------------------------------------------------ priority
+
+
+def ptake(record, issue, now, *, priority=None, returning=False, owner=""):
+    return S.take(
+        record,
+        issue_id=issue,
+        key=issue.upper(),
+        owner=owner or f"task-{issue}",
+        returning=returning,
+        now=now,
+        priority=priority,
+        **LIMITS,
+    )
+
+
+def bnd(record, issue, now, at=True):
+    return S.boundary(
+        record,
+        issue,
+        f"task-{issue}",
+        now,
+        at=at,
+        regular=LIMITS["regular"],
+        extra=LIMITS["extra"],
+        lease=LIMITS["lease"],
+    )
+
+
+def full_record():
+    """a and b hold the regular slots, x the extra one."""
+    record = take(take(S.EMPTY, "a", 0)[0], "b", 1)[0]
+    record, kind = take(record, "x", 2, returning=True)
+    assert kind == "extra"
+    return record
+
+
+def test_a_priority_issue_goes_first_and_takes_the_extra_slot_as_a_new_issue():
+    record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
+    record = take(record, "r", 1, returning=True)[0]  # takes the extra slot
+    record = take(record, "n", 2)[0]  # a new issue waits
+    record = S.release(record, "r", "task-r")
+    record, kind = ptake(record, "p", 3, priority=3.0)
+    assert kind == "extra"  # a new priority issue may take the extra slot
+    assert record["holders"]["p"]["priority"] is True
+    assert [e["issue"] for e in record["queue"]] == ["n"]
+
+
+def test_priority_issues_go_in_the_order_their_label_was_added():
+    record = full_record()
+    record = ptake(record, "p2", 5, priority=20.0)[0]
+    record = ptake(record, "p1", 6, priority=10.0)[0]
+    record = take(record, "r", 7, returning=True)[0]
+    assert [e["issue"] for e in record["queue"]] == ["p1", "p2", "r"]
+    # The label taken off: the issue goes back to its normal place.
+    record = ptake(record, "p2", 8, priority=None)[0]
+    assert [e["issue"] for e in record["queue"]] == ["p1", "r", "p2"]
+
+
+def test_a_priority_issue_takes_the_slot_of_the_latest_holder_at_a_step_boundary():
+    record = full_record()
+    record = bnd(record, "a", 3, True)[0]
+    record = bnd(record, "b", 4, True)[0]
+    # x runs an agent turn: not at a boundary, so it keeps its slot.
+    record, kind = ptake(record, "p", 5, priority=5.0)
+    assert kind == "regular"  # b's slot: b started later than a
+    assert set(record["holders"]) == {"a", "x", "p"}
+    assert record["queue"][0]["issue"] == "b" and record["queue"][0]["yielded"]
+    assert S.renew(record, "b", "task-b", 6, 600.0)[1] == S.YIELDED
+    # b waits before returning issues; the next priority issue takes a's slot,
+    # as a is still at its boundary, and a waits after b.
+    record = take(record, "r", 7, returning=True)[0]
+    record, kind = ptake(record, "q", 8, priority=8.0)
+    assert kind == "regular" and set(record["holders"]) == {"x", "p", "q"}
+    assert [e["issue"] for e in record["queue"]] == ["b", "a", "r"]
+
+
+def test_without_a_holder_at_a_boundary_the_first_one_to_reach_one_gives_way():
+    record = full_record()
+    record, kind = ptake(record, "p", 3, priority=3.0)
+    assert kind == ""  # every holder runs an agent turn
+    record, status = bnd(record, "x", 4, True)
+    assert status == S.YIELDED
+    assert record["holders"]["p"]["kind"] == "extra"  # handed over at once
+    assert record["holders"]["p"]["owner"] == "task-p"
+    assert [e["issue"] for e in record["queue"]] == ["x"]
+    # The priority run takes over the slot it was given.
+    record, kind = ptake(record, "p", 5, priority=3.0)
+    assert kind == "extra"
+    # x takes the next free slot, before any returning issue.
+    record = take(record, "r", 6, returning=True)[0]
+    record = S.release(record, "a", "task-a")
+    assert take(record, "r", 7, returning=True)[1] == ""
+    assert take(record, "x", 8, returning=True)[1] == "regular"
+
+
+def test_a_boundary_without_a_waiting_priority_issue_only_marks_the_holder():
+    record = full_record()
+    record = take(record, "n", 3)[0]  # a new issue waits, no priority
+    record, status = bnd(record, "a", 4, True)
+    assert status == "held" and record["holders"]["a"]["boundary"] is True
+    record, status = bnd(record, "a", 5, False)
+    assert status == "held" and record["holders"]["a"]["boundary"] is False
+    record = bnd(record, "a", 5, True)[0]
+    renewed, held = S.renew(record, "a", "task-a", 6, 600.0, full=True)
+    assert held == "held" and renewed["holders"]["a"]["boundary"] is False
+    assert bnd(record, "zz", 7, True) == (record, "lost")
+
+
+def test_priority_holders_never_give_their_slot_to_another_priority_issue():
+    record = take(S.EMPTY, "a", 0)[0]
+    record = ptake(record, "p1", 1, priority=1.0)[0]
+    record = ptake(record, "p2", 2, priority=2.0, returning=True)[0]  # extra
+    record = bnd(record, "p1", 3, True)[0]
+    record = bnd(record, "p2", 3, True)[0]
+    record, kind = ptake(record, "p3", 4, priority=4.0)
+    assert kind == ""  # only a, not at a boundary, could give way
+    record, status = bnd(record, "a", 5, True)
+    assert status == S.YIELDED and record["holders"]["p3"]["kind"] == "regular"

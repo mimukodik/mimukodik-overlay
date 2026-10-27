@@ -72,6 +72,7 @@ class FakeTracker:
             ),
         )
         self.labels: dict[str, bool] = {}  # name -> added by human
+        self.added_at: dict[str, str] = {}  # name -> when it was last added
         self.removed_by: dict[str, bool] = {}  # name -> last removed by human
         self.label_names: list[str] = []
         self.comments: list[TrackerComment] = []
@@ -93,6 +94,7 @@ class FakeTracker:
     # helpers for scripted humans ---------------------------------------------
     def human_add(self, name: str) -> None:
         self.human_label_times.append(self.clock.peek())
+        self.added_at[name] = self.clock.peek()
         self.labels[name] = True
         if name not in self.label_names:
             self.label_names.append(name)
@@ -206,7 +208,10 @@ class FakeTracker:
             return LabelActor(added=False, by_human=False)
         human = self.labels[name]
         return LabelActor(
-            added=True, by_human=human, actor_name="Ada" if human else "pixi"
+            added=True,
+            by_human=human,
+            actor_name="Ada" if human else "pixi",
+            added_at=self.added_at.get(name, ""),
         )
 
 
@@ -465,6 +470,12 @@ class World:
     on_slot_conflict: Callable[[World], None] | None = None
     #: Called when a gate wait times out, before the workflow looks again.
     on_gate_timeout: Callable[[World], None] | None = None
+    #: linearbot's pixi-priority doorbell: called at each wait for it (the
+    #: grace period, a new issue's slot wait); True when it rings. Latched
+    #: like the runtime: once rung, every later wait returns at once.
+    priority_doorbell: Callable[[World, str], bool] | None = None
+    priority_rung: bool = False
+    priority_waits: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.tracker is None:
@@ -910,6 +921,22 @@ class FakeContext:
                 raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
             self.world.now += 30
             payload: Any = {"failed": False, "failing": []}
+        elif ":priority:" in correlation_id:
+            self.world.priority_waits.append(name)
+            if not self.world.priority_rung and self.world.priority_doorbell:
+                self.world.priority_rung = self.world.priority_doorbell(
+                    self.world, name
+                )
+            if not self.world.priority_rung:
+                # A timed-out doorbell wait is a sleep for the tests' hooks.
+                self.world.now += timeout or 0
+                self.world.sleeps.append(name)
+                if self.world.on_sleep:
+                    self.world.on_sleep(self.world, name)
+                raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
+            # The event is latched: a run that waited for it again would spin.
+            assert len(self.world.priority_waits) < 50, "spins on a rung doorbell"
+            payload = {"added": [labels.PRIORITY], "removed": []}
         else:
             assert event_type == EVENT_TYPE
             if self.world.gate_timeouts > 0:

@@ -111,6 +111,8 @@ class LabelActor:
     added: bool
     by_human: bool
     actor_name: str = ""
+    #: When that change happened (the tracker's ISO time), "" if unknown.
+    added_at: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -121,6 +123,7 @@ class LabelActor:
             added=bool(data.get("added")),
             by_human=bool(data.get("by_human")),
             actor_name=str(data.get("actor_name") or ""),
+            added_at=str(data.get("added_at") or ""),
         )
 
 

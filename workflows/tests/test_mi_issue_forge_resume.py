@@ -518,7 +518,7 @@ def test_an_issue_back_in_triage_gets_a_fresh_run():
 
     assert world.agent_calls[turns]["role"] == "planner"
     assert "Pixi is continuing this issue" not in bodies(world)
-    assert sum(s.endswith(":grace") for s in world.sleeps) == 2
+    assert sum(s.endswith(":grace.wait:wait") for s in world.sleeps) == 2
 
 
 def test_without_saved_state_the_run_starts_without_the_grace_period():
@@ -527,7 +527,7 @@ def test_without_saved_state_the_run_starts_without_the_grace_period():
 
     assert resume(world)["status"] == "merged"
 
-    assert not any(s.endswith(":grace") for s in world.sleeps)
+    assert not any(":grace" in s for s in world.sleeps)
     assert world.agent_calls[0]["role"] == "planner"
 
 
@@ -647,7 +647,7 @@ def test_state_and_working_steps_leave_the_numbers_of_the_other_steps_alone():
     numbers = [
         int(name.split(":", 1)[0])
         for name in ctx.step_names
-        if not name.startswith(("state.", "working.", "slot."))
+        if not name.startswith(("state.", "working.", "slot.", "priority."))
         and not name.endswith(":wait")
     ]
     assert numbers == list(range(1, len(numbers) + 1))

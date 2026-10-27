@@ -348,6 +348,7 @@ class LinearTracker:
             added=True,
             by_human=_by_person(latest, viewer_id),
             actor_name=str(actor.get("name") or ""),
+            added_at=str(latest.get("createdAt") or ""),
         )
 
     def last_human_activity(self, issue: TrackerIssue) -> str:

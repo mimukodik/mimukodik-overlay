@@ -29,6 +29,7 @@ RISK_HIGH = "pixi-risk-high"
 AUTO_MERGED = "pixi-auto-merged"
 SAMPLED = "pixi-sampled"
 WORKING = "pixi-working"
+PRIORITY = "pixi-priority"
 
 RISK_LABELS: dict[str, str] = {
     "low": RISK_LOW,
@@ -37,7 +38,15 @@ RISK_LABELS: dict[str, str] = {
 }
 
 HUMAN_LABELS = frozenset(
-    {SKIP, PLAN_APPROVED, PLAN_CHANGES, REVIEW_APPROVED, REVIEW_CHANGES, HUMAN_REVIEW}
+    {
+        SKIP,
+        PLAN_APPROVED,
+        PLAN_CHANGES,
+        REVIEW_APPROVED,
+        REVIEW_CHANGES,
+        HUMAN_REVIEW,
+        PRIORITY,
+    }
 )
 BOT_LABELS = frozenset(
     {
@@ -84,6 +93,11 @@ LABEL_SPECS: dict[str, LabelSpec] = {
     ),
     HUMAN_REVIEW: LabelSpec(
         HUMAN_REVIEW, _HUMAN_COLOR, "Pixi: always require human code review."
+    ),
+    PRIORITY: LabelSpec(
+        PRIORITY,
+        _HUMAN_COLOR,
+        "Pixi: start at once and take a slot before other issues.",
     ),
     NEEDS_INPUT: LabelSpec(
         NEEDS_INPUT, _BOT_COLOR, "Pixi asked a question; remove after answering."

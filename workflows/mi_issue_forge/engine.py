@@ -112,7 +112,9 @@ from workflows.mi_issue_forge.tracker import (
 # Labels a new run removes when it starts, so nothing from an earlier run
 # (an old approval, a stale risk level) carries over.
 STALE_LABELS = tuple(
-    name for name in LABEL_SPECS if name not in (labels.SKIP, labels.HUMAN_REVIEW)
+    name
+    for name in LABEL_SPECS
+    if name not in (labels.SKIP, labels.HUMAN_REVIEW, labels.PRIORITY)
 )
 # Phases at which a run saves its state (workflow key-value store); a run
 # started with RESUME_TRIGGER continues from the saved one.
@@ -444,6 +446,12 @@ class ForgeEngine:
         #: When this run began (its first slot step): a later run of the issue
         #: takes its slot over, an earlier one never takes it back.
         self._born: float | None = None
+        # pixi-priority: when its label was added (epoch seconds, None: no
+        # label), whether linearbot's priority doorbell rang for this Triage
+        # entry, and the own counter of the priority steps.
+        self._priority_at: float | None = None
+        self._priority_rung = False
+        self._priority_seq = 0
 
     # ------------------------------------------------------------------ plumbing
 
@@ -531,8 +539,13 @@ class ForgeEngine:
         The wait runs inside a step so the timeout outcome is checkpointed:
         the runtime does not record timeouts itself.
         """
-        name = self._name(label)
+        return await self._wait_named(
+            self._name(label), event_type, correlation, timeout
+        )
 
+    async def _wait_named(
+        self, name: str, event_type: str, correlation: str, timeout: int
+    ) -> bool:
         async def run() -> dict[str, Any]:
             try:
                 await self.ctx.wait_for_event(
@@ -762,6 +775,7 @@ class ForgeEngine:
         """Take a slot or queue for one. A later run of the issue holding the
         slot means this run is superseded."""
         born = await self._run_born()
+        priority = await self._priority()
         kind = await self._slot_change(
             "take",
             lambda record, now: slots.take(
@@ -776,6 +790,7 @@ class ForgeEngine:
                 lease=self._slot_lease(),
                 queue_lease=3 * self.cfg.slot_poll_seconds,
                 born=born,
+                priority=priority,
             ),
         )
         if kind == slots.TAKEN:
@@ -802,9 +817,20 @@ class ForgeEngine:
                 announced = True
             await self._drop_finished_holders()
             self._slot_seq += 1
-            await self.ctx.sleep(
-                f"slot.wait.{self._slot_seq:04d}", self.cfg.slot_poll_seconds
-            )
+            if returning or self._priority_rung or self._priority_at is not None:
+                await self.ctx.sleep(
+                    f"slot.wait.{self._slot_seq:04d}", self.cfg.slot_poll_seconds
+                )
+            else:
+                # A new issue in Triage: pixi-priority added meanwhile rings
+                # linearbot's priority doorbell, so it does not wait a whole
+                # poll interval. The doorbell is latched, so it rings once.
+                self._priority_rung = await self._wait_named(
+                    f"slot.wait.priority.{self._slot_seq:04d}",
+                    EVENT_TYPE,
+                    self._priority_correlation(),
+                    self.cfg.slot_poll_seconds,
+                )
             reason = await still_wanted()
             if reason:
                 await self._slot_change(
@@ -851,9 +877,65 @@ class ForgeEngine:
         )
         if held == slots.TAKEN:
             raise StopRun("superseded")
-        if held != "held":
+        if held == slots.YIELDED:
+            await self._slot_gone()
+        elif held != "held":
             self.slot = ""
             await self.acquire_slot(returning=True, still_wanted=self._still_working)
+
+    async def _slot_gone(self) -> None:
+        """The run gave its slot to a priority issue. At a gate it waits for
+        the person without one (the decision takes a slot back); elsewhere it
+        waits for the next free slot, which it gets before returning issues."""
+        self.slot = ""
+        if self._open_gate is None:
+            await self.acquire_slot(returning=True, still_wanted=self._still_working)
+
+    async def _at_boundary(self, at: bool) -> None:
+        """The run reaches a step boundary (waiting for CI or a person) or
+        leaves it. At one, a priority issue without a free slot may take its
+        slot, at once or later (see slots.py). Not while a help request about
+        the slot store is open: the store is the thing that failed."""
+        if not self.slot or self._slot_help:
+            return
+        status = await self._slot_change(
+            "boundary",
+            lambda record, now: slots.boundary(
+                record,
+                self.issue_id,
+                self._owner,
+                now,
+                at=at,
+                regular=self.cfg.regular_slots,
+                extra=self.cfg.extra_slots,
+                lease=self._slot_lease(),
+            ),
+        )
+        if status != "held":
+            await self._slot_gone()
+
+    def _priority_correlation(self) -> str:
+        """linearbot's doorbell for pixi-priority added in this Triage entry."""
+        return correlation_id(
+            self.tracker.name, self.issue_id, f"priority:{self.triage_key or ''}"
+        )
+
+    async def _priority(self) -> float | None:
+        """When pixi-priority was added to the issue (its latest read), or
+        None without the label. The time is read once per label."""
+        issue = self.issue
+        if issue is None or not issue.has(labels.PRIORITY):
+            self._priority_at = None
+            return None
+        if self._priority_at is None:
+            self._priority_seq += 1
+            data = await self._attempt(
+                f"priority.when.{self._priority_seq:04d}",
+                lambda: self.tracker.label_actor(issue, labels.PRIORITY).to_dict(),
+            )
+            added = str((data.get("value") or {}).get("added_at") or "")
+            self._priority_at = _epoch_seconds(added) or await self._slot_now()
+        return self._priority_at
 
     async def release_slot(
         self, *, owner_only: bool = True, best_effort: bool = False
@@ -1058,8 +1140,10 @@ class ForgeEngine:
             anchor = await self.comment(body(token))
             seen = anchor.created_at
         await self._gate_opened(kind, token, anchor, extra or {}, seen=seen)
-        # A person's step: the slot is kept for the grace period from the last
+        # A person's step: a step boundary, where a priority issue may take
+        # the slot; otherwise it is kept for the grace period from the last
         # reaction.
+        await self._at_boundary(True)
         hold = GateHold(seen=seen)
         spent = False
         while True:
@@ -1074,6 +1158,7 @@ class ForgeEngine:
             if outcome is not None:
                 result, label = outcome
                 if not label:
+                    await self._at_boundary(False)
                     self._open_gate = None
                     await self._slot_back(hold)
                     return result, anchor
@@ -1092,6 +1177,7 @@ class ForgeEngine:
                 actor = LabelActor.from_dict(actor_data)
                 if actor.by_human:
                     self._last_actor = actor.actor_name
+                    await self._at_boundary(False)
                     self._open_gate = None
                     await self._slot_back(hold)
                     return result, anchor
@@ -1800,8 +1886,15 @@ class ForgeEngine:
         was saved; the issue already left Triage, so there is no grace period
         or Triage check.
         """
-        if not resumed:
-            await self._sleep("grace", self.cfg.grace_seconds)
+        if not resumed and not await self._priority_from_the_start():
+            # The grace period; pixi-priority added meanwhile rings
+            # linearbot's priority doorbell and ends it.
+            self._priority_rung = await self._wait(
+                "grace.wait",
+                EVENT_TYPE,
+                self._priority_correlation(),
+                self.cfg.grace_seconds,
+            )
         issue = await self.read_issue()
         if not resumed and issue.status_kind != "triage":
             return "not_in_triage"
@@ -1837,6 +1930,19 @@ class ForgeEngine:
         self.my_run = run_marker(started.body) or run_id
         await self.close_superseded_prs()
         return ""
+
+    async def _priority_from_the_start(self) -> bool:
+        """Whether the issue entered Triage with pixi-priority: it then skips
+        the grace period. A failed read counts as no label (numbered on its
+        own, so the other steps keep their names)."""
+        self._priority_seq += 1
+        data = await self._attempt(
+            f"priority.issue.{self._priority_seq:04d}",
+            lambda: self.tracker.get_issue(self.issue_id).to_dict(),
+        )
+        if not data.get("ok"):
+            return False
+        return TrackerIssue.from_dict(data["value"]).has(labels.PRIORITY)
 
     async def _still_in_triage(self) -> str:
         """Why a new issue waiting for a slot should stop waiting, or ""."""
@@ -2292,6 +2398,14 @@ class ForgeEngine:
         return CiResult.from_dict(data), float(data.get("now") or 0)
 
     async def wait_ci(self, pr: Mapping[str, Any]) -> CiResult:
+        """Wait for CI at a step boundary: a priority issue may take the slot
+        meanwhile (the run then waits for the next free one)."""
+        await self._at_boundary(True)
+        result = await self._wait_ci(pr)
+        await self._at_boundary(False)
+        return result
+
+    async def _wait_ci(self, pr: Mapping[str, Any]) -> CiResult:
         """Wait until CI on the PR head settles.
 
         githubbot's `ci-completed` event wakes the run early; without it the
