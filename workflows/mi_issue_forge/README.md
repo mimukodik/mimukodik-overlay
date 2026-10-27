@@ -1568,6 +1568,20 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    `chrome-devtools-screencast` skills, and the `linear` CLI with Linear access
    (`linear upload <path> --json` puts the recordings into Linear). Without
    them a UI change still goes on, but its recordings are reported missing.
+   **Sandbox Claude Code settings.** With `MI_ISSUE_FORGE_HARNESS=claudecode`
+   the agents' Claude Code needs three settings in its `env` (on Berek the
+   `env` block of `CLAUDE_CONFIG_OVERLAY` in `apps/berek/values.yaml`):
+   `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so Claude Code waits for every
+   subagent: a turn runs in print mode and ends when the model stops to wait
+   for background work, so the reviewer's finder results would arrive after
+   the turn (the reply then reads "Waiting for ... results", and the
+   workflow sends its repair prompt in the same sandbox);
+   `BASH_DEFAULT_TIMEOUT_MS=600000`, 10 minutes for a command the model
+   gives no timeout (without the background a command that reaches its
+   timeout stops); and `BASH_MAX_TIMEOUT_MS=14400000`, 4 hours as the
+   longest timeout the model may ask for, so a long test suite fits. One
+   agent turn still ends after `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS`
+   (1 hour by default), so no command runs longer than that.
 4. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
    the githubbot GitHub App on the repositories Pixi works in, and subscribe it
    to **Check run**, **Check suite** and **Status** events. Webhooks work on
