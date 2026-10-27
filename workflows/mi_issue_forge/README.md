@@ -61,8 +61,9 @@ means high risk, see Risk below). The issue carries `pixi-working` for the
 whole run, from the start (right after **In Progress**) to the end, also while
 it waits for CI, GitHub or a slot, except while a person is asked: when a
 human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`,
-`pixi-needs-input`, `pixi-needs-human`) the label comes off, and it goes back
-on when the run goes on after the person's reaction (see
+`pixi-needs-input`, `pixi-needs-human`) or a comment request waits, the label
+comes off, and it goes back on when the run goes on after the person's
+reaction (see
 [Labels](#labels)). What happened on
 GitHub is read from GitHub, not taken from the agent: the branch head before
 and after the turn, the commits in between, and CI per check. A push the agent
@@ -918,6 +919,7 @@ status: it goes on until its next gate or slot wait. To stop it sooner, add
 You added `pixi-plan-changes` or `pixi-review-changes` without a comment. Pixi
 posts "✍️ I saw the `pixi-review-changes` label but no comment with it. Write
 what to change in a comment; I continue at your next new comment."
+`pixi-working` is off while it waits for your comment.
 
 1. Write one comment with what to change. Leave the labels as they are.
 2. At your next new comment Pixi goes on as in step 3 of Gate 1 or Gate 2.
@@ -1226,16 +1228,16 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
-| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot, and during a comment request (which adds no human-gate label). Off while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**) and when the run stops for `pixi-skip` or a closed issue; a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, and a resume that finds the issue closed or with `pixi-skip` takes it off. |
+| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot. Off while Pixi waits for a person: while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`) and during a comment request (`pixi-plan-changes` or `pixi-review-changes` without a comment), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**) and when the run stops for `pixi-skip` or a closed issue; a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, and a resume that finds the issue closed or with `pixi-skip` takes it off. |
 
 ```mermaid
 flowchart TD
   ST[Start: slot taken, In Progress] --> ON[pixi-working on]
   ON --> W[Agent turns, CI, review, risk,<br/>merge, waiting for a slot]
-  W --> G{A human-gate label out?<br/>plan-ready, review-ready,<br/>needs-input, needs-human}
+  W --> G{Waits for a person?<br/>plan-ready, review-ready,<br/>needs-input, needs-human<br/>or a comment request}
   G -- yes --> OFF[pixi-working off while the person is asked]
   OFF -- "the person reacts, the run goes on" --> ON
-  G -- "no, also a comment request" --> W
+  G -- no --> W
   W -- "the end, pixi-skip or a closed issue" --> END[pixi-working off]
 ```
 
