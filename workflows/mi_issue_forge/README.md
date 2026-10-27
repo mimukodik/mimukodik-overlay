@@ -606,18 +606,24 @@ stays on the issue; no run removes it.
   way, right there. A slot taken with `pixi-priority` is never given way; a
   running issue that gets the label later keeps an unprotected slot until it
   gives that slot back (at a human step, for example).
-- **The issue that gave way** waits for the next free slot, before every
-  issue without the label (its place lasts one lease, 90 minutes by default;
-  after that it queues as a returning issue). At a CI wait it posts
-  "⏳ **Waiting for a free slot.**" once and goes on, with the CI result,
-  when it has a slot again. At a person's step it does not need a slot until
-  the person reacts: it waits for the person as after a slot it gave back, and
-  takes a slot when the person decides (see [Slot lost at a human
-  step](#slot-lost-at-a-human-step)).
+- **The issue that gave way** gets the next free slot, before every issue
+  without the label. At a CI wait it queues at once and notices at its next
+  check (within the CI poll interval, at the latest when the CI wait ends);
+  then it posts "⏳ **Waiting for a free slot.**" once, waits for the slot,
+  and goes on where it was: waiting for CI if CI still runs, or with the CI
+  result. At a person's step it does not queue and blocks nobody: it waits
+  for the person as after a slot it gave back, and takes a slot when the
+  person decides (see [Slot lost at a human
+  step](#slot-lost-at-a-human-step)); its place before the issues without
+  the label lasts one lease (90 minutes by default) from when it gave way,
+  after that it queues as a returning issue.
 
 The holder's mark ("at a step boundary") is set in the slot record when the
-run starts waiting for CI or for a person and cleared when it stops waiting,
-and before every agent turn. A priority issue that cannot take a slot yet
+run starts waiting for CI or for a person, and when it takes a slot while it
+waits (a reaction at a gate brings a slot back, for example). It is cleared
+when the run stops waiting and before every agent turn; a help request inside
+a CI wait marks a person's step while it is open and the CI wait again when
+it ends. A priority issue that cannot take a slot yet
 looks again every poll interval; a holder that reaches a boundary meanwhile
 hands its slot to it at once, and the priority issue finds it held at its
 next look.
@@ -632,8 +638,8 @@ flowchart TD
   W --> F
   W -- "a holder reaches a boundary" --> Y
   Y --> Q{Where was the holder?}
-  Q -- CI wait --> QC[Waiting for a free slot, once;<br/>first among issues without the label;<br/>then it goes on with the CI result]
-  Q -- a person's step --> QH[Waits for the person without a slot;<br/>the decision takes a slot back]
+  Q -- CI wait --> QC[Queues first among issues without<br/>the label; Waiting for a free slot, once;<br/>then goes on where it was]
+  Q -- a person's step --> QH[Waits for the person without a slot,<br/>not queued; the decision takes a slot<br/>back, first for 90 minutes]
 ```
 
 ## Cleanup of an earlier run
@@ -915,14 +921,16 @@ Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming ba
 ```
 
 1. Nothing to do: ENG-124 gets the next free slot, before every other issue
-   without `pixi-priority`, and goes on with the CI result. Its place lasts 90
-   minutes (one lease); after that it waits as a returning issue.
+   without `pixi-priority`, and goes on where it was: waiting for CI, or with
+   the CI result.
 2. To stop it instead, add `pixi-skip` or close the issue.
 
 At a person's step it posts nothing: ENG-125 waited at Gate 2 when it gave its
-slot to ENG-140, and it keeps waiting for the review decision. When you add
-`pixi-review-approved` or `pixi-review-changes`, it takes a slot back, before
-every issue without the label, and goes on (with "⏳ **Waiting for a free
+slot to ENG-140, and it keeps waiting for the review decision. It does not queue
+meanwhile, so it keeps no other issue waiting. When you add
+`pixi-review-approved` or `pixi-review-changes` within 90 minutes, it takes a
+slot back before every issue without the label (later, as a returning issue),
+and goes on (with "⏳ **Waiting for a free
 slot.**" if none is free), as in [Slot lost at a human
 step](#slot-lost-at-a-human-step).
 
@@ -1612,10 +1620,12 @@ The handler is replayed from the start after every suspension, so:
   brings the limit and resume them after it (Setup, step 1). The priority
   steps (`priority.*`) are numbered on their own too, but `pixi-priority`
   renamed the grace wait (a durable wait for the priority doorbell now, not a
-  sleep) and the new issue's slot wait (`slot.wait.priority.*`): a run in its
-  grace period or waiting for its first slot at the deploy would replay with
-  other names. Stop such runs with the mode switch before that deploy too; a
-  resumed run has no grace period.
+  sleep) and the new issue's slot wait (`slot.wait.priority.*`). Every run
+  that started from Triage replays its start, so every run in flight at the
+  deploy would meet the new names: a new 10-minute wait, or, with the label
+  added meanwhile, shifted names for every later step (comments and agent
+  turns again). Stop every run in flight with the mode switch before that
+  deploy and resume them after it; a resumed run has no grace period.
 
 ## Setup
 
