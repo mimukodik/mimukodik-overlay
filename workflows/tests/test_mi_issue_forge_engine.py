@@ -1193,6 +1193,21 @@ def test_a_reset_within_seconds_still_waits_30_seconds():
     assert seconds == [30]
 
 
+def test_a_near_reset_is_waited_for_with_less_than_30_seconds_of_the_budget_left():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) + 875}"),
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) + 10}"),
+        DEFAULTS["planner"],
+    ]
+    ctx, seconds = provider_seconds(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    # 25 seconds are left of the 15 minutes: the reset in 10 s is within them.
+    assert seconds == [875, 25]
+    assert "The model provider stopped" not in bodies(world)
+
+
 def test_a_reset_already_past_backs_off_instead_of_looping():
     world = happy_world()
     world.now = 1_780_000_000.0

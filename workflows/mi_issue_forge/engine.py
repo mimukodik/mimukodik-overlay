@@ -1601,14 +1601,17 @@ class ForgeEngine:
                 return replace(turn, thread=thread)
             left = self.provider_max_wait - budget.waited
             if failure.reset_in is not None and failure.reset_in > 0:
-                delay = max(math.ceil(failure.reset_in), PROVIDER_FIRST_WAIT_SECONDS)
+                reset = math.ceil(failure.reset_in)
+                if reset > left:
+                    return replace(turn, provider=failure, thread=thread)
+                # At least 30 seconds, but never past the budget: a reset
+                # within it is waited for even when less than 30 s are left.
+                delay = min(max(reset, PROVIDER_FIRST_WAIT_SECONDS), left)
             else:
                 # No reset time, or one already past: back off.
                 delay = min(PROVIDER_FIRST_WAIT_SECONDS * 2**budget.waits, left)
                 if delay <= 0:
                     return replace(turn, provider=failure, thread=thread)
-            if delay > left:
-                return replace(turn, provider=failure, thread=thread)
             await self._sleep(f"provider.{label}", delay)
             budget.waited += delay
             budget.waits += 1
