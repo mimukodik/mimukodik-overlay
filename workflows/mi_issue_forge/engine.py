@@ -2273,25 +2273,37 @@ class ForgeEngine:
         closed: list[str] = []
         for repo, number in seen:
 
-            def close(repo: str = repo, number: int = number) -> dict[str, Any]:
+            def to_close(repo: str = repo, number: int = number) -> dict[str, Any]:
                 try:
                     info = self.github.pull(repo, number)
                 except (GitHubError, ValueError) as exc:
-                    return {"closed": False, "error": str(exc)}
+                    return {"close": False, "error": str(exc)}
                 head = str(info.get("head_ref") or "")
                 if (
                     info.get("state") != "open"
                     or not head.startswith(prefix)
                     or head == self._branch()
                 ):
-                    return {"closed": False}
-                self.github.close_pull(repo, number)
-                self.github.delete_branch(repo, head)
-                return {"closed": True, "url": str(info.get("url") or "")}
+                    return {"close": False}
+                return {"close": True, "head": head, "url": str(info.get("url") or "")}
 
-            result = await self._step(f"github.pr.supersede.{repo}.{number}", close)
-            if result.get("closed"):
-                closed.append(str(result.get("url") or f"{repo}#{number}"))
+            found = await self._step(f"github.pr.supersede.{repo}.{number}", to_close)
+            if not found.get("close"):
+                continue
+            # Each call is its own step: a retry after GitHub closed the pull
+            # request (and then the call failed) must not read it as closed by
+            # someone else and keep its branch. Closing a closed pull request
+            # and deleting a deleted branch are both harmless.
+            head = str(found["head"])
+            await self._step(
+                f"github.pr.supersede.close.{repo}.{number}",
+                lambda repo=repo, number=number: self.github.close_pull(repo, number),
+            )
+            await self._step(
+                f"github.branch.supersede.delete.{repo}.{head}",
+                lambda repo=repo, head=head: self.github.delete_branch(repo, head),
+            )
+            closed.append(str(found.get("url") or f"{repo}#{number}"))
         if closed:
             await self.comment(M.superseded_prs(closed))
 

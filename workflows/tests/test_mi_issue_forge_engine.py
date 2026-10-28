@@ -318,6 +318,45 @@ def test_earlier_run_prs_are_closed_at_start():
     assert "Closed the open pull requests of an earlier Pixi run" in bodies(world)
 
 
+@pytest.mark.parametrize("method", ["close_pull", "delete_branch"])
+def test_closing_an_earlier_pr_survives_a_failure_after_github_closed_it(method):
+    # GitHub closed the pull request, then a call failed: the close itself
+    # (a timeout after GitHub acted) or the deletion of its branch. The retry
+    # must still delete the branch and list the pull request.
+    from _mi_issue_forge_fakes import FakePull
+
+    from workflows.mi_issue_forge.github import GitHubError
+
+    world = happy_world()
+    old = "pixi/eng-1-old"
+    world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, old, "main")
+    world.tracker.comments.append(
+        dataclasses.replace(
+            world.tracker.comment(None, "x"),
+            body="PRs: https://github.com/acme/api/pull/1",
+        )
+    )
+    original = getattr(world.github, method)
+    failures = {"left": 1}
+
+    def fails_once(*args):
+        # The close goes through on GitHub before it fails; the deletion
+        # does not.
+        result = original(*args) if method == "close_pull" else None
+        if failures["left"] and args in (("acme/api", 1), ("acme/api", old)):
+            failures["left"] -= 1
+            raise GitHubError(504, "timeout")
+        return original(*args) if result is None else result
+
+    setattr(world.github, method, fails_once)
+    assert run(world)["status"] == "merged"
+    assert failures["left"] == 0
+    assert ("acme/api", old) in world.github.deleted
+    superseded = next(b for b in world.tracker.bodies() if "earlier Pixi run" in b)
+    assert "https://github.com/acme/api/pull/1" in superseded
+    assert labels.NEEDS_HUMAN not in world.tracker.label_names
+
+
 def _earlier_implementation_comment(
     world: World, branch: str, repos: list[str]
 ) -> None:
