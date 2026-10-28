@@ -925,12 +925,17 @@ class ForgeEngine:
     ) -> str:
         announced = False
         while not await self._take_slot(returning=returning):
+            # A slot freed from a closed or skipped issue is taken at once,
+            # before the issue says it waits.
+            if await self._drop_finished_holders() and await self._take_slot(
+                returning=returning
+            ):
+                break
             if returning and not announced:
                 await self.comment(
                     M.waiting_for_slot(self.cfg.regular_slots, self.cfg.extra_slots)
                 )
                 announced = True
-            await self._drop_finished_holders()
             self._slot_seq += 1
             if self._priority_at is not None:
                 # A holder that hands its slot over rings this bell, so the
@@ -1138,9 +1143,10 @@ class ForgeEngine:
         )
         self.slot = ""
 
-    async def _drop_finished_holders(self) -> None:
+    async def _drop_finished_holders(self) -> bool:
         """Free the slots of other issues that are closed or have pixi-skip
-        (their runs may be gone). Best effort: a failed read changes nothing."""
+        (their runs may be gone); True when it freed one. Best effort: a
+        failed read changes nothing."""
         key = self._slot_key()
 
         async def finished() -> dict[str, Any]:
@@ -1176,6 +1182,7 @@ class ForgeEngine:
             await self._slot_change(
                 "drop", lambda record, now: (slots.drop(record, done), None)
             )
+        return bool(done)
 
     async def _human_activity(self) -> str:
         """When a person last acted on the issue; "" when it cannot be read."""

@@ -170,7 +170,8 @@ def test_a_finished_or_dead_holder_frees_its_slot():
         busy(world, "a", "b")
         world.tracker.other_issues.update(a=a, b=b)
         assert run(world)["status"] == "merged"
-        assert sum("slot.wait." in n for n in world.sleeps) == 1
+        # The slot freed this way is taken at once, without a wait.
+        assert not any("slot.wait." in n for n in world.sleeps)
 
 
 # --------------------------------------------------------------- human steps
@@ -315,6 +316,21 @@ def test_a_late_reaction_with_every_slot_taken_says_so_and_waits():
     text = bodies(world)
     assert text.count("⏳ **Waiting for a free slot.**") == 1
     assert "before any new issue" in text
+
+
+def test_a_decision_takes_the_slot_of_a_closed_issue_without_waiting():
+    world = happy_world()
+    world.gate_timeouts = 1
+
+    def approve_when_full(w: World) -> None:
+        busy(w, "a", "b", extra="c")
+        w.tracker.other_issues["c"] = other_issue("c", status_kind="canceled")
+        approve_plan(w)
+
+    world.humans["plan"] = [approve_when_full]
+    assert run(world)["status"] == "merged"
+    assert not any("slot.wait." in n for n in world.sleeps)
+    assert "Waiting for a free slot" not in bodies(world)
 
 
 @pytest.mark.parametrize("others", [(), ("a", "b")])
