@@ -992,6 +992,35 @@ def test_a_slot_take_that_fails_behind_the_help_asks_again():
     assert mine(world) == ""
 
 
+def test_a_new_issue_stays_new_after_a_slot_store_help_request():
+    # The first take of a new issue meets a dead store; once the help request
+    # is answered the issue waits on as a new issue: no extra slot, no
+    # "Waiting for a free slot", and leaving Triage still ends the wait.
+    world = happy_world()
+    busy(world, "a", "b")  # the extra slot is free
+    waits: list[str] = []
+
+    def act(w: World, name: str) -> None:
+        if name.endswith(":grace.wait:wait"):
+            w.slot_store_down = True
+        if "slot.wait." in name:
+            waits.append(mine(w))
+            w.tracker.issue = dataclasses.replace(
+                w.tracker.issue, status_kind="started"
+            )
+
+    world.on_sleep = act
+    world.humans["human"] = [
+        resolve_human(lambda w: setattr(w, "slot_store_down", False))
+    ]
+    result = run(world)
+    assert (result["status"], result.get("reason")) == ("skipped", "not_in_triage")
+    assert waits == [""]
+    assert "Waiting for a free slot" not in bodies(world)
+    assert world.kv[SLOTS]["queue"] == []
+    assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
+
+
 def test_a_slot_store_outage_at_another_help_request_asks_a_person():
     world = happy_world()
     world.github.fail_repo_reads = 3  # the repository probe fails for good

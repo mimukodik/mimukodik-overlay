@@ -472,6 +472,9 @@ class ForgeEngine:
         self._holder_priority: dict[str, float | None] = {}
         # The bell this run waits on while a priority issue queues for a slot.
         self._bell_seq = 1
+        # How many acquire_slot waits are in progress (a help request opened
+        # inside one leaves the slot to that wait).
+        self._acquiring = 0
 
     # ------------------------------------------------------------------ plumbing
 
@@ -911,6 +914,15 @@ class ForgeEngine:
         to wait says so once. `still_wanted` (after each wait) names a reason
         to stop waiting, or stops the run itself; the issue then leaves the
         queue and that reason is returned."""
+        self._acquiring += 1
+        try:
+            return await self._acquire_slot(returning, still_wanted)
+        finally:
+            self._acquiring -= 1
+
+    async def _acquire_slot(
+        self, returning: bool, still_wanted: Callable[[], Any]
+    ) -> str:
         announced = False
         while not await self._take_slot(returning=returning):
             if returning and not announced:
@@ -1379,8 +1391,10 @@ class ForgeEngine:
     async def _slot_back(self) -> None:
         """The person decided: the run goes on, so it needs its slot back. The
         take is a step of its own, so its failure asks a person again instead
-        of waiting quietly, whatever help request the person just answered."""
-        if not self.slot:
+        of waiting quietly, whatever help request the person just answered.
+        Not for a help request opened while the run waits for a slot: that
+        wait goes on as it was (a new issue stays new) once it is answered."""
+        if not self.slot and not self._acquiring:
             self._escalating = False
             await self.acquire_slot(
                 returning=True,
