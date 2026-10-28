@@ -2101,10 +2101,12 @@ class ForgeEngine:
             if gate["kind"] == "input" and (
                 role in ANSWERED_ROLES
                 or (role == "re_planner" and self._phase == "plan_gate")
+                or (role == "fix" and self._phase == "review_gate")
             ):
                 # The answer goes to that agent's next turn like an answer
-                # given while the run waited. (The re-planner of Gate 1 reads
-                # the comments, but the old Gate 1 would count them as requests.)
+                # given while the run waited. (The re-planner of Gate 1 and the
+                # change-request fixer of Gate 2 read the comments, but the old
+                # gate would count them as requests.)
                 self.answered[role] = [
                     *gate.get("answers", []),
                     *await self.human_comments_since(anchor),
@@ -3123,7 +3125,11 @@ class ForgeEngine:
     # -------------------------------------------------------------- human review
 
     async def review_gate(
-        self, decision: RiskDecision, resume: Mapping[str, Any] | None = None
+        self,
+        decision: RiskDecision,
+        resume: Mapping[str, Any] | None = None,
+        *,
+        answered: Sequence[str] = (),
     ) -> str:
         """Gate 2. Returns "approved"; "changes" when the change-request fixer
         pushed (the whole loop runs again); "answered" when it pushed
@@ -3154,7 +3160,13 @@ class ForgeEngine:
             await self.comment(M.changes_not_made())
             await self.remove_label(labels.REVIEW_CHANGES)
             return "merged"
-        requests = await self.change_requests(anchor, labels.REVIEW_CHANGES)
+        # `answered`: a resumed run whose change-request fixer asked a question
+        # while the saved Gate 2 was still the old one. The answers are not
+        # change requests; the fixer's next turn gets them as answers.
+        requests = await self.change_requests(
+            anchor, labels.REVIEW_CHANGES, answered=answered
+        )
+        self.answered["fix"] = list(answered)
         comments = await self.list_comments()
         scope = self._pr_rows(open_prs)
         ids = [f"R{n}" for n in range(1, len(requests) + 1)]
@@ -3518,7 +3530,10 @@ class ForgeEngine:
                     decision, auto=bool(self._phase_data.get("auto"))
                 )
             entry = "loop"
-            # An answer not used in the pass that resumed is not for a later turn.
+            # The answers to the change-request fixer's question are for the
+            # resumed Gate 2; an answer not used in the pass that resumed is
+            # not for a later turn.
+            fix_answers = self.answered.pop("fix", []) if resume_gate else []
             self.answered.clear()
             assert decision is not None
             if outcome == "review":
@@ -3533,7 +3548,9 @@ class ForgeEngine:
                         ),
                     )
                     await self.comment(M.human_review_switch())
-                gate = await self.review_gate(decision, resume_gate)
+                gate = await self.review_gate(
+                    decision, resume_gate, answered=fix_answers
+                )
                 resume_gate = None
                 while gate == "answered":
                     gate = await self.review_gate(decision)

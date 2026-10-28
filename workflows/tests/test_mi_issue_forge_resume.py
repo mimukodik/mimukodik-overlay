@@ -27,6 +27,7 @@ from _mi_issue_forge_fakes import (
     approve_review,
     change_answer,
     default_plan,
+    ids_of,
     push_all,
     repo_entry,
     request_changes,
@@ -1076,6 +1077,34 @@ def test_the_answer_to_a_replanner_question_is_not_a_change_request_after_a_resu
     assert "H2" not in prompt
     assert (
         "Answers from people to your earlier questions:\n- Ada: Yes, keep it." in prompt
+    )
+
+
+def test_the_answer_to_a_fixer_question_is_not_a_change_request_after_a_resume():
+    world = happy_world()
+    asks = lambda w, t, k: change_answer(
+        [repo_entry(r, b, "") for r, b in scope_of(t)],
+        status="question",
+        questions=["Rename the column too?"],
+    )
+    world.responses["fix"] = [asks, DEFAULTS["fix"]]
+    world.humans["review"] = [
+        request_changes(labels.REVIEW_CHANGES, "Use a shorter label."),
+        approve_review,
+    ]
+    world.humans["input"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "review_gate"
+    answer("No, keep the column.")(world)
+
+    assert resume(world)["status"] == "merged"
+
+    prompt = world.calls("fix")[1]["text"]
+    assert "Ada: Use a shorter label." in prompt
+    assert ids_of(prompt, "R") == ["R1"]
+    assert (
+        "Answers from people to your earlier questions:\n- Ada: No, keep the column."
+        in prompt
     )
 
 
