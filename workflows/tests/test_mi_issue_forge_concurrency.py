@@ -992,6 +992,45 @@ def test_a_slot_take_that_fails_behind_the_help_asks_again():
     assert mine(world) == ""
 
 
+def test_a_help_request_inside_a_gate_without_a_slot_takes_none():
+    # Gate 1 gave its slot back; then reading the issue fails and a help
+    # request opens inside the gate. Once it is answered the run goes back
+    # to waiting for the plan decision, still without a slot: only the
+    # decision takes one back (and says it waits, here once).
+    world = happy_world()
+    world.gate_timeouts = 2
+    failures = [0]
+    get_issue = world.tracker.get_issue
+
+    def flaky(issue_id: str):
+        if failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("tracker is down")
+        return get_issue(issue_id)
+
+    world.tracker.get_issue = flaky  # type: ignore[method-assign]
+
+    def at_timeout(w: World) -> None:
+        if w.gate_timeouts == 0:  # the slot went at the first look
+            busy(w, "a", "b", extra="c")
+            failures[0] = 3  # the next read fails, also after its retries
+
+    world.on_gate_timeout = at_timeout
+    free_on(world, "c")
+    world.humans["human"] = [resolve_human()]
+    states: list[tuple[str, int]] = []
+    world.humans["plan"] = [
+        lambda w: (
+            states.append((mine(w), bodies(w).count("Waiting for a free slot"))),
+            approve_plan(w),
+        )
+    ]
+    assert run(world)["status"] == "merged"
+    assert "Technical failure in step “issue.read”" in bodies(world)
+    assert states == [("", 0)]
+    assert bodies(world).count("Waiting for a free slot") == 1
+
+
 def test_a_new_issue_stays_new_after_a_slot_store_help_request():
     # The first take of a new issue meets a dead store; once the help request
     # is answered the issue waits on as a new issue: no extra slot, no

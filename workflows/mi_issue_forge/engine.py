@@ -1393,8 +1393,11 @@ class ForgeEngine:
         take is a step of its own, so its failure asks a person again instead
         of waiting quietly, whatever help request the person just answered.
         Not for a help request opened while the run waits for a slot: that
-        wait goes on as it was (a new issue stays new) once it is answered."""
-        if not self.slot and not self._acquiring:
+        wait goes on as it was (a new issue stays new) once it is answered.
+        Nor for a gate opened inside another gate (still counted in
+        `_person_waits`): the run waits for a person there again, and that
+        gate's own decision takes the slot back."""
+        if not self.slot and not self._acquiring and not self._person_waits:
             self._escalating = False
             await self.acquire_slot(
                 returning=True,
