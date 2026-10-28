@@ -472,7 +472,8 @@ a run that already waits.
   comment, status unchanged) and looks again every
   `MI_ISSUE_FORGE_SLOT_POLL_SECONDS` (default 5 minutes). When it leaves
   Triage, gets `pixi-skip` or enters Triage again, the waiting run ends
-  silently.
+  silently; a slot a holder handed it meanwhile (see
+  [Priority](#priority-pixi-priority)) is freed with it.
 - **Queue.** Only the first issue in the queue may take a slot. The order:
   issues with `pixi-priority` (in the order the label was added), then issues
   that gave their slot to a priority issue, then returning issues, then new
@@ -537,7 +538,8 @@ a run that already waits.
   minutes, a constant in the forge until the slot record tells a stopped run
   from a working one by the run's state. A run that dies stops renewing, and
   its slot is free once the lease runs out. A waiting issue frees the slots of
-  closed issues and of issues with `pixi-skip` or `pixi-stop` when it looks,
+  closed issues and of issues with a person's `pixi-skip` or `pixi-stop`
+  (an app's label frees nothing, as it does not stop that run) when it looks,
   and takes a slot freed that way at once. A queue entry
   nobody renews runs out after three poll intervals (15 minutes by default);
   while it is first in the queue, nobody behind it can take a slot. The
@@ -613,7 +615,9 @@ stays on the issue; no run removes it. Only a label a person added counts
 - **No grace period.** An issue that enters Triage with the label starts
   right away. Added during the grace period, linearbot rings the run's
   priority doorbell (one per Triage entry, see linearbot's README) and the
-  wait ends at once. A new issue already waiting for a slot is woken the same
+  wait ends at once. linearbot rings for a label an app added too; the run
+  then reads who added it and waits out the rest of the grace period
+  (counted from the Triage entry). A new issue already waiting for a slot is woken the same
   way.
 - **First in the queue.** Issues with the label go before every other waiting
   issue, in the order the label was added (when that time cannot be read, the
