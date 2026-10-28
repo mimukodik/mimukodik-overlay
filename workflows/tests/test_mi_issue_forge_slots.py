@@ -78,6 +78,22 @@ def test_a_fresh_run_of_a_queued_issue_clears_an_older_runs_returning_flag():
     entry = next(e for e in record["queue"] if e["issue"] == "x")
     assert entry["returning"] is False
     assert entry["owner"] == "new"
+
+
+def test_an_older_run_never_changes_or_drops_a_newer_runs_queue_entry():
+    # a and b hold the regular slots. The newer run of x (born 10, a new
+    # Triage entry) queues; the older run of x (born 5), still queued as a
+    # returning issue, looks again.
+    record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
+    record, kind = take(record, "x", 2, owner="new", born=10.0)
+    assert kind == ""
+    queued = S.normalized(record)
+    record, kind = take(record, "x", 3, returning=True, owner="old", born=5.0)
+    assert kind == S.TAKEN  # the older run is superseded
+    assert record == queued
+    # Leaving the queue (superseded) does not take the newer run's place.
+    assert S.leave_queue(record, "x", "old") == queued
+    assert S.release(record, "x", "old") == queued
     record = S.release(record, "c", "task-c")
     # The free extra slot goes to nobody: x is no longer a returning issue.
     record, kind = take(record, "x", 5, returning=False, owner="new")

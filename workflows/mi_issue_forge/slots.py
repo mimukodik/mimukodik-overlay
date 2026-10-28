@@ -29,10 +29,10 @@ pure and take the time as an argument.
   until it gets a slot. A run that was working also queues at once (it asks
   again at its next check); one waiting for a person does not, so it blocks
   nobody until the person reacts.
-- Runs of one issue: a holder entry names the run that holds it (`owner`)
-  and when that run began (`born`, its first slot step). A later run of the
-  issue (a resumed run, or one for a new Triage entry) takes the slot over;
-  an older one never takes it back.
+- Runs of one issue: a holder or queue entry names the run that holds it
+  (`owner`) and when that run began (`born`, its first slot step). A later
+  run of the issue (a resumed run, or one for a new Triage entry) takes the
+  slot or the queue entry over; an older one never takes it back.
 - Leases: a holder renews `until`; a holder that stops renewing (a dead run)
   is dropped when its lease runs out, and so is a queue entry nobody renews.
 
@@ -259,8 +259,9 @@ def take(
 ) -> tuple[dict[str, Any], str]:
     """Try to take a slot: (new record, "regular" | "extra" | ""). Without a
     slot the issue is (or stays) in the queue, with its lease renewed. A run
-    takes over the slot an earlier run of the issue holds; when a later run
-    holds it, the record stays as it is and TAKEN is returned.
+    takes over the slot or queue entry of an earlier run of the issue; when
+    a later run holds the slot or waits for it in the queue, the record stays
+    as it is and TAKEN is returned.
 
     `priority`: when a person added the issue's `pixi-priority` (None: no
     such label). `at_boundary` (WORK, PERSON or False): where the run is
@@ -286,6 +287,10 @@ def take(
         result["yielded"].pop(issue_id, None)
         return result, str(held["kind"])
     entry = next((e for e in result["queue"] if e["issue"] == issue_id), None)
+    if entry is not None and _newer_holds(entry, owner, born):
+        # A later run of the issue waits for the slot: like a holder, its
+        # entry is never changed (and so never dropped) by an older run.
+        return normalized(record), TAKEN
     if entry is None:
         entry = {"issue": issue_id, "since": now, "returning": False}
         result["queue"].append(entry)
