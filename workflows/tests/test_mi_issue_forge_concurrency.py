@@ -738,6 +738,35 @@ def test_a_waiting_new_issue_stops_when_superseded_or_skipped():
         assert world.kv[SLOTS]["queue"] == []
 
 
+def test_a_superseded_waiter_leaves_the_newer_runs_queue_entry():
+    # The issue entered Triage again while its older run waited for a slot:
+    # the older run ends as superseded and must not drop the queue entry of
+    # the newer run of the same issue.
+    world = happy_world()
+    busy(world, "a", "b")
+    newer = {
+        "issue": ME,
+        "key": "ENG-1",
+        "owner": "task-newer",
+        "since": 0,
+        "until": FAR,
+        "returning": False,
+        "born": 2e6,
+    }
+
+    def act(w: World, name: str) -> None:
+        if name.startswith("slot.wait."):
+            w.kv[SLOTS]["queue"] = [dict(newer)]
+            w.tracker.issue = dataclasses.replace(
+                w.tracker.issue, triage_entered_at="2026-01-01T05:00:00.000Z"
+            )
+
+    world.on_sleep = act
+    result = run(world, CFG, None, triage_key="2026-01-01T00:00:00.000Z")
+    assert result["reason"] == "superseded"
+    assert [e["owner"] for e in world.kv[SLOTS]["queue"]] == ["task-newer"]
+
+
 def test_a_waiting_resumed_issue_stops_when_finished_or_skipped():
     for finish in (True, False):
         world = happy_world()
@@ -1370,7 +1399,7 @@ def test_pixi_priority_added_during_the_grace_period_ends_it():
     assert times[0] - start < CFG.grace_seconds  # no full grace period
 
 
-@pytest.mark.parametrize("entered", ["now", "unknown", "long ago"])
+@pytest.mark.parametrize("entered", ["now", "unknown", "long ago", "200 s ago"])
 def test_a_pixi_priority_an_app_added_does_not_end_the_grace_period(entered: str):
     # linearbot rings the priority doorbell for any pixi-priority; only a
     # person's label counts, so the run waits out the rest of the grace period
@@ -1381,6 +1410,7 @@ def test_a_pixi_priority_an_app_added_does_not_end_the_grace_period(entered: str
         "now": stamp(start),
         "unknown": "",
         "long ago": stamp(start - 2 * CFG.grace_seconds),
+        "200 s ago": stamp(start - 200),
     }[entered]
     world.tracker.issue = dataclasses.replace(
         world.tracker.issue, triage_entered_at=key
@@ -1404,6 +1434,10 @@ def test_a_pixi_priority_an_app_added_does_not_end_the_grace_period(entered: str
     if entered == "long ago":
         # The grace period is over already: no rest to wait.
         assert rest == []
+    elif entered == "200 s ago":
+        # Only what is left of the period counted from the Triage entry.
+        assert times[0] - start == CFG.grace_seconds - 200
+        assert len(rest) == 1
     else:
         assert times[0] - start >= CFG.grace_seconds
         assert len(rest) == 1
