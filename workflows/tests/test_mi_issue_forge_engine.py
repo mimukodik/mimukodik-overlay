@@ -2180,6 +2180,23 @@ def test_an_unusable_classifier_answer_after_the_repair_means_high_and_gate_2():
     assert [w for w in world.waits if w.startswith("review-")] == ["review-1"]
 
 
+def test_a_technical_failure_of_the_classifier_repair_asks_a_person():
+    """Only an answer that failed the check twice makes the level high; a
+    repair turn that failed technically is a technical failure."""
+    world = happy_world()
+    world.responses["risk"] = [lambda w, t, k: "no json", _risk_low_answer]
+    world.responses["risk.repair"] = [lambda w, t, k: RuntimeError("sandbox died")]
+    world.humans["human"] = [resolve_human()]
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert result["risk"] == "low"
+    assert [c["step"] for c in world.calls("risk")] == ["risk", "risk.repair", "risk"]
+    text = bodies(world)
+    assert "Technical failure in step “risk”" in text
+    assert "RuntimeError: sandbox died" in text
+    assert "failed the check twice" not in text
+
+
 def test_a_technical_failure_of_the_classifier_still_asks_a_person():
     world = happy_world()
     world.responses["risk"] = [

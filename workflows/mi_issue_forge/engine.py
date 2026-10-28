@@ -189,7 +189,8 @@ class TurnFailure:
     title: str
     details: tuple[str, ...]
     #: No answer passed the check: the first answer failed it, and the repair
-    #: turn failed it too or did not complete (not a model provider stop).
+    #: turn's answer failed it too (a repair turn that gave no answer is a
+    #: technical failure or a model provider stop).
     invalid: bool = False
 
 
@@ -1735,14 +1736,10 @@ class ForgeEngine:
         repair = await self._patient_turn(
             role, f"{label}.repair", repair_prompt(errors, turn.text), thread, budget
         )
-        if repair.provider is not None:
-            return self._turn_failure(label, repair)
         if not repair.ok:
-            return TurnFailure(
-                M.invalid_answer_title(label),
-                (*errors, repair.error[:500]),
-                invalid=True,
-            )
+            # The repair turn gave no answer at all (a provider stop or a
+            # technical failure): not an answer that failed the check twice.
+            return self._turn_failure(label, repair)
         data, errors = self._validate(repair.text, model, check)
         if data is not None:
             return data
