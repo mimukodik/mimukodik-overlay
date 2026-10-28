@@ -3501,6 +3501,10 @@ class ForgeEngine:
             if not await self._open_prs():
                 return await self.finish(decision)
             if not self._reviewed_heads_hold():
+                if entry == "review_gate":
+                    # The saved Gate 2 is over: no person is asked to review
+                    # while the run goes back to CI.
+                    await self.remove_labels_present([labels.REVIEW_READY])
                 if self._phase_data.get("conflict_turn"):
                     # Stopped while the conflict agent worked, and a head moved:
                     # the agent's resolution, as far as the run can tell.

@@ -337,6 +337,27 @@ def test_a_push_while_stopped_sends_the_resumed_run_through_ci_and_review_again(
     assert "mi-issue-forge-gate:task0002efgh:review-1" in bodies(world)
 
 
+def test_a_push_while_stopped_takes_the_review_ready_label_off_before_ci():
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    assert labels.REVIEW_READY in world.tracker.label_names
+    world.github.push("acme/api", BRANCH)  # somebody pushed while nothing ran
+    seen: list[bool] = []
+    check_runs = world.github.check_runs
+
+    def watched(repo, sha):
+        seen.append(labels.REVIEW_READY in world.tracker.label_names)
+        return check_runs(repo, sha)
+
+    world.github.check_runs = watched  # type: ignore[method-assign]
+
+    assert resume(world)["status"] == "merged"
+
+    # The resumed run goes back to CI: no Gate 2 waits now.
+    assert seen and seen[0] is False
+
+
 def test_changes_asked_while_stopped_are_made_by_the_resumed_run():
     world = happy_world()
     world.humans["review"] = [stop, approve_review]
