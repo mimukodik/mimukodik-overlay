@@ -1554,6 +1554,40 @@ def test_a_waiting_priority_issue_starts_at_once_when_a_holder_rings_its_bell():
     assert [n for n in world.sleeps if "slot.wait.bell" in n] == [world.bell_waits[0]]
 
 
+def test_a_slot_handed_to_a_waiter_that_stops_waiting_is_freed():
+    # A holder hands its slot to the waiting priority issue, but before the
+    # waiter takes it the issue leaves Triage: the run ends and must not keep
+    # the slot it was given until the lease runs out.
+    world = happy_world()
+    busy(world, "a", "b", extra="c")  # every holder runs an agent turn
+    world.tracker.human_add(labels.PRIORITY)
+
+    def a_hands_over_then_the_issue_leaves(w: World, bell: str) -> None:
+        if bell in w.emitted:
+            return
+        w.kv[SLOTS], (status, rung) = slots.boundary(
+            w.kv[SLOTS],
+            "a",
+            "task-a",
+            w.now,
+            at=slots.WORK,
+            regular=CFG.regular_slots,
+            extra=CFG.extra_slots,
+            lease=FAR,
+            queue_lease=FAR,
+        )
+        assert (status, rung) == (slots.YIELDED, bell)
+        assert ME in w.kv[SLOTS]["holders"]
+        w.emitted.append(rung)
+        w.tracker.issue = dataclasses.replace(w.tracker.issue, status_kind="backlog")
+
+    world.on_bell_wait = a_hands_over_then_the_issue_leaves
+    result = run(world, CFG, None, triage_key="2026-01-01T00:00:00.000Z")
+    assert result["reason"] == "not_in_triage"
+    assert ME not in world.kv[SLOTS]["holders"]
+    assert [e["issue"] for e in world.kv[SLOTS]["queue"]] == ["a"]
+
+
 def test_a_holder_that_hands_its_slot_over_rings_the_bell_and_waits_for_the_next():
     world = happy_world()
     queued = [False]

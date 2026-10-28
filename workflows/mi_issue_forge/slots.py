@@ -460,18 +460,6 @@ def release(record: Any, issue_id: str, owner: str | None) -> dict[str, Any]:
     return result
 
 
-def leave_queue(record: Any, issue_id: str, owner: str) -> dict[str, Any]:
-    result = normalized(record)
-    result["queue"] = [
-        e
-        for e in result["queue"]
-        if not (e["issue"] == issue_id and e.get("owner") == owner)
-    ]
-    if _gave_way(result, issue_id, owner):
-        result["yielded"].pop(issue_id, None)
-    return result
-
-
 def drop(record: Any, issue_ids: Iterable[str]) -> dict[str, Any]:
     """Free the slots of finished issues (closed, or stopped with pixi-skip)."""
     result = normalized(record)

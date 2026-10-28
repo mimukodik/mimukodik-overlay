@@ -984,10 +984,12 @@ class ForgeEngine:
                 )
             reason = await still_wanted()
             if reason:
+                # Leaving also gives back a slot a holder handed over during
+                # the wait (it names this run): the run ends without it.
                 await self._slot_change(
                     "leave",
                     lambda record, now: (
-                        slots.leave_queue(record, self.issue_id, self._owner),
+                        slots.release(record, self.issue_id, self._owner),
                         None,
                     ),
                 )

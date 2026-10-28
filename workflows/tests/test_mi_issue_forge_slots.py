@@ -92,7 +92,7 @@ def test_an_older_run_never_changes_or_drops_a_newer_runs_queue_entry():
     assert kind == S.TAKEN  # the older run is superseded
     assert record == queued
     # Leaving the queue (superseded) does not take the newer run's place.
-    assert S.leave_queue(record, "x", "old") == queued
+    assert S.release(record, "x", "old") == queued
     assert S.release(record, "x", "old") == queued
     record = S.release(record, "c", "task-c")
     # The free extra slot goes to nobody: x is no longer a returning issue.
@@ -163,8 +163,8 @@ def test_renew_writes_only_in_the_second_half_of_the_lease_and_notices_a_lost_sl
 def test_leaving_the_queue_and_dropping_finished_holders():
     record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
     record = take(record, "c", 1)[0]
-    assert S.leave_queue(record, "c", "task-c")["queue"] == []
-    assert S.leave_queue(record, "c", "other")["queue"] != []
+    assert S.release(record, "c", "task-c")["queue"] == []
+    assert S.release(record, "c", "other")["queue"] != []
     assert set(S.drop(record, ["a", "x"])["holders"]) == {"b"}
     assert S.holders(record) == {"a": "A", "b": "B"}
 
@@ -331,8 +331,8 @@ def test_a_run_that_gave_way_waiting_for_a_person_blocks_nobody_and_keeps_its_ra
     # leave does not.
     marked = bnd(full_record(), "b", 3, S.PERSON)[0]
     marked = ptake(marked, "p", 4, priority=4.0)[0]
-    assert S.leave_queue(marked, "b", "task-other")["yielded"] != {}
-    assert S.leave_queue(marked, "b", "task-b")["yielded"] == {}
+    assert S.release(marked, "b", "task-other")["yielded"] != {}
+    assert S.release(marked, "b", "task-b")["yielded"] == {}
     assert S.release(marked, "b", "task-b")["yielded"] == {}
     assert S.release(marked, "b", None)["yielded"] == {}
     assert S.drop(marked, ["b"])["yielded"] == {}
