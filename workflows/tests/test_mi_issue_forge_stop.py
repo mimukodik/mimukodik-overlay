@@ -79,6 +79,32 @@ def test_pixi_skip_stops_before_the_next_step_and_the_run_goes_on_without_it():
     assert len(world.github.pulls) == 1
 
 
+def test_a_stop_label_whose_adder_cannot_be_read_stops_the_run():
+    # When Linear's label history cannot be read, the run cannot tell an
+    # app's label from a person's; it stops, the safer side.
+    world = happy_world()
+    implement = DEFAULTS["implement"]
+
+    def skip_meanwhile(w: World, text: str, kwargs: dict) -> dict:
+        w.tracker.human_add(labels.SKIP)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [skip_meanwhile]
+    actor = world.tracker.label_actor
+
+    def unreadable(issue, name, **kwargs):
+        if name == labels.SKIP:
+            raise RuntimeError("Linear is down")
+        return actor(issue, name, **kwargs)
+
+    world.tracker.label_actor = unreadable  # type: ignore[method-assign]
+    seen: list = []
+    world.humans["stop"] = [_remove(labels.SKIP, seen)]
+    assert run(world)["status"] == "merged"
+    assert SKIP_TEXT in bodies(world)
+    assert len(seen) == 1
+
+
 def test_pixi_stop_at_a_gate_waits_and_the_gate_goes_on():
     world = happy_world()
     seen: list = []

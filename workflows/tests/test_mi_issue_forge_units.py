@@ -598,6 +598,22 @@ def test_transition_rules_match_the_gates():
     assert events.transition_opens_gate("review", {labels.SKIP}, set())
     assert not events.transition_opens_gate("comment", {labels.PLAN_APPROVED}, set())
     assert events.transition_opens_gate("comment", {labels.SKIP}, set())
+    # Adding pixi-stop opens every gate kind, so a waiting gate notices it at
+    # once; removing either stop label opens the stop gate.
+    for kind in ("plan", "review", "input", "human", "comment", "stop"):
+        assert events.transition_opens_gate(kind, {labels.STOP}, set())
+    assert events.transition_opens_gate("stop", set(), {labels.STOP})
+    assert events.transition_opens_gate("stop", set(), {labels.SKIP})
+    assert not events.transition_opens_gate("plan", set(), {labels.STOP})
+
+
+def test_a_new_run_keeps_the_labels_a_person_put_on():
+    # A new run removes what an earlier run left, never a person's labels.
+    from workflows.mi_issue_forge.engine import STALE_LABELS
+
+    for name in (labels.SKIP, labels.STOP, labels.PRIORITY, labels.HUMAN_REVIEW):
+        assert name not in STALE_LABELS
+    assert labels.WORKING in STALE_LABELS
 
 
 def test_every_label_has_a_spec_and_a_pixi_prefix():

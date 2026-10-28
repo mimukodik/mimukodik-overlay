@@ -284,6 +284,19 @@ def test_the_run_that_started_latest_gives_way_not_the_latest_slot_taker():
     assert set(record["holders"]) == {"a", "x", "p"}
 
 
+def test_a_holder_without_the_label_gives_way_before_a_priority_holder():
+    # a has no label and started first; q's run started later but q has a
+    # pixi-priority added after p's. The issue without the label goes first.
+    record = take(S.EMPTY, "a", 0, born=0.0)[0]
+    record = take(record, "q", 1, born=5.0)[0]
+    record = take(record, "x", 2, returning=True)[0]
+    record = bnd(record, "a", 3)[0]
+    record = bnd(record, "q", 3, priority=9.0)[0]
+    record, kind = ptake(record, "p", 4, priority=8.0)
+    assert kind == "regular"
+    assert set(record["holders"]) == {"q", "x", "p"}
+
+
 def test_with_every_holder_in_an_agent_turn_the_first_to_stop_hands_over_and_rings():
     record = full_record()
     record, kind = ptake(record, "p", 3, priority=3.0, bell="bell-p-1")
