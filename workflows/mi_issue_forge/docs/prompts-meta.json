@@ -176,6 +176,10 @@
    "title": "Címke komment nélkül"
   },
   {
+   "file": "comments/answer_request.md",
+   "title": "Válasz komment nélkül (pixi-needs-input levéve)"
+  },
+  {
    "file": "comments/still_waiting.md",
    "title": "Még vár a döntésre"
   },
@@ -202,6 +206,10 @@
   {
    "file": "comments/stopped_by_skip.md",
    "title": "Leállás pixi-skip miatt"
+  },
+  {
+   "file": "comments/stopped_by_stop.md",
+   "title": "Azonnali leállás pixi-stop miatt"
   },
   {
    "file": "comments/resumed.md",

@@ -470,6 +470,7 @@ def test_config_skill_and_system_prompt_settings():
     assert cfg.system_prompt_paths == ()
     cfg = load_config(
         {
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": " berek-delivery , , ux-verification ",
             "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/sandbox/prompt.md",
@@ -480,6 +481,7 @@ def test_config_skill_and_system_prompt_settings():
     assert cfg.system_prompt_paths == ("/srv/sandbox/prompt.md",)
     cfg = load_config(
         {
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": "a,b",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/a.md, /b.md",
         }
@@ -501,6 +503,22 @@ def test_config_rejects_invalid_skill_and_system_prompt_settings():
                 "'sandbox/prompt.md' is not an absolute path"
             ),
         ),
+        # The platform rejects these entries in every agent turn, so the
+        # config step must already fail on them.
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/../etc/prompt.md"},
+            (
+                "invalid MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: "
+                '\'/srv/../etc/prompt.md\' contains ".." or ":"'
+            ),
+        ),
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/a.md:/srv/b.md"},
+            (
+                "invalid MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: "
+                '\'/srv/a.md:/srv/b.md\' contains ".." or ":"'
+            ),
+        ),
     ):
         with pytest.raises(ConfigError) as exc:
             load_config(env)
@@ -508,6 +526,23 @@ def test_config_rejects_invalid_skill_and_system_prompt_settings():
         ((name, value),) = env.items()
         assert (exc.value.setting, exc.value.value) == (name, value)
         assert isinstance(exc.value, ValueError)
+
+
+def test_config_takes_skills_off_with_every_harness():
+    # The platform applies skills switched off to every harness: Claude Code
+    # through its skill overrides, the others by leaving the skill folders out
+    # of the sandbox.
+    for harness in ("", "codex", "amp", "claudecode"):
+        env = {"MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery, ux-verification"}
+        if harness:
+            env["MI_ISSUE_FORGE_HARNESS"] = harness
+        cfg = load_config(env)
+        assert (cfg.harness, cfg.skills_off) == (
+            harness or "codex",
+            ("berek-delivery", "ux-verification"),
+        )
+    cfg = load_config({"MI_ISSUE_FORGE_SKILLS_MODE": "replace"})
+    assert (cfg.harness, cfg.skills_off) == ("codex", ())
 
 
 # ------------------------------------------------------------------------- events
@@ -563,6 +598,22 @@ def test_transition_rules_match_the_gates():
     assert events.transition_opens_gate("review", {labels.SKIP}, set())
     assert not events.transition_opens_gate("comment", {labels.PLAN_APPROVED}, set())
     assert events.transition_opens_gate("comment", {labels.SKIP}, set())
+    # Adding pixi-stop opens every gate kind, so a waiting gate notices it at
+    # once; removing either stop label opens the stop gate.
+    for kind in ("plan", "review", "input", "human", "comment", "stop"):
+        assert events.transition_opens_gate(kind, {labels.STOP}, set())
+    assert events.transition_opens_gate("stop", set(), {labels.STOP})
+    assert events.transition_opens_gate("stop", set(), {labels.SKIP})
+    assert not events.transition_opens_gate("plan", set(), {labels.STOP})
+
+
+def test_a_new_run_keeps_the_labels_a_person_put_on():
+    # A new run removes what an earlier run left, never a person's labels.
+    from workflows.mi_issue_forge.engine import STALE_LABELS
+
+    for name in (labels.SKIP, labels.STOP, labels.PRIORITY, labels.HUMAN_REVIEW):
+        assert name not in STALE_LABELS
+    assert labels.WORKING in STALE_LABELS
 
 
 def test_every_label_has_a_spec_and_a_pixi_prefix():
@@ -1018,6 +1069,7 @@ def test_config_snapshot_round_trips():
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*vault*",
             "MI_ISSUE_FORGE_CI_SETTLE_SECONDS": "90",
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery",
             "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/sandbox/prompt.md",

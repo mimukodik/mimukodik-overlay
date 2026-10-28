@@ -138,14 +138,14 @@ class ForgeConfig:
     #: tells the reviewer's own pushes from anybody else's.
     agent_committer_email: str = "pixi@mimukodik.hu"
     branch_prefix: str = "pixi/"
-    agent_max_duration_ms: int = 60 * 60 * 1000
     #: Issues worked on at the same time (slots.py): regular slots, extra
     #: slots only for returning issues, and how often a waiting run looks again.
     regular_slots: int = 2
     extra_slots: int = 1
     slot_poll_seconds: int = 300
-    #: Skills the agent turns run without (the platform switches them off; only
-    #: the Claude Code harness applies skill overrides).
+    #: Skills the agent turns run without (the platform switches them off with
+    #: every harness: Claude Code through its skill overrides, the others by
+    #: leaving the skill folders out of the sandbox).
     skills_off: tuple[str, ...] = ()
     #: `merge` adds these to the deployment's skill overrides, `replace` drops
     #: the deployment's overrides and keeps only these.
@@ -263,6 +263,14 @@ def _system_prompt_paths(env: Mapping[str, str]) -> tuple[str, ...]:
                 path,
                 "is not an absolute path",
             )
+        if ".." in path or ":" in path:
+            # The platform rejects such an entry (":" separates the paths it
+            # hands to the sandbox), so every agent turn would fail.
+            raise ConfigError(
+                "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+                path,
+                'contains ".." or ":"',
+            )
         paths.append(path)
     return tuple(paths)
 
@@ -330,9 +338,6 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
             env, "MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL", "pixi@mimukodik.hu"
         ).lower(),
         branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "pixi/"),
-        agent_max_duration_ms=_int(
-            env, "MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS", 60 * 60 * 1000, minimum=60_000
-        ),
         regular_slots=_int(env, "MI_ISSUE_FORGE_REGULAR_SLOTS", 2, minimum=1),
         extra_slots=_int(env, "MI_ISSUE_FORGE_EXTRA_SLOTS", 1),
         slot_poll_seconds=_int(

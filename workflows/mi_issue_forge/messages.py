@@ -78,8 +78,15 @@ def superseded_prs(prs: Sequence[str]) -> str:
 
 def stopped_by_skip() -> str:
     return (
-        f"⏹️ Stopped because of the {_code(labels.SKIP)} label. To restart, remove the "
-        "label and move the issue back to Triage."
+        f"⏹️ Stopped because of the {_code(labels.SKIP)} label. Remove the label to "
+        "continue from here."
+    )
+
+
+def stopped_by_stop() -> str:
+    return (
+        f"⏹️ Stopped at once because of the {_code(labels.STOP)} label. Remove the "
+        "label to continue from here."
     )
 
 
@@ -203,6 +210,20 @@ def comment_request(label: str, token: str) -> str:
             (
                 f"✍️ I saw the {_code(label)} label but no comment with it. Write what to change "
                 "in a comment; I continue at your next new comment."
+            ),
+            marker_line(token),
+        ]
+    )
+
+
+def answer_request(token: str) -> str:
+    """A person removed pixi-needs-input without answering in a comment."""
+    return _join(
+        [
+            (
+                f"✍️ The {_code(labels.NEEDS_INPUT)} label came off, but I found no "
+                "answer in a comment. Write your answer in a comment; I continue at "
+                "your next new comment."
             ),
             marker_line(token),
         ]
@@ -589,14 +610,30 @@ NOTES_TITLE = "Notes for the reviewer"
 
 
 def reviewer_notes(
-    plan_check: Sequence[Mapping[str, Any]], deviations: Sequence[str]
+    plan_check: Sequence[Mapping[str, Any]],
+    deviations: Sequence[str],
+    later: Sequence[str] = (),
 ) -> list[str]:
     """The items of "Notes for the reviewer": the notes of the plan check that
-    accepted the plan, then the implementer's deviations from it."""
-    return [
-        f"From the plan check ({o['severity']}): {o['text']} (evidence: {o['evidence']})"
-        for o in plan_check
-    ] + [f"Deviation from the plan: {d}" for d in deviations]
+    accepted the plan, the implementer's deviations from it, then what later
+    rounds (review, fixes) changed after the implementation."""
+    return (
+        [
+            f"From the plan check ({o['severity']}): {o['text']} "
+            f"(evidence: {o['evidence']})"
+            for o in plan_check
+        ]
+        + [f"Deviation from the plan: {d}" for d in deviations]
+        + list(later)
+    )
+
+
+def later_change(title: str, repo: str, summary: str, fixed: Sequence[str]) -> str:
+    """One note on a push after the implementation."""
+    text = f"Changed later by {title} in {repo}: {summary}"
+    if fixed:
+        text += f" (fixed: {'; '.join(fixed)})"
+    return text
 
 
 def pr_notes(notes: Sequence[str]) -> str:

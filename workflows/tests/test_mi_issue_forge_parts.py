@@ -1096,6 +1096,28 @@ def test_linear_remove_existing_label():
     assert calls == [{"id": "i1", "labelId": "l1"}]
 
 
+def test_linear_remove_a_label_a_person_removed_meanwhile_is_done():
+    # A person took the label off between the issue read and the removal:
+    # Linear answers "Label not on issue"; the label is where the workflow
+    # wanted it, so the removal counts as done.
+    labels = {
+        "issueLabels": {"nodes": [{"id": "l1", "name": "pixi-skip", "team": None}]}
+    }
+
+    def gone(_variables):
+        raise LinearTrackerError("Linear API error: Label not on issue")
+
+    gql = FakeGraphQL({"ForgeLabels": labels, "ForgeRemoveLabel": gone})
+    LinearTracker(gql).remove_label(ISSUE, "pixi-skip")
+
+    def other(_variables):
+        raise LinearTrackerError("Linear API error: not allowed to take action")
+
+    gql = FakeGraphQL({"ForgeLabels": labels, "ForgeRemoveLabel": other})
+    with pytest.raises(LinearTrackerError):
+        LinearTracker(gql).remove_label(ISSUE, "pixi-skip")
+
+
 def test_plan_message_without_repositories_and_marker_with_trailing_blank_lines():
     text = M.plan(
         {**default_plan([])},

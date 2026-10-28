@@ -54,8 +54,10 @@ def comment_templates() -> dict[str, str]:
         "comment_request": M.comment_request(
             "pixi-review-changes", "task0001abcd:comment-1"
         ),
+        "answer_request": M.answer_request("task0001abcd:comment-1"),
         "rerun_note": M.rerun_note(["acme/shop-api: test"]),
         "stopped_by_skip": M.stopped_by_skip(),
+        "stopped_by_stop": M.stopped_by_stop(),
         "resumed": M.resumed("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"),
         "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
         "human_review_switch": M.human_review_switch(),

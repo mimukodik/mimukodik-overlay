@@ -29,6 +29,8 @@ RISK_HIGH = "pixi-risk-high"
 AUTO_MERGED = "pixi-auto-merged"
 SAMPLED = "pixi-sampled"
 WORKING = "pixi-working"
+PRIORITY = "pixi-priority"
+STOP = "pixi-stop"
 
 RISK_LABELS: dict[str, str] = {
     "low": RISK_LOW,
@@ -37,7 +39,16 @@ RISK_LABELS: dict[str, str] = {
 }
 
 HUMAN_LABELS = frozenset(
-    {SKIP, PLAN_APPROVED, PLAN_CHANGES, REVIEW_APPROVED, REVIEW_CHANGES, HUMAN_REVIEW}
+    {
+        SKIP,
+        PLAN_APPROVED,
+        PLAN_CHANGES,
+        REVIEW_APPROVED,
+        REVIEW_CHANGES,
+        HUMAN_REVIEW,
+        PRIORITY,
+        STOP,
+    }
 )
 BOT_LABELS = frozenset(
     {
@@ -68,7 +79,14 @@ _BOT_COLOR = "#8A93A6"
 
 LABEL_SPECS: dict[str, LabelSpec] = {
     SKIP: LabelSpec(
-        SKIP, _HUMAN_COLOR, "Pixi: do not start, or stop before the next step."
+        SKIP,
+        _HUMAN_COLOR,
+        "Pixi: do not start, or stop before the next step; remove to continue.",
+    ),
+    STOP: LabelSpec(
+        STOP,
+        _HUMAN_COLOR,
+        "Pixi: stop at once, also a running agent; remove to continue.",
     ),
     PLAN_APPROVED: LabelSpec(
         PLAN_APPROVED, _HUMAN_COLOR, "Pixi gate 1: the plan is approved."
@@ -84,6 +102,11 @@ LABEL_SPECS: dict[str, LabelSpec] = {
     ),
     HUMAN_REVIEW: LabelSpec(
         HUMAN_REVIEW, _HUMAN_COLOR, "Pixi: always require human code review."
+    ),
+    PRIORITY: LabelSpec(
+        PRIORITY,
+        _HUMAN_COLOR,
+        "Pixi: start at once and take a slot before other issues.",
     ),
     NEEDS_INPUT: LabelSpec(
         NEEDS_INPUT, _BOT_COLOR, "Pixi asked a question; remove after answering."

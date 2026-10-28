@@ -348,6 +348,7 @@ class LinearTracker:
             added=True,
             by_human=_by_person(latest, viewer_id),
             actor_name=str(actor.get("name") or ""),
+            added_at=str(latest.get("createdAt") or ""),
         )
 
     def last_human_activity(self, issue: TrackerIssue) -> str:
@@ -409,11 +410,17 @@ class LinearTracker:
         label_id = self._resolve_label(issue, name, required=False)
         if not label_id:
             return
-        self._mutate(
-            REMOVE_LABEL_MUTATION,
-            {"id": issue.id, "labelId": label_id},
-            "issueRemoveLabel",
-        )
+        try:
+            self._mutate(
+                REMOVE_LABEL_MUTATION,
+                {"id": issue.id, "labelId": label_id},
+                "issueRemoveLabel",
+            )
+        except LinearTrackerError as exc:
+            # Someone took it off after the issue was read: the label is
+            # already where the workflow wanted it.
+            if "label not on issue" not in str(exc).lower():
+                raise
 
     def comment(self, issue: TrackerIssue, body: str) -> TrackerComment:
         data = self._client.execute(
