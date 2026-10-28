@@ -702,12 +702,13 @@ flowchart TD
 A GitHub error while finding a pull request, checking for an earlier one or
 reading a candidate skips that item. A failure while closing a pull request is
 retried like any GitHub call and then goes to a person with
-`pixi-needs-human`. Closing and deleting the branch are one step: when the
-pull request closes but deleting its branch fails, the retry reads the pull
-request again, finds it closed and skips it, so that branch stays, nobody is
-asked, and the ♻️ comment does not list that pull request. A failure while
-deleting a branch that never had a pull request is ignored (the branch
-stays).
+`pixi-needs-human`. Closing the pull request and deleting its branch are
+separate steps after the read that chose them, each retried and then asked
+like any GitHub call; repeating either after GitHub already did it is
+harmless (closing a closed pull request, deleting a deleted branch), so a
+failure after GitHub closed the pull request still deletes the branch and
+lists the pull request in the ♻️ comment. A failure while deleting a branch
+that never had a pull request is ignored (the branch stays).
 
 A `mode-resume` run that resumes the implementation phase does not run this
 cleanup; it drops the stopped run's branch instead (see [Mode switch](#mode-switch)).
@@ -1047,10 +1048,11 @@ There is no comment; the saved state is deleted and the slot freed; the labels
    you like.
 2. To start over later, move the issue back to Triage.
 
-A run that is working (an agent turn, a CI wait, a merge) does not check the
-status: it goes on until its next gate or slot wait. To stop it sooner, add
-`pixi-stop` (at once) or `pixi-skip` (before its next step), then close the
-issue: the stopped run ends silently.
+A run that is working (an agent turn, a CI wait, a merge) ends silently at
+its next check before its next step, the same way: it does not merge, open
+pull requests or set **Done** on a closed issue. An agent turn that is
+already running finishes first; to stop it at once, add `pixi-stop` and then
+close the issue.
 
 ### Comment request
 
@@ -1505,7 +1507,7 @@ limit](#concurrency-limit)).
 `implementing`, `loop` (CI, review, risk), `review_gate` and `merging`,
 together with the gate it waits at. The state is deleted when the issue is
 done, and when the run finds the issue closed
-(Done or canceled) at a gate, while it waits for a slot, or when it resumes. State steps are counted apart from the other
+(Done or canceled) at a gate, at the check before a step, while it waits for a slot, or when it resumes. State steps are counted apart from the other
 steps, so a run started before state saving existed replays with the same step
 names. The saved state names its owner: the task id of the run that saved it.
 
@@ -1899,7 +1901,7 @@ fails.
 | `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
 | `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated). Only with the Claude Code harness; with `codex` api-rs ignores them. See [Skills and system prompt](#mi-issue-forge). |
 | `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | Sent only together with `MI_ISSUE_FORGE_SKILLS_OFF`. `merge`: the forge's entries are added to the deployment's skill overrides; `replace`: the deployment's skill overrides are dropped and only the forge's entries apply. An unlisted skill keeps the deployment's setting with `merge` and is available with `replace`. Anything else fails the run's configuration step. |
-| `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). A relative path fails the configuration step; api-rs also rejects a path with `..` or `:`, which then fails every agent turn. |
+| `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). A relative path, or one with `..` or `:` (which api-rs rejects), fails the configuration step. |
 
 Every whole-number setting must be at least 0, and these at least the value
 given: `PLAN_MAX_ROUNDS`, `CONFLICT_MAX_ATTEMPTS`, `MERGEABLE_POLL_SECONDS`,
