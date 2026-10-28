@@ -86,17 +86,22 @@ with each listed skill set to `off`, `skill_overrides_mode`
   new sandbox; a repair or continue turn runs in the sandbox it already has,
   with the same settings). A turn with these settings never gets a sandbox
   from the warm pool, so it starts a little slower.
-- Skills are switched off only with the Claude Code harness
-  (`MI_ISSUE_FORGE_HARNESS=claudecode`): Claude Code reads them from its
-  `skillOverrides`. With another harness, the default `codex` included, api-rs
-  skips them (it logs `sandbox_config_skill_overrides_skipped`) and every skill
-  stays available.
+- Skills are switched off with every harness. Claude Code
+  (`MI_ISSUE_FORGE_HARNESS=claudecode`) reads them from its `skillOverrides`.
+  With another harness, the default `codex` included, api-rs passes the names
+  to the sandbox (`CENTAUR_SKILLS_OFF`, porta), which leaves those skill
+  folders out of the places the harness reads skills from (the workspace's and
+  the home folder's `.agents/skills`, and Codex's own `skills` folder). A name
+  must be the skill's folder name. Skills built into the Codex binary are not
+  covered.
 - `merge` (the default) adds the forge's `off` entries to the deployment's own
   skill overrides. `replace` drops the deployment's skill overrides for these
   turns and keeps only the forge's entries, so a skill the deployment switched
   off or limited is fully on again. A skill the forge does not list keeps the
   deployment's setting with `merge` (it may be off there) and is available
-  with `replace`.
+  with `replace`. With another harness a skill is only on or off: `merge`
+  adds the forge's names to a `CENTAUR_SKILLS_OFF` the deployment sets, and
+  `replace` keeps only the forge's names.
 - The system prompt files replace the sandbox's whole system prompt (its base
   prompt and the home overlay); a persona prompt and, without observability
   access, the observability notice are still appended. This works
@@ -1857,8 +1862,9 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    inside the workflow-host sandbox. Add the ones you set to
    `SESSION_SANDBOX_PASSTHROUGH_ENV` on api-rs. For the skill switch, deploy
    porta with the `sandbox_config` agent turn argument first (an older api-rs
-   ignores it), set `MI_ISSUE_FORGE_HARNESS=claudecode` if skills are to be
-   switched off, set `MI_ISSUE_FORGE_SKILLS_OFF` and `MI_ISSUE_FORGE_SKILLS_MODE`,
+   ignores it; with a harness other than Claude Code, porta must also have the
+   sandbox's `CENTAUR_SKILLS_OFF` support), set `MI_ISSUE_FORGE_SKILLS_OFF` and
+   `MI_ISSUE_FORGE_SKILLS_MODE`,
    and set `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` to the absolute path where the
    agent sandbox has `SYSTEM_PROMPT.forge.md` (see [Skills and system
    prompt](#mi-issue-forge)).
@@ -1936,7 +1942,7 @@ fails.
 | `MI_ISSUE_FORGE_MERGE_METHOD` | `merge` | `merge`, `squash` or `rebase`. |
 | `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` | `pixi@mimukodik.hu` | Committer e-mail of the agents' commits (the sandbox's `GIT_COMMITTER_EMAIL`); tells the reviewer's own pushes from anybody else's. |
 | `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
-| `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated). Only with the Claude Code harness; with `codex` api-rs ignores them. See [Skills and system prompt](#mi-issue-forge). |
+| `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated folder names), with every harness. See [Skills and system prompt](#mi-issue-forge). |
 | `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | Sent only together with `MI_ISSUE_FORGE_SKILLS_OFF`. `merge`: the forge's entries are added to the deployment's skill overrides; `replace`: the deployment's skill overrides are dropped and only the forge's entries apply. An unlisted skill keeps the deployment's setting with `merge` and is available with `replace`. Anything else fails the run's configuration step. |
 | `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). A relative path, or one with `..` or `:` (which api-rs rejects), fails the configuration step. |
 
