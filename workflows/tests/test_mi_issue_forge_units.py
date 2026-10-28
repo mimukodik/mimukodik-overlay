@@ -470,6 +470,7 @@ def test_config_skill_and_system_prompt_settings():
     assert cfg.system_prompt_paths == ()
     cfg = load_config(
         {
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": " berek-delivery , , ux-verification ",
             "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/sandbox/prompt.md",
@@ -480,6 +481,7 @@ def test_config_skill_and_system_prompt_settings():
     assert cfg.system_prompt_paths == ("/srv/sandbox/prompt.md",)
     cfg = load_config(
         {
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": "a,b",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/a.md, /b.md",
         }
@@ -524,6 +526,34 @@ def test_config_rejects_invalid_skill_and_system_prompt_settings():
         ((name, value),) = env.items()
         assert (exc.value.setting, exc.value.value) == (name, value)
         assert isinstance(exc.value, ValueError)
+
+
+def test_config_rejects_skills_off_with_a_harness_that_ignores_it():
+    # Only the Claude Code harness applies skill overrides; with any other
+    # harness the platform drops them, and the turns would run with skills
+    # that were meant to be off.
+    for harness in ("", "codex", "amp"):
+        env = {"MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery, ux-verification"}
+        if harness:
+            env["MI_ISSUE_FORGE_HARNESS"] = harness
+        with pytest.raises(ConfigError) as exc:
+            load_config(env)
+        assert str(exc.value) == (
+            "invalid MI_ISSUE_FORGE_SKILLS_OFF: 'berek-delivery,ux-verification' "
+            "needs MI_ISSUE_FORGE_HARNESS=claudecode; the "
+            f"{harness or 'codex'} harness does not apply skill overrides"
+        )
+        assert exc.value.setting == "MI_ISSUE_FORGE_SKILLS_OFF"
+    cfg = load_config(
+        {
+            "MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery",
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
+        }
+    )
+    assert (cfg.harness, cfg.skills_off) == ("claudecode", ("berek-delivery",))
+    # Without skills switched off any harness is fine, also with a mode set.
+    cfg = load_config({"MI_ISSUE_FORGE_SKILLS_MODE": "replace"})
+    assert (cfg.harness, cfg.skills_off) == ("codex", ())
 
 
 # ------------------------------------------------------------------------- events
@@ -1034,6 +1064,7 @@ def test_config_snapshot_round_trips():
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*vault*",
             "MI_ISSUE_FORGE_CI_SETTLE_SECONDS": "90",
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery",
             "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/sandbox/prompt.md",
