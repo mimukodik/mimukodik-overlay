@@ -1165,9 +1165,10 @@ class ForgeEngine:
         self.slot = ""
 
     async def _drop_finished_holders(self) -> bool:
-        """Free the slots of other issues that are closed or have pixi-skip
-        (their runs may be gone); True when it freed one. Best effort: a
-        failed read changes nothing."""
+        """Free the slots of other issues that are closed or have a person's
+        pixi-skip or pixi-stop (their runs stop or may be gone); True when it
+        freed one. A label an app added does not stop the holder's run, so it
+        frees nothing either. Best effort: a failed read changes nothing."""
         key = self._slot_key()
 
         async def finished() -> dict[str, Any]:
@@ -1177,8 +1178,10 @@ class ForgeEngine:
             for issue_id in slots.holders(record):
                 try:
                     other = self.tracker.get_issue(issue_id)
-                    if other.status_kind in ("completed", "canceled") or (
-                        other.has(labels.SKIP) or other.has(labels.STOP)
+                    if other.status_kind in ("completed", "canceled") or any(
+                        other.has(name)
+                        and self.tracker.label_actor(other, name).by_human
+                        for name in (labels.SKIP, labels.STOP)
                     ):
                         done.append(issue_id)
                         continue

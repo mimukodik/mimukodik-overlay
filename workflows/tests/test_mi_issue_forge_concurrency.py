@@ -164,14 +164,37 @@ def test_a_finished_or_dead_holder_frees_its_slot():
             other_issue("a", status_kind="completed"),
             other_issue("b", labels=(labels.SKIP,)),
         ),
+        (other_issue("a"), other_issue("b", labels=(labels.STOP,))),
         (other_issue("a"), other_issue("b", status_kind="canceled")),
     ):
         world = happy_world()
         busy(world, "a", "b")
         world.tracker.other_issues.update(a=a, b=b)
+        for name in (labels.SKIP, labels.STOP):
+            world.tracker.other_actors[("b", name)] = LabelActor(
+                added=True, by_human=True, actor_name="Ada"
+            )
         assert run(world)["status"] == "merged"
         # The slot freed this way is taken at once, without a wait.
         assert not any("slot.wait." in n for n in world.sleeps)
+
+
+@pytest.mark.parametrize("label", [labels.SKIP, labels.STOP])
+def test_a_stop_label_an_app_added_does_not_free_the_holders_slot(label: str):
+    # Only a person's pixi-skip or pixi-stop stops a run, so only that frees
+    # its slot for a waiting issue; the holder's own run ignores an app's.
+    world = happy_world()
+    busy(world, "a", "b")
+    world.tracker.other_issues.update(
+        a=other_issue("a"), b=other_issue("b", labels=(label,))
+    )
+    world.tracker.other_actors[("b", label)] = LabelActor(
+        added=True, by_human=False, actor_name="Zapier"
+    )
+    free_on(world, "b")
+    assert run(world)["status"] == "merged"
+    # The issue waited until b's run ended by itself.
+    assert any("slot.wait." in n for n in world.sleeps)
 
 
 # --------------------------------------------------------------- human steps
