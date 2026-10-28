@@ -514,12 +514,15 @@ a run that already waits.
   it over, and an earlier run that finds a later one on its slot stops without
   freeing it.
 - **Leases.** A holder renews its lease in full before every agent turn (a
-  turn may last the whole turn limit), and at every check once half of the
-  lease is gone. The lease is the agent turn limit
-  (`MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS`) plus 30 minutes, 90 minutes by
-  default. A run that dies stops renewing, and its slot is free once the lease
-  runs out. A waiting issue frees the slots of closed issues and of issues with
-  `pixi-skip` when it looks, and takes a slot at its next look. A queue entry
+  turn may last as long as the platform's run limit), and at every check once
+  half of the lease is gone. The forge sets no time limit for agent turns of
+  its own: the platform's run limit applies (`SESSION_REQUESTER_MAX_DURATION_SECS`,
+  24 hours on Berek). The lease is that limit plus 30 minutes, 24 hours 30
+  minutes, a constant in the forge until the slot record tells a stopped run
+  from a working one by the run's state. A run that dies stops renewing, and
+  its slot is free once the lease runs out. A waiting issue frees the slots of
+  closed issues and of issues with `pixi-skip` or `pixi-stop` when it looks,
+  and takes a slot at its next look. A queue entry
   nobody renews runs out after three poll intervals (15 minutes by default);
   while it is first in the queue, nobody behind it can take a slot. The
   release when a run ends or stops is best effort: when it fails, the run logs
@@ -1727,7 +1730,7 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    (`linear upload <path> --json` puts the recordings into Linear). Without
    them a UI change still goes on, but its recordings are reported missing.
    **Sandbox Claude Code settings.** With `MI_ISSUE_FORGE_HARNESS=claudecode`
-   the agents' Claude Code needs three settings in its `env` (on Berek the
+   the agents' Claude Code needs these settings in its `env` (on Berek the
    `env` block of `CLAUDE_CONFIG_OVERLAY` in `apps/berek/values.yaml`):
    `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so Claude Code waits for every
    subagent: a turn runs in print mode and ends when the model stops to wait
@@ -1736,10 +1739,11 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    workflow sends its repair prompt in the same sandbox);
    `BASH_DEFAULT_TIMEOUT_MS=600000`, 10 minutes for a command the model
    gives no timeout (without the background a command that reaches its
-   timeout stops); and `BASH_MAX_TIMEOUT_MS=14400000`, 4 hours as the
-   longest timeout the model may ask for, so a long test suite fits. One
-   agent turn still ends after `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS`
-   (1 hour by default), so no command runs longer than that.
+   timeout stops). The longest timeout the model may ask for
+   (`BASH_MAX_TIMEOUT_MS`) is not set there: porta's api-rs writes it into the
+   overlay from the platform's run limit (`SESSION_REQUESTER_MAX_DURATION_SECS`,
+   24 hours on Berek), so a command may last as long as the agent turn, and
+   the turn as long as that limit; the forge sets no time limit of its own.
 4. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
    the githubbot GitHub App on the repositories Pixi works in, and subscribe it
    to **Check run**, **Check suite** and **Status** events. Webhooks work on
@@ -1863,7 +1867,6 @@ fails.
 | `MI_ISSUE_FORGE_MERGE_METHOD` | `merge` | `merge`, `squash` or `rebase`. |
 | `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` | `pixi@mimukodik.hu` | Committer e-mail of the agents' commits (the sandbox's `GIT_COMMITTER_EMAIL`); tells the reviewer's own pushes from anybody else's. |
 | `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
-| `MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS` | `3600000` | Maximum length of one agent turn; plus 30 minutes it is also the slot lease. At least 60000. |
 | `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated). Only with the Claude Code harness; with `codex` api-rs ignores them. See [Skills and system prompt](#mi-issue-forge). |
 | `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | Sent only together with `MI_ISSUE_FORGE_SKILLS_OFF`. `merge`: the forge's entries are added to the deployment's skill overrides; `replace`: the deployment's skill overrides are dropped and only the forge's entries apply. An unlisted skill keeps the deployment's setting with `merge` and is available with `replace`. Anything else fails the run's configuration step. |
 | `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). A relative path fails the configuration step; api-rs also rejects a path with `..` or `:`, which then fails every agent turn. |
@@ -1873,7 +1876,7 @@ given: `PLAN_MAX_ROUNDS`, `CONFLICT_MAX_ATTEMPTS`, `MERGEABLE_POLL_SECONDS`,
 `MERGEABLE_MAX_POLLS`, `MAX_CHANGED_LINES`, `MAX_CHANGED_FILES` and
 `REGULAR_SLOTS` 1; `CI_POLL_SECONDS` 5; `CI_FALLBACK_POLL_SECONDS`,
 `FAILURE_RETRY_SECONDS` and `SLOT_POLL_SECONDS` 30; `GATE_RECHECK_SECONDS`
-60; `AGENT_MAX_DURATION_MS` 60000 (each with the `MI_ISSUE_FORGE_` prefix).
+60 (each with the `MI_ISSUE_FORGE_` prefix).
 `MI_ISSUE_FORGE_SAMPLE_RATE` is between 0 and 1; `MI_ISSUE_FORGE_AUTO_MERGE_ENABLED`
 accepts `1`, `true`, `yes`, `on` and `0`, `false`, `no`, `off`;
 `MI_ISSUE_FORGE_MERGE_METHOD` is `merge`, `squash` or `rebase`. The committer
