@@ -120,6 +120,22 @@ def test_a_later_run_takes_the_slot_over_and_a_release_needs_the_owner():
     assert S.adopt(S.EMPTY, "a", "third", 2, 600.0) == (S.EMPTY, "")
 
 
+def test_a_resumed_run_drops_the_queue_entry_of_the_run_it_follows():
+    # a and b hold the regular slots, c the extra one. The stopped run of x
+    # waited at the head of the queue (returning); the resumed run adopts.
+    record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
+    record = take(record, "c", 0, returning=True)[0]
+    record = take(record, "n", 1)[0]
+    record, kind = take(record, "x", 2, returning=True, owner="old", born=1.0)
+    assert kind == ""
+    assert [e["issue"] for e in record["queue"]] == ["x", "n"]
+    adopted, kind = S.adopt(record, "x", "new", 3, 600.0, born=3.0)
+    assert kind == ""  # no slot to take over
+    assert [e["issue"] for e in adopted["queue"]] == ["n"]  # x no longer blocks
+    # A later run's entry stays.
+    assert S.adopt(record, "x", "older", 3, 600.0, born=0.5)[0] == record
+
+
 def test_leases_run_out_for_dead_holders_and_waiters():
     record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
     record = take(record, "c", 1)[0]

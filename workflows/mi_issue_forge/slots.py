@@ -336,13 +336,20 @@ def adopt(
     born: float = 0.0,
 ) -> tuple[dict[str, Any], str]:
     """A resumed run takes the slot its predecessor held, if it still has one
-    (and no later run of the issue holds it)."""
+    (and no later run of the issue holds it). The queue entry of an earlier
+    run goes: nobody renews it now, and at the head it would block the queue
+    until its lease ran out (the run queues itself when it needs a slot)."""
     result = prune(normalized(record), now)
     held = result["holders"].get(issue_id)
-    if not held:
-        return normalized(record), ""
-    if _newer_holds(held, owner, born):
+    if held and _newer_holds(held, owner, born):
         return normalized(record), TAKEN
+    result["queue"] = [
+        e
+        for e in result["queue"]
+        if e["issue"] != issue_id or _newer_holds(e, owner, born)
+    ]
+    if not held:
+        return result, ""
     held.update(owner=owner, born=born, until=now + lease)
     return result, str(held["kind"])
 
