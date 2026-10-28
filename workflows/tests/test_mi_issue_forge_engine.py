@@ -2509,17 +2509,22 @@ def test_require_issue_before_loading():
     assert engine.key == "issue-uuid-1"
 
 
-def test_wait_reraises_unknown_runtime_errors():
+def test_a_failed_wait_is_retried_in_process_under_a_new_name():
     world = World()
     ctx = FakeContext(world)
+    calls: list[str] = []
 
-    async def broken(*args, **kwargs):
-        raise RuntimeError("socket closed")
+    async def flaky(name, event_type, correlation_id, *, timeout=None):
+        calls.append(name)
+        if len(calls) == 1:
+            raise RuntimeError("socket closed")
+        return {"ok": True}
 
-    ctx.wait_for_event = broken  # type: ignore[method-assign]
+    ctx.wait_for_event = flaky  # type: ignore[method-assign]
     engine = make_engine(world, ctx=ctx)
-    with pytest.raises(RuntimeError, match="socket closed"):
-        asyncio.run(engine._wait("x", "e", "c", 5))
+    engine.retry_delays = (0.001,)
+    assert asyncio.run(engine._wait("x", "e", "c", 5)) is True
+    assert calls == ["0001:x:wait", "0001:x:wait.1"]
 
 
 # ----------------------------------------------------------- remaining paths
@@ -3769,32 +3774,43 @@ def test_an_invalid_earlier_skipped_entry_without_earlier_findings_needs_no_repa
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
 
 
-def test_a_failed_wait_that_is_not_a_timeout_is_logged_at_error_level():
+def test_a_failed_wait_that_is_not_a_timeout_asks_a_person_and_is_logged():
     world = happy_world()
+    world.humans["human"] = [resolve_human()]
+
+    broken = {"left": 3}
 
     class BrokenWaitContext(FakeContext):
         async def wait_for_event(
             self, name, event_type, correlation_id, *, timeout=None
         ):
-            if ":gate.plan" in name or "plan-1" in correlation_id:
+            if correlation_id.endswith(":plan-1") and broken["left"]:
+                broken["left"] -= 1
                 raise RuntimeError("context RPC failed: database unavailable")
             return await super().wait_for_event(
                 name, event_type, correlation_id, timeout=timeout
             )
 
     ctx = BrokenWaitContext(world)
-    with pytest.raises(RuntimeError, match="database unavailable"):
-        run(world, CFG, ctx)
+    # Checkpointed and asked to a person like any other external call; the
+    # gate then looks again and waits for its decision.
+    assert run(world, CFG, ctx)["status"] == "merged"
+    text = bodies(world)
+    assert "Technical failure in step “wait.gate.task0001abcd:plan-1”" in text
+    assert "database unavailable" in text
+    assert world.waits == ["human-1", "plan-1", "review-1"]
     failed = [
         entry for entry in ctx.logs if entry["event"] == "mi_issue_forge_wait_failed"
     ]
-    assert len(failed) == 1
-    assert failed[0]["level"] == "error"
+    # The first try and the two in-process retries.
+    assert len(failed) == 3
+    assert {entry["level"] for entry in failed} == {"error"}
     fields = failed[0]["fields"]
     assert fields["error"] == "context RPC failed: database unavailable"
     assert fields["event_type"] == "mi-issue-forge-signal"
     assert "plan-1" in fields["correlation_id"]
     assert fields["wait"].endswith(":wait")
+    assert failed[-1]["fields"]["wait"].endswith(":wait.2")
 
 
 def test_a_timed_out_wait_is_not_logged():

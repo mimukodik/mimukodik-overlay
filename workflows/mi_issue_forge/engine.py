@@ -572,26 +572,43 @@ class ForgeEngine:
     async def _wait_named(
         self, name: str, event_type: str, correlation: str, timeout: int
     ) -> bool:
+        """A wait that fails (not a timeout) is retried in process under a new
+        name, then checkpointed as a failure and asked to a person like any
+        other external call; after that it counts as no event, so the caller
+        looks again."""
+
         async def run() -> dict[str, Any]:
-            try:
-                await self.ctx.wait_for_event(
-                    f"{name}:wait", event_type, correlation, timeout=timeout
-                )
-            except Exception as exc:
-                if isinstance(exc, RuntimeError) and TIMEOUT_MARKER in str(exc):
-                    return {"event": False}
-                self.ctx.log(
-                    "mi_issue_forge_wait_failed",
-                    level="error",
-                    wait=f"{name}:wait",
-                    event_type=event_type,
-                    correlation_id=correlation,
-                    error=str(exc),
-                )
-                raise
-            return {"event": True}
+            error = ""
+            delays = self.retry_delays
+            for attempt in range(len(delays) + 1):
+                wait = f"{name}:wait" if attempt == 0 else f"{name}:wait.{attempt}"
+                try:
+                    await self.ctx.wait_for_event(
+                        wait, event_type, correlation, timeout=timeout
+                    )
+                except Exception as exc:  # noqa: BLE001 - checkpointed as a failure value
+                    if isinstance(exc, RuntimeError) and TIMEOUT_MARKER in str(exc):
+                        return {"event": False}
+                    error = f"{exc.__class__.__name__}: {exc}"[:800]
+                    self.ctx.log(
+                        "mi_issue_forge_wait_failed",
+                        level="error",
+                        wait=wait,
+                        event_type=event_type,
+                        correlation_id=correlation,
+                        error=str(exc),
+                    )
+                else:
+                    return {"event": True}
+                if attempt < len(delays) and delays[attempt] > 0:
+                    await asyncio.sleep(delays[attempt])
+            return {"event": False, "error": error}
 
         data = await self.ctx.step(name, run)
+        if data.get("error"):
+            await self._on_failure(
+                f"wait.{name.split(':', 1)[-1]}", str(data.get("error"))
+            )
         return bool(data.get("event"))
 
     async def _now(self, label: str) -> float:
