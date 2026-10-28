@@ -195,14 +195,11 @@ class TurnFailure:
 
 @dataclass
 class GateHold:
-    """A run at a human step: when its slot is due back (wall clock), the
-    newest human activity it has seen (tracker time), and whether it waits in
-    the slot queue (and said so)."""
+    """A run at a human step: when its slot is due back (wall clock) and the
+    newest human activity it has seen (tracker time)."""
 
     seen: str
     until: float | None = None
-    queued: bool = False
-    announced: bool = False
 
 
 @dataclass
@@ -906,12 +903,12 @@ class ForgeEngine:
         *,
         returning: bool,
         still_wanted: Callable[[], Any],
-        announced: bool = False,
     ) -> str:
         """Wait until the issue holds a slot; "" then. A returning issue that has
         to wait says so once. `still_wanted` (after each wait) names a reason
         to stop waiting, or stops the run itself; the issue then leaves the
         queue and that reason is returned."""
+        announced = False
         while not await self._take_slot(returning=returning):
             if returning and not announced:
                 await self.comment(
@@ -1177,9 +1174,12 @@ class ForgeEngine:
 
     async def _hold_at_gate(self, hold: GateHold) -> int:
         """One look at a human step: keep the slot while people react (the
-        grace period from the last reaction), give it back after that, and
-        take one back on a later reaction. Returns how long to wait next. A
-        slot-step help request in flight leaves the slot as it is."""
+        grace period from the last reaction) and give it back after that.
+        Only the decision takes a slot back (`_slot_back`): a later reaction
+        that decides nothing (a question in a comment) is noted, but the run
+        waits on without a slot, so it neither queues nor blocks a new issue.
+        Returns how long to wait next. A slot-step help request in flight
+        leaves the slot as it is."""
         recheck = self.cfg.gate_recheck_seconds
         grace = self.cfg.grace_seconds
         if self._slot_help:
@@ -1196,8 +1196,8 @@ class ForgeEngine:
             assert open_gate is not None  # the gate opened before the loop
             open_gate["seen"] = activity
             await self.save_state()
-        now = await self._slot_now()
         if self.slot:
+            now = await self._slot_now()
             if hold.until is None:
                 hold.until = now + grace
             elif reacted:
@@ -1210,22 +1210,6 @@ class ForgeEngine:
                 hold.until = None
                 return recheck
             return max(1, min(recheck, math.ceil(hold.until - now)))
-        if reacted or hold.queued:
-            if hold.queued:
-                # Waiting in the queue, like acquire_slot: free the slots of
-                # closed or skipped issues first.
-                await self._drop_finished_holders()
-            if await self._take_slot(returning=True):
-                hold.queued = False
-                hold.until = now + grace
-                return max(1, min(recheck, grace))
-            if not hold.announced:
-                await self.comment(
-                    M.waiting_for_slot(self.cfg.regular_slots, self.cfg.extra_slots)
-                )
-                hold.announced = True
-            hold.queued = True
-            return min(recheck, self.cfg.slot_poll_seconds)
         return recheck
 
     # --------------------------------------------------------------------- gates
@@ -1295,10 +1279,10 @@ class ForgeEngine:
         The tracker ingress rings the doorbell (a `mi-issue-forge-signal` event)
         for the gate's own label change, pixi-skip, and a comment at a comment
         gate; the gate also looks again at least every `gate_recheck_seconds`
-        (sooner while it holds a slot or waits in the slot queue, see
-        `_hold_at_gate`), which also covers a lost webhook. Waiting has no time
-        limit; the gate comments only when a label change does not open it or
-        when the issue has to wait for a slot. `resume` is a gate an
+        (sooner while it holds a slot, see `_hold_at_gate`), which also
+        covers a lost webhook. Waiting has no time limit; the gate comments
+        only when a label change does not open it or when the issue has to
+        wait for a slot after the decision. `resume` is a gate an
         earlier run posted (token, anchor): no new comment, and its decision
         labels stay, so a decision made while no run waited still counts.
         `extra` is saved with the open gate (GATE_EXTRA_KEYS); once the gate is
@@ -1340,7 +1324,7 @@ class ForgeEngine:
                 if not label:
                     await self._person_wait(False)
                     self._open_gate = None
-                    await self._slot_back(hold)
+                    await self._slot_back()
                     return result, anchor
                 # input/human gates open when their label is removed; the
                 # others when a decision label is added. Either way only a
@@ -1359,7 +1343,7 @@ class ForgeEngine:
                     self._last_actor = actor.actor_name
                     await self._person_wait(False)
                     self._open_gate = None
-                    await self._slot_back(hold)
+                    await self._slot_back()
                     return result, anchor
                 token = self._next_token(kind)
                 if removed:
@@ -1389,7 +1373,7 @@ class ForgeEngine:
                 wait,
             )
 
-    async def _slot_back(self, hold: GateHold) -> None:
+    async def _slot_back(self) -> None:
         """The person decided: the run goes on, so it needs its slot back. The
         take is a step of its own, so its failure asks a person again instead
         of waiting quietly, whatever help request the person just answered."""
@@ -1398,7 +1382,6 @@ class ForgeEngine:
             await self.acquire_slot(
                 returning=True,
                 still_wanted=self._still_working,
-                announced=hold.announced,
             )
 
     async def labelled_gate(

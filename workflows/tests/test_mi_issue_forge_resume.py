@@ -287,8 +287,8 @@ def test_resume_at_gate_2_waits_on_the_open_gate_without_posting_it_again():
 def test_a_resumed_gate_without_a_seen_key_counts_a_later_comment_as_new():
     # An older saved gate has no "seen" key: the run did not record the
     # newest activity it handled. The resumed gate starts from the gate
-    # comment's time, so a comment written after it is a new reaction, and
-    # the run takes a free slot back before it waits again.
+    # comment's time, so a comment written after it is a new reaction: it
+    # goes into the saved open gate (it takes no slot, only the decision does).
     world = happy_world()
     world.now = datetime(2026, 1, 1, 9, 40, tzinfo=UTC).timestamp()
     world.gate_timeouts = 2  # the grace period ends; the slot goes
@@ -308,10 +308,16 @@ def test_a_resumed_gate_without_a_seen_key_counts_a_later_comment_as_new():
     del world.kv[KEY]["open_gate"]["seen"]
     del world.kv[KEY]["phase_data"]["decision_gate"]["seen"]
 
-    kinds: list[str] = []
-    world.humans["plan"] = [lambda w: (kinds.append(slot_kind(w)), approve_plan(w))]
+    comment = next(c for c in world.tracker.comments if not c.from_workflow)
+    seen: list[tuple[str, str]] = []
+    world.humans["plan"] = [
+        lambda w: (
+            seen.append((slot_kind(w), w.kv[KEY]["open_gate"].get("seen"))),
+            approve_plan(w),
+        )
+    ]
     assert resume(world)["status"] == "merged"
-    assert kinds == ["regular"]  # the comment after the gate brought it back
+    assert seen == [("", comment.created_at)]  # counted as a new reaction
     assert "Waiting for a free slot" not in bodies(world)
 
 

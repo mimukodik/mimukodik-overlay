@@ -12,6 +12,7 @@ import dataclasses
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from _mi_issue_forge_fakes import (
     DEFAULTS,
     FakeContext,
@@ -316,23 +317,40 @@ def test_a_late_reaction_with_every_slot_taken_says_so_and_waits():
     assert "before any new issue" in text
 
 
-def test_a_comment_after_the_slot_went_takes_it_back_while_the_gate_still_waits():
+@pytest.mark.parametrize("others", [(), ("a", "b")])
+def test_a_comment_after_the_slot_went_takes_no_slot_while_the_gate_still_waits(
+    others: tuple[str, ...],
+):
+    # Only the decision takes a slot back: a question in a comment is noticed
+    # (the grace period would run from it), but the gate goes on waiting for
+    # the person without a slot, neither queued nor saying it waits for one.
     world = happy_world()
-    world.gate_timeouts = 2
-    world.on_gate_timeout = lambda w: (
-        w.tracker.human_comment("One question first.") if w.gate_timeouts == 0 else None
-    )
-    states: list[tuple[str, object]] = []
-    world.humans["plan"] = [
-        lambda w: (
-            states.append((mine(w), w.kv[SLOTS]["holders"][ME].get("boundary"))),
-            approve_plan(w),
-        )
+    world.gate_timeouts = 3
+    looks: list[tuple[str, list[str]]] = []
+
+    def at_timeout(w: World) -> None:
+        looks.append((mine(w), [e["issue"] for e in w.kv[SLOTS]["queue"]]))
+        if w.gate_timeouts == 1:
+            if others:
+                busy(w, *others)
+            w.tracker.human_comment("One question first.")
+
+    world.on_gate_timeout = at_timeout
+    states: list[str] = []
+    world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
+    kinds: list[str] = []
+    implement = DEFAULTS["implement"]
+    world.responses["implement"] = [
+        lambda w, t, k: (kinds.append(mine(w)), implement(w, t, k))[1]
     ]
     assert run(world)["status"] == "merged"
-    # The comment brought the slot back; the run still waits for a person,
-    # so a priority issue may take that slot.
-    assert states == [("regular", slots.PERSON)]
+    # The comment came after the second look; the third look took no slot.
+    assert looks == [("regular", []), ("", []), ("", [])]
+    assert states == [""]
+    assert "Waiting for a free slot" not in bodies(world)
+    # The decision took the slot back: the extra one when the regular slots
+    # were gone meanwhile.
+    assert kinds == (["extra"] if others else ["regular"])
 
 
 def test_a_help_request_gives_the_slot_back_too():
@@ -707,69 +725,6 @@ def test_a_closed_issue_stops_a_run_waiting_at_a_gate_without_a_slot():
     assert world.kv[SLOTS]["holders"] == {}
     assert world.kv[SLOTS]["queue"] == []
     assert f"linear:{ME}" not in world.kv
-
-
-def test_a_closed_issue_stops_a_run_queued_at_a_gate():
-    world = happy_world()
-    world.gate_timeouts = 3
-    timeouts = [0]
-
-    def at_timeout(w: World) -> None:
-        timeouts[0] += 1
-        if timeouts[0] == 2:
-            busy(w, "a", "b", extra="c")
-            w.tracker.human_comment("Still thinking about it.")
-        if timeouts[0] == 3:
-            del w.kv[SLOTS]["holders"]["c"]  # a slot is free when it closes
-            person_closes(w, "canceled")
-
-    world.on_gate_timeout = at_timeout
-    result = run(world)
-    assert (result["status"], result["reason"]) == ("stopped", "finished")
-    assert [e["issue"] for e in world.kv[SLOTS]["queue"]] == []
-    assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
-    assert mine(world) == ""  # the closing status change took no slot
-    assert f"linear:{ME}" not in world.kv
-
-
-def test_a_comment_while_every_slot_is_taken_queues_the_issue_at_the_gate():
-    world = happy_world()
-    world.gate_timeouts = 4
-    timeouts = [0]
-
-    def at_timeout(w: World) -> None:
-        timeouts[0] += 1
-        if timeouts[0] == 2:
-            busy(w, "a", "b", extra="c")
-            w.tracker.human_comment("Still thinking about it.")
-        if timeouts[0] == 4:
-            del w.kv[SLOTS]["holders"]["c"]
-
-    world.on_gate_timeout = at_timeout
-    states: list[str] = []
-    world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
-    assert run(world)["status"] == "merged"
-    assert states == ["extra"]
-    assert bodies(world).count("⏳ **Waiting for a free slot.**") == 1
-
-
-def test_an_issue_queued_at_a_gate_frees_the_slot_of_a_closed_issue():
-    world = happy_world()
-    world.gate_timeouts = 3
-    timeouts = [0]
-
-    def at_timeout(w: World) -> None:
-        timeouts[0] += 1
-        if timeouts[0] == 2:
-            busy(w, "a", "b", extra="c")
-            w.tracker.human_comment("Still thinking about it.")
-            w.tracker.other_issues["c"] = other_issue("c", status_kind="canceled")
-
-    world.on_gate_timeout = at_timeout
-    states: list[str] = []
-    world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
-    assert run(world)["status"] == "merged"
-    assert states == ["extra"]  # c's run is gone; its slot freed while queued
 
 
 def test_another_run_writing_the_slot_record_first_makes_this_one_read_again():
@@ -1622,9 +1577,9 @@ def test_a_priority_issue_takes_the_slot_of_a_run_waiting_at_a_gate():
 
     world.humans["plan"] = [approve]
     assert run(world)["status"] == "merged"
-    # No slot while the person decides (the comment queued it at the gate);
-    # its yielded mark keeps it first among issues without the label.
-    assert states == [("", [ME])]
+    # No slot while the person decides, and not queued for one: only the
+    # decision takes a slot back.
+    assert states == [("", [])]
 
 
 def test_a_priority_issue_queued_during_a_turn_gets_the_slot_when_the_turn_ends():
