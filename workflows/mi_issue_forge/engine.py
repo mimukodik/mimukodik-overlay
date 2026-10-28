@@ -41,7 +41,7 @@ import math
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -442,11 +442,14 @@ class ForgeEngine:
         # State steps count on their own, so the other steps keep the names a
         # run started before state saving existed replays with.
         self._state_seq = 0
-        # The same for the pixi-working label steps, the help comment reads
-        # and the label step of a resumed run.
+        # The same for the pixi-working label steps and the label step of a
+        # resumed run.
         self._working_seq = 0
-        self._help_seq = 0
         self._resume_seq = 0
+        # The comment reads numbered on their own, per kind: the help answers
+        # ("help.comments") and the discussion read again for a step's next
+        # try ("help.discussion").
+        self._read_seq: Counter[str] = Counter()
         # pixi-stop / pixi-skip: whether the run waits for the label to come
         # off right now, and the own counter of the label reads.
         self._stopping = False
@@ -1480,30 +1483,63 @@ class ForgeEngine:
         self.help_anchor = anchor
         await self.save_state()
 
-    async def _read_help_comments(self) -> list[TrackerComment]:
-        """People's comments since the latest help request (none before one).
-        The reads are numbered on their own, like the state steps, so a run
-        that had a help request before they existed keeps its step names."""
-        anchor = self.help_anchor
-        if anchor is None:
-            return []
+    async def _read_comments(self, label: str) -> list[TrackerComment]:
+        """Every comment of the issue, read in a step numbered on its own per
+        `label`, like the state steps, so a run that started before such a
+        read existed keeps its step names. A failure asks a person and reads
+        again."""
         issue = self._require_issue()
         while True:
-            self._help_seq += 1
+            self._read_seq[label] += 1
             data = await self._attempt(
-                f"help.comments.{self._help_seq:04d}",
+                f"{label}.{self._read_seq[label]:04d}",
                 lambda: [c.to_dict() for c in self.tracker.list_comments(issue)],
             )
             if data.get("ok"):
                 break
-            await self._on_failure("help.comments", str(data.get("error") or ""))
+            await self._on_failure(label, str(data.get("error") or ""))
+        return [TrackerComment.from_dict(d) for d in data.get("value") or []]
+
+    async def _read_help_comments(self) -> list[TrackerComment]:
+        """People's comments since the latest help request (none before one)."""
+        anchor = self.help_anchor
+        if anchor is None:
+            return []
         return [
             c
-            for c in (TrackerComment.from_dict(d) for d in data.get("value") or [])
+            for c in await self._read_comments("help.comments")
             if not c.from_workflow
             and c.body.strip()
             and c.created_at > anchor.created_at
         ]
+
+    def _prompt(
+        self,
+        make: Callable[[Sequence[TrackerComment]], str],
+        comments: Sequence[TrackerComment] | None = None,
+        *,
+        with_help: bool = False,
+    ) -> Callable[[], Awaitable[str]]:
+        """A step's prompt, built again for every try, so what people wrote
+        for a help request or a question in between reaches the next try:
+        `make` gets the issue as last read (`self.issue`) and the
+        discussion. The first try uses `comments`, the ones the step read;
+        each later try reads them again (None: the prompt shows no
+        discussion, nothing is read). `with_help`: `help_comments` is read
+        again before each try."""
+        current = list(comments or [])
+        tries = 0
+
+        async def build() -> str:
+            nonlocal current, tries
+            if with_help:
+                self.help_comments = await self._read_help_comments()
+            if tries and comments is not None:
+                current = await self._read_comments("help.discussion")
+            tries += 1
+            return make(current)
+
+        return build
 
     async def change_requests(
         self, anchor: TrackerComment, label: str, *, answered: Sequence[str] = ()
@@ -1755,7 +1791,7 @@ class ForgeEngine:
         self,
         role: str,
         label: str,
-        prompt: str,
+        prompt: Callable[[], Awaitable[str]],
         model: type[BaseModel],
         *,
         check: Check | None = None,
@@ -1765,9 +1801,11 @@ class ForgeEngine:
         An answer that fails the check gets one repair turn in the same
         sandbox, with the previous answer quoted in the prompt; after that a
         person is asked to help, then the step starts again in a new sandbox.
+        `prompt` builds the prompt for each try (`_prompt`), so the try after
+        a help request shows the answer to it.
         """
         while True:
-            outcome = await self._agent_once(role, label, prompt, model, check)
+            outcome = await self._agent_once(role, label, await prompt(), model, check)
             if not isinstance(outcome, TurnFailure):
                 return outcome
             await self.needs_human(outcome.title, outcome.details)
@@ -1820,7 +1858,7 @@ class ForgeEngine:
         self,
         role: str,
         label: str,
-        make_prompt: Callable[[Sequence[str]], str],
+        make_prompt: Callable[[Sequence[str], Sequence[TrackerComment]], str],
         model: type[BaseModel],
         scope: Sequence[Mapping[str, Any]],
         title: str,
@@ -1831,6 +1869,7 @@ class ForgeEngine:
         details: Callable[[dict[str, Any]], list[str]] | None = None,
         rounds: list[dict[str, Any]] | None = None,
         with_help: bool = False,
+        comments: Sequence[TrackerComment] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """One agent turn over every repository in `scope`, checked against GitHub.
 
@@ -1844,14 +1883,22 @@ class ForgeEngine:
         so a push made in a round that ended with a question or a block still
         counts for the caller; each round's comment shows that round's pushes.
         `rounds`, when given, collects every round's answer, not only the last.
-        `with_help`: before each round, `help_comments` is read again, for a
+        `with_help`: before each try, `help_comments` is read again, for a
         prompt that shows the answers to the latest help request.
+        `make_prompt` gets the answers and the discussion: `comments` (read by
+        the caller) for the first try, read again for every later round and
+        try; None for a prompt that shows no discussion.
         """
         # The answers a resumed run got while nothing ran, to the question this
         # agent asked before the stop.
         answers: list[str] = self.answered.pop(role, [])
         repos = [str(r["repo"]) for r in scope]
         start: dict[str, str] = {}
+        prompt = self._prompt(
+            lambda discussion: make_prompt(answers, discussion),
+            comments,
+            with_help=with_help,
+        )
         while True:
             await self.guard()
             round_before = {
@@ -1861,12 +1908,10 @@ class ForgeEngine:
             if not start:
                 # Taken after the first guard: a stopped run reads nothing from GitHub.
                 start = round_before
-            if with_help:
-                self.help_comments = await self._read_help_comments()
             data = await self.agent(
                 role,
                 label,
-                make_prompt(answers),
+                prompt,
                 model,
                 check=all_checks(repo_check(repos), check),
             )
@@ -2387,7 +2432,6 @@ class ForgeEngine:
         then runs again, in a new sandbox, with their answers (`answers`: the
         ones a resumed run already has).
         """
-        issue = self._require_issue()
         role = "planner" if previous is None else "re_planner"
         answers = list(answers)
         ids = [f"O{n}" for n in range(1, len(objections) + 1)] + [
@@ -2400,20 +2444,28 @@ class ForgeEngine:
                 plan = await self.agent(
                     "planner",
                     "plan",
-                    planner_prompt(issue, comments, answers=answers),
+                    self._prompt(
+                        lambda discussion, answers=answers: planner_prompt(
+                            self._require_issue(), discussion, answers=answers
+                        ),
+                        comments,
+                    ),
                     Plan,
                 )
             else:
                 plan = await self.agent(
                     "re_planner",
                     "replan",
-                    re_planner_prompt(
-                        issue,
+                    self._prompt(
+                        lambda discussion, answers=answers: re_planner_prompt(
+                            self._require_issue(),
+                            discussion,
+                            previous,
+                            objections=objections,
+                            requests=requests,
+                            answers=answers,
+                        ),
                         comments,
-                        previous,
-                        objections=objections,
-                        requests=requests,
-                        answers=answers,
                     ),
                     RePlan,
                     check=all_checks(
@@ -2437,7 +2489,6 @@ class ForgeEngine:
         self, resume: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:
         """`resume`: the saved Gate 1 (plan, check, the posted gate) to wait at."""
-        issue = self._require_issue()
         pending = dict(resume) if resume else None
         if not pending:
             await self._ensure_slot()
@@ -2456,7 +2507,14 @@ class ForgeEngine:
                 check = await self.agent(
                     "plan_check",
                     "plancheck",
-                    plan_check_prompt(issue, comments, _without_responses(plan)),
+                    self._prompt(
+                        lambda discussion, plan=plan: plan_check_prompt(
+                            self._require_issue(),
+                            discussion,
+                            _without_responses(plan),
+                        ),
+                        comments,
+                    ),
                     PlanCheck,
                 )
                 if (
@@ -2542,9 +2600,9 @@ class ForgeEngine:
             data, pushes = await self.change_turn(
                 "implement",
                 "impl",
-                lambda answers: implement_prompt(
-                    issue,
-                    comments,
+                lambda answers, discussion: implement_prompt(
+                    self._require_issue(),
+                    discussion,
                     self.plan,
                     scope,
                     answers=answers,
@@ -2555,6 +2613,7 @@ class ForgeEngine:
                 M.implement_title(),
                 check=ui_check(ui, before_video) if ui.get("touches_ui") else None,
                 rounds=rounds,
+                comments=comments,
             )
             # Every round's deviations, each once (a round that asked a
             # question, or pushed nothing, may already have deviated).
@@ -2595,6 +2654,8 @@ class ForgeEngine:
             await self.needs_human(
                 M.agent_blocked_title("impl"), M.no_changes_anywhere()
             )
+            # The person's answer (and an edited issue) for the next try.
+            comments = await self._read_comments("help.discussion")
 
     def _missing_ui(self) -> list[str]:
         return M.missing_ui(self.ui_state.get("verification"))
@@ -2749,7 +2810,6 @@ class ForgeEngine:
         infrastructure) and pushed nothing, the failed jobs are re-run once
         per head; a second time a person is asked.
         """
-        issue = self._require_issue()
         attempts = 0
         while True:
             await self.guard()
@@ -2803,8 +2863,8 @@ class ForgeEngine:
             data, pushes = await self.change_turn(
                 "ci_fix",
                 "cifix",
-                lambda answers, items=items, attempt=attempt: ci_fix_prompt(
-                    issue,
+                lambda answers, _, items=items, attempt=attempt: ci_fix_prompt(
+                    self._require_issue(),
                     self.plan,
                     items,
                     attempt=attempt,
@@ -2861,7 +2921,6 @@ class ForgeEngine:
         own arrived during its turn, and when the head moved after the turn
         (a CI fix). At the end each open PR's `reviewed_sha` is the head the
         review accepted; only that head is merged."""
-        issue = self._require_issue()
         rounds = 0
         while True:
             await self.guard()
@@ -2877,8 +2936,8 @@ class ForgeEngine:
             data, pushes = await self.change_turn(
                 "review",
                 "review",
-                lambda _answers, scope=scope, earlier=earlier: review_prompt(
-                    issue, scope, earlier, self.help_comments
+                lambda _answers, _, scope=scope, earlier=earlier: review_prompt(
+                    self._require_issue(), scope, earlier, self.help_comments
                 ),
                 # Without earlier findings the field is not asked for: it is
                 # dropped before checking instead of costing a repair round.
@@ -2958,15 +3017,21 @@ class ForgeEngine:
             _, fix_pushes = await self.change_turn(
                 "security_fix",
                 "secfix",
-                lambda answers, fix_scope=fix_scope, findings=findings, comments=comments: (
+                lambda answers, discussion, fix_scope=fix_scope, findings=findings: (
                     security_fix_prompt(
-                        issue, comments, self.plan, fix_scope, findings, answers=answers
+                        self._require_issue(),
+                        discussion,
+                        self.plan,
+                        fix_scope,
+                        findings,
+                        answers=answers,
                     )
                 ),
                 SecurityFix,
                 fix_scope,
                 M.security_fix_title(rounds, self.cfg.security_fix_max_rounds),
                 check=responses_check("finding", ids),
+                comments=comments,
             )
             if any(p["moved"] for p in fix_pushes):
                 await self.ci_phase()
@@ -3136,7 +3201,6 @@ class ForgeEngine:
         nothing, only answered: the code, CI, review and risk still hold, so
         the caller opens a new gate right away; or "merged" when changes were
         asked for but every pull request had been merged by hand."""
-        issue = self._require_issue()
         if not resume:
             await self.save_state("review_gate", {"decision": asdict(decision)})
         outcome, anchor = await self.labelled_gate(
@@ -3173,13 +3237,19 @@ class ForgeEngine:
         _, pushes = await self.change_turn(
             "fix",
             "changes",
-            lambda answers: change_request_prompt(
-                issue, comments, self.plan, scope, requests, answers=answers
+            lambda answers, discussion: change_request_prompt(
+                self._require_issue(),
+                discussion,
+                self.plan,
+                scope,
+                requests,
+                answers=answers,
             ),
             ChangeRequestFix,
             scope,
             M.change_fix_title(),
             check=responses_check("request", ids),
+            comments=comments,
         )
         await self.remove_label(labels.REVIEW_CHANGES)
         return "changes" if any(p["moved"] for p in pushes) else "answered"
@@ -3188,7 +3258,6 @@ class ForgeEngine:
 
     async def _resolve_conflicts(self, pr: dict[str, Any]) -> bool:
         """One conflict turn for every PR that conflicts now; True when it pushed."""
-        issue = self._require_issue()
         dirty = []
         for other in self._active():
             if other is pr:
@@ -3206,8 +3275,8 @@ class ForgeEngine:
         _, pushes = await self.change_turn(
             "conflict",
             "conflict",
-            lambda answers: conflict_prompt(
-                issue,
+            lambda answers, _: conflict_prompt(
+                self._require_issue(),
                 self.plan,
                 scope,
                 answers=answers,

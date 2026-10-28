@@ -1567,6 +1567,124 @@ def test_no_help_request_no_comment_block():
         assert HELP_TITLE not in world.calls(role)[0]["text"]
 
 
+GUIDANCE = "Change src/login.ts, not the router."
+
+
+def with_guidance(world: World) -> None:
+    world.tracker.human_comment(GUIDANCE)
+
+
+def blocked_change(w: World, t: str, k: dict) -> dict:
+    return change_answer(
+        [repo_entry(r, b, "") for r, b in scope_of(t)],
+        status="blocked",
+        questions=["Which file holds the button?"],
+    )
+
+
+def test_the_guidance_for_a_failed_turn_reaches_the_next_try():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("sandbox died"),
+        lambda w, t, k: RuntimeError("sandbox died again"),
+        DEFAULTS["planner"],
+    ]
+    world.humans["human"] = [resolve_human(with_guidance)]
+    assert run(world)["status"] == "merged"
+    first, retry, again = (c["text"] for c in world.calls("planner")[:3])
+    assert GUIDANCE not in first and GUIDANCE not in retry
+    assert GUIDANCE in again
+
+
+def test_the_guidance_after_no_changes_reaches_the_implementer_with_the_new_issue_text():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        DEFAULTS["implement"],
+    ]
+
+    def edit_and_guide(w: World) -> None:
+        w.tracker.issue = dataclasses.replace(
+            w.tracker.issue, description="The login button fails on Safari 17 only."
+        )
+        with_guidance(w)
+
+    world.humans["human"] = [resolve_human(edit_and_guide)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("implement"))
+    assert GUIDANCE not in first
+    assert GUIDANCE in second
+    assert "Safari 17 only" in second
+
+
+def test_the_guidance_for_a_blocked_implementer_reaches_its_next_round():
+    world = happy_world()
+    world.responses["implement"] = [blocked_change, DEFAULTS["implement"]]
+    world.humans["human"] = [resolve_human(with_guidance)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("implement"))
+    assert GUIDANCE not in first and GUIDANCE in second
+
+
+def test_the_guidance_for_a_blocked_security_fixer_reaches_its_next_round():
+    world = happy_world()
+    world.responses["review"] = [
+        lambda w, t, k: review_answer(
+            [review_entry(r, b, security=[security_finding()]) for r, b in scope_of(t)]
+        ),
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)]),
+    ]
+    world.responses["security_fix"] = [blocked_change, DEFAULTS["security_fix"]]
+    world.humans["human"] = [resolve_human(with_guidance)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("security_fix"))
+    assert GUIDANCE not in first and GUIDANCE in second
+
+
+def test_the_guidance_for_a_blocked_change_request_fixer_reaches_its_next_round():
+    world = happy_world()
+    world.humans["review"] = [
+        request_changes(labels.REVIEW_CHANGES, "Use a shorter label."),
+        approve_review,
+    ]
+    world.responses["fix"] = [blocked_change, DEFAULTS["fix"]]
+    world.humans["human"] = [resolve_human(with_guidance)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("fix"))
+    assert GUIDANCE not in first and GUIDANCE in second
+    assert ids_of(second, "R") == ["R1"]
+
+
+def test_reading_the_discussion_again_shifts_no_step_name():
+    """A run in flight from before the discussion was read again for a
+    step's next try replays with the step names it checkpointed."""
+
+    def names(read_again: bool) -> list[str]:
+        world = happy_world()
+        world.responses["implement"] = [blocked_change, DEFAULTS["implement"]]
+        world.humans["human"] = [resolve_human(with_guidance)]
+        ctx = FakeContext(world)
+        engine = make_engine(world, CFG, ctx)
+        if not read_again:
+            read = engine._read_comments
+
+            async def no_reread(label: str) -> list:
+                return [] if label == "help.discussion" else await read(label)
+
+            engine._read_comments = no_reread  # type: ignore[method-assign]
+        assert asyncio.run(engine.run())["status"] == "merged"
+        assert any(n.startswith("help.discussion.") for n in ctx.step_names) == (
+            read_again
+        )
+        return [
+            n
+            for n in ctx.step_names
+            if not n.startswith(("state.", "working.", "help."))
+        ]
+
+    assert names(True) == names(False)
+
+
 # ------------------------------------------------------- notes for the reviewer
 
 
