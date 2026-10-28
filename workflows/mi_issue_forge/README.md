@@ -1252,6 +1252,10 @@ cannot verify it), so I put it back. Remove it yourself when you are done."
 1. Make the change yourself in Linear.
 2. The gate goes on as usual.
 
+When a person takes off a label Pixi was about to remove (for example
+`pixi-plan-check-failed`), Linear answers "Label not on issue"; the label is
+already where Pixi wanted it, so the run goes on without a help request.
+
 ### Still waiting
 
 You see "⏳ Still waiting for your decision (I saw a label change, but the
