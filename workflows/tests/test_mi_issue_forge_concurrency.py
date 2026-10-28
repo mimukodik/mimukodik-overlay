@@ -1370,6 +1370,45 @@ def test_pixi_priority_added_during_the_grace_period_ends_it():
     assert times[0] - start < CFG.grace_seconds  # no full grace period
 
 
+@pytest.mark.parametrize("entered", ["now", "unknown", "long ago"])
+def test_a_pixi_priority_an_app_added_does_not_end_the_grace_period(entered: str):
+    # linearbot rings the priority doorbell for any pixi-priority; only a
+    # person's label counts, so the run waits out the rest of the grace period
+    # (counted from the Triage entry; without one, the whole period again).
+    world = happy_world()
+    start = world.now
+    key = {
+        "now": stamp(start),
+        "unknown": "",
+        "long ago": stamp(start - 2 * CFG.grace_seconds),
+    }[entered]
+    world.tracker.issue = dataclasses.replace(
+        world.tracker.issue, triage_entered_at=key
+    )
+
+    def added_by_an_app(w: World, name: str) -> bool:
+        w.tracker.bot_add(labels.PRIORITY)
+        return True
+
+    world.priority_doorbell = added_by_an_app
+    times: list[float] = []
+    agent = world.agent
+
+    def first(text: str, kwargs: dict) -> dict:
+        times.append(world.now)
+        return agent(text, kwargs)
+
+    world.agent = first  # type: ignore[method-assign]
+    assert run(world, CFG, None, triage_key=key)["status"] == "merged"
+    rest = [n for n in world.sleeps if n.endswith("grace.rest")]
+    if entered == "long ago":
+        # The grace period is over already: no rest to wait.
+        assert rest == []
+    else:
+        assert times[0] - start >= CFG.grace_seconds
+        assert len(rest) == 1
+
+
 def test_after_the_doorbell_rang_the_run_sleeps_between_slot_tries():
     # pixi-priority was added in the grace period and removed again: the run
     # no longer has priority, and the doorbell, which stays rung, is not

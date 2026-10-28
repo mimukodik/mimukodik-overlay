@@ -2214,6 +2214,10 @@ class ForgeEngine:
                 self._priority_correlation(),
                 self.cfg.grace_seconds,
             )
+            if self._priority_rung and not await self._priority_from_the_start():
+                # linearbot rings for any pixi-priority; one an app added does
+                # not count, so the rest of the grace period is waited out.
+                await self._grace_rest()
         issue = await self.read_issue()
         if not resumed and issue.status_kind != "triage":
             return "not_in_triage"
@@ -2252,6 +2256,24 @@ class ForgeEngine:
         self.my_run = run_marker(started.body) or run_id
         await self.close_superseded_prs()
         return ""
+
+    async def _grace_rest(self) -> None:
+        """Wait out what is left of the grace period, counted from the Triage
+        entry; the whole period when that time is unknown. Numbered on its
+        own, so the other steps keep their names."""
+        issue = self.issue
+        entered = _epoch_seconds(
+            self.triage_key or (issue.triage_entered_at if issue else "") or ""
+        )
+        left = float(self.cfg.grace_seconds)
+        if entered:
+            self._priority_seq += 1
+            now = await self.ctx.step(
+                f"priority.clock.{self._priority_seq:04d}", self.now_fn
+            )
+            left -= float(now) - entered
+        if left > 0:
+            await self.ctx.sleep("grace.rest", math.ceil(left))
 
     async def _priority_from_the_start(self) -> bool:
         """Whether the issue entered Triage with a pixi-priority a person
