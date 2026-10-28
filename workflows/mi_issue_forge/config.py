@@ -100,9 +100,6 @@ DEFAULT_HIGH_RISK_PATTERNS: tuple[str, ...] = (
     "*composer.lock",
 )
 
-# The only harness the platform applies skill overrides to.
-SKILL_OVERRIDES_HARNESS = "claudecode"
-
 # Agent roles that share another role's effort setting.
 ROLE_EFFORT_ALIASES: dict[str, str] = {
     "re_planner": "planner",
@@ -301,20 +298,8 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
             skills_mode,
             "is not merge or replace",
         )
-    harness = _str(env, "MI_ISSUE_FORGE_HARNESS", "codex")
-    skills_off = _skills_off(env)
-    if skills_off and harness != SKILL_OVERRIDES_HARNESS:
-        # The platform applies skill overrides only to Claude Code and drops
-        # them for every other harness with no more than an info log: the
-        # turns would run with the skills that were meant to be off.
-        raise ConfigError(
-            "MI_ISSUE_FORGE_SKILLS_OFF",
-            ",".join(skills_off),
-            f"needs MI_ISSUE_FORGE_HARNESS={SKILL_OVERRIDES_HARNESS}; "
-            f"the {harness} harness does not apply skill overrides",
-        )
     return ForgeConfig(
-        harness=harness,
+        harness=_str(env, "MI_ISSUE_FORGE_HARNESS", "codex"),
         model=_str(env, "MI_ISSUE_FORGE_MODEL", "gpt-6.1-sol"),
         role_effort=role_effort,
         agent_principal=_str(env, "MI_ISSUE_FORGE_AGENT_PRINCIPAL", ""),
@@ -358,7 +343,7 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         slot_poll_seconds=_int(
             env, "MI_ISSUE_FORGE_SLOT_POLL_SECONDS", 300, minimum=30
         ),
-        skills_off=skills_off,
+        skills_off=_skills_off(env),
         skills_mode=skills_mode,
         system_prompt_paths=_system_prompt_paths(env),
     )
