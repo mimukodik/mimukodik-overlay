@@ -585,61 +585,67 @@ flowchart TD
 ### Priority: `pixi-priority`
 
 A person adds `pixi-priority` to an issue that should not wait. The label
-stays on the issue; no run removes it.
+stays on the issue; no run removes it. Only a label a person added counts
+(Linear's label history); one an app added is ignored.
 
 - **No grace period.** An issue that enters Triage with the label starts
   right away. Added during the grace period, linearbot rings the run's
   priority doorbell (one per Triage entry, see linearbot's README) and the
   wait ends at once. A new issue already waiting for a slot is woken the same
-  way; after that it looks every poll interval like the others.
+  way.
 - **First in the queue.** Issues with the label go before every other waiting
-  issue, in the order the label was added (Linear's label history; when that
-  cannot be read, the time the run first asked for a slot with the label).
-  Like a returning issue, a priority issue may take the extra slot, also as a
-  new issue.
+  issue, in the order the label was added (when that time cannot be read, the
+  time the run first asked for a slot with the label). The label counts from
+  the moment it was added, also on an issue that took its slot without it:
+  each run writes its own label time into its slot at every renewal, and a
+  waiting issue reads the other holders' labels at every look. Like a
+  returning issue, a priority issue may take the extra slot, also as a new
+  issue.
 - **Taking a running issue's slot.** When the regular and the extra slots are
-  all taken, a priority issue takes the slot of an issue that is at a step
-  boundary: waiting for CI, or waiting for a person (Gate 1, Gate 2, a
-  question, a help request, a comment request). An agent turn is never
-  interrupted. When several are at a boundary, the one whose run started
-  latest gives way. When none is, the first holder to reach a boundary gives
-  way, right there. A slot taken with `pixi-priority` is never given way; a
-  running issue that gets the label later keeps an unprotected slot until it
-  gives that slot back (at a human step, for example).
+  all taken, a priority issue takes the slot of an issue no agent works on
+  right now and that stands behind it in label order (no label, or a label
+  added later): one waiting for CI, for GitHub (also the merge state before a
+  merge), for a person (Gate 1, Gate 2, a question, a help request, a comment
+  request), or between two steps. An agent turn is never interrupted, also
+  not while it waits out a model provider error. Of several such holders,
+  one without the label gives way first, the one whose run started latest;
+  then a priority holder, the one whose label came latest. With no such
+  holder, the first holder whose agent turn ends, or that starts waiting for
+  a person, hands its slot over right there.
+- **Starting at once.** A holder that hands its slot over rings the waiting
+  priority run's bell (a workflow event), so that run starts at once instead
+  of at its next look. The bell needs the host's `ctx.emit_event`; with a
+  host that does not have it, the hand-over is logged
+  (`mi_issue_forge_bell_unavailable`, warn) and the run finds the slot at its
+  next look, within one poll interval. A failed ring is logged too
+  (`mi_issue_forge_bell_failed`).
 - **The issue that gave way** gets the next free slot, before every issue
-  without the label. At a CI wait it queues at once and notices at its next
-  check (within the CI poll interval, at the latest when the CI wait ends);
-  then it posts "⏳ **Waiting for a free slot.**" once, waits for the slot,
-  and goes on where it was: waiting for CI if CI still runs, or with the CI
-  result. At a person's step it does not queue and blocks nobody: it waits
-  for the person as after a slot it gave back, and takes a slot when the
-  person decides (see [Slot lost at a human
-  step](#slot-lost-at-a-human-step)); its place before the issues without
-  the label lasts one lease (90 minutes by default) from when it gave way,
-  after that it queues as a returning issue.
+  without the label, with no time limit: its place stays until it gets a
+  slot. A run that was working queues at once and notices at its next check
+  (at the latest before its next agent turn); it posts "⏳ **Waiting for a
+  free slot.**" once, waits, and goes on where it was. A run waiting for a
+  person does not queue and blocks nobody: it waits for the person without a
+  slot, and takes one when the person decides (see [Slot lost at a human
+  step](#slot-lost-at-a-human-step)).
 
-The holder's mark ("at a step boundary") is set in the slot record when the
-run starts waiting for CI or for a person, and when it takes a slot while it
-waits (a reaction at a gate brings a slot back, for example). It is cleared
-when the run stops waiting and before every agent turn; a help request inside
-a CI wait marks a person's step while it is open and the CI wait again when
-it ends. A priority issue that cannot take a slot yet
-looks again every poll interval; a holder that reaches a boundary meanwhile
-hands its slot to it at once, and the priority issue finds it held at its
-next look.
+Each holder's entry in the slot record says where its run is: in an agent
+turn, waiting for a person, or working without an agent. The run writes it
+before every agent turn, after every agent turn (with its repair and retry),
+when a gate starts and stops waiting, and when it takes a slot while it waits
+(a reaction at a gate brings a slot back, for example).
 
 ```mermaid
 flowchart TD
   P[A priority issue asks for a slot] --> F{Free regular slot,<br/>else free extra slot?}
   F -- yes --> R[It takes it]
-  F -- no --> B{A holder without pixi-priority<br/>at a step boundary?<br/>CI wait or a person's step}
-  B -- "yes: the run that started latest" --> Y[That holder gives way;<br/>the priority issue takes its slot]
-  B -- "no: every holder runs an agent turn" --> W[Waits, looks again<br/>every poll interval]
+  F -- no --> B{A holder no agent works on,<br/>behind it in label order?}
+  B -- "yes: no label first, the latest started;<br/>then the latest label" --> Y[That holder gives way;<br/>the priority issue takes its slot]
+  B -- "no: every such holder runs an agent turn" --> W[Waits for its bell,<br/>at most one poll interval]
   W --> F
-  W -- "a holder reaches a boundary" --> Y
-  Y --> Q{Where was the holder?}
-  Q -- CI wait --> QC[Queues first among issues without<br/>the label; Waiting for a free slot, once;<br/>then goes on where it was]
-  Q -- a person's step --> QH[Waits for the person without a slot,<br/>not queued; the decision takes a slot<br/>back, first for 90 minutes]
+  W -- "a holder's turn ends, or it waits for a person:<br/>it hands the slot over and rings" --> Y
+  Y --> Q{Was the holder waiting for a person?}
+  Q -- "no" --> QC[Queues first among issues without<br/>the label; Waiting for a free slot, once;<br/>then goes on where it was]
+  Q -- "yes" --> QH[Waits for the person without a slot,<br/>not queued; the decision takes a slot<br/>back, first among issues without the label]
 ```
 
 ## Cleanup of an earlier run
@@ -895,24 +901,29 @@ ENG-124 waits for CI (its run started at 12:30), and ENG-125 waits at Gate 2
    14:02: linearbot rings the priority doorbell and the grace period ends at
    once.
 2. Nothing else to do. ENG-140 goes before every waiting issue without the
-   label. No slot is free, so it takes the slot of an issue at a step
-   boundary: ENG-124 and ENG-125 both are; ENG-125's run started later, so
+   label. No slot is free, so it takes the slot of an issue no agent works
+   on: ENG-124 and ENG-125 both qualify; ENG-125's run started later, so
    ENG-140 takes the extra slot from ENG-125. ENG-123's turn is never
    interrupted. ENG-140 then starts as usual with "🤖 **Pixi started working
    on this issue.**" and keeps the label.
 3. If every holder were in an agent turn, ENG-140 would wait (untouched in
-   Triage, looking again every 5 minutes) until the first of them reaches a
-   CI wait or a person's step; that one gives way.
+   Triage) until the first of those turns ends; that holder hands its slot
+   over and rings ENG-140's bell, so ENG-140 starts at once.
 4. With several urgent issues, the one whose label was added first goes
-   first. To make an issue wait normally again, remove the label before it
-   takes a slot.
+   first, also against an urgent issue that already holds a slot: ENG-141
+   got the label at 14:00 while in the Backlog, ENG-142 at 14:05 in Triage
+   and took the last slot; when ENG-141 enters Triage at 14:10, ENG-142 hands
+   its slot over at its next agent-free moment. To make an issue wait
+   normally again, remove the label before it takes a slot. A
+   `pixi-priority` an app added does not count.
 
 ### Slot given to a priority issue
 
 ENG-124 waits for CI at 14:05 when the urgent ENG-140 takes its slot (see
 [Urgent issue](#urgent-issue-pixi-priority)). ENG-124 notices at its next
-check during the CI wait, at the latest when the wait ends (or right when it
-starts waiting, if ENG-140 was already waiting), and posts once:
+check during the CI wait, at the latest before its next agent turn (or right
+when its last agent turn ended, if ENG-140 was already waiting), and posts
+once:
 
 ```
 ⏳ **Waiting for a free slot.**
@@ -921,16 +932,15 @@ Pixi works on at most 2 issues at a time, plus 1 extra slot for issues coming ba
 ```
 
 1. Nothing to do: ENG-124 gets the next free slot, before every other issue
-   without `pixi-priority`, and goes on where it was: waiting for CI, or with
-   the CI result.
+   without `pixi-priority` (however long it waits), and goes on where it
+   was: waiting for CI, or with the CI result.
 2. To stop it instead, add `pixi-skip` or close the issue.
 
 At a person's step it posts nothing: ENG-125 waited at Gate 2 when it gave its
 slot to ENG-140, and it keeps waiting for the review decision. It does not queue
 meanwhile, so it keeps no other issue waiting. When you add
-`pixi-review-approved` or `pixi-review-changes` within 90 minutes, it takes a
-slot back before every issue without the label (later, as a returning issue),
-and goes on (with "⏳ **Waiting for a free
+`pixi-review-approved` or `pixi-review-changes`, it takes a slot back before
+every issue without the label, and goes on (with "⏳ **Waiting for a free
 slot.**" if none is free), as in [Slot lost at a human
 step](#slot-lost-at-a-human-step).
 
