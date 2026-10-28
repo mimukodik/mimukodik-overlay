@@ -143,9 +143,9 @@ class ForgeConfig:
     regular_slots: int = 2
     extra_slots: int = 1
     slot_poll_seconds: int = 300
-    #: Skills the agent turns run without (the platform switches them off; only
-    #: the Claude Code harness applies skill overrides, so load_config refuses
-    #: them with any other harness).
+    #: Skills the agent turns run without (the platform switches them off with
+    #: every harness: Claude Code through its skill overrides, the others by
+    #: leaving the skill folders out of the sandbox).
     skills_off: tuple[str, ...] = ()
     #: `merge` adds these to the deployment's skill overrides, `replace` drops
     #: the deployment's overrides and keeps only these.
