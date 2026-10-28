@@ -461,7 +461,8 @@ def release(record: Any, issue_id: str, owner: str | None) -> dict[str, Any]:
 
 
 def drop(record: Any, issue_ids: Iterable[str]) -> dict[str, Any]:
-    """Free the slots of finished issues (closed, or stopped with pixi-skip)."""
+    """Free the slots of finished issues (closed, or stopped with a person's
+    pixi-skip or pixi-stop)."""
     result = normalized(record)
     for issue in issue_ids:
         result["holders"].pop(issue, None)

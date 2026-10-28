@@ -617,7 +617,8 @@ stays on the issue; no run removes it. Only a label a person added counts
   priority doorbell (one per Triage entry, see linearbot's README) and the
   wait ends at once. linearbot rings for a label an app added too; the run
   then reads who added it and waits out the rest of the grace period
-  (counted from the Triage entry). A new issue already waiting for a slot is woken the same
+  (counted from the Triage entry; the whole period when that time is
+  unknown). A new issue already waiting for a slot is woken the same
   way.
 - **First in the queue.** Issues with the label go before every other waiting
   issue, in the order the label was added (when that time cannot be read, the
