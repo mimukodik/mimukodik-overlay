@@ -150,9 +150,11 @@ RETRY_DELAYS: tuple[float, ...] = (2.0, 10.0)
 # person, and the first wait when the error gives no reset time (it doubles).
 PROVIDER_MAX_WAIT_SECONDS = 15 * 60
 PROVIDER_FIRST_WAIT_SECONDS = 30
-# Concurrency slots (slots.py): a holder's lease outlasts one agent turn by
-# this much, and a compare-and-swap of the shared record is tried this often.
-SLOT_LEASE_MARGIN_SECONDS = 30 * 60
+# Concurrency slots (slots.py): a holder's lease outlasts the longest agent
+# turn (the platform's run limit, which the forge does not set: 24 hours on
+# Berek) by 30 minutes, and a compare-and-swap of the shared record is tried
+# this often.
+SLOT_LEASE_SECONDS = 24 * 60 * 60 + 30 * 60
 SLOT_CAS_ATTEMPTS = 20
 # Code review categories that are cleanup, not correctness (Claude Code
 # 2.1.310 /code-review). A skipped finding of any other category is treated as
@@ -793,7 +795,7 @@ class ForgeEngine:
         return f"slots:{self.tracker.name}"
 
     def _slot_lease(self) -> float:
-        return self.cfg.agent_max_duration_ms / 1000 + SLOT_LEASE_MARGIN_SECONDS
+        return float(SLOT_LEASE_SECONDS)
 
     async def _own_step(
         self, kind: str, fn: Callable[[], Any], *, best_effort: bool = False
@@ -1482,7 +1484,6 @@ class ForgeEngine:
             "harness": self.cfg.harness,
             "model": self.cfg.model,
             "reasoning": self.cfg.effort(role),
-            "max_duration_ms": self.cfg.agent_max_duration_ms,
             "metadata": {
                 "forge_role": role,
                 "forge_step": label,

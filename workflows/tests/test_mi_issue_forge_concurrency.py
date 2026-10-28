@@ -372,12 +372,20 @@ def test_a_long_run_renews_its_lease_and_takes_a_lost_slot_back():
     assert mine(world) == ""
 
 
+def test_the_forge_sets_no_agent_time_limit_of_its_own():
+    # The deployment's run limit applies to agent turns; the forge sends none.
+    world = happy_world()
+    assert run(world)["status"] == "merged"
+    assert all("max_duration_ms" not in c["kwargs"] for c in world.agent_calls)
+    assert not hasattr(CFG, "agent_max_duration_ms")
+
+
 def test_every_agent_turn_starts_with_a_full_lease():
     # A turn may run for the whole agent turn limit, so the lease is renewed
     # in full before each one, also before a turn that goes on after a
     # provider error.
     world = happy_world()
-    lease = CFG.agent_max_duration_ms / 1000 + 1800
+    lease = 24 * 3600 + 1800  # the platform's run limit (24 h) plus 30 minutes
     left: list[float] = []
     agent = world.agent
     calls = [0]
