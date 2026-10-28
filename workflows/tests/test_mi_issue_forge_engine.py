@@ -129,6 +129,37 @@ def test_auto_merge_when_enabled_and_low():
     assert "automatically, without human review (low)" in bodies(world)
 
 
+def _cancel_during(role: str):
+    """The person cancels the issue while the role's agent turn runs."""
+
+    def respond(w: World, t: str, k: dict) -> dict:
+        w.tracker.issue = dataclasses.replace(w.tracker.issue, status_kind="canceled")
+        return DEFAULTS[role](w, t, k)
+
+    return respond
+
+
+def test_a_canceled_issue_ends_a_working_run_at_its_next_step():
+    # Canceled during the review on the auto-merge path: nothing is merged
+    # and the status stays canceled instead of becoming Done.
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.responses["review"] = [_cancel_during("review")]
+    result = run(world, AUTO)
+    assert (result["status"], result.get("reason")) == ("stopped", "finished")
+    assert world.github.merges == []
+    assert world.tracker.issue.status_kind == "canceled"
+    assert not any(M.is_done(b) for b in world.tracker.bodies())
+    assert "risk" not in [c["role"] for c in world.agent_calls]
+    # Canceled during the implementer turn: no pull request is opened.
+    world = happy_world()
+    world.responses["implement"] = [_cancel_during("implement")]
+    result = run(world)
+    assert (result["status"], result.get("reason")) == ("stopped", "finished")
+    assert world.github.pulls == {}
+    assert world.tracker.issue.status_kind == "canceled"
+
+
 def test_every_agent_turn_runs_in_a_new_sandbox_with_configured_settings():
     world = happy_world()
     run(world)

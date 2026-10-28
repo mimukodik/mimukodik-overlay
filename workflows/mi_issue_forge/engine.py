@@ -694,14 +694,20 @@ class ForgeEngine:
         ]
 
     async def guard(self, issue: TrackerIssue | None = None) -> TrackerIssue:
-        """Check the newer run and pixi-skip, then renew the slot, unless a
-        slot-step help request is open: its store is the thing that failed.
-        `issue` is a fresh read the caller already has; the newest read is
-        returned, because a help request answered during the renewal reads the
-        issue again."""
+        """Check the newer run, a closed issue and pixi-skip, then renew the
+        slot, unless a slot-step help request is open: its store is the thing
+        that failed. `issue` is a fresh read the caller already has; the newest
+        read is returned, because a help request answered during the renewal
+        reads the issue again."""
         if issue is None:
             issue = await self.read_issue()
         await self._check_newer_run()
+        if issue.status_kind in ("completed", "canceled"):
+            # A person closed the issue (Done or canceled): the run ends before
+            # its next step, so it opens, merges or sets Done on nothing. After
+            # the newer-run check, so an older run does not delete the newer
+            # run's state; before the labels, so no stop comment is posted.
+            raise StopRun("finished")
         if not self._stopping:
             label = await self._stop_label(issue)
             if label:
@@ -958,10 +964,9 @@ class ForgeEngine:
 
     async def _still_working(self) -> str:
         """While a run waits for a slot mid-run: a newer run, pixi-skip (the
-        guard) or a closed issue stops it, so it leaves the queue."""
-        issue = await self.guard()
-        if issue.status_kind in ("completed", "canceled"):
-            raise StopRun("finished")
+        guard) or a closed issue (the guard as well) stops it, so it leaves the
+        queue."""
+        await self.guard()
         return ""
 
     async def _renew_slot(self, *, full: bool = False) -> None:
