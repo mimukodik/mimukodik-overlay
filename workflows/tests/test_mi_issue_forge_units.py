@@ -501,6 +501,22 @@ def test_config_rejects_invalid_skill_and_system_prompt_settings():
                 "'sandbox/prompt.md' is not an absolute path"
             ),
         ),
+        # The platform rejects these entries in every agent turn, so the
+        # config step must already fail on them.
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/../etc/prompt.md"},
+            (
+                "invalid MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: "
+                '\'/srv/../etc/prompt.md\' contains ".." or ":"'
+            ),
+        ),
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/a.md:/srv/b.md"},
+            (
+                "invalid MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: "
+                '\'/srv/a.md:/srv/b.md\' contains ".." or ":"'
+            ),
+        ),
     ):
         with pytest.raises(ConfigError) as exc:
             load_config(env)

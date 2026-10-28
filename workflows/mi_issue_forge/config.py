@@ -262,6 +262,14 @@ def _system_prompt_paths(env: Mapping[str, str]) -> tuple[str, ...]:
                 path,
                 "is not an absolute path",
             )
+        if ".." in path or ":" in path:
+            # The platform rejects such an entry (":" separates the paths it
+            # hands to the sandbox), so every agent turn would fail.
+            raise ConfigError(
+                "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+                path,
+                'contains ".." or ":"',
+            )
         paths.append(path)
     return tuple(paths)
 
