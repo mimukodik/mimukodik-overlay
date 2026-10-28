@@ -531,6 +531,10 @@ class ForgeEngine:
         # run waits at the gate again once the request is answered, so a
         # resume in between must not forget it.
         outer_gate = self._open_gate
+        # A slot step that fails inside another help request opens one of its
+        # own; once it is answered the outer request is still open, so its
+        # flags come back as they were, not off.
+        outer_flags = (self._escalating, self._slot_help)
         self._escalating = True
         # A failed slot step means the slot record's store is unreachable, so
         # the help request must not touch the slot until a person answers.
@@ -538,8 +542,7 @@ class ForgeEngine:
         try:
             await self.needs_human(M.technical_failure_title(label), [error])
         finally:
-            self._slot_help = False
-            self._escalating = False
+            self._escalating, self._slot_help = outer_flags
             if outer_gate is not None:
                 self._open_gate = outer_gate
         if outer_gate is not None:

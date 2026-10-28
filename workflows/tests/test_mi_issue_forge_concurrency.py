@@ -971,6 +971,38 @@ def test_a_slot_store_outage_at_another_help_request_asks_a_person():
     assert mine(world) == ""
 
 
+def test_a_tracker_failure_after_a_nested_slot_help_request_waits_quietly():
+    # A slot-store help request opened inside another help request; once it
+    # is answered the outer request is still open, so a tracker failure there
+    # waits quietly and tries again, as before the nested request.
+    world = happy_world()
+    world.github.fail_repo_reads = 3  # the repository probe fails for good
+    world.gate_timeouts = 1  # the help gate looks again while it waits
+    world.on_gate_timeout = lambda w: setattr(w, "slot_store_down", True)
+    reads = [0]
+    label_actor = world.tracker.label_actor
+
+    def flaky(issue, name, *, removed=False):
+        if name == labels.NEEDS_HUMAN and removed and not world.slot_store_down:
+            reads[0] += 1
+            if 2 <= reads[0] <= 4:  # the outer gate's read, with its retries
+                raise RuntimeError("tracker is down")
+        return label_actor(issue, name, removed=removed)
+
+    world.tracker.label_actor = flaky  # type: ignore[method-assign]
+
+    def help_arrives(w: World) -> None:
+        w.slot_store_down = False  # the store is back
+        resolve_human()(w)
+
+    world.humans["human"] = [help_arrives, resolve_human()]
+    assert run(world)["status"] == "merged"
+    assert reads[0] > 4
+    assert "Technical failure in step “label.actor" not in bodies(world)
+    assert any("retry.label.actor." in name for name in world.sleeps)
+    assert world.waits == ["human-2", "plan-1", "review-1"]
+
+
 def test_a_slot_take_at_the_answer_to_another_help_request_asks_again():
     world = happy_world()
     world.github.fail_repo_reads = 3  # the repository probe fails for good
