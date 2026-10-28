@@ -216,6 +216,20 @@ def comment_request(label: str, token: str) -> str:
     )
 
 
+def answer_request(token: str) -> str:
+    """A person removed pixi-needs-input without answering in a comment."""
+    return _join(
+        [
+            (
+                f"✍️ The {_code(labels.NEEDS_INPUT)} label came off, but I found no "
+                "answer in a comment. Write your answer in a comment; I continue at "
+                "your next new comment."
+            ),
+            marker_line(token),
+        ]
+    )
+
+
 def conflict_stuck_title(attempts: int) -> str:
     return f"Could not resolve the merge conflicts after {attempts} attempts."
 

@@ -1461,6 +1461,12 @@ class ForgeEngine:
             lambda t: M.question(questions, t),
             extra={"role": role, "answers": list(earlier)} if role else None,
         )
+        answers = await self.human_comments_since(anchor)
+        if answers:
+            return answers
+        # The label came off without an answer: the agent would only ask the
+        # same question again, so wait for a comment first.
+        await self.gate("comment", M.answer_request)
         return await self.human_comments_since(anchor)
 
     async def needs_human(self, title: str, details: Sequence[str]) -> None:

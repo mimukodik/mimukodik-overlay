@@ -936,6 +936,10 @@
     "hu": "✍️ Láttam a `pixi-review-changes` címkét, de komment nincs hozzá. Írd meg kommentben, mit változtassak; a következő új kommentednél folytatom."
   },
   {
+    "en": "✍️ The `pixi-needs-input` label came off, but I found no answer in a comment. Write your answer in a comment; I continue at your next new comment.",
+    "hu": "✍️ Lekerült a `pixi-needs-input` címke, de kommentben nem találtam választ. Írd meg a válaszodat kommentben; a következő új kommentednél folytatom."
+  },
+  {
     "en": "🛑 **CI is still red after 3 fix attempts.**",
     "hu": "🛑 **A CI 3 javítási próbálkozás után is piros.**"
   },

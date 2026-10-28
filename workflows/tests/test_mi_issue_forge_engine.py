@@ -649,6 +649,26 @@ def test_planner_question_asks_for_input_and_feeds_the_answer_back():
     )
 
 
+def test_a_question_answered_without_a_comment_asks_for_one():
+    world = happy_world()
+    question = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which Safari version?"],
+    }
+    world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
+    world.humans["input"] = [lambda w: w.tracker.human_remove(labels.NEEDS_INPUT)]
+    world.humans["comment"] = [lambda w: w.tracker.human_comment("Safari 17.")]
+    assert run(world)["status"] == "merged"
+    assert world.waits[:2] == ["input-1", "comment-1"]
+    assert M.answer_request("x").split("\n")[0] in bodies(world)
+    assert len(world.calls("planner")) == 2
+    assert (
+        "Answers from people to your earlier questions:\n- Ada: Safari 17."
+        in world.calls("planner")[1]["text"]
+    )
+
+
 def test_unreachable_repository_is_asked_about():
     world = happy_world()
     world.responses["planner"] = [

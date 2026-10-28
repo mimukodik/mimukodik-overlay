@@ -54,6 +54,7 @@ def comment_templates() -> dict[str, str]:
         "comment_request": M.comment_request(
             "pixi-review-changes", "task0001abcd:comment-1"
         ),
+        "answer_request": M.answer_request("task0001abcd:comment-1"),
         "rerun_note": M.rerun_note(["acme/shop-api: test"]),
         "stopped_by_skip": M.stopped_by_skip(),
         "stopped_by_stop": M.stopped_by_stop(),
