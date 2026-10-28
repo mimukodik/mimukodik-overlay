@@ -59,11 +59,14 @@ new sandbox. After that,
 prompt (the risk classifier is the exception: an answer that is still invalid
 means high risk, see Risk below). While a turn runs, its retry and repair included, the issue
 carries `pixi-working`; the workflow takes it off when the turn ends, also when
-it failed, so the label is not on while Pixi waits for a person. The exception
-is the slot renewal right before a turn: when it finds the slot lost and every
-slot taken, or the slot store fails, the issue waits for a slot or for a
-person with `pixi-working` on, and a run that stops there (`pixi-skip`, a
-closed issue, a newer run) leaves it on until the next run on the issue. What happened on
+it failed, so the label is not on while Pixi waits for a person. The slot is
+renewed before the label goes on, so a lost slot (the issue waits for one) or
+a failing slot store (it waits for a person) before a step's first turn finds
+the label off. The exception is the renewal before a retry or repair turn of
+the same step: when that one finds the slot lost and every slot taken, or the
+slot store fails, the issue waits with `pixi-working` on, and a run that stops
+there (a closed issue, a newer run) leaves it on until the next run on the
+issue. What happened on
 GitHub is read from GitHub, not taken from the agent: the branch head before
 and after the turn, the commits in between, and CI per check. A push the agent
 reports but GitHub does not show goes to a person. Prompts and tracker comments are in English;
@@ -362,8 +365,8 @@ flowchart TD
   UV --> GU
   C -- "no, and the doorbell rang" --> SW[Still waiting comment,<br/>new gate marker]
   SW --> WT
-  C -- no --> HS[Slot at the gate: keep it, give it back,<br/>or take one back after a reaction]
-  HS --> WT[Wait for the doorbell, or until the slot<br/>is due back while it holds one, or every<br/>slot-poll interval while queued, or the<br/>30-minute re-check without a slot]
+  C -- no --> HS[Slot at the gate: keep it after a reaction,<br/>or give it back; never taken back here]
+  HS --> WT[Wait for the doorbell, or until the slot<br/>is due back while it holds one, or the<br/>30-minute re-check without a slot]
   WT --> GU
 ```
 
@@ -379,9 +382,8 @@ run silently too: no comment, the saved state is deleted, the slot freed, and
 the labels stay as they are. Closing rings no doorbell, so the gate notices it
 at its next look. Only the changes listed under [Concurrency
 limit](#concurrency-limit) ring the doorbell; any other reaction is noticed
-when the slot is due back while the issue holds one, at every slot-poll
-interval while it waits in the queue, and at the 30-minute re-check without a
-slot. What the person does at each one is in [When Pixi waits for
+when the slot is due back while the issue holds one, and at the 30-minute
+re-check without a slot. Only the decision takes a slot back. What the person does at each one is in [When Pixi waits for
 you](#when-pixi-waits-for-you).
 
 ## UI changes
@@ -493,31 +495,32 @@ a run that already waits.
   person's comment while the newest gate is a comment request. Every other
   reaction (a comment at any other gate, a status change, closing the issue
   included, any other label) is noticed when the gate looks again: when its
-  slot is due back while it holds one, at the next poll while it waits in the
-  queue, and at the re-check (`MI_ISSUE_FORGE_GATE_RECHECK_SECONDS`, 30
-  minutes) when it holds no slot.
-- **Returning issue.** After the issue gave its slot up, a person's reaction
+  slot is due back while it holds one, and at the re-check
+  (`MI_ISSUE_FORGE_GATE_RECHECK_SECONDS`, 30 minutes) when it holds no slot.
+- **Returning issue.** After the issue gave its slot up, a person's decision
   makes it a returning issue: it takes a free regular slot, or else an extra
   slot; when every slot is taken it posts "⏳ **Waiting for a free slot.**"
   once and waits in the queue after the returning issues that waited longer,
-  before every new issue. After a decision the work goes on as soon as it has
-  a slot; until then the decision label and the gate's ready label
-  (`pixi-plan-ready`, `pixi-review-ready`) stay on the issue. Any other
-  reaction (for example a question in a comment) also takes a slot or queues
-  for one, but then the issue only holds the slot at the same gate, 10 minutes
-  from when it noticed the reaction, and gives it back again if nothing else
-  happens. While a returning issue waits for a slot, closing the issue or a
-  newer run of the issue stops the run, and it leaves the queue; `pixi-stop`
-  or `pixi-skip` makes it leave the queue and wait until the label comes off. A
-  run resumed after a mode switch keeps the slot its predecessor held; without
-  one, and a mode-switch start without saved state, it is a returning issue.
+  before every new issue. The work goes on as soon as it has a slot; until
+  then the decision label and the gate's ready label (`pixi-plan-ready`,
+  `pixi-review-ready`) stay on the issue. Any other reaction (for example a
+  question in a comment) takes no slot, joins no queue and posts nothing: the
+  gate notes it as seen and keeps waiting for a decision without a slot.
+  While a returning issue waits for a slot, closing the issue or a newer run
+  of the issue stops the run, and it leaves the queue; `pixi-stop` or
+  `pixi-skip` makes it leave the queue and wait until the label comes off. A
+  run resumed after a mode switch keeps the slot its predecessor held and
+  drops the queue entry its predecessor left; without a slot, and a
+  mode-switch start without saved state, it is a returning issue.
 - **The record.** The slots are one record in the workflow's key-value store
   (`slots:<tracker>`), changed with compare-and-swap writes
   (`ctx.kv_put(..., expected=...)`, porta), so two runs never take the same
   last slot. A slot names the run holding it and when that run began: a later
   run of the same issue (one for a new Triage entry, or a resumed run) takes
   it over, and an earlier run that finds a later one on its slot stops without
-  freeing it.
+  freeing it. Queue entries carry the run's start the same way: an earlier run
+  that finds a later run's entry for its issue in the queue stops without
+  changing or dropping it.
 - **Leases.** A holder renews its lease in full before every agent turn (a
   turn may last as long as the platform's run limit), and at every check once
   half of the lease is gone. The forge sets no time limit for agent turns of
@@ -527,7 +530,7 @@ a run that already waits.
   from a working one by the run's state. A run that dies stops renewing, and
   its slot is free once the lease runs out. A waiting issue frees the slots of
   closed issues and of issues with `pixi-skip` or `pixi-stop` when it looks,
-  and takes a slot at its next look. A queue entry
+  and takes a slot freed that way at once. A queue entry
   nobody renews runs out after three poll intervals (15 minutes by default);
   while it is first in the queue, nobody behind it can take a slot. The
   release when a run ends or stops is best effort: when it fails, the run logs
@@ -545,7 +548,10 @@ a run that already waits.
   issue keeps the slot it had. When a person removes the label, the run takes
   a slot back if it has none (another slot step, which asks again if the store
   still fails) and runs the failed step again; another failure asks again. A
-  step that failed while a gate waited goes back to waiting at that gate. Two
+  step that failed while a gate waited goes back to waiting at that gate
+  without taking a slot (that gate's decision takes one), and a step that
+  failed while the run waited for a slot goes on with that wait as it was (a
+  new issue stays a new issue). Two
   reads fail silently and count as "nothing changed": the check for closed or
   skipped holders, and the read of the last human reaction. See [Slot store
   failure](#slot-store-failure) for what to do.
@@ -566,11 +572,11 @@ flowchart TD
   K -- a decision --> R
   K -- "another reaction: held until<br/>10 min after it" --> K
   K -- "no reaction: the time is up" --> P[Slot given back; the first waiting<br/>issue takes it at its next look]
-  P --> Q[A person reacts later]
-  Q --> T{Free regular slot?<br/>Else a free extra slot?}
+  P --> Q{A person reacts later}
+  Q -- "another reaction: noted as seen;<br/>no slot, no comment" --> Q
+  Q -- a decision --> T{Free regular slot?<br/>Else a free extra slot?}
   T -- "no: Waiting for a free slot, once;<br/>in the queue before every new issue" --> T
-  T -- "yes, after a decision" --> R
-  T -- "yes, after another reaction" --> K2[Holds the slot at the gate,<br/>10 min from when it noticed the reaction] --> K
+  T -- yes --> R
 ```
 
 The diagram follows one issue. The first box is a new issue's start; a
@@ -585,9 +591,9 @@ flowchart TD
   H --> N[While it waits no slot step runs;<br/>the issue keeps the slot it had]
   N --> RM[A person removes the label]
   RM --> T{Does the run hold a slot?}
-  T -- no --> TK[Takes one back as a returning issue;<br/>a failure here asks again]
+  T -- "no, and it neither waits at a gate<br/>nor waits for a slot" --> TK[Takes one back as a returning issue;<br/>a failure here asks again]
   TK --> A
-  T -- yes --> A
+  T -- "yes, or it waits at a gate<br/>or for a slot" --> A
 ```
 
 ### Priority: `pixi-priority`
@@ -640,7 +646,7 @@ Each holder's entry in the slot record says where its run is: in an agent
 turn, waiting for a person, or working without an agent. The run writes it
 before every agent turn, after every agent turn (with its repair and retry),
 when a gate starts and stops waiting, and when it takes a slot while it waits
-(a reaction at a gate brings a slot back, for example).
+(a decision at a gate brings a slot back, for example).
 
 ```mermaid
 flowchart TD
@@ -891,24 +897,23 @@ person's last reaction, keeps the slot.
 ENG-123's plan waits from 9:50 and gave its slot back at 10:00. At 10:20 Ada
 asks in a comment: "Does the estimate need the customer's time zone?". A
 comment at Gate 1 rings no doorbell, so Pixi notices it at the 30-minute
-re-check, at 10:30. It takes a slot back (a free regular one, else the extra
-one) and holds it at Gate 1 until 10:40; when every slot is taken, it posts
-"⏳ **Waiting for a free slot.**" and waits in the queue before every new
-issue. Nobody answers Ada's comment: the plan gate waits for a decision, not
-for a conversation.
+re-check, at 10:30, and notes it as seen. It takes no slot, joins no queue and
+posts nothing: only a decision brings a slot back. Nobody answers Ada's
+comment: the plan gate waits for a decision, not for a conversation.
 
 1. Decide with the label as usual: `pixi-plan-approved`, or
    `pixi-plan-changes` with a comment. The question in the comment does not
    move the work on by itself.
-2. If you decide by 10:40, the work goes on with the slot ENG-123 holds;
-   later, it takes a slot back as above.
+2. The decision rings the doorbell; ENG-123 takes a slot back as in [Slot lost
+   at a human step](#slot-lost-at-a-human-step) and goes on.
 
 ### Urgent issue: `pixi-priority`
 
 ENG-140, "Checkout fails for every card payment", enters Triage at 14:00.
 Every slot is taken: ENG-123's implementer is working (an agent turn),
 ENG-124 waits for CI (its run started at 12:30), and ENG-125 waits at Gate 2
-(its run started at 13:10, holding the extra slot after a reaction).
+(its run started at 13:10, holding the extra slot it took when its plan was
+approved while every regular slot was taken).
 
 1. Add `pixi-priority` to ENG-140, before or after moving it to Triage.
    Before: the run starts without the 10-minute grace period. After, at
@@ -1023,14 +1028,15 @@ The step's name says which slot step failed (`slot.take`, `slot.renew`,
 `slot.release`, `slot.leave`, `slot.drop`, `slot.adopt` or `slot.clock`).
 While the help request waits, Pixi runs no slot step: ENG-123 keeps the slot
 it had (it does not renew it), and no other issue takes it until its lease runs
-out (90 minutes by default).
+out (24 hours 30 minutes).
 
 1. Check porta: api-rs and its database (the `workflow_kv` table) must answer;
    the bullet has the error. "the slot record kept changing" means 20 writes
    in a row lost the compare-and-swap race; try again.
 2. Remove `pixi-needs-human` when the store works again. Pixi takes a slot back
    if ENG-123 lost it meanwhile (it may post "⏳ **Waiting for a free slot.**"),
-   then runs the failed step again. If the store still fails, a new help
+   unless it was waiting at a gate or for a slot when the step failed, then
+   runs the failed step again. If the store still fails, a new help
    request opens.
 3. If ENG-123 already waited at another gate or help request, this 🛑 comment
    comes on top of it; removing the label once answers both, and the run goes
@@ -1039,8 +1045,8 @@ out (90 minutes by default).
 ### Issue closed while Pixi waits
 
 ENG-123 waits at Gate 2, and Ada cancels it in Linear. Closing rings no
-doorbell: at its next look (when the slot is due back, within 5 minutes while
-it waits in the queue, or within 30 minutes otherwise) the run ends silently.
+doorbell: at its next look (when the slot is due back, or within 30 minutes
+once it gave its slot up) the run ends silently.
 There is no comment; the saved state is deleted and the slot freed; the labels
 (`pixi-review-ready`, `pixi-risk-medium`) and the open pull requests stay.
 
@@ -1205,7 +1211,7 @@ UTC) has already passed, and Pixi waited 15 minutes in vain."
 2. Remove `pixi-needs-human`. The step starts again in a new sandbox.
 
 `pixi-working` is off while Pixi waits for you (except after a failed slot
-renewal right before a turn, see [Labels](#labels)).
+renewal right before a retry or repair turn, see [Labels](#labels)).
 
 ```mermaid
 flowchart TD
@@ -1391,7 +1397,7 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
-| `pixi-working` | workflow | An agent turn runs on the issue right now (any role). On from the start of the turn to its end, also between the two attempts of a failed turn, during its repair and while the turn waits out a model provider error; off when the turn ends, with or without success. It is already on while the slot is renewed right before the turn, so when that renewal waits for a slot or asks a person about the slot store, the label stays on meanwhile. A run that dies in the middle of a turn, or stops during that renewal, leaves it on: the next run on the issue removes it (a new run with the other old `pixi-*` labels, a run resumed after a mode switch before it goes on). |
+| `pixi-working` | workflow | An agent turn runs on the issue right now (any role). On from the start of the turn to its end, also between the two attempts of a failed turn, during its repair and while the turn waits out a model provider error; off when the turn ends, with or without success. The slot is renewed before it goes on, so a renewal before a step's first turn that waits for a slot or asks a person about the slot store does so without the label; the renewal before a retry or repair turn of the same step happens with the label on, and it stays on while that one waits. A run that dies in the middle of a turn, or stops during such a renewal, leaves it on: the next run on the issue removes it (a new run with the other old `pixi-*` labels, a run resumed after a mode switch before it goes on). |
 
 Gate labels count only when a person changed them: the workflow checks the
 issue history and rejects changes made by the workflow's own API key, apps or
@@ -1496,11 +1502,10 @@ A pod that restarts without a switch (new image, crash) changes nothing,
 except that it finishes a sweep a crash interrupted. A run whose issue the new
 filters no longer handle, but that was created after the cutoff, keeps
 running without doorbells: its gates notice a decision only at their next
-look (when the slot is due back, at the slot poll, or at the 30-minute
-re-check). A
-cancelled run does not give its slot back: a resumed run takes it over, and
-otherwise it is free when its lease runs out (see [Concurrency
-limit](#concurrency-limit)).
+look (when the slot is due back, or at the 30-minute re-check). A
+cancelled run does not give its slot back: a resumed run takes it over (and
+drops the cancelled run's queue entry), and otherwise it is free when its
+lease runs out (see [Concurrency limit](#concurrency-limit)).
 
 **The workflow.** A run saves its state in the workflow key-value store (key
 `<tracker>:<issue id>`) at every phase boundary: `planning`, `plan_gate`,
