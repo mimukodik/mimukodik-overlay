@@ -333,27 +333,38 @@ def test_a_decision_takes_the_slot_of_a_closed_issue_without_waiting():
     assert "Waiting for a free slot" not in bodies(world)
 
 
-@pytest.mark.parametrize("others", [(), ("a", "b")])
+@pytest.mark.parametrize("others", [(), ("a", "b"), ("a", "b", "c")])
 def test_a_comment_after_the_slot_went_takes_no_slot_while_the_gate_still_waits(
     others: tuple[str, ...],
 ):
     # Only the decision takes a slot back: a question in a comment is noticed
     # (the grace period would run from it), but the gate goes on waiting for
-    # the person without a slot, neither queued nor saying it waits for one.
+    # the person without a slot, neither queued nor saying it waits for one,
+    # also when every slot, the extra one included, is taken.
     world = happy_world()
     world.gate_timeouts = 3
     looks: list[tuple[str, list[str]]] = []
+    full = len(others) == 3
 
     def at_timeout(w: World) -> None:
         looks.append((mine(w), [e["issue"] for e in w.kv[SLOTS]["queue"]]))
         if w.gate_timeouts == 1:
-            if others:
+            if full:
+                busy(w, "a", "b", extra="c")
+            elif others:
                 busy(w, *others)
             w.tracker.human_comment("One question first.")
 
     world.on_gate_timeout = at_timeout
-    states: list[str] = []
-    world.humans["plan"] = [lambda w: (states.append(mine(w)), approve_plan(w))]
+    if full:
+        free_on(world, "c")
+    states: list[tuple[str, bool]] = []
+    world.humans["plan"] = [
+        lambda w: (
+            states.append((mine(w), "Waiting for a free slot" in bodies(w))),
+            approve_plan(w),
+        )
+    ]
     kinds: list[str] = []
     implement = DEFAULTS["implement"]
     world.responses["implement"] = [
@@ -362,10 +373,12 @@ def test_a_comment_after_the_slot_went_takes_no_slot_while_the_gate_still_waits(
     assert run(world)["status"] == "merged"
     # The comment came after the second look; the third look took no slot.
     assert looks == [("regular", []), ("", []), ("", [])]
-    assert states == [""]
-    assert "Waiting for a free slot" not in bodies(world)
+    # Nothing was posted about a slot before the decision.
+    assert states == [("", False)]
     # The decision took the slot back: the extra one when the regular slots
-    # were gone meanwhile.
+    # were gone meanwhile; with every slot taken it said once that it waits,
+    # and took the extra slot when that one was freed.
+    assert bodies(world).count("⏳ **Waiting for a free slot.**") == (1 if full else 0)
     assert kinds == (["extra"] if others else ["regular"])
 
 
