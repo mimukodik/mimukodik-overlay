@@ -398,6 +398,35 @@ def test_the_forge_sets_no_agent_time_limit_of_its_own():
     assert not hasattr(CFG, "agent_max_duration_ms")
 
 
+def test_a_slot_lost_before_an_agent_turn_is_taken_back_before_pixi_working():
+    # Another run pruned this run's slot after the last look (here: whenever
+    # the comments are read before the first agent turn). The renewal before
+    # the turn finds it gone and waits for a free slot; pixi-working is not
+    # on while it waits: no agent works on the issue.
+    world = happy_world()
+    list_comments = world.tracker.list_comments
+
+    def pruned(issue):
+        if not world.agent_calls and ME in world.kv.get(SLOTS, {}).get("holders", {}):
+            busy(world, "a", "b", extra="c")
+        return list_comments(issue)
+
+    world.tracker.list_comments = pruned  # type: ignore[method-assign]
+    free_on(world, "c")
+    freeing = world.on_sleep
+    assert freeing is not None
+    waits: list[bool] = []
+
+    def watch(w: World, name: str) -> None:
+        if "slot.wait." in name:
+            waits.append(labels.WORKING in w.tracker.label_names)
+        freeing(w, name)
+
+    world.on_sleep = watch
+    assert run(world)["status"] == "merged"
+    assert waits and not any(waits)
+
+
 def test_every_agent_turn_starts_with_a_full_lease():
     # A turn may run for the whole agent turn limit, so the lease is renewed
     # in full before each one, also before a turn that goes on after a

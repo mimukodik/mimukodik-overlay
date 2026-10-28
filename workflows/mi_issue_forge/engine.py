@@ -1500,8 +1500,9 @@ class ForgeEngine:
         self, role: str, label: str, prompt: str, thread: str
     ) -> TurnResult:
         """One turn. A failed turn is checkpointed as a failure, with the
-        detail the host reported. The slot's lease is renewed in full first:
-        the turn may last the whole turn limit."""
+        detail the host reported. The slot's lease is renewed in full first
+        (again for the first turn, see _agent_once): the turn may last the
+        whole turn limit."""
         await self._renew_slot(full=True)
         name = self._name(f"agent.{label}")
         task = str(getattr(self.ctx, "task_id", "") or "")
@@ -1644,7 +1645,12 @@ class ForgeEngine:
     ) -> dict[str, Any] | TurnFailure:
         """One turn with its retry and repair; `pixi-working` is on the issue
         from its start to its end, also when it fails. (Not in a `finally`:
-        the label call must not run while a cancelled run unwinds.)"""
+        the label call must not run while a cancelled run unwinds.)
+
+        The slot comes first: renewing it may wait for a free slot, ask a
+        person about the slot store or stop the run, and none of that is an
+        agent working on the issue."""
+        await self._renew_slot(full=True)
         await self._set_working(True)
         self._agent_active = True
         outcome = await self._turn_with_repair(role, label, prompt, model, check)
