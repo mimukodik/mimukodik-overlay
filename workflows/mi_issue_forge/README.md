@@ -116,6 +116,16 @@ script). `tests/test_system_prompt_forge.py` lists the six replacements and
 fails when the main prompt changes without the forge prompt, or when the
 forge prompt names `berek-delivery`.
 
+**Repository instructions.** Claude Code in the sandbox loads the `AGENTS.md`
+files beside `CLAUDE.md` through its built-in agents-md plugin, so a forge turn
+on the Claude Code harness runs with those `AGENTS.md` instructions in effect.
+The plugin is switched on in the Berek Helm values, in
+the `pluginConfigs` entry of `CLAUDE_CONFIG_OVERLAY` in
+`apps/berek/values.yaml`: the built-in `cc-plugin-agents-md` plugin with
+`instructionFiles` set to `claude-md-and-agents-md`. Claude Code reads plugin
+options only from user settings, and the merged `~/.claude/settings.json` is
+the user settings.
+
 ## Flow
 
 ```mermaid
