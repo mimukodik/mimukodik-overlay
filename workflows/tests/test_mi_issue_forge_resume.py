@@ -491,14 +491,16 @@ def test_an_issue_done_while_stopped_is_not_resumed():
     assert KEY not in world.kv
 
 
-def test_pixi_skip_set_while_stopped_ends_the_issue():
+def test_pixi_skip_set_while_stopped_waits_and_goes_on_when_it_comes_off():
     world = happy_world()
     world.humans["review"] = [stop]
     stopped_run(world)
     world.tracker.human_add(labels.SKIP)
+    world.humans["review"] = [approve_review]
+    world.humans["stop"] = [lambda w: w.tracker.human_remove(labels.SKIP)]
 
-    assert resume(world)["reason"] == "pixi_skip"
-    assert KEY not in world.kv
+    assert resume(world)["status"] == "merged"
+    assert "⏹️ Stopped because of the `pixi-skip` label." in bodies(world)
 
 
 def test_an_issue_back_in_triage_gets_a_fresh_run():

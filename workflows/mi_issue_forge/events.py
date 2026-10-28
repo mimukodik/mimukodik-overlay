@@ -18,7 +18,8 @@ lower case), so a later
 run on the same issue never reuses an earlier run's events. The tracker
 ingress (linearbot for Linear) watches label changes and new comments. On a
 label change it takes the newest gate marker whose kind that change opens (see
-GATE_TRANSITIONS; `pixi-skip` opens every kind), because a gate opened inside
+GATE_TRANSITIONS; adding `pixi-skip` or `pixi-stop` opens every kind, so a
+waiting gate notices the stop at once), because a gate opened inside
 another can be newer than the outer one. On a person's new comment it takes the
 newest marker when that is a comment gate (COMMENT_GATES). Then it emits the
 event. Workflow events are first-write-wins per correlation id,
@@ -67,6 +68,8 @@ GATE_TRANSITIONS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "input": (frozenset(), frozenset({labels.NEEDS_INPUT})),
     "human": (frozenset(), frozenset({labels.NEEDS_HUMAN})),
     "comment": (frozenset(), frozenset()),
+    # A run stopped by pixi-stop or pixi-skip goes on when the label comes off.
+    "stop": (frozenset(), frozenset({labels.STOP, labels.SKIP})),
 }
 # Gates opened by a new comment from a person instead of a label change.
 COMMENT_GATES = frozenset({"comment"})
@@ -143,7 +146,7 @@ def latest_run(bodies: list[str]) -> str | None:
 
 
 def transition_opens_gate(kind: str, added: set[str], removed: set[str]) -> bool:
-    if labels.SKIP in added:
+    if added & {labels.SKIP, labels.STOP}:
         return True
     opening = GATE_TRANSITIONS.get(kind)
     if opening is None:

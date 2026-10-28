@@ -78,8 +78,15 @@ def superseded_prs(prs: Sequence[str]) -> str:
 
 def stopped_by_skip() -> str:
     return (
-        f"⏹️ Stopped because of the {_code(labels.SKIP)} label. To restart, remove the "
-        "label and move the issue back to Triage."
+        f"⏹️ Stopped because of the {_code(labels.SKIP)} label. Remove the label to "
+        "continue from here."
+    )
+
+
+def stopped_by_stop() -> str:
+    return (
+        f"⏹️ Stopped at once because of the {_code(labels.STOP)} label. Remove the "
+        "label to continue from here."
     )
 
 

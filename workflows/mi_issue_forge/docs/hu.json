@@ -968,8 +968,12 @@
     "hu": "⏳ Még a döntésedre várok (láttam egy címkeváltozást, de a feltétel nem teljesült)."
   },
   {
-    "en": "⏹️ Stopped because of the `pixi-skip` label. To restart, remove the label and move the issue back to Triage.",
-    "hu": "⏹️ A `pixi-skip` címke miatt leálltam. Újraindításhoz vedd le a címkét, és tedd vissza az issue-t Triage-be."
+    "en": "⏹️ Stopped because of the `pixi-skip` label. Remove the label to continue from here.",
+    "hu": "⏹️ A `pixi-skip` címke miatt leálltam. Vedd le a címkét, és innen folytatom."
+  },
+  {
+    "en": "⏹️ Stopped at once because of the `pixi-stop` label. Remove the label to continue from here.",
+    "hu": "⏹️ A `pixi-stop` címke miatt azonnal leálltam. Vedd le a címkét, és innen folytatom."
   },
   {
     "en": "♻️ Closed the open pull requests of an earlier Pixi run (this run works on a new branch):",

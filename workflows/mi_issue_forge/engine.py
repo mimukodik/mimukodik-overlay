@@ -61,6 +61,7 @@ from workflows.mi_issue_forge.events import (
     correlation_id,
     gate_token,
     latest_run,
+    marker_line,
     run_marker,
     run_tag,
 )
@@ -114,7 +115,7 @@ from workflows.mi_issue_forge.tracker import (
 STALE_LABELS = tuple(
     name
     for name in LABEL_SPECS
-    if name not in (labels.SKIP, labels.HUMAN_REVIEW, labels.PRIORITY)
+    if name not in (labels.SKIP, labels.HUMAN_REVIEW, labels.PRIORITY, labels.STOP)
 )
 # Phases at which a run saves its state (workflow key-value store); a run
 # started with RESUME_TRIGGER continues from the saved one.
@@ -223,6 +224,9 @@ class TurnResult:
     detail: Mapping[str, Any] | None = None
     #: Set when a provider error outlasted the wait: a person must help.
     provider: ProviderFailure | None = None
+    #: The thread the turn ended in: a turn started again after a stop runs
+    #: in a new sandbox.
+    thread: str = ""
 
 
 def _is_video(name: str) -> bool:
@@ -443,6 +447,10 @@ class ForgeEngine:
         self._working_seq = 0
         self._help_seq = 0
         self._resume_seq = 0
+        # pixi-stop / pixi-skip: whether the run waits for the label to come
+        # off right now, and the own counter of the label reads.
+        self._stopping = False
+        self._stop_seq = 0
         # The same for the slot steps (slots.py).
         self._slot_seq = 0
         #: The kind of slot this run holds ("regular", "extra"), or "".
@@ -691,18 +699,89 @@ class ForgeEngine:
         issue again."""
         if issue is None:
             issue = await self.read_issue()
+        await self._check_newer_run()
+        if not self._stopping:
+            label = await self._stop_label(issue)
+            if label:
+                await self._stop_wait(label)
+        if not self._slot_help:
+            await self._renew_slot()
+        return self._require_issue()
+
+    async def _check_newer_run(self) -> None:
         if self.my_run:
             comments = await self.list_comments()
             newest = latest_run([c.body for c in comments if c.from_workflow])
             if newest and newest != self.my_run:
                 # A newer run owns the issue now (it re-entered Triage).
                 raise StopRun("superseded")
-        if issue.has(labels.SKIP):
-            await self.comment(M.stopped_by_skip())
-            raise StopRun("pixi_skip")
-        if not self._slot_help:
-            await self._renew_slot()
-        return self._require_issue()
+
+    async def _stop_label(self, issue: TrackerIssue) -> str:
+        """pixi-stop or pixi-skip, when a person added it; "" otherwise. A
+        label whose actor cannot be read counts: stopping is the safe side."""
+        for name in (labels.STOP, labels.SKIP):
+            if not issue.has(name):
+                continue
+            self._stop_seq += 1
+            data = await self._attempt(
+                f"stop.actor.{self._stop_seq:04d}",
+                lambda name=name: self.tracker.label_actor(issue, name).to_dict(),
+            )
+            if not data.get("ok") or (data.get("value") or {}).get("by_human"):
+                return name
+        return ""
+
+    async def _stop_wait(self, label: str) -> None:
+        """A person stopped the run (pixi-stop, or pixi-skip before the next
+        step). Only pixi-working comes off and the slot is freed; the other
+        labels and the status stay. When the label is gone the run takes a
+        slot again (not at a gate, which takes one back at the decision) and
+        goes on from where it stopped. A closed issue or a newer run ends it."""
+        self._stopping = True
+        token = self._next_token("stop")
+        body = M.stopped_by_stop() if label == labels.STOP else M.stopped_by_skip()
+        await self.comment(f"{body}\n\n{marker_line(token)}")
+        await self._working_off_quietly()
+        # Frees the slot and leaves the queue (a run waiting for a slot).
+        await self.release_slot(best_effort=True)
+        correlation = correlation_id(self.tracker.name, self.issue_id, token)
+        rung = False
+        while True:
+            if rung:
+                # The doorbell is latched: after it rang once, look on a timer.
+                await self._sleep("stop.wait", self.cfg.gate_recheck_seconds)
+            else:
+                rung = await self._wait(
+                    "stop.wait", EVENT_TYPE, correlation, self.cfg.gate_recheck_seconds
+                )
+            issue = await self.read_issue()
+            if issue.status_kind in ("completed", "canceled"):
+                raise StopRun("finished")
+            await self._check_newer_run()
+            if not await self._stop_label(issue):
+                break
+        self._stopping = False
+        if self._agent_active:
+            # Stopped inside the agent's work: the turn starts again.
+            await self._set_working(True)
+        if self._open_gate is None:
+            await self._ensure_slot()
+
+    async def _working_off_quietly(self) -> None:
+        """Take pixi-working off on a stop; a failure is logged, not asked."""
+        issue = self._require_issue()
+        self._working_seq += 1
+        data = await self._attempt(
+            f"working.stop.{self._working_seq:04d}",
+            lambda: self.tracker.remove_label(issue, labels.WORKING),
+        )
+        if not data.get("ok"):
+            self.ctx.log(
+                "mi_issue_forge_label_failed",
+                level="warn",
+                label=labels.WORKING,
+                error=str(data.get("error") or ""),
+            )
 
     # --------------------------------------------------------------------- slots
 
@@ -1052,8 +1131,8 @@ class ForgeEngine:
             for issue_id in slots.holders(record):
                 try:
                     other = self.tracker.get_issue(issue_id)
-                    if other.status_kind in ("completed", "canceled") or other.has(
-                        labels.SKIP
+                    if other.status_kind in ("completed", "canceled") or (
+                        other.has(labels.SKIP) or other.has(labels.STOP)
                     ):
                         done.append(issue_id)
                         continue
@@ -1482,13 +1561,27 @@ class ForgeEngine:
         outlasts the wait, is returned with `provider` set."""
         turn = await self._agent_turn(role, label, prompt, thread)
         n = 0
+        restarts = 0
         while not turn.ok:
             if not turn.detail:
-                return turn
+                return replace(turn, thread=thread)
+            if (turn.detail or {}).get("reason") == "turn_interrupted":
+                stop = await self._stop_label(await self.read_issue())
+                if stop:
+                    # A person stopped it with pixi-stop (the host interrupted
+                    # the turn): wait, then start the turn again in a new
+                    # sandbox with the same prompt.
+                    await self._stop_wait(stop)
+                    restarts += 1
+                    thread = self._new_thread(role)
+                    turn = await self._agent_turn(
+                        role, f"{label}.restart{restarts}", prompt, thread
+                    )
+                    continue
             now = await self._now(f"provider.{label}")
             failure = provider_failure(turn.detail, now)
             if failure is None:
-                return turn
+                return replace(turn, thread=thread)
             left = self.provider_max_wait - budget.waited
             if failure.reset_in is not None and failure.reset_in > 0:
                 delay = max(math.ceil(failure.reset_in), PROVIDER_FIRST_WAIT_SECONDS)
@@ -1496,9 +1589,9 @@ class ForgeEngine:
                 # No reset time, or one already past: back off.
                 delay = min(PROVIDER_FIRST_WAIT_SECONDS * 2**budget.waits, left)
                 if delay <= 0:
-                    return replace(turn, provider=failure)
+                    return replace(turn, provider=failure, thread=thread)
             if delay > left:
-                return replace(turn, provider=failure)
+                return replace(turn, provider=failure, thread=thread)
             await self._sleep(f"provider.{label}", delay)
             budget.waited += delay
             budget.waits += 1
@@ -1509,7 +1602,7 @@ class ForgeEngine:
                 continue_prompt(failure.description),
                 thread,
             )
-        return turn
+        return replace(turn, thread=thread)
 
     def _turn_failure(self, label: str, turn: TurnResult) -> TurnFailure:
         if turn.provider is not None:
@@ -1581,12 +1674,14 @@ class ForgeEngine:
         budget = WaitBudget()
         thread = self._new_thread(role)
         turn = await self._patient_turn(role, label, prompt, thread, budget)
+        thread = turn.thread or thread
         if not turn.ok and turn.provider is None:
             # The turn itself failed: try once more, in a new sandbox.
             thread = self._new_thread(role)
             turn = await self._patient_turn(
                 role, f"{label}.retry", prompt, thread, budget
             )
+            thread = turn.thread or thread
         if not turn.ok:
             return self._turn_failure(label, turn)
         data, errors = self._validate(turn.text, model, check)
@@ -1911,10 +2006,6 @@ class ForgeEngine:
             await self.clear_state()
             await self.release_slot(owner_only=False)
             return "", "finished"
-        if issue.has(labels.SKIP):
-            await self.clear_state()
-            await self.release_slot(owner_only=False)
-            return "", "pixi_skip"
         if issue.status_kind == "triage":
             # It went back to Triage while no run watched: a fresh run for that entry.
             self.triage_key = issue.triage_entered_at
@@ -2036,7 +2127,10 @@ class ForgeEngine:
             # The issue left Triage and came back during the grace period; the
             # run started for the newer Triage entry takes over.
             return "superseded"
-        if issue.has(labels.SKIP):
+        if not resumed and await self._stop_label(issue):
+            # Not started yet: a person's pixi-skip (or pixi-stop) in Triage
+            # keeps the issue away from the forge. A resumed run goes on and
+            # stops at its first check instead.
             return "pixi_skip"
         # A slot first. A new issue without a free regular slot
         # stays untouched in Triage; a mode switch's start is a returning issue.
@@ -2085,17 +2179,20 @@ class ForgeEngine:
             and issue.triage_entered_at != self.triage_key
         ):
             return "superseded"
-        if issue.has(labels.SKIP):
+        if await self._stop_label(issue):
             return "pixi_skip"
         return ""
 
     async def _still_resumable(self) -> str:
-        """Why a resumed issue waiting for a slot should stop waiting, or ""."""
+        """Why a resumed issue waiting for a slot should stop waiting, or "";
+        a person's pixi-stop or pixi-skip makes it wait for the label to come
+        off first."""
         issue = await self.read_issue()
         if issue.status_kind in ("completed", "canceled"):
             return "finished"
-        if issue.has(labels.SKIP):
-            return "pixi_skip"
+        label = await self._stop_label(issue)
+        if label:
+            await self._stop_wait(label)
         return ""
 
     def _delete_branch(self, repo: str, branch: str) -> dict[str, Any]:

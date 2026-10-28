@@ -246,13 +246,7 @@ def test_newer_triage_entry_takes_over():
 def test_skip_label_during_the_run_stops_it():
     world = World()
     world.humans = {"plan": [lambda w: w.tracker.human_add(labels.SKIP)]}
-    result = run(world)
-    assert result == {
-        "status": "stopped",
-        "reason": "pixi_skip",
-        "issue_id": "issue-uuid-1",
-    }
-    assert "Stopped because of the `pixi-skip` label." in bodies(world)
+    _stopped_by_skip(world)
 
 
 def test_a_newer_run_marker_stops_this_run():
@@ -2701,8 +2695,7 @@ def test_skip_before_a_change_turn_stops_before_any_github_read():
 
     world.tracker.list_comments = list_comments
     world.github.branch_head = github_down
-    result = run(world)
-    assert result["reason"] == "pixi_skip"
+    _stopped_by_skip(world)
     assert "Technical failure" not in bodies(world)
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
 
@@ -2720,15 +2713,29 @@ def _skip_during(role: str):
     return respond
 
 
-def _stopped_by_skip(result: dict, world: World) -> None:
-    assert result["reason"] == "pixi_skip"
+def _close_when_stopped(world: World) -> None:
+    """The person closes the stopped issue instead of taking the label off,
+    so the run ends where it stopped."""
+    world.humans["stop"] = [
+        lambda w: setattr(
+            w.tracker,
+            "issue",
+            dataclasses.replace(w.tracker.issue, status_kind="canceled"),
+        )
+    ]
+
+
+def _stopped_by_skip(world: World) -> None:
+    _close_when_stopped(world)
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
     assert "Stopped because of the `pixi-skip` label." in bodies(world)
 
 
 def test_skip_during_the_implementer_turn_opens_no_pull_request():
     world = happy_world()
     world.responses["implement"] = [_skip_during("implement")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert world.github.pulls == {}
     assert "Pull requests opened" not in bodies(world)
 
@@ -2736,14 +2743,14 @@ def test_skip_during_the_implementer_turn_opens_no_pull_request():
 def test_skip_during_the_review_turn_runs_no_risk_turn():
     world = happy_world()
     world.responses["review"] = [_skip_during("review")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert "risk" not in world.roles()
 
 
 def test_skip_during_the_planner_turn_runs_no_plan_check():
     world = happy_world()
     world.responses["planner"] = [_skip_during("planner")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert "plan_check" not in world.roles()
 
 
@@ -2763,14 +2770,14 @@ def test_skip_during_a_flaky_ci_fix_turn_re_runs_nothing():
         )
 
     world.responses["ci_fix"] = [flaky]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert world.github.reruns == []
 
 
 def test_skip_during_the_plan_check_turn_posts_no_plan_gate():
     world = happy_world()
     world.responses["plan_check"] = [_skip_during("plan_check")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert labels.PLAN_READY not in world.tracker.label_names
     assert "mi-issue-forge-gate:task0001abcd:plan-1" not in bodies(world)
 
@@ -2778,7 +2785,7 @@ def test_skip_during_the_plan_check_turn_posts_no_plan_gate():
 def test_skip_during_the_risk_turn_posts_no_review_gate():
     world = happy_world()
     world.responses["risk"] = [_skip_during("risk")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert labels.REVIEW_READY not in world.tracker.label_names
     assert "Human code review needed" not in bodies(world)
 

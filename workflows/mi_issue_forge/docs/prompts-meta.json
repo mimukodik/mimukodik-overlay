@@ -204,6 +204,10 @@
    "title": "Leállás pixi-skip miatt"
   },
   {
+   "file": "comments/stopped_by_stop.md",
+   "title": "Azonnali leállás pixi-stop miatt"
+  },
+  {
    "file": "comments/resumed.md",
    "title": "Folytatás üzemmód-váltás után"
   },

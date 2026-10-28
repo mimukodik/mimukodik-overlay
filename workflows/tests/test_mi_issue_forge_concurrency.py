@@ -459,11 +459,15 @@ def test_slot_steps_leave_the_other_step_names_alone():
 # ---------------------------------------------------------------- stops
 
 
-def test_pixi_skip_gives_the_slot_back():
+def test_pixi_skip_gives_the_slot_back_and_takes_one_when_it_comes_off():
     world = happy_world()
-    world.humans["plan"] = [lambda w: w.tracker.human_add(labels.SKIP)]
-    assert run(world)["status"] == "stopped"
-    assert mine(world) == ""
+    world.humans["plan"] = [lambda w: w.tracker.human_add(labels.SKIP), approve_plan]
+    held: list[str] = []
+    world.humans["stop"] = [
+        lambda w: (held.append(mine(w)), w.tracker.human_remove(labels.SKIP))
+    ]
+    assert run(world)["status"] == "merged"
+    assert held == [""]
 
 
 def test_a_failing_slot_release_at_a_pixi_skip_stop_still_returns_it():
@@ -474,11 +478,13 @@ def test_a_failing_slot_release_at_a_pixi_skip_stop_still_returns_it():
         w.slot_conflicts = 60  # every write of the slot record is refused
 
     world.humans["plan"] = [skip_and_break_the_store]
+    world.humans["stop"] = [person_closes]
     context = FakeContext(world)
     result = run(world, CFG, context)
-    assert (result["status"], result["reason"]) == ("stopped", "pixi_skip")
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
     assert bodies(world).count("⏹️ Stopped because of the") == 1
-    assert [log["event"] for log in context.logs] == ["mi_issue_forge_slot_step_failed"]
+    events = [log["event"] for log in context.logs]
+    assert events[0] == "mi_issue_forge_slot_step_failed"  # the stop asks nobody
 
 
 def test_a_resumed_run_keeps_the_slot_of_the_run_it_follows():
@@ -620,16 +626,22 @@ def test_a_waiting_resumed_issue_stops_when_finished_or_skipped():
                     w.tracker.human_add(labels.SKIP)
 
         world.on_sleep = act
+        # Skipped: the run waits for the label to come off; here the person
+        # closes the issue instead.
+        world.humans["stop"] = [person_closes]
         engine = make_engine(world, CFG, ResumeContext(world))
         engine.trigger = "mode-resume"
         engine.resume_task = "task-0001-abcd"
         result = asyncio.run(engine.run())
-        assert result["reason"] == ("finished" if finish else "pixi_skip")
+        assert result["reason"] == "finished"
+        assert ("⏹️ Stopped because of the" in bodies(world)) is (not finish)
 
 
 def test_an_issue_waiting_for_a_slot_mid_run_stops_when_skipped_or_closed():
+    # Skipped: it leaves the queue and waits for the label to come off; here
+    # the person closes the issue then.
     for change, reason in (
-        ({"labels": (labels.SKIP,)}, "pixi_skip"),
+        ({"labels": (labels.SKIP,)}, "finished"),
         ({"status_kind": "canceled"}, "finished"),
     ):
         world = happy_world()
@@ -649,8 +661,16 @@ def test_an_issue_waiting_for_a_slot_mid_run_stops_when_skipped_or_closed():
                     w.tracker.issue = dataclasses.replace(w.tracker.issue, **change)
 
         world.on_sleep = act
+        queue_at_stop: list[list] = []
+        world.humans["stop"] = [
+            lambda w, seen=queue_at_stop: (
+                seen.append(list(w.kv[SLOTS]["queue"])),
+                person_closes(w, "canceled"),
+            )
+        ]
         result = run(world)
         assert (result["status"], result["reason"]) == ("stopped", reason)
+        assert queue_at_stop in ([[]], [])  # stopped: out of the queue
         assert world.kv[SLOTS]["queue"] == []  # it no longer blocks new issues
         assert f"linear:{ME}" not in world.kv  # its saved state is gone
 
