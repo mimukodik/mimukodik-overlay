@@ -2002,7 +2002,9 @@ class ForgeEngine:
         issue = await self.read_issue()
         if issue.status_kind in ("completed", "canceled"):
             await self.clear_state()
-            await self.release_slot(owner_only=False)
+            # A stop path: a failure must not open a help request on a
+            # closed issue; the lease frees the slot then.
+            await self.release_slot(owner_only=False, best_effort=True)
             return "", "finished"
         if issue.status_kind == "triage":
             # It went back to Triage while no run watched: a fresh run for that entry.

@@ -628,6 +628,29 @@ def test_a_resumed_run_of_a_finished_issue_frees_the_slot():
     assert mine(world) == ""
 
 
+def test_a_failing_slot_release_of_a_finished_issue_asks_nobody():
+    # Like every other stop path, the release is best effort: the lease frees
+    # the slot later, and a closed issue gets no help request.
+    world = happy_world()
+    world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]
+    stopped_run(world)
+    world.tracker.issue = dataclasses.replace(
+        world.tracker.issue, status_kind="completed"
+    )
+    world.slot_store_down = True
+    world.humans["human"] = [
+        resolve_human(lambda w: setattr(w, "slot_store_down", False))
+    ]
+    ctx = ResumeContext(world)
+    count = len(world.tracker.bodies())
+    result = resume(world, ctx=ctx)
+    assert (result["status"], result["reason"]) == ("skipped", "finished")
+    assert len(world.tracker.bodies()) == count  # no help request, no comment
+    assert labels.NEEDS_HUMAN not in world.tracker.label_names
+    events = [log["event"] for log in ctx.logs]
+    assert "mi_issue_forge_slot_step_failed" in events
+
+
 def test_a_mode_switch_start_without_state_waits_as_a_returning_issue():
     world = happy_world()
     world.tracker.issue = dataclasses.replace(
