@@ -21,7 +21,8 @@ label change it takes the newest gate marker whose kind that change opens (see
 GATE_TRANSITIONS; adding `pixi-skip` or `pixi-stop` opens every kind, so a
 waiting gate notices the stop at once), because a gate opened inside
 another can be newer than the outer one. On a person's new comment it takes the
-newest marker when that is a comment gate (COMMENT_GATES). Then it emits the
+newest comment-gate marker (COMMENT_GATES), also when a gate opened inside it
+is newer. Then it emits the
 event. Workflow events are first-write-wins per correlation id,
 so every gate uses a fresh token; the event is only a doorbell — after waking,
 the workflow re-reads the issue and decides from its labels and comments.

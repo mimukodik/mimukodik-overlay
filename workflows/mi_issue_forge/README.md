@@ -49,14 +49,16 @@ turn the model provider stopped (429, 5xx, overload, a dropped model stream, a
 model-API timeout) waits and then goes on in the same sandbox and thread with
 a short continue message: until the reset the error gives (at least 30
 seconds), or, without one, 30 seconds doubling, at most 15 minutes in total
-for the turn with its retry and repair. A reset farther away, or an
+for the turn with its retry and repair; a wait is cut to what is left of
+those 15 minutes. A reset beyond what is left, or an
 error that outlasts the 15 minutes, asks a person (`pixi-needs-human`, with
 the reset time when the error gave one); see [Model provider
 limit](#model-provider-limit). Any other failed turn, also one that left no
 detail (the sandbox did not start, the session was lost), is retried once in a
 new sandbox. After that,
-`pixi-needs-human`, and the step starts again in a new sandbox with the same
-prompt (the risk classifier is the exception: an answer that is still invalid
+`pixi-needs-human`, and the step starts again in a new sandbox with its prompt
+built again: the issue as last read and the comments people wrote meanwhile,
+so guidance written for the help request reaches it (the risk classifier is the exception: an answer that is still invalid
 means high risk, see Risk below). While a turn runs, its retry and repair included, the issue
 carries `pixi-working`; the workflow takes it off when the turn ends, also when
 it failed, so the label is not on while Pixi waits for a person. The slot is
@@ -171,7 +173,7 @@ and the merge have their own diagrams below the table.
 | Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, a "Notes for the reviewer" section (when there is anything to note: every note of the plan check round that accepted the plan, and every deviation the implementer reported in any of its rounds, also in a round that changed nothing and was run again after a help request), the issue link, `Refs <KEY>` and the line "Opened by Pixi (mi-issue-forge). Discussion and approvals happen on the tracker issue, not on this pull request." The description is written once, when the PR opens: notes found later are only in the Gate 2 comment, which also lists what later rounds changed ("Changed later by …"). Deviations reported by the CI fixer, the security fixer or the change-request fixer are not notes. An open PR that already exists for the branch is reused. |
 | CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit; after the event, and during the settle time, it polls every `MI_ISSUE_FORGE_CI_POLL_SECONDS` (60 s). The pull requests are waited for one after another. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → one CI-fix turn that covers every red PR (max 3 in a row) → `pixi-needs-human`. When the CI fixer pushed nothing and diagnosed every failure as flaky or infrastructure, the failed jobs are re-run once per head sha (with a comment; this does not count as a fix attempt). A CI fixer that pushed nothing in any other case (not every failure flaky, or the jobs were already re-run on that head) → `pixi-needs-human`. No checks after 10 minutes → the repository has no CI; the CI comment says so, and it does not change the risk level. |
 | Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The prompt asks for about max(2, min(8, ⌈changed lines / 150⌉)) finder subagents per pull request, and never more than 3 subagents at the same time (start at most 3, wait for them, then the next batch). The answer lists every finder subagent of the code review with its result (`findings`, `no_findings` or `not_reported`); an empty list or a finder named twice makes the answer invalid too; a finder that did not report (for example one still running in the background) makes the answer invalid, so the repair turn in the same sandbox collects the missing result, and that round does not count as a finished review. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
-| Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well, and so does a UI change whose browser test or recording is missing ("UI verification is missing: …"). When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox; a failure of the repair turn that is not a model provider error gives high and Gate 2 too. A failure of the first turn (after its retry in a new sandbox) and a model provider stop in either turn ask a person; after the label is removed the classifier runs again with the comments written since then. Labels `pixi-risk-low/medium/high`. |
+| Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well, and so does a UI change whose browser test or recording is missing ("UI verification is missing: …"). When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox. A failure of the first turn (after its retry in a new sandbox), a failure of the repair turn and a model provider stop in either turn ask a person; after the label is removed the classifier runs again with the comments written since then. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding, an agent-resolved conflict, or a UI change whose browser test or recording is missing → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
 | Merge | workflow | CI is re-checked on exactly the sha being merged (not green → the CI step runs again first), then the merge (`MI_ISSUE_FORGE_MERGE_METHOD`, by default a merge commit, history kept), and the PR's branch is deleted. Only the head the review accepted is merged; any other head on GitHub (a push after the review, during the risk turn or while Gate 2 waits) runs the whole loop again. Behind → the workflow updates the branch through the GitHub API (when GitHub refuses the update, the PR is handled as dirty); dirty → conflict fixer (max 3 tries, then `pixi-needs-human`); every new push runs the whole loop again: CI, review, risk and, when needed, Gate 2. Any new push drops an earlier approval. A draft or blocked PR, a merge state GitHub still reports as unknown after 40 checks 15 seconds apart, or a merge GitHub refuses as not mergeable (405) → `pixi-needs-human`; a merge GitHub refuses because the head moved (409) runs the whole loop again. `pixi-human-review` added before an auto merge → a comment says so and the PRs not merged yet go to Gate 2; the Gate 2 comment lists the PRs already merged separately. |
 | Done | workflow | Labels, summary comment, then status **Done** (last: a Done issue gets no resumed run, so a run stopped on the way finishes again and does not post the summary twice). When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
@@ -179,8 +181,8 @@ and the merge have their own diagrams below the table.
 Always: `pixi-stop` stops the run at once and `pixi-skip` before its next
 step; removing the label lets it go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)). An agent question adds
 `pixi-needs-input` and waits until a person removes the label; the answer is
-read from the comments people wrote since the question (a comment is not
-required). A technical failure is retried: a failed agent turn once in a new
+read from the comments people wrote since the question; when the label comes
+off without one, Pixi asks for a comment and goes on at the next one. A technical failure is retried: a failed agent turn once in a new
 sandbox (an invalid answer gets one repair turn in the same sandbox, and a
 model provider error is waited out in the same sandbox, see [Model provider
 limit](#model-provider-limit)), a Linear
@@ -492,7 +494,8 @@ a run that already waits.
   `pixi-needs-input` (a question); removing `pixi-needs-human` (a help
   request); adding `pixi-skip` or `pixi-stop` (the newest gate, whatever its
   kind); removing them (the stop of a stopped run); and a
-  person's comment while the newest gate is a comment request. Every other
+  person's comment while a comment request waits (the newest one, also when
+  a gate opened inside it is newer). Every other
   reaction (a comment at any other gate, a status change, closing the issue
   included, any other label) is noticed when the gate looks again: when its
   slot is due back while it holds one, and at the re-check
@@ -1070,6 +1073,10 @@ what to change in a comment; I continue at your next new comment."
 2. At your next new comment Pixi goes on as in step 3 of Gate 1 or Gate 2.
    Every comment people wrote since the gate comment is a request.
 
+The same comment request follows a question whose `pixi-needs-input` came off
+without an answer (see [Question](#question-pixi-needs-input)); there your
+next new comment is the answer.
+
 ### Question: `pixi-needs-input`
 
 The planner has a question about ENG-123. You see "❓ **I need input before I
@@ -1083,12 +1090,19 @@ the plan names a repository the workflow cannot reach ("I cannot reach
 repository acme/shop-cms from the plan. Which repository should I use?").
 
 1. Answer in a comment, for example "Only the date, in the customer's
-   locale." A comment is not required, but it is the only answer the agent
-   gets in its next turn: an edit to the issue's title or description reaches
-   the agents only at their next step, not the turn that runs again now.
+   locale." The answer must be a comment: an edit to the issue's title or
+   description made before you remove the label reaches the agent too (it
+   gets the issue as Pixi last read it), but it is not an answer.
 2. Remove `pixi-needs-input` yourself.
 3. The agent that asked runs again in a new sandbox, with every comment people
    wrote since the question as its answers.
+4. If you remove the label without a comment, Pixi asks for one: "✍️ The
+   `pixi-needs-input` label came off, but I found no answer in a comment.
+   Write your answer in a comment; I continue at your next new comment." It
+   goes on at your next new comment (a comment request, see [Comment
+   request](#comment-request)). A run resumed after a mode switch at a saved
+   question still takes a removal without a comment as "no answer": the step
+   starts again, and the agent may ask again.
 
 If a bot or an app removes the label, Pixi puts it back (see
 [Unverified label or removal](#unverified-label-or-removal)).
@@ -1101,8 +1115,8 @@ and I will continue." The title says why:
 
 | Title | Cause |
 |---|---|
-| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a Linear or GitHub call failed three times (for `labels.ensure` see [Missing label](#missing-label)), or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
-| The agent's answer in step “…” failed the check twice. | The answer failed the schema or context check, and its repair turn (in the same sandbox) failed the check too or failed itself (then its error is the last bullet). |
+| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a repair turn failed, a Linear or GitHub call failed three times (for `labels.ensure` see [Missing label](#missing-label)), waiting for a doorbell failed three times (see below), or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
+| The agent's answer in step “…” failed the check twice. | The answer failed the schema or context check, and its repair turn (in the same sandbox) failed the check too. A repair turn that fails itself gives the technical failure title (or the model provider one) with its error. |
 | I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing and either did not diagnose every failure as flaky, or did so again for a head whose failed jobs were already re-run once. |
 | CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
 | The security review still finds vulnerabilities after 2 fix rounds. | See [Security-fix limit](#security-fix-limit). |
@@ -1110,23 +1124,28 @@ and I will continue." The title says why:
 | Could not resolve the merge conflicts after 3 attempts. | See [Stuck merge](#stuck-merge). |
 | The model provider stopped step “…”. | See [Model provider limit](#model-provider-limit). |
 
+Waiting for a doorbell can fail too (the workflow's event store does not
+answer): the wait is tried three times, 2 and 10 seconds apart, each try under
+a new wait name, every failure logged at error level; then the help request
+names the step `wait.` and the wait's name, for example “wait.gate.task0001abcd:plan-1”.
+After you remove the label, the gate looks at the issue again; while the event
+store still fails, every new look asks again.
+
 1. Read the title and the bullets: the error text or the agent's questions are
    there.
 2. Fix the cause: push a fix to the pull request's branch, repair the CI or
    an access right, or write guidance in a comment. Whether your comment
    reaches the turn that runs again depends on the help request:
-   - After a technical failure, an answer that failed the check twice or a
-     model provider stop, the step runs again with the prompt it had before,
-     so a comment written now does not reach that turn; only the risk
-     classifier reads the comments since the help request again. Fix the
-     cause itself (the CI, an access right, the provider) for these.
-   - After "I am stuck" (the agent reported `blocked`, or a push GitHub does
-     not show), the CI fixer, the conflict fixer and the reviewer get the
-     comments people wrote since this help request, under "Comments by people
-     since the workflow last asked them for help". The implementer, the
-     security fixer and the change-request fixer get the discussion as it was
-     when their step started, so a comment written now reaches them only at
-     their next step.
+   - After any help request the turn that runs again gets its prompt built
+     again, with the issue as last read: a role whose prompt shows the
+     discussion (the planner, the implementer, the security fixer, the
+     change-request fixer, for example) reads the comments again, and the CI
+     fixer, the conflict fixer and the reviewer get the comments people wrote
+     since this help request, under "Comments by people since the workflow
+     last asked them for help"; the risk classifier reads the comments since
+     the help request too. So a comment written now reaches that turn. After
+     a technical failure or a model provider stop, fixing the cause itself
+     (the CI, an access right, the provider) is usually what helps.
    - After the CI-fix limit and the security-fix limit, the next CI fixer or
      security fixer turn is a new step: it reads your comment (the CI fixer
      under the heading above, the security fixer in the discussion).
@@ -1180,7 +1199,8 @@ The estimate label is set with dangerouslySetInnerHTML".
 
 ENG-123's implementer runs into the model provider's usage limit. When the
 limit resets within what is left of the 15 minutes (one budget for the turn,
-its retry and its repair; a wait for a reset is at least 30 seconds), or the provider
+its retry and its repair; a wait for a reset is at least 30 seconds, cut to
+what is left), or the provider
 is only overloaded for a while, Pixi waits and lets the agent go on in the
 same sandbox: you see no comment, only `pixi-working` staying on. Without a
 reset time in the error, Pixi waits 30 seconds, then 1, 2, 4 and 7.5 minutes,
@@ -1227,12 +1247,12 @@ flowchart TD
   V -- "no, first time" --> RP[Repair turn in the same sandbox:<br/>the errors and the previous answer] --> RR{How did the repair end?}
   RR -- "provider error: waited out as above;<br/>still failing when the budget is used up" --> HP
   RR -- answer --> V2{The repaired answer passes?}
-  RR -- other failure --> INV
+  RR -- other failure --> HT
   V2 -- yes --> D
   V2 -- no --> INV{Risk classifier?}
   INV -- yes --> RK[pixi-working off; no help request:<br/>high risk, Gate 2]
   INV -- no --> HI[pixi-working off; pixi-needs-human:<br/>the answer failed the check twice]
-  HP -- "a person removes the label:<br/>the step again, same prompt" --> S
+  HP -- "a person removes the label: the step again,<br/>its prompt with the newer comments" --> S
   HT -- "a person removes the label" --> S
   HI -- "a person removes the label" --> S
 ```
@@ -1433,13 +1453,23 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
   `pixi-stop`), linearbot takes
   the newest marker of a gate that change opens (a gate opened inside another,
   like a help request during the plan gate, can be newer than the outer one);
-  when a person comments while the newest marker is a `comment` gate, it takes
-  that one. Then it emits `mi-issue-forge-signal` with
+  when a person comments, it takes the newest `comment` gate marker, also when
+  a gate opened inside that comment request is newer. Then it emits `mi-issue-forge-signal` with
   correlation id `mi-issue-forge:linear:<issue-id>:<run>:<kind>-<n>`. Workflow events are
   first-write-wins, so every gate uses a new token, and `<run>` keeps runs on
   the same issue apart. The event is only a doorbell: the workflow then
   re-reads the issue. Markers count only on a comment's last line and never in
   a quote.
+- **Known limit: 2,000 comments.** linearbot reads at most 20 pages of 100
+  comments of an issue per webhook, in the order Linear returns them (the
+  query cannot ask for newest first). On an issue with more comments it logs
+  `linearbot_forge_comments_truncated` (warn) and goes on with what it read,
+  so it may find an older gate or run marker, or none: a doorbell then rings
+  the wrong gate or none, and the gate notices the change at its next look
+  (within 30 minutes); a Triage entry may cancel an older run instead of the
+  current one, which then stops when it sees the new run's marker. The
+  workflow itself reads up to 5,000 comments (50 pages); past that every
+  comment read fails, and the run asks a person. This is not fixed.
 - **Priority doorbell.** When `pixi-priority` is added, linearbot also emits
   `mi-issue-forge-signal` with correlation id
   `mi-issue-forge:linear:<issue-id>:priority:<startedTriageAt>` (the run's
@@ -1580,9 +1610,10 @@ and continues from the saved phase:
   change-request fixer read the answer in the discussion of the issue, which
   their prompts show. A question the re-planner of a failed plan check asked
   starts the planning phase over: a new planner reads the answer in the
-  discussion. At Gate 2 there is no exception like the re-planner's below: when
-  the change-request fixer asked and the run was resumed, the answer is one of
-  the change requests (R1, R2, …) the fixer answers. The CI
+  discussion. At Gate 2 the change-request fixer is treated like the
+  re-planner below: when it asked and the run was resumed, the answers (the
+  ones given before the stop and the one given while nothing ran) are its
+  answers, not change requests (R1, R2, …). The CI
   fixer's and the conflict fixer's prompts show no issue discussion (only the
   comments since the run's latest help request), so they get the
   answers of the interrupted turn (the ones given before the stop and the one
@@ -1601,7 +1632,8 @@ and continues from the saved phase:
   posting it again, so a decision made while nothing ran counts (a
   `pixi-review-approved` added during `off` approves);
 - a push to a pull request since its review sends the run through CI and
-  review again;
+  review again; at Gate 2, `pixi-review-ready` comes off before it goes back to
+  CI;
 - during the implementation the stopped run's branch (and its pull request,
   if it got one) is dropped and the work starts again on the new run's branch.
   A GitHub failure while dropping (finding the pull request, closing it,
