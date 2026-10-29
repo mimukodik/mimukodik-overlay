@@ -312,6 +312,62 @@ def test_a_run_stopped_at_gate_1_and_resumed_puts_pixi_working_back_on_after_the
     assert ("add", labels.WORKING) not in between
 
 
+def test_a_help_request_inside_gate_1_leaves_the_label_and_slot_to_the_gate_after_a_resume():
+    # A help request opened inside Gate 1 and a mode switch stopped the run
+    # there; a person's pixi-stop is on the issue. The resumed run waits the
+    # help request out and waits for the label: while the saved Gate 1 still
+    # waits, neither the help request's own end nor the stop wait puts
+    # pixi-working back or takes a slot. The decision does both.
+    world = happy_world()
+    world.gate_timeouts = 2  # Gate 1 gives its slot back after the grace
+    failures = [0]
+    get_issue = world.tracker.get_issue
+
+    def flaky(issue_id: str):
+        if failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("tracker is down")
+        return get_issue(issue_id)
+
+    def at_timeout(w: World) -> None:
+        if w.gate_timeouts == 0:  # the gate has given its slot back
+            failures[0] = 3  # the next read fails, also after its retries
+
+    def stop_here(w: World) -> None:
+        w.tracker.human_add(labels.STOP)
+        raise Stopped()
+
+    world.on_gate_timeout = at_timeout
+    world.tracker.get_issue = flaky  # type: ignore[method-assign]
+    world.humans["human"] = [stop_here]
+    stopped_run(world)
+    assert phase(world) == "plan_gate"
+    assert world.kv[KEY]["open_gate"]["kind"] == "human"
+    assert labels.STOP in world.tracker.label_names
+    assert labels.WORKING not in world.tracker.label_names
+    world.tracker.label_events.clear()
+    seen: list[tuple[bool, int, bool]] = []
+
+    def decide(w: World) -> None:
+        seen.append(
+            (
+                labels.WORKING in w.tracker.label_names,
+                entries_for_me(w),
+                ("add", labels.WORKING) in w.tracker.label_events,
+            )
+        )
+        approve_plan(w)
+
+    world.humans["human"] = [resolve_human()]
+    world.humans["stop"] = [lambda w: w.tracker.human_remove(labels.STOP)]
+    world.humans["plan"] = [decide]
+    assert resume(world)["status"] == "merged"
+    # No label and no slot entry while the saved Gate 1 waited; the gate put
+    # both back when its decision completed.
+    assert seen == [(False, 0, False)]
+    assert ("add", labels.WORKING) in world.tracker.label_events
+
+
 def test_a_resumed_run_of_a_finished_issue_takes_the_stopped_runs_pixi_working_off():
     world = happy_world()
     world.responses["implement"] = [stopper, DEFAULTS["implement"]]
@@ -504,6 +560,80 @@ def test_a_push_while_stopped_takes_the_review_ready_label_off_before_ci():
 
     # The resumed run goes back to CI: no Gate 2 waits now.
     assert seen and seen[0] is False
+
+
+def test_a_resumed_gate_2_whose_head_moved_puts_pixi_working_on_before_ci():
+    # A push while the run waited at Gate 2 sends the resumed run back to the
+    # loop. The saved Gate 2 is over, so the label goes on before the CI
+    # phase, not only at the next agent turn.
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    assert phase(world) == "review_gate"
+    # Another run found the stopped run inactive and freed its place.
+    del world.kv["slots:linear"]["holders"][world.tracker.issue.id]
+    assert slot_kind(world) == ""
+    assert labels.WORKING not in world.tracker.label_names
+    world.github.push("acme/api", BRANCH)  # somebody pushed while nothing ran
+    seen: list[bool] = []
+    check_runs = world.github.check_runs
+
+    def watched(repo, sha):
+        seen.append(labels.WORKING in world.tracker.label_names)
+        return check_runs(repo, sha)
+
+    world.github.check_runs = watched  # type: ignore[method-assign]
+
+    assert resume(world)["status"] == "merged"
+
+    assert seen and seen[0] is True
+
+
+def test_a_resumed_gate_2_whose_head_moved_puts_pixi_working_on_before_ci_after_a_stop():
+    # The same when every slot is taken: the run queues for one, a person's
+    # pixi-stop arrives and comes off again. The label goes back on when it
+    # comes off (the saved Gate 2 is over), not only at the next agent turn.
+    world = happy_world()
+    world.humans["review"] = [stop, approve_review]
+    stopped_run(world)
+    assert phase(world) == "review_gate"
+    # Another run found the stopped run inactive and freed its place.
+    del world.kv["slots:linear"]["holders"][world.tracker.issue.id]
+    assert slot_kind(world) == ""
+    world.github.push("acme/api", BRANCH)  # somebody pushed while nothing ran
+    world.kv["slots:linear"] = {
+        "holders": {
+            "a": _slot_holder("a"),
+            "b": _slot_holder("b"),
+            "c": _slot_holder("c", "extra"),
+        },
+        "queue": [],
+    }
+    waits = [0]
+
+    def at_slot_wait(w: World, name: str) -> None:
+        if "slot.wait." not in name:
+            return
+        waits[0] += 1
+        if waits[0] == 1:
+            w.tracker.human_add(labels.STOP)
+        elif waits[0] == 2:
+            del w.kv["slots:linear"]["holders"]["a"]  # a slot frees up
+
+    world.on_sleep = at_slot_wait
+    world.humans["stop"] = [lambda w: w.tracker.human_remove(labels.STOP)]
+    seen: list[bool] = []
+    check_runs = world.github.check_runs
+
+    def watched(repo, sha):
+        seen.append(labels.WORKING in world.tracker.label_names)
+        return check_runs(repo, sha)
+
+    world.github.check_runs = watched  # type: ignore[method-assign]
+
+    assert resume(world)["status"] == "merged"
+
+    assert seen and seen[0] is True
 
 
 def test_changes_asked_while_stopped_are_made_by_the_resumed_run():
@@ -883,6 +1013,28 @@ def test_a_resumed_run_without_a_stop_label_reads_the_issue_once_before_its_star
         "0003:issue.read",
         "0004:labels.ensure",
     ]
+
+
+def test_a_saved_state_resume_without_a_stop_label_reads_the_issue_once_before_its_phase():
+    # The wait for a person's stop label runs on the issue the resume already
+    # read: with saved state it adds no read step of its own after the state
+    # load, before the saved phase's first step.
+    world = happy_world()
+    world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+    stopped_run(world)
+    assert phase(world) == "implementing"
+    ctx = ResumeContext(world)
+
+    assert resume(world, ctx=ctx)["status"] == "merged"
+
+    names = [
+        name.split(":", 1)[1] for name in ctx.step_names if name.split(":")[0].isdigit()
+    ]
+    assert names.index("state.load") == 1
+    # The saved phase starts where the stopped run's branch goes, and the only
+    # read before it is the resume's own.
+    first = names.index("github.branch.stopped.acme/api")
+    assert names[:first].count("issue.read") == 1
 
 
 def test_a_resumed_start_takes_the_pixi_working_of_a_dead_run_off_when_it_is_stopped():

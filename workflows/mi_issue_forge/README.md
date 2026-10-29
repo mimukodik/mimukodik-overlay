@@ -385,10 +385,12 @@ If a mode switch stops the run in this merge window after the issue became
 issue, and `resume()` ends on one. Remaining pull requests stay open without
 a comment.
 
-1. On GitHub, check the remaining open pull requests on `pixi/` head branches
-   whose issue is Done.
-2. Merge or close each remaining pull request by hand. Before a deployment,
-   follow the check in [Rollout](#rollout).
+1. On GitHub, check the remaining open pull requests on head branches with
+   the configured `MI_ISSUE_FORGE_BRANCH_PREFIX` (default `pixi/`) whose
+   issue is Done.
+2. Merge or close each remaining pull request by hand. During a deployment,
+   this check comes after the mode is switched off and no run is in flight
+   (see [Rollout](#rollout), step 2).
 
 Example: ENG-127 has two pull requests, `acme/shop-api#1` and
 `acme/shop-web#2`, and the auto merge is going in. At 14:05, right after the
@@ -1618,7 +1620,7 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
-| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot. Off while Pixi waits for a person: while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`) and during a comment request (`pixi-plan-changes` or `pixi-review-changes` without a comment), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**), while the run stops for `pixi-stop` or `pixi-skip` and when a closed issue ends it; after a stop or skip label comes off it goes back on, wherever the run stopped (a stop noticed at a gate, including a saved decision gate on resume, keeps it off until that gate's decision completes, and a run that has not started yet, such as one still waiting for its first slot, gets it only when it starts); a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, a resume that finds the issue closed takes it off, and one that finds a person's `pixi-stop` or `pixi-skip` takes it off while it waits before any clean-up or step of the saved phase; the issue holds no slot or queue place during that wait, including its predecessor's (see [Stop](#stop-pixi-stop-and-pixi-skip)). |
+| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot. Off while Pixi waits for a person: while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`) and during a comment request (`pixi-plan-changes` or `pixi-review-changes` without a comment), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**), while the run stops for `pixi-stop` or `pixi-skip` and when a closed issue ends it; after a stop or skip label comes off it goes back on, wherever the run stopped (a stop noticed at a gate, including a saved decision gate on resume, keeps it off until that gate's decision completes, though a saved Gate 2 the run leaves because a head moved is over, so its label goes on before the CI phase; a run that has not started yet, such as one still waiting for its first slot, gets it only when it starts); a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, a resume that finds the issue closed takes it off, and one that finds a person's `pixi-stop` or `pixi-skip` takes it off while it waits before any clean-up or step of the saved phase; the issue holds no slot or queue place during that wait, including its predecessor's (see [Stop](#stop-pixi-stop-and-pixi-skip)). |
 
 ```mermaid
 flowchart TD
@@ -1798,7 +1800,7 @@ flowchart TD
   WN --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
   L -- yes --> O[State loaded, missing labels ensured;<br/>takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
   O --> P[Open question, help request or<br/>comment request waited out]
-  P --> I2[Waits out a person's pixi-stop or pixi-skip<br/>before any clean-up or step of the saved phase;<br/>no slot or queue place, including its predecessor's;<br/>at a decision gate pixi-working stays off until the decision completes]
+  P --> I2[Waits out a person's pixi-stop or pixi-skip<br/>before any clean-up or step of the saved phase;<br/>no slot or queue place, including its predecessor's;<br/>at a decision gate that still waits, pixi-working and the slot come back with its decision;<br/>a resumed Gate 2 whose head moved puts the label on before CI]
   I2 --> Q[Goes on from the saved phase]
   Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
   ST -- "no saved stopped turn" --> QN[The phase goes on as usual]
@@ -1846,8 +1848,10 @@ load, `labels.ensure.resume`, `slot.adopt`, the continuing comment,
 waited out. Without saved state, it comes before the fresh start. While it
 waits for the label, the issue holds no slot or queue place, including its
 predecessor's; its continuing marker stays because the run is alive. At a
-saved decision gate, `pixi-working` stays off when the stop label comes off
-and returns when the gate's decision completes.
+saved decision gate that still waits, `pixi-working` stays off when the stop
+label comes off, and the gate's decision takes a slot back and puts the label
+on. A saved Gate 2 whose heads moved is over: the run puts the label on
+before its CI phase.
 
 A mode-resume run that ends on a closed issue before it started
 reports `skipped` with reason `finished` and takes the `pixi-working` label

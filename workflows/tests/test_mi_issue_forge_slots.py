@@ -347,15 +347,37 @@ def test_a_run_that_gave_way_waiting_for_a_person_blocks_nobody_and_keeps_its_ra
     record["queue"] = [e for e in record["queue"] if e["issue"] != "a"]
     record, kind = take(record, "a", 8, returning=True)
     assert kind == "regular" and record["yielded"] == {}
-    # Leaving the queue, releasing or dropping drops the mark; another run's
-    # leave does not.
+    # Leaving the queue or releasing drops the mark; another run's leave does
+    # not, and neither does a drop step that finds no holder for the issue:
+    # the mark names a run, which only that run gives back.
     marked = bnd(full_record(), "b", 3, S.PERSON)[0]
     marked = ptake(marked, "p", 4, priority=4.0)[0]
     assert S.release(marked, "b", "task-other")["yielded"] != {}
     assert S.release(marked, "b", "task-b")["yielded"] == {}
     assert S.release(marked, "b", "task-b")["yielded"] == {}
-    assert S.drop(marked, ["b"])["yielded"] == {}
+    assert S.drop(marked, ["b"])["yielded"] == {"b": {"owner": "task-b", "born": 0.0}}
     assert S.normalized({"yielded": {"b": {}, "c": 1}})["yielded"] == {}
+
+
+def test_a_mark_a_takeover_left_stays_when_the_drop_step_finds_no_holder():
+    # The engine picked a's entry while no run owned it; before its drop step
+    # ran, a new run of a took the entry over and gave way to a priority issue
+    # at a person boundary, so the drop finds no holder for a. The new run's
+    # mark stays: when the person decides, a still queues ahead of returning
+    # issues.
+    record = full_record()
+    del record["holders"]["a"]["owner"]  # an entry from before owners
+    record, kind = take(record, "a", 3, owner="run-2", born=5.0)
+    assert kind == "regular"
+    record, (status, _) = S.boundary(
+        record, "a", "run-2", 4, at=S.PERSON, regular=2, extra=1
+    )
+    assert status == "held"
+    record, kind = ptake(record, "p", 5, priority=5.0)
+    assert kind == "regular" and "a" not in record["holders"]
+    assert record["yielded"]["a"] == {"owner": "run-2", "born": 5.0}
+    dropped = S.drop(record, ["a"])
+    assert dropped["yielded"] == {"a": {"owner": "run-2", "born": 5.0}}
 
 
 def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():

@@ -458,6 +458,11 @@ class ForgeEngine:
         self._phase = ""
         self._phase_data: dict[str, Any] = {}
         self._open_gate: dict[str, Any] | None = None
+        #: A resumed run whose saved state waits at a decision gate counts
+        #: that gate as open until `gate()` enters it again: a stop label or a
+        #: help request waited out before it neither puts `pixi-working` back
+        #: nor takes a slot.
+        self._decision_gate_pending = False
         #: False until the run has state of its own (a phase started, or the
         #: saved state was loaded): nothing is saved before, so a gate opened
         #: while loading cannot overwrite the saved state.
@@ -777,9 +782,13 @@ class ForgeEngine:
         """A saved decision gate still waits for its person. A resumed run
         restores the gate before it enters `gate()`, so no person is being
         asked yet (`_human_waits` is zero); that gate puts `pixi-working` back
-        when its decision completes."""
+        when its decision completes. A gate saved in the phase data counts
+        too while the run has not entered it again: a help request or a stop
+        waited out before it leaves no open gate behind."""
         gate = self._open_gate
-        return bool(gate) and gate.get("kind") in DECISION_GATES
+        if gate is not None:
+            return gate.get("kind") in DECISION_GATES
+        return self._decision_gate_pending
 
     async def remove_labels_present(self, names: Sequence[str]) -> None:
         issue = self._require_issue()
@@ -941,10 +950,11 @@ class ForgeEngine:
         # still waits for a person, a saved decision gate included: that gate
         # puts it back when it ends). It comes back only if the run had
         # started: a run that waits for its first slot has not, so the issue
-        # does not carry the label yet.
+        # does not carry the label yet. The same holds for the slot: only that
+        # gate takes one back, when its decision completes.
         if self._may_work() and not self._decision_gate_open():
             await self._working_on()
-        if self._open_gate is None:
+        if self._open_gate is None and not self._decision_gate_open():
             await self._ensure_slot()
 
     async def _wait_for_a_stop_label(self) -> None:
@@ -1429,7 +1439,8 @@ class ForgeEngine:
         """Drop the holder entries without an owner that are closed or carry a
         person's pixi-skip or pixi-stop, and read the other holders' human
         pixi-priority label times into `_holder_priority`; True when it
-        dropped an entry. An entry that names a run is never dropped here:
+        picked an entry to drop (the drop step may leave one a run took
+        over). An entry that names a run is never dropped here:
         its run gives the slot back, or run state finds the run inactive (the
         slot steps check every other issue's owner before they change the
         record). An entry without an owner is an old record format that no
@@ -1596,7 +1607,12 @@ class ForgeEngine:
         takes its slot back: waiting for a free slot is not waiting for a
         person. It comes back only if the run had started: a gate before that
         (a new issue in Triage waiting for its first slot) leaves the issue
-        without the label."""
+        without the label. A saved decision gate that is entered again here
+        stops counting as one still waiting for its person."""
+        if kind in DECISION_GATES:
+            # The saved decision gate is here again: from now its own end puts
+            # `pixi-working` and the slot back.
+            self._decision_gate_pending = False
         self._human_waits += 1
         # The label comes back on only if the run had started: it was on
         # before the gate, or the run is past its start.
@@ -1609,9 +1625,12 @@ class ForgeEngine:
         # again instead of waiting quietly.
         if self._slot_back_now():
             self._escalating = False
-        if started:
+        # A gate waited out inside a saved decision gate leaves both the label
+        # and the slot to that gate: it is still waiting for its person.
+        if started and not self._decision_gate_open():
             await self._working_on()
-        await self._slot_back()
+        if not self._decision_gate_open():
+            await self._slot_back()
         return outcome
 
     async def _gate(
@@ -2563,6 +2582,12 @@ class ForgeEngine:
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True
+        # A decision gate in a decision phase waits for its person still, also
+        # when the open gate saved next to it is a help request or a comment
+        # request that is waited out first.
+        self._decision_gate_pending = self._phase in DECISION_PHASES and bool(
+            self._phase_data.get("decision_gate")
+        )
         await self._ensure_labels_on_resume()
         # The slot the stopped run held, if it still has one.
         born = await self._run_born()
@@ -4108,8 +4133,13 @@ class ForgeEngine:
             if not self._reviewed_heads_hold():
                 if entry == "review_gate":
                     # The saved Gate 2 is over: no person is asked to review
-                    # while the run goes back to CI.
+                    # while the run goes back to CI. Its gate closes for good,
+                    # so it neither counts as open nor holds the label off, and
+                    # the label goes on before the CI phase.
                     await self.remove_labels_present([labels.REVIEW_READY])
+                    self._open_gate = None
+                    self._decision_gate_pending = False
+                    await self._working_on()
                 if self._phase_data.get("conflict_turn"):
                     # Stopped while the conflict agent worked, and a head moved:
                     # the agent's resolution, as far as the run can tell.
