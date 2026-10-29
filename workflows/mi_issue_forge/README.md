@@ -801,7 +801,7 @@ flowchart TD
   B -- "no: every such holder runs an agent turn" --> W[Waits for its bell,<br/>at most one poll interval]
   W --> F
   W -- "a holder's turn ends, or it waits for a person:<br/>it hands the slot over and rings" --> Y
-  Y --> Q{Was the holder waiting for a person?}
+  Y --> Q{Was the holder waiting for a person,<br/>or before a saved decision gate that still waits?}
   Q -- "no" --> QC[Queues first among issues without<br/>the label; Waiting for a free slot, once;<br/>then goes on where it was]
   Q -- "yes" --> QH[Waits for the person without a slot,<br/>not queued; the decision takes a slot<br/>back, first among issues without the label]
 ```

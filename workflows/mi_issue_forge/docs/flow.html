@@ -460,7 +460,7 @@ flowchart TD
   B -- "nem: minden ilyen foglaló agent-turnben van" --> W[A csengőjére vár,<br/>legfeljebb egy pollozási időközig]
   W --> F
   W -- "egy foglaló turnje véget ér, vagy emberre vár:<br/>átadja a helyet, és csenget" --> Y
-  Y --> Q{Emberre várt a foglaló?}
+  Y --> Q{Emberre várt a foglaló, vagy egy még<br/>várakozó mentett döntési kapu előtt állt?}
   Q -- nem --> QC[Elsőként áll sorba a címke nélküliek<br/>között; Waiting for a free slot, egyszer;<br/>utána ott folytatja, ahol tartott]
   Q -- igen --> QH[Hely nélkül, sorba állás nélkül vár<br/>az emberre; a döntés visszavesz egy<br/>helyet, elsőként a címke nélküliek között]
     </pre>
