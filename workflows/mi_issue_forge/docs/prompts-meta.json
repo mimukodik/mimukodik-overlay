@@ -212,6 +212,14 @@
    "title": "Azonnali leállás pixi-stop miatt"
   },
   {
+   "file": "comments/stop_added_by_app.md",
+   "title": "Az alkalmazás tette fel a leállító címkét: a futás továbbmegy"
+  },
+  {
+   "file": "comments/stop_author_unreadable.md",
+   "title": "A leállító címke szerzője nem olvasható: a futás továbbmegy"
+  },
+  {
    "file": "comments/resumed.md",
    "title": "Folytatás üzemmód-váltás után"
   },

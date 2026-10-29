@@ -39,7 +39,7 @@ from _mi_issue_forge_fakes import (
 from workflows.mi_issue_forge import labels
 from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.config import ForgeConfig
-from workflows.mi_issue_forge.engine import ForgeEngine
+from workflows.mi_issue_forge.engine import ForgeEngine, StopRun
 
 CFG = ForgeConfig(grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120)
 AUTO = dataclasses.replace(CFG, auto_merge_enabled=True)
@@ -649,7 +649,7 @@ def test_planner_question_asks_for_input_and_feeds_the_answer_back():
     )
 
 
-def test_a_question_answered_without_a_comment_asks_for_one():
+def test_a_question_answered_without_a_comment_asks_for_one_and_puts_the_label_back():
     world = happy_world()
     question = lambda w, t, k: {
         **default_plan([]),
@@ -657,16 +657,86 @@ def test_a_question_answered_without_a_comment_asks_for_one():
         "questions": ["Which Safari version?"],
     }
     world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
-    world.humans["input"] = [lambda w: w.tracker.human_remove(labels.NEEDS_INPUT)]
-    world.humans["comment"] = [lambda w: w.tracker.human_comment("Safari 17.")]
+    label_back: list[bool] = []
+
+    def remove_without_a_comment(w: World) -> None:
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    def write_and_remove(w: World) -> None:
+        label_back.append(labels.NEEDS_INPUT in w.tracker.label_names)
+        w.tracker.human_comment("Safari 17.")
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    world.humans["input"] = [remove_without_a_comment, write_and_remove]
     assert run(world)["status"] == "merged"
-    assert world.waits[:2] == ["input-1", "comment-1"]
-    assert M.answer_request("x").split("\n")[0] in bodies(world)
+    assert world.waits[:2] == ["input-1", "input-2"]
+    assert label_back == [True]  # the label went back on for the new gate
+    assert bodies(world).count(M.answer_request("x").split("\n")[0]) == 1
     assert len(world.calls("planner")) == 2
     assert (
         "Answers from people to your earlier questions:\n- Ada: Safari 17."
         in world.calls("planner")[1]["text"]
     )
+
+
+def test_a_question_answered_without_a_comment_asks_again_and_again():
+    world = happy_world()
+    question = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which Safari version?"],
+    }
+    world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
+
+    def remove_without_a_comment(w: World) -> None:
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    def write_and_remove(w: World) -> None:
+        w.tracker.human_comment("Safari 17.")
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    world.humans["input"] = [
+        remove_without_a_comment,
+        remove_without_a_comment,
+        write_and_remove,
+    ]
+    assert run(world)["status"] == "merged"
+    assert world.waits[:3] == ["input-1", "input-2", "input-3"]
+    assert bodies(world).count(M.answer_request("x").split("\n")[0]) == 2
+
+
+def test_a_closed_issue_gets_no_label_back_and_no_answer_request():
+    # The person removes the label and closes the issue at the same moment:
+    # the run ends before it puts the label back or asks for a comment on the
+    # closed issue.
+    world = happy_world()
+    question = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which Safari version?"],
+    }
+    world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
+    list_comments = world.tracker.list_comments
+    armed = [False]
+
+    def remove_and_arm(w: World) -> None:
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+        armed[0] = True
+
+    def list_and_close(issue):
+        if armed[0]:
+            armed[0] = False
+            world.tracker.issue = dataclasses.replace(
+                world.tracker.issue, status_kind="canceled"
+            )
+        return list_comments(issue)
+
+    world.humans["input"] = [remove_and_arm]
+    world.tracker.list_comments = list_and_close
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
+    assert labels.NEEDS_INPUT not in world.tracker.label_names
+    assert M.answer_request("x").split("\n")[0] not in bodies(world)
 
 
 def test_unreachable_repository_is_asked_about():
@@ -2620,6 +2690,124 @@ def test_behind_branch_is_updated_without_a_sandbox():
     assert run(world)["status"] == "merged"
     assert world.github.updated == [("acme/api", 1)]
     assert "conflict" not in world.roles()
+
+
+def test_done_during_the_merge_does_not_stop_the_other_pull_requests():
+    # A person sets Done while the first pull request goes in: the run
+    # merges every pull request and ends as usual, instead of stopping.
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.plan_repos = ["acme/api", "acme/web"]
+    merge = world.github.merge_pull
+
+    def merge_and_set_done(full_name, number, **kwargs):
+        result = merge(full_name, number, **kwargs)
+        world.tracker.issue = dataclasses.replace(
+            world.tracker.issue, status_kind="completed"
+        )
+        return result
+
+    world.github.merge_pull = merge_and_set_done
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+
+
+def test_done_during_the_merge_survives_another_round_of_the_merge():
+    # The second pull request is behind, so the merge starts another round
+    # (CI, review, risk, merge again). A Done set while the first went in
+    # does not end the run in that round either.
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.github.mergeable_states["acme/web"] = ["behind"]
+    update = world.github.update_branch
+
+    def update_and_advance(full_name, number, sha):
+        world.github.advance_mergeable(full_name)
+        return update(full_name, number, sha)
+
+    world.github.update_branch = update_and_advance
+    merge = world.github.merge_pull
+
+    def merge_and_set_done(full_name, number, **kwargs):
+        result = merge(full_name, number, **kwargs)
+        world.tracker.issue = dataclasses.replace(
+            world.tracker.issue, status_kind="completed"
+        )
+        return result
+
+    world.github.merge_pull = merge_and_set_done
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert world.github.updated == [("acme/web", 2)]
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+
+
+def test_done_stops_the_run_again_once_the_merge_has_ended():
+    # The merge window closes with the merge: a check after it sees a closed
+    # issue and ends the run, like before the merge.
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    engine = make_engine(world, AUTO)
+    assert asyncio.run(engine.run())["status"] == "merged"
+    assert world.tracker.issue.status_kind == "completed"
+    with pytest.raises(StopRun) as stop:
+        asyncio.run(engine.guard())
+    assert stop.value.reason == "finished"
+
+
+def test_done_stops_the_run_again_after_the_merge_hands_over_to_the_review_gate():
+    # The second pull request is behind, so the merge starts another round,
+    # and a person asked for a review in it: the run hands over to the review
+    # gate and the merge is over. The person asks for changes there, and a
+    # Done set while the fixer works ends the run before any CI or review
+    # turn of the next round.
+    world = World()
+    world.humans = {
+        "plan": [approve_plan],
+        "review": [request_changes(labels.REVIEW_CHANGES, "Use a shorter label.")],
+    }
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.github.mergeable_states["acme/web"] = ["behind"]
+    update = world.github.update_branch
+
+    def update_and_ask_for_a_review(full_name, number, sha):
+        world.github.advance_mergeable(full_name)
+        world.tracker.human_add(labels.HUMAN_REVIEW)
+        return update(full_name, number, sha)
+
+    world.github.update_branch = update_and_ask_for_a_review
+
+    def fix_and_set_done(w: World, text: str, kwargs: dict) -> dict:
+        w.tracker.issue = dataclasses.replace(w.tracker.issue, status_kind="completed")
+        return DEFAULTS["fix"](w, text, kwargs)
+
+    world.responses["fix"] = [fix_and_set_done]
+    result = run(world, AUTO)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
+    assert world.github.updated == [("acme/web", 2)]
+    assert [m["repo"] for m in world.github.merges] == ["acme/api"]
+    assert world.roles()[-1] == "fix"
+
+
+def test_canceled_during_the_merge_still_stops_the_run():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.plan_repos = ["acme/api", "acme/web"]
+    merge = world.github.merge_pull
+
+    def merge_and_cancel(full_name, number, **kwargs):
+        result = merge(full_name, number, **kwargs)
+        world.tracker.issue = dataclasses.replace(
+            world.tracker.issue, status_kind="canceled"
+        )
+        return result
+
+    world.github.merge_pull = merge_and_cancel
+    result = run(world, AUTO)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
+    assert [m["repo"] for m in world.github.merges] == ["acme/api"]
 
 
 def test_conflicts_go_to_one_conflict_turn_and_need_a_person():

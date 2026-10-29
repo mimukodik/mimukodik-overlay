@@ -528,6 +528,79 @@ def test_config_rejects_invalid_skill_and_system_prompt_settings():
         assert isinstance(exc.value, ValueError)
 
 
+def test_config_rejects_settings_over_the_platforms_sandbox_limits():
+    # The platform (api-rs) takes at most 256 disabled skills, a skill name of
+    # at most 128 bytes, at most 32 system prompt paths and a path of at most
+    # 1024 bytes; a setting over one fails the configuration step, so no
+    # agent turn ever starts with it.
+    long_name = "a" * 129
+    long_path = "/" + "a" * 1024
+    for env, setting, value, reason in (
+        (
+            {"MI_ISSUE_FORGE_SKILLS_OFF": ",".join(f"s{i}" for i in range(257))},
+            "MI_ISSUE_FORGE_SKILLS_OFF",
+            "257",
+            "is more than the platform's 256 skills",
+        ),
+        (
+            {"MI_ISSUE_FORGE_SKILLS_OFF": long_name},
+            "MI_ISSUE_FORGE_SKILLS_OFF",
+            long_name,
+            "has a name longer than the platform's 128 bytes",
+        ),
+        (
+            {
+                "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": ",".join(
+                    f"/p{i}.md" for i in range(33)
+                )
+            },
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+            "33",
+            "is more than the platform's 32 paths",
+        ),
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": long_path},
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+            long_path,
+            "has a path longer than the platform's 1024 bytes",
+        ),
+    ):
+        with pytest.raises(ConfigError) as exc:
+            load_config(env)
+        assert str(exc.value) == f"invalid {setting}: {value!r} {reason}"
+        assert (exc.value.setting, exc.value.value) == (setting, value)
+
+
+def test_config_counts_each_disabled_skill_once():
+    # The engine sends the skills as a map by name, so a name listed twice is
+    # one skill for the platform's limit.
+    names = [f"s{i}" for i in range(256)]
+    cfg = load_config({"MI_ISSUE_FORGE_SKILLS_OFF": ",".join(names + names[:60])})
+    assert len(cfg.skills_off) == 316
+    assert set(cfg.skills_off) == set(names)
+    with pytest.raises(ConfigError) as exc:
+        load_config(
+            {"MI_ISSUE_FORGE_SKILLS_OFF": ",".join(names + ["s256"] + names[:60])}
+        )
+    assert exc.value.value == "257"
+
+
+def test_config_accepts_settings_at_the_platforms_sandbox_limits():
+    at_most = "/" + "a" * 1023
+    cfg = load_config(
+        {
+            "MI_ISSUE_FORGE_SKILLS_OFF": ",".join(f"s{i}" for i in range(256)),
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": ",".join([at_most] * 32),
+        }
+    )
+    assert len(cfg.skills_off) == 256
+    assert (cfg.skills_off[0], cfg.skills_off[-1]) == ("s0", "s255")
+    assert len(cfg.system_prompt_paths) == 32
+    assert len(cfg.system_prompt_paths[0].encode()) == 1024
+    cfg = load_config({"MI_ISSUE_FORGE_SKILLS_OFF": "a" * 128})
+    assert cfg.skills_off == ("a" * 128,)
+
+
 def test_config_takes_skills_off_with_every_harness():
     # The platform applies skills switched off to every harness: Claude Code
     # through its skill overrides, the others by leaving the skill folders out

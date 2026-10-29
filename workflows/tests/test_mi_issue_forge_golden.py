@@ -58,6 +58,8 @@ def comment_templates() -> dict[str, str]:
         "rerun_note": M.rerun_note(["acme/shop-api: test"]),
         "stopped_by_skip": M.stopped_by_skip(),
         "stopped_by_stop": M.stopped_by_stop(),
+        "stop_added_by_app": M.stop_added_by_app("pixi-stop"),
+        "stop_author_unreadable": M.stop_author_unreadable("pixi-skip"),
         "resumed": M.resumed("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"),
         "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
         "human_review_switch": M.human_review_switch(),

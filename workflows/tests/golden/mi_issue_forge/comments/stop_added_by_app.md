@@ -1,0 +1,1 @@
+⚠️ The `pixi-stop` label was added by an app, not a person, so I keep going. To stop the run, a person has to add it.

@@ -5,11 +5,13 @@ A label a person added stops the run: pixi-stop at once (the host interrupts
 a running agent turn, and the run handles the interrupted turn), pixi-skip
 before the next step. Only `pixi-working` comes off, the slot is freed, and
 the run waits; when the label is gone it takes a slot again and goes on from
-where it stopped. A label an app added does not count.
+where it stopped. A label an app added, or one whose author cannot be read,
+does not stop the run: it writes why once per addition and goes on.
 """
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from typing import Any
 
@@ -19,12 +21,13 @@ from _mi_issue_forge_fakes import (
     TurnError,
     World,
     approve_plan,
+    approve_review,
     change_answer,
     push_all,
     resolve_human,
 )
 from test_mi_issue_forge_concurrency import SLOTS, SlotRecordingContext, mine
-from test_mi_issue_forge_engine import bodies, happy_world, run
+from test_mi_issue_forge_engine import bodies, happy_world, make_engine, run
 
 from workflows.mi_issue_forge import labels
 from workflows.mi_issue_forge import messages as M
@@ -36,6 +39,14 @@ STOP_TEXT = (
 SKIP_TEXT = (
     "⏹️ Stopped because of the `pixi-skip` label. Remove the label to continue "
     "from here."
+)
+APP_TEXT = (
+    "⚠️ The `pixi-stop` label was added by an app, not a person, so I keep "
+    "going. To stop the run, a person has to add it."
+)
+UNREADABLE_TEXT = (
+    "⚠️ I could not read who added the `pixi-stop` label, so I keep going and "
+    "check again at my next step."
 )
 
 
@@ -71,6 +82,11 @@ class WorkingAtSlotContext(SlotRecordingContext):
 def test_the_stop_comments_say_how_to_go_on():
     assert M.stopped_by_skip() == SKIP_TEXT
     assert M.stopped_by_stop() == STOP_TEXT
+    assert M.stop_added_by_app(labels.STOP) == APP_TEXT
+    assert M.stop_author_unreadable(labels.STOP) == UNREADABLE_TEXT
+    assert M.stop_added_by_app(labels.SKIP) == APP_TEXT.replace(
+        "`pixi-stop`", "`pixi-skip`"
+    )
 
 
 def test_pixi_skip_stops_before_the_next_step_and_the_run_goes_on_without_it():
@@ -94,9 +110,10 @@ def test_pixi_skip_stops_before_the_next_step_and_the_run_goes_on_without_it():
     assert len(world.github.pulls) == 1
 
 
-def test_a_stop_label_whose_adder_cannot_be_read_stops_the_run():
+def test_a_stop_label_whose_adder_cannot_be_read_does_not_stop_the_run():
     # When Linear's label history cannot be read, the run cannot tell an
-    # app's label from a person's; it stops, the safer side.
+    # app's label from a person's: it says so once, keeps going and looks
+    # again at its next check.
     world = happy_world()
     implement = DEFAULTS["implement"]
 
@@ -106,18 +123,165 @@ def test_a_stop_label_whose_adder_cannot_be_read_stops_the_run():
 
     world.responses["implement"] = [skip_meanwhile]
     actor = world.tracker.label_actor
+    reads = [0]
 
     def unreadable(issue, name, **kwargs):
         if name == labels.SKIP:
+            reads[0] += 1
             raise RuntimeError("Linear is down")
         return actor(issue, name, **kwargs)
 
     world.tracker.label_actor = unreadable  # type: ignore[method-assign]
-    seen: list = []
-    world.humans["stop"] = [_remove(labels.SKIP, seen)]
     assert run(world)["status"] == "merged"
-    assert SKIP_TEXT in bodies(world)
-    assert len(seen) == 1
+    # One comment per addition, not one per check; the label stayed on.
+    assert bodies(world).count(M.stop_author_unreadable(labels.SKIP)) == 1
+    assert SKIP_TEXT not in bodies(world)
+    assert not [t for t in world.waits if t.startswith("stop-")]
+    assert reads[0] > 1  # asked again at its next check
+
+
+def test_a_stop_label_an_app_added_does_not_stop_the_run():
+    world = happy_world()
+    implement = DEFAULTS["implement"]
+
+    def stop_meanwhile(w: World, text: str, kwargs: dict) -> dict:
+        w.tracker.bot_add(labels.STOP)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [stop_meanwhile]
+    assert run(world)["status"] == "merged"
+    assert bodies(world).count(APP_TEXT) == 1
+    assert STOP_TEXT not in bodies(world)
+    assert not [t for t in world.waits if t.startswith("stop-")]
+
+
+def test_each_app_label_has_its_own_comment():
+    world = happy_world()
+    implement = DEFAULTS["implement"]
+
+    def stop_meanwhile(w: World, text: str, kwargs: dict) -> dict:
+        w.tracker.bot_add(labels.STOP)
+        w.tracker.bot_add(labels.SKIP)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [stop_meanwhile]
+    assert run(world)["status"] == "merged"
+    text = bodies(world)
+    assert text.count(APP_TEXT) == 1
+    assert text.count(M.stop_added_by_app(labels.SKIP)) == 1
+
+
+def test_a_stop_label_without_a_history_entry_gets_the_unreadable_comment():
+    # The tracker shows the label but has no change to read an author from.
+    world = World()
+    world.tracker.label_names.append(labels.STOP)
+    engine = make_engine(world)
+    engine.issue = world.tracker.get_issue(world.tracker.issue.id)
+    assert asyncio.run(engine._stop_label(engine.issue)) == ""
+    assert world.tracker.bodies() == [UNREADABLE_TEXT]
+
+
+def test_an_app_label_gets_a_new_comment_when_it_comes_back():
+    # One comment per addition: the same label, added again after coming
+    # off, is a new addition.
+    world = World()
+    world.tracker.bot_add(labels.STOP)
+    engine = make_engine(world)
+    engine.issue = world.tracker.get_issue(world.tracker.issue.id)
+
+    def check() -> str:
+        engine.issue = world.tracker.get_issue(world.tracker.issue.id)
+        return asyncio.run(engine._stop_label(engine.issue))
+
+    assert check() == ""
+    assert check() == ""  # the same addition: no second comment
+    assert world.tracker.bodies().count(APP_TEXT) == 1
+    # A newer addition, seen while the label stayed on, is a new one.
+    world.tracker.added_at[labels.STOP] = "2026-01-01T05:00:00.000Z"
+    assert check() == ""
+    assert world.tracker.bodies().count(APP_TEXT) == 2
+    # Coming off and going on again is a new addition too.
+    world.tracker.bot_remove(labels.STOP)
+    assert check() == ""
+    world.tracker.bot_add(labels.STOP)
+    assert check() == ""
+    assert world.tracker.bodies().count(APP_TEXT) == 3
+
+
+def test_an_unreadable_label_gets_a_new_comment_when_it_comes_back():
+    # The author of the label cannot be read: its comment key is the same for
+    # every addition, so only the label coming off lets the next addition have
+    # its own comment.
+    world = World()
+    world.tracker.human_add(labels.STOP)
+    engine = make_engine(world)
+
+    def label_actor(issue, name, **kwargs):
+        raise RuntimeError("Linear is down")
+
+    world.tracker.label_actor = label_actor  # type: ignore[method-assign]
+
+    def check() -> str:
+        engine.issue = world.tracker.get_issue(world.tracker.issue.id)
+        return asyncio.run(engine._stop_label(engine.issue))
+
+    assert check() == ""
+    assert check() == ""  # the same addition: no second comment
+    assert world.tracker.bodies() == [UNREADABLE_TEXT]
+    world.tracker.human_remove(labels.STOP)
+    assert check() == ""
+    world.tracker.human_add(labels.STOP)
+    assert check() == ""
+    assert world.tracker.bodies() == [UNREADABLE_TEXT, UNREADABLE_TEXT]
+
+
+def test_an_app_label_without_a_time_still_gets_its_comment_after_an_unreadable_one():
+    # The unreadable check and an app addition with no createdAt must not
+    # share a dedupe key: the reason changed, so its comment comes too.
+    world = World()
+    world.tracker.bot_add(labels.STOP)
+    del world.tracker.added_at[labels.STOP]
+    engine = make_engine(world)
+    actor = world.tracker.label_actor
+    down = [True]
+
+    def label_actor(issue, name, **kwargs):
+        if down[0]:
+            raise RuntimeError("Linear is down")
+        return actor(issue, name, **kwargs)
+
+    world.tracker.label_actor = label_actor  # type: ignore[method-assign]
+
+    def check() -> str:
+        engine.issue = world.tracker.get_issue(world.tracker.issue.id)
+        return asyncio.run(engine._stop_label(engine.issue))
+
+    assert check() == ""
+    assert world.tracker.bodies() == [UNREADABLE_TEXT]
+    down[0] = False
+    assert check() == ""
+    assert world.tracker.bodies() == [UNREADABLE_TEXT, APP_TEXT]
+
+
+def test_a_person_still_stops_the_run_after_an_app_label():
+    world = happy_world()
+    implement = DEFAULTS["implement"]
+
+    def stop_meanwhile(w: World, text: str, kwargs: dict) -> dict:
+        w.tracker.bot_add(labels.STOP)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [stop_meanwhile]
+
+    def person_stops(w: World) -> None:
+        w.tracker.bot_remove(labels.STOP)
+        w.tracker.human_add(labels.STOP)
+
+    world.humans["review"] = [person_stops, approve_review]
+    world.humans["stop"] = [_remove(labels.STOP)]
+    assert run(world)["status"] == "merged"
+    assert APP_TEXT in bodies(world)
+    assert STOP_TEXT in bodies(world)
 
 
 def test_pixi_stop_at_a_gate_waits_and_the_gate_goes_on():

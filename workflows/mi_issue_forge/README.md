@@ -140,7 +140,7 @@ the user settings.
 ```mermaid
 flowchart TD
   T[Issue enters Triage without pixi-skip] --> G[Grace period, 10 minutes;<br/>none with pixi-priority, and adding<br/>pixi-priority ends it]
-  G --> C{Same Triage entry<br/>and no pixi-skip?}
+  G --> C{Same Triage entry<br/>and no pixi-skip added<br/>by a person?}
   C -- no --> X[The run ends silently]
   C -- yes --> SL{First in the queue and<br/>a free regular slot?<br/>pixi-priority: also the extra slot<br/>or one given way at a step boundary}
   SL -- "no: waits untouched in Triage,<br/>looks again every poll interval" --> C
@@ -194,10 +194,14 @@ and the merge have their own diagrams below the table.
 | Done | workflow | Labels, summary comment, then status **Done** (last: a Done issue gets no resumed run, so a run stopped on the way finishes again and does not post the summary twice). When at least one PR went in through the workflow's low-risk auto merge, the issue gets `pixi-auto-merged`, 10% of those `pixi-sampled`. When the PRs did not all go in the same way, the comment says per PR how: auto merge, approved by a person, or merged outside the workflow (with the GitHub login of whoever merged it). When every PR was merged outside the workflow, the comment is also per PR; its footer is only `Risk: <level>.`, or there is no footer when no risk decision was made yet. |
 
 Always: `pixi-stop` stops the run at once and `pixi-skip` before its next
-step; removing the label lets it go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)). An agent question adds
-`pixi-needs-input` and waits until a person removes the label; the answer is
-read from the comments people wrote since the question; when the label comes
-off without one, Pixi asks for a comment and goes on at the next one. A technical failure is retried: a failed agent turn once in a new
+step; removing the label lets it go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)).
+Only a person's label stops it: an app's, or one whose author cannot be read,
+gets a ⚠️ comment and the run goes on. A status that turns **Done** during
+the merge does not stop it either (see [Merge](#merge)). An agent question
+adds `pixi-needs-input` and waits until a person removes the label; the
+answer is read from the comments people wrote since the question; when the
+label comes off without one, Pixi asks for a comment and puts the label back,
+and waits there again. A technical failure is retried: a failed agent turn once in a new
 sandbox (an invalid answer gets one repair turn in the same sandbox, and a
 model provider error is waited out in the same sandbox, see [Model provider
 limit](#model-provider-limit)), a Linear
@@ -319,7 +323,9 @@ accepted them; those heads are the only ones the merge takes.
 
 ```mermaid
 flowchart TD
-  S[Next PR not merged yet] --> HR{pixi-human-review added<br/>before an auto merge?}
+  S[Next PR not merged yet] --> CLD{Issue canceled?}
+  CLD -- yes --> FIN[The run ends silently]
+  CLD -- no --> HR{pixi-human-review added<br/>before an auto merge?}
   HR -- yes --> G2[Switched to human review, Gate 2]
   HR -- no --> RD[Read the PR]
   RD -- merged by hand --> NX[Next PR; after the last one, Done]
@@ -364,13 +370,41 @@ and goes back to CI, review and risk; Gate 2 follows when the new risk
 decision needs a person. A pull request without CI ("this repo has no CI." in the CI comment)
 counts as green here when it still has no checks.
 
+A status that turns **Done** during the merge does not stop it, also when a
+person sets it: the run merges the remaining pull requests and ends as usual
+(with the Done comment and the labels). The window covers the rounds the merge
+starts again (CI, review, risk) for a pull request that moved, and ends when
+every pull request is in, or when the merge hands over to a person's review
+(Gate 2). **Canceled** still ends it silently at the next
+check. At a gate a closed issue ends the run as before.
+
+Example: ENG-127 has two pull requests, `acme/shop-api#1` and
+`acme/shop-web#2`, and the auto merge is going in. At 14:05, right after the
+first one is merged, you set ENG-127 to **Done** by hand.
+
+1. Pixi does not stop. It merges `acme/shop-web#2` too; if that pull request
+   moved meanwhile, it runs the CI, review and risk round for it first, and
+   your Done still does not end the run, unless the merge needs a person. If
+   that round needs a person's review, Gate 2 does not open: the run ends
+   without the gate comment (a switch to human review because of
+   `pixi-human-review` is still announced first). If the merge itself gets
+   stuck (for example GitHub answers "Cannot merge"), Pixi posts its help
+   request with `pixi-needs-human`, and the run ends right after. Either way
+   `acme/shop-web#2` stays open and unmerged: merge or close it yourself on
+   GitHub, and take `pixi-needs-human` off if it is on.
+2. When both are in, Pixi posts the usual Done comment, adds the final
+   labels and takes `pixi-working` off. ENG-127 stays Done, and you do
+   nothing else.
+3. Had you set **Canceled** instead, Pixi would stop at its next check
+   without a comment. `acme/shop-web#2` would stay open and unmerged.
+
 ### How a gate waits
 
 ```mermaid
 flowchart TD
   O[Gate opens: its labels added,<br/>old decision labels removed,<br/>comment with a gate marker] --> SV[State saved with the open gate]
-  SV --> GU{pixi-stop or pixi-skip, a newer run<br/>of the issue, or the issue closed?}
-  GU -- "pixi-stop or pixi-skip" --> SK[Stop comment, pixi-working off,<br/>slot freed; waits until the label<br/>comes off, then back to the gate]
+  SV --> GU{pixi-stop or pixi-skip added by a person,<br/>a newer run of the issue, or the issue closed?}
+  GU -- "added by a person" --> SK[Stop comment, pixi-working off,<br/>slot freed; waits until the label<br/>comes off, then back to the gate]
   SK --> GU
   GU -- newer run --> SU[The run ends silently]
   GU -- closed --> FI[Saved state deleted, the slot<br/>freed; the run ends silently]
@@ -578,9 +612,9 @@ a run that already waits.
 
 ```mermaid
 flowchart TD
-  G[Grace period over,<br/>still in Triage, no pixi-skip] --> F{First in the queue<br/>and a free regular slot?}
+  G[Grace period over,<br/>still in Triage, no pixi-skip added by a person] --> F{First in the queue<br/>and a free regular slot?}
   F -- no --> W[Stays untouched in Triage;<br/>looks again every poll interval]
-  W --> L{Left Triage, pixi-skip<br/>or a new Triage entry?}
+  W --> L{Left Triage, a pixi-skip added<br/>by a person or a new Triage entry?}
   L -- yes --> E[The run ends silently,<br/>leaves the queue]
   L -- no --> F
   F -- yes --> S[Start: labels, In Progress,<br/>start comment; holds a regular slot]
@@ -1082,7 +1116,9 @@ A run that is working (an agent turn, a CI wait, a merge) ends silently at
 its next check before its next step, the same way: it does not merge, open
 pull requests or set **Done** on a closed issue. An agent turn that is
 already running finishes first; to stop it at once, add `pixi-stop` and then
-close the issue.
+close the issue. One exception: when the issue has several pull requests, a
+status that turns **Done** during the merge does not stop the run, which
+merges the rest; **Canceled** stops it there too (see [Merge](#merge)).
 
 ### Comment request
 
@@ -1095,9 +1131,10 @@ what to change in a comment; I continue at your next new comment."
 2. At your next new comment Pixi goes on as in step 3 of Gate 1 or Gate 2.
    Every comment people wrote since the gate comment is a request.
 
-The same comment request follows a question whose `pixi-needs-input` came off
-without an answer (see [Question](#question-pixi-needs-input)); there your
-next new comment is the answer.
+The same ✍️ comment follows a question whose `pixi-needs-input` came off
+without an answer, but there the label goes back on and Pixi waits at the
+question again, not at a comment request (see [Question](#question-pixi-needs-input));
+there you write the answer in a comment and remove the label again.
 
 ### Question: `pixi-needs-input`
 
@@ -1120,11 +1157,16 @@ repository acme/shop-cms from the plan. Which repository should I use?").
    wrote since the question as its answers.
 4. If you remove the label without a comment, Pixi asks for one: "✍️ The
    `pixi-needs-input` label came off, but I found no answer in a comment.
-   Write your answer in a comment; I continue at your next new comment." It
-   goes on at your next new comment (a comment request, see [Comment
-   request](#comment-request)). A run resumed after a mode switch at a saved
-   question still takes a removal without a comment as "no answer": the step
-   starts again, and the agent may ask again.
+   Write your answer in a comment, then remove the label again; I continue
+   when it comes off with a new comment." It puts `pixi-needs-input` back and
+   waits at the question again; the question is not asked a second time.
+   Write the answer, then remove the label again: a comment alone does not
+   continue the run while the label is on. Removing it again without a
+   comment gives the same ✍️ comment and the label back, so this repeats
+   until the label comes off with a new human comment. A run resumed after a
+   mode switch at a saved question waits the same way: a removal without a
+   comment does not start the step again, so the agent does not ask the same
+   question twice.
 
 If a bot or an app removes the label, Pixi puts it back (see
 [Unverified label or removal](#unverified-label-or-removal)).
@@ -1327,8 +1369,19 @@ to do; decide when you are ready.
 ### Stop: `pixi-stop` and `pixi-skip`
 
 Add `pixi-stop` to stop the run at once, or `pixi-skip` to stop it before
-its next step. Only a label a person added counts (Linear's label history);
-one an app added is ignored, and one whose author cannot be read counts.
+its next step. Only a label a person added stops the run (Linear's label
+history). A label an app added, and one whose author cannot be read, lets the
+run go on: Pixi says why, once per addition, and looks at the label again at
+its next check. A label that comes off and goes on again is a new addition
+and gets a new comment; when a later check reads a person, the run stops as
+described below.
+
+- an app added it: "⚠️ The `pixi-stop` label was added by an app, not a
+  person, so I keep going. To stop the run, a person has to add it."
+- who added it cannot be read: "⚠️ I could not read who added the `pixi-stop`
+  label, so I keep going and check again at my next step."
+
+With `pixi-skip` the comments carry that label's name.
 
 - During the grace period, or while a new issue waits for a slot in Triage,
   the run ends silently at its next look; the issue stays in Triage (to
@@ -1361,6 +1414,16 @@ Example: ENG-125's implementer has worked for 20 minutes when you add
    slot (or waits for one, with "⏳ **Waiting for a free slot.**") and
    starts the implementer again in a new sandbox; the branch and any pull
    request stay.
+
+Example: an automation adds `pixi-skip` to ENG-126 at 11:20, while Pixi
+implements.
+
+1. Pixi keeps going and posts "⚠️ The `pixi-skip` label was added by an app,
+   not a person, so I keep going. To stop the run, a person has to add it."
+   Nothing stops; the next check reads the label again and posts nothing.
+2. If you really want to stop it, remove the automation's label first, then
+   add `pixi-skip` yourself. Pixi stops at its next check with the ⏹️
+   comment, as in the first example, and you remove your label to go on.
 
 ### A pull request merged by hand
 
@@ -1423,8 +1486,8 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 
 | Label | Set by | Meaning |
 |---|---|---|
-| `pixi-skip` | person | Do not start, or stop before the next step; remove it to go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)). Only a person's label counts. |
-| `pixi-stop` | person | Stop at once, also a running agent turn (once the platform can interrupt one; until then before the next step); remove it to go on from there. Only a person's label counts. |
+| `pixi-skip` | person | Do not start, or stop before the next step; remove it to go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)). Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
+| `pixi-stop` | person | Stop at once, also a running agent turn (once the platform can interrupt one; until then before the next step); remove it to go on from there. Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
 | `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
 | `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. |
 | `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
@@ -1439,7 +1502,7 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
-| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot. Off while Pixi waits for a person: while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`) and during a comment request (`pixi-plan-changes` or `pixi-review-changes` without a comment), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**), while the run stops for `pixi-stop` or `pixi-skip` and when a closed issue ends it; after a stop or skip label comes off it goes back on, wherever the run stopped (a stop noticed at a gate keeps it off until that gate ends, and a run that has not started yet, such as one still waiting for its first slot, gets it only when it starts); a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, a resume that finds the issue closed takes it off, and one that finds `pixi-stop` or `pixi-skip` goes on and takes it off at its first check (see [Stop](#stop-pixi-stop-and-pixi-skip)). |
+| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot. Off while Pixi waits for a person: while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`) and during a comment request (`pixi-plan-changes` or `pixi-review-changes` without a comment), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**), while the run stops for `pixi-stop` or `pixi-skip` and when a closed issue ends it; after a stop or skip label comes off it goes back on, wherever the run stopped (a stop noticed at a gate keeps it off until that gate ends, and a run that has not started yet, such as one still waiting for its first slot, gets it only when it starts); a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, a resume that finds the issue closed takes it off, and one that finds a person's `pixi-stop` or `pixi-skip` goes on and takes it off at its first check (see [Stop](#stop-pixi-stop-and-pixi-skip)). |
 
 ```mermaid
 flowchart TD
@@ -1449,7 +1512,7 @@ flowchart TD
   G -- yes --> OFF[pixi-working off while the person is asked]
   OFF -- "the person reacts, the run goes on" --> ON
   G -- no --> W
-  W -- "pixi-stop or pixi-skip" --> STOPPED[pixi-working off, slot freed]
+  W -- "pixi-stop or pixi-skip added by a person" --> STOPPED[pixi-working off, slot freed]
   STOPPED -- "the label comes off, the run goes on" --> ON
   W -- "the end or a closed issue" --> END[pixi-working off]
 ```
@@ -1600,7 +1663,7 @@ flowchart TD
   G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners]
   H --> I{What does the issue show?}
   I -- Done or canceled --> I1[Saved state deleted, nothing to do]
-  I -- "pixi-stop or pixi-skip" --> I2[Goes on and stops at its first check:<br/>stop comment, waits for the label to come off]
+  I -- "pixi-stop or pixi-skip added by a person" --> I2[Goes on and stops at its first check:<br/>stop comment, waits for the label to come off]
   I -- back in Triage --> I3[Fresh run for that Triage entry,<br/>with the grace period]
   I -- otherwise --> L{Saved state whose owner is<br/>resume_task or in resume_owners?}
   L -- no --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
@@ -1980,9 +2043,9 @@ fails.
 | `MI_ISSUE_FORGE_MERGE_METHOD` | `merge` | `merge`, `squash` or `rebase`. |
 | `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` | `pixi@mimukodik.hu` | Committer e-mail of the agents' commits (the sandbox's `GIT_COMMITTER_EMAIL`); tells the reviewer's own pushes from anybody else's. |
 | `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
-| `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated folder names), with every harness. See [Skills and system prompt](#mi-issue-forge). |
+| `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated folder names), with every harness. At most 256 skills, a name of at most 128 bytes; over that the configuration step fails. See [Skills and system prompt](#mi-issue-forge). |
 | `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | Sent only together with `MI_ISSUE_FORGE_SKILLS_OFF`. `merge`: the forge's entries are added to the deployment's skill overrides; `replace`: the deployment's skill overrides are dropped and only the forge's entries apply. An unlisted skill keeps the deployment's setting with `merge` and is available with `replace`. Anything else fails the run's configuration step. |
-| `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). A relative path, or one with `..` or `:` (which api-rs rejects), fails the configuration step. |
+| `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). At most 32 paths, a path of at most 1024 bytes. A relative path, one with `..` or `:` (which api-rs rejects), or a list over one of the limits fails the configuration step. |
 
 Every whole-number setting must be at least 0, and these at least the value
 given: `PLAN_MAX_ROUNDS`, `CONFLICT_MAX_ATTEMPTS`, `MERGEABLE_POLL_SECONDS`,
@@ -1995,6 +2058,25 @@ accepts `1`, `true`, `yes`, `on` and `0`, `false`, `no`, `off`;
 `MI_ISSUE_FORGE_MERGE_METHOD` is `merge`, `squash` or `rebase`. The committer
 e-mail and the risk patterns are compared in lower case. The effort values are
 passed to the harness as they are.
+
+The configuration step also checks the platform's sandbox limits at the
+run's start: at most 256 disabled skills, a skill name of at most 128 bytes,
+at most 32 system prompt paths and a path of at most 1024 bytes. Over a limit
+the run stops there, and the error names the setting and the limit, for
+example `invalid MI_ISSUE_FORGE_SKILLS_OFF: '257' is more than the platform's
+256 skills` (the `ctx.log` line carries the count as `value`), or `invalid
+MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: '/srv/…' has a path longer than the
+platform's 1024 bytes` (the offending path as `value`).
+
+Example: the deployment lists 300 skill folders in
+`MI_ISSUE_FORGE_SKILLS_OFF`. Every run fails at its first step and logs
+`mi_issue_forge_config_invalid` with `setting=MI_ISSUE_FORGE_SKILLS_OFF`,
+`value=300` and the error above.
+
+1. Cut the list to 256 distinct skills or fewer in the deployment's environment (or
+   leave out a skill that is not needed).
+2. The next run of the issue reads the new value at its first step and
+   starts normally. Nothing in Linear has to be changed.
 
 ## Adding another tracker
 
