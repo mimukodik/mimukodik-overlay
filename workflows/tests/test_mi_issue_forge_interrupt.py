@@ -14,8 +14,22 @@ from _mi_issue_forge_fakes import (
     resolve_human,
 )
 from pydantic import BaseModel
-from test_mi_issue_forge_engine import BRANCH, bodies, happy_world, make_engine, run
-from test_mi_issue_forge_resume import KEY, ResumeContext, Stopped, resume, stopped_run
+from test_mi_issue_forge_engine import (
+    BRANCH,
+    CFG,
+    bodies,
+    happy_world,
+    make_engine,
+    run,
+)
+from test_mi_issue_forge_resume import (
+    KEY,
+    ResumeContext,
+    Stopped,
+    ThirdContext,
+    resume,
+    stopped_run,
+)
 from test_mi_issue_forge_stop import _remove
 
 from workflows.mi_issue_forge import labels, prompts
@@ -105,7 +119,9 @@ def test_each_interrupted_turn_keeps_its_own_task(exists, kind):
     assert saved == [
         {"role": "planner", "label": "task", "thread": first["kwargs"]["thread_key"]}
     ]
-    assert seen == [None]
+    # The restarted turn itself still finds the key: it goes when the turn
+    # returns, so a stop inside it leaves the key for the continuation.
+    assert seen == [saved[0]]
     assert world.kv[KEY]["stopped_turn"] is None
     for call in world.agent_calls:
         assert call["kwargs"]["interrupt_on"] == {
@@ -139,6 +155,28 @@ def test_thread_status_failure_asks_then_starts_a_new_thread():
     assert again["text"] == first["text"]
     assert again["kwargs"]["thread_key"] != first["kwargs"]["thread_key"]
     assert any(e["event"] == "mi_issue_forge_thread_status_failed" for e in ctx.logs)
+
+
+def test_the_thread_status_failure_is_logged_once_inside_its_step():
+    # The log belongs to the step: a replay reads the step's answer from its
+    # checkpoints and must not write the log again.
+    world = happy_world()
+    world.responses["implement"] = [interrupted, DEFAULTS["implement"]]
+    world.humans["human"] = [resolve_human()]
+    ctx = FakeContext(world)
+    ctx.thread_status_script = [RuntimeError("unavailable")] * 3
+    first = run(world, ctx=ctx)
+    assert first["status"] == "merged"
+    failures = [
+        e for e in ctx.logs if e["event"] == "mi_issue_forge_thread_status_failed"
+    ]
+    assert len(failures) == 1
+
+    replay = FakeContext(world, memo=dict(ctx.memo))
+    assert run(world, CFG, replay) == first
+    assert not any(
+        e["event"] == "mi_issue_forge_thread_status_failed" for e in replay.logs
+    )
 
 
 def test_stop_right_before_a_turn_prevents_it_starting():
@@ -198,6 +236,34 @@ def test_mode_resume_uses_a_saved_thread_once_only_where_the_branch_survives(
         assert ctx.thread_status_calls == []
         assert calls[-1]["kwargs"]["thread_key"] != saved["thread"]
         assert not calls[-1]["text"].startswith("A person stopped")
+
+
+def test_a_resumed_restart_stopped_in_its_turn_keeps_the_saved_thread():
+    # The mode switch stops the resumed run after the restarted turn is due,
+    # inside the platform call, so the saved key must stay with the state; a
+    # later resume asks the platform about the saved thread again.
+    world = happy_world()
+
+    def cancel_turn(w, text, kwargs):
+        raise Stopped()
+
+    world.responses["review"] = [stop_now, DEFAULTS["review"]]
+    world.humans["stop"] = [cancel]
+    stopped_run(world)
+    world.tracker.human_remove(labels.STOP)
+    saved = world.kv[KEY]["stopped_turn"]
+    assert saved and (saved["role"], saved["label"]) == ("review", "review")
+    world.responses["review"] = [cancel_turn, DEFAULTS["review"]]
+    ctx = ResumeContext(world)
+    ctx.thread_status_script = [True]
+    with pytest.raises(Stopped):
+        resume(world, ctx=ctx)
+    assert world.kv[KEY]["stopped_turn"] == saved
+
+    third = ThirdContext(world)
+    third.thread_status_script = [True]
+    assert resume(world, ctx=third, stopped="task-0002-efgh")["status"] == "merged"
+    assert third.thread_status_calls == [saved["thread"]]
 
 
 @pytest.mark.parametrize(

@@ -49,9 +49,10 @@ own `resume_owners`, because it may have been stopped before it took the state
 over); state another run saved is not resumed. A third input, `resume_stopped`,
 is a JSON array of the task ids of every run the switch stopped that gets a
 continuation: the run asks the platform about none of them when it looks at the
-slot record, because the continuation of that issue takes its slot or queue
-place over. Without such state the run starts from the beginning at once,
-without the grace period.
+slot record. A listed owner stays protected while its marked continuation is
+active, or while it has no marker and its issue is open; the README's Run state
+section (under Concurrency limit) has the rest. Without such state the run
+starts from the beginning at once, without the grace period.
 
 CI. The workflow also listens for githubbot's `ci-completed` event
 (correlation `<owner>/<repo>:<head_sha>`, lowercased), with polling as the

@@ -632,8 +632,12 @@ a run that already waits.
   run. There is no lease or expiry timer. A waiting run frees a dead run's
   entry at its next look. A status-call error keeps the record and
   follows the slot step's existing failure handling.
-  A waiting issue also frees slots of closed issues and of issues with a
-  person's `pixi-skip` or `pixi-stop` (an app's label frees nothing).
+  A waiting issue frees only the entry without an owner of a closed issue or
+  of one with a person's `pixi-skip` or `pixi-stop` (an app's label frees
+  nothing). An entry that names a run is never freed by its issue's status or
+  labels: its run gives the slot back, or run state finds the run inactive, so
+  a Done issue still merging and a canceled or skipped issue whose turn still
+  runs keep their slots.
   Release when a run ends or stops is best effort: a failure logs
   `mi_issue_forge_slot_step_failed`; another run frees the entry after the
   holding run ends. A mode-switch resume takes over yielded precedence,
@@ -1768,7 +1772,7 @@ flowchart TD
   G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners, resume_stopped]
   H --> I{What does the issue show?}
   I -- Done or canceled --> I1[Saved state deleted, nothing to do]
-  I -- "pixi-stop or pixi-skip added by a person" --> I2[Goes on and stops at its first check:<br/>stop comment, waits for the label to come off]
+  I -- "pixi-stop or pixi-skip added by a person" --> I2[Waits for the label to come off<br/>before it changes anything:<br/>stop comment, then the saved phase]
   I -- back in Triage --> I3[Fresh run for that Triage entry,<br/>with the grace period]
   I -- otherwise --> L{Saved state whose owner is<br/>resume_task or in resume_owners?}
   L -- no --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
@@ -1780,7 +1784,7 @@ flowchart TD
   ST -- yes --> SB{Interrupted turn's sandbox still exists?}
   SB -- yes --> SC[Same thread: continue-after-stop prompt<br/>with the turn's own task]
   SB -- no --> SN[New thread: the turn's own task unchanged]
-  SC --> SD[Only the matching turn clears its saved key at start]
+  SC --> SD[Only the matching turn clears its saved key,<br/>when that turn returns]
   SN --> SD
   ST -- "resumed Gate 2 or merge returns to loop: head moved" --> SX[Drop the saved stopped-turn key]
   ST -- "first pass ends without a matching turn" --> SX
@@ -1812,7 +1816,9 @@ predecessor, which the next resume run still finds through `resume_owners`.
 
 The run first reads the issue: finished (Done or canceled) deletes the saved
 state and ends the run, with nothing to do; with `pixi-stop` or `pixi-skip`
-on, the run goes on and stops at its first check (see [Stop](#stop-pixi-stop-and-pixi-skip));
+on, the run waits for the label to come off (see [Stop](#stop-pixi-stop-and-pixi-skip))
+before it changes anything: no clean-up and no phase of the saved state
+starts while it is on, so the stopped run's branch and pull request stay;
 back in Triage means a fresh run for that Triage entry, with the grace
 period. A mode-resume run that ends on a closed issue before it started
 reports `skipped` with reason `finished` and takes the `pixi-working` label
@@ -1836,7 +1842,9 @@ and continues from the saved phase.
 
 A turn interrupted by a person's stop saves `{role, label, thread}` in the
 state's top-level `stopped_turn`, before waiting. The restarted turn consumes
-and clears it at start only if its role and base label match the saved turn.
+it only if its role and base label match the saved turn, and clears it when
+that turn returns: a run a mode switch stops inside the restarted turn keeps
+the key for its continuation.
 A mode-resume run uses it only during the first pass of the resumed phase:
 `loop`, the Gate 2 `changes` fix in `review_gate`, or the `merging` conflict
 turn. On a matching turn, `thread_status` chooses the same-thread

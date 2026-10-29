@@ -181,6 +181,9 @@ def test_a_waiting_new_issue_that_leaves_triage_ends_and_leaves_the_queue():
 
 
 def test_a_finished_or_dead_holder_frees_its_slot():
+    # Run state frees a dead run's holder, whatever its issue says: only a
+    # run gives its slot back, and one that has ended does so through its
+    # state.
     world = happy_world()
     busy(world, "a", "b")
     world.run_states = {"task-b": "failed"}
@@ -198,14 +201,60 @@ def test_a_finished_or_dead_holder_frees_its_slot():
     ):
         world = happy_world()
         busy(world, "a", "b")
+        world.run_states = {"task-b": "failed"}
         world.tracker.other_issues.update(a=a, b=b)
         for name in (labels.SKIP, labels.STOP):
             world.tracker.other_actors[("b", name)] = LabelActor(
                 added=True, by_human=True, actor_name="Ada"
             )
         assert run(world)["status"] == "merged"
-        # The slot freed this way is taken at once, without a wait.
+        # The slot of the ended run is taken at once, without a wait.
         assert not any("slot.wait." in n for n in world.sleeps)
+
+
+@pytest.mark.parametrize("state", ["completed", "canceled", "skipped"])
+def test_a_closed_or_skipped_holder_whose_run_is_active_keeps_its_slot(state: str):
+    # The issue's status and a person's label say nothing about the run: a
+    # Done issue still merging and a canceled or skipped issue whose turn
+    # still runs keep their slots, and another issue waits.
+    world = happy_world()
+    busy(world, "a", "b")
+    if state == "skipped":
+        world.tracker.other_issues["a"] = other_issue("a", labels=(labels.SKIP,))
+        world.tracker.other_actors[("a", labels.SKIP)] = LabelActor(
+            added=True, by_human=True, actor_name="Ada"
+        )
+    else:
+        world.tracker.other_issues["a"] = other_issue("a", status_kind=state)
+    still_held: list[bool] = []
+
+    def act(w: World, name: str) -> None:
+        if "slot.wait." in name and "a" in w.kv[SLOTS]["holders"]:
+            still_held.append(True)
+            del w.kv[SLOTS]["holders"]["a"]
+
+    world.on_sleep = act
+    assert run(world)["status"] == "merged"
+    assert still_held == [True]  # held until its run ended
+    assert mine(world) == ""  # given back at the end
+
+
+def test_a_closed_holder_without_an_owner_frees_its_slot():
+    # An entry of the old record names no run, so no run-state check can free
+    # it: a closed one goes when a waiting issue looks.
+    world = happy_world()
+    world.kv[SLOTS] = {
+        "holders": {
+            "a": {"kind": "regular", "key": "A", "since": 0},
+            "b": holder("b"),
+        },
+        "queue": [],
+    }
+    world.tracker.other_issues.update(
+        a=other_issue("a", status_kind="completed"), b=other_issue("b")
+    )
+    assert run(world)["status"] == "merged"
+    assert not any("slot.wait." in n for n in world.sleeps)
 
 
 @pytest.mark.parametrize("label", [labels.SKIP, labels.STOP])
@@ -377,6 +426,8 @@ def test_a_decision_takes_the_slot_of_a_closed_issue_without_waiting():
     def approve_when_full(w: World) -> None:
         busy(w, "a", "b", extra="c")
         w.tracker.other_issues["c"] = other_issue("c", status_kind="canceled")
+        # The closed issue's run has ended, so run state frees its slot.
+        w.run_states = {"task-c": "failed"}
         approve_plan(w)
 
     world.humans["plan"] = [approve_when_full]

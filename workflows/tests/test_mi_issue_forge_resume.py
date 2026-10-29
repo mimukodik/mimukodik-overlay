@@ -602,6 +602,60 @@ def test_resume_during_the_implementation_closes_a_pull_request_of_the_stopped_r
     assert ("acme/api", BRANCH) in world.github.deleted
 
 
+def test_a_resumed_run_keeps_the_stopped_branch_while_a_person_stops_it():
+    # A person's pixi-stop is on the issue when the run resumes: the stopped
+    # run's branch and pull request stay until the label is off.
+    world = happy_world()
+    _stopped_with_an_open_pull_request(world)
+    assert phase(world) == "implementing"
+    world.tracker.human_add(labels.STOP)
+    world.humans["review"] = [approve_review]
+    seen: list[tuple[list, list]] = []
+
+    def go_on(w: World) -> None:
+        seen.append((list(w.github.closed), list(w.github.deleted)))
+        w.tracker.human_remove(labels.STOP)
+
+    world.humans["stop"] = [go_on]
+    assert resume(world)["status"] == "merged"
+    # Nothing of the stopped run went while the label was on.
+    assert seen == [([], [])]
+    assert ("acme/api", 1) in world.github.closed
+    assert ("acme/api", BRANCH) in world.github.deleted
+
+
+def test_a_resumed_start_keeps_the_dead_runs_pull_request_while_a_person_stops_it():
+    from _mi_issue_forge_fakes import FakePull
+
+    # No saved state: the run starts fresh, and its clean-up (the old labels,
+    # the pull requests of earlier runs) waits for the label to come off.
+    world = happy_world()
+    world.tracker.set_status(world.tracker.issue, "in_progress")
+    world.tracker.bot_add(labels.PLAN_READY)  # an earlier run left it on
+    world.tracker.comment(world.tracker.issue, "https://github.com/acme/api/pull/1")
+    world.github.branches[("acme/api", BRANCH)] = "sha-old"
+    world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, BRANCH, "main")
+    world.tracker.human_add(labels.STOP)
+    seen: list[tuple[list, list, bool]] = []
+
+    def go_on(w: World) -> None:
+        seen.append(
+            (
+                list(w.github.closed),
+                list(w.github.deleted),
+                labels.PLAN_READY in w.tracker.label_names,
+            )
+        )
+        w.tracker.human_remove(labels.STOP)
+
+    world.humans["stop"] = [go_on]
+    assert resume(world)["status"] == "merged"
+    assert seen == [([], [], True)]  # nothing was cleaned up before the wait
+    assert ("acme/api", 1) in world.github.closed
+    assert ("acme/api", BRANCH) in world.github.deleted
+    assert labels.PLAN_READY not in world.tracker.label_names
+
+
 def test_resume_in_the_review_loop_reviews_the_open_pull_requests_again():
     world = happy_world()
     world.responses["review"] = [stopper, DEFAULTS["review"]]
