@@ -3,9 +3,18 @@
 import asyncio
 
 import pytest
-from _mi_issue_forge_fakes import DEFAULTS, FakeContext, TurnError, resolve_human
+from _mi_issue_forge_fakes import (
+    DEFAULTS,
+    GREEN,
+    RED,
+    FakeContext,
+    TurnError,
+    approve_review,
+    request_changes,
+    resolve_human,
+)
 from pydantic import BaseModel
-from test_mi_issue_forge_engine import bodies, happy_world, make_engine, run
+from test_mi_issue_forge_engine import BRANCH, bodies, happy_world, make_engine, run
 from test_mi_issue_forge_resume import KEY, ResumeContext, Stopped, resume, stopped_run
 from test_mi_issue_forge_stop import _remove
 
@@ -19,6 +28,22 @@ class Answer(BaseModel):
 
 def interrupted(w, text, kwargs):
     return TurnError("stopped", reason="turn_interrupted")
+
+
+def stop_now(w, text, kwargs):
+    """The turn is interrupted by a person's stop."""
+    w.tracker.human_add(labels.STOP)
+    return interrupted(w, text, kwargs)
+
+
+def cancel(w):
+    raise Stopped()
+
+
+def resolve_and_clear(w, text, kwargs):
+    """The conflict agent resolves the conflict and pushes."""
+    w.github.mergeable_states.clear()
+    return DEFAULTS["conflict"](w, text, kwargs)
 
 
 @pytest.mark.parametrize("exists", [True, False])
@@ -122,19 +147,20 @@ def test_stop_right_before_a_turn_prevents_it_starting():
     engine = make_engine(world, ctx=ctx)
     world.tracker.human_add(labels.STOP)
     seen = []
-    world.humans["stop"] = [_remove(labels.STOP, seen)]
+    seen_calls = []
+
+    def remove(w):
+        seen_calls.append(len(w.agent_calls))
+        _remove(labels.STOP, seen)(w)
+
+    world.humans["stop"] = [remove]
     world.responses["planner"] = [lambda w, t, k: {"value": 1}]
     assert asyncio.run(
         engine._turn_with_repair("planner", "task", "task", Answer, None)
     ) == {"value": 1}
+    assert seen_calls == [0]
     assert seen == [(False, "", [labels.STOP])]
     assert len(world.agent_calls) == 1
-    assert (
-        world.tracker.log.index(
-            next(e for e in world.tracker.log if e.get("kind") == "prompt")
-        )
-        > 0
-    )
 
 
 @pytest.mark.parametrize(
@@ -220,3 +246,109 @@ def test_a_failed_read_right_before_a_turn_asks_before_starting():
     ) == {"value": 1}
     assert seen == [0]
     assert len(world.agent_calls) == 1
+
+
+def test_a_resumed_gate_that_goes_back_to_the_loop_forgets_the_saved_thread():
+    world = happy_world()
+    world.humans["review"] = [
+        request_changes(labels.REVIEW_CHANGES, "Use the new icon.")
+    ]
+    world.responses["fix"] = [stop_now, DEFAULTS["fix"]]
+    world.humans["stop"] = [cancel]
+    stopped_run(world)
+    world.tracker.human_remove(labels.STOP)
+    assert world.kv[KEY]["phase"] == "review_gate"
+    saved = world.kv[KEY]["stopped_turn"]
+    assert saved and (saved["role"], saved["label"]) == ("fix", "changes")
+    # A push while nothing runs: the branch the saved key was for is gone.
+    world.github.push("acme/api", BRANCH)
+    world.humans["review"] = [
+        request_changes(labels.REVIEW_CHANGES, "Use a shorter label."),
+        approve_review,
+    ]
+    ctx = ResumeContext(world)
+    assert resume(world, ctx=ctx)["status"] == "merged"
+    assert ctx.thread_status_calls == []
+    again = world.calls("fix")[-1]
+    assert "restart" not in again["step"]
+    assert not again["text"].startswith("A person stopped")
+
+
+def test_a_resumed_loop_forgets_a_saved_thread_its_first_pass_does_not_use():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    world.responses["ci_fix"] = [stop_now, DEFAULTS["ci_fix"]]
+    world.humans["stop"] = [cancel]
+    stopped_run(world)
+    world.tracker.human_remove(labels.STOP)
+    assert world.kv[KEY]["phase"] == "loop"
+    saved = world.kv[KEY]["stopped_turn"]
+    assert saved and (saved["role"], saved["label"]) == ("ci_fix", "cifix")
+    # The failed check passes when it is read again: the first pass needs no
+    # CI fix turn, so no turn of it uses the saved key.
+    world.github.ci[world.kv[KEY]["prs"][0]["head_sha"]] = [list(GREEN)]
+    # The fix turn at Gate 2 pushes a head whose checks fail: the next round
+    # has a CI fix turn with the saved role and base label.
+    world.github.ci_by_repo["acme/api"] = [RED]
+    world.humans["review"] = [
+        request_changes(labels.REVIEW_CHANGES, "Use the new icon."),
+        approve_review,
+    ]
+    ctx = ResumeContext(world)
+    assert resume(world, ctx=ctx)["status"] == "merged"
+    assert ctx.thread_status_calls == []
+    cifix = world.calls("ci_fix")[-1]
+    assert "restart" not in cifix["step"]
+    assert not cifix["text"].startswith("A person stopped")
+
+
+def test_a_restart_without_a_label_keeps_another_turns_saved_thread():
+    world = happy_world()
+    world.responses["review"] = [stop_now, DEFAULTS["review"]]
+    world.humans["stop"] = [cancel]
+    stopped_run(world)
+    world.tracker.human_remove(labels.STOP)
+    saved = world.kv[KEY]["stopped_turn"]
+    assert saved and (saved["role"], saved["label"]) == ("review", "review")
+    # After the stop the head's checks fail: the resumed run's first pass has
+    # a CI fix turn. Its stop label is gone already, so it restarts at once,
+    # and that restart must not clear the review turn's key.
+    world.github.ci[world.kv[KEY]["prs"][0]["head_sha"]] = [list(RED)]
+    world.responses["ci_fix"] = [interrupted, DEFAULTS["ci_fix"]]
+    ctx = ResumeContext(world)
+    assert resume(world, ctx=ctx)["status"] == "merged"
+    assert world.calls("ci_fix")[-1]["step"].endswith("cifix.restart1")
+    assert ctx.thread_status_calls.count(saved["thread"]) == 1
+    review = world.calls("review")[-1]
+    assert review["step"].endswith(".restart1")
+    assert review["text"].startswith("A person stopped")
+    assert review["kwargs"]["thread_key"] == saved["thread"]
+
+
+@pytest.mark.parametrize("where", ["gate", "merge"])
+def test_mode_resume_uses_a_saved_thread_in_the_gate_and_merge_turns(where):
+    world = happy_world()
+    if where == "gate":
+        world.humans["review"] = [
+            request_changes(labels.REVIEW_CHANGES, "Use the new icon.")
+        ]
+        world.responses["fix"] = [stop_now, DEFAULTS["fix"]]
+    else:
+        world.github.mergeable_states["acme/api"] = ["dirty"]
+        world.responses["conflict"] = [stop_now, resolve_and_clear]
+    world.humans["stop"] = [cancel]
+    stopped_run(world)
+    world.tracker.human_remove(labels.STOP)
+    assert world.kv[KEY]["phase"] == ("review_gate" if where == "gate" else "merging")
+    saved = world.kv[KEY]["stopped_turn"]
+    role, label = ("fix", "changes") if where == "gate" else ("conflict", "conflict")
+    assert saved and (saved["role"], saved["label"]) == (role, label)
+    world.humans["review"] = [approve_review]
+    ctx = ResumeContext(world)
+    ctx.thread_status_script = [True]
+    assert resume(world, ctx=ctx)["status"] == "merged"
+    assert ctx.thread_status_calls == [saved["thread"]]
+    turn = world.calls(role)[-1]
+    assert turn["step"].endswith(".restart1")
+    assert turn["text"].startswith("A person stopped")
+    assert turn["kwargs"]["thread_key"] == saved["thread"]

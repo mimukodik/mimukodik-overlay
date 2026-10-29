@@ -13,11 +13,16 @@ going on after a model provider error (429, 5xx, overload, a model-API
 timeout): the turn waits, until the reset the error gives or 30 seconds
 doubling, at most 15 minutes in total for the turn with its retry and
 repair, and goes on in the same sandbox; a reset farther away asks a person.
-A person's pixi-stop interrupts a running turn. After removal, thread_status decides: continue the same thread
-with the full task if its sandbox exists, otherwise start a new thread with
-the interrupted turn's own task. Any other failed turn is retried once in
-a new sandbox. One turn covers every repository of the step. While a turn runs (its retry and
-repair included), the issue carries `pixi-working`.
+A person's pixi-stop interrupts a running turn: every turn declares
+interrupt_on, and the issue is also read right before each turn, so a stop
+added just before a turn waits there. After the label comes off,
+thread_status decides: when the turn's sandbox still exists, the same
+thread gets the continue-after-stop prompt around the turn's own task;
+otherwise a new thread gets that task unchanged. An interrupted turn whose
+stop label is already gone restarts at once, once per turn; a second such
+interrupt is a failed turn. Any other failed turn is retried once in
+a new sandbox. One turn covers every repository of the step. While a turn
+runs (its retry and repair included), the issue carries `pixi-working`.
 
 Facts: branches, heads, commits and CI come from GitHub; an agent's answer
 only adds its summary, deviations and responses.
@@ -836,7 +841,8 @@ class ForgeEngine:
         """pixi-stop or pixi-skip, when a person added it; "" otherwise. A
         label an app added, or one whose author cannot be read, never stops
         the run: it writes why, once per addition, and the next check reads
-        the label again."""
+        the label again. With only_stop, pixi-skip is ignored: it never
+        interrupts a turn or stops one about to start."""
         for name in (labels.STOP,) if only_stop else (labels.STOP, labels.SKIP):
             if not issue.has(name):
                 # Gone: a later addition is a new one, with its own comment.
@@ -1844,9 +1850,18 @@ class ForgeEngine:
         stop = await self._stop_label(self.issue, only_stop=True)
         if stop:
             await self._stop_wait(stop, self.issue)
-        if self._stopped_turn and ".restart" in label:
-            self._stopped_turn = None
-            await self.save_state()
+        saved = self._stopped_turn
+        if saved and ".restart" in label:
+            # Only this turn's own key: another turn's restart says nothing
+            # about the branch the saved turn ran in.
+            restarted = (
+                label.split(".restart", 1)[0]
+                .removesuffix(".retry")
+                .removesuffix(".repair")
+            )
+            if (saved["role"], saved["label"]) == (role, restarted):
+                self._stopped_turn = None
+                await self.save_state()
         name = self._name(f"agent.{label}")
         task = str(getattr(self.ctx, "task_id", "") or "")
 
@@ -1922,7 +1937,13 @@ class ForgeEngine:
         the same sandbox and thread: until the reset the error gives (at least
         30 seconds), or 30 seconds doubling, at most 15 minutes in total over
         the whole turn (`budget`). A reset farther away, or an error that
-        outlasts the wait, is returned with `provider` set."""
+        outlasts the wait, is returned with `provider` set.
+        A turn that a person's stop interrupted waits for the label to come
+        off (with the label already gone it restarts at once, once per turn)
+        and restarts through _restart_thread with task, the turn's own task
+        (prompt when not given). A saved stopped_turn whose role and base
+        label match is restarted the same way, once, during the first pass of
+        the resumed phase."""
         own_task = task if task is not None else prompt
         restarts = 0
         saved = self._stopped_turn
@@ -3986,6 +4007,9 @@ class ForgeEngine:
                     # Stopped while the conflict agent worked, and a head moved:
                     # the agent's resolution, as far as the run can tell.
                     self.conflict_resolved = True
+                # The saved turn's branch is not the one the run goes on with:
+                # a head moved since the review.
+                self._stopped_turn = None
                 entry = "loop"
         while True:
             if entry == "loop":
@@ -4041,12 +4065,18 @@ class ForgeEngine:
                 if gate == "merged":
                     return await self.finish(decision)
                 if gate == "changes":
+                    # A key no turn of this pass used would wrap a later
+                    # round's task in an old sandbox: the change turns keep
+                    # their labels every round.
+                    self._stopped_turn = None
                     continue
                 outcome = await self._merge(decision, auto=False)
             if outcome == "changed":
                 # A new push invalidates an earlier human approval.
                 await self.read_issue()
                 await self.remove_labels_present([labels.REVIEW_APPROVED])
+                # A key no turn of this pass used is not for the next round.
+                self._stopped_turn = None
                 continue
             return await self.finish(decision)
 
