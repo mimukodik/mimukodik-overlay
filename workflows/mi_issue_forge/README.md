@@ -380,6 +380,16 @@ every pull request is in, or when the merge hands over to a person's review
 (Gate 2). **Canceled** still ends it silently at the next
 check. At a gate a closed issue ends the run as before.
 
+If a mode switch stops the run in this merge window after the issue became
+**Done**, it is not resumed: linearbot starts no continuation for a completed
+issue, and `resume()` ends on one. Remaining pull requests stay open without
+a comment.
+
+1. On GitHub, check the remaining open pull requests on `pixi/` head branches
+   whose issue is Done.
+2. Merge or close each remaining pull request by hand. Before a deployment,
+   follow the check in [Rollout](#rollout).
+
 Example: ENG-127 has two pull requests, `acme/shop-api#1` and
 `acme/shop-web#2`, and the auto merge is going in. At 14:05, right after the
 first one is merged, you set ENG-127 to **Done** by hand.
@@ -640,7 +650,8 @@ a run that already waits.
   including a yielded queue entry's original position; only priority issues
   pass that rank, and it has no time limit.
 - **Slot store failure.** Every other slot step (take, renew, release at a
-  gate, leave the queue, free finished holders, adopt, read the clock) is
+  gate, leave the queue, free finished holders, adopt, mark a step boundary,
+  set the continuation marker, read the clock) is
   tried three times, 2 and 10 seconds apart; a compare-and-swap that loses 20
   times in a row also counts as a failure ("the slot record kept changing").
   Then Pixi asks for help: `pixi-needs-human` and "🛑 **Technical failure in
@@ -706,7 +717,7 @@ fails in any box asks for help as described above:
 
 ```mermaid
 flowchart TD
-  A[Slot step: take, renew, release,<br/>leave, free holders, adopt or clock] --> B{Works within 3 tries,<br/>2 and 10 seconds apart?}
+  A[Slot step: take, renew, release,<br/>leave, free holders, adopt, boundary,<br/>continuing.set or clock] --> B{Works within 3 tries,<br/>2 and 10 seconds apart?}
   B -- yes --> C[The run goes on]
   B -- no --> H[pixi-needs-human: Technical failure in<br/>step slot.kind, also after retrying;<br/>also inside another help request]
   H --> N[While it waits no slot step runs;<br/>the issue keeps the slot it had]
@@ -1150,7 +1161,8 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 ```
 
 The step's name says which slot step failed (`slot.take`, `slot.renew`,
-`slot.release`, `slot.leave`, `slot.drop`, `slot.adopt` or `slot.clock`).
+`slot.release`, `slot.leave`, `slot.drop`, `slot.adopt`, `slot.boundary`,
+`slot.continuing.set` or `slot.clock`).
 While the help request waits, Pixi runs no slot step: ENG-123 keeps the slot
 it had while its run is active. Other runs check its state; a failed status
 call does not free it.
@@ -1884,7 +1896,12 @@ its existing new-branch and new-sandbox restart rule. Phase behavior:
   tries, 2 and 10 seconds apart) and then goes to a person with
   `pixi-needs-human`, so no pull request of the stopped run stays open by
   accident;
-- while merging it merges; a merge the stopped run asked for counts as its own.
+- while merging it merges, provided the issue is still open. If the mode
+  switch stopped it after the issue became Done, linearbot starts no
+  continuation and `resume()` ends on a completed issue. Remaining pull
+  requests stay open without a comment. Follow the numbered manual steps in
+  [Merge](#merge) to merge or close them by hand. For an open issue, a merge
+  the stopped run asked for counts as its own.
   That holds only while GitHub has not answered: once the request was refused
   or failed (the run then asks for help with `pixi-needs-human`), a merge a
   person makes by hand is recorded as merged outside the workflow, also after
@@ -1963,7 +1980,10 @@ The handler is replayed from the start after every suspension, so:
   (`working.run.*`; their name changed when the label started to follow the
   whole run, so a run started earlier does not take their checkpoints for its
   own),
-  the reads of the comments since the latest help request, the label step of a resumed run and
+  the reads of the comments since the latest help request (`help.comments.*`)
+  and of the discussion read again for a step's next try (`help.discussion.*`),
+  the stop-label author reads (`stop.actor.*`, who added a stop label),
+  the label step of a resumed run (`labels.ensure.resume.*`) and
   the slot steps (`slot.*`), the issue reads right before every agent turn
   (`stop.before_turn.*`) and the sandbox checks after an interrupt
   (`thread.status.*`) are numbered on their own, so adding
@@ -1991,17 +2011,49 @@ The handler is replayed from the start after every suspension, so:
   added meanwhile, shifted names for every later step (comments and agent
   turns again). Stop every run in flight with the mode switch before that
   deploy and resume them after it; a resumed run has no grace period.
+  Closing superseded pull requests (`github.pr.supersede.close.*`) adds
+  main-counter steps: a run that closes one gets different names for every
+  later step. This is another reason to stop runs with the mode switch
+  around this deploy.
 
 ## Rollout
 
-This forge needs the porta release supporting `interrupt_on` and
-`ctx.thread_status`. Deploy that release first: without `interrupt_on` every
-turn fails because the platform rejects an unknown argument; without
-`ctx.thread_status` every interrupt opens a help request.
-Stop runs in flight with the mode switch before this deploy and resume them
-after it (Setup, step 1). Older runs have no `stop.before_turn.*` checkpoints;
-replay would read the live issue before already checkpointed turns and could
-leave their checkpointed path.
+This forge needs a porta release with all of these capabilities:
+
+- `ctx.run_status` is a hard requirement: without it, every slot lookup that
+  finds another issue's entry fails and asks a person.
+- Conditional `ctx.kv_put(..., expected=...)` in the Python workflow host
+  and conditional `ctx.kv.put` in api-rs are required for slot writes. An
+  older api-rs makes writes unconditional; an older host rejects `expected`,
+  so every slot step fails and asks a person.
+- `ctx.thread_status` is required to inspect interrupted turns; without it,
+  every interrupt opens a help request.
+- The `interrupt_on` turn argument is required; without it, every turn fails
+  because the platform rejects the unknown argument.
+- `ctx.emit_event` wakes the run receiving a handed-over slot. Without it,
+  the workflow logs `mi_issue_forge_bell_unavailable`; that run finds its slot
+  at its next poll, within one poll interval. A failed emission is logged as
+  `mi_issue_forge_bell_failed`, with the same polling fallback.
+- linearbot must send the `resume_stopped` input, stop events (including the
+  `pixi-stop` turn interrupt and the stop-gate doorbell), and the priority
+  doorbell for `pixi-priority`. Without the priority doorbell, the label is
+  noticed when the grace or slot wait ends and still puts the issue first
+  in the queue.
+
+Follow this sequence once for the deployment; [Durability](#durability)
+explains why runs must be stopped:
+
+1. Before switching the mode, inspect open GitHub pull requests on `pixi/`
+   head branches and check their linked issues. For each Done issue, merge
+   or close the remaining pull request by hand. A run stopped after Done in
+   the merge window gets no continuation or comment (see [Merge](#merge)).
+2. Record the current `MI_ISSUE_FORGE_MODE`, switch it to `off` by restarting
+   linearbot, and confirm in the workflow run list that no run is in flight.
+3. Deploy the porta release with all the capabilities above.
+4. Deploy this workflow branch.
+5. Restore the previous mode by restarting linearbot with the recorded
+   value. The stopped issues handled by that mode receive continuations;
+   completed issues do not.
 
 ## Setup
 
@@ -2012,20 +2064,12 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    `LINEARBOT_API_KEY` ingress may emit only `mi-issue-forge-signal` workflow
    events, and start, cancel and list runs of the `mi_issue_forge` workflow
    only (its ingress spec in `auth.rs` names it). Keep
-   `apiRs.workflowHostSandbox=true` (default). The concurrency limit needs
-   the conditional `ctx.kv.put` in api-rs and `ctx.kv_put(..., expected=...)`
-   in the Python workflow host, so deploy porta before the workflow: an older
-   api-rs makes the slot writes unconditional, and an older host rejects the
-   `expected` argument, so every slot step fails and asks a person. When the
-   limit first reaches a running workflow, stop the runs in flight with the
-   mode switch before the deploy (restart linearbot with another
-   `MI_ISSUE_FORGE_MODE`, for example `off`) and resume them after it
-   (restart it with the old mode); see Durability. Do the same for the
-   deploy that brings `pixi-priority` (it renamed the grace wait). Its
-   doorbell comes from linearbot (same porta change): with an older
-   linearbot, adding `pixi-priority` during the grace period or while a new
-   issue waits for a slot is only noticed when that wait ends; the label
-   still puts the issue first in the queue.
+   `apiRs.workflowHostSandbox=true` (default). The required porta release
+   provides `ctx.run_status`, conditional `ctx.kv_put(..., expected=...)`,
+   `ctx.thread_status`, the `interrupt_on` turn argument and `ctx.emit_event`,
+   plus linearbot's `resume_stopped` input, stop events and priority doorbell.
+   See [Rollout](#rollout) for each missing-capability consequence and the
+   numbered deployment sequence; follow that sequence before continuing here.
 2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`. The
    code sends placeholders (`LINEAR_API_KEY`, `GITHUB_TOKEN`); iron-proxy puts
    the real credentials in.
