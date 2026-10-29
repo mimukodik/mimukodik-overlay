@@ -780,6 +780,26 @@ def test_a_failing_slot_release_of_a_finished_issue_asks_nobody():
     assert "mi_issue_forge_slot_step_failed" in events
 
 
+def test_a_mode_resume_that_ends_on_a_closed_issue_takes_pixi_working_off():
+    # The marker step fails before resume() reads the issue, so the run never
+    # set its own label state: the label the stopped run left comes off all
+    # the same.
+    world = happy_world()
+    world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]
+    stopped_run(world)
+    world.tracker.issue = dataclasses.replace(
+        world.tracker.issue, status_kind="completed"
+    )
+    assert labels.WORKING in world.tracker.label_names
+    world.slot_store_down = True
+    world.humans["human"] = [
+        resolve_human(lambda w: setattr(w, "slot_store_down", False))
+    ]
+    result = resume(world)
+    assert (result["status"], result["reason"]) == ("skipped", "finished")
+    assert labels.WORKING not in world.tracker.label_names
+
+
 def test_a_mode_switch_start_without_state_waits_as_a_returning_issue():
     world = happy_world()
     world.tracker.issue = dataclasses.replace(

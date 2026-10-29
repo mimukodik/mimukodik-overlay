@@ -585,14 +585,30 @@ a run that already waits.
   takes an earlier run's slot or queue place over only while the entry is
   still in the record. A `mode-resume` run is the exception: linearbot gives
   it `resume_stopped`, the task ids of every run the switch stopped that gets
-  a continuation, and the run asks about none of them. The slot or queue place
-  of such a run is left to the continuation of its own issue, which takes it
-  over. A resumed run that ends without taking its predecessor's entries over
+  a continuation. As its first action in `run()`, before `resume()` reads
+  saved state, each `mode-resume` run writes `continuing[issue id] = ctx.task_id`
+  in the slot record with a top-level durable compare-and-swap step. A listed
+  owner is skipped while its issue has no marker or the marked continuation
+  is active. If that continuation is inactive, the owner is checked normally:
+  its slot or queue place is dropped only if the owner is also inactive. A
+  marker that names a run `resume_stopped` lists is a leftover from the switch
+  before: a cancelled run runs no end path, so its marker stays. That run is
+  already stopped, and the issue's continuation is a new run that has not
+  written its marker yet, so the listed owner stays protected and the stale
+  marker goes.
+  Each look also drops inactive continuation markers, even those without slot
+  entries. A record written before `continuing` existed reads as an empty map.
+  A run that ends or leaves for good clears only its own marker when it
+  releases its slot or its predecessors' entries, keeping another
+  continuation's marker; giving the slot back at a gate keeps it, the run is
+  still alive. With empty `resume_stopped`,
+  owner checks work as before; a `mode-resume` run still writes and clears its
+  marker. A resumed run that ends without taking its predecessor's entries over
   (the issue was closed, a gate on the issue ended the run, or it was back in
   Triage and the new run ended before its slot step) removes the entries that
-  the runs it continues (`resume_task`, `resume_owners`) left, because the
-  other resumed runs leave them alone; an entry of any other run of the issue,
-  a later run included, stays. A new issue started in the same seconds gets no list, so it may
+  the runs it continues (`resume_task`, `resume_owners`) left; an entry of any
+  other run of the issue, a later run included, stays. A new issue started in
+  the same seconds gets no list, so it may
   drop a stopped run's entry before that run's continuation arrives (a known
   limit). Active runs (pending, running or sleeping) keep their entries.
   Inactive runs (completed, failed, cancelled or not found) lose their holders
@@ -632,12 +648,21 @@ a run that already waits.
 
 ```mermaid
 flowchart TD
-  G[Grace period over,<br/>still in Triage, no pixi-skip added by a person] --> RS
+  G[Grace period over,<br/>still in Triage, no pixi-skip added by a person] --> LS
   F{First in the queue<br/>and a free regular slot?}
   F -- no --> W[Stays untouched in Triage;<br/>looks again every poll interval]
   W --> L{Left Triage, a pixi-skip added<br/>by a person or a new Triage entry?}
   L -- yes --> E[The run ends silently,<br/>leaves the queue]
-  L -- no --> RS[Check other owners with ctx.run_status]
+  L -- no --> LS{Owner in resume_stopped?}
+  LS -- no --> RS[Check other owners with ctx.run_status]
+  LS -- yes --> CM{Issue has a continuing marker?}
+  CM -- no --> F
+  CM -- yes --> CS{Continuation active?<br/>ctx.run_status}
+  CS -- yes --> F
+  CS -- no --> SM{Marker names a run<br/>in resume_stopped?}
+  SM -- yes --> SK[The listed entry stays;<br/>the stale marker goes] --> F
+  SM -- no --> CP[Drop the stale marker] --> RS
+  CS -- error --> ER
   RS --> AC{Run active?}
   AC -- yes --> F
   AC -- no --> DR[Remove its holder or queue place;<br/>log issue and state] --> F
@@ -1666,8 +1691,9 @@ cancelled run does not give its slot back: a resumed run takes it over (and
 keeps its yielded precedence and queue position, while an ordinary queue
 entry goes). Otherwise another run frees the slot or queue place when it
 looks and finds the owner inactive, except that the other resumed runs of the
-same switch leave it to the stopped run's continuation (see [Concurrency
-limit](#concurrency-limit)).
+same switch leave it to the stopped run's continuation until its `continuing`
+marker identifies an inactive run outside the switch's `resume_stopped` list
+(see [Concurrency limit](#concurrency-limit)).
 
 **The workflow.** A run saves its state in the workflow key-value store (key
 `<tracker>:<issue id>`) at every phase boundary: `planning`, `plan_gate`,
@@ -1710,9 +1736,15 @@ A `mode-resume` run gets three inputs from linearbot:
   over: the stopped run's task id first, then, when the stopped run was a
   `mode-resume` run itself, that run's own `resume_owners`;
 - `resume_stopped`: a JSON array of the task ids of every run the switch
-  stopped that gets a continuation. At a slot look the run asks about none of
-  them and drops none of their holders or queue places: the continuation of
-  that issue takes its entry over. Missing or malformed, it is empty, and the
+  stopped that gets a continuation. At a slot look their entries stay
+  untouched unless the issue's `continuing` marker names an inactive run
+  outside this list; then the owner is checked normally and the stale marker
+  is removed. A marker that names a run of this list is a leftover from the
+  switch before, so the listed entry stays protected.
+  The marker is written before the continuation reads saved state and cleared
+  when the run ends or leaves for good; giving its slot back at a gate keeps
+  it.
+  Missing or malformed, `resume_stopped` is empty, and the
   run asks about every other issue's owner.
 
 It resumes only state whose owner is one of them, never state another run
@@ -1725,7 +1757,9 @@ The run first reads the issue: finished (Done or canceled) deletes the saved
 state and ends the run, with nothing to do; with `pixi-stop` or `pixi-skip`
 on, the run goes on and stops at its first check (see [Stop](#stop-pixi-stop-and-pixi-skip));
 back in Triage means a fresh run for that Triage entry, with the grace
-period. Then it loads the saved state (a failed load asks a person with
+period. A mode-resume run that ends on a closed issue before it started
+reports `skipped` with reason `finished` and takes the `pixi-working` label
+off. Then it loads the saved state (a failed load asks a person with
 `pixi-needs-human` and tries again). Without state it may take over (nothing
 saved, a save that failed, or state another run saved) it starts from the
 beginning at once, without the grace period and without the Triage check: it
@@ -1826,6 +1860,16 @@ owner: it neither asks about it nor drops it, because ENG-123's own run takes
 it over a moment later. If ENG-123's run ends first without taking it over
 (the issue was closed in those seconds), it removes the slot entries of its
 issue that its stopped predecessor left.
+If instead ENG-123's continuation writes its `continuing` marker and then
+fails or is cancelled before adoption (including while it waits at a help
+request), ENG-130's next look finds the continuation inactive, checks the
+listed owner normally and drops its dead slot and the stale marker. Without
+a marker, or while ENG-123's continuation is active, the slot stays protected.
+A marker of an earlier switch is no continuation either: ENG-123's
+continuation from the switch before took its slot over and wrote its marker,
+then the next switch cancelled it, so the marker names a run that switch
+lists. ENG-130's look keeps ENG-123's slot protected and drops only the stale
+marker, until ENG-123's new continuation writes its own.
 
 ## Durability
 
@@ -1856,7 +1900,12 @@ The handler is replayed from the start after every suspension, so:
   exception to the replay: a run started before the concurrency limit takes
   its first slot when it replays its start, and having to wait for one would
   change its path. Stop such runs with the mode switch before the deploy that
-  brings the limit and resume them after it (Setup, step 1). The priority
+  brings the limit and resume them after it (Setup, step 1). The continuing
+  marker is the first slot step of a `mode-resume` run
+  (`slot.continuing.set`), so a run started before it existed would replay its
+  later slot steps under shifted names: a `mode-resume` run must not be in
+  flight across that deploy either. The mode switch before the deploy stops
+  every run, so its `off` step already ensures this. The priority
   steps (`priority.*`) are numbered on their own too, but `pixi-priority`
   renamed the grace wait (a durable wait for the priority doorbell now, not a
   sleep) and the new issue's slot wait (`slot.wait.priority.*`). Every run

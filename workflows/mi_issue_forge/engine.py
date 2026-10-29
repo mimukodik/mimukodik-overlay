@@ -394,7 +394,9 @@ class ForgeEngine:
         self.resume_owners = tuple(resume_owners)
         #: For a mode-resume run: the task ids of every run the switch stopped
         #: that gets a continuation. A holder or queue place of another issue
-        #: owned by one of them is left to that issue's continuation.
+        #: owned by one of them is left to that issue's continuation unless
+        #: its continuing marker names a run confirmed inactive that this
+        #: switch does not list itself.
         self.resume_stopped = tuple(resume_stopped)
         self.tag = run_tag(str(getattr(ctx, "task_id", "") or ""))
         self.my_run = ""
@@ -977,29 +979,48 @@ class ForgeEngine:
                 current = await self.ctx.kv_get(key)
                 original = slots.normalized(current)
                 inactive: dict[str, str] = {}
+                inactive_continuing: set[str] = set()
                 entries = [
                     *((i, e) for i, e in original["holders"].items()),
                     *((e["issue"], e) for e in original["queue"]),
                 ]
                 if kind in SLOT_STATE_CHECKED:
+                    for continuing in original["continuing"].values():
+                        if continuing != self._owner:
+                            status = await self.ctx.run_status(continuing)
+                            if not status["active"]:
+                                inactive_continuing.add(continuing)
                     for issue, entry in entries:
                         owner = entry.get("owner")
                         # An earlier run of this issue is not asked about: the
                         # change hands its slot or queue place to this run. The
                         # owner of another issue that a mode switch stopped and
-                        # that gets a continuation is not asked about either:
-                        # its continuation takes the entry over.
+                        # that gets a continuation is left alone while that
+                        # continuation has not started or is active. A marker
+                        # that names a run the switch stopped is a leftover
+                        # from the switch before: the issue's continuation is a
+                        # new run that has not written its marker yet, so the
+                        # listed entry stays protected and the stale marker
+                        # goes.
+                        marker = original["continuing"].get(issue)
+                        ended = (
+                            marker not in self.resume_stopped
+                            and marker in inactive_continuing
+                        )
                         if (
                             issue != self.issue_id
                             and owner
                             and owner != self._owner
-                            and owner not in self.resume_stopped
+                            and (owner not in self.resume_stopped or ended)
                         ):
                             status = await self.ctx.run_status(owner)
                             if not status["active"]:
                                 inactive[owner] = status["state"]
                 new, result = change(
-                    slots.prune(original, inactive), float(self.now_fn())
+                    slots.prune_continuing(
+                        slots.prune(original, inactive), inactive_continuing
+                    ),
+                    float(self.now_fn()),
                 )
                 if new == original:
                     return result
@@ -1115,11 +1136,16 @@ class ForgeEngine:
             reason = await still_wanted()
             if reason:
                 # Leaving also gives back a slot a holder handed over during
-                # the wait (it names this run): the run ends without it.
+                # the wait (it names this run): the run ends without it, so
+                # its continuing marker goes too.
                 await self._slot_change(
                     "leave",
                     lambda record, now: (
-                        slots.release(record, self.issue_id, self._owner),
+                        slots.clear_continuing(
+                            slots.release(record, self.issue_id, self._owner),
+                            self.issue_id,
+                            self._owner,
+                        ),
                         None,
                     ),
                 )
@@ -1277,32 +1303,39 @@ class ForgeEngine:
                 self._priority_at = _epoch_seconds(added) or await self._slot_now()
         return self._priority_at
 
-    async def release_slot(self, *, best_effort: bool = False) -> None:
+    async def release_slot(
+        self, *, best_effort: bool = False, ending: bool = False
+    ) -> None:
         """Give the slot back and leave the queue (only what this run holds).
         `best_effort`: a failure is logged and other runs check this run's state
-        (a stop path must not open a gate)."""
-        await self._slot_change(
-            "release",
-            lambda record, now: (
-                slots.release(record, self.issue_id, self._owner),
-                None,
-            ),
-            best_effort=best_effort,
-        )
+        (a stop path must not open a gate). `ending`: the run ends or stops for
+        good, so its continuing marker goes too; giving the slot back at a gate
+        keeps it, the run is still alive."""
+
+        def change(record: Any, now: float) -> tuple[Any, Any]:
+            released = slots.release(record, self.issue_id, self._owner)
+            if ending:
+                released = slots.clear_continuing(released, self.issue_id, self._owner)
+            return released, None
+
+        await self._slot_change("release", change, best_effort=best_effort)
         self.slot = ""
 
     async def _release_earlier_runs(self) -> None:
         """A resumed run ends without taking over what its predecessor left:
         the slot, queue place and precedence of the issue that the stopped
-        runs (`resume_task`, `resume_owners`) own go, because the other
-        resumed runs leave them alone and nothing else would free them. What
-        any other run of the issue owns stays. Best effort, like every stop
-        path."""
+        runs (`resume_task`, `resume_owners`) own go, along with this run's
+        continuing marker. What any other run of the issue owns stays.
+        Best effort, like every stop path."""
         earlier = [o for o in (self.resume_task, *self.resume_owners) if o]
         await self._slot_change(
             "release",
             lambda record, now: (
-                slots.release_earlier(record, self.issue_id, earlier),
+                slots.clear_continuing(
+                    slots.release_earlier(record, self.issue_id, earlier),
+                    self.issue_id,
+                    self._owner,
+                ),
                 None,
             ),
             best_effort=True,
@@ -3695,7 +3728,7 @@ class ForgeEngine:
         await self._working_off()
         await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
         await self.clear_state()
-        await self.release_slot(best_effort=True)
+        await self.release_slot(best_effort=True, ending=True)
         return {
             "status": "merged",
             "issue": issue.key,
@@ -3712,6 +3745,14 @@ class ForgeEngine:
 
     async def run(self) -> dict[str, Any]:
         try:
+            if self.trigger == RESUME_TRIGGER:
+                await self._slot_change(
+                    "continuing.set",
+                    lambda record, now: (
+                        slots.set_continuing(record, self.issue_id, self._owner),
+                        None,
+                    ),
+                )
             entry = "start"
             if self.trigger == RESUME_TRIGGER:
                 entry, reason = await self.resume()
@@ -3739,15 +3780,28 @@ class ForgeEngine:
         except StopRun as stop:
             if stop.reason == "finished":
                 await self.clear_state()
+                assert self.issue is not None  # a finished stop read the issue
+                # The label of a closed issue comes off, also when the run
+                # ended before resume() got to read it (a failed slot step
+                # there).
+                self._working = self.issue.has(labels.WORKING)
                 # A superseded run leaves the label to the newer run.
                 await self._working_off(best_effort=True)
             if self.trigger == RESUME_TRIGGER:
                 # Stopped before it took the stopped run's entries over (once
                 # taken, none are left under their owner): they go with it.
                 await self._release_earlier_runs()
-            await self.release_slot(best_effort=True)
+            await self.release_slot(best_effort=True, ending=True)
+            # A mode-resume run whose issue was closed before it got past its
+            # first reads did nothing: it ends like a resume that finds the
+            # issue closed.
+            never_started = stop.reason == "finished" and not self._started
+            if never_started and self.trigger == RESUME_TRIGGER:
+                status = "skipped"
+            else:
+                status = "stopped"
             return {
-                "status": "stopped",
+                "status": status,
                 "reason": stop.reason,
                 "issue_id": self.issue_id,
             }

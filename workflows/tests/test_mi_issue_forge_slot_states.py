@@ -5,10 +5,15 @@ import copy
 import dataclasses
 
 import pytest
-from _mi_issue_forge_fakes import DEFAULTS, FakeContext, resolve_human
+from _mi_issue_forge_fakes import (
+    DEFAULTS,
+    FakeContext,
+    approve_plan,
+    resolve_human,
+)
 from test_mi_issue_forge_concurrency import SLOTS, busy, free_on, mine
 from test_mi_issue_forge_engine import CFG, happy_world, make_engine, run
-from test_mi_issue_forge_resume import resume, stopped_run, stopper
+from test_mi_issue_forge_resume import ResumeContext, resume, stopped_run, stopper
 
 from workflows.mi_issue_forge import labels, slots
 from workflows.mi_issue_forge.engine import ForgeEngine, StopRun
@@ -524,7 +529,12 @@ def test_a_resumed_run_of_a_closed_issue_leaves_no_entry_of_its_issue():
 def test_a_resumed_run_of_a_closed_issue_does_not_touch_a_newer_runs_entry():
     world = happy_world()
     me = world.tracker.issue.id
-    newer = {"kind": "regular", "owner": "task-9999-new", "born": NEWER}
+    newer = {
+        "kind": "regular",
+        "owner": "task-9999-new",
+        "born": NEWER,
+        "priority": None,
+    }
     world.kv[SLOTS] = {"holders": {me: dict(newer)}, "queue": []}
     world.tracker.set_status(world.tracker.issue, "done")
     assert resume(world)["reason"] == "finished"
@@ -555,7 +565,12 @@ def test_a_resumed_run_that_a_skip_label_ends_leaves_no_entry_of_its_issue():
 def test_a_resumed_run_that_a_skip_label_ends_does_not_touch_a_newer_runs_entry():
     world = happy_world()
     me = world.tracker.issue.id
-    newer = {"kind": "regular", "owner": "task-9999-new", "born": NEWER}
+    newer = {
+        "kind": "regular",
+        "owner": "task-9999-new",
+        "born": NEWER,
+        "priority": None,
+    }
     world.kv[SLOTS] = {"holders": {me: dict(newer)}, "queue": []}
     back_in_triage(world)
     world.tracker.human_add(labels.SKIP)
@@ -609,3 +624,193 @@ def test_a_resumed_run_that_ends_before_it_took_over_leaves_no_earlier_entry(
     assert me not in record["holders"]
     assert me not in record["yielded"]
     assert [e["issue"] for e in record["queue"]] == ["q"]
+
+
+@pytest.mark.parametrize("state", ["completed", "failed", "cancelled", "not_found"])
+@pytest.mark.parametrize("operation", ["take", "renew", "boundary", "adopt"])
+def test_continuation_marker_ended_run_unprotects_listed_entries(state, operation):
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    world.kv[SLOTS]["continuing"] = {"a": "next-a", "q": "next-q"}
+    ctx.states.update({"next-a": state, "next-q": state})
+    asyncio.run(engine._slot_change(operation, lambda record, now: (record, None)))
+    record = world.kv[SLOTS]
+    assert set(record["holders"]) == {"b"}
+    assert record["queue"] == []
+    assert record["continuing"] == {}
+    assert set(ctx.asked) == {"next-a", "next-q", "task-a", "task-q"}
+
+
+@pytest.mark.parametrize("state", [None, "pending", "running", "sleeping"])
+def test_continuation_marker_missing_or_active_keeps_listed_entries(state):
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    if state:
+        world.kv[SLOTS]["continuing"] = {"a": "next-a", "q": "next-q"}
+        ctx.states.update({"next-a": state, "next-q": state})
+    asyncio.run(engine._slot_change("take", lambda record, now: (record, None)))
+    record = world.kv[SLOTS]
+    assert set(record["holders"]) == {"a", "b"}
+    assert [entry["issue"] for entry in record["queue"]] == ["q"]
+    assert record.get("continuing", {}) == (
+        {"a": "next-a", "q": "next-q"} if state else {}
+    )
+    assert set(ctx.asked) == ({"next-a", "next-q"} if state else set())
+
+
+def test_continuation_marker_pruned_without_entries_and_active_owner_stays():
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    world.kv[SLOTS]["continuing"] = {"a": "next-a", "absent": "next-absent"}
+    ctx.states.update(
+        {"task-a": "running", "next-a": "failed", "next-absent": "cancelled"}
+    )
+    world.slot_conflicts = 1
+    asyncio.run(engine._slot_change("take", lambda record, now: (record, None)))
+    assert world.kv[SLOTS]["continuing"] == {}
+    assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
+    assert ctx.asked.count("task-a") == 2
+
+
+@pytest.mark.parametrize("marker", ["task-a", "task-b"])
+def test_a_stale_marker_naming_a_listed_run_keeps_the_listed_entry(marker):
+    # A marker left by the switch before names a run the switch itself
+    # stopped: the issue's continuation is a run that has not written its
+    # marker yet, so the listed owner stays protected and the stale marker
+    # goes.
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    world.kv[SLOTS]["continuing"] = {"a": marker}
+    asyncio.run(engine._slot_change("take", lambda record, now: (record, None)))
+    record = world.kv[SLOTS]
+    assert set(record["holders"]) == {"a", "b"}
+    assert [entry["issue"] for entry in record["queue"]] == ["q"]
+    assert record["continuing"] == {}
+    assert ctx.asked == [marker]
+
+
+@pytest.mark.parametrize("ending", ["finished", "stop", "normal", "triage_skip"])
+def test_continuation_marker_is_first_top_level_step_and_cleared_on_end(
+    monkeypatch, ending
+):
+    world = happy_world()
+    if ending in ("stop", "normal"):
+        world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+        stopped_run(world)
+    elif ending == "finished":
+        world.tracker.set_status(world.tracker.issue, "done")
+    else:
+        back_in_triage(world)
+        world.tracker.human_add(labels.SKIP)
+
+    class TopLevelContext(ResumeContext):
+        inside = False
+
+        async def step(self, name, fn):
+            assert not self.inside, "nested durable step"
+            self.inside = True
+            try:
+                return await super().step(name, fn)
+            finally:
+                self.inside = False
+
+        async def kv_get(self, key):
+            if key == f"linear:{world.tracker.issue.id}":
+                assert (
+                    world.kv[SLOTS]["continuing"][world.tracker.issue.id]
+                    == self.task_id
+                )
+            return await super().kv_get(key)
+
+    ctx = TopLevelContext(world)
+    original_resume = ForgeEngine.resume
+
+    async def checked_resume(self):
+        assert world.kv[SLOTS]["continuing"][self.issue_id] == ctx.task_id
+        return await original_resume(self)
+
+    async def superseded_before_adoption(self):
+        # A stop that is not the closed issue: a newer run took the issue.
+        raise StopRun("superseded")
+
+    monkeypatch.setattr(ForgeEngine, "resume", checked_resume)
+    if ending == "stop":
+        monkeypatch.setattr(
+            ForgeEngine, "_ensure_labels_on_resume", superseded_before_adoption
+        )
+    result = resume(world, ctx=ctx)
+    assert (
+        result["status"]
+        == {
+            "finished": "skipped",
+            "stop": "stopped",
+            "normal": "merged",
+            "triage_skip": "skipped",
+        }[ending]
+    )
+    assert ctx.step_names[0] == "slot.continuing.set.0001"
+    assert world.kv[SLOTS]["continuing"] == {}
+
+
+def test_a_mode_resume_that_ends_on_a_closed_issue_before_adoption_clears_the_marker():
+    # The marker is written, then the saved state does not load and the run
+    # asks a person for help: the issue is closed while the help request
+    # waits, so the run ends before it adopts the stopped run's entries. The
+    # marker goes with it.
+    world = happy_world()
+    world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+    stopped_run(world)
+    world.kv_failures = 3
+
+    def close_issue(w):
+        w.tracker.issue = dataclasses.replace(w.tracker.issue, status_kind="completed")
+
+    world.humans["human"] = [resolve_human(close_issue)]
+
+    class MarkerContext(ResumeContext):
+        async def kv_get(self, key):
+            if key == f"linear:{world.tracker.issue.id}":
+                # The state is read after the marker step, so the marker is
+                # already in the record.
+                assert (
+                    world.kv[SLOTS]["continuing"][world.tracker.issue.id]
+                    == self.task_id
+                )
+            return await super().kv_get(key)
+
+    ctx = MarkerContext(world)
+    result = resume(world, ctx=ctx)
+    assert (result["status"], result["reason"]) == ("skipped", "finished")
+    assert labels.WORKING not in world.tracker.label_names
+    assert world.kv[SLOTS]["continuing"] == {}
+
+
+@pytest.mark.parametrize("ending", [False, True])
+def test_only_an_end_release_clears_the_continuing_marker(ending):
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    world.kv[SLOTS]["continuing"] = {engine.issue_id: ctx.task_id}
+    asyncio.run(engine.release_slot(ending=ending))
+    assert world.kv[SLOTS]["continuing"] == (
+        {} if ending else {engine.issue_id: ctx.task_id}
+    )
+
+
+def test_a_gate_give_back_keeps_the_continuing_marker():
+    # The run gives its slot back at a gate and goes on afterwards: the
+    # marker of a run still alive stays until an end-path release.
+    world = happy_world()
+    world.gate_timeouts = 1  # nobody reacts within the grace period
+    seen: list[dict[str, str]] = []
+    world.humans["plan"] = [
+        lambda w: (
+            seen.append(dict(w.kv[SLOTS].get("continuing") or {})),
+            approve_plan(w),
+        )
+    ]
+    ctx = ResumeContext(world)
+    assert resume(world, ctx=ctx)["status"] == "merged"
+    assert seen == [{world.tracker.issue.id: ctx.task_id}]
+    assert world.kv[SLOTS]["continuing"] == {}
+
+
+def test_continuation_marker_old_record_normalizes_to_empty_map():
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    assert slots.normalized(world.kv[SLOTS])["continuing"] == {}
+    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    assert ctx.asked == []

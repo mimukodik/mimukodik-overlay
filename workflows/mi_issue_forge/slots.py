@@ -38,13 +38,24 @@ pure; timestamps order entries, never expire them.
 - Run state: the engine asks the platform about the owners of other issues at
   every look. Inactive runs lose their holders and queue entries; active runs
   keep them. A run that a mode switch started also gets the task ids of every
-  run the switch stopped that gets a continuation (`resume_stopped`): it asks
-  about none of them, because the continuation of that issue takes the entry
-  over. A resumed run that ends without taking its predecessor's entries over
+  run the switch stopped that gets a continuation (`resume_stopped`). Its
+  first action in `run()` writes `continuing[issue id] = ctx.task_id` with
+  compare-and-swap, in a top-level durable slot step before `resume()` reads
+  saved state. Listed owners are left alone while their issue has no marker
+  or its marked continuation is active. If the marked continuation is
+  inactive and its run is not one this switch lists in `resume_stopped`, the
+  listed owner is checked normally and its entries go only if it too is
+  inactive. A marker that names a run in `resume_stopped` is a leftover from
+  the switch before: the listed owner stays protected and the stale marker
+  goes. Every look prunes inactive continuation markers, even
+  without a holder or queue entry. A record without `continuing` has an empty
+  map. A resumed run that ends without taking its predecessor's entries over
   (for example the issue is closed) removes the entries that the runs it
-  continues (`resume_task`, `resume_owners`) left, because the other resumed
-  runs leave them alone. The entries of any other run of the issue, a later
-  run included, stay. A new issue started in the same seconds gets no list; it may
+  continues (`resume_task`, `resume_owners`) left. A run that ends or leaves
+  for good clears its own marker when it gives its slot back or drops those
+  entries, keeping another run's marker; giving the slot back at a gate does
+  not, the run is still alive. The entries of any other run of the issue, a later run
+  included, stay. A new issue started in the same seconds gets no list; it may
   drop a stopped run's entry before that run's continuation arrives.
 
 The limit is shared by every issue the workflow handles (the teams in
@@ -57,7 +68,7 @@ import copy
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-EMPTY: dict[str, Any] = {"holders": {}, "queue": [], "yielded": {}}
+EMPTY: dict[str, Any] = {"holders": {}, "queue": [], "yielded": {}, "continuing": {}}
 #: Returned when a later run of the same issue holds its slot.
 TAKEN = "taken"
 #: Returned when the holder gave its slot to a priority issue.
@@ -107,7 +118,46 @@ def normalized(record: Any) -> dict[str, Any]:
         )
         if isinstance(entry, Mapping) and entry.get("owner")
     }
-    return {"holders": holders, "queue": queue, "yielded": yielded}
+    raw_continuing = record.get("continuing")
+    continuing = {
+        str(issue): owner
+        for issue, owner in (
+            raw_continuing.items() if isinstance(raw_continuing, Mapping) else []
+        )
+        if isinstance(owner, str) and owner
+    }
+    return {
+        "holders": holders,
+        "queue": queue,
+        "yielded": yielded,
+        "continuing": continuing,
+    }
+
+
+def set_continuing(record: Any, issue_id: str, owner: str) -> dict[str, Any]:
+    """Mark the mode-resume run before it reads the saved state."""
+    result = normalized(record)
+    result["continuing"][issue_id] = owner
+    return result
+
+
+def clear_continuing(record: Any, issue_id: str, owner: str) -> dict[str, Any]:
+    """Remove only this run's marker, keeping another continuation's marker."""
+    result = normalized(record)
+    if result["continuing"].get(issue_id) == owner:
+        del result["continuing"][issue_id]
+    return result
+
+
+def prune_continuing(record: Any, inactive: Iterable[str]) -> dict[str, Any]:
+    """Drop markers whose continuation runs were confirmed inactive."""
+    result = normalized(record)
+    result["continuing"] = {
+        issue: owner
+        for issue, owner in result["continuing"].items()
+        if owner not in inactive
+    }
+    return result
 
 
 def prune(record: Mapping[str, Any], inactive: Mapping[str, str]) -> dict[str, Any]:
@@ -462,7 +512,9 @@ def boundary(
 
 def release(record: Any, issue_id: str, owner: str) -> dict[str, Any]:
     """Give the slot back and leave the queue. Only that run's hold is
-    released (a superseded run frees nothing)."""
+    released (a superseded run frees nothing). The continuing marker stays:
+    a gate gives the slot back while the run is still alive, and only an
+    end path clears the marker."""
     result = normalized(record)
     held = result["holders"].get(issue_id)
     if held and held.get("owner") == owner:
