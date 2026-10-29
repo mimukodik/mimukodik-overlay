@@ -1852,8 +1852,8 @@ class ForgeEngine:
             await self._stop_wait(stop, self.issue)
         saved = self._stopped_turn
         if saved and ".restart" in label:
-            # Only this turn's own key: another turn's restart says nothing
-            # about the branch the saved turn ran in.
+            # Only this turn's own key: another turn's restart leaves the saved
+            # turn's key for that turn.
             restarted = (
                 label.split(".restart", 1)[0]
                 .removesuffix(".retry")
@@ -4007,8 +4007,8 @@ class ForgeEngine:
                     # Stopped while the conflict agent worked, and a head moved:
                     # the agent's resolution, as far as the run can tell.
                     self.conflict_resolved = True
-                # The saved turn's branch is not the one the run goes on with:
-                # a head moved since the review.
+                # The saved fix or conflict turn is not where the run goes on: a head
+                # moved since the review, so the run goes back through the loop.
                 self._stopped_turn = None
                 entry = "loop"
         while True:

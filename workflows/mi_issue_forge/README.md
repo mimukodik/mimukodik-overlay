@@ -1766,6 +1766,7 @@ flowchart TD
   O --> P[Open question, help request or<br/>comment request waited out]
   P --> Q[Goes on from the saved phase]
   Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
+  ST -- "no saved stopped turn" --> QN[The phase goes on as usual]
   ST -- yes --> SB{Interrupted turn's sandbox still exists?}
   SB -- yes --> SC[Same thread: continue-after-stop prompt<br/>with the turn's own task]
   SB -- no --> SN[New thread: the turn's own task unchanged]
@@ -1830,7 +1831,8 @@ A mode-resume run uses it only during the first pass of the resumed phase:
 `loop`, the Gate 2 `changes` fix in `review_gate`, or the `merging` conflict
 turn. On a matching turn, `thread_status` chooses the same-thread
 continue-after-stop prompt or the turn's own task unchanged on a new thread.
-Other turns do not consume or clear it. The key is dropped when a resumed
+Other turns do not consume or clear it, but a person's stop of another turn
+replaces it with that turn's own key. The key is dropped when a resumed
 Gate 2 or merge returns to the loop because a head moved, and after the first
 pass if no matching turn came. Implementation keeps
 its existing new-branch and new-sandbox restart rule. Phase behavior:

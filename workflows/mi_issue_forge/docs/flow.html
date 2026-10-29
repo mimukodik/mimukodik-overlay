@@ -777,7 +777,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
       <li>Pixi leállítja a turnt, és kiírja: „⏹️ Stopped at once because of the <code>pixi-stop</code> label. Remove the label to continue from here.”; a <code>pixi-working</code> lekerül, a hely a következő várakozóé.</li>
       <li>11:45-kor leveszed a <code>pixi-stop</code>-ot. Pixi visszateszi a <code>pixi-working</code>-et, helyet kér (vagy vár rá, a „⏳ Waiting for a free slot.” kommenttel), és megkérdezi a platformtól, megvan-e még a sandbox; mivel nincs meg, új sandboxban indítja az implementálót a megszakított turn saját feladatával, változatlanul. A stop előtt pusholt commitok megmaradnak, a nem pusholtak elvesztek; ez nem elbukott próba.</li>
     </ol>
-    <p class="note">Módváltáskor a felső szintű <code>stopped_turn</code> őrzi a szerepet, az alapcímkét és a threadet. Induláskor csak az egyező szerepű és alapcímkéjű turn törli. A folytató futás csak a mentett fázis első körében használja fel: a <code>loop</code>-ban, a 2. kapu <code>changes</code> javító turnjénél vagy a <code>merging</code> konfliktusjavító turnjénél. Ha a folytatott 2. kapu vagy merge egy elmozdult fej miatt visszatér a loopba, a kulcs törlődik; akkor is törlődik az első kör után, ha nem jött egyező turn. Az <code>implementing</code> továbbra is új ágon és új sandboxban indul.</p>
+    <p class="note">Módváltáskor a felső szintű <code>stopped_turn</code> őrzi a szerepet, az alapcímkét és a threadet. Induláskor csak az egyező szerepű és alapcímkéjű turn törli. Más turn nem használja fel és nem törli, de egy másik turn emberi leállítása a saját kulcsával felülírja. A folytató futás csak a mentett fázis első körében használja fel: a <code>loop</code>-ban, a 2. kapu <code>changes</code> javító turnjénél vagy a <code>merging</code> konfliktusjavító turnjénél. Ha a folytatott 2. kapu vagy merge egy elmozdult fej miatt visszatér a loopba, a kulcs törlődik; akkor is törlődik az első kör után, ha nem jött egyező turn. Az <code>implementing</code> továbbra is új ágon és új sandboxban indul.</p>
     <p class="note">Példa: egy automatizmus 11:20-kor felteszi a <code>pixi-skip</code> címkét az ENG-126-ra, miközben Pixi implementál.</p>
     <ol class="note">
       <li>Pixi továbbmegy, és kiírja: „⚠️ The <code>pixi-skip</code> label was added by an app, not a person, so I keep going. To stop the run, a person has to add it.” Semmi nem áll meg; a következő ellenőrzés újra beolvassa a címkét, és nem ír újabb kommentet.</li>
@@ -896,8 +896,9 @@ flowchart TD
   O --> P[Nyitott kérdés, segítségkérés vagy<br/>kommentkérés kivárása]
   P --> Q[Folytatás a mentett fázisból]
   Q --> ST{Mentett megszakított turn: egyező szerep és alapcímke<br/>a loop, a 2. kapu changes javítása vagy<br/>a merging konfliktusjavítása első körében?}
+  ST -- "nincs mentett megszakított turn" --> QN[A fázis a szokott módon folytatódik]
   ST -- igen --> SB{Megvan még a megszakított turn sandboxa?}
-  SB -- igen --> SC[Ugyanaz a thread: folytató prompt a stop után<br/>a turn saját feladatával]
+  SB -- igen --> SC[Ugyanaz a thread: a leállítás utáni folytató prompt<br/>a turn saját feladatával]
   SB -- nem --> SN[Új thread: a turn saját feladata változatlanul]
   SC --> SD[Induláskor csak az egyező turn törli a mentett kulcsát]
   SN --> SD

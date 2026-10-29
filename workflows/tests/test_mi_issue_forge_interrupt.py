@@ -302,6 +302,39 @@ def test_a_resumed_loop_forgets_a_saved_thread_its_first_pass_does_not_use():
     assert not cifix["text"].startswith("A person stopped")
 
 
+def test_a_resumed_loop_forgets_a_saved_thread_when_the_merge_changes_it():
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    world.responses["ci_fix"] = [stop_now, DEFAULTS["ci_fix"]]
+    world.humans["stop"] = [cancel]
+    stopped_run(world)
+    world.tracker.human_remove(labels.STOP)
+    assert world.kv[KEY]["phase"] == "loop"
+    saved = world.kv[KEY]["stopped_turn"]
+    assert saved and (saved["role"], saved["label"]) == ("ci_fix", "cifix")
+    # The failed check passes when it is read again: the first pass needs no
+    # CI fix turn, so no turn of it uses the saved key.
+    world.github.ci[world.kv[KEY]["prs"][0]["head_sha"]] = [list(GREEN)]
+    # Gate 2 is approved, but the base moved: the merge updates the branch
+    # and the new head fails CI, so the next round has a CI fix turn with the
+    # saved role and base label. The key is not for that round.
+    world.github.ci_by_repo["acme/api"] = [RED]
+    world.github.mergeable_states["acme/api"] = ["behind"]
+    update = world.github.update_branch
+
+    def update_and_advance(full_name, number, sha):
+        world.github.advance_mergeable(full_name)
+        return update(full_name, number, sha)
+
+    world.github.update_branch = update_and_advance
+    world.humans["review"] = [approve_review, approve_review]
+    ctx = ResumeContext(world)
+    assert resume(world, ctx=ctx)["status"] == "merged"
+    assert ctx.thread_status_calls == []
+    cifix = world.calls("ci_fix")[-1]
+    assert "restart" not in cifix["step"]
+
+
 def test_a_restart_without_a_label_keeps_another_turns_saved_thread():
     world = happy_world()
     world.responses["review"] = [stop_now, DEFAULTS["review"]]
