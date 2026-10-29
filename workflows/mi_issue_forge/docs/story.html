@@ -1419,13 +1419,13 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
 - A browser test is mandatory: open the changed UI in a browser and check the acceptance criteria there (the `ux-verification` skill helps).
 - Record a screenshot.
 - No before recording is needed: The order page gets a new “Arrives &lt;date&gt;” line; nothing that exists changes, so there is nothing to record before.
-- When the fix works, record the same steps again (moment `after`).
+- When the change works, record the new or changed UI (moment `after`).
 - Upload every recording with `linear upload &lt;path&gt; --json`. It prints JSON; put its `asset_url` value (https://uploads.linear.app/...) into `ui_verification.recordings`, never a local path. Uploading recordings this way is allowed: the rule above forbids comments, reviews, reactions, pull request actions, labels and status changes, not uploads.
 - If the browser test or a recording cannot be made, go on with the work and say in `ui_verification.missing` what is missing and why.</pre><pre class="hu">UI-ellenőrzés: a jóváhagyott terv szerint a változás érinti a UI-t (statikus).
 - A böngészős teszt kötelező: nyisd meg a megváltozott UI-t böngészőben, és ott ellenőrizd az elfogadási feltételeket (az `ux-verification` skill segít).
 - Készíts egy képernyőképet.
 - „Előtte” felvétel nem kell: A rendelési oldal új „Arrives &lt;date&gt;” sort kap; meglévő elem nem változik, ezért előtte nincs mit felvenni.
-- Amikor a javítás működik, rögzítsd újra ugyanazokat a lépéseket (`after` pillanat).
+- Ha a változtatás működik, rögzítsd az új vagy módosított UI-t (`after` pillanat).
 - Minden felvételt a `linear upload &lt;path&gt; --json` paranccsal tölts fel. Ez JSON-t ír ki; az `asset_url` értékét (https://uploads.linear.app/...) tedd a `ui_verification.recordings` listába, helyi útvonalat soha. A felvételek így feltölthetők: a fenti szabály a kommenteket, review-kat, reakciókat, pull request-műveleteket, címkéket és státuszváltásokat tiltja, a feltöltést nem.
 - Ha a böngészős teszt vagy egy felvétel nem készíthető el, folytasd a munkát, és a `ui_verification.missing` listában írd meg, mi hiányzik és miért.</pre></div>
 <div class="row"><pre class="en">Working copies (one per repository):

@@ -150,6 +150,15 @@
    "sources": [
     "saját"
    ]
+  },
+  {
+   "id": "continue_after_stop",
+   "file": "prompts/continue_after_stop.txt",
+   "title": "Folytatás emberi leállítás után",
+   "lead": "Ha a megszakított turn sandboxa még megvan, ugyanaz a thread kapja ezt a promptot a turn saját teljes feladatával. Először a munkapéldányokat és a távoli történetet ellenőrzi, majd a megmaradt munkát folytatja. Ha nincs meg a sandbox, új thread kapja a saját feladatot változatlanul.",
+   "sources": [
+    "saját"
+   ]
   }
  ],
  "comments_title": "Linear kommentek, amelyeket a user story nem mutat",

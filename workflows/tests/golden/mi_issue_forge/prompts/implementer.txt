@@ -145,7 +145,7 @@ UI verification: the approved plan says this change touches the UI (static).
 - A browser test is mandatory: open the changed UI in a browser and check the acceptance criteria there (the `ux-verification` skill helps).
 - Record a screenshot.
 - No before recording is needed: The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.
-- When the fix works, record the same steps again (moment `after`).
+- When the change works, record the new or changed UI (moment `after`).
 - Upload every recording with `linear upload <path> --json`. It prints JSON; put its `asset_url` value (https://uploads.linear.app/...) into `ui_verification.recordings`, never a local path. Uploading recordings this way is allowed: the rule above forbids comments, reviews, reactions, pull request actions, labels and status changes, not uploads.
 - If the browser test or a recording cannot be made, go on with the work and say in `ui_verification.missing` what is missing and why.
 

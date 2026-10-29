@@ -633,7 +633,9 @@ def test_slot_steps_leave_the_other_step_names_alone():
     numbers = [
         int(name.split(":", 1)[0])
         for name in ctx.step_names
-        if not name.startswith(("state.", "working.", "help.", "slot.", "priority."))
+        if not name.startswith(
+            ("state.", "working.", "help.", "slot.", "priority.", "stop.", "thread.")
+        )
         and not name.endswith(":wait")
     ]
     assert numbers == list(range(1, len(numbers) + 1))

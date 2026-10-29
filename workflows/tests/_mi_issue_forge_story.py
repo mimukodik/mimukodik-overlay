@@ -624,4 +624,7 @@ def template_prompts() -> dict[str, str]:
             'Done.\n\n```json\n{"repositories": [{"repo": "acme/shop-api"}]}\n```',
         ),
         "continue": P.continue_prompt("the model is at capacity"),
+        "continue_after_stop": P.continue_after_stop_prompt(
+            "Check the working copy and finish the task. End with the task schema JSON block."
+        ),
     }

@@ -299,7 +299,7 @@ def test_pixi_stop_at_a_gate_waits_and_the_gate_goes_on():
     assert seen == [(False, "", [labels.PLAN_READY, labels.STOP])]
 
 
-def test_an_interrupted_turn_waits_and_starts_again_in_a_new_sandbox():
+def test_an_interrupted_turn_waits_and_continues_in_its_sandbox():
     # The host interrupted the implementer's turn when pixi-stop was added.
     world = happy_world()
     interrupted = [False]
@@ -318,8 +318,10 @@ def test_an_interrupted_turn_waits_and_starts_again_in_a_new_sandbox():
     world.humans["stop"] = [_remove(labels.STOP, seen)]
     assert run(world)["status"] == "merged"
     first, again = world.calls("implement")[:2]
-    assert again["text"] == first["text"]  # the same prompt, from the start
-    assert again["kwargs"]["thread_key"] != first["kwargs"]["thread_key"]
+    from workflows.mi_issue_forge.prompts import continue_after_stop_prompt
+
+    assert again["text"] == continue_after_stop_prompt(first["text"])
+    assert again["kwargs"]["thread_key"] == first["kwargs"]["thread_key"]
     assert len(world.calls("implement")) == 2  # not counted as a failed try
     assert "Technical failure" not in bodies(world)
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
@@ -327,7 +329,7 @@ def test_an_interrupted_turn_waits_and_starts_again_in_a_new_sandbox():
     assert STOP_TEXT in bodies(world)
 
 
-def test_an_interrupted_turn_without_pixi_stop_is_a_failed_turn():
+def test_an_interrupted_turn_without_pixi_stop_restarts_at_once():
     world = happy_world()
     world.responses["implement"] = [
         lambda w, t, k: TurnError(
@@ -336,7 +338,7 @@ def test_an_interrupted_turn_without_pixi_stop_is_a_failed_turn():
         DEFAULTS["implement"],
     ]
     assert run(world)["status"] == "merged"
-    assert world.calls("implement")[1]["step"] == "impl.retry"
+    assert world.calls("implement")[1]["step"] == "impl.restart1"
     assert "Stopped" not in bodies(world)
 
 
