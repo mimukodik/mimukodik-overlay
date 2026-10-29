@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 from _mi_issue_forge_fakes import (
+    STATUS_FIELDS,
     change_answer,
     code_finding,
     default_plan,
@@ -672,7 +673,7 @@ def test_no_prompt_names_a_tool_or_has_a_command_block():
 
 
 def test_config_from_partial_snapshot():
-    cfg = ForgeConfig.from_dict({"grace_seconds": 5, "unknown": 1})
+    cfg = ForgeConfig.from_dict({**STATUS_FIELDS, "grace_seconds": 5, "unknown": 1})
     assert cfg.grace_seconds == 5 and cfg.harness == "codex"
 
 

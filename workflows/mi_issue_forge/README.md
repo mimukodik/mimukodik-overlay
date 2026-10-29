@@ -182,7 +182,7 @@ and the merge have their own diagrams below the table.
 
 | Phase | Who | What happens |
 |---|---|---|
-| Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name (default `Triage`), including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue enters Triage without `pixi-skip` → one run starts. If an earlier run on the issue posted its start comment, it is cancelled first (immediately; its sandboxes are not reused), also when `pixi-skip` is on; an earlier run still in its grace period or waiting for a slot ends at its next look. |
+| Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name, including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue enters Triage without `pixi-skip` → one run starts. If an earlier run on the issue posted its start comment, it is cancelled first (immediately; its sandboxes are not reused), also when `pixi-skip` is on; an earlier run still in its grace period or waiting for a slot ends at its next look. |
 | Grace | workflow | Waits 10 minutes, re-reads the issue. An issue that enters Triage with `pixi-priority` does not wait, and adding `pixi-priority` during the wait ends it at once (see [Priority](#priority-pixi-priority)). Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
 | Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
@@ -259,12 +259,12 @@ and acme/shop-web#2 on GitHub. The run posts the ⚠️ comment and ends with
 estimate as Delivery: <date>" in Triage, linking BER-1042 and both PRs; Pixi
 starts a new run for BER-1043.
 
-The status names come from `MI_ISSUE_FORGE_STATUS_TRIAGE` (default `Triage`),
-`MI_ISSUE_FORGE_STATUS_IN_PROGRESS` (default `In Progress`),
-`MI_ISSUE_FORGE_STATUS_DONE` (default `Done`) and
-`MI_ISSUE_FORGE_STATUS_CANCELED` (default `Canceled`). The names in this guide
-refer to those configured names. An absent setting uses its default; an empty
-or whitespace-only setting is an error. Names are preserved exactly.
+The status names come from `MI_ISSUE_FORGE_STATUS_TRIAGE`,
+`MI_ISSUE_FORGE_STATUS_IN_PROGRESS`, `MI_ISSUE_FORGE_STATUS_DONE` and
+`MI_ISSUE_FORGE_STATUS_CANCELED`. All four are required and have no default: a
+missing, empty or whitespace-only setting stops the run before it starts, with
+an error that names the variable. The names in this guide refer to those
+configured names; they are preserved exactly.
 
 The workflow writes the configured **In Progress** name when it starts and the
 configured **Done** name after the merge. Each write requires an exact team
@@ -2280,10 +2280,10 @@ fails.
 |---|---|---|
 | `MI_ISSUE_FORGE_HARNESS` / `MI_ISSUE_FORGE_MODEL` | `codex` / `gpt-6.1-sol` | Harness and model for every agent turn. |
 | `MI_ISSUE_FORGE_EFFORT_<ROLE>` | high: planner, plan_check, implement, fix, review; medium: ci_fix, conflict, risk | Reasoning effort per role. The re-planner uses `PLANNER`, the security and change-request fixers use `FIX`. |
-| `MI_ISSUE_FORGE_STATUS_TRIAGE` | `Triage` | Exact start, slot-wait and resume Triage status name. Absent uses the default; empty or whitespace-only is invalid. |
-| `MI_ISSUE_FORGE_STATUS_IN_PROGRESS` | `In Progress` | Exact team state written at start name. Absent uses the default; empty or whitespace-only is invalid. |
-| `MI_ISSUE_FORGE_STATUS_DONE` | `Done` | Exact team state written after merge name. Absent uses the default; empty or whitespace-only is invalid. |
-| `MI_ISSUE_FORGE_STATUS_CANCELED` | `Canceled` | Exact Canceled status setting name. Absent uses the default; empty or whitespace-only is invalid. |
+| `MI_ISSUE_FORGE_STATUS_TRIAGE` | required | Exact start, slot-wait and resume Triage status name. Required, no default: a missing or empty setting stops the run before it starts, with an error that names the variable. |
+| `MI_ISSUE_FORGE_STATUS_IN_PROGRESS` | required | Exact team state written at start name. Required, no default: a missing or empty setting stops the run before it starts, with an error that names the variable. |
+| `MI_ISSUE_FORGE_STATUS_DONE` | required | Exact team state written after merge name. Required, no default: a missing or empty setting stops the run before it starts, with an error that names the variable. |
+| `MI_ISSUE_FORGE_STATUS_CANCELED` | required | Exact Canceled status setting name. Required, no default: a missing or empty setting stops the run before it starts, with an error that names the variable. |
 | `MI_ISSUE_FORGE_AGENT_PRINCIPAL` | unset | Principal for agent turns. |
 | `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting (none for an issue with `pixi-priority`); also how long an issue keeps its slot at a human step, from the gate and from each human reaction. At least 0; `0` gives the slot back at the first look. |
 | `MI_ISSUE_FORGE_REGULAR_SLOTS` | `2` | Issues worked on at the same time, shared by every handled team (see [Concurrency limit](#concurrency-limit)). At least 1. |

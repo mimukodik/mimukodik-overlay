@@ -4,6 +4,7 @@ import asyncio
 import dataclasses
 
 import pytest
+from _mi_issue_forge_fakes import STATUS_ENV, STATUS_FIELDS
 from test_mi_issue_forge_engine import World, happy_world, make_engine, run
 from test_mi_issue_forge_units import ISSUE, OK, FakeGraphQL
 
@@ -11,25 +12,29 @@ from workflows.mi_issue_forge.config import ConfigError, ForgeConfig, load_confi
 from workflows.mi_issue_forge.linear_tracker import LinearTracker, LinearTrackerError
 
 
-@pytest.mark.parametrize(
-    "field,default",
-    [
-        ("triage", "Triage"),
-        ("in_progress", "In Progress"),
-        ("done", "Done"),
-        ("canceled", "Canceled"),
-    ],
-)
-def test_status_settings(field, default):
+@pytest.mark.parametrize("field", ["triage", "in_progress", "done", "canceled"])
+def test_status_settings(field):
     setting = "MI_ISSUE_FORGE_STATUS_" + field.upper()
-    assert getattr(load_config({}), "status_" + field) == default
+    without = {key: value for key, value in STATUS_ENV.items() if key != setting}
+    with pytest.raises(ConfigError) as exc:
+        load_config(without)
+    assert (exc.value.setting, exc.value.value) == (setting, "")
+    assert str(exc.value) == f"invalid {setting}: '' is required"
     assert (
-        getattr(load_config({setting: "Custom name"}), "status_" + field)
+        getattr(load_config({**STATUS_ENV, setting: "Custom name"}), "status_" + field)
         == "Custom name"
     )
     for value in ("", "   "):
         with pytest.raises(ConfigError, match=setting):
-            load_config({setting: value})
+            load_config({**STATUS_ENV, setting: value})
+
+
+def test_snapshot_without_a_status_name_raises():
+    data = load_config(STATUS_ENV).to_dict()
+    for name in STATUS_FIELDS:
+        without = {key: value for key, value in data.items() if key != name}
+        with pytest.raises(TypeError):
+            ForgeConfig.from_dict(without)
 
 
 @pytest.mark.parametrize(
@@ -75,7 +80,7 @@ def test_linear_missing_exact_name_never_uses_kind(states):
 def test_start_and_slot_wait_compare_custom_triage_name(name, accepted):
     world = happy_world()
     world.tracker.issue = dataclasses.replace(world.tracker.issue, status_name=name)
-    cfg = ForgeConfig(status_triage="Inbox")
+    cfg = ForgeConfig(**{**STATUS_FIELDS, "status_triage": "Inbox"})
     engine = make_engine(world, cfg)
     assert asyncio.run(engine._still_in_triage()) == (
         "" if accepted else "not_in_triage"
@@ -90,7 +95,9 @@ def test_start_and_slot_wait_compare_custom_triage_name(name, accepted):
 def test_resume_compares_custom_triage_name(name, phase):
     world = World()
     world.tracker.issue = dataclasses.replace(world.tracker.issue, status_name=name)
-    engine = make_engine(world, ForgeConfig(status_triage="Inbox"))
+    engine = make_engine(
+        world, ForgeConfig(**{**STATUS_FIELDS, "status_triage": "Inbox"})
+    )
     assert asyncio.run(engine.resume()) == (phase, "")
 
 
@@ -98,7 +105,14 @@ def test_engine_passes_configured_write_names():
     world = happy_world()
     world.tracker.status_kinds = {"Building": "started", "Shipped": "completed"}
     result = run(
-        world, ForgeConfig(status_in_progress="Building", status_done="Shipped")
+        world,
+        ForgeConfig(
+            **{
+                **STATUS_FIELDS,
+                "status_in_progress": "Building",
+                "status_done": "Shipped",
+            }
+        ),
     )
     assert result["status"] == "merged"
     assert world.tracker.issue.status_name == "Shipped"

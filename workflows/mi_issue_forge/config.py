@@ -109,10 +109,10 @@ ROLE_EFFORT_ALIASES: dict[str, str] = {
 
 @dataclass(frozen=True)
 class ForgeConfig:
-    status_triage: str = "Triage"
-    status_in_progress: str = "In Progress"
-    status_done: str = "Done"
-    status_canceled: str = "Canceled"
+    status_triage: str
+    status_in_progress: str
+    status_done: str
+    status_canceled: str
     harness: str = "codex"
     model: str = "gpt-6.1-sol"
     role_effort: Mapping[str, str] = field(
@@ -238,9 +238,9 @@ def _str(env: Mapping[str, str], name: str, default: str) -> str:
     return raw or default
 
 
-def _status_name(env: Mapping[str, str], name: str, default: str) -> str:
+def _status_name(env: Mapping[str, str], name: str) -> str:
     if name not in env:
-        return default
+        raise ConfigError(name, "", "is required")
     raw = env[name]
     if not raw.strip():
         raise ConfigError(name, raw, "must not be empty")
@@ -353,12 +353,10 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
             "is not merge or replace",
         )
     return ForgeConfig(
-        status_triage=_status_name(env, "MI_ISSUE_FORGE_STATUS_TRIAGE", "Triage"),
-        status_in_progress=_status_name(
-            env, "MI_ISSUE_FORGE_STATUS_IN_PROGRESS", "In Progress"
-        ),
-        status_done=_status_name(env, "MI_ISSUE_FORGE_STATUS_DONE", "Done"),
-        status_canceled=_status_name(env, "MI_ISSUE_FORGE_STATUS_CANCELED", "Canceled"),
+        status_triage=_status_name(env, "MI_ISSUE_FORGE_STATUS_TRIAGE"),
+        status_in_progress=_status_name(env, "MI_ISSUE_FORGE_STATUS_IN_PROGRESS"),
+        status_done=_status_name(env, "MI_ISSUE_FORGE_STATUS_DONE"),
+        status_canceled=_status_name(env, "MI_ISSUE_FORGE_STATUS_CANCELED"),
         harness=_str(env, "MI_ISSUE_FORGE_HARNESS", "codex"),
         model=_str(env, "MI_ISSUE_FORGE_MODEL", "gpt-6.1-sol"),
         role_effort=role_effort,

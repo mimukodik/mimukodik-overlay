@@ -6,6 +6,7 @@ import json
 
 import httpx
 import pytest
+from _mi_issue_forge_fakes import STATUS_ENV
 
 from workflows.mi_issue_forge import events, labels
 from workflows.mi_issue_forge import workflow as forge_workflow
@@ -360,7 +361,7 @@ def test_final_json_kind_reports_what_the_answer_ends_with():
 
 
 def test_config_defaults_match_the_agreed_setup():
-    cfg = load_config({})
+    cfg = load_config(STATUS_ENV)
     assert (cfg.harness, cfg.model) == ("codex", "gpt-6.1-sol")
     assert {
         r: cfg.effort(r) for r in ("planner", "plan_check", "implement", "review")
@@ -390,6 +391,7 @@ def test_config_defaults_match_the_agreed_setup():
 def test_config_slot_settings():
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_REGULAR_SLOTS": "4",
             "MI_ISSUE_FORGE_EXTRA_SLOTS": "0",
             "MI_ISSUE_FORGE_SLOT_POLL_SECONDS": "60",
@@ -401,12 +403,13 @@ def test_config_slot_settings():
         ("MI_ISSUE_FORGE_SLOT_POLL_SECONDS", "10"),
     ):
         with pytest.raises(ConfigError):
-            load_config({name: value})
+            load_config({**STATUS_ENV, name: value})
 
 
 def test_config_overrides_and_validation():
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*/payments-v2/*",
             "MI_ISSUE_FORGE_SAMPLE_RATE": "0.5",
@@ -418,12 +421,14 @@ def test_config_overrides_and_validation():
     assert cfg.auto_merge_enabled and cfg.effort("risk") == "high"
     assert cfg.sample_rate == pytest.approx(0.5)
     assert (
-        load_config({"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "off"}).auto_merge_enabled
+        load_config(
+            {**STATUS_ENV, "MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "off"}
+        ).auto_merge_enabled
         is False
     )
     assert "*/payments-v2/*" in cfg.high_risk_patterns
     assert load_config(
-        {"MI_ISSUE_FORGE_HIGH_RISK_PATTERNS": "a/*,B/*"}
+        {**STATUS_ENV, "MI_ISSUE_FORGE_HIGH_RISK_PATTERNS": "a/*,B/*"}
     ).high_risk_patterns == (
         "a/*",
         "b/*",
@@ -455,7 +460,7 @@ def test_config_overrides_and_validation():
         ),
     ):
         with pytest.raises(ConfigError) as exc:
-            load_config(env)
+            load_config({**STATUS_ENV, **env})
         assert str(exc.value) == message
         ((name, value),) = env.items()
         assert (exc.value.setting, exc.value.value) == (name, value)
@@ -463,12 +468,13 @@ def test_config_overrides_and_validation():
 
 
 def test_config_skill_and_system_prompt_settings():
-    cfg = load_config({})
+    cfg = load_config(STATUS_ENV)
     assert cfg.skills_off == ()
     assert cfg.skills_mode == "merge"
     assert cfg.system_prompt_paths == ()
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": " berek-delivery , , ux-verification ",
             "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
@@ -480,6 +486,7 @@ def test_config_skill_and_system_prompt_settings():
     assert cfg.system_prompt_paths == ("/srv/sandbox/prompt.md",)
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": "a,b",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/a.md, /b.md",
@@ -520,7 +527,7 @@ def test_config_rejects_invalid_skill_and_system_prompt_settings():
         ),
     ):
         with pytest.raises(ConfigError) as exc:
-            load_config(env)
+            load_config({**STATUS_ENV, **env})
         assert str(exc.value) == message
         ((name, value),) = env.items()
         assert (exc.value.setting, exc.value.value) == (name, value)
@@ -565,7 +572,7 @@ def test_config_rejects_settings_over_the_platforms_sandbox_limits():
         ),
     ):
         with pytest.raises(ConfigError) as exc:
-            load_config(env)
+            load_config({**STATUS_ENV, **env})
         assert str(exc.value) == f"invalid {setting}: {value!r} {reason}"
         assert (exc.value.setting, exc.value.value) == (setting, value)
 
@@ -574,12 +581,17 @@ def test_config_counts_each_disabled_skill_once():
     # The engine sends the skills as a map by name, so a name listed twice is
     # one skill for the platform's limit.
     names = [f"s{i}" for i in range(256)]
-    cfg = load_config({"MI_ISSUE_FORGE_SKILLS_OFF": ",".join(names + names[:60])})
+    cfg = load_config(
+        {**STATUS_ENV, "MI_ISSUE_FORGE_SKILLS_OFF": ",".join(names + names[:60])}
+    )
     assert len(cfg.skills_off) == 316
     assert set(cfg.skills_off) == set(names)
     with pytest.raises(ConfigError) as exc:
         load_config(
-            {"MI_ISSUE_FORGE_SKILLS_OFF": ",".join(names + ["s256"] + names[:60])}
+            {
+                **STATUS_ENV,
+                "MI_ISSUE_FORGE_SKILLS_OFF": ",".join(names + ["s256"] + names[:60]),
+            }
         )
     assert exc.value.value == "257"
 
@@ -588,6 +600,7 @@ def test_config_accepts_settings_at_the_platforms_sandbox_limits():
     at_most = "/" + "a" * 1023
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_SKILLS_OFF": ",".join(f"s{i}" for i in range(256)),
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": ",".join([at_most] * 32),
         }
@@ -596,7 +609,7 @@ def test_config_accepts_settings_at_the_platforms_sandbox_limits():
     assert (cfg.skills_off[0], cfg.skills_off[-1]) == ("s0", "s255")
     assert len(cfg.system_prompt_paths) == 32
     assert len(cfg.system_prompt_paths[0].encode()) == 1024
-    cfg = load_config({"MI_ISSUE_FORGE_SKILLS_OFF": "a" * 128})
+    cfg = load_config({**STATUS_ENV, "MI_ISSUE_FORGE_SKILLS_OFF": "a" * 128})
     assert cfg.skills_off == ("a" * 128,)
 
 
@@ -608,12 +621,12 @@ def test_config_takes_skills_off_with_every_harness():
         env = {"MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery, ux-verification"}
         if harness:
             env["MI_ISSUE_FORGE_HARNESS"] = harness
-        cfg = load_config(env)
+        cfg = load_config({**STATUS_ENV, **env})
         assert (cfg.harness, cfg.skills_off) == (
             harness or "codex",
             ("berek-delivery", "ux-verification"),
         )
-    cfg = load_config({"MI_ISSUE_FORGE_SKILLS_MODE": "replace"})
+    cfg = load_config({**STATUS_ENV, "MI_ISSUE_FORGE_SKILLS_MODE": "replace"})
     assert (cfg.harness, cfg.skills_off) == ("codex", ())
 
 
@@ -1144,6 +1157,7 @@ def test_workflow_metadata_and_input_parsing():
 def test_config_snapshot_round_trips():
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*vault*",
             "MI_ISSUE_FORGE_CI_SETTLE_SECONDS": "90",

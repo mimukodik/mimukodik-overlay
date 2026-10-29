@@ -17,6 +17,7 @@ from typing import Any
 from _mi_issue_forge_fakes import (
     GREEN,
     RED,
+    STATUS_FIELDS,
     Clock,
     FakeContext,
     FakeTracker,
@@ -40,7 +41,9 @@ from workflows.mi_issue_forge.engine import ForgeEngine
 from workflows.mi_issue_forge.tracker import TrackerComment, TrackerIssue
 
 API, WEB = "acme/shop-api", "acme/shop-web"
-CFG = ForgeConfig(grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120)
+CFG = ForgeConfig(
+    **STATUS_FIELDS, grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120
+)
 
 ISSUE = TrackerIssue(
     id="7f3c2a10-5d4e-4b8a-9c61-2e0f1a9b7c55",

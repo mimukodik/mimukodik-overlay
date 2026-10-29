@@ -11,6 +11,7 @@ from _mi_issue_forge_fakes import (
     DIAGNOSIS,
     GREEN,
     RED,
+    STATUS_FIELDS,
     FakeContext,
     FakeTracker,
     TurnError,
@@ -41,7 +42,9 @@ from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.engine import ForgeEngine, StopRun
 
-CFG = ForgeConfig(grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120)
+CFG = ForgeConfig(
+    **STATUS_FIELDS, grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120
+)
 AUTO = dataclasses.replace(CFG, auto_merge_enabled=True)
 BRANCH = "pixi/eng-1-task0001"
 

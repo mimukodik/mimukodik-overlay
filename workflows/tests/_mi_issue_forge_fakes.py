@@ -254,6 +254,22 @@ class FakePull:
 GREEN = [{"name": "test", "status": "completed", "conclusion": "success"}]
 RED = [{"name": "test", "status": "completed", "conclusion": "failure"}]
 
+#: The four status names the configuration requires, as environment variables.
+STATUS_ENV = {
+    "MI_ISSUE_FORGE_STATUS_TRIAGE": "Triage",
+    "MI_ISSUE_FORGE_STATUS_IN_PROGRESS": "In Progress",
+    "MI_ISSUE_FORGE_STATUS_DONE": "Done",
+    "MI_ISSUE_FORGE_STATUS_CANCELED": "Canceled",
+}
+
+#: The same names as ForgeConfig keyword arguments.
+STATUS_FIELDS = {
+    "status_triage": "Triage",
+    "status_in_progress": "In Progress",
+    "status_done": "Done",
+    "status_canceled": "Canceled",
+}
+
 
 class FakeGitHub:
     def __init__(self) -> None:
