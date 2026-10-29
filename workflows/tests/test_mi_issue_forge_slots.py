@@ -157,13 +157,24 @@ def test_renew_checks_ownership_and_notices_a_lost_slot():
     assert held == "held" and renewed["holders"]["a"]["boundary"] is False
 
 
-def test_leaving_the_queue_and_dropping_finished_holders():
+def test_leaving_the_queue_and_dropping_ownerless_holders():
     record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
     record = take(record, "c", 1)[0]
     assert S.release(record, "c", "task-c")["queue"] == []
     assert S.release(record, "c", "other")["queue"] != []
-    assert set(S.drop(record, ["a", "x"])["holders"]) == {"b"}
+    # A held entry stays: only the entries that name no run go by their issue.
+    assert set(S.drop(record, ["a", "x"])["holders"]) == {"a", "b"}
     assert S.holders(record) == {"a": "A", "b": "B"}
+
+
+def test_drop_leaves_a_named_entry_that_got_an_owner():
+    # The engine picked the entry while it named no run; a run took it over
+    # before the engine's write, so the write leaves it in place.
+    old = {"holders": {"a": {"kind": "regular", "key": "A", "since": 0}}}
+    taken = take(old, "a", 1)[0]
+    assert taken["holders"]["a"]["owner"] == "task-a"
+    assert S.drop(taken, ["a"])["holders"] == taken["holders"]
+    assert S.drop(old, ["a"])["holders"] == {}
 
 
 def test_a_broken_or_missing_record_counts_as_empty():

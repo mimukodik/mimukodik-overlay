@@ -773,6 +773,14 @@ class ForgeEngine:
         issue to In Progress or took over the state of a run that did)."""
         return self._working or self._started
 
+    def _decision_gate_open(self) -> bool:
+        """A saved decision gate still waits for its person. A resumed run
+        restores the gate before it enters `gate()`, so no person is being
+        asked yet (`_human_waits` is zero); that gate puts `pixi-working` back
+        when its decision completes."""
+        gate = self._open_gate
+        return bool(gate) and gate.get("kind") in DECISION_GATES
+
     async def remove_labels_present(self, names: Sequence[str]) -> None:
         issue = self._require_issue()
         for name in names:
@@ -890,13 +898,15 @@ class ForgeEngine:
         step). Only pixi-working comes off and the slot is freed; the other
         labels and the status stay. When the label is gone pixi-working goes
         back on, wherever the run stopped (an agent turn, a CI or merge wait,
-        between steps), except while a gate still waits for a person (that
-        gate puts it back when it ends) and before the run has started (it
-        gets the label when it starts). The run takes a slot again (not at a
-        gate, which takes one back at the decision) and goes on from where it
-        stopped. A canceled issue, a Done one outside the merge window (the
-        guard's condition: in the window the run merges the rest), or a newer
-        run ends it."""
+        between steps), except before the run has started (it gets the label
+        when it starts) and while a gate still waits for a person (that gate
+        puts it back when it ends; a resumed run waits at a saved decision
+        gate before entering it, so that gate puts the label back when its
+        decision completes). The run takes a slot again (not at a gate, which
+        takes one back at the decision) and goes on from where it stopped. A
+        canceled issue, a Done one outside the merge window (the guard's
+        condition: in the window the run merges the rest), or a newer run ends
+        it."""
         self._stopping = True
         token = self._next_token("stop")
         body = M.stopped_by_stop() if label == labels.STOP else M.stopped_by_skip()
@@ -928,10 +938,11 @@ class ForgeEngine:
                 break
         self._stopping = False
         # The run goes on: the label it took off comes back (not while a gate
-        # still waits for a person; that gate puts it back when it ends). It
-        # comes back only if the run had started: a run that waits for its
-        # first slot has not, so the issue does not carry the label yet.
-        if self._may_work():
+        # still waits for a person, a saved decision gate included: that gate
+        # puts it back when it ends). It comes back only if the run had
+        # started: a run that waits for its first slot has not, so the issue
+        # does not carry the label yet.
+        if self._may_work() and not self._decision_gate_open():
             await self._working_on()
         if self._open_gate is None:
             await self._ensure_slot()
@@ -941,11 +952,33 @@ class ForgeEngine:
         guard does, when a resumed run has one on the issue. A stopped issue
         keeps its branch and pull request while the label is on, so a resumed
         run calls this before it goes on from the saved phase and before the
-        fresh-start clean-up."""
-        issue = await self.read_issue()
+        fresh-start clean-up. The issue the run already read decides, as it did
+        before this wait existed: the wait adds no read step of its own. The
+        run's own entry and the ones its predecessors left leave the slot
+        record first, so a stopped run holds no slot or queue place for the
+        issue; its continuing marker stays, the run is alive."""
+        issue = self._require_issue()
         label = await self._stop_label(issue)
         if label:
+            await self._release_predecessor_holdings()
             await self._stop_wait(label, issue)
+
+    async def _release_predecessor_holdings(self) -> None:
+        """A resumed run that waits for a person's stop label holds no slot or
+        queue place for the issue: what its predecessors (`resume_task`,
+        `resume_owners`) left goes too, not only the run's own entry. The
+        continuing marker stays (the run is alive). An entry of any other run
+        of the issue, a later one included, stays. Best effort, like every
+        stop path."""
+        earlier = [o for o in (self.resume_task, *self.resume_owners) if o]
+        await self._slot_change(
+            "release",
+            lambda record, now: (
+                slots.release_earlier(record, self.issue_id, earlier),
+                None,
+            ),
+            best_effort=True,
+        )
 
     # --------------------------------------------------------------------- slots
 
@@ -1400,9 +1433,11 @@ class ForgeEngine:
         its run gives the slot back, or run state finds the run inactive (the
         slot steps check every other issue's owner before they change the
         record). An entry without an owner is an old record format that no
-        run-state check can free, so only that one goes by its issue. A label
-        an app added does not stop a holder's run, so it drops nothing either.
-        Best effort: a failed read drops nothing."""
+        run-state check can free, so only that one goes by its issue, and only
+        while it still names no run when the drop step writes (a run may take
+        it over in between; `slots.drop` then leaves it). A label an app added
+        does not stop a holder's run, so it drops nothing either. Best effort:
+        a failed read drops nothing."""
         key = self._slot_key()
 
         async def check() -> dict[str, Any]:
@@ -2489,15 +2524,16 @@ class ForgeEngine:
 
         The issue decides first: finished ends it (and deletes the saved
         state); a person's `pixi-stop` or `pixi-skip` on the issue makes the
-        run wait for the label to come off before it changes anything, so no
-        clean-up and no phase of the saved state starts while it is on (a
-        fresh start waits the same way inside `run()`). Back in Triage means a
-        fresh run with the grace period. Then the saved state: only state
-        owned by `resume_task` or one of `resume_owners` is resumed; without it
-        the run starts from the beginning without the grace period
-        ("start_resumed"). Otherwise the run takes the state over and
-        continues from the saved phase, after waiting out an open question,
-        help request or comment request first.
+        run wait for the label to come off before any clean-up or step of the
+        saved phase, so the stopped run's branch and pull request stay while it
+        is on and no phase of the saved state starts (a fresh start waits the
+        same way inside `run()`); it waits without a slot or queue place for
+        the issue. Back in Triage means a fresh run with the grace period.
+        Then the saved state: only state owned by `resume_task` or one of
+        `resume_owners` is resumed; without it the run starts from the
+        beginning without the grace period ("start_resumed"). Otherwise the
+        run takes the state over and continues from the saved phase, after
+        waiting out an open question, help request or comment request first.
         """
         issue = await self.read_issue()
         finished = issue.status_kind in ("completed", "canceled")
@@ -2576,10 +2612,12 @@ class ForgeEngine:
                     # the old gate would count them as requests.)
                     self.answered[role] = [*earlier, *answers]
         # A person's pixi-stop or pixi-skip on the issue: the run waits for
-        # the label to come off before it changes anything, so the stopped
-        # run's branch and pull request stay while it is on. Then
-        # pixi-working goes on, except at a decision gate (it puts the label
-        # back when it ends).
+        # the label to come off before any clean-up or step of the saved
+        # phase, so the stopped run's branch and pull request stay while it is
+        # on, and it holds no slot or queue place for the issue meanwhile
+        # (its predecessor's included). Then pixi-working goes on, except at a
+        # saved decision gate: the stop wait leaves it off and the gate puts it
+        # back when its decision completes.
         await self._wait_for_a_stop_label()
         if self._phase not in DECISION_PHASES:
             await self._working_on()
@@ -2654,8 +2692,9 @@ class ForgeEngine:
             return "superseded"
         if not resumed and await self._stop_label(issue):
             # Not started yet: a person's pixi-skip (or pixi-stop) in Triage
-            # keeps the issue away from the forge. A resumed run goes on and
-            # stops at its first check instead.
+            # keeps the issue away from the forge. A resumed run waits for the
+            # label in `run()` before this start; one added after that wait
+            # stops it at its first check.
             return "pixi_skip"
         # A slot first. A new issue without a free regular slot
         # stays untouched in Triage; a mode switch's start is a returning issue.

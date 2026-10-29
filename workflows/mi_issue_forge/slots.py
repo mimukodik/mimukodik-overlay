@@ -26,9 +26,11 @@ pure; timestamps order entries, never expire them.
   `bell` so it starts at once.
   The holder that gave way gets a `yielded` mark without a time limit: when
   its run asks for a slot again it queues right after the priority issues,
-  until it gets a slot. A run that was working also queues at once (it asks
-  again at its next check); one waiting for a person does not, so it blocks
-  nobody until the person reacts.
+  until it gets a slot. A holder that carried a `pixi-priority` of its own
+  keeps the label's time in the mark, so it queues among the priority issues
+  by that time instead of after them. A run that was working also queues at
+  once (it asks again at its next check); one waiting for a person does not,
+  so it blocks nobody until the person reacts.
 - Runs of one issue: a holder or queue entry names the run that holds it
   (`owner`) and when that run began (`born`, its first slot step). A later
   run of the issue (a resumed run, or one for a new Triage entry) takes the
@@ -561,11 +563,17 @@ def release_earlier(
 
 
 def drop(record: Any, issue_ids: Iterable[str]) -> dict[str, Any]:
-    """Free the named holder entries and their yielded marks. The engine names
-    only entries without an owner: an entry that names a run goes when that
-    run gives it back, or when run state finds the run inactive."""
+    """Free the named holder entries that name no run, and their yielded
+    marks. The engine names only entries without an owner: an entry that
+    names a run goes when that run gives it back, or when run state finds the
+    run inactive. A run may take the entry over between the engine's look and
+    this change, so every compare-and-swap attempt leaves an entry that names
+    a run where it is."""
     result = normalized(record)
     for issue in issue_ids:
+        held = result["holders"].get(issue)
+        if held and held.get("owner"):
+            continue
         result["holders"].pop(issue, None)
         result["yielded"].pop(issue, None)
     return result
