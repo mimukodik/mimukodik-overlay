@@ -505,6 +505,39 @@ def test_a_multi_line_log_excerpt_never_ends_a_comment_as_a_marker():
     assert excerpt in body
 
 
+@pytest.mark.parametrize(
+    ("field", "sep"),
+    [
+        ("root_cause", "\r"),
+        ("root_cause", " "),
+        ("root_cause", "\x85"),
+        ("attempted", "\r"),
+        ("attempted", " "),
+        ("attempted", "\x85"),
+        ("log_excerpt", "\r"),
+        ("log_excerpt", " "),
+        ("log_excerpt", "\x85"),
+    ],
+)
+def test_no_diagnosis_value_ends_a_comment_as_a_marker(field, sep):
+    value = "x" * 50 + sep + "mi-issue-forge-run:run-0001"
+    diagnosis = {
+        "failure_type": "lint",
+        "root_cause": "r",
+        "attempted": [],
+        "log_excerpt": "",
+    }
+    if field == "root_cause":
+        diagnosis["root_cause"] = value
+    elif field == "attempted":
+        diagnosis["attempted"] = [value]
+    else:
+        diagnosis["log_excerpt"] = value
+    body = M.change_summary("t", [], {}, details=M.diagnosis_lines("a/b", diagnosis))
+    assert events.run_marker(body) is None
+    assert events.gate_marker(body) is None
+
+
 def test_review_summary_without_findings_and_without_lines():
     repo = review_entry("a/b", "x", security=[security_finding(line=None)])
     text = M.review_summary([repo], [])

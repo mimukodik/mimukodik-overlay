@@ -516,19 +516,26 @@ def ci_results(rows: Sequence[Mapping[str, Any]]) -> str:
     return _join(parts)
 
 
+def _value_line(prefix: str, value: Any) -> str:
+    """`prefix value` on one line. A value of several lines (by the same rule
+    the marker reader uses) goes in a code block, so none of its lines can end
+    the comment and be read as a marker."""
+    text = str(value)
+    lines = text.strip().splitlines()
+    if len(lines) > 1:
+        return prefix + "\n```\n" + "\n".join(lines) + "\n```"
+    return f"{prefix} {text}"
+
+
 def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:
     lines = [
-        f"{repo}: {diagnosis['failure_type']} — {diagnosis['root_cause']}",
+        _value_line(f"{repo}: {diagnosis['failure_type']} —", diagnosis["root_cause"]),
     ]
     for item in diagnosis.get("attempted") or []:
-        lines.append(f"{repo}: tried {item}")
+        lines.append(_value_line(f"{repo}: tried", item))
     excerpt = str(diagnosis.get("log_excerpt") or "")
-    if "\n" in excerpt.strip():
-        # A multi-line excerpt goes in a code block, so none of its lines can
-        # end the comment and be read as a marker.
-        lines.append(f"{repo}: log:\n```\n{excerpt.strip()}\n```")
-    elif excerpt:
-        lines.append(f"{repo}: log: {excerpt}")
+    if excerpt:
+        lines.append(_value_line(f"{repo}: log:", excerpt))
     return lines
 
 
