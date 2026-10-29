@@ -588,9 +588,16 @@ a run that already waits.
   a continuation. As its first action in `run()`, before `resume()` reads
   saved state, each `mode-resume` run writes `continuing[issue id] = ctx.task_id`
   in the slot record with a top-level durable compare-and-swap step. A listed
-  owner is skipped while its issue has no marker or the marked continuation
-  is active. If that continuation is inactive, the owner is checked normally:
-  its slot or queue place is dropped only if the owner is also inactive. A
+  owner is skipped while its marked continuation is active, and while it has
+  no marker and its issue is still open: the forge reads that issue from the
+  tracker, and a closed one (completed or canceled) gets no continuation, so
+  the entry is checked normally and its slot or queue place is dropped only
+  if the owner is also inactive. A failed read keeps the entry protected and
+  logs `mi_issue_forge_slot_issue_read_failed`; unlike a failed status call,
+  it does not fail the slot step. An issue that stays open but that
+  the mode no longer handles keeps the slot held until a run without the list
+  looks (a known limit). If the marked continuation is inactive, the owner
+  is checked normally. A
   marker that names a run `resume_stopped` lists is a leftover from the switch
   before: a cancelled run runs no end path, so its marker stays. That run is
   already stopped, and the issue's continuation is a new run that has not
@@ -656,7 +663,10 @@ flowchart TD
   L -- no --> LS{Owner in resume_stopped?}
   LS -- no --> RS[Check other owners with ctx.run_status]
   LS -- yes --> CM{Issue has a continuing marker?}
-  CM -- no --> F
+  CM -- no --> OP{Issue still open?<br/>tracker read}
+  OP -- yes --> F
+  OP -- no --> RS
+  OP -- error --> KR[Keep the entry protected;<br/>log the failed read] --> F
   CM -- yes --> CS{Continuation active?<br/>ctx.run_status}
   CS -- yes --> F
   CS -- no --> SM{Marker names a run<br/>in resume_stopped?}

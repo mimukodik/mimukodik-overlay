@@ -11,7 +11,7 @@ from _mi_issue_forge_fakes import (
     approve_plan,
     resolve_human,
 )
-from test_mi_issue_forge_concurrency import SLOTS, busy, free_on, mine
+from test_mi_issue_forge_concurrency import SLOTS, busy, free_on, mine, other_issue
 from test_mi_issue_forge_engine import CFG, happy_world, make_engine, run
 from test_mi_issue_forge_resume import ResumeContext, resume, stopped_run, stopper
 
@@ -419,12 +419,19 @@ def test_a_later_run_takes_over_the_queue_place_of_an_ended_run_of_its_issue():
 NEWER = 1
 
 
-def stopped_world(*listed):
+def stopped_world(*listed, statuses=None):
     """Holders a and b, and a queue place q, owned by runs that a mode switch
-    stopped; the run under test lists `listed` as continuations."""
+    stopped; the run under test lists `listed` as continuations. The tracker
+    knows the three issues, open unless `statuses` names a status kind."""
     world = happy_world()
     busy(world, "a", "b")
     world.kv[SLOTS]["queue"] = [{"issue": "q", "owner": "task-q", "since": 0}]
+    kinds = statuses or {}
+    world.tracker.other_issues.update(
+        a=other_issue("a", status_kind=kinds.get("a", "started")),
+        b=other_issue("b", status_kind=kinds.get("b", "started")),
+        q=other_issue("q", status_kind=kinds.get("q", "started")),
+    )
     states = dict.fromkeys(["task-a", "task-b", "task-q"], "cancelled")
     ctx = StatusContext(world, states)
     engine = make_engine(world, ctx=ctx)
@@ -478,6 +485,70 @@ def test_every_slot_look_leaves_a_listed_entry_alone(operation):
     assert "b" not in record["holders"]
     assert [e["issue"] for e in record["queue"]] == ["q"]
     assert ctx.asked == ["task-b"]
+
+
+@pytest.mark.parametrize("status", ["completed", "canceled"])
+def test_a_listed_unmarked_dead_entry_of_a_closed_issue_is_dropped(status):
+    world, ctx, engine = stopped_world("task-a", statuses={"a": status})
+    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    record = world.kv[SLOTS]
+    assert "a" not in record["holders"]
+    assert "task-a" in ctx.asked
+    assert any(
+        log["event"] == "mi_issue_forge_slot_inactive"
+        and log["fields"].get("issue") == "a"
+        for log in ctx.logs
+    )
+    assert "a" in world.tracker.issue_reads
+
+
+def test_a_listed_unmarked_entry_of_an_open_issue_stays_protected():
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    record = world.kv[SLOTS]
+    assert set(record["holders"]) == {"a", "b"}
+    assert record["queue"][0]["issue"] == "q"
+    assert ctx.asked == []
+    assert set(world.tracker.issue_reads) == {"a", "b", "q"}
+
+
+def test_a_listed_unmarked_entry_whose_issue_cannot_be_read_stays(monkeypatch):
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+
+    def unreadable(issue_id):
+        raise RuntimeError("tracker unavailable")
+
+    monkeypatch.setattr(world.tracker, "get_issue", unreadable)
+    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    record = world.kv[SLOTS]
+    assert set(record["holders"]) == {"a", "b"}
+    assert record["queue"][0]["issue"] == "q"
+    assert ctx.asked == []
+    assert any(
+        log["event"] == "mi_issue_forge_slot_issue_read_failed" for log in ctx.logs
+    )
+
+
+@pytest.mark.parametrize("marker", ["next-a", "task-a"])
+def test_a_listed_entry_with_a_marker_never_reads_the_tracker(marker):
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    world.kv[SLOTS]["continuing"] = {"a": marker}
+    ctx.states["next-a"] = "running"
+    asyncio.run(engine._slot_change("take", lambda record, now: (record, None)))
+    assert "a" in world.kv[SLOTS]["holders"]
+    assert "a" not in world.tracker.issue_reads
+    assert set(world.tracker.issue_reads) == {"b", "q"}
+
+
+def test_without_a_resume_list_the_tracker_is_not_read():
+    world = happy_world()
+    busy(world, "a", "b")
+    world.tracker.other_issues.update(a=other_issue("a"), b=other_issue("b"))
+    ctx = StatusContext(world, {"task-a": "cancelled", "task-b": "running"})
+    engine = make_engine(world, ctx=ctx)
+    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    assert "a" not in world.kv[SLOTS]["holders"]
+    assert world.tracker.issue_reads == []
 
 
 def test_the_continuation_of_a_listed_issue_takes_its_slot_over():

@@ -41,8 +41,14 @@ pure; timestamps order entries, never expire them.
   run the switch stopped that gets a continuation (`resume_stopped`). Its
   first action in `run()` writes `continuing[issue id] = ctx.task_id` with
   compare-and-swap, in a top-level durable slot step before `resume()` reads
-  saved state. Listed owners are left alone while their issue has no marker
-  or its marked continuation is active. If the marked continuation is
+  saved state. Listed owners are left alone while their marked continuation
+  is active, and while they have no marker and their issue is still open: the
+  engine reads that issue from the tracker, and a closed one (completed or
+  canceled) gets no continuation, so the entry is checked like any other and
+  goes only if the owner is inactive too. A failed read keeps the entry
+  protected and logs `mi_issue_forge_slot_issue_read_failed`. An issue that
+  stays open but that the mode no longer handles keeps the slot held until a
+  run without the list looks. If the marked continuation is
   inactive and its run is not one this switch lists in `resume_stopped`, the
   listed owner is checked normally and its entries go only if it too is
   inactive. A marker that names a run in `resume_stopped` is a leftover from

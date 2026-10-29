@@ -82,6 +82,8 @@ class FakeTracker:
         self.fail_comments = 0
         #: Other issues of the team (the slot holders), by id.
         self.other_issues: dict[str, TrackerIssue] = {}
+        #: Every issue id read through get_issue, in order.
+        self.issue_reads: list[str] = []
         #: Who added a label on another issue: (issue id, label) -> actor.
         self.other_actors: dict[tuple[str, str], LabelActor] = {}
         #: When people changed labels (last_human_activity).
@@ -138,6 +140,7 @@ class FakeTracker:
 
     # IssueTracker -------------------------------------------------------------
     def get_issue(self, issue_id: str) -> TrackerIssue:
+        self.issue_reads.append(issue_id)
         if issue_id in self.other_issues:
             return self.other_issues[issue_id]
         assert issue_id == self.issue.id

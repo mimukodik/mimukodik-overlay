@@ -962,6 +962,19 @@ class ForgeEngine:
             error=error,
         )
 
+    def _log_slot_issue_read_failed(
+        self, issue: str, owner: str, error: Exception
+    ) -> None:
+        """A listed entry's issue could not be read, so the entry stays
+        protected as before."""
+        self.ctx.log(
+            "mi_issue_forge_slot_issue_read_failed",
+            level="warn",
+            issue=issue,
+            owner=owner,
+            error=str(error),
+        )
+
     async def _slot_change(
         self,
         kind: str,
@@ -996,26 +1009,36 @@ class ForgeEngine:
                         # change hands its slot or queue place to this run. The
                         # owner of another issue that a mode switch stopped and
                         # that gets a continuation is left alone while that
-                        # continuation has not started or is active. A marker
-                        # that names a run the switch stopped is a leftover
-                        # from the switch before: the issue's continuation is a
-                        # new run that has not written its marker yet, so the
-                        # listed entry stays protected and the stale marker
-                        # goes.
+                        # continuation has not started or is active. Without a
+                        # marker that owner is protected only while its issue is
+                        # still open: a closed issue gets no continuation, so the
+                        # entry is checked like any other, while a failed read
+                        # frees nothing. A marker that names a run the switch
+                        # stopped is a leftover from the switch before: the
+                        # issue's continuation is a new run that has not written
+                        # its marker yet, so the listed entry stays protected and
+                        # the stale marker goes.
                         marker = original["continuing"].get(issue)
                         ended = (
                             marker not in self.resume_stopped
                             and marker in inactive_continuing
                         )
-                        if (
-                            issue != self.issue_id
-                            and owner
-                            and owner != self._owner
-                            and (owner not in self.resume_stopped or ended)
-                        ):
-                            status = await self.ctx.run_status(owner)
-                            if not status["active"]:
-                                inactive[owner] = status["state"]
+                        if issue != self.issue_id and owner and owner != self._owner:
+                            protected = owner in self.resume_stopped and not ended
+                            if protected and marker is None:
+                                try:
+                                    other = self.tracker.get_issue(issue)
+                                except Exception as error:  # noqa: BLE001 - keeps it
+                                    self._log_slot_issue_read_failed(
+                                        issue, owner, error
+                                    )
+                                else:
+                                    if other.status_kind in ("completed", "canceled"):
+                                        protected = False
+                            if not protected:
+                                status = await self.ctx.run_status(owner)
+                                if not status["active"]:
+                                    inactive[owner] = status["state"]
                 new, result = change(
                     slots.prune_continuing(
                         slots.prune(original, inactive), inactive_continuing
