@@ -461,6 +461,23 @@ def test_diagnosis_lines_without_a_log():
     assert lines == ["a/b: lint — r"]
 
 
+def test_diagnosis_lines_keep_the_log_excerpt_in_full():
+    log = "line one; line two; " + "x" * 350
+    lines = M.diagnosis_lines(
+        "a/b",
+        {
+            "failure_type": "lint",
+            "root_cause": "r",
+            "attempted": [],
+            "log_excerpt": log,
+        },
+    )
+    # Only the first line is not asserted here; the log line is this test's claim.
+    assert [line for line in lines if line.startswith("a/b: log: ")] == [
+        f"a/b: log: {log}"
+    ]
+
+
 def test_review_summary_without_findings_and_without_lines():
     repo = review_entry("a/b", "x", security=[security_finding(line=None)])
     text = M.review_summary([repo], [])
@@ -642,6 +659,14 @@ def test_github_errors_keep_plain_text_bodies():
     client = github(lambda r: httpx.Response(502, json=["not", "a", "dict"]))
     with pytest.raises(GitHubError):
         client.repo("acme/api")
+
+
+def test_github_errors_give_the_response_body_in_full():
+    body = "gateway replied: " + "g" * 600
+    client = github(lambda r: httpx.Response(500, text=body))
+    with pytest.raises(GitHubError) as exc:
+        client.repo("acme/api")
+    assert body in str(exc.value)
 
 
 def test_github_repo_branch_and_delete():

@@ -4341,3 +4341,71 @@ def test_a_timed_out_wait_is_not_logged():
     assert not [
         entry for entry in ctx.logs if entry["event"] == "mi_issue_forge_wait_failed"
     ]
+
+
+# --------------------------------------------------- error texts stay whole
+
+
+def test_a_failed_step_records_its_error_in_full():
+    runner = make_engine(happy_world())
+    text = f"checkpointed call died: {'q' * 1000}"
+
+    def died():
+        raise RuntimeError(text)
+
+    data = asyncio.run(runner._attempt("errors.whole", died, retries=0))
+    assert data == {"ok": False, "error": f"RuntimeError: {text}"}
+
+
+def test_a_failed_event_wait_records_its_error_for_help_in_full():
+    runner = make_engine(happy_world())
+    text = f"event store unreachable: {'r' * 1000}"
+
+    async def failing_wait(name, event_type, correlation_id, *, timeout=None):
+        raise LookupError(text)
+
+    runner.ctx.wait_for_event = failing_wait  # type: ignore[method-assign]
+    seen: dict[str, object] = {}
+
+    async def note(title, details):
+        seen["title"] = title
+        seen["details"] = tuple(details)
+
+    runner.needs_human = note  # type: ignore[method-assign]
+    outcome = asyncio.run(
+        runner._wait_named(
+            "errors.waitFull", "mi-issue-forge-signal", "gate.task0001abcd:human-1", 5
+        )
+    )
+    assert outcome is False
+    assert str(seen["title"]).startswith("Technical failure in step ")
+    details = tuple(seen.get("details") or ())
+    assert len(details) == 1 and details[0].endswith(text)
+
+
+def test_a_technical_failure_comment_gives_the_error_in_full():
+    world = happy_world()
+    text = f"sandbox could not start up: the image fetch failed: {'k' * 1100}"
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError(text),
+        lambda w, t, k: RuntimeError(text),
+        DEFAULTS["planner"],
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    body = bodies(world)
+    assert "Technical failure in step “plan”" in body
+    assert text in body
+
+
+def test_a_provider_failure_comment_gives_the_error_in_full():
+    world = happy_world()
+    text = f"provider crash report: {'m' * 1100}"
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(text, error_code="internalServerError")
+    ] * 6 + [DEFAULTS["planner"]]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    body = bodies(world)
+    assert "The model provider stopped step" in body
+    assert text in body

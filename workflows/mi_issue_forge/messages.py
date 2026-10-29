@@ -523,7 +523,7 @@ def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:
     for item in diagnosis.get("attempted") or []:
         lines.append(f"{repo}: tried {item}")
     if diagnosis.get("log_excerpt"):
-        lines.append(f"{repo}: log: {str(diagnosis['log_excerpt'])[:300]}")
+        lines.append(f"{repo}: log: {diagnosis['log_excerpt']!s}")
     return lines
 
 

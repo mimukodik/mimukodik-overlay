@@ -66,7 +66,7 @@ class GitHubClient:
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         response = self._http.request(method, path, **kwargs)
         if response.status_code >= 400:
-            message = response.text[:500]
+            message = response.text
             try:
                 body = response.json()
                 if isinstance(body, dict) and body.get("message"):

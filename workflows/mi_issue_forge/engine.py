@@ -560,7 +560,7 @@ class ForgeEngine:
                         value = await value
                     return {"ok": True, "value": value}
                 except Exception as exc:  # noqa: BLE001 - checkpointed as a failure value
-                    error = f"{exc.__class__.__name__}: {exc}"[:800]
+                    error = f"{exc.__class__.__name__}: {exc}"
                 if attempt < len(delays) and delays[attempt] > 0:
                     await asyncio.sleep(delays[attempt])
             if on_failed is not None:
@@ -644,7 +644,7 @@ class ForgeEngine:
                 except Exception as exc:  # noqa: BLE001 - checkpointed as a failure value
                     if isinstance(exc, RuntimeError) and TIMEOUT_MARKER in str(exc):
                         return {"event": False}
-                    error = f"{exc.__class__.__name__}: {exc}"[:800]
+                    error = f"{exc.__class__.__name__}: {exc}"
                     self.ctx.log(
                         "mi_issue_forge_wait_failed",
                         level="error",
@@ -1949,7 +1949,7 @@ class ForgeEngine:
                 detail = getattr(exc, "detail", None)
                 return {
                     "failed": True,
-                    "error": f"{exc.__class__.__name__}: {exc}"[:800],
+                    "error": f"{exc.__class__.__name__}: {exc}",
                     "detail": dict(detail) if isinstance(detail, Mapping) else {},
                 }
             return {
@@ -2111,10 +2111,10 @@ class ForgeEngine:
                         turn.provider.reset_at,
                         passed=turn.provider.reset_passed,
                     ),
-                    turn.error[:500],
+                    turn.error,
                 ),
             )
-        return TurnFailure(M.technical_failure_title(label), (turn.error[:500],))
+        return TurnFailure(M.technical_failure_title(label), (turn.error,))
 
     @staticmethod
     def _validate(
