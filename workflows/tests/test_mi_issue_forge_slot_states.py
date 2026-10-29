@@ -248,7 +248,7 @@ def test_a_failed_check_of_finished_holders_logs_nothing_as_a_slot_failure():
     busy(world, "a", "b")
     ctx = StatusContext(world, {"task-a": RuntimeError("status unavailable")})
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._drop_finished_holders()) is False
+    assert asyncio.run(engine._check_holders()) is False
     assert not any(
         log["event"] == "mi_issue_forge_slot_step_failed" for log in ctx.logs
     )

@@ -27,7 +27,7 @@ from _mi_issue_forge_fakes import (
     resolve_human,
 )
 from test_mi_issue_forge_concurrency import SLOTS, SlotRecordingContext, mine
-from test_mi_issue_forge_engine import bodies, happy_world, make_engine, run
+from test_mi_issue_forge_engine import AUTO, bodies, happy_world, make_engine, run
 
 from workflows.mi_issue_forge import labels
 from workflows.mi_issue_forge import messages as M
@@ -470,6 +470,48 @@ def test_closing_a_stopped_issue_ends_the_run():
     result = run(world)
     assert (result["status"], result["reason"]) == ("stopped", "finished")
     assert (world.kv.get(SLOTS) or {}).get("holders", {}) == {}
+
+
+def test_a_done_issue_in_the_merge_window_goes_on_when_the_stop_label_comes_off():
+    # A merge GitHub refuses with 409 keeps the merge window open and the
+    # loop runs again. Done set in that window does not end the run (it
+    # merges the rest), so a person's pixi-stop waits, and the run merges
+    # when the label is off.
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.github.merge_results = [
+        {"merged": False, "status": 409, "message": "head moved"}
+    ]
+    merge = world.github.merge_pull
+    check_runs = world.github.check_runs
+    armed = [False]
+
+    def merge_once(full_name, number, **kwargs):
+        result = merge(full_name, number, **kwargs)
+        armed[0] = result.get("status") == 409
+        return result
+
+    def done_and_stopped(repo: str, sha: str) -> list:
+        if armed[0]:
+            armed[0] = False
+            world.tracker.set_status(world.tracker.issue, "done")
+            world.tracker.human_add(labels.STOP)
+        return check_runs(repo, sha)
+
+    world.github.merge_pull = merge_once  # type: ignore[method-assign]
+    world.github.check_runs = done_and_stopped  # type: ignore[method-assign]
+    waited: list[str] = []
+
+    def remove(w: World) -> None:
+        waited.append(w.tracker.issue.status_kind)
+        w.tracker.human_remove(labels.STOP)
+
+    world.humans["stop"] = [remove]
+    assert run(world, AUTO)["status"] == "merged"
+    # The person removed the label while the issue was Done.
+    assert waited == ["completed"]
+    assert STOP_TEXT in bodies(world)
+    assert len(world.github.merges) == 1
 
 
 def test_a_newer_run_ends_a_stopped_run():

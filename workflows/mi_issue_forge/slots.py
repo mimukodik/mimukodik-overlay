@@ -288,6 +288,9 @@ def _give_way(result: dict[str, Any], victim: str, now: float) -> str:
                 "since": now,
                 "returning": True,
                 "yielded": True,
+                # The label it already has: the run keeps its rank among the
+                # priority issues until it takes a slot again.
+                "priority": held.get("priority"),
             }
         )
     return str(held["kind"])
@@ -558,8 +561,9 @@ def release_earlier(
 
 
 def drop(record: Any, issue_ids: Iterable[str]) -> dict[str, Any]:
-    """Free the slots of finished issues (closed, or stopped with a person's
-    pixi-skip or pixi-stop)."""
+    """Free the named holder entries and their yielded marks. The engine names
+    only entries without an owner: an entry that names a run goes when that
+    run gives it back, or when run state finds the run inactive."""
     result = normalized(record)
     for issue in issue_ids:
         result["holders"].pop(issue, None)

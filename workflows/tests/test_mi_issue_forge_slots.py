@@ -440,3 +440,20 @@ def test_a_boundary_without_a_waiting_priority_issue_only_marks_the_holder():
     renewed, held = S.renew(record, "a", "task-a", 6, full=True)
     assert held == "held" and renewed["holders"]["a"]["boundary"] is False
     assert bnd(record, "zz", 7) == (record, ("lost", ""))
+
+
+def test_a_priority_holder_that_gave_way_keeps_its_rank_in_the_queue():
+    # a holds a slot with its pixi-priority added at 50 and gives way to p1
+    # (label at 40). It queues with that label time, so a second priority
+    # issue, labelled later (60), stands behind it until a's run looks again.
+    record = take(S.EMPTY, "a", 0, born=0.0)[0]
+    record = take(record, "b", 1, born=1.0)[0]
+    record = take(record, "x", 2, returning=True)[0]
+    assert S.holding(record, "x") == "extra"
+    record = bnd(record, "a", 3, S.WORK, priority=50.0)[0]
+    record, kind = ptake(record, "p1", 4, priority=40.0)
+    assert kind == "regular"
+    record = ptake(record, "p2", 5, priority=60.0)[0]
+    entry = next(e for e in record["queue"] if e["issue"] == "a")
+    assert entry["priority"] == 50.0
+    assert [e["issue"] for e in record["queue"]] == ["a", "p2"]

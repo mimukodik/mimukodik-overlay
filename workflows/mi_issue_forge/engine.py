@@ -894,7 +894,9 @@ class ForgeEngine:
         gate puts it back when it ends) and before the run has started (it
         gets the label when it starts). The run takes a slot again (not at a
         gate, which takes one back at the decision) and goes on from where it
-        stopped. A closed issue or a newer run ends it."""
+        stopped. A canceled issue, a Done one outside the merge window (the
+        guard's condition: in the window the run merges the rest), or a newer
+        run ends it."""
         self._stopping = True
         token = self._next_token("stop")
         body = M.stopped_by_stop() if label == labels.STOP else M.stopped_by_skip()
@@ -917,7 +919,9 @@ class ForgeEngine:
                     "stop.wait", EVENT_TYPE, correlation, self.cfg.gate_recheck_seconds
                 )
             issue = await self.read_issue()
-            if issue.status_kind in ("completed", "canceled"):
+            if issue.status_kind == "canceled" or (
+                issue.status_kind == "completed" and not self._merging
+            ):
                 raise StopRun("finished")
             await self._check_newer_run()
             if not await self._stop_label(issue):
@@ -931,6 +935,17 @@ class ForgeEngine:
             await self._working_on()
         if self._open_gate is None:
             await self._ensure_slot()
+
+    async def _wait_for_a_stop_label(self) -> None:
+        """Wait for a person's pixi-stop or pixi-skip to come off, as the
+        guard does, when a resumed run has one on the issue. A stopped issue
+        keeps its branch and pull request while the label is on, so a resumed
+        run calls this before it goes on from the saved phase and before the
+        fresh-start clean-up."""
+        issue = await self.read_issue()
+        label = await self._stop_label(issue)
+        if label:
+            await self._stop_wait(label, issue)
 
     # --------------------------------------------------------------------- slots
 
@@ -1130,9 +1145,9 @@ class ForgeEngine:
         self, returning: bool, still_wanted: Callable[[], Any]
     ) -> str:
         while not await self._take_slot(returning=returning):
-            # A slot freed from a closed or skipped issue is taken at once,
-            # before the issue says it waits.
-            if await self._drop_finished_holders() and await self._take_slot(
+            # A slot freed by the clean-up of an entry without an owner is
+            # taken at once, before the issue says it waits.
+            if await self._check_holders() and await self._take_slot(
                 returning=returning
             ):
                 break
@@ -1377,24 +1392,33 @@ class ForgeEngine:
             best_effort=True,
         )
 
-    async def _drop_finished_holders(self) -> bool:
-        """Free the slots of other issues that are closed or have a person's
-        pixi-skip or pixi-stop (their runs stop or may be gone); True when it
-        freed one. A label an app added does not stop the holder's run, so it
-        frees nothing either. Best effort: a failed read changes nothing."""
+    async def _check_holders(self) -> bool:
+        """Drop the holder entries without an owner that are closed or carry a
+        person's pixi-skip or pixi-stop, and read the other holders' human
+        pixi-priority label times into `_holder_priority`; True when it
+        dropped an entry. An entry that names a run is never dropped here:
+        its run gives the slot back, or run state finds the run inactive (the
+        slot steps check every other issue's owner before they change the
+        record). An entry without an owner is an old record format that no
+        run-state check can free, so only that one goes by its issue. A label
+        an app added does not stop a holder's run, so it drops nothing either.
+        Best effort: a failed read drops nothing."""
         key = self._slot_key()
 
-        async def finished() -> dict[str, Any]:
+        async def check() -> dict[str, Any]:
             record = slots.normalized(await self.ctx.kv_get(key))
             done = []
             priority: dict[str, float | None] = {}
-            for issue_id in slots.holders(record):
+            for issue_id, entry in record["holders"].items():
                 try:
                     other = self.tracker.get_issue(issue_id)
-                    if other.status_kind in ("completed", "canceled") or any(
-                        other.has(name)
-                        and self.tracker.label_actor(other, name).by_human
-                        for name in (labels.SKIP, labels.STOP)
+                    if not entry.get("owner") and (
+                        other.status_kind in ("completed", "canceled")
+                        or any(
+                            other.has(name)
+                            and self.tracker.label_actor(other, name).by_human
+                            for name in (labels.SKIP, labels.STOP)
+                        )
                     ):
                         done.append(issue_id)
                         continue
@@ -1409,9 +1433,7 @@ class ForgeEngine:
             return {"done": done, "priority": priority}
 
         self._slot_seq += 1
-        data = await self._attempt(
-            f"slot.check.{self._slot_seq:04d}", finished, retries=0
-        )
+        data = await self._attempt(f"slot.check.{self._slot_seq:04d}", check, retries=0)
         value = data.get("value") if data.get("ok") else None
         done = list((value or {}).get("done") or [])
         self._holder_priority = dict((value or {}).get("priority") or {})
@@ -1874,6 +1896,7 @@ class ForgeEngine:
         if stop:
             await self._stop_wait(stop, self.issue)
         saved = self._stopped_turn
+        consumed = False
         if saved and ".restart" in label:
             # Only this turn's own key: another turn's restart leaves the saved
             # turn's key for that turn.
@@ -1882,9 +1905,7 @@ class ForgeEngine:
                 .removesuffix(".retry")
                 .removesuffix(".repair")
             )
-            if (saved["role"], saved["label"]) == (role, restarted):
-                self._stopped_turn = None
-                await self.save_state()
+            consumed = (saved["role"], saved["label"]) == (role, restarted)
         name = self._name(f"agent.{label}")
         task = str(getattr(self.ctx, "task_id", "") or "")
 
@@ -1911,6 +1932,12 @@ class ForgeEngine:
             }
 
         data = await self._attempt(name, run, retries=0)
+        if consumed:
+            # The key goes when the restarted turn returns, not before its
+            # platform call: a run a mode switch stops inside that call keeps
+            # it, so its continuation finds the sandbox.
+            self._stopped_turn = None
+            await self.save_state()
         value = data.get("value") or {}
         if not data.get("ok"):
             # A failure checkpointed before turns kept their detail.
@@ -1928,23 +1955,29 @@ class ForgeEngine:
     async def _restart_thread(
         self, role: str, task: str, thread: str
     ) -> tuple[str, str]:
-        """Read sandbox existence under its own durable counter, outside turns."""
+        """Read sandbox existence under its own durable counter, outside turns.
+        A failed read is logged inside the step, so a replay does not write
+        the log again."""
         self._thread_status_seq += 1
         data = await self._attempt(
             f"thread.status.{self._thread_status_seq:04d}",
             lambda: self.ctx.thread_status(thread),
+            on_failed=lambda error: self._log_thread_status_failure(thread, error),
         )
         if not data.get("ok"):
             await self._on_failure("thread.status", str(data.get("error") or ""))
-            self.ctx.log(
-                "mi_issue_forge_thread_status_failed",
-                level="error",
-                thread=thread,
-                error=str(data.get("error") or ""),
-            )
         elif data["value"]["exists"]:
             return thread, continue_after_stop_prompt(task)
         return self._new_thread(role), task
+
+    def _log_thread_status_failure(self, thread: str, error: str) -> None:
+        """The sandbox read failed for good: the run starts a new thread."""
+        self.ctx.log(
+            "mi_issue_forge_thread_status_failed",
+            level="error",
+            thread=thread,
+            error=error,
+        )
 
     async def _patient_turn(
         self,
@@ -1966,7 +1999,8 @@ class ForgeEngine:
         and restarts through _restart_thread with task, the turn's own task
         (prompt when not given). A saved stopped_turn whose role and base
         label match is restarted the same way, once, during the first pass of
-        the resumed phase."""
+        the resumed phase; the key is cleared when that restarted turn
+        returns, so a run stopped inside it keeps the key."""
         own_task = task if task is not None else prompt
         restarts = 0
         saved = self._stopped_turn
@@ -2454,11 +2488,13 @@ class ForgeEngine:
         """Where a run started by a mode switch goes on: (entry, skip reason).
 
         The issue decides first: finished ends it (and deletes the saved
-        state); a person's `pixi-stop` or `pixi-skip` on the issue lets it go
-        on, and the run stops at its first check. Back in Triage means a fresh run
-        with the grace period. Then the saved state: only state owned by
-        `resume_task` or one of `resume_owners` is resumed; without it the run
-        starts from the beginning without the grace period
+        state); a person's `pixi-stop` or `pixi-skip` on the issue makes the
+        run wait for the label to come off before it changes anything, so no
+        clean-up and no phase of the saved state starts while it is on (a
+        fresh start waits the same way inside `run()`). Back in Triage means a
+        fresh run with the grace period. Then the saved state: only state
+        owned by `resume_task` or one of `resume_owners` is resumed; without it
+        the run starts from the beginning without the grace period
         ("start_resumed"). Otherwise the run takes the state over and
         continues from the saved phase, after waiting out an open question,
         help request or comment request first.
@@ -2539,9 +2575,13 @@ class ForgeEngine:
                     # the change-request fixer of Gate 2 read the comments, but
                     # the old gate would count them as requests.)
                     self.answered[role] = [*earlier, *answers]
-        # A person's pixi-stop or pixi-skip on the issue stops the run at its
-        # first check, so pixi-working does not go on before that.
-        if self._phase not in DECISION_PHASES and not await self._stop_label(issue):
+        # A person's pixi-stop or pixi-skip on the issue: the run waits for
+        # the label to come off before it changes anything, so the stopped
+        # run's branch and pull request stay while it is on. Then
+        # pixi-working goes on, except at a decision gate (it puts the label
+        # back when it ends).
+        await self._wait_for_a_stop_label()
+        if self._phase not in DECISION_PHASES:
             await self._working_on()
         return self._phase, ""
 
@@ -3902,6 +3942,11 @@ class ForgeEngine:
                         "issue_id": self.issue_id,
                     }
             if entry in ("start", "start_resumed"):
+                if entry == "start_resumed":
+                    # A person's stop label keeps the dead run's labels,
+                    # branches and pull requests in place until it comes off,
+                    # so the start's clean-up waits for it.
+                    await self._wait_for_a_stop_label()
                 skipped = await self.start(resumed=entry == "start_resumed")
                 if skipped:
                     if self.trigger == RESUME_TRIGGER and entry == "start":
