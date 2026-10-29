@@ -368,6 +368,125 @@ def test_a_help_request_inside_gate_1_leaves_the_label_and_slot_to_the_gate_afte
     assert ("add", labels.WORKING) in world.tracker.label_events
 
 
+def test_a_help_request_inside_gate_1_after_a_resume_takes_no_slot_before_the_decision():
+    # The same without a person's pixi-stop: Gate 1 gave its slot back after
+    # the grace before the help request opened, so the resumed run waits the
+    # help request out with no slot. Its end must not take one: the saved
+    # Gate 1 still waits for its person, and its decision takes a slot back.
+    world = happy_world()
+    world.gate_timeouts = 2  # Gate 1 gives its slot back after the grace
+    failures = [0]
+    get_issue = world.tracker.get_issue
+
+    def flaky(issue_id: str):
+        if failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("tracker is down")
+        return get_issue(issue_id)
+
+    def at_timeout(w: World) -> None:
+        if w.gate_timeouts == 0:  # the gate has given its slot back
+            failures[0] = 3  # the next read fails, also after its retries
+
+    world.on_gate_timeout = at_timeout
+    world.tracker.get_issue = flaky  # type: ignore[method-assign]
+    world.humans["human"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "plan_gate"
+    assert world.kv[KEY]["open_gate"]["kind"] == "human"
+    assert labels.WORKING not in world.tracker.label_names
+    world.tracker.label_events.clear()
+    marks: dict[str, int] = {}
+    seen: list[tuple[bool, int, bool]] = []
+
+    def helped(w: World) -> None:
+        marks["help_end"] = len(w.tracker.label_events)
+        resolve_human()(w)
+
+    def decide(w: World) -> None:
+        marks["decision"] = len(w.tracker.label_events)
+        seen.append(
+            (
+                labels.WORKING in w.tracker.label_names,
+                entries_for_me(w),
+                ("add", labels.WORKING) in w.tracker.label_events,
+            )
+        )
+        approve_plan(w)
+
+    world.humans["human"] = [helped]
+    world.humans["plan"] = [decide]
+    assert resume(world)["status"] == "merged"
+    # No label and no slot entry while the saved Gate 1 waited; the gate put
+    # both back when its decision completed.
+    assert seen == [(False, 0, False)]
+    between = world.tracker.label_events[marks["help_end"] : marks["decision"]]
+    assert ("add", labels.WORKING) not in between
+    assert "Waiting for a free slot" not in bodies(world)
+    assert ("add", labels.WORKING) in world.tracker.label_events
+
+
+def test_a_help_request_inside_gate_2_after_a_resume_takes_no_slot_before_the_decision():
+    # The same at Gate 2. Gate 2 gives its slot back after the grace, and a
+    # failing read then opens a help request inside it: a mode switch stops
+    # the run at that help request. Its heads stay where the review saw them,
+    # so the resumed run asks the same Gate 2 again, and the help request's
+    # own end must not take a slot before that decision.
+    world = happy_world()
+    failures = [0]
+    get_issue = world.tracker.get_issue
+
+    def flaky(issue_id: str):
+        if failures[0] > 0:
+            failures[0] -= 1
+            raise RuntimeError("tracker is down")
+        return get_issue(issue_id)
+
+    def past_the_grace(w: World) -> None:
+        w.now += 10**10  # the next look finds the grace period over
+
+    def break_the_next_read(w: World) -> None:
+        failures[0] = 3  # the next read fails, also after its retries
+
+    world.tracker.get_issue = flaky  # type: ignore[method-assign]
+    world.humans["review"] = [past_the_grace, break_the_next_read]
+    world.humans["human"] = [stop]
+    stopped_run(world)
+    assert phase(world) == "review_gate"
+    assert world.kv[KEY]["open_gate"]["kind"] == "human"
+    assert slot_kind(world) == ""  # the gate gave its slot back
+    assert labels.WORKING not in world.tracker.label_names
+    world.tracker.label_events.clear()
+    marks: dict[str, int] = {}
+    seen: list[tuple[bool, int, bool]] = []
+
+    def helped(w: World) -> None:
+        marks["help_end"] = len(w.tracker.label_events)
+        resolve_human()(w)
+
+    def decide(w: World) -> None:
+        marks["decision"] = len(w.tracker.label_events)
+        seen.append(
+            (
+                labels.WORKING in w.tracker.label_names,
+                entries_for_me(w),
+                ("add", labels.WORKING) in w.tracker.label_events,
+            )
+        )
+        approve_review(w)
+
+    world.humans["human"] = [helped]
+    world.humans["review"] = [decide]
+    assert resume(world)["status"] == "merged"
+    # No label and no slot entry while the saved Gate 2 waited; the gate put
+    # both back when its decision completed.
+    assert seen == [(False, 0, False)]
+    between = world.tracker.label_events[marks["help_end"] : marks["decision"]]
+    assert ("add", labels.WORKING) not in between
+    assert "Waiting for a free slot" not in bodies(world)
+    assert ("add", labels.WORKING) in world.tracker.label_events
+
+
 def test_a_resumed_run_of_a_finished_issue_takes_the_stopped_runs_pixi_working_off():
     world = happy_world()
     world.responses["implement"] = [stopper, DEFAULTS["implement"]]

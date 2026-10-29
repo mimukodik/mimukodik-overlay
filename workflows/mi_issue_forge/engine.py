@@ -782,9 +782,10 @@ class ForgeEngine:
         """A saved decision gate still waits for its person. A resumed run
         restores the gate before it enters `gate()`, so no person is being
         asked yet (`_human_waits` is zero); that gate puts `pixi-working` back
-        when its decision completes. A gate saved in the phase data counts
-        too while the run has not entered it again: a help request or a stop
-        waited out before it leaves no open gate behind."""
+        when its decision completes. Once no other gate is open, a gate
+        saved in the phase data counts too while the run has not entered it
+        again: a help request or a stop waited out before it leaves no open
+        gate behind."""
         gate = self._open_gate
         if gate is not None:
             return gate.get("kind") in DECISION_GATES
@@ -1289,10 +1290,11 @@ class ForgeEngine:
     async def _slot_gone(self) -> None:
         """The run lost its slot: it gave it to a priority issue, or the
         record no longer names it. At a gate it waits for the person without one
-        (the decision takes a slot back); elsewhere it waits for the next free slot (before
-        returning issues when it gave way)."""
+        (the decision takes a slot back); a saved decision gate still waiting
+        for its person counts as a gate here too. Elsewhere it waits for the
+        next free slot (before returning issues when it gave way)."""
         self.slot = ""
-        if self._open_gate is None:
+        if self._open_gate is None and not self._decision_gate_open():
             await self.acquire_slot(returning=True, still_wanted=self._still_working)
 
     def _boundary(self) -> str | bool:
@@ -1607,8 +1609,9 @@ class ForgeEngine:
         takes its slot back: waiting for a free slot is not waiting for a
         person. It comes back only if the run had started: a gate before that
         (a new issue in Triage waiting for its first slot) leaves the issue
-        without the label. A saved decision gate that is entered again here
-        stops counting as one still waiting for its person."""
+        without the label. Entering a saved decision gate here clears its
+        pending marker; from then on the open gate and the wait counters
+        stand for its wait."""
         if kind in DECISION_GATES:
             # The saved decision gate is here again: from now its own end puts
             # `pixi-working` and the slot back.

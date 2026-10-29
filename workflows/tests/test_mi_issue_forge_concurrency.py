@@ -577,6 +577,57 @@ def test_a_long_run_keeps_its_slot_and_takes_a_lost_slot_back():
     assert mine(world) == ""
 
 
+def test_a_lost_slot_before_a_saved_decision_gate_waits_for_the_person():
+    # A resumed run waits out a help request before its saved decision gate:
+    # the help request is over, so the run has no open gate of its own, and
+    # the saved gate still waits for its person. A priority issue takes its
+    # slot meanwhile, and the next renewal finds it gone: that gate takes a
+    # slot back when its decision completes, so the run takes none now and
+    # queues for none, and it says nothing about waiting for a free slot.
+    world = happy_world()
+    busy(world, "a", "b", extra="c")
+    free_on(world, "a")  # a wait for a free slot would end here
+    engine = make_engine(world)
+    asyncio.run(engine.read_issue())
+    engine.slot = "regular"
+    engine._open_gate = None
+    engine._decision_gate_pending = True
+    asyncio.run(engine._renew_slot())
+    assert entries_for_me(world.kv[SLOTS]) == 0
+    assert "Waiting for a free slot" not in bodies(world)
+
+
+def test_a_stop_wait_before_a_saved_decision_gate_leaves_the_label_and_slot_off():
+    # A resumed run waits for a person's pixi-stop after the help request it
+    # waited out, so it has no open gate of its own, and only the saved
+    # decision gate still waits for its person. The stop wait must leave
+    # pixi-working off and take no slot: that gate's decision does both.
+    world = happy_world()
+    world.tracker.human_add(labels.STOP)
+    world.humans["stop"] = [lambda w: w.tracker.human_remove(labels.STOP)]
+    world.kv[SLOTS] = {
+        "holders": {
+            ME: {
+                "kind": "regular",
+                "key": "ENG-1",
+                "owner": FakeContext.task_id,
+                "since": 0,
+            }
+        },
+        "queue": [],
+    }
+    engine = make_engine(world)
+    asyncio.run(engine.read_issue())
+    engine.slot = "regular"
+    engine._open_gate = None
+    engine._decision_gate_pending = True
+    engine._started = True
+    asyncio.run(engine._stop_wait(labels.STOP, world.tracker.issue))
+    assert entries_for_me(world.kv[SLOTS]) == 0
+    assert ("add", labels.WORKING) not in world.tracker.label_events
+    assert "Waiting for a free slot" not in bodies(world)
+
+
 def test_the_forge_sets_no_agent_time_limit_of_its_own():
     # The deployment's run limit applies to agent turns; the forge sends none.
     world = happy_world()

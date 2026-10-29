@@ -1800,7 +1800,7 @@ flowchart TD
   WN --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
   L -- yes --> O[State loaded, missing labels ensured;<br/>takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
   O --> P[Open question, help request or<br/>comment request waited out]
-  P --> I2[Waits out a person's pixi-stop or pixi-skip<br/>before any clean-up or step of the saved phase;<br/>no slot or queue place, including its predecessor's;<br/>at a decision gate that still waits, pixi-working and the slot come back with its decision;<br/>a resumed Gate 2 whose head moved puts the label on before CI]
+  P --> I2[Waits out a person's pixi-stop or pixi-skip<br/>before any clean-up or step of the saved phase;<br/>no slot or queue place, including its predecessor's;<br/>at a decision gate that still waits, its decision puts pixi-working back on and takes the slot back]
   I2 --> Q[Goes on from the saved phase]
   Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
   ST -- "no saved stopped turn" --> QN[The phase goes on as usual]
@@ -1809,7 +1809,7 @@ flowchart TD
   SB -- no --> SN[New thread: the turn's own task unchanged]
   SC --> SD[Only the matching turn clears its saved key,<br/>when that turn returns]
   SN --> SD
-  ST -- "resumed Gate 2 or merge returns to loop: head moved" --> SX[Drop the saved stopped-turn key]
+  ST -- "resumed Gate 2 or merge returns to loop: head moved;<br/>a resumed Gate 2 puts pixi-working on before CI" --> SX[Drop the saved stopped-turn key]
   ST -- "first pass ends without a matching turn" --> SX
 ```
 
@@ -1849,9 +1849,9 @@ waited out. Without saved state, it comes before the fresh start. While it
 waits for the label, the issue holds no slot or queue place, including its
 predecessor's; its continuing marker stays because the run is alive. At a
 saved decision gate that still waits, `pixi-working` stays off when the stop
-label comes off, and the gate's decision takes a slot back and puts the label
-on. A saved Gate 2 whose heads moved is over: the run puts the label on
-before its CI phase.
+label comes off, and the gate's decision puts the label back on and then
+takes a slot back. A saved Gate 2 whose heads moved is over: the run puts
+the label on before its CI phase.
 
 A mode-resume run that ends on a closed issue before it started
 reports `skipped` with reason `finished` and takes the `pixi-working` label
