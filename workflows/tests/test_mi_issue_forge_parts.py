@@ -506,21 +506,30 @@ def test_a_multi_line_log_excerpt_never_ends_a_comment_as_a_marker():
 
 
 @pytest.mark.parametrize(
-    ("field", "sep"),
+    ("field", "sep", "lead"),
     [
-        ("root_cause", "\r"),
-        ("root_cause", " "),
-        ("root_cause", "\x85"),
-        ("attempted", "\r"),
-        ("attempted", " "),
-        ("attempted", "\x85"),
-        ("log_excerpt", "\r"),
-        ("log_excerpt", " "),
-        ("log_excerpt", "\x85"),
+        ("root_cause", "\r", "x" * 50),
+        ("root_cause", " ", "x" * 50),
+        ("root_cause", "\x85", "x" * 50),
+        ("attempted", "\r", "x" * 50),
+        ("attempted", " ", "x" * 50),
+        ("attempted", "\x85", "x" * 50),
+        ("log_excerpt", "\r", "x" * 50),
+        ("log_excerpt", " ", "x" * 50),
+        ("log_excerpt", "\x85", "x" * 50),
+        ("root_cause", "\r", ""),
+        ("root_cause", " ", ""),
+        ("root_cause", "\x85", ""),
+        ("attempted", "\r", ""),
+        ("attempted", " ", ""),
+        ("attempted", "\x85", ""),
+        ("log_excerpt", "\r", ""),
+        ("log_excerpt", " ", ""),
+        ("log_excerpt", "\x85", ""),
     ],
 )
-def test_no_diagnosis_value_ends_a_comment_as_a_marker(field, sep):
-    value = "x" * 50 + sep + "mi-issue-forge-run:run-0001"
+def test_no_diagnosis_value_ends_a_comment_as_a_marker(field, sep, lead):
+    value = lead + sep + "mi-issue-forge-run:run-0001"
     diagnosis = {
         "failure_type": "lint",
         "root_cause": "r",

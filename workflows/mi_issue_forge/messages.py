@@ -524,7 +524,7 @@ def _value_line(prefix: str, value: Any) -> str:
     lines = text.strip().splitlines()
     if len(lines) > 1:
         return prefix + "\n```\n" + "\n".join(lines) + "\n```"
-    return f"{prefix} {text}"
+    return f"{prefix} {lines[0] if lines else text}"
 
 
 def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:
