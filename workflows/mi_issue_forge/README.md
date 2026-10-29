@@ -678,9 +678,8 @@ a run that already waits.
   step that failed while a gate waited goes back to waiting at that gate
   without taking a slot (that gate's decision takes one), and a step that
   failed while the run waited for a slot goes on with that wait as it was (a
-  new issue stays a new issue). Two
-  reads fail silently: the holders' priority label check and the read of the
-  last human reaction. See [Slot store failure](#slot-store-failure) for what to do.
+  new issue stays a new issue). The read of the last human reaction fails silently. A failed holder label
+  read or unreadable priority time asks for help with the exact error or value. See [Slot store failure](#slot-store-failure) for what to do.
 
 ```mermaid
 flowchart TD
@@ -752,8 +751,8 @@ stays on the issue; no run removes it. Only a label a person added counts
   is already waiting for a slot, so that issue gets the next free slot at
   once instead of at its next poll.
 - **First in the queue.** Issues with the label go before every other waiting
-  issue, in the order the label was added (when that time cannot be read, the
-  time the run first asked for a slot with the label). The label counts from
+  issue, in the order the label was added according to Linear history. A failed
+  label read or unreadable time asks for help with the exact error or value. The label counts from
   the moment it was added, also on an issue that took its slot without it:
   each run writes its own label time into its slot at every renewal, and a
   waiting issue reads the other holders' labels at every look. Like a

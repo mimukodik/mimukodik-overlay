@@ -728,6 +728,9 @@ def test_a_resumed_gate_2_whose_head_moved_puts_pixi_working_on_before_ci_after_
         },
         "queue": [],
     }
+    from test_mi_issue_forge_concurrency import register_holders
+
+    register_holders(world, "a", "b", "c")
     waits = [0]
 
     def at_slot_wait(w: World, name: str) -> None:
@@ -966,6 +969,9 @@ def test_a_resumed_start_keeps_the_dead_runs_pull_request_while_a_person_stops_i
         },
         "queue": [],
     }
+    from test_mi_issue_forge_concurrency import register_holders
+
+    register_holders(world, "a", "b")
     seen: list[tuple[list, list, bool]] = []
     held: list[bool] = []
     marker: list[str] = []
@@ -1173,6 +1179,9 @@ def test_a_resumed_start_takes_the_pixi_working_of_a_dead_run_off_when_it_is_sto
         },
         "queue": [],
     }
+    from test_mi_issue_forge_concurrency import register_holders
+
+    register_holders(world, "a", "b", "c")
     stopped: list[bool] = []
 
     def go_on(w: World) -> None:

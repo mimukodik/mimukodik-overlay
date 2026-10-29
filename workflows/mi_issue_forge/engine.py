@@ -190,6 +190,13 @@ def _epoch_seconds(text: str) -> float | None:
         return None
 
 
+def _priority_time_detail(key: str, value: Any) -> str:
+    return (
+        f"{key}: pixi-priority was added by a person, but its time in the "
+        f'Linear history is "{value}"'
+    )
+
+
 class StopRun(Exception):
     """Ends the run early (pixi-skip)."""
 
@@ -517,6 +524,7 @@ class ForgeEngine:
         # entry, and the own counter of the priority steps.
         self._priority_at: float | None = None
         self._priority_read = False
+        self._priority_help = False
         self._priority_rung = False
         self._priority_seq = 0
         # Where the run is for the slot record: how many gates (waits for a
@@ -1378,23 +1386,45 @@ class ForgeEngine:
     async def _priority(self) -> float | None:
         """When a person added pixi-priority to the issue (its latest read),
         or None: no label, or one added by an app. Read once per label."""
+        if self._priority_help:
+            return self._priority_at
         issue = self.issue
         if issue is None or not issue.has(labels.PRIORITY):
             self._priority_at = None
             self._priority_read = False
             return None
-        if not self._priority_read:
+        while not self._priority_read:
             self._priority_seq += 1
             data = await self._attempt(
                 f"priority.when.{self._priority_seq:04d}",
                 lambda: self.tracker.label_actor(issue, labels.PRIORITY).to_dict(),
             )
+            if not data.get("ok"):
+                self._priority_help = True
+                try:
+                    await self._on_failure(
+                        "priority.when", str(data.get("error") or "")
+                    )
+                finally:
+                    self._priority_help = False
+                continue
             value = data.get("value") or {}
-            self._priority_read = True
-            self._priority_at = None
+            when = None
             if value.get("by_human"):
                 added = str(value.get("added_at") or "")
-                self._priority_at = _epoch_seconds(added) or await self._slot_now()
+                when = _epoch_seconds(added)
+                if when is None:
+                    self._priority_help = True
+                    try:
+                        await self.needs_human(
+                            M.priority_time_unreadable_title(),
+                            [_priority_time_detail(issue.key, added)],
+                        )
+                    finally:
+                        self._priority_help = False
+                    continue
+            self._priority_at = when
+            self._priority_read = True
         return self._priority_at
 
     async def release_slot(
@@ -1436,29 +1466,46 @@ class ForgeEngine:
         )
 
     async def _check_holders(self) -> None:
-        """Read the other holders' human priority label times, best effort."""
+        """Read the other holders' human priority label times, asking on bad reads."""
         key = self._slot_key()
 
         async def check() -> dict[str, Any]:
             record = slots.normalized(await self.ctx.kv_get(key))
             priority: dict[str, float | None] = {}
-            for issue_id in record["holders"]:
+            errors: list[str] = []
+            for issue_id, entry in record["holders"].items():
+                if issue_id == self.issue_id:
+                    continue
+                issue_key = str(entry.get("key") or "")
                 try:
                     other = self.tracker.get_issue(issue_id)
-                    priority[issue_id] = None
+                    when = None
                     if other.has(labels.PRIORITY):
                         actor = self.tracker.label_actor(other, labels.PRIORITY)
                         if actor.by_human:
-                            when = _epoch_seconds(actor.added_at)
-                            priority[issue_id] = when or float(self.now_fn())
-                except Exception:  # noqa: BLE001, S112 - a failed read keeps the holder
-                    continue
-            return {"priority": priority}
+                            added = str(actor.added_at or "")
+                            when = _epoch_seconds(added)
+                            if when is None:
+                                errors.append(_priority_time_detail(issue_key, added))
+                                continue
+                    priority[issue_id] = when
+                except Exception as exc:  # noqa: BLE001 - report each failed read
+                    errors.append(
+                        f"{issue_key}: reading the pixi-priority label failed: "
+                        f"{exc.__class__.__name__}: {exc}"
+                    )
+            return {"priority": priority, "errors": errors}
 
-        self._slot_seq += 1
-        data = await self._attempt(f"slot.check.{self._slot_seq:04d}", check, retries=0)
-        value = data.get("value") if data.get("ok") else None
-        self._holder_priority = dict((value or {}).get("priority") or {})
+        while True:
+            self._slot_seq += 1
+            data = await self._attempt(
+                f"slot.check.{self._slot_seq:04d}", check, retries=0
+            )
+            value = data.get("value") if data.get("ok") else None
+            if not value or not value.get("errors"):
+                self._holder_priority = dict((value or {}).get("priority") or {})
+                return
+            await self.needs_human(M.priority_time_unreadable_title(), value["errors"])
 
     async def _human_activity(self) -> str:
         """When a person last acted on the issue; "" when it cannot be read."""

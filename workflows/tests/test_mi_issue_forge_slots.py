@@ -427,13 +427,12 @@ def test_a_label_counts_from_when_it_was_added_also_on_a_slot_taken_without_it()
     assert "zz" not in record["holders"]
 
 
-def test_a_record_from_before_label_times_counts_a_priority_holder_as_first():
+@pytest.mark.parametrize("value", [True, False])
+def test_boolean_priority_values_are_rejected(value):
     record = full_record()
-    record["holders"]["a"]["priority"] = True
-    record["holders"]["b"]["priority"] = False
-    normal = S.normalized(record)
-    assert normal["holders"]["a"]["priority"] == 0.0
-    assert normal["holders"]["b"]["priority"] is None
+    record["holders"]["a"]["priority"] = value
+    with pytest.raises(ValueError, match=str(value)):
+        S.normalized(record)
 
 
 def test_a_slot_taken_while_waiting_for_a_person_is_marked_and_can_be_given_way():

@@ -120,6 +120,10 @@ def question(questions: Sequence[str], token: str) -> str:
     )
 
 
+def priority_time_unreadable_title() -> str:
+    return "I could not read when pixi-priority was added."
+
+
 def needs_human(title: str, details: Sequence[str], token: str) -> str:
     return _join(
         [

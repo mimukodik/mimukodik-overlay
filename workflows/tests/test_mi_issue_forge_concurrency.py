@@ -58,6 +58,9 @@ def busy(world: World, *issues: str, extra: str = "") -> None:
     if extra:
         holders[extra] = holder(extra, "extra")
     world.kv[SLOTS] = {"holders": holders, "queue": []}
+    # Each holder is an issue of the team, so the holder check can read it;
+    # a test that already gave it one keeps its own.
+    register_holders(world, *holders)
 
 
 def free_on(world: World, issue: str, after: str = "slot.wait.") -> None:
@@ -122,6 +125,13 @@ def other_issue(issue_id: str, **changes) -> TrackerIssue:
         status_name="In Progress",
     )
     return dataclasses.replace(base, **changes)
+
+
+def register_holders(world: World, *issues: str) -> None:
+    """The tracker knows these holder issues, so the holder check can read
+    them; an issue a test already set keeps its own."""
+    for issue in issues:
+        world.tracker.other_issues.setdefault(issue, other_issue(issue))
 
 
 # ------------------------------------------------------------------ new issues
@@ -1262,6 +1272,7 @@ def test_a_conflicting_write_that_takes_the_last_slot_makes_this_run_wait():
     world.slot_conflicts = 1
 
     def competitor_takes_the_last_slot(w: World) -> None:
+        register_holders(w, "b")
         w.kv[SLOTS]["holders"]["b"] = holder("b")
 
     world.on_slot_conflict = competitor_takes_the_last_slot
@@ -1875,6 +1886,7 @@ def test_a_holder_waiting_for_the_merge_state_gives_its_slot_to_a_priority_issue
             taken[0] = True
             record = w.kv[SLOTS]
             assert record["holders"][ME]["boundary"] == slots.WORK
+            register_holders(w, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             w.kv[SLOTS], kind = slots.take(
                 record,
@@ -2021,6 +2033,7 @@ def test_a_holder_that_hands_its_slot_over_rings_the_bell_and_waits_for_the_next
         if not queued[0]:
             queued[0] = True
             record = w.kv[SLOTS]
+            register_holders(w, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             entry = priority_entry("p")
             entry["bell"] = "bell-p"
@@ -2043,6 +2056,7 @@ def test_without_the_hosts_event_call_the_handover_only_logs_it():
         if not queued[0]:
             queued[0] = True
             record = w.kv[SLOTS]
+            register_holders(w, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             entry = priority_entry("p")
             entry["bell"] = "bell-p"
@@ -2067,6 +2081,7 @@ def test_a_failed_ring_is_logged_and_the_run_goes_on():
         if not queued[0]:
             queued[0] = True
             record = w.kv[SLOTS]
+            register_holders(w, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             entry = priority_entry("p")
             entry["bell"] = "bell-p"
@@ -2095,6 +2110,7 @@ def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():
         if not queued[0]:
             queued[0] = True
             record = w.kv[SLOTS]
+            register_holders(w, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             entry = priority_entry("p", when=1.0)  # its label came first
             entry["bell"] = "bell-p"
@@ -2117,6 +2133,7 @@ def test_a_priority_holder_keeps_its_slot_before_an_issue_whose_label_came_later
         if not queued[0]:
             queued[0] = True
             record = w.kv[SLOTS]
+            register_holders(w, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             record["queue"].append(priority_entry("p", when=FAR))
         return implement(w, text, kwargs)
@@ -2212,6 +2229,7 @@ def test_a_priority_issue_takes_the_slot_of_a_run_waiting_at_a_gate():
             )
         )
         record = w.kv[SLOTS]
+        register_holders(w, "a", "c")
         record["holders"].update(a=holder("a"), c=holder("c", "extra"))
         w.kv[SLOTS], kind = slots.take(
             record,
@@ -2250,6 +2268,7 @@ def test_a_priority_issue_queued_during_a_turn_gets_the_slot_when_the_turn_ends(
         if kwargs["metadata"]["forge_step"] == "plancheck" and not plan_turns[0]:
             plan_turns[0] = 1
             record = world.kv[SLOTS]
+            register_holders(world, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             record["queue"].append(priority_entry("p"))
         return agent(text, kwargs)

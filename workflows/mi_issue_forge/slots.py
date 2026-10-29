@@ -91,13 +91,12 @@ PERSON = "person"
 
 
 def _priority_of(value: Any) -> float | None:
-    """A holder's or entry's label time; a record from before the time was
-    kept stores True for "priority"."""
-    if value is None or value is False:
+    """A holder's or entry's label time."""
+    if value is None:
         return None
-    if value is True:
-        return 0.0
-    return float(value)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    raise ValueError(f"invalid priority time: {value!r}")
 
 
 def normalized(record: Any) -> dict[str, Any]:

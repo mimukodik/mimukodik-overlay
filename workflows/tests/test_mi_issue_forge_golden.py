@@ -44,6 +44,16 @@ def comment_templates() -> dict[str, str]:
         "question": M.question(
             ["Which locale should the date use?"], "task0001abcd:input-1"
         ),
+        "priority_time_unreadable": M.needs_human(
+            M.priority_time_unreadable_title(),
+            [
+                (
+                    "ENG-1: pixi-priority was added by a person, but its time in "
+                    'the Linear history is ""'
+                )
+            ],
+            token,
+        ),
         "still_waiting": M.still_waiting("task0001abcd:plan-2"),
         "waiting_for_slot": M.waiting_for_slot(2, 1),
         "unverified_label": M.unverified_label(
