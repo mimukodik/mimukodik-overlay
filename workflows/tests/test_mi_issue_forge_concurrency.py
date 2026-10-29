@@ -1795,14 +1795,19 @@ def priority_entry(issue: str, when: float = 1.0) -> dict:
 
 
 def test_after_the_doorbell_rang_the_run_sleeps_between_slot_tries():
-    # pixi-priority was added in the grace period and removed again: the run
-    # no longer has priority, and the doorbell, which stays rung, is not
-    # waited for again.
+    # pixi-priority was added while the run waited for its first slot and
+    # removed again: the doorbell rang at the first slot wait, the run no
+    # longer has priority, and the doorbell, which stays rung, is not waited
+    # for again.
     world = happy_world()
     busy(world, "a", "b", extra="c")
     world.priority_doorbell = lambda w, name: True
     free_on(world, "a")
     assert run(world)["status"] == "merged"
+    assert (
+        len(world.priority_waits) == 1
+        and "slot.wait.priority." in world.priority_waits[0]
+    )
     slot_waits = [n for n in world.sleeps if "slot.wait." in n]
     assert len(slot_waits) == 1 and "priority" not in slot_waits[0]
 
@@ -2182,7 +2187,9 @@ def test_a_pixi_priority_an_app_added_does_not_count():
 
     world.agent = first  # type: ignore[method-assign]
     assert run(world)["status"] == "merged"
-    # The slot counts the issue as one without priority.
+    # The grace period ran in full, and the slot counts the issue as one
+    # without priority.
+    assert any(s.endswith(":grace.wait") for s in world.sleeps)
     assert seen == [None]
 
 
