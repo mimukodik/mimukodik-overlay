@@ -141,7 +141,7 @@ the user settings.
 
 ```mermaid
 flowchart TD
-  T[Issue enters exact configured Triage name<br/>without pixi-skip] --> G[Grace period, 10 minutes;<br/>none with pixi-priority, and adding<br/>pixi-priority ends it]
+  T[Issue enters exact configured Triage name<br/>without pixi-skip] --> G[Grace period,<br/>10 minutes]
   G --> C{Same Triage entry<br/>and no pixi-skip added<br/>by a person?}
   C -- no --> X[The run ends silently]
   C -- yes --> SL{First in the queue and<br/>a free regular slot?<br/>pixi-priority: also the extra slot<br/>or one given way at a step boundary}
@@ -183,7 +183,7 @@ and the merge have their own diagrams below the table.
 | Phase | Who | What happens |
 |---|---|---|
 | Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name, including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue enters Triage without `pixi-skip` → one run starts. If an earlier run on the issue posted its start comment, it is cancelled first (immediately; its sandboxes are not reused), also when `pixi-skip` is on; an earlier run still in its grace period or waiting for a slot ends at its next look. |
-| Grace | workflow | Waits 10 minutes, re-reads the issue. An issue that enters Triage with `pixi-priority` does not wait, and adding `pixi-priority` during the wait ends it at once (see [Priority](#priority-pixi-priority)). Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
+| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
 | Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
 | Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
@@ -745,14 +745,12 @@ A person adds `pixi-priority` to an issue that should not wait. The label
 stays on the issue; no run removes it. Only a label a person added counts
 (Linear's label history); one an app added is ignored.
 
-- **No grace period.** An issue that enters Triage with the label starts
-  right away. Added during the grace period, linearbot rings the run's
-  priority doorbell (one per Triage entry, see linearbot's README) and the
-  wait ends at once. linearbot rings for a label an app added too; the run
-  then reads who added it and waits out the rest of the grace period
-  (counted from the Triage entry; the whole period when that time is
-  unknown). A new issue already waiting for a slot is woken the same
-  way.
+- **The grace period.** The label never changes the grace period: an issue
+  that enters Triage with it waits the whole period like any other, and
+  adding the label during the period does not end it. The priority doorbell
+  (one per Triage entry, see linearbot's README) only wakes an issue that
+  is already waiting for a slot, so that issue gets the next free slot at
+  once instead of at its next poll.
 - **First in the queue.** Issues with the label go before every other waiting
   issue, in the order the label was added (when that time cannot be read, the
   time the run first asked for a slot with the label). The label counts from
@@ -1065,9 +1063,8 @@ ENG-124 waits for CI (its run started at 12:30), and ENG-125 waits at Gate 2
 approved while every regular slot was taken).
 
 1. Add `pixi-priority` to ENG-140, before or after moving it to Triage.
-   Before: the run starts without the 10-minute grace period. After, at
-   14:02: linearbot rings the priority doorbell and the grace period ends at
-   once.
+   Either way the run first waits out the whole 10-minute grace period
+   like every other run; the label changes no step of the start.
 2. Nothing else to do. ENG-140 goes before every waiting issue without the
    label. No slot is free, so it takes the slot of an issue no agent works
    on: ENG-124 and ENG-125 both qualify; ENG-125's run started later, so
@@ -1615,7 +1612,7 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 | `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
 | `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. Also removed when every PR had been merged by hand (see the paragraph on PRs merged by hand under [Flow](#flow)). |
 | `pixi-human-review` | person | Always require human code review. |
-| `pixi-priority` | person | Start at once and take a slot before other issues, also the slot of an issue waiting for CI or a person (see [Priority](#priority-pixi-priority)). Stays on; no run removes it. |
+| `pixi-priority` | person | Take a slot before other issues, also the slot of an issue waiting for CI or a person; the grace period stays unchanged (see [Priority](#priority-pixi-priority)). Stays on; no run removes it. |
 | `pixi-needs-input` | workflow | A question is waiting; remove after answering. |
 | `pixi-plan-ready` | workflow | The plan waits for approval. |
 | `pixi-plan-check-failed` | workflow | The automatic plan check failed in every round (`MI_ISSUE_FORGE_PLAN_MAX_ROUNDS`, default 2); a person decides. |
@@ -1702,15 +1699,14 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
 - **Priority doorbell.** When `pixi-priority` is added, linearbot also emits
   `mi-issue-forge-signal` with correlation id
   `mi-issue-forge:linear:<issue-id>:priority:<startedTriageAt>` (the run's
-  `triage_key`; empty when Linear gives none). A run waits for it during its
-  grace period and while a new issue waits for a slot (see
-  [Priority](#priority-pixi-priority)); being first-write-wins, it rings once
-  per Triage entry, and later waits of that run sleep the poll interval
-  instead.
+  `triage_key`; empty when Linear gives none). A run waits for it while a
+  new issue waits for a slot (see [Priority](#priority-pixi-priority));
+  being first-write-wins, it rings once per Triage entry, and later waits
+  of that run sleep the poll interval instead.
 - **Lost webhooks.** Every gate re-checks the issue every 30 minutes on its
   own, silently; CI falls back to polling every 5 minutes. A lost priority
-  doorbell only costs the rest of the grace period or one poll interval: the
-  run reads the label itself when it asks for a slot.
+  doorbell only costs one poll interval: the run reads the label itself
+  when it asks for a slot.
 - **CI event.** githubbot emits `ci-completed` with correlation
   `<owner>/<repo>:<head-sha>` after every check on that commit settled.
 
@@ -2040,13 +2036,13 @@ The handler is replayed from the start after every suspension, so:
   flight across that deploy either. The mode switch before the deploy stops
   every run, so its `off` step already ensures this. The priority
   steps (`priority.*`) are numbered on their own too, but `pixi-priority`
-  renamed the grace wait (a durable wait for the priority doorbell now, not a
-  sleep) and the new issue's slot wait (`slot.wait.priority.*`). Every run
-  that started from Triage replays its start, so every run in flight at the
-  deploy would meet the new names: a new 10-minute wait, or, with the label
-  added meanwhile, shifted names for every later step (comments and agent
-  turns again). Stop every run in flight with the mode switch before that
-  deploy and resume them after it; a resumed run has no grace period.
+  renamed the grace wait (a durable sleep now, not the wait for the
+  priority doorbell) and the new issue's slot wait
+  (`slot.wait.priority.*`). Every run that started from Triage replays its
+  start, so every run in flight at the deploy would meet the new names: a
+  new 10-minute sleep, and the number of the later steps stays as it was.
+  Stop every run in flight with the mode switch before that deploy and
+  resume them after it; a resumed run has no grace period.
   Closing superseded pull requests (`github.pr.supersede.close.*`) adds
   main-counter steps: a run that closes one gets different names for every
   later step. This is another reason to stop runs with the mode switch
@@ -2073,7 +2069,7 @@ This forge needs a porta release with all of these capabilities:
 - linearbot must send the `resume_stopped` input, stop events (including the
   `pixi-stop` turn interrupt and the stop-gate doorbell), and the priority
   doorbell for `pixi-priority`. Without the priority doorbell, the label is
-  noticed when the grace or slot wait ends and still puts the issue first
+  noticed when the slot wait ends and still puts the issue first
   in the queue.
 
 Follow this sequence once for the deployment; [Durability](#durability)
@@ -2206,7 +2202,7 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    | `pixi-review-approved` | `#E2A03F` | Pixi gate 2: the code is approved for merge. |
    | `pixi-review-changes` | `#E2A03F` | Pixi gate 2: change the code (see comment). |
    | `pixi-human-review` | `#E2A03F` | Pixi: always require human code review. |
-   | `pixi-priority` | `#E2A03F` | Pixi: start at once and take a slot before other issues. |
+   | `pixi-priority` | `#E2A03F` | Pixi: take a slot before other issues. |
    | `pixi-needs-input` | `#8A93A6` | Pixi asked a question; remove after answering. |
    | `pixi-plan-ready` | `#8A93A6` | Pixi: plan waits for approval. |
    | `pixi-plan-check-failed` | `#8A93A6` | Pixi: the automatic plan check failed in every round; a person decides. |
@@ -2285,7 +2281,7 @@ fails.
 | `MI_ISSUE_FORGE_STATUS_DONE` | required | Exact team state written after merge name. Required, no default: a missing or empty setting stops the run before it starts, with an error that names the variable. |
 | `MI_ISSUE_FORGE_STATUS_CANCELED` | required | Exact Canceled status setting name. Required, no default: a missing or empty setting stops the run before it starts, with an error that names the variable. |
 | `MI_ISSUE_FORGE_AGENT_PRINCIPAL` | unset | Principal for agent turns. |
-| `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting (none for an issue with `pixi-priority`); also how long an issue keeps its slot at a human step, from the gate and from each human reaction. At least 0; `0` gives the slot back at the first look. |
+| `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting; also how long an issue keeps its slot at a human step, from the gate and from each human reaction. At least 0; `0` gives the slot back at the first look. |
 | `MI_ISSUE_FORGE_REGULAR_SLOTS` | `2` | Issues worked on at the same time, shared by every handled team (see [Concurrency limit](#concurrency-limit)). At least 1. |
 | `MI_ISSUE_FORGE_EXTRA_SLOTS` | `1` | Extra slots, only for an issue coming back from a person (or resumed after a mode switch) when every regular slot is taken. At least 0; `0` switches them off. |
 | `MI_ISSUE_FORGE_SLOT_POLL_SECONDS` | `300` | How often an issue waiting for a slot looks again; inactive owners lose their holder or queue place at this look. At least 30. |

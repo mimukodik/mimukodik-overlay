@@ -1427,7 +1427,7 @@ def test_a_slot_take_that_fails_behind_the_help_asks_again():
 
     def go_down_after_the_grace(w: World, name: str) -> None:
         bound(w, name)
-        if name.endswith(":grace.wait:wait"):
+        if name.endswith(":grace.wait"):
             w.slot_store_down = True  # the first take meets a dead store
 
     world.on_sleep = go_down_after_the_grace
@@ -1508,7 +1508,7 @@ def test_a_new_issue_stays_new_after_a_slot_store_help_request():
     waits: list[str] = []
 
     def act(w: World, name: str) -> None:
-        if name.endswith(":grace.wait:wait"):
+        if name.endswith(":grace.wait"):
             w.slot_store_down = True
         if "slot.wait." in name:
             waits.append(mine(w))
@@ -1537,7 +1537,7 @@ def test_pixi_working_stays_off_while_a_new_issue_waits_for_its_first_slot():
     waits: list[str] = []
 
     def act(w: World, name: str) -> None:
-        if name.endswith(":grace.wait:wait"):
+        if name.endswith(":grace.wait"):
             w.slot_store_down = True
         if "slot.wait." in name:
             waits.append(mine(w))
@@ -1794,101 +1794,6 @@ def priority_entry(issue: str, when: float = 1.0) -> dict:
     }
 
 
-def test_a_priority_issue_skips_the_grace_period():
-    world = happy_world()
-    world.tracker.human_add(labels.PRIORITY)
-    assert run(world)["status"] == "merged"
-    assert not any(":grace" in s for s in world.sleeps)
-    assert world.priority_waits == []
-    # pixi-priority is a person's label: the start leaves it on.
-    assert labels.PRIORITY in world.tracker.label_names
-
-
-def test_an_unreadable_issue_at_the_start_waits_out_the_grace_period():
-    world = happy_world()
-    world.tracker.human_add(labels.PRIORITY)
-    read = world.tracker.get_issue
-    calls = [0]
-
-    def flaky(issue_id: str) -> TrackerIssue:
-        calls[0] += 1
-        if calls[0] <= 3:  # the call and both in-process retries
-            raise RuntimeError("Linear is down")
-        return read(issue_id)
-
-    world.tracker.get_issue = flaky  # type: ignore[method-assign]
-    assert run(world)["status"] == "merged"
-    # Read as "no label": the grace period runs (the label still counts for
-    # the slot later).
-    assert any(s.endswith(":grace.wait:wait") for s in world.priority_waits)
-
-
-def test_pixi_priority_added_during_the_grace_period_ends_it():
-    world = happy_world()
-    start = world.now
-
-    def added(w: World, name: str) -> bool:
-        w.tracker.human_add(labels.PRIORITY)
-        return True
-
-    world.priority_doorbell = added
-    times: list[float] = []
-    agent = world.agent
-
-    def first(text: str, kwargs: dict) -> dict:
-        times.append(world.now)
-        return agent(text, kwargs)
-
-    world.agent = first  # type: ignore[method-assign]
-    assert run(world)["status"] == "merged"
-    assert world.priority_waits and world.priority_waits[0].endswith(":grace.wait:wait")
-    assert times[0] - start < CFG.grace_seconds  # no full grace period
-
-
-@pytest.mark.parametrize("entered", ["now", "unknown", "long ago", "200 s ago"])
-def test_a_pixi_priority_an_app_added_does_not_end_the_grace_period(entered: str):
-    # linearbot rings the priority doorbell for any pixi-priority; only a
-    # person's label counts, so the run waits out the rest of the grace period
-    # (counted from the Triage entry; without one, the whole period again).
-    world = happy_world()
-    start = world.now
-    key = {
-        "now": stamp(start),
-        "unknown": "",
-        "long ago": stamp(start - 2 * CFG.grace_seconds),
-        "200 s ago": stamp(start - 200),
-    }[entered]
-    world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, triage_entered_at=key
-    )
-
-    def added_by_an_app(w: World, name: str) -> bool:
-        w.tracker.bot_add(labels.PRIORITY)
-        return True
-
-    world.priority_doorbell = added_by_an_app
-    times: list[float] = []
-    agent = world.agent
-
-    def first(text: str, kwargs: dict) -> dict:
-        times.append(world.now)
-        return agent(text, kwargs)
-
-    world.agent = first  # type: ignore[method-assign]
-    assert run(world, CFG, None, triage_key=key)["status"] == "merged"
-    rest = [n for n in world.sleeps if n.endswith("grace.rest")]
-    if entered == "long ago":
-        # The grace period is over already: no rest to wait.
-        assert rest == []
-    elif entered == "200 s ago":
-        # Only what is left of the period counted from the Triage entry.
-        assert times[0] - start == CFG.grace_seconds - 200
-        assert len(rest) == 1
-    else:
-        assert times[0] - start >= CFG.grace_seconds
-        assert len(rest) == 1
-
-
 def test_after_the_doorbell_rang_the_run_sleeps_between_slot_tries():
     # pixi-priority was added in the grace period and removed again: the run
     # no longer has priority, and the doorbell, which stays rung, is not
@@ -1900,7 +1805,6 @@ def test_after_the_doorbell_rang_the_run_sleeps_between_slot_tries():
     assert run(world)["status"] == "merged"
     slot_waits = [n for n in world.sleeps if "slot.wait." in n]
     assert len(slot_waits) == 1 and "priority" not in slot_waits[0]
-    assert len(world.priority_waits) == 1  # the grace period only
 
 
 def test_the_holder_entry_says_whether_an_agent_works_on_the_issue():
@@ -2278,9 +2182,7 @@ def test_a_pixi_priority_an_app_added_does_not_count():
 
     world.agent = first  # type: ignore[method-assign]
     assert run(world)["status"] == "merged"
-    # The grace period ran in full, and the slot counts as one without it.
-    assert any(s.endswith(":grace.wait:wait") for s in world.priority_waits)
-    assert any(":grace.wait" in s for s in world.sleeps)
+    # The slot counts the issue as one without priority.
     assert seen == [None]
 
 

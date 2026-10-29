@@ -2663,19 +2663,10 @@ class ForgeEngine:
         was saved; the issue already left Triage, so there is no grace period
         or Triage check.
         """
-        if not resumed and not await self._priority_from_the_start():
-            # The grace period; pixi-priority added meanwhile rings
-            # linearbot's priority doorbell and ends it.
-            self._priority_rung = await self._wait(
-                "grace.wait",
-                EVENT_TYPE,
-                self._priority_correlation(),
-                self.cfg.grace_seconds,
-            )
-            if self._priority_rung and not await self._priority_from_the_start():
-                # linearbot rings for any pixi-priority; one an app added does
-                # not count, so the rest of the grace period is waited out.
-                await self._grace_rest()
+        if not resumed:
+            # The grace period; pixi-priority does not shorten it: it only
+            # decides which waiting issue gets the next free slot.
+            await self._sleep("grace.wait", self.cfg.grace_seconds)
         issue = await self.read_issue()
         if not resumed and issue.status_name != self.cfg.status_triage:
             return "not_in_triage"
@@ -2719,38 +2710,6 @@ class ForgeEngine:
         self.my_run = run_marker(started.body) or run_id
         await self.close_superseded_prs()
         return ""
-
-    async def _grace_rest(self) -> None:
-        """Wait out what is left of the grace period, counted from the Triage
-        entry; the whole period when that time is unknown. Numbered on its
-        own, so the other steps keep their names."""
-        issue = self.issue
-        entered = _epoch_seconds(
-            self.triage_key or (issue.triage_entered_at if issue else "") or ""
-        )
-        left = float(self.cfg.grace_seconds)
-        if entered:
-            self._priority_seq += 1
-            now = await self.ctx.step(
-                f"priority.clock.{self._priority_seq:04d}", self.now_fn
-            )
-            left -= float(now) - entered
-        if left > 0:
-            await self.ctx.sleep("grace.rest", math.ceil(left))
-
-    async def _priority_from_the_start(self) -> bool:
-        """Whether the issue entered Triage with a pixi-priority a person
-        added: it then skips the grace period. A failed read counts as no
-        label (numbered on its own, so the other steps keep their names)."""
-        self._priority_seq += 1
-        data = await self._attempt(
-            f"priority.issue.{self._priority_seq:04d}",
-            lambda: self.tracker.get_issue(self.issue_id).to_dict(),
-        )
-        if not data.get("ok"):
-            return False
-        self.issue = TrackerIssue.from_dict(data["value"])
-        return await self._priority() is not None
 
     async def _still_in_triage(self) -> str:
         """Why a new issue waiting for a slot should stop waiting, or ""."""

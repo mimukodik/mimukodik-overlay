@@ -106,7 +106,7 @@ LABEL_SPECS: dict[str, LabelSpec] = {
     PRIORITY: LabelSpec(
         PRIORITY,
         _HUMAN_COLOR,
-        "Pixi: start at once and take a slot before other issues.",
+        "Pixi: take a slot before other issues.",
     ),
     NEEDS_INPUT: LabelSpec(
         NEEDS_INPUT, _BOT_COLOR, "Pixi asked a question; remove after answering."

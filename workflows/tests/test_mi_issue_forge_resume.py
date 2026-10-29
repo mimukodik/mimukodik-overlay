@@ -1103,7 +1103,7 @@ def test_an_issue_back_in_triage_gets_a_fresh_run():
 
     assert world.agent_calls[turns]["role"] == "planner"
     assert "Pixi is continuing this issue" not in bodies(world)
-    assert sum(s.endswith(":grace.wait:wait") for s in world.sleeps) == 2
+    assert sum(s.endswith(":grace.wait") for s in world.sleeps) == 2
 
 
 def test_without_saved_state_the_run_starts_without_the_grace_period():
