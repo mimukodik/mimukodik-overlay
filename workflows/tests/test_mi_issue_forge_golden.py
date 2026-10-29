@@ -37,6 +37,7 @@ PRS = [
 def comment_templates() -> dict[str, str]:
     token = "task0001abcd:human-1"
     return {
+        "sandbox_missing": M.sandbox_missing(),
         "needs_human": M.needs_human(
             M.ci_stuck_title(3), ["acme/shop-api#1: test"], token
         ),

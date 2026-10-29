@@ -1170,5 +1170,9 @@
   {
     "en": "-----END TASK-----",
     "hu": "-----FELADAT VÉGE-----"
+  },
+  {
+    "en": "The sandbox is gone, so work will continue in a new sandbox.",
+    "hu": "A sandbox megszűnt, ezért a munka új sandboxban folytatódik."
   }
 ]

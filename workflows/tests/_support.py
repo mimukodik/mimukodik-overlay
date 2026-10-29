@@ -48,6 +48,8 @@ class FakeClient:
 
 
 class FakeContext:
+    workflow_name = "mi_issue_forge"
+
     def __init__(self) -> None:
         self.steps: list[str] = []
         self.logs: list[tuple[str, dict[str, Any]]] = []

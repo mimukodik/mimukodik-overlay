@@ -1491,10 +1491,10 @@ With `pixi-skip` the comments carry that label's name.
   or provider continuation; for a repair it is the step prompt followed by a
   blank line and the repair request. This is not a failed try. A failed status
   read retries in process, then logs the failure inside the `thread.status.*`
-  step before opening a help request; after help, it uses a new thread. If the
-  person already removed the stop label,
-  the restart happens immediately without waiting. Only one no-label restart
-  is allowed per turn; a second interrupt follows ordinary failure handling.
+  step before opening a help request; after help, it asks the platform again,
+  repeating until it answers. If the sandbox is missing, Pixi posts a comment
+  and starts a new thread. If the person already removed the stop label,
+  every interrupted turn restarts immediately without waiting.
   Closing the issue ends a stopped run silently, except that Done inside
   the merge window leaves it waiting: when the stop label comes off, it
   merges the rest (see [Merge](#merge)). Canceled ends it even there. A newer

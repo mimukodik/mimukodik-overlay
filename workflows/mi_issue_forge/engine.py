@@ -18,9 +18,10 @@ interrupt_on, and the issue is also read right before each turn, so a stop
 added just before a turn waits there. After the label comes off,
 thread_status decides: when the turn's sandbox still exists, the same
 thread gets the continue-after-stop prompt around the turn's own task;
-otherwise a new thread gets that task unchanged. An interrupted turn whose
-stop label is already gone restarts at once, once per turn; a second such
-interrupt is a failed turn. Any other failed turn is retried once in
+otherwise a new thread gets that task unchanged and the issue gets a comment.
+A failed status read asks for help and then asks the platform again. An
+interrupted turn whose stop label is already gone always restarts at once.
+Any other failed turn is retried once in
 a new sandbox. One turn covers every repository of the step. While a turn
 runs (its retry and repair included), the issue carries `pixi-working`.
 
@@ -677,7 +678,7 @@ class ForgeEngine:
     def _new_thread(self, role: str) -> str:
         """A thread key nobody used before: a new sandbox."""
         self._threads += 1
-        return f"mi-issue-forge-{role}:{self.key}:{self.tag}:{self._threads}"
+        return f"{self.ctx.workflow_name}-{role}:{self.key}:{self.tag}:{self._threads}"
 
     def _require_issue(self) -> TrackerIssue:
         if self.issue is None:
@@ -1983,20 +1984,29 @@ class ForgeEngine:
         """Read sandbox existence under its own durable counter, outside turns.
         A failed read is logged inside the step, so a replay does not write
         the log again."""
-        self._thread_status_seq += 1
-        data = await self._attempt(
-            f"thread.status.{self._thread_status_seq:04d}",
-            lambda: self.ctx.thread_status(thread),
-            on_failed=lambda error: self._log_thread_status_failure(thread, error),
-        )
-        if not data.get("ok"):
-            await self._on_failure("thread.status", str(data.get("error") or ""))
-        elif data["value"]["exists"]:
-            return thread, continue_after_stop_prompt(task)
-        return self._new_thread(role), task
+        while True:
+            self._thread_status_seq += 1
+            data = await self._attempt(
+                f"thread.status.{self._thread_status_seq:04d}",
+                lambda: self.ctx.thread_status(thread),
+                on_failed=lambda error: self._log_thread_status_failure(thread, error),
+            )
+            if not data.get("ok"):
+                await self._on_failure("thread.status", str(data.get("error") or ""))
+                continue
+            if data["value"]["exists"]:
+                return thread, continue_after_stop_prompt(task)
+            issue = self._require_issue()
+            await self._step(
+                f"comment.thread.status.{self._thread_status_seq:04d}",
+                lambda issue=issue: self.tracker.comment(
+                    issue, M.sandbox_missing()
+                ).to_dict(),
+            )
+            return self._new_thread(role), task
 
     def _log_thread_status_failure(self, thread: str, error: str) -> None:
-        """The sandbox read failed for good: the run starts a new thread."""
+        """The sandbox read failed after its retries; the run asks for help."""
         self.ctx.log(
             "mi_issue_forge_thread_status_failed",
             level="error",
@@ -2020,7 +2030,7 @@ class ForgeEngine:
         the whole turn (`budget`). A reset farther away, or an error that
         outlasts the wait, is returned with `provider` set.
         A turn that a person's stop interrupted waits for the label to come
-        off (with the label already gone it restarts at once, once per turn)
+        off (with the label already gone it restarts at once)
         and restarts through _restart_thread with task, the turn's own task
         (prompt when not given). A saved stopped_turn whose role and base
         label match is restarted the same way, once, during the first pass of
@@ -2040,36 +2050,28 @@ class ForgeEngine:
             role, f"{label}.restart{restarts}" if restarts else label, prompt, thread
         )
         n = 0
-        no_label_restart = False
         while not turn.ok:
             if not turn.detail:
                 return replace(turn, thread=thread)
             if (turn.detail or {}).get("reason") == "turn_interrupted":
                 issue = await self.read_issue()
                 stop = await self._stop_label(issue, only_stop=True)
-                if stop or not no_label_restart:
-                    if stop:
-                        self._stopped_turn = {
-                            "role": role,
-                            "label": label.removesuffix(".retry").removesuffix(
-                                ".repair"
-                            ),
-                            "thread": thread,
-                        }
-                        await self.save_state()
-                        await self._stop_wait(stop, issue)
-                    else:
-                        # The person already removed the label. One immediate
-                        # restart per turn; a second goes through failure handling.
-                        no_label_restart = True
-                    restarts += 1
-                    thread, restart_prompt = await self._restart_thread(
-                        role, own_task, thread
-                    )
-                    turn = await self._agent_turn(
-                        role, f"{label}.restart{restarts}", restart_prompt, thread
-                    )
-                    continue
+                if stop:
+                    self._stopped_turn = {
+                        "role": role,
+                        "label": label.removesuffix(".retry").removesuffix(".repair"),
+                        "thread": thread,
+                    }
+                    await self.save_state()
+                    await self._stop_wait(stop, issue)
+                restarts += 1
+                thread, restart_prompt = await self._restart_thread(
+                    role, own_task, thread
+                )
+                turn = await self._agent_turn(
+                    role, f"{label}.restart{restarts}", restart_prompt, thread
+                )
+                continue
             now = await self._now(f"provider.{label}")
             failure = provider_failure(turn.detail, now)
             if failure is None:

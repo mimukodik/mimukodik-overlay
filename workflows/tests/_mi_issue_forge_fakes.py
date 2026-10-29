@@ -898,6 +898,7 @@ _UNSET: Any = object()
 class FakeContext:
     """Mimics the durable context: steps, sleeps and waits are checkpointed by name."""
 
+    workflow_name = "mi_issue_forge"
     task_id = "task-0001-abcd"
     run_id = "run-0001"
 

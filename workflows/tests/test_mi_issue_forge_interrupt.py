@@ -130,31 +130,40 @@ def test_each_interrupted_turn_keeps_its_own_task(exists, kind):
         }
 
 
-def test_a_second_no_label_interrupt_is_a_failed_turn():
+def test_two_no_label_interrupts_restart_at_once():
     world = happy_world()
     world.responses["implement"] = [interrupted, interrupted, DEFAULTS["implement"]]
     assert run(world)["status"] == "merged"
     assert [c["step"] for c in world.calls("implement")] == [
         "impl",
         "impl.restart1",
-        "impl.retry",
+        "impl.restart2",
     ]
     assert "Stopped" not in bodies(world)
 
 
-def test_thread_status_failure_asks_then_starts_a_new_thread():
+@pytest.mark.parametrize("exists,failures", [(True, 1), (False, 1), (True, 2)])
+def test_thread_status_failure_asks_again_and_replays(exists, failures):
     world = happy_world()
     world.responses["implement"] = [interrupted, DEFAULTS["implement"]]
-    world.humans["human"] = [resolve_human()]
+    world.humans["human"] = [resolve_human() for _ in range(failures)]
     ctx = FakeContext(world)
-    ctx.thread_status_script = [RuntimeError("unavailable")] * 3
-    assert run(world, ctx=ctx)["status"] == "merged"
+    ctx.thread_status_script = [RuntimeError("unavailable")] * (3 * failures) + [exists]
+    first_result = run(world, ctx=ctx)
+    assert first_result["status"] == "merged"
     first, again = world.calls("implement")
-    assert len(ctx.thread_status_calls) == 3
-    assert "human-1" in world.waits
-    assert again["text"] == first["text"]
-    assert again["kwargs"]["thread_key"] != first["kwargs"]["thread_key"]
-    assert any(e["event"] == "mi_issue_forge_thread_status_failed" for e in ctx.logs)
+    assert len(ctx.thread_status_calls) == 3 * failures + 1
+    assert (again["kwargs"]["thread_key"] == first["kwargs"]["thread_key"]) == exists
+    assert again["text"] == (
+        prompts.continue_after_stop_prompt(first["text"]) if exists else first["text"]
+    )
+    notice = "The sandbox is gone, so work will continue in a new sandbox."
+    assert bodies(world).count(notice) == (0 if exists else 1)
+    before = bodies(world)
+    replay = FakeContext(world, memo=dict(ctx.memo))
+    assert run(world, CFG, replay) == first_result
+    assert replay.thread_status_calls == []
+    assert bodies(world) == before
 
 
 def test_the_thread_status_failure_is_logged_once_inside_its_step():

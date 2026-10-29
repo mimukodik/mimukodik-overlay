@@ -263,6 +263,10 @@
   {
    "file": "comments/foreign_push.md",
    "title": "Idegen push a review alatt"
+  },
+  {
+   "file": "comments/sandbox_missing.md",
+   "title": "A sandbox megszűnt, a munka új sandboxban folytatódik"
   }
  ]
 }

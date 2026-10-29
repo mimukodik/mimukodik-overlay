@@ -172,7 +172,7 @@ def test_every_agent_turn_runs_in_a_new_sandbox_with_configured_settings():
     assert by_role["risk"]["reasoning"] == "medium"
     planner = by_role["planner"]
     assert planner["message_id"] == planner["idempotency_key"]
-    assert planner["thread_key"].startswith("mi-issue-forge-planner:ENG-1:")
+    assert planner["thread_key"].startswith("mi_issue_forge-planner:ENG-1:")
 
 
 def turn_sandbox_config(cfg: ForgeConfig) -> dict | None:

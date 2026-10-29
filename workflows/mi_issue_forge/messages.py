@@ -749,3 +749,7 @@ def _merged_how(pr: Mapping[str, Any], auto_text: str, person: str) -> str:
     if kind == "outside":
         return f"merged outside the workflow by @{pr['merged_by_login']}"
     return f"approved: {person}"
+
+
+def sandbox_missing() -> str:
+    return "The sandbox is gone, so work will continue in a new sandbox."
