@@ -115,6 +115,16 @@ def slot_kind(world: World) -> str:
     return str(entry["kind"]) if entry else ""
 
 
+def entries_for_me(world: World) -> int:
+    """The slot entries this issue has: as a holder and in the queue."""
+    record = world.kv.get("slots:linear") or {}
+    holders = record.get("holders") or {}
+    queue = record.get("queue") or []
+    return int(world.tracker.issue.id in holders) + sum(
+        1 for e in queue if e.get("issue") == world.tracker.issue.id
+    )
+
+
 def _slot_holder(issue: str, kind: str = "regular") -> dict:
     """A slot record entry of another run."""
     return {
@@ -238,24 +248,68 @@ def test_a_run_stopped_at_gate_2_and_resumed_puts_pixi_working_back_on_after_the
     # A person stops the run at Gate 2 with pixi-stop, so pixi-working comes
     # off, and the mode switch stops the run there. A mode-resume takes the
     # state over and the person approves the gate. The run is past its start,
-    # so the label comes back when the gate ends.
+    # so the label comes back when the gate ends, and not a moment earlier:
+    # the gate still waits for its person while the stop label comes off.
     world = happy_world()
 
     def stop_meanwhile(w: World) -> None:
         w.tracker.human_add(labels.STOP)
 
+    marks: dict[str, int] = {}
+
+    def off(w: World) -> None:
+        w.tracker.human_remove(labels.STOP)
+        marks["off"] = len(w.tracker.label_events)
+
+    def decide(w: World) -> None:
+        marks["decision"] = len(w.tracker.label_events)
+        approve_review(w)
+
     world.humans["review"] = [stop_meanwhile]
     # The mode switch stops the run there; the resumed run waits for the same
     # label, and the person takes it off again.
-    world.humans["stop"] = [stop, lambda w: w.tracker.human_remove(labels.STOP)]
+    world.humans["stop"] = [stop, off]
     stopped_run(world)
     assert phase(world) == "review_gate"
     assert labels.WORKING not in world.tracker.label_names
     world.tracker.label_events.clear()
-    world.humans["review"] = [approve_review]
+    world.humans["review"] = [decide]
     assert resume(world)["status"] == "merged"
     # The label came back when the gate ended.
     assert ("add", labels.WORKING) in world.tracker.label_events
+    between = world.tracker.label_events[marks["off"] : marks["decision"]]
+    assert ("add", labels.WORKING) not in between
+
+
+def test_a_run_stopped_at_gate_1_and_resumed_puts_pixi_working_back_on_after_the_gate():
+    # The same for Gate 1: the stop label comes off while the saved Gate 1
+    # still waits, and the gate puts pixi-working back when it is approved.
+    world = happy_world()
+
+    def stop_meanwhile(w: World) -> None:
+        w.tracker.human_add(labels.STOP)
+
+    marks: dict[str, int] = {}
+
+    def off(w: World) -> None:
+        w.tracker.human_remove(labels.STOP)
+        marks["off"] = len(w.tracker.label_events)
+
+    def decide(w: World) -> None:
+        marks["decision"] = len(w.tracker.label_events)
+        approve_plan(w)
+
+    world.humans["plan"] = [stop_meanwhile]
+    world.humans["stop"] = [stop, off]
+    stopped_run(world)
+    assert phase(world) == "plan_gate"
+    assert labels.WORKING not in world.tracker.label_names
+    world.tracker.label_events.clear()
+    world.humans["plan"] = [decide]
+    assert resume(world)["status"] == "merged"
+    assert ("add", labels.WORKING) in world.tracker.label_events
+    between = world.tracker.label_events[marks["off"] : marks["decision"]]
+    assert ("add", labels.WORKING) not in between
 
 
 def test_a_resumed_run_of_a_finished_issue_takes_the_stopped_runs_pixi_working_off():
@@ -604,22 +658,35 @@ def test_resume_during_the_implementation_closes_a_pull_request_of_the_stopped_r
 
 def test_a_resumed_run_keeps_the_stopped_branch_while_a_person_stops_it():
     # A person's pixi-stop is on the issue when the run resumes: the stopped
-    # run's branch and pull request stay until the label is off.
+    # run's branch and pull request stay until the label is off, and the place
+    # the run took over from its predecessor goes with the stop.
     world = happy_world()
     _stopped_with_an_open_pull_request(world)
     assert phase(world) == "implementing"
     world.tracker.human_add(labels.STOP)
     world.humans["review"] = [approve_review]
     seen: list[tuple[list, list]] = []
+    held: list[bool] = []
+    slot: list[str] = []
+    implement = DEFAULTS["implement"]
 
     def go_on(w: World) -> None:
+        held.append(entries_for_me(w) > 0)
         seen.append((list(w.github.closed), list(w.github.deleted)))
         w.tracker.human_remove(labels.STOP)
 
+    def going_on(w: World, text: str, kwargs: dict) -> dict:
+        slot.append(slot_kind(w))
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [going_on]
     world.humans["stop"] = [go_on]
     assert resume(world)["status"] == "merged"
-    # Nothing of the stopped run went while the label was on.
+    # Nothing of the stopped run went while the label was on, and the run held
+    # no place for the issue; it takes one and goes on after the label.
     assert seen == [([], [])]
+    assert held == [False]
+    assert slot == ["regular"]
     assert ("acme/api", 1) in world.github.closed
     assert ("acme/api", BRANCH) in world.github.deleted
 
@@ -628,7 +695,8 @@ def test_a_resumed_start_keeps_the_dead_runs_pull_request_while_a_person_stops_i
     from _mi_issue_forge_fakes import FakePull
 
     # No saved state: the run starts fresh, and its clean-up (the old labels,
-    # the pull requests of earlier runs) waits for the label to come off.
+    # the pull requests of earlier runs) waits for the label to come off. The
+    # stopped run's own place goes with the stop, before the start takes one.
     world = happy_world()
     world.tracker.set_status(world.tracker.issue, "in_progress")
     world.tracker.bot_add(labels.PLAN_READY)  # an earlier run left it on
@@ -636,9 +704,29 @@ def test_a_resumed_start_keeps_the_dead_runs_pull_request_while_a_person_stops_i
     world.github.branches[("acme/api", BRANCH)] = "sha-old"
     world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, BRANCH, "main")
     world.tracker.human_add(labels.STOP)
+    world.kv["slots:linear"] = {
+        "holders": {
+            "a": _slot_holder("a"),
+            "b": _slot_holder("b"),
+            "issue-uuid-1": {
+                "kind": "regular",
+                "key": "ENG-1",
+                "owner": "task-0001-abcd",
+                "since": 0,
+            },
+        },
+        "queue": [],
+    }
     seen: list[tuple[list, list, bool]] = []
+    held: list[bool] = []
+    marker: list[str] = []
+    slot: list[str] = []
+    plan = DEFAULTS["planner"]
 
     def go_on(w: World) -> None:
+        record = w.kv["slots:linear"]
+        held.append(entries_for_me(w) > 0)
+        marker.append(str((record.get("continuing") or {}).get("issue-uuid-1")))
         seen.append(
             (
                 list(w.github.closed),
@@ -647,10 +735,21 @@ def test_a_resumed_start_keeps_the_dead_runs_pull_request_while_a_person_stops_i
             )
         )
         w.tracker.human_remove(labels.STOP)
+        del record["holders"]["a"]  # a slot frees up
 
+    def going_on(w: World, text: str, kwargs: dict) -> dict:
+        slot.append(slot_kind(w))
+        return plan(w, text, kwargs)
+
+    world.responses["planner"] = [going_on]
     world.humans["stop"] = [go_on]
     assert resume(world)["status"] == "merged"
+    # Neither the predecessor's nor this run's entry held a place during the
+    # wait; the continuing marker stayed, the run is alive.
+    assert held == [False]
+    assert marker == ["task-0002-efgh"]
     assert seen == [([], [], True)]  # nothing was cleaned up before the wait
+    assert slot == ["regular"]  # the run takes a slot and goes on
     assert ("acme/api", 1) in world.github.closed
     assert ("acme/api", BRANCH) in world.github.deleted
     assert labels.PLAN_READY not in world.tracker.label_names
@@ -765,6 +864,25 @@ def test_without_saved_state_the_run_starts_without_the_grace_period():
 
     assert not any(":grace" in s for s in world.sleeps)
     assert world.agent_calls[0]["role"] == "planner"
+
+
+def test_a_resumed_run_without_a_stop_label_reads_the_issue_once_before_its_start():
+    # The wait for a person's stop label runs on the issue the resume already
+    # read: a run without a label adds no read step of its own before the
+    # start's own read.
+    world = happy_world()
+    world.tracker.set_status(world.tracker.issue, "in_progress")
+    ctx = ResumeContext(world)
+
+    assert resume(world, ctx=ctx)["status"] == "merged"
+
+    steps = [name for name in ctx.step_names if not name.startswith("slot.")]
+    assert steps[:4] == [
+        "0001:issue.read",
+        "0002:state.load",
+        "0003:issue.read",
+        "0004:labels.ensure",
+    ]
 
 
 def test_a_resumed_start_takes_the_pixi_working_of_a_dead_run_off_when_it_is_stopped():
