@@ -638,8 +638,8 @@ a run that already waits.
   Inactive runs (completed, failed, cancelled or not found) lose their holders
   and queue places; each removal logs `mi_issue_forge_slot_inactive` with the
   issue and state; an entry that moved to the resumed run is not logged. Giving a
-  slot back, leaving the queue and freeing finished holders ask about no other
-  run. There is no lease or expiry timer. A waiting run frees a dead run's
+  slot back, leaving the queue and freeing ownerless entries of closed or
+  stopped issues ask about no other run. There is no lease or expiry timer. A waiting run frees a dead run's
   entry at its next look. A status-call error keeps the record and
   follows the slot step's existing failure handling.
   A waiting issue frees only the entry without an owner of a closed issue or
@@ -652,10 +652,11 @@ a run that already waits.
   `mi_issue_forge_slot_step_failed`; another run frees the entry after the
   holding run ends. A mode-switch resume takes over yielded precedence,
   including a yielded queue entry's original position; only priority issues
-  pass that rank, and it has no time limit.
+  pass that rank, and it has no time limit. A holder with its own
+  `pixi-priority` keeps its place among priority issues by its label time.
 - **Slot store failure.** Every other slot step (take, renew, release at a
-  gate, leave the queue, free finished holders, adopt, mark a step boundary,
-  set the continuation marker, read the clock) is
+  gate, leave the queue, free ownerless entries of closed or stopped issues,
+  adopt, mark a step boundary, set the continuation marker, read the clock) is
   tried three times, 2 and 10 seconds apart; a compare-and-swap that loses 20
   times in a row also counts as a failure ("the slot record kept changing").
   Then Pixi asks for help: `pixi-needs-human` and "🛑 **Technical failure in
@@ -671,9 +672,9 @@ a run that already waits.
   without taking a slot (that gate's decision takes one), and a step that
   failed while the run waited for a slot goes on with that wait as it was (a
   new issue stays a new issue). Two
-  reads fail silently and count as "nothing changed": the check for closed or
-  skipped holders, and the read of the last human reaction. See [Slot store
-  failure](#slot-store-failure) for what to do.
+  reads fail silently and count as "nothing changed": the check for ownerless
+  entries of closed or person-stopped issues, and the read of the last human
+  reaction. See [Slot store failure](#slot-store-failure) for what to do.
 
 ```mermaid
 flowchart TD
@@ -721,7 +722,7 @@ fails in any box asks for help as described above:
 
 ```mermaid
 flowchart TD
-  A[Slot step: take, renew, release,<br/>leave, free holders, adopt, boundary,<br/>continuing.set or clock] --> B{Works within 3 tries,<br/>2 and 10 seconds apart?}
+  A[Slot step: take, renew, release,<br/>leave, free closed/stopped ownerless entries,<br/>adopt, boundary,<br/>continuing.set or clock] --> B{Works within 3 tries,<br/>2 and 10 seconds apart?}
   B -- yes --> C[The run goes on]
   B -- no --> H[pixi-needs-human: Technical failure in<br/>step slot.kind, also after retrying;<br/>also inside another help request]
   H --> N[While it waits no slot step runs;<br/>the issue keeps the slot it had]
@@ -774,7 +775,9 @@ stays on the issue; no run removes it. Only a label a person added counts
   (`mi_issue_forge_bell_failed`).
 - **The issue that gave way** gets the next free slot, before every issue
   without the label, with no time limit: its place stays until it gets a
-  slot. A run that was working queues at once and notices at its next check
+  slot. A holder with its own `pixi-priority` keeps its place among priority
+  issues by its label time. A run that was working queues at once and notices
+  at its next check
   (at the latest before its next agent turn); it posts "⏳ **Waiting for a
   free slot.**" once, waits, and goes on where it was. A run waiting for a
   person does not queue and blocks nobody: it waits for the person without a
@@ -1490,12 +1493,15 @@ With `pixi-skip` the comments carry that label's name.
   that task unchanged. The task is the step prompt for a first turn, retry
   or provider continuation; for a repair it is the step prompt followed by a
   blank line and the repair request. This is not a failed try. A failed status
-  read retries in process, then opens a help request; after help, it logs the
-  failure and uses a new thread. If the person already removed the stop label,
+  read retries in process, then logs the failure inside the `thread.status.*`
+  step before opening a help request; after help, it uses a new thread. If the
+  person already removed the stop label,
   the restart happens immediately without waiting. Only one no-label restart
   is allowed per turn; a second interrupt follows ordinary failure handling.
-  Closing the issue ends a stopped run silently; a newer run of
-  the issue (it entered Triage again) ends it too.
+  Closing the issue ends a stopped run silently, except that Done inside
+  the merge window leaves it waiting: when the stop label comes off, it
+  merges the rest (see [Merge](#merge)). Canceled ends it even there. A newer
+  run of the issue (it entered Triage again) ends it too.
 
 Example: ENG-125's implementer has worked for 20 minutes when you add
 `pixi-stop` at 11:20.
@@ -1612,7 +1618,7 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
-| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot. Off while Pixi waits for a person: while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`) and during a comment request (`pixi-plan-changes` or `pixi-review-changes` without a comment), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**), while the run stops for `pixi-stop` or `pixi-skip` and when a closed issue ends it; after a stop or skip label comes off it goes back on, wherever the run stopped (a stop noticed at a gate keeps it off until that gate ends, and a run that has not started yet, such as one still waiting for its first slot, gets it only when it starts); a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, a resume that finds the issue closed takes it off, and one that finds a person's `pixi-stop` or `pixi-skip` goes on and takes it off at its first check (see [Stop](#stop-pixi-stop-and-pixi-skip)). |
+| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot. Off while Pixi waits for a person: while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`) and during a comment request (`pixi-plan-changes` or `pixi-review-changes` without a comment), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**), while the run stops for `pixi-stop` or `pixi-skip` and when a closed issue ends it; after a stop or skip label comes off it goes back on, wherever the run stopped (a stop noticed at a gate, including a saved decision gate on resume, keeps it off until that gate's decision completes, and a run that has not started yet, such as one still waiting for its first slot, gets it only when it starts); a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, a resume that finds the issue closed takes it off, and one that finds a person's `pixi-stop` or `pixi-skip` takes it off while it waits before any clean-up or step of the saved phase; the issue holds no slot or queue place during that wait, including its predecessor's (see [Stop](#stop-pixi-stop-and-pixi-skip)). |
 
 ```mermaid
 flowchart TD
@@ -1753,7 +1759,9 @@ running without doorbells: its gates notice a decision only at their next
 look (when the slot is due back, or at the 30-minute re-check). A
 cancelled run does not give its slot back: a resumed run takes it over (and
 keeps its yielded precedence and queue position, while an ordinary queue
-entry goes). Otherwise another run frees the slot or queue place when it
+entry goes). While the resumed run waits for a person's stop label, the
+issue holds no slot or queue place, including its predecessor's. Otherwise
+another run frees the slot or queue place when it
 looks and finds the owner inactive, except that the other resumed runs of the
 same switch leave it to the stopped run's continuation until its `continuing`
 marker identifies an inactive run outside the switch's `resume_stopped` list
@@ -1784,13 +1792,14 @@ flowchart TD
   G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners, resume_stopped]
   H --> I{What does the issue show?}
   I -- Done or canceled --> I1[Saved state deleted, nothing to do]
-  I -- "pixi-stop or pixi-skip added by a person" --> I2[Waits for the label to come off<br/>before it changes anything:<br/>stop comment, then the saved phase]
   I -- back in Triage --> I3[Fresh run for that Triage entry,<br/>with the grace period]
   I -- otherwise --> L{Saved state whose owner is<br/>resume_task or in resume_owners?}
-  L -- no --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
-  L -- yes --> O[Takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
+  L -- no --> WN[Waits out a person's pixi-stop or pixi-skip;<br/>no slot or queue place for this issue,<br/>including its predecessor's]
+  WN --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
+  L -- yes --> O[State loaded, missing labels ensured;<br/>takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
   O --> P[Open question, help request or<br/>comment request waited out]
-  P --> Q[Goes on from the saved phase]
+  P --> I2[Waits out a person's pixi-stop or pixi-skip<br/>before any clean-up or step of the saved phase;<br/>no slot or queue place, including its predecessor's;<br/>at a decision gate pixi-working stays off until the decision completes]
+  I2 --> Q[Goes on from the saved phase]
   Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
   ST -- "no saved stopped turn" --> QN[The phase goes on as usual]
   ST -- yes --> SB{Interrupted turn's sandbox still exists?}
@@ -1827,17 +1836,26 @@ in `resume_task`. A resume run stopped before that leaves the state with its
 predecessor, which the next resume run still finds through `resume_owners`.
 
 The run first reads the issue: finished (Done or canceled) deletes the saved
-state and ends the run, with nothing to do; with `pixi-stop` or `pixi-skip`
-on, the run waits for the label to come off (see [Stop](#stop-pixi-stop-and-pixi-skip))
-before it changes anything: no clean-up and no phase of the saved state
-starts while it is on, so the stopped run's branch and pull request stay;
-back in Triage means a fresh run for that Triage entry, with the grace
-period. A mode-resume run that ends on a closed issue before it started
+state and ends the run, with nothing to do; back in Triage means a fresh
+run for that Triage entry, with the grace period. Otherwise, a person's
+`pixi-stop` or `pixi-skip` makes it wait before any clean-up or step of the
+saved phase (see [Stop](#stop-pixi-stop-and-pixi-skip)), so the stopped run's
+branch and pull request stay. With saved state, this wait follows the state
+load, `labels.ensure.resume`, `slot.adopt`, the continuing comment,
+`state.save`, and any open question, help request or comment request being
+waited out. Without saved state, it comes before the fresh start. While it
+waits for the label, the issue holds no slot or queue place, including its
+predecessor's; its continuing marker stays because the run is alive. At a
+saved decision gate, `pixi-working` stays off when the stop label comes off
+and returns when the gate's decision completes.
+
+A mode-resume run that ends on a closed issue before it started
 reports `skipped` with reason `finished` and takes the `pixi-working` label
 off. Then it loads the saved state (a failed load asks a person with
 `pixi-needs-human` and tries again). Without state it may take over (nothing
 saved, a save that failed, or state another run saved) it starts from the
-beginning at once, without the grace period and without the Triage check: it
+beginning after waiting out a person's stop label, without the grace period
+and without the Triage check: it
 waits for a slot as a returning issue (see [Concurrency
 limit](#concurrency-limit)), removes the old `pixi-` labels (all except
 `pixi-skip`, `pixi-stop`, `pixi-human-review` and `pixi-priority`), sets **In Progress**, posts the start comment,
@@ -1850,6 +1868,8 @@ off; otherwise it puts the label on, unless a person's `pixi-stop` or
 `pixi-skip` is on the issue), then posts "▶️ **Pixi is
 continuing this issue.** The earlier run was stopped when mi-issue-forge's
 mode changed; this run picks up where the issue is." with its own run marker,
+saves the state under its own task id, waits out any open question, help
+request or comment request, then waits out a person's stop label as above
 and continues from the saved phase.
 
 A turn interrupted by a person's stop saves `{role, label, thread}` in the
@@ -2001,11 +2021,11 @@ The handler is replayed from the start after every suspension, so:
   deploy has no `stop.before_turn.*` checkpoints, so replay reads the live
   issue before turns it already checkpointed and could leave its checkpointed
   path. Stop runs in flight with the mode switch before this deploy and
-  resume them after it (Setup, step 1). The slot steps also affect replay:
+  resume them after it (see [Rollout](#rollout)). The slot steps also affect replay:
   a run started before the concurrency limit takes
   its first slot when it replays its start, and having to wait for one would
   change its path. Stop such runs with the mode switch before the deploy that
-  brings the limit and resume them after it (Setup, step 1). The continuing
+  brings the limit and resume them after it (see [Rollout](#rollout)). The continuing
   marker is the first slot step of a `mode-resume` run
   (`slot.continuing.set`), so a run started before it existed would replay its
   later slot steps under shifted names: a `mode-resume` run must not be in
@@ -2051,12 +2071,13 @@ This forge needs a porta release with all of these capabilities:
 Follow this sequence once for the deployment; [Durability](#durability)
 explains why runs must be stopped:
 
-1. Before switching the mode, inspect open GitHub pull requests on `pixi/`
-   head branches and check their linked issues. For each Done issue, merge
-   or close the remaining pull request by hand. A run stopped after Done in
-   the merge window gets no continuation or comment (see [Merge](#merge)).
-2. Record the current `MI_ISSUE_FORGE_MODE`, switch it to `off` by restarting
+1. Record the current `MI_ISSUE_FORGE_MODE`, switch it to `off` by restarting
    linearbot, and confirm in the workflow run list that no run is in flight.
+2. Inspect open GitHub pull requests whose head branches use the configured
+   `MI_ISSUE_FORGE_BRANCH_PREFIX` (default `pixi/`) and check their linked
+   issues. For each Done issue, merge or close the remaining pull request by
+   hand. A run stopped after Done in the merge window gets no continuation
+   or comment (see [Merge](#merge)).
 3. Deploy the porta release with all the capabilities above.
 4. Deploy this workflow branch.
 5. Restore the previous mode by restarting linearbot with the recorded
