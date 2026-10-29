@@ -248,7 +248,7 @@ def test_a_failed_check_of_finished_holders_logs_nothing_as_a_slot_failure():
     busy(world, "a", "b")
     ctx = StatusContext(world, {"task-a": RuntimeError("status unavailable")})
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._check_holders()) is False
+    assert asyncio.run(engine._check_holders()) is None
     assert not any(
         log["event"] == "mi_issue_forge_slot_step_failed" for log in ctx.logs
     )
@@ -278,24 +278,7 @@ def test_a_transferred_entry_is_not_logged_as_dropped():
     )
 
 
-def test_an_entry_without_an_owner_is_kept_and_asks_nobody():
-    world = happy_world()
-    world.kv[SLOTS] = {"holders": {"x": {"kind": "regular"}}, "queue": []}
-    ctx = StatusContext(world, {})
-    engine = make_engine(world, ctx=ctx)
-    record = asyncio.run(
-        engine._slot_change(
-            "renew", lambda record, now: (record, record), best_effort=True
-        )
-    )
-    assert "x" in record["holders"]
-    assert ctx.asked == []
-    assert not any(
-        log["event"] == "mi_issue_forge_slot_step_failed" for log in ctx.logs
-    )
-
-
-@pytest.mark.parametrize("operation", ["release", "leave", "drop"])
+@pytest.mark.parametrize("operation", ["release", "leave"])
 def test_giving_a_slot_back_does_not_ask_about_other_runs(operation):
     world = happy_world()
     busy(world, "a", "b")

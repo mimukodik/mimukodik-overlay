@@ -640,16 +640,13 @@ a run that already waits.
   Inactive runs (completed, failed, cancelled or not found) lose their holders
   and queue places; each removal logs `mi_issue_forge_slot_inactive` with the
   issue and state; an entry that moved to the resumed run is not logged. Giving a
-  slot back, leaving the queue and freeing ownerless entries of closed or
-  stopped issues ask about no other run. There is no lease or expiry timer. A waiting run frees a dead run's
+  slot back and leaving the queue ask about no other run. Every entry carries
+  its run id, and writes reject an empty owner. There is no lease or expiry timer. A waiting run frees a dead run's
   entry at its next look. A status-call error keeps the record and
   follows the slot step's existing failure handling.
-  A waiting issue frees only the entry without an owner of a closed issue or
-  of one with a person's `pixi-skip` or `pixi-stop` (an app's label frees
-  nothing). An entry that names a run is never freed by its issue's status or
-  labels: its run gives the slot back, or run state finds the run inactive, so
-  a Done issue still merging and a canceled or skipped issue whose turn still
-  runs keep their slots.
+  An entry is never freed by its issue's status or labels: its run gives the
+  slot back, or run state finds the run inactive, so a Done issue still
+  merging and a canceled or skipped issue whose turn still runs keep their slots.
   Release when a run ends or stops is best effort: a failure logs
   `mi_issue_forge_slot_step_failed`; another run frees the entry after the
   holding run ends. A mode-switch resume takes over yielded precedence,
@@ -657,8 +654,7 @@ a run that already waits.
   pass that rank, and it has no time limit. A holder with its own
   `pixi-priority` keeps its place among priority issues by its label time.
 - **Slot store failure.** Every other slot step (take, renew, release at a
-  gate, leave the queue, free ownerless entries of closed or stopped issues,
-  adopt, mark a step boundary, set the continuation marker, read the clock) is
+  gate, leave the queue, adopt, mark a step boundary, set the continuation marker, read the clock) is
   tried three times, 2 and 10 seconds apart; a compare-and-swap that loses 20
   times in a row also counts as a failure ("the slot record kept changing").
   Then Pixi asks for help: `pixi-needs-human` and "🛑 **Technical failure in
@@ -674,9 +670,8 @@ a run that already waits.
   without taking a slot (that gate's decision takes one), and a step that
   failed while the run waited for a slot goes on with that wait as it was (a
   new issue stays a new issue). Two
-  reads fail silently and count as "nothing changed": the check for ownerless
-  entries of closed or person-stopped issues, and the read of the last human
-  reaction. See [Slot store failure](#slot-store-failure) for what to do.
+  reads fail silently: the holders' priority label check and the read of the
+  last human reaction. See [Slot store failure](#slot-store-failure) for what to do.
 
 ```mermaid
 flowchart TD
@@ -724,7 +719,7 @@ fails in any box asks for help as described above:
 
 ```mermaid
 flowchart TD
-  A[Slot step: take, renew, release,<br/>leave, free closed/stopped ownerless entries,<br/>adopt, boundary,<br/>continuing.set or clock] --> B{Works within 3 tries,<br/>2 and 10 seconds apart?}
+  A[Slot step: take, renew, release,<br/>leave, adopt, boundary,<br/>continuing.set or clock] --> B{Works within 3 tries,<br/>2 and 10 seconds apart?}
   B -- yes --> C[The run goes on]
   B -- no --> H[pixi-needs-human: Technical failure in<br/>step slot.kind, also after retrying;<br/>also inside another help request]
   H --> N[While it waits no slot step runs;<br/>the issue keeps the slot it had]
@@ -1170,7 +1165,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 ```
 
 The step's name says which slot step failed (`slot.take`, `slot.renew`,
-`slot.release`, `slot.leave`, `slot.drop`, `slot.adopt`, `slot.boundary`,
+`slot.release`, `slot.leave`, `slot.adopt`, `slot.boundary`,
 `slot.continuing.set` or `slot.clock`).
 While the help request waits, Pixi runs no slot step: ENG-123 keeps the slot
 it had while its run is active. Other runs check its state; a failed status

@@ -1096,7 +1096,7 @@ class ForgeEngine:
                             marker not in self.resume_stopped
                             and marker in inactive_continuing
                         )
-                        if issue != self.issue_id and owner and owner != self._owner:
+                        if issue != self.issue_id and owner != self._owner:
                             protected = owner in self.resume_stopped and not ended
                             if protected and marker is None:
                                 try:
@@ -1190,12 +1190,7 @@ class ForgeEngine:
         self, returning: bool, still_wanted: Callable[[], Any]
     ) -> str:
         while not await self._take_slot(returning=returning):
-            # A slot freed by the clean-up of an entry without an owner is
-            # taken at once, before the issue says it waits.
-            if await self._check_holders() and await self._take_slot(
-                returning=returning
-            ):
-                break
+            await self._check_holders()
             if returning and not self._slot_announced:
                 # One wait, one comment: a wait inside another wait (a stop
                 # label makes the run wait for a slot again) does not say it
@@ -1439,39 +1434,16 @@ class ForgeEngine:
             best_effort=True,
         )
 
-    async def _check_holders(self) -> bool:
-        """Drop the holder entries without an owner that are closed or carry a
-        person's pixi-skip or pixi-stop, and read the other holders' human
-        pixi-priority label times into `_holder_priority`; True when it
-        picked an entry to drop (the drop step may leave one a run took
-        over). An entry that names a run is never dropped here:
-        its run gives the slot back, or run state finds the run inactive (the
-        slot steps check every other issue's owner before they change the
-        record). An entry without an owner is an old record format that no
-        run-state check can free, so only that one goes by its issue, and only
-        while it still names no run when the drop step writes (a run may take
-        it over in between; `slots.drop` then leaves it). A label an app added
-        does not stop a holder's run, so it drops nothing either. Best effort:
-        a failed read drops nothing."""
+    async def _check_holders(self) -> None:
+        """Read the other holders' human priority label times, best effort."""
         key = self._slot_key()
 
         async def check() -> dict[str, Any]:
             record = slots.normalized(await self.ctx.kv_get(key))
-            done = []
             priority: dict[str, float | None] = {}
-            for issue_id, entry in record["holders"].items():
+            for issue_id in record["holders"]:
                 try:
                     other = self.tracker.get_issue(issue_id)
-                    if not entry.get("owner") and (
-                        other.status_kind in ("completed", "canceled")
-                        or any(
-                            other.has(name)
-                            and self.tracker.label_actor(other, name).by_human
-                            for name in (labels.SKIP, labels.STOP)
-                        )
-                    ):
-                        done.append(issue_id)
-                        continue
                     priority[issue_id] = None
                     if other.has(labels.PRIORITY):
                         actor = self.tracker.label_actor(other, labels.PRIORITY)
@@ -1480,18 +1452,12 @@ class ForgeEngine:
                             priority[issue_id] = when or float(self.now_fn())
                 except Exception:  # noqa: BLE001, S112 - a failed read keeps the holder
                     continue
-            return {"done": done, "priority": priority}
+            return {"priority": priority}
 
         self._slot_seq += 1
         data = await self._attempt(f"slot.check.{self._slot_seq:04d}", check, retries=0)
         value = data.get("value") if data.get("ok") else None
-        done = list((value or {}).get("done") or [])
         self._holder_priority = dict((value or {}).get("priority") or {})
-        if done:
-            await self._slot_change(
-                "drop", lambda record, now: (slots.drop(record, done), None)
-            )
-        return bool(done)
 
     async def _human_activity(self) -> str:
         """When a person last acted on the issue; "" when it cannot be read."""

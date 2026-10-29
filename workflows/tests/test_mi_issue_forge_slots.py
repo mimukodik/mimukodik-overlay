@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from workflows.mi_issue_forge import slots as S
 
 LIMITS = {"regular": 2, "extra": 1}
@@ -18,6 +20,44 @@ def take(record, issue, now, *, returning=False, owner="", born=0.0):
         born=born,
         **LIMITS,
     )
+
+
+@pytest.mark.parametrize(
+    ("name", "write"),
+    [
+        ("set_continuing", lambda: S.set_continuing(S.EMPTY, "a", "")),
+        (
+            "take",
+            lambda: S.take(
+                S.EMPTY,
+                issue_id="a",
+                key="A",
+                owner="",
+                returning=False,
+                now=0,
+                **LIMITS,
+            ),
+        ),
+        ("adopt", lambda: S.adopt(S.EMPTY, "a", "", 0)),
+        ("_holder", lambda: S._holder("A", "", "regular", 0, 0, None)),
+        (
+            "_give_way",
+            lambda: S._give_way(
+                {
+                    "holders": {"a": {"owner": "", "kind": "regular"}},
+                    "yielded": {},
+                    "queue": [],
+                },
+                "a",
+                0,
+            ),
+        ),
+        ("boundary", lambda: S.boundary(S.EMPTY, "a", "", 0, at=S.WORK, **LIMITS)),
+    ],
+)
+def test_owner_writes_refuse_an_empty_owner(name, write):
+    with pytest.raises(ValueError, match=name):
+        write()
 
 
 def test_new_issues_take_regular_slots_until_they_are_gone():
@@ -157,24 +197,12 @@ def test_renew_checks_ownership_and_notices_a_lost_slot():
     assert held == "held" and renewed["holders"]["a"]["boundary"] is False
 
 
-def test_leaving_the_queue_and_dropping_ownerless_holders():
+def test_leaving_the_queue():
     record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
     record = take(record, "c", 1)[0]
     assert S.release(record, "c", "task-c")["queue"] == []
     assert S.release(record, "c", "other")["queue"] != []
-    # A held entry stays: only the entries that name no run go by their issue.
-    assert set(S.drop(record, ["a", "x"])["holders"]) == {"a", "b"}
     assert S.holders(record) == {"a": "A", "b": "B"}
-
-
-def test_drop_leaves_a_named_entry_that_got_an_owner():
-    # The engine picked the entry while it named no run; a run took it over
-    # before the engine's write, so the write leaves it in place.
-    old = {"holders": {"a": {"kind": "regular", "key": "A", "since": 0}}}
-    taken = take(old, "a", 1)[0]
-    assert taken["holders"]["a"]["owner"] == "task-a"
-    assert S.drop(taken, ["a"])["holders"] == taken["holders"]
-    assert S.drop(old, ["a"])["holders"] == {}
 
 
 def test_a_broken_or_missing_record_counts_as_empty():
@@ -348,36 +376,12 @@ def test_a_run_that_gave_way_waiting_for_a_person_blocks_nobody_and_keeps_its_ra
     record, kind = take(record, "a", 8, returning=True)
     assert kind == "regular" and record["yielded"] == {}
     # Leaving the queue or releasing drops the mark; another run's leave does
-    # not, and neither does a drop step that finds no holder for the issue:
-    # the mark names a run, which only that run gives back.
+    # not: the mark names a run, which only that run gives back.
     marked = bnd(full_record(), "b", 3, S.PERSON)[0]
     marked = ptake(marked, "p", 4, priority=4.0)[0]
     assert S.release(marked, "b", "task-other")["yielded"] != {}
     assert S.release(marked, "b", "task-b")["yielded"] == {}
     assert S.release(marked, "b", "task-b")["yielded"] == {}
-    assert S.drop(marked, ["b"])["yielded"] == {"b": {"owner": "task-b", "born": 0.0}}
-    assert S.normalized({"yielded": {"b": {}, "c": 1}})["yielded"] == {}
-
-
-def test_a_mark_a_takeover_left_stays_when_the_drop_step_finds_no_holder():
-    # The engine picked a's entry while no run owned it; before its drop step
-    # ran, a new run of a took the entry over and gave way to a priority issue
-    # at a person boundary, so the drop finds no holder for a. The new run's
-    # mark stays: when the person decides, a still queues ahead of returning
-    # issues.
-    record = full_record()
-    del record["holders"]["a"]["owner"]  # an entry from before owners
-    record, kind = take(record, "a", 3, owner="run-2", born=5.0)
-    assert kind == "regular"
-    record, (status, _) = S.boundary(
-        record, "a", "run-2", 4, at=S.PERSON, regular=2, extra=1
-    )
-    assert status == "held"
-    record, kind = ptake(record, "p", 5, priority=5.0)
-    assert kind == "regular" and "a" not in record["holders"]
-    assert record["yielded"]["a"] == {"owner": "run-2", "born": 5.0}
-    dropped = S.drop(record, ["a"])
-    assert dropped["yielded"] == {"a": {"owner": "run-2", "born": 5.0}}
 
 
 def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():

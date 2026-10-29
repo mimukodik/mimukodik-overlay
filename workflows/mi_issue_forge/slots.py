@@ -126,7 +126,7 @@ def normalized(record: Any) -> dict[str, Any]:
         for issue, entry in (
             raw_yielded.items() if isinstance(raw_yielded, Mapping) else []
         )
-        if isinstance(entry, Mapping) and entry.get("owner")
+        if isinstance(entry, Mapping)
     }
     raw_continuing = record.get("continuing")
     continuing = {
@@ -146,6 +146,8 @@ def normalized(record: Any) -> dict[str, Any]:
 
 def set_continuing(record: Any, issue_id: str, owner: str) -> dict[str, Any]:
     """Mark the mode-resume run before it reads the saved state."""
+    if not owner:
+        raise ValueError("set_continuing requires an owner")
     result = normalized(record)
     result["continuing"][issue_id] = owner
     return result
@@ -277,9 +279,12 @@ def _give_way(result: dict[str, Any], victim: str, now: float) -> str:
     `yielded` mark; a run that was working (not waiting for a person) also
     queues at once (see the module docstring). Returns the kind of the freed
     slot."""
-    held = result["holders"].pop(victim)
+    held = result["holders"][victim]
+    if not held["owner"]:
+        raise ValueError("_give_way requires an owner")
+    result["holders"].pop(victim)
     result["yielded"][victim] = {
-        "owner": held.get("owner"),
+        "owner": held["owner"],
         "born": held.get("born", 0),
     }
     if held.get("boundary") != PERSON:
@@ -287,7 +292,7 @@ def _give_way(result: dict[str, Any], victim: str, now: float) -> str:
             {
                 "issue": victim,
                 "key": held.get("key"),
-                "owner": held.get("owner"),
+                "owner": held["owner"],
                 "born": held.get("born"),
                 "since": now,
                 "returning": True,
@@ -309,6 +314,8 @@ def _holder(
     priority: float | None,
     at_boundary: str | bool = False,
 ) -> dict[str, Any]:
+    if not owner:
+        raise ValueError("_holder requires an owner")
     return {
         "kind": kind,
         "key": key,
@@ -347,6 +354,8 @@ def take(
     while it takes the slot. `bell`: the token a holder that hands its slot
     over rings for this waiter. `known`: the label times of other holders as
     the caller just read them, which count over the ones in the record."""
+    if not owner:
+        raise ValueError("take requires an owner")
     result = normalized(record)
     for other, when in (known or {}).items():
         if other in result["holders"] and other != issue_id:
@@ -421,6 +430,8 @@ def adopt(
     Ordinary queue entries go; a yielded entry keeps its original position.
     An older run cannot change a newer run's holder or queue entry.
     """
+    if not owner:
+        raise ValueError("adopt requires an owner")
     result = normalized(record)
     held = result["holders"].get(issue_id)
     entry = next((e for e in result["queue"] if e["issue"] == issue_id), None)
@@ -488,6 +499,8 @@ def boundary(
     no agent works on the issue and a priority issue it stands behind heads
     the queue without a free slot, it hands that issue its slot at once;
     `bell` is then the token to ring for that issue ("" otherwise)."""
+    if not owner:
+        raise ValueError("boundary requires an owner")
     result = normalized(record)
     held = result["holders"].get(issue_id)
     if held and _newer_holds(held, owner, born):
@@ -511,7 +524,7 @@ def boundary(
         result["yielded"].pop(str(head["issue"]), None)
         result["holders"][str(head["issue"])] = _holder(
             str(head.get("key") or ""),
-            str(head.get("owner") or ""),
+            head["owner"],
             kind,
             float(head.get("born") or 0),
             now,
@@ -561,22 +574,4 @@ def release_earlier(
     mark = result["yielded"].get(issue_id)
     if mark and mark.get("owner") in names:
         del result["yielded"][issue_id]
-    return result
-
-
-def drop(record: Any, issue_ids: Iterable[str]) -> dict[str, Any]:
-    """Free the named holder entries that name no run, and their yielded
-    marks. The engine names only entries without an owner: an entry that
-    names a run goes when that run gives it back, or when run state finds the
-    run inactive. A run may take the entry over between the engine's look and
-    this change and give way at a person boundary, which removes the holder
-    and leaves a mark that names that run, so only an entry that is still a
-    holder and names no run goes, with its mark."""
-    result = normalized(record)
-    for issue in issue_ids:
-        held = result["holders"].get(issue)
-        if not held or held.get("owner"):
-            continue
-        result["holders"].pop(issue, None)
-        result["yielded"].pop(issue, None)
     return result
