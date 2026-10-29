@@ -83,9 +83,10 @@ with each listed skill set to `off`, `skill_overrides_mode`
 (`MI_ISSUE_FORGE_SKILLS_MODE`) and `system_prompt_paths`. Without them no
 `sandbox_config` is sent and the turns run like any other session.
 
-- api-rs applies it when it creates the turn's sandbox (every forge turn has a
-  new sandbox; a repair or continue turn runs in the sandbox it already has,
-  with the same settings). A turn with these settings never gets a sandbox
+- api-rs applies it when it creates the turn's sandbox (each task starts in a
+  new sandbox; a repair, a continue turn and a restart after a stop whose
+  sandbox still exists run in the sandbox it already has, with the same
+  settings). A turn with these settings never gets a sandbox
   from the warm pool, so it starts a little slower.
 - Skills are switched off with every harness. Claude Code
   (`MI_ISSUE_FORGE_HARNESS=claudecode`) reads them from its `skillOverrides`.
@@ -1483,10 +1484,18 @@ Example: ENG-125's implementer has worked for 20 minutes when you add
    disk and remote history before carrying on. The branch and any pull
    request stay.
 
-Example: a turn was interrupted, but its sandbox was removed while you waited.
-When you remove `pixi-stop`, the status says `exists` is false. Pixi starts a
-new thread with the interrupted turn's own task unchanged. The branch and
-pushed commits stay on the remote; the turn is not counted as a failed try.
+Example: ENG-125's implementer has worked for 20 minutes when you add
+`pixi-stop` at 11:20. Its sandbox is cleaned up while the label is on.
+
+1. Pixi stops the turn and posts "⏹️ Stopped at once because of the
+   `pixi-stop` label. Remove the label to continue from here.";
+   `pixi-working` comes off, the slot goes to the next waiting issue.
+2. You remove `pixi-stop` at 11:45. Pixi puts `pixi-working` back, takes a
+   slot (or waits for one, with "⏳ **Waiting for a free slot.**") and asks
+   the platform whether the sandbox still exists. It does not, so Pixi starts
+   the implementer in a new sandbox with its original task unchanged.
+   Commits pushed before the stop stay; commits not pushed from the lost
+   sandbox are gone. This is not a failed try.
 
 Example: an automation adds `pixi-skip` to ENG-126 at 11:20, while Pixi
 implements.
@@ -1756,6 +1765,14 @@ flowchart TD
   L -- yes --> O[Takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
   O --> P[Open question, help request or<br/>comment request waited out]
   P --> Q[Goes on from the saved phase]
+  Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
+  ST -- yes --> SB{Interrupted turn's sandbox still exists?}
+  SB -- yes --> SC[Same thread: continue-after-stop prompt<br/>with the turn's own task]
+  SB -- no --> SN[New thread: the turn's own task unchanged]
+  SC --> SD[Only the matching turn clears its saved key at start]
+  SN --> SD
+  ST -- "resumed Gate 2 or merge returns to loop: head moved" --> SX[Drop the saved stopped-turn key]
+  ST -- "first pass ends without a matching turn" --> SX
 ```
 
 A `mode-resume` run gets three inputs from linearbot:
@@ -1808,10 +1825,14 @@ and continues from the saved phase.
 
 A turn interrupted by a person's stop saves `{role, label, thread}` in the
 state's top-level `stopped_turn`, before waiting. The restarted turn consumes
-and clears it at start. A mode-resume run uses it once when role and base
-label match in `loop`, the `review_gate` fix or the `merging` conflict turn:
-`thread_status` chooses the same-thread continue prompt or the step's usual
-prompt on a new thread. Other turns do not consume it. Implementation keeps
+and clears it at start only if its role and base label match the saved turn.
+A mode-resume run uses it only during the first pass of the resumed phase:
+`loop`, the Gate 2 `changes` fix in `review_gate`, or the `merging` conflict
+turn. On a matching turn, `thread_status` chooses the same-thread
+continue-after-stop prompt or the turn's own task unchanged on a new thread.
+Other turns do not consume or clear it. The key is dropped when a resumed
+Gate 2 or merge returns to the loop because a head moved, and after the first
+pass if no matching turn came. Implementation keeps
 its existing new-branch and new-sandbox restart rule. Phase behavior:
 
 - an open question, help request or comment request is waited out first (an
@@ -1931,10 +1952,17 @@ The handler is replayed from the start after every suspension, so:
   whole run, so a run started earlier does not take their checkpoints for its
   own),
   the reads of the comments since the latest help request, the label step of a resumed run and
-  the slot steps (`slot.*`) are numbered on their own, so adding
+  the slot steps (`slot.*`), the issue reads right before every agent turn
+  (`stop.before_turn.*`) and the sandbox checks after an interrupt
+  (`thread.status.*`) are numbered on their own, so adding
   them left the names of every other step unchanged and a run started before
-  they existed replays with the names it checkpointed. The slot steps are the
-  exception to the replay: a run started before the concurrency limit takes
+  they existed replays with the names it checkpointed. Separate numbering
+  does not guarantee the same path: a run started before this interrupt
+  deploy has no `stop.before_turn.*` checkpoints, so replay reads the live
+  issue before turns it already checkpointed and could leave its checkpointed
+  path. Stop runs in flight with the mode switch before this deploy and
+  resume them after it (Setup, step 1). The slot steps also affect replay:
+  a run started before the concurrency limit takes
   its first slot when it replays its start, and having to wait for one would
   change its path. Stop such runs with the mode switch before the deploy that
   brings the limit and resume them after it (Setup, step 1). The continuing
@@ -1958,6 +1986,10 @@ This forge needs the porta release supporting `interrupt_on` and
 `ctx.thread_status`. Deploy that release first: without `interrupt_on` every
 turn fails because the platform rejects an unknown argument; without
 `ctx.thread_status` every interrupt opens a help request.
+Stop runs in flight with the mode switch before this deploy and resume them
+after it (Setup, step 1). Older runs have no `stop.before_turn.*` checkpoints;
+replay would read the live issue before already checkpointed turns and could
+leave their checkpointed path.
 
 ## Setup
 
