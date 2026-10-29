@@ -478,6 +478,33 @@ def test_diagnosis_lines_keep_the_log_excerpt_in_full():
     ]
 
 
+def test_a_multi_line_log_excerpt_never_ends_a_comment_as_a_marker():
+    excerpt = "\n".join(
+        [
+            "x" * 400,
+            "mi-issue-forge-gate:run0001:human-1",
+            "mi-issue-forge-run:run-0001",
+        ]
+    )
+    body = M.change_summary(
+        "t",
+        [],
+        {},
+        details=M.diagnosis_lines(
+            "a/b",
+            {
+                "failure_type": "lint",
+                "root_cause": "r",
+                "attempted": [],
+                "log_excerpt": excerpt,
+            },
+        ),
+    )
+    assert events.run_marker(body) is None
+    assert events.gate_marker(body) is None
+    assert excerpt in body
+
+
 def test_review_summary_without_findings_and_without_lines():
     repo = review_entry("a/b", "x", security=[security_finding(line=None)])
     text = M.review_summary([repo], [])

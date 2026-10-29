@@ -522,8 +522,13 @@ def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:
     ]
     for item in diagnosis.get("attempted") or []:
         lines.append(f"{repo}: tried {item}")
-    if diagnosis.get("log_excerpt"):
-        lines.append(f"{repo}: log: {diagnosis['log_excerpt']!s}")
+    excerpt = str(diagnosis.get("log_excerpt") or "")
+    if "\n" in excerpt.strip():
+        # A multi-line excerpt goes in a code block, so none of its lines can
+        # end the comment and be read as a marker.
+        lines.append(f"{repo}: log:\n```\n{excerpt.strip()}\n```")
+    elif excerpt:
+        lines.append(f"{repo}: log: {excerpt}")
     return lines
 
 
