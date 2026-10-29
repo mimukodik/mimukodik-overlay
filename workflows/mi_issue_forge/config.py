@@ -1,6 +1,7 @@
 """Runtime configuration for the mi-issue-forge workflow.
 
-Every value has a default and can be overridden with a `MI_ISSUE_FORGE_*` environment
+The four `MI_ISSUE_FORGE_STATUS_*` names are required and have no default; every
+other value has a default and can be overridden with a `MI_ISSUE_FORGE_*` environment
 variable. The workflow host runs in a sandbox, so variables read at run time
 must be forwarded with `SESSION_SANDBOX_PASSTHROUGH_ENV` (see README.md).
 """
