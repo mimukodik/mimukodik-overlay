@@ -6,16 +6,23 @@ risk → (gate 2) → merge] until merged → done. A run started by a mode swit
 (RESUME_TRIGGER) continues from the phase its predecessor saved, or starts
 from the beginning without the grace period when there is no such state.
 
-Sandboxes: every agent turn runs in a new sandbox (a new thread key). The
+Sandboxes: each task starts in a new sandbox (a new thread key). The
 continuations are the single repair turn after an answer failed the schema
 check (it goes to the same sandbox, because the answer it fixes is there) and
 going on after a model provider error (429, 5xx, overload, a model-API
 timeout): the turn waits, until the reset the error gives or 30 seconds
 doubling, at most 15 minutes in total for the turn with its retry and
-repair, and goes on in the same sandbox;
-a reset farther away asks a person. Any other failed turn is retried once in
-a new sandbox. One turn covers every repository of the step. While a turn runs (its retry and
-repair included), the issue carries `pixi-working`.
+repair, and goes on in the same sandbox; a reset farther away asks a person.
+A person's pixi-stop interrupts a running turn: every turn declares
+interrupt_on, and the issue is also read right before each turn, so a stop
+added just before a turn waits there. After the label comes off,
+thread_status decides: when the turn's sandbox still exists, the same
+thread gets the continue-after-stop prompt around the turn's own task;
+otherwise a new thread gets that task unchanged. An interrupted turn whose
+stop label is already gone restarts at once, once per turn; a second such
+interrupt is a failed turn. Any other failed turn is retried once in
+a new sandbox. One turn covers every repository of the step. While a turn
+runs (its retry and repair included), the issue carries `pixi-working`.
 
 Facts: branches, heads, commits and CI come from GitHub; an agent's answer
 only adds its summary, deviations and responses.
@@ -64,6 +71,7 @@ from workflows.mi_issue_forge.events import (
     marker_line,
     run_marker,
     run_tag,
+    stop_signal_prefix,
 )
 from workflows.mi_issue_forge.github import GitHubClient, GitHubError
 from workflows.mi_issue_forge.labels import LABEL_SPECS
@@ -71,6 +79,7 @@ from workflows.mi_issue_forge.prompts import (
     change_request_prompt,
     ci_fix_prompt,
     conflict_prompt,
+    continue_after_stop_prompt,
     continue_prompt,
     implement_prompt,
     plan_check_prompt,
@@ -228,8 +237,8 @@ class TurnResult:
     detail: Mapping[str, Any] | None = None
     #: Set when a provider error outlasted the wait: a person must help.
     provider: ProviderFailure | None = None
-    #: The thread the turn ended in: a turn started again after a stop runs
-    #: in a new sandbox.
+    #: The thread the turn ended in, including a restart after a stop: the
+    #: interrupted sandbox is reused when it still exists.
     thread: str = ""
 
 
@@ -440,6 +449,9 @@ class ForgeEngine:
         self.help_comments: list[TrackerComment] = []
         self._seq = 0
         self._threads = 0
+        self._thread_status_seq = 0
+        self._turn_guard_seq = 0
+        self._stopped_turn: dict[str, str] | None = None
         self._gate_seq: dict[str, int] = {}
         self._last_actor = ""
         #: The saved phase, its data, and the gate the run waits at (if any).
@@ -825,12 +837,13 @@ class ForgeEngine:
                 # A newer run owns the issue now (it re-entered Triage).
                 raise StopRun("superseded")
 
-    async def _stop_label(self, issue: TrackerIssue) -> str:
+    async def _stop_label(self, issue: TrackerIssue, *, only_stop: bool = False) -> str:
         """pixi-stop or pixi-skip, when a person added it; "" otherwise. A
         label an app added, or one whose author cannot be read, never stops
         the run: it writes why, once per addition, and the next check reads
-        the label again."""
-        for name in (labels.STOP, labels.SKIP):
+        the label again. With only_stop, pixi-skip is ignored: it never
+        interrupts a turn or stops one about to start."""
+        for name in (labels.STOP,) if only_stop else (labels.STOP, labels.SKIP):
             if not issue.has(name):
                 # Gone: a later addition is a new one, with its own comment.
                 self._stop_notices.pop(name, None)
@@ -1807,6 +1820,12 @@ class ForgeEngine:
 
     def _agent_kwargs(self, role: str, label: str) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
+            "interrupt_on": {
+                "event_type": EVENT_TYPE,
+                "correlation_prefix": stop_signal_prefix(
+                    self.tracker.name, self.issue_id
+                ),
+            },
             "harness": self.cfg.harness,
             "model": self.cfg.model,
             "reasoning": self.cfg.effort(role),
@@ -1839,6 +1858,33 @@ class ForgeEngine:
         (again for the first turn, see _agent_once): the turn may last the
         whole turn limit."""
         await self._renew_slot(full=True)
+        # Deliberate issue read immediately before every turn: interrupt_on
+        # sees only signals emitted after the turn starts, so close that gap.
+        while True:
+            self._turn_guard_seq += 1
+            data = await self._attempt(
+                f"stop.before_turn.{self._turn_guard_seq:04d}",
+                lambda: self.tracker.get_issue(self.issue_id).to_dict(),
+            )
+            if data.get("ok"):
+                break
+            await self._on_failure("stop.before_turn", str(data.get("error") or ""))
+        self.issue = TrackerIssue.from_dict(data["value"])
+        stop = await self._stop_label(self.issue, only_stop=True)
+        if stop:
+            await self._stop_wait(stop, self.issue)
+        saved = self._stopped_turn
+        if saved and ".restart" in label:
+            # Only this turn's own key: another turn's restart leaves the saved
+            # turn's key for that turn.
+            restarted = (
+                label.split(".restart", 1)[0]
+                .removesuffix(".retry")
+                .removesuffix(".repair")
+            )
+            if (saved["role"], saved["label"]) == (role, restarted):
+                self._stopped_turn = None
+                await self.save_state()
         name = self._name(f"agent.{label}")
         task = str(getattr(self.ctx, "task_id", "") or "")
 
@@ -1879,32 +1925,90 @@ class ForgeEngine:
             )
         return TurnResult(True, text=str(value.get("result_text") or ""))
 
+    async def _restart_thread(
+        self, role: str, task: str, thread: str
+    ) -> tuple[str, str]:
+        """Read sandbox existence under its own durable counter, outside turns."""
+        self._thread_status_seq += 1
+        data = await self._attempt(
+            f"thread.status.{self._thread_status_seq:04d}",
+            lambda: self.ctx.thread_status(thread),
+        )
+        if not data.get("ok"):
+            await self._on_failure("thread.status", str(data.get("error") or ""))
+            self.ctx.log(
+                "mi_issue_forge_thread_status_failed",
+                level="error",
+                thread=thread,
+                error=str(data.get("error") or ""),
+            )
+        elif data["value"]["exists"]:
+            return thread, continue_after_stop_prompt(task)
+        return self._new_thread(role), task
+
     async def _patient_turn(
-        self, role: str, label: str, prompt: str, thread: str, budget: WaitBudget
+        self,
+        role: str,
+        label: str,
+        prompt: str,
+        thread: str,
+        budget: WaitBudget,
+        *,
+        task: str | None = None,
     ) -> TurnResult:
         """A turn that waits out a model provider error and then goes on in
         the same sandbox and thread: until the reset the error gives (at least
         30 seconds), or 30 seconds doubling, at most 15 minutes in total over
         the whole turn (`budget`). A reset farther away, or an error that
-        outlasts the wait, is returned with `provider` set."""
-        turn = await self._agent_turn(role, label, prompt, thread)
-        n = 0
+        outlasts the wait, is returned with `provider` set.
+        A turn that a person's stop interrupted waits for the label to come
+        off (with the label already gone it restarts at once, once per turn)
+        and restarts through _restart_thread with task, the turn's own task
+        (prompt when not given). A saved stopped_turn whose role and base
+        label match is restarted the same way, once, during the first pass of
+        the resumed phase."""
+        own_task = task if task is not None else prompt
         restarts = 0
+        saved = self._stopped_turn
+        if (
+            saved
+            and saved["role"] == role
+            and saved["label"] == label.removesuffix(".retry").removesuffix(".repair")
+        ):
+            thread, prompt = await self._restart_thread(role, own_task, saved["thread"])
+            restarts = 1
+        turn = await self._agent_turn(
+            role, f"{label}.restart{restarts}" if restarts else label, prompt, thread
+        )
+        n = 0
+        no_label_restart = False
         while not turn.ok:
             if not turn.detail:
                 return replace(turn, thread=thread)
             if (turn.detail or {}).get("reason") == "turn_interrupted":
                 issue = await self.read_issue()
-                stop = await self._stop_label(issue)
-                if stop:
-                    # A person stopped it with pixi-stop (the host interrupted
-                    # the turn): wait, then start the turn again in a new
-                    # sandbox with the same prompt.
-                    await self._stop_wait(stop, issue)
+                stop = await self._stop_label(issue, only_stop=True)
+                if stop or not no_label_restart:
+                    if stop:
+                        self._stopped_turn = {
+                            "role": role,
+                            "label": label.removesuffix(".retry").removesuffix(
+                                ".repair"
+                            ),
+                            "thread": thread,
+                        }
+                        await self.save_state()
+                        await self._stop_wait(stop, issue)
+                    else:
+                        # The person already removed the label. One immediate
+                        # restart per turn; a second goes through failure handling.
+                        no_label_restart = True
                     restarts += 1
-                    thread = self._new_thread(role)
+                    thread, restart_prompt = await self._restart_thread(
+                        role, own_task, thread
+                    )
                     turn = await self._agent_turn(
-                        role, f"{label}.restart{restarts}", prompt, thread
+                        role, f"{label}.restart{restarts}", restart_prompt, thread
                     )
                     continue
             now = await self._now(f"provider.{label}")
@@ -2021,11 +2125,16 @@ class ForgeEngine:
         data, errors = self._validate(turn.text, model, check)
         if data is not None:
             return data
-        # The only sandbox continuation besides going on after a provider
-        # error. The prompt also quotes the answer it fixes, in case the
-        # runtime had to replace a cleaned-up sandbox.
+        # The repair quotes the answer it fixes. A stop restart also carries
+        # the full task, because a lost conversation loses its rules and schema.
+        request = repair_prompt(errors, turn.text)
         repair = await self._patient_turn(
-            role, f"{label}.repair", repair_prompt(errors, turn.text), thread, budget
+            role,
+            f"{label}.repair",
+            request,
+            thread,
+            budget,
+            task=f"{prompt}\n\n{request}",
         )
         if not repair.ok:
             # The repair turn gave no answer at all (a provider stop or a
@@ -2265,10 +2374,17 @@ class ForgeEngine:
             "ui_state": self.ui_state,
             "help_anchor": self.help_anchor.to_dict() if self.help_anchor else None,
             "stop_notices": self._stop_notices,
+            "stopped_turn": self._stopped_turn,
         }
 
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
         self._phase = str(snapshot.get("phase") or "")
+        saved_turn = snapshot.get("stopped_turn")
+        self._stopped_turn = (
+            dict(saved_turn)
+            if saved_turn and self._phase in ("loop", "review_gate", "merging")
+            else None
+        )
         self._phase_data = dict(snapshot.get("phase_data") or {})
         self._open_gate = snapshot.get("open_gate") or None
         self.plan = dict(snapshot.get("plan") or {})
@@ -3914,6 +4030,9 @@ class ForgeEngine:
                     # Stopped while the conflict agent worked, and a head moved:
                     # the agent's resolution, as far as the run can tell.
                     self.conflict_resolved = True
+                # The saved fix or conflict turn is not where the run goes on: a head
+                # moved since the review, so the run goes back through the loop.
+                self._stopped_turn = None
                 entry = "loop"
         while True:
             if entry == "loop":
@@ -3969,12 +4088,18 @@ class ForgeEngine:
                 if gate == "merged":
                     return await self.finish(decision)
                 if gate == "changes":
+                    # A key no turn of this pass used would wrap a later
+                    # round's task in an old sandbox: the change turns keep
+                    # their labels every round.
+                    self._stopped_turn = None
                     continue
                 outcome = await self._merge(decision, auto=False)
             if outcome == "changed":
                 # A new push invalidates an earlier human approval.
                 await self.read_issue()
                 await self.remove_labels_present([labels.REVIEW_APPROVED])
+                # A key no turn of this pass used is not for the next round.
+                self._stopped_turn = None
                 continue
             return await self.finish(decision)
 

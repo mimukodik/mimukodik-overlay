@@ -30,6 +30,13 @@ the workflow re-reads the issue and decides from its labels and comments.
 Markers only count on the last non-empty line of a comment and never inside a
 quote, so a person quoting an older gate comment does not move the gate.
 
+Stop interrupt. Every agent turn declares `interrupt_on` for EVENT_TYPE and
+`stop_signal_prefix(tracker, issue_id)`. When a person adds `pixi-stop`, the
+ingress emits `mi-issue-forge-signal` with correlation id
+`mi-issue-forge:<tracker>:<issue_id>:stop:<suffix>`. The fresh suffix interrupts
+a running turn; pixi-skip emits no interrupt. The stop gate above remains the
+doorbell for waiting and resuming after removal.
+
 Resume. When linearbot's MI_ISSUE_FORGE_MODE changes, linearbot cancels every
 running run and starts a new run with the trigger `mode-resume` for each
 stopped issue that the new mode handles and that is not finished. That run
@@ -106,6 +113,11 @@ def run_marker_line(run_id: str) -> str:
 
 def correlation_id(tracker: str, issue_id: str, token: str) -> str:
     return f"mi-issue-forge:{tracker}:{issue_id}:{token}"
+
+
+def stop_signal_prefix(tracker: str, issue_id: str) -> str:
+    """The prefix of every person stop interrupt for this issue."""
+    return correlation_id(tracker, issue_id, "stop:")
 
 
 def ci_correlation_id(repo: str, head_sha: str) -> str:

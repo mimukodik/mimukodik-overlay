@@ -521,7 +521,7 @@ def template_prompts() -> dict[str, str]:
             created_at="2026-10-20T07:55:00.000Z",
         )
     ]
-    return {
+    templates = {
         "planner": P.planner_prompt(ISSUE, comments),
         "re_planner": P.re_planner_prompt(
             ISSUE,
@@ -625,3 +625,7 @@ def template_prompts() -> dict[str, str]:
         ),
         "continue": P.continue_prompt("the model is at capacity"),
     }
+    templates["continue_after_stop"] = P.continue_after_stop_prompt(
+        templates["implementer"]
+    )
+    return templates

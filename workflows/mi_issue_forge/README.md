@@ -36,14 +36,13 @@ of every Berek sandbox, and the workflow only gives it the task of the role
 fixer, change-request fixer, conflict fixer, risk classifier).
 The engine is tracker-neutral. Linear is the first adapter.
 
-**Agent turns.** Every turn runs in a new sandbox (a thread key nobody used
+**Agent turns.** Each task starts in a new sandbox (a thread key nobody used
 before) with one self-contained prompt, and ends with one JSON block. The
 workflow validates it strictly (`schemas.py`, pydantic, no unknown fields) and
 against the turn's context: only the repositories it was given, and exactly one
 response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`). An
-invalid answer gets one repair turn in the same sandbox (one of the two
-sandbox continuations; the other is going on after a model provider error,
-below); its prompt lists the errors and quotes the previous answer, so
+invalid answer gets one repair turn in the same sandbox; its prompt lists the
+errors and quotes the previous answer, so
 the repair also works when the runtime had to replace a cleaned-up sandbox. A
 turn the model provider stopped (429, 5xx, overload, a dropped model stream, a
 model-API timeout) waits and then goes on in the same sandbox and thread with
@@ -53,7 +52,9 @@ for the turn with its retry and repair; a wait is cut to what is left of
 those 15 minutes. A reset beyond what is left, or an
 error that outlasts the 15 minutes, asks a person (`pixi-needs-human`, with
 the reset time when the error gave one); see [Model provider
-limit](#model-provider-limit). Any other failed turn, also one that left no
+limit](#model-provider-limit). A person's stop can also continue in the same
+sandbox when it still exists; see [Stop](#stop-pixi-stop-and-pixi-skip). Any
+other failed turn, also one that left no
 detail (the sandbox did not start, the session was lost), is retried once in a
 new sandbox. After that,
 `pixi-needs-human`, and the step starts again in a new sandbox with its prompt
@@ -82,9 +83,10 @@ with each listed skill set to `off`, `skill_overrides_mode`
 (`MI_ISSUE_FORGE_SKILLS_MODE`) and `system_prompt_paths`. Without them no
 `sandbox_config` is sent and the turns run like any other session.
 
-- api-rs applies it when it creates the turn's sandbox (every forge turn has a
-  new sandbox; a repair or continue turn runs in the sandbox it already has,
-  with the same settings). A turn with these settings never gets a sandbox
+- api-rs applies it when it creates the turn's sandbox (each task starts in a
+  new sandbox; a repair, a continue turn and a restart after a stop whose
+  sandbox still exists run in the sandbox it already has, with the same
+  settings). A turn with these settings never gets a sandbox
   from the warm pool, so it starts a little slower.
 - Skills are switched off with every harness. Claude Code
   (`MI_ISSUE_FORGE_HARNESS=claudecode`) reads them from its `skillOverrides`.
@@ -438,6 +440,11 @@ re-check without a slot. Only the decision takes a slot back. What the person do
 you](#when-pixi-waits-for-you).
 
 ## UI changes
+
+The after recording follows the before state, always marked `after`: repeat
+an implementer's own before recording; record the steps shown by the issue's
+video (or its described steps if the video cannot be watched); without a
+before recording, record the new or changed UI.
 
 The planner says in the plan's `ui` whether the change touches the UI, which
 `kind` it is and whether a "before" recording is needed. When it touches the
@@ -1447,9 +1454,11 @@ With `pixi-skip` the comments carry that label's name.
   the run ends silently at its next look; the issue stays in Triage (to
   start it later, remove the label and move it out of Triage and back).
 - Later the run stops: before its next step, or, for `pixi-stop`, at once,
-  also in the middle of an agent turn (the host interrupts the running turn;
-  until the platform can do that, `pixi-stop` also stops before the next
-  step). A waiting gate notices either label at once (linearbot rings the
+  also in the middle of an agent turn (every turn declares `interrupt_on`
+  for the issue's stop-signal prefix). The issue is deliberately read again
+  immediately before each turn starts, including retry, repair and provider
+  continuation: a signal sent before the turn starts cannot interrupt it.
+  A waiting gate notices either label at once (linearbot rings the
   doorbell of the newest gate, whatever its kind); a run that is not at a
   gate notices it at its next check. Pixi posts "⏹️ Stopped at once because
   of the `pixi-stop` label. Remove the label to continue from here." (or
@@ -1459,9 +1468,17 @@ With `pixi-skip` the comments carry that label's name.
 - Remove the label to continue: linearbot rings the stop comment's gate, the
   run takes a slot again (at a gate it waits for the person without one, as
   before) and goes on from where it stopped, with the same pull requests and
-  branches. An agent turn the stop interrupted starts again from the
-  beginning, in a new sandbox, with the same prompt; it does not count as a
-  failed try. Closing the issue ends a stopped run silently; a newer run of
+  branches. For an interrupted turn, `ctx.thread_status(thread)` decides:
+  when `exists` is true, the same thread receives the continue-after-stop
+  prompt with the interrupted turn's own task; when false, a new thread gets
+  that task unchanged. The task is the step prompt for a first turn, retry
+  or provider continuation; for a repair it is the step prompt followed by a
+  blank line and the repair request. This is not a failed try. A failed status
+  read retries in process, then opens a help request; after help, it logs the
+  failure and uses a new thread. If the person already removed the stop label,
+  the restart happens immediately without waiting. Only one no-label restart
+  is allowed per turn; a second interrupt follows ordinary failure handling.
+  Closing the issue ends a stopped run silently; a newer run of
   the issue (it entered Triage again) ends it too.
 
 Example: ENG-125's implementer has worked for 20 minutes when you add
@@ -1472,8 +1489,23 @@ Example: ENG-125's implementer has worked for 20 minutes when you add
    `pixi-working` comes off, the slot goes to the next waiting issue.
 2. You remove `pixi-stop` at 11:45. Pixi puts `pixi-working` back, takes a
    slot (or waits for one, with "⏳ **Waiting for a free slot.**") and
-   starts the implementer again in a new sandbox; the branch and any pull
+   asks about the interrupted thread. Its sandbox still exists, so the
+   implementer continues there with the full task and instructions to check
+   disk and remote history before carrying on. The branch and any pull
    request stay.
+
+Example: ENG-125's implementer has worked for 20 minutes when you add
+`pixi-stop` at 11:20. Its sandbox is cleaned up while the label is on.
+
+1. Pixi stops the turn and posts "⏹️ Stopped at once because of the
+   `pixi-stop` label. Remove the label to continue from here.";
+   `pixi-working` comes off, the slot goes to the next waiting issue.
+2. You remove `pixi-stop` at 11:45. Pixi puts `pixi-working` back, takes a
+   slot (or waits for one, with "⏳ **Waiting for a free slot.**") and asks
+   the platform whether the sandbox still exists. It does not, so Pixi starts
+   the implementer in a new sandbox with its original task unchanged.
+   Commits pushed before the stop stay; commits not pushed from the lost
+   sandbox are gone. This is not a failed try.
 
 Example: an automation adds `pixi-skip` to ENG-126 at 11:20, while Pixi
 implements.
@@ -1549,7 +1581,7 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 | Label | Set by | Meaning |
 |---|---|---|
 | `pixi-skip` | person | Do not start, or stop before the next step; remove it to go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)). Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
-| `pixi-stop` | person | Stop at once, also a running agent turn (once the platform can interrupt one; until then before the next step); remove it to go on from there. Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
+| `pixi-stop` | person | Stop at once, also a running agent turn; remove it to go on from there. Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
 | `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
 | `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. |
 | `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
@@ -1574,8 +1606,14 @@ flowchart TD
   G -- yes --> OFF[pixi-working off while the person is asked]
   OFF -- "the person reacts, the run goes on" --> ON
   G -- no --> W
-  W -- "pixi-stop or pixi-skip added by a person" --> STOPPED[pixi-working off, slot freed]
-  STOPPED -- "the label comes off, the run goes on" --> ON
+  W -- "person adds pixi-stop: interrupt running turn" --> STOPPED[pixi-working off, slot freed]
+  W -- "person adds pixi-skip: next step only" --> STOPPED
+  STOPPED -- "label removed after a turn interrupt" --> TS{Thread sandbox exists?}
+  TS -- yes --> SAME[Same thread: continue prompt with own task]
+  TS -- no --> NEW[New thread: own task unchanged]
+  SAME --> ON
+  NEW --> ON
+  STOPPED -- "label removed between steps" --> ON
   W -- "the end or a closed issue" --> END[pixi-working off]
 ```
 
@@ -1737,6 +1775,15 @@ flowchart TD
   L -- yes --> O[Takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
   O --> P[Open question, help request or<br/>comment request waited out]
   P --> Q[Goes on from the saved phase]
+  Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
+  ST -- "no saved stopped turn" --> QN[The phase goes on as usual]
+  ST -- yes --> SB{Interrupted turn's sandbox still exists?}
+  SB -- yes --> SC[Same thread: continue-after-stop prompt<br/>with the turn's own task]
+  SB -- no --> SN[New thread: the turn's own task unchanged]
+  SC --> SD[Only the matching turn clears its saved key at start]
+  SN --> SD
+  ST -- "resumed Gate 2 or merge returns to loop: head moved" --> SX[Drop the saved stopped-turn key]
+  ST -- "first pass ends without a matching turn" --> SX
 ```
 
 A `mode-resume` run gets three inputs from linearbot:
@@ -1785,7 +1832,20 @@ off; otherwise it puts the label on, unless a person's `pixi-stop` or
 `pixi-skip` is on the issue), then posts "▶️ **Pixi is
 continuing this issue.** The earlier run was stopped when mi-issue-forge's
 mode changed; this run picks up where the issue is." with its own run marker,
-and continues from the saved phase:
+and continues from the saved phase.
+
+A turn interrupted by a person's stop saves `{role, label, thread}` in the
+state's top-level `stopped_turn`, before waiting. The restarted turn consumes
+and clears it at start only if its role and base label match the saved turn.
+A mode-resume run uses it only during the first pass of the resumed phase:
+`loop`, the Gate 2 `changes` fix in `review_gate`, or the `merging` conflict
+turn. On a matching turn, `thread_status` chooses the same-thread
+continue-after-stop prompt or the turn's own task unchanged on a new thread.
+Other turns do not consume or clear it, but a person's stop of another turn
+replaces it with that turn's own key. The key is dropped when a resumed
+Gate 2 or merge returns to the loop because a head moved, and after the first
+pass if no matching turn came. Implementation keeps
+its existing new-branch and new-sandbox restart rule. Phase behavior:
 
 - an open question, help request or comment request is waited out first (an
   answer given while nothing ran counts), then the phase starts again. What the asking
@@ -1904,10 +1964,17 @@ The handler is replayed from the start after every suspension, so:
   whole run, so a run started earlier does not take their checkpoints for its
   own),
   the reads of the comments since the latest help request, the label step of a resumed run and
-  the slot steps (`slot.*`) are numbered on their own, so adding
+  the slot steps (`slot.*`), the issue reads right before every agent turn
+  (`stop.before_turn.*`) and the sandbox checks after an interrupt
+  (`thread.status.*`) are numbered on their own, so adding
   them left the names of every other step unchanged and a run started before
-  they existed replays with the names it checkpointed. The slot steps are the
-  exception to the replay: a run started before the concurrency limit takes
+  they existed replays with the names it checkpointed. Separate numbering
+  does not guarantee the same path: a run started before this interrupt
+  deploy has no `stop.before_turn.*` checkpoints, so replay reads the live
+  issue before turns it already checkpointed and could leave its checkpointed
+  path. Stop runs in flight with the mode switch before this deploy and
+  resume them after it (Setup, step 1). The slot steps also affect replay:
+  a run started before the concurrency limit takes
   its first slot when it replays its start, and having to wait for one would
   change its path. Stop such runs with the mode switch before the deploy that
   brings the limit and resume them after it (Setup, step 1). The continuing
@@ -1924,6 +1991,17 @@ The handler is replayed from the start after every suspension, so:
   added meanwhile, shifted names for every later step (comments and agent
   turns again). Stop every run in flight with the mode switch before that
   deploy and resume them after it; a resumed run has no grace period.
+
+## Rollout
+
+This forge needs the porta release supporting `interrupt_on` and
+`ctx.thread_status`. Deploy that release first: without `interrupt_on` every
+turn fails because the platform rejects an unknown argument; without
+`ctx.thread_status` every interrupt opens a help request.
+Stop runs in flight with the mode switch before this deploy and resume them
+after it (Setup, step 1). Older runs have no `stop.before_turn.*` checkpoints;
+replay would read the live issue before already checkpointed turns and could
+leave their checkpointed path.
 
 ## Setup
 

@@ -515,7 +515,17 @@ class World:
         self.tracker.log.append({"kind": "prompt", "name": step, "text": text})
         key = role
         thread = str(kwargs.get("thread_key") or "")
-        if step.endswith(".repair"):
+        if ".restart" in step:
+            # A stop continuation carries its task even when the conversation is lost.
+            if ".repair" in step:
+                key = f"{role}.repair"
+            text = self.thread_prompts.get(thread, text)
+            if "-----BEGIN TASK-----\n\n" in text:
+                text = text.split("-----BEGIN TASK-----\n\n", 1)[1].rsplit(
+                    "\n\n-----END TASK-----", 1
+                )[0]
+            self.thread_prompts[thread] = text
+        elif step.endswith(".repair"):
             # A repair turn continues the sandbox: the agent still has the
             # original prompt, which is what the scripted responder reads.
             key = f"{role}.repair"
@@ -898,6 +908,15 @@ class FakeContext:
         self.step_names: list[str] = []
         #: ctx.log calls: event, level and fields.
         self.logs: list[dict[str, Any]] = []
+        self.thread_status_script: list[Any] = []
+        self.thread_status_calls: list[str] = []
+
+    async def thread_status(self, thread_key: str) -> dict[str, Any]:
+        self.thread_status_calls.append(thread_key)
+        value = self.thread_status_script.pop(0) if self.thread_status_script else True
+        if isinstance(value, Exception):
+            raise value
+        return {"exists": value}
 
     async def run_status(self, task_id: str) -> dict[str, Any]:
         state = getattr(self.world, "run_states", {}).get(task_id, "running")
