@@ -503,6 +503,64 @@ def test_an_open_question_is_settled_first_and_planning_starts_again():
     assert "Safari and Chrome." in world.calls("planner")[-1]["text"]
 
 
+def test_a_resumed_question_without_a_comment_asks_for_one_and_waits():
+    # The person removed pixi-needs-input while nothing ran, without a
+    # comment: the resumed run does not start the step again and ask the same
+    # question twice; it asks for the answer in a comment, puts the label
+    # back and waits.
+    world = happy_world()
+    asks = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which browsers?"],
+    }
+    world.responses["planner"] = [asks, lambda w, t, k: default_plan(["acme/api"])]
+    world.humans["input"] = [stop]
+    stopped_run(world)
+    world.tracker.human_remove(labels.NEEDS_INPUT)
+    label_back: list[bool] = []
+
+    def write_and_remove(w: World) -> None:
+        label_back.append(labels.NEEDS_INPUT in w.tracker.label_names)
+        w.tracker.human_comment("Safari and Chrome.")
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    world.humans["input"] = [write_and_remove]
+    world.humans["plan"] = [approve_plan]
+
+    assert resume(world)["status"] == "merged"
+
+    assert label_back == [True]
+    assert bodies(world).count(M.answer_request("x").split("\n")[0]) == 1
+    assert bodies(world).count("❓ **I need input before I continue:**") == 1
+    assert world.roles().count("planner") == 2
+    assert "Safari and Chrome." in world.calls("planner")[-1]["text"]
+
+
+def test_a_resumed_run_does_not_post_an_app_label_comment_again():
+    # An app added pixi-stop during the first run, which said why it keeps
+    # going. The label is still on when the run resumes, and it is the same
+    # addition: the saved notice stops a second comment.
+    world = happy_world()
+    implement = DEFAULTS["implement"]
+
+    def stop_meanwhile(w: World, text: str, kwargs: dict) -> dict:
+        w.tracker.bot_add(labels.STOP)
+        return implement(w, text, kwargs)
+
+    world.responses["implement"] = [stop_meanwhile]
+    world.humans["review"] = [stop]
+    stopped_run(world)
+    notice = M.stop_added_by_app(labels.STOP)
+    assert bodies(world).count(notice) == 1
+    assert labels.STOP in world.tracker.label_names
+    world.humans["review"] = [approve_review]
+
+    assert resume(world)["status"] == "merged"
+
+    assert bodies(world).count(notice) == 1
+
+
 # ------------------------------------------------------- resuming between gates
 
 

@@ -90,6 +90,22 @@ def stopped_by_stop() -> str:
     )
 
 
+def stop_added_by_app(label: str) -> str:
+    """A stop label an app added does not stop the run."""
+    return (
+        f"⚠️ The {_code(label)} label was added by an app, not a person, so I keep "
+        "going. To stop the run, a person has to add it."
+    )
+
+
+def stop_author_unreadable(label: str) -> str:
+    """The author of a stop label cannot be read: the run keeps going."""
+    return (
+        f"⚠️ I could not read who added the {_code(label)} label, so I keep going "
+        "and check again at my next step."
+    )
+
+
 # -- questions & failures ----------------------------------------------------
 
 
@@ -222,8 +238,8 @@ def answer_request(token: str) -> str:
         [
             (
                 f"✍️ The {_code(labels.NEEDS_INPUT)} label came off, but I found no "
-                "answer in a comment. Write your answer in a comment; I continue at "
-                "your next new comment."
+                "answer in a comment. Write your answer in a comment, then remove "
+                "the label again; I continue when it comes off with a new comment."
             ),
             marker_line(token),
         ]

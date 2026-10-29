@@ -227,7 +227,7 @@ a:focus-visible { outline: 2px solid var(--bot); outline-offset: 2px; }
     <pre class="mermaid" aria-label="Az issue teljes útja">
 flowchart TD
   T[Az issue pixi-skip nélkül a Triage-be kerül] --> G[Türelmi idő, 10 perc;<br/>pixi-priority mellett nincs, és<br/>a pixi-priority felkerülése véget vet neki]
-  G --> C{Ugyanaz a Triage-belépés,<br/>és nincs pixi-skip?}
+  G --> C{Ugyanaz a Triage-belépés,<br/>és nincs ember által feltett<br/>pixi-skip?}
   C -- nem --> X[A futás csendben véget ér]
   C -- igen --> SL{Első a sorban, és van<br/>szabad rendes hely?<br/>pixi-priority: a soron kívüli is,<br/>vagy egy lépéshatáron átadott hely}
   SL -- "nem: érintetlenül a Triage-ben vár,<br/>pollozási időközönként újranéz" --> C
@@ -255,7 +255,7 @@ flowchart TD
   M -- "új fej: branch-frissítés, konfliktus-feloldás, push" --> L
   M -- minden PR bent --> D[Címkék, összefoglaló komment, Done]
     </pre>
-    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép (teendők: <a href="#stops-h">Amikor Pixi rád vár</a>). Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>), kommentkérésnél vagy leállításnál (<code>pixi-stop</code>, <code>pixi-skip</code>), és egy emberi lépés után helyre várhat, mielőtt továbbmegy (lásd: Egyszerre futó issue-k); ezeket az ábra nem mutatja. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön.</p>
+    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép (teendők: <a href="#stops-h">Amikor Pixi rád vár</a>). Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>), kommentkérésnél vagy leállításnál (<code>pixi-stop</code>, <code>pixi-skip</code>), és egy emberi lépés után helyre várhat, mielőtt továbbmegy (lásd: Egyszerre futó issue-k); ezeket az ábra nem mutatja. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön. Csak ember által feltett <code>pixi-skip</code> vagy <code>pixi-stop</code> állít meg egy futást; amit app tett fel, vagy aminek a szerzője nem olvasható, ⚠️-kommentet kap, és a futás továbbmegy. Ha az issue a merge közben lesz <b>Done</b>, a futás beviszi a hátralévő PR-okat is; a <b>Canceled</b> viszont megállítja (lásd: Merge).</p>
 
     <h3>CI és review kör</h3>
     <pre class="mermaid" aria-label="A CI és a review köre">
@@ -302,7 +302,9 @@ flowchart TD
     <h3>Merge</h3>
     <pre class="mermaid" aria-label="A merge lépései">
 flowchart TD
-  S[A következő, még nem merge-ölt PR] --> HR{pixi-human-review került fel<br/>az auto merge előtt?}
+  S[A következő, még nem merge-ölt PR] --> CLD{Canceled az issue?}
+  CLD -- igen --> FIN[A futás csendben véget ér]
+  CLD -- nem --> HR{pixi-human-review került fel<br/>az auto merge előtt?}
   HR -- igen --> G2[Váltás emberi review-ra, Kapu 2]
   HR -- nem --> RD[A PR beolvasása]
   RD -- kézzel merge-ölték --> NX[Következő PR; az utolsó után Done]
@@ -338,13 +340,20 @@ flowchart TD
   H4 --> RD
     </pre>
     <p class="note">A merge a PR-okat egyenként veszi. Minden ellenőrzés a leállító címkékkel kezdődik (<code>pixi-stop</code>, <code>pixi-skip</code>: a futás vár, amíg lekerülnek), auto merge-nél a <code>pixi-human-review</code>-val is. Minden „pixi-needs-human” doboz addig vár, amíg ember le nem veszi a címkét, utána a PR-t újra beolvassa. A „teljes új kör” leveszi a korábbi <code>pixi-review-approved</code> címkét, és visszamegy a CI-hez, a review-hoz és a kockázathoz; a 2. kapu akkor jön, ha az új kockázati döntés embert kíván. A CI nélküli repó PR-ja (a CI-kommentben „this repo has no CI.”) itt is zöldnek számít, ha továbbra sincs rajta check.</p>
+    <p class="note">Ha az issue a merge közben <b>Done</b> lesz (akár ember állítja át), a futás nem áll meg: a hátralévő PR-okat is beviszi, és a szokott módon zárul (Done-komment, címkék). Az ablak a merge által indított további körökre (CI, review, kockázat) is kiterjed, ha egy PR mozdult, és akkor ér véget, amikor minden PR bement, vagy amikor a merge ember review-jára (2. kapu) adja át a futást. A <b>Canceled</b> viszont itt is megállítja: a következő ellenőrzéskor csendben véget ér. Kapunál a lezárt issue továbbra is megállítja a futást.</p>
+    <p class="note">Példa: az ENG-127-nek két PR-ja van, az <code>acme/shop-api#1</code> és az <code>acme/shop-web#2</code>, és az auto merge épp megy. 14:05-kor, közvetlenül az első PR merge-e után kézzel <b>Done</b>-ra állítod az ENG-127-et.</p>
+    <ol class="note">
+      <li>Pixi nem áll meg. Az <code>acme/shop-web#2</code>-t is beviszi; ha az közben mozdult, előbb lefuttatja rá a CI, review és kockázat kört, és a Done ekkor sem vet véget a futásnak, kivéve ha a merge-nek ember kell. Ha az a kör ember review-ját kívánja, a 2. kapu nem nyílik meg: a futás a kapu kommentje nélkül véget ér (a <code>pixi-human-review</code> miatti átváltást előbb még kommentben jelzi). Ha maga a merge akad el (például a GitHub azt válaszolja, hogy „Cannot merge”), Pixi kiírja a segítségkérést a <code>pixi-needs-human</code> címkével, és a futás utána rögtön véget ér. Az <code>acme/shop-web#2</code> mindkét esetben nyitva és merge nélkül marad: merge-eld vagy zárd le magad a GitHubon, és ha fent van, vedd le a <code>pixi-needs-human</code>-t.</li>
+      <li>Ha mindkettő bement, Pixi kiírja a szokott Done-kommentet, felteszi a záró címkéket, és leveszi a <code>pixi-working</code>-et. Az ENG-127 Done marad, nincs más teendőd.</li>
+      <li>Ha ehelyett <b>Canceled</b>-re állítottad volna, Pixi a következő ellenőrzéskor komment nélkül megállna. Az <code>acme/shop-web#2</code> nyitva és merge nélkül maradna.</li>
+    </ol>
 
     <h3>Hogyan vár a workflow egy kapunál</h3>
     <pre class="mermaid" aria-label="Egy kapu várakozása">
 flowchart TD
   O[A kapu megnyílik: a címkéi fel,<br/>a régi döntési címkék le,<br/>komment kapujelölővel] --> SV[Állapotmentés a nyitott kapuval]
-  SV --> GU{pixi-stop vagy pixi-skip, az issue<br/>újabb futása, vagy lezárt issue?}
-  GU -- "pixi-stop vagy pixi-skip" --> SK[Leállás-komment, pixi-working le,<br/>a hely felszabadul; vár, amíg a címke<br/>lekerül, utána vissza a kapuhoz]
+  SV --> GU{ember által feltett pixi-stop vagy pixi-skip,<br/>az issue újabb futása, vagy lezárt issue?}
+  GU -- "ember által feltett" --> SK[Leállás-komment, pixi-working le,<br/>a hely felszabadul; vár, amíg a címke<br/>lekerül, utána vissza a kapuhoz]
   SK --> GU
   GU -- újabb futás --> SU[A futás csendben véget ér]
   GU -- "lezárt issue" --> FI[A mentett állapot törlődik, a hely<br/>felszabadul; a futás csendben véget ér]
@@ -365,10 +374,10 @@ flowchart TD
     <h3>Egyszerre futó issue-k</h3>
     <pre class="mermaid" aria-label="Egyszerre futó issue-k és a helyek">
 flowchart TD
-  G[Türelmi idő vége,<br/>még a Triage-ben, nincs pixi-skip] --> RS
+  G[Türelmi idő vége,<br/>még a Triage-ben, nincs ember által feltett pixi-skip] --> RS
   F{Első a sorban, és van<br/>szabad rendes hely?}
   F -- nem --> W[Érintetlenül a Triage-ben marad;<br/>pollozási időközönként újranéz]
-  W --> L{Kikerült a Triage-ből, pixi-skip,<br/>vagy újra a Triage-be került?}
+  W --> L{Kikerült a Triage-ből, ember által feltett pixi-skip,<br/>vagy újra a Triage-be került?}
   L -- igen --> E[A futás csendben véget ér,<br/>kilép a sorból]
   L -- nem --> RS[A többi tulajdonos ellenőrzése:<br/>ctx.run_status]
   RS --> AC{Aktív a futás?}
@@ -619,7 +628,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
       <li>Nincs teendő. Ha szeretnéd, leveszed a címkéket, és a GitHubon lezárod a PR-okat.</li>
       <li>Ha később elölről kezdenéd, visszateszed az issue-t a Triage-be.</li>
     </ol>
-    <p class="note">A dolgozó futás (agent-turn, CI-várakozás, merge) ugyanígy csendben véget ér a következő lépése előtti ellenőrzésnél: lezárt issue-n nem merge-öl, nem nyit PR-t, és nem állítja <b>Done</b>-ra. A már futó agent-turn előbb végigér; ha azonnal leállítanád, tedd fel a <code>pixi-stop</code> címkét, majd zárd le az issue-t.</p>
+    <p class="note">A dolgozó futás (agent-turn, CI-várakozás, merge) ugyanígy csendben véget ér a következő lépése előtti ellenőrzésnél: lezárt issue-n nem merge-öl, nem nyit PR-t, és nem állítja <b>Done</b>-ra. A már futó agent-turn előbb végigér; ha azonnal leállítanád, tedd fel a <code>pixi-stop</code> címkét, majd zárd le az issue-t. Egy kivétel: ha az issue-n több PR van, és a merge közben lesz <b>Done</b>, a futás nem áll meg, hanem beviszi a hátralévő PR-okat is; a <b>Canceled</b> ott is megállítja (lásd: Merge).</p>
 
     <h3>Kommentkérés</h3>
     <p class="note">Komment nélkül tetted fel a <code>pixi-plan-changes</code> vagy a <code>pixi-review-changes</code> címkét. Pixi ezt írja: „✍️ I saw the <code>pixi-review-changes</code> label but no comment with it. Write what to change in a comment; I continue at your next new comment.” Amíg a kommentedre vár, a <code>pixi-working</code> nincs fent.</p>
@@ -627,7 +636,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
       <li>Írsz egy kommentet arról, mit változtasson. A címkékhez nem nyúlsz.</li>
       <li>A következő új kommentednél Pixi úgy folytatja, mint az 1. vagy 2. kapu 3. lépésében. A kapu kommentje óta írt minden emberi komment kérésnek számít.</li>
     </ol>
-    <p class="note">Ugyanez a kommentkérés jön, ha egy kérdés <code>pixi-needs-input</code> címkéje válasz nélkül került le (lásd: Kérdés); ott a következő új kommented a válasz.</p>
+    <p class="note">Ugyanez a ✍️-komment jön, ha egy kérdés <code>pixi-needs-input</code> címkéje válasz nélkül került le, de ott a címke visszakerül, és Pixi a kérdésnél vár újra, nem kommentkérésnél (lásd: Kérdés); ott a választ kommentben írod meg, utána a címkét újra leveszed.</p>
 
     <h3>Kérdés: <code>pixi-needs-input</code></h3>
     <p class="note">A tervezőnek kérdése van az ENG-123-ról. Ezt látod: „❓ I need input before I continue:”, a kérdés („Should the order page show only the date, or also the time of day?”), és „Answer in a comment, then remove the <code>pixi-needs-input</code> label.” Kérdezhet a tervező, az újratervező, az implementáló, a CI-javító, a biztonsági javító, a változtatás-kérés javító és a konfliktus-feloldó; a tervellenőrző, a reviewer és a kockázatbesoroló nem. Ugyanez a komment jön, ha a tervező szerint az issue nem fejlesztési feladat, és ha a terv olyan repót nevez meg, amelyet a workflow nem ér el („I cannot reach repository acme/shop-cms from the plan. Which repository should I use?”).</p>
@@ -635,8 +644,17 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
       <li>Kommentben válaszolsz, például „Only the date, in the customer's locale.” A válasz komment legyen: az issue címének vagy leírásának a címke levétele előtti módosítása is eljut az agenthez (az issue-t úgy kapja, ahogy Pixi legutóbb beolvasta), de az nem válasz.</li>
       <li>Magad veszed le a <code>pixi-needs-input</code> címkét.</li>
       <li>A kérdező ágens új sandboxban újra lefut, és válaszként megkap minden emberi kommentet, amely a kérdés óta született.</li>
-      <li>Ha komment nélkül veszed le a címkét, Pixi kommentet kér: „✍️ The <code>pixi-needs-input</code> label came off, but I found no answer in a comment. Write your answer in a comment; I continue at your next new comment.” A következő új kommentednél megy tovább (kommentkérés, lásd: Kommentkérés). Az üzemmód-váltás után egy mentett kérdésnél folytató futás a komment nélküli levételt továbbra is „nincs válasz”-nak veszi: a lépés újraindul, és az agent újra kérdezhet.</li>
+      <li>Ha komment nélkül veszed le a címkét, Pixi kommentet kér: „✍️ The <code>pixi-needs-input</code> label came off, but I found no answer in a comment. Write your answer in a comment, then remove the label again; I continue when it comes off with a new comment.” Visszateszi a <code>pixi-needs-input</code> címkét, és ugyanannál a kérdésnél vár újra; a kérdést nem teszi fel még egyszer. Írd meg a választ, utána a címkét újra leveszed: a komment magában nem folytatja a futást, amíg a címke fent van. Ha megint komment nélkül veszed le, ugyanez a ✍️-komment és a címke jön vissza, egészen addig, amíg a címkét új emberi kommenttel nem veszed le. Az üzemmód-váltás után egy mentett kérdésnél folytató futás is így vár: a komment nélküli levétel nem indítja újra a lépést, így az agent nem kérdez rá ugyanarra kétszer.</li>
     </ol>
+    <pre class="mermaid" aria-label="A kérdés megválaszolása">
+flowchart TD
+  Q[A kérdés fent van:<br/>pixi-needs-input fel] --> RM{Az ember leveszi<br/>a pixi-needs-input címkét?}
+  RM -- nem --> Q
+  RM -- "igen, de nincs új emberi komment" --> ASK[A ✍️-komment,<br/>a címke visszakerül]
+  ASK --> RM
+  RM -- "igen, új emberi kommenttel" --> AG[A kérdező ágens új sandboxban<br/>megkapja a válaszokat]
+    </pre>
+    <p class="note">A címke levétele új emberi komment nélkül nem indítja újra a lépést: ugyanaz a kérdés marad, csak a ✍️-komment és a visszatett címke jön. Ez üzemmód-váltás után, mentett kérdésnél is így van.</p>
     <p class="note">Ha a címkét bot vagy app veszi le, Pixi visszateszi (lásd: Nem ember változtatott a címkén).</p>
 
     <h3>Segítségkérés: <code>pixi-needs-human</code></h3>
@@ -731,8 +749,10 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
     <p class="note">Ezt látod: „⏳ Still waiting for your decision (I saw a label change, but the condition is not met).” A linearbot jelzett a kapunak, de amikor Pixi beolvasta az issue-t, a kapu feltétele nem teljesült, például a <code>pixi-plan-approved</code> felkerült, majd lekerült, mielőtt Pixi ránézett. Nincs teendő; akkor döntesz, amikor készen állsz.</p>
 
     <h3 id="stop-h">Leállítás: <code>pixi-stop</code> és <code>pixi-skip</code></h3>
-    <p class="note">A <code>pixi-stop</code> azonnal leállítja a futást, a <code>pixi-skip</code> a következő lépés előtt. Csak az ember által feltett címke számít (a Linear címke-előzménye szerint); amit egy alkalmazás tett fel, azt Pixi figyelmen kívül hagyja, és az is számít, amelynek a szerzője nem olvasható.</p>
+    <p class="note">A <code>pixi-stop</code> azonnal leállítja a futást, a <code>pixi-skip</code> a következő lépés előtt. Csak ember által feltett címke állítja meg (a Linear címke-előzménye szerint). Amit egy alkalmazás tett fel, vagy aminek a szerzője nem olvasható, nem állítja meg: Pixi továbbmegy, kiírja az okot, és a következő ellenőrzéskor újra beolvassa a címkét. Egy hozzáadás egy kommentet kap, így a címke le- és visszakerülése új kommentet kap; ha egy későbbi ellenőrzés embert lát, a futás a lentiek szerint megáll.</p>
     <ul class="note">
+      <li>app tette fel: „⚠️ The <code>pixi-stop</code> label was added by an app, not a person, so I keep going. To stop the run, a person has to add it.”</li>
+      <li>a szerző nem olvasható: „⚠️ I could not read who added the <code>pixi-stop</code> label, so I keep going and check again at my next step.” A <code>pixi-skip</code>-nél ugyanez a két szöveg jön, a címke saját nevével.</li>
       <li>A türelmi idő alatt, vagy amíg egy új issue a Triage-ben helyre vár, a futás a következő ránézéskor csendben véget ér; az issue a Triage-ben marad (később úgy indítod, hogy leveszed a címkét, és kiveszed, majd visszateszed a Triage-be).</li>
       <li>Később a futás leáll: a következő lépés előtt, a <code>pixi-stop</code>-nál pedig azonnal, egy agent-turn közepén is (a host megszakítja a futó turnt; amíg a platform ezt nem tudja, a <code>pixi-stop</code> is a következő lépés előtt áll le). Egy várakozó kapu bármelyik címkét azonnal észreveszi (a linearbot a legújabb kapunak csönget, bármilyen fajta); a kapun kívül álló futás a következő ellenőrzésekor veszi észre. Pixi kiírja: „⏹️ Stopped at once because of the <code>pixi-stop</code> label. Remove the label to continue from here.” (vagy „⏹️ Stopped because of the <code>pixi-skip</code> label. Remove the label to continue from here.”), leveszi a <code>pixi-working</code>-et, és felszabadítja a helyét. Minden más címke, a státusz, a PR-ok és az ágak maradnak.</li>
       <li>A folytatáshoz vedd le a címkét: a linearbot a leállás-komment kapujának csönget, a futás újra helyet kér (kapunál hely nélkül vár az emberre, ahogy addig), és ott folytatja, ahol leállt, ugyanazokkal a PR-okkal és ágakkal. A leállítással megszakított agent-turn elölről indul, új sandboxban, ugyanazzal a prompttal; ez nem számít elbukott próbának. A leállt futást az issue lezárása csendben befejezi; az issue egy újabb futása (újra a Triage-be került) szintén.</li>
@@ -741,6 +761,11 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
     <ol class="note">
       <li>Pixi leállítja a turnt, és kiírja: „⏹️ Stopped at once because of the <code>pixi-stop</code> label. Remove the label to continue from here.”; a <code>pixi-working</code> lekerül, a hely a következő várakozóé.</li>
       <li>11:45-kor leveszed a <code>pixi-stop</code>-ot. Pixi visszateszi a <code>pixi-working</code>-et, helyet kér (vagy vár rá, a „⏳ Waiting for a free slot.” kommenttel), és új sandboxban újraindítja az implementálót; az ág és a meglévő PR marad.</li>
+    </ol>
+    <p class="note">Példa: egy automatizmus 11:20-kor felteszi a <code>pixi-skip</code> címkét az ENG-126-ra, miközben Pixi implementál.</p>
+    <ol class="note">
+      <li>Pixi továbbmegy, és kiírja: „⚠️ The <code>pixi-skip</code> label was added by an app, not a person, so I keep going. To stop the run, a person has to add it.” Semmi nem áll meg; a következő ellenőrzés újra beolvassa a címkét, és nem ír újabb kommentet.</li>
+      <li>Ha mégis meg akarod állítani, előbb vedd le az automatizmus címkéjét, aztán tedd fel te magad a <code>pixi-skip</code>-et. Pixi a következő ellenőrzéskor megáll a ⏹️-kommenttel (mint az első példában), és a címkéd levételével folytatja.</li>
     </ol>
 
     <h3>Kézzel merge-ölt PR</h3>
@@ -847,7 +872,7 @@ flowchart TD
   G -- igen --> H[Új futás, trigger: mode-resume,<br/>resume_task, resume_owners és resume_stopped]
   H --> I{Mit mutat az issue?}
   I -- Done vagy Canceled --> I1[A mentett állapot törlődik, nincs teendő]
-  I -- "pixi-stop vagy pixi-skip" --> I2[Továbbmegy, és az első ellenőrzésnél leáll:<br/>leállás-komment, vár, amíg a címke lekerül]
+  I -- "ember által feltett pixi-stop vagy pixi-skip" --> I2[Továbbmegy, és az első ellenőrzésnél leáll:<br/>leállás-komment, vár, amíg a címke lekerül]
   I -- újra Triage --> I3[Friss futás erre a Triage-belépésre,<br/>türelmi idővel]
   I -- egyéb --> L{Van mentett állapot, amelynek a gazdája<br/>a resume_task vagy a resume_owners egyike?}
   L -- nincs --> N[Friss indulás türelmi idő nélkül: régi címkék le,<br/>In Progress, kezdő komment, takarítás,<br/>új terv, 1. kapu]
@@ -925,7 +950,7 @@ flowchart TD
   G -- igen --> OFF[pixi-working le, amíg az ember dönt]
   OFF -- "az ember reagál, a futás továbbmegy" --> ON
   G -- nem --> W
-  W -- "pixi-stop vagy pixi-skip" --> STOPPED[pixi-working le, a hely felszabadul]
+  W -- "ember által feltett pixi-stop vagy pixi-skip" --> STOPPED[pixi-working le, a hely felszabadul]
   STOPPED -- "a címke lekerül, a futás továbbmegy" --> ON
   W -- "a vége vagy lezárt issue" --> END[pixi-working le]
     </pre>
@@ -1051,13 +1076,19 @@ flowchart TD
       <table>
         <thead><tr><th>Változó</th><th>Alapérték</th><th>Jelentés</th></tr></thead>
         <tbody>
-          <tr><td><code>MI_ISSUE_FORGE_SKILLS_OFF</code></td><td>üres</td><td>A skill-ek, amelyeket a forge kikapcsol az agent-turnjeiben (vesszővel elválasztott mappanevek), bármely harnesszel.</td></tr>
+          <tr><td><code>MI_ISSUE_FORGE_SKILLS_OFF</code></td><td>üres</td><td>A skill-ek, amelyeket a forge kikapcsol az agent-turnjeiben (vesszővel elválasztott mappanevek), bármely harnesszel. Legfeljebb 256 skill, egy név legfeljebb 128 bájt; e fölött a konfigurációs lépés hibát ad.</td></tr>
           <tr><td><code>MI_ISSUE_FORGE_SKILLS_MODE</code></td><td><code>merge</code></td><td>Csak a <code>MI_ISSUE_FORGE_SKILLS_OFF</code>-fal együtt megy át. <code>merge</code>: a forge bejegyzései a telepítés saját skill-beállításai mellé kerülnek; <code>replace</code>: a telepítés skill-beállításai kimaradnak, és csak a forge bejegyzései érvényesek. A fel nem sorolt skill <code>merge</code> módban a telepítés beállítását tartja (ott ki is lehet kapcsolva), <code>replace</code> módban elérhető. Más érték a futás konfigurációs lépésénél hibát ad.</td></tr>
-          <tr><td><code>MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS</code></td><td>üres</td><td>System prompt fájlok, amelyek minden agent-turnben lecserélik a sandbox system promptját (vesszővel elválasztott abszolút útvonalak az agent sandboxában). Relatív útvonal, illetve <code>..</code>-t vagy <code>:</code>-ot tartalmazó útvonal (ezt az api-rs elutasítaná) a konfigurációs lépésnél hibát ad.</td></tr>
+          <tr><td><code>MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS</code></td><td>üres</td><td>System prompt fájlok, amelyek minden agent-turnben lecserélik a sandbox system promptját (vesszővel elválasztott abszolút útvonalak az agent sandboxában). Legfeljebb 32 útvonal, egy útvonal legfeljebb 1024 bájt. Relatív útvonal, <code>..</code>-t vagy <code>:</code>-ot tartalmazó útvonal (ezt az api-rs elutasítaná), vagy a korlátot túllépő lista a konfigurációs lépésnél hibát ad.</td></tr>
         </tbody>
       </table>
     </div>
     <p class="note">Ha a <code>MI_ISSUE_FORGE_SKILLS_OFF</code> vagy a <code>MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS</code> be van állítva, minden agent-turn egy <code>sandbox_config</code> argumentumot visz (porta): <code>skill_overrides</code> (minden felsorolt skill <code>off</code>), <code>skill_overrides_mode</code> (<code>MI_ISSUE_FORGE_SKILLS_MODE</code>) és <code>system_prompt_paths</code>. Nélkülük nem megy <code>sandbox_config</code>, és a turnök úgy futnak, mint bármely más session.</p>
+    <p class="note">A konfigurációs lépés a futás indulásakor a platform sandbox-korlátait is ellenőrzi: legfeljebb 256 kikapcsolt skill, egy skill-név legfeljebb 128 bájt, legfeljebb 32 system prompt útvonal, egy útvonal legfeljebb 1024 bájt. Ha valamelyik fölött van, a futás már az elején megáll, és a hiba megnevezi a beállítást és a korlátot, például: <code>invalid MI_ISSUE_FORGE_SKILLS_OFF: '257' is more than the platform's 256 skills</code> (a naplósor <code>value</code> mezőjében a darabszám), vagy <code>invalid MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: '/srv/…' has a path longer than the platform's 1024 bytes</code> (a <code>value</code> a kifogásolt útvonal).</p>
+    <p class="note">Példa: a telepítés 300 skill-mappát sorol fel a <code>MI_ISSUE_FORGE_SKILLS_OFF</code>-ban. Minden futás az első lépésnél elbukik, és error szintű <code>mi_issue_forge_config_invalid</code> sort ír: <code>setting=MI_ISSUE_FORGE_SKILLS_OFF</code>, <code>value=300</code>, a fenti hibaüzenettel.</p>
+    <ol class="note">
+      <li>A telepítés környezetében 256 vagy kevesebb különböző skillre rövidíted a listát (vagy kihagysz egy nem szükséges skillt).</li>
+      <li>Az issue következő futása az első lépésnél már az új értéket olvassa, és a szokott módon indul. A Linearban semmit nem kell átállítani.</li>
+    </ol>
     <ul class="note">
       <li>Az api-rs akkor alkalmazza, amikor létrehozza a turn sandboxát (minden forge-turn új sandboxot kap; a javító és a folytató turn a meglévő sandboxában, ugyanazokkal a beállításokkal fut). Ilyen beállítással a turn sosem kap sandboxot a warm poolból, ezért kicsit lassabban indul.</li>
       <li>A skill-ek minden harnesszel kikapcsolhatók. A Claude Code (<code>MI_ISSUE_FORGE_HARNESS=claudecode</code>) a <code>skillOverrides</code> beállításából olvassa őket. Más harnesszel, az alapértelmezett <code>codex</code>-szal is, az api-rs átadja a neveket a sandboxnak (<code>CENTAUR_SKILLS_OFF</code>, porta), amely kihagyja ezeket a skill-mappákat onnan, ahonnan a harness a skill-eket olvassa (a munkaterület és a home-mappa <code>.agents/skills</code> mappája, valamint a Codex saját <code>skills</code> mappája). A név a skill mappájának neve legyen. A Codex programba épített skill-jeire ez nem vonatkozik.</li>

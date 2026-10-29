@@ -133,6 +133,9 @@ GATE_EXTRA_KEYS = ("role", "answers")
 # latest help request): an answer to their question given while nothing ran
 # reaches them only through the answers of their turn.
 ANSWERED_ROLES = ("ci_fix", "conflict")
+# The dedupe key of a stop-label comment whose author cannot be read: a fixed
+# key per kind, so it never matches an app addition's own key.
+_UNREADABLE = "unreadable"
 # Decision labels cleared right before a gate is posted: only a decision made
 # for this gate counts.
 GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
@@ -466,9 +469,17 @@ class ForgeEngine:
         # try ("help.discussion").
         self._read_seq: Counter[str] = Counter()
         # pixi-stop / pixi-skip: whether the run waits for the label to come
-        # off right now, and the own counter of the label reads.
+        # off right now, the own counter of the label reads, and the addition
+        # of each label the run has already explained (one comment per
+        # addition of a label nobody can attribute to a person).
         self._stopping = False
         self._stop_seq = 0
+        self._stop_notices: dict[str, str] = {}
+        #: Whether the merge is under way: a Done set in this window does not
+        #: end the run, also in the CI, review and risk round the merge
+        #: starts again. Cleared when every pull request went in (or the merge
+        #: hands over to a person), so a gate or the end still stops on Done.
+        self._merging = False
         # The same for the slot steps (slots.py).
         self._slot_seq = 0
         #: Whether the issue was already told that this run waits for a free
@@ -781,11 +792,16 @@ class ForgeEngine:
         slot, unless a slot-step help request is open: its store is the thing
         that failed. `issue` is a fresh read the caller already has; the newest
         read is returned, because a help request answered during the renewal
-        reads the issue again."""
+        reads the issue again. While `_merging` is set, Done does not end the
+        run, so it merges the rest; the flag holds for the whole merge window,
+        including the round the merge starts again. Canceled ends it in either
+        case."""
         if issue is None:
             issue = await self.read_issue()
         await self._check_newer_run()
-        if issue.status_kind in ("completed", "canceled"):
+        if issue.status_kind == "canceled" or (
+            issue.status_kind == "completed" and not self._merging
+        ):
             # A person closed the issue (Done or canceled): the run ends before
             # its next step, so it opens, merges or sets Done on nothing. After
             # the newer-run check, so an older run does not delete the newer
@@ -809,18 +825,50 @@ class ForgeEngine:
 
     async def _stop_label(self, issue: TrackerIssue) -> str:
         """pixi-stop or pixi-skip, when a person added it; "" otherwise. A
-        label whose actor cannot be read counts: stopping is the safe side."""
+        label an app added, or one whose author cannot be read, never stops
+        the run: it writes why, once per addition, and the next check reads
+        the label again."""
         for name in (labels.STOP, labels.SKIP):
             if not issue.has(name):
+                # Gone: a later addition is a new one, with its own comment.
+                self._stop_notices.pop(name, None)
                 continue
             self._stop_seq += 1
             data = await self._attempt(
                 f"stop.actor.{self._stop_seq:04d}",
                 lambda name=name: self.tracker.label_actor(issue, name).to_dict(),
             )
-            if not data.get("ok") or (data.get("value") or {}).get("by_human"):
+            if not data.get("ok"):
+                await self._stop_notice(
+                    name, _UNREADABLE, M.stop_author_unreadable(name)
+                )
+                continue
+            actor = LabelActor.from_dict(data.get("value") or {})
+            if actor.by_human:
                 return name
+            if actor.added:
+                await self._stop_notice(
+                    name, f"app:{actor.added_at}", M.stop_added_by_app(name)
+                )
+            else:
+                # No change in the history to read an author from.
+                await self._stop_notice(
+                    name, _UNREADABLE, M.stop_author_unreadable(name)
+                )
         return ""
+
+    async def _stop_notice(self, name: str, addition: str, body: str) -> None:
+        """A stop label nobody can attribute to a person: say why the run does
+        not stop. One comment per addition, so a label that comes off and goes
+        on again gets a new one; the addition is saved with the state, so a
+        resumed run does not repeat the comment. `addition` names the reason
+        too, so the unreadable case and an app addition without a time never
+        share a key and a changed reason always gets its comment."""
+        if self._stop_notices.get(name) == addition:
+            return
+        self._stop_notices[name] = addition
+        await self.comment(body)
+        await self.save_state()
 
     async def _stop_wait(self, label: str, issue: TrackerIssue) -> None:
         """A person stopped the run (pixi-stop, or pixi-skip before the next
@@ -1597,13 +1645,27 @@ class ForgeEngine:
             lambda t: M.question(questions, t),
             extra={"role": role, "answers": list(earlier)} if role else None,
         )
-        answers = await self.human_comments_since(anchor)
-        if answers:
-            return answers
-        # The label came off without an answer: the agent would only ask the
-        # same question again, so wait for a comment first.
-        await self.gate("comment", M.answer_request)
-        return await self.human_comments_since(anchor)
+        return await self._answer_in_a_comment(anchor, role, earlier)
+
+    async def _answer_in_a_comment(
+        self, anchor: TrackerComment, role: str, answers: Sequence[str]
+    ) -> list[str]:
+        """Comments people wrote since the question. The label came off
+        without one: the agent would only ask the same question again, so the
+        run asks for the answer in a comment and puts the label back; that
+        repeats until the label comes off with a new human comment. `role` and
+        the answers of the turn so far (`answers`) go with the new gate, so a
+        run resumed there waits the same way."""
+        extra = {"role": role, "answers": list(answers)} if role else None
+        while True:
+            found = await self.human_comments_since(anchor)
+            if found:
+                return found
+            # The guard comes first, as in `labelled_gate`: a stopped or
+            # closed run puts up no label and no gate comment.
+            await self.guard()
+            await self.add_label(labels.NEEDS_INPUT)
+            await self.gate("input", M.answer_request, extra=extra)
 
     async def needs_human(self, title: str, details: Sequence[str]) -> None:
         _, anchor = await self.labelled_gate(
@@ -2146,6 +2208,7 @@ class ForgeEngine:
             "reviewer_notes": self.reviewer_notes,
             "ui_state": self.ui_state,
             "help_anchor": self.help_anchor.to_dict() if self.help_anchor else None,
+            "stop_notices": self._stop_notices,
         }
 
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -2167,6 +2230,10 @@ class ForgeEngine:
         self.ui_state = dict(snapshot.get("ui_state") or {})
         anchor = snapshot.get("help_anchor")
         self.help_anchor = TrackerComment.from_dict(anchor) if anchor else None
+        self._stop_notices = {
+            str(name): str(addition)
+            for name, addition in (snapshot.get("stop_notices") or {}).items()
+        }
         notes = snapshot.get("reviewer_notes") or {}
         self.reviewer_notes = {
             "plan_check": list(notes.get("plan_check") or []),
@@ -2215,8 +2282,8 @@ class ForgeEngine:
         """Where a run started by a mode switch goes on: (entry, skip reason).
 
         The issue decides first: finished ends it (and deletes the saved
-        state); a `pixi-stop` or `pixi-skip` on the issue lets it go on, and
-        the run stops at its first check. Back in Triage means a fresh run
+        state); a person's `pixi-stop` or `pixi-skip` on the issue lets it go
+        on, and the run stops at its first check. Back in Triage means a fresh run
         with the grace period. Then the saved state: only state owned by
         `resume_task` or one of `resume_owners` is resumed; without it the run
         starts from the beginning without the grace period
@@ -2279,23 +2346,27 @@ class ForgeEngine:
         if gate and gate["kind"] not in DECISION_GATES:
             # A question, help request or comment request: wait it out, then
             # the phase starts again with the answer in the comments.
-            _, anchor = await self.gate(str(gate["kind"]), lambda t: "", resume=gate)
-            if gate["kind"] == "human":
+            kind = str(gate["kind"])
+            _, anchor = await self.gate(kind, lambda t: "", resume=gate)
+            if kind == "human":
                 await self._helped(anchor)
             role = str(gate.get("role") or "")
-            if gate["kind"] == "input" and (
-                role in ANSWERED_ROLES
-                or (role == "re_planner" and self._phase == "plan_gate")
-                or (role == "fix" and self._phase == "review_gate")
-            ):
-                # The answer goes to that agent's next turn like an answer
-                # given while the run waited. (The re-planner of Gate 1 and the
-                # change-request fixer of Gate 2 read the comments, but the old
-                # gate would count them as requests.)
-                self.answered[role] = [
-                    *gate.get("answers", []),
-                    *await self.human_comments_since(anchor),
-                ]
+            if kind == "input":
+                # A removal without a comment does not start the step again:
+                # the run asks for the comment and puts the label back, as a
+                # run that never stopped does.
+                earlier = [str(answer) for answer in gate.get("answers") or []]
+                answers = await self._answer_in_a_comment(anchor, role, earlier)
+                if (
+                    role in ANSWERED_ROLES
+                    or (role == "re_planner" and self._phase == "plan_gate")
+                    or (role == "fix" and self._phase == "review_gate")
+                ):
+                    # The answer goes to that agent's next turn like an answer
+                    # given while the run waited. (The re-planner of Gate 1 and
+                    # the change-request fixer of Gate 2 read the comments, but
+                    # the old gate would count them as requests.)
+                    self.answered[role] = [*earlier, *answers]
         # A person's pixi-stop or pixi-skip on the issue stops the run at its
         # first check, so pixi-working does not go on before that.
         if self._phase not in DECISION_PHASES and not await self._stop_label(issue):
@@ -3701,7 +3772,14 @@ class ForgeEngine:
     async def _merge(self, decision: RiskDecision, *, auto: bool) -> str:
         await self._ensure_slot()
         await self.save_state("merging", {"decision": asdict(decision), "auto": auto})
-        return await self.merge_phase(auto=auto)
+        self._merging = True
+        outcome = await self.merge_phase(auto=auto)
+        # A branch that moved sends the loop round again (CI, review, risk,
+        # merge): the window stays open, so a Done set there does not end the
+        # run before the rest goes in.
+        if outcome != "changed":
+            self._merging = False
+        return outcome
 
     async def _claim_own_merge(self) -> None:
         """The stopped run asked GitHub to merge a pull request and stopped
@@ -3791,6 +3869,9 @@ class ForgeEngine:
             self.answered.clear()
             assert decision is not None
             if outcome == "review":
+                # The merge is over for now and a person decides: a closed
+                # issue stops the run at that gate as before.
+                self._merging = False
                 if decision.route == "auto":
                     decision = replace(
                         decision,

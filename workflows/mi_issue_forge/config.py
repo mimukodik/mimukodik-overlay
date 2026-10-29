@@ -245,9 +245,35 @@ def _patterns(env: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(p.lower() for p in base))
 
 
+# The platform's sandbox limits. The configuration step checks them at the
+# run's start, so a setting over one stops the run before its first agent turn.
+MAX_DISABLED_SKILLS = 256
+MAX_SKILL_NAME_BYTES = 128
+MAX_SYSTEM_PROMPT_PATHS = 32
+MAX_SYSTEM_PROMPT_PATH_BYTES = 1024
+
+
 def _skills_off(env: Mapping[str, str]) -> tuple[str, ...]:
     raw = str(env.get("MI_ISSUE_FORGE_SKILLS_OFF", "") or "").strip()
-    return tuple(name for name in (part.strip() for part in raw.split(",")) if name)
+    names = tuple(name for name in (part.strip() for part in raw.split(",")) if name)
+    distinct = len(set(names))
+    if distinct > MAX_DISABLED_SKILLS:
+        # No agent turn could start over the platform's limit, so the
+        # configuration step fails instead. The engine sends the skills as a
+        # map by name, so a name listed twice counts once.
+        raise ConfigError(
+            "MI_ISSUE_FORGE_SKILLS_OFF",
+            str(distinct),
+            f"is more than the platform's {MAX_DISABLED_SKILLS} skills",
+        )
+    for name in names:
+        if len(name.encode()) > MAX_SKILL_NAME_BYTES:
+            raise ConfigError(
+                "MI_ISSUE_FORGE_SKILLS_OFF",
+                name,
+                (f"has a name longer than the platform's {MAX_SKILL_NAME_BYTES} bytes"),
+            )
+    return names
 
 
 def _system_prompt_paths(env: Mapping[str, str]) -> tuple[str, ...]:
@@ -271,7 +297,22 @@ def _system_prompt_paths(env: Mapping[str, str]) -> tuple[str, ...]:
                 path,
                 'contains ".." or ":"',
             )
+        if len(path.encode()) > MAX_SYSTEM_PROMPT_PATH_BYTES:
+            raise ConfigError(
+                "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+                path,
+                (
+                    "has a path longer than the platform's "
+                    f"{MAX_SYSTEM_PROMPT_PATH_BYTES} bytes"
+                ),
+            )
         paths.append(path)
+    if len(paths) > MAX_SYSTEM_PROMPT_PATHS:
+        raise ConfigError(
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+            str(len(paths)),
+            f"is more than the platform's {MAX_SYSTEM_PROMPT_PATHS} paths",
+        )
     return tuple(paths)
 
 

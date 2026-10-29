@@ -936,8 +936,8 @@
     "hu": "✍️ Láttam a `pixi-review-changes` címkét, de komment nincs hozzá. Írd meg kommentben, mit változtassak; a következő új kommentednél folytatom."
   },
   {
-    "en": "✍️ The `pixi-needs-input` label came off, but I found no answer in a comment. Write your answer in a comment; I continue at your next new comment.",
-    "hu": "✍️ Lekerült a `pixi-needs-input` címke, de kommentben nem találtam választ. Írd meg a válaszodat kommentben; a következő új kommentednél folytatom."
+    "en": "✍️ The `pixi-needs-input` label came off, but I found no answer in a comment. Write your answer in a comment, then remove the label again; I continue when it comes off with a new comment.",
+    "hu": "✍️ Lekerült a `pixi-needs-input` címke, de kommentben nem találtam választ. Írd meg a válaszodat kommentben, utána vedd le újra a címkét; akkor folytatom, ha új kommenttel kerül le."
   },
   {
     "en": "🛑 **CI is still red after 3 fix attempts.**",
@@ -978,6 +978,14 @@
   {
     "en": "⏹️ Stopped at once because of the `pixi-stop` label. Remove the label to continue from here.",
     "hu": "⏹️ A `pixi-stop` címke miatt azonnal leálltam. Vedd le a címkét, és innen folytatom."
+  },
+  {
+    "en": "⚠️ The `pixi-stop` label was added by an app, not a person, so I keep going. To stop the run, a person has to add it.",
+    "hu": "⚠️ A `pixi-stop` címkét nem ember, hanem egy alkalmazás tette fel, ezért továbbmegyek. A futás leállításához embernek kell feltennie."
+  },
+  {
+    "en": "⚠️ I could not read who added the `pixi-skip` label, so I keep going and check again at my next step.",
+    "hu": "⚠️ Nem tudtam kiolvasni, ki tette fel a `pixi-skip` címkét, ezért továbbmegyek, és a következő lépésnél újra megnézem."
   },
   {
     "en": "♻️ Closed the open pull requests of an earlier Pixi run (this run works on a new branch):",
