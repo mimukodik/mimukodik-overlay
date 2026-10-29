@@ -59,7 +59,7 @@ def test_one_repository_low_risk_auto_merges(monkeypatch):
 def test_a_resumed_run_leaves_the_slot_of_a_listed_stopped_run_alone(monkeypatch):
     world = World()
     world.humans = {"plan": [approve_plan]}
-    world.tracker.set_status(world.tracker.issue, "in_progress")
+    world.tracker.set_status(world.tracker.issue, "In Progress")
     world.kv["slots:linear"] = {
         "holders": {
             issue: {"kind": "regular", "owner": f"task-{issue}", "since": 0}

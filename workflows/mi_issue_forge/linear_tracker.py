@@ -23,7 +23,6 @@ import httpx
 from workflows.mi_issue_forge.labels import LabelSpec
 from workflows.mi_issue_forge.tracker import (
     LabelActor,
-    TargetStatus,
     TrackerComment,
     TrackerIssue,
     as_status_kind,
@@ -153,13 +152,6 @@ query ForgeHumanHistory($id: String!, $after: String) {
   }
 }
 """
-
-# Preferred state names for the two statuses the workflow writes; when a team
-# renamed them, the first state of the matching type (by position) is used.
-STATUS_TARGETS: dict[str, tuple[str, str]] = {
-    "in_progress": ("In Progress", "started"),
-    "done": ("Done", "completed"),
-}
 
 # Upper bound on pages read from one issue connection (100 nodes each).
 MAX_PAGES = 50
@@ -438,21 +430,20 @@ class LinearTracker:
             created_at=str(comment.get("createdAt") or ""),
         )
 
-    def set_status(self, issue: TrackerIssue, target: TargetStatus) -> str:
-        preferred_name, state_type = STATUS_TARGETS[target]
+    def set_status(self, issue: TrackerIssue, name: str) -> str:
         data = self._client.execute(TEAM_STATES_QUERY, {"id": issue.team_id})
         states = (((data.get("team") or {}).get("states")) or {}).get("nodes") or []
-        state = pick_state(states, preferred_name, state_type)
+        state = next((state for state in states if state.get("name") == name), None)
         if state is None:
             raise LinearTrackerError(
-                f"team {issue.team_key or issue.team_id} has no {state_type!r} state"
+                f"team {issue.team_key or issue.team_id} has no {name!r} state"
             )
         self._mutate(
             ISSUE_STATE_MUTATION,
             {"id": issue.id, "stateId": state["id"]},
             "issueUpdate",
         )
-        return str(state.get("name") or preferred_name)
+        return name
 
     # -- helpers -------------------------------------------------------------
 
@@ -494,18 +485,3 @@ class LinearTracker:
                 f"Linear label {name!r} does not exist for this team"
             )
         return ""
-
-
-def pick_state(
-    states: list[Mapping[str, Any]], preferred_name: str, state_type: str
-) -> Mapping[str, Any] | None:
-    for state in states:
-        name_matches = (
-            str(state.get("name") or "").strip().lower() == preferred_name.lower()
-        )
-        if name_matches and str(state.get("type") or "") == state_type:
-            return state
-    typed = [s for s in states if str(s.get("type") or "") == state_type]
-    if not typed:
-        return None
-    return min(typed, key=lambda s: float(s.get("position") or 0))

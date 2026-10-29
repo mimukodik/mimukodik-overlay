@@ -21,8 +21,6 @@ StatusKind = Literal[
     "triage", "backlog", "unstarted", "started", "completed", "canceled", "unknown"
 ]
 STATUS_KINDS: tuple[str, ...] = get_args(StatusKind)
-# The only two statuses the workflow ever writes.
-TargetStatus = Literal["in_progress", "done"]
 
 
 def as_status_kind(value: Any) -> StatusKind:
@@ -151,8 +149,8 @@ class IssueTracker(Protocol):
         """All comments, oldest first."""
         ...
 
-    def set_status(self, issue: TrackerIssue, target: TargetStatus) -> str:
-        """Move the issue to the team's in-progress or done status; return its name."""
+    def set_status(self, issue: TrackerIssue, name: str) -> str:
+        """Move the issue to the team's status with exactly this name; return it."""
         ...
 
     def label_actor(

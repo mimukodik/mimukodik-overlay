@@ -493,7 +493,7 @@ def test_a_resumed_run_of_a_finished_issue_takes_the_stopped_runs_pixi_working_o
     stopped_run(world)
     assert labels.WORKING in world.tracker.label_names
     world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, status_kind="canceled"
+        world.tracker.issue, status_kind="canceled", status_name="Canceled"
     )
     assert resume(world)["reason"] == "finished"
     assert labels.WORKING not in world.tracker.label_names
@@ -947,7 +947,7 @@ def test_a_resumed_start_keeps_the_dead_runs_pull_request_while_a_person_stops_i
     # the pull requests of earlier runs) waits for the label to come off. The
     # stopped run's own place goes with the stop, before the start takes one.
     world = happy_world()
-    world.tracker.set_status(world.tracker.issue, "in_progress")
+    world.tracker.set_status(world.tracker.issue, "In Progress")
     world.tracker.bot_add(labels.PLAN_READY)  # an earlier run left it on
     world.tracker.comment(world.tracker.issue, "https://github.com/acme/api/pull/1")
     world.github.branches[("acme/api", BRANCH)] = "sha-old"
@@ -1061,7 +1061,7 @@ def test_an_issue_done_while_stopped_is_not_resumed():
     world = happy_world()
     world.humans["review"] = [stop]
     stopped_run(world)
-    world.tracker.set_status(world.tracker.issue, "done")
+    world.tracker.set_status(world.tracker.issue, "Done")
 
     result = resume(world)
 
@@ -1092,6 +1092,7 @@ def test_an_issue_back_in_triage_gets_a_fresh_run():
     world.tracker.issue = dataclasses.replace(
         world.tracker.issue,
         status_kind="triage",
+        status_name="Triage",
         triage_entered_at="2026-01-02T00:00:00.000Z",
     )
     world.humans["plan"] = [approve_plan]
@@ -1107,7 +1108,7 @@ def test_an_issue_back_in_triage_gets_a_fresh_run():
 
 def test_without_saved_state_the_run_starts_without_the_grace_period():
     world = happy_world()
-    world.tracker.set_status(world.tracker.issue, "in_progress")
+    world.tracker.set_status(world.tracker.issue, "In Progress")
 
     assert resume(world)["status"] == "merged"
 
@@ -1120,7 +1121,7 @@ def test_a_resumed_run_without_a_stop_label_reads_the_issue_once_before_its_star
     # read: a run without a label adds no read step of its own before the
     # start's own read.
     world = happy_world()
-    world.tracker.set_status(world.tracker.issue, "in_progress")
+    world.tracker.set_status(world.tracker.issue, "In Progress")
     ctx = ResumeContext(world)
 
     assert resume(world, ctx=ctx)["status"] == "merged"
@@ -1161,7 +1162,7 @@ def test_a_resumed_start_takes_the_pixi_working_of_a_dead_run_off_when_it_is_sto
     # waits for a slot. A person stops it while it waits: the pixi-working a
     # dead run left on comes off, and the run goes on with it back on.
     world = happy_world()
-    world.tracker.set_status(world.tracker.issue, "in_progress")
+    world.tracker.set_status(world.tracker.issue, "In Progress")
     world.tracker.bot_add(labels.WORKING)  # a dead run left it on
     world.tracker.human_add(labels.STOP)  # a person stops the run
     world.kv["slots:linear"] = {

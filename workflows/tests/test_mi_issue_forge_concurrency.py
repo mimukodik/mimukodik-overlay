@@ -170,7 +170,7 @@ def test_a_waiting_new_issue_that_leaves_triage_ends_and_leaves_the_queue():
     def moved(w: World, name: str) -> None:
         if "slot.wait." in name:
             w.tracker.issue = dataclasses.replace(
-                w.tracker.issue, status_kind="started"
+                w.tracker.issue, status_kind="started", status_name="In Progress"
             )
 
     world.on_sleep = moved
@@ -193,11 +193,14 @@ def test_a_finished_or_dead_holder_frees_its_slot():
 
     for a, b in (
         (
-            other_issue("a", status_kind="completed"),
+            other_issue("a", status_kind="completed", status_name="Done"),
             other_issue("b", labels=(labels.SKIP,)),
         ),
         (other_issue("a"), other_issue("b", labels=(labels.STOP,))),
-        (other_issue("a"), other_issue("b", status_kind="canceled")),
+        (
+            other_issue("a"),
+            other_issue("b", status_kind="canceled", status_name="Canceled"),
+        ),
     ):
         world = happy_world()
         busy(world, "a", "b")
@@ -225,7 +228,18 @@ def test_a_closed_or_skipped_holder_whose_run_is_active_keeps_its_slot(state: st
             added=True, by_human=True, actor_name="Ada"
         )
     else:
-        world.tracker.other_issues["a"] = other_issue("a", status_kind=state)
+        world.tracker.other_issues["a"] = other_issue(
+            "a",
+            status_kind=state,
+            status_name={
+                "triage": "Triage",
+                "started": "In Progress",
+                "completed": "Done",
+                "canceled": "Canceled",
+                "backlog": "Backlog",
+                "unstarted": "Todo",
+            }[state],
+        )
     still_held: list[bool] = []
 
     def act(w: World, name: str) -> None:
@@ -389,7 +403,9 @@ def test_a_decision_takes_the_slot_of_a_closed_issue_without_waiting():
 
     def approve_when_full(w: World) -> None:
         busy(w, "a", "b", extra="c")
-        w.tracker.other_issues["c"] = other_issue("c", status_kind="canceled")
+        w.tracker.other_issues["c"] = other_issue(
+            "c", status_kind="canceled", status_name="Canceled"
+        )
         # The closed issue's run has ended, so run state frees its slot.
         w.run_states = {"task-c": "failed"}
         approve_plan(w)
@@ -874,7 +890,7 @@ def test_a_resumed_run_of_a_finished_issue_frees_the_slot():
     world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]
     stopped_run(world)
     world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, status_kind="completed"
+        world.tracker.issue, status_kind="completed", status_name="Done"
     )
     assert resume(world)["reason"] == "finished"
     assert mine(world) == ""
@@ -887,7 +903,7 @@ def test_a_failing_slot_release_of_a_finished_issue_asks_nobody():
     world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]
     stopped_run(world)
     world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, status_kind="completed"
+        world.tracker.issue, status_kind="completed", status_name="Done"
     )
     world.slot_store_down = True
     world.humans["human"] = [
@@ -911,7 +927,7 @@ def test_a_mode_resume_that_ends_on_a_closed_issue_takes_pixi_working_off():
     world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]
     stopped_run(world)
     world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, status_kind="completed"
+        world.tracker.issue, status_kind="completed", status_name="Done"
     )
     assert labels.WORKING in world.tracker.label_names
     world.slot_store_down = True
@@ -926,7 +942,7 @@ def test_a_mode_resume_that_ends_on_a_closed_issue_takes_pixi_working_off():
 def test_a_mode_switch_start_without_state_waits_as_a_returning_issue():
     world = happy_world()
     world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, status_kind="started"
+        world.tracker.issue, status_kind="started", status_name="In Progress"
     )
     busy(world, "a", "b", extra="c")
     free_on(world, "c")
@@ -990,7 +1006,7 @@ def test_a_waiting_resumed_issue_stops_when_finished_or_skipped():
     for finish in (True, False):
         world = happy_world()
         world.tracker.issue = dataclasses.replace(
-            world.tracker.issue, status_kind="started"
+            world.tracker.issue, status_kind="started", status_name="In Progress"
         )
         busy(world, "a", "b", extra="c")
 
@@ -998,7 +1014,7 @@ def test_a_waiting_resumed_issue_stops_when_finished_or_skipped():
             if name.startswith("slot.wait."):
                 if finish:
                     w.tracker.issue = dataclasses.replace(
-                        w.tracker.issue, status_kind="completed"
+                        w.tracker.issue, status_kind="completed", status_name="Done"
                     )
                 else:
                     w.tracker.human_add(labels.SKIP)
@@ -1057,7 +1073,18 @@ def person_closes(world: World, kind: str = "completed") -> None:
     """A person moves the issue to a done state: a human status change, which
     the fake reports as the newest human activity."""
     world.tracker.human_label_times.append(world.tracker.clock.peek())
-    world.tracker.issue = dataclasses.replace(world.tracker.issue, status_kind=kind)
+    world.tracker.issue = dataclasses.replace(
+        world.tracker.issue,
+        status_kind=kind,
+        status_name={
+            "triage": "Triage",
+            "started": "In Progress",
+            "completed": "Done",
+            "canceled": "Canceled",
+            "backlog": "Backlog",
+            "unstarted": "Todo",
+        }[kind],
+    )
 
 
 def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_goes_on_when_it_comes_off():
@@ -1067,7 +1094,7 @@ def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_goes_on_when_i
     # entry at every point, and it waits for a slot once.
     world = happy_world()
     world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, status_kind="started"
+        world.tracker.issue, status_kind="started", status_name="In Progress"
     )
     busy(world, "a", "b", extra="c")
     ctx = SlotRecordingResumeContext(world)
@@ -1103,7 +1130,7 @@ def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_keeps_pixi_wor
     # pixi-working: the label comes on only when the run starts.
     world = happy_world()
     world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, status_kind="started"
+        world.tracker.issue, status_kind="started", status_name="In Progress"
     )
     busy(world, "a", "b", extra="c")
     ctx = SlotRecordingResumeContext(world)
@@ -1141,7 +1168,7 @@ def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_waits_for_the_
     # it once.
     world = happy_world()
     world.tracker.issue = dataclasses.replace(
-        world.tracker.issue, status_kind="started"
+        world.tracker.issue, status_kind="started", status_name="In Progress"
     )
     busy(world, "a", "b", extra="c")
     ctx = SlotRecordingResumeContext(world)
@@ -1486,7 +1513,7 @@ def test_a_new_issue_stays_new_after_a_slot_store_help_request():
         if "slot.wait." in name:
             waits.append(mine(w))
             w.tracker.issue = dataclasses.replace(
-                w.tracker.issue, status_kind="started"
+                w.tracker.issue, status_kind="started", status_name="In Progress"
             )
 
     world.on_sleep = act
@@ -1515,7 +1542,7 @@ def test_pixi_working_stays_off_while_a_new_issue_waits_for_its_first_slot():
         if "slot.wait." in name:
             waits.append(mine(w))
             w.tracker.issue = dataclasses.replace(
-                w.tracker.issue, status_kind="started"
+                w.tracker.issue, status_kind="started", status_name="In Progress"
             )
 
     world.on_sleep = act
@@ -2065,7 +2092,9 @@ def test_a_slot_handed_to_a_waiter_that_stops_waiting_is_freed():
         assert (status, rung) == (slots.YIELDED, bell)
         assert ME in w.kv[SLOTS]["holders"]
         w.emitted.append(rung)
-        w.tracker.issue = dataclasses.replace(w.tracker.issue, status_kind="backlog")
+        w.tracker.issue = dataclasses.replace(
+            w.tracker.issue, status_kind="backlog", status_name="Backlog"
+        )
 
     world.on_bell_wait = a_hands_over_then_the_issue_leaves
     result = run(world, CFG, None, triage_key="2026-01-01T00:00:00.000Z")

@@ -53,7 +53,12 @@ class FakeTracker:
     name = "linear"
 
     def __init__(
-        self, clock: Clock, *, key: str = "ENG-1", status_kind: str = "triage"
+        self,
+        clock: Clock,
+        *,
+        key: str = "ENG-1",
+        status_kind: str = "triage",
+        status_name: str = "Triage",
     ) -> None:
         self.clock = clock
         self.issue = TrackerIssue(
@@ -65,7 +70,7 @@ class FakeTracker:
             team_id="team-1",
             team_key=key.split("-")[0],
             status_kind=status_kind,
-            status_name="Triage",
+            status_name=status_name,
             triage_entered_at="2026-01-01T00:00:00.000Z",
             attachments=(
                 {"title": "Figma: login screen", "url": "https://figma.example/login"},
@@ -77,6 +82,7 @@ class FakeTracker:
         self.label_names: list[str] = []
         self.comments: list[TrackerComment] = []
         self.statuses: list[str] = []
+        self.status_kinds = {"In Progress": "started", "Done": "completed"}
         self.ensured = 0
         self.mutations = 0
         self.fail_comments = 0
@@ -192,17 +198,19 @@ class FakeTracker:
     def list_comments(self, issue):
         return list(self.comments)
 
-    def set_status(self, issue, target):
+    def set_status(self, issue, name: str) -> str:
         self.mutations += 1
-        self.statuses.append(target)
+        kind = self.status_kinds[name]
+        self.statuses.append("in_progress" if kind == "started" else "done")
         self.issue = TrackerIssue(
             **{
                 **self.issue.to_dict(),
-                "status_kind": "started" if target == "in_progress" else "completed",
+                "status_kind": kind,
+                "status_name": name,
                 "labels": (),
             }  # type: ignore[arg-type]
         )
-        return "In Progress" if target == "in_progress" else "Done"
+        return name
 
     def last_human_activity(self, issue):
         times = [c.created_at for c in self.comments if not c.from_workflow]

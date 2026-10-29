@@ -23,7 +23,6 @@ from workflows.mi_issue_forge.linear_tracker import (
     LinearHttpClient,
     LinearTracker,
     LinearTrackerError,
-    pick_state,
 )
 from workflows.mi_issue_forge.prompts import MAX_REPAIR_ANSWER_CHARS, repair_prompt
 from workflows.mi_issue_forge.risk import (
@@ -801,7 +800,7 @@ def test_linear_remove_missing_label_is_a_noop():
     assert [op for op, _ in gql.calls] == ["ForgeLabels"]
 
 
-def test_linear_set_status_prefers_named_state_then_first_of_type():
+def test_linear_set_status_uses_exact_named_state():
     states = {
         "team": {
             "states": {
@@ -832,18 +831,12 @@ def test_linear_set_status_prefers_named_state_then_first_of_type():
         {"ForgeTeamStates": states, "ForgeIssueState": {"issueUpdate": OK}}
     )
     tracker = LinearTracker(gql)
-    assert tracker.set_status(ISSUE, "in_progress") == "In Progress"
-    assert tracker.set_status(ISSUE, "done") == "Done"
+    assert tracker.set_status(ISSUE, "In Progress") == "In Progress"
+    assert tracker.set_status(ISSUE, "Done") == "Done"
     assert [v["stateId"] for op, v in gql.calls if op == "ForgeIssueState"] == [
         "s-prog",
         "s-done",
     ]
-    renamed = [
-        {"id": "a", "name": "Building", "type": "started", "position": 5},
-        {"id": "b", "name": "Coding", "type": "started", "position": 2},
-    ]
-    assert pick_state(renamed, "In Progress", "started")["id"] == "b"
-    assert pick_state([], "Done", "completed") is None
 
 
 def history(*nodes):

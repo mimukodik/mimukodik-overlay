@@ -2538,7 +2538,7 @@ class ForgeEngine:
             self._working = issue.has(labels.WORKING)
             await self._working_off(best_effort=True)
             return "", "finished"
-        if issue.status_kind == "triage":
+        if issue.status_name == self.cfg.status_triage:
             # It went back to Triage while no run watched: a fresh run for that entry.
             self.triage_key = issue.triage_entered_at
             return "start", ""
@@ -2677,7 +2677,7 @@ class ForgeEngine:
                 # not count, so the rest of the grace period is waited out.
                 await self._grace_rest()
         issue = await self.read_issue()
-        if not resumed and issue.status_kind != "triage":
+        if not resumed and issue.status_name != self.cfg.status_triage:
             return "not_in_triage"
         if (
             not resumed
@@ -2708,7 +2708,8 @@ class ForgeEngine:
         )
         await self.remove_labels_present(STALE_LABELS)
         await self._step(
-            "status.in_progress", lambda: self.tracker.set_status(issue, "in_progress")
+            "status.in_progress",
+            lambda: self.tracker.set_status(issue, self.cfg.status_in_progress),
         )
         # The run has started: `pixi-working` is on from here on.
         self._started = True
@@ -2754,7 +2755,7 @@ class ForgeEngine:
     async def _still_in_triage(self) -> str:
         """Why a new issue waiting for a slot should stop waiting, or ""."""
         issue = await self.read_issue()
-        if issue.status_kind != "triage":
+        if issue.status_name != self.cfg.status_triage:
             return "not_in_triage"
         if (
             self.triage_key
@@ -3942,7 +3943,9 @@ class ForgeEngine:
                 )
             )
         await self._working_off()
-        await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
+        await self._step(
+            "status.done", lambda: self.tracker.set_status(issue, self.cfg.status_done)
+        )
         await self.clear_state()
         await self.release_slot(best_effort=True, ending=True)
         return {

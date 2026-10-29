@@ -464,7 +464,9 @@ def test_closing_a_stopped_issue_ends_the_run():
         lambda w: setattr(
             w.tracker,
             "issue",
-            dataclasses.replace(w.tracker.issue, status_kind="canceled"),
+            dataclasses.replace(
+                w.tracker.issue, status_kind="canceled", status_name="Canceled"
+            ),
         )
     ]
     result = run(world)
@@ -494,7 +496,7 @@ def test_a_done_issue_in_the_merge_window_goes_on_when_the_stop_label_comes_off(
     def done_and_stopped(repo: str, sha: str) -> list:
         if armed[0]:
             armed[0] = False
-            world.tracker.set_status(world.tracker.issue, "done")
+            world.tracker.set_status(world.tracker.issue, "Done")
             world.tracker.human_add(labels.STOP)
         return check_runs(repo, sha)
 

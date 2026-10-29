@@ -1015,8 +1015,8 @@ def test_linear_errors_and_missing_pieces():
     assert LinearTracker(ok_comment).comment(ISSUE, "hi").body == "hi"
 
     no_states = FakeGraphQL({"ForgeTeamStates": {"team": {"states": {"nodes": []}}}})
-    with pytest.raises(LinearTrackerError, match="has no 'completed' state"):
-        LinearTracker(no_states).set_status(ISSUE, "done")
+    with pytest.raises(LinearTrackerError, match="has no 'Done' state"):
+        LinearTracker(no_states).set_status(ISSUE, "Done")
 
     failed_mutation = FakeGraphQL(
         {"ForgeLabels": labels, "ForgeAddLabel": {"issueAddLabel": {"success": False}}}

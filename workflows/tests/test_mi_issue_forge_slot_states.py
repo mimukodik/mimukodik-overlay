@@ -411,9 +411,42 @@ def stopped_world(*listed, statuses=None):
     world.kv[SLOTS]["queue"] = [{"issue": "q", "owner": "task-q", "since": 0}]
     kinds = statuses or {}
     world.tracker.other_issues.update(
-        a=other_issue("a", status_kind=kinds.get("a", "started")),
-        b=other_issue("b", status_kind=kinds.get("b", "started")),
-        q=other_issue("q", status_kind=kinds.get("q", "started")),
+        a=other_issue(
+            "a",
+            status_kind=kinds.get("a", "started"),
+            status_name={
+                "triage": "Triage",
+                "started": "In Progress",
+                "completed": "Done",
+                "canceled": "Canceled",
+                "backlog": "Backlog",
+                "unstarted": "Todo",
+            }[kinds.get("a", "started")],
+        ),
+        b=other_issue(
+            "b",
+            status_kind=kinds.get("b", "started"),
+            status_name={
+                "triage": "Triage",
+                "started": "In Progress",
+                "completed": "Done",
+                "canceled": "Canceled",
+                "backlog": "Backlog",
+                "unstarted": "Todo",
+            }[kinds.get("b", "started")],
+        ),
+        q=other_issue(
+            "q",
+            status_kind=kinds.get("q", "started"),
+            status_name={
+                "triage": "Triage",
+                "started": "In Progress",
+                "completed": "Done",
+                "canceled": "Canceled",
+                "backlog": "Backlog",
+                "unstarted": "Todo",
+            }[kinds.get("q", "started")],
+        ),
     )
     states = dict.fromkeys(["task-a", "task-b", "task-q"], "cancelled")
     ctx = StatusContext(world, states)
@@ -572,7 +605,7 @@ def test_a_resumed_run_of_a_closed_issue_leaves_no_entry_of_its_issue():
         ],
         "yielded": {me: {"owner": "task-0001-abcd"}},
     }
-    world.tracker.set_status(world.tracker.issue, "done")
+    world.tracker.set_status(world.tracker.issue, "Done")
     assert resume(world, stopped_runs=["task-q"])["reason"] == "finished"
     record = world.kv[SLOTS]
     assert me not in record["holders"]
@@ -590,7 +623,7 @@ def test_a_resumed_run_of_a_closed_issue_does_not_touch_a_newer_runs_entry():
         "priority": None,
     }
     world.kv[SLOTS] = {"holders": {me: dict(newer)}, "queue": []}
-    world.tracker.set_status(world.tracker.issue, "done")
+    world.tracker.set_status(world.tracker.issue, "Done")
     assert resume(world)["reason"] == "finished"
     assert world.kv[SLOTS]["holders"][me] == newer
 
@@ -599,6 +632,7 @@ def back_in_triage(world):
     world.tracker.issue = dataclasses.replace(
         world.tracker.issue,
         status_kind="triage",
+        status_name="Triage",
         triage_entered_at="2026-01-02T00:00:00.000Z",
     )
 
@@ -748,7 +782,7 @@ def test_continuation_marker_is_first_top_level_step_and_cleared_on_end(
         world.responses["implement"] = [stopper, DEFAULTS["implement"]]
         stopped_run(world)
     elif ending == "finished":
-        world.tracker.set_status(world.tracker.issue, "done")
+        world.tracker.set_status(world.tracker.issue, "Done")
     else:
         back_in_triage(world)
         world.tracker.human_add(labels.SKIP)
@@ -813,7 +847,9 @@ def test_a_mode_resume_that_ends_on_a_closed_issue_before_adoption_clears_the_ma
     world.kv_failures = 3
 
     def close_issue(w):
-        w.tracker.issue = dataclasses.replace(w.tracker.issue, status_kind="completed")
+        w.tracker.issue = dataclasses.replace(
+            w.tracker.issue, status_kind="completed", status_name="Done"
+        )
 
     world.humans["human"] = [resolve_human(close_issue)]
 

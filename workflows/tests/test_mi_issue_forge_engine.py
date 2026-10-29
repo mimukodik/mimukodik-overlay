@@ -133,7 +133,9 @@ def _cancel_during(role: str):
     """The person cancels the issue while the role's agent turn runs."""
 
     def respond(w: World, t: str, k: dict) -> dict:
-        w.tracker.issue = dataclasses.replace(w.tracker.issue, status_kind="canceled")
+        w.tracker.issue = dataclasses.replace(
+            w.tracker.issue, status_kind="canceled", status_name="Canceled"
+        )
         return DEFAULTS[role](w, t, k)
 
     return respond
@@ -265,7 +267,9 @@ def test_skip_label_after_grace_stops_silently():
 
 def test_issue_that_left_triage_during_grace_is_skipped():
     world = World(tracker=None)
-    world.tracker = FakeTracker(world.clock, status_kind="unstarted")
+    world.tracker = FakeTracker(
+        world.clock, status_kind="unstarted", status_name="Todo"
+    )
     assert run(world)["reason"] == "not_in_triage"
 
 
@@ -727,7 +731,7 @@ def test_a_closed_issue_gets_no_label_back_and_no_answer_request():
         if armed[0]:
             armed[0] = False
             world.tracker.issue = dataclasses.replace(
-                world.tracker.issue, status_kind="canceled"
+                world.tracker.issue, status_kind="canceled", status_name="Canceled"
             )
         return list_comments(issue)
 
@@ -2703,7 +2707,7 @@ def test_done_during_the_merge_does_not_stop_the_other_pull_requests():
     def merge_and_set_done(full_name, number, **kwargs):
         result = merge(full_name, number, **kwargs)
         world.tracker.issue = dataclasses.replace(
-            world.tracker.issue, status_kind="completed"
+            world.tracker.issue, status_kind="completed", status_name="Done"
         )
         return result
 
@@ -2733,7 +2737,7 @@ def test_done_during_the_merge_survives_another_round_of_the_merge():
     def merge_and_set_done(full_name, number, **kwargs):
         result = merge(full_name, number, **kwargs)
         world.tracker.issue = dataclasses.replace(
-            world.tracker.issue, status_kind="completed"
+            world.tracker.issue, status_kind="completed", status_name="Done"
         )
         return result
 
@@ -2780,7 +2784,9 @@ def test_done_stops_the_run_again_after_the_merge_hands_over_to_the_review_gate(
     world.github.update_branch = update_and_ask_for_a_review
 
     def fix_and_set_done(w: World, text: str, kwargs: dict) -> dict:
-        w.tracker.issue = dataclasses.replace(w.tracker.issue, status_kind="completed")
+        w.tracker.issue = dataclasses.replace(
+            w.tracker.issue, status_kind="completed", status_name="Done"
+        )
         return DEFAULTS["fix"](w, text, kwargs)
 
     world.responses["fix"] = [fix_and_set_done]
@@ -2800,7 +2806,7 @@ def test_canceled_during_the_merge_still_stops_the_run():
     def merge_and_cancel(full_name, number, **kwargs):
         result = merge(full_name, number, **kwargs)
         world.tracker.issue = dataclasses.replace(
-            world.tracker.issue, status_kind="canceled"
+            world.tracker.issue, status_kind="canceled", status_name="Canceled"
         )
         return result
 
@@ -3322,7 +3328,9 @@ def _close_when_stopped(world: World) -> None:
         lambda w: setattr(
             w.tracker,
             "issue",
-            dataclasses.replace(w.tracker.issue, status_kind="canceled"),
+            dataclasses.replace(
+                w.tracker.issue, status_kind="canceled", status_name="Canceled"
+            ),
         )
     ]
 
