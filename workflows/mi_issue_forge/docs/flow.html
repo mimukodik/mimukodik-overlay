@@ -903,7 +903,7 @@ flowchart TD
   L -- van --> O[Állapot betöltve, hiányzó címkék létrehozva;<br/>átveszi a leállt futás helyét, ha van;<br/>folytató komment saját futásjelölővel,<br/>az állapot a saját feladat-azonosító alá kerül]
   O --> P[Nyitott kérdés, segítségkérés vagy<br/>kommentkérés kivárása]
   P --> I2[Ember által feltett pixi-stop vagy pixi-skip kivárása<br/>minden takarítás és a mentett fázis lépései előtt;<br/>nincs hely vagy sorhely, az elődjétől maradt sem;<br/>a még várakozó döntési kapunál a döntés teszi vissza a pixi-working-et, és veszi vissza a helyet]
-  I2 --> Q[Folytatás a mentett fázisból]
+  I2 --> Q[Folytatás a mentett fázisból;<br/>az elmozdult fejű folytatott 2. kapu véget ér:<br/>a CI előtt felkerül a pixi-working]
   Q --> ST{Mentett megszakított turn: egyező szerep és alapcímke<br/>a loop, a 2. kapu changes javítása vagy<br/>a merging konfliktusjavítása első körében?}
   ST -- "nincs mentett megszakított turn" --> QN[A fázis a szokott módon folytatódik]
   ST -- igen --> SB{Megvan még a megszakított turn sandboxa?}
@@ -911,7 +911,7 @@ flowchart TD
   SB -- nem --> SN[Új thread: a turn saját feladata változatlanul]
   SC --> SD[Csak az egyező turn törli a mentett kulcsát,<br/>amikor az a turn visszatér]
   SN --> SD
-  ST -- "a folytatott 2. kapu vagy merge visszatér a loopba: elmozdult fej;<br/>a folytatott 2. kapu a CI előtt felteszi a pixi-working-et" --> SX[A mentett megszakított turn kulcsa törlődik]
+  ST -- "a folytatott 2. kapu vagy merge visszatér a loopba: elmozdult fej" --> SX[A mentett megszakított turn kulcsa törlődik]
   ST -- "az első kör egyező turn nélkül véget ér" --> SX
     </pre>
     <p class="note">Az ábra felső fele a linearbot (porta), az alsó a workflow. Váltásnak csak a <code>MI_ISSUE_FORGE_MODE</code> változása számít; a <code>MI_ISSUE_FORGE_TEST_ISSUES</code> és a <code>MI_ISSUE_FORGE_TEAM_KEYS</code> változása nem, de a folytatáskor mindig a mostani szűrők érvényesek. A linearbot a saját Postgres-adatbázisában tárolja az utoljára alkalmazott módot, a váltás sorszámát és a felfüggesztett issue-kat (a váltáshoz ez az adatbázis kell); a váltás egy olyan linearbot pod, amely más <code>MI_ISSUE_FORGE_MODE</code>-dal indul, mint a tárolt. Lépésenként (<code>services/linearbot/src/mi-issue-forge-sweep.ts</code>):</p>

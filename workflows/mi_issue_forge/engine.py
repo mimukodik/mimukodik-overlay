@@ -459,9 +459,10 @@ class ForgeEngine:
         self._phase_data: dict[str, Any] = {}
         self._open_gate: dict[str, Any] | None = None
         #: A resumed run whose saved state waits at a decision gate counts
-        #: that gate as open until `gate()` enters it again: a stop label or a
-        #: help request waited out before it neither puts `pixi-working` back
-        #: nor takes a slot.
+        #: that gate as open until `gate()` enters it again or a moved head
+        #: closes it: a stop label or a help request waited out before it
+        #: neither puts `pixi-working` back nor takes a slot, and its holder
+        #: entry says it waits for a person.
         self._decision_gate_pending = False
         #: False until the run has state of its own (a phase started, or the
         #: saved state was loaded): nothing is saved before, so a gate opened
@@ -784,8 +785,8 @@ class ForgeEngine:
         asked yet (`_human_waits` is zero); that gate puts `pixi-working` back
         when its decision completes. Once no other gate is open, a gate
         saved in the phase data counts too while the run has not entered it
-        again: a help request or a stop waited out before it leaves no open
-        gate behind."""
+        again and no moved head has closed it: a help request or a stop
+        waited out before it leaves no open gate behind."""
         gate = self._open_gate
         if gate is not None:
             return gate.get("kind") in DECISION_GATES
@@ -1298,9 +1299,10 @@ class ForgeEngine:
             await self.acquire_slot(returning=True, still_wanted=self._still_working)
 
     def _boundary(self) -> str | bool:
-        """Where the run is: waiting for a person, in an agent turn (False),
-        or working without an agent (CI, GitHub, merge, labels)."""
-        if self._person_waits:
+        """Where the run is: waiting for a person (also before a saved
+        decision gate that still waits), in an agent turn (False), or
+        working without an agent (CI, GitHub, merge, labels)."""
+        if self._person_waits or self._decision_gate_pending:
             return slots.PERSON
         return False if self._agent_active else slots.WORK
 

@@ -1801,7 +1801,7 @@ flowchart TD
   L -- yes --> O[State loaded, missing labels ensured;<br/>takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
   O --> P[Open question, help request or<br/>comment request waited out]
   P --> I2[Waits out a person's pixi-stop or pixi-skip<br/>before any clean-up or step of the saved phase;<br/>no slot or queue place, including its predecessor's;<br/>at a decision gate that still waits, its decision puts pixi-working back on and takes the slot back]
-  I2 --> Q[Goes on from the saved phase]
+  I2 --> Q[Goes on from the saved phase;<br/>a resumed Gate 2 whose head moved is over:<br/>pixi-working goes on before CI]
   Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
   ST -- "no saved stopped turn" --> QN[The phase goes on as usual]
   ST -- yes --> SB{Interrupted turn's sandbox still exists?}
@@ -1809,7 +1809,7 @@ flowchart TD
   SB -- no --> SN[New thread: the turn's own task unchanged]
   SC --> SD[Only the matching turn clears its saved key,<br/>when that turn returns]
   SN --> SD
-  ST -- "resumed Gate 2 or merge returns to loop: head moved;<br/>a resumed Gate 2 puts pixi-working on before CI" --> SX[Drop the saved stopped-turn key]
+  ST -- "resumed Gate 2 or merge returns to loop: head moved" --> SX[Drop the saved stopped-turn key]
   ST -- "first pass ends without a matching turn" --> SX
 ```
 

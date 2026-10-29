@@ -597,6 +597,61 @@ def test_a_lost_slot_before_a_saved_decision_gate_waits_for_the_person():
     assert "Waiting for a free slot" not in bodies(world)
 
 
+def test_a_yield_before_a_saved_decision_gate_leaves_no_queue_entry_for_the_run():
+    # A resumed run waits out a help request before its saved decision gate,
+    # so it has no open gate of its own while the saved one still waits for
+    # its person. It writes its boundary, a priority issue takes its slot,
+    # and the next renewal finds the slot gone. The run waits for the person
+    # at that gate and queues for nobody: a holder entry marked as working
+    # instead gets a yielded queue entry nobody waits on, and since only the
+    # queue head may take a slot it keeps returning issues off the free one.
+    world = happy_world()
+    busy(world, "a", extra="c")
+    world.kv[SLOTS]["holders"][ME] = {
+        "kind": "regular",
+        "key": "ENG-1",
+        "owner": FakeContext.task_id,
+        "since": 0,
+    }
+    free_on(world, "a")  # a wait for a free slot would end here
+    engine = make_engine(world)
+    asyncio.run(engine.read_issue())
+    engine.slot = "regular"
+    engine._open_gate = None
+    engine._decision_gate_pending = True
+    asyncio.run(engine._mark())
+    world.kv[SLOTS], kind = slots.take(
+        world.kv[SLOTS],
+        issue_id="p",
+        key="P",
+        owner="task-p",
+        returning=False,
+        now=world.now,
+        regular=CFG.regular_slots,
+        extra=CFG.extra_slots,
+        priority=1.0,
+    )
+    assert kind == "regular"
+    assert ME not in world.kv[SLOTS]["holders"]
+    asyncio.run(engine._renew_slot())
+    assert entries_for_me(world.kv[SLOTS]) == 0
+    assert "Waiting for a free slot" not in bodies(world)
+    # The priority issue gives the slot up: a returning issue takes it, not a
+    # queue entry of this run that nobody waits on.
+    del world.kv[SLOTS]["holders"]["p"]
+    _, kind = slots.take(
+        world.kv[SLOTS],
+        issue_id="r",
+        key="R",
+        owner="task-r",
+        returning=True,
+        now=world.now,
+        regular=CFG.regular_slots,
+        extra=CFG.extra_slots,
+    )
+    assert kind == "regular"
+
+
 def test_a_stop_wait_before_a_saved_decision_gate_leaves_the_label_and_slot_off():
     # A resumed run waits for a person's pixi-stop after the help request it
     # waited out, so it has no open gate of its own, and only the saved
