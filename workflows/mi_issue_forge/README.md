@@ -529,32 +529,52 @@ a run that already waits.
   of the issue stops the run, and it leaves the queue; `pixi-stop` or
   `pixi-skip` makes it leave the queue and wait until the label comes off. A
   run resumed after a mode switch keeps the slot its predecessor held and
-  drops the queue entry its predecessor left; without a slot, and a
+  preserves yielded precedence and a yielded queue position, and drops an
+  ordinary queue entry its predecessor left; without a slot, and a
   mode-switch start without saved state, it is a returning issue.
 - **The record.** The slots are one record in the workflow's key-value store
   (`slots:<tracker>`), changed with compare-and-swap writes
   (`ctx.kv_put(..., expected=...)`, porta), so two runs never take the same
   last slot. A slot names the run holding it and when that run began: a later
   run of the same issue (one for a new Triage entry, or a resumed run) takes
-  it over, and an earlier run that finds a later one on its slot stops without
-  freeing it. Queue entries carry the run's start the same way: an earlier run
+  it over while the entry is still in the record (see Run state), and an
+  earlier run that finds a later one on its slot stops without freeing it. Queue entries carry the run's start the same way: an earlier run
   that finds a later run's entry for its issue in the queue stops without
   changing or dropping it.
-- **Leases.** A holder renews its lease in full before every agent turn (a
-  turn may last as long as the platform's run limit), and at every check once
-  half of the lease is gone. The forge sets no time limit for agent turns of
-  its own: the platform's run limit applies (`SESSION_REQUESTER_MAX_DURATION_SECS`,
-  24 hours on Berek). The lease is that limit plus 30 minutes, 24 hours 30
-  minutes, a constant in the forge until the slot record tells a stopped run
-  from a working one by the run's state. A run that dies stops renewing, and
-  its slot is free once the lease runs out. A waiting issue frees the slots of
-  closed issues and of issues with a person's `pixi-skip` or `pixi-stop`
-  (an app's label frees nothing, as it does not stop that run) when it looks,
-  and takes a slot freed that way at once. A queue entry
-  nobody renews runs out after three poll intervals (15 minutes by default);
-  while it is first in the queue, nobody behind it can take a slot. The
-  release when a run ends or stops is best effort: when it fails, the run logs
-  `mi_issue_forge_slot_step_failed` (error level) and the lease frees the slot.
+- **Run state.** The `owner` of every holder and queue place is the run's
+  task id (`ctx.task_id`). At every slot look (take, ownership check, wait,
+  boundary or adoption), the forge asks `ctx.run_status(owner)` about the
+  owners of other issues. An earlier run of the same issue is not asked: when
+  the later run of the issue looks, its slot or queue place goes to that run
+  even when the earlier run has ended. A run of another issue that looks
+  first does ask about it and drops it when it has ended, so a later run
+  takes an earlier run's slot or queue place over only while the entry is
+  still in the record. A `mode-resume` run is the exception: linearbot gives
+  it `resume_stopped`, the task ids of every run the switch stopped that gets
+  a continuation, and the run asks about none of them. The slot or queue place
+  of such a run is left to the continuation of its own issue, which takes it
+  over. A resumed run that ends without taking its predecessor's entries over
+  (the issue was closed, a gate on the issue ended the run, or it was back in
+  Triage and the new run ended before its slot step) removes the entries that
+  the runs it continues (`resume_task`, `resume_owners`) left, because the
+  other resumed runs leave them alone; an entry of any other run of the issue,
+  a later run included, stays. A new issue started in the same seconds gets no list, so it may
+  drop a stopped run's entry before that run's continuation arrives (a known
+  limit). Active runs (pending, running or sleeping) keep their entries.
+  Inactive runs (completed, failed, cancelled or not found) lose their holders
+  and queue places; each removal logs `mi_issue_forge_slot_inactive` with the
+  issue and state; an entry that moved to the resumed run is not logged. Giving a
+  slot back, leaving the queue and freeing finished holders ask about no other
+  run. There is no lease or expiry timer. A waiting run frees a dead run's
+  entry at its next look. A status-call error keeps the record and
+  follows the slot step's existing failure handling.
+  A waiting issue also frees slots of closed issues and of issues with a
+  person's `pixi-skip` or `pixi-stop` (an app's label frees nothing).
+  Release when a run ends or stops is best effort: a failure logs
+  `mi_issue_forge_slot_step_failed`; another run frees the entry after the
+  holding run ends. A mode-switch resume takes over yielded precedence,
+  including a yielded queue entry's original position; only priority issues
+  pass that rank, and it has no time limit.
 - **Slot store failure.** Every other slot step (take, renew, release at a
   gate, leave the queue, free finished holders, adopt, read the clock) is
   tried three times, 2 and 10 seconds apart; a compare-and-swap that loses 20
@@ -578,14 +598,19 @@ a run that already waits.
 
 ```mermaid
 flowchart TD
-  G[Grace period over,<br/>still in Triage, no pixi-skip] --> F{First in the queue<br/>and a free regular slot?}
+  G[Grace period over,<br/>still in Triage, no pixi-skip] --> RS
+  F{First in the queue<br/>and a free regular slot?}
   F -- no --> W[Stays untouched in Triage;<br/>looks again every poll interval]
   W --> L{Left Triage, pixi-skip<br/>or a new Triage entry?}
   L -- yes --> E[The run ends silently,<br/>leaves the queue]
-  L -- no --> F
+  L -- no --> RS[Check other owners with ctx.run_status]
+  RS --> AC{Run active?}
+  AC -- yes --> F
+  AC -- no --> DR[Remove its holder or queue place;<br/>log issue and state] --> F
+  RS -- error --> ER[Keep entries; slot failure handling]
   F -- yes --> S[Start: labels, In Progress,<br/>start comment; holds a regular slot]
   S --> H{A human step?}
-  H -- no --> R[Work goes on; the lease is renewed<br/>before every agent turn]
+  H -- no --> R[Work goes on; ownership is checked<br/>before every agent turn]
   R --> H
   R -- the run ends --> FR[Slot freed]
   H -- yes --> K{Slot held: 10 min from the gate,<br/>or from the person's last reaction}
@@ -1051,8 +1076,8 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 The step's name says which slot step failed (`slot.take`, `slot.renew`,
 `slot.release`, `slot.leave`, `slot.drop`, `slot.adopt` or `slot.clock`).
 While the help request waits, Pixi runs no slot step: ENG-123 keeps the slot
-it had (it does not renew it), and no other issue takes it until its lease runs
-out (24 hours 30 minutes).
+it had while its run is active. Other runs check its state; a failed status
+call does not free it.
 
 1. Check porta: api-rs and its database (the `workflow_kv` table) must answer;
    the bullet has the error. "the slot record kept changing" means 20 writes
@@ -1407,8 +1432,10 @@ review (`pixi-sampled`). If it is wrong: revert PR and a new issue."
 
 To start over, move ENG-123 back to Triage (without `pixi-skip`). linearbot
 cancels the old run and starts a new one. After the grace period the new run
-needs a slot: it takes over the slot the old run held, or else waits untouched
-in Triage like any new issue (see [Waiting for a slot](#waiting-for-a-slot)).
+needs a slot: it takes over the slot or queue place the old run held, but
+only if that entry is still in the slot record (a run of another issue that
+looked first drops an ended run's entry), or else waits untouched in Triage
+like any new issue (see [Waiting for a slot](#waiting-for-a-slot)).
 Then you see a new start comment and, when the old run had open pull requests, "♻️ Closed the
 open pull requests of an earlier Pixi run (this run works on a new branch):"
 with their links; then a new plan at Gate 1 (see
@@ -1558,8 +1585,9 @@ another `MI_ISSUE_FORGE_MODE` than the stored one. Step by step
    deleted or unknown issue leaves the list; one the current filters (test
    list and team keys) do not handle stays for a later switch; any other gets
    a `mode-resume` run (idempotency key
-   `mi-issue-forge:linear:<issue id>:resume:<switch number>`) and leaves the
-   list.
+   `mi-issue-forge:linear:<issue id>:resume:<switch number>`, with the task ids
+   of all the stopped runs that get a continuation as `resume_stopped`) and
+   leaves the list.
 6. Every api-rs call and Linear read has a 3-second limit. A failed or slow
    call ends the attempt (`linearbot_forge_sweep_failed`, error level); one
    unreadable issue does not stop the others but keeps the switch unfinished.
@@ -1572,8 +1600,11 @@ filters no longer handle, but that was created after the cutoff, keeps
 running without doorbells: its gates notice a decision only at their next
 look (when the slot is due back, or at the 30-minute re-check). A
 cancelled run does not give its slot back: a resumed run takes it over (and
-drops the cancelled run's queue entry), and otherwise it is free when its
-lease runs out (see [Concurrency limit](#concurrency-limit)).
+keeps its yielded precedence and queue position, while an ordinary queue
+entry goes). Otherwise another run frees the slot or queue place when it
+looks and finds the owner inactive, except that the other resumed runs of the
+same switch leave it to the stopped run's continuation (see [Concurrency
+limit](#concurrency-limit)).
 
 **The workflow.** A run saves its state in the workflow key-value store (key
 `<tracker>:<issue id>`) at every phase boundary: `planning`, `plan_gate`,
@@ -1597,7 +1628,7 @@ flowchart TD
   G -- "finished, deleted or not found" --> J[Leaves the list]
   G -- not in the filters --> K[Stays for a later switch]
   G -- "read failed or over 3 s" --> RT[Stays; the switch stays unfinished;<br/>retry after 30 s, doubling to 5 min]
-  G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners]
+  G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners, resume_stopped]
   H --> I{What does the issue show?}
   I -- Done or canceled --> I1[Saved state deleted, nothing to do]
   I -- "pixi-stop or pixi-skip" --> I2[Goes on and stops at its first check:<br/>stop comment, waits for the label to come off]
@@ -1609,12 +1640,17 @@ flowchart TD
   P --> Q[Goes on from the saved phase]
 ```
 
-A `mode-resume` run gets two inputs from linearbot:
+A `mode-resume` run gets three inputs from linearbot:
 
 - `resume_task`: the task id of the run linearbot stopped;
 - `resume_owners`: a JSON array of the task ids whose saved state it may take
   over: the stopped run's task id first, then, when the stopped run was a
-  `mode-resume` run itself, that run's own `resume_owners`.
+  `mode-resume` run itself, that run's own `resume_owners`;
+- `resume_stopped`: a JSON array of the task ids of every run the switch
+  stopped that gets a continuation. At a slot look the run asks about none of
+  them and drops none of their holders or queue places: the continuation of
+  that issue takes its entry over. Missing or malformed, it is empty, and the
+  run asks about every other issue's owner.
 
 It resumes only state whose owner is one of them, never state another run
 saved. A resumed run takes the state over (saves it under its own task id)
@@ -1718,7 +1754,15 @@ Examples: ENG-123 waits at Gate 2 (open PR, `pixi-review-ready`). `test` →
 Gate 2. `on` → `off`: the run stops and nothing starts. Later `off` → `on`:
 ENG-123 continues at Gate 2 by itself, though nothing ran at the switch. `on`
 → `test` with `["ENG-123"]`: ENG-123 continues; ENG-130's run stops and stays
-stopped, because it is not on the list.
+stopped, because it is not on the list. Slots: ENG-123 and ENG-130 each hold
+a slot when `on` → `off` → `on` stops both runs, and both issues are handled
+again. linearbot starts both `mode-resume` runs at almost the same moment and
+gives each the task ids of both stopped runs as `resume_stopped`. ENG-130's
+run looks at the slot record first and finds ENG-123's slot with a cancelled
+owner: it neither asks about it nor drops it, because ENG-123's own run takes
+it over a moment later. If ENG-123's run ends first without taking it over
+(the issue was closed in those seconds), it removes the slot entries of its
+issue that its stopped predecessor left.
 
 ## Durability
 
@@ -1959,7 +2003,7 @@ fails.
 | `MI_ISSUE_FORGE_GRACE_SECONDS` | `600` | Wait before starting (none for an issue with `pixi-priority`); also how long an issue keeps its slot at a human step, from the gate and from each human reaction. At least 0; `0` gives the slot back at the first look. |
 | `MI_ISSUE_FORGE_REGULAR_SLOTS` | `2` | Issues worked on at the same time, shared by every handled team (see [Concurrency limit](#concurrency-limit)). At least 1. |
 | `MI_ISSUE_FORGE_EXTRA_SLOTS` | `1` | Extra slots, only for an issue coming back from a person (or resumed after a mode switch) when every regular slot is taken. At least 0; `0` switches them off. |
-| `MI_ISSUE_FORGE_SLOT_POLL_SECONDS` | `300` | How often an issue waiting for a slot looks again; a queue entry nobody renews runs out after three of these. At least 30. |
+| `MI_ISSUE_FORGE_SLOT_POLL_SECONDS` | `300` | How often an issue waiting for a slot looks again; inactive owners lose their holder or queue place at this look. At least 30. |
 | `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` | `2` | Plan check rounds before people decide. |
 | `MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS` | `3` | CI fixes in a row before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS` | `2` | Security-fix rounds before `pixi-needs-human`. |
@@ -2005,7 +2049,8 @@ passed to the harness as they are.
    and an idempotency key per Triage entry, cancels the previous run on
    re-entry, and emits `mi-issue-forge-signal` events as described in `events.py`.
    A mode switch like linearbot's starts runs with `"trigger": "mode-resume"`,
-   `"resume_task"` and `"resume_owners"` (see [Mode switch](#mode-switch)).
+   `"resume_task"`, `"resume_owners"` and `"resume_stopped"` (see [Mode
+switch](#mode-switch)).
    Every trigger other than `mode-resume` starts a run from the beginning.
 3. Let api-rs accept it: the ingress's spec in porta's `auth.rs` must name the
    workflow (`workflow_runs`) and allow events (`workflow_events: true`), or

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from workflows.mi_issue_forge import slots as S
 
-LIMITS = {"regular": 2, "extra": 1, "lease": 600.0, "queue_lease": 90.0}
+LIMITS = {"regular": 2, "extra": 1}
 
 
 def take(record, issue, now, *, returning=False, owner="", born=0.0):
@@ -110,14 +110,13 @@ def test_a_later_run_takes_the_slot_over_and_a_release_needs_the_owner():
     assert record["holders"]["a"]["owner"] == "new"
     # The earlier run neither takes it back nor renews it.
     assert take(record, "a", 2, owner="old", born=0) == (record, S.TAKEN)
-    assert S.renew(record, "a", "old", 2, 600.0, born=0) == (record, S.TAKEN)
-    assert S.adopt(record, "a", "old", 2, 600.0, born=0) == (record, S.TAKEN)
+    assert S.renew(record, "a", "old", 2, born=0) == (record, S.TAKEN)
+    assert S.adopt(record, "a", "old", 2, born=0) == (record, S.TAKEN)
     assert S.release(record, "a", "old") == record  # the superseded run frees nothing
     assert S.holding(S.release(record, "a", "new"), "a") == ""
-    assert S.holding(S.release(record, "a", None), "a") == ""
-    record, kind = S.adopt(record, "a", "third", 2, 600.0, born=2)
+    record, kind = S.adopt(record, "a", "third", 2, born=2)
     assert (kind, record["holders"]["a"]["owner"]) == ("regular", "third")
-    assert S.adopt(S.EMPTY, "a", "third", 2, 600.0) == (S.EMPTY, "")
+    assert S.adopt(S.EMPTY, "a", "third", 2) == (S.EMPTY, "")
 
 
 def test_a_resumed_run_drops_the_queue_entry_of_the_run_it_follows():
@@ -129,35 +128,33 @@ def test_a_resumed_run_drops_the_queue_entry_of_the_run_it_follows():
     record, kind = take(record, "x", 2, returning=True, owner="old", born=1.0)
     assert kind == ""
     assert [e["issue"] for e in record["queue"]] == ["x", "n"]
-    adopted, kind = S.adopt(record, "x", "new", 3, 600.0, born=3.0)
+    adopted, kind = S.adopt(record, "x", "new", 3, born=3.0)
     assert kind == ""  # no slot to take over
     assert [e["issue"] for e in adopted["queue"]] == ["n"]  # x no longer blocks
     # A later run's entry stays.
-    assert S.adopt(record, "x", "older", 3, 600.0, born=0.5)[0] == record
+    assert S.adopt(record, "x", "older", 3, born=0.5)[0] == record
 
 
-def test_leases_run_out_for_dead_holders_and_waiters():
+def test_records_stay_held_without_a_state_check():
     record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
     record = take(record, "c", 1)[0]
-    # "a" renews its lease, "b" is dead, "c" stopped waiting.
-    record, held = S.renew(record, "a", "task-a", 500, 600.0)
-    assert held == "held" and record["holders"]["a"]["until"] == 1100
-    record, kind = take(record, "d", 700)
-    assert kind == "regular"  # b's lease ran out at 600, c's queue entry at 91
-    assert set(record["holders"]) == {"a", "d"}
-    assert record["queue"] == []
+    record, held = S.renew(record, "a", "task-a", 500)
+    assert held == "held"
+    record, kind = take(record, "d", 10**15)
+    assert kind == ""
+    assert set(record["holders"]) == {"a", "b"}
+    assert [e["issue"] for e in record["queue"]] == ["c", "d"]
 
 
-def test_renew_writes_only_in_the_second_half_of_the_lease_and_notices_a_lost_slot():
+def test_renew_checks_ownership_and_notices_a_lost_slot():
     record = take(S.EMPTY, "a", 0)[0]
-    same, held = S.renew(record, "a", "task-a", 100, 600.0)
+    same, held = S.renew(record, "a", "task-a", 100)
     assert held == "held" and same == record
-    # An earlier run of the issue holding it (a resumed run's predecessor).
-    assert S.renew(record, "a", "later", 400, 600.0, born=5) == (record, "lost")
-    assert S.renew(record, "a", "task-a", 700, 600.0) == (record, "lost")
-    assert S.renew(S.EMPTY, "a", "task-a", 400, 600.0) == (S.EMPTY, "lost")
-    renewed, held = S.renew(record, "a", "task-a", 100, 600.0, full=True)
-    assert held == "held" and renewed["holders"]["a"]["until"] == 700
+    assert S.renew(record, "a", "later", 400, born=5) == (record, "lost")
+    assert S.renew(record, "a", "task-a", 10**15) == (record, "held")
+    assert S.renew(S.EMPTY, "a", "task-a", 400) == (S.EMPTY, "lost")
+    renewed, held = S.renew(record, "a", "task-a", 100, full=True)
+    assert held == "held" and renewed["holders"]["a"]["boundary"] is False
 
 
 def test_leaving_the_queue_and_dropping_finished_holders():
@@ -208,8 +205,6 @@ def bnd(record, issue, now, at=S.WORK, priority=None):
         at=at,
         regular=LIMITS["regular"],
         extra=LIMITS["extra"],
-        lease=LIMITS["lease"],
-        queue_lease=LIMITS["queue_lease"],
         priority=priority,
     )
 
@@ -324,17 +319,18 @@ def test_a_run_that_gave_way_waiting_for_a_person_blocks_nobody_and_keeps_its_ra
     record, kind = ptake(record, "p", 4, priority=4.0)
     assert kind == "regular" and "a" not in record["holders"]
     assert record["queue"] == []  # no queue entry: the gate blocks nobody
-    assert record["yielded"]["a"] == {"owner": "task-a"}
-    assert S.renew(record, "a", "task-a", 5, 600.0)[1] == S.YIELDED
-    # The mark has no time limit (a prune a day later keeps it); a returning
+    assert record["yielded"]["a"] == {"owner": "task-a", "born": 0.0}
+    assert S.renew(record, "a", "task-a", 5)[1] == S.YIELDED
+    # A state check leaves the mark available for adoption; a returning
     # issue queues, and when a's person decides, a still goes first.
-    day = 86_400
-    assert S.prune(record, day)["yielded"] == {"a": {"owner": "task-a"}}
+    assert S.prune(record, {"task-a": "cancelled"})["yielded"] == {
+        "a": {"owner": "task-a", "born": 0.0}
+    }
     record = take(record, "r", 6, returning=True)[0]
     record, kind = take(record, "a", 7, returning=True)
     assert kind == "" and [e["issue"] for e in record["queue"]] == ["a", "r"]
     assert record["queue"][0]["yielded"]
-    # It keeps its rank, also when its queue entry ran out, until it gets a
+    # It keeps its rank, also without its queue entry, until it gets a
     # slot; then the mark is gone.
     record = S.release(record, "b", "task-b")
     record["queue"] = [e for e in record["queue"] if e["issue"] != "a"]
@@ -347,7 +343,6 @@ def test_a_run_that_gave_way_waiting_for_a_person_blocks_nobody_and_keeps_its_ra
     assert S.release(marked, "b", "task-other")["yielded"] != {}
     assert S.release(marked, "b", "task-b")["yielded"] == {}
     assert S.release(marked, "b", "task-b")["yielded"] == {}
-    assert S.release(marked, "b", None)["yielded"] == {}
     assert S.drop(marked, ["b"])["yielded"] == {}
     assert S.normalized({"yielded": {"b": {}, "c": 1}})["yielded"] == {}
 
@@ -356,7 +351,7 @@ def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():
     # P1 got the label at 14:00 in the Backlog, P2 at 14:05 in Triage and
     # took the last slot; P1 enters Triage at 14:10: P2 gives way at its next
     # step boundary.
-    t1400, t1405, t1410 = 100.0, 105.0, 110.0  # seconds, for short leases
+    t1400, t1405, t1410 = 100.0, 105.0, 110.0  # label ordering timestamps
     record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
     record, kind = ptake(record, "p2", t1405, priority=t1405)
     assert kind == "extra"
@@ -383,7 +378,7 @@ def test_a_label_counts_from_when_it_was_added_also_on_a_slot_taken_without_it()
     assert kind == "" and "b" in record["holders"]
     assert record["holders"]["b"]["priority"] == 100.0
     # The holder's own renewal and boundary write its label time too.
-    renewed = S.renew(full_record(), "a", "task-a", 7, 600.0, priority=150.0)[0]
+    renewed = S.renew(full_record(), "a", "task-a", 7, priority=150.0)[0]
     assert renewed["holders"]["a"]["priority"] == 150.0
     marked = bnd(full_record(), "a", 7, priority=150.0)[0]
     assert marked["holders"]["a"]["priority"] == 150.0
@@ -422,16 +417,14 @@ def test_a_slot_taken_while_waiting_for_a_person_is_marked_and_can_be_given_way(
     assert kind == "extra" and "g" not in record["holders"]
 
 
-def test_a_boundary_ignores_expired_entries():
-    record = full_record()
-    record = ptake(record, "p", 3, priority=3.0)[0]  # queued, lease 90 s
-    # p's run died: its queue entry runs out, and b only marks itself.
-    record, (status, _) = bnd(record, "b", 3 + LIMITS["queue_lease"])
+def test_a_boundary_uses_only_confirmed_active_entries():
+    record = ptake(full_record(), "p", 3, priority=3.0)[0]
+    record = S.prune(record, {"task-p": "cancelled"})
+    record, (status, _) = bnd(record, "b", 4)
     assert status == "held" and "p" not in record["holders"]
-    # A holder whose lease ran out (a, at 600) does not count as taking a
-    # slot: x keeps its slot, and q takes the free one at its own look.
     record = ptake(full_record(), "q", 4, priority=4.0)[0]
-    record, (status, _) = bnd(record, "x", 600.5)
+    record = S.prune(record, {"task-a": "failed"})
+    record, (status, _) = bnd(record, "x", 5)
     assert status == "held" and "q" not in record["holders"]
     assert "a" not in record["holders"]
 
@@ -444,6 +437,6 @@ def test_a_boundary_without_a_waiting_priority_issue_only_marks_the_holder():
     record, (status, _) = bnd(record, "a", 5, False)
     assert status == "held" and record["holders"]["a"]["boundary"] is False
     record = bnd(record, "a", 5)[0]
-    renewed, held = S.renew(record, "a", "task-a", 6, 600.0, full=True)
+    renewed, held = S.renew(record, "a", "task-a", 6, full=True)
     assert held == "held" and renewed["holders"]["a"]["boundary"] is False
     assert bnd(record, "zz", 7) == (record, ("lost", ""))

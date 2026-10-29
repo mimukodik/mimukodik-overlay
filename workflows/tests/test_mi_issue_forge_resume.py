@@ -86,13 +86,16 @@ def resume(
     stopped: str = "task-0001-abcd",
     ctx: FakeContext | None = None,
     owners: Sequence[str] = (),
+    stopped_runs: Sequence[str] = (),
 ) -> dict:
     """A mode-resume run for the task linearbot stopped (`owners`: the task ids
-    whose saved state it may take over)."""
+    whose saved state it may take over; `stopped_runs`: the stopped runs of the
+    whole switch that get a continuation)."""
     engine = make_engine(world, cfg, ctx or ResumeContext(world))
     engine.trigger = RESUME_TRIGGER
     engine.resume_task = stopped
     engine.resume_owners = tuple(owners)
+    engine.resume_stopped = tuple(stopped_runs)
     return asyncio.run(engine.run())
 
 
@@ -119,7 +122,6 @@ def _slot_holder(issue: str, kind: str = "regular") -> dict:
         "key": issue.upper(),
         "owner": f"task-{issue}",
         "since": 0,
-        "until": 10**12,
     }
 
 

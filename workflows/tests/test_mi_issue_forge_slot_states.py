@@ -1,0 +1,611 @@
+"""Slot ownership follows platform run state."""
+
+import asyncio
+import copy
+import dataclasses
+
+import pytest
+from _mi_issue_forge_fakes import DEFAULTS, FakeContext, resolve_human
+from test_mi_issue_forge_concurrency import SLOTS, busy, free_on, mine
+from test_mi_issue_forge_engine import CFG, happy_world, make_engine, run
+from test_mi_issue_forge_resume import resume, stopped_run, stopper
+
+from workflows.mi_issue_forge import labels, slots
+from workflows.mi_issue_forge.engine import ForgeEngine, StopRun
+
+
+class StatusContext(FakeContext):
+    def __init__(self, world, states):
+        super().__init__(world)
+        self.states = states
+        self.asked = []
+
+    async def run_status(self, task_id):
+        self.asked.append(task_id)
+        value = self.states[task_id]
+        if isinstance(value, Exception):
+            raise value
+        return {"active": value in ("pending", "running", "sleeping"), "state": value}
+
+
+@pytest.mark.parametrize("state", ["completed", "failed", "cancelled", "not_found"])
+def test_dead_holder_is_freed_at_the_next_look(state):
+    world = happy_world()
+    busy(world, "a", "b")
+    ctx = StatusContext(world, {"task-a": state, "task-b": "running"})
+    engine = make_engine(world, ctx=ctx)
+    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    assert "a" not in world.kv[SLOTS]["holders"]
+    assert set(ctx.asked) == {"task-a", "task-b"}
+    assert any(log["fields"].get("state") == state for log in ctx.logs)
+
+
+def test_active_holders_and_queue_places_survive_elapsed_time():
+    world = happy_world()
+    busy(world, "a", "b")
+    world.kv[SLOTS]["queue"] = [{"issue": "q", "owner": "task-q", "since": 0}]
+    world.now = 10**15
+    ctx = StatusContext(world, dict.fromkeys(["task-a", "task-b", "task-q"], "running"))
+    engine = make_engine(world, ctx=ctx)
+    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
+    assert world.kv[SLOTS]["queue"][0]["issue"] == "q"
+    assert set(ctx.asked) == {"task-a", "task-b", "task-q"}
+
+
+def test_dead_queue_place_is_dropped():
+    world = happy_world()
+    world.kv[SLOTS] = {
+        "holders": {},
+        "queue": [{"issue": "q", "owner": "task-q", "since": 0}],
+    }
+    ctx = StatusContext(world, {"task-q": "cancelled"})
+    engine = make_engine(world, ctx=ctx)
+    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    assert world.kv[SLOTS]["queue"] == []
+    assert ctx.asked == ["task-q"]
+
+
+def test_status_error_keeps_the_record():
+    world = happy_world()
+    busy(world, "a", "b")
+    before = copy.deepcopy(world.kv[SLOTS])
+    ctx = StatusContext(world, {"task-a": RuntimeError("status unavailable")})
+    engine = make_engine(world, ctx=ctx)
+    assert (
+        asyncio.run(
+            engine._slot_change(
+                "take", lambda record, now: (slots.EMPTY, None), best_effort=True
+            )
+        )
+        is None
+    )
+    assert world.kv[SLOTS] == before
+    assert any(log["event"] == "mi_issue_forge_slot_step_failed" for log in ctx.logs)
+
+
+def test_mode_switch_keeps_yielded_precedence():
+    world = happy_world()
+    busy(world, "a", "b", extra="c")
+    world.kv[SLOTS]["yielded"] = {"q": {"owner": "old"}}
+    world.kv[SLOTS]["queue"] = [
+        {
+            "issue": "q",
+            "owner": "old",
+            "born": 1,
+            "since": 1,
+            "yielded": True,
+        },
+    ]
+    record, kind = slots.adopt(world.kv[SLOTS], "q", "new", 2, born=2)
+    assert kind == ""
+    assert record["yielded"]["q"]["owner"] == "new"
+    record, kind = slots.take(
+        record,
+        issue_id="q",
+        key="Q",
+        owner="new",
+        returning=True,
+        now=3,
+        born=2,
+        regular=2,
+        extra=1,
+    )
+    assert kind == ""
+    assert record["queue"][0]["yielded"] is True
+
+
+@pytest.mark.parametrize("operation", ["renew", "boundary", "adopt"])
+def test_each_slot_operation_checks_other_runs(operation):
+    world = happy_world()
+    busy(world, "a", "b")
+    ctx = StatusContext(world, {"task-a": "cancelled", "task-b": "sleeping"})
+    engine = make_engine(world, ctx=ctx)
+    record = world.kv[SLOTS]
+    record["holders"][engine.issue_id] = {
+        "owner": ctx.task_id,
+        "kind": "extra",
+    }
+    record["queue"] = [{"issue": "q", "owner": "task-q"}]
+    ctx.states["task-q"] = "failed"
+    if operation == "adopt":
+        record["holders"][engine.issue_id]["owner"] = "predecessor"
+
+        def change(record, now):
+            return slots.adopt(record, engine.issue_id, ctx.task_id, now, born=1)
+
+        asyncio.run(engine._slot_change("adopt", change))
+    else:
+        engine.slot = "extra"
+        asyncio.run(engine._renew_slot() if operation == "renew" else engine._mark())
+    assert "a" not in world.kv[SLOTS]["holders"]
+    assert "b" in world.kv[SLOTS]["holders"]
+    assert world.kv[SLOTS]["queue"] == []
+    assert ctx.task_id not in ctx.asked
+
+
+def test_adoption_keeps_precedence_when_the_predecessor_has_ended():
+    world = happy_world()
+    busy(world, "a", "b", extra="c")
+    world.kv[SLOTS]["yielded"] = {"q": {"owner": "old"}}
+    world.kv[SLOTS]["queue"] = [
+        {
+            "issue": "q",
+            "owner": "old",
+            "since": 1,
+            "born": 1,
+            "yielded": True,
+        },
+        {"issue": "r", "owner": "task-r", "since": 2, "yielded": True},
+    ]
+    ctx = StatusContext(
+        world, dict.fromkeys(["task-a", "task-b", "task-c", "task-r"], "running")
+    )
+    engine = make_engine(world, ctx=ctx)
+    engine.issue_id = "q"
+
+    def change(record, now):
+        return slots.adopt(record, "q", ctx.task_id, now, born=3)
+
+    asyncio.run(engine._slot_change("adopt", change))
+    record = world.kv[SLOTS]
+    assert record["yielded"]["q"]["owner"] == ctx.task_id
+    assert record["queue"][0]["owner"] == ctx.task_id
+    assert record["queue"][0]["since"] == 1
+    assert "old" not in ctx.asked
+
+
+def test_an_older_adoption_cannot_take_a_newer_yielded_mark():
+    record = {"yielded": {"q": {"owner": "new", "born": 3}}}
+    adopted, kind = slots.adopt(record, "q", "old", 4, born=2)
+    assert kind == slots.TAKEN
+    assert adopted["yielded"]["q"]["owner"] == "new"
+
+
+def test_precedence_survives_pruning_before_adoption():
+    world = happy_world()
+    busy(world, "a", "b", extra="c")
+    record = world.kv[SLOTS]
+    record["yielded"] = {"q": {"owner": "old"}}
+    record["queue"] = [
+        {"issue": "q", "owner": "old", "born": 1, "since": 1, "yielded": True},
+        {"issue": "r", "owner": "task-r", "since": 2, "yielded": True},
+    ]
+    record = slots.prune(record, {"old": "cancelled"})
+    assert [e["issue"] for e in record["queue"]] == ["r"]
+    record, _ = slots.adopt(record, "q", "new", 3, born=3)
+    record, kind = slots.take(
+        record,
+        issue_id="q",
+        key="Q",
+        owner="new",
+        returning=True,
+        now=4,
+        born=3,
+        regular=2,
+        extra=1,
+    )
+    assert kind == ""
+    assert [e["issue"] for e in record["queue"]] == ["q", "r"]
+
+
+def test_an_older_take_cannot_remove_a_newer_yielded_mark():
+    record = {"yielded": {"q": {"owner": "new", "born": 3}}}
+    changed, kind = slots.take(
+        record,
+        issue_id="q",
+        key="Q",
+        owner="old",
+        returning=True,
+        now=4,
+        born=2,
+        regular=2,
+        extra=1,
+    )
+    assert kind == slots.TAKEN
+    assert changed == slots.normalized(record)
+
+
+def test_a_replay_after_a_slot_wait_matches_the_checkpoints():
+    world = happy_world()
+    busy(world, "a", "b")
+    free_on(world, "a")
+    ctx = FakeContext(world)
+    first = run(world, CFG, ctx)
+    replay = FakeContext(world, memo=dict(ctx.memo))
+    assert run(world, CFG, replay) == first
+    outer = lambda names: [n for n in names if not n.endswith(":wait")]
+    assert replay.step_names == outer(ctx.step_names)
+
+
+def test_a_failed_check_of_finished_holders_logs_nothing_as_a_slot_failure():
+    world = happy_world()
+    busy(world, "a", "b")
+    ctx = StatusContext(world, {"task-a": RuntimeError("status unavailable")})
+    engine = make_engine(world, ctx=ctx)
+    assert asyncio.run(engine._drop_finished_holders()) is False
+    assert not any(
+        log["event"] == "mi_issue_forge_slot_step_failed" for log in ctx.logs
+    )
+    assert ctx.asked == []
+
+
+def test_a_transferred_entry_is_not_logged_as_dropped():
+    world = happy_world()
+    busy(world, "a", "b", extra="c")
+    engine_ctx = StatusContext(
+        world, dict.fromkeys(["task-a", "task-b", "task-c"], "running")
+    )
+    engine = make_engine(world, ctx=engine_ctx)
+    world.kv[SLOTS]["holders"][engine.issue_id] = {
+        "kind": "extra",
+        "owner": "predecessor",
+    }
+
+    def change(record, now):
+        return slots.adopt(record, engine.issue_id, engine_ctx.task_id, now, born=1)
+
+    asyncio.run(engine._slot_change("adopt", change))
+    holder = world.kv[SLOTS]["holders"][engine.issue_id]
+    assert holder["owner"] == engine_ctx.task_id
+    assert not any(
+        log["event"] == "mi_issue_forge_slot_inactive" for log in engine_ctx.logs
+    )
+
+
+def test_an_entry_without_an_owner_is_kept_and_asks_nobody():
+    world = happy_world()
+    world.kv[SLOTS] = {"holders": {"x": {"kind": "regular"}}, "queue": []}
+    ctx = StatusContext(world, {})
+    engine = make_engine(world, ctx=ctx)
+    record = asyncio.run(
+        engine._slot_change(
+            "renew", lambda record, now: (record, record), best_effort=True
+        )
+    )
+    assert "x" in record["holders"]
+    assert ctx.asked == []
+    assert not any(
+        log["event"] == "mi_issue_forge_slot_step_failed" for log in ctx.logs
+    )
+
+
+@pytest.mark.parametrize("operation", ["release", "leave", "drop"])
+def test_giving_a_slot_back_does_not_ask_about_other_runs(operation):
+    world = happy_world()
+    busy(world, "a", "b")
+    ctx = StatusContext(world, {"task-a": RuntimeError("status unavailable")})
+    engine = make_engine(world, ctx=ctx)
+    asyncio.run(
+        engine._slot_change(
+            operation, lambda record, now: (record, None), best_effort=True
+        )
+    )
+    assert ctx.asked == []
+    assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
+
+
+def test_a_failed_run_status_in_a_take_asks_a_person_and_frees_nothing():
+    world = happy_world()
+    busy(world, "a", "b")
+    free_on(world, "a")
+    world.run_states = {"task-a": RuntimeError("status unavailable")}
+    asked = []
+
+    def help_arrives(w):
+        asked.append((w.tracker.bodies()[-1], set(w.kv[SLOTS]["holders"])))
+        w.run_states = {}
+        resolve_human()(w)
+
+    world.humans["human"] = [help_arrives]
+    assert run(world)["status"] == "merged"
+    assert "Technical failure in step “slot.take”" in asked[0][0]
+    assert "status unavailable" in asked[0][0]
+    assert asked[0][1] == {"a", "b"}
+    assert mine(world) == ""
+
+
+def test_an_old_record_with_lease_fields_is_read_by_run_state_only():
+    world = happy_world()
+    world.now = 10**15
+    world.kv[SLOTS] = {
+        "holders": {
+            issue: {
+                "kind": "regular",
+                "key": issue.upper(),
+                "owner": f"task-{issue}",
+                "since": 0,
+                "until": 0,
+            }
+            for issue in ("a", "b")
+        },
+        "queue": [{"issue": "q", "owner": "task-q", "since": 0, "until": 0}],
+    }
+    ctx = StatusContext(world, dict.fromkeys(["task-a", "task-b", "task-q"], "running"))
+    engine = make_engine(world, ctx=ctx)
+    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
+    assert world.kv[SLOTS]["queue"][0]["issue"] == "q"
+
+
+@pytest.mark.parametrize("state", ["completed", "failed", "cancelled", "not_found"])
+def test_a_later_run_takes_over_the_slot_of_an_ended_run_of_its_issue(state):
+    world = happy_world()
+    busy(world, "a", "c")
+    record = world.kv[SLOTS]
+    record["holders"]["c"]["kind"] = "extra"
+    me = world.tracker.issue.id
+    record["holders"][me] = {
+        "kind": "regular",
+        "key": "ME",
+        "owner": "task-0000-old",
+        "born": 0,
+        "since": 0,
+    }
+    record["queue"] = [
+        {"issue": "r", "owner": "task-r", "since": 5, "returning": True, "born": 0}
+    ]
+    ctx = StatusContext(
+        world, {"task-a": "running", "task-c": "running", "task-r": "running"}
+    )
+    ctx.states["task-0000-old"] = state
+    engine = make_engine(world, ctx=ctx)
+    assert asyncio.run(engine._take_slot(returning=True)) == "regular"
+    record = world.kv[SLOTS]
+    assert record["holders"][me]["owner"] == ctx.task_id
+    assert [e["issue"] for e in record["queue"]] == ["r"]
+
+
+def test_a_later_run_takes_over_the_queue_place_of_an_ended_run_of_its_issue():
+    world = happy_world()
+    busy(world, "a", "b", extra="c")
+    me = world.tracker.issue.id
+    world.kv[SLOTS]["queue"] = [
+        {
+            "issue": me,
+            "owner": "task-0000-old",
+            "since": 1,
+            "born": 0,
+            "returning": True,
+        },
+        {"issue": "r", "owner": "task-r", "since": 5, "returning": True, "born": 0},
+    ]
+    ctx = StatusContext(
+        world,
+        {
+            "task-a": "running",
+            "task-b": "running",
+            "task-c": "running",
+            "task-r": "running",
+            "task-0000-old": "cancelled",
+        },
+    )
+    engine = make_engine(world, ctx=ctx)
+    assert asyncio.run(engine._take_slot(returning=True)) == ""
+    queue = world.kv[SLOTS]["queue"]
+    assert [e["issue"] for e in queue] == [me, "r"]
+    assert queue[0]["owner"] == ctx.task_id
+    assert queue[0]["since"] == 1
+    assert "task-0000-old" not in ctx.asked
+
+
+# A run that took the slot after the stopped one and before the resumed run
+# looked: later than the stopped run, earlier than the clock of the look.
+NEWER = 1
+
+
+def stopped_world(*listed):
+    """Holders a and b, and a queue place q, owned by runs that a mode switch
+    stopped; the run under test lists `listed` as continuations."""
+    world = happy_world()
+    busy(world, "a", "b")
+    world.kv[SLOTS]["queue"] = [{"issue": "q", "owner": "task-q", "since": 0}]
+    states = dict.fromkeys(["task-a", "task-b", "task-q"], "cancelled")
+    ctx = StatusContext(world, states)
+    engine = make_engine(world, ctx=ctx)
+    engine.resume_stopped = tuple(listed)
+    return world, ctx, engine
+
+
+def test_a_stopped_run_with_a_continuation_keeps_its_holder_and_queue_place():
+    world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    record = world.kv[SLOTS]
+    assert set(record["holders"]) == {"a", "b"}
+    assert [e["issue"] for e in record["queue"]] == ["q", world.tracker.issue.id]
+    assert ctx.asked == []
+    assert not any(log["event"] == "mi_issue_forge_slot_inactive" for log in ctx.logs)
+
+
+def test_an_unlisted_dead_entry_is_dropped_next_to_a_listed_one():
+    world, ctx, engine = stopped_world("task-a")
+    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    record = world.kv[SLOTS]
+    assert set(record["holders"]) == {"a", world.tracker.issue.id}
+    assert record["queue"] == []
+    assert ctx.asked == ["task-b", "task-q"]
+
+
+@pytest.mark.parametrize("operation", ["take", "renew", "boundary", "adopt"])
+def test_every_slot_look_leaves_a_listed_entry_alone(operation):
+    world, ctx, engine = stopped_world("task-a", "task-q")
+    engine.slot = "regular"
+    world.kv[SLOTS]["holders"][engine.issue_id] = {
+        "kind": "extra",
+        "owner": ctx.task_id,
+        "born": 0,
+    }
+    if operation == "adopt":
+        world.kv[SLOTS]["holders"][engine.issue_id]["owner"] = "predecessor"
+
+        def change(record, now):
+            return slots.adopt(record, engine.issue_id, ctx.task_id, now, born=1)
+
+        asyncio.run(engine._slot_change("adopt", change))
+    elif operation == "take":
+        asyncio.run(engine._take_slot(returning=True))
+    elif operation == "renew":
+        asyncio.run(engine._renew_slot())
+    else:
+        asyncio.run(engine._mark())
+    record = world.kv[SLOTS]
+    assert "a" in record["holders"]
+    assert "b" not in record["holders"]
+    assert [e["issue"] for e in record["queue"]] == ["q"]
+    assert ctx.asked == ["task-b"]
+
+
+def test_the_continuation_of_a_listed_issue_takes_its_slot_over():
+    world = happy_world()
+    me = world.tracker.issue.id
+    busy(world, "a", "c")
+    record = world.kv[SLOTS]
+    record["holders"][me] = {
+        "kind": "regular",
+        "key": "ME",
+        "owner": "task-0000-old",
+        "born": 0,
+        "since": 0,
+    }
+    other_ctx = StatusContext(
+        world, {"task-a": "running", "task-c": "running", "task-0000-old": "cancelled"}
+    )
+    other = make_engine(world, ctx=other_ctx)
+    other.issue_id = "x"
+    other.resume_stopped = ("task-0000-old",)
+    assert asyncio.run(other._take_slot(returning=False)) == ""
+    assert world.kv[SLOTS]["holders"][me]["owner"] == "task-0000-old"
+    assert "task-0000-old" not in other_ctx.asked
+    ctx = StatusContext(world, {"task-a": "running", "task-c": "running"})
+    own = make_engine(world, ctx=ctx)
+    assert asyncio.run(own._take_slot(returning=True)) == "regular"
+    assert world.kv[SLOTS]["holders"][me]["owner"] == ctx.task_id
+
+
+def test_a_resumed_run_of_a_closed_issue_leaves_no_entry_of_its_issue():
+    world = happy_world()
+    me = world.tracker.issue.id
+    world.kv[SLOTS] = {
+        "holders": {me: {"kind": "regular", "owner": "task-0001-abcd", "born": 0}},
+        "queue": [
+            {"issue": "q", "owner": "task-q", "since": 0},
+            {"issue": me, "owner": "task-0001-abcd", "since": 0},
+        ],
+        "yielded": {me: {"owner": "task-0001-abcd"}},
+    }
+    world.tracker.set_status(world.tracker.issue, "done")
+    assert resume(world, stopped_runs=["task-q"])["reason"] == "finished"
+    record = world.kv[SLOTS]
+    assert me not in record["holders"]
+    assert me not in record["yielded"]
+    assert [e["issue"] for e in record["queue"]] == ["q"]
+
+
+def test_a_resumed_run_of_a_closed_issue_does_not_touch_a_newer_runs_entry():
+    world = happy_world()
+    me = world.tracker.issue.id
+    newer = {"kind": "regular", "owner": "task-9999-new", "born": NEWER}
+    world.kv[SLOTS] = {"holders": {me: dict(newer)}, "queue": []}
+    world.tracker.set_status(world.tracker.issue, "done")
+    assert resume(world)["reason"] == "finished"
+    assert world.kv[SLOTS]["holders"][me] == newer
+
+
+def back_in_triage(world):
+    world.tracker.issue = dataclasses.replace(
+        world.tracker.issue,
+        status_kind="triage",
+        triage_entered_at="2026-01-02T00:00:00.000Z",
+    )
+
+
+def test_a_resumed_run_that_a_skip_label_ends_leaves_no_entry_of_its_issue():
+    world = happy_world()
+    me = world.tracker.issue.id
+    world.kv[SLOTS] = {
+        "holders": {me: {"kind": "regular", "owner": "task-0001-abcd", "born": 0}},
+        "queue": [],
+    }
+    back_in_triage(world)
+    world.tracker.human_add(labels.SKIP)
+    assert resume(world)["reason"] == "pixi_skip"
+    assert me not in world.kv[SLOTS]["holders"]
+
+
+def test_a_resumed_run_that_a_skip_label_ends_does_not_touch_a_newer_runs_entry():
+    world = happy_world()
+    me = world.tracker.issue.id
+    newer = {"kind": "regular", "owner": "task-9999-new", "born": NEWER}
+    world.kv[SLOTS] = {"holders": {me: dict(newer)}, "queue": []}
+    back_in_triage(world)
+    world.tracker.human_add(labels.SKIP)
+    assert resume(world)["reason"] == "pixi_skip"
+    assert world.kv[SLOTS]["holders"][me] == newer
+
+
+def test_releasing_earlier_runs_removes_only_the_named_predecessors_entries():
+    me = "m"
+    other = {"issue": "q", "owner": "task-q", "born": 0}
+    record = {
+        "holders": {me: {"kind": "regular", "owner": "old", "born": 0}},
+        "queue": [{"issue": me, "owner": "old", "born": 0}, other],
+        "yielded": {me: {"owner": "old"}},
+    }
+    cleared = slots.release_earlier(record, me, ("old",))
+    assert cleared["holders"] == {}
+    assert cleared["queue"] == [other]
+    assert cleared["yielded"] == {}
+    for owner, born in (("now", 5), ("later", 9)):
+        kept = {
+            "holders": {me: {"kind": "regular", "owner": owner, "born": born}},
+            "queue": [{"issue": me, "owner": owner, "born": born}],
+            "yielded": {me: {"owner": owner, "born": born}},
+        }
+        assert slots.release_earlier(kept, me, ("old",)) == slots.normalized(kept)
+
+
+def test_a_resumed_run_that_ends_before_it_took_over_leaves_no_earlier_entry(
+    monkeypatch,
+):
+    world = happy_world()
+    me = world.tracker.issue.id
+    world.responses["implement"] = [stopper, DEFAULTS["implement"]]
+    stopped_run(world)
+    world.kv[SLOTS] = {
+        "holders": {me: {"kind": "regular", "owner": "task-0001-abcd", "born": 0}},
+        "queue": [
+            {"issue": "q", "owner": "task-q", "since": 0},
+            {"issue": me, "owner": "task-0001-abcd", "since": 0},
+        ],
+        "yielded": {me: {"owner": "task-0001-abcd"}},
+    }
+
+    async def closed(self):
+        raise StopRun("finished")
+
+    monkeypatch.setattr(ForgeEngine, "_ensure_labels_on_resume", closed)
+    assert resume(world, stopped_runs=["task-q"])["reason"] == "finished"
+    record = world.kv[SLOTS]
+    assert me not in record["holders"]
+    assert me not in record["yielded"]
+    assert [e["issue"] for e in record["queue"]] == ["q"]

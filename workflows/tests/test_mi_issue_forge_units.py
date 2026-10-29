@@ -1037,6 +1037,7 @@ def test_workflow_metadata_and_input_parsing():
         "triage_key": "",
         "resume_task": "",
         "resume_owners": [],
+        "resume_stopped": [],
     }
     assert (
         forge_workflow.parse_input(
@@ -1053,6 +1054,17 @@ def test_workflow_metadata_and_input_parsing():
             forge_workflow.parse_input(
                 {"issue_id": "abc", "resume_owners": bad_owners}
             )["resume_owners"]
+            == []
+        )
+    stopped = forge_workflow.parse_input(
+        {"issue_id": "abc", "resume_stopped": [" task-3 ", "task-4"]}
+    )["resume_stopped"]
+    assert stopped == ["task-3", "task-4"]
+    for bad_stopped in ("task-3", ["task-3", ""], [" "], {"a": 1}, None):
+        assert (
+            forge_workflow.parse_input(
+                {"issue_id": "abc", "resume_stopped": bad_stopped}
+            )["resume_stopped"]
             == []
         )
     for bad in (None, {}, {"issue_id": "x", "tracker": "jira"}):

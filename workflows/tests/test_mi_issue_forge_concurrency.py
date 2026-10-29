@@ -43,13 +43,12 @@ ME = "issue-uuid-1"
 FAR = 10**12
 
 
-def holder(issue: str, kind: str = "regular", until: float = FAR) -> dict:
+def holder(issue: str, kind: str = "regular") -> dict:
     return {
         "kind": kind,
         "key": issue.upper(),
         "owner": f"task-{issue}",
         "since": 0,
-        "until": until,
     }
 
 
@@ -184,7 +183,7 @@ def test_a_waiting_new_issue_that_leaves_triage_ends_and_leaves_the_queue():
 def test_a_finished_or_dead_holder_frees_its_slot():
     world = happy_world()
     busy(world, "a", "b")
-    world.kv[SLOTS]["holders"]["b"]["until"] = 0  # a dead run's lease ran out
+    world.run_states = {"task-b": "failed"}
     world.tracker.other_issues["a"] = other_issue("a")
     assert run(world)["status"] == "merged"
     assert not any("slot.wait." in n for n in world.sleeps)
@@ -449,26 +448,25 @@ def test_a_help_request_gives_the_slot_back_too():
     assert states == [""]
 
 
-# ------------------------------------------------------------------ leases
+# ------------------------------------------------------------------ ownership
 
 
-def test_a_long_run_renews_its_lease_and_takes_a_lost_slot_back():
+def test_a_long_run_keeps_its_slot_and_takes_a_lost_slot_back():
     world = happy_world()
-    untils: list[float] = []
+    owners = []
     agent = world.agent
 
     def slow(text: str, kwargs: dict) -> dict:
         entry = world.kv[SLOTS]["holders"].get(ME)
-        untils.append(entry["until"] if entry else 0)
-        if len(untils) == 3:
-            del world.kv[SLOTS]["holders"][ME]  # pruned by another run
-        world.now += 3000  # every turn takes long
+        owners.append(entry["owner"])
+        if len(owners) == 3:
+            del world.kv[SLOTS]["holders"][ME]
+        world.now += 10**10
         return agent(text, kwargs)
 
-    world.agent = slow  # type: ignore[method-assign]
+    world.agent = slow
     assert run(world)["status"] == "merged"
-    assert untils[0] < untils[1]  # renewed before the next turn
-    assert untils[3] > untils[2]  # taken back after it was lost
+    assert set(owners) == {FakeContext.task_id}
     assert mine(world) == ""
 
 
@@ -519,18 +517,15 @@ def test_a_slot_lost_before_an_agent_turn_is_taken_back_with_pixi_working_on():
     assert held and all(held)  # the slot is back before every agent turn
 
 
-def test_every_agent_turn_starts_with_a_full_lease():
-    # A turn may run for the whole agent turn limit, so the lease is renewed
-    # in full before each one, also before a turn that goes on after a
-    # provider error.
+def test_every_agent_turn_checks_ownership():
+    # Ownership is checked before each turn and provider continuation.
     world = happy_world()
-    lease = 24 * 3600 + 1800  # the platform's run limit (24 h) plus 30 minutes
-    left: list[float] = []
+    owners: list[str] = []
     agent = world.agent
     calls = [0]
 
     def turn(text: str, kwargs: dict) -> dict:
-        left.append(world.kv[SLOTS]["holders"][ME]["until"] - world.now)
+        owners.append(world.kv[SLOTS]["holders"][ME]["owner"])
         world.now += 100
         calls[0] += 1
         if calls[0] == 2:
@@ -539,8 +534,8 @@ def test_every_agent_turn_starts_with_a_full_lease():
 
     world.agent = turn  # type: ignore[method-assign]
     assert run(world)["status"] == "merged"
-    assert len(left) > 3
-    assert set(left) == {lease}
+    assert len(owners) > 3
+    assert set(owners) == {FakeContext.task_id}
 
 
 def test_pixi_working_stays_on_while_the_run_waits_for_a_slot_after_a_gate_decision():
@@ -763,8 +758,8 @@ def test_a_resumed_run_of_a_finished_issue_frees_the_slot():
 
 
 def test_a_failing_slot_release_of_a_finished_issue_asks_nobody():
-    # Like every other stop path, the release is best effort: the lease frees
-    # the slot later, and a closed issue gets no help request.
+    # Like every other stop path, release is best effort: another run checks
+    # its state later, and a closed issue gets no help request.
     world = happy_world()
     world.responses["implement"] = [lambda w, t, k: stop(w), DEFAULTS["implement"]]
     stopped_run(world)
@@ -831,7 +826,6 @@ def test_a_superseded_waiter_leaves_the_newer_runs_queue_entry():
         "key": "ENG-1",
         "owner": "task-newer",
         "since": 0,
-        "until": FAR,
         "returning": False,
         "born": 2e6,
     }
@@ -1627,7 +1621,6 @@ def priority_entry(issue: str, when: float = 1.0) -> dict:
         "since": 0,
         "returning": False,
         "priority": when,
-        "until": FAR,
     }
 
 
@@ -1813,8 +1806,6 @@ def test_a_holder_waiting_for_the_merge_state_gives_its_slot_to_a_priority_issue
                 now=w.now,
                 regular=CFG.regular_slots,
                 extra=CFG.extra_slots,
-                lease=FAR,
-                queue_lease=FAR,
                 priority=1.0,
             )
             assert kind == "regular"
@@ -1888,8 +1879,6 @@ def test_a_waiting_priority_issue_starts_at_once_when_a_holder_rings_its_bell():
                 at=slots.WORK,
                 regular=CFG.regular_slots,
                 extra=CFG.extra_slots,
-                lease=FAR,
-                queue_lease=FAR,
             )
             assert (status, rung) == (slots.YIELDED, bell)
             started.append(w.now)
@@ -1913,7 +1902,7 @@ def test_a_waiting_priority_issue_starts_at_once_when_a_holder_rings_its_bell():
 def test_a_slot_handed_to_a_waiter_that_stops_waiting_is_freed():
     # A holder hands its slot to the waiting priority issue, but before the
     # waiter takes it the issue leaves Triage: the run ends and must not keep
-    # the slot it was given until the lease runs out.
+    # the slot it was given while its run remains active.
     world = happy_world()
     busy(world, "a", "b", extra="c")  # every holder runs an agent turn
     world.tracker.human_add(labels.PRIORITY)
@@ -1929,8 +1918,6 @@ def test_a_slot_handed_to_a_waiter_that_stops_waiting_is_freed():
             at=slots.WORK,
             regular=CFG.regular_slots,
             extra=CFG.extra_slots,
-            lease=FAR,
-            queue_lease=FAR,
         )
         assert (status, rung) == (slots.YIELDED, bell)
         assert ME in w.kv[SLOTS]["holders"]
@@ -2081,7 +2068,6 @@ def test_a_holders_label_counts_from_when_a_person_added_it():
     world.tracker.other_actors[("c", labels.PRIORITY)] = LabelActor(
         added=True, by_human=False, actor_name="bot", added_at=stamp(1)
     )
-    world.kv[SLOTS]["holders"]["a"]["until"] = FAR
     world.tracker.human_add(labels.PRIORITY)  # this issue's label: now
     # Every holder is busy at first, so the run reads the holders' labels.
     for issue in ("b", "c"):
@@ -2155,8 +2141,6 @@ def test_a_priority_issue_takes_the_slot_of_a_run_waiting_at_a_gate():
             now=w.now,
             regular=CFG.regular_slots,
             extra=CFG.extra_slots,
-            lease=FAR,
-            queue_lease=FAR,
             priority=1.0,
         )
         assert kind == "regular"

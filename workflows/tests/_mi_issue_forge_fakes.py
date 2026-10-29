@@ -896,6 +896,12 @@ class FakeContext:
         #: ctx.log calls: event, level and fields.
         self.logs: list[dict[str, Any]] = []
 
+    async def run_status(self, task_id: str) -> dict[str, Any]:
+        state = getattr(self.world, "run_states", {}).get(task_id, "running")
+        if isinstance(state, Exception):
+            raise state
+        return {"active": state in ("pending", "running", "sleeping"), "state": state}
+
     def log(self, event: str, *, level: str = "info", **fields: Any) -> None:
         assert level in ("info", "warn", "error"), level
         self.logs.append({"event": event, "level": level, "fields": fields})

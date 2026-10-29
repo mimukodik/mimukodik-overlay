@@ -26,7 +26,9 @@ FAST = {
 }
 
 
-def start(monkeypatch, world: World, env: dict[str, str]) -> dict:
+def start(
+    monkeypatch, world: World, env: dict[str, str], extra: dict | None = None
+) -> dict:
     for name, value in {**FAST, **env}.items():
         monkeypatch.setenv(name, value)
     workflow = importlib.import_module("workflows.mi_issue_forge.workflow")
@@ -39,6 +41,7 @@ def start(monkeypatch, world: World, env: dict[str, str]) -> dict:
         "issue_key": world.tracker.issue.key,
         "trigger": "triage-create",
         "triage_key": world.tracker.issue.triage_entered_at,
+        **(extra or {}),
     }
     return asyncio.run(workflow.handler(params, FakeContext(world)))
 
@@ -51,6 +54,25 @@ def test_one_repository_low_risk_auto_merges(monkeypatch):
     assert world.roles() == ["planner", "plan_check", "implement", "review", "risk"]
     assert world.tracker.statuses == ["in_progress", "done"]
     assert len(world.github.merges) == 1
+
+
+def test_a_resumed_run_leaves_the_slot_of_a_listed_stopped_run_alone(monkeypatch):
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.tracker.set_status(world.tracker.issue, "in_progress")
+    world.kv["slots:linear"] = {
+        "holders": {
+            issue: {"kind": "regular", "owner": f"task-{issue}", "since": 0}
+            for issue in ("a", "b")
+        },
+        "queue": [],
+    }
+    world.run_states = {"task-a": "cancelled", "task-b": "cancelled"}
+    extra = {"trigger": "mode-resume", "resume_stopped": ["task-a"]}
+    env = {"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "true"}
+    result = start(monkeypatch, world, env, extra)
+    assert result["status"] == "merged"
+    assert set(world.kv["slots:linear"]["holders"]) == {"a"}
 
 
 def test_two_repositories_with_a_security_finding_go_to_human_review(monkeypatch):

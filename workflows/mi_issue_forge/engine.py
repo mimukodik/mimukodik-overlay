@@ -152,12 +152,11 @@ RETRY_DELAYS: tuple[float, ...] = (2.0, 10.0)
 # person, and the first wait when the error gives no reset time (it doubles).
 PROVIDER_MAX_WAIT_SECONDS = 15 * 60
 PROVIDER_FIRST_WAIT_SECONDS = 30
-# Concurrency slots (slots.py): a holder's lease outlasts the longest agent
-# turn (the platform's run limit, which the forge does not set: 24 hours on
-# Berek) by 30 minutes, and a compare-and-swap of the shared record is tried
-# this often.
-SLOT_LEASE_SECONDS = 24 * 60 * 60 + 30 * 60
+# Compare-and-swap attempts for the shared slot record.
 SLOT_CAS_ATTEMPTS = 20
+# The slot steps that ask the platform about the other runs in the record:
+# the ones that take, keep or wait for a slot. Giving one back asks nobody.
+SLOT_STATE_CHECKED = frozenset({"take", "renew", "boundary", "adopt"})
 # Code review categories that are cleanup, not correctness (Claude Code
 # 2.1.310 /code-review). A skipped finding of any other category is treated as
 # a correctness finding.
@@ -375,6 +374,7 @@ class ForgeEngine:
         triage_key: str = "",
         resume_task: str = "",
         resume_owners: Sequence[str] = (),
+        resume_stopped: Sequence[str] = (),
     ) -> None:
         self.ctx = ctx
         self.cfg = cfg
@@ -389,6 +389,10 @@ class ForgeEngine:
         #: run first, then (when that was a mode-resume run itself, stopped
         #: before it took the state over) the runs it could take it from.
         self.resume_owners = tuple(resume_owners)
+        #: For a mode-resume run: the task ids of every run the switch stopped
+        #: that gets a continuation. A holder or queue place of another issue
+        #: owned by one of them is left to that issue's continuation.
+        self.resume_stopped = tuple(resume_stopped)
         self.tag = run_tag(str(getattr(ctx, "task_id", "") or ""))
         self.my_run = ""
         self.retry_delays = RETRY_DELAYS
@@ -869,13 +873,10 @@ class ForgeEngine:
 
     @property
     def _owner(self) -> str:
-        return str(getattr(self.ctx, "task_id", "") or self.tag)
+        return str(self.ctx.task_id)
 
     def _slot_key(self) -> str:
         return f"slots:{self.tracker.name}"
-
-    def _slot_lease(self) -> float:
-        return float(SLOT_LEASE_SECONDS)
 
     async def _own_step(
         self, kind: str, fn: Callable[[], Any], *, best_effort: bool = False
@@ -902,7 +903,7 @@ class ForgeEngine:
             await self._on_failure(f"slot.{kind}", str(data.get("error") or ""))
 
     def _log_slot_failure(self, kind: str, error: str) -> None:
-        """A best-effort slot step failed: the lease frees the slot later."""
+        """A best-effort slot step failed: other runs check this run's state."""
         self.ctx.log(
             "mi_issue_forge_slot_step_failed",
             level="error",
@@ -926,12 +927,43 @@ class ForgeEngine:
         async def apply() -> Any:
             for _ in range(SLOT_CAS_ATTEMPTS):
                 current = await self.ctx.kv_get(key)
-                record = slots.normalized(current)
-                new, result = change(record, float(self.now_fn()))
-                if new == record:
+                original = slots.normalized(current)
+                inactive: dict[str, str] = {}
+                entries = [
+                    *((i, e) for i, e in original["holders"].items()),
+                    *((e["issue"], e) for e in original["queue"]),
+                ]
+                if kind in SLOT_STATE_CHECKED:
+                    for issue, entry in entries:
+                        owner = entry.get("owner")
+                        # An earlier run of this issue is not asked about: the
+                        # change hands its slot or queue place to this run. The
+                        # owner of another issue that a mode switch stopped and
+                        # that gets a continuation is not asked about either:
+                        # its continuation takes the entry over.
+                        if (
+                            issue != self.issue_id
+                            and owner
+                            and owner != self._owner
+                            and owner not in self.resume_stopped
+                        ):
+                            status = await self.ctx.run_status(owner)
+                            if not status["active"]:
+                                inactive[owner] = status["state"]
+                new, result = change(
+                    slots.prune(original, inactive), float(self.now_fn())
+                )
+                if new == original:
                     return result
                 stored = await self.ctx.kv_put(key, new, expected=current)
                 if stored is not False:
+                    for issue, entry in entries:
+                        if entry.get("owner") in inactive:
+                            self.ctx.log(
+                                "mi_issue_forge_slot_inactive",
+                                issue=issue,
+                                state=inactive[entry["owner"]],
+                            )
                     return result
             raise RuntimeError("the slot record kept changing")
 
@@ -961,8 +993,6 @@ class ForgeEngine:
                 now=now,
                 regular=self.cfg.regular_slots,
                 extra=self.cfg.extra_slots,
-                lease=self._slot_lease(),
-                queue_lease=3 * self.cfg.slot_poll_seconds,
                 born=born,
                 priority=priority,
                 at_boundary=self._boundary(),
@@ -1065,7 +1095,7 @@ class ForgeEngine:
         return ""
 
     async def _renew_slot(self, *, full: bool = False) -> None:
-        """Renew the lease (`full`: in full, before an agent turn); a run that
+        """Check slot ownership (`full`: before an agent turn); a run that
         lost its slot takes one again."""
         if not self.slot:
             return
@@ -1078,7 +1108,6 @@ class ForgeEngine:
                 self.issue_id,
                 self._owner,
                 now,
-                self._slot_lease(),
                 full=full,
                 born=born,
                 priority=priority,
@@ -1090,9 +1119,9 @@ class ForgeEngine:
             await self._slot_gone()
 
     async def _slot_gone(self) -> None:
-        """The run lost its slot: it gave it to a priority issue, or its lease
-        ran out. At a gate it waits for the person without one (the decision
-        takes a slot back); elsewhere it waits for the next free slot (before
+        """The run lost its slot: it gave it to a priority issue, or the
+        record no longer names it. At a gate it waits for the person without one
+        (the decision takes a slot back); elsewhere it waits for the next free slot (before
         returning issues when it gave way)."""
         self.slot = ""
         if self._open_gate is None:
@@ -1126,8 +1155,6 @@ class ForgeEngine:
                 at=marked,
                 regular=self.cfg.regular_slots,
                 extra=self.cfg.extra_slots,
-                lease=self._slot_lease(),
-                queue_lease=3 * self.cfg.slot_poll_seconds,
                 priority=priority,
                 born=born,
             ),
@@ -1202,24 +1229,36 @@ class ForgeEngine:
                 self._priority_at = _epoch_seconds(added) or await self._slot_now()
         return self._priority_at
 
-    async def release_slot(
-        self, *, owner_only: bool = True, best_effort: bool = False
-    ) -> None:
-        """Give the slot back and leave the queue (`owner_only`: only what this
-        run holds; otherwise the issue's, which a resumed run inherits).
-        `best_effort`: a failure is logged and the lease frees the slot later
+    async def release_slot(self, *, best_effort: bool = False) -> None:
+        """Give the slot back and leave the queue (only what this run holds).
+        `best_effort`: a failure is logged and other runs check this run's state
         (a stop path must not open a gate)."""
         await self._slot_change(
             "release",
             lambda record, now: (
-                slots.release(
-                    record, self.issue_id, self._owner if owner_only else None
-                ),
+                slots.release(record, self.issue_id, self._owner),
                 None,
             ),
             best_effort=best_effort,
         )
         self.slot = ""
+
+    async def _release_earlier_runs(self) -> None:
+        """A resumed run ends without taking over what its predecessor left:
+        the slot, queue place and precedence of the issue that the stopped
+        runs (`resume_task`, `resume_owners`) own go, because the other
+        resumed runs leave them alone and nothing else would free them. What
+        any other run of the issue owns stays. Best effort, like every stop
+        path."""
+        earlier = [o for o in (self.resume_task, *self.resume_owners) if o]
+        await self._slot_change(
+            "release",
+            lambda record, now: (
+                slots.release_earlier(record, self.issue_id, earlier),
+                None,
+            ),
+            best_effort=True,
+        )
 
     async def _drop_finished_holders(self) -> bool:
         """Free the slots of other issues that are closed or have a person's
@@ -1248,7 +1287,7 @@ class ForgeEngine:
                         if actor.by_human:
                             when = _epoch_seconds(actor.added_at)
                             priority[issue_id] = when or float(self.now_fn())
-                except Exception:  # noqa: BLE001, S112 - kept until its lease runs out
+                except Exception:  # noqa: BLE001, S112 - a failed read keeps the holder
                     continue
             return {"done": done, "priority": priority}
 
@@ -1678,7 +1717,7 @@ class ForgeEngine:
         self, role: str, label: str, prompt: str, thread: str
     ) -> TurnResult:
         """One turn. A failed turn is checkpointed as a failure, with the
-        detail the host reported. The slot's lease is renewed in full first
+        detail the host reported. The slot's ownership is checked first
         (again for the first turn, see _agent_once): the turn may last the
         whole turn limit."""
         await self._renew_slot(full=True)
@@ -2190,8 +2229,8 @@ class ForgeEngine:
         if finished:
             await self.clear_state()
             # A stop path: a failure must not open a help request on a
-            # closed issue; the lease frees the slot then.
-            await self.release_slot(owner_only=False, best_effort=True)
+            # closed issue; other runs check its run state.
+            await self._release_earlier_runs()
             # A pixi-working the stopped run left: nothing works on it now.
             self._working = issue.has(labels.WORKING)
             await self._working_off(best_effort=True)
@@ -2219,7 +2258,7 @@ class ForgeEngine:
         kind = await self._slot_change(
             "adopt",
             lambda record, now: slots.adopt(
-                record, self.issue_id, self._owner, now, self._slot_lease(), born
+                record, self.issue_id, self._owner, now, born
             ),
         )
         if kind == slots.TAKEN:
@@ -3614,6 +3653,11 @@ class ForgeEngine:
             if entry in ("start", "start_resumed"):
                 skipped = await self.start(resumed=entry == "start_resumed")
                 if skipped:
+                    if self.trigger == RESUME_TRIGGER and entry == "start":
+                        # The issue was back in Triage, so the run starts
+                        # fresh and may end before it took the predecessor's
+                        # entries over.
+                        await self._release_earlier_runs()
                     return {
                         "status": "skipped",
                         "reason": skipped,
@@ -3626,6 +3670,10 @@ class ForgeEngine:
                 await self.clear_state()
                 # A superseded run leaves the label to the newer run.
                 await self._working_off(best_effort=True)
+            if self.trigger == RESUME_TRIGGER:
+                # Stopped before it took the stopped run's entries over (once
+                # taken, none are left under their owner): they go with it.
+                await self._release_earlier_runs()
             await self.release_slot(best_effort=True)
             return {
                 "status": "stopped",
