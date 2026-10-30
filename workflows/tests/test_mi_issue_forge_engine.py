@@ -2978,13 +2978,18 @@ def test_needs_human_removed_by_a_bot_is_put_back():
     assert "was not removed by a person" in bodies(world)
 
 
-def test_doorbell_without_a_decision_opens_a_fresh_token():
+def test_wake_without_a_decision_waits_on_a_fresh_bell():
     world = happy_world()
+    bell_ids = []
+    world.before_wait = lambda w, name, correlation: (
+        bell_ids.append(correlation) if correlation.endswith(":plan-1") else None
+    )
     world.humans["plan"] = [lambda w: None, approve_plan]
     world.gate_timeouts = 1
     assert run(world)["status"] == "merged"
-    assert "Still waiting for your decision" in bodies(world)
-    assert world.waits[:2] == ["plan-1", "plan-2"]
+    assert "Still waiting for your decision" not in bodies(world)
+    assert world.waits[:2] == ["plan-1", "plan-1"]
+    assert len(bell_ids) >= 2 and bell_ids[-2] != bell_ids[-1]
 
 
 def test_tracker_failure_is_retried_and_reported():
@@ -3074,9 +3079,15 @@ def test_human_gate_doorbell_without_removal_keeps_waiting():
         lambda w, t, k: RuntimeError("y"),
         lambda w, t, k: default_plan(["acme/api"]),
     ]
+    bell_ids = []
+    world.before_wait = lambda w, name, correlation: (
+        bell_ids.append(correlation) if correlation.endswith(":human-1") else None
+    )
     world.humans["human"] = [lambda w: None, resolve_human()]
     assert run(world)["status"] == "merged"
-    assert world.waits[:2] == ["human-1", "human-2"]
+    assert world.waits[:2] == ["human-1", "human-1"]
+    assert len(bell_ids) >= 2 and bell_ids[-2] != bell_ids[-1]
+    assert "Still waiting for your decision" not in bodies(world)
 
 
 def test_blocked_conflict_turn_shows_its_resolutions_to_a_person():
@@ -4342,7 +4353,7 @@ def test_a_failed_wait_that_is_not_a_timeout_asks_a_person_and_is_logged():
     assert {entry["level"] for entry in failed} == {"error"}
     fields = failed[0]["fields"]
     assert fields["error"] == "context RPC failed: database unavailable"
-    assert fields["event_type"] == "mi-issue-forge-signal"
+    assert fields["event_type"] == "mi-issue-forge-bell"
     assert "plan-1" in fields["correlation_id"]
     assert fields["wait"].endswith(":wait")
     assert failed[-1]["fields"]["wait"].endswith(":wait.2")

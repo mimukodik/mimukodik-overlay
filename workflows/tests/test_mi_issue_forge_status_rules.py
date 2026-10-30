@@ -270,8 +270,7 @@ def test_stop_wait_defers_backlog_restoration_until_label_removed():
         observed.append((list(w.tracker.statuses), list(w.tracker.bodies())))
         w.tracker.human_remove(labels.STOP)
 
-    world.humans["stop"] = [change]
-    world.on_sleep = lambda w, name: remove(w) if name.endswith(":stop.wait") else None
+    world.humans["stop"] = [change, remove]
     engine = make_engine(world, dataclasses.replace(CFG))
     engine._started = True
     asyncio.run(engine.guard())
@@ -303,8 +302,7 @@ def test_stop_wait_defers_cancellation_until_label_removed():
         looks.append(w.tracker.issue.status_name)
         w.tracker.human_remove(labels.STOP)
 
-    world.humans["stop"] = [cancel]
-    world.on_sleep = lambda w, name: remove(w) if name.endswith(":stop.wait") else None
+    world.humans["stop"] = [cancel, remove]
     engine = make_engine(world, dataclasses.replace(CFG))
     engine._started = True
     with pytest.raises(StopRun) as stopped:
@@ -458,13 +456,11 @@ def test_stop_wait_restores_triage_to_backlog_then_in_progress():
         w.tracker.human_status("Triage")
         observed.append(list(w.tracker.statuses))
 
-    def remove(w, name):
-        if name.endswith(":stop.wait"):
-            observed.append(list(w.tracker.statuses))
-            w.tracker.human_remove(labels.STOP)
+    def remove(w):
+        observed.append(list(w.tracker.statuses))
+        w.tracker.human_remove(labels.STOP)
 
-    world.humans["stop"] = [change]
-    world.on_sleep = remove
+    world.humans["stop"] = [change, remove]
     engine = make_engine(world, dataclasses.replace(CFG))
     engine._started = True
     asyncio.run(engine.guard())

@@ -214,7 +214,7 @@ cannot be posted (the tracker itself fails), the workflow waits
 comment; a failed slot step is the exception, it always asks (see [Slot store
 failure](#slot-store-failure)). The bot waits for people without a time limit
 and without reminders; it only comments again when a change it saw does not
-count (a gate label added or removed by a bot or an app, or a doorbell while
+count (a gate label added or removed by a bot or an app, or a person changing one of the gate's own labels while
 the gate's condition does not hold: "still waiting"), or when a person reacted
 after the issue gave its slot up and no slot is free ("⏳ **Waiting for a free
 slot.**"). A started issue moved to Triage is restored to its previous status,
@@ -391,9 +391,11 @@ pull request in its comment, and continues merging it.
 ```mermaid
 flowchart TD
   O[Gate opens: its labels added,<br/>old decision labels removed,<br/>comment with a gate marker] --> SV[State saved with the open gate]
-  SV --> GU{pixi-stop or pixi-skip added by a person,<br/>a newer run of the issue, or the issue closed?}
+  SV --> B[New bell: subscribe to the issue's topic]
+  B --> R[Read the issue]
+  R --> GU{pixi-stop or pixi-skip added by a person,<br/>a newer run of the issue, or the issue closed?}
   GU -- "added by a person" --> SK[Stop comment, pixi-working off,<br/>slot freed; waits until the label<br/>comes off, then status decides]
-  SK --> GU
+  SK --> B
   GU -- newer run --> SU[The run ends silently]
   GU -- Canceled --> FI[Saved state deleted, the slot<br/>freed; the run ends silently]
   GU -- forbidden status --> RS[In Progress and comment]
@@ -405,12 +407,13 @@ flowchart TD
   C -- "label gate: label added or removed" --> HU{Did a person change the label?}
   HU -- yes --> GO
   HU -- "no, or cannot verify" --> UV[Label removed again or put back,<br/>comment, new gate marker]
-  UV --> GU
-  C -- "no, and the doorbell rang" --> SW[Still waiting comment,<br/>new gate marker]
-  SW --> WT
-  C -- no --> HS[Slot at the gate: keep it after a reaction,<br/>or give it back; never taken back here]
-  HS --> WT[Wait for the doorbell, or until the slot<br/>is due back while it holds one, or the<br/>30-minute re-check without a slot]
-  WT --> GU
+  UV --> B
+  C -- no --> LC{Did a person change one of the gate's labels<br/>since the last look?}
+  LC -- yes --> SW[Still waiting comment,<br/>new gate marker]
+  SW --> HS
+  LC -- "no, or first look" --> HS[Slot at the gate: keep it after a reaction,<br/>or give it back; never taken back here]
+  HS --> WT[Wait for the bell; while the gate holds a slot,<br/>at most until the slot is due back]
+  WT -- "rang: label, status or comment change,<br/>or the slot is due back" --> B
 ```
 
 Every stop that waits for a person works this way (`gate`): Gate 1 (`plan`),
@@ -422,12 +425,23 @@ added for this gate counts. There is no time limit and no reminder. "A newer
 run" is a newer run marker on the issue, or a later run of the issue holding
 its slot; that run ends silently. Canceled ends the
 run silently too: no comment, the saved state is deleted, the slot freed, and
-the labels stay as they are. Closing rings no doorbell, so the gate notices it
-at its next look. Only the changes listed under [Concurrency
-limit](#concurrency-limit) ring the doorbell; any other reaction is noticed
-when the slot is due back while the issue holds one, and at the 30-minute
-re-check without a slot. Only the decision takes a slot back. What the person does at each one is in [When Pixi waits for
+the labels stay as they are. Every label, status and comment change rings the
+issue bell, so the gate reads the issue and decides again. Only the decision
+takes a slot back. What the person does at each one is in [When Pixi waits for
 you](#when-pixi-waits-for-you).
+
+**ENG-123 waits at Gate 1**
+
+1. You see the Gate 1 comment with the plan.
+2. You write "Does the estimate need the customer's time zone?" Pixi wakes
+   at once, reads the issue, finds no decision, posts nothing and waits again.
+   If it still holds a slot, the 10 minutes start again from your comment.
+   If instead you remove `pixi-plan-ready` without deciding, Pixi posts
+   "⏳ Still waiting for your decision (I saw a label change, but the condition is not met)."
+   once and waits again.
+3. You add `pixi-plan-approved`: linearbot rings, Pixi reads the issue at
+   once and goes on.
+4. Nothing else wakes the gate on a timer: if no one acts, it waits.
 
 ## UI changes
 
@@ -532,21 +546,12 @@ a run that already waits.
   gives the slot back, and the first waiting issue takes it at its next look.
   A decision while the issue holds its slot ends the human step, and the work
   goes on with that slot. Example: the plan waits for approval from 9:50; Ada
-  comments at 9:55. Only a decision wakes the plan gate at once, so it notices
-  the comment when it looks again at 10:00 and keeps the slot until 10:05;
+  comments at 9:55. The comment wakes the gate at once, and it keeps the slot
+  until 10:05;
   without an approval or another reaction by then, the slot goes on.
-- **What wakes a gate at once.** linearbot rings a gate's doorbell only for:
-  adding `pixi-plan-approved` or `pixi-plan-changes` (Gate 1); adding
-  `pixi-review-approved` or `pixi-review-changes` (Gate 2); removing
-  `pixi-needs-input` (a question); removing `pixi-needs-human` (a help
-  request); adding `pixi-skip` or `pixi-stop` (the newest gate, whatever its
-  kind); removing them (the stop of a stopped run); and a
-  person's comment while a comment request waits (the newest one, also when
-  a gate opened inside it is newer). Every other
-  reaction (a comment at any other gate, a status change, closing the issue
-  included, any other label) is noticed when the gate looks again: when its
-  slot is due back while it holds one, and at the re-check
-  (`MI_ISSUE_FORGE_GATE_RECHECK_SECONDS`, 30 minutes) when it holds no slot.
+- **What wakes a gate at once.** linearbot rings the issue bell for every
+  label, status and comment change. The gate reads and decides again; a human
+  reaction that does not decide keeps the slot hold going from that reaction.
 - **Returning issue.** After the issue gave its slot up, a person's decision
   makes it a returning issue: it takes a free regular slot, or else an extra
   slot; when every slot is taken it posts "⏳ **Waiting for a free slot.**"
@@ -1011,8 +1016,8 @@ person's last reaction, keeps the slot.
 
 ENG-123's plan waits from 9:50 and gave its slot back at 10:00. At 10:20 Ada
 asks in a comment: "Does the estimate need the customer's time zone?". A
-comment at Gate 1 rings no doorbell, so Pixi notices it at the 30-minute
-re-check, at 10:30, and notes it as seen. It takes no slot, joins no queue and
+comment at Gate 1 rings the issue bell, so Pixi notices it at once and
+notes it as seen. It takes no slot, joins no queue and
 posts nothing: only a decision brings a slot back. Nobody answers Ada's
 comment: the plan gate waits for a decision, not for a conversation.
 
@@ -1153,9 +1158,8 @@ call does not free it.
 
 ### Issue closed while Pixi waits
 
-ENG-123 waits at Gate 2, and Ada cancels it in Linear. Closing rings no
-doorbell: at its next look (when the slot is due back, or within 30 minutes
-once it gave its slot up) the run ends silently.
+ENG-123 waits at Gate 2, and Ada cancels it in Linear. The status change
+rings the issue bell; Pixi reads it at once and the run ends silently.
 There is no comment; the saved state is deleted and the slot freed; the labels
 (`pixi-review-ready`, `pixi-risk-medium`) and the open pull requests stay.
 
@@ -1243,7 +1247,7 @@ and I will continue." The title says why:
 | Title | Cause |
 |---|---|
 | The label `pixi-working` does not exist in team ENG. | A label needed by a step is missing; see [Missing label](#missing-label). |
-| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a repair turn failed, a Linear or GitHub call failed three times, waiting for a doorbell failed three times (see below), or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
+| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a repair turn failed, a Linear or GitHub call failed three times, subscribing to or waiting for a bell failed three times (see below), or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
 | The agent's answer in step “…” failed the check twice. | The answer failed the schema or context check, and its repair turn (in the same sandbox) failed the check too. A repair turn that fails itself gives the technical failure title (or the model provider one) with its error. |
 | I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing and either did not diagnose every failure as flaky, or did so again for a head whose failed jobs were already re-run once. |
 | CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
@@ -1252,8 +1256,9 @@ and I will continue." The title says why:
 | Could not resolve the merge conflicts of acme/shop-api#1 after 3 attempts. | See [Stuck merge](#stuck-merge). |
 | The model provider stopped step “…”. | See [Model provider limit](#model-provider-limit). |
 
-Waiting for a doorbell can fail too (the workflow's event store does not
-answer): the wait is tried three times, 2 and 10 seconds apart, each try under
+Subscribing to or waiting for a bell can fail too (the workflow's event store does not
+answer). A failed subscription asks for help under `bell.subscribe`; a failed
+wait is tried three times, 2 and 10 seconds apart, each try under
 a new wait name, every failure logged at error level; then the help request
 names the step `wait.` and the wait's name, for example “wait.gate.task0001abcd:plan-1”.
 After you remove the label, the gate looks at the issue again; while the event
@@ -1429,10 +1434,9 @@ already where Pixi wanted it, so the run goes on without a help request.
 ### Still waiting
 
 You see "⏳ Still waiting for your decision (I saw a label change, but the
-condition is not met)." linearbot rang the doorbell for the gate, but when
-Pixi read the issue the gate's condition did not hold, for example
-`pixi-plan-approved` was added and removed again before Pixi looked. Nothing
-to do; decide when you are ready.
+condition is not met)." A person changed one of the gate's own labels, for
+example removed `pixi-plan-ready` at Gate 1, but the gate's condition still
+does not hold. Nothing to do; decide when you are ready.
 
 ### Stop: `pixi-stop` and `pixi-skip`
 
@@ -1460,13 +1464,13 @@ With `pixi-skip` the comments carry that label's name.
   immediately before each turn starts, including retry, repair and provider
   continuation: a signal sent before the turn starts cannot interrupt it.
   A waiting gate notices either label at once (linearbot rings the
-  doorbell of the newest gate, whatever its kind); a run that is not at a
+  issue bell); a run that is not at a
   gate notices it at its next check. Pixi posts "⏹️ Stopped at once because
   of the `pixi-stop` label. Remove the label to continue from here." (or
   "⏹️ Stopped because of the `pixi-skip` label. Remove the label to continue
   from here."), takes `pixi-working` off and frees its slot. Every other
   label, the status, the pull requests and the branches stay as they are.
-- Remove the label to continue: linearbot rings the stop comment's gate, the
+- Remove the label to continue: linearbot rings the issue bell, the
   run takes a slot again (at a gate it waits for the person without one, as
   before) and goes on from where it stopped, with the same pull requests and
   branches. For an interrupted turn, `ctx.thread_status(thread)` decides:
@@ -1483,6 +1487,14 @@ With `pixi-skip` the comments carry that label's name.
   Only removal of the stop label ends the wait, except for a newer run.
   When the label comes off, Canceled ends the run; other forbidden statuses
   are restored, and Triage is restored to its previous status first.
+
+**ENG-123 stopped with pixi-stop**
+
+1. You add `pixi-stop`; Pixi posts the stop comment, takes `pixi-working` off
+   and frees its slot.
+2. While the label is on, every change on the issue makes Pixi read it again.
+3. You remove the label: Pixi reads the issue at once and goes on, or the
+   status decides as described above.
 
 Example: ENG-125's implementer has worked for 20 minutes when you add
 `pixi-stop` at 11:20.
@@ -1631,6 +1643,7 @@ removal is undone (the label is put back) with a comment.
 ```
 Linear ──webhook──▶ linearbot ──POST /api/workflows/runs[/{id}/cancel]─▶ api-rs ──▶ mi_issue_forge
                        │      ──POST /api/workflows/events (mi-issue-forge-signal)─▶   (wait_for_event)
+                       │      ──POST /api/workflows/topics/ring (issue topic)─▶ (bell)
                        │      ──GET /api/workflows/runs?…&state=active (mode switch)─▶
                        ▼
              src/mi-issue-forge.ts: replace/start runs, gate signals, priority doorbell
@@ -1641,29 +1654,14 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
 - **Run marker.** Once a run starts it posts `` `mi-issue-forge-run:<run-id>` ``.
   Triage starts a run only for an issue that never started. A run that sees a
   newer run marker stops silently.
-- **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``.
-  A stop comment is a gate of kind `stop`, opened by removing `pixi-stop` or
-  `pixi-skip`. When a label change opens a gate kind (or adds `pixi-skip` or
-  `pixi-stop`), linearbot takes
-  the newest marker of a gate that change opens (a gate opened inside another,
-  like a help request during the plan gate, can be newer than the outer one);
-  when a person comments, it takes the newest `comment` gate marker, also when
-  a gate opened inside that comment request is newer. Then it emits `mi-issue-forge-signal` with
-  correlation id `mi-issue-forge:linear:<issue-id>:<run>:<kind>-<n>`. Workflow events are
-  first-write-wins, so every gate uses a new token, and `<run>` keeps runs on
-  the same issue apart. The event is only a doorbell: the workflow then
-  re-reads the issue. Markers count only on a comment's last line and never in
-  a quote.
+- **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``. linearbot still finds gates by their markers and emits `mi-issue-forge-signal`; the workflow instead subscribes a fresh bell to the issue topic before each read. linearbot rings that topic for each label, status and comment change. The bell is a hint to read again. Markers count only on a comment's last line and never in a quote.
 - **Known limit: 2,000 comments.** linearbot reads at most 20 pages of 100
-  comments of an issue per webhook, in the order Linear returns them (the
-  query cannot ask for newest first). On an issue with more comments it logs
-  `linearbot_forge_comments_truncated` (warn) and goes on with what it read,
-  so it may find an older gate or run marker, or none: a doorbell then rings
-  the wrong gate or none, and the gate notices the change at its next look
-  (within 30 minutes); a newer run marker may end an older run instead of the
-  current one, which then stops when it sees the new run's marker. The
-  workflow itself reads up to 5,000 comments (50 pages); past that every
-  comment read fails, and the run asks a person. This is not fixed.
+  comments per webhook, in Linear's order, and logs
+  `linearbot_forge_comments_truncated` (warn) if there are more. The bell needs
+  no marker, so this limit affects Triage handling: it may find an older run
+  marker or none and stop an older run instead of the current one, which stops
+  when it sees the new run's marker. The workflow itself reads up to 5,000
+  comments; beyond that a comment read fails and asks a person.
 - **Priority doorbell.** When `pixi-priority` is added, linearbot also emits
   `mi-issue-forge-signal` with correlation id
   `mi-issue-forge:linear:<issue-id>:priority:<startedTriageAt>` (the run's
@@ -1671,8 +1669,8 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
   new issue waits for a slot (see [Priority](#priority-pixi-priority));
   being first-write-wins, it rings once per Triage entry, and later waits
   of that run sleep the poll interval instead.
-- **Lost webhooks.** Every gate re-checks the issue every 30 minutes on its
-  own, silently; CI falls back to polling every 5 minutes. A lost priority
+- **Lost webhooks.** Gates have no timed re-check; a lost issue ring leaves the gate waiting
+  until another ring or its slot hold expires. CI falls back to polling every 5 minutes. A lost priority
   doorbell only costs one poll interval: the run reads the label itself
   when it asks for a slot.
 - **CI event.** githubbot emits `ci-completed` with correlation
@@ -1725,8 +1723,12 @@ another `MI_ISSUE_FORGE_MODE` than the stored one. Step by step
 A pod that restarts without a switch (new image, crash) changes nothing,
 except that it finishes a sweep a crash interrupted. A run whose issue the new
 filters no longer handle, but that was created after the cutoff, keeps
-running without doorbells: its gates notice a decision only at their next
-look (when the slot is due back, or at the 30-minute re-check). A
+running without issue rings. Its gates notice a decision only when their slot
+is due back; a gate without a slot or a stop wait waits until the next mode
+switch stops the run, which is not resumed while the issue is outside the
+filters. The gate gives its slot back after 10 minutes. For example, if
+ENG-123 waits at Gate 1 and is removed from `MI_ISSUE_FORGE_TEST_ISSUES`,
+adding `pixi-plan-approved` sends no ring and it waits until the next switch. A
 cancelled run does not give its slot back: a resumed run takes it over (and
 keeps its yielded precedence and queue position, while an ordinary queue
 entry goes). While the resumed run waits for a person's stop label, the
@@ -2031,10 +2033,16 @@ The handler is replayed from the start after every suspension, so:
   later step. This is another reason to stop runs with the mode switch
   around this deploy.
 
+This deploy renames gate and stop waits and adds `bell.subscribe.*` steps;
+stop runs in flight with the mode switch before deploying and resume them after it.
+
 ## Rollout
 
 This forge needs a porta release with all of these capabilities:
 
+- `ctx.subscribe_bell` and platform bell delivery are required; without them
+  each gate or stop wait fails and asks a person. linearbot must ring the issue
+  topic through `POST /api/workflows/topics/ring`.
 - `ctx.run_status` is a hard requirement: without it, every slot lookup that
   finds another issue's entry fails and asks a person.
 - Conditional `ctx.kv_put(..., expected=...)` in the Python workflow host
@@ -2050,7 +2058,7 @@ This forge needs a porta release with all of these capabilities:
   at its next poll, within one poll interval. A failed emission is logged as
   `mi_issue_forge_bell_failed`, with the same polling fallback.
 - linearbot must send the `resume_stopped` input, stop events (including the
-  `pixi-stop` turn interrupt and the stop-gate doorbell), and the priority
+  `pixi-stop` turn interrupt), and the priority
   doorbell for `pixi-priority`. Without the priority doorbell, the label is
   noticed when the slot wait ends and still puts the issue first
   in the queue.
@@ -2277,7 +2285,6 @@ fails.
 | `MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS` | `3` | Merge-conflict agent tries before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_MERGEABLE_POLL_SECONDS` | `15` | Wait between retries after a refused merge while GitHub computes the merge state. |
 | `MI_ISSUE_FORGE_MERGEABLE_MAX_POLLS` | `40` | Retries of a refused merge while the state is unknown before `pixi-needs-human`. |
-| `MI_ISSUE_FORGE_GATE_RECHECK_SECONDS` | `1800` | Silent re-check of an open gate (lost webhooks). |
 | `MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` | `300` | Wait before retrying when even reporting a failure fails. |
 | `MI_ISSUE_FORGE_AUTO_MERGE_ENABLED` | `false` | Shadow mode when false: low risk still goes to people. |
 | `MI_ISSUE_FORGE_SAMPLE_RATE` | `0.10` | Share of auto-merges marked `pixi-sampled`. |
@@ -2295,8 +2302,8 @@ Every whole-number setting must be at least 0, and these at least the value
 given: `PLAN_MAX_ROUNDS`, `CONFLICT_MAX_ATTEMPTS`, `MERGEABLE_POLL_SECONDS`,
 `MERGEABLE_MAX_POLLS`, `MAX_CHANGED_LINES`, `MAX_CHANGED_FILES` and
 `REGULAR_SLOTS` 1; `CI_POLL_SECONDS` 5; `CI_FALLBACK_POLL_SECONDS`,
-`FAILURE_RETRY_SECONDS` and `SLOT_POLL_SECONDS` 30; `GATE_RECHECK_SECONDS`
-60 (each with the `MI_ISSUE_FORGE_` prefix).
+`FAILURE_RETRY_SECONDS` and `SLOT_POLL_SECONDS` 30 (each with the
+`MI_ISSUE_FORGE_` prefix).
 `MI_ISSUE_FORGE_SAMPLE_RATE` is between 0 and 1; `MI_ISSUE_FORGE_AUTO_MERGE_ENABLED`
 accepts `1`, `true`, `yes`, `on` and `0`, `false`, `no`, `off`;
 `MI_ISSUE_FORGE_MERGE_METHOD` is `merge`, `squash` or `rebase`. The committer

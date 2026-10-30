@@ -319,7 +319,7 @@ def test_a_help_request_inside_gate_1_leaves_the_label_and_slot_to_the_gate_afte
     # waits, neither the help request's own end nor the stop wait puts
     # pixi-working back or takes a slot. The decision does both.
     world = happy_world()
-    world.gate_timeouts = 2  # Gate 1 gives its slot back after the grace
+    world.gate_timeouts = 1  # Gate 1 gives its slot back after the grace
     failures = [0]
     get_issue = world.tracker.get_issue
 
@@ -329,15 +329,17 @@ def test_a_help_request_inside_gate_1_leaves_the_label_and_slot_to_the_gate_afte
             raise RuntimeError("tracker is down")
         return get_issue(issue_id)
 
-    def at_timeout(w: World) -> None:
-        if w.gate_timeouts == 0:  # the gate has given its slot back
-            failures[0] = 3  # the next read fails, also after its retries
+    def after_release(w: World, name: str, correlation: str) -> None:
+        if correlation.endswith(":plan-1") and w.wait_timeouts[-1][1] is None:
+            failures[0] = 3
+            w.before_wait = None
+            w.ring({"kind": "linear_issue", "issue_id": w.tracker.issue.id})
 
     def stop_here(w: World) -> None:
         w.tracker.human_add(labels.STOP)
         raise Stopped()
 
-    world.on_gate_timeout = at_timeout
+    world.before_wait = after_release
     world.tracker.get_issue = flaky  # type: ignore[method-assign]
     world.humans["human"] = [stop_here]
     stopped_run(world)
@@ -374,7 +376,7 @@ def test_a_help_request_inside_gate_1_after_a_resume_takes_no_slot_before_the_de
     # help request out with no slot. Its end must not take one: the saved
     # Gate 1 still waits for its person, and its decision takes a slot back.
     world = happy_world()
-    world.gate_timeouts = 2  # Gate 1 gives its slot back after the grace
+    world.gate_timeouts = 1  # Gate 1 gives its slot back after the grace
     failures = [0]
     get_issue = world.tracker.get_issue
 
@@ -384,11 +386,13 @@ def test_a_help_request_inside_gate_1_after_a_resume_takes_no_slot_before_the_de
             raise RuntimeError("tracker is down")
         return get_issue(issue_id)
 
-    def at_timeout(w: World) -> None:
-        if w.gate_timeouts == 0:  # the gate has given its slot back
-            failures[0] = 3  # the next read fails, also after its retries
+    def after_release(w: World, name: str, correlation: str) -> None:
+        if correlation.endswith(":plan-1") and w.wait_timeouts[-1][1] is None:
+            failures[0] = 3
+            w.before_wait = None
+            w.ring({"kind": "linear_issue", "issue_id": w.tracker.issue.id})
 
-    world.on_gate_timeout = at_timeout
+    world.before_wait = after_release
     world.tracker.get_issue = flaky  # type: ignore[method-assign]
     world.humans["human"] = [stop]
     stopped_run(world)
@@ -614,7 +618,7 @@ def test_a_resumed_gate_without_a_seen_key_counts_a_later_comment_as_new():
     # goes into the saved open gate (it takes no slot, only the decision does).
     world = happy_world()
     world.now = datetime(2026, 1, 1, 9, 40, tzinfo=UTC).timestamp()
-    world.gate_timeouts = 2  # the grace period ends; the slot goes
+    world.gate_timeouts = 1  # the grace period ends; the slot goes
     commented = [0]
 
     def at_timeout(w: World) -> None:
@@ -1311,7 +1315,7 @@ def test_state_and_working_steps_leave_the_numbers_of_the_other_steps_alone():
         int(name.split(":", 1)[0])
         for name in ctx.step_names
         if not name.startswith(
-            ("state.", "working.", "slot.", "priority.", "stop.", "thread.")
+            ("state.", "working.", "slot.", "priority.", "stop.", "thread.", "bell.")
         )
         and not name.endswith(":wait")
     ]

@@ -433,19 +433,19 @@ def test_a_stopped_run_that_hears_the_doorbell_with_the_label_back_does_not_spin
         return implement(w, text, kwargs)
 
     world.responses["implement"] = [skip_meanwhile]
-    # The label comes off and goes back on before the run looks: the
-    # doorbell rang, but the run is still stopped; it then looks again only
-    # after the re-check interval.
-    world.humans["stop"] = [lambda w: None]
+    # A wake with the label still present causes one more observation.
     looks: list[str] = []
 
-    def removed_later(w: World, name: str) -> None:
-        if ":stop.wait" in name:
-            looks.append(name)
-            if len(looks) == 2:
-                w.tracker.human_remove(labels.SKIP)
+    def still_stopped(w: World) -> None:
+        w.tracker.human_remove(labels.SKIP)
+        w.tracker.human_add(labels.SKIP)
+        looks.append("still stopped")
 
-    world.on_sleep = removed_later
+    def removed_later(w: World) -> None:
+        looks.append("removed")
+        w.tracker.human_remove(labels.SKIP)
+
+    world.humans["stop"] = [still_stopped, removed_later]
     assert run(world)["status"] == "merged"
     assert len(looks) == 2
 
@@ -582,13 +582,7 @@ def test_a_help_request_while_stopped_opens_no_second_stop():
     def look_fails(w: World) -> None:
         failures[0] = 1  # the next three reads fail
 
-    world.humans["stop"] = [look_fails]
-
-    def removed_at_the_next_look(w: World, name: str) -> None:
-        if ":stop.wait" in name:
-            w.tracker.human_remove(labels.SKIP)
-
-    world.on_sleep = removed_at_the_next_look
+    world.humans["stop"] = [look_fails, _remove(labels.SKIP)]
     world.humans["human"] = [resolve_human()]
     assert run(world)["status"] == "merged"
     assert bodies(world).count("⏹️ Stopped because of the") == 1

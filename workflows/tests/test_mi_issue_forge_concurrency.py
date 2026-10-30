@@ -435,20 +435,22 @@ def test_a_comment_after_the_slot_went_takes_no_slot_while_the_gate_still_waits(
     # the person without a slot, neither queued nor saying it waits for one,
     # also when every slot, the extra one included, is taken.
     world = happy_world()
-    world.gate_timeouts = 3
+    world.gate_timeouts = 1
     looks: list[tuple[str, list[str]]] = []
     full = len(others) == 3
 
-    def at_timeout(w: World) -> None:
-        looks.append((mine(w), [e["issue"] for e in w.kv[SLOTS]["queue"]]))
-        if w.gate_timeouts == 1:
-            if full:
-                busy(w, "a", "b", extra="c")
-            elif others:
-                busy(w, *others)
-            w.tracker.human_comment("One question first.")
+    def after_release(w: World, name: str, correlation: str) -> None:
+        if correlation.endswith(":plan-1") and w.wait_timeouts[-1][1] is None:
+            looks.append((mine(w), [e["issue"] for e in w.kv[SLOTS]["queue"]]))
+            if len(looks) == 1:
+                if full:
+                    busy(w, "a", "b", extra="c")
+                elif others:
+                    busy(w, *others)
+                w.tracker.human_comment("One question first.")
+                w.ring({"kind": "linear_issue", "issue_id": w.tracker.issue.id})
 
-    world.on_gate_timeout = at_timeout
+    world.before_wait = after_release
     if full:
         free_on(world, "c")
     states: list[tuple[str, bool]] = []
@@ -464,8 +466,8 @@ def test_a_comment_after_the_slot_went_takes_no_slot_while_the_gate_still_waits(
         lambda w, t, k: (kinds.append(mine(w)), implement(w, t, k))[1]
     ]
     assert run(world)["status"] == "merged"
-    # The comment came after the second look; the third look took no slot.
-    assert looks == [("regular", []), ("", []), ("", [])]
+    # The comment came after release; the next look took no slot.
+    assert looks == [("", []), ("", [])]
     # Nothing was posted about a slot before the decision.
     assert states == [("", False)]
     # The decision took the slot back: the extra one when the regular slots
@@ -782,7 +784,16 @@ def test_slot_steps_leave_the_other_step_names_alone():
         int(name.split(":", 1)[0])
         for name in ctx.step_names
         if not name.startswith(
-            ("state.", "working.", "help.", "slot.", "priority.", "stop.", "thread.")
+            (
+                "state.",
+                "working.",
+                "help.",
+                "slot.",
+                "priority.",
+                "stop.",
+                "thread.",
+                "bell.",
+            )
         )
         and not name.endswith(":wait")
     ]
@@ -844,7 +855,7 @@ def test_a_resumed_run_keeps_the_slot_of_the_run_it_follows():
 def test_a_resumed_gate_does_not_count_a_reaction_already_handled():
     world = happy_world()
     world.now = _gate_opens_at(9, 40)
-    world.gate_timeouts = 2
+    world.gate_timeouts = 1
     timeouts = [0]
 
     def at_timeout(w: World) -> None:
@@ -1249,15 +1260,14 @@ def test_a_stop_label_during_the_slot_wait_after_a_gate_goes_on_when_it_comes_of
 
 def test_a_closed_issue_stops_a_run_waiting_at_a_gate_without_a_slot():
     world = happy_world()
-    world.gate_timeouts = 2
-    timeouts = [0]
+    world.gate_timeouts = 1
 
-    def at_timeout(w: World) -> None:
-        timeouts[0] += 1
-        if timeouts[0] == 2:
-            person_closes(w, "canceled")  # the slot went after the grace period
+    def after_release(w: World, name: str, correlation: str) -> None:
+        if correlation.endswith(":plan-1") and w.wait_timeouts[-1][1] is None:
+            person_closes(w, "canceled")
+            w.ring({"kind": "linear_issue", "issue_id": w.tracker.issue.id})
 
-    world.on_gate_timeout = at_timeout
+    world.before_wait = after_release
     result = run(world)
     assert (result["status"], result["reason"]) == ("stopped", "finished")
     assert mine(world) == ""  # the closing status change took no slot
@@ -1357,15 +1367,14 @@ def test_a_slot_store_outage_at_the_next_slot_write_asks_a_person():
         mark["comments"] = len(w.tracker.bodies())
         mark["labels"] = list(w.tracker.label_names)
         w.slot_store_down = True
-        w.gate_timeouts = 2  # the help gate looks again while it waits
+        w.gate_timeouts = 0  # the help gate has no timeout during slot help
         return value
 
     world.responses["implement"] = [go_down_after_implementing]
     slept = _bound_sleeps(world)
     opened = _watch_help_label(world)
     waiting: list[tuple[list[str], list[str]]] = []
-    #: (the run's slot, slot-record calls) at every gate timeout after the
-    #: help: a later gate that renews and gives the slot back earns these.
+    #: (the run's slot, slot-record calls) at the later gate timeout.
     gate_looks: list[tuple[str, int]] = []
     answered = [False]
 
@@ -1383,7 +1392,7 @@ def test_a_slot_store_outage_at_the_next_slot_write_asks_a_person():
         )
         w.slot_store_down = False  # the store is back
         answered[0] = True
-        w.gate_timeouts = 2  # the next gate looks past its grace period
+        w.gate_timeouts = 1  # the next gate holds its slot for the grace period
         resolve_human()(w)
 
     world.humans["human"] = [help_arrives]
@@ -1400,9 +1409,8 @@ def test_a_slot_store_outage_at_the_next_slot_write_asks_a_person():
     # The flag is off again: the later gate holds the slot, uses its record
     # again, then gives it back after the grace period. A flag that stayed
     # set keeps the look from the record and never lets the slot go.
-    assert [slot for slot, _ in gate_looks] == ["regular", ""]
+    assert [slot for slot, _ in gate_looks] == ["regular"]
     assert gate_looks[0][1] > opened[0]
-    assert gate_looks[1][1] > gate_looks[0][1]
     assert mine(world) == ""
 
 
@@ -1486,7 +1494,7 @@ def test_a_help_request_inside_a_gate_without_a_slot_takes_none():
     # to waiting for the plan decision, still without a slot: only the
     # decision takes one back (and says it waits, here once).
     world = happy_world()
-    world.gate_timeouts = 2
+    world.gate_timeouts = 1
     failures = [0]
     get_issue = world.tracker.get_issue
 
@@ -1498,12 +1506,14 @@ def test_a_help_request_inside_a_gate_without_a_slot_takes_none():
 
     world.tracker.get_issue = flaky  # type: ignore[method-assign]
 
-    def at_timeout(w: World) -> None:
-        if w.gate_timeouts == 0:  # the slot went at the first look
+    def after_release(w: World, name: str, correlation: str) -> None:
+        if correlation.endswith(":plan-1") and w.wait_timeouts[-1][1] is None:
             busy(w, "a", "b", extra="c")
-            failures[0] = 3  # the next read fails, also after its retries
+            failures[0] = 3
+            w.before_wait = None
+            w.ring({"kind": "linear_issue", "issue_id": w.tracker.issue.id})
 
-    world.on_gate_timeout = at_timeout
+    world.before_wait = after_release
     free_on(world, "c")
     world.humans["human"] = [resolve_human()]
     states: list[tuple[str, int]] = []

@@ -62,12 +62,15 @@ from workflows.mi_issue_forge.agent_output import extract_json_object, final_jso
 from workflows.mi_issue_forge.ci import CiResult, evaluate_ci
 from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.events import (
+    BELL_EVENT_TYPE,
     CI_EVENT_TYPE,
     EVENT_TYPE,
     RESUME_TRIGGER,
+    bell_correlation,
     ci_correlation_id,
     correlation_id,
     gate_token,
+    issue_topic,
     latest_run,
     marker_line,
     run_marker,
@@ -152,6 +155,22 @@ _UNREADABLE = "unreadable"
 GATE_DECISION_LABELS: dict[str, tuple[str, ...]] = {
     "plan": (labels.PLAN_APPROVED, labels.PLAN_CHANGES),
     "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
+}
+GATE_OWN_LABELS: dict[str, frozenset[str]] = {
+    "plan": frozenset(
+        {
+            labels.PLAN_READY,
+            labels.PLAN_CHECK_FAILED,
+            labels.PLAN_APPROVED,
+            labels.PLAN_CHANGES,
+        }
+    ),
+    "review": frozenset(
+        {labels.REVIEW_READY, labels.REVIEW_APPROVED, labels.REVIEW_CHANGES}
+    ),
+    "input": frozenset({labels.NEEDS_INPUT}),
+    "human": frozenset({labels.NEEDS_HUMAN}),
+    "comment": frozenset(),
 }
 PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 # A link in an issue description, and the file types that count as a video.
@@ -541,6 +560,8 @@ class ForgeEngine:
         self._holder_asked = False
         # The bell this run waits on while a priority issue queues for a slot.
         self._bell_seq = 1
+        self._observation_seq = 0
+        self._subscribe_seq = 0
         # How many acquire_slot waits are in progress (a help request opened
         # inside one leaves the slot to that wait).
         self._acquiring = 0
@@ -628,8 +649,43 @@ class ForgeEngine:
     async def _sleep(self, label: str, seconds: int) -> None:
         await self.ctx.sleep(self._name(label), seconds)
 
+    async def _subscribe(
+        self, purpose: str, topics: Sequence[Mapping[str, str]]
+    ) -> str:
+        self._observation_seq += 1
+        correlation = bell_correlation(
+            self.tracker.name, self.issue_id, self.tag, self._observation_seq, purpose
+        )
+        await self._add_topics(correlation, topics)
+        return correlation
+
+    async def _add_topics(
+        self, correlation: str, topics: Sequence[Mapping[str, str]]
+    ) -> bool:
+        helped = False
+        for start in range(0, len(topics), 100):
+            batch = topics[start : start + 100]
+            while True:
+                self._subscribe_seq += 1
+                data = await self._attempt(
+                    f"bell.subscribe.{self._subscribe_seq:04d}",
+                    lambda batch=batch: self.ctx.subscribe_bell(
+                        BELL_EVENT_TYPE, correlation, batch
+                    ),
+                )
+                if data.get("ok"):
+                    break
+                await self._on_failure("bell.subscribe", str(data.get("error") or ""))
+                helped = True
+        return helped
+
+    async def _wait_bell(
+        self, label: str, correlation: str, timeout: int | None
+    ) -> bool:
+        return await self._wait(label, BELL_EVENT_TYPE, correlation, timeout)
+
     async def _wait(
-        self, label: str, event_type: str, correlation: str, timeout: int
+        self, label: str, event_type: str, correlation: str, timeout: int | None
     ) -> bool:
         """Wait for a durable event or the timeout; True when the event came.
 
@@ -641,7 +697,7 @@ class ForgeEngine:
         )
 
     async def _wait_named(
-        self, name: str, event_type: str, correlation: str, timeout: int
+        self, name: str, event_type: str, correlation: str, timeout: int | None
     ) -> bool:
         """A wait that fails (not a timeout) is retried in process under a new
         name, then checkpointed as a failure and asked to a person like any
@@ -1078,7 +1134,7 @@ class ForgeEngine:
         await self.save_state()
 
     async def _stop_wait(self, label: str, issue: TrackerIssue) -> None:
-        """Wait until the stop label is removed, then apply the status rule."""
+        """Observe the issue on a fresh bell until the stop label is removed."""
         self._stopping = True
         token = self._next_token("stop")
         body = M.stopped_by_stop() if label == labels.STOP else M.stopped_by_skip()
@@ -1090,20 +1146,15 @@ class ForgeEngine:
         await self._working_off(best_effort=True)
         # Frees the slot and leaves the queue (a run waiting for a slot).
         await self.release_slot(best_effort=True)
-        correlation = correlation_id(self.tracker.name, self.issue_id, token)
-        rung = False
         while True:
-            if rung:
-                # The doorbell is latched: after it rang once, look on a timer.
-                await self._sleep("stop.wait", self.cfg.gate_recheck_seconds)
-            else:
-                rung = await self._wait(
-                    "stop.wait", EVENT_TYPE, correlation, self.cfg.gate_recheck_seconds
-                )
+            bell = await self._subscribe(
+                token.rsplit(":", 1)[-1], [issue_topic(self.issue_id)]
+            )
             issue = await self.read_issue()
             await self._check_newer_run()
             if not await self._stop_label(issue):
                 break
+            await self._wait_bell("stop.wait", bell, None)
         self._require_unfinished(issue)
         self._stopping = False
         await self._keep_in_progress(issue)
@@ -1697,20 +1748,19 @@ class ForgeEngine:
         )
         return str(data.get("value") or "") if data.get("ok") else ""
 
-    async def _hold_at_gate(self, hold: GateHold) -> int:
+    async def _hold_at_gate(self, hold: GateHold) -> int | None:
         """One look at a human step: keep the slot while people react (the
         grace period from the last reaction) and give it back after that.
         Only the decision takes a slot back (`_slot_back`): a later reaction
         that decides nothing (a question in a comment) is noted, but the run
         waits on without a slot, so it neither queues nor blocks a new issue.
-        Returns how long to wait next. A slot-step help request in flight
-        leaves the slot as it is."""
-        recheck = self.cfg.gate_recheck_seconds
+        Returns the remaining hold time, or None when no timer is needed.
+        A slot-step help request in flight leaves the slot as it is."""
         grace = self.cfg.grace_seconds
         if self._slot_help:
             # The slot record's store failed and a person is being asked about
             # it: no slot step runs here until help arrives.
-            return recheck
+            return None
         activity = await self._human_activity()
         reacted = activity > hold.seen
         if reacted:
@@ -1733,9 +1783,9 @@ class ForgeEngine:
             if now >= hold.until:
                 await self.release_slot()
                 hold.until = None
-                return recheck
-            return max(1, min(recheck, math.ceil(hold.until - now)))
-        return recheck
+                return None
+            return max(1, math.ceil(hold.until - now))
+        return None
 
     # --------------------------------------------------------------------- gates
 
@@ -1842,13 +1892,11 @@ class ForgeEngine:
     ) -> tuple[str, TrackerComment]:
         """Post the gate comment and wait until a human opens the gate.
 
-        The tracker ingress rings the doorbell (a `mi-issue-forge-signal` event)
-        for the gate's own label change, pixi-skip, and a comment at a comment
-        gate; the gate also looks again at least every `gate_recheck_seconds`
-        (sooner while it holds a slot, see `_hold_at_gate`), which also
-        covers a lost webhook. Waiting has no time limit; the gate comments
-        only when a label change does not open it or when the issue has to
-        wait for a slot after the decision. `resume` is a gate an
+        Each observation subscribes a bell to the issue before reading it.
+        The tracker ingress rings for every label, status and comment change.
+        A label change that does not open the gate can produce a comment, as
+        can waiting for a slot after a decision. Only the slot hold has a
+        timeout. `resume` is a gate an
         earlier run posted (token, anchor): no new comment, and its decision
         labels stay, so a decision made while no run waited still counts.
         `extra` is saved with the open gate (GATE_EXTRA_KEYS); once the gate is
@@ -1877,8 +1925,11 @@ class ForgeEngine:
         # reaction.
         await self._person_wait(True)
         hold = GateHold(seen=seen)
-        spent = False
+        previous: frozenset[str] | None = None
         while True:
+            bell = await self._subscribe(
+                token.rsplit(":", 1)[-1], [issue_topic(self.issue_id)]
+            )
             issue = await self.read_issue()
             issue = await self.guard(issue)
             outcome = await self._gate_outcome(kind, issue, anchor)
@@ -1927,24 +1978,19 @@ class ForgeEngine:
                     await self._gate_opened(
                         kind, token, anchor, extra or {}, seen=hold.seen
                     )
-                    spent = False
+                    previous = None
                     continue
-            if spent:
-                # The doorbell rang but the condition does not hold; events are
-                # latched per token, so open a fresh one.
+            own = GATE_OWN_LABELS[kind] & frozenset(issue.labels)
+            if previous is not None and own != previous:
                 token = self._next_token(kind)
                 if not (extra or {}).get("label_missing"):
                     await self.comment(M.still_waiting(token))
                 await self._gate_opened(
                     kind, token, anchor, extra or {}, seen=hold.seen
                 )
+            previous = own
             wait = await self._hold_at_gate(hold)
-            spent = await self._wait(
-                f"gate.{token}",
-                EVENT_TYPE,
-                correlation_id(self.tracker.name, issue.id, token),
-                wait,
-            )
+            await self._wait_bell(f"gate.{token}", bell, wait)
 
     def _slot_back_now(self) -> bool:
         """Whether the run takes its slot back now: it holds none, it is not

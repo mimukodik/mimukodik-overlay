@@ -12,7 +12,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from workflows.mi_issue_forge import labels
-from workflows.mi_issue_forge.events import CI_EVENT_TYPE, EVENT_TYPE, token_kind
+from workflows.mi_issue_forge.events import (
+    BELL_EVENT_TYPE,
+    CI_EVENT_TYPE,
+    EVENT_TYPE,
+    issue_topic,
+    token_kind,
+)
 from workflows.mi_issue_forge.github import GitHubError
 from workflows.mi_issue_forge.tracker import (
     LabelActor,
@@ -20,6 +26,22 @@ from workflows.mi_issue_forge.tracker import (
     TrackerComment,
     TrackerIssue,
 )
+
+
+class WouldSuspend(BaseException):
+    """A fake wait would suspend without a scripted wake."""
+
+
+class FakeWaitError(BaseException):
+    """A fake wait violates its test contract."""
+
+
+def _topic_key(topic: dict[str, str]) -> tuple[tuple[str, str], ...]:
+    normalized = dict(topic)
+    if normalized.get("kind") == "github_ci":
+        normalized["repository"] = normalized["repository"].lower()
+        normalized["head_sha"] = normalized["head_sha"].lower()
+    return tuple(sorted(normalized.items()))
 
 
 class TurnError(RuntimeError):
@@ -66,6 +88,7 @@ class FakeTracker:
         status_name: str = "Triage",
     ) -> None:
         self.clock = clock
+        self.on_write: Callable[[str], None] | None = None
         self.issue = TrackerIssue(
             id="issue-uuid-1",
             key=key,
@@ -198,6 +221,8 @@ class FakeTracker:
         if self.known_labels is not None and name not in self.known_labels:
             raise MissingLabelError(issue.team_key, name)
         self.mutations += 1
+        if self.on_write:
+            self.on_write(issue.id)
         self.label_events.append(("add", name))
         self.labels[name] = False
         if name not in self.label_names:
@@ -207,6 +232,8 @@ class FakeTracker:
         if self.known_labels is not None and name not in self.known_labels:
             raise MissingLabelError(issue.team_key, name)
         self.mutations += 1
+        if self.on_write:
+            self.on_write(issue.id)
         self.label_events.append(("remove", name))
         if name in self.labels:
             self.removed_at[name] = self.clock.peek()
@@ -220,6 +247,8 @@ class FakeTracker:
             self.fail_comments -= 1
             raise RuntimeError("tracker is down")
         self.mutations += 1
+        if self.on_write:
+            self.on_write(issue.id)
         comment = TrackerComment(
             id=f"c{len(self.comments) + 1}",
             body=body,
@@ -236,6 +265,8 @@ class FakeTracker:
 
     def set_status(self, issue, name: str) -> str:
         self.mutations += 1
+        if self.on_write:
+            self.on_write(issue.id)
         kind = self.status_kinds[name]
         self.moves.append(
             {"from": self.issue.status_name, "to": name, "at": self.clock.peek()}
@@ -521,6 +552,13 @@ Responder = Callable[["World", str, dict[str, Any]], Any]
 @dataclass
 class World:
     clock: Clock = field(default_factory=Clock)
+    self_rings: bool = False
+    suspend_probe: bool = False
+    pending_rings: list[dict[str, str]] = field(default_factory=list)
+    bells: dict[str, dict[str, Any]] = field(default_factory=dict)
+    wait_timeouts: list[tuple[str, int | None]] = field(default_factory=list)
+    on_subscribe: Callable[[World, str, Any], None] | None = None
+    before_wait: Callable[[World, str, str], None] | None = None
     tracker: FakeTracker | None = None
     github: FakeGitHub = field(default_factory=FakeGitHub)
     responses: dict[str, list[Responder]] = field(default_factory=dict)
@@ -575,6 +613,22 @@ class World:
     def __post_init__(self) -> None:
         if self.tracker is None:
             self.tracker = FakeTracker(self.clock)
+        if self.self_rings:
+            self.tracker.on_write = lambda issue_id: self.pending_rings.append(
+                issue_topic(issue_id)
+            )
+
+    def ring(self, topic: dict[str, str]) -> None:
+        key = _topic_key(topic)
+        for bell in self.bells.values():
+            if not bell["fired"] and key in bell["topics"]:
+                bell["fired"] = True
+                bell["payload"] = {"topic": [dict(key)]}
+
+    def deliver_pending_rings(self) -> None:
+        pending, self.pending_rings = self.pending_rings, []
+        for topic in pending:
+            self.ring(topic)
 
     # scripted agents ----------------------------------------------------------
     def agent(self, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -1028,6 +1082,22 @@ class FakeContext:
             self.world.on_sleep(self.world, name)
         self.memo[name] = True
 
+    async def subscribe_bell(
+        self, event_type: str, correlation_id: str, topics: list[dict[str, str]]
+    ) -> dict[str, bool]:
+        assert event_type == BELL_EVENT_TYPE
+        assert 1 <= len(topics) <= 100
+        bell = self.world.bells.setdefault(
+            correlation_id, {"topics": set(), "fired": False}
+        )
+        fired = bell["fired"]
+        bell["topics"].update(_topic_key(topic) for topic in topics)
+        self.world.deliver_pending_rings()
+        if self.world.on_subscribe:
+            self.world.on_subscribe(self.world, correlation_id, topics)
+        self.world.deliver_pending_rings()
+        return {"subscribed": True, "fired": fired}
+
     async def wait_for_event(
         self, name: str, event_type: str, correlation_id: str, *, timeout=None
     ):
@@ -1035,7 +1105,32 @@ class FakeContext:
         self._claim(name)
         if name in self.memo:
             return self.memo[name]
-        if event_type == CI_EVENT_TYPE:
+        if event_type == BELL_EVENT_TYPE:
+            self.world.deliver_pending_rings()
+            self.world.wait_timeouts.append((name, timeout))
+            if self.world.before_wait:
+                self.world.before_wait(self.world, name, correlation_id)
+            bell = self.world.bells[correlation_id]
+            if bell["fired"]:
+                self.world.waits.append(correlation_id.rsplit(":", 1)[-1])
+                payload = bell["payload"]
+            elif self.world.gate_timeouts > 0:
+                if timeout is None:
+                    raise FakeWaitError("a wait without a timeout")
+                self.world.gate_timeouts -= 1
+                self.world.now += timeout
+                if self.world.on_gate_timeout:
+                    self.world.on_gate_timeout(self.world)
+                raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
+            else:
+                try:
+                    payload = self.world.on_wait(name, correlation_id)
+                    self.world.ring(issue_topic(self.world.tracker.issue.id))
+                except AssertionError as exc:
+                    if self.world.suspend_probe:
+                        raise WouldSuspend(str(exc)) from exc
+                    raise
+        elif event_type == CI_EVENT_TYPE:
             self.world.ci_waits.append(correlation_id)
             if not self.world.ci_events:
                 self.world.now += timeout or 0

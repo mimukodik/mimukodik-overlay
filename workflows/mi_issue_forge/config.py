@@ -129,7 +129,6 @@ class ForgeConfig:
     ci_settle_seconds: int = 180
     no_ci_grace_seconds: int = 600
     conflict_max_attempts: int = 3
-    gate_recheck_seconds: int = 1800
     failure_retry_seconds: int = 300
     mergeable_poll_seconds: int = 15
     mergeable_max_polls: int = 40
@@ -374,9 +373,6 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         no_ci_grace_seconds=_int(env, "MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS", 600),
         conflict_max_attempts=_int(
             env, "MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS", 3, minimum=1
-        ),
-        gate_recheck_seconds=_int(
-            env, "MI_ISSUE_FORGE_GATE_RECHECK_SECONDS", 1800, minimum=60
         ),
         failure_retry_seconds=_int(
             env, "MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS", 300, minimum=30
