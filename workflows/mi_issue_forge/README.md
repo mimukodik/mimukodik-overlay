@@ -1810,8 +1810,10 @@ right after its continuing comment, so the next switch stops it and names it
 in `resume_task`. A resume run stopped before that leaves the state with its
 predecessor, which the next resume run still finds through `resume_owners`.
 
-The run first reads the issue: Done or Canceled deletes the saved state and
-ends the run. It then loads state before handling Triage. With state, takeover
+The run first reads the issue: on Done or Canceled it finishes any pending
+status comment from eligible saved state without changing the status, then
+deletes the state and ends. If delivery fails, the help request keeps the
+pending comment saved until it can be posted. It then loads state before handling Triage. With state, takeover
 comes first, then the previous status and comment are restored. Without state,
 history determines whether the issue started: a started issue is restored and
 starts as a returning issue; one that never started gets a fresh grace period.

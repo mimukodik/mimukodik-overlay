@@ -641,3 +641,85 @@ def test_resume_merge_help_restores_status_with_remaining_pull_request():
     )
     assert comments.count(expected) == 1
     assert M.status_restored("Backlog", "In Progress", "Canceled") not in comments
+
+
+def test_finished_resume_does_not_replay_pending_status_write():
+    import pytest
+    from test_mi_issue_forge_resume import Stopped, resume
+
+    from workflows.mi_issue_forge import messages as M
+
+    world = happy_world()
+    original = world.tracker.set_status
+
+    def switch(issue, name):
+        if issue.status_name == "Done" and name == "In Progress":
+            raise Stopped()
+        return original(issue, name)
+
+    def change(w, thread, kwargs):
+        w.tracker.human_status("Done")
+        return DEFAULTS["implement"](w, thread, kwargs)
+
+    world.tracker.set_status = switch
+    world.responses["implement"] = [change]
+    with pytest.raises(Stopped):
+        run(world, dataclasses.replace(CFG))
+    world.tracker.set_status = original
+    result = resume(world, dataclasses.replace(CFG))
+    assert (result["status"], result["reason"]) == ("skipped", "finished")
+    assert world.tracker.issue.status_name == "Done"
+    assert world.tracker.statuses == ["in_progress"]
+    assert (
+        world.tracker.bodies().count(
+            M.status_restored("Done", "In Progress", "Canceled")
+        )
+        == 1
+    )
+
+
+def test_terminal_note_failure_keeps_state_until_help_is_answered():
+    import pytest
+    from test_mi_issue_forge_resume import KEY, Stopped, resume, stop, stopped_run
+
+    from workflows.mi_issue_forge import labels
+    from workflows.mi_issue_forge import messages as M
+
+    world = happy_world()
+    world.humans["review"] = [stop]
+    stopped_run(world, dataclasses.replace(CFG))
+    world.tracker.human_status("Canceled")
+    world.tracker.human_status("Triage")
+    original = world.tracker.comment
+    body = M.triage_restored("Canceled")
+
+    def switch(issue, text, *args, **kwargs):
+        if text == body:
+            raise Stopped()
+        return original(issue, text, *args, **kwargs)
+
+    world.tracker.comment = switch
+    with pytest.raises(Stopped):
+        resume(world, dataclasses.replace(CFG))
+
+    attempts = []
+
+    def fail(issue, text, *args, **kwargs):
+        if text == body:
+            attempts.append(text)
+            raise RuntimeError("comment unavailable")
+        return original(issue, text, *args, **kwargs)
+
+    world.tracker.comment = fail
+    world.humans["human"] = [stop]
+    with pytest.raises(Stopped):
+        resume(world, dataclasses.replace(CFG), stopped="task-0002-efgh")
+    assert len(attempts) > 1
+    assert world.kv[KEY]["status_note"]["body"] == body
+    assert labels.NEEDS_HUMAN in world.tracker.label_names
+    world.tracker.comment = original
+    world.tracker.human_remove(labels.NEEDS_HUMAN)
+    result = resume(world, dataclasses.replace(CFG), stopped="task-0002-efgh")
+    assert (result["status"], result["reason"]) == ("skipped", "finished")
+    assert world.tracker.bodies().count(body) == 1
+    assert KEY not in world.kv

@@ -477,6 +477,7 @@ class ForgeEngine:
         #: while loading cannot overwrite the saved state.
         self._state_ready = False
         self._status_note: dict[str, Any] | None = None
+        self._terminal_note_recovery = False
         self._restoring_status = False
         # State steps count on their own, so the other steps keep the names a
         # run started before state saving existed replays with.
@@ -609,6 +610,8 @@ class ForgeEngine:
         # the help request must not touch the slot until a person answers.
         self._slot_help = label.startswith("slot.")
         try:
+            if self._terminal_note_recovery and self._status_note is not None:
+                self._status_note["help"] = True
             await self.needs_human(M.technical_failure_title(label), [error])
         finally:
             self._escalating, self._slot_help = outer_flags
@@ -872,10 +875,12 @@ class ForgeEngine:
             await self.save_state()
         return await self.read_issue()
 
-    async def _finish_status_note(self, issue: TrackerIssue) -> TrackerIssue:
+    async def _finish_status_note(
+        self, issue: TrackerIssue, *, finished: bool = False
+    ) -> TrackerIssue:
         note = self._status_note
         if note:
-            if issue.status_name == note["from"]:
+            if not finished and issue.status_name == note["from"]:
                 await self._step(
                     note["step"], lambda: self.tracker.set_status(issue, note["to"])
                 )
@@ -949,12 +954,12 @@ class ForgeEngine:
         if issue is None:
             issue = await self.read_issue()
         await self._check_newer_run()
-        if not self._stopping:
+        if not self._stopping and not self._terminal_note_recovery:
             label = await self._stop_label(issue)
             if label:
                 await self._stop_wait(label, issue)
                 issue = self._require_issue()
-        if not self._stopping:
+        if not self._stopping and not self._terminal_note_recovery:
             self._require_unfinished(issue)
             await self._keep_in_progress(issue)
         if not self._slot_help:
@@ -2701,7 +2706,17 @@ class ForgeEngine:
                 and snapshot.get("owner") in (self.resume_task, *self.resume_owners)
             ):
                 self._restore(snapshot)
-                await self._finish_status_note(issue)
+                self._state_ready = True
+                self._terminal_note_recovery = True
+                try:
+                    note = self._status_note
+                    gate = self._open_gate
+                    if note and note.get("help") and gate and gate["kind"] == "human":
+                        _, anchor = await self.gate("human", lambda t: "", resume=gate)
+                        await self._helped(anchor)
+                    await self._finish_status_note(issue, finished=True)
+                finally:
+                    self._terminal_note_recovery = False
             await self.clear_state()
             # A stop path: a failure must not open a help request on a
             # closed issue; other runs check its run state.
