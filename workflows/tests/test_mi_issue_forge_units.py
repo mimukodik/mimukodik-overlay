@@ -638,7 +638,6 @@ def test_marker_and_correlation_formats():
         events.correlation_id("linear", "uuid", token)
         == "mi-issue-forge:linear:uuid:task0001abcd:plan-3"
     )
-    assert events.ci_correlation_id("Acme/API", "ABC") == "acme/api:abc"
     assert (
         events.latest_marker(
             [
@@ -1135,7 +1134,7 @@ def test_config_snapshot_round_trips():
             **STATUS_ENV,
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*vault*",
-            "MI_ISSUE_FORGE_CI_SETTLE_SECONDS": "90",
+            "MI_ISSUE_FORGE_CI_POLL_SECONDS": "90",
             "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery",
             "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
@@ -1145,7 +1144,7 @@ def test_config_snapshot_round_trips():
     data = json.loads(json.dumps(cfg.to_dict()))
     assert ForgeConfig.from_dict(data) == cfg
     assert ForgeConfig.from_dict({**data, "unknown_future_key": 1}) == cfg
-    assert cfg.ci_settle_seconds == 90
+    assert cfg.ci_poll_seconds == 90
     assert cfg.skills_off == ("berek-delivery",)
 
 

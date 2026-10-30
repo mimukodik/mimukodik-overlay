@@ -1404,7 +1404,7 @@ def test_a_slot_store_outage_at_the_next_slot_write_asks_a_person():
     assert labels.NEEDS_HUMAN not in mark["labels"]
     assert labels.NEEDS_HUMAN in waiting[0][1]
     assert world.waits == ["plan-1", "human-1", "review-1"]
-    assert any("ci.settle." in name for name in world.sleeps)  # it reached CI
+    assert any("CI results" in body for body in world.tracker.bodies())
     assert slept == []  # no quiet retry loop while the store was down
     # The flag is off again: the later gate holds the slot, uses its record
     # again, then gives it back after the grace period. A flag that stayed
@@ -1850,6 +1850,15 @@ def test_the_holder_entry_says_whether_an_agent_works_on_the_issue():
         if failures[0] > 0:
             failures[0] -= 1
             raise RuntimeError("GitHub is down")
+        marks.append(
+            (
+                "ci",
+                (world.kv.get(SLOTS) or {})
+                .get("holders", {})
+                .get(ME, {})
+                .get("boundary"),
+            )
+        )
         return read(full_name, sha)
 
     world.github.check_runs = flaky  # type: ignore[method-assign]

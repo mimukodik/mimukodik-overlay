@@ -23,7 +23,6 @@ from _mi_issue_forge_fakes import (
 FAST = {
     **STATUS_ENV,
     "MI_ISSUE_FORGE_GRACE_SECONDS": "0",
-    "MI_ISSUE_FORGE_CI_SETTLE_SECONDS": "0",
     "MI_ISSUE_FORGE_CI_POLL_SECONDS": "5",
 }
 

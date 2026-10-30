@@ -188,7 +188,7 @@ and the merge have their own diagrams below the table.
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
 | Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
 | Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, a "Notes for the reviewer" section (when there is anything to note: every note of the plan check round that accepted the plan, and every deviation the implementer reported in any of its rounds, also in a round that changed nothing and was run again after a help request), the issue link, `Refs <KEY>` and the line "Opened by Pixi (mi-issue-forge). Discussion and approvals happen on the tracker issue, not on this pull request." The description is written once, when the PR opens: notes found later are only in the Gate 2 comment, which also lists what later rounds changed ("Changed later by …"). Deviations reported by the CI fixer, the security fixer or the change-request fixer are not notes. An open PR that already exists for the branch is reused. |
-| CI | workflow | Woken by githubbot's `ci-completed` webhook event, with polling as the fallback (every 5 minutes), no time limit; after the event, and during the settle time, it polls every `MI_ISSUE_FORGE_CI_POLL_SECONDS` (60 s). The pull requests are waited for one after another. Green counts only after a 3-minute settle time, counted from when the workflow starts watching that commit (right after the PR opens or a fix is pushed), and two green reads in a row. Red → one CI-fix turn that covers every red PR (max 3 in a row) → `pixi-needs-human`. When the CI fixer pushed nothing and diagnosed every failure as flaky or infrastructure, the failed jobs are re-run once per head sha (with a comment; this does not count as a fix attempt). A CI fixer that pushed nothing in any other case (not every failure flaky, or the jobs were already re-run on that head) → `pixi-needs-human`. No checks after 10 minutes → the repository has no CI; the CI comment says so, and it does not change the risk level. |
+| CI | workflow | A bell on the issue and head wakes on githubbot's CI rings; the first finished read counts. While CI runs, Pixi reads again at least hourly; an empty result is watched for 10 minutes with repeated reads. Pull requests are waited for one after another. Red → one CI-fix turn covering every red PR (max 3 in a row) → `pixi-needs-human`. Flaky or infrastructure failures can be re-run once per head without counting a fix attempt. A fixer that pushes nothing when no re-run applies asks a person. No checks after 10 minutes means no CI; the CI comment says so and the risk level does not change. |
 | Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The prompt asks for about max(2, min(8, ⌈changed lines / 150⌉)) finder subagents per pull request, and never more than 3 subagents at the same time (start at most 3, wait for them, then the next batch). The answer lists every finder subagent of the code review with its result (`findings`, `no_findings` or `not_reported`); an empty list or a finder named twice makes the answer invalid too; a finder that did not report (for example one still running in the background) makes the answer invalid, so the repair turn in the same sandbox collects the missing result, and that round does not count as a finished review. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
 | Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well, and so does a UI change whose browser test or recording is missing ("UI verification is missing: …"). When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox. A failure of the first turn (after its retry in a new sandbox), a failure of the repair turn and a model provider stop in either turn ask a person; after the label is removed the classifier runs again with the comments written since then. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding, an agent-resolved conflict, or a UI change whose browser test or recording is missing → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
@@ -275,7 +275,7 @@ the exact configured names too.
 
 ```mermaid
 flowchart TD
-  A[Re-read the open PRs;<br/>a PR merged by hand drops out] --> W[Wait for CI on every head: event or<br/>5-minute poll, 3-minute settle,<br/>two green reads in a row]
+  A[Re-read the open PRs;<br/>a PR merged by hand drops out] --> W[Wait for CI on every head: a bell on the issue and the head,<br/>the first finished read counts,<br/>at least one read an hour while CI runs]
   W --> Q{Any PR red?}
   Q -- no --> CC[CI comment; no checks after<br/>10 minutes means no CI]
   Q -- yes --> LIM{3 CI fixes in a row already?}
@@ -313,6 +313,10 @@ flowchart TD
   SX -- nothing pushed --> RV
 ```
 
+After a re-run the wait is woken at once by a change on the issue, by the
+re-run's CI events, or by the hourly read, and a read that shows no GitHub
+Actions run of the re-run yet counts as still running.
+
 The upper half is the CI step (`ci_phase`), the lower half the review step
 (`review_phase`); every "CI loop" box runs the upper half again. CI is read
 for every open pull request; one CI-fix turn covers every red one. After 3 fix
@@ -328,6 +332,19 @@ more, high or medium) go to the security fixer, at most
 asked; after the fixer the review always runs again. The loop ends when the
 review finds no such findings and the heads did not move since the review
 accepted them; those heads are the only ones the merge takes.
+
+### ENG-123's CI runs for 25 minutes
+
+1. Pixi opens acme/shop-api#1 and waits; you do nothing.
+2. CI finishes green at 10:25. githubbot rings, Pixi reads the checks at once
+   and posts "🚦 **CI results**".
+3. If that webhook is lost, Pixi reads CI again at the latest an hour after
+   its last read.
+4. If you push a new commit while CI runs, Pixi notices the new head at the
+   next ring or hourly read and waits for CI on it.
+5. If the repository has no checks, Pixi looks every minute and after 10
+   minutes says there is no CI and goes on.
+
 
 ### Merge
 
@@ -1311,6 +1328,14 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
    still red, the CI fixer gets up to three more turns. When CI is green,
    "🚦 **CI results**" follows and the review runs on the new state.
 
+If the fixer pushes nothing and no re-run applies, you see "🛑 **I am stuck
+in step “cifix”.**" with its question and a line such as
+`acme/shop-api#1: test`.
+
+1. Open the failing check of acme/shop-api#1.
+2. Push a fix to the pull request branch or answer the question in a comment.
+3. Remove `pixi-needs-human`; Pixi reads the pull requests again and waits for CI.
+
 When the CI fixer finds no fault in the change, Pixi re-runs the failed jobs
 once and says so: "🔁 The CI fixer found no fault in the change (flaky test or
 infrastructure), so I re-ran the failed jobs once: acme/shop-api: test."
@@ -1651,7 +1676,7 @@ Linear ──webhook──▶ linearbot ──POST /api/workflows/runs[/{id}/can
                        ▼
              src/mi-issue-forge.ts: replace/start runs, gate signals, issue topic rings
              src/mi-issue-forge-sweep.ts: mode switch (stop, stopped list, resume)
-GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-completed)─▶ api-rs
+GitHub ──webhook──▶ githubbot ──POST /api/workflows/topics/ring (CI head topic)─▶ api-rs
 ```
 
 - **Run marker.** Once a run starts it posts `` `mi-issue-forge-run:<run-id>` ``.
@@ -1668,10 +1693,10 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
 - **Priority label.** linearbot rings the issue topic when `pixi-priority`
   changes, waking the slot wait to read the issue and its label history.
 - **Lost webhooks.** Gates have no timed re-check; a lost issue ring leaves the
-  gate waiting until another ring or its slot hold expires. CI falls back to
-  polling every 5 minutes.
-- **CI event.** githubbot emits `ci-completed` with correlation
-  `<owner>/<repo>:<head-sha>` after every check on that commit settled.
+  gate waiting until another ring or its slot hold expires. githubbot replays
+  failed webhook deliveries; CI also falls back to an hourly read while running.
+- **CI ring.** githubbot rings the head topic on every CI delivery. Pixi
+  subscribes before reading the issue, head and checks; a ring prompts a new look.
 
 The contract lives in `events.py`, `services/linearbot/src/mi-issue-forge.ts`
 and, for the mode switch, `services/linearbot/src/mi-issue-forge-sweep.ts`.
@@ -1722,7 +1747,8 @@ except that it finishes a sweep a crash interrupted. A run whose issue the new
 filters no longer handle, but that was created after the cutoff, keeps
 running without issue rings. Its slot wait still wakes on slot writes and run
 ends. Its gates notice a decision only when their slot
-is due back; a gate without a slot or a stop wait waits until the next mode
+is due back; its CI wait still wakes on githubbot rings and the hourly read.
+A gate without a slot or a stop wait waits until the next mode
 switch stops the run, which is not resumed while the issue is outside the
 filters. The gate gives its slot back after 10 minutes. For example, if
 ENG-123 waits at Gate 1 and is removed from `MI_ISSUE_FORGE_TEST_ISSUES`,
@@ -2024,7 +2050,8 @@ The handler is replayed from the start after every suspension, so:
   around this deploy.
 
 This deploy renames gate and stop waits, changes slot waits to `slot.wait.NNNN`
-bell waits, and adds `bell.subscribe.*` steps;
+bell waits, removes the CI settling and re-run sleeps, and adds
+`bell.subscribe.*` and `github.pr.head.*` steps;
 stop runs in flight with the mode switch before deploying and resume them after it.
 
 ## Rollout
@@ -2034,6 +2061,8 @@ This forge needs a porta release with all of these capabilities:
 - `ctx.subscribe_bell` and platform bell delivery are required; without them
   each gate or stop wait fails and asks a person. linearbot must ring the issue
   topic through `POST /api/workflows/topics/ring`.
+- githubbot must ring the CI head topic for every CI delivery and replay failed
+  webhook deliveries.
 - `ctx.run_status` is a hard requirement: without it, every slot lookup that
   finds another issue's entry fails and asks a person.
 - Conditional `ctx.kv_put(..., expected=..., notify_slot=...)` in the Python workflow host
@@ -2153,9 +2182,9 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    the turn as long as that limit; the forge sets no time limit of its own.
 4. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
    the githubbot GitHub App on the repositories Pixi works in, and subscribe it
-   to **Check run**, **Check suite** and **Status** events. Webhooks work on
-   every GitHub plan, private repositories included. Without githubbot the
-   workflow still works by polling.
+   to **Check run**, **Check suite**, **Workflow run** and **Status** events.
+   It must ring the head topic and replay failed webhook deliveries. Webhooks
+   work on every GitHub plan, private repositories included.
 5. **Linear.** Enable Triage for the teams. Create the 19 `pixi-` labels
    before the first run, with the name, color and description below (the
    `LABEL_SPECS` of `labels.py`): in every team Pixi works in, or once as
@@ -2261,9 +2290,8 @@ fails.
 | `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` | `2` | Plan check rounds before people decide. |
 | `MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS` | `3` | CI fixes in a row before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS` | `2` | Security-fix rounds before `pixi-needs-human`. |
-| `MI_ISSUE_FORGE_CI_POLL_SECONDS` | `60` | Poll interval after the CI event, and during the settle time. |
-| `MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS` | `300` | Re-check interval while waiting for githubbot's CI event. |
-| `MI_ISSUE_FORGE_CI_SETTLE_SECONDS` | `180` | Minimum time, from when the workflow starts watching a commit, before green counts. |
+| `MI_ISSUE_FORGE_CI_POLL_SECONDS` | `60` | Interval between reads while no check exists yet, during the no-CI watch. |
+| `MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS` | `3600` | Longest time between CI reads while CI runs. |
 | `MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS` | `600` | No checks after this long = no CI. |
 | `MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS` | `3` | Merge-conflict agent tries before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_MERGEABLE_POLL_SECONDS` | `15` | Wait between retries after a refused merge while GitHub computes the merge state. |

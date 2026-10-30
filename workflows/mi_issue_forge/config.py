@@ -125,8 +125,7 @@ class ForgeConfig:
     ci_fix_max_attempts: int = 3
     security_fix_max_rounds: int = 2
     ci_poll_seconds: int = 60
-    ci_fallback_poll_seconds: int = 300
-    ci_settle_seconds: int = 180
+    ci_fallback_poll_seconds: int = 3600
     no_ci_grace_seconds: int = 600
     conflict_max_attempts: int = 3
     failure_retry_seconds: int = 300
@@ -366,9 +365,8 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         security_fix_max_rounds=_int(env, "MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS", 2),
         ci_poll_seconds=_int(env, "MI_ISSUE_FORGE_CI_POLL_SECONDS", 60, minimum=5),
         ci_fallback_poll_seconds=_int(
-            env, "MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS", 300, minimum=30
+            env, "MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS", 3600, minimum=30
         ),
-        ci_settle_seconds=_int(env, "MI_ISSUE_FORGE_CI_SETTLE_SECONDS", 180),
         no_ci_grace_seconds=_int(env, "MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS", 600),
         conflict_max_attempts=_int(
             env, "MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS", 3, minimum=1

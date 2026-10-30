@@ -63,11 +63,10 @@ from workflows.mi_issue_forge.ci import CiResult, evaluate_ci
 from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.events import (
     BELL_EVENT_TYPE,
-    CI_EVENT_TYPE,
     EVENT_TYPE,
     RESUME_TRIGGER,
     bell_correlation,
-    ci_correlation_id,
+    ci_topic,
     gate_token,
     issue_topic,
     latest_run,
@@ -3620,45 +3619,37 @@ class ForgeEngine:
         )
         return CiResult.from_dict(data), float(data.get("now") or 0)
 
-    async def wait_ci(self, pr: Mapping[str, Any]) -> CiResult:
-        """Wait until CI on the PR head settles.
-
-        githubbot's `ci-completed` event wakes the run early; without it the
-        run re-checks every `ci_fallback_poll_seconds`. Green only counts once
-        `ci_settle_seconds` passed since this head was first seen and two
-        reads in a row were green, because right after a push a fast check can
-        finish before GitHub Actions has even created its checks. There is no
-        upper time limit.
-        """
+    async def wait_ci(self, pr: Mapping[str, Any]) -> CiResult | None:
+        """Observe the head and its CI after subscribing to their bell."""
         repo, sha = str(pr["repo"]), str(pr["head_sha"])
         first_seen = await self._now(f"ci.{repo}")
-        event_seen = False
-        green_reads = 0
         while True:
-            result, now = await self._read_ci(repo, sha)
-            elapsed = now - first_seen
-            if result.state == "failure":
-                return result
-            if result.state == "success":
-                green_reads += 1
-                if green_reads >= 2 and elapsed >= self.cfg.ci_settle_seconds:
-                    return result
-                await self._sleep(f"ci.settle.{repo}", self.cfg.ci_poll_seconds)
-                continue
-            green_reads = 0
-            if result.state == "none" and elapsed >= self.cfg.no_ci_grace_seconds:
-                return result
-            if event_seen:
-                # The event is latched per head; after it, poll.
-                await self._sleep(f"ci.wait.{repo}", self.cfg.ci_poll_seconds)
-            else:
-                event_seen = await self._wait(
-                    f"ci.event.{repo}",
-                    CI_EVENT_TYPE,
-                    ci_correlation_id(repo, sha),
-                    self.cfg.ci_fallback_poll_seconds,
-                )
+            bell = await self._subscribe(
+                "ci", [issue_topic(self.issue_id), ci_topic(repo, sha)]
+            )
             await self.guard()
+            head = await self._step(
+                f"github.pr.head.{repo}",
+                lambda: self.github.pull(repo, int(pr["number"])),
+            )
+            if head.get("head_sha") != sha:
+                return None
+            result, now = await self._read_ci(repo, sha)
+            old_runs = pr.get("reran_runs") or []
+            old_attempt = (
+                pr.get("reran_sha") == sha
+                and bool(old_runs)
+                and all(identity in old_runs for identity in result.runs)
+            )
+            if not old_attempt and result.state in ("success", "failure"):
+                return result
+            if not old_attempt and result.state == "none":
+                if now - first_seen >= self.cfg.no_ci_grace_seconds:
+                    return result
+                timeout = self.cfg.ci_poll_seconds
+            else:
+                timeout = self.cfg.ci_fallback_poll_seconds
+            await self._wait(f"ci.wait.{repo}", BELL_EVENT_TYPE, bell, timeout)
 
     def _ci_rows(
         self, results: Mapping[str, CiResult], prs: Sequence[Mapping[str, Any]]
@@ -3689,8 +3680,15 @@ class ForgeEngine:
             if not prs:
                 return
             results: dict[str, CiResult] = {}
+            head_moved = False
             for pr in prs:
-                results[str(pr["repo"])] = await self.wait_ci(pr)
+                result = await self.wait_ci(pr)
+                if result is None:
+                    head_moved = True
+                    break
+                results[str(pr["repo"])] = result
+            if head_moved:
+                continue
             red = [pr for pr in prs if results[str(pr["repo"])].state == "failure"]
             if red:
                 # Before a fix turn: a PR merged by hand while CI ran is left out.
@@ -3760,6 +3758,11 @@ class ForgeEngine:
             fresh = [pr for pr in red if pr.get("reran_sha") != pr["head_sha"]]
             if flaky and len(fresh) == len(red):
                 await self.guard()
+                bell = await self._subscribe(
+                    "ci",
+                    [issue_topic(self.issue_id)]
+                    + [ci_topic(str(pr["repo"]), str(pr["head_sha"])) for pr in red],
+                )
                 jobs: list[str] = []
                 for pr in red:
                     names = await self._step(
@@ -3770,14 +3773,25 @@ class ForgeEngine:
                     )
                     pr["reran_sha"] = pr["head_sha"]
                     pr["reran"] = list(names)
+                    pr["reran_runs"] = (
+                        list(results[str(pr["repo"])].runs) if names else []
+                    )
                     jobs += [f"{pr['repo']}: {n}" for n in names]
                 await self.comment(M.rerun_note(jobs))
-                await self._sleep("ci.rerun", self.cfg.ci_poll_seconds)
+                await self._wait(
+                    "ci.rerun", BELL_EVENT_TYPE, bell, self.cfg.ci_fallback_poll_seconds
+                )
                 attempts -= 1
                 continue
             await self.needs_human(
                 M.agent_blocked_title("cifix"),
-                list(data.get("questions") or []) + _diagnoses(data),
+                list(data.get("questions") or [])
+                + [
+                    f"{pr['repo']}#{pr['number']}: "
+                    + ", ".join(results[str(pr["repo"])].failing)
+                    for pr in red
+                ]
+                + _diagnoses(data),
             )
 
     # -------------------------------------------------------------------- review

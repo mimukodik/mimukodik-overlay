@@ -311,6 +311,8 @@ class GitHubClient:
             return self.actions_runs(full_name, sha)
         return [
             {
+                "id": int(r.get("id") or 0),
+                "app": str((r.get("app") or {}).get("slug") or ""),
                 "name": str(r.get("name") or ""),
                 "status": str(r.get("status") or ""),
                 "conclusion": str(r.get("conclusion") or ""),
@@ -338,6 +340,9 @@ class GitHubClient:
         """Newest GitHub Actions run per workflow for a commit, shaped like check runs."""
         return [
             {
+                "id": int(r.get("id") or 0),
+                "attempt": int(r.get("run_attempt") or 0),
+                "app": "github-actions",
                 "name": str(r.get("name") or ""),
                 "status": str(r.get("status") or ""),
                 "conclusion": str(r.get("conclusion") or ""),

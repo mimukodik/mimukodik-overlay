@@ -1468,11 +1468,13 @@ def test_pixi_working_is_on_for_the_whole_run_except_at_the_human_gates():
     world = happy_world()
     seen = watch_working(world)
     at_ci: list[bool] = []
-    world.on_sleep = lambda w, name: (
-        at_ci.append(labels.WORKING in w.tracker.label_names)
-        if ":ci." in name
-        else None
-    )
+    original_ci = world.github.check_runs
+
+    def watch_ci(repo, sha):
+        at_ci.append(labels.WORKING in world.tracker.label_names)
+        return original_ci(repo, sha)
+
+    world.github.check_runs = watch_ci
     at_gates: list[tuple[bool, bool]] = []
 
     def gate_check(label: str):
@@ -2296,7 +2298,7 @@ def test_ci_without_events_falls_back_to_polling():
     world.github.check_runs = check_runs
     assert run(world)["status"] == "merged"
     assert world.ci_waits
-    assert any(":ci.settle." in s for s in world.sleeps)
+    assert any(":ci.wait." in s for s in world.sleeps)
 
 
 def test_ci_event_then_polling_until_green():
@@ -2312,7 +2314,7 @@ def test_ci_event_then_polling_until_green():
 
     world.github.check_runs = check_runs
     assert run(world)["status"] == "merged"
-    assert any(":ci.wait." in s for s in world.sleeps)
+    assert len(world.ci_waits) == 2
 
 
 # ------------------------------------------------------------------ review
@@ -3738,20 +3740,30 @@ def _two_repos(world: World) -> World:
     return world
 
 
-def _on_sleep_merge(world: World, sleep: str, *pulls: tuple[str, int]) -> None:
-    def on_sleep(w: World, name: str) -> None:
-        if name.endswith(sleep) and not all(w.github.pulls[p].merged for p in pulls):
-            for repo, number in pulls:
-                _merge_by_hand(repo, number, "grace")(w)
+def _on_ci_merge(world: World, *pulls: tuple[str, int]) -> None:
+    original = world.github.check_runs
+    first = True
 
-    world.on_sleep = on_sleep
+    def check_runs(repo, sha):
+        nonlocal first
+        if repo == "acme/web" and first:
+            first = False
+            return [{"name": "test", "status": "queued"}]
+        return original(repo, sha)
+
+    def on_ci_wait(w: World, correlation: str) -> None:
+        for repo, number in pulls:
+            _merge_by_hand(repo, number, "grace")(w)
+
+    world.github.check_runs = check_runs
+    world.on_ci_wait = on_ci_wait
 
 
 def test_every_pull_request_merged_by_hand_during_ci_ends_the_run():
     world = _two_repos(World())
     world.humans = {"plan": [approve_plan]}
     world.github.ci_by_repo["acme/api"] = [RED]
-    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1), ("acme/web", 2))
+    _on_ci_merge(world, ("acme/api", 1), ("acme/web", 2))
     result = run(world, AUTO)
     assert result["status"] == "merged"
     assert result["risk"] is None
@@ -3775,7 +3787,7 @@ def test_every_pull_request_merged_by_hand_during_ci_ends_the_run():
 def test_red_ci_on_a_pull_request_merged_by_hand_is_not_fixed():
     world = _two_repos(happy_world())
     world.github.ci_by_repo["acme/api"] = [RED]
-    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1))
+    _on_ci_merge(world, ("acme/api", 1))
     assert run(world)["status"] == "merged"
     assert "ci_fix" not in world.roles()
     ci = next(b for b in world.tracker.bodies() if "CI results" in b)
@@ -3785,7 +3797,7 @@ def test_red_ci_on_a_pull_request_merged_by_hand_is_not_fixed():
 
 def test_a_pull_request_merged_by_hand_during_ci_leaves_the_review_scope():
     world = _two_repos(happy_world())
-    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1))
+    _on_ci_merge(world, ("acme/api", 1))
     assert run(world)["status"] == "merged"
     assert scope_of(world.calls("review")[0]["text"]) == [("acme/web", BRANCH)]
     assert "acme/api #1" not in world.calls("risk")[0]["text"]

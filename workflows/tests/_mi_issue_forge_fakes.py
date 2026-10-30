@@ -15,7 +15,6 @@ from typing import Any
 from workflows.mi_issue_forge import labels
 from workflows.mi_issue_forge.events import (
     BELL_EVENT_TYPE,
-    CI_EVENT_TYPE,
     EVENT_TYPE,
     issue_topic,
     slot_topic,
@@ -365,6 +364,7 @@ class FakeGitHub:
         #: Check runs per head sha, consumed one read at a time (last one sticks).
         self.ci: dict[str, list[list[dict[str, Any]]]] = {}
         self.ci_default: list[dict[str, Any]] = GREEN
+        self.ci_attempts: dict[str, int] = {}
         #: Per repository: the CI of every new head until the queue is empty.
         self.ci_by_repo: dict[str, list[list[dict[str, Any]]]] = {}
         self.mergeable_states: dict[str, list[str]] = {}
@@ -518,8 +518,14 @@ class FakeGitHub:
     def check_runs(self, full_name, sha):
         if sha in self.ci:
             queue = self.ci[sha]
-            return queue.pop(0) if len(queue) > 1 else queue[0]
-        return list(self.ci_default)
+            rows = queue.pop(0) if len(queue) > 1 else queue[0]
+        else:
+            rows = self.ci_default
+        attempt = self.ci_attempts.get(sha, 1)
+        return [
+            {"app": "github-actions", "id": 1000 * attempt + i, **row}
+            for i, row in enumerate(rows, 1)
+        ]
 
     def statuses(self, full_name, sha):
         return []
@@ -540,6 +546,7 @@ class FakeGitHub:
         self.reruns.append((full_name, sha))
         names = [r["name"] for r in self.failed_runs(full_name, sha)]
         self.ci[sha] = [list(GREEN)]
+        self.ci_attempts[sha] = self.ci_attempts.get(sha, 1) + 1
         return names
 
     def advance_mergeable(self, full_name: str) -> None:
@@ -571,9 +578,10 @@ class World:
     on_sleep: Callable[[World, str], None] | None = None
     #: Fake wall clock (seconds) read by the engine inside steps.
     now: float = 1_000_000.0
-    #: Whether githubbot's ci-completed event arrives (else the wait times out).
+    #: Whether githubbot rings the CI bell (else the wait times out).
     ci_events: bool = True
-    ci_waits: list[str] = field(default_factory=list)
+    ci_waits: list[tuple[str, int | None]] = field(default_factory=list)
+    on_ci_wait: Callable[[World, str], None] | None = None
     #: Gate waits that time out (lost webhooks) before the scripted human acts.
     gate_timeouts: int = 0
     thread_prompts: dict[str, str] = field(default_factory=dict)
@@ -1106,6 +1114,9 @@ class FakeContext:
             self.world.deliver_pending_rings()
             self.world.wait_timeouts.append((name, timeout))
             is_slot = token_kind(correlation_id) == "slot"
+            is_ci = token_kind(correlation_id) == "ci"
+            if is_ci:
+                self.world.ci_waits.append((correlation_id, timeout))
             if is_slot:
                 self.world.bell_waits.append(name)
             if self.world.before_wait:
@@ -1114,6 +1125,22 @@ class FakeContext:
             if bell["fired"]:
                 self.world.waits.append(correlation_id.rsplit(":", 1)[-1])
                 payload = bell["payload"]
+            elif is_ci:
+                if timeout is None:
+                    raise FakeWaitError("a wait without a timeout")
+                if self.world.ci_events:
+                    self.world.now += 30
+                    if self.world.on_ci_wait:
+                        self.world.on_ci_wait(self.world, correlation_id)
+                    payload = {"topic": []}
+                else:
+                    self.world.now += timeout
+                    self.world.sleeps.append(name)
+                    if self.world.on_sleep:
+                        self.world.on_sleep(self.world, name)
+                    raise RuntimeError(
+                        f"timed out waiting for event {correlation_id!r}"
+                    )
             elif is_slot:
                 record = copy.deepcopy(self.world.kv.get("slots:linear"))
                 states = copy.deepcopy(getattr(self.world, "run_states", {}))
@@ -1168,13 +1195,6 @@ class FakeContext:
                     if self.world.suspend_probe:
                         raise WouldSuspend(str(exc)) from exc
                     raise
-        elif event_type == CI_EVENT_TYPE:
-            self.world.ci_waits.append(correlation_id)
-            if not self.world.ci_events:
-                self.world.now += timeout or 0
-                raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
-            self.world.now += 30
-            payload: Any = {"failed": False, "failing": []}
         else:
             assert event_type == EVENT_TYPE
             if self.world.gate_timeouts > 0:

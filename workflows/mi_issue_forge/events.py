@@ -48,9 +48,12 @@ active, or while it has no marker and its issue is open; the README's Run state
 section (under Concurrency limit) has the rest. Without such state the run
 starts from the beginning at once, without the grace period.
 
-CI. The workflow also listens for githubbot's `ci-completed` event
-(correlation `<owner>/<repo>:<head_sha>`, lowercased), with polling as the
-fallback.
+CI. githubbot rings the head's `github_ci` topic for every CI delivery and
+replays failed webhooks. The workflow subscribes a bell to the issue and head,
+then reads the head and checks. While CI runs it reads again at least every
+`MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS` (one hour by default). Before a
+re-run it subscribes to the issue and re-run heads. A read with no GitHub
+Actions identity new since dispatch counts as not settled.
 
 Keep this file in sync with `services/linearbot/src/mi-issue-forge.ts`.
 """
@@ -64,7 +67,6 @@ from workflows.mi_issue_forge import labels
 EVENT_TYPE = "mi-issue-forge-signal"
 BELL_EVENT_TYPE = "mi-issue-forge-bell"
 RESUME_TRIGGER = "mode-resume"
-CI_EVENT_TYPE = "ci-completed"
 
 GATE_MARKER_RE = re.compile(r"^`?mi-issue-forge-gate:([0-9a-z]+):([a-z]+)-(\d+)`?$")
 RUN_MARKER_RE = re.compile(r"^`?mi-issue-forge-run:([0-9A-Za-z-]+)`?$")
@@ -140,10 +142,6 @@ def ci_topic(repo: str, head_sha: str) -> dict[str, str]:
 def stop_signal_prefix(tracker: str, issue_id: str) -> str:
     """The prefix of every person stop interrupt for this issue."""
     return correlation_id(tracker, issue_id, "stop:")
-
-
-def ci_correlation_id(repo: str, head_sha: str) -> str:
-    return f"{repo}:{head_sha}".lower()
 
 
 def _last_line(body: str) -> str:
