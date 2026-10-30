@@ -857,6 +857,9 @@ class ForgeEngine:
             comments = await self.list_comments()
             self._status_note = {
                 "body": body,
+                "from": issue.status_name,
+                "to": name,
+                "step": step,
                 "posted_before": sum(
                     c.from_workflow and c.body == body for c in comments
                 ),
@@ -868,6 +871,21 @@ class ForgeEngine:
             self._status_note = None
             await self.save_state()
         return await self.read_issue()
+
+    async def _finish_status_note(self, issue: TrackerIssue) -> TrackerIssue:
+        note = self._status_note
+        if note:
+            if issue.status_name == note["from"]:
+                await self._step(
+                    note["step"], lambda: self.tracker.set_status(issue, note["to"])
+                )
+                issue = await self.read_issue()
+            comments = await self.list_comments()
+            count = sum(c.from_workflow and c.body == note["body"] for c in comments)
+            if count == note["posted_before"]:
+                await self.comment(note["body"])
+            self._status_note = None
+        return issue
 
     async def _restore_triage(self, issue: TrackerIssue) -> TrackerIssue:
         while True:
@@ -2577,6 +2595,7 @@ class ForgeEngine:
             "stop_notices": self._stop_notices,
             "stopped_turn": self._stopped_turn,
             "status_note": self._status_note,
+            "merging": self._merging,
         }
 
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -2615,6 +2634,7 @@ class ForgeEngine:
             "later": [str(d) for d in notes.get("later") or []],
         }
         self._status_note = snapshot.get("status_note") or None
+        self._merging = bool(snapshot.get("merging"))
 
     async def _state_call(self, action: str, fn: Callable[[], Any]) -> None:
         """A save or delete; a failure is logged, the run goes on (only a later
@@ -2672,6 +2692,16 @@ class ForgeEngine:
         issue = await self.read_issue()
         finished = self._finished(issue, started=False)
         if finished:
+            snapshot = await self._step(
+                "state.load", lambda: self.ctx.kv_get(self._state_key())
+            )
+            if (
+                snapshot
+                and snapshot.get("phase") in PHASES
+                and snapshot.get("owner") in (self.resume_task, *self.resume_owners)
+            ):
+                self._restore(snapshot)
+                await self._finish_status_note(issue)
             await self.clear_state()
             # A stop path: a failure must not open a help request on a
             # closed issue; other runs check its run state.
@@ -2711,13 +2741,7 @@ class ForgeEngine:
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True
-        if self._status_note:
-            note = self._status_note
-            comments = await self.list_comments()
-            count = sum(c.from_workflow and c.body == note["body"] for c in comments)
-            if count == note["posted_before"]:
-                await self.comment(note["body"])
-            self._status_note = None
+        issue = await self._finish_status_note(issue)
         # A decision gate in a decision phase waits for its person still, also
         # when the open gate saved next to it is a help request or a comment
         # request that is waited out first.
@@ -4179,8 +4203,8 @@ class ForgeEngine:
 
     async def _merge(self, decision: RiskDecision, *, auto: bool) -> str:
         await self._ensure_slot()
-        await self.save_state("merging", {"decision": asdict(decision), "auto": auto})
         self._merging = True
+        await self.save_state("merging", {"decision": asdict(decision), "auto": auto})
         outcome = await self.merge_phase(auto=auto)
         # A moved branch starts another round within the merge window, so
         # status restoration still lists the pull requests not merged yet.

@@ -537,3 +537,107 @@ def test_done_during_first_slot_help_ends_before_start():
     result = run(world, dataclasses.replace(CFG))
     assert (result["status"], result["reason"]) == ("stopped", "finished")
     assert world.tracker.statuses == []
+
+
+def test_pending_restore_replays_write_after_switch_before_write():
+    import pytest
+    from test_mi_issue_forge_resume import Stopped, resume
+
+    from workflows.mi_issue_forge import messages as M
+
+    world = happy_world()
+    original = world.tracker.set_status
+
+    def switch(issue, name):
+        if name == "In Progress" and issue.status_name == "Backlog":
+            raise Stopped()
+        return original(issue, name)
+
+    def change(w, thread, kwargs):
+        w.tracker.human_status("Backlog")
+        return DEFAULTS["implement"](w, thread, kwargs)
+
+    world.tracker.set_status = switch
+    world.responses["implement"] = [change]
+    with pytest.raises(Stopped):
+        run(world, dataclasses.replace(CFG))
+    world.tracker.set_status = original
+    world.responses["implement"] = []
+    assert resume(world, dataclasses.replace(CFG))["status"] == "merged"
+    assert world.tracker.statuses == ["in_progress", "in_progress", "done"]
+    assert (
+        world.tracker.bodies().count(
+            M.status_restored("Backlog", "In Progress", "Canceled")
+        )
+        == 1
+    )
+
+
+def test_terminal_triage_restore_notification_survives_switch():
+    import pytest
+    from test_mi_issue_forge_resume import KEY, Stopped, resume, stop, stopped_run
+
+    from workflows.mi_issue_forge import messages as M
+
+    for terminal in ("Canceled", "Done"):
+        world = happy_world()
+        world.humans["review"] = [stop]
+        stopped_run(world, dataclasses.replace(CFG))
+        world.tracker.human_status(terminal)
+        world.tracker.human_status("Triage")
+        original = world.tracker.comment
+        body = M.triage_restored(terminal)
+
+        def switch(issue, text, *args, body=body, original=original, **kwargs):
+            if text == body:
+                raise Stopped()
+            return original(issue, text, *args, **kwargs)
+
+        world.tracker.comment = switch
+        with pytest.raises(Stopped):
+            resume(world, dataclasses.replace(CFG))
+        world.tracker.comment = original
+        result = resume(world, dataclasses.replace(CFG), stopped="task-0002-efgh")
+        assert (result["status"], result["reason"]) == ("skipped", "finished")
+        assert world.tracker.bodies().count(body) == 1
+        assert KEY not in world.kv
+
+
+def test_resume_merge_help_restores_status_with_remaining_pull_request():
+    from _mi_issue_forge_fakes import resolve_human
+    from test_mi_issue_forge_engine import AUTO
+    from test_mi_issue_forge_resume import resume, stop, stopped_run
+
+    from workflows.mi_issue_forge import messages as M
+
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    original = world.github.merge_pull
+
+    def fail_second(repo, number, **kwargs):
+        if repo == "acme/web":
+            raise RuntimeError("merge unavailable")
+        return original(repo, number, **kwargs)
+
+    world.github.merge_pull = fail_second
+    world.humans["human"] = [stop]
+    stopped_run(world, dataclasses.replace(AUTO))
+    world.github.merge_pull = original
+    world.tracker.human_status("Backlog")
+    world.humans["human"] = [resolve_human()]
+    assert resume(world, dataclasses.replace(AUTO))["status"] == "merged"
+    comments = world.tracker.bodies()
+    expected = M.still_merging(
+        [
+            {
+                "repo": "acme/web",
+                "number": 2,
+                "url": "https://github.com/acme/web/pull/2",
+            }
+        ],
+        "Backlog",
+        "In Progress",
+        "Canceled",
+    )
+    assert comments.count(expected) == 1
+    assert M.status_restored("Backlog", "In Progress", "Canceled") not in comments
