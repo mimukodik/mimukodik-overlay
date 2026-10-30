@@ -968,6 +968,10 @@
     "hu": "🛑 **Technikai hiba a „plan” lépésben, az újrapróbálkozás után is.**"
   },
   {
+    "en": "- ```\n  request failed\n  {\"detail\":\"complete\"}",
+    "hu": "- ```\n  request failed\n  {\"detail\":\"complete\"}"
+  },
+  {
     "en": "- acme/shop-api#1: test",
     "hu": "- acme/shop-api#1: test"
   },

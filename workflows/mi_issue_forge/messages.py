@@ -599,7 +599,10 @@ def _value_line(prefix: str, value: Any) -> str:
 
 
 def value_line(value: Any) -> str:
-    return _value_line("", value).removeprefix(" ")
+    text = _value_line("", value).removeprefix(" ")
+    if text.startswith("\n"):
+        return text.removeprefix("\n").replace("\n", "\n  ")
+    return text
 
 
 def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:

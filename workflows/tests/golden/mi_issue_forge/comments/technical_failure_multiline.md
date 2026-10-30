@@ -1,10 +1,9 @@
 🛑 **Technical failure in step “plan”, also after retrying.**
 
-- 
-```
-request failed
-{"detail":"complete"}
-```
+- ```
+  request failed
+  {"detail":"complete"}
+  ```
 
 Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.
 
