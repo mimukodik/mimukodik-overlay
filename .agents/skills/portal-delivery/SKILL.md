@@ -92,7 +92,7 @@ identity-server `master`, portal-v2 `main`, Legacy `production`, DO-Resources
 Read berek-delivery's
 [efficient execution defaults](../berek-delivery/references/efficient-execution.md)
 once when starting. For dhamma.org work the model column below overrides
-that table's.
+the Claude model file's table and orders.
 
 | Role | Claude Code (Claude 5 family) |
 | --- | --- |
