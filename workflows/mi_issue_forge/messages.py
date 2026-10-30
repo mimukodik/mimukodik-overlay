@@ -338,24 +338,36 @@ def waiting_for_slot(regular: int, extra: int) -> str:
     )
 
 
-def still_waiting(token: str) -> str:
+def still_waiting(token: str, kind: str) -> str:
+    approved, changes = {
+        "plan": (labels.PLAN_APPROVED, labels.PLAN_CHANGES),
+        "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
+    }[kind]
     return _join(
         [
             (
                 "⏳ Still waiting for your decision (I saw a label change, but the condition is "
                 "not met)."
             ),
+            f"Waiting for {_code(approved)} or {_code(changes)}.",
             marker_line(token),
         ]
     )
 
 
-def no_changes_anywhere() -> list[str]:
+def no_changes_anywhere(repositories: Sequence[Mapping[str, Any]]) -> list[str]:
     return [
         (
             "Implementation found nothing to change in any repository. Please clarify the task "
             "or the plan in a comment."
-        )
+        ),
+        *[
+            "\n".join(
+                [f"**{repo['repo']}**", _value_line("Pixi:", repo["summary"])]
+                + _check_lines(repo["checks"])
+            )
+            for repo in repositories
+        ],
     ]
 
 
@@ -514,7 +526,15 @@ def is_change_summary(body: str) -> bool:
     return body.startswith(CHANGE_SUMMARY_HEAD)
 
 
-def _push_block(push: Mapping[str, Any], summary: str = "") -> str:
+def _check_lines(checks: Sequence[Mapping[str, Any]]) -> list[str]:
+    return [
+        _value_line(f"Check ({check['result']}):", check["command"]) for check in checks
+    ]
+
+
+def _push_block(
+    push: Mapping[str, Any], summary: str = "", checks: Sequence[Mapping[str, Any]] = ()
+) -> str:
     repo = str(push["repo"])
     lines = [f"**{repo}** — `{push['branch']}`"]
     if push.get("moved"):
@@ -524,8 +544,8 @@ def _push_block(push: Mapping[str, Any], summary: str = "") -> str:
     else:
         lines.append("no new commits on GitHub")
     if summary:
-        lines.append(f"Pixi: {summary}")
-    return "\n".join(lines)
+        lines.append(_value_line("Pixi:", summary))
+    return _join(["\n".join(lines), "\n".join(_check_lines(checks))])
 
 
 def change_summary(
@@ -533,13 +553,19 @@ def change_summary(
     pushes: Sequence[Mapping[str, Any]],
     summaries: Mapping[str, str],
     *,
+    checks: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     deviations: Sequence[str] = (),
     responses: Sequence[str] = (),
     details: Sequence[str] = (),
 ) -> str:
     """`pushes`: per repository what GitHub shows (branch, head, new commits)."""
     parts = [f"{CHANGE_SUMMARY_HEAD}{title}**"]
-    parts += [_push_block(p, summaries.get(str(p["repo"]), "")) for p in pushes]
+    parts += [
+        _push_block(
+            p, summaries.get(str(p["repo"]), ""), (checks or {}).get(str(p["repo"]), ())
+        )
+        for p in pushes
+    ]
     if details:
         parts += ["**Details**", _bullets(details)]
     if responses:

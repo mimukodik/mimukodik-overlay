@@ -55,7 +55,21 @@ def comment_templates() -> dict[str, str]:
             ],
             token,
         ),
-        "still_waiting": M.still_waiting("task0001abcd:plan-2"),
+        "still_waiting": M.still_waiting("task0001abcd:plan-2", "plan"),
+        "still_waiting_review": M.still_waiting("task0001abcd:review-2", "review"),
+        "no_changes_anywhere": M.needs_human(
+            M.agent_blocked_title("impl"),
+            M.no_changes_anywhere(
+                [
+                    {
+                        "repo": "acme/shop-api",
+                        "summary": "Nothing to change.",
+                        "checks": [{"command": "pytest", "result": "fail"}],
+                    }
+                ]
+            ),
+            token,
+        ),
         "waiting_for_slot": M.waiting_for_slot(2, 1),
         "unverified_label": M.unverified_label(
             "pixi-plan-approved", "task0001abcd:plan-2"

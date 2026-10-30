@@ -457,7 +457,7 @@ you](#when-pixi-waits-for-you).
    If it still holds a slot, the 10 minutes start again from your comment.
    If instead you remove `pixi-plan-ready` without deciding, Pixi posts
    "⏳ Still waiting for your decision (I saw a label change, but the condition is not met)."
-   once and waits again.
+   along with the decision labels it awaits, once and waits again.
 3. You add `pixi-plan-approved`: linearbot rings, Pixi reads the issue at
    once and goes on.
 4. Nothing else wakes the gate on a timer: if no one acts, it waits.
@@ -1463,9 +1463,9 @@ already where Pixi wanted it, so the run goes on without a help request.
 ### Still waiting
 
 You see "⏳ Still waiting for your decision (I saw a label change, but the
-condition is not met)." A person changed one of the gate's own labels, for
+condition is not met)." One of the gate's own labels changed, for
 example removed `pixi-plan-ready` at Gate 1, but the gate's condition still
-does not hold. Nothing to do; decide when you are ready.
+does not hold. The comment names the decision labels it awaits. Nothing to do; decide when you are ready.
 
 ### Stop: `pixi-stop` and `pixi-skip`
 

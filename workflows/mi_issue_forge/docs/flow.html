@@ -782,7 +782,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
     <p class="note">Ha ember vesz le egy címkét, amelyet Pixi éppen le akart venni (például a <code>pixi-plan-check-failed</code>-et), a Linear „Label not on issue” választ ad; a címke már ott tart, ahol Pixi akarta, így a futás segítségkérés nélkül megy tovább.</p>
 
     <h3>Még vár</h3>
-    <p class="note">Ezt látod: „⏳ Still waiting for your decision (I saw a label change, but the condition is not met).” Egy ember megváltoztatta a kapu egyik saját címkéjét, például az 1. kapunál levette a <code>pixi-plan-ready</code> címkét, de a kapu feltétele továbbra sem teljesül. Nincs teendő; akkor döntesz, amikor készen állsz.</p>
+    <p class="note">Ezt látod: „⏳ Still waiting for your decision (I saw a label change, but the condition is not met).” A kapu egyik saját címkéje megváltozott, például az 1. kapunál lekerült a <code>pixi-plan-ready</code> címke, de a kapu feltétele továbbra sem teljesül. A komment megnevezi a várt döntési címkéket. Nincs teendő; akkor döntesz, amikor készen állsz.</p>
 
     <h3 id="stop-h">Leállítás: <code>pixi-stop</code> és <code>pixi-skip</code></h3>
     <p class="note">A <code>pixi-stop</code> azonnal leállítja a futást, a <code>pixi-skip</code> a következő lépés előtt. Csak ember által feltett címke állítja meg (a Linear címke-előzménye szerint). Amit egy alkalmazás tett fel, vagy aminek a szerzője nem olvasható, nem állítja meg: Pixi továbbmegy, kiírja az okot, és a következő ellenőrzéskor újra beolvassa a címkét. Egy hozzáadás egy kommentet kap, így a címke le- és visszakerülése új kommentet kap; ha egy későbbi ellenőrzés embert lát, a futás a lentiek szerint megáll.</p>

@@ -788,6 +788,10 @@
     "hu": "**acme/shop-api** — `pixi/ber-1042-task0001`\nhead [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) (GitHub)\n- [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) feat(orders): return the delivery estimate\nPixi: A rendelés válaszában van `delivery_estimate`, a `carrier_payload.eta`-ból."
   },
   {
+    "en": "Check (pass): npm test",
+    "hu": "Ellenőrzés (sikeres): npm test"
+  },
+  {
     "en": "**acme/shop-web** — `pixi/ber-1042-task0001`\nhead [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)\n- [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate\nPixi: OrderSummary shows “Arrives <date>” with formatDate.",
     "hu": "**acme/shop-web** — `pixi/ber-1042-task0001`\nhead [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)\n- [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate\nPixi: Az OrderSummary „Arrives <date>” szöveget mutat a formatDate-tel."
   },
@@ -1006,6 +1010,18 @@
   {
     "en": "⏳ Still waiting for your decision (I saw a label change, but the condition is not met).",
     "hu": "⏳ Még a döntésedre várok (láttam egy címkeváltozást, de a feltétel nem teljesült)."
+  },
+  {
+    "en": "Waiting for `pixi-plan-approved` or `pixi-plan-changes`.",
+    "hu": "A `pixi-plan-approved` vagy a `pixi-plan-changes` címkére várok."
+  },
+  {
+    "en": "Waiting for `pixi-review-approved` or `pixi-review-changes`.",
+    "hu": "A `pixi-review-approved` vagy a `pixi-review-changes` címkére várok."
+  },
+  {
+    "en": "- Implementation found nothing to change in any repository. Please clarify the task or the plan in a comment.\n- **acme/shop-api**\nPixi: Nothing to change.\nCheck (fail): pytest",
+    "hu": "- A megvalósítás egyetlen repóban sem talált módosítanivalót. Kérlek, pontosítsd a feladatot vagy a tervet egy kommentben.\n- **acme/shop-api**\nPixi: Nincs módosítanivaló.\nEllenőrzés (sikertelen): pytest"
   },
   {
     "en": "⏹️ Stopped because of the `pixi-skip` label. Remove the label to continue from here.",
