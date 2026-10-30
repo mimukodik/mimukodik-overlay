@@ -1395,12 +1395,18 @@ class ForgeEngine:
 
     async def _priority(self) -> float | None:
         """When a person added pixi-priority to the issue (its latest read),
-        or None: no label, or one added by an app. Read once per label. Each
-        iteration re-reads the issue as of now: while the unreadable-time
+        or None: no label, or one added by an app. Check the label on every
+        call and cache the read only while it stays. Each iteration re-reads
+        the issue as of now: while the unreadable-time
         help request is open the label may be removed, and then the wait ends
         without asking about the stale object's label again."""
         if self._priority_help:
             return self._priority_at
+        issue = self.issue
+        if issue is None or not issue.has(labels.PRIORITY):
+            self._priority_at = None
+            self._priority_read = False
+            return None
         while not self._priority_read:
             issue = self.issue
             if issue is None or not issue.has(labels.PRIORITY):

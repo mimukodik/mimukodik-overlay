@@ -277,3 +277,28 @@ def test_the_check_leaves_the_runs_own_entry_alone():
     asyncio.run(engine._check_holders())
     assert engine._holder_priority == {"other": None}
     assert world.tracker.issue_reads == ["other"]
+
+
+def test_removed_label_clears_cached_priority_without_history_read():
+    world = World()
+    world.tracker.human_add(labels.PRIORITY)
+    world.tracker.added_at[labels.PRIORITY] = "1970-01-01T00:00:10Z"
+    ctx = FakeContext(world)
+    engine = make_engine(world, dataclasses.replace(CFG), ctx)
+    engine.issue = world.tracker.get_issue(engine.issue_id)
+    original = world.tracker.label_actor
+    reads = []
+
+    def actor(issue, name):
+        reads.append(name)
+        return original(issue, name)
+
+    world.tracker.label_actor = actor
+    assert asyncio.run(engine._priority()) == 10.0
+    assert reads == [labels.PRIORITY]
+    world.tracker.human_remove(labels.PRIORITY)
+    engine.issue = world.tracker.get_issue(engine.issue_id)
+    assert asyncio.run(engine._priority()) is None
+    assert reads == [labels.PRIORITY]
+    assert engine._priority_at is None
+    assert engine._priority_read is False
