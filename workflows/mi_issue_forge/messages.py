@@ -598,6 +598,10 @@ def _value_line(prefix: str, value: Any) -> str:
     return f"{prefix} {lines[0] if lines else text}"
 
 
+def value_line(value: Any) -> str:
+    return _value_line("", value).removeprefix(" ")
+
+
 def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:
     lines = [
         _value_line(f"{repo}: {diagnosis['failure_type']} —", diagnosis["root_cause"]),

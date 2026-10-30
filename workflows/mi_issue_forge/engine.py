@@ -634,7 +634,9 @@ class ForgeEngine:
         try:
             if self._terminal_note_recovery and self._status_note is not None:
                 self._status_note["help"] = True
-            await self.needs_human(M.technical_failure_title(label), [error])
+            await self.needs_human(
+                M.technical_failure_title(label), [M.value_line(error)]
+            )
         finally:
             self._escalating, self._slot_help = outer_flags
             if outer_gate is not None:

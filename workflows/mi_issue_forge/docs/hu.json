@@ -964,6 +964,10 @@
     "hu": "🛑 **A CI 3 javítási próbálkozás után is piros.**"
   },
   {
+    "en": "🛑 **Technical failure in step “plan”, also after retrying.**",
+    "hu": "🛑 **Technikai hiba a „plan” lépésben, az újrapróbálkozás után is.**"
+  },
+  {
     "en": "- acme/shop-api#1: test",
     "hu": "- acme/shop-api#1: test"
   },

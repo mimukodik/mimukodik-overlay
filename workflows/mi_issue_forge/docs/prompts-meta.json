@@ -169,6 +169,10 @@
    "title": "pixi-needs-human"
   },
   {
+   "file": "comments/technical_failure_multiline.md",
+   "title": "Többsoros technikai hiba"
+  },
+  {
    "file": "comments/priority_time_unreadable.md",
    "title": "Az elsőbbségi címke ideje nem olvasható"
   },

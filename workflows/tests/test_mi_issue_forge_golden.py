@@ -42,6 +42,11 @@ def comment_templates() -> dict[str, str]:
         "needs_human": M.needs_human(
             M.ci_stuck_title(3), ["acme/shop-api#1: test"], token
         ),
+        "technical_failure_multiline": M.needs_human(
+            M.technical_failure_title("plan"),
+            [M.value_line('request failed\n{"detail":"complete"}')],
+            token,
+        ),
         "question": M.question(
             ["Which locale should the date use?"], "task0001abcd:input-1"
         ),
