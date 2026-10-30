@@ -5,13 +5,13 @@ Read this when the harness check in
 
 | Model | Effort | Tier | Max parallel | Roles | Caution |
 | --- | --- | --- | --- | --- | --- |
-| `claude-sonnet-5-5` | medium | strong | 20 | coordinating, implementation, rework round, lookup/log triage, web research | On a `--provider alibaba-cloud-singapore` or `--deepseek-1017` turn the `sonnet` alias runs `deepseek-v4.1-flash-1017`. |
-| `claude-sonnet-5-5` | high | strong | 20 | independent code review, planning/design | As above. |
-| `claude-opus-5-5` | medium | strong | 20 | coordinating, planning/design, implementation, rework round, web research | On a `--provider alibaba-cloud-singapore` or `--deepseek-1017` turn the `opus` alias runs `deepseek-v4.1-flash-1017`. |
-| `claude-opus-5-5` | high | strong | 20 | independent code review, security review, escalation | The research ranked opus at medium for review; high is the delivery rule. Alibaba alias as above. |
+| `claude-sonnet-5-5` | medium | strong | 20 | coordinating, implementation, rework round, lookup/log triage, web research | |
+| `claude-sonnet-5-5` | high | strong | 20 | independent code review, planning/design | |
+| `claude-opus-5-5` | medium | strong | 20 | coordinating, planning/design, implementation, rework round, web research | |
+| `claude-opus-5-5` | high | strong | 20 | independent code review, security review, escalation | The research ranked opus at medium for review; high is the delivery rule. |
 | `claude-fable-5-1` | high | strong | 20 | escalation, security review, planning/design, implementation | Only when the user asks for it. Slower. Cybersecurity-flagged requests may be re-run on another model or refused. |
-| `claude-haiku-5-5` | medium | medium | 20 | lookup/log triage | On a `--provider alibaba-cloud-singapore` or `--deepseek-1017` turn the `haiku` alias runs `qwen3.8-flash`. |
-| `claude-haiku-5-5` | low | medium | 20 | lookup/log triage | Only a short search: on a long prompt it may skip a search or a check. Alibaba alias as above. |
+| `claude-haiku-5-5` | medium | medium | 20 | lookup/log triage | |
+| `claude-haiku-5-5` | low | medium | 20 | lookup/log triage | Only a short search: on a long prompt it may skip a search or a check. |
 
 Max parallel is the default subagent limit per session, shared by all rows
 together, not a limit per model.
