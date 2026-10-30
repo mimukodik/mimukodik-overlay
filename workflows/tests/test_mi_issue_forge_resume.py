@@ -1133,11 +1133,13 @@ def test_a_resumed_run_without_a_stop_label_reads_the_issue_once_before_its_star
     assert resume(world, ctx=ctx)["status"] == "merged"
 
     steps = [name for name in ctx.step_names if not name.startswith("slot.")]
-    assert steps[:4] == [
+    assert steps[:6] == [
         "0001:issue.read",
         "0002:state.load",
         "0003:issue.read",
-        "0004:status.in_progress",
+        "bell.subscribe.0001",
+        "0004:issue.read",
+        "0005:status.in_progress",
     ]
 
 

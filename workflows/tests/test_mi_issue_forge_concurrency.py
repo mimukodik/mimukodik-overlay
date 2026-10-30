@@ -145,12 +145,12 @@ def test_a_new_issue_waits_untouched_in_triage_until_a_regular_slot_is_free():
     def act(w: World, name: str) -> None:
         if "slot.wait." in name:
             seen.append((list(w.tracker.bodies()), list(w.tracker.label_names)))
-            if len(seen) == 2:
+            if len(seen) == 1:
                 del w.kv[SLOTS]["holders"]["a"]
 
     world.on_sleep = act
     assert run(world)["status"] == "merged"
-    assert seen == [([], []), ([], [])]  # no comment, no label while it waited
+    assert seen == [([], [])]  # no comment, no label while it waited
     assert world.tracker.statuses[0] == "in_progress"
     assert [e["issue"] for e in world.kv[SLOTS]["queue"]] == []
     assert mine(world) == ""  # given back at the end
@@ -165,12 +165,12 @@ def test_a_new_issue_never_takes_an_extra_slot():
     def act(w: World, name: str) -> None:
         if "slot.wait." in name:
             waits.append(name)
-            if len(waits) == 3:
+            if len(waits) == 1:
                 del w.kv[SLOTS]["holders"]["b"]
 
     world.on_sleep = act
     assert run(world)["status"] == "merged"
-    assert len(waits) == 3  # the free extra slot did not count
+    assert len(waits) == 1  # the free extra slot did not count
 
 
 def test_a_waiting_new_issue_that_leaves_triage_ends_and_leaves_the_queue():
@@ -1155,8 +1155,8 @@ def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_goes_on_when_i
 
 def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_keeps_pixi_working_off_until_the_run_starts():
     # The mode-switch run waits for its first slot; a person adds pixi-stop
-    # and then takes it off again, and the slot is still not free for two
-    # more polls. The run has not started yet, so the issue does not carry
+    # and then takes it off again before a slot is freed. The run has not
+    # started yet, so the issue does not carry
     # pixi-working: the label comes on only when the run starts.
     world = happy_world()
     world.tracker.issue = dataclasses.replace(
@@ -1173,8 +1173,8 @@ def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_keeps_pixi_wor
             working_at_poll.append(labels.WORKING in w.tracker.label_names)
             if polls[0] == 1:
                 w.tracker.human_add(labels.STOP)
-            if polls[0] == 3:
-                del w.kv[SLOTS]["holders"]["c"]  # a slot is free two polls later
+            if polls[0] == 2:
+                del w.kv[SLOTS]["holders"]["c"]  # a slot is free
 
     world.on_sleep = act
     world.humans["stop"] = [lambda w: w.tracker.human_remove(labels.STOP)]
@@ -1184,17 +1184,17 @@ def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_keeps_pixi_wor
     engine.resume_task = "task-0001-abcd"
     result = asyncio.run(engine.run())
     assert result["status"] == "merged"
-    assert polls[0] == 3
-    # The label was off at every poll while the run waited for its slot.
-    assert working_at_poll == [False, False, False]
+    assert polls[0] == 2
+    # The label was off at every wake while the run waited for its slot.
+    assert working_at_poll == [False, False]
     # It is on once the run works.
     assert seen[0] == ("plan", True)
 
 
 def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_waits_for_the_slot_once():
     # The mode-switch run waits for its first slot; a person adds pixi-stop
-    # and then takes it off again, and the slot is still not free for two
-    # more polls. It is one wait for a free slot, so the issue hears about
+    # and then takes it off again before a slot is freed. It is one wait
+    # for a free slot, so the issue hears about
     # it once.
     world = happy_world()
     world.tracker.issue = dataclasses.replace(
@@ -1209,8 +1209,8 @@ def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_waits_for_the_
             polls[0] += 1
             if polls[0] == 1:
                 w.tracker.human_add(labels.STOP)
-            if polls[0] == 3:
-                del w.kv[SLOTS]["holders"]["c"]  # a slot is free two polls later
+            if polls[0] == 2:
+                del w.kv[SLOTS]["holders"]["c"]  # a slot is free
 
     world.on_sleep = act
     world.humans["stop"] = [lambda w: w.tracker.human_remove(labels.STOP)]
@@ -1219,7 +1219,7 @@ def test_a_stop_label_during_the_slot_wait_of_a_mode_switch_start_waits_for_the_
     engine.resume_task = "task-0001-abcd"
     result = asyncio.run(engine.run())
     assert result["status"] == "merged"
-    assert polls[0] == 3
+    assert polls[0] == 2
     assert bodies(world).count("⏳ **Waiting for a free slot.**") == 1
 
 
@@ -1824,22 +1824,17 @@ def priority_entry(issue: str, when: float = 1.0) -> dict:
     }
 
 
-def test_after_the_doorbell_rang_the_run_sleeps_between_slot_tries():
-    # pixi-priority was added while the run waited for its first slot and
-    # removed again: the doorbell rang at the first slot wait, the run no
-    # longer has priority, and the doorbell, which stays rung, is not waited
-    # for again.
+def test_slot_wait_uses_an_untimed_bell():
     world = happy_world()
     busy(world, "a", "b", extra="c")
-    world.priority_doorbell = lambda w, name: True
     free_on(world, "a")
     assert run(world)["status"] == "merged"
-    assert (
-        len(world.priority_waits) == 1
-        and "slot.wait.priority." in world.priority_waits[0]
+    assert world.bell_waits
+    assert all(
+        timeout is None
+        for name, timeout in world.wait_timeouts
+        if name.startswith("slot.wait.")
     )
-    slot_waits = [n for n in world.sleeps if "slot.wait." in n]
-    assert len(slot_waits) == 1 and "priority" not in slot_waits[0]
 
 
 def test_the_holder_entry_says_whether_an_agent_works_on_the_issue():
@@ -1980,9 +1975,9 @@ def test_a_waiting_priority_issue_starts_at_once_when_a_holder_rings_its_bell():
     started: list[float] = []
 
     def a_finishes_its_turn(w: World, bell: str) -> None:
-        if len(w.bell_waits) == 2 and bell not in w.emitted:
+        if not started:
             # a's agent turn ends: it hands its slot over and rings.
-            w.kv[SLOTS], (status, rung) = slots.boundary(
+            w.kv[SLOTS], status = slots.boundary(
                 w.kv[SLOTS],
                 "a",
                 "task-a",
@@ -1991,9 +1986,8 @@ def test_a_waiting_priority_issue_starts_at_once_when_a_holder_rings_its_bell():
                 regular=CFG.regular_slots,
                 extra=CFG.extra_slots,
             )
-            assert (status, rung) == (slots.YIELDED, bell)
+            assert status == slots.YIELDED
             started.append(w.now)
-            w.emitted.append(rung)
 
     world.on_bell_wait = a_finishes_its_turn
     agent = world.agent
@@ -2004,10 +1998,8 @@ def test_a_waiting_priority_issue_starts_at_once_when_a_holder_rings_its_bell():
 
     world.agent = first  # type: ignore[method-assign]
     assert run(world)["status"] == "merged"
-    assert len(world.bell_waits) == 2
-    # The second wait ended at the ring, not after a poll interval.
-    assert started[1] - started[0] < CFG.slot_poll_seconds
-    assert [n for n in world.sleeps if "slot.wait.bell" in n] == [world.bell_waits[0]]
+    assert started[1] == started[0]
+    assert world.bell_waits
 
 
 def test_a_slot_handed_to_a_waiter_that_stops_waiting_is_freed():
@@ -2019,9 +2011,7 @@ def test_a_slot_handed_to_a_waiter_that_stops_waiting_is_freed():
     world.tracker.human_add(labels.PRIORITY)
 
     def a_hands_over_then_the_issue_leaves(w: World, bell: str) -> None:
-        if bell in w.emitted:
-            return
-        w.kv[SLOTS], (status, rung) = slots.boundary(
+        w.kv[SLOTS], status = slots.boundary(
             w.kv[SLOTS],
             "a",
             "task-a",
@@ -2030,9 +2020,8 @@ def test_a_slot_handed_to_a_waiter_that_stops_waiting_is_freed():
             regular=CFG.regular_slots,
             extra=CFG.extra_slots,
         )
-        assert (status, rung) == (slots.YIELDED, bell)
+        assert status == slots.YIELDED
         assert ME in w.kv[SLOTS]["holders"]
-        w.emitted.append(rung)
         w.tracker.issue = dataclasses.replace(
             w.tracker.issue, status_kind="backlog", status_name="Backlog"
         )
@@ -2056,68 +2045,14 @@ def test_a_holder_that_hands_its_slot_over_rings_the_bell_and_waits_for_the_next
             register_holders(w, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             entry = priority_entry("p")
-            entry["bell"] = "bell-p"
             record["queue"].append(entry)
         return implement(w, text, kwargs)
 
     world.responses["implement"] = [queue_priority]
     free_on(world, "p")
     assert run(world)["status"] == "merged"
-    assert world.emitted == ["bell-p"]
+    assert "linear" in world.slot_rings
     assert bodies(world).count("⏳ **Waiting for a free slot.**") == 1
-
-
-def test_without_the_hosts_event_call_the_handover_only_logs_it():
-    world = happy_world()
-    queued = [False]
-    implement = DEFAULTS["implement"]
-
-    def queue_priority(w: World, text: str, kwargs: dict):
-        if not queued[0]:
-            queued[0] = True
-            record = w.kv[SLOTS]
-            register_holders(w, "a", "c", "p")
-            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
-            entry = priority_entry("p")
-            entry["bell"] = "bell-p"
-            record["queue"].append(entry)
-        return implement(w, text, kwargs)
-
-    world.responses["implement"] = [queue_priority]
-    free_on(world, "p")
-    ctx = FakeContext(world)
-    ctx.emit_event = None  # type: ignore[assignment,method-assign]
-    assert run(world, ctx=ctx)["status"] == "merged"
-    assert world.emitted == []
-    assert any(e["event"] == "mi_issue_forge_bell_unavailable" for e in ctx.logs)
-
-
-def test_a_failed_ring_is_logged_and_the_run_goes_on():
-    world = happy_world()
-    queued = [False]
-    implement = DEFAULTS["implement"]
-
-    def queue_priority(w: World, text: str, kwargs: dict):
-        if not queued[0]:
-            queued[0] = True
-            record = w.kv[SLOTS]
-            register_holders(w, "a", "c", "p")
-            record["holders"].update(a=holder("a"), c=holder("c", "extra"))
-            entry = priority_entry("p")
-            entry["bell"] = "bell-p"
-            record["queue"].append(entry)
-        return implement(w, text, kwargs)
-
-    world.responses["implement"] = [queue_priority]
-    free_on(world, "p")
-    ctx = FakeContext(world)
-
-    def broken(event_type: str, correlation_id: str, payload: object) -> None:
-        raise RuntimeError("events down")
-
-    ctx.emit_event = broken  # type: ignore[method-assign]
-    assert run(world, ctx=ctx)["status"] == "merged"
-    assert any(e["event"] == "mi_issue_forge_bell_failed" for e in ctx.logs)
 
 
 def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():
@@ -2133,14 +2068,13 @@ def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():
             register_holders(w, "a", "c", "p")
             record["holders"].update(a=holder("a"), c=holder("c", "extra"))
             entry = priority_entry("p", when=1.0)  # its label came first
-            entry["bell"] = "bell-p"
             record["queue"].append(entry)
         return implement(w, text, kwargs)
 
     world.responses["implement"] = [earlier_priority]
     free_on(world, "p")
     assert run(world)["status"] == "merged"
-    assert world.emitted == ["bell-p"]
+    assert "linear" in world.slot_rings
 
 
 def test_a_priority_holder_keeps_its_slot_before_an_issue_whose_label_came_later():
@@ -2160,7 +2094,7 @@ def test_a_priority_holder_keeps_its_slot_before_an_issue_whose_label_came_later
 
     world.responses["implement"] = [later_priority]
     assert run(world)["status"] == "merged"
-    assert world.emitted == [] and "Waiting for a free slot" not in bodies(world)
+    assert "Waiting for a free slot" not in bodies(world)
 
 
 def test_a_holders_label_counts_from_when_a_person_added_it():

@@ -68,14 +68,15 @@ from workflows.mi_issue_forge.events import (
     RESUME_TRIGGER,
     bell_correlation,
     ci_correlation_id,
-    correlation_id,
     gate_token,
     issue_topic,
     latest_run,
     marker_line,
     run_marker,
     run_tag,
+    slot_topic,
     stop_signal_prefix,
+    task_topic,
 )
 from workflows.mi_issue_forge.github import GitHubClient, GitHubError
 from workflows.mi_issue_forge.labels import LABEL_SPECS
@@ -187,6 +188,8 @@ PROVIDER_MAX_WAIT_SECONDS = 15 * 60
 PROVIDER_FIRST_WAIT_SECONDS = 30
 # Compare-and-swap attempts for the shared slot record.
 SLOT_CAS_ATTEMPTS = 20
+REDISCOVER = "rediscover"
+HELPED = "helped"
 # The slot steps that ask the platform about the other runs in the record:
 # the ones that take, keep or wait for a slot. Giving one back asks nobody.
 SLOT_STATE_CHECKED = frozenset({"take", "renew", "boundary", "adopt"})
@@ -540,13 +543,10 @@ class ForgeEngine:
         #: When this run began (its first slot step): a later run of the issue
         #: takes its slot over, an earlier one never takes it back.
         self._born: float | None = None
-        # pixi-priority: when its label was added (epoch seconds, None: no
-        # label), whether linearbot's priority doorbell rang for this Triage
-        # entry, and the own counter of the priority steps.
+        # pixi-priority: when its label was added and the priority step counter.
         self._priority_at: float | None = None
         self._priority_read = False
         self._priority_help = False
-        self._priority_rung = False
         self._priority_seq = 0
         # Where the run is for the slot record: how many gates (waits for a
         # person) are open, and whether an agent works on the issue.
@@ -554,12 +554,12 @@ class ForgeEngine:
         self._agent_active = False
         # pixi-priority label times of the other holders, as last read.
         self._holder_priority: dict[str, float | None] = {}
-        # Set by `_check_holders` when its help request was just answered: the
-        # acquire loop then takes again at once (no wait), so the slot take
-        # prunes holders whose runs ended before the check reads them anew.
+        self._checked: dict[str, Any] | None = None
+        self._slot_deps: dict[str, set[str]] = {"tasks": set(), "issues": set()}
+        self._take_deps: dict[str, list[str]] = {"tasks": [], "issues": []}
+        self._priority_asked = False
+        # An answered holder check ends the current observation.
         self._holder_asked = False
-        # The bell this run waits on while a priority issue queues for a slot.
-        self._bell_seq = 1
         self._observation_seq = 0
         self._subscribe_seq = 0
         # How many acquire_slot waits are in progress (a help request opened
@@ -1212,7 +1212,12 @@ class ForgeEngine:
         return f"slots:{self.tracker.name}"
 
     async def _own_step(
-        self, kind: str, fn: Callable[[], Any], *, best_effort: bool = False
+        self,
+        kind: str,
+        fn: Callable[[], Any],
+        *,
+        best_effort: bool = False,
+        return_after_help: bool = False,
     ) -> Any:
         """A slot step, numbered on its own (like the state steps) so the other
         steps keep their names; a failure asks a person and tries again. A
@@ -1234,6 +1239,8 @@ class ForgeEngine:
             if best_effort:
                 return None
             await self._on_failure(f"slot.{kind}", str(data.get("error") or ""))
+            if return_after_help:
+                return HELPED
 
     def _log_slot_failure(self, kind: str, error: str) -> None:
         """A best-effort slot step failed: other runs check this run's state."""
@@ -1258,12 +1265,37 @@ class ForgeEngine:
             error=str(error),
         )
 
+    def _slot_dependencies(self, record: dict[str, Any]) -> dict[str, list[str]]:
+        tasks: set[str] = set()
+        issues: set[str] = set()
+        for issue, entry in [
+            *record["holders"].items(),
+            *((e["issue"], e) for e in record["queue"]),
+        ]:
+            if issue == self.issue_id:
+                continue
+            owner = entry.get("owner")
+            if owner:
+                tasks.add(owner)
+            if issue in record["holders"] or (
+                owner in self.resume_stopped and issue not in record["continuing"]
+            ):
+                issues.add(issue)
+        tasks.update(
+            owner
+            for owner in record["continuing"].values()
+            if owner and owner != self._owner
+        )
+        return {"tasks": sorted(tasks), "issues": sorted(issues)}
+
     async def _slot_change(
         self,
         kind: str,
         change: Callable[[dict[str, Any], float], tuple[Any, Any]],
         *,
         best_effort: bool = False,
+        guard: Callable[[dict[str, Any], dict[str, Any]], bool] | None = None,
+        return_after_help: bool = False,
     ) -> Any:
         """Apply `change(record, now) -> (new record, result)` to the shared slot
         record with a compare-and-swap write, reading again when another run
@@ -1311,7 +1343,13 @@ class ForgeEngine:
                             if protected and marker is None:
                                 try:
                                     other = self.tracker.get_issue(issue)
-                                except Exception as error:  # noqa: BLE001 - keeps it
+                                except Exception as error:
+                                    if kind == "take":
+                                        entry_key = entry.get("key") or issue
+                                        raise RuntimeError(
+                                            f"{entry_key}: reading the issue failed: "
+                                            f"{error.__class__.__name__}: {error}"
+                                        ) from error
                                     self._log_slot_issue_read_failed(
                                         issue, owner, error
                                     )
@@ -1325,15 +1363,24 @@ class ForgeEngine:
                                 status = await self.ctx.run_status(owner)
                                 if not status["active"]:
                                     inactive[owner] = status["state"]
-                new, result = change(
-                    slots.prune_continuing(
-                        slots.prune(original, inactive), inactive_continuing
-                    ),
-                    float(self.now_fn()),
+                pruned = slots.prune_continuing(
+                    slots.prune(original, inactive), inactive_continuing
                 )
+                original_deps = self._slot_dependencies(original)
+                pruned_deps = self._slot_dependencies(pruned)
+                deps = {
+                    name: sorted(set(original_deps[name]) | set(pruned_deps[name]))
+                    for name in ("tasks", "issues")
+                }
+                if guard is not None and not guard(original, pruned):
+                    new, result = pruned, REDISCOVER
+                else:
+                    new, result = change(pruned, float(self.now_fn()))
                 if new == original:
-                    return result
-                stored = await self.ctx.kv_put(key, new, expected=current)
+                    return {"result": result, **deps}
+                stored = await self.ctx.kv_put(
+                    key, new, expected=current, notify_slot=self.tracker.name
+                )
                 if stored is not False:
                     for issue, entry in entries:
                         if entry.get("owner") in inactive:
@@ -1342,10 +1389,17 @@ class ForgeEngine:
                                 issue=issue,
                                 state=inactive[entry["owner"]],
                             )
-                    return result
+                    return {"result": result, **deps}
             raise RuntimeError("the slot record kept changing")
 
-        return await self._own_step(kind, apply, best_effort=best_effort)
+        value = await self._own_step(
+            kind, apply, best_effort=best_effort, return_after_help=return_after_help
+        )
+        if value is None or value == HELPED:
+            return value
+        if kind == "take":
+            self._take_deps = {name: value[name] for name in ("tasks", "issues")}
+        return value["result"]
 
     async def _slot_now(self) -> float:
         return float(await self._own_step("clock", self.now_fn))
@@ -1356,10 +1410,27 @@ class ForgeEngine:
         return self._born
 
     async def _take_slot(self, *, returning: bool) -> str:
-        """Take a slot or queue for one. A later run of the issue holding the
-        slot means this run is superseded."""
+        """Take or queue only after a checked observation; otherwise prune."""
         born = await self._run_born()
         priority = await self._priority()
+
+        def guard(original: dict[str, Any], pruned: dict[str, Any]) -> bool:
+            deps_before = self._slot_dependencies(original)
+            deps_after = self._slot_dependencies(pruned)
+            return (
+                self._checked is not None
+                and original == self._checked["record"]
+                and all(
+                    issue == self.issue_id or issue in self._holder_priority
+                    for issue in pruned["holders"]
+                )
+                and all(
+                    set(deps_before[name]) | set(deps_after[name])
+                    <= self._slot_deps[name]
+                    for name in ("tasks", "issues")
+                )
+            )
+
         kind = await self._slot_change(
             "take",
             lambda record, now: slots.take(
@@ -1374,10 +1445,13 @@ class ForgeEngine:
                 born=born,
                 priority=priority,
                 at_boundary=self._boundary(),
-                bell=self._bell_correlation(),
                 known=dict(self._holder_priority),
             ),
+            guard=guard,
+            return_after_help=True,
         )
+        if kind in (REDISCOVER, HELPED):
+            return kind
         if kind == slots.TAKEN:
             raise StopRun("superseded")
         self.slot = str(kind or "")
@@ -1390,7 +1464,7 @@ class ForgeEngine:
         still_wanted: Callable[[], Any],
     ) -> str:
         """Wait until the issue holds a slot; "" then. A returning issue that has
-        to wait says so once. `still_wanted` (after each wait) names a reason
+        to wait says so once. `still_wanted` (in each observation) names a reason
         to stop waiting, or stops the run itself; the issue then leaves the
         queue and that reason is returned."""
         self._acquiring += 1
@@ -1402,47 +1476,17 @@ class ForgeEngine:
     async def _acquire_slot(
         self, returning: bool, still_wanted: Callable[[], Any]
     ) -> str:
-        while not await self._take_slot(returning=returning):
-            await self._check_holders()
-            if self._holder_asked:
-                self._holder_asked = False
-                # The answer just landed: the take step is what prunes holders
-                # whose runs ended (its run_status reads), so take again now,
-                # before any wait, instead of re-asking on the same read.
-                continue
-            if returning and not self._slot_announced:
-                # One wait, one comment: a wait inside another wait (a stop
-                # label makes the run wait for a slot again) does not say it
-                # a second time.
-                await self.comment(
-                    M.waiting_for_slot(self.cfg.regular_slots, self.cfg.extra_slots)
-                )
-                self._slot_announced = True
-            self._slot_seq += 1
-            if self._priority_at is not None:
-                # A holder that hands its slot over rings this bell, so the
-                # run starts at once; otherwise it looks again after a poll.
-                await self._wait_named(
-                    f"slot.wait.bell.{self._slot_seq:04d}",
-                    EVENT_TYPE,
-                    self._bell_correlation(),
-                    self.cfg.slot_poll_seconds,
-                )
-                self._bell_seq += 1
-            elif returning or self._priority_rung:
-                await self.ctx.sleep(
-                    f"slot.wait.{self._slot_seq:04d}", self.cfg.slot_poll_seconds
-                )
-            else:
-                # A new issue in Triage: pixi-priority added meanwhile rings
-                # linearbot's priority doorbell, so it does not wait a whole
-                # poll interval. The doorbell is latched, so it rings once.
-                self._priority_rung = await self._wait_named(
-                    f"slot.wait.priority.{self._slot_seq:04d}",
-                    EVENT_TYPE,
-                    self._priority_correlation(),
-                    self.cfg.slot_poll_seconds,
-                )
+        """Subscribe, read and check each observation before taking or waiting."""
+        self._slot_deps = {"tasks": set(), "issues": set()}
+        self._priority_asked = False
+        while True:
+            self._holder_priority = {}
+            self._checked = None
+            subscribed = {name: set(values) for name, values in self._slot_deps.items()}
+            topics = [issue_topic(self.issue_id), slot_topic(self.tracker.name)]
+            topics += [task_topic(task) for task in sorted(subscribed["tasks"])]
+            topics += [issue_topic(issue) for issue in sorted(subscribed["issues"])]
+            bell = await self._subscribe("slot", topics)
             reason = await still_wanted()
             if reason:
                 # Leaving also gives back a slot a holder handed over during
@@ -1461,8 +1505,69 @@ class ForgeEngine:
                 )
                 self._slot_announced = False
                 return str(reason)
-        self._slot_announced = False
-        return ""
+            self._priority_read = False
+            await self._priority(return_after_help=True)
+            if self._priority_asked:
+                self._priority_asked = False
+                continue
+            result = await self._take_slot(returning=returning)
+            if result == HELPED:
+                continue
+            for name in self._slot_deps:
+                self._slot_deps[name].update(self._take_deps[name])
+            while True:
+                await self._check_holders()
+                if self._checked is None or self._holder_asked:
+                    self._holder_asked = False
+                    break
+                for name in self._slot_deps:
+                    self._slot_deps[name].update(self._checked[name])
+                missing = {
+                    name: self._slot_deps[name] - subscribed[name]
+                    for name in subscribed
+                }
+                if any(missing.values()):
+                    topics = [task_topic(task) for task in sorted(missing["tasks"])]
+                    topics += [
+                        issue_topic(issue) for issue in sorted(missing["issues"])
+                    ]
+                    if await self._add_topics(bell, topics):
+                        break
+                    for name, values in subscribed.items():
+                        values.update(missing[name])
+                    continue
+                result = await self._take_slot(returning=returning)
+                if result == HELPED:
+                    break
+                if result == REDISCOVER:
+                    for name in self._slot_deps:
+                        self._slot_deps[name].update(self._take_deps[name])
+                    missing = {
+                        name: self._slot_deps[name] - subscribed[name]
+                        for name in subscribed
+                    }
+                    topics = [task_topic(task) for task in sorted(missing["tasks"])]
+                    topics += [
+                        issue_topic(issue) for issue in sorted(missing["issues"])
+                    ]
+                    if topics and await self._add_topics(bell, topics):
+                        break
+                    for name, values in subscribed.items():
+                        values.update(missing[name])
+                    continue
+                if result:
+                    self._slot_announced = False
+                    return ""
+                if returning and not self._slot_announced:
+                    await self.comment(
+                        M.waiting_for_slot(self.cfg.regular_slots, self.cfg.extra_slots)
+                    )
+                    self._slot_announced = True
+                self._slot_seq += 1
+                await self._wait_named(
+                    f"slot.wait.{self._slot_seq:04d}", BELL_EVENT_TYPE, bell, None
+                )
+                break
 
     async def _ensure_slot(self) -> None:
         """Work needs a slot: a run without one (back from a person, or resumed)
@@ -1523,7 +1628,7 @@ class ForgeEngine:
     async def _mark(self) -> None:
         """Write where the run is into its holder entry. When no agent works
         on the issue, a priority issue it stands behind may take its slot, at
-        once (this run hands it over and rings that run's bell) or later
+        once (the slot write rings the waiters) or later
         (see slots.py). Not while a help request about the slot store is
         open: the store is the thing that failed."""
         if not self.slot or self._slot_help:
@@ -1531,7 +1636,7 @@ class ForgeEngine:
         marked = self._boundary()
         priority = await self._priority()
         born = await self._run_born()
-        status, bell = await self._slot_change(
+        status = await self._slot_change(
             "boundary",
             lambda record, now: slots.boundary(
                 record,
@@ -1547,8 +1652,6 @@ class ForgeEngine:
         )
         if status == slots.TAKEN:
             raise StopRun("superseded")
-        if bell:
-            await self._ring(bell)
         if status != "held":
             await self._slot_gone()
 
@@ -1557,43 +1660,7 @@ class ForgeEngine:
         self._person_waits += 1 if start else -1
         await self._mark()
 
-    def _bell_correlation(self) -> str:
-        """The event a holder emits when it hands its slot to this run."""
-        return correlation_id(
-            self.tracker.name,
-            self.issue_id,
-            f"slot:{self._owner}:{self._bell_seq:04d}",
-        )
-
-    async def _ring(self, bell: str) -> None:
-        """Wake the run this one handed its slot to, so it starts at once.
-        Needs the host's `ctx.emit_event`; without it the run finds the slot
-        at its next look (one poll interval at most). Best effort: a failure
-        is logged, the next look still finds the slot."""
-        emit = getattr(self.ctx, "emit_event", None)
-        self._slot_seq += 1
-        name = f"slot.bell.{self._slot_seq:04d}"
-        if emit is None:
-            self.ctx.log("mi_issue_forge_bell_unavailable", level="warn", bell=bell)
-            return
-        data = await self._attempt(
-            name, lambda: emit(EVENT_TYPE, bell, {"slot": "handed_over"}), retries=0
-        )
-        if not data.get("ok"):
-            self.ctx.log(
-                "mi_issue_forge_bell_failed",
-                level="warn",
-                bell=bell,
-                error=str(data.get("error") or ""),
-            )
-
-    def _priority_correlation(self) -> str:
-        """linearbot's doorbell for pixi-priority added in this Triage entry."""
-        return correlation_id(
-            self.tracker.name, self.issue_id, f"priority:{self.triage_key or ''}"
-        )
-
-    async def _priority(self) -> float | None:
+    async def _priority(self, *, return_after_help: bool = False) -> float | None:
         """When a person added pixi-priority to the issue (its latest read),
         or None: no label, or one added by an app. Check the label on every
         call and cache the read only while it stays. Each iteration re-reads
@@ -1628,6 +1695,9 @@ class ForgeEngine:
                     )
                 finally:
                     self._priority_help = False
+                self._priority_asked = True
+                if return_after_help:
+                    return None
                 continue
             value = data.get("value") or {}
             when = None
@@ -1643,6 +1713,9 @@ class ForgeEngine:
                         )
                     finally:
                         self._priority_help = False
+                    self._priority_asked = True
+                    if return_after_help:
+                        return None
                     continue
             self._priority_at = when
             self._priority_read = True
@@ -1692,10 +1765,9 @@ class ForgeEngine:
 
     async def _check_holders(self) -> None:
         """Read the other holders' human priority label times, asking on bad
-        reads. An answered help request ends here: the slot take that follows
-        (see `_acquire_slot`) prunes holders whose runs ended, so the next
-        check reads a renewed record instead of repeating the same ask on a
-        stale one."""
+        reads. An answered help request ends the observation. The next one
+        reads the issue and its priority, then prunes ended holders before
+        checking the remaining holders."""
         key = self._slot_key()
 
         async def check() -> dict[str, Any]:
@@ -1723,18 +1795,28 @@ class ForgeEngine:
                         f"{issue_key}: reading the pixi-priority label failed: "
                         f"{exc.__class__.__name__}: {exc}"
                     )
-            return {"priority": priority, "errors": errors}
+            return {
+                "priority": priority,
+                "errors": errors,
+                "record": record,
+                **self._slot_dependencies(record),
+            }
 
         self._holder_asked = False
         self._slot_seq += 1
-        data = await self._attempt(f"slot.check.{self._slot_seq:04d}", check, retries=0)
-        value = data.get("value") if data.get("ok") else None
-        if not value or not value.get("errors"):
-            self._holder_priority = dict((value or {}).get("priority") or {})
+        data = await self._attempt(f"slot.check.{self._slot_seq:04d}", check)
+        if not data.get("ok"):
+            self._holder_priority = {}
+            self._checked = None
+            await self._on_failure("slot.check", str(data.get("error") or ""))
             return
-        # The answer is for `_acquire_slot`: no wait between it and the slot
-        # take, which is what prunes holders whose runs ended (the run_status
-        # reads inside the slot step), before the check asks again.
+        value = data["value"]
+        self._checked = {name: value[name] for name in ("record", "tasks", "issues")}
+        if not value.get("errors"):
+            self._holder_priority = dict(value.get("priority") or {})
+            return
+        self._holder_priority = {}
+        # Start a fresh observation after the answer.
         self._holder_asked = True
         await self.needs_human(M.priority_time_unreadable_title(), value["errors"])
 

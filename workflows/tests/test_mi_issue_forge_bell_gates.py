@@ -85,7 +85,7 @@ def test_failed_subscription_requests_help_and_retries():
         engine._add_topics("identity", [events.issue_topic(engine.issue_id)])
     )
     assert result is True
-    assert len(calls) == 6
+    assert len(calls) == 7  # Returning from help observes the slot on a bell.
     assert "bell.subscribe.0001" in ctx.step_names
     assert "bell.subscribe.0002" in ctx.step_names
     assert "bell.subscribe.0003" in ctx.step_names

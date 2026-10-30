@@ -18,6 +18,11 @@ is the gate or stop token's kind and number, `slot` for a slot wait, or `ci`
 for a CI or re-run wait. Topics identify an issue, a tracker slot, a task end,
 or a repository and head SHA for CI. Each observation uses a fresh bell.
 
+Slots. Every slot record write rings the slot topic with `notify_slot`; the
+platform rings `task_end`. A slot waiter subscribes its issue, the slot topic,
+and the tasks and issues named by the record before reading the record and
+holders again.
+
 Markers only count on the last non-empty line of a comment and never inside a
 quote, so a person quoting an older gate comment does not move the gate.
 

@@ -59,7 +59,10 @@ def test_one_repository_low_risk_auto_merges(monkeypatch):
 
 
 def test_a_resumed_run_leaves_the_slot_of_a_listed_stopped_run_alone(monkeypatch):
+    from test_mi_issue_forge_concurrency import other_issue
+
     world = World()
+    world.tracker.other_issues["a"] = other_issue("a")
     world.humans = {"plan": [approve_plan]}
     world.tracker.set_status(world.tracker.issue, "In Progress")
     world.kv["slots:linear"] = {

@@ -385,7 +385,7 @@ def test_config_defaults_match_the_agreed_setup():
     assert cfg.security_fix_max_rounds == 2
     assert cfg.effort("re_planner") == "high" and cfg.effort("security_fix") == "high"
     assert cfg.effort("unknown-role") == "medium"
-    assert (cfg.regular_slots, cfg.extra_slots, cfg.slot_poll_seconds) == (2, 1, 300)
+    assert (cfg.regular_slots, cfg.extra_slots) == (2, 1)
 
 
 def test_config_slot_settings():
@@ -394,14 +394,10 @@ def test_config_slot_settings():
             **STATUS_ENV,
             "MI_ISSUE_FORGE_REGULAR_SLOTS": "4",
             "MI_ISSUE_FORGE_EXTRA_SLOTS": "0",
-            "MI_ISSUE_FORGE_SLOT_POLL_SECONDS": "60",
         }
     )
-    assert (cfg.regular_slots, cfg.extra_slots, cfg.slot_poll_seconds) == (4, 0, 60)
-    for name, value in (
-        ("MI_ISSUE_FORGE_REGULAR_SLOTS", "0"),
-        ("MI_ISSUE_FORGE_SLOT_POLL_SECONDS", "10"),
-    ):
+    assert (cfg.regular_slots, cfg.extra_slots) == (4, 0)
+    for name, value in (("MI_ISSUE_FORGE_REGULAR_SLOTS", "0"),):
         with pytest.raises(ConfigError):
             load_config({**STATUS_ENV, name: value})
 

@@ -257,7 +257,11 @@ def test_answered_holder_help_takes_the_freed_slot_once():
 
     world.tracker.get_issue = get_issue
     engine.needs_human = help_request  # type: ignore[method-assign]
-    kind = asyncio.run(engine.acquire_slot(returning=True, still_wanted=lambda: None))
+
+    async def still_wanted():
+        return ""
+
+    kind = asyncio.run(engine.acquire_slot(returning=True, still_wanted=still_wanted))
     assert kind == ""
     assert engine.slot == "regular"
     assert registers == ["I could not read when pixi-priority was added."]

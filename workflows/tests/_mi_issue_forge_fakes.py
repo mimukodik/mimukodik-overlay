@@ -4,6 +4,7 @@ pass schemas.py."""
 
 from __future__ import annotations
 
+import copy
 import inspect
 import json
 import re
@@ -17,6 +18,7 @@ from workflows.mi_issue_forge.events import (
     CI_EVENT_TYPE,
     EVENT_TYPE,
     issue_topic,
+    slot_topic,
     token_kind,
 )
 from workflows.mi_issue_forge.github import GitHubError
@@ -586,6 +588,7 @@ class World:
     kv_failures: int = 0
     #: Writes of the slot record that find it changed by another run.
     slot_conflicts: int = 0
+    slot_rings: list[str] = field(default_factory=list)
     #: The slot record's store fails: every read or write of it raises, until
     #: the test turns it back.
     slot_store_down: bool = False
@@ -599,12 +602,6 @@ class World:
     #: linearbot's pixi-priority doorbell: called at each wait for it (the
     #: grace period, a new issue's slot wait); True when it rings. Latched
     #: like the runtime: once rung, every later wait returns at once.
-    priority_doorbell: Callable[[World, str], bool] | None = None
-    priority_rung: bool = False
-    priority_waits: list[str] = field(default_factory=list)
-    #: Events workflow runs emitted (ctx.emit_event), by correlation id; a
-    #: slot bell wait returns at once when its bell is among them.
-    emitted: list[str] = field(default_factory=list)
     #: Called at each slot bell wait before it times out, with the bell: the
     #: test may hand a slot over and emit the bell there (another run).
     on_bell_wait: Callable[[World, str], None] | None = None
@@ -1108,11 +1105,52 @@ class FakeContext:
         if event_type == BELL_EVENT_TYPE:
             self.world.deliver_pending_rings()
             self.world.wait_timeouts.append((name, timeout))
+            is_slot = token_kind(correlation_id) == "slot"
+            if is_slot:
+                self.world.bell_waits.append(name)
             if self.world.before_wait:
                 self.world.before_wait(self.world, name, correlation_id)
             bell = self.world.bells[correlation_id]
             if bell["fired"]:
                 self.world.waits.append(correlation_id.rsplit(":", 1)[-1])
+                payload = bell["payload"]
+            elif is_slot:
+                record = copy.deepcopy(self.world.kv.get("slots:linear"))
+                states = copy.deepcopy(getattr(self.world, "run_states", {}))
+                tracker = self.world.tracker
+                issues = copy.deepcopy(
+                    (tracker.issue, tracker.label_names, tracker.other_issues)
+                )
+                self.world.sleeps.append(name)
+                if self.world.on_bell_wait:
+                    self.world.on_bell_wait(self.world, correlation_id)
+                if self.world.on_sleep:
+                    self.world.on_sleep(self.world, name)
+                topics = bell["topics"]
+                if (
+                    record != self.world.kv.get("slots:linear")
+                    and _topic_key(slot_topic("linear")) in topics
+                ):
+                    self.world.ring(slot_topic("linear"))
+                for task, state in getattr(self.world, "run_states", {}).items():
+                    if states.get(task, "running") != state and state not in (
+                        "pending",
+                        "running",
+                        "sleeping",
+                    ):
+                        self.world.ring({"kind": "task_end", "task_id": task})
+                old_issue, old_labels, old_others = issues
+                if (old_issue, old_labels) != (tracker.issue, tracker.label_names):
+                    self.world.ring(issue_topic(tracker.issue.id))
+                for issue, current in tracker.other_issues.items():
+                    if old_others.get(issue) != current:
+                        self.world.ring(issue_topic(issue))
+                self.world.deliver_pending_rings()
+                if not bell["fired"]:
+                    message = f"bell {correlation_id}: the run would wait forever"
+                    if self.world.suspend_probe:
+                        raise WouldSuspend(message)
+                    raise FakeWaitError(message)
                 payload = bell["payload"]
             elif self.world.gate_timeouts > 0:
                 if timeout is None:
@@ -1137,34 +1175,6 @@ class FakeContext:
                 raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
             self.world.now += 30
             payload: Any = {"failed": False, "failing": []}
-        elif ":slot:" in correlation_id:
-            self.world.bell_waits.append(name)
-            if self.world.on_bell_wait:
-                self.world.on_bell_wait(self.world, correlation_id)
-            if correlation_id not in self.world.emitted:
-                # A timed-out bell wait is a sleep for the tests' hooks.
-                self.world.now += timeout or 0
-                self.world.sleeps.append(name)
-                if self.world.on_sleep:
-                    self.world.on_sleep(self.world, name)
-                raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
-            payload = {"slot": "handed_over"}
-        elif ":priority:" in correlation_id:
-            self.world.priority_waits.append(name)
-            if not self.world.priority_rung and self.world.priority_doorbell:
-                self.world.priority_rung = self.world.priority_doorbell(
-                    self.world, name
-                )
-            if not self.world.priority_rung:
-                # A timed-out doorbell wait is a sleep for the tests' hooks.
-                self.world.now += timeout or 0
-                self.world.sleeps.append(name)
-                if self.world.on_sleep:
-                    self.world.on_sleep(self.world, name)
-                raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
-            # The event is latched: a run that waited for it again would spin.
-            assert len(self.world.priority_waits) < 50, "spins on a rung doorbell"
-            payload = {"added": [labels.PRIORITY], "removed": []}
         else:
             assert event_type == EVENT_TYPE
             if self.world.gate_timeouts > 0:
@@ -1190,8 +1200,14 @@ class FakeContext:
         self._kv_fail(key)
         return json.loads(json.dumps(self.world.kv.get(key)))
 
-    async def kv_put(self, key: str, value: Any, *, expected: Any = _UNSET) -> bool:
+    async def kv_put(
+        self, key: str, value: Any, *, expected: Any = _UNSET, notify_slot=None
+    ) -> bool:
         """Like api-rs: with `expected`, a compare-and-swap."""
+        if notify_slot is not None:
+            if expected is _UNSET:
+                raise ValueError("notify_slot requires expected")
+            assert key == f"slots:{notify_slot}"
         self._kv_fail(key)
         if key.startswith("slots:") and self.world.slot_conflicts > 0:
             # Another run wrote the record between this run's read and write.
@@ -1204,6 +1220,13 @@ class FakeContext:
         if expected is not _UNSET and self.world.kv.get(key) != expected:
             return False
         self.world.kv[key] = json.loads(json.dumps(value))
+        if notify_slot is not None:
+            self.world.slot_rings.append(notify_slot)
+            topic = slot_topic(notify_slot)
+            if self.world.self_rings:
+                self.world.pending_rings.append(topic)
+            else:
+                self.world.ring(topic)
         if not key.startswith("slots:"):
             self.world.kv_puts.append((key, str((value or {}).get("phase") or "")))
         return True
@@ -1211,10 +1234,6 @@ class FakeContext:
     async def kv_delete(self, key: str) -> None:
         self._kv_fail(key)
         self.world.kv.pop(key, None)
-
-    def emit_event(self, event_type: str, correlation_id: str, payload: Any) -> None:
-        assert event_type == EVENT_TYPE
-        self.world.emitted.append(correlation_id)
 
     async def agent_turn(self, text: str, **kwargs: Any) -> dict[str, Any]:
         return self.world.agent(text, kwargs)

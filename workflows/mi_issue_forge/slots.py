@@ -22,8 +22,8 @@ pure; timestamps order entries, never expire them.
   order (no label, or a later one) gives it its slot: without the label the
   run that started latest first, then the latest label. With no such holder
   the first one to stop its agent turn or to start waiting for a person
-  hands its slot over (`boundary`), and the caller rings the new holder's
-  `bell` so it starts at once.
+  hands its slot over (`boundary`). Every slot write rings the slot topic,
+  so the new holder starts at once.
   The holder that gave way gets a `yielded` mark without a time limit: when
   its run asks for a slot again it queues right after the priority issues,
   until it gets a slot. The yielded mark keeps only the run (`owner` and
@@ -339,7 +339,6 @@ def take(
     born: float = 0.0,
     priority: float | None = None,
     at_boundary: str | bool = False,
-    bell: str = "",
     known: Mapping[str, float | None] | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Try to take a slot: (new record, "regular" | "extra" | ""). Without a
@@ -350,8 +349,7 @@ def take(
 
     `priority`: when a person added the issue's `pixi-priority` (None: no
     such label). `at_boundary` (WORK, PERSON or False): where the run is
-    while it takes the slot. `bell`: the token a holder that hands its slot
-    over rings for this waiter. `known`: the label times of other holders as
+    while it takes the slot. `known`: the label times of other holders as
     the caller just read them, which count over the ones in the record."""
     if not owner:
         raise ValueError("take requires an owner")
@@ -397,7 +395,6 @@ def take(
         returning=returning,
         yielded=yielded,
         priority=priority,
-        bell=bell,
     )
     result["queue"].sort(key=_order)
     if result["queue"][0]["issue"] != issue_id:
@@ -491,22 +488,21 @@ def boundary(
     extra: int,
     priority: float | None = None,
     born: float = 0.0,
-) -> tuple[dict[str, Any], tuple[str, str]]:
+) -> tuple[dict[str, Any], str]:
     """The holder's place changes (`at`: WORK, PERSON, or False for an agent
-    turn): (record, (status, bell)), status "held" | "lost" | YIELDED, or
+    turn): (record, status), status "held" | "lost" | YIELDED, or
     TAKEN when a later run of the issue (born later) holds the slot. When
     no agent works on the issue and a priority issue it stands behind heads
-    the queue without a free slot, it hands that issue its slot at once;
-    `bell` is then the token to ring for that issue ("" otherwise)."""
+    the queue without a free slot, it hands that issue its slot at once."""
     if not owner:
         raise ValueError("boundary requires an owner")
     result = normalized(record)
     held = result["holders"].get(issue_id)
     if held and _newer_holds(held, owner, born):
-        return normalized(record), (TAKEN, "")
+        return normalized(record), TAKEN
     if not held or held.get("owner") != owner:
         gave_way = _gave_way(result, issue_id, owner)
-        return normalized(record), (YIELDED if gave_way else "lost", "")
+        return normalized(record), YIELDED if gave_way else "lost"
     held["boundary"] = at
     held["priority"] = priority
     queue = sorted(result["queue"], key=_order)
@@ -531,8 +527,8 @@ def boundary(
             WORK,
         )
         result["queue"].sort(key=_order)
-        return result, (YIELDED, str(head.get("bell") or ""))
-    return result, ("held", "")
+        return result, YIELDED
+    return result, "held"
 
 
 def release(record: Any, issue_id: str, owner: str) -> dict[str, Any]:

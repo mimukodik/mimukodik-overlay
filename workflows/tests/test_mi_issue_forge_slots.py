@@ -217,9 +217,7 @@ def test_a_broken_or_missing_record_counts_as_empty():
 # ------------------------------------------------------------------ priority
 
 
-def ptake(
-    record, issue, now, *, priority=None, returning=False, owner="", bell="", known=None
-):
+def ptake(record, issue, now, *, priority=None, returning=False, owner="", known=None):
     return S.take(
         record,
         issue_id=issue,
@@ -228,7 +226,6 @@ def ptake(
         returning=returning,
         now=now,
         priority=priority,
-        bell=bell,
         known=known,
         **LIMITS,
     )
@@ -333,10 +330,10 @@ def test_a_holder_without_the_label_gives_way_before_a_priority_holder():
 
 def test_with_every_holder_in_an_agent_turn_the_first_to_stop_hands_over_and_rings():
     record = full_record()
-    record, kind = ptake(record, "p", 3, priority=3.0, bell="bell-p-1")
+    record, kind = ptake(record, "p", 3, priority=3.0)
     assert kind == ""  # every holder runs an agent turn
-    record, (status, bell) = bnd(record, "x", 4, S.WORK)
-    assert (status, bell) == (S.YIELDED, "bell-p-1")
+    record, status = bnd(record, "x", 4, S.WORK)
+    assert status == S.YIELDED
     assert record["holders"]["p"]["kind"] == "extra"  # handed over at once
     assert record["holders"]["p"]["owner"] == "task-p"
     assert record["holders"]["p"]["priority"] == 3.0
@@ -392,15 +389,15 @@ def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():
     record = take(take(S.EMPTY, "a", 0)[0], "b", 0)[0]
     record, kind = ptake(record, "p2", t1405, priority=t1405)
     assert kind == "extra"
-    record, kind = ptake(record, "p1", t1410, priority=t1400, bell="bell-p1")
+    record, kind = ptake(record, "p1", t1410, priority=t1400)
     assert kind == ""  # everybody is in an agent turn
-    record, (status, bell) = bnd(record, "p2", t1410 + 60, priority=t1405)
-    assert (status, bell) == (S.YIELDED, "bell-p1")
+    record, status = bnd(record, "p2", t1410 + 60, priority=t1405)
+    assert status == S.YIELDED
     assert record["holders"]["p1"]["kind"] == "extra"
     # The other way round, P2 waits: P1's label came first.
     record = S.release(record, "p2", "task-p2")
     record = ptake(record, "p2", t1410 + 61, priority=t1405)[0]
-    record, (status, _) = bnd(record, "p1", t1410 + 62, priority=t1400)
+    record, status = bnd(record, "p1", t1410 + 62, priority=t1400)
     assert status == "held" and "p2" not in record["holders"]
     record, kind = ptake(record, "p2", t1410 + 63, priority=t1405)
     assert kind == "" and record["holders"]["p1"]["boundary"] == S.WORK
@@ -456,11 +453,11 @@ def test_a_slot_taken_while_waiting_for_a_person_is_marked_and_can_be_given_way(
 def test_a_boundary_uses_only_confirmed_active_entries():
     record = ptake(full_record(), "p", 3, priority=3.0)[0]
     record = S.prune(record, {"task-p": "cancelled"})
-    record, (status, _) = bnd(record, "b", 4)
+    record, status = bnd(record, "b", 4)
     assert status == "held" and "p" not in record["holders"]
     record = ptake(full_record(), "q", 4, priority=4.0)[0]
     record = S.prune(record, {"task-a": "failed"})
-    record, (status, _) = bnd(record, "x", 5)
+    record, status = bnd(record, "x", 5)
     assert status == "held" and "q" not in record["holders"]
     assert "a" not in record["holders"]
 
@@ -468,14 +465,14 @@ def test_a_boundary_uses_only_confirmed_active_entries():
 def test_a_boundary_without_a_waiting_priority_issue_only_marks_the_holder():
     record = full_record()
     record = take(record, "n", 3)[0]  # a new issue waits, no priority
-    record, (status, _) = bnd(record, "a", 4)
+    record, status = bnd(record, "a", 4)
     assert status == "held" and record["holders"]["a"]["boundary"] == S.WORK
-    record, (status, _) = bnd(record, "a", 5, False)
+    record, status = bnd(record, "a", 5, False)
     assert status == "held" and record["holders"]["a"]["boundary"] is False
     record = bnd(record, "a", 5)[0]
     renewed, held = S.renew(record, "a", "task-a", 6, full=True)
     assert held == "held" and renewed["holders"]["a"]["boundary"] is False
-    assert bnd(record, "zz", 7) == (record, ("lost", ""))
+    assert bnd(record, "zz", 7) == (record, "lost")
 
 
 def test_a_priority_holder_that_gave_way_keeps_its_rank_in_the_queue():

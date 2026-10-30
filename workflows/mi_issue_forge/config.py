@@ -143,10 +143,9 @@ class ForgeConfig:
     agent_committer_email: str = "pixi@mimukodik.hu"
     branch_prefix: str = "pixi/"
     #: Issues worked on at the same time (slots.py): regular slots, extra
-    #: slots only for returning issues, and how often a waiting run looks again.
+    #: slots only for returning issues.
     regular_slots: int = 2
     extra_slots: int = 1
-    slot_poll_seconds: int = 300
     #: Skills the agent turns run without (the platform switches them off with
     #: every harness: Claude Code through its skill overrides, the others by
     #: leaving the skill folders out of the sandbox).
@@ -395,9 +394,6 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "pixi/"),
         regular_slots=_int(env, "MI_ISSUE_FORGE_REGULAR_SLOTS", 2, minimum=1),
         extra_slots=_int(env, "MI_ISSUE_FORGE_EXTRA_SLOTS", 1),
-        slot_poll_seconds=_int(
-            env, "MI_ISSUE_FORGE_SLOT_POLL_SECONDS", 300, minimum=30
-        ),
         skills_off=_skills_off(env),
         skills_mode=skills_mode,
         system_prompt_paths=_system_prompt_paths(env),

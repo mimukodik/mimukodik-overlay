@@ -16,7 +16,64 @@ from test_mi_issue_forge_engine import CFG, happy_world, make_engine, run
 from test_mi_issue_forge_resume import ResumeContext, resume, stopped_run, stopper
 
 from workflows.mi_issue_forge import labels, slots
-from workflows.mi_issue_forge.engine import ForgeEngine, StopRun
+from workflows.mi_issue_forge.engine import HELPED, REDISCOVER, ForgeEngine, StopRun
+from workflows.mi_issue_forge.events import issue_topic, slot_topic, task_topic
+
+
+async def observed_take(engine, *, returning):
+    engine._slot_deps = {"tasks": set(), "issues": set()}
+    engine._priority_asked = False
+    for _ in range(3):
+        engine._holder_priority = {}
+        engine._checked = None
+        subscribed = {name: set(values) for name, values in engine._slot_deps.items()}
+        topics = [issue_topic(engine.issue_id), slot_topic(engine.tracker.name)]
+        topics += [task_topic(task) for task in sorted(subscribed["tasks"])]
+        topics += [issue_topic(issue) for issue in sorted(subscribed["issues"])]
+        bell = await engine._subscribe("slot", topics)
+        await engine.read_issue()
+        engine._priority_read = False
+        await engine._priority(return_after_help=True)
+        if engine._priority_asked:
+            engine._priority_asked = False
+            continue
+        result = await engine._take_slot(returning=returning)
+        if result == HELPED:
+            continue
+        for name in subscribed:
+            engine._slot_deps[name].update(engine._take_deps[name])
+        for _ in range(4):
+            await engine._check_holders()
+            if engine._checked is None or engine._holder_asked:
+                engine._holder_asked = False
+                break
+            for name in subscribed:
+                engine._slot_deps[name].update(engine._checked[name])
+            missing = {
+                name: engine._slot_deps[name] - subscribed[name] for name in subscribed
+            }
+            if not any(missing.values()):
+                engine.tracker.issue_reads.clear()
+                result = await engine._take_slot(returning=returning)
+                if result == HELPED:
+                    break
+                if result != REDISCOVER:
+                    return result
+                for name in subscribed:
+                    engine._slot_deps[name].update(engine._take_deps[name])
+                missing = {
+                    name: engine._slot_deps[name] - subscribed[name]
+                    for name in subscribed
+                }
+            topics = [task_topic(task) for task in sorted(missing["tasks"])]
+            topics += [issue_topic(issue) for issue in sorted(missing["issues"])]
+            if topics and await engine._add_topics(bell, topics):
+                break
+            for name, values in subscribed.items():
+                values.update(missing[name])
+        else:
+            pytest.fail("too many checks")
+    pytest.fail("too many observations")
 
 
 class StatusContext(FakeContext):
@@ -39,7 +96,7 @@ def test_dead_holder_is_freed_at_the_next_look(state):
     busy(world, "a", "b")
     ctx = StatusContext(world, {"task-a": state, "task-b": "running"})
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    assert asyncio.run(observed_take(engine, returning=False)) == "regular"
     assert "a" not in world.kv[SLOTS]["holders"]
     assert set(ctx.asked) == {"task-a", "task-b"}
     assert any(log["fields"].get("state") == state for log in ctx.logs)
@@ -51,8 +108,9 @@ def test_active_holders_and_queue_places_survive_elapsed_time():
     world.kv[SLOTS]["queue"] = [{"issue": "q", "owner": "task-q", "since": 0}]
     world.now = 10**15
     ctx = StatusContext(world, dict.fromkeys(["task-a", "task-b", "task-q"], "running"))
+    world.tracker.other_issues.update(a=other_issue("a"), b=other_issue("b"))
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    assert asyncio.run(observed_take(engine, returning=False)) == ""
     assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
     assert world.kv[SLOTS]["queue"][0]["issue"] == "q"
     assert set(ctx.asked) == {"task-a", "task-b", "task-q"}
@@ -66,7 +124,7 @@ def test_dead_queue_place_is_dropped():
     }
     ctx = StatusContext(world, {"task-q": "cancelled"})
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    assert asyncio.run(observed_take(engine, returning=False)) == "regular"
     assert world.kv[SLOTS]["queue"] == []
     assert ctx.asked == ["task-q"]
 
@@ -315,6 +373,7 @@ def test_a_failed_run_status_in_a_take_asks_a_person_and_frees_nothing():
 
 def test_an_old_record_with_lease_fields_is_read_by_run_state_only():
     world = happy_world()
+    world.tracker.other_issues.update(a=other_issue("a"), b=other_issue("b"))
     world.now = 10**15
     world.kv[SLOTS] = {
         "holders": {
@@ -331,7 +390,7 @@ def test_an_old_record_with_lease_fields_is_read_by_run_state_only():
     }
     ctx = StatusContext(world, dict.fromkeys(["task-a", "task-b", "task-q"], "running"))
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    assert asyncio.run(observed_take(engine, returning=False)) == ""
     assert set(world.kv[SLOTS]["holders"]) == {"a", "b"}
     assert world.kv[SLOTS]["queue"][0]["issue"] == "q"
 
@@ -358,7 +417,7 @@ def test_a_later_run_takes_over_the_slot_of_an_ended_run_of_its_issue(state):
     )
     ctx.states["task-0000-old"] = state
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._take_slot(returning=True)) == "regular"
+    assert asyncio.run(observed_take(engine, returning=True)) == "regular"
     record = world.kv[SLOTS]
     assert record["holders"][me]["owner"] == ctx.task_id
     assert [e["issue"] for e in record["queue"]] == ["r"]
@@ -389,7 +448,7 @@ def test_a_later_run_takes_over_the_queue_place_of_an_ended_run_of_its_issue():
         },
     )
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._take_slot(returning=True)) == ""
+    assert asyncio.run(observed_take(engine, returning=True)) == ""
     queue = world.kv[SLOTS]["queue"]
     assert [e["issue"] for e in queue] == [me, "r"]
     assert queue[0]["owner"] == ctx.task_id
@@ -457,7 +516,7 @@ def stopped_world(*listed, statuses=None):
 
 def test_a_stopped_run_with_a_continuation_keeps_its_holder_and_queue_place():
     world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
-    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    assert asyncio.run(observed_take(engine, returning=False)) == ""
     record = world.kv[SLOTS]
     assert set(record["holders"]) == {"a", "b"}
     assert [e["issue"] for e in record["queue"]] == ["q", world.tracker.issue.id]
@@ -467,7 +526,7 @@ def test_a_stopped_run_with_a_continuation_keeps_its_holder_and_queue_place():
 
 def test_an_unlisted_dead_entry_is_dropped_next_to_a_listed_one():
     world, ctx, engine = stopped_world("task-a")
-    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    assert asyncio.run(observed_take(engine, returning=False)) == "regular"
     record = world.kv[SLOTS]
     assert set(record["holders"]) == {"a", world.tracker.issue.id}
     assert record["queue"] == []
@@ -491,7 +550,7 @@ def test_every_slot_look_leaves_a_listed_entry_alone(operation):
 
         asyncio.run(engine._slot_change("adopt", change))
     elif operation == "take":
-        asyncio.run(engine._take_slot(returning=True))
+        asyncio.run(observed_take(engine, returning=True))
     elif operation == "renew":
         asyncio.run(engine._renew_slot())
     else:
@@ -506,7 +565,15 @@ def test_every_slot_look_leaves_a_listed_entry_alone(operation):
 @pytest.mark.parametrize("status", ["completed", "canceled"])
 def test_a_listed_unmarked_dead_entry_of_a_closed_issue_is_dropped(status):
     world, ctx, engine = stopped_world("task-a", statuses={"a": status})
-    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    reads = []
+    get_issue = world.tracker.get_issue
+
+    def record_read(issue):
+        reads.append(issue)
+        return get_issue(issue)
+
+    world.tracker.get_issue = record_read
+    assert asyncio.run(observed_take(engine, returning=False)) == "regular"
     record = world.kv[SLOTS]
     assert "a" not in record["holders"]
     assert "task-a" in ctx.asked
@@ -515,12 +582,12 @@ def test_a_listed_unmarked_dead_entry_of_a_closed_issue_is_dropped(status):
         and log["fields"].get("issue") == "a"
         for log in ctx.logs
     )
-    assert "a" in world.tracker.issue_reads
+    assert "a" in reads
 
 
 def test_a_listed_unmarked_entry_of_an_open_issue_stays_protected():
     world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
-    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    assert asyncio.run(observed_take(engine, returning=False)) == ""
     record = world.kv[SLOTS]
     assert set(record["holders"]) == {"a", "b"}
     assert record["queue"][0]["issue"] == "q"
@@ -530,19 +597,45 @@ def test_a_listed_unmarked_entry_of_an_open_issue_stays_protected():
 
 def test_a_listed_unmarked_entry_whose_issue_cannot_be_read_stays(monkeypatch):
     world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
+    original = world.tracker.get_issue
+    calls = []
+    failures = [3]
+    helped = []
+    outcomes = []
+    take = engine._take_slot
 
     def unreadable(issue_id):
-        raise RuntimeError("tracker unavailable")
+        if issue_id == "q":
+            calls.append(issue_id)
+            if failures[0]:
+                failures[0] -= 1
+                raise RuntimeError("tracker unavailable")
+        return original(issue_id)
+
+    async def answer(label, error):
+        helped.append((label, error))
+
+    async def record_take(*, returning):
+        result = await take(returning=returning)
+        outcomes.append(result)
+        return result
 
     monkeypatch.setattr(world.tracker, "get_issue", unreadable)
-    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    monkeypatch.setattr(engine, "_on_failure", answer)
+    monkeypatch.setattr(engine, "_take_slot", record_take)
+    assert asyncio.run(observed_take(engine, returning=False)) == ""
     record = world.kv[SLOTS]
     assert set(record["holders"]) == {"a", "b"}
     assert record["queue"][0]["issue"] == "q"
     assert ctx.asked == []
-    assert any(
-        log["event"] == "mi_issue_forge_slot_issue_read_failed" for log in ctx.logs
-    )
+    assert helped == [
+        (
+            "slot.take",
+            "RuntimeError: q: reading the issue failed: RuntimeError: tracker unavailable",
+        )
+    ]
+    assert len(calls) >= 4
+    assert outcomes[0] == HELPED
 
 
 @pytest.mark.parametrize("marker", ["next-a", "task-a"])
@@ -562,7 +655,7 @@ def test_without_a_resume_list_the_tracker_is_not_read():
     world.tracker.other_issues.update(a=other_issue("a"), b=other_issue("b"))
     ctx = StatusContext(world, {"task-a": "cancelled", "task-b": "running"})
     engine = make_engine(world, ctx=ctx)
-    assert asyncio.run(engine._take_slot(returning=False)) == "regular"
+    assert asyncio.run(observed_take(engine, returning=False)) == "regular"
     assert "a" not in world.kv[SLOTS]["holders"]
     assert world.tracker.issue_reads == []
 
@@ -584,13 +677,16 @@ def test_the_continuation_of_a_listed_issue_takes_its_slot_over():
     )
     other = make_engine(world, ctx=other_ctx)
     other.issue_id = "x"
+    world.tracker.other_issues["x"] = other_issue(
+        "x", status_kind="triage", status_name="Triage"
+    )
     other.resume_stopped = ("task-0000-old",)
-    assert asyncio.run(other._take_slot(returning=False)) == ""
+    assert asyncio.run(observed_take(other, returning=False)) == ""
     assert world.kv[SLOTS]["holders"][me]["owner"] == "task-0000-old"
     assert "task-0000-old" not in other_ctx.asked
     ctx = StatusContext(world, {"task-a": "running", "task-c": "running"})
     own = make_engine(world, ctx=ctx)
-    assert asyncio.run(own._take_slot(returning=True)) == "regular"
+    assert asyncio.run(observed_take(own, returning=True)) == "regular"
     assert world.kv[SLOTS]["holders"][me]["owner"] == ctx.task_id
 
 
@@ -900,5 +996,5 @@ def test_a_gate_give_back_keeps_the_continuing_marker():
 def test_continuation_marker_old_record_normalizes_to_empty_map():
     world, ctx, engine = stopped_world("task-a", "task-b", "task-q")
     assert slots.normalized(world.kv[SLOTS])["continuing"] == {}
-    assert asyncio.run(engine._take_slot(returning=False)) == ""
+    assert asyncio.run(observed_take(engine, returning=False)) == ""
     assert ctx.asked == []
