@@ -91,6 +91,14 @@ def comment_templates() -> dict[str, str]:
         "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
         "human_review_switch": M.human_review_switch(),
         "outside_merge": M.outside_merge({**PRS[0], "merged_by_login": "grace"}),
+        "merge_refused": M.needs_human(
+            M.merge_stuck_title("acme/shop-web", 2, "clean"),
+            ["Pull Request is not mergeable", M.merge_state_line(True, "clean")],
+            token,
+        ),
+        "conflict_stuck": M.needs_human(
+            M.conflict_stuck_title("acme/shop-api", 1, 3), [], token
+        ),
         "changes_not_made": M.changes_not_made(),
         "foreign_push": M.foreign_push(PRS[0]),
         "ui_recordings_video": M.ui_recordings(

@@ -1885,13 +1885,14 @@ def test_a_holder_waiting_for_the_merge_state_gives_its_slot_to_a_priority_issue
     # priority issue with no free slot takes the slot, and the run waits for
     # the next one before it merges.
     world = happy_world()
-    world.github.mergeable_states["acme/api"] = ["unknown", "clean"]
+    world.github.mergeable_states["acme/api"] = ["unknown"]
+    world.github.merge_results = [
+        {"merged": False, "status": 405, "message": "pending"}
+    ]
     taken = [False]
 
     def merge_wait(w: World, name: str) -> None:
-        if ":merge.wait." in name:
-            w.github.advance_mergeable("acme/api")
-        if ":merge.wait." in name and not taken[0]:
+        if ":merge.retry." in name and not taken[0]:
             taken[0] = True
             record = w.kv[SLOTS]
             assert record["holders"][ME]["boundary"] == slots.WORK

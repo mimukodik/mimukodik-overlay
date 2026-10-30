@@ -277,6 +277,14 @@
    "title": "PR merge-ölve a workflow-n kívül"
   },
   {
+   "file": "comments/merge_refused.md",
+   "title": "A GitHub elutasította a merge-et, és nincs hozzá javító kör"
+  },
+  {
+   "file": "comments/conflict_stuck.md",
+   "title": "A merge-konfliktus a próbálkozások után is megmaradt"
+  },
+  {
    "file": "comments/changes_not_made.md",
    "title": "Kért változtatás, de minden PR merge-ölve"
   },

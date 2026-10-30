@@ -283,7 +283,10 @@ class GitHubClient:
             if exc.status in (405, 409):
                 return {"merged": False, "status": exc.status, "message": str(exc)}
             raise
-        return {"merged": bool(body.get("merged")), "sha": str(body.get("sha") or "")}
+        result = {"merged": bool(body.get("merged")), "sha": str(body.get("sha") or "")}
+        if not result["merged"]:
+            result["message"] = str(body.get("message") or "")
+        return result
 
     # -- CI ------------------------------------------------------------------
 

@@ -952,6 +952,18 @@
     "hu": "Kérlek, segíts (javítással vagy útmutatással egy kommentben), utána vedd le a `pixi-needs-human` címkét, és folytatom."
   },
   {
+    "en": "🛑 **Cannot merge acme/shop-web#2 (state: clean)**",
+    "hu": "🛑 **Nem sikerült merge-ölni: acme/shop-web#2 (állapot: clean)**"
+  },
+  {
+    "en": "- Pull Request is not mergeable\n- GitHub reports mergeable: true, mergeable_state: clean",
+    "hu": "- A pull request nem merge-ölhető\n- A GitHub szerint mergeable: true, mergeable_state: clean"
+  },
+  {
+    "en": "🛑 **Could not resolve the merge conflicts of acme/shop-api#1 after 3 attempts.**",
+    "hu": "🛑 **Az acme/shop-api#1 merge-konfliktusait 3 próbálkozás után sem sikerült feloldani.**"
+  },
+  {
     "en": "🛑 **I am stuck in step “impl”.**",
     "hu": "🛑 **Elakadtam az „impl” lépésben.**"
   },

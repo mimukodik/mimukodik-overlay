@@ -2870,16 +2870,10 @@ def test_conflicts_that_stay_go_to_a_person():
     result = run(world, dataclasses.replace(CFG, conflict_max_attempts=2))
     assert result["status"] == "merged"
     assert world.roles().count("conflict") == 2
-    assert "Could not resolve the merge conflicts after 2 attempts." in bodies(world)
-
-
-def test_unknown_mergeability_polls_then_asks():
-    world = happy_world()
-    world.github.mergeable_states["acme/api"] = ["unknown"]
-    world.humans["human"] = [resolve_human(lambda w: w.github.mergeable_states.clear())]
-    result = run(world, dataclasses.replace(CFG, mergeable_max_polls=2))
-    assert result["status"] == "merged"
-    assert "Cannot merge acme/api#1 (state: unknown)" in bodies(world)
+    assert (
+        "Could not resolve the merge conflicts of acme/api#1 after 2 attempts."
+        in bodies(world)
+    )
 
 
 def test_blocked_pull_request_asks_a_person():
@@ -3446,9 +3440,12 @@ def test_tracker_failure_inside_a_help_request_waits_quietly():
 
 def _label_while_waiting_for_mergeability(world: World) -> None:
     world.github.mergeable_states["acme/api"] = ["unknown"]
+    world.github.merge_results = [
+        {"merged": False, "status": 405, "message": "pending"}
+    ]
 
     def on_sleep(w: World, name: str) -> None:
-        if ":merge.wait." in name:
+        if ":merge.retry." in name:
             w.tracker.human_add(labels.HUMAN_REVIEW)
             w.github.advance_mergeable("acme/api")
 
@@ -3598,9 +3595,12 @@ def test_done_names_a_hand_merge_next_to_an_auto_merge_and_samples_the_run():
     world.plan_repos = ["acme/api", "acme/web"]
     world.humans = {"plan": [approve_plan]}
     world.github.mergeable_states["acme/api"] = ["unknown"]
+    world.github.merge_results = [
+        {"merged": False, "status": 405, "message": "pending"}
+    ]
 
     def on_sleep(w: World, name: str) -> None:
-        if ":merge.wait.acme/api" in name:
+        if ":merge.retry.acme/api" in name:
             _merge_by_hand("acme/api", 1, "grace")(w)
             w.github.advance_mergeable("acme/api")
 
@@ -3679,9 +3679,12 @@ def test_a_hand_merge_on_the_auto_route_is_not_an_auto_merge():
     world = World()
     world.humans = {"plan": [approve_plan]}
     world.github.mergeable_states["acme/api"] = ["unknown"]
+    world.github.merge_results = [
+        {"merged": False, "status": 405, "message": "pending"}
+    ]
 
     def on_sleep(w: World, name: str) -> None:
-        if ":merge.wait.acme/api" in name:
+        if ":merge.retry.acme/api" in name:
             _merge_by_hand("acme/api", 1, "grace")(w)
 
     world.on_sleep = on_sleep

@@ -342,33 +342,32 @@ flowchart TD
   RD --> HD{Head is the reviewed head?}
   HD -- no --> LP[Whole loop again: CI, review,<br/>risk, Gate 2 when needed]
   HD -- yes --> ST{Merge state}
-  ST -- unknown --> UK{40 checks done?}
-  UK -- no --> WT[Wait 15 seconds]
-  WT --> RD
-  UK -- yes --> H1[pixi-needs-human: Cannot merge]
-  H1 --> RD
   ST -- behind --> UB[Update branch through the GitHub API]
   UB -- updated --> LP
   UB -- refused --> CT
   ST -- dirty --> CT{3 conflict tries used?}
-  CT -- yes --> H2[pixi-needs-human: Could not<br/>resolve the merge conflicts]
+  CT -- yes --> H2[pixi-needs-human: Could not resolve conflicts]
   H2 --> RD
   CT -- no --> CF[Conflict fixer]
   CF -- pushed --> LP
   CF -- nothing pushed --> RD
-  ST -- "blocked, draft or not mergeable" --> H3[pixi-needs-human: Cannot merge]
-  H3 --> RD
-  ST -- "other, for example clean" --> CI{CI green on the reviewed sha?}
+  ST -- other --> CI{CI green on the reviewed sha?}
   CI -- no --> CL[CI loop]
-  CL --> CH{Did the head move?}
-  CH -- yes --> LP
-  CH -- no --> RD
-  CI -- yes --> MG[Merge request]
+  CL -- head moved --> LP
+  CL -- same head --> RD
+  CI -- yes --> BL{Blocked, draft or not mergeable?}
+  BL -- yes --> HELP[pixi-needs-human: Cannot merge]
+  HELP --> RD
+  BL -- no --> RF{Previous merge refused?}
+  RF -- no --> MG[Merge request]
+  RF -- "yes, unknown and retries remain" --> WT[Wait 15 seconds, then retry]
+  WT --> MG
+  RF -- "yes, clean or retries exhausted" --> HELP
   MG -- merged --> DB[The PR's branch is deleted]
   DB --> NX
   MG -- "409, the head moved" --> LP
-  MG -- "405, not mergeable" --> H4[pixi-needs-human: Cannot merge]
-  H4 --> RD
+  MG -- "405, refused" --> RD
+  MG -- "merged false" --> HELP
 ```
 
 The merge takes the pull requests one by one (`merge_phase`). Each check
@@ -1254,7 +1253,7 @@ and I will continue." The title says why:
 | CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
 | The security review still finds vulnerabilities after 2 fix rounds. | See [Security-fix limit](#security-fix-limit). |
 | Cannot merge acme/shop-api#1 (state: …) | See [Stuck merge](#stuck-merge). |
-| Could not resolve the merge conflicts after 3 attempts. | See [Stuck merge](#stuck-merge). |
+| Could not resolve the merge conflicts of acme/shop-api#1 after 3 attempts. | See [Stuck merge](#stuck-merge). |
 | The model provider stopped step “…”. | See [Model provider limit](#model-provider-limit). |
 
 Waiting for a doorbell can fail too (the workflow's event store does not
@@ -1392,18 +1391,22 @@ flowchart TD
 
 ### Stuck merge
 
-You see "🛑 **Cannot merge acme/shop-api#1 (state: draft)**" (or `blocked`, or
-`unknown`; when GitHub refused the merge, GitHub's message is the bullet).
+The comment shows the latest merge answer, when there is one, and the latest
+GitHub mergeable value and state. After a refusal with `unknown`, Pixi makes
+one merge call without waiting first, then at most 40 retry calls, each 15
+seconds after the previous refusal. If no known round fits, Pixi asks for help.
 
-1. On GitHub, remove what blocks the merge: mark a draft ready for review,
-   satisfy a branch protection rule or a required check, or allow the merge
-   method (`MI_ISSUE_FORGE_MERGE_METHOD`) on the repository. `unknown` means
-   GitHub did not compute the merge state in 40 checks 15 seconds apart.
-2. Remove `pixi-needs-human`. Pixi reads the pull request again and goes on
-   with the merge; a new head (for example after you pushed) runs the whole
-   loop again.
+ENG-127: GitHub refuses the merge of acme/shop-web#2:
 
-You see "🛑 **Could not resolve the merge conflicts after 3 attempts.**":
+1. You see "🛑 **Cannot merge acme/shop-web#2 (state: clean)**" with
+   "Pull Request is not mergeable" and "GitHub reports mergeable: true,
+   mergeable_state: clean".
+2. Look at the pull request on GitHub, including its ruleset, required approval
+   or merge queue, and fix what GitHub names.
+3. Remove `pixi-needs-human`.
+4. Pixi reads the pull request again and calls merge.
+
+You see "🛑 **Could not resolve the merge conflicts of acme/shop-api#1 after 3 attempts.**":
 
 1. Merge the base branch into the pull request's branch, resolve the conflicts
    yourself and push.
@@ -2281,8 +2284,8 @@ fails.
 | `MI_ISSUE_FORGE_CI_SETTLE_SECONDS` | `180` | Minimum time, from when the workflow starts watching a commit, before green counts. |
 | `MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS` | `600` | No checks after this long = no CI. |
 | `MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS` | `3` | Merge-conflict agent tries before `pixi-needs-human`. |
-| `MI_ISSUE_FORGE_MERGEABLE_POLL_SECONDS` | `15` | Wait between checks while GitHub computes the merge state. |
-| `MI_ISSUE_FORGE_MERGEABLE_MAX_POLLS` | `40` | Checks of an unknown merge state before `pixi-needs-human`. |
+| `MI_ISSUE_FORGE_MERGEABLE_POLL_SECONDS` | `15` | Wait between retries after a refused merge while GitHub computes the merge state. |
+| `MI_ISSUE_FORGE_MERGEABLE_MAX_POLLS` | `40` | Retries of a refused merge while the state is unknown before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_GATE_RECHECK_SECONDS` | `1800` | Silent re-check of an open gate (lost webhooks). |
 | `MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` | `300` | Wait before retrying when even reporting a failure fails. |
 | `MI_ISSUE_FORGE_AUTO_MERGE_ENABLED` | `false` | Shadow mode when false: low risk still goes to people. |

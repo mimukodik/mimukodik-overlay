@@ -311,33 +311,32 @@ flowchart TD
   RD --> HD{A feje az átnézett fej?}
   HD -- nem --> LP[Teljes új kör: CI, review,<br/>kockázat, szükség esetén Kapu 2]
   HD -- igen --> ST{Merge-állapot}
-  ST -- unknown --> UK{Megvolt a 40 ellenőrzés?}
-  UK -- nem --> WT[15 másodperc várakozás]
-  WT --> RD
-  UK -- igen --> H1[pixi-needs-human: Cannot merge]
-  H1 --> RD
   ST -- behind --> UB[Branch-frissítés a GitHub API-n]
   UB -- sikerült --> LP
   UB -- elutasítva --> CT
   ST -- dirty --> CT{Elfogyott a 3 konfliktus-próba?}
-  CT -- igen --> H2[pixi-needs-human: Could not<br/>resolve the merge conflicts]
+  CT -- igen --> H2[pixi-needs-human: konfliktus]
   H2 --> RD
   CT -- nem --> CF[Konfliktus-feloldó]
   CF -- pusholt --> LP
   CF -- nem pusholt --> RD
-  ST -- "blocked, draft vagy nem merge-ölhető" --> H3[pixi-needs-human: Cannot merge]
-  H3 --> RD
-  ST -- "egyéb, például clean" --> CI{Zöld a CI az átnézett sha-n?}
+  ST -- egyéb --> CI{Zöld a CI az átnézett sha-n?}
   CI -- nem --> CL[CI-kör]
-  CL --> CH{Mozdult a fej?}
-  CH -- igen --> LP
-  CH -- nem --> RD
-  CI -- igen --> MG[Merge-kérés]
+  CL -- mozdult a fej --> LP
+  CL -- ugyanaz a fej --> RD
+  CI -- igen --> BL{Blocked, draft vagy nem merge-ölhető?}
+  BL -- igen --> HELP[pixi-needs-human: Cannot merge]
+  HELP --> RD
+  BL -- nem --> RF{Az előző merge elutasítva?}
+  RF -- nem --> MG[Merge-kérés]
+  RF -- "igen, unknown és van még próba" --> WT[15 másodperc várakozás, új próba]
+  WT --> MG
+  RF -- "igen, clean vagy elfogytak a próbák" --> HELP
   MG -- merge-ölve --> DB[A PR ága törlődik]
   DB --> NX
   MG -- "409: mozdult a fej" --> LP
-  MG -- "405: nem merge-ölhető" --> H4[pixi-needs-human: Cannot merge]
-  H4 --> RD
+  MG -- "405: elutasítva" --> RD
+  MG -- "merged false" --> HELP
     </pre>
     <p class="note">A merge a PR-okat egyenként veszi. Minden ellenőrzés a leállító címkékkel kezdődik (<code>pixi-stop</code>, <code>pixi-skip</code>: a futás vár, amíg lekerülnek), auto merge-nél a <code>pixi-human-review</code>-val is. Minden „pixi-needs-human” doboz addig vár, amíg ember le nem veszi a címkét, utána a PR-t újra beolvassa. A „teljes új kör” leveszi a korábbi <code>pixi-review-approved</code> címkét, és visszamegy a CI-hez, a review-hoz és a kockázathoz; a 2. kapu akkor jön, ha az új kockázati döntés embert kíván. A CI nélküli repó PR-ja (a CI-kommentben „this repo has no CI.”) itt is zöldnek számít, ha továbbra sincs rajta check.</p>
     <p class="note">A merge alatt a tiltott státuszt Pixi In Progressre állítja vissza, és a Still merging kommentben felsorolja a még nem merge-ölt PR-okat. Az ablak a merge által indított CI-, review- és kockázati körökre is kiterjed; véget ér, ha minden PR bement, vagy a merge emberi review-ra adja át a futást. A Canceled a következő ellenőrzéskor véget vet a futásnak.</p>
@@ -686,7 +685,7 @@ flowchart TD
           <tr><td>CI is still red after 3 fix attempts.</td><td>Lásd: CI-javítási korlát.</td></tr>
           <tr><td>The security review still finds vulnerabilities after 2 fix rounds.</td><td>Lásd: Biztonsági javítási korlát.</td></tr>
           <tr><td>Cannot merge acme/shop-api#1 (state: …)</td><td>Lásd: Elakadt merge.</td></tr>
-          <tr><td>Could not resolve the merge conflicts after 3 attempts.</td><td>Lásd: Elakadt merge.</td></tr>
+          <tr><td>Could not resolve the merge conflicts of acme/shop-api#1 after 3 attempts.</td><td>Lásd: Elakadt merge.</td></tr>
           <tr><td>The model provider stopped step “…”.</td><td>Lásd: A modell szolgáltatójának korlátja.</td></tr>
         </tbody>
       </table>
@@ -743,12 +742,15 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 <p class="note">Amíg Pixi rád vár (kint van a <code>pixi-needs-human</code>), a <code>pixi-working</code> nincs fent; amikor a lépés újra lefut, visszakerül.</p>
 
     <h3>Elakadt merge</h3>
-    <p class="note">Ezt látod: „🛑 Cannot merge acme/shop-api#1 (state: draft)” (vagy <code>blocked</code>, <code>unknown</code>; ha a GitHub elutasította a merge-et, a felsorolásban a GitHub üzenete áll).</p>
+    <p class="note">A komment a GitHub legutóbbi merge-válaszát, ha volt ilyen, valamint a legutóbbi mergeable értéket és állapotot mutatja. Elutasítás utáni <code>unknown</code> esetén az első merge-hívás előtt nincs várakozás, majd legfeljebb 40 új próba következik, egyenként 15 másodperccel az előző elutasítás után.</p>
+    <p class="note">ENG-127: a GitHub elutasítja az acme/shop-web#2 merge-öt:</p>
     <ol class="note">
-      <li>A GitHubon megszünteted, ami a merge-et akadályozza: a draftot késznek jelölöd, teljesíted a branch protection szabályát vagy a kötelező checket, vagy engedélyezed a repón a merge-módszert (<code>MI_ISSUE_FORGE_MERGE_METHOD</code>). Az <code>unknown</code> azt jelenti, hogy a GitHub 40, egymástól 15 másodpercre lévő ellenőrzés alatt sem számolta ki a merge-állapotot.</li>
-      <li>Leveszed a <code>pixi-needs-human</code> címkét. Pixi újraolvassa a PR-t, és folytatja a merge-et; egy új fej (például a pushod után) a teljes kört újraindítja.</li>
+      <li>Ezt látod: „🛑 <strong>Cannot merge acme/shop-web#2 (state: clean)</strong>”, a GitHub üzenetével („Pull Request is not mergeable”) és ezzel: „GitHub reports mergeable: true, mergeable_state: clean”.</li>
+      <li>Megnézed a PR-t a GitHubon (ruleset, kötelező jóváhagyás, merge queue), és kijavítod, amit a GitHub megnevez.</li>
+      <li>Leveszed a <code>pixi-needs-human</code> címkét.</li>
+      <li>Pixi újraolvassa a PR-t, és meghívja a merge-öt.</li>
     </ol>
-    <p class="note">Ezt látod: „🛑 Could not resolve the merge conflicts after 3 attempts.”</p>
+    <p class="note">Ezt látod: „🛑 Could not resolve the merge conflicts of acme/shop-api#1 after 3 attempts.”</p>
     <ol class="note">
       <li>Az alapágat bemerge-eled a PR ágába, magad oldod fel a konfliktusokat, és pusholsz.</li>
       <li>Leveszed a <code>pixi-needs-human</code> címkét. Pixi látja az új fejet, és a teljes kör újrafut: CI, review, kockázat, és ha kell, 2. kapu. Push nélkül a konfliktus-feloldó még legfeljebb három próbát kap.</li>

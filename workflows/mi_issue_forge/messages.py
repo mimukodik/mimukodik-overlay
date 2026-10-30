@@ -280,8 +280,13 @@ def answer_request(token: str) -> str:
     )
 
 
-def conflict_stuck_title(attempts: int) -> str:
-    return f"Could not resolve the merge conflicts after {attempts} attempts."
+def conflict_stuck_title(repo: str, number: int, attempts: int) -> str:
+    return f"Could not resolve the merge conflicts of {repo}#{number} after {attempts} attempts."
+
+
+def merge_state_line(mergeable: bool | None, state: str) -> str:
+    value = "null" if mergeable is None else str(mergeable).lower()
+    return f"GitHub reports mergeable: {value}, mergeable_state: {state}"
 
 
 def waiting_for_slot(regular: int, extra: int) -> str:

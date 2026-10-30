@@ -3993,6 +3993,8 @@ class ForgeEngine:
                 continue
             approved_sha = str(pr["reviewed_sha"])
             polls = 0
+            refused = False
+            last_message = str(pr.get("merge_last_message") or "")
             conflicts = 0
             while True:
                 current = await self.guard()
@@ -4004,20 +4006,8 @@ class ForgeEngine:
                 if str(info.get("head_sha") or "") != approved_sha:
                     return "changed"
                 state = str(info.get("mergeable_state") or "unknown")
-                if info.get("mergeable") is None or state == "unknown":
-                    if polls < self.cfg.mergeable_max_polls:
-                        polls += 1
-                        await self._sleep(
-                            f"merge.wait.{pr['repo']}", self.cfg.mergeable_poll_seconds
-                        )
-                        continue
-                    await self.needs_human(
-                        M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
-                        [],
-                    )
-                    polls = 0
-                    continue
                 if state == "behind":
+                    refused, polls = False, 0
                     # No conflict: GitHub's "Update branch" (a merge commit), no
                     # sandbox needed.
                     updated = await self._step(
@@ -4030,19 +4020,19 @@ class ForgeEngine:
                         return "changed"
                     state = "dirty"
                 if state == "dirty":
+                    refused, polls = False, 0
                     if conflicts >= self.cfg.conflict_max_attempts:
-                        await self.needs_human(M.conflict_stuck_title(conflicts), [])
+                        await self.needs_human(
+                            M.conflict_stuck_title(
+                                str(pr["repo"]), int(pr["number"]), conflicts
+                            ),
+                            [],
+                        )
                         conflicts = 0
                         continue
                     conflicts += 1
                     if await self._resolve_conflicts(pr):
                         return "changed"
-                    continue
-                if state in ("blocked", "draft") or info.get("mergeable") is False:
-                    await self.needs_human(
-                        M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
-                        [],
-                    )
                     continue
                 # Re-check CI on exactly the sha that will be merged.
                 ci, _ = await self._read_ci(str(pr["repo"]), approved_sha)
@@ -4050,10 +4040,43 @@ class ForgeEngine:
                     pr.get("no_ci") and ci.state == "none"
                 )
                 if not ci_ok:
+                    refused, polls = False, 0
                     await self.ci_phase()
                     if str(pr["head_sha"]) != approved_sha:
                         return "changed"
                     continue
+                unknown = info.get("mergeable") is None or state == "unknown"
+                blocked = (
+                    state in ("blocked", "draft")
+                    or info.get("draft")
+                    or info.get("mergeable") is False
+                )
+                if blocked or (
+                    refused and (not unknown or polls >= self.cfg.mergeable_max_polls)
+                ):
+                    details = ([last_message] if last_message else []) + [
+                        M.merge_state_line(info.get("mergeable"), state)
+                    ]
+                    await self.needs_human(
+                        M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
+                        details,
+                    )
+                    refused, polls = False, 0
+                    continue
+                if refused and unknown:
+                    polls += 1
+                    await self._sleep(
+                        f"merge.retry.{pr['repo']}", self.cfg.mergeable_poll_seconds
+                    )
+                    current = await self.guard()
+                    if auto and current.has(labels.HUMAN_REVIEW):
+                        return "review"
+                    info = await self._refresh_pr(pr)
+                    if info.get("merged"):
+                        break
+                    if str(info.get("head_sha") or "") != approved_sha:
+                        return "changed"
+                    state = str(info.get("mergeable_state") or "unknown")
                 # A run resumed after a stop here knows a merge it finds was its own.
                 label = f"github.pr.merge.{pr['repo']}"
                 while True:
@@ -4093,10 +4116,18 @@ class ForgeEngine:
                     break
                 if result.get("status") == 409:
                     return "changed"
+                last_message = str(result.get("message") or "")
+                pr["merge_last_message"] = last_message
+                await self.save_state()
+                if result.get("status") == 405:
+                    refused = True
+                    continue
                 await self.needs_human(
                     M.merge_stuck_title(str(pr["repo"]), int(pr["number"]), state),
-                    [str(result.get("message") or "")],
+                    ([last_message] if last_message else [])
+                    + [M.merge_state_line(info.get("mergeable"), state)],
                 )
+                refused, polls = False, 0
         return "merged"
 
     # ---------------------------------------------------------------------- done
