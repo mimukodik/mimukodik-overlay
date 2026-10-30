@@ -4469,6 +4469,26 @@ def test_technical_failure_comment_formats_multiline_error():
     ]
 
 
+def test_technical_failure_comment_contains_embedded_fence():
+    runner = make_engine(happy_world())
+    seen = []
+
+    async def note(title, details):
+        seen.append(M.needs_human(title, details, "task0001abcd:human-1"))
+
+    runner.needs_human = note
+    asyncio.run(runner._on_failure("plan", "request failed\n```\n## detail\ncomplete"))
+    assert seen == [
+        (
+            "🛑 **Technical failure in step “plan”, also after retrying.**\n\n"
+            "- ````\n  request failed\n  ```\n  ## detail\n  complete\n  ````\n\n"
+            "Please help (a fix or guidance in a comment), then remove the "
+            "`pixi-needs-human` label and I will continue.\n\n"
+            "`mi-issue-forge-gate:task0001abcd:human-1`"
+        )
+    ]
+
+
 def test_technical_failure_comment_formats_single_line_error():
     runner = make_engine(happy_world())
     seen = []

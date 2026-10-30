@@ -55,6 +55,36 @@ def test_segments_split_prose_and_code() -> None:
     ]
 
 
+def test_bullet_fence_keeps_complete_technical_failure_example() -> None:
+    text = (B.GOLDEN / "comments/technical_failure_multiline.md").read_text(
+        encoding="utf-8"
+    )
+    assert B.segments(text) == [
+        ("prose", "🛑 **Technical failure in step “plan”, also after retrying.**"),
+        ("code", '- ```\n  request failed\n  {"detail":"complete"}\n  ```'),
+        (
+            "prose",
+            (
+                "Please help (a fix or guidance in a comment), then remove the "
+                "`pixi-needs-human` label and I will continue."
+            ),
+        ),
+        ("prose", "`mi-issue-forge-gate:task0001abcd:human-1`"),
+    ]
+    page = B.side_by_side(text, B.translations())
+    assert "  ```</pre></div>" in page
+    assert "Please help (a fix or guidance in a comment)" in page
+    assert "`mi-issue-forge-gate:task0001abcd:human-1`" in page
+
+
+def test_bullet_fence_ignores_shorter_embedded_fence() -> None:
+    text = "- ````\n  request failed\n  ```\n  ## detail\n  complete\n  ````\n\nHelp"
+    assert B.segments(text) == [
+        ("code", text.removesuffix("\n\nHelp")),
+        ("prose", "Help"),
+    ]
+
+
 def test_needs_translation_ignores_code_and_urls() -> None:
     assert B.needs_translation("Hello")
     assert not B.needs_translation("`pixi-plan-approved`")

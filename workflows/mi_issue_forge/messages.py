@@ -601,7 +601,12 @@ def _value_line(prefix: str, value: Any) -> str:
 def value_line(value: Any) -> str:
     text = _value_line("", value).removeprefix(" ")
     if text.startswith("\n"):
-        return text.removeprefix("\n").replace("\n", "\n  ")
+        fence = "```"
+        while fence in str(value):
+            fence += "`"
+        lines = text.removeprefix("\n").split("\n")
+        lines[0] = lines[-1] = fence
+        return "\n  ".join(lines)
     return text
 
 
