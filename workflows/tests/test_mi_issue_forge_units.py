@@ -32,7 +32,7 @@ from workflows.mi_issue_forge.risk import (
     is_sampled,
     max_level,
 )
-from workflows.mi_issue_forge.tracker import TrackerIssue
+from workflows.mi_issue_forge.tracker import MissingLabelError, TrackerIssue
 
 # ----------------------------------------------------------------------------- CI
 
@@ -772,45 +772,24 @@ def test_linear_get_issue_maps_state_type_and_labels():
         LinearTracker(FakeGraphQL({"ForgeIssue": {"issue": None}})).get_issue("x")
 
 
-def test_linear_labels_prefer_team_scope_then_workspace_and_create_missing():
-    created = []
-    gql = FakeGraphQL(
-        {
-            "ForgeLabels": LABELS,
-            "ForgeAddLabel": {"issueAddLabel": OK},
-            "ForgeLabelCreate": lambda v: (
-                created.append(v["input"]),
-                {
-                    "issueLabelCreate": {
-                        "success": True,
-                        "issueLabel": {"id": f"new-{v['input']['name']}"},
-                    }
-                },
-            )[1],
-        }
-    )
+def test_linear_labels_prefer_team_scope_then_workspace():
+    gql = FakeGraphQL({"ForgeLabels": LABELS, "ForgeAddLabel": {"issueAddLabel": OK}})
     tracker = LinearTracker(gql)
     tracker.add_label(ISSUE, "pixi-plan-ready")
     tracker.add_label(ISSUE, "pixi-skip")
-    adds = [v["labelId"] for op, v in gql.calls if op == "ForgeAddLabel"]
-    assert adds == ["team-ready", "ws-skip"]
-    made = tracker.ensure_labels(
-        ISSUE,
-        {k: LABEL_SPECS[k] for k in ("pixi-skip", "pixi-plan-ready", "pixi-sampled")},
-    )
-    assert made == ["pixi-sampled"] and created[0]["teamId"] == "team-1"
-    tracker.add_label(ISSUE, "pixi-sampled")
-    assert [v["labelId"] for op, v in gql.calls if op == "ForgeAddLabel"][
-        -1
-    ] == "new-pixi-sampled"
-    with pytest.raises(LinearTrackerError):
+    assert [v["labelId"] for op, v in gql.calls if op == "ForgeAddLabel"] == [
+        "team-ready",
+        "ws-skip",
+    ]
+    with pytest.raises(MissingLabelError):
         tracker.add_label(ISSUE, "pixi-unknown")
 
 
-def test_linear_remove_missing_label_is_a_noop():
+def test_linear_remove_missing_label_refreshes_then_raises():
     gql = FakeGraphQL({"ForgeLabels": {"issueLabels": {"nodes": []}}})
-    LinearTracker(gql).remove_label(ISSUE, "pixi-plan-ready")
-    assert [op for op, _ in gql.calls] == ["ForgeLabels"]
+    with pytest.raises(MissingLabelError):
+        LinearTracker(gql).remove_label(ISSUE, "pixi-plan-ready")
+    assert [op for op, _ in gql.calls] == ["ForgeLabels", "ForgeLabels"]
 
 
 def test_linear_set_status_uses_exact_named_state():

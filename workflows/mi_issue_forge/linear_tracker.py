@@ -20,9 +20,9 @@ from typing import Any, Protocol
 
 import httpx
 
-from workflows.mi_issue_forge.labels import LabelSpec
 from workflows.mi_issue_forge.tracker import (
     LabelActor,
+    MissingLabelError,
     TrackerComment,
     TrackerIssue,
     as_status_kind,
@@ -49,15 +49,6 @@ FORGE_LABELS_QUERY = """
 query ForgeLabels($prefix: String!) {
   issueLabels(first: 250, filter: { name: { startsWith: $prefix } }) {
     nodes { id name team { id } }
-  }
-}
-"""
-
-LABEL_CREATE_MUTATION = """
-mutation ForgeLabelCreate($input: IssueLabelCreateInput!) {
-  issueLabelCreate(input: $input) {
-    success
-    issueLabel { id name team { id } }
   }
 }
 """
@@ -335,6 +326,8 @@ class LinearTracker:
     def label_actor(
         self, issue: TrackerIssue, name: str, *, removed: bool = False
     ) -> LabelActor:
+        if not self._resolve_label(issue, name, required=False):
+            return LabelActor(added=False, by_human=False)
         label_ids = {entry["id"] for entry in self._label_entries(name)}
         if not label_ids:
             return LabelActor(added=False, by_human=False)
@@ -382,44 +375,21 @@ class LinearTracker:
 
     # -- writes --------------------------------------------------------------
 
-    def ensure_labels(
-        self, issue: TrackerIssue, specs: Mapping[str, LabelSpec]
-    ) -> list[str]:
-        created = []
-        for name, spec in specs.items():
-            if self._resolve_label(issue, name, required=False):
-                continue
-            data = self._client.execute(
-                LABEL_CREATE_MUTATION,
-                {
-                    "input": {
-                        "name": name,
-                        "color": spec.color,
-                        "description": spec.description,
-                        "teamId": issue.team_id,
-                    }
-                },
-            )
-            payload = data.get("issueLabelCreate") or {}
-            label = payload.get("issueLabel") or {}
-            if not payload.get("success") or not label.get("id"):
-                raise LinearTrackerError(f"could not create Linear label {name!r}")
-            self._cache().setdefault(name, []).append(
-                {"id": str(label["id"]), "team_id": issue.team_id}
-            )
-            created.append(name)
-        return created
-
     def add_label(self, issue: TrackerIssue, name: str) -> None:
         label_id = self._resolve_label(issue, name, required=True)
-        self._mutate(
-            ADD_LABEL_MUTATION, {"id": issue.id, "labelId": label_id}, "issueAddLabel"
-        )
+        try:
+            self._mutate(
+                ADD_LABEL_MUTATION,
+                {"id": issue.id, "labelId": label_id},
+                "issueAddLabel",
+            )
+        except LinearTrackerError:
+            self._labels = None
+            self._resolve_label(issue, name, required=True, refresh=False)
+            raise
 
     def remove_label(self, issue: TrackerIssue, name: str) -> None:
-        label_id = self._resolve_label(issue, name, required=False)
-        if not label_id:
-            return
+        label_id = self._resolve_label(issue, name, required=True)
         try:
             self._mutate(
                 REMOVE_LABEL_MUTATION,
@@ -427,10 +397,11 @@ class LinearTracker:
                 "issueRemoveLabel",
             )
         except LinearTrackerError as exc:
-            # Someone took it off after the issue was read: the label is
-            # already where the workflow wanted it.
-            if "label not on issue" not in str(exc).lower():
-                raise
+            if "label not on issue" in str(exc).lower():
+                return
+            self._labels = None
+            self._resolve_label(issue, name, required=True, refresh=False)
+            raise
 
     def comment(self, issue: TrackerIssue, body: str) -> TrackerComment:
         data = self._client.execute(
@@ -491,15 +462,17 @@ class LinearTracker:
     def _label_entries(self, name: str) -> list[dict[str, Any]]:
         return list(self._cache().get(name, []))
 
-    def _resolve_label(self, issue: TrackerIssue, name: str, *, required: bool) -> str:
-        entries = self._label_entries(name)
-        team_scoped = [e for e in entries if e["team_id"] == issue.team_id]
-        workspace = [e for e in entries if not e["team_id"]]
-        for group in (team_scoped, workspace):
-            if group:
-                return str(group[0]["id"])
+    def _resolve_label(
+        self, issue: TrackerIssue, name: str, *, required: bool, refresh: bool = True
+    ) -> str:
+        for attempt in range(2 if refresh else 1):
+            entries = self._label_entries(name)
+            for team_id in (issue.team_id, ""):
+                match = next((e for e in entries if e["team_id"] == team_id), None)
+                if match:
+                    return str(match["id"])
+            if attempt == 0 and refresh:
+                self._labels = None
         if required:
-            raise LinearTrackerError(
-                f"Linear label {name!r} does not exist for this team"
-            )
+            raise MissingLabelError(issue.team_key, name)
         return ""

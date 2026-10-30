@@ -706,7 +706,7 @@ def test_a_resumed_run_that_ends_before_it_took_over_leaves_no_earlier_entry(
     async def closed(self):
         raise StopRun("finished")
 
-    monkeypatch.setattr(ForgeEngine, "_ensure_labels_on_resume", closed)
+    monkeypatch.setattr(ForgeEngine, "_run_born", closed)
     assert resume(world, stopped_runs=["task-q"])["reason"] == "finished"
     record = world.kv[SLOTS]
     assert me not in record["holders"]
@@ -819,9 +819,7 @@ def test_continuation_marker_is_first_top_level_step_and_cleared_on_end(
 
     monkeypatch.setattr(ForgeEngine, "resume", checked_resume)
     if ending == "stop":
-        monkeypatch.setattr(
-            ForgeEngine, "_ensure_labels_on_resume", superseded_before_adoption
-        )
+        monkeypatch.setattr(ForgeEngine, "_run_born", superseded_before_adoption)
     result = resume(world, ctx=ctx)
     assert (
         result["status"]

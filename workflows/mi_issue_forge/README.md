@@ -183,7 +183,7 @@ and the merge have their own diagrams below the table.
 | Phase | Who | What happens |
 |---|---|---|
 | Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name, including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue that never started enters Triage without `pixi-skip` → one run starts. A started issue cannot return to Triage; its previous status is restored with a comment. |
-| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
+| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
 | Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
 | Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
@@ -1079,51 +1079,45 @@ step](#slot-lost-at-a-human-step).
 
 ### Missing label
 
-ENG-123's run starts after the grace period, but the team has only 18 of
-the 19 `pixi-` labels: `pixi-working` is missing, and Linear does not let
-the forge's app user create it. After three tries (2 and 10 seconds apart)
-you see, while the issue is still in Triage:
+ENG-123's team has no `pixi-working`: someone deleted it after linearbot started.
 
-```
-🛑 **Technical failure in step “labels.ensure”, also after retrying.**
+1. You see this comment and `pixi-needs-human` on the issue:
 
-- LinearTrackerError: Linear API error: not allowed to take action
+   ```
+   🛑 **The label `pixi-working` does not exist in team ENG.**
 
-Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.
-```
+   - MissingLabelError: Linear label 'pixi-working' does not exist in team ENG: there is no team label and no workspace label of that name
+   ```
+2. Create the label in the team or as a workspace label, with the name, color
+   and description in the Setup table: `pixi-working`, `#8A93A6`, "Pixi: an
+   agent is working on this issue right now.".
+3. Remove `pixi-needs-human`.
+4. Pixi tries the label step again and goes on.
 
-The issue also gets `pixi-needs-human`. A resumed run asks the same way
-(its step is `labels.ensure.resume.…`, the title still says
-`labels.ensure`).
+If `pixi-needs-human` is missing too, the comment says so. Create it, add it
+ to the issue and remove it; Pixi goes on.
+
+While a run stops for `pixi-stop`, `pixi-skip`, or a closed issue, it writes
+"⚠️ **The label `pixi-working` does not exist in team ENG.**" with the exact
+error line and "I could not take it off while stopping." There is nothing to
+ do then. Create the label before removing the stop label, or the run asks for
+help as above.
 
 ```mermaid
 flowchart TD
-  A[Run starts or resumes: labels.ensure] --> B{Every pixi- label in the team<br/>or the workspace?}
-  B -- yes --> S[Old labels removed, In Progress,<br/>start comment]
-  B -- no --> C{Linear lets the app user<br/>create the missing one?}
-  C -- yes --> S
-  C -- "no, three tries" --> H[pixi-needs-human: Technical failure<br/>in step labels.ensure]
-  H --> P[A person creates the label in the team<br/>with the LABEL_SPECS name, color, description]
+  A[The run adds or removes a pixi- label] --> B{The label exists in the team<br/>or the workspace?}
+  B -- yes --> S[The step is done, the run goes on]
+  B -- no --> ST{A stop path?}
+  ST -- yes --> N[Comment: the exact error;<br/>no label added, the stop goes on]
+  ST -- no --> C{Is it pixi-needs-human?}
+  C -- no --> H[Comment: the exact error with team and label;<br/>pixi-needs-human added]
+  H --> P[A person creates the label]
   P --> RM[The person removes pixi-needs-human]
   RM --> A
+  C -- yes --> H2[Comment: the error, and pixi-needs-human<br/>is missing too; no label added]
+  H2 --> P2[A person creates pixi-needs-human,<br/>adds it to the issue and removes it]
+  P2 --> A
 ```
-
-1. Find which `pixi-` label is missing in the issue's team (and not in the
-   workspace either): compare with the table in [Setup](#setup), step 5.
-2. Create it in the team (or as a workspace label) with exactly that name,
-   color and description, for example `pixi-working`, `#8A93A6`, "Pixi: an
-   agent is working on this issue right now.".
-3. Remove `pixi-needs-human`. Pixi runs `labels.ensure` again (when the help
-   request waited more than 10 minutes it first takes a slot back, see
-   [Slot lost at a human step](#slot-lost-at-a-human-step)); with every label
-   there it creates nothing, removes the labels an earlier run left, sets the
-   issue **In Progress** and posts "🤖 **Pixi started working on this
-   issue.**". If a label is still missing, the help request comes again.
-
-When `pixi-needs-human` itself is missing, the help request cannot be posted:
-the run waits without a comment and tries again every
-`MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS` (5 minutes); create the label and it
-goes on.
 
 ### Slot store failure
 
@@ -1248,7 +1242,8 @@ and I will continue." The title says why:
 
 | Title | Cause |
 |---|---|
-| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a repair turn failed, a Linear or GitHub call failed three times (for `labels.ensure` see [Missing label](#missing-label)), waiting for a doorbell failed three times (see below), or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
+| The label `pixi-working` does not exist in team ENG. | A label needed by a step is missing; see [Missing label](#missing-label). |
+| Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a repair turn failed, a Linear or GitHub call failed three times, waiting for a doorbell failed three times (see below), or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
 | The agent's answer in step “…” failed the check twice. | The answer failed the schema or context check, and its repair turn (in the same sandbox) failed the check too. A repair turn that fails itself gives the technical failure title (or the model provider one) with its error. |
 | I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing and either did not diagnose every failure as flaky, or did so again for a head whose failed jobs were already re-run once. |
 | CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
@@ -1578,10 +1573,8 @@ To start over, set Canceled and create a new issue.
 
 ## Labels
 
-The workflow looks up each label first on the issue's team, then in the
-workspace. Only when neither exists does it create the label on the issue's
-team; it checks this whenever a run starts or resumes. Linear may refuse to
-let the forge's app user create a label; see [Missing label](#missing-label).
+The workflow looks up each label first in the issue's team, then in the
+workspace. It never creates labels; see [Missing label](#missing-label).
 
 | Label | Set by | Meaning |
 |---|---|---|
@@ -1776,7 +1769,7 @@ flowchart TD
   I4 -- otherwise --> WN
   L -- no, otherwise --> WN[Waits out a person's pixi-stop or pixi-skip;<br/>no slot or queue place for this issue,<br/>including its predecessor's]
   WN --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
-  L -- yes --> O[State loaded, missing labels ensured;<br/>takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
+  L -- yes --> O[State loaded;<br/>takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
   O --> IT[Triage on a started issue: re-read,<br/>previous status and comment; Canceled ends,<br/>forbidden status goes to In Progress with comment]
   IT -- Done or Canceled --> I1
   IT --> P[Open question, help request or<br/>comment request waited out]
@@ -1828,7 +1821,7 @@ A person's
 `pixi-stop` or `pixi-skip` makes it wait before any clean-up or step of the
 saved phase (see [Stop](#stop-pixi-stop-and-pixi-skip)), so the stopped run's
 branch and pull request stay. With saved state, this wait follows the state
-load, `labels.ensure.resume`, `slot.adopt`, the continuing comment,
+load, `slot.adopt`, the continuing comment,
 `state.save`, and any open question, help request or comment request being
 waited out. Without saved state, it comes before the fresh start. While it
 waits for the label, the issue holds no slot or queue place, including its
@@ -1850,8 +1843,7 @@ limit](#concurrency-limit)), removes the old `pixi-` labels (all except
 `pixi-skip`, `pixi-stop`, `pixi-human-review` and `pixi-priority`), sets **In Progress**, posts the start comment,
 cleans up after earlier runs (which also closes the stopped run's open pull
 requests, see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)) and
-writes a new plan for Gate 1. With such state it first creates any missing
-`pixi-` label (one a newer version added, such as `pixi-working`), goes on
+writes a new plan for Gate 1. With such state it goes on
 with a `pixi-working` the stopped run left (a gate it waits at first takes it
 off; otherwise it puts the label on, unless a person's `pixi-stop` or
 `pixi-skip` is on the issue), then posts "▶️ **Pixi is
@@ -2007,7 +1999,6 @@ The handler is replayed from the start after every suspension, so:
   the reads of the comments since the latest help request (`help.comments.*`)
   and of the discussion read again for a step's next try (`help.discussion.*`),
   the stop-label author reads (`stop.actor.*`, who added a stop label),
-  the label step of a resumed run (`labels.ensure.resume.*`) and
   the slot steps (`slot.*`), the issue reads right before every agent turn
   (`stop.before_turn.*`) and the sandbox checks after an interrupt
   (`thread.status.*`) are numbered on their own, so adding
@@ -2177,11 +2168,10 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    before the first run, with the name, color and description below (the
    `LABEL_SPECS` of `labels.py`): in every team Pixi works in, or once as
    workspace labels, which every team sees (the workflow looks in the issue's
-   team first, then in the workspace). Every run checks them when it starts or
-   resumes (step `labels.ensure`) and tries to create a missing one in the
-   issue's team, but Linear may refuse that to the forge's app user ("Linear
-   API error: not allowed to take action"); the run then stops with a help
-   request (see [Missing label](#missing-label)). Use issue identifiers as
+   team first, then in the workspace). The forge never creates labels. With
+   the forge on or test, linearbot checks at its start that every configured
+   team has all 19 and stops with an error naming the team and missing labels.
+   A label deleted later causes a help request (see [Missing label](#missing-label)). Use issue identifiers as
    usual; the PR title is `<KEY>: <title>` and the body references the issue
    with `Refs <KEY>`.
 

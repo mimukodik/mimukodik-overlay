@@ -156,6 +156,26 @@ def comment_templates() -> dict[str, str]:
             [M.push_mismatch("acme/shop-api", "pixi/ber-1042-task0001")],
             token,
         ),
+        "label_missing": M.needs_human(
+            M.label_missing_title("pixi-working", "ENG"),
+            [
+                "MissingLabelError: Linear label 'pixi-working' does not exist in team ENG: there is no team label and no workspace label of that name"
+            ],
+            token,
+        ),
+        "needs_human_label_missing": M.needs_human_label_missing(
+            M.label_missing_title("pixi-working", "ENG"),
+            [
+                "MissingLabelError: Linear label 'pixi-working' does not exist in team ENG: there is no team label and no workspace label of that name"
+            ],
+            "ENG",
+            token,
+        ),
+        "label_missing_notice": M.label_missing_notice(
+            "pixi-working",
+            "ENG",
+            "MissingLabelError: Linear label 'pixi-working' does not exist in team ENG: there is no team label and no workspace label of that name",
+        ),
     }
 
 

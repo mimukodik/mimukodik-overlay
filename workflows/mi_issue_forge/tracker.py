@@ -14,8 +14,6 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal, Protocol, cast, get_args
 
-from workflows.mi_issue_forge.labels import LabelSpec
-
 # Neutral status categories. Adapters map their own states onto these.
 StatusKind = Literal[
     "triage", "backlog", "unstarted", "started", "completed", "canceled", "unknown"
@@ -27,6 +25,16 @@ def as_status_kind(value: Any) -> StatusKind:
     """`value` as a StatusKind; anything else is "unknown"."""
     text = str(value or "")
     return cast(StatusKind, text) if text in STATUS_KINDS else "unknown"
+
+
+class MissingLabelError(Exception):
+    def __init__(self, team: str, label: str) -> None:
+        self.team = team
+        self.label = label
+        super().__init__(
+            f"Linear label {label!r} does not exist in team {team}: "
+            "there is no team label and no workspace label of that name"
+        )
 
 
 @dataclass(frozen=True)
@@ -132,12 +140,6 @@ class IssueTracker(Protocol):
     name: str
 
     def get_issue(self, issue_id: str) -> TrackerIssue: ...
-
-    def ensure_labels(
-        self, issue: TrackerIssue, specs: Mapping[str, LabelSpec]
-    ) -> list[str]:
-        """Create any missing labels for the issue's team; return created names."""
-        ...
 
     def add_label(self, issue: TrackerIssue, name: str) -> None: ...
 

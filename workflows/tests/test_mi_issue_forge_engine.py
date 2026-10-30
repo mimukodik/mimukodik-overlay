@@ -265,7 +265,7 @@ def test_skip_label_after_grace_stops_silently():
         "issue_id": "issue-uuid-1",
     }
     assert world.tracker.comments == []
-    assert world.tracker.ensured == 0
+    assert world.tracker.label_events == []
 
 
 def test_issue_that_left_triage_during_grace_is_skipped():

@@ -14,7 +14,12 @@ from typing import Any
 from workflows.mi_issue_forge import labels
 from workflows.mi_issue_forge.events import CI_EVENT_TYPE, EVENT_TYPE, token_kind
 from workflows.mi_issue_forge.github import GitHubError
-from workflows.mi_issue_forge.tracker import LabelActor, TrackerComment, TrackerIssue
+from workflows.mi_issue_forge.tracker import (
+    LabelActor,
+    MissingLabelError,
+    TrackerComment,
+    TrackerIssue,
+)
 
 
 class TurnError(RuntimeError):
@@ -79,6 +84,7 @@ class FakeTracker:
         self.labels: dict[str, bool] = {}  # name -> added by human
         self.added_at: dict[str, str] = {}  # name -> when it was last added
         self.removed_by: dict[str, bool] = {}  # name -> last removed by human
+        self.removed_at: dict[str, str] = {}
         self.label_names: list[str] = []
         self.comments: list[TrackerComment] = []
         self.statuses: list[str] = []
@@ -93,7 +99,6 @@ class FakeTracker:
             "Duplicate": "canceled",
         }
         self.moves: list[dict[str, str]] = []
-        self.ensured = 0
         self.mutations = 0
         self.fail_comments = 0
         #: Other issues of the team (the slot holders), by id.
@@ -104,7 +109,7 @@ class FakeTracker:
         self.other_actors: dict[tuple[str, str], LabelActor] = {}
         #: When people changed labels (last_human_activity).
         self.human_label_times: list[str] = []
-        #: When set, only these labels exist (ensure_labels adds to them).
+        #: When set, only these labels exist.
         self.known_labels: set[str] | None = None
         #: Every label change by the workflow: ("add" | "remove", name).
         self.label_events: list[tuple[str, str]] = []
@@ -136,6 +141,7 @@ class FakeTracker:
 
     def human_remove(self, name: str) -> None:
         self.human_label_times.append(self.clock.peek())
+        self.removed_at[name] = self.clock.peek()
         self.removed_by[name] = True
         self.labels.pop(name, None)
         if name in self.label_names:
@@ -161,6 +167,7 @@ class FakeTracker:
 
     def bot_remove(self, name: str) -> None:
         """Another integration removes a label (not a person, not the workflow)."""
+        self.removed_at[name] = self.clock.peek()
         self.removed_by[name] = False
         self.labels.pop(name, None)
         if name in self.label_names:
@@ -179,16 +186,17 @@ class FakeTracker:
             **{**self.issue.to_dict(), "labels": tuple(self.label_names)}  # type: ignore[arg-type]
         )
 
-    def ensure_labels(self, issue, specs):
-        self.ensured += 1
+    def create_label(self, name):
         if self.known_labels is not None:
-            self.known_labels |= set(specs)
-        return list(specs)
+            self.known_labels.add(name)
+
+    def delete_label(self, name):
+        if self.known_labels is not None:
+            self.known_labels.discard(name)
 
     def add_label(self, issue, name):
         if self.known_labels is not None and name not in self.known_labels:
-            # Like Linear: a label nobody created cannot be added.
-            raise RuntimeError(f"Linear label {name!r} does not exist for this team")
+            raise MissingLabelError(issue.team_key, name)
         self.mutations += 1
         self.label_events.append(("add", name))
         self.labels[name] = False
@@ -196,10 +204,13 @@ class FakeTracker:
             self.label_names.append(name)
 
     def remove_label(self, issue, name):
+        if self.known_labels is not None and name not in self.known_labels:
+            raise MissingLabelError(issue.team_key, name)
         self.mutations += 1
         self.label_events.append(("remove", name))
         if name in self.labels:
-            self.removed_by[name] = False
+            self.removed_at[name] = self.clock.peek()
+        self.removed_by[name] = False
         self.labels.pop(name, None)
         if name in self.label_names:
             self.label_names.remove(name)
@@ -260,7 +271,10 @@ class FakeTracker:
                 return LabelActor(added=False, by_human=False)
             human = self.removed_by[name]
             return LabelActor(
-                added=True, by_human=human, actor_name="Ada" if human else "pixi"
+                added=True,
+                by_human=human,
+                actor_name="Ada" if human else "pixi",
+                added_at=self.removed_at.get(name, ""),
             )
         if name not in self.labels:
             return LabelActor(added=False, by_human=False)

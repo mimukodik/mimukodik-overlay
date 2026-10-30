@@ -171,6 +171,38 @@ def technical_failure_title(step: str) -> str:
     return f"Technical failure in step “{step}”, also after retrying."
 
 
+def label_missing_title(label: str, team: str) -> str:
+    return f"The label {_code(label)} does not exist in team {team}."
+
+
+def needs_human_label_missing(
+    title: str, details: Sequence[str], team: str, token: str
+) -> str:
+    return _join(
+        [
+            f"🛑 **{title}**",
+            _bullets(details),
+            (
+                f"I could not add the {_code(labels.NEEDS_HUMAN)} label: team {team} "
+                "has no label of that name and there is no workspace label of that name. "
+                "Please help (a fix or guidance in a comment), then create the label, "
+                "add it to this issue and remove it, and I will continue."
+            ),
+            marker_line(token),
+        ]
+    )
+
+
+def label_missing_notice(label: str, team: str, error: str) -> str:
+    return _join(
+        [
+            f"⚠️ **{label_missing_title(label, team)}**",
+            _bullets([error]),
+            "I could not take it off while stopping.",
+        ]
+    )
+
+
 def provider_failure_title(step: str) -> str:
     return f"The model provider stopped step “{step}”."
 

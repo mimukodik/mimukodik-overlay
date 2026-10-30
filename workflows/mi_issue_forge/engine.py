@@ -116,6 +116,7 @@ from workflows.mi_issue_forge.schemas import (
 from workflows.mi_issue_forge.tracker import (
     IssueTracker,
     LabelActor,
+    MissingLabelError,
     TrackerComment,
     TrackerIssue,
 )
@@ -138,7 +139,7 @@ DECISION_PHASES = ("plan_gate", "review_gate")
 REMOVAL_GATES = frozenset({"input", "human"})
 # What an open question gate also saves, so a resumed run can give the answer
 # to the agent that asked: the agent's role and the answers of its turn so far.
-GATE_EXTRA_KEYS = ("role", "answers")
+GATE_EXTRA_KEYS = ("role", "answers", "label_missing")
 # Agents whose prompt shows no issue discussion (only the comments since the
 # latest help request): an answer to their question given while nothing ran
 # reaches them only through the answers of their turn.
@@ -495,7 +496,7 @@ class ForgeEngine:
         #: or took over the state of a run that did): `pixi-working` is on
         #: from there on, so a gate before it leaves the issue without it.
         self._started = False
-        self._resume_seq = 0
+        self._working_help = False
         # The comment reads numbered on their own, per kind: the help answers
         # ("help.comments") and the discussion read again for a step's next
         # try ("help.discussion").
@@ -717,23 +718,58 @@ class ForgeEngine:
         )
         return TrackerComment.from_dict(data)
 
-    async def add_label(self, name: str) -> None:
+    def _label_change(self, name: str, on: bool) -> dict[str, Any]:
         issue = self._require_issue()
+        try:
+            if on:
+                self.tracker.add_label(issue, name)
+            else:
+                self.tracker.remove_label(issue, name)
+        except MissingLabelError as exc:
+            return {
+                "missing": True,
+                "team": exc.team,
+                "label": exc.label,
+                "error": f"{exc.__class__.__name__}: {exc}",
+            }
+        return {}
 
-        def add() -> bool:
-            self.tracker.add_label(issue, name)
-            return True
+    async def _missing_help(self, value: Mapping[str, Any]) -> None:
+        outer_gate = self._open_gate
+        outer_flags = (self._escalating, self._slot_help)
+        self._escalating = True
+        self._slot_help = False
+        try:
+            await self.needs_human(
+                M.label_missing_title(str(value["label"]), str(value["team"])),
+                [str(value["error"])],
+            )
+        finally:
+            self._escalating, self._slot_help = outer_flags
+            if outer_gate is not None:
+                self._open_gate = outer_gate
+        if outer_gate is not None:
+            await self.save_state()
 
-        await self._step(f"label.add.{name}", add)
+    async def _change_label(self, name: str, on: bool) -> dict[str, Any]:
+        action = "add" if on else "remove"
+        return await self._step(
+            f"label.{action}.{name}", lambda: self._label_change(name, on)
+        )
+
+    async def add_label(self, name: str) -> None:
+        while True:
+            value = await self._change_label(name, True)
+            if not value.get("missing"):
+                return
+            await self._missing_help(value)
 
     async def remove_label(self, name: str) -> None:
-        issue = self._require_issue()
-
-        def remove() -> bool:
-            self.tracker.remove_label(issue, name)
-            return True
-
-        await self._step(f"label.remove.{name}", remove)
+        while True:
+            value = await self._change_label(name, False)
+            if not value.get("missing"):
+                return
+            await self._missing_help(value)
 
     async def _set_working(self, on: bool, *, best_effort: bool = False) -> None:
         """Put `pixi-working` on the issue or take it off. A failure asks a
@@ -742,12 +778,8 @@ class ForgeEngine:
         issue = self._require_issue()
         action = "add" if on else "remove"
 
-        def change() -> bool:
-            if on:
-                self.tracker.add_label(issue, labels.WORKING)
-            else:
-                self.tracker.remove_label(issue, labels.WORKING)
-            return True
+        def change() -> dict[str, Any]:
+            return self._label_change(labels.WORKING, on)
 
         def logged(error: str) -> None:
             self.ctx.log(
@@ -769,7 +801,28 @@ class ForgeEngine:
                 change,
                 on_failed=logged if best_effort else None,
             )
-            if data.get("ok"):
+            value = data.get("value") or {}
+            if data.get("ok") and value.get("missing"):
+                if best_effort:
+                    error = str(value["error"])
+                    logged(error)
+                    await self._attempt(
+                        self._name("comment.label_missing"),
+                        lambda team=str(value["team"]), error=error: (
+                            self.tracker.comment(
+                                issue,
+                                M.label_missing_notice(labels.WORKING, team, error),
+                            ).to_dict()
+                        ),
+                        on_failed=logged,
+                    )
+                    return
+                self._working_help = True
+                try:
+                    await self._missing_help(value)
+                finally:
+                    self._working_help = False
+            elif data.get("ok"):
                 self._working = on
             elif best_effort:
                 return
@@ -782,11 +835,11 @@ class ForgeEngine:
 
     async def _working_on(self) -> None:
         """The run works: `pixi-working` on, unless a person is being asked."""
-        if not self._working and self._human_waits == 0:
+        if not self._working_help and not self._working and self._human_waits == 0:
             await self._set_working(True)
 
     async def _working_off(self, *, best_effort: bool = False) -> None:
-        if self._working:
+        if not self._working_help and self._working:
             await self._set_working(False, best_effort=best_effort)
 
     def _may_work(self) -> bool:
@@ -1845,24 +1898,35 @@ class ForgeEngine:
                     ),
                 )
                 actor = LabelActor.from_dict(actor_data)
-                if actor.by_human:
+                missing_gate = kind == "human" and bool(
+                    (extra or {}).get("label_missing")
+                )
+                if actor.by_human and (
+                    not missing_gate or actor.added_at > anchor.created_at
+                ):
                     self._last_actor = actor.actor_name
                     await self._person_wait(False)
                     self._open_gate = None
                     return result, anchor
-                token = self._next_token(kind)
-                if removed:
+                if missing_gate:
+                    outcome = None
+                else:
+                    token = self._next_token(kind)
+                if missing_gate:
+                    pass
+                elif removed:
                     await self.add_label(label)
                     await self.comment(M.unverified_removal(label, token))
                 else:
                     await self.remove_label(label)
                     await self.comment(M.unverified_label(label, token))
-                await self._gate_opened(
-                    kind, token, anchor, extra or {}, seen=hold.seen
-                )
-                spent = False
-                continue
-            if spent:
+                if not missing_gate:
+                    await self._gate_opened(
+                        kind, token, anchor, extra or {}, seen=hold.seen
+                    )
+                    spent = False
+                    continue
+            if spent and not (extra or {}).get("label_missing"):
                 # The doorbell rang but the condition does not hold; events are
                 # latched per token, so open a fresh one.
                 token = self._next_token(kind)
@@ -1953,9 +2017,19 @@ class ForgeEngine:
             await self.gate("input", M.answer_request, extra=extra)
 
     async def needs_human(self, title: str, details: Sequence[str]) -> None:
-        _, anchor = await self.labelled_gate(
-            "human", [labels.NEEDS_HUMAN], lambda t: M.needs_human(title, details, t)
-        )
+        await self.guard()
+        value = await self._change_label(labels.NEEDS_HUMAN, True)
+        if value.get("missing"):
+            team = str(value["team"])
+            _, anchor = await self.gate(
+                "human",
+                lambda t: M.needs_human_label_missing(title, details, team, t),
+                extra={"label_missing": team},
+            )
+        else:
+            _, anchor = await self.gate(
+                "human", lambda t: M.needs_human(title, details, t)
+            )
         await self._helped(anchor)
 
     async def _helped(self, anchor: TrackerComment) -> None:
@@ -2779,7 +2853,6 @@ class ForgeEngine:
         self._decision_gate_pending = self._phase in DECISION_PHASES and bool(
             self._phase_data.get("decision_gate")
         )
-        await self._ensure_labels_on_resume()
         # The slot the stopped run held, if it still has one.
         born = await self._run_born()
         kind = await self._slot_change(
@@ -2847,22 +2920,6 @@ class ForgeEngine:
             await self._working_on()
         return self._phase, ""
 
-    async def _ensure_labels_on_resume(self) -> None:
-        """Create the labels a newer version added (pixi-working): a resumed
-        run does not pass through start(). Numbered on its own, like the state
-        steps, so the other steps keep their names; a failure asks a person
-        and tries again."""
-        issue = self._require_issue()
-        while True:
-            self._resume_seq += 1
-            data = await self._attempt(
-                f"labels.ensure.resume.{self._resume_seq:04d}",
-                lambda: self.tracker.ensure_labels(issue, LABEL_SPECS),
-            )
-            if data.get("ok"):
-                return
-            await self._on_failure("labels.ensure", str(data.get("error") or ""))
-
     async def _drop_stopped_branch(self, branch: str) -> None:
         """The implementation branch of the stopped run: its pull request (if
         it got one) is closed and the branch deleted, the work starts again on
@@ -2920,9 +2977,6 @@ class ForgeEngine:
         if reason:
             return reason
         issue = self._require_issue()
-        await self._step(
-            "labels.ensure", lambda: self.tracker.ensure_labels(issue, LABEL_SPECS)
-        )
         await self.remove_labels_present(STALE_LABELS)
         await self._step(
             "status.in_progress",

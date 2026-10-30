@@ -181,6 +181,18 @@
    "title": "A modell szolgáltatójának korlátja: a visszaállás 15 percnél messzebb van"
   },
   {
+   "file": "comments/label_missing.md",
+   "title": "Hiányzó címke a csapatban"
+  },
+  {
+   "file": "comments/needs_human_label_missing.md",
+   "title": "Hiányzó címke, és a pixi-needs-human sincs meg"
+  },
+  {
+   "file": "comments/label_missing_notice.md",
+   "title": "Hiányzó címke leállás közben"
+  },
+  {
    "file": "comments/question.md",
    "title": "Kérdés (pixi-needs-input)"
   },

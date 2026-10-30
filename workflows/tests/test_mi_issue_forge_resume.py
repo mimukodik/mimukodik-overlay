@@ -562,17 +562,16 @@ def test_a_resumed_run_still_names_the_missing_ui_verification_at_gate_2():
     )
 
 
-def test_a_resumed_run_creates_the_labels_a_newer_version_added():
+def test_a_resumed_run_missing_working_label_asks_for_help():
     world = happy_world()
     world.responses["implement"] = [stopper, DEFAULTS["implement"]]
     stopped_run(world)
-    # The labels as an older version created them: no pixi-working yet.
-    world.tracker.known_labels = {
-        name for name in labels.LABEL_SPECS if name != labels.WORKING
-    }
+    world.tracker.known_labels = set(labels.LABEL_SPECS) - {labels.WORKING}
+    world.humans["human"] = [
+        resolve_human(lambda w: w.tracker.create_label(labels.WORKING))
+    ]
     assert resume(world)["status"] == "merged"
-    assert labels.WORKING in world.tracker.known_labels
-    assert "does not exist" not in bodies(world)
+    assert "The label `pixi-working` does not exist in team ENG." in bodies(world)
 
 
 # ----------------------------------------------------------- resuming at gates
@@ -1134,7 +1133,7 @@ def test_a_resumed_run_without_a_stop_label_reads_the_issue_once_before_its_star
         "0001:issue.read",
         "0002:state.load",
         "0003:issue.read",
-        "0004:labels.ensure",
+        "0004:status.in_progress",
     ]
 
 
@@ -1362,59 +1361,6 @@ def test_reading_the_answers_to_a_help_request_shifts_no_step_name():
         ]
 
     assert names(True) == names(False)
-
-
-def test_creating_the_labels_on_resume_shifts_no_step_name():
-    """The label step of a resumed run is numbered on its own: every other
-    step keeps the name it would have without it."""
-
-    def names(ensure: bool) -> list[str]:
-        world = happy_world()
-        world.humans["review"] = [stop, approve_review]
-        stopped_run(world)
-        world.github.push("acme/api", BRANCH)
-        ctx = ResumeContext(world)
-        engine = make_engine(world, CFG, ctx)
-        engine.trigger = RESUME_TRIGGER
-        engine.resume_task = "task-0001-abcd"
-        if not ensure:
-
-            async def nothing() -> None:
-                return None
-
-            engine._ensure_labels_on_resume = nothing  # type: ignore[method-assign]
-        assert asyncio.run(engine.run())["status"] == "merged"
-        assert (
-            any(n.startswith("labels.ensure.resume.") for n in ctx.step_names) == ensure
-        )
-        return [
-            n
-            for n in ctx.step_names
-            if not n.startswith(
-                ("state.", "working.", "help.", "labels.ensure.resume.")
-            )
-        ]
-
-    assert names(True) == names(False)
-
-
-def test_a_failing_label_step_on_resume_asks_a_person_then_tries_again():
-    world = happy_world()
-    world.humans["review"] = [stop, approve_review]
-    stopped_run(world)
-    ensure = world.tracker.ensure_labels
-    failures = [3]
-
-    def flaky(issue, specs):
-        if failures[0] > 0:
-            failures[0] -= 1
-            raise RuntimeError("Linear is slow")
-        return ensure(issue, specs)
-
-    world.tracker.ensure_labels = flaky  # type: ignore[method-assign]
-    world.humans["human"] = [resolve_human()]
-    assert resume(world)["status"] == "merged"
-    assert "Technical failure in step “labels.ensure”" in bodies(world)
 
 
 def test_state_saved_by_another_run_is_not_resumed():

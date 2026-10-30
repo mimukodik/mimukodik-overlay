@@ -35,7 +35,7 @@ from workflows.mi_issue_forge.linear_tracker import (
     LinearTracker,
     LinearTrackerError,
 )
-from workflows.mi_issue_forge.tracker import TrackerIssue
+from workflows.mi_issue_forge.tracker import MissingLabelError, TrackerIssue
 
 ISSUE = TrackerIssue(
     id="i1",
@@ -1061,7 +1061,8 @@ def test_linear_errors_and_missing_pieces():
     no_labels = FakeGraphQL({"ForgeLabels": {"issueLabels": {"nodes": [{"name": ""}]}}})
     tracker = LinearTracker(no_labels)
     assert tracker.label_actor(ISSUE, "pixi-skip").added is False
-    tracker.remove_label(ISSUE, "pixi-skip")  # nothing to remove
+    with pytest.raises(MissingLabelError):
+        tracker.remove_label(ISSUE, "pixi-skip")
 
     labels = {
         "issueLabels": {"nodes": [{"id": "l1", "name": "pixi-skip", "team": None}]}
@@ -1080,17 +1081,6 @@ def test_linear_errors_and_missing_pieces():
         }
     )
     assert LinearTracker(unrelated).label_actor(ISSUE, "pixi-skip").added is False
-
-    failed_create = FakeGraphQL(
-        {
-            "ForgeLabels": {"issueLabels": {"nodes": []}},
-            "ForgeLabelCreate": {"issueLabelCreate": {"success": False}},
-        }
-    )
-    with pytest.raises(LinearTrackerError, match="could not create"):
-        LinearTracker(failed_create).ensure_labels(
-            ISSUE, {"pixi-skip": types.SimpleNamespace(color="#000", description="d")}
-        )
 
     failed_comment = FakeGraphQL(
         {"ForgeComment": {"commentCreate": {"success": False}}}
