@@ -514,11 +514,12 @@ def test_changed_record_is_checked_again_before_priority_take(monkeypatch, race)
             ("take", "rediscover"), trace.index(("take", "rediscover")) + 1
         )
         subscribed = trace.index(("subscribe", target), rejected)
-        assert (
-            subscribed
-            < trace.index(("record", "slots:linear"), subscribed)
-            < trace.index(("issue", target), subscribed)
+        record = trace.index(("record", "slots:linear"), rejected)
+        issue = trace.index(("issue", target), rejected)
+        next_take = next(
+            i for i in range(rejected + 1, len(trace)) if trace[i][0] == "take"
         )
+        assert subscribed < record < issue < next_take
     assert known[-1][target] == 20.0
     assert target not in world.kv["slots:linear"].get("yielded", {})
     bell = next(
