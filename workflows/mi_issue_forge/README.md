@@ -1902,7 +1902,8 @@ pass if no matching turn came. Implementation takes a slot before asking; it kee
   whether the sandbox exists. If it does, the stopped branch and its pull
   request remain; if not, a comment announces a new sandbox and branch and
   the old branch and pull request are dropped. Without a saved key the old
-  branch and pull request are dropped as before. GitHub cleanup failures are
+  branch and pull request are dropped as before. A kept branch counts as a
+  change only when it has commits ahead of its base. GitHub cleanup failures are
   retried and then sent to a person with `pixi-needs-human`;
 - while merging it merges, provided the issue is still open. If the mode
   switch stopped it after the issue became Done, linearbot starts no

@@ -2557,6 +2557,9 @@ class ForgeEngine:
                 continue
             if round_before != start:
                 pushes = await self._pushes(scope, start)
+            if measured_from is not None:
+                for push in pushes:
+                    push["moved"] = bool(push["commits"])
             return data, pushes
 
     def _note_later_changes(

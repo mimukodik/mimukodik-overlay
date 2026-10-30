@@ -98,6 +98,31 @@ def test_unchanged_kept_branch_asks_for_help():
     assert "Implementation found nothing to change" in bodies(world)
 
 
+def test_unchanged_kept_branch_behind_advanced_base_asks_for_help():
+    world, saved = stopped_implementation(push=False)
+    world.github.branches[("acme/api", BRANCH)] = "base"
+    world.github.branches[("acme/api", "main")] = "advanced"
+    compare = world.github.compare
+    comparisons = []
+
+    def compare_behind(repo, base, head):
+        comparisons.append((repo, base, head))
+        if (repo, base, head) == ("acme/api", "advanced", "base"):
+            return []
+        return compare(repo, base, head)
+
+    world.github.compare = compare_behind
+    world.responses["implement"] = [no_push]
+    world.humans["human"] = [cancel]
+    ctx = ResumeContext(world)
+    with pytest.raises(Stopped):
+        resume(world, ctx=ctx)
+    assert ctx.thread_status_calls == [saved["thread"]]
+    assert comparisons.count(("acme/api", "advanced", "base")) == 1
+    assert not world.github.pulls
+    assert "Implementation found nothing to change" in bodies(world)
+
+
 @pytest.mark.parametrize("exists", [True, False])
 def test_failed_existence_read_asks_help_and_retries(exists):
     world, saved = stopped_implementation()
