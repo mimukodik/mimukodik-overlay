@@ -57,13 +57,14 @@ detail (the sandbox did not start, the session was lost), is retried once in a
 new sandbox. After that,
 `pixi-needs-human`, and the step starts again in a new sandbox with the same
 prompt (the risk classifier is the exception: an answer that is still invalid
-means high risk, see Risk below). While a turn runs, its retry and repair included, the issue
-carries `pixi-working`; the workflow takes it off when the turn ends, also when
-it failed, so the label is not on while Pixi waits for a person. The exception
-is the slot renewal right before a turn: when it finds the slot lost and every
-slot taken, or the slot store fails, the issue waits for a slot or for a
-person with `pixi-working` on, and a run that stops there (`pixi-skip`, a
-closed issue, a newer run) leaves it on until the next run on the issue. What happened on
+means high risk, see Risk below). The issue carries `pixi-working` for the
+whole run, from the start (right after **In Progress**) to the end, also while
+it waits for CI, GitHub or a slot, except while a person is asked: when a
+human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`,
+`pixi-needs-input`, `pixi-needs-human`) or a comment request waits, the label
+comes off, and it goes back on when the run goes on after the person's
+reaction (see
+[Labels](#labels)). What happened on
 GitHub is read from GitHub, not taken from the agent: the branch head before
 and after the turn, the commits in between, and CI per check. A push the agent
 reports but GitHub does not show goes to a person. Prompts and tracker comments are in English;
@@ -667,7 +668,8 @@ Context, Repositories with their files, Approach, Acceptance criteria, Test
 plan, Risks, Out of scope, Reuses, and **UI**: whether the change touches the
 UI, its kind and whether a "before" recording is made), then "✅ **Automatic plan check:** …" and
 "Approve with `pixi-plan-approved`. Request changes with `pixi-plan-changes`
-plus a comment." The issue has `pixi-plan-ready`. When the plan check failed in
+plus a comment." The issue has `pixi-plan-ready`, and `pixi-working` is off
+while it is out (it comes back on when the run goes on after your decision). When the plan check failed in
 every round, the comment says "⚠️ **The automatic plan check rejected the plan
 in all 2 rounds** (`pixi-plan-check-failed`). Objections:" with the
 objections, and the issue also has `pixi-plan-check-failed`; you decide the
@@ -712,7 +714,7 @@ same section is in each pull request's description, as it was when the pull
 request opened. A plan a person approved
 over a failed plan check has no accepting round, so its objections are not
 listed there. Then "Approve with `pixi-review-approved`. Request changes with
-`pixi-review-changes` plus a comment." Labels: `pixi-review-ready` and `pixi-risk-medium`. Gate 2 comes for
+`pixi-review-changes` plus a comment." Labels: `pixi-review-ready` and `pixi-risk-medium`; `pixi-working`, on while CI, review and risk ran, is off now. Gate 2 comes for
 medium or high risk, for `pixi-human-review`, for a skipped correctness
 finding, for a merge conflict an agent resolved, for a UI change whose
 browser test or recording is missing (see [Missing UI
@@ -927,6 +929,7 @@ status: it goes on until its next gate or slot wait. To stop it sooner, add
 You added `pixi-plan-changes` or `pixi-review-changes` without a comment. Pixi
 posts "✍️ I saw the `pixi-review-changes` label but no comment with it. Write
 what to change in a comment; I continue at your next new comment."
+`pixi-working` is off while it waits for your comment.
 
 1. Write one comment with what to change. Leave the labels as they are.
 2. At your next new comment Pixi goes on as in step 3 of Gate 1 or Gate 2.
@@ -1044,7 +1047,7 @@ ENG-123's implementer runs into the model provider's usage limit. When the
 limit resets within what is left of the 15 minutes (one budget for the turn,
 its retry and its repair; a wait for a reset is at least 30 seconds), or the provider
 is only overloaded for a while, Pixi waits and lets the agent go on in the
-same sandbox: you see no comment, only `pixi-working` staying on. Without a
+same sandbox: you see no comment, and `pixi-working` stays on. Without a
 reset time in the error, Pixi waits 30 seconds, then 1, 2, 4 and 7.5 minutes,
 15 minutes in all. A turn the run stopped (at its time limit or cancelled), a
 sandbox out of memory and a full context window are not provider errors: they
@@ -1072,28 +1075,28 @@ UTC) has already passed, and Pixi waited 15 minutes in vain."
    status page when the error gave no reset time.
 2. Remove `pixi-needs-human`. The step starts again in a new sandbox.
 
-`pixi-working` is off while Pixi waits for you (except after a failed slot
-renewal right before a turn, see [Labels](#labels)).
+`pixi-working` is off while Pixi waits for you (the help request's
+`pixi-needs-human` is out) and back on when the step runs again.
 
 ```mermaid
 flowchart TD
-  S[Agent turn starts:<br/>pixi-working on] --> T[Turn in a new sandbox]
+  S[Agent turn starts] --> T[Turn in a new sandbox]
   T --> R{How did the turn end?}
   R -- answer --> V{The answer passes the check?}
   R -- "provider error: 429, 5xx, overload,<br/>dropped stream, model-API timeout" --> P{Wait left in the 15-minute budget<br/>of the turn, its retry and repair?}
   P -- "yes: until the reset, at least 30 s,<br/>or 30 s doubling, cut to what is left" --> W[Wait] --> C[Continue message in the<br/>same sandbox and thread] --> R
-  P -- "no: the reset is farther,<br/>or the budget is used up" --> HP[pixi-working off;<br/>pixi-needs-human with the reset time]
+  P -- "no: the reset is farther,<br/>or the budget is used up" --> HP[pixi-needs-human with the reset time;<br/>pixi-working off while it waits]
   R -- "other failure, or no detail,<br/>first attempt" --> N[Once more, in a new sandbox] --> R
-  R -- "other failure,<br/>second attempt" --> HT[pixi-working off;<br/>pixi-needs-human: technical failure]
-  V -- yes --> D[pixi-working off;<br/>the step goes on with the answer]
+  R -- "other failure,<br/>second attempt" --> HT[pixi-needs-human: technical failure;<br/>pixi-working off while it waits]
+  V -- yes --> D[The step goes on with the answer]
   V -- "no, first time" --> RP[Repair turn in the same sandbox:<br/>the errors and the previous answer] --> RR{How did the repair end?}
   RR -- "provider error: waited out as above;<br/>still failing when the budget is used up" --> HP
   RR -- answer --> V2{The repaired answer passes?}
   RR -- other failure --> INV
   V2 -- yes --> D
   V2 -- no --> INV{Risk classifier?}
-  INV -- yes --> RK[pixi-working off; no help request:<br/>high risk, Gate 2]
-  INV -- no --> HI[pixi-working off; pixi-needs-human:<br/>the answer failed the check twice]
+  INV -- yes --> RK[No help request:<br/>high risk, Gate 2]
+  INV -- no --> HI[pixi-needs-human: the answer failed<br/>the check twice; pixi-working off while it waits]
   HP -- "a person removes the label:<br/>the step again, same prompt" --> S
   HT -- "a person removes the label" --> S
   HI -- "a person removes the label" --> S
@@ -1235,7 +1238,21 @@ let the forge's app user create a label; see [Missing label](#missing-label).
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
 | `pixi-sampled` | workflow | Picked for after-the-fact human review. A person may remove it after the review; a new run on the issue removes it in any case. |
-| `pixi-working` | workflow | An agent turn runs on the issue right now (any role). On from the start of the turn to its end, also between the two attempts of a failed turn, during its repair and while the turn waits out a model provider error; off when the turn ends, with or without success. It is already on while the slot is renewed right before the turn, so when that renewal waits for a slot or asks a person about the slot store, the label stays on meanwhile. A run that dies in the middle of a turn, or stops during that renewal, leaves it on: the next run on the issue removes it (a new run with the other old `pixi-*` labels, a run resumed after a mode switch before it goes on). |
+| `pixi-working` | workflow | Pixi is working on the issue: on for the whole run, from **In Progress** to the end, also while it waits for CI, GitHub, a model provider or a slot. Off while Pixi waits for a person: while a human-gate label is out (`pixi-plan-ready`, `pixi-review-ready`, `pixi-needs-input`, `pixi-needs-human`) and during a comment request (`pixi-plan-changes` or `pixi-review-changes` without a comment), back on when the run goes on after the person's reaction; a help request opened while another gate waits keeps it off until the run goes on after both. Off at the end (before **Done**) and when the run stops for `pixi-skip` or a closed issue; a failed removal there is logged (`mi_issue_forge_label_failed`) instead of asking a person. A run that a newer run superseded leaves it to that run. A run that dies leaves it on: the next run on the issue removes it with the other old `pixi-*` labels, a run resumed after a mode switch goes on with it, and a resume that finds the issue closed or with `pixi-skip` takes it off. |
+
+```mermaid
+flowchart TD
+  ST[Start: slot taken, In Progress] --> ON[pixi-working on]
+  ON --> W[Agent turns, CI, review, risk,<br/>merge, waiting for a slot]
+  W --> G{Waits for a person?<br/>plan-ready, review-ready,<br/>needs-input, needs-human<br/>or a comment request}
+  G -- yes --> OFF[pixi-working off while the person is asked]
+  OFF -- "the person reacts, the run goes on" --> ON
+  G -- no --> W
+  W -- "the end, pixi-skip or a closed issue" --> END[pixi-working off]
+```
+
+The label follows the run as above. A help request inside a waiting gate
+keeps it off; only when the run goes on after both does it come back.
 
 Gate labels count only when a person changed them: the workflow checks the
 issue history and rejects changes made by the workflow's own API key, apps or
@@ -1394,8 +1411,9 @@ limit](#concurrency-limit)), removes the old `pixi-` labels (all except
 cleans up after earlier runs (which also closes the stopped run's open pull
 requests, see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)) and
 writes a new plan for Gate 1. With such state it first creates any missing
-`pixi-` label (one a newer version added, such as `pixi-working`), takes a
-`pixi-working` left by the stopped turn off, then posts "▶️ **Pixi is
+`pixi-` label (one a newer version added, such as `pixi-working`), goes on
+with a `pixi-working` the stopped run left (a gate it waits at first takes it
+off; otherwise it puts the label on), then posts "▶️ **Pixi is
 continuing this issue.** The earlier run was stopped when mi-issue-forge's
 mode changed; this run picks up where the issue is." with its own run marker,
 and continues from the saved phase:
@@ -1492,7 +1510,10 @@ The handler is replayed from the start after every suspension, so:
   log call runs inside the step too, so it happens once, when the save fails,
   and not again each time the handler replays that step;
 - the state saves and deletes (the state load of a `mode-resume` run uses the
-  main numbering, which only such runs have), the `pixi-working` label steps,
+  main numbering, which only such runs have), the `pixi-working` label steps
+  (`working.run.*`; their name changed when the label started to follow the
+  whole run, so a run started earlier does not take their checkpoints for its
+  own),
   the reads of the comments since the latest help request, the label step of a resumed run and
   the slot steps (`slot.*`) are numbered on their own, so adding
   them left the names of every other step unchanged and a run started before

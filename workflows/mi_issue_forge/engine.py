@@ -119,6 +119,8 @@ STALE_LABELS = tuple(
 PHASES = ("planning", "plan_gate", "implementing", "loop", "review_gate", "merging")
 # Decision gates: a resumed run waits on the one its predecessor posted.
 DECISION_GATES = ("plan", "review")
+#: Saved phases that wait at a decision gate (a resumed run goes there first).
+DECISION_PHASES = ("plan_gate", "review_gate")
 # Gates a person opens by removing a label (the others: by adding one).
 REMOVAL_GATES = frozenset({"input", "human"})
 # What an open question gate also saves, so a resumed run can give the answer
@@ -435,6 +437,11 @@ class ForgeEngine:
         # The same for the pixi-working label steps, the help comment reads
         # and the label step of a resumed run.
         self._working_seq = 0
+        #: Whether this run put `pixi-working` on the issue, and how many
+        #: human waits are open (a help request inside a gate counts twice):
+        #: the label is on for the whole run except while a person is asked.
+        self._working = False
+        self._human_waits = 0
         self._help_seq = 0
         self._resume_seq = 0
         # The same for the slot steps (slots.py).
@@ -609,9 +616,10 @@ class ForgeEngine:
 
         await self._step(f"label.remove.{name}", remove)
 
-    async def _set_working(self, on: bool) -> None:
+    async def _set_working(self, on: bool, *, best_effort: bool = False) -> None:
         """Put `pixi-working` on the issue or take it off. A failure asks a
-        person like any other label change, then tries again."""
+        person like any other label change, then tries again; a `best_effort`
+        change (a stop path, which must not open a gate) logs it instead."""
         issue = self._require_issue()
         action = "add" if on else "remove"
 
@@ -622,16 +630,45 @@ class ForgeEngine:
                 self.tracker.remove_label(issue, labels.WORKING)
             return True
 
-        while True:
+        def logged(error: str) -> None:
+            self.ctx.log(
+                "mi_issue_forge_label_failed",
+                level="error",
+                label=labels.WORKING,
+                action=action,
+                issue=self.issue_id,
+                error=error,
+            )
+
+        # The step names say `run`: the label follows the whole run now, so a
+        # run started when it followed the agent turns does not read these
+        # steps' checkpoints as its own.
+        while self._working != on:
             self._working_seq += 1
             data = await self._attempt(
-                f"working.{action}.{self._working_seq:04d}", change
+                f"working.run.{action}.{self._working_seq:04d}",
+                change,
+                on_failed=logged if best_effort else None,
             )
             if data.get("ok"):
+                self._working = on
+            elif best_effort:
                 return
-            await self._on_failure(
-                f"label.{action}.{labels.WORKING}", str(data.get("error") or "")
-            )
+            else:
+                # The help request's own gate makes the change when it ends
+                # (or opens), so the loop then ends.
+                await self._on_failure(
+                    f"label.{action}.{labels.WORKING}", str(data.get("error") or "")
+                )
+
+    async def _working_on(self) -> None:
+        """The run works: `pixi-working` on, unless a person is being asked."""
+        if not self._working and self._human_waits == 0:
+            await self._set_working(True)
+
+    async def _working_off(self, *, best_effort: bool = False) -> None:
+        if self._working:
+            await self._set_working(False, best_effort=best_effort)
 
     async def remove_labels_present(self, names: Sequence[str]) -> None:
         issue = self._require_issue()
@@ -1028,6 +1065,24 @@ class ForgeEngine:
         resume: Mapping[str, Any] | None = None,
         extra: Mapping[str, Any] | None = None,
     ) -> tuple[str, TrackerComment]:
+        """Every gate waits for a person (Gate 1, Gate 2, a question, a help
+        request, a comment request): `pixi-working` is off while it waits and
+        back on when the run goes on."""
+        self._human_waits += 1
+        await self._working_off()
+        outcome = await self._gate(kind, body, resume=resume, extra=extra)
+        self._human_waits -= 1
+        await self._working_on()
+        return outcome
+
+    async def _gate(
+        self,
+        kind: str,
+        body: Callable[[str], str],
+        *,
+        resume: Mapping[str, Any] | None = None,
+        extra: Mapping[str, Any] | None = None,
+    ) -> tuple[str, TrackerComment]:
         """Post the gate comment and wait until a human opens the gate.
 
         The tracker ingress rings the doorbell (a `mi-issue-forge-signal` event)
@@ -1377,13 +1432,10 @@ class ForgeEngine:
         model: type[BaseModel],
         check: Check | None,
     ) -> dict[str, Any] | TurnFailure:
-        """One turn with its retry and repair; `pixi-working` is on the issue
-        from its start to its end, also when it fails. (Not in a `finally`:
-        the label call must not run while a cancelled run unwinds.)"""
-        await self._set_working(True)
-        outcome = await self._turn_with_repair(role, label, prompt, model, check)
-        await self._set_working(False)
-        return outcome
+        """One turn with its retry and repair. `pixi-working` is on for the
+        whole run (see `_working_on`); a turn makes sure of it."""
+        await self._working_on()
+        return await self._turn_with_repair(role, label, prompt, model, check)
 
     async def _turn_with_repair(
         self,
@@ -1692,14 +1744,14 @@ class ForgeEngine:
         waiting out an open question, help request or comment request first.
         """
         issue = await self.read_issue()
-        if issue.status_kind in ("completed", "canceled"):
+        finished = issue.status_kind in ("completed", "canceled")
+        if finished or issue.has(labels.SKIP):
             await self.clear_state()
             await self.release_slot(owner_only=False)
-            return "", "finished"
-        if issue.has(labels.SKIP):
-            await self.clear_state()
-            await self.release_slot(owner_only=False)
-            return "", "pixi_skip"
+            # A pixi-working the stopped run left: nothing works on it now.
+            self._working = issue.has(labels.WORKING)
+            await self._working_off(best_effort=True)
+            return "", "finished" if finished else "pixi_skip"
         if issue.status_kind == "triage":
             # It went back to Triage while no run watched: a fresh run for that entry.
             self.triage_key = issue.triage_entered_at
@@ -1729,9 +1781,9 @@ class ForgeEngine:
         if kind == slots.TAKEN:
             raise StopRun("superseded")
         self.slot = str(kind or "")
-        if issue.has(labels.WORKING):
-            # The stopped run was cancelled in the middle of an agent turn.
-            await self._set_working(False)
+        # The stopped run's pixi-working, if it left one: this run goes on
+        # with it, and a gate it waits at first takes it off.
+        self._working = issue.has(labels.WORKING)
         run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
         resumed = await self.comment(M.resumed(run_id))
         self.my_run = run_marker(resumed.body) or run_id
@@ -1756,6 +1808,8 @@ class ForgeEngine:
                     *gate.get("answers", []),
                     *await self.human_comments_since(anchor),
                 ]
+        if self._phase not in DECISION_PHASES:
+            await self._working_on()
         return self._phase, ""
 
     async def _ensure_labels_on_resume(self) -> None:
@@ -1832,6 +1886,7 @@ class ForgeEngine:
         await self._step(
             "status.in_progress", lambda: self.tracker.set_status(issue, "in_progress")
         )
+        await self._working_on()
         run_id = str(getattr(self.ctx, "run_id", "") or self.tag)
         started = await self.comment(M.started(run_id))
         self.my_run = run_marker(started.body) or run_id
@@ -2977,6 +3032,7 @@ class ForgeEngine:
                     sampled=sampled,
                 )
             )
+        await self._working_off()
         await self._step("status.done", lambda: self.tracker.set_status(issue, "done"))
         await self.clear_state()
         await self.release_slot(best_effort=True)
@@ -3018,6 +3074,8 @@ class ForgeEngine:
         except StopRun as stop:
             if stop.reason in ("pixi_skip", "finished"):
                 await self.clear_state()
+                # A superseded run leaves the label to the newer run.
+                await self._working_off(best_effort=True)
             await self.release_slot(best_effort=True)
             return {
                 "status": "stopped",
