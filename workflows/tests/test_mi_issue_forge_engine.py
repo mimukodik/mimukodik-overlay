@@ -2454,10 +2454,14 @@ def test_security_fixer_must_answer_every_finding():
     assert "more than one response for S1" in text and "unknown ids S2" in text
 
 
-def test_security_findings_that_persist_go_to_a_person():
+@pytest.mark.parametrize("line, location", [(9, ":9"), (0, ":0"), (None, "")])
+def test_security_findings_that_persist_go_to_a_person(line, location):
     world = happy_world()
     found = lambda w, t, k: review_answer(
-        [review_entry(r, b, security=[security_finding()]) for r, b in scope_of(t)]
+        [
+            review_entry(r, b, security=[security_finding(line=line)])
+            for r, b in scope_of(t)
+        ]
     )
     world.responses["review"] = [
         found,
@@ -2475,7 +2479,7 @@ def test_security_findings_that_persist_go_to_a_person():
         M.security_stuck_title(1),
         [
             (
-                "acme/api:src/button.ts:9 [high] label is rendered as HTML\n"
+                f"acme/api:src/button.ts{location} [high] label is rendered as HTML\n"
                 "Exploit scenario: a crafted name runs script\nRecommendation: escape the label"
             )
         ],
@@ -2622,6 +2626,20 @@ def test_an_unusable_classifier_answer_after_the_repair_means_high_and_gate_2():
         "\n\nHuman review required."
     )
     assert [w for w in world.waits if w.startswith("review-")] == ["review-1"]
+
+
+def test_schema_invalid_classifier_repair_means_high_and_reports_validation_error():
+    world = happy_world()
+    world.responses["risk"] = [lambda w, t, k: "no json"]
+    world.responses["risk.repair"] = [lambda w, t, k: risk_answer(t, confidence=12)]
+    result = run(world, AUTO)
+    assert result["risk"] == "high"
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert risk == (
+        "⚖️ **Risk: high**\n\n- risk classifier gave no usable answer\n"
+        "- Validation error: confidence: Input should be less than or equal to 10"
+        "\n\nHuman review required."
+    )
 
 
 def test_a_technical_failure_of_the_classifier_repair_asks_a_person():

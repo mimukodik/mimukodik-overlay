@@ -3894,7 +3894,7 @@ class ForgeEngine:
                         "\n".join(
                             [
                                 f"{f['repo']}:{f['file']}"
-                                + (f":{f['line']}" if f.get("line") else "")
+                                + (f":{f['line']}" if f["line"] is not None else "")
                                 + f" [{f['severity']}] {f['description']}",
                                 M._value_line(
                                     "Exploit scenario:", f["exploit_scenario"]
