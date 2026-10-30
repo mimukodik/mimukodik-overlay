@@ -692,6 +692,7 @@ def review_summary(
             lines.append(
                 f"- [{f['outcome']}] {where} ({f['category']}) {f['summary']}{reason}"
             )
+            lines.append(_value_line("Failure scenario:", f["failure_scenario"]))
         security = repo["security_review"]["findings"]
         if not security:
             lines.append("Security review: no vulnerabilities.")
@@ -700,6 +701,8 @@ def review_summary(
             lines.append(
                 f"- [security {f['severity']}] {where} ({f['category']}) {f['description']}"
             )
+            lines.append(_value_line("Exploit scenario:", f["exploit_scenario"]))
+            lines.append(_value_line("Recommendation:", f["recommendation"]))
         parts.append("\n".join(lines))
     moved = [p for p in pushes if p.get("moved")]
     if moved:

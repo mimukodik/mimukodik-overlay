@@ -169,6 +169,14 @@
    "title": "pixi-needs-human"
   },
   {
+   "file": "comments/security_stuck.md",
+   "title": "Biztonsági javítási határ"
+  },
+  {
+   "file": "comments/risk_invalid.md",
+   "title": "Érvénytelen kockázatbesorolás"
+  },
+  {
    "file": "comments/priority_time_unreadable.md",
    "title": "Az elsőbbségi címke ideje nem olvasható"
   },

@@ -3894,7 +3894,20 @@ class ForgeEngine:
             if rounds >= self.cfg.security_fix_max_rounds:
                 await self.needs_human(
                     M.security_stuck_title(rounds),
-                    [f"{f['repo']}:{f['file']} {f['description']}" for f in findings],
+                    [
+                        "\n".join(
+                            [
+                                f"{f['repo']}:{f['file']}"
+                                + (f":{f['line']}" if f["line"] is not None else "")
+                                + f" [{f['severity']}] {f['description']}",
+                                M._value_line(
+                                    "Exploit scenario:", f["exploit_scenario"]
+                                ),
+                                M._value_line("Recommendation:", f["recommendation"]),
+                            ]
+                        )
+                        for f in findings
+                    ],
                 )
                 rounds = 0
                 continue
@@ -4033,6 +4046,7 @@ class ForgeEngine:
         )
         await self.guard()
         assessment: dict[str, Any] | None
+        validation_errors: tuple[str, ...] = ()
         while True:
             # Read again after each help request: its answer is for this turn.
             prompt = risk_prompt(
@@ -4052,12 +4066,14 @@ class ForgeEngine:
                 # No usable answer even after the repair turn: decide() makes
                 # that high, and a person reviews at Gate 2.
                 assessment = None
+                validation_errors = outcome.details
                 break
             await self.needs_human(outcome.title, outcome.details)
         issue = await self.guard()
         decision = decide(
             hard_reasons=hard,
             classifier=assessment,
+            validation_errors=validation_errors,
             changed_files=[(str(f["repo"]), str(f["filename"])) for f in files],
             previous_level=self.max_level,
             skipped_correctness=self._skipped_lines(),
