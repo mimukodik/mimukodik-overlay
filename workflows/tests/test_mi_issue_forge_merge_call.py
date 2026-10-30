@@ -268,13 +268,10 @@ def test_unmerged_retry_reports_latest_state():
         {"merged": False, "status": 405, "message": "pending"},
         {"merged": False, "message": "still refused"},
     ]
-    world.on_sleep = lambda w, name: (
-        w.github.mergeable_states.clear() if ":merge.retry." in name else None
-    )
     world.humans["human"] = [resolve_human()]
     assert run(world)["status"] == "merged"
     assert "still refused" in bodies(world)
-    assert "mergeable: true, mergeable_state: clean" in bodies(world)
+    assert "mergeable: null, mergeable_state: unknown" in bodies(world)
 
 
 def test_refusal_message_survives_new_head_and_later_help():
@@ -310,3 +307,43 @@ def test_refusal_then_flaky_fixer_recovers_same_head():
     assert world.roles().count("ci_fix") == 1
     assert len(calls) == 2 and world.github.merges[0]["sha"] == "sha0001"
     assert "exact refusal" not in bodies(world)
+
+
+@pytest.mark.parametrize("state", ["blocked", "clean"])
+def test_state_change_during_retry_sleep_asks_before_merge(state):
+    world, calls = refused_world(
+        lambda w: w.github.mergeable_states.__setitem__("acme/api", ["unknown"])
+    )
+    at_help = []
+
+    def change(w, name):
+        if ":merge.retry." in name:
+            w.github.mergeable_states["acme/api"] = [state]
+
+    world.on_sleep = change
+    world.humans["human"] = [
+        resolve_human(
+            lambda w: (at_help.append(len(calls)), w.github.mergeable_states.clear())
+        )
+    ]
+    assert run(world)["status"] == "merged"
+    assert at_help == [1]
+    assert "exact refusal" in bodies(world)
+    assert f"mergeable_state: {state}" in bodies(world)
+
+
+def test_ci_turns_red_during_retry_sleep_runs_fixer_before_merge():
+    world, calls = refused_world(
+        lambda w: w.github.mergeable_states.__setitem__("acme/api", ["unknown"])
+    )
+    world.humans["review"].append(approve_review)
+
+    def change(w, name):
+        if ":merge.retry." in name:
+            w.github.ci["sha0001"] = [list(RED)]
+            w.github.mergeable_states.clear()
+
+    world.on_sleep = change
+    assert run(world)["status"] == "merged"
+    assert world.roles().count("ci_fix") == 1
+    assert len(calls) == 2 and world.github.merges[0]["sha"] == "sha0002"
