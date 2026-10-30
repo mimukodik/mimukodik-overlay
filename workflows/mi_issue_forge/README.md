@@ -1214,7 +1214,8 @@ same comment comes when the planner finds the issue not actionable, and when
 the plan names a repository the workflow cannot reach ("I cannot reach
 repository acme/shop-cms from the plan (GitHub API 404: Not Found). Which repository should I use?").
 The text in parentheses is GitHub’s answer; for example, a 404 means the
-repository name is wrong or the forge’s GitHub App is not installed on it.
+repository does not exist or the forge’s GitHub App cannot access it (a wrong
+name, or the App is not installed on it or not given access to it).
 
 1. Answer in a comment, for example "Only the date, in the customer's
    locale." The answer must be a comment: an edit to the issue's title or
