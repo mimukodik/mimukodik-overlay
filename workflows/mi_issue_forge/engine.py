@@ -1562,16 +1562,20 @@ class ForgeEngine:
 
     async def _release_earlier_runs(self) -> None:
         """A resumed run ends without taking over what its predecessor left:
-        the slot, queue place and precedence of the issue that the stopped
-        runs (`resume_task`, `resume_owners`) own go, along with this run's
-        continuing marker. What any other run of the issue owns stays.
+        the slot, queue place and precedence of the issue that this run or the
+        stopped runs (`resume_task`, `resume_owners`) own go. What any other
+        run of the issue owns stays.
         Best effort, like every stop path."""
         earlier = [o for o in (self.resume_task, *self.resume_owners) if o]
         await self._slot_change(
             "release",
             lambda record, now: (
                 slots.clear_continuing(
-                    slots.release_earlier(record, self.issue_id, earlier),
+                    slots.release(
+                        slots.release_earlier(record, self.issue_id, earlier),
+                        self.issue_id,
+                        self._owner,
+                    ),
                     self.issue_id,
                     self._owner,
                 ),
@@ -1887,7 +1891,7 @@ class ForgeEngine:
         Nor for a gate opened inside another gate (still counted in
         `_person_waits`): the run waits for a person there again, and that
         gate's own decision takes the slot back."""
-        if self._slot_back_now():
+        if not self._terminal_note_recovery and self._slot_back_now():
             await self.acquire_slot(
                 returning=True,
                 still_wanted=self._still_working,

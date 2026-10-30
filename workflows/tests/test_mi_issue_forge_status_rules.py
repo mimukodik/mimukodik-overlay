@@ -680,7 +680,15 @@ def test_finished_resume_does_not_replay_pending_status_write():
 
 def test_terminal_note_failure_keeps_state_until_help_is_answered():
     import pytest
-    from test_mi_issue_forge_resume import KEY, Stopped, resume, stop, stopped_run
+    from test_mi_issue_forge_resume import (
+        KEY,
+        Stopped,
+        ThirdContext,
+        entries_for_me,
+        resume,
+        stop,
+        stopped_run,
+    )
 
     from workflows.mi_issue_forge import labels
     from workflows.mi_issue_forge import messages as M
@@ -719,7 +727,90 @@ def test_terminal_note_failure_keeps_state_until_help_is_answered():
     assert labels.NEEDS_HUMAN in world.tracker.label_names
     world.tracker.comment = original
     world.tracker.human_remove(labels.NEEDS_HUMAN)
-    result = resume(world, dataclasses.replace(CFG), stopped="task-0002-efgh")
+    result = resume(
+        world,
+        dataclasses.replace(CFG),
+        stopped="task-0002-efgh",
+        ctx=ThirdContext(world),
+    )
     assert (result["status"], result["reason"]) == ("skipped", "finished")
     assert world.tracker.bodies().count(body) == 1
     assert KEY not in world.kv
+    assert entries_for_me(world) == 0
+
+
+def test_terminal_note_help_answered_without_another_switch_leaves_no_slot(monkeypatch):
+    import pytest
+    from _mi_issue_forge_fakes import resolve_human
+    from test_mi_issue_forge_resume import Stopped, ThirdContext, entries_for_me, resume
+
+    from workflows.mi_issue_forge import messages as M
+    from workflows.mi_issue_forge.engine import ForgeEngine
+
+    world = happy_world()
+    from test_mi_issue_forge_resume import stop, stopped_run
+
+    acquisitions = []
+    acquire = ForgeEngine.acquire_slot
+
+    async def track_acquire(engine, *args, **kwargs):
+        if engine._terminal_note_recovery:
+            acquisitions.append(engine._owner)
+        return await acquire(engine, *args, **kwargs)
+
+    monkeypatch.setattr(ForgeEngine, "acquire_slot", track_acquire)
+    world.humans["review"] = [stop]
+    stopped_run(world, dataclasses.replace(CFG))
+    world.tracker.human_status("Canceled")
+    world.tracker.human_status("Triage")
+    original = world.tracker.comment
+    body = M.triage_restored("Canceled")
+
+    def switch(issue, text, *args, **kwargs):
+        if text == body:
+            raise Stopped()
+        return original(issue, text, *args, **kwargs)
+
+    world.tracker.comment = switch
+    with pytest.raises(Stopped):
+        resume(world, dataclasses.replace(CFG))
+
+    def fail_once_help(issue, text, *args, **kwargs):
+        if text == body and not world.humans.get("answered"):
+            raise RuntimeError("comment unavailable")
+        return original(issue, text, *args, **kwargs)
+
+    def answer_help(w):
+        w.humans["answered"] = [True]
+        resolve_human()(w)
+
+    world.tracker.comment = fail_once_help
+    world.humans["human"] = [answer_help]
+    result = resume(
+        world,
+        dataclasses.replace(CFG),
+        stopped="task-0002-efgh",
+        ctx=ThirdContext(world),
+    )
+    assert (result["status"], result["reason"]) == ("skipped", "finished")
+    assert world.tracker.bodies().count(body) == 1
+    assert entries_for_me(world) == 0
+    assert acquisitions == []
+
+
+def test_finished_resume_releases_its_own_holder_and_queue_entry():
+    from test_mi_issue_forge_resume import entries_for_me, resume
+
+    for place in ("holders", "queue"):
+        world = happy_world()
+        world.tracker.human_status("Canceled")
+        issue_id = world.tracker.issue.id
+        entry = {"issue": issue_id, "owner": "task-0002-efgh", "kind": "regular"}
+        world.kv["slots:linear"] = {
+            "holders": {issue_id: entry} if place == "holders" else {},
+            "queue": [entry] if place == "queue" else [],
+        }
+        assert entries_for_me(world) == 1
+        result = resume(world, dataclasses.replace(CFG))
+        assert (result["status"], result["reason"]) == ("skipped", "finished")
+        assert entries_for_me(world) == 0
