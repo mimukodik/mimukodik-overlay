@@ -225,6 +225,18 @@
    "title": "Azonnali leállás pixi-stop miatt"
   },
   {
+   "file": "comments/status_restored.md",
+   "title": "A státusz visszaáll In Progressre"
+  },
+  {
+   "file": "comments/still_merging.md",
+   "title": "Még mergelek: a státusz visszaáll In Progressre"
+  },
+  {
+   "file": "comments/triage_restored.md",
+   "title": "Elindult issue nem kerülhet vissza Triage-be"
+  },
+  {
    "file": "comments/stop_added_by_app.md",
    "title": "Az alkalmazás tette fel a leállító címkét: a futás továbbmegy"
   },

@@ -40,7 +40,7 @@ from _mi_issue_forge_fakes import (
 from workflows.mi_issue_forge import labels
 from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.config import ForgeConfig
-from workflows.mi_issue_forge.engine import ForgeEngine, StopRun
+from workflows.mi_issue_forge.engine import ForgeEngine
 
 CFG = ForgeConfig(
     **STATUS_FIELDS, grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120
@@ -2709,15 +2709,31 @@ def test_done_during_the_merge_does_not_stop_the_other_pull_requests():
 
     def merge_and_set_done(full_name, number, **kwargs):
         result = merge(full_name, number, **kwargs)
-        world.tracker.issue = dataclasses.replace(
-            world.tracker.issue, status_kind="completed", status_name="Done"
-        )
+        if full_name == "acme/api":
+            world.tracker.human_status("Done")
         return result
 
     world.github.merge_pull = merge_and_set_done
     result = run(world, AUTO)
     assert result["status"] == "merged"
     assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+    assert (
+        world.tracker.bodies().count(
+            M.still_merging(
+                [
+                    {
+                        "repo": "acme/web",
+                        "number": 2,
+                        "url": "https://github.com/acme/web/pull/2",
+                    }
+                ],
+                "Done",
+                "In Progress",
+                "Canceled",
+            )
+        )
+        == 1
+    )
 
 
 def test_done_during_the_merge_survives_another_round_of_the_merge():
@@ -2739,9 +2755,8 @@ def test_done_during_the_merge_survives_another_round_of_the_merge():
 
     def merge_and_set_done(full_name, number, **kwargs):
         result = merge(full_name, number, **kwargs)
-        world.tracker.issue = dataclasses.replace(
-            world.tracker.issue, status_kind="completed", status_name="Done"
-        )
+        if full_name == "acme/api":
+            world.tracker.human_status("Done")
         return result
 
     world.github.merge_pull = merge_and_set_done
@@ -2749,27 +2764,14 @@ def test_done_during_the_merge_survives_another_round_of_the_merge():
     assert result["status"] == "merged"
     assert world.github.updated == [("acme/web", 2)]
     assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
-
-
-def test_done_stops_the_run_again_once_the_merge_has_ended():
-    # The merge window closes with the merge: a check after it sees a closed
-    # issue and ends the run, like before the merge.
-    world = World()
-    world.humans = {"plan": [approve_plan]}
-    engine = make_engine(world, AUTO)
-    assert asyncio.run(engine.run())["status"] == "merged"
-    assert world.tracker.issue.status_kind == "completed"
-    with pytest.raises(StopRun) as stop:
-        asyncio.run(engine.guard())
-    assert stop.value.reason == "finished"
+    assert sum("Still merging" in body for body in world.tracker.bodies()) == 1
 
 
 def test_done_stops_the_run_again_after_the_merge_hands_over_to_the_review_gate():
     # The second pull request is behind, so the merge starts another round,
     # and a person asked for a review in it: the run hands over to the review
-    # gate and the merge is over. The person asks for changes there, and a
-    # Done set while the fixer works ends the run before any CI or review
-    # turn of the next round.
+    # gate and the merge is over. A Done set while the fixer works is
+    # restored with the ordinary status comment before the run goes on.
     world = World()
     world.humans = {
         "plan": [approve_plan],
@@ -2793,11 +2795,14 @@ def test_done_stops_the_run_again_after_the_merge_hands_over_to_the_review_gate(
         return DEFAULTS["fix"](w, text, kwargs)
 
     world.responses["fix"] = [fix_and_set_done]
+    world.humans["review"].append(approve_review)
     result = run(world, AUTO)
-    assert (result["status"], result["reason"]) == ("stopped", "finished")
+    assert result["status"] == "merged"
     assert world.github.updated == [("acme/web", 2)]
-    assert [m["repo"] for m in world.github.merges] == ["acme/api"]
-    assert world.roles()[-1] == "fix"
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+    assert (
+        M.status_restored("Done", "In Progress", "Canceled") in world.tracker.bodies()
+    )
 
 
 def test_canceled_during_the_merge_still_stops_the_run():
@@ -3297,7 +3302,11 @@ def test_skip_before_a_change_turn_stops_before_any_github_read():
 
     def list_comments(issue):
         # The person adds pixi-skip right after the plan gate.
-        if approved and labels.SKIP not in world.tracker.label_names:
+        if (
+            approved
+            and world.tracker.issue.status_name != "Canceled"
+            and labels.SKIP not in world.tracker.label_names
+        ):
             world.tracker.human_add(labels.SKIP)
         return original(issue)
 
@@ -3325,17 +3334,14 @@ def _skip_during(role: str):
 
 
 def _close_when_stopped(world: World) -> None:
-    """The person closes the stopped issue instead of taking the label off,
-    so the run ends where it stopped."""
-    world.humans["stop"] = [
-        lambda w: setattr(
-            w.tracker,
-            "issue",
-            dataclasses.replace(
-                w.tracker.issue, status_kind="canceled", status_name="Canceled"
-            ),
-        )
-    ]
+    """The person cancels the issue and removes the stop label."""
+
+    def close(w: World) -> None:
+        w.tracker.human_status("Canceled")
+        w.tracker.human_remove(labels.SKIP)
+        w.tracker.human_remove(labels.STOP)
+
+    world.humans["stop"] = [close]
 
 
 def _stopped_by_skip(world: World) -> None:

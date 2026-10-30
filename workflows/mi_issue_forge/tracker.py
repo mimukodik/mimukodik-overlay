@@ -153,6 +153,10 @@ class IssueTracker(Protocol):
         """Move the issue to the team's status with exactly this name; return it."""
         ...
 
+    def status_history(self, issue: TrackerIssue) -> list[dict[str, str]]:
+        """Every status change of the issue, oldest first: {"from": name, "to": name, "at": ISO time}; a name the tracker cannot resolve is ""."""
+        ...
+
     def label_actor(
         self, issue: TrackerIssue, name: str, *, removed: bool = False
     ) -> LabelActor:

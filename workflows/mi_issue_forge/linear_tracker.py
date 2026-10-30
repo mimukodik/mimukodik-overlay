@@ -314,6 +314,24 @@ class LinearTracker:
         comments.sort(key=lambda c: c.created_at)
         return comments
 
+    def status_history(self, issue: TrackerIssue) -> list[dict[str, str]]:
+        _, nodes = self._issue_connection(HUMAN_HISTORY_QUERY, issue.id, "history")
+        data = self._client.execute(TEAM_STATES_QUERY, {"id": issue.team_id})
+        states = (((data.get("team") or {}).get("states")) or {}).get("nodes") or []
+        names = {
+            str(state.get("id") or ""): str(state.get("name") or "") for state in states
+        }
+        moves = [
+            {
+                "from": names.get(str(node.get("fromStateId") or ""), ""),
+                "to": names.get(str(node.get("toStateId") or ""), ""),
+                "at": str(node.get("createdAt") or ""),
+            }
+            for node in nodes
+            if node.get("toStateId")
+        ]
+        return sorted(moves, key=lambda move: move["at"])
+
     def label_actor(
         self, issue: TrackerIssue, name: str, *, removed: bool = False
     ) -> LabelActor:

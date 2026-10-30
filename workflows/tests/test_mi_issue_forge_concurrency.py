@@ -606,6 +606,7 @@ def test_a_stop_wait_before_a_saved_decision_gate_leaves_the_label_and_slot_off(
         "queue": [],
     }
     engine = make_engine(world)
+    world.tracker.human_status(CFG.status_in_progress)
     asyncio.run(engine.read_issue())
     engine.slot = "regular"
     engine._open_gate = None
@@ -811,7 +812,9 @@ def test_a_failing_slot_release_at_a_pixi_skip_stop_still_returns_it():
         w.slot_conflicts = 60  # every write of the slot record is refused
 
     world.humans["plan"] = [skip_and_break_the_store]
-    world.humans["stop"] = [person_closes]
+    world.humans["stop"] = [
+        lambda w: (person_closes(w, "canceled"), w.tracker.human_remove(labels.SKIP))
+    ]
     context = FakeContext(world)
     result = run(world, CFG, context)
     assert (result["status"], result["reason"]) == ("stopped", "finished")
@@ -1032,7 +1035,12 @@ def test_a_waiting_resumed_issue_stops_when_finished_or_skipped():
         world.on_sleep = act
         # Skipped: the run waits for the label to come off; here the person
         # closes the issue instead.
-        world.humans["stop"] = [person_closes]
+        world.humans["stop"] = [
+            lambda w: (
+                person_closes(w, "canceled"),
+                w.tracker.human_remove(labels.SKIP),
+            )
+        ]
         engine = make_engine(world, CFG, ResumeContext(world))
         engine.trigger = "mode-resume"
         engine.resume_task = "task-0001-abcd"
@@ -1046,7 +1054,7 @@ def test_an_issue_waiting_for_a_slot_mid_run_stops_when_skipped_or_closed():
     # the person closes the issue then.
     for change, reason in (
         ({"labels": (labels.SKIP,)}, "finished"),
-        ({"status_kind": "canceled"}, "finished"),
+        ({"status_kind": "canceled", "status_name": "Canceled"}, "finished"),
     ):
         world = happy_world()
         world.gate_timeouts = 1
@@ -1070,6 +1078,7 @@ def test_an_issue_waiting_for_a_slot_mid_run_stops_when_skipped_or_closed():
             lambda w, seen=queue_at_stop: (
                 seen.append(list(w.kv[SLOTS]["queue"])),
                 person_closes(w, "canceled"),
+                w.tracker.human_remove(labels.SKIP),
             )
         ]
         result = run(world)
@@ -1246,7 +1255,7 @@ def test_a_closed_issue_stops_a_run_waiting_at_a_gate_without_a_slot():
     def at_timeout(w: World) -> None:
         timeouts[0] += 1
         if timeouts[0] == 2:
-            person_closes(w)  # the slot went after the grace period
+            person_closes(w, "canceled")  # the slot went after the grace period
 
     world.on_gate_timeout = at_timeout
     result = run(world)

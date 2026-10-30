@@ -1,0 +1,1 @@
+ℹ️ **Still merging.** [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) is not merged yet, so I set the status back to In Progress from Done. To pause the run, add the `pixi-stop` label; to stop it for good, set the issue to Canceled.

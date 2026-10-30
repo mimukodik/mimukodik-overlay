@@ -476,6 +476,8 @@ class ForgeEngine:
         #: saved state was loaded): nothing is saved before, so a gate opened
         #: while loading cannot overwrite the saved state.
         self._state_ready = False
+        self._status_note: dict[str, Any] | None = None
+        self._restoring_status = False
         # State steps count on their own, so the other steps keep the names a
         # run started before state saving existed replays with.
         self._state_seq = 0
@@ -503,10 +505,7 @@ class ForgeEngine:
         self._stopping = False
         self._stop_seq = 0
         self._stop_notices: dict[str, str] = {}
-        #: Whether the merge is under way: a Done set in this window does not
-        #: end the run, also in the CI, review and risk round the merge
-        #: starts again. Cleared when every pull request went in (or the merge
-        #: hands over to a person), so a gate or the end still stops on Done.
+        #: Selects the status restoration comment during the merge window.
         self._merging = False
         # The same for the slot steps (slots.py).
         self._slot_seq = 0
@@ -833,30 +832,113 @@ class ForgeEngine:
             and c.created_at > anchor.created_at
         ]
 
+    def _finished(self, issue: TrackerIssue, *, started: bool | None = None) -> bool:
+        if started is None:
+            started = self._started
+        return issue.status_name == self.cfg.status_canceled or (
+            not started and issue.status_name == self.cfg.status_done
+        )
+
+    def _require_unfinished(
+        self, issue: TrackerIssue, *, started: bool | None = None
+    ) -> None:
+        if self._finished(issue, started=started):
+            raise StopRun("finished")
+
+    async def _status_history(self, issue: TrackerIssue) -> list[dict[str, str]]:
+        return await self._step(
+            "status.history", lambda: self.tracker.status_history(issue)
+        )
+
+    async def _restore_status(
+        self, issue: TrackerIssue, name: str, body: str, step: str
+    ) -> TrackerIssue:
+        if self._state_ready:
+            comments = await self.list_comments()
+            self._status_note = {
+                "body": body,
+                "posted_before": sum(
+                    c.from_workflow and c.body == body for c in comments
+                ),
+            }
+            await self.save_state()
+        await self._step(step, lambda: self.tracker.set_status(issue, name))
+        await self.comment(body)
+        if self._state_ready:
+            self._status_note = None
+            await self.save_state()
+        return await self.read_issue()
+
+    async def _restore_triage(self, issue: TrackerIssue) -> TrackerIssue:
+        while True:
+            issue = await self.read_issue()
+            if issue.status_name != self.cfg.status_triage:
+                return issue
+            history = await self._status_history(issue)
+            moves = [move for move in history if move["to"] == self.cfg.status_triage]
+            previous = moves[-1]["from"] if moves else ""
+            if previous:
+                return await self._restore_status(
+                    issue, previous, M.triage_restored(previous), "status.back"
+                )
+            detail = (
+                "the newest move into Triage in the Linear history has no previous status"
+                if moves
+                else "the Linear history has no move into Triage"
+            )
+            await self.needs_human(
+                "I could not read the status this issue had before Triage.",
+                [f"{issue.key}: {detail}"],
+            )
+
+    async def _keep_in_progress(self, issue: TrackerIssue) -> TrackerIssue:
+        if not self._started or self._stopping or self._restoring_status:
+            return issue
+        self._restoring_status = True
+        try:
+            while issue.status_name not in (
+                self.cfg.status_in_progress,
+                self.cfg.status_canceled,
+            ):
+                if issue.status_name == self.cfg.status_triage:
+                    issue = await self._restore_triage(issue)
+                    self._require_unfinished(issue)
+                else:
+                    body = (
+                        M.still_merging(
+                            self._active(),
+                            issue.status_name,
+                            self.cfg.status_in_progress,
+                            self.cfg.status_canceled,
+                        )
+                        if self._merging
+                        else M.status_restored(
+                            issue.status_name,
+                            self.cfg.status_in_progress,
+                            self.cfg.status_canceled,
+                        )
+                    )
+                    issue = await self._restore_status(
+                        issue, self.cfg.status_in_progress, body, "status.restore"
+                    )
+                    self._require_unfinished(issue)
+            return issue
+        finally:
+            self._restoring_status = False
+
     async def guard(self, issue: TrackerIssue | None = None) -> TrackerIssue:
-        """Check the newer run, a closed issue and pixi-skip, then renew the
-        slot, unless a slot-step help request is open: its store is the thing
-        that failed. `issue` is a fresh read the caller already has; the newest
-        read is returned, because a help request answered during the renewal
-        reads the issue again. While `_merging` is set, Done does not end the
-        run, so it merges the rest; the flag holds for the whole merge window,
-        including the round the merge starts again. Canceled ends it in either
-        case."""
+        """Check the newer run and stop labels, enforce status, then renew the slot."""
         if issue is None:
             issue = await self.read_issue()
         await self._check_newer_run()
-        if issue.status_kind == "canceled" or (
-            issue.status_kind == "completed" and not self._merging
-        ):
-            # A person closed the issue (Done or canceled): the run ends before
-            # its next step, so it opens, merges or sets Done on nothing. After
-            # the newer-run check, so an older run does not delete the newer
-            # run's state; before the labels, so no stop comment is posted.
-            raise StopRun("finished")
         if not self._stopping:
             label = await self._stop_label(issue)
             if label:
                 await self._stop_wait(label, issue)
+                issue = self._require_issue()
+        if not self._stopping:
+            self._require_unfinished(issue)
+            await self._keep_in_progress(issue)
         if not self._slot_help:
             await self._renew_slot()
         return self._require_issue()
@@ -866,7 +948,7 @@ class ForgeEngine:
             comments = await self.list_comments()
             newest = latest_run([c.body for c in comments if c.from_workflow])
             if newest and newest != self.my_run:
-                # A newer run owns the issue now (it re-entered Triage).
+                # A newer run owns the issue now.
                 raise StopRun("superseded")
 
     async def _stop_label(self, issue: TrackerIssue, *, only_stop: bool = False) -> str:
@@ -918,19 +1000,7 @@ class ForgeEngine:
         await self.save_state()
 
     async def _stop_wait(self, label: str, issue: TrackerIssue) -> None:
-        """A person stopped the run (pixi-stop, or pixi-skip before the next
-        step). Only pixi-working comes off and the slot is freed; the other
-        labels and the status stay. When the label is gone pixi-working goes
-        back on, wherever the run stopped (an agent turn, a CI or merge wait,
-        between steps), except before the run has started (it gets the label
-        when it starts) and while a gate still waits for a person (that gate
-        puts it back when it ends; a resumed run waits at a saved decision
-        gate before entering it, so that gate puts the label back when its
-        decision completes). The run takes a slot again (not at a gate, which
-        takes one back at the decision) and goes on from where it stopped. A
-        canceled issue, a Done one outside the merge window (the guard's
-        condition: in the window the run merges the rest), or a newer run ends
-        it."""
+        """Wait until the stop label is removed, then apply the status rule."""
         self._stopping = True
         token = self._next_token("stop")
         body = M.stopped_by_stop() if label == labels.STOP else M.stopped_by_skip()
@@ -953,14 +1023,12 @@ class ForgeEngine:
                     "stop.wait", EVENT_TYPE, correlation, self.cfg.gate_recheck_seconds
                 )
             issue = await self.read_issue()
-            if issue.status_kind == "canceled" or (
-                issue.status_kind == "completed" and not self._merging
-            ):
-                raise StopRun("finished")
             await self._check_newer_run()
             if not await self._stop_label(issue):
                 break
+        self._require_unfinished(issue)
         self._stopping = False
+        await self._keep_in_progress(issue)
         # The run goes on: the label it took off comes back (not while a gate
         # still waits for a person, a saved decision gate included: that gate
         # puts it back when it ends). It comes back only if the run had
@@ -1119,7 +1187,10 @@ class ForgeEngine:
                                         issue, owner, error
                                     )
                                 else:
-                                    if other.status_kind in ("completed", "canceled"):
+                                    if other.status_name in (
+                                        self.cfg.status_done,
+                                        self.cfg.status_canceled,
+                                    ):
                                         protected = False
                             if not protected:
                                 status = await self.ctx.run_status(owner)
@@ -1725,11 +1796,6 @@ class ForgeEngine:
         spent = False
         while True:
             issue = await self.read_issue()
-            if issue.status_kind in ("completed", "canceled"):
-                # A closed issue ends the run here, like a resume: the run
-                # leaves the queue and frees its slot, and the closing status
-                # change does not count as a reaction.
-                raise StopRun("finished")
             issue = await self.guard(issue)
             outcome = await self._gate_outcome(kind, issue, anchor)
             if outcome is not None:
@@ -2510,6 +2576,7 @@ class ForgeEngine:
             "help_anchor": self.help_anchor.to_dict() if self.help_anchor else None,
             "stop_notices": self._stop_notices,
             "stopped_turn": self._stopped_turn,
+            "status_note": self._status_note,
         }
 
     def _restore(self, snapshot: Mapping[str, Any]) -> None:
@@ -2547,6 +2614,7 @@ class ForgeEngine:
             "deviations": [str(d) for d in notes.get("deviations") or []],
             "later": [str(d) for d in notes.get("later") or []],
         }
+        self._status_note = snapshot.get("status_note") or None
 
     async def _state_call(self, action: str, fn: Callable[[], Any]) -> None:
         """A save or delete; a failure is logged, the run goes on (only a later
@@ -2594,7 +2662,7 @@ class ForgeEngine:
         saved phase, so the stopped run's branch and pull request stay while it
         is on and no phase of the saved state starts (a fresh start waits the
         same way inside `run()`); it waits without a slot or queue place for
-        the issue. Back in Triage means a fresh run with the grace period.
+        the issue. Triage is checked after the saved state and history.
         Then the saved state: only state owned by `resume_task` or one of
         `resume_owners` is resumed; without it the run starts from the
         beginning without the grace period ("start_resumed"). Otherwise the
@@ -2602,7 +2670,7 @@ class ForgeEngine:
         waiting out an open question, help request or comment request first.
         """
         issue = await self.read_issue()
-        finished = issue.status_kind in ("completed", "canceled")
+        finished = self._finished(issue, started=False)
         if finished:
             await self.clear_state()
             # A stop path: a failure must not open a help request on a
@@ -2612,10 +2680,6 @@ class ForgeEngine:
             self._working = issue.has(labels.WORKING)
             await self._working_off(best_effort=True)
             return "", "finished"
-        if issue.status_name == self.cfg.status_triage:
-            # It went back to Triage while no run watched: a fresh run for that entry.
-            self.triage_key = issue.triage_entered_at
-            return "start", ""
         snapshot = await self._step(
             "state.load", lambda: self.ctx.kv_get(self._state_key())
         )
@@ -2624,11 +2688,36 @@ class ForgeEngine:
             or snapshot.get("phase") not in PHASES
             or snapshot.get("owner") not in (self.resume_task, *self.resume_owners)
         ):
-            # Nothing saved, or saved by a run that is not the stopped one nor
-            # one it could take the state over from.
+            # No state belongs to this run. History distinguishes a fresh issue.
+            if issue.status_name == self.cfg.status_triage:
+                history = await self._status_history(issue)
+                if not any(
+                    move["to"]
+                    in (
+                        self.cfg.status_in_progress,
+                        self.cfg.status_done,
+                        self.cfg.status_canceled,
+                    )
+                    for move in history
+                ):
+                    self.triage_key = issue.triage_entered_at
+                    return "start", ""
+                self._restoring_status = True
+                try:
+                    issue = await self._restore_triage(issue)
+                finally:
+                    self._restoring_status = False
+                self._require_unfinished(issue, started=False)
             return "start_resumed", ""
         self._restore(snapshot)
         self._state_ready = True
+        if self._status_note:
+            note = self._status_note
+            comments = await self.list_comments()
+            count = sum(c.from_workflow and c.body == note["body"] for c in comments)
+            if count == note["posted_before"]:
+                await self.comment(note["body"])
+            self._status_note = None
         # A decision gate in a decision phase waits for its person still, also
         # when the open gate saved next to it is a help request or a comment
         # request that is waited out first.
@@ -2658,6 +2747,14 @@ class ForgeEngine:
         self.my_run = run_marker(resumed.body) or run_id
         # The state is this run's now: stopped by the next switch, it resumes.
         await self.save_state()
+        if issue.status_name == self.cfg.status_triage:
+            self._restoring_status = True
+            try:
+                issue = await self._restore_triage(issue)
+            finally:
+                self._restoring_status = False
+            self._require_unfinished(issue, started=False)
+            await self._keep_in_progress(issue)
         gate = self._open_gate
         if gate and gate["kind"] not in DECISION_GATES:
             # A question, help request or comment request: wait it out, then
@@ -2805,7 +2902,7 @@ class ForgeEngine:
         a person's pixi-stop or pixi-skip makes it wait for the label to come
         off first."""
         issue = await self.read_issue()
-        if issue.status_kind in ("completed", "canceled"):
+        if self._finished(issue, started=False):
             return "finished"
         label = await self._stop_label(issue)
         if label:
@@ -4085,9 +4182,8 @@ class ForgeEngine:
         await self.save_state("merging", {"decision": asdict(decision), "auto": auto})
         self._merging = True
         outcome = await self.merge_phase(auto=auto)
-        # A branch that moved sends the loop round again (CI, review, risk,
-        # merge): the window stays open, so a Done set there does not end the
-        # run before the rest goes in.
+        # A moved branch starts another round within the merge window, so
+        # status restoration still lists the pull requests not merged yet.
         if outcome != "changed":
             self._merging = False
         return outcome
@@ -4188,8 +4284,8 @@ class ForgeEngine:
             self.answered.clear()
             assert decision is not None
             if outcome == "review":
-                # The merge is over for now and a person decides: a closed
-                # issue stops the run at that gate as before.
+                # A person decides now, so status restoration uses the
+                # ordinary comment instead of the merge-window comment.
                 self._merging = False
                 if decision.route == "auto":
                     decision = replace(

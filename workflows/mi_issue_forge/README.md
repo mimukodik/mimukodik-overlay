@@ -182,7 +182,7 @@ and the merge have their own diagrams below the table.
 
 | Phase | Who | What happens |
 |---|---|---|
-| Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name, including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue enters Triage without `pixi-skip` → one run starts. If an earlier run on the issue posted its start comment, it is cancelled first (immediately; its sandboxes are not reused), also when `pixi-skip` is on; an earlier run still in its grace period or waiting for a slot ends at its next look. |
+| Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name, including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue that never started enters Triage without `pixi-skip` → one run starts. A started issue cannot return to Triage; its previous status is restored with a comment. |
 | Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then creates any missing `pixi-` label, removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
 | Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
@@ -198,8 +198,7 @@ and the merge have their own diagrams below the table.
 Always: `pixi-stop` stops the run at once and `pixi-skip` before its next
 step; removing the label lets it go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)).
 Only a person's label stops it: an app's, or one whose author cannot be read,
-gets a ⚠️ comment and the run goes on. A status that turns **Done** during
-the merge does not stop it either (see [Merge](#merge)). An agent question
+gets a ⚠️ comment and the run goes on. During a run, Canceled ends it at the next check; other status changes are restored with a comment (see [Merge](#merge)). An agent question
 adds `pixi-needs-input` and waits until a person removes the label; the
 answer is read from the comments people wrote since the question; when the
 label comes off without one, Pixi asks for a comment and puts the label back,
@@ -218,9 +217,9 @@ and without reminders; it only comments again when a change it saw does not
 count (a gate label added or removed by a bot or an app, or a doorbell while
 the gate's condition does not hold: "still waiting"), or when a person reacted
 after the issue gave its slot up and no slot is free ("⏳ **Waiting for a free
-slot.**"). Moving the issue back to
-Triage replaces the run: the old run is cancelled (or, when it has not
-started yet, ends at its next look), and a new run starts from the beginning.
+slot.**"). A started issue moved to Triage is restored to its previous status,
+with a comment explaining that rollback is unsupported. To start over, cancel
+the issue and create a new one.
 
 A PR merged by hand on GitHub, outside the workflow, drops out of the run: the
 workflow re-reads every open PR before the CI wait, before and after the
@@ -269,8 +268,8 @@ configured names; they are preserved exactly.
 The workflow writes the configured **In Progress** name when it starts and the
 configured **Done** name after the merge. Each write requires an exact team
 state name. A missing name raises an error naming the team and the configured
-name; another state of the same kind is never selected. The other status-kind
-checks retain their existing behavior in this change.
+name; another state of the same kind is never selected. Status checks use
+the exact configured names too.
 
 ### CI and review loop
 
@@ -334,7 +333,7 @@ accepted them; those heads are the only ones the merge takes.
 
 ```mermaid
 flowchart TD
-  S[Next PR not merged yet] --> CLD{Issue canceled?}
+  S[Next PR not merged yet] --> CLD{Canceled? Other changes restored<br/>with a comment}
   CLD -- yes --> FIN[The run ends silently]
   CLD -- no --> HR{pixi-human-review added<br/>before an auto merge?}
   HR -- yes --> G2[Switched to human review, Gate 2]
@@ -381,45 +380,11 @@ and goes back to CI, review and risk; Gate 2 follows when the new risk
 decision needs a person. A pull request without CI ("this repo has no CI." in the CI comment)
 counts as green here when it still has no checks.
 
-A status that turns **Done** during the merge does not stop it, also when a
-person sets it: the run merges the remaining pull requests and ends as usual
-(with the Done comment and the labels). The window covers the rounds the merge
-starts again (CI, review, risk) for a pull request that moved, and ends when
-every pull request is in, or when the merge hands over to a person's review
-(Gate 2). **Canceled** still ends it silently at the next
-check. At a gate a closed issue ends the run as before.
-
-If a mode switch stops the run in this merge window after the issue became
-**Done**, it is not resumed: linearbot starts no continuation for a completed
-issue, and `resume()` ends on one. Remaining pull requests stay open without
-a comment.
-
-1. On GitHub, check the remaining open pull requests on head branches with
-   the configured `MI_ISSUE_FORGE_BRANCH_PREFIX` (default `pixi/`) whose
-   issue is Done.
-2. Merge or close each remaining pull request by hand. During a deployment,
-   this check comes after the mode is switched off and no run is in flight
-   (see [Rollout](#rollout), step 2).
-
-Example: ENG-127 has two pull requests, `acme/shop-api#1` and
-`acme/shop-web#2`, and the auto merge is going in. At 14:05, right after the
-first one is merged, you set ENG-127 to **Done** by hand.
-
-1. Pixi does not stop. It merges `acme/shop-web#2` too; if that pull request
-   moved meanwhile, it runs the CI, review and risk round for it first, and
-   your Done still does not end the run, unless the merge needs a person. If
-   that round needs a person's review, Gate 2 does not open: the run ends
-   without the gate comment (a switch to human review because of
-   `pixi-human-review` is still announced first). If the merge itself gets
-   stuck (for example GitHub answers "Cannot merge"), Pixi posts its help
-   request with `pixi-needs-human`, and the run ends right after. Either way
-   `acme/shop-web#2` stays open and unmerged: merge or close it yourself on
-   GitHub, and take `pixi-needs-human` off if it is on.
-2. When both are in, Pixi posts the usual Done comment, adds the final
-   labels and takes `pixi-working` off. ENG-127 stays Done, and you do
-   nothing else.
-3. Had you set **Canceled** instead, Pixi would stop at its next check
-   without a comment. `acme/shop-web#2` would stay open and unmerged.
+During the merge window a forbidden status is restored to In Progress with a
+Still merging comment listing the pull requests not merged yet. Canceled ends
+the run at its next check. For example, if ENG-127 has two pull requests and
+Done is set after the first merges, Pixi restores In Progress, names the second
+pull request in its comment, and continues merging it.
 
 ### How a gate waits
 
@@ -427,10 +392,14 @@ first one is merged, you set ENG-127 to **Done** by hand.
 flowchart TD
   O[Gate opens: its labels added,<br/>old decision labels removed,<br/>comment with a gate marker] --> SV[State saved with the open gate]
   SV --> GU{pixi-stop or pixi-skip added by a person,<br/>a newer run of the issue, or the issue closed?}
-  GU -- "added by a person" --> SK[Stop comment, pixi-working off,<br/>slot freed; waits until the label<br/>comes off, then back to the gate]
+  GU -- "added by a person" --> SK[Stop comment, pixi-working off,<br/>slot freed; waits until the label<br/>comes off, then status decides]
   SK --> GU
   GU -- newer run --> SU[The run ends silently]
-  GU -- closed --> FI[Saved state deleted, the slot<br/>freed; the run ends silently]
+  GU -- Canceled --> FI[Saved state deleted, the slot<br/>freed; the run ends silently]
+  GU -- forbidden status --> RS[In Progress and comment]
+  GU -- Triage on a started issue --> TR[Re-read, previous status and comment]
+  RS --> GU
+  TR --> GU
   GU -- no --> C{Gate condition holds?}
   C -- "comment gate: a new comment by a person" --> GO[The run goes on]
   C -- "label gate: label added or removed" --> HU{Did a person change the label?}
@@ -451,7 +420,7 @@ and a comment request (`comment`, opens at a person's new comment). A decision
 gate (Gate 1, Gate 2) first removes its old decision labels, so only a label
 added for this gate counts. There is no time limit and no reminder. "A newer
 run" is a newer run marker on the issue, or a later run of the issue holding
-its slot; that run ends silently. A closed issue (Done or canceled) ends the
+its slot; that run ends silently. Canceled ends the
 run silently too: no comment, the saved state is deleted, the slot freed, and
 the labels stay as they are. Closing rings no doorbell, so the gate notices it
 at its next look. Only the changes listed under [Concurrency
@@ -1198,15 +1167,24 @@ There is no comment; the saved state is deleted and the slot freed; the labels
 
 1. Nothing to do. Remove the labels and close the pull requests on GitHub if
    you like.
-2. To start over later, move the issue back to Triage.
+2. To start over, create a new issue.
 
-A run that is working (an agent turn, a CI wait, a merge) ends silently at
-its next check before its next step, the same way: it does not merge, open
-pull requests or set **Done** on a closed issue. An agent turn that is
-already running finishes first; to stop it at once, add `pixi-stop` and then
-close the issue. One exception: when the issue has several pull requests, a
-status that turns **Done** during the merge does not stop the run, which
-merges the rest; **Canceled** stops it there too (see [Merge](#merge)).
+A run that is working ends at its next check when Canceled is set. A running
+agent turn finishes first; `pixi-stop` interrupts it.
+
+### Status changed while Pixi works
+
+1. If you set Backlog during review, Pixi restores In Progress and explains
+   why. No action is needed. To pause, add `pixi-stop`; to stop for good, set Canceled.
+2. If you set Done during the merge after the first of two pull requests,
+   Pixi restores In Progress and names the second pull request in its comment.
+3. If a started issue enters Triage, linearbot or Pixi restores its previous
+   status and comments: "This issue has already started, so it cannot go back
+   to Triage. I moved it back to In Progress. Rollback is not supported: to
+   start over, set this issue to Canceled and create a new issue." No action is
+   needed.
+4. If Pixi cannot read the previous status, set the status the issue should
+   have, then remove `pixi-needs-human`.
 
 ### Comment request
 
@@ -1500,10 +1478,9 @@ With `pixi-skip` the comments carry that label's name.
   repeating until it answers. If the sandbox is missing, Pixi posts a comment
   and starts a new thread. If the person already removed the stop label,
   every interrupted turn restarts immediately without waiting.
-  Closing the issue ends a stopped run silently, except that Done inside
-  the merge window leaves it waiting: when the stop label comes off, it
-  merges the rest (see [Merge](#merge)). Canceled ends it even there. A newer
-  run of the issue (it entered Triage again) ends it too.
+  Only removal of the stop label ends the wait, except for a newer run.
+  When the label comes off, Canceled ends the run; other forbidden statuses
+  are restored, and Triage is restored to its previous status first.
 
 Example: ENG-125's implementer has worked for 20 minutes when you add
 `pixi-stop` at 11:20.
@@ -1582,18 +1559,15 @@ review (`pixi-sampled`). If it is wrong: revert PR and a new issue."
 3. Remove `pixi-sampled` after the review if you like; a new run on the issue
    removes it anyway.
 
-### Moving the issue back to Triage
+### Triage on a started issue
 
-To start over, move ENG-123 back to Triage (without `pixi-skip`). linearbot
-cancels the old run and starts a new one. After the grace period the new run
-needs a slot: it takes over the slot or queue place the old run held, but
-only if that entry is still in the slot record (a run of another issue that
-looked first drops an ended run's entry), or else waits untouched in Triage
-like any new issue (see [Waiting for a slot](#waiting-for-a-slot)).
-Then you see a new start comment and, when the old run had open pull requests, "♻️ Closed the
-open pull requests of an earlier Pixi run (this run works on a new branch):"
-with their links; then a new plan at Gate 1 (see
-[Cleanup of an earlier run](#cleanup-of-an-earlier-run)).
+A started issue cannot return to Triage. linearbot restores its previous status
+while the mode is on or test; otherwise the forge does so at its next check or
+resume. It comments why and the run goes on. For In Progress the comment is:
+
+> This issue has already started, so it cannot go back to Triage. I moved it back to In Progress. Rollback is not supported: to start over, set this issue to Canceled and create a new issue.
+
+To start over, set Canceled and create a new issue.
 
 ## Labels
 
@@ -1664,14 +1638,9 @@ Linear ──webhook──▶ linearbot ──POST /api/workflows/runs[/{id}/can
 GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-completed)─▶ api-rs
 ```
 
-- **Run marker.** Once a run starts working it posts a comment ending in
-  `` `mi-issue-forge-run:<run-id>` ``. When the issue enters Triage again, linearbot
-  cancels the run of the newest marker posted before that Triage entry (also
-  when `pixi-skip` is on), then starts the new run unless `pixi-skip` is on. A
-  run that has posted no marker yet (in its grace period, or a new issue
-  waiting for a slot) is not cancelled: at its next look it sees the newer
-  Triage entry and ends silently. A run that sees a newer run marker stops
-  silently.
+- **Run marker.** Once a run starts it posts `` `mi-issue-forge-run:<run-id>` ``.
+  Triage starts a run only for an issue that never started. A run that sees a
+  newer run marker stops silently.
 - **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``.
   A stop comment is a gate of kind `stop`, opened by removing `pixi-stop` or
   `pixi-skip`. When a label change opens a gate kind (or adds `pixi-skip` or
@@ -1691,7 +1660,7 @@ GitHub ──webhook──▶ githubbot ──POST /api/workflows/events (ci-com
   `linearbot_forge_comments_truncated` (warn) and goes on with what it read,
   so it may find an older gate or run marker, or none: a doorbell then rings
   the wrong gate or none, and the gate notices the change at its next look
-  (within 30 minutes); a Triage entry may cancel an older run instead of the
+  (within 30 minutes); a newer run marker may end an older run instead of the
   current one, which then stops when it sees the new run's marker. The
   workflow itself reads up to 5,000 comments (50 pages); past that every
   comment read fails, and the run asks a person. This is not fixed.
@@ -1793,12 +1762,17 @@ flowchart TD
   G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners, resume_stopped]
   H --> I{What does the issue show?}
   I -- Done or canceled --> I1[Saved state deleted, nothing to do]
-  I -- back in Triage --> I3[Fresh run for that Triage entry,<br/>with the grace period]
   I -- otherwise --> L{Saved state whose owner is<br/>resume_task or in resume_owners?}
-  L -- no --> WN[Waits out a person's pixi-stop or pixi-skip;<br/>no slot or queue place for this issue,<br/>including its predecessor's]
+  L -- no, never started in Triage --> I3[Fresh run with grace period]
+  L -- no, started in Triage --> I4[Re-read, previous status and comment]
+  I4 -- Done or Canceled --> I1
+  I4 -- otherwise --> WN
+  L -- no, otherwise --> WN[Waits out a person's pixi-stop or pixi-skip;<br/>no slot or queue place for this issue,<br/>including its predecessor's]
   WN --> N[Fresh start without the grace period:<br/>old labels removed, In Progress,<br/>start comment, cleanup, new plan, Gate 1]
   L -- yes --> O[State loaded, missing labels ensured;<br/>takes over the stopped run's slot, if it has one;<br/>continuing comment with its own run marker,<br/>state saved under its own task id]
-  O --> P[Open question, help request or<br/>comment request waited out]
+  O --> IT[Triage on a started issue: re-read,<br/>previous status and comment; Canceled ends,<br/>forbidden status goes to In Progress with comment]
+  IT -- Done or Canceled --> I1
+  IT --> P[Open question, help request or<br/>comment request waited out]
   P --> I2[Waits out a person's pixi-stop or pixi-skip<br/>before any clean-up or step of the saved phase;<br/>no slot or queue place, including its predecessor's;<br/>at a decision gate that still waits, its decision puts pixi-working back on and takes the slot back]
   I2 --> Q[Goes on from the saved phase;<br/>a resumed Gate 2 whose head moved is over:<br/>pixi-working goes on before CI]
   Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
@@ -1836,9 +1810,12 @@ right after its continuing comment, so the next switch stops it and names it
 in `resume_task`. A resume run stopped before that leaves the state with its
 predecessor, which the next resume run still finds through `resume_owners`.
 
-The run first reads the issue: finished (Done or canceled) deletes the saved
-state and ends the run, with nothing to do; back in Triage means a fresh
-run for that Triage entry, with the grace period. Otherwise, a person's
+The run first reads the issue: Done or Canceled deletes the saved state and
+ends the run. It then loads state before handling Triage. With state, takeover
+comes first, then the previous status and comment are restored. Without state,
+history determines whether the issue started: a started issue is restored and
+starts as a returning issue; one that never started gets a fresh grace period.
+A person's
 `pixi-stop` or `pixi-skip` makes it wait before any clean-up or step of the
 saved phase (see [Stop](#stop-pixi-stop-and-pixi-skip)), so the stopped run's
 branch and pull request stay. With saved state, this wait follows the state
@@ -1858,7 +1835,7 @@ off. Then it loads the saved state (a failed load asks a person with
 `pixi-needs-human` and tries again). Without state it may take over (nothing
 saved, a save that failed, or state another run saved) it starts from the
 beginning after waiting out a person's stop label, without the grace period
-and without the Triage check: it
+after the Triage and history checks described above: it
 waits for a slot as a returning issue (see [Concurrency
 limit](#concurrency-limit)), removes the old `pixi-` labels (all except
 `pixi-skip`, `pixi-stop`, `pixi-human-review` and `pixi-priority`), sets **In Progress**, posts the start comment,
@@ -2345,7 +2322,7 @@ Example: the deployment lists 300 skill folders in
    `TRACKERS` in `workflow.py`.
 2. Give it an ingress that starts runs with
    `{"tracker": "<name>", "issue_id": "...", "issue_key": "...", "trigger": "triage-create", "triage_key": "..."}`
-   and an idempotency key per Triage entry, cancels the previous run on
+   and an idempotency key per Triage entry; it restores a started issue on
    re-entry, and emits `mi-issue-forge-signal` events as described in `events.py`.
    A mode switch like linearbot's starts runs with `"trigger": "mode-resume"`,
    `"resume_task"`, `"resume_owners"` and `"resume_stopped"` (see [Mode

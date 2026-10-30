@@ -12,7 +12,6 @@ does not stop the run: it writes why once per addition and goes on.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 from typing import Any
 
 from _mi_issue_forge_fakes import (
@@ -460,15 +459,12 @@ def test_closing_a_stopped_issue_ends_the_run():
         return implement(w, text, kwargs)
 
     world.responses["implement"] = [skip_meanwhile]
-    world.humans["stop"] = [
-        lambda w: setattr(
-            w.tracker,
-            "issue",
-            dataclasses.replace(
-                w.tracker.issue, status_kind="canceled", status_name="Canceled"
-            ),
-        )
-    ]
+
+    def close_and_remove(w):
+        w.tracker.human_status("Canceled")
+        w.tracker.human_remove(labels.SKIP)
+
+    world.humans["stop"] = [close_and_remove]
     result = run(world)
     assert (result["status"], result["reason"]) == ("stopped", "finished")
     assert (world.kv.get(SLOTS) or {}).get("holders", {}) == {}
@@ -514,6 +510,8 @@ def test_a_done_issue_in_the_merge_window_goes_on_when_the_stop_label_comes_off(
     assert waited == ["completed"]
     assert STOP_TEXT in bodies(world)
     assert len(world.github.merges) == 1
+    assert "Still merging" in bodies(world)
+    assert world.tracker.statuses.count("in_progress") == 2
 
 
 def test_a_newer_run_ends_a_stopped_run():

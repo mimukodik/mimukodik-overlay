@@ -106,6 +106,35 @@ def stop_author_unreadable(label: str) -> str:
     )
 
 
+def status_restored(found: str, in_progress: str, canceled: str) -> str:
+    return (
+        f"ℹ️ **Status set back to {in_progress}.** This issue was moved to {found} "
+        f"while Pixi works on it; during a run only {in_progress} is allowed. "
+        f"To pause the run, add the `pixi-stop` label; to stop it for good, "
+        f"set the issue to {canceled}."
+    )
+
+
+def still_merging(
+    prs: Sequence[Mapping[str, Any]], found: str, in_progress: str, canceled: str
+) -> str:
+    links = ", ".join(_pr_link(pr) for pr in prs)
+    verb = "is" if len(prs) == 1 else "are"
+    return (
+        f"ℹ️ **Still merging.** {links} {verb} not merged yet, so I set the status "
+        f"back to {in_progress} from {found}. To pause the run, add the `pixi-stop` "
+        f"label; to stop it for good, set the issue to {canceled}."
+    )
+
+
+def triage_restored(previous: str) -> str:
+    return (
+        "This issue has already started, so it cannot go back to Triage. "
+        f"I moved it back to {previous}. Rollback is not supported: to start over, "
+        "set this issue to Canceled and create a new issue."
+    )
+
+
 # -- questions & failures ----------------------------------------------------
 
 

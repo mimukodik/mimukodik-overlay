@@ -1091,25 +1091,22 @@ def test_pixi_skip_set_while_stopped_waits_and_goes_on_when_it_comes_off():
     assert "⏹️ Stopped because of the `pixi-skip` label." in bodies(world)
 
 
-def test_an_issue_back_in_triage_gets_a_fresh_run():
+def test_started_issue_in_triage_resumes_saved_phase():
     world = happy_world()
     world.humans["review"] = [stop]
     stopped_run(world)
-    world.tracker.issue = dataclasses.replace(
-        world.tracker.issue,
-        status_kind="triage",
-        status_name="Triage",
-        triage_entered_at="2026-01-02T00:00:00.000Z",
-    )
+    world.tracker.human_status("Triage")
     world.humans["plan"] = [approve_plan]
     world.humans["review"] = [approve_review]
     turns = len(world.agent_calls)
 
     assert resume(world)["status"] == "merged"
 
-    assert world.agent_calls[turns]["role"] == "planner"
-    assert "Pixi is continuing this issue" not in bodies(world)
-    assert sum(s.endswith(":grace.wait") for s in world.sleeps) == 2
+    assert all(call["role"] != "planner" for call in world.agent_calls[turns:])
+    assert bodies(world).index("Pixi is continuing this issue") < bodies(world).index(
+        M.triage_restored("In Progress")
+    )
+    assert sum(s.endswith(":grace.wait") for s in world.sleeps) == 1
 
 
 def test_without_saved_state_the_run_starts_without_the_grace_period():

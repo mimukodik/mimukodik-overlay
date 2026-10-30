@@ -82,7 +82,17 @@ class FakeTracker:
         self.label_names: list[str] = []
         self.comments: list[TrackerComment] = []
         self.statuses: list[str] = []
-        self.status_kinds = {"In Progress": "started", "Done": "completed"}
+        self.status_kinds = {
+            "In Progress": "started",
+            "Done": "completed",
+            "Triage": "triage",
+            "Backlog": "backlog",
+            "Todo": "unstarted",
+            "In Review": "started",
+            "Canceled": "canceled",
+            "Duplicate": "canceled",
+        }
+        self.moves: list[dict[str, str]] = []
         self.ensured = 0
         self.mutations = 0
         self.fail_comments = 0
@@ -102,6 +112,21 @@ class FakeTracker:
         self.log: list[dict[str, str]] = []
 
     # helpers for scripted humans ---------------------------------------------
+    def human_status(self, name: str) -> None:
+        self.moves.append(
+            {"from": self.issue.status_name, "to": name, "at": self.clock.peek()}
+        )
+        self.issue = TrackerIssue(
+            **{
+                **self.issue.to_dict(),
+                "status_name": name,
+                "status_kind": self.status_kinds[name],
+            }
+        )
+
+    def status_history(self, issue):
+        return list(self.moves)
+
     def human_add(self, name: str) -> None:
         self.human_label_times.append(self.clock.peek())
         self.added_at[name] = self.clock.peek()
@@ -201,7 +226,16 @@ class FakeTracker:
     def set_status(self, issue, name: str) -> str:
         self.mutations += 1
         kind = self.status_kinds[name]
-        self.statuses.append("in_progress" if kind == "started" else "done")
+        self.moves.append(
+            {"from": self.issue.status_name, "to": name, "at": self.clock.peek()}
+        )
+        self.statuses.append(
+            "in_progress"
+            if name == "In Progress"
+            else "done"
+            if name == "Done"
+            else name
+        )
         self.issue = TrackerIssue(
             **{
                 **self.issue.to_dict(),

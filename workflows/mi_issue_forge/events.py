@@ -1,10 +1,10 @@
 """Signalling contract between a tracker ingress and the mi-issue-forge workflow.
 
 Run marker. Once a run starts working it posts a comment whose last line is
-`mi-issue-forge-run:<run_id>`. When the issue enters Triage again, the ingress cancels
-the run named by the newest run marker posted before that Triage entry, then
-starts the new run; a run that finds a newer run marker than its own stops
-silently.
+`mi-issue-forge-run:<run_id>`. A Triage entry starts a run only when the issue
+has never been In Progress, Done or Canceled. The ingress does not cancel a run
+when the issue enters Triage. A run that finds a newer run marker than its own
+stops silently.
 
 Gate marker. When the workflow opens a human gate it posts a tracker comment
 whose last line is `mi-issue-forge-gate:<run>:<kind>-<n>` and then waits for the
