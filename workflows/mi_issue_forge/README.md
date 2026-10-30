@@ -1446,12 +1446,11 @@ You see "🛑 **Could not resolve the merge conflicts of acme/shop-api#1 after 3
 
 ### Unverified label or removal
 
-A bot, an automation or an app changed a gate label. Pixi checks the issue
-history and accepts only a person's change. You see "⚠️ The
-`pixi-plan-approved` label was not added by a person (or I cannot verify it),
-so I do not accept it. Please add it again yourself." and the label is removed
-again; or "⚠️ The `pixi-needs-human` label was not removed by a person (or I
-cannot verify it), so I put it back. Remove it yourself when you are done."
+Pixi checks the issue history and accepts only a person's gate-label change.
+For a recorded nonhuman change, its comment names the actor and time when
+available. If no matching change appears in the history, the comment says so.
+The label is removed again after an unverified addition, or put back after an
+unverified removal.
 
 1. Make the change yourself in Linear.
 2. The gate goes on as usual.
@@ -1480,7 +1479,8 @@ described below.
 - an app added it: "⚠️ The `pixi-stop` label was added by an app, not a
   person, so I keep going. To stop the run, a person has to add it."
 - who added it cannot be read: "⚠️ I could not read who added the `pixi-stop`
-  label, so I keep going and check again at my next step."
+  label, so I keep going and check again at my next step." The comment includes
+  the error. If history was read but has no addition, it says so instead.
 
 With `pixi-skip` the comments carry that label's name.
 

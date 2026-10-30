@@ -9,6 +9,7 @@ import pytest
 from _mi_issue_forge_fakes import STATUS_ENV
 
 from workflows.mi_issue_forge import events, labels
+from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge import workflow as forge_workflow
 from workflows.mi_issue_forge.agent_output import extract_json_object, final_json_kind
 from workflows.mi_issue_forge.ci import evaluate_ci
@@ -1337,3 +1338,84 @@ def test_status_kind_is_one_of_the_neutral_kinds():
     assert data["status_kind"] == "started"
     assert TrackerIssue.from_dict({"status_kind": "archived"}).status_kind == "unknown"
     assert TrackerIssue.from_dict({}).status_kind == "unknown"
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_bot_label_history_names_actor_in_comment(removed):
+    field = "removedLabelIds" if removed else "addedLabelIds"
+    node = {
+        "createdAt": "2026-01-03",
+        field: ["team-ready"],
+        "actor": None,
+        "botActor": {"name": "Build bot"},
+    }
+    tracker = LinearTracker(
+        FakeGraphQL({"ForgeLabels": LABELS, "ForgeLabelHistory": history(node)})
+    )
+    actor = tracker.label_actor(ISSUE, "pixi-plan-ready", removed=removed)
+    assert (actor.added, actor.by_human, actor.actor_name, actor.added_at) == (
+        True,
+        False,
+        "Build bot",
+        "2026-01-03",
+    )
+    render = M.unverified_removal if removed else M.unverified_label
+    verb = "removed" if removed else "added"
+    consequence = (
+        "so I put it back. Remove it yourself when you are done."
+        if removed
+        else "so I do not accept it. Please add it again yourself."
+    )
+    assert render("pixi-plan-ready", "run:gate-1", actor) == (
+        f"⚠️ The `pixi-plan-ready` label was not {verb} by a person (actor: Build bot; time: 2026-01-03), {consequence}\n\n"
+        "`mi-issue-forge-gate:run:gate-1`"
+    )
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_missing_label_history_comment(removed):
+    tracker = LinearTracker(
+        FakeGraphQL({"ForgeLabels": LABELS, "ForgeLabelHistory": history()})
+    )
+    actor = tracker.label_actor(ISSUE, "pixi-plan-ready", removed=removed)
+    render = M.unverified_removal if removed else M.unverified_label
+    noun = "removal" if removed else "addition"
+    consequence = (
+        "so I put it back. Remove it yourself when you are done."
+        if removed
+        else "so I do not accept it. Please add it again yourself."
+    )
+    assert render("pixi-plan-ready", "run:gate-1", actor) == (
+        f"⚠️ The label history holds no {noun} of the `pixi-plan-ready` label, {consequence}\n\n"
+        "`mi-issue-forge-gate:run:gate-1`"
+    )
+
+
+@pytest.mark.parametrize(
+    "name,time,detail",
+    [
+        ("", "", ""),
+        ("Build bot", "", " (actor: Build bot)"),
+        ("", "2026-01-03", " (time: 2026-01-03)"),
+    ],
+)
+def test_nonhuman_label_comment_omits_only_missing_details(name, time, detail):
+    from workflows.mi_issue_forge.tracker import LabelActor
+
+    assert M.unverified_label(
+        "ready", "run:gate-1", LabelActor(True, False, name, time)
+    ) == (
+        f"⚠️ The `ready` label was not added by a person{detail}, so I do not accept it. Please add it again yourself.\n\n"
+        "`mi-issue-forge-gate:run:gate-1`"
+    )
+
+
+def test_multiline_label_actor_is_in_a_code_block():
+    from workflows.mi_issue_forge.tracker import LabelActor
+
+    assert M.unverified_removal(
+        "ready", "run:gate-1", LabelActor(True, False, "first\nsecond", "")
+    ) == (
+        "⚠️ The `ready` label was not removed by a person, so I put it back. Remove it yourself when you are done.\n\n"
+        "actor:\n```\nfirst\nsecond\n```\n\n`mi-issue-forge-gate:run:gate-1`"
+    )

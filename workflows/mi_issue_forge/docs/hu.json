@@ -1036,16 +1036,32 @@
     "hu": "⚠️ Nem tudtam kiolvasni, ki tette fel a `pixi-skip` címkét, ezért továbbmegyek, és a következő lépésnél újra megnézem."
   },
   {
+    "en": "Error: RuntimeError: Linear is down",
+    "hu": "Hiba: RuntimeError: Linear is down"
+  },
+  {
+    "en": "⚠️ The label history holds no addition of the `pixi-skip` label, so I keep going and check again at my next step.",
+    "hu": "⚠️ A címke előzményeiben nincs a `pixi-skip` címke felhelyezése, ezért továbbmegyek, és a következő lépésnél újra megnézem."
+  },
+  {
     "en": "♻️ Closed the open pull requests of an earlier Pixi run (this run works on a new branch):",
     "hu": "♻️ Lezártam egy korábbi Pixi-futás nyitott pull requestjeit (ez a futás új branchen dolgozik):"
   },
   {
-    "en": "⚠️ The `pixi-plan-approved` label was not added by a person (or I cannot verify it), so I do not accept it. Please add it again yourself.",
-    "hu": "⚠️ A `pixi-plan-approved` címkét nem ember tette fel (vagy nem tudom ellenőrizni), ezért nem fogadom el. Kérlek, tedd fel újra te magad."
+    "en": "⚠️ The `pixi-plan-approved` label was not added by a person (actor: Build bot; time: 2026-01-03), so I do not accept it. Please add it again yourself.",
+    "hu": "⚠️ A `pixi-plan-approved` címkét nem ember tette fel (szereplő: Build bot; idő: 2026-01-03), ezért nem fogadom el. Kérlek, tedd fel újra te magad."
   },
   {
-    "en": "⚠️ The `pixi-needs-human` label was not removed by a person (or I cannot verify it), so I put it back. Remove it yourself when you are done.",
-    "hu": "⚠️ A `pixi-needs-human` címkét nem ember vette le (vagy nem tudom ellenőrizni), ezért visszatettem. Ha végeztél, vedd le te magad."
+    "en": "⚠️ The label history holds no addition of the `pixi-plan-approved` label, so I do not accept it. Please add it again yourself.",
+    "hu": "⚠️ A címke előzményeiben nincs a `pixi-plan-approved` címke felhelyezése, ezért nem fogadom el. Kérlek, tedd fel újra te magad."
+  },
+  {
+    "en": "⚠️ The `pixi-needs-human` label was not removed by a person (actor: Build bot; time: 2026-01-03), so I put it back. Remove it yourself when you are done.",
+    "hu": "⚠️ A `pixi-needs-human` címkét nem ember vette le (szereplő: Build bot; idő: 2026-01-03), ezért visszatettem. Ha végeztél, vedd le te magad."
+  },
+  {
+    "en": "⚠️ The label history holds no removal of the `pixi-needs-human` label, so I put it back. Remove it yourself when you are done.",
+    "hu": "⚠️ A címke előzményeiben nincs a `pixi-needs-human` címke levétele, ezért visszatettem. Ha végeztél, vedd le te magad."
   },
   {
     "en": "Done.",

@@ -1102,7 +1102,9 @@ class ForgeEngine:
             )
             if not data.get("ok"):
                 await self._stop_notice(
-                    name, _UNREADABLE, M.stop_author_unreadable(name)
+                    name,
+                    _UNREADABLE,
+                    M.stop_author_unreadable(name, data.get("error", "")),
                 )
                 continue
             actor = LabelActor.from_dict(data.get("value") or {})
@@ -1114,9 +1116,7 @@ class ForgeEngine:
                 )
             else:
                 # No change in the history to read an author from.
-                await self._stop_notice(
-                    name, _UNREADABLE, M.stop_author_unreadable(name)
-                )
+                await self._stop_notice(name, _UNREADABLE, M.stop_author_missing(name))
         return ""
 
     async def _stop_notice(self, name: str, addition: str, body: str) -> None:
@@ -2051,10 +2051,10 @@ class ForgeEngine:
                     pass
                 elif removed:
                     await self.add_label(label)
-                    await self.comment(M.unverified_removal(label, token))
+                    await self.comment(M.unverified_removal(label, token, actor))
                 else:
                     await self.remove_label(label)
-                    await self.comment(M.unverified_label(label, token))
+                    await self.comment(M.unverified_label(label, token, actor))
                 if not missing_gate:
                     await self._gate_opened(
                         kind, token, anchor, extra or {}, seen=hold.seen

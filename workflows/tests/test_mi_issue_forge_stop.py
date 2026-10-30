@@ -43,10 +43,12 @@ APP_TEXT = (
     "⚠️ The `pixi-stop` label was added by an app, not a person, so I keep "
     "going. To stop the run, a person has to add it."
 )
-UNREADABLE_TEXT = (
+UNREADABLE_BASE = (
     "⚠️ I could not read who added the `pixi-stop` label, so I keep going and "
     "check again at my next step."
 )
+
+UNREADABLE_TEXT = UNREADABLE_BASE + "\n\nError: RuntimeError: Linear is down"
 
 
 def _remove(label: str, seen: list | None = None):
@@ -82,7 +84,10 @@ def test_the_stop_comments_say_how_to_go_on():
     assert M.stopped_by_skip() == SKIP_TEXT
     assert M.stopped_by_stop() == STOP_TEXT
     assert M.stop_added_by_app(labels.STOP) == APP_TEXT
-    assert M.stop_author_unreadable(labels.STOP) == UNREADABLE_TEXT
+    assert (
+        M.stop_author_unreadable(labels.STOP, "RuntimeError: Linear is down")
+        == UNREADABLE_TEXT
+    )
     assert M.stop_added_by_app(labels.SKIP) == APP_TEXT.replace(
         "`pixi-stop`", "`pixi-skip`"
     )
@@ -133,7 +138,12 @@ def test_a_stop_label_whose_adder_cannot_be_read_does_not_stop_the_run():
     world.tracker.label_actor = unreadable  # type: ignore[method-assign]
     assert run(world)["status"] == "merged"
     # One comment per addition, not one per check; the label stayed on.
-    assert bodies(world).count(M.stop_author_unreadable(labels.SKIP)) == 1
+    assert (
+        bodies(world).count(
+            "⚠️ I could not read who added the `pixi-skip` label, so I keep going and check again at my next step.\n\nError: RuntimeError: Linear is down"
+        )
+        == 1
+    )
     assert SKIP_TEXT not in bodies(world)
     assert not [t for t in world.waits if t.startswith("stop-")]
     assert reads[0] > 1  # asked again at its next check
@@ -177,7 +187,9 @@ def test_a_stop_label_without_a_history_entry_gets_the_unreadable_comment():
     engine = make_engine(world)
     engine.issue = world.tracker.get_issue(world.tracker.issue.id)
     assert asyncio.run(engine._stop_label(engine.issue)) == ""
-    assert world.tracker.bodies() == [UNREADABLE_TEXT]
+    assert world.tracker.bodies() == [
+        "⚠️ The label history holds no addition of the `pixi-stop` label, so I keep going and check again at my next step."
+    ]
 
 
 def test_an_app_label_gets_a_new_comment_when_it_comes_back():
