@@ -15,6 +15,7 @@ toStateId, Comment.user/botActor, User.app).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from typing import Any, Protocol
 
@@ -189,12 +190,21 @@ class LinearHttpClient:
         response = self._http.post(
             "", json={"query": query, "variables": variables or {}}
         )
-        response.raise_for_status()
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise httpx.HTTPStatusError(
+                f"{exc}\n{response.text}", request=exc.request, response=exc.response
+            ) from exc
         data = response.json()
         if data.get("errors"):
             first = data["errors"][0]
             message = first.get("message") if isinstance(first, dict) else str(first)
-            raise LinearTrackerError(f"Linear API error: {message}")
+            error = LinearTrackerError(
+                f"Linear API error: {message}\n{json.dumps(data['errors'], ensure_ascii=False)}"
+            )
+            error.first_message = str(message)
+            raise error
         return data.get("data") or {}
 
 
@@ -399,7 +409,7 @@ class LinearTracker:
                 "issueRemoveLabel",
             )
         except LinearTrackerError as exc:
-            if "label not on issue" in str(exc).lower():
+            if "label not on issue" in getattr(exc, "first_message", str(exc)).lower():
                 return
             self._labels = None
             self._resolve_label(issue, name, required=True, refresh=False)

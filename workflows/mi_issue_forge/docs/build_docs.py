@@ -32,7 +32,7 @@ def segments(text: str) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     prose: list[str] = []
     code: list[str] = []
-    fence = False
+    fence = 0
 
     def flush() -> None:
         if prose:
@@ -40,18 +40,20 @@ def segments(text: str) -> list[tuple[str, str]]:
             prose.clear()
 
     for line in text.split("\n"):
-        if line.strip().startswith("```"):
-            if fence:
+        opening = re.match(r"^\s*(?:[-+*]\s+)?(`{3,})", line)
+        closing = re.fullmatch(r"\s*(`{3,})\s*", line)
+        if fence:
+            if closing and len(closing.group(1)) >= fence:
                 code.append(line)
                 out.append(("code", "\n".join(code)))
                 code.clear()
+                fence = 0
             else:
-                flush()
                 code.append(line)
-            fence = not fence
-            continue
-        if fence:
+        elif opening:
+            flush()
             code.append(line)
+            fence = len(opening.group(1))
         elif line.strip():
             prose.append(line)
         else:

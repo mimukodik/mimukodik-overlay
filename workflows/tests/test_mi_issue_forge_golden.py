@@ -62,6 +62,11 @@ def comment_templates() -> dict[str, str]:
                 "Validation error: the answer has no JSON object (a fenced ```json block)",
             ],
         ),
+        "technical_failure_multiline": M.needs_human(
+            M.technical_failure_title("plan"),
+            [M.value_line('request failed\n{"detail":"complete"}')],
+            token,
+        ),
         "question": M.question(
             ["Which locale should the date use?"], "task0001abcd:input-1"
         ),

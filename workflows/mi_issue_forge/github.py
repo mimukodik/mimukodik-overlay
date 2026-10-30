@@ -70,7 +70,7 @@ class GitHubClient:
             try:
                 body = response.json()
                 if isinstance(body, dict) and body.get("message"):
-                    message = str(body["message"])
+                    message = f"{body['message']}\n{response.text}"
             except ValueError:
                 pass
             raise GitHubError(response.status_code, message)

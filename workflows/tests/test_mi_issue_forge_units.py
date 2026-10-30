@@ -1419,3 +1419,76 @@ def test_multiline_label_actor_is_in_a_code_block():
         "⚠️ The `ready` label was not removed by a person, so I put it back. Remove it yourself when you are done.\n\n"
         "actor:\n```\nfirst\nsecond\n```\n\n`mi-issue-forge-gate:run:gate-1`"
     )
+
+
+def test_github_error_keeps_complete_response():
+    body = '{"message":"Validation Failed","errors":[{"field":"title"}],"documentation_url":"https://example.com"}'
+    client = github(lambda request: httpx.Response(422, text=body))
+    with pytest.raises(GitHubError) as caught:
+        client._request("GET", "/")
+    assert caught.value.status == 422
+    assert str(caught.value) == f"GitHub API 422: Validation Failed\n{body}"
+
+
+def test_linear_http_error_keeps_response_and_original_context():
+    body = '{"error":"unavailable","detail":"retry later"}'
+    client = LinearHttpClient(
+        "key",
+        http_client=httpx.Client(
+            base_url="https://api.linear.app/graphql",
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(503, text=body)
+            ),
+        ),
+    )
+    with pytest.raises(httpx.HTTPStatusError) as caught:
+        client.execute("query")
+    response = caught.value.response
+    with pytest.raises(httpx.HTTPStatusError) as original:
+        response.raise_for_status()
+    assert caught.value.request is response.request
+    assert str(caught.value) == f"{original.value}\n{body}"
+
+
+@pytest.mark.parametrize(
+    "first,second,returns",
+    [
+        ("permission denied", "Label not on issue", False),
+        ("Label not on issue", "permission denied", True),
+    ],
+)
+def test_linear_graphql_errors_keep_all_details_and_first_controls_removal(
+    first, second, returns
+):
+    errors = [
+        {
+            "message": first,
+            "extensions": {"code": "FAIL"},
+            "path": ["issue"],
+            "locations": [{"line": 1, "column": 2}],
+        },
+        {"message": second, "extensions": {"detail": "complete"}},
+    ]
+    client = LinearHttpClient(
+        "key",
+        http_client=httpx.Client(
+            base_url="https://api.linear.app/graphql",
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(200, json={"errors": errors})
+            ),
+        ),
+    )
+    with pytest.raises(LinearTrackerError) as caught:
+        client.execute("query")
+    assert (
+        str(caught.value)
+        == f"Linear API error: {first}\n{json.dumps(errors, ensure_ascii=False)}"
+    )
+    tracker = LinearTracker(client)
+    tracker._resolve_label = lambda *args, **kwargs: "label-id"
+    if returns:
+        assert tracker.remove_label(ISSUE, "label") is None
+    else:
+        with pytest.raises(LinearTrackerError) as removal:
+            tracker.remove_label(ISSUE, "label")
+        assert str(removal.value) == str(caught.value)

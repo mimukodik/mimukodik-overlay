@@ -652,6 +652,18 @@ def _value_line(prefix: str, value: Any) -> str:
     return f"{prefix} {lines[0] if lines else text}"
 
 
+def value_line(value: Any) -> str:
+    text = _value_line("", value).removeprefix(" ")
+    if text.startswith("\n"):
+        fence = "```"
+        while fence in str(value):
+            fence += "`"
+        lines = text.removeprefix("\n").split("\n")
+        lines[0] = lines[-1] = fence
+        return "\n  ".join(lines)
+    return text
+
+
 def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:
     lines = [
         _value_line(f"{repo}: {diagnosis['failure_type']} —", diagnosis["root_cause"]),
