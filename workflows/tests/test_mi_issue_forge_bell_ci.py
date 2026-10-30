@@ -111,18 +111,30 @@ def test_pending_ring_and_empty_watch():
 
     world.github.check_runs = checks
     ctx = FakeContext(world)
+    comment = world.tracker.comment
+    result_steps = []
+
+    def record_comment(issue, body):
+        if "CI results" in body:
+            result_steps.extend(ctx.step_names)
+        return comment(issue, body)
+
+    world.tracker.comment = record_comment
     assert run(world, ctx=ctx)["status"] == "merged"
     ci_timeouts = [
         timeout for name, timeout in world.wait_timeouts if ":ci.wait." in name
     ]
     assert ci_timeouts == [60, 3600]
-    assert sum(":ci.read.acme/api" in name for name in ctx.step_names) >= 3
+    assert sum(":ci.read.acme/api" in name for name in result_steps) == 3
+    assert ":ci.read.acme/api" in result_steps[-2]
     assert not world.sleeps or not any(":ci." in s for s in world.sleeps)
 
 
 def test_head_change_after_fallback_is_adopted():
-    from _mi_issue_forge_fakes import FakeContext
-    from test_mi_issue_forge_engine import happy_world, run
+    import dataclasses
+
+    from _mi_issue_forge_fakes import GREEN, RED, FakeContext, resolve_human
+    from test_mi_issue_forge_engine import CFG, happy_world, run
 
     world = happy_world()
     world.ci_events = False
@@ -139,13 +151,21 @@ def test_head_change_after_fallback_is_adopted():
         if ":ci.wait." in name:
             pull = w.github.pulls[("acme/api", 1)]
             w.github.push("acme/api", pull.branch)
+            w.github.ci["sha0002"] = [list(RED)]
 
     world.github.check_runs = checks
     world.on_sleep = push
+    world.humans["human"] = [
+        resolve_human(lambda w: w.github.ci.__setitem__("sha0002", [list(GREEN)]))
+    ]
     ctx = FakeContext(world)
-    assert run(world, ctx=ctx)["status"] == "merged"
+    assert (
+        run(world, dataclasses.replace(CFG, ci_fix_max_attempts=1), ctx=ctx)["status"]
+        == "merged"
+    )
     assert heads[:2] == ["sha0001", "sha0002"]
-    assert "ci_fix" not in world.roles()
+    assert world.roles().count("ci_fix") == 1
+    assert not any("CI is still red after" in body for body in world.tracker.bodies())
     assert any(
         (("head_sha", "sha0002"), ("kind", "github_ci"), ("repository", "acme/api"))
         in b["topics"]
@@ -261,6 +281,62 @@ def test_rerun_subscribes_before_dispatch_and_old_attempt_waits():
         ":ci.wait." in name and timeout == 3600 for name, timeout in world.wait_timeouts
     )
     assert not any(":ci.rerun" in name for name in world.sleeps)
+
+
+def test_mode_resume_keeps_rerun_markers_and_waits_for_new_attempt():
+    from _mi_issue_forge_fakes import (
+        DIAGNOSIS,
+        GREEN,
+        RED,
+        change_answer,
+        repo_entry,
+        scope_of,
+    )
+    from test_mi_issue_forge_engine import happy_world
+    from test_mi_issue_forge_resume import KEY, Stopped, resume, stopped_run
+
+    world = happy_world()
+    world.github.ci_by_repo = {"acme/api": [RED]}
+    world.responses["ci_fix"] = [
+        lambda w, t, k: change_answer(
+            [
+                repo_entry(
+                    r, b, "", diagnosis={**DIAGNOSIS, "failure_type": "flaky_or_infra"}
+                )
+                for r, b in scope_of(t)
+            ]
+        )
+    ]
+    dispatches = []
+    dispatch = world.github.rerun_failed_jobs
+
+    def rerun(repo, sha):
+        dispatches.append(sha)
+        return dispatch(repo, sha)
+
+    world.github.rerun_failed_jobs = rerun
+
+    def cancel(w, name, correlation):
+        if ":ci.rerun" in name:
+            raise Stopped()
+
+    world.before_wait = cancel
+    stopped_run(world)
+    saved = world.kv[KEY]["prs"][0]
+    assert (saved["reran_sha"], saved["reran"], saved["reran_runs"]) == (
+        "sha0001",
+        ["test"],
+        ["1001/0"],
+    )
+    world.before_wait = None
+    world.github.ci["sha0001"] = [[{**RED[0], "id": 1001}]]
+    world.on_ci_wait = lambda w, correlation: w.github.ci.__setitem__(
+        "sha0001", [list(GREEN)]
+    )
+    assert resume(world)["status"] == "merged"
+    assert dispatches == ["sha0001"]
+    assert world.roles().count("ci_fix") == 1
+    assert any(":ci.wait." in name for name, _ in world.wait_timeouts)
 
 
 def test_stop_issue_ring_wakes_pending_ci():
@@ -621,10 +697,28 @@ def test_empty_watch_repeats_until_grace_expires():
     world.github.ci_default = []
     world.ci_events = False
     ctx = FakeContext(world)
+    read_times = []
+    original = world.github.check_runs
+
+    def checks(repo, sha):
+        read_times.append(world.now)
+        return original(repo, sha)
+
+    decision_times = []
+    comment = world.tracker.comment
+
+    def record_comment(issue, body):
+        if "CI results" in body:
+            decision_times.append(world.now)
+        return comment(issue, body)
+
+    world.github.check_runs = checks
+    world.tracker.comment = record_comment
     assert (
         run(world, dataclasses.replace(CFG, no_ci_grace_seconds=120), ctx=ctx)["status"]
         == "merged"
     )
     waits = [timeout for name, timeout in world.wait_timeouts if ":ci.wait." in name]
-    assert waits[:2] == [60, 60]
+    assert waits == [60, 60]
+    assert decision_times == [read_times[0] + 120]
     assert "this repo has no CI." in "\n".join(world.tracker.bodies())

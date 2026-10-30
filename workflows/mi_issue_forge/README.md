@@ -275,7 +275,7 @@ the exact configured names too.
 
 ```mermaid
 flowchart TD
-  A[Re-read the open PRs;<br/>a PR merged by hand drops out] --> W[Wait for CI on every head: a bell on the issue and the head,<br/>the first finished read counts,<br/>at least one read an hour while CI runs]
+  A[Re-read the open PRs;<br/>a PR merged by hand drops out] --> W[Wait for CI on every head: a bell on the issue and the head,<br/>the first finished read counts; only old Actions identities stay pending,<br/>at least one read an hour while CI runs]
   W --> Q{Any PR red?}
   Q -- no --> CC[CI comment; no checks after<br/>10 minutes means no CI]
   Q -- yes --> LIM{3 CI fixes in a row already?}
@@ -283,8 +283,10 @@ flowchart TD
   H1 -- "a person removes the label, counter reset" --> A
   LIM -- no --> F[CI fixer: one turn for every red PR]
   F -- pushed --> A
-  F -- "nothing pushed, every failure flaky,<br/>not re-run on this head yet" --> RR[Failed jobs re-run once, comment]
-  RR --> A
+  F -- "nothing pushed, every failure flaky,<br/>not re-run on this head yet" --> RS[Subscribe to issue and red head topics]
+  RS --> RR[Failed jobs re-run once, comment]
+  RR --> RW[Wait for issue or CI ring,<br/>or hourly fallback]
+  RW --> A
   F -- "nothing pushed, any other case" --> H2[pixi-needs-human:<br/>I am stuck in step cifix]
   H2 -- a person removes the label --> A
   CC --> RV["Review turn: /code-review high --fix,<br/>then /security-review"]

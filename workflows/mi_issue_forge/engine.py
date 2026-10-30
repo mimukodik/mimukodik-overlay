@@ -3778,6 +3778,7 @@ class ForgeEngine:
                     )
                     jobs += [f"{pr['repo']}: {n}" for n in names]
                 await self.comment(M.rerun_note(jobs))
+                await self.save_state()
                 await self._wait(
                     "ci.rerun", BELL_EVENT_TYPE, bell, self.cfg.ci_fallback_poll_seconds
                 )

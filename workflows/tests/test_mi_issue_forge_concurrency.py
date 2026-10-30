@@ -1396,7 +1396,17 @@ def test_a_slot_store_outage_at_the_next_slot_write_asks_a_person():
         resolve_human()(w)
 
     world.humans["human"] = [help_arrives]
-    assert run(world)["status"] == "merged"
+    ctx = FakeContext(world)
+    ci_result_steps = []
+    comment = world.tracker.comment
+
+    def record_ci_result(issue, body):
+        if "CI results" in body:
+            ci_result_steps.extend(ctx.step_names)
+        return comment(issue, body)
+
+    world.tracker.comment = record_ci_result
+    assert run(world, ctx=ctx)["status"] == "merged"
 
     later = world.tracker.bodies()[mark["comments"] :]
     assert "Technical failure in step “slot.boundary”" in later[0]
@@ -1404,7 +1414,7 @@ def test_a_slot_store_outage_at_the_next_slot_write_asks_a_person():
     assert labels.NEEDS_HUMAN not in mark["labels"]
     assert labels.NEEDS_HUMAN in waiting[0][1]
     assert world.waits == ["plan-1", "human-1", "review-1"]
-    assert any("CI results" in body for body in world.tracker.bodies())
+    assert any(":ci.read." in name for name in ci_result_steps)
     assert slept == []  # no quiet retry loop while the store was down
     # The flag is off again: the later gate holds the slot, uses its record
     # again, then gives it back after the grace period. A flag that stayed

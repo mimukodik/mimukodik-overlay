@@ -260,7 +260,7 @@ flowchart TD
     <h3>CI és review kör</h3>
     <pre class="mermaid" aria-label="A CI és a review köre">
 flowchart TD
-  A[A nyitott PR-ok újraolvasása;<br/>a kézzel merge-ölt PR kiesik] --> W[CI-várakozás minden fejen: csengő az issue-ra és a fejre,<br/>az első kész eredmény számít,<br/>futás közben legalább óránként olvas]
+  A[A nyitott PR-ok újraolvasása;<br/>a kézzel merge-ölt PR kiesik] --> W[CI-várakozás minden fejen: csengő az issue-ra és a fejre,<br/>az első kész eredmény számít; csak régi Actions-azonosítókkal tovább vár,<br/>futás közben legalább óránként olvas]
   W --> Q{Van piros PR?}
   Q -- nincs --> CC[CI-komment; 10 perc után<br/>check nélkül: CI nélküli repó]
   Q -- van --> LIM{Már 3 CI-javítás egymás után?}
@@ -268,8 +268,10 @@ flowchart TD
   H1 -- "az ember leveszi a címkét, a számláló nullázódik" --> A
   LIM -- nem --> F[CI-javító: egy turn minden piros PR-ra]
   F -- pusholt --> A
-  F -- "nem pusholt, minden hiba flaky,<br/>ezen a fejen még nem futott újra" --> RR[A bukott jobok egyszeri<br/>újrafuttatása, komment]
-  RR --> A
+  F -- "nem pusholt, minden hiba flaky,<br/>ezen a fejen még nem futott újra" --> RS[Feliratkozás az issue és a piros fejek témáira]
+  RS --> RR[A bukott jobok egyszeri<br/>újrafuttatása, komment]
+  RR --> RW[Várakozás issue- vagy CI-csengőre,<br/>vagy az óránkénti tartalékra]
+  RW --> A
   F -- "nem pusholt, minden más eset" --> H2[pixi-needs-human:<br/>I am stuck in step cifix]
   H2 -- az ember leveszi a címkét --> A
   CC --> RV["Review-turn: /code-review high --fix,<br/>utána /security-review"]
