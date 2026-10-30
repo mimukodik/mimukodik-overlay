@@ -2033,8 +2033,62 @@ def test_a_slot_handed_to_a_waiter_that_stops_waiting_is_freed():
     assert [e["issue"] for e in world.kv[SLOTS]["queue"]] == ["a"]
 
 
+def handoff_context(world):
+    from workflows.mi_issue_forge.events import BELL_EVENT_TYPE, slot_topic
+
+    ctx = FakeContext(world)
+    bell = "handoff-recipient"
+    put = ctx.kv_put
+    writes = []
+
+    async def capture(key, value, **kwargs):
+        handoff = (
+            key == SLOTS
+            and "p" in value.get("holders", {})
+            and any(name.startswith("slot.boundary.") for name in ctx.step_names[-1:])
+        )
+        if handoff:
+            await ctx.subscribe_bell(BELL_EVENT_TYPE, bell, [slot_topic("linear")])
+            assert not world.bells[bell]["fired"]
+        before = len(world.slot_rings)
+        result = await put(key, value, **kwargs)
+        if handoff and result:
+            writes.append(
+                (
+                    kwargs.get("notify_slot"),
+                    len(world.slot_rings) - before,
+                    world.bells[bell]["fired"],
+                    copy.deepcopy(value),
+                )
+            )
+        return result
+
+    ctx.kv_put = capture
+    return ctx, writes
+
+
+def assert_handoff(writes, world):
+    assert len(writes) == 1
+    notify, rings, fired, record = writes[0]
+    assert (notify, rings, fired) == ("linear", 1, True)
+    entry = record["holders"]["p"]
+    _, result = slots.take(
+        record,
+        issue_id="p",
+        key="P",
+        owner=entry["owner"],
+        returning=False,
+        now=world.now,
+        regular=CFG.regular_slots,
+        extra=CFG.extra_slots,
+        born=entry["born"],
+    )
+    assert result == "regular"
+
+
 def test_a_holder_that_hands_its_slot_over_rings_the_bell_and_waits_for_the_next():
     world = happy_world()
+    ctx, writes = handoff_context(world)
     queued = [False]
     implement = DEFAULTS["implement"]
 
@@ -2050,13 +2104,14 @@ def test_a_holder_that_hands_its_slot_over_rings_the_bell_and_waits_for_the_next
 
     world.responses["implement"] = [queue_priority]
     free_on(world, "p")
-    assert run(world)["status"] == "merged"
-    assert "linear" in world.slot_rings
+    assert run(world, ctx=ctx)["status"] == "merged"
+    assert_handoff(writes, world)
     assert bodies(world).count("⏳ **Waiting for a free slot.**") == 1
 
 
 def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():
     world = happy_world()
+    ctx, writes = handoff_context(world)
     world.tracker.human_add(labels.PRIORITY)  # this issue's label: now
     queued = [False]
     implement = DEFAULTS["implement"]
@@ -2073,8 +2128,8 @@ def test_a_priority_holder_gives_way_to_an_issue_whose_label_came_earlier():
 
     world.responses["implement"] = [earlier_priority]
     free_on(world, "p")
-    assert run(world)["status"] == "merged"
-    assert "linear" in world.slot_rings
+    assert run(world, ctx=ctx)["status"] == "merged"
+    assert_handoff(writes, world)
 
 
 def test_a_priority_holder_keeps_its_slot_before_an_issue_whose_label_came_later():

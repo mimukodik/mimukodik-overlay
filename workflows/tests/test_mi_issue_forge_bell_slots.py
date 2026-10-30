@@ -1,6 +1,7 @@
 """Slot changes notify the platform after successful writes."""
 
 import asyncio
+import copy
 
 import pytest
 from _mi_issue_forge_fakes import FakeContext, WouldSuspend
@@ -105,9 +106,19 @@ def test_ended_holder_wakes_waiter_and_is_pruned():
     busy(world, "a", "b")
     world.run_states = {"task-a": "running", "task-b": "running"}
     engine = make_engine(world)
+    ended = []
+    sleeps = []
+    sleep = engine.ctx.sleep
+
+    async def capture_sleep(name, seconds):
+        sleeps.append(name)
+        await sleep(name, seconds)
+
+    engine.ctx.sleep = capture_sleep
 
     def end_holder(w, bell):
         w.run_states["task-b"] = "completed"
+        ended.append(w.now)
 
     world.on_bell_wait = end_holder
 
@@ -119,6 +130,8 @@ def test_ended_holder_wakes_waiter_and_is_pruned():
     assert engine.slot == "regular"
     assert "b" not in world.kv["slots:linear"]["holders"]
     assert world.bell_waits
+    assert not sleeps
+    assert world.now == ended[0]
 
 
 def test_failed_check_asks_and_starts_a_new_observation():
@@ -152,6 +165,8 @@ def test_failed_check_asks_and_starts_a_new_observation():
 
 @pytest.mark.parametrize("failure", ["history", "time"])
 def test_priority_help_ends_observation_before_another_take(failure):
+    from _mi_issue_forge_fakes import resolve_human
+
     from workflows.mi_issue_forge import labels
 
     world = happy_world()
@@ -163,10 +178,14 @@ def test_priority_help_ends_observation_before_another_take(failure):
     actor = world.tracker.label_actor
     requests = []
 
-    def read_actor(issue, name):
-        if failure == "history":
+    def read_actor(issue, name, **kwargs):
+        if (
+            failure == "history"
+            and name == labels.PRIORITY
+            and labels.NEEDS_HUMAN not in world.tracker.label_names
+        ):
             raise RuntimeError("history unavailable")
-        return actor(issue, name)
+        return actor(issue, name, **kwargs)
 
     async def help_request(*args):
         requests.append(args)
@@ -177,13 +196,28 @@ def test_priority_help_ends_observation_before_another_take(failure):
         return "not_in_triage" if issue.status_name == "Backlog" else ""
 
     world.tracker.label_actor = read_actor
-    engine._on_failure = help_request
-    engine.needs_human = help_request
+    if failure == "history":
+        world.humans["human"] = [
+            resolve_human(lambda w: w.tracker.human_status("Backlog"))
+        ]
+    else:
+        engine._on_failure = help_request
+        engine.needs_human = help_request
     assert (
         asyncio.run(engine.acquire_slot(returning=False, still_wanted=wanted))
         == "not_in_triage"
     )
-    assert len(requests) == 1
+    if failure == "history":
+        comments = world.tracker.bodies()
+        assert (
+            sum(
+                "Technical failure in step “priority.when”" in body for body in comments
+            )
+            == 1
+        )
+        assert any("RuntimeError: history unavailable" in body for body in comments)
+    else:
+        assert len(requests) == 1
     assert len([n for n in ctx.step_names if n.startswith("priority.when.")]) == 1
     assert not any(n.startswith("slot.take.") for n in ctx.step_names)
 
@@ -234,9 +268,12 @@ def test_answered_added_subscription_restarts_before_taking(after_take):
     take = engine._take_slot
     takes = []
     helped = []
+    subscriptions = []
+    reads = []
     failures = [3]
 
     async def subscribe_topics(event, bell, topics):
+        subscriptions.append((len(helped), bell, ctx.step_names[-1]))
         if failures[0] and any(
             t.get("task_id") == ("task-c" if after_take else "task-a") for t in topics
         ):
@@ -256,6 +293,7 @@ def test_answered_added_subscription_restarts_before_taking(after_take):
         return await take(returning=returning)
 
     async def wanted():
+        reads.append((len(helped), len(subscriptions)))
         issue = await engine.read_issue()
         return "not_in_triage" if issue.status_name == "Backlog" else ""
 
@@ -268,6 +306,11 @@ def test_answered_added_subscription_restarts_before_taking(after_take):
     )
     assert helped == [("bell.subscribe", "RuntimeError: subscription unavailable")]
     assert len(takes) == (2 if after_take else 1)
+    before = [bell for phase, bell, _ in subscriptions if not phase]
+    after = [(bell, step) for phase, bell, step in subscriptions if phase]
+    assert after and after[-1][0] not in before
+    assert after[-1][1].startswith("bell.subscribe.")
+    assert reads[-1] == (1, len(subscriptions))
 
 
 def test_holder_label_changed_during_subscription_is_read_again(monkeypatch):
@@ -320,8 +363,24 @@ def test_ended_holder_is_pruned_before_its_unreadable_issue_is_checked():
     world.run_states = {"task-a": "completed", "task-b": "running"}
     engine = make_engine(world)
     original = world.tracker.get_issue
+    trace = []
+    take = engine._take_slot
+
+    async def capture_take(*, returning):
+        rings = len(world.slot_rings)
+        result = await take(returning=returning)
+        trace.append(
+            (
+                "take",
+                result,
+                copy.deepcopy(world.kv["slots:linear"]),
+                len(world.slot_rings) - rings,
+            )
+        )
+        return result
 
     def read(issue):
+        trace.append(("read", issue))
         if issue == "a":
             raise RuntimeError("deleted")
         return original(issue)
@@ -331,10 +390,14 @@ def test_ended_holder_is_pruned_before_its_unreadable_issue_is_checked():
         return ""
 
     world.tracker.get_issue = read
+    engine._take_slot = capture_take
     assert asyncio.run(engine.acquire_slot(returning=False, still_wanted=wanted)) == ""
     assert engine.slot == "regular"
     assert "a" not in world.kv["slots:linear"]["holders"]
     assert not world.bell_waits
+    first = next(x for x in trace if x[0] == "take")
+    assert first[1] == "rediscover" and "a" not in first[2]["holders"] and first[3] == 1
+    assert trace.index(first) < trace.index(("read", "b"))
 
 
 @pytest.mark.parametrize("race", ["new_holder", "conflict"])
@@ -372,10 +435,25 @@ def test_changed_record_is_checked_again_before_priority_take(monkeypatch, race)
     engine_take = engine._take_slot
     attempts = []
     known = []
+    injected_record = []
+    trace = []
+    subscribe = ctx.subscribe_bell
+    original_issue = world.tracker.get_issue
+
+    async def traced_subscribe(event, bell, topics):
+        trace.extend(("subscribe", topic.get("issue_id")) for topic in topics)
+        return await subscribe(event, bell, topics)
+
+    def traced_issue(issue):
+        trace.append(("issue", issue))
+        return original_issue(issue)
 
     async def capture_attempt(*, returning):
         before = len(world.slot_rings)
         result = await engine_take(returning=returning)
+        trace.append(("take", result))
+        if race == "new_holder" and len(attempts) == 1:
+            assert world.kv.get("slots:linear") == injected_record[0]
         attempts.append((result, len(world.slot_rings) - before))
         return result
 
@@ -397,6 +475,7 @@ def test_changed_record_is_checked_again_before_priority_take(monkeypatch, race)
             target, labels=(labels.PRIORITY,)
         )
         injected.append(True)
+        injected_record.append(copy.deepcopy(world.kv["slots:linear"]))
 
     async def get(key):
         if (
@@ -405,12 +484,15 @@ def test_changed_record_is_checked_again_before_priority_take(monkeypatch, race)
             and len([n for n in ctx.step_names if n.startswith("slot.take.")]) == 2
         ):
             modify()
+        trace.append(("record", key))
         return await old_get(key)
 
     if race == "conflict":
         world.slot_conflicts = 1
         world.on_slot_conflict = lambda w: modify()
     ctx.kv_get = get
+    ctx.subscribe_bell = traced_subscribe
+    world.tracker.get_issue = traced_issue
     monkeypatch.setattr(slots, "take", capture)
 
     async def wanted():
@@ -427,6 +509,16 @@ def test_changed_record_is_checked_again_before_priority_take(monkeypatch, race)
     ]
     assert len(rediscoveries) >= 2
     assert attempts[1] == ("rediscover", 0)
+    if race == "new_holder":
+        rejected = trace.index(
+            ("take", "rediscover"), trace.index(("take", "rediscover")) + 1
+        )
+        subscribed = trace.index(("subscribe", target), rejected)
+        assert (
+            subscribed
+            < trace.index(("record", "slots:linear"), subscribed)
+            < trace.index(("issue", target), subscribed)
+        )
     assert known[-1][target] == 20.0
     assert target not in world.kv["slots:linear"].get("yielded", {})
     bell = next(
@@ -453,7 +545,36 @@ def test_stale_continuation_prune_discovers_protected_issue():
     }
     world.run_states = {"stale": "cancelled"}
     added = []
-    world.on_subscribe = lambda w, bell, topics: added.extend(topics)
+    trace = []
+    take = engine._take_slot
+    check = engine._check_holders
+
+    def subscribed(w, bell, topics):
+        added.extend(topics)
+        trace.extend(("subscribe", t.get("issue_id")) for t in topics)
+
+    async def traced_take(*, returning):
+        rings = len(world.slot_rings)
+        result = await take(returning=returning)
+        trace.append(
+            (
+                "take",
+                result,
+                copy.deepcopy(world.kv["slots:linear"]),
+                len(world.slot_rings) - rings,
+            )
+        )
+        return result
+
+    async def traced_check():
+        trace.append(("check",))
+        return await check()
+
+    world.on_subscribe = subscribed
+    before_wait = []
+    world.before_wait = lambda w, name, bell: before_wait.append(len(trace))
+    engine._take_slot = traced_take
+    engine._check_holders = traced_check
 
     async def wanted():
         await engine.read_issue()
@@ -467,6 +588,22 @@ def test_stale_continuation_prune_discovers_protected_issue():
     assert {"kind": "linear_issue", "issue_id": "q"} in added
     assert takes[1]["value"]["result"] != "rediscover"
     assert world.slot_rings[0] == "linear"
+    pruning = next(x for x in trace if x[0] == "take")
+    assert (
+        pruning[1] == "rediscover"
+        and pruning[2].get("continuing", {}) == {}
+        and pruning[3] == 1
+    )
+    trace = trace[: before_wait[0]]
+    wait_takes = [x for x in trace if x[0] == "take"]
+    assert len(wait_takes) == 2
+    subscribed = trace.index(("subscribe", "q"))
+    assert (
+        trace.index(pruning)
+        < subscribed
+        < trace.index(("check",), subscribed)
+        < trace.index(wait_takes[1])
+    )
 
 
 def test_protected_issue_closing_wakes_waiter_without_a_slot_write():
@@ -505,18 +642,18 @@ def test_issue_is_read_after_subscribing_before_the_first_take():
     world = happy_world()
     ctx = FakeContext(world)
     engine = make_engine(world, ctx=ctx)
-    world.tracker.human_status("Backlog")
+    original = ctx.subscribe_bell
 
-    async def wanted():
-        issue = await engine.read_issue()
-        return "not_in_triage" if issue.status_name == "Backlog" else ""
+    async def subscribe(event, bell, topics):
+        world.tracker.human_status("Backlog")
+        return await original(event, bell, topics)
 
-    assert (
-        asyncio.run(engine.acquire_slot(returning=False, still_wanted=wanted))
-        == "not_in_triage"
-    )
+    ctx.subscribe_bell = subscribe
+    assert asyncio.run(engine.start()) == "not_in_triage"
     assert not any(name.startswith("slot.take.") for name in ctx.step_names)
-    assert ctx.step_names[0].startswith("bell.subscribe.")
+    assert not world.slot_rings
+    assert not world.tracker.bodies()
+    assert not any(name.startswith("status.in_progress") for name in ctx.step_names)
 
 
 def test_waiter_priority_time_is_read_in_each_observation(monkeypatch):
@@ -686,6 +823,7 @@ def test_take_help_restarts_and_reads_removed_priority(monkeypatch):
     from test_mi_issue_forge_concurrency import other_issue
 
     from workflows.mi_issue_forge import labels, slots
+    from workflows.mi_issue_forge.tracker import LabelActor
 
     world = happy_world()
     world.suspend_probe = True
@@ -706,6 +844,7 @@ def test_take_help_restarts_and_reads_removed_priority(monkeypatch):
     requests = []
     outcomes = []
     priorities = []
+    known = []
 
     def read(issue):
         if issue == "q" and failures[0]:
@@ -715,6 +854,7 @@ def test_take_help_restarts_and_reads_removed_priority(monkeypatch):
 
     def capture(*args, **kwargs):
         priorities.append(kwargs["priority"])
+        known.append(kwargs["known"].copy())
         return original_take(*args, **kwargs)
 
     async def take(*, returning):
@@ -725,6 +865,10 @@ def test_take_help_restarts_and_reads_removed_priority(monkeypatch):
     async def answer(label, error):
         requests.append((label, error))
         world.tracker.human_remove(labels.PRIORITY)
+        world.tracker.other_issues["a"] = other_issue("a", labels=(labels.PRIORITY,))
+        world.tracker.other_actors[("a", labels.PRIORITY)] = LabelActor(
+            added=True, by_human=True, added_at="1970-01-01T00:00:20Z"
+        )
 
     async def wanted():
         await engine.read_issue()
@@ -758,7 +902,13 @@ def test_take_help_restarts_and_reads_removed_priority(monkeypatch):
     check = next(
         i for i, name in enumerate(after_help) if name.startswith("slot.check.")
     )
-    assert subscribe < read < prune < check
+    commit = next(
+        i
+        for i, name in enumerate(after_help)
+        if i > check and name.startswith("slot.take.")
+    )
+    assert subscribe < read < prune < check < commit
+    assert known[0]["a"] == 20.0
     assert [e["issue"] for e in world.kv["slots:linear"]["queue"]].index("q") < [
         e["issue"] for e in world.kv["slots:linear"]["queue"]
     ].index(engine.issue_id)
@@ -774,6 +924,21 @@ def test_failed_ended_holder_status_asks_then_prunes_before_check():
     original_issue = world.tracker.get_issue
     requests = []
     fixed = [False]
+    trace = []
+    take = engine._take_slot
+
+    async def capture_take(*, returning):
+        rings = len(world.slot_rings)
+        result = await take(returning=returning)
+        trace.append(
+            (
+                "take",
+                result,
+                copy.deepcopy(world.kv["slots:linear"]),
+                len(world.slot_rings) - rings,
+            )
+        )
+        return result
 
     async def status(task):
         if task == "task-a" and not fixed[0]:
@@ -781,6 +946,7 @@ def test_failed_ended_holder_status_asks_then_prunes_before_check():
         return await original_status(task)
 
     def read(issue):
+        trace.append(("read", issue))
         if issue == "a":
             raise RuntimeError("deleted")
         return original_issue(issue)
@@ -796,10 +962,14 @@ def test_failed_ended_holder_status_asks_then_prunes_before_check():
     ctx.run_status = status
     world.tracker.get_issue = read
     engine._on_failure = answer
+    engine._take_slot = capture_take
     assert asyncio.run(engine.acquire_slot(returning=False, still_wanted=wanted)) == ""
     assert requests == [("slot.take", "RuntimeError: status unavailable")]
     assert engine.slot == "regular"
     assert not world.bell_waits
+    pruning = next(x for x in trace if x[0] == "take" and x[1] == "rediscover")
+    assert "a" not in pruning[2]["holders"] and pruning[3] == 1
+    assert trace.index(pruning) < trace.index(("read", "b"))
 
 
 def test_slot_api_has_no_targeted_bell_and_boundary_returns_status():
@@ -981,7 +1151,9 @@ def test_slot_discovery_subscribes_before_each_deciding_read():
 def test_priority_handoff_rings_the_slot_topic():
     from test_mi_issue_forge_concurrency import (
         SLOTS,
+        assert_handoff,
         free_on,
+        handoff_context,
         holder,
         priority_entry,
         register_holders,
@@ -989,6 +1161,7 @@ def test_priority_handoff_rings_the_slot_topic():
     from test_mi_issue_forge_engine import DEFAULTS, run
 
     world = happy_world()
+    ctx, writes = handoff_context(world)
     queued = [False]
     implement = DEFAULTS["implement"]
 
@@ -1002,6 +1175,6 @@ def test_priority_handoff_rings_the_slot_topic():
 
     world.responses["implement"] = [queue_priority]
     free_on(world, "p")
-    assert run(world)["status"] == "merged"
-    assert "linear" in world.slot_rings
+    assert run(world, ctx=ctx)["status"] == "merged"
+    assert_handoff(writes, world)
     assert not hasattr(FakeContext, "emit_event")
