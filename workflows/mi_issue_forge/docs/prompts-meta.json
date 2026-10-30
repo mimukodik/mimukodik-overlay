@@ -217,8 +217,16 @@
    "title": "Nem ember tette fel a címkét"
   },
   {
+   "file": "comments/unverified_label_missing.md",
+   "title": "Nincs címkefelhelyezés az előzményekben"
+  },
+  {
    "file": "comments/unverified_removal.md",
    "title": "Nem ember vette le a címkét"
+  },
+  {
+   "file": "comments/unverified_removal_missing.md",
+   "title": "Nincs címkelevétel az előzményekben"
   },
   {
    "file": "comments/unreachable_repos.md",
@@ -259,6 +267,10 @@
   {
    "file": "comments/stop_author_unreadable.md",
    "title": "A leállító címke szerzője nem olvasható: a futás továbbmegy"
+  },
+  {
+   "file": "comments/stop_author_missing.md",
+   "title": "Nincs leállító címke felhelyezése az előzményekben"
   },
   {
    "file": "comments/resumed.md",

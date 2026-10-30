@@ -350,7 +350,9 @@ class LinearTracker:
         return LabelActor(
             added=True,
             by_human=_by_person(latest, viewer_id),
-            actor_name=str(actor.get("name") or ""),
+            actor_name=str(
+                actor.get("name") or (latest.get("botActor") or {}).get("name") or ""
+            ),
             added_at=str(latest.get("createdAt") or ""),
         )
 
