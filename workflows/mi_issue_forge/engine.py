@@ -533,6 +533,10 @@ class ForgeEngine:
         self._agent_active = False
         # pixi-priority label times of the other holders, as last read.
         self._holder_priority: dict[str, float | None] = {}
+        # Set by `_check_holders` when its help request was just answered: the
+        # acquire loop then takes again at once (no wait), so the slot take
+        # prunes holders whose runs ended before the check reads them anew.
+        self._holder_asked = False
         # The bell this run waits on while a priority issue queues for a slot.
         self._bell_seq = 1
         # How many acquire_slot waits are in progress (a help request opened
@@ -1200,6 +1204,12 @@ class ForgeEngine:
     ) -> str:
         while not await self._take_slot(returning=returning):
             await self._check_holders()
+            if self._holder_asked:
+                self._holder_asked = False
+                # The answer just landed: the take step is what prunes holders
+                # whose runs ended (its run_status reads), so take again now,
+                # before any wait, instead of re-asking on the same read.
+                continue
             if returning and not self._slot_announced:
                 # One wait, one comment: a wait inside another wait (a stop
                 # label makes the run wait for a slot again) does not say it
@@ -1385,19 +1395,24 @@ class ForgeEngine:
 
     async def _priority(self) -> float | None:
         """When a person added pixi-priority to the issue (its latest read),
-        or None: no label, or one added by an app. Read once per label."""
+        or None: no label, or one added by an app. Read once per label. Each
+        iteration re-reads the issue as of now: while the unreadable-time
+        help request is open the label may be removed, and then the wait ends
+        without asking about the stale object's label again."""
         if self._priority_help:
             return self._priority_at
-        issue = self.issue
-        if issue is None or not issue.has(labels.PRIORITY):
-            self._priority_at = None
-            self._priority_read = False
-            return None
         while not self._priority_read:
+            issue = self.issue
+            if issue is None or not issue.has(labels.PRIORITY):
+                self._priority_at = None
+                self._priority_read = False
+                return None
             self._priority_seq += 1
             data = await self._attempt(
                 f"priority.when.{self._priority_seq:04d}",
-                lambda: self.tracker.label_actor(issue, labels.PRIORITY).to_dict(),
+                lambda issue=issue: self.tracker.label_actor(
+                    issue, labels.PRIORITY
+                ).to_dict(),
             )
             if not data.get("ok"):
                 self._priority_help = True
@@ -1466,7 +1481,11 @@ class ForgeEngine:
         )
 
     async def _check_holders(self) -> None:
-        """Read the other holders' human priority label times, asking on bad reads."""
+        """Read the other holders' human priority label times, asking on bad
+        reads. An answered help request ends here: the slot take that follows
+        (see `_acquire_slot`) prunes holders whose runs ended, so the next
+        check reads a renewed record instead of repeating the same ask on a
+        stale one."""
         key = self._slot_key()
 
         async def check() -> dict[str, Any]:
@@ -1496,16 +1515,18 @@ class ForgeEngine:
                     )
             return {"priority": priority, "errors": errors}
 
-        while True:
-            self._slot_seq += 1
-            data = await self._attempt(
-                f"slot.check.{self._slot_seq:04d}", check, retries=0
-            )
-            value = data.get("value") if data.get("ok") else None
-            if not value or not value.get("errors"):
-                self._holder_priority = dict((value or {}).get("priority") or {})
-                return
-            await self.needs_human(M.priority_time_unreadable_title(), value["errors"])
+        self._holder_asked = False
+        self._slot_seq += 1
+        data = await self._attempt(f"slot.check.{self._slot_seq:04d}", check, retries=0)
+        value = data.get("value") if data.get("ok") else None
+        if not value or not value.get("errors"):
+            self._holder_priority = dict((value or {}).get("priority") or {})
+            return
+        # The answer is for `_acquire_slot`: no wait between it and the slot
+        # take, which is what prunes holders whose runs ended (the run_status
+        # reads inside the slot step), before the check asks again.
+        self._holder_asked = True
+        await self.needs_human(M.priority_time_unreadable_title(), value["errors"])
 
     async def _human_activity(self) -> str:
         """When a person last acted on the issue; "" when it cannot be read."""

@@ -111,15 +111,21 @@ def test_holder_failure_asks_and_checks_again(failure):
     world.tracker.label_actor = actor
     engine.needs_human = help_request
     asyncio.run(engine._check_holders())
-    assert engine._holder_priority == {"other": 10.0}
     detail = {
         "time": 'OTHER: pixi-priority was added by a person, but its time in the Linear history is ""',
         "issue": "OTHER: reading the pixi-priority label failed: RuntimeError: issue unavailable",
         "label": "OTHER: reading the pixi-priority label failed: RuntimeError: label unavailable",
     }[failure]
     assert requests == [("I could not read when pixi-priority was added.", [detail])]
-    assert len([n for n in ctx.step_names if n.startswith("slot.check.")]) == 2
+    # An answered help request ends the check: the slot take that follows it
+    # (in the acquire loop) prunes holders whose runs ended, and the check
+    # reads them again after that, in its next call.
+    assert engine._holder_priority == {}
+    assert len([n for n in ctx.step_names if n.startswith("slot.check.")]) == 1
     assert SLOTS in world.kv
+    asyncio.run(engine._check_holders())
+    assert engine._holder_priority == {"other": 10.0}
+    assert len([n for n in ctx.step_names if n.startswith("slot.check.")]) == 2
 
 
 def test_help_waiting_with_slot_does_not_reenter_priority():
@@ -177,6 +183,86 @@ def test_epoch_zero_is_a_valid_history_time():
     engine = make_engine(world, dataclasses.replace(CFG))
     engine.issue = world.tracker.get_issue(engine.issue_id)
     assert asyncio.run(engine._priority()) == 0.0
+
+
+def test_removed_priority_while_help_open_ends_without_help_again():
+    """A person's malformed label time asks once; while the help request is
+    open the person removes pixi-priority, and the next iteration re-reads
+    the issue instead of asking with the same stale read again."""
+    from _mi_issue_forge_fakes import resolve_human
+
+    from workflows.mi_issue_forge.tracker import LabelActor
+
+    world = World()
+    world.tracker.human_add(labels.PRIORITY)
+    world.tracker.added_at[labels.PRIORITY] = "not-a-time"
+    ctx = FakeContext(world)
+    engine = make_engine(world, dataclasses.replace(CFG), ctx)
+    engine.issue = world.tracker.get_issue(engine.issue_id)
+    original = world.tracker.label_actor
+
+    def actor(issue, name, **kwargs):
+        # Linear's history read: the recorded add stays readable even after
+        # the label is gone from the issue's current label set.
+        if issue.id not in world.tracker.other_issues and name == labels.PRIORITY:
+            return LabelActor(
+                added=True,
+                by_human=True,
+                actor_name="Ada",
+                added_at=world.tracker.added_at.get(name, ""),
+            )
+        return original(issue, name, **kwargs)
+
+    def fix(w):
+        w.tracker.human_remove(labels.PRIORITY)
+
+    world.tracker.label_actor = actor
+    world.humans["human"] = [resolve_human(fix)]
+    assert asyncio.run(engine._priority()) is None
+    assert len([b for b in world.tracker.bodies() if "I could not read when" in b]) == 1
+    assert [n for n in ctx.step_names if n.startswith("priority.when.")] == [
+        "priority.when.0001"
+    ]
+
+
+def test_answered_holder_help_takes_the_freed_slot_once():
+    """An unreadable holder issue asks once; while the help request is open
+    that holder's run ends, so after the answer the run takes the freed slot
+    (the take prunes ended holders) without a second help request and
+    without a wait in between."""
+    from test_mi_issue_forge_concurrency import SLOTS, busy
+
+    # One regular slot, held by "other": the run queues, so the holder help
+    # and the take after its answer are the whole story.
+    cfg = dataclasses.replace(CFG, regular_slots=1, extra_slots=0)
+    world = World()
+    busy(world, "other")
+    ctx = FakeContext(world)
+    engine = make_engine(world, cfg, ctx)
+    engine.issue = world.tracker.get_issue(engine.issue_id)
+    original_issue = world.tracker.get_issue
+    registers: list[str] = []
+
+    def get_issue(issue_id):
+        # The issue is gone from the tracker: its read keeps failing.
+        if issue_id == "other":
+            raise RuntimeError("issue unavailable")
+        return original_issue(issue_id)
+
+    async def help_request(title, details):
+        registers.append(title)
+        if len(registers) > 1:
+            raise AssertionError("asked about the holder a second time")
+        world.run_states = {"task-other": "failed"}
+
+    world.tracker.get_issue = get_issue
+    engine.needs_human = help_request  # type: ignore[method-assign]
+    kind = asyncio.run(engine.acquire_slot(returning=True, still_wanted=lambda: None))
+    assert kind == ""
+    assert engine.slot == "regular"
+    assert registers == ["I could not read when pixi-priority was added."]
+    assert world.sleeps == []
+    assert set(world.kv[SLOTS]["holders"]) == {engine.issue_id}
 
 
 def test_the_check_leaves_the_runs_own_entry_alone():
