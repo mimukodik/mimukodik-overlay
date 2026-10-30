@@ -32,7 +32,8 @@ def test_skill_traces_before_trusting_issue_evidence() -> None:
 
 
 def reviewer(model_file: str, model: str) -> tuple[str, list[str]]:
-    lines = (SKILL / "references" / model_file).read_text(encoding="utf-8").splitlines()
+    path = SKILL / "references" / model_file
+    lines = path.read_text(encoding="utf-8").splitlines()
     orders = [line for line in lines if line.startswith("- independent code review:")]
     assert len(orders) == 1
     entries = [entry.strip() for entry in orders[0].split(":", 1)[1].split(",")]
@@ -45,18 +46,16 @@ def reviewer(model_file: str, model: str) -> tuple[str, list[str]]:
     ]
     assert len(rows) == 1
     cells = [c.strip() for c in rows[0].strip().strip("|").split("|")]
-    assert len(cells) == 7
+    assert len(cells) == 6
+    assert "the independent reviewer always runs at high effort in a fresh context" in squeezed(path)
     return first, cells
 
 
 def test_independent_reviewer_runs_at_high_effort() -> None:
-    first, (_model, call, effort, *_rest) = reviewer("models-codex.md", "gpt-6.1-sol")
-    assert first == "gpt-6.1-sol[high]"
-    assert "`spawn_agent`, fresh context" in call and effort == "high"
-    first, (_model, call, effort, *_rest) = reviewer("models-claude.md", "claude-opus-5-5")
-    assert first == "opus[high]"
-    assert "`Agent` general-purpose, `model: opus`, fresh context" in call
-    assert "`code-review` skill at high effort" in call and effort == "high"
+    first, (_model, effort, *_rest) = reviewer("models-codex.md", "gpt-6.1-sol")
+    assert first == "gpt-6.1-sol[high]" and effort == "high"
+    first, (_model, effort, *_rest) = reviewer("models-claude.md", "claude-opus-5-5")
+    assert first == "opus[high]" and effort == "high"
 
 
 def test_reviewer_packet_has_whole_functions_and_temporary_logging() -> None:

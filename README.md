@@ -176,7 +176,7 @@ desktop OAuth configuration or tokens into them.
 The shared [efficient execution policy](.agents/skills/berek-delivery/references/efficient-execution.md)
 picks a per-harness model file by a harness check: `models-codex.md` in
 Codex, `models-claude.md` in Claude Code. Each names its models in a table
-with the calls, effort and limits, and gives a model order per task type.
+with their effort and limits, and gives a model order per task type.
 The delivery skills and sandbox persona
 route to that one policy. This is agent guidance, not a
 change to harness or deployed model settings: berek sets the sandbox

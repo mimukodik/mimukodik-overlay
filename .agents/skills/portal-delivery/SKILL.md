@@ -94,14 +94,6 @@ Read berek-delivery's
 once when starting. For dhamma.org work the model column below overrides
 the Claude model file's table and orders.
 
-| Role | Claude Code (Claude 5 family) |
-| --- | --- |
-| Coordinator | The session that received the task: Opus 5.5 at the session's effort |
-| Builder | The `builder` agent (Opus 5.5, effort `medium`). For a judgement-heavy unit, `general-purpose` with `model: opus`, which runs at the session's effort |
-| Lookup, log triage | `Explore` with `model: haiku` |
-| Independent reviewer | The `reviewer` agent (Opus 5.5, effort `high`, no edit tools), fresh context |
-| Escalation | `model: fable`, one bounded decision with compact context |
-
 The agents are defined in `~/dev/dhamma.org/.claude/agents/`.
 
 **Why this routing.** Anthropic's Opus 5.5 guidance (2026-09-22):

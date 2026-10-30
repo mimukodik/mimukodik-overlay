@@ -22,14 +22,13 @@ if [ -n "${CODEX_THREAD_ID:-}" ]; then echo models-codex.md; elif [ "${CLAUDECOD
 Both CLIs are in berek, and a Codex started from Claude Code inherits
 `CLAUDECODE=1`, so the Codex marker comes first (known limit: a Claude Code
 started from Codex may inherit `CODEX_THREAD_ID` and read models-codex.md).
-The model file names models, calls, effort, limits and order per task type.
+The model file names models, effort, limits and order per task type.
 
 ## Roles and delegation
 
 - The session that receives the task is the coordinator. Do not spawn a
   second coordinator or an orchestrator that only relays progress. A small
-  direct task needs no worker. Wait for workers with the harness's completion
-  signal, never a sleep loop.
+  direct task needs no worker.
 - Escalate only for a consequential authorization/security or architecture
   question, or debugging still unresolved after a bounded attempt. Before an
   escalation spawn, name that unresolved decision or failed attempt in the
