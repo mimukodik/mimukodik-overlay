@@ -806,6 +806,7 @@ class ForgeEngine:
                 if best_effort:
                     error = str(value["error"])
                     logged(error)
+                    self._working = False
                     await self._attempt(
                         self._name("comment.label_missing"),
                         lambda team=str(value["team"]), error=error: (
@@ -1860,6 +1861,8 @@ class ForgeEngine:
             # A resumed gate starts from the activity the stopped run had
             # already handled; without it (an older state) from the comment.
             seen = str(resume.get("seen") or anchor.created_at)
+            if extra.get("label_missing"):
+                token = self._next_token(kind)
         else:
             decision_labels = GATE_DECISION_LABELS.get(kind, ())
             if decision_labels:
@@ -1926,11 +1929,12 @@ class ForgeEngine:
                     )
                     spent = False
                     continue
-            if spent and not (extra or {}).get("label_missing"):
+            if spent:
                 # The doorbell rang but the condition does not hold; events are
                 # latched per token, so open a fresh one.
                 token = self._next_token(kind)
-                await self.comment(M.still_waiting(token))
+                if not (extra or {}).get("label_missing"):
+                    await self.comment(M.still_waiting(token))
                 await self._gate_opened(
                     kind, token, anchor, extra or {}, seen=hold.seen
                 )

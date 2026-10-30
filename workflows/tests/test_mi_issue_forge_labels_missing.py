@@ -445,3 +445,58 @@ def test_closed_issue_missing_working_posts_notice(resumed):
         in notices[0]
     )
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_missing_help_gate_uses_each_latched_token_once(monkeypatch, resumed):
+    from _mi_issue_forge_fakes import FakeContext
+
+    waits = []
+    original = FakeContext.wait_for_event
+
+    async def latched(self, name, event_type, correlation_id, *, timeout=None):
+        if ":human-" in correlation_id:
+            repeated = correlation_id in waits
+            waits.append(correlation_id)
+            if len(waits) > 8:
+                pytest.fail("spins on a latched event")
+            if repeated:
+                return {"label": correlation_id}
+        return await original(self, name, event_type, correlation_id, timeout=timeout)
+
+    monkeypatch.setattr(FakeContext, "wait_for_event", latched)
+    if resumed:
+        test_missing_help_gate_survives_mode_switch()
+    else:
+        test_missing_help_label_rejects_absence_app_and_old_removal()
+    assert len(waits) >= 2
+    assert len(waits) == len(set(waits))
+
+
+def test_stop_retries_missing_working_before_returning():
+    import asyncio
+
+    from _mi_issue_forge_fakes import resolve_human
+    from test_mi_issue_forge_engine import happy_world, make_engine
+
+    from workflows.mi_issue_forge import labels
+
+    world = happy_world()
+    world.tracker.known_labels = set(labels.LABEL_SPECS)
+    world.tracker.human_add(labels.WORKING)
+    world.tracker.delete_label(labels.WORKING)
+    world.tracker.human_add(labels.STOP)
+    world.tracker.human_status("In Progress")
+    world.humans["stop"] = [lambda w: w.tracker.human_remove(labels.STOP)]
+    world.humans["human"] = [
+        resolve_human(lambda w: w.tracker.create_label(labels.WORKING))
+    ]
+    engine = make_engine(world)
+    engine.issue = world.tracker.get_issue(world.tracker.issue.id)
+    engine._started = True
+    asyncio.run(engine._stop_wait(labels.STOP, engine.issue))
+    assert any(
+        "🛑 **The label `pixi-working` does not exist" in b
+        for b in world.tracker.bodies()
+    )
+    assert ("add", labels.WORKING) in world.tracker.label_events
