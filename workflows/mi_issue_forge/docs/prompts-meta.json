@@ -283,6 +283,10 @@
   {
    "file": "comments/sandbox_missing.md",
    "title": "A sandbox megszűnt, a munka új sandboxban folytatódik"
+  },
+  {
+   "file": "comments/implementation_sandbox_missing.md",
+   "title": "A sandbox megszűnt, az implementálás új sandboxban, új ágon indul újra"
   }
  ]
 }

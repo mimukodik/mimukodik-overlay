@@ -242,9 +242,19 @@ def test_mode_resume_uses_a_saved_thread_once_only_where_the_branch_survives(
         assert calls[-1]["text"].startswith("A person stopped") == exists
         assert calls[-1]["step"].endswith(".restart1")
     else:
-        assert ctx.thread_status_calls == []
-        assert calls[-1]["kwargs"]["thread_key"] != saved["thread"]
-        assert not calls[-1]["text"].startswith("A person stopped")
+        assert ctx.thread_status_calls == [saved["thread"]]
+        assert (calls[-1]["kwargs"]["thread_key"] == saved["thread"]) == exists
+        assert calls[-1]["text"].startswith("A person stopped") == exists
+        if exists:
+            assert calls[-1]["step"].endswith(".restart1")
+        else:
+            assert calls[-1]["text"] == calls[-2]["text"].replace(
+                BRANCH, "pixi/eng-1-task0002"
+            )
+            assert (
+                "The sandbox is gone, so the implementation starts again in a new sandbox on a new branch."
+                in bodies(world)
+            )
 
 
 def test_a_resumed_restart_stopped_in_its_turn_keeps_the_saved_thread():

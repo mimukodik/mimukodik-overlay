@@ -460,6 +460,7 @@ class ForgeEngine:
         self._thread_status_seq = 0
         self._turn_guard_seq = 0
         self._stopped_turn: dict[str, str] | None = None
+        self._sandbox_answer: tuple[str, bool] | None = None
         self._gate_seq: dict[str, int] = {}
         self._last_actor = ""
         #: The saved phase, its data, and the gate the run waits at (if any).
@@ -2145,12 +2146,8 @@ class ForgeEngine:
             )
         return TurnResult(True, text=str(value.get("result_text") or ""))
 
-    async def _restart_thread(
-        self, role: str, task: str, thread: str
-    ) -> tuple[str, str]:
-        """Read sandbox existence under its own durable counter, outside turns.
-        A failed read is logged inside the step, so a replay does not write
-        the log again."""
+    async def _sandbox_exists(self, thread: str) -> bool:
+        """Read sandbox existence in durable steps, asking for help on failure."""
         while True:
             self._thread_status_seq += 1
             data = await self._attempt(
@@ -2161,16 +2158,26 @@ class ForgeEngine:
             if not data.get("ok"):
                 await self._on_failure("thread.status", str(data.get("error") or ""))
                 continue
-            if data["value"]["exists"]:
-                return thread, continue_after_stop_prompt(task)
-            issue = self._require_issue()
-            await self._step(
-                f"comment.thread.status.{self._thread_status_seq:04d}",
-                lambda issue=issue: self.tracker.comment(
-                    issue, M.sandbox_missing()
-                ).to_dict(),
-            )
-            return self._new_thread(role), task
+            return bool(data["value"]["exists"])
+
+    async def _restart_thread(
+        self, role: str, task: str, thread: str
+    ) -> tuple[str, str]:
+        if self._sandbox_answer and self._sandbox_answer[0] == thread:
+            exists = self._sandbox_answer[1]
+            self._sandbox_answer = None
+        else:
+            exists = await self._sandbox_exists(thread)
+        if exists:
+            return thread, continue_after_stop_prompt(task)
+        issue = self._require_issue()
+        await self._step(
+            f"comment.thread.status.{self._thread_status_seq:04d}",
+            lambda issue=issue: self.tracker.comment(
+                issue, M.sandbox_missing()
+            ).to_dict(),
+        )
+        return self._new_thread(role), task
 
     def _log_thread_status_failure(self, thread: str, error: str) -> None:
         """The sandbox read failed after its retries; the run asks for help."""
@@ -2456,6 +2463,7 @@ class ForgeEngine:
         rounds: list[dict[str, Any]] | None = None,
         with_help: bool = False,
         comments: Sequence[TrackerComment] | None = None,
+        measured_from: Mapping[str, str] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """One agent turn over every repository in `scope`, checked against GitHub.
 
@@ -2479,7 +2487,7 @@ class ForgeEngine:
         # agent asked before the stop.
         answers: list[str] = self.answered.pop(role, [])
         repos = [str(r["repo"]) for r in scope]
-        start: dict[str, str] = {}
+        start: dict[str, str] = dict(measured_from) if measured_from is not None else {}
         prompt = self._prompt(
             lambda discussion: make_prompt(answers, discussion),
             comments,
@@ -2612,7 +2620,8 @@ class ForgeEngine:
         saved_turn = snapshot.get("stopped_turn")
         self._stopped_turn = (
             dict(saved_turn)
-            if saved_turn and self._phase in ("loop", "review_gate", "merging")
+            if saved_turn
+            and self._phase in ("implementing", "loop", "review_gate", "merging")
             else None
         )
         self._phase_data = dict(snapshot.get("phase_data") or {})
@@ -3240,7 +3249,9 @@ class ForgeEngine:
     def _active(self) -> list[dict[str, Any]]:
         return [pr for pr in self.prs if not pr.get("merged")]
 
-    async def implement_phase(self) -> list[dict[str, Any]]:
+    async def implement_phase(
+        self, *, branch: str | None = None, kept: bool = False
+    ) -> list[dict[str, Any]]:
         await self._ensure_slot()
         issue = self._require_issue()
         comments = await self.list_comments()
@@ -3250,10 +3261,18 @@ class ForgeEngine:
                 "base": str(
                     self.repo_info.get(repo, {}).get("default_branch") or "main"
                 ),
-                "branch": self._branch(),
+                "branch": branch or self._branch(),
             }
             for repo in self._plan_repos(self.plan)
         ]
+        measured_from = (
+            {
+                str(row["repo"]): await self._head(str(row["repo"]), str(row["base"]))
+                for row in scope
+            }
+            if kept
+            else None
+        )
         ui = dict(self.plan.get("ui") or {})
         before_video = existing_video(issue) if ui.get("touches_ui") else ""
         # Every round's answer, also of an implementation that changed nothing
@@ -3277,6 +3296,7 @@ class ForgeEngine:
                 check=ui_check(ui, before_video) if ui.get("touches_ui") else None,
                 rounds=rounds,
                 comments=comments,
+                measured_from=measured_from,
             )
             # Every round's deviations, each once (a round that asked a
             # question, or pushed nothing, may already have deviated).
@@ -4211,11 +4231,29 @@ class ForgeEngine:
             await self.plan_phase(resume)
             entry = "implementing"
         if entry == "implementing":
-            # Drop the stopped run's branch before the new state names this
-            # run's branch: stopped in between, the next resume drops it again.
-            await self._drop_stopped_branch(str(self._phase_data.get("branch") or ""))
-            await self.save_state("implementing", {"branch": self._branch()})
-            await self.implement_phase()
+            stopped = str(self._phase_data.get("branch") or "")
+            saved = self._stopped_turn
+            kept = False
+            if (
+                saved
+                and saved["role"] == "implement"
+                and stopped
+                and stopped != self._branch()
+            ):
+                await self._ensure_slot()
+                thread = saved["thread"]
+                if await self._sandbox_exists(thread):
+                    self._sandbox_answer = (thread, True)
+                    kept = True
+                else:
+                    await self.comment(M.implementation_sandbox_missing())
+                    self._stopped_turn = None
+                    await self.save_state()
+            if not kept:
+                await self._drop_stopped_branch(stopped)
+            branch = stopped if kept else self._branch()
+            await self.save_state("implementing", {"branch": branch})
+            await self.implement_phase(branch=branch, kept=kept)
             await self.open_prs()
             entry = "loop"
         return await self._loop(entry)

@@ -1775,11 +1775,11 @@ flowchart TD
   IT --> P[Open question, help request or<br/>comment request waited out]
   P --> I2[Waits out a person's pixi-stop or pixi-skip<br/>before any clean-up or step of the saved phase;<br/>no slot or queue place, including its predecessor's;<br/>at a decision gate that still waits, its decision puts pixi-working back on and takes the slot back]
   I2 --> Q[Goes on from the saved phase;<br/>a resumed Gate 2 whose head moved is over:<br/>pixi-working goes on before CI]
-  Q --> ST{Saved stopped turn: matching role and base label<br/>during the first pass of loop, Gate 2 changes fix<br/>or merging conflict turn?}
+  Q --> ST{Saved stopped turn: matching role and base label<br/>during implementation, the first pass of loop,<br/>Gate 2 changes fix or merging conflict turn?}
   ST -- "no saved stopped turn" --> QN[The phase goes on as usual]
   ST -- yes --> SB{Interrupted turn's sandbox still exists?}
-  SB -- yes --> SC[Same thread: continue-after-stop prompt<br/>with the turn's own task]
-  SB -- no --> SN[New thread: the turn's own task unchanged]
+  SB -- yes --> SC[Same thread: continue-after-stop prompt<br/>with the turn's own task; implementation keeps its branch and PR]
+  SB -- no --> SN[New thread: the turn's own task unchanged;<br/>implementation comments, drops its old branch and PR]
   SC --> SD[Only the matching turn clears its saved key,<br/>when that turn returns]
   SN --> SD
   ST -- "resumed Gate 2 or merge returns to loop: head moved" --> SX[Drop the saved stopped-turn key]
@@ -1860,14 +1860,13 @@ it only if its role and base label match the saved turn, and clears it when
 that turn returns: a run a mode switch stops inside the restarted turn keeps
 the key for its continuation.
 A mode-resume run uses it only during the first pass of the resumed phase:
-`loop`, the Gate 2 `changes` fix in `review_gate`, or the `merging` conflict
+`implementing`, `loop`, the Gate 2 `changes` fix in `review_gate`, or the `merging` conflict
 turn. On a matching turn, `thread_status` chooses the same-thread
 continue-after-stop prompt or the turn's own task unchanged on a new thread.
 Other turns do not consume or clear it, but a person's stop of another turn
 replaces it with that turn's own key. The key is dropped when a resumed
 Gate 2 or merge returns to the loop because a head moved, and after the first
-pass if no matching turn came. Implementation keeps
-its existing new-branch and new-sandbox restart rule. Phase behavior:
+pass if no matching turn came. Implementation takes a slot before asking; it keeps the stopped branch and PR if the sandbox exists, otherwise it comments and starts on a new branch. Phase behavior:
 
 - an open question, help request or comment request is waited out first (an
   answer given while nothing ran counts), then the phase starts again. What the asking
@@ -1899,13 +1898,12 @@ its existing new-branch and new-sandbox restart rule. Phase behavior:
 - a push to a pull request since its review sends the run through CI and
   review again; at Gate 2, `pixi-review-ready` comes off before it goes back to
   CI;
-- during the implementation the stopped run's branch (and its pull request,
-  if it got one) is dropped and the work starts again on the new run's branch.
-  A GitHub failure while dropping (finding the pull request, closing it,
-  deleting the branch) is retried like any other GitHub call of the run (three
-  tries, 2 and 10 seconds apart) and then goes to a person with
-  `pixi-needs-human`, so no pull request of the stopped run stays open by
-  accident;
+- during implementation, a saved key makes the run take a slot before asking
+  whether the sandbox exists. If it does, the stopped branch and its pull
+  request remain; if not, a comment announces a new sandbox and branch and
+  the old branch and pull request are dropped. Without a saved key the old
+  branch and pull request are dropped as before. GitHub cleanup failures are
+  retried and then sent to a person with `pixi-needs-human`;
 - while merging it merges, provided the issue is still open. If the mode
   switch stopped it after the issue became Done, linearbot starts no
   continuation and `resume()` ends on a completed issue. Remaining pull
@@ -1918,6 +1916,14 @@ its existing new-branch and new-sandbox restart rule. Phase behavior:
   a stop at that help request. A stop between the saved marker and GitHub's
   answer cannot tell whether the request got through, so a merge found then
   counts as the workflow's own.
+
+ENG-123 was stopped with pixi-stop during the implementation, then the mode changed:
+
+1. You remove pixi-stop.
+2. The run waits for a slot if none is free.
+3. It asks whether the sandbox exists.
+4. If it exists, the implementer continues on the same branch; nothing to do for you.
+   If it is gone, you see "The sandbox is gone, so the implementation starts again in a new sandbox on a new branch.", the old pull request is closed, and there is nothing to do for you.
 
 A run stopped while it finishes (after the last merge) is resumed too, because
 the Done status is the last step: the labels `pixi-auto-merged` and

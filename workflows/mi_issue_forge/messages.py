@@ -798,3 +798,7 @@ def _merged_how(pr: Mapping[str, Any], auto_text: str, person: str) -> str:
 
 def sandbox_missing() -> str:
     return "The sandbox is gone, so work will continue in a new sandbox."
+
+
+def implementation_sandbox_missing() -> str:
+    return "The sandbox is gone, so the implementation starts again in a new sandbox on a new branch."
