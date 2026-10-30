@@ -754,7 +754,10 @@ def test_unreachable_repository_is_asked_about():
     ]
     world.humans["input"] = [answer("Use acme/api.")]
     run(world)
-    assert "I cannot reach repository acme/missing from the plan." in bodies(world)
+    assert (
+        "I cannot reach repository acme/missing from the plan "
+        "(GitHub API 404: Not Found). Which repository should I use?"
+    ) in bodies(world)
 
 
 def test_re_planner_question_is_answered_and_asked_again():

@@ -209,6 +209,10 @@
    "title": "Nem ember vette le a címkét"
   },
   {
+   "file": "comments/unreachable_repos.md",
+   "title": "Elérhetetlen repó a tervben, a GitHub hibájával"
+  },
+  {
    "file": "comments/rerun_note.md",
    "title": "CI újrafuttatás (flaky vagy infra)"
   },

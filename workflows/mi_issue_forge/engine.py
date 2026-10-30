@@ -3076,7 +3076,7 @@ class ForgeEngine:
     def _plan_repos(plan: Mapping[str, Any]) -> list[str]:
         return [str(entry["repo"]) for entry in plan.get("repositories") or []]
 
-    async def _check_repos(self, repos: Sequence[str]) -> list[str]:
+    async def _check_repos(self, repos: Sequence[str]) -> list[tuple[str, str]]:
         unreachable = []
         for repo in repos:
 
@@ -3090,7 +3090,7 @@ class ForgeEngine:
             if info.get("ok"):
                 self.repo_info[repo] = info
             else:
-                unreachable.append(repo)
+                unreachable.append((repo, info["error"]))
         return unreachable
 
     async def _make_plan(

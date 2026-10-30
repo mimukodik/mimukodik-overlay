@@ -63,6 +63,18 @@ def comment_templates() -> dict[str, str]:
         "unverified_removal": M.unverified_removal(
             "pixi-needs-human", "task0001abcd:human-2"
         ),
+        "unreachable_repos": M.question(
+            M.unreachable_repos(
+                [
+                    ("acme/shop-cms", "GitHub API 404: Not Found"),
+                    (
+                        "acme/shop-legacy",
+                        "GitHub API 403: Resource not accessible by integration",
+                    ),
+                ]
+            ),
+            "task0001abcd:input-1",
+        ),
         "comment_request": M.comment_request(
             "pixi-review-changes", "task0001abcd:comment-1"
         ),

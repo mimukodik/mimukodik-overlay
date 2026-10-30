@@ -964,6 +964,10 @@
     "hu": "- Melyik nyelvi beállítást használja a dátum?"
   },
   {
+    "en": "- I cannot reach repository acme/shop-cms from the plan (GitHub API 404: Not Found). Which repository should I use?\n- I cannot reach repository acme/shop-legacy from the plan (GitHub API 403: Resource not accessible by integration). Which repository should I use?",
+    "hu": "- Nem érem el a tervben szereplő acme/shop-cms repót (GitHub API 404: Not Found). Melyik repót használjam?\n- Nem érem el a tervben szereplő acme/shop-legacy repót (GitHub API 403: Resource not accessible by integration). Melyik repót használjam?"
+  },
+  {
     "en": "🔁 The CI fixer found no fault in the change (flaky test or infrastructure), so I re-ran the failed jobs once: acme/shop-api: test.",
     "hu": "🔁 A CI-javító nem talált hibát a változtatásban (flaky teszt vagy infrastruktúra), ezért egyszer újrafuttattam a bukott jobokat: acme/shop-api: test."
   },

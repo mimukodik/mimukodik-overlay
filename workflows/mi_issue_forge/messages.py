@@ -222,10 +222,11 @@ def merge_stuck_title(repo: str, number: int, state: str) -> str:
     return f"Cannot merge {repo}#{number} (state: {state})"
 
 
-def unreachable_repos(repos: Sequence[str]) -> list[str]:
+def unreachable_repos(repos: Sequence[tuple[str, str]]) -> list[str]:
     return [
-        f"I cannot reach repository {repo} from the plan. Which repository should I use?"
-        for repo in repos
+        f"I cannot reach repository {repo} from the plan ({error}). "
+        "Which repository should I use?"
+        for repo, error in repos
     ]
 
 
