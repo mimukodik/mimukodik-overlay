@@ -209,6 +209,14 @@
    "title": "Még vár a döntésre"
   },
   {
+   "file": "comments/still_waiting_review.md",
+   "title": "Még vár a felülvizsgálati döntésre"
+  },
+  {
+   "file": "comments/no_changes_anywhere.md",
+   "title": "Nem történt változás: összefoglalók és ellenőrzések"
+  },
+  {
    "file": "comments/waiting_for_slot.md",
    "title": "Helyre vár: a visszatérő issue minden helyet foglaltnak talál"
   },

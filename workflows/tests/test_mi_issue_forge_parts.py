@@ -401,6 +401,47 @@ def test_format_errors_names_the_root():
 # -------------------------------------------------------------------- messages
 
 
+def test_waiting_names_each_gate_condition():
+    assert M.still_waiting("t:plan-2", "plan") == (
+        "⏳ Still waiting for your decision (I saw a label change, but the condition is not met).\n\n"
+        "Waiting for `pixi-plan-approved` or `pixi-plan-changes`.\n\n"
+        "`mi-issue-forge-gate:t:plan-2`"
+    )
+    assert M.still_waiting("t:review-2", "review") == (
+        "⏳ Still waiting for your decision (I saw a label change, but the condition is not met).\n\n"
+        "Waiting for `pixi-review-approved` or `pixi-review-changes`.\n\n"
+        "`mi-issue-forge-gate:t:review-2`"
+    )
+
+
+def test_change_summary_includes_reported_checks():
+    pushes = [{"repo": "a/b", "branch": "x", "moved": False}]
+    checks = {
+        "a/b": [
+            {"command": "test\nverbose", "result": "fail"},
+            {"command": "lint", "result": "pass"},
+        ]
+    }
+    assert M.change_summary("T", pushes, {"a/b": "nothing"}, checks=checks) == (
+        "🛠️ **T**\n\n**a/b** \u2014 `x`\nno new commits on GitHub\nPixi: nothing\n\n"
+        "Check (fail):\n```\ntest\nverbose\n```\nCheck (pass): lint"
+    )
+
+
+def test_no_changes_includes_summaries_and_reported_checks():
+    repos = [
+        {
+            "repo": "a/b",
+            "summary": "nothing",
+            "checks": [{"command": "test", "result": "fail"}],
+        }
+    ]
+    assert M.no_changes_anywhere(repos) == [
+        "Implementation found nothing to change in any repository. Please clarify the task or the plan in a comment.",
+        "**a/b**\nPixi: nothing\nCheck (fail): test",
+    ]
+
+
 def test_plan_message_without_optional_parts():
     plan = {
         **default_plan([]),

@@ -1648,6 +1648,7 @@ Pixi: The order response has `delivery_estimate` from `carrier_payload.eta`.</pr
 head [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) (GitHub)
 - [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) feat(orders): return the delivery estimate
 Pixi: A rendelés válaszában van `delivery_estimate`, a `carrier_payload.eta`-ból.</pre></div>
+<div class="row"><pre class="en">Check (pass): npm test</pre><pre class="hu">Ellenőrzés (sikeres): npm test</pre></div>
 <div class="row"><pre class="en">**acme/shop-web** — `pixi/ber-1042-task0001`
 head [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)
 - [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate
@@ -1655,6 +1656,7 @@ Pixi: OrderSummary shows “Arrives &lt;date&gt;” with formatDate.</pre><pre c
 head [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)
 - [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate
 Pixi: Az OrderSummary „Arrives &lt;date&gt;” szöveget mutat a formatDate-tel.</pre></div>
+<div class="row"><pre class="en">Check (pass): npm test</pre><pre class="hu">Ellenőrzés (sikeres): npm test</pre></div>
 <div class="row"><pre class="en">**Deviations from the plan**</pre><pre class="hu">**Eltérések a tervtől**</pre></div>
 <div class="row"><pre class="en">- OrderSummary hides the line when the estimate is in the past; the plan did not say what to show then.</pre><pre class="hu">- Az OrderSummary elrejti a sort, ha a becslés a múltban van; a terv nem mondta meg, mi jelenjen meg ilyenkor.</pre></div></div></section>
 <section class="step comment" id="step-19"><h2><span class="num">19</span> Linear komment: UI-felvételek</h2><p class="lead">A terv szerint a változás érinti a UI-t (statikus, új elem, ezért nincs „előtte” felvétel). Az implementáló böngészőben ellenőrizte, és a <code>linear upload &lt;path&gt; --json</code>-nal feltöltött képernyőkép linkjét adta vissza; a workflow ezt a kommentet írja, a képpel együtt, a PR-ok megnyitása előtt.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -1849,6 +1851,7 @@ Pixi: Fixed the fixture; the API returns a plain ISO date as planned.</pre><pre 
 head [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) (GitHub)
 - [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) test(orders): expect the ISO date string
 Pixi: Kijavítottam a fixture-t; az API a tervnek megfelelően sima ISO dátumot ad vissza.</pre></div>
+<div class="row"><pre class="en">Check (pass): npm test</pre><pre class="hu">Ellenőrzés (sikeres): npm test</pre></div>
 <div class="row"><pre class="en">**Details**</pre><pre class="hu">**Részletek**</pre></div>
 <div class="row"><pre class="en">- acme/shop-api: test — the serializer test expected a Date object, the API returns an ISO string
 - acme/shop-api: tried compare against the ISO string in the test fixture
@@ -2755,6 +2758,7 @@ Pixi: The label is plain text now; a test feeds markup and checks it is shown as
 head [`sha0005`](https://github.com/acme/shop-web/commit/sha0005) (GitHub)
 - [`sha0005`](https://github.com/acme/shop-web/commit/sha0005) fix(order): render the estimate as text
 Pixi: A címke most sima szöveg; egy teszt markupot ad be, és ellenőrzi, hogy szövegként jelenik meg.</pre></div>
+<div class="row"><pre class="en">Check (pass): npm test</pre><pre class="hu">Ellenőrzés (sikeres): npm test</pre></div>
 <div class="row"><pre class="en">**Responses**</pre><pre class="hu">**Válaszok**</pre></div>
 <div class="row"><pre class="en">- S1 — fixed — Rendered the label as text instead of HTML. — OrderSummary.test.tsx: shows markup in eta as text</pre><pre class="hu">- S1 — fixed — A címkét HTML helyett szövegként jelenítettem meg. — OrderSummary.test.tsx: shows markup in eta as text</pre></div></div></section>
 <section class="step comment" id="step-32"><h2><span class="num">32</span> Linear komment: CI eredmények</h2><p class="lead">Az acme/shop-web-nek továbbra sincs CI-ja.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>

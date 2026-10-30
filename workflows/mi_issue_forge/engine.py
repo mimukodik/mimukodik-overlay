@@ -2065,7 +2065,7 @@ class ForgeEngine:
             if previous is not None and own != previous:
                 token = self._next_token(kind)
                 if not (extra or {}).get("label_missing"):
-                    await self.comment(M.still_waiting(token))
+                    await self.comment(M.still_waiting(token, kind))
                 await self._gate_opened(
                     kind, token, anchor, extra or {}, seen=hold.seen
                 )
@@ -2740,6 +2740,9 @@ class ForgeEngine:
                         {
                             str(r["repo"]): str(r["summary"])
                             for r in data["repositories"]
+                        },
+                        checks={
+                            str(r["repo"]): r["checks"] for r in data["repositories"]
                         },
                         deviations=data.get("deviations") or [],
                         responses=[
@@ -3523,7 +3526,8 @@ class ForgeEngine:
                     )
                 return self.prs
             await self.needs_human(
-                M.agent_blocked_title("impl"), M.no_changes_anywhere()
+                M.agent_blocked_title("impl"),
+                M.no_changes_anywhere(data["repositories"]),
             )
             # The person's answer (and an edited issue) for the next try.
             comments = await self._read_comments("help.discussion")
