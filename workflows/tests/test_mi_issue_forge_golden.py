@@ -42,6 +42,25 @@ def comment_templates() -> dict[str, str]:
         "needs_human": M.needs_human(
             M.ci_stuck_title(3), ["acme/shop-api#1: test"], token
         ),
+        "security_stuck": M.needs_human(
+            M.security_stuck_title(1),
+            [
+                (
+                    "acme/api:src/button.ts:9 [high] label is rendered as HTML\n"
+                    "Exploit scenario: a crafted name runs script\nRecommendation: escape the label"
+                )
+            ],
+            token,
+        ),
+        "risk_invalid": M.risk(
+            "high",
+            "human",
+            False,
+            [
+                "risk classifier gave no usable answer",
+                "Validation error: the answer has no JSON object (a fenced ```json block)",
+            ],
+        ),
         "question": M.question(
             ["Which locale should the date use?"], "task0001abcd:input-1"
         ),

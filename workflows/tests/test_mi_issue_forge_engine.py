@@ -90,6 +90,45 @@ def bodies(world: World) -> str:
 # ---------------------------------------------------------------- happy paths
 
 
+def test_review_comment_includes_failure_scenario():
+    entry = review_entry("acme/shop", "head", code=[code_finding()])
+    assert M.review_summary([entry], []) == (
+        "🔍 **Automatic review** (code review, then security review)\n\n"
+        "**acme/shop**\n- [fixed] src/button.ts:3 (correctness) missing await\n"
+        "Failure scenario: the click resolves before login\n"
+        "Security review: no vulnerabilities."
+    )
+
+
+def test_security_review_comment_includes_scenario_and_recommendation():
+    entry = review_entry("acme/shop", "head", security=[security_finding()])
+    assert M.review_summary([entry], []) == (
+        "🔍 **Automatic review** (code review, then security review)\n\n"
+        "**acme/shop**\nCode review: no findings.\n"
+        "- [security high] src/button.ts:9 (xss) label is rendered as HTML\n"
+        "Exploit scenario: a crafted name runs script\nRecommendation: escape the label"
+    )
+
+
+def test_review_scenarios_with_multiple_lines_use_code_blocks():
+    entry = review_entry(
+        "acme/shop",
+        "head",
+        code=[code_finding(failure_scenario="first\nsecond")],
+        security=[
+            security_finding(exploit_scenario="one\ntwo", recommendation="three\nfour")
+        ],
+    )
+    assert M.review_summary([entry], []) == (
+        "🔍 **Automatic review** (code review, then security review)\n\n"
+        "**acme/shop**\n- [fixed] src/button.ts:3 (correctness) missing await\n"
+        "Failure scenario:\n```\nfirst\nsecond\n```\n"
+        "- [security high] src/button.ts:9 (xss) label is rendered as HTML\n"
+        "Exploit scenario:\n```\none\ntwo\n```\n"
+        "Recommendation:\n```\nthree\nfour\n```"
+    )
+
+
 def test_happy_path_in_shadow_mode_goes_through_both_gates_and_merges():
     world = happy_world()
     result = run(world)
@@ -2429,6 +2468,19 @@ def test_security_findings_that_persist_go_to_a_person():
     result = run(world, dataclasses.replace(CFG, security_fix_max_rounds=1))
     assert result["status"] == "merged"
     assert "still finds vulnerabilities after 1 fix rounds" in bodies(world)
+    help_body = next(
+        b for b in world.tracker.bodies() if "still finds vulnerabilities" in b
+    )
+    assert help_body == M.needs_human(
+        M.security_stuck_title(1),
+        [
+            (
+                "acme/api:src/button.ts:9 [high] label is rendered as HTML\n"
+                "Exploit scenario: a crafted name runs script\nRecommendation: escape the label"
+            )
+        ],
+        "task0001abcd:human-1",
+    )
 
 
 def test_blocked_review_asks_a_person():
@@ -2556,7 +2608,7 @@ def test_an_unusable_classifier_answer_after_the_repair_means_high_and_gate_2():
     world.responses["risk"] = [
         lambda w, t, k: 'Risk: low because the change is tiny ```json\n{"level": "lo'
     ]
-    world.responses["risk.repair"] = [lambda w, t, k: risk_answer(t, confidence=12)]
+    world.responses["risk.repair"] = [lambda w, t, k: "no json"]
     result = run(world, AUTO)
     assert result["status"] == "merged"
     assert result["risk"] == "high"
@@ -2564,8 +2616,11 @@ def test_an_unusable_classifier_answer_after_the_repair_means_high_and_gate_2():
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
     assert "failed the check twice" not in bodies(world)
     risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
-    assert "risk classifier gave no usable answer" in risk
-    assert "Human review required." in risk
+    assert risk == (
+        "⚖️ **Risk: high**\n\n- risk classifier gave no usable answer\n"
+        "- Validation error: the answer has no JSON object (a fenced ```json block)"
+        "\n\nHuman review required."
+    )
     assert [w for w in world.waits if w.startswith("review-")] == ["review-1"]
 
 

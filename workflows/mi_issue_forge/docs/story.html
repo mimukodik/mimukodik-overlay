@@ -2533,14 +2533,22 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
 <div class="row"><pre class="en">🔍 **Automatic review** (code review, then security review)</pre><pre class="hu">🔍 **Automatikus review** (code review, utána security review)</pre></div>
 <div class="row"><pre class="en">**acme/shop-api**
 - [fixed] src/orders/serialize.ts:41 (correctness) An order without `carrier_payload` throws instead of returning null
+Failure scenario: GET /orders/:id for an order created before 2024 returns 500
 Security review: no vulnerabilities.</pre><pre class="hu">**acme/shop-api**
 - [fixed] src/orders/serialize.ts:41 (correctness) Egy `carrier_payload` nélküli rendelés kivételt dob, ahelyett hogy null-t adna vissza
+Hibaforgatókönyv: egy 2024 előtt létrehozott rendelés GET /orders/:id kérése 500-at ad vissza
 Security review: nincs sebezhetőség.</pre></div>
 <div class="row"><pre class="en">**acme/shop-web**
 - [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate&#x27;s locale fallback — skipped: the duplicate is outside the reviewed diff
-- [security medium] src/pages/order/OrderSummary.tsx:24 (xss) The estimate label is set with dangerouslySetInnerHTML</pre><pre class="hu">**acme/shop-web**
-- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) A dátumformázás megismétli a formatDate nyelvi fallbackjét — kihagyva: a duplikáció a reviewzott diffen kívül van
-- [security medium] src/pages/order/OrderSummary.tsx:24 (xss) A becslés címkéje dangerouslySetInnerHTML-lel van beállítva</pre></div>
+Failure scenario: two places to change when the fallback locale changes
+- [security medium] src/pages/order/OrderSummary.tsx:24 (xss) The estimate label is set with dangerouslySetInnerHTML
+Exploit scenario: a carrier payload with `&lt;img onerror=…&gt;` in eta runs script in the customer&#x27;s browser
+Recommendation: render the label as text</pre><pre class="hu">**acme/shop-web**
+- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) A dátumformázás megismétli a formatDate nyelvi fallbackjét, kihagyva: a duplikáció a reviewzott diffen kívül van
+Hibaforgatókönyv: a fallback nyelv változásakor két helyen kell módosítani
+- [security medium] src/pages/order/OrderSummary.tsx:24 (xss) A becslés címkéje dangerouslySetInnerHTML-lel van beállítva
+Kihasználási forgatókönyv: egy futárcég-adat, amelynek az eta mezőjében `&lt;img onerror=…&gt;` van, scriptet futtat a vásárló böngészőjében
+Javaslat: a címkét szövegként jelenítsd meg</pre></div>
 <div class="row"><pre class="en">**Review fixes pushed**</pre><pre class="hu">**Pusholt review-javítások**</pre></div>
 <div class="row"><pre class="en">**acme/shop-api** — `pixi/ber-1042-task0001`
 head [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) (GitHub)
