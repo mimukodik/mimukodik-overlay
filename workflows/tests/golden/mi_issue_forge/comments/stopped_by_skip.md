@@ -1,1 +1,1 @@
-⏹️ Stopped because of the `pixi-skip` label. To restart, remove the label and move the issue back to Triage.
+⏹️ Stopped because of the `pixi-skip` label. Remove the label to continue from here.

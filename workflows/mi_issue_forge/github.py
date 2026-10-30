@@ -66,7 +66,7 @@ class GitHubClient:
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         response = self._http.request(method, path, **kwargs)
         if response.status_code >= 400:
-            message = response.text[:500]
+            message = response.text
             try:
                 body = response.json()
                 if isinstance(body, dict) and body.get("message"):
@@ -283,7 +283,10 @@ class GitHubClient:
             if exc.status in (405, 409):
                 return {"merged": False, "status": exc.status, "message": str(exc)}
             raise
-        return {"merged": bool(body.get("merged")), "sha": str(body.get("sha") or "")}
+        result = {"merged": bool(body.get("merged")), "sha": str(body.get("sha") or "")}
+        if not result["merged"]:
+            result["message"] = str(body.get("message") or "")
+        return result
 
     # -- CI ------------------------------------------------------------------
 
@@ -308,6 +311,8 @@ class GitHubClient:
             return self.actions_runs(full_name, sha)
         return [
             {
+                "id": int(r.get("id") or 0),
+                "app": str((r.get("app") or {}).get("slug") or ""),
                 "name": str(r.get("name") or ""),
                 "status": str(r.get("status") or ""),
                 "conclusion": str(r.get("conclusion") or ""),
@@ -335,6 +340,9 @@ class GitHubClient:
         """Newest GitHub Actions run per workflow for a commit, shaped like check runs."""
         return [
             {
+                "id": int(r.get("id") or 0),
+                "attempt": int(r.get("run_attempt") or 0),
+                "app": "github-actions",
                 "name": str(r.get("name") or ""),
                 "status": str(r.get("status") or ""),
                 "conclusion": str(r.get("conclusion") or ""),

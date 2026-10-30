@@ -11,7 +11,7 @@ package holds the tracker-neutral engine and its adapters; the main modules:
 - `slots.py`: the concurrency slots (how many issues run at once).
 - `config.py`: the `MI_ISSUE_FORGE_*` settings.
 
-The others: `events.py` (markers and doorbell rules), `labels.py`,
+The others: `events.py` (markers and event rules), `labels.py`,
 `schemas.py` (agent answers), `agent_output.py`, `provider_errors.py` and
 `anthropic_texts.py`.
 """

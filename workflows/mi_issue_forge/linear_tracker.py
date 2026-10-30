@@ -20,10 +20,9 @@ from typing import Any, Protocol
 
 import httpx
 
-from workflows.mi_issue_forge.labels import LabelSpec
 from workflows.mi_issue_forge.tracker import (
     LabelActor,
-    TargetStatus,
+    MissingLabelError,
     TrackerComment,
     TrackerIssue,
     as_status_kind,
@@ -50,15 +49,6 @@ FORGE_LABELS_QUERY = """
 query ForgeLabels($prefix: String!) {
   issueLabels(first: 250, filter: { name: { startsWith: $prefix } }) {
     nodes { id name team { id } }
-  }
-}
-"""
-
-LABEL_CREATE_MUTATION = """
-mutation ForgeLabelCreate($input: IssueLabelCreateInput!) {
-  issueLabelCreate(input: $input) {
-    success
-    issueLabel { id name team { id } }
   }
 }
 """
@@ -153,13 +143,6 @@ query ForgeHumanHistory($id: String!, $after: String) {
   }
 }
 """
-
-# Preferred state names for the two statuses the workflow writes; when a team
-# renamed them, the first state of the matching type (by position) is used.
-STATUS_TARGETS: dict[str, tuple[str, str]] = {
-    "in_progress": ("In Progress", "started"),
-    "done": ("Done", "completed"),
-}
 
 # Upper bound on pages read from one issue connection (100 nodes each).
 MAX_PAGES = 50
@@ -322,9 +305,29 @@ class LinearTracker:
         comments.sort(key=lambda c: c.created_at)
         return comments
 
+    def status_history(self, issue: TrackerIssue) -> list[dict[str, str]]:
+        _, nodes = self._issue_connection(HUMAN_HISTORY_QUERY, issue.id, "history")
+        data = self._client.execute(TEAM_STATES_QUERY, {"id": issue.team_id})
+        states = (((data.get("team") or {}).get("states")) or {}).get("nodes") or []
+        names = {
+            str(state.get("id") or ""): str(state.get("name") or "") for state in states
+        }
+        moves = [
+            {
+                "from": names.get(str(node.get("fromStateId") or ""), ""),
+                "to": names.get(str(node.get("toStateId") or ""), ""),
+                "at": str(node.get("createdAt") or ""),
+            }
+            for node in nodes
+            if node.get("toStateId")
+        ]
+        return sorted(moves, key=lambda move: move["at"])
+
     def label_actor(
         self, issue: TrackerIssue, name: str, *, removed: bool = False
     ) -> LabelActor:
+        if not self._resolve_label(issue, name, required=False):
+            return LabelActor(added=False, by_human=False)
         label_ids = {entry["id"] for entry in self._label_entries(name)}
         if not label_ids:
             return LabelActor(added=False, by_human=False)
@@ -348,6 +351,7 @@ class LinearTracker:
             added=True,
             by_human=_by_person(latest, viewer_id),
             actor_name=str(actor.get("name") or ""),
+            added_at=str(latest.get("createdAt") or ""),
         )
 
     def last_human_activity(self, issue: TrackerIssue) -> str:
@@ -371,49 +375,33 @@ class LinearTracker:
 
     # -- writes --------------------------------------------------------------
 
-    def ensure_labels(
-        self, issue: TrackerIssue, specs: Mapping[str, LabelSpec]
-    ) -> list[str]:
-        created = []
-        for name, spec in specs.items():
-            if self._resolve_label(issue, name, required=False):
-                continue
-            data = self._client.execute(
-                LABEL_CREATE_MUTATION,
-                {
-                    "input": {
-                        "name": name,
-                        "color": spec.color,
-                        "description": spec.description,
-                        "teamId": issue.team_id,
-                    }
-                },
-            )
-            payload = data.get("issueLabelCreate") or {}
-            label = payload.get("issueLabel") or {}
-            if not payload.get("success") or not label.get("id"):
-                raise LinearTrackerError(f"could not create Linear label {name!r}")
-            self._cache().setdefault(name, []).append(
-                {"id": str(label["id"]), "team_id": issue.team_id}
-            )
-            created.append(name)
-        return created
-
     def add_label(self, issue: TrackerIssue, name: str) -> None:
         label_id = self._resolve_label(issue, name, required=True)
-        self._mutate(
-            ADD_LABEL_MUTATION, {"id": issue.id, "labelId": label_id}, "issueAddLabel"
-        )
+        try:
+            self._mutate(
+                ADD_LABEL_MUTATION,
+                {"id": issue.id, "labelId": label_id},
+                "issueAddLabel",
+            )
+        except LinearTrackerError:
+            self._labels = None
+            self._resolve_label(issue, name, required=True, refresh=False)
+            raise
 
     def remove_label(self, issue: TrackerIssue, name: str) -> None:
-        label_id = self._resolve_label(issue, name, required=False)
-        if not label_id:
-            return
-        self._mutate(
-            REMOVE_LABEL_MUTATION,
-            {"id": issue.id, "labelId": label_id},
-            "issueRemoveLabel",
-        )
+        label_id = self._resolve_label(issue, name, required=True)
+        try:
+            self._mutate(
+                REMOVE_LABEL_MUTATION,
+                {"id": issue.id, "labelId": label_id},
+                "issueRemoveLabel",
+            )
+        except LinearTrackerError as exc:
+            if "label not on issue" in str(exc).lower():
+                return
+            self._labels = None
+            self._resolve_label(issue, name, required=True, refresh=False)
+            raise
 
     def comment(self, issue: TrackerIssue, body: str) -> TrackerComment:
         data = self._client.execute(
@@ -431,21 +419,20 @@ class LinearTracker:
             created_at=str(comment.get("createdAt") or ""),
         )
 
-    def set_status(self, issue: TrackerIssue, target: TargetStatus) -> str:
-        preferred_name, state_type = STATUS_TARGETS[target]
+    def set_status(self, issue: TrackerIssue, name: str) -> str:
         data = self._client.execute(TEAM_STATES_QUERY, {"id": issue.team_id})
         states = (((data.get("team") or {}).get("states")) or {}).get("nodes") or []
-        state = pick_state(states, preferred_name, state_type)
+        state = next((state for state in states if state.get("name") == name), None)
         if state is None:
             raise LinearTrackerError(
-                f"team {issue.team_key or issue.team_id} has no {state_type!r} state"
+                f"team {issue.team_key or issue.team_id} has no {name!r} state"
             )
         self._mutate(
             ISSUE_STATE_MUTATION,
             {"id": issue.id, "stateId": state["id"]},
             "issueUpdate",
         )
-        return str(state.get("name") or preferred_name)
+        return name
 
     # -- helpers -------------------------------------------------------------
 
@@ -475,30 +462,17 @@ class LinearTracker:
     def _label_entries(self, name: str) -> list[dict[str, Any]]:
         return list(self._cache().get(name, []))
 
-    def _resolve_label(self, issue: TrackerIssue, name: str, *, required: bool) -> str:
-        entries = self._label_entries(name)
-        team_scoped = [e for e in entries if e["team_id"] == issue.team_id]
-        workspace = [e for e in entries if not e["team_id"]]
-        for group in (team_scoped, workspace):
-            if group:
-                return str(group[0]["id"])
+    def _resolve_label(
+        self, issue: TrackerIssue, name: str, *, required: bool, refresh: bool = True
+    ) -> str:
+        for attempt in range(2 if refresh else 1):
+            entries = self._label_entries(name)
+            for team_id in (issue.team_id, ""):
+                match = next((e for e in entries if e["team_id"] == team_id), None)
+                if match:
+                    return str(match["id"])
+            if attempt == 0 and refresh:
+                self._labels = None
         if required:
-            raise LinearTrackerError(
-                f"Linear label {name!r} does not exist for this team"
-            )
+            raise MissingLabelError(issue.team_key, name)
         return ""
-
-
-def pick_state(
-    states: list[Mapping[str, Any]], preferred_name: str, state_type: str
-) -> Mapping[str, Any] | None:
-    for state in states:
-        name_matches = (
-            str(state.get("name") or "").strip().lower() == preferred_name.lower()
-        )
-        if name_matches and str(state.get("type") or "") == state_type:
-            return state
-    typed = [s for s in states if str(s.get("type") or "") == state_type]
-    if not typed:
-        return None
-    return min(typed, key=lambda s: float(s.get("position") or 0))

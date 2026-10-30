@@ -4,6 +4,7 @@ pass schemas.py."""
 
 from __future__ import annotations
 
+import copy
 import inspect
 import json
 import re
@@ -12,9 +13,36 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from workflows.mi_issue_forge import labels
-from workflows.mi_issue_forge.events import CI_EVENT_TYPE, EVENT_TYPE, token_kind
+from workflows.mi_issue_forge.events import (
+    BELL_EVENT_TYPE,
+    EVENT_TYPE,
+    issue_topic,
+    slot_topic,
+    token_kind,
+)
 from workflows.mi_issue_forge.github import GitHubError
-from workflows.mi_issue_forge.tracker import LabelActor, TrackerComment, TrackerIssue
+from workflows.mi_issue_forge.tracker import (
+    LabelActor,
+    MissingLabelError,
+    TrackerComment,
+    TrackerIssue,
+)
+
+
+class WouldSuspend(BaseException):
+    """A fake wait would suspend without a scripted wake."""
+
+
+class FakeWaitError(BaseException):
+    """A fake wait violates its test contract."""
+
+
+def _topic_key(topic: dict[str, str]) -> tuple[tuple[str, str], ...]:
+    normalized = dict(topic)
+    if normalized.get("kind") == "github_ci":
+        normalized["repository"] = normalized["repository"].lower()
+        normalized["head_sha"] = normalized["head_sha"].lower()
+    return tuple(sorted(normalized.items()))
 
 
 class TurnError(RuntimeError):
@@ -53,9 +81,15 @@ class FakeTracker:
     name = "linear"
 
     def __init__(
-        self, clock: Clock, *, key: str = "ENG-1", status_kind: str = "triage"
+        self,
+        clock: Clock,
+        *,
+        key: str = "ENG-1",
+        status_kind: str = "triage",
+        status_name: str = "Triage",
     ) -> None:
         self.clock = clock
+        self.on_write: Callable[[str], None] | None = None
         self.issue = TrackerIssue(
             id="issue-uuid-1",
             key=key,
@@ -65,25 +99,41 @@ class FakeTracker:
             team_id="team-1",
             team_key=key.split("-")[0],
             status_kind=status_kind,
-            status_name="Triage",
+            status_name=status_name,
             triage_entered_at="2026-01-01T00:00:00.000Z",
             attachments=(
                 {"title": "Figma: login screen", "url": "https://figma.example/login"},
             ),
         )
         self.labels: dict[str, bool] = {}  # name -> added by human
+        self.added_at: dict[str, str] = {}  # name -> when it was last added
         self.removed_by: dict[str, bool] = {}  # name -> last removed by human
+        self.removed_at: dict[str, str] = {}
         self.label_names: list[str] = []
         self.comments: list[TrackerComment] = []
         self.statuses: list[str] = []
-        self.ensured = 0
+        self.status_kinds = {
+            "In Progress": "started",
+            "Done": "completed",
+            "Triage": "triage",
+            "Backlog": "backlog",
+            "Todo": "unstarted",
+            "In Review": "started",
+            "Canceled": "canceled",
+            "Duplicate": "canceled",
+        }
+        self.moves: list[dict[str, str]] = []
         self.mutations = 0
         self.fail_comments = 0
         #: Other issues of the team (the slot holders), by id.
         self.other_issues: dict[str, TrackerIssue] = {}
+        #: Every issue id read through get_issue, in order.
+        self.issue_reads: list[str] = []
+        #: Who added a label on another issue: (issue id, label) -> actor.
+        self.other_actors: dict[tuple[str, str], LabelActor] = {}
         #: When people changed labels (last_human_activity).
         self.human_label_times: list[str] = []
-        #: When set, only these labels exist (ensure_labels adds to them).
+        #: When set, only these labels exist.
         self.known_labels: set[str] | None = None
         #: Every label change by the workflow: ("add" | "remove", name).
         self.label_events: list[tuple[str, str]] = []
@@ -91,14 +141,31 @@ class FakeTracker:
         self.log: list[dict[str, str]] = []
 
     # helpers for scripted humans ---------------------------------------------
+    def human_status(self, name: str) -> None:
+        self.moves.append(
+            {"from": self.issue.status_name, "to": name, "at": self.clock.peek()}
+        )
+        self.issue = TrackerIssue(
+            **{
+                **self.issue.to_dict(),
+                "status_name": name,
+                "status_kind": self.status_kinds[name],
+            }
+        )
+
+    def status_history(self, issue):
+        return list(self.moves)
+
     def human_add(self, name: str) -> None:
         self.human_label_times.append(self.clock.peek())
+        self.added_at[name] = self.clock.peek()
         self.labels[name] = True
         if name not in self.label_names:
             self.label_names.append(name)
 
     def human_remove(self, name: str) -> None:
         self.human_label_times.append(self.clock.peek())
+        self.removed_at[name] = self.clock.peek()
         self.removed_by[name] = True
         self.labels.pop(name, None)
         if name in self.label_names:
@@ -115,8 +182,16 @@ class FakeTracker:
             )
         )
 
+    def bot_add(self, name: str) -> None:
+        """Another integration adds a label (not a person, not the workflow)."""
+        self.added_at[name] = self.clock.peek()
+        self.labels[name] = False
+        if name not in self.label_names:
+            self.label_names.append(name)
+
     def bot_remove(self, name: str) -> None:
         """Another integration removes a label (not a person, not the workflow)."""
+        self.removed_at[name] = self.clock.peek()
         self.removed_by[name] = False
         self.labels.pop(name, None)
         if name in self.label_names:
@@ -127,6 +202,7 @@ class FakeTracker:
 
     # IssueTracker -------------------------------------------------------------
     def get_issue(self, issue_id: str) -> TrackerIssue:
+        self.issue_reads.append(issue_id)
         if issue_id in self.other_issues:
             return self.other_issues[issue_id]
         assert issue_id == self.issue.id
@@ -134,27 +210,35 @@ class FakeTracker:
             **{**self.issue.to_dict(), "labels": tuple(self.label_names)}  # type: ignore[arg-type]
         )
 
-    def ensure_labels(self, issue, specs):
-        self.ensured += 1
+    def create_label(self, name):
         if self.known_labels is not None:
-            self.known_labels |= set(specs)
-        return list(specs)
+            self.known_labels.add(name)
+
+    def delete_label(self, name):
+        if self.known_labels is not None:
+            self.known_labels.discard(name)
 
     def add_label(self, issue, name):
         if self.known_labels is not None and name not in self.known_labels:
-            # Like Linear: a label nobody created cannot be added.
-            raise RuntimeError(f"Linear label {name!r} does not exist for this team")
+            raise MissingLabelError(issue.team_key, name)
         self.mutations += 1
+        if self.on_write:
+            self.on_write(issue.id)
         self.label_events.append(("add", name))
         self.labels[name] = False
         if name not in self.label_names:
             self.label_names.append(name)
 
     def remove_label(self, issue, name):
+        if self.known_labels is not None and name not in self.known_labels:
+            raise MissingLabelError(issue.team_key, name)
         self.mutations += 1
+        if self.on_write:
+            self.on_write(issue.id)
         self.label_events.append(("remove", name))
         if name in self.labels:
-            self.removed_by[name] = False
+            self.removed_at[name] = self.clock.peek()
+        self.removed_by[name] = False
         self.labels.pop(name, None)
         if name in self.label_names:
             self.label_names.remove(name)
@@ -164,6 +248,8 @@ class FakeTracker:
             self.fail_comments -= 1
             raise RuntimeError("tracker is down")
         self.mutations += 1
+        if self.on_write:
+            self.on_write(issue.id)
         comment = TrackerComment(
             id=f"c{len(self.comments) + 1}",
             body=body,
@@ -178,35 +264,58 @@ class FakeTracker:
     def list_comments(self, issue):
         return list(self.comments)
 
-    def set_status(self, issue, target):
+    def set_status(self, issue, name: str) -> str:
         self.mutations += 1
-        self.statuses.append(target)
+        if self.on_write:
+            self.on_write(issue.id)
+        kind = self.status_kinds[name]
+        self.moves.append(
+            {"from": self.issue.status_name, "to": name, "at": self.clock.peek()}
+        )
+        self.statuses.append(
+            "in_progress"
+            if name == "In Progress"
+            else "done"
+            if name == "Done"
+            else name
+        )
         self.issue = TrackerIssue(
             **{
                 **self.issue.to_dict(),
-                "status_kind": "started" if target == "in_progress" else "completed",
+                "status_kind": kind,
+                "status_name": name,
                 "labels": (),
             }  # type: ignore[arg-type]
         )
-        return "In Progress" if target == "in_progress" else "Done"
+        return name
 
     def last_human_activity(self, issue):
         times = [c.created_at for c in self.comments if not c.from_workflow]
         return max(times + self.human_label_times, default="")
 
     def label_actor(self, issue, name, *, removed=False):
+        if issue.id in self.other_issues:
+            return self.other_actors.get(
+                (issue.id, name), LabelActor(added=False, by_human=False)
+            )
         if removed:
             if name not in self.removed_by:
                 return LabelActor(added=False, by_human=False)
             human = self.removed_by[name]
             return LabelActor(
-                added=True, by_human=human, actor_name="Ada" if human else "pixi"
+                added=True,
+                by_human=human,
+                actor_name="Ada" if human else "pixi",
+                added_at=self.removed_at.get(name, ""),
             )
         if name not in self.labels:
             return LabelActor(added=False, by_human=False)
         human = self.labels[name]
         return LabelActor(
-            added=True, by_human=human, actor_name="Ada" if human else "pixi"
+            added=True,
+            by_human=human,
+            actor_name="Ada" if human else "pixi",
+            added_at=self.added_at.get(name, ""),
         )
 
 
@@ -225,6 +334,22 @@ class FakePull:
 GREEN = [{"name": "test", "status": "completed", "conclusion": "success"}]
 RED = [{"name": "test", "status": "completed", "conclusion": "failure"}]
 
+#: The four status names the configuration requires, as environment variables.
+STATUS_ENV = {
+    "MI_ISSUE_FORGE_STATUS_TRIAGE": "Triage",
+    "MI_ISSUE_FORGE_STATUS_IN_PROGRESS": "In Progress",
+    "MI_ISSUE_FORGE_STATUS_DONE": "Done",
+    "MI_ISSUE_FORGE_STATUS_CANCELED": "Canceled",
+}
+
+#: The same names as ForgeConfig keyword arguments.
+STATUS_FIELDS = {
+    "status_triage": "Triage",
+    "status_in_progress": "In Progress",
+    "status_done": "Done",
+    "status_canceled": "Canceled",
+}
+
 
 class FakeGitHub:
     def __init__(self) -> None:
@@ -239,6 +364,7 @@ class FakeGitHub:
         #: Check runs per head sha, consumed one read at a time (last one sticks).
         self.ci: dict[str, list[list[dict[str, Any]]]] = {}
         self.ci_default: list[dict[str, Any]] = GREEN
+        self.ci_attempts: dict[str, int] = {}
         #: Per repository: the CI of every new head until the queue is empty.
         self.ci_by_repo: dict[str, list[list[dict[str, Any]]]] = {}
         self.mergeable_states: dict[str, list[str]] = {}
@@ -392,8 +518,14 @@ class FakeGitHub:
     def check_runs(self, full_name, sha):
         if sha in self.ci:
             queue = self.ci[sha]
-            return queue.pop(0) if len(queue) > 1 else queue[0]
-        return list(self.ci_default)
+            rows = queue.pop(0) if len(queue) > 1 else queue[0]
+        else:
+            rows = self.ci_default
+        attempt = self.ci_attempts.get(sha, 1)
+        return [
+            {"app": "github-actions", "id": 1000 * attempt + i, **row}
+            for i, row in enumerate(rows, 1)
+        ]
 
     def statuses(self, full_name, sha):
         return []
@@ -414,6 +546,7 @@ class FakeGitHub:
         self.reruns.append((full_name, sha))
         names = [r["name"] for r in self.failed_runs(full_name, sha)]
         self.ci[sha] = [list(GREEN)]
+        self.ci_attempts[sha] = self.ci_attempts.get(sha, 1) + 1
         return names
 
     def advance_mergeable(self, full_name: str) -> None:
@@ -428,6 +561,13 @@ Responder = Callable[["World", str, dict[str, Any]], Any]
 @dataclass
 class World:
     clock: Clock = field(default_factory=Clock)
+    self_rings: bool = False
+    suspend_probe: bool = False
+    pending_rings: list[dict[str, str]] = field(default_factory=list)
+    bells: dict[str, dict[str, Any]] = field(default_factory=dict)
+    wait_timeouts: list[tuple[str, int | None]] = field(default_factory=list)
+    on_subscribe: Callable[[World, str, Any], None] | None = None
+    before_wait: Callable[[World, str, str], None] | None = None
     tracker: FakeTracker | None = None
     github: FakeGitHub = field(default_factory=FakeGitHub)
     responses: dict[str, list[Responder]] = field(default_factory=dict)
@@ -438,9 +578,10 @@ class World:
     on_sleep: Callable[[World, str], None] | None = None
     #: Fake wall clock (seconds) read by the engine inside steps.
     now: float = 1_000_000.0
-    #: Whether githubbot's ci-completed event arrives (else the wait times out).
+    #: Whether githubbot rings the CI bell (else the wait times out).
     ci_events: bool = True
-    ci_waits: list[str] = field(default_factory=list)
+    ci_waits: list[tuple[str, int | None]] = field(default_factory=list)
+    on_ci_wait: Callable[[World, str], None] | None = None
     #: Gate waits that time out (lost webhooks) before the scripted human acts.
     gate_timeouts: int = 0
     thread_prompts: dict[str, str] = field(default_factory=dict)
@@ -455,6 +596,7 @@ class World:
     kv_failures: int = 0
     #: Writes of the slot record that find it changed by another run.
     slot_conflicts: int = 0
+    slot_rings: list[str] = field(default_factory=list)
     #: The slot record's store fails: every read or write of it raises, until
     #: the test turns it back.
     slot_store_down: bool = False
@@ -465,10 +607,33 @@ class World:
     on_slot_conflict: Callable[[World], None] | None = None
     #: Called when a gate wait times out, before the workflow looks again.
     on_gate_timeout: Callable[[World], None] | None = None
+    #: linearbot's pixi-priority doorbell: called at each wait for it (the
+    #: grace period, a new issue's slot wait); True when it rings. Latched
+    #: like the runtime: once rung, every later wait returns at once.
+    #: Called at each slot bell wait before it times out, with the bell: the
+    #: test may hand a slot over and emit the bell there (another run).
+    on_bell_wait: Callable[[World, str], None] | None = None
+    bell_waits: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if self.tracker is None:
             self.tracker = FakeTracker(self.clock)
+        if self.self_rings:
+            self.tracker.on_write = lambda issue_id: self.pending_rings.append(
+                issue_topic(issue_id)
+            )
+
+    def ring(self, topic: dict[str, str]) -> None:
+        key = _topic_key(topic)
+        for bell in self.bells.values():
+            if not bell["fired"] and key in bell["topics"]:
+                bell["fired"] = True
+                bell["payload"] = {"topic": [dict(key)]}
+
+    def deliver_pending_rings(self) -> None:
+        pending, self.pending_rings = self.pending_rings, []
+        for topic in pending:
+            self.ring(topic)
 
     # scripted agents ----------------------------------------------------------
     def agent(self, text: str, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -481,7 +646,17 @@ class World:
         self.tracker.log.append({"kind": "prompt", "name": step, "text": text})
         key = role
         thread = str(kwargs.get("thread_key") or "")
-        if step.endswith(".repair"):
+        if ".restart" in step:
+            # A stop continuation carries its task even when the conversation is lost.
+            if ".repair" in step:
+                key = f"{role}.repair"
+            text = self.thread_prompts.get(thread, text)
+            if "-----BEGIN TASK-----\n\n" in text:
+                text = text.split("-----BEGIN TASK-----\n\n", 1)[1].rsplit(
+                    "\n\n-----END TASK-----", 1
+                )[0]
+            self.thread_prompts[thread] = text
+        elif step.endswith(".repair"):
             # A repair turn continues the sandbox: the agent still has the
             # original prompt, which is what the scripted responder reads.
             key = f"{role}.repair"
@@ -854,6 +1029,7 @@ _UNSET: Any = object()
 class FakeContext:
     """Mimics the durable context: steps, sleeps and waits are checkpointed by name."""
 
+    workflow_name = "mi_issue_forge"
     task_id = "task-0001-abcd"
     run_id = "run-0001"
 
@@ -864,6 +1040,21 @@ class FakeContext:
         self.step_names: list[str] = []
         #: ctx.log calls: event, level and fields.
         self.logs: list[dict[str, Any]] = []
+        self.thread_status_script: list[Any] = []
+        self.thread_status_calls: list[str] = []
+
+    async def thread_status(self, thread_key: str) -> dict[str, Any]:
+        self.thread_status_calls.append(thread_key)
+        value = self.thread_status_script.pop(0) if self.thread_status_script else True
+        if isinstance(value, Exception):
+            raise value
+        return {"exists": value}
+
+    async def run_status(self, task_id: str) -> dict[str, Any]:
+        state = getattr(self.world, "run_states", {}).get(task_id, "running")
+        if isinstance(state, Exception):
+            raise state
+        return {"active": state in ("pending", "running", "sleeping"), "state": state}
 
     def log(self, event: str, *, level: str = "info", **fields: Any) -> None:
         assert level in ("info", "warn", "error"), level
@@ -896,6 +1087,22 @@ class FakeContext:
             self.world.on_sleep(self.world, name)
         self.memo[name] = True
 
+    async def subscribe_bell(
+        self, event_type: str, correlation_id: str, topics: list[dict[str, str]]
+    ) -> dict[str, bool]:
+        assert event_type == BELL_EVENT_TYPE
+        assert 1 <= len(topics) <= 100
+        bell = self.world.bells.setdefault(
+            correlation_id, {"topics": set(), "fired": False}
+        )
+        fired = bell["fired"]
+        bell["topics"].update(_topic_key(topic) for topic in topics)
+        self.world.deliver_pending_rings()
+        if self.world.on_subscribe:
+            self.world.on_subscribe(self.world, correlation_id, topics)
+        self.world.deliver_pending_rings()
+        return {"subscribed": True, "fired": fired}
+
     async def wait_for_event(
         self, name: str, event_type: str, correlation_id: str, *, timeout=None
     ):
@@ -903,13 +1110,91 @@ class FakeContext:
         self._claim(name)
         if name in self.memo:
             return self.memo[name]
-        if event_type == CI_EVENT_TYPE:
-            self.world.ci_waits.append(correlation_id)
-            if not self.world.ci_events:
-                self.world.now += timeout or 0
+        if event_type == BELL_EVENT_TYPE:
+            self.world.deliver_pending_rings()
+            self.world.wait_timeouts.append((name, timeout))
+            is_slot = token_kind(correlation_id) == "slot"
+            is_ci = token_kind(correlation_id) == "ci"
+            if is_ci:
+                self.world.ci_waits.append((correlation_id, timeout))
+            if is_slot:
+                self.world.bell_waits.append(name)
+            if self.world.before_wait:
+                self.world.before_wait(self.world, name, correlation_id)
+            bell = self.world.bells[correlation_id]
+            if bell["fired"]:
+                self.world.waits.append(correlation_id.rsplit(":", 1)[-1])
+                payload = bell["payload"]
+            elif is_ci:
+                if timeout is None:
+                    raise FakeWaitError("a wait without a timeout")
+                if self.world.ci_events:
+                    self.world.now += 30
+                    if self.world.on_ci_wait:
+                        self.world.on_ci_wait(self.world, correlation_id)
+                    payload = {"topic": []}
+                else:
+                    self.world.now += timeout
+                    self.world.sleeps.append(name)
+                    if self.world.on_sleep:
+                        self.world.on_sleep(self.world, name)
+                    raise RuntimeError(
+                        f"timed out waiting for event {correlation_id!r}"
+                    )
+            elif is_slot:
+                record = copy.deepcopy(self.world.kv.get("slots:linear"))
+                states = copy.deepcopy(getattr(self.world, "run_states", {}))
+                tracker = self.world.tracker
+                issues = copy.deepcopy(
+                    (tracker.issue, tracker.label_names, tracker.other_issues)
+                )
+                self.world.sleeps.append(name)
+                if self.world.on_bell_wait:
+                    self.world.on_bell_wait(self.world, correlation_id)
+                if self.world.on_sleep:
+                    self.world.on_sleep(self.world, name)
+                topics = bell["topics"]
+                if (
+                    record != self.world.kv.get("slots:linear")
+                    and _topic_key(slot_topic("linear")) in topics
+                ):
+                    self.world.ring(slot_topic("linear"))
+                for task, state in getattr(self.world, "run_states", {}).items():
+                    if states.get(task, "running") != state and state not in (
+                        "pending",
+                        "running",
+                        "sleeping",
+                    ):
+                        self.world.ring({"kind": "task_end", "task_id": task})
+                old_issue, old_labels, old_others = issues
+                if (old_issue, old_labels) != (tracker.issue, tracker.label_names):
+                    self.world.ring(issue_topic(tracker.issue.id))
+                for issue, current in tracker.other_issues.items():
+                    if old_others.get(issue) != current:
+                        self.world.ring(issue_topic(issue))
+                self.world.deliver_pending_rings()
+                if not bell["fired"]:
+                    message = f"bell {correlation_id}: the run would wait forever"
+                    if self.world.suspend_probe:
+                        raise WouldSuspend(message)
+                    raise FakeWaitError(message)
+                payload = bell["payload"]
+            elif self.world.gate_timeouts > 0:
+                if timeout is None:
+                    raise FakeWaitError("a wait without a timeout")
+                self.world.gate_timeouts -= 1
+                self.world.now += timeout
+                if self.world.on_gate_timeout:
+                    self.world.on_gate_timeout(self.world)
                 raise RuntimeError(f"timed out waiting for event {correlation_id!r}")
-            self.world.now += 30
-            payload: Any = {"failed": False, "failing": []}
+            else:
+                try:
+                    payload = self.world.on_wait(name, correlation_id)
+                    self.world.ring(issue_topic(self.world.tracker.issue.id))
+                except AssertionError as exc:
+                    if self.world.suspend_probe:
+                        raise WouldSuspend(str(exc)) from exc
+                    raise
         else:
             assert event_type == EVENT_TYPE
             if self.world.gate_timeouts > 0:
@@ -935,8 +1220,14 @@ class FakeContext:
         self._kv_fail(key)
         return json.loads(json.dumps(self.world.kv.get(key)))
 
-    async def kv_put(self, key: str, value: Any, *, expected: Any = _UNSET) -> bool:
+    async def kv_put(
+        self, key: str, value: Any, *, expected: Any = _UNSET, notify_slot=None
+    ) -> bool:
         """Like api-rs: with `expected`, a compare-and-swap."""
+        if notify_slot is not None:
+            if expected is _UNSET:
+                raise ValueError("notify_slot requires expected")
+            assert key == f"slots:{notify_slot}"
         self._kv_fail(key)
         if key.startswith("slots:") and self.world.slot_conflicts > 0:
             # Another run wrote the record between this run's read and write.
@@ -949,6 +1240,13 @@ class FakeContext:
         if expected is not _UNSET and self.world.kv.get(key) != expected:
             return False
         self.world.kv[key] = json.loads(json.dumps(value))
+        if notify_slot is not None:
+            self.world.slot_rings.append(notify_slot)
+            topic = slot_topic(notify_slot)
+            if self.world.self_rings:
+                self.world.pending_rings.append(topic)
+            else:
+                self.world.ring(topic)
         if not key.startswith("slots:"):
             self.world.kv_puts.append((key, str((value or {}).get("phase") or "")))
         return True

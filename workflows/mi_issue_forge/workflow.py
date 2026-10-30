@@ -10,7 +10,10 @@ A mode switch starts runs with `"trigger": "mode-resume"`, `"resume_task"` (the
 task id of the run linearbot stopped) and `"resume_owners"` (a JSON array of the
 task ids whose saved state the run may take over: the stopped run's task id
 first, then, when the stopped run was a `mode-resume` run itself, that run's own
-`resume_owners`); see the Mode switch section of `README.md`.
+`resume_owners`). A mode-switch run also gets `"resume_stopped"`, a JSON array
+of the task ids of every run the switch stopped that gets a continuation (a
+missing or malformed value means none); see the Mode switch section of
+`README.md`.
 
 `triage_key` lets a run notice that the issue left Triage and came back during
 the grace period; the run started for the newer Triage entry takes over.
@@ -84,6 +87,7 @@ def parse_input(params: Any) -> dict[str, Any]:
         "triage_key": str(params.get("triage_key") or "").strip(),
         "resume_task": str(params.get("resume_task") or "").strip(),
         "resume_owners": _task_ids(params.get("resume_owners")),
+        "resume_stopped": _task_ids(params.get("resume_stopped")),
     }
 
 
@@ -114,5 +118,6 @@ async def handler(params: Any, ctx: Any) -> dict[str, Any]:
         triage_key=inp["triage_key"],
         resume_task=inp["resume_task"],
         resume_owners=inp["resume_owners"],
+        resume_stopped=inp["resume_stopped"],
     )
     return await engine.run()

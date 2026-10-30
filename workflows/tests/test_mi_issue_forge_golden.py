@@ -37,11 +37,23 @@ PRS = [
 def comment_templates() -> dict[str, str]:
     token = "task0001abcd:human-1"
     return {
+        "sandbox_missing": M.sandbox_missing(),
+        "implementation_sandbox_missing": M.implementation_sandbox_missing(),
         "needs_human": M.needs_human(
             M.ci_stuck_title(3), ["acme/shop-api#1: test"], token
         ),
         "question": M.question(
             ["Which locale should the date use?"], "task0001abcd:input-1"
+        ),
+        "priority_time_unreadable": M.needs_human(
+            M.priority_time_unreadable_title(),
+            [
+                (
+                    "ENG-1: pixi-priority was added by a person, but its time in "
+                    'the Linear history is ""'
+                )
+            ],
+            token,
         ),
         "still_waiting": M.still_waiting("task0001abcd:plan-2"),
         "waiting_for_slot": M.waiting_for_slot(2, 1),
@@ -51,15 +63,42 @@ def comment_templates() -> dict[str, str]:
         "unverified_removal": M.unverified_removal(
             "pixi-needs-human", "task0001abcd:human-2"
         ),
+        "unreachable_repos": M.question(
+            M.unreachable_repos(
+                [
+                    ("acme/shop-cms", "GitHub API 404: Not Found"),
+                    (
+                        "acme/shop-legacy",
+                        "GitHub API 403: Resource not accessible by integration",
+                    ),
+                ]
+            ),
+            "task0001abcd:input-1",
+        ),
         "comment_request": M.comment_request(
             "pixi-review-changes", "task0001abcd:comment-1"
         ),
+        "answer_request": M.answer_request("task0001abcd:comment-1"),
         "rerun_note": M.rerun_note(["acme/shop-api: test"]),
         "stopped_by_skip": M.stopped_by_skip(),
+        "stopped_by_stop": M.stopped_by_stop(),
+        "status_restored": M.status_restored("Backlog", "In Progress", "Canceled"),
+        "still_merging": M.still_merging([PRS[1]], "Done", "In Progress", "Canceled"),
+        "triage_restored": M.triage_restored("In Progress"),
+        "stop_added_by_app": M.stop_added_by_app("pixi-stop"),
+        "stop_author_unreadable": M.stop_author_unreadable("pixi-skip"),
         "resumed": M.resumed("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"),
         "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
         "human_review_switch": M.human_review_switch(),
         "outside_merge": M.outside_merge({**PRS[0], "merged_by_login": "grace"}),
+        "merge_refused": M.needs_human(
+            M.merge_stuck_title("acme/shop-web", 2, "clean"),
+            ["Pull Request is not mergeable", M.merge_state_line(True, "clean")],
+            token,
+        ),
+        "conflict_stuck": M.needs_human(
+            M.conflict_stuck_title("acme/shop-api", 1, 3), [], token
+        ),
         "changes_not_made": M.changes_not_made(),
         "foreign_push": M.foreign_push(PRS[0]),
         "ui_recordings_video": M.ui_recordings(
@@ -116,6 +155,26 @@ def comment_templates() -> dict[str, str]:
             M.agent_blocked_title("impl"),
             [M.push_mismatch("acme/shop-api", "pixi/ber-1042-task0001")],
             token,
+        ),
+        "label_missing": M.needs_human(
+            M.label_missing_title("pixi-working", "ENG"),
+            [
+                "MissingLabelError: Linear label 'pixi-working' does not exist in team ENG: there is no team label and no workspace label of that name"
+            ],
+            token,
+        ),
+        "needs_human_label_missing": M.needs_human_label_missing(
+            M.label_missing_title("pixi-working", "ENG"),
+            [
+                "MissingLabelError: Linear label 'pixi-working' does not exist in team ENG: there is no team label and no workspace label of that name"
+            ],
+            "ENG",
+            token,
+        ),
+        "label_missing_notice": M.label_missing_notice(
+            "pixi-working",
+            "ENG",
+            "MissingLabelError: Linear label 'pixi-working' does not exist in team ENG: there is no team label and no workspace label of that name",
         ),
     }
 

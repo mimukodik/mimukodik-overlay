@@ -1,7 +1,7 @@
 """CI evaluation for a single commit, from check runs and commit statuses.
 
-Mirrors githubbot's semantics: a commit is settled only when every check and
-status has finished; checks whose name contains `centaur-skip` are ignored.
+A result is finished only when every check and status has finished; checks
+whose name contains `centaur-skip` are ignored.
 """
 
 from __future__ import annotations
@@ -25,12 +25,14 @@ class CiResult:
     failing: tuple[str, ...] = field(default_factory=tuple)
     pending: tuple[str, ...] = field(default_factory=tuple)
     total: int = 0
+    runs: tuple[str, ...] = field(default_factory=tuple)
     #: Every counted check and status with its outcome, for the tracker comment.
     checks: tuple[tuple[str, str], ...] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["failing"] = list(self.failing)
+        data["runs"] = list(self.runs)
         data["pending"] = list(self.pending)
         data["checks"] = [list(c) for c in self.checks]
         return data
@@ -41,6 +43,7 @@ class CiResult:
             state=data.get("state", "pending"),  # type: ignore[arg-type]
             failing=tuple(data.get("failing") or ()),
             pending=tuple(data.get("pending") or ()),
+            runs=tuple(data.get("runs") or ()),
             total=int(data.get("total") or 0),
             checks=tuple((str(n), str(o)) for n, o in data.get("checks") or ()),
         )
@@ -56,6 +59,7 @@ def evaluate_ci(
     pending: list[str] = []
     checks: list[tuple[str, str]] = []
     total = 0
+    runs: list[str] = []
     marker = skip_marker.lower()
 
     for run in check_runs:
@@ -63,6 +67,8 @@ def evaluate_ci(
         if marker and marker in name.lower():
             continue
         total += 1
+        if run.get("app") == "github-actions" and run.get("id"):
+            runs.append(f"{run['id']}/{int(run.get('attempt') or 0)}")
         status = str(run.get("status") or "")
         conclusion = str(run.get("conclusion") or "").lower()
         checks.append((name, conclusion if status == "completed" else status))
@@ -92,9 +98,16 @@ def evaluate_ci(
             pending=tuple(pending),
             total=total,
             checks=tuple(checks),
+            runs=tuple(runs),
         )
     if failing:
         return CiResult(
-            state="failure", failing=tuple(failing), total=total, checks=tuple(checks)
+            state="failure",
+            failing=tuple(failing),
+            total=total,
+            checks=tuple(checks),
+            runs=tuple(runs),
         )
-    return CiResult(state="success", total=total, checks=tuple(checks))
+    return CiResult(
+        state="success", total=total, checks=tuple(checks), runs=tuple(runs)
+    )

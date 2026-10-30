@@ -6,6 +6,7 @@ import json
 
 import httpx
 import pytest
+from _mi_issue_forge_fakes import STATUS_ENV
 
 from workflows.mi_issue_forge import events, labels
 from workflows.mi_issue_forge import workflow as forge_workflow
@@ -23,7 +24,6 @@ from workflows.mi_issue_forge.linear_tracker import (
     LinearHttpClient,
     LinearTracker,
     LinearTrackerError,
-    pick_state,
 )
 from workflows.mi_issue_forge.prompts import MAX_REPAIR_ANSWER_CHARS, repair_prompt
 from workflows.mi_issue_forge.risk import (
@@ -32,7 +32,7 @@ from workflows.mi_issue_forge.risk import (
     is_sampled,
     max_level,
 )
-from workflows.mi_issue_forge.tracker import TrackerIssue
+from workflows.mi_issue_forge.tracker import MissingLabelError, TrackerIssue
 
 # ----------------------------------------------------------------------------- CI
 
@@ -361,7 +361,7 @@ def test_final_json_kind_reports_what_the_answer_ends_with():
 
 
 def test_config_defaults_match_the_agreed_setup():
-    cfg = load_config({})
+    cfg = load_config(STATUS_ENV)
     assert (cfg.harness, cfg.model) == ("codex", "gpt-6.1-sol")
     assert {
         r: cfg.effort(r) for r in ("planner", "plan_check", "implement", "review")
@@ -385,29 +385,27 @@ def test_config_defaults_match_the_agreed_setup():
     assert cfg.security_fix_max_rounds == 2
     assert cfg.effort("re_planner") == "high" and cfg.effort("security_fix") == "high"
     assert cfg.effort("unknown-role") == "medium"
-    assert (cfg.regular_slots, cfg.extra_slots, cfg.slot_poll_seconds) == (2, 1, 300)
+    assert (cfg.regular_slots, cfg.extra_slots) == (2, 1)
 
 
 def test_config_slot_settings():
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_REGULAR_SLOTS": "4",
             "MI_ISSUE_FORGE_EXTRA_SLOTS": "0",
-            "MI_ISSUE_FORGE_SLOT_POLL_SECONDS": "60",
         }
     )
-    assert (cfg.regular_slots, cfg.extra_slots, cfg.slot_poll_seconds) == (4, 0, 60)
-    for name, value in (
-        ("MI_ISSUE_FORGE_REGULAR_SLOTS", "0"),
-        ("MI_ISSUE_FORGE_SLOT_POLL_SECONDS", "10"),
-    ):
+    assert (cfg.regular_slots, cfg.extra_slots) == (4, 0)
+    for name, value in (("MI_ISSUE_FORGE_REGULAR_SLOTS", "0"),):
         with pytest.raises(ConfigError):
-            load_config({name: value})
+            load_config({**STATUS_ENV, name: value})
 
 
 def test_config_overrides_and_validation():
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*/payments-v2/*",
             "MI_ISSUE_FORGE_SAMPLE_RATE": "0.5",
@@ -419,12 +417,14 @@ def test_config_overrides_and_validation():
     assert cfg.auto_merge_enabled and cfg.effort("risk") == "high"
     assert cfg.sample_rate == pytest.approx(0.5)
     assert (
-        load_config({"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "off"}).auto_merge_enabled
+        load_config(
+            {**STATUS_ENV, "MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "off"}
+        ).auto_merge_enabled
         is False
     )
     assert "*/payments-v2/*" in cfg.high_risk_patterns
     assert load_config(
-        {"MI_ISSUE_FORGE_HIGH_RISK_PATTERNS": "a/*,B/*"}
+        {**STATUS_ENV, "MI_ISSUE_FORGE_HIGH_RISK_PATTERNS": "a/*,B/*"}
     ).high_risk_patterns == (
         "a/*",
         "b/*",
@@ -456,7 +456,7 @@ def test_config_overrides_and_validation():
         ),
     ):
         with pytest.raises(ConfigError) as exc:
-            load_config(env)
+            load_config({**STATUS_ENV, **env})
         assert str(exc.value) == message
         ((name, value),) = env.items()
         assert (exc.value.setting, exc.value.value) == (name, value)
@@ -464,12 +464,14 @@ def test_config_overrides_and_validation():
 
 
 def test_config_skill_and_system_prompt_settings():
-    cfg = load_config({})
+    cfg = load_config(STATUS_ENV)
     assert cfg.skills_off == ()
     assert cfg.skills_mode == "merge"
     assert cfg.system_prompt_paths == ()
     cfg = load_config(
         {
+            **STATUS_ENV,
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": " berek-delivery , , ux-verification ",
             "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/sandbox/prompt.md",
@@ -480,6 +482,8 @@ def test_config_skill_and_system_prompt_settings():
     assert cfg.system_prompt_paths == ("/srv/sandbox/prompt.md",)
     cfg = load_config(
         {
+            **STATUS_ENV,
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": "a,b",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/a.md, /b.md",
         }
@@ -501,13 +505,125 @@ def test_config_rejects_invalid_skill_and_system_prompt_settings():
                 "'sandbox/prompt.md' is not an absolute path"
             ),
         ),
+        # The platform rejects these entries in every agent turn, so the
+        # config step must already fail on them.
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/../etc/prompt.md"},
+            (
+                "invalid MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: "
+                '\'/srv/../etc/prompt.md\' contains ".." or ":"'
+            ),
+        ),
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/a.md:/srv/b.md"},
+            (
+                "invalid MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS: "
+                '\'/srv/a.md:/srv/b.md\' contains ".." or ":"'
+            ),
+        ),
     ):
         with pytest.raises(ConfigError) as exc:
-            load_config(env)
+            load_config({**STATUS_ENV, **env})
         assert str(exc.value) == message
         ((name, value),) = env.items()
         assert (exc.value.setting, exc.value.value) == (name, value)
         assert isinstance(exc.value, ValueError)
+
+
+def test_config_rejects_settings_over_the_platforms_sandbox_limits():
+    # The platform (api-rs) takes at most 256 disabled skills, a skill name of
+    # at most 128 bytes, at most 32 system prompt paths and a path of at most
+    # 1024 bytes; a setting over one fails the configuration step, so no
+    # agent turn ever starts with it.
+    long_name = "a" * 129
+    long_path = "/" + "a" * 1024
+    for env, setting, value, reason in (
+        (
+            {"MI_ISSUE_FORGE_SKILLS_OFF": ",".join(f"s{i}" for i in range(257))},
+            "MI_ISSUE_FORGE_SKILLS_OFF",
+            "257",
+            "is more than the platform's 256 skills",
+        ),
+        (
+            {"MI_ISSUE_FORGE_SKILLS_OFF": long_name},
+            "MI_ISSUE_FORGE_SKILLS_OFF",
+            long_name,
+            "has a name longer than the platform's 128 bytes",
+        ),
+        (
+            {
+                "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": ",".join(
+                    f"/p{i}.md" for i in range(33)
+                )
+            },
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+            "33",
+            "is more than the platform's 32 paths",
+        ),
+        (
+            {"MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": long_path},
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+            long_path,
+            "has a path longer than the platform's 1024 bytes",
+        ),
+    ):
+        with pytest.raises(ConfigError) as exc:
+            load_config({**STATUS_ENV, **env})
+        assert str(exc.value) == f"invalid {setting}: {value!r} {reason}"
+        assert (exc.value.setting, exc.value.value) == (setting, value)
+
+
+def test_config_counts_each_disabled_skill_once():
+    # The engine sends the skills as a map by name, so a name listed twice is
+    # one skill for the platform's limit.
+    names = [f"s{i}" for i in range(256)]
+    cfg = load_config(
+        {**STATUS_ENV, "MI_ISSUE_FORGE_SKILLS_OFF": ",".join(names + names[:60])}
+    )
+    assert len(cfg.skills_off) == 316
+    assert set(cfg.skills_off) == set(names)
+    with pytest.raises(ConfigError) as exc:
+        load_config(
+            {
+                **STATUS_ENV,
+                "MI_ISSUE_FORGE_SKILLS_OFF": ",".join(names + ["s256"] + names[:60]),
+            }
+        )
+    assert exc.value.value == "257"
+
+
+def test_config_accepts_settings_at_the_platforms_sandbox_limits():
+    at_most = "/" + "a" * 1023
+    cfg = load_config(
+        {
+            **STATUS_ENV,
+            "MI_ISSUE_FORGE_SKILLS_OFF": ",".join(f"s{i}" for i in range(256)),
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": ",".join([at_most] * 32),
+        }
+    )
+    assert len(cfg.skills_off) == 256
+    assert (cfg.skills_off[0], cfg.skills_off[-1]) == ("s0", "s255")
+    assert len(cfg.system_prompt_paths) == 32
+    assert len(cfg.system_prompt_paths[0].encode()) == 1024
+    cfg = load_config({**STATUS_ENV, "MI_ISSUE_FORGE_SKILLS_OFF": "a" * 128})
+    assert cfg.skills_off == ("a" * 128,)
+
+
+def test_config_takes_skills_off_with_every_harness():
+    # The platform applies skills switched off to every harness: Claude Code
+    # through its skill overrides, the others by leaving the skill folders out
+    # of the sandbox.
+    for harness in ("", "codex", "amp", "claudecode"):
+        env = {"MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery, ux-verification"}
+        if harness:
+            env["MI_ISSUE_FORGE_HARNESS"] = harness
+        cfg = load_config({**STATUS_ENV, **env})
+        assert (cfg.harness, cfg.skills_off) == (
+            harness or "codex",
+            ("berek-delivery", "ux-verification"),
+        )
+    cfg = load_config({**STATUS_ENV, "MI_ISSUE_FORGE_SKILLS_MODE": "replace"})
+    assert (cfg.harness, cfg.skills_off) == ("codex", ())
 
 
 # ------------------------------------------------------------------------- events
@@ -522,7 +638,6 @@ def test_marker_and_correlation_formats():
         events.correlation_id("linear", "uuid", token)
         == "mi-issue-forge:linear:uuid:task0001abcd:plan-3"
     )
-    assert events.ci_correlation_id("Acme/API", "ABC") == "acme/api:abc"
     assert (
         events.latest_marker(
             [
@@ -563,6 +678,22 @@ def test_transition_rules_match_the_gates():
     assert events.transition_opens_gate("review", {labels.SKIP}, set())
     assert not events.transition_opens_gate("comment", {labels.PLAN_APPROVED}, set())
     assert events.transition_opens_gate("comment", {labels.SKIP}, set())
+    # Adding pixi-stop opens every gate kind, so a waiting gate notices it at
+    # once; removing either stop label opens the stop gate.
+    for kind in ("plan", "review", "input", "human", "comment", "stop"):
+        assert events.transition_opens_gate(kind, {labels.STOP}, set())
+    assert events.transition_opens_gate("stop", set(), {labels.STOP})
+    assert events.transition_opens_gate("stop", set(), {labels.SKIP})
+    assert not events.transition_opens_gate("plan", set(), {labels.STOP})
+
+
+def test_a_new_run_keeps_the_labels_a_person_put_on():
+    # A new run removes what an earlier run left, never a person's labels.
+    from workflows.mi_issue_forge.engine import STALE_LABELS
+
+    for name in (labels.SKIP, labels.STOP, labels.PRIORITY, labels.HUMAN_REVIEW):
+        assert name not in STALE_LABELS
+    assert labels.WORKING in STALE_LABELS
 
 
 def test_every_label_has_a_spec_and_a_pixi_prefix():
@@ -636,48 +767,27 @@ def test_linear_get_issue_maps_state_type_and_labels():
         LinearTracker(FakeGraphQL({"ForgeIssue": {"issue": None}})).get_issue("x")
 
 
-def test_linear_labels_prefer_team_scope_then_workspace_and_create_missing():
-    created = []
-    gql = FakeGraphQL(
-        {
-            "ForgeLabels": LABELS,
-            "ForgeAddLabel": {"issueAddLabel": OK},
-            "ForgeLabelCreate": lambda v: (
-                created.append(v["input"]),
-                {
-                    "issueLabelCreate": {
-                        "success": True,
-                        "issueLabel": {"id": f"new-{v['input']['name']}"},
-                    }
-                },
-            )[1],
-        }
-    )
+def test_linear_labels_prefer_team_scope_then_workspace():
+    gql = FakeGraphQL({"ForgeLabels": LABELS, "ForgeAddLabel": {"issueAddLabel": OK}})
     tracker = LinearTracker(gql)
     tracker.add_label(ISSUE, "pixi-plan-ready")
     tracker.add_label(ISSUE, "pixi-skip")
-    adds = [v["labelId"] for op, v in gql.calls if op == "ForgeAddLabel"]
-    assert adds == ["team-ready", "ws-skip"]
-    made = tracker.ensure_labels(
-        ISSUE,
-        {k: LABEL_SPECS[k] for k in ("pixi-skip", "pixi-plan-ready", "pixi-sampled")},
-    )
-    assert made == ["pixi-sampled"] and created[0]["teamId"] == "team-1"
-    tracker.add_label(ISSUE, "pixi-sampled")
-    assert [v["labelId"] for op, v in gql.calls if op == "ForgeAddLabel"][
-        -1
-    ] == "new-pixi-sampled"
-    with pytest.raises(LinearTrackerError):
+    assert [v["labelId"] for op, v in gql.calls if op == "ForgeAddLabel"] == [
+        "team-ready",
+        "ws-skip",
+    ]
+    with pytest.raises(MissingLabelError):
         tracker.add_label(ISSUE, "pixi-unknown")
 
 
-def test_linear_remove_missing_label_is_a_noop():
+def test_linear_remove_missing_label_refreshes_then_raises():
     gql = FakeGraphQL({"ForgeLabels": {"issueLabels": {"nodes": []}}})
-    LinearTracker(gql).remove_label(ISSUE, "pixi-plan-ready")
-    assert [op for op, _ in gql.calls] == ["ForgeLabels"]
+    with pytest.raises(MissingLabelError):
+        LinearTracker(gql).remove_label(ISSUE, "pixi-plan-ready")
+    assert [op for op, _ in gql.calls] == ["ForgeLabels", "ForgeLabels"]
 
 
-def test_linear_set_status_prefers_named_state_then_first_of_type():
+def test_linear_set_status_uses_exact_named_state():
     states = {
         "team": {
             "states": {
@@ -708,18 +818,12 @@ def test_linear_set_status_prefers_named_state_then_first_of_type():
         {"ForgeTeamStates": states, "ForgeIssueState": {"issueUpdate": OK}}
     )
     tracker = LinearTracker(gql)
-    assert tracker.set_status(ISSUE, "in_progress") == "In Progress"
-    assert tracker.set_status(ISSUE, "done") == "Done"
+    assert tracker.set_status(ISSUE, "In Progress") == "In Progress"
+    assert tracker.set_status(ISSUE, "Done") == "Done"
     assert [v["stateId"] for op, v in gql.calls if op == "ForgeIssueState"] == [
         "s-prog",
         "s-done",
     ]
-    renamed = [
-        {"id": "a", "name": "Building", "type": "started", "position": 5},
-        {"id": "b", "name": "Coding", "type": "started", "position": 2},
-    ]
-    assert pick_state(renamed, "In Progress", "started")["id"] == "b"
-    assert pick_state([], "Done", "completed") is None
 
 
 def history(*nodes):
@@ -986,6 +1090,7 @@ def test_workflow_metadata_and_input_parsing():
         "triage_key": "",
         "resume_task": "",
         "resume_owners": [],
+        "resume_stopped": [],
     }
     assert (
         forge_workflow.parse_input(
@@ -1004,6 +1109,17 @@ def test_workflow_metadata_and_input_parsing():
             )["resume_owners"]
             == []
         )
+    stopped = forge_workflow.parse_input(
+        {"issue_id": "abc", "resume_stopped": [" task-3 ", "task-4"]}
+    )["resume_stopped"]
+    assert stopped == ["task-3", "task-4"]
+    for bad_stopped in ("task-3", ["task-3", ""], [" "], {"a": 1}, None):
+        assert (
+            forge_workflow.parse_input(
+                {"issue_id": "abc", "resume_stopped": bad_stopped}
+            )["resume_stopped"]
+            == []
+        )
     for bad in (None, {}, {"issue_id": "x", "tracker": "jira"}):
         with pytest.raises((TypeError, ValueError)):
             forge_workflow.parse_input(bad)
@@ -1015,9 +1131,11 @@ def test_workflow_metadata_and_input_parsing():
 def test_config_snapshot_round_trips():
     cfg = load_config(
         {
+            **STATUS_ENV,
             "MI_ISSUE_FORGE_EFFORT_RISK": "high",
             "MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS": "*vault*",
-            "MI_ISSUE_FORGE_CI_SETTLE_SECONDS": "90",
+            "MI_ISSUE_FORGE_CI_POLL_SECONDS": "90",
+            "MI_ISSUE_FORGE_HARNESS": "claudecode",
             "MI_ISSUE_FORGE_SKILLS_OFF": "berek-delivery",
             "MI_ISSUE_FORGE_SKILLS_MODE": "replace",
             "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS": "/srv/sandbox/prompt.md",
@@ -1026,7 +1144,7 @@ def test_config_snapshot_round_trips():
     data = json.loads(json.dumps(cfg.to_dict()))
     assert ForgeConfig.from_dict(data) == cfg
     assert ForgeConfig.from_dict({**data, "unknown_future_key": 1}) == cfg
-    assert cfg.ci_settle_seconds == 90
+    assert cfg.ci_poll_seconds == 90
     assert cfg.skills_off == ("berek-delivery",)
 
 

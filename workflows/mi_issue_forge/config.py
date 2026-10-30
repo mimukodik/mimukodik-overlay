@@ -1,6 +1,7 @@
 """Runtime configuration for the mi-issue-forge workflow.
 
-Every value has a default and can be overridden with a `MI_ISSUE_FORGE_*` environment
+The four `MI_ISSUE_FORGE_STATUS_*` names are required and have no default; every
+other value has a default and can be overridden with a `MI_ISSUE_FORGE_*` environment
 variable. The workflow host runs in a sandbox, so variables read at run time
 must be forwarded with `SESSION_SANDBOX_PASSTHROUGH_ENV` (see README.md).
 """
@@ -109,6 +110,10 @@ ROLE_EFFORT_ALIASES: dict[str, str] = {
 
 @dataclass(frozen=True)
 class ForgeConfig:
+    status_triage: str
+    status_in_progress: str
+    status_done: str
+    status_canceled: str
     harness: str = "codex"
     model: str = "gpt-6.1-sol"
     role_effort: Mapping[str, str] = field(
@@ -120,11 +125,9 @@ class ForgeConfig:
     ci_fix_max_attempts: int = 3
     security_fix_max_rounds: int = 2
     ci_poll_seconds: int = 60
-    ci_fallback_poll_seconds: int = 300
-    ci_settle_seconds: int = 180
+    ci_fallback_poll_seconds: int = 3600
     no_ci_grace_seconds: int = 600
     conflict_max_attempts: int = 3
-    gate_recheck_seconds: int = 1800
     failure_retry_seconds: int = 300
     mergeable_poll_seconds: int = 15
     mergeable_max_polls: int = 40
@@ -138,14 +141,13 @@ class ForgeConfig:
     #: tells the reviewer's own pushes from anybody else's.
     agent_committer_email: str = "pixi@mimukodik.hu"
     branch_prefix: str = "pixi/"
-    agent_max_duration_ms: int = 60 * 60 * 1000
     #: Issues worked on at the same time (slots.py): regular slots, extra
-    #: slots only for returning issues, and how often a waiting run looks again.
+    #: slots only for returning issues.
     regular_slots: int = 2
     extra_slots: int = 1
-    slot_poll_seconds: int = 300
-    #: Skills the agent turns run without (the platform switches them off; only
-    #: the Claude Code harness applies skill overrides).
+    #: Skills the agent turns run without (the platform switches them off with
+    #: every harness: Claude Code through its skill overrides, the others by
+    #: leaving the skill folders out of the sandbox).
     skills_off: tuple[str, ...] = ()
     #: `merge` adds these to the deployment's skill overrides, `replace` drops
     #: the deployment's overrides and keeps only these.
@@ -234,6 +236,15 @@ def _str(env: Mapping[str, str], name: str, default: str) -> str:
     return raw or default
 
 
+def _status_name(env: Mapping[str, str], name: str) -> str:
+    if name not in env:
+        raise ConfigError(name, "", "is required")
+    raw = env[name]
+    if not raw.strip():
+        raise ConfigError(name, raw, "must not be empty")
+    return raw
+
+
 def _patterns(env: Mapping[str, str]) -> tuple[str, ...]:
     base = DEFAULT_HIGH_RISK_PATTERNS
     replace = str(env.get("MI_ISSUE_FORGE_HIGH_RISK_PATTERNS", "") or "").strip()
@@ -245,9 +256,35 @@ def _patterns(env: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(p.lower() for p in base))
 
 
+# The platform's sandbox limits. The configuration step checks them at the
+# run's start, so a setting over one stops the run before its first agent turn.
+MAX_DISABLED_SKILLS = 256
+MAX_SKILL_NAME_BYTES = 128
+MAX_SYSTEM_PROMPT_PATHS = 32
+MAX_SYSTEM_PROMPT_PATH_BYTES = 1024
+
+
 def _skills_off(env: Mapping[str, str]) -> tuple[str, ...]:
     raw = str(env.get("MI_ISSUE_FORGE_SKILLS_OFF", "") or "").strip()
-    return tuple(name for name in (part.strip() for part in raw.split(",")) if name)
+    names = tuple(name for name in (part.strip() for part in raw.split(",")) if name)
+    distinct = len(set(names))
+    if distinct > MAX_DISABLED_SKILLS:
+        # No agent turn could start over the platform's limit, so the
+        # configuration step fails instead. The engine sends the skills as a
+        # map by name, so a name listed twice counts once.
+        raise ConfigError(
+            "MI_ISSUE_FORGE_SKILLS_OFF",
+            str(distinct),
+            f"is more than the platform's {MAX_DISABLED_SKILLS} skills",
+        )
+    for name in names:
+        if len(name.encode()) > MAX_SKILL_NAME_BYTES:
+            raise ConfigError(
+                "MI_ISSUE_FORGE_SKILLS_OFF",
+                name,
+                (f"has a name longer than the platform's {MAX_SKILL_NAME_BYTES} bytes"),
+            )
+    return names
 
 
 def _system_prompt_paths(env: Mapping[str, str]) -> tuple[str, ...]:
@@ -263,7 +300,30 @@ def _system_prompt_paths(env: Mapping[str, str]) -> tuple[str, ...]:
                 path,
                 "is not an absolute path",
             )
+        if ".." in path or ":" in path:
+            # The platform rejects such an entry (":" separates the paths it
+            # hands to the sandbox), so every agent turn would fail.
+            raise ConfigError(
+                "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+                path,
+                'contains ".." or ":"',
+            )
+        if len(path.encode()) > MAX_SYSTEM_PROMPT_PATH_BYTES:
+            raise ConfigError(
+                "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+                path,
+                (
+                    "has a path longer than the platform's "
+                    f"{MAX_SYSTEM_PROMPT_PATH_BYTES} bytes"
+                ),
+            )
         paths.append(path)
+    if len(paths) > MAX_SYSTEM_PROMPT_PATHS:
+        raise ConfigError(
+            "MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS",
+            str(len(paths)),
+            f"is more than the platform's {MAX_SYSTEM_PROMPT_PATHS} paths",
+        )
     return tuple(paths)
 
 
@@ -291,6 +351,10 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
             "is not merge or replace",
         )
     return ForgeConfig(
+        status_triage=_status_name(env, "MI_ISSUE_FORGE_STATUS_TRIAGE"),
+        status_in_progress=_status_name(env, "MI_ISSUE_FORGE_STATUS_IN_PROGRESS"),
+        status_done=_status_name(env, "MI_ISSUE_FORGE_STATUS_DONE"),
+        status_canceled=_status_name(env, "MI_ISSUE_FORGE_STATUS_CANCELED"),
         harness=_str(env, "MI_ISSUE_FORGE_HARNESS", "codex"),
         model=_str(env, "MI_ISSUE_FORGE_MODEL", "gpt-6.1-sol"),
         role_effort=role_effort,
@@ -301,15 +365,11 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         security_fix_max_rounds=_int(env, "MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS", 2),
         ci_poll_seconds=_int(env, "MI_ISSUE_FORGE_CI_POLL_SECONDS", 60, minimum=5),
         ci_fallback_poll_seconds=_int(
-            env, "MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS", 300, minimum=30
+            env, "MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS", 3600, minimum=30
         ),
-        ci_settle_seconds=_int(env, "MI_ISSUE_FORGE_CI_SETTLE_SECONDS", 180),
         no_ci_grace_seconds=_int(env, "MI_ISSUE_FORGE_NO_CI_GRACE_SECONDS", 600),
         conflict_max_attempts=_int(
             env, "MI_ISSUE_FORGE_CONFLICT_MAX_ATTEMPTS", 3, minimum=1
-        ),
-        gate_recheck_seconds=_int(
-            env, "MI_ISSUE_FORGE_GATE_RECHECK_SECONDS", 1800, minimum=60
         ),
         failure_retry_seconds=_int(
             env, "MI_ISSUE_FORGE_FAILURE_RETRY_SECONDS", 300, minimum=30
@@ -330,14 +390,8 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
             env, "MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL", "pixi@mimukodik.hu"
         ).lower(),
         branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "pixi/"),
-        agent_max_duration_ms=_int(
-            env, "MI_ISSUE_FORGE_AGENT_MAX_DURATION_MS", 60 * 60 * 1000, minimum=60_000
-        ),
         regular_slots=_int(env, "MI_ISSUE_FORGE_REGULAR_SLOTS", 2, minimum=1),
         extra_slots=_int(env, "MI_ISSUE_FORGE_EXTRA_SLOTS", 1),
-        slot_poll_seconds=_int(
-            env, "MI_ISSUE_FORGE_SLOT_POLL_SECONDS", 300, minimum=30
-        ),
         skills_off=_skills_off(env),
         skills_mode=skills_mode,
         system_prompt_paths=_system_prompt_paths(env),

@@ -78,8 +78,60 @@ def superseded_prs(prs: Sequence[str]) -> str:
 
 def stopped_by_skip() -> str:
     return (
-        f"⏹️ Stopped because of the {_code(labels.SKIP)} label. To restart, remove the "
-        "label and move the issue back to Triage."
+        f"⏹️ Stopped because of the {_code(labels.SKIP)} label. Remove the label to "
+        "continue from here."
+    )
+
+
+def stopped_by_stop() -> str:
+    return (
+        f"⏹️ Stopped at once because of the {_code(labels.STOP)} label. Remove the "
+        "label to continue from here."
+    )
+
+
+def stop_added_by_app(label: str) -> str:
+    """A stop label an app added does not stop the run."""
+    return (
+        f"⚠️ The {_code(label)} label was added by an app, not a person, so I keep "
+        "going. To stop the run, a person has to add it."
+    )
+
+
+def stop_author_unreadable(label: str) -> str:
+    """The author of a stop label cannot be read: the run keeps going."""
+    return (
+        f"⚠️ I could not read who added the {_code(label)} label, so I keep going "
+        "and check again at my next step."
+    )
+
+
+def status_restored(found: str, in_progress: str, canceled: str) -> str:
+    return (
+        f"ℹ️ **Status set back to {in_progress}.** This issue was moved to {found} "
+        f"while Pixi works on it; during a run only {in_progress} is allowed. "
+        f"To pause the run, add the `pixi-stop` label; to stop it for good, "
+        f"set the issue to {canceled}."
+    )
+
+
+def still_merging(
+    prs: Sequence[Mapping[str, Any]], found: str, in_progress: str, canceled: str
+) -> str:
+    links = ", ".join(_pr_link(pr) for pr in prs)
+    verb = "is" if len(prs) == 1 else "are"
+    return (
+        f"ℹ️ **Still merging.** {links} {verb} not merged yet, so I set the status "
+        f"back to {in_progress} from {found}. To pause the run, add the `pixi-stop` "
+        f"label; to stop it for good, set the issue to {canceled}."
+    )
+
+
+def triage_restored(previous: str) -> str:
+    return (
+        "This issue has already started, so it cannot go back to Triage. "
+        f"I moved it back to {previous}. Rollback is not supported: to start over, "
+        "set this issue to Canceled and create a new issue."
     )
 
 
@@ -95,6 +147,10 @@ def question(questions: Sequence[str], token: str) -> str:
             marker_line(token),
         ]
     )
+
+
+def priority_time_unreadable_title() -> str:
+    return "I could not read when pixi-priority was added."
 
 
 def needs_human(title: str, details: Sequence[str], token: str) -> str:
@@ -113,6 +169,38 @@ def needs_human(title: str, details: Sequence[str], token: str) -> str:
 
 def technical_failure_title(step: str) -> str:
     return f"Technical failure in step “{step}”, also after retrying."
+
+
+def label_missing_title(label: str, team: str) -> str:
+    return f"The label {_code(label)} does not exist in team {team}."
+
+
+def needs_human_label_missing(
+    title: str, details: Sequence[str], team: str, token: str
+) -> str:
+    return _join(
+        [
+            f"🛑 **{title}**",
+            _bullets(details),
+            (
+                f"I could not add the {_code(labels.NEEDS_HUMAN)} label: team {team} "
+                "has no label of that name and there is no workspace label of that name. "
+                "Please help (a fix or guidance in a comment), then create the label, "
+                "add it to this issue and remove it, and I will continue."
+            ),
+            marker_line(token),
+        ]
+    )
+
+
+def label_missing_notice(label: str, team: str, error: str) -> str:
+    return _join(
+        [
+            f"⚠️ **{label_missing_title(label, team)}**",
+            _bullets([error]),
+            "I could not take it off while stopping.",
+        ]
+    )
 
 
 def provider_failure_title(step: str) -> str:
@@ -166,10 +254,11 @@ def merge_stuck_title(repo: str, number: int, state: str) -> str:
     return f"Cannot merge {repo}#{number} (state: {state})"
 
 
-def unreachable_repos(repos: Sequence[str]) -> list[str]:
+def unreachable_repos(repos: Sequence[tuple[str, str]]) -> list[str]:
     return [
-        f"I cannot reach repository {repo} from the plan. Which repository should I use?"
-        for repo in repos
+        f"I cannot reach repository {repo} from the plan ({error}). "
+        "Which repository should I use?"
+        for repo, error in repos
     ]
 
 
@@ -209,8 +298,27 @@ def comment_request(label: str, token: str) -> str:
     )
 
 
-def conflict_stuck_title(attempts: int) -> str:
-    return f"Could not resolve the merge conflicts after {attempts} attempts."
+def answer_request(token: str) -> str:
+    """A person removed pixi-needs-input without answering in a comment."""
+    return _join(
+        [
+            (
+                f"✍️ The {_code(labels.NEEDS_INPUT)} label came off, but I found no "
+                "answer in a comment. Write your answer in a comment, then remove "
+                "the label again; I continue when it comes off with a new comment."
+            ),
+            marker_line(token),
+        ]
+    )
+
+
+def conflict_stuck_title(repo: str, number: int, attempts: int) -> str:
+    return f"Could not resolve the merge conflicts of {repo}#{number} after {attempts} attempts."
+
+
+def merge_state_line(mergeable: bool | None, state: str) -> str:
+    value = "null" if mergeable is None else str(mergeable).lower()
+    return f"GitHub reports mergeable: {value}, mergeable_state: {state}"
 
 
 def waiting_for_slot(regular: int, extra: int) -> str:
@@ -479,14 +587,26 @@ def ci_results(rows: Sequence[Mapping[str, Any]]) -> str:
     return _join(parts)
 
 
+def _value_line(prefix: str, value: Any) -> str:
+    """`prefix value` on one line. A value of several lines (by the same rule
+    the marker reader uses) goes in a code block, so none of its lines can end
+    the comment and be read as a marker."""
+    text = str(value)
+    lines = text.strip().splitlines()
+    if len(lines) > 1:
+        return prefix + "\n```\n" + "\n".join(lines) + "\n```"
+    return f"{prefix} {lines[0] if lines else text}"
+
+
 def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:
     lines = [
-        f"{repo}: {diagnosis['failure_type']} — {diagnosis['root_cause']}",
+        _value_line(f"{repo}: {diagnosis['failure_type']} —", diagnosis["root_cause"]),
     ]
     for item in diagnosis.get("attempted") or []:
-        lines.append(f"{repo}: tried {item}")
-    if diagnosis.get("log_excerpt"):
-        lines.append(f"{repo}: log: {str(diagnosis['log_excerpt'])[:300]}")
+        lines.append(_value_line(f"{repo}: tried", item))
+    excerpt = str(diagnosis.get("log_excerpt") or "")
+    if excerpt:
+        lines.append(_value_line(f"{repo}: log:", excerpt))
     return lines
 
 
@@ -589,14 +709,30 @@ NOTES_TITLE = "Notes for the reviewer"
 
 
 def reviewer_notes(
-    plan_check: Sequence[Mapping[str, Any]], deviations: Sequence[str]
+    plan_check: Sequence[Mapping[str, Any]],
+    deviations: Sequence[str],
+    later: Sequence[str] = (),
 ) -> list[str]:
     """The items of "Notes for the reviewer": the notes of the plan check that
-    accepted the plan, then the implementer's deviations from it."""
-    return [
-        f"From the plan check ({o['severity']}): {o['text']} (evidence: {o['evidence']})"
-        for o in plan_check
-    ] + [f"Deviation from the plan: {d}" for d in deviations]
+    accepted the plan, the implementer's deviations from it, then what later
+    rounds (review, fixes) changed after the implementation."""
+    return (
+        [
+            f"From the plan check ({o['severity']}): {o['text']} "
+            f"(evidence: {o['evidence']})"
+            for o in plan_check
+        ]
+        + [f"Deviation from the plan: {d}" for d in deviations]
+        + list(later)
+    )
+
+
+def later_change(title: str, repo: str, summary: str, fixed: Sequence[str]) -> str:
+    """One note on a push after the implementation."""
+    text = f"Changed later by {title} in {repo}: {summary}"
+    if fixed:
+        text += f" (fixed: {'; '.join(fixed)})"
+    return text
 
 
 def pr_notes(notes: Sequence[str]) -> str:
@@ -696,3 +832,11 @@ def _merged_how(pr: Mapping[str, Any], auto_text: str, person: str) -> str:
     if kind == "outside":
         return f"merged outside the workflow by @{pr['merged_by_login']}"
     return f"approved: {person}"
+
+
+def sandbox_missing() -> str:
+    return "The sandbox is gone, so work will continue in a new sandbox."
+
+
+def implementation_sandbox_missing() -> str:
+    return "The sandbox is gone, so the implementation starts again in a new sandbox on a new branch."

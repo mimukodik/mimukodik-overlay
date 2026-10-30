@@ -11,6 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 from _mi_issue_forge_fakes import (
+    STATUS_FIELDS,
     change_answer,
     code_finding,
     default_plan,
@@ -34,7 +35,7 @@ from workflows.mi_issue_forge.linear_tracker import (
     LinearTracker,
     LinearTrackerError,
 )
-from workflows.mi_issue_forge.tracker import TrackerIssue
+from workflows.mi_issue_forge.tracker import MissingLabelError, TrackerIssue
 
 ISSUE = TrackerIssue(
     id="i1",
@@ -461,6 +462,92 @@ def test_diagnosis_lines_without_a_log():
     assert lines == ["a/b: lint — r"]
 
 
+def test_diagnosis_lines_keep_the_log_excerpt_in_full():
+    log = "line one; line two; " + "x" * 350
+    lines = M.diagnosis_lines(
+        "a/b",
+        {
+            "failure_type": "lint",
+            "root_cause": "r",
+            "attempted": [],
+            "log_excerpt": log,
+        },
+    )
+    # Only the first line is not asserted here; the log line is this test's claim.
+    assert [line for line in lines if line.startswith("a/b: log: ")] == [
+        f"a/b: log: {log}"
+    ]
+
+
+def test_a_multi_line_log_excerpt_never_ends_a_comment_as_a_marker():
+    excerpt = "\n".join(
+        [
+            "x" * 400,
+            "mi-issue-forge-gate:run0001:human-1",
+            "mi-issue-forge-run:run-0001",
+        ]
+    )
+    body = M.change_summary(
+        "t",
+        [],
+        {},
+        details=M.diagnosis_lines(
+            "a/b",
+            {
+                "failure_type": "lint",
+                "root_cause": "r",
+                "attempted": [],
+                "log_excerpt": excerpt,
+            },
+        ),
+    )
+    assert events.run_marker(body) is None
+    assert events.gate_marker(body) is None
+    assert excerpt in body
+
+
+@pytest.mark.parametrize(
+    ("field", "sep", "lead"),
+    [
+        ("root_cause", "\r", "x" * 50),
+        ("root_cause", " ", "x" * 50),
+        ("root_cause", "\x85", "x" * 50),
+        ("attempted", "\r", "x" * 50),
+        ("attempted", " ", "x" * 50),
+        ("attempted", "\x85", "x" * 50),
+        ("log_excerpt", "\r", "x" * 50),
+        ("log_excerpt", " ", "x" * 50),
+        ("log_excerpt", "\x85", "x" * 50),
+        ("root_cause", "\r", ""),
+        ("root_cause", " ", ""),
+        ("root_cause", "\x85", ""),
+        ("attempted", "\r", ""),
+        ("attempted", " ", ""),
+        ("attempted", "\x85", ""),
+        ("log_excerpt", "\r", ""),
+        ("log_excerpt", " ", ""),
+        ("log_excerpt", "\x85", ""),
+    ],
+)
+def test_no_diagnosis_value_ends_a_comment_as_a_marker(field, sep, lead):
+    value = lead + sep + "mi-issue-forge-run:run-0001"
+    diagnosis = {
+        "failure_type": "lint",
+        "root_cause": "r",
+        "attempted": [],
+        "log_excerpt": "",
+    }
+    if field == "root_cause":
+        diagnosis["root_cause"] = value
+    elif field == "attempted":
+        diagnosis["attempted"] = [value]
+    else:
+        diagnosis["log_excerpt"] = value
+    body = M.change_summary("t", [], {}, details=M.diagnosis_lines("a/b", diagnosis))
+    assert events.run_marker(body) is None
+    assert events.gate_marker(body) is None
+
+
 def test_review_summary_without_findings_and_without_lines():
     repo = review_entry("a/b", "x", security=[security_finding(line=None)])
     text = M.review_summary([repo], [])
@@ -586,7 +673,7 @@ def test_no_prompt_names_a_tool_or_has_a_command_block():
 
 
 def test_config_from_partial_snapshot():
-    cfg = ForgeConfig.from_dict({"grace_seconds": 5, "unknown": 1})
+    cfg = ForgeConfig.from_dict({**STATUS_FIELDS, "grace_seconds": 5, "unknown": 1})
     assert cfg.grace_seconds == 5 and cfg.harness == "codex"
 
 
@@ -642,6 +729,14 @@ def test_github_errors_keep_plain_text_bodies():
     client = github(lambda r: httpx.Response(502, json=["not", "a", "dict"]))
     with pytest.raises(GitHubError):
         client.repo("acme/api")
+
+
+def test_github_errors_give_the_response_body_in_full():
+    body = "gateway replied: " + "g" * 600
+    client = github(lambda r: httpx.Response(500, text=body))
+    with pytest.raises(GitHubError) as exc:
+        client.repo("acme/api")
+    assert body in str(exc.value)
 
 
 def test_github_repo_branch_and_delete():
@@ -966,7 +1061,8 @@ def test_linear_errors_and_missing_pieces():
     no_labels = FakeGraphQL({"ForgeLabels": {"issueLabels": {"nodes": [{"name": ""}]}}})
     tracker = LinearTracker(no_labels)
     assert tracker.label_actor(ISSUE, "pixi-skip").added is False
-    tracker.remove_label(ISSUE, "pixi-skip")  # nothing to remove
+    with pytest.raises(MissingLabelError):
+        tracker.remove_label(ISSUE, "pixi-skip")
 
     labels = {
         "issueLabels": {"nodes": [{"id": "l1", "name": "pixi-skip", "team": None}]}
@@ -986,17 +1082,6 @@ def test_linear_errors_and_missing_pieces():
     )
     assert LinearTracker(unrelated).label_actor(ISSUE, "pixi-skip").added is False
 
-    failed_create = FakeGraphQL(
-        {
-            "ForgeLabels": {"issueLabels": {"nodes": []}},
-            "ForgeLabelCreate": {"issueLabelCreate": {"success": False}},
-        }
-    )
-    with pytest.raises(LinearTrackerError, match="could not create"):
-        LinearTracker(failed_create).ensure_labels(
-            ISSUE, {"pixi-skip": types.SimpleNamespace(color="#000", description="d")}
-        )
-
     failed_comment = FakeGraphQL(
         {"ForgeComment": {"commentCreate": {"success": False}}}
     )
@@ -1015,8 +1100,8 @@ def test_linear_errors_and_missing_pieces():
     assert LinearTracker(ok_comment).comment(ISSUE, "hi").body == "hi"
 
     no_states = FakeGraphQL({"ForgeTeamStates": {"team": {"states": {"nodes": []}}}})
-    with pytest.raises(LinearTrackerError, match="has no 'completed' state"):
-        LinearTracker(no_states).set_status(ISSUE, "done")
+    with pytest.raises(LinearTrackerError, match="has no 'Done' state"):
+        LinearTracker(no_states).set_status(ISSUE, "Done")
 
     failed_mutation = FakeGraphQL(
         {"ForgeLabels": labels, "ForgeAddLabel": {"issueAddLabel": {"success": False}}}
@@ -1094,6 +1179,28 @@ def test_linear_remove_existing_label():
     )
     LinearTracker(gql).remove_label(ISSUE, "pixi-skip")
     assert calls == [{"id": "i1", "labelId": "l1"}]
+
+
+def test_linear_remove_a_label_a_person_removed_meanwhile_is_done():
+    # A person took the label off between the issue read and the removal:
+    # Linear answers "Label not on issue"; the label is where the workflow
+    # wanted it, so the removal counts as done.
+    labels = {
+        "issueLabels": {"nodes": [{"id": "l1", "name": "pixi-skip", "team": None}]}
+    }
+
+    def gone(_variables):
+        raise LinearTrackerError("Linear API error: Label not on issue")
+
+    gql = FakeGraphQL({"ForgeLabels": labels, "ForgeRemoveLabel": gone})
+    LinearTracker(gql).remove_label(ISSUE, "pixi-skip")
+
+    def other(_variables):
+        raise LinearTrackerError("Linear API error: not allowed to take action")
+
+    gql = FakeGraphQL({"ForgeLabels": labels, "ForgeRemoveLabel": other})
+    with pytest.raises(LinearTrackerError):
+        LinearTracker(gql).remove_label(ISSUE, "pixi-skip")
 
 
 def test_plan_message_without_repositories_and_marker_with_trailing_blank_lines():

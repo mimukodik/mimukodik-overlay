@@ -11,6 +11,7 @@ from _mi_issue_forge_fakes import (
     DIAGNOSIS,
     GREEN,
     RED,
+    STATUS_FIELDS,
     FakeContext,
     FakeTracker,
     TurnError,
@@ -41,7 +42,9 @@ from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.config import ForgeConfig
 from workflows.mi_issue_forge.engine import ForgeEngine
 
-CFG = ForgeConfig(grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120)
+CFG = ForgeConfig(
+    **STATUS_FIELDS, grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120
+)
 AUTO = dataclasses.replace(CFG, auto_merge_enabled=True)
 BRANCH = "pixi/eng-1-task0001"
 
@@ -129,6 +132,39 @@ def test_auto_merge_when_enabled_and_low():
     assert "automatically, without human review (low)" in bodies(world)
 
 
+def _cancel_during(role: str):
+    """The person cancels the issue while the role's agent turn runs."""
+
+    def respond(w: World, t: str, k: dict) -> dict:
+        w.tracker.issue = dataclasses.replace(
+            w.tracker.issue, status_kind="canceled", status_name="Canceled"
+        )
+        return DEFAULTS[role](w, t, k)
+
+    return respond
+
+
+def test_a_canceled_issue_ends_a_working_run_at_its_next_step():
+    # Canceled during the review on the auto-merge path: nothing is merged
+    # and the status stays canceled instead of becoming Done.
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.responses["review"] = [_cancel_during("review")]
+    result = run(world, AUTO)
+    assert (result["status"], result.get("reason")) == ("stopped", "finished")
+    assert world.github.merges == []
+    assert world.tracker.issue.status_kind == "canceled"
+    assert not any(M.is_done(b) for b in world.tracker.bodies())
+    assert "risk" not in [c["role"] for c in world.agent_calls]
+    # Canceled during the implementer turn: no pull request is opened.
+    world = happy_world()
+    world.responses["implement"] = [_cancel_during("implement")]
+    result = run(world)
+    assert (result["status"], result.get("reason")) == ("stopped", "finished")
+    assert world.github.pulls == {}
+    assert world.tracker.issue.status_kind == "canceled"
+
+
 def test_every_agent_turn_runs_in_a_new_sandbox_with_configured_settings():
     world = happy_world()
     run(world)
@@ -141,7 +177,7 @@ def test_every_agent_turn_runs_in_a_new_sandbox_with_configured_settings():
     assert by_role["risk"]["reasoning"] == "medium"
     planner = by_role["planner"]
     assert planner["message_id"] == planner["idempotency_key"]
-    assert planner["thread_key"].startswith("mi-issue-forge-planner:ENG-1:")
+    assert planner["thread_key"].startswith("mi_issue_forge-planner:ENG-1:")
 
 
 def turn_sandbox_config(cfg: ForgeConfig) -> dict | None:
@@ -229,12 +265,14 @@ def test_skip_label_after_grace_stops_silently():
         "issue_id": "issue-uuid-1",
     }
     assert world.tracker.comments == []
-    assert world.tracker.ensured == 0
+    assert world.tracker.label_events == []
 
 
 def test_issue_that_left_triage_during_grace_is_skipped():
     world = World(tracker=None)
-    world.tracker = FakeTracker(world.clock, status_kind="unstarted")
+    world.tracker = FakeTracker(
+        world.clock, status_kind="unstarted", status_name="Todo"
+    )
     assert run(world)["reason"] == "not_in_triage"
 
 
@@ -246,13 +284,7 @@ def test_newer_triage_entry_takes_over():
 def test_skip_label_during_the_run_stops_it():
     world = World()
     world.humans = {"plan": [lambda w: w.tracker.human_add(labels.SKIP)]}
-    result = run(world)
-    assert result == {
-        "status": "stopped",
-        "reason": "pixi_skip",
-        "issue_id": "issue-uuid-1",
-    }
-    assert "Stopped because of the `pixi-skip` label." in bodies(world)
+    _stopped_by_skip(world)
 
 
 def test_a_newer_run_marker_stops_this_run():
@@ -291,6 +323,45 @@ def test_earlier_run_prs_are_closed_at_start():
     assert world.github.closed == [("acme/api", 1)]
     assert ("acme/api", "pixi/eng-1-old") in world.github.deleted
     assert "Closed the open pull requests of an earlier Pixi run" in bodies(world)
+
+
+@pytest.mark.parametrize("method", ["close_pull", "delete_branch"])
+def test_closing_an_earlier_pr_survives_a_failure_after_github_closed_it(method):
+    # GitHub closed the pull request, then a call failed: the close itself
+    # (a timeout after GitHub acted) or the deletion of its branch. The retry
+    # must still delete the branch and list the pull request.
+    from _mi_issue_forge_fakes import FakePull
+
+    from workflows.mi_issue_forge.github import GitHubError
+
+    world = happy_world()
+    old = "pixi/eng-1-old"
+    world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, old, "main")
+    world.tracker.comments.append(
+        dataclasses.replace(
+            world.tracker.comment(None, "x"),
+            body="PRs: https://github.com/acme/api/pull/1",
+        )
+    )
+    original = getattr(world.github, method)
+    failures = {"left": 1}
+
+    def fails_once(*args):
+        # The close goes through on GitHub before it fails; the deletion
+        # does not.
+        result = original(*args) if method == "close_pull" else None
+        if failures["left"] and args in (("acme/api", 1), ("acme/api", old)):
+            failures["left"] -= 1
+            raise GitHubError(504, "timeout")
+        return original(*args) if result is None else result
+
+    setattr(world.github, method, fails_once)
+    assert run(world)["status"] == "merged"
+    assert failures["left"] == 0
+    assert ("acme/api", old) in world.github.deleted
+    superseded = next(b for b in world.tracker.bodies() if "earlier Pixi run" in b)
+    assert "https://github.com/acme/api/pull/1" in superseded
+    assert labels.NEEDS_HUMAN not in world.tracker.label_names
 
 
 def _earlier_implementation_comment(
@@ -585,6 +656,96 @@ def test_planner_question_asks_for_input_and_feeds_the_answer_back():
     )
 
 
+def test_a_question_answered_without_a_comment_asks_for_one_and_puts_the_label_back():
+    world = happy_world()
+    question = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which Safari version?"],
+    }
+    world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
+    label_back: list[bool] = []
+
+    def remove_without_a_comment(w: World) -> None:
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    def write_and_remove(w: World) -> None:
+        label_back.append(labels.NEEDS_INPUT in w.tracker.label_names)
+        w.tracker.human_comment("Safari 17.")
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    world.humans["input"] = [remove_without_a_comment, write_and_remove]
+    assert run(world)["status"] == "merged"
+    assert world.waits[:2] == ["input-1", "input-2"]
+    assert label_back == [True]  # the label went back on for the new gate
+    assert bodies(world).count(M.answer_request("x").split("\n")[0]) == 1
+    assert len(world.calls("planner")) == 2
+    assert (
+        "Answers from people to your earlier questions:\n- Ada: Safari 17."
+        in world.calls("planner")[1]["text"]
+    )
+
+
+def test_a_question_answered_without_a_comment_asks_again_and_again():
+    world = happy_world()
+    question = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which Safari version?"],
+    }
+    world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
+
+    def remove_without_a_comment(w: World) -> None:
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    def write_and_remove(w: World) -> None:
+        w.tracker.human_comment("Safari 17.")
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+
+    world.humans["input"] = [
+        remove_without_a_comment,
+        remove_without_a_comment,
+        write_and_remove,
+    ]
+    assert run(world)["status"] == "merged"
+    assert world.waits[:3] == ["input-1", "input-2", "input-3"]
+    assert bodies(world).count(M.answer_request("x").split("\n")[0]) == 2
+
+
+def test_a_closed_issue_gets_no_label_back_and_no_answer_request():
+    # The person removes the label and closes the issue at the same moment:
+    # the run ends before it puts the label back or asks for a comment on the
+    # closed issue.
+    world = happy_world()
+    question = lambda w, t, k: {
+        **default_plan([]),
+        "status": "question",
+        "questions": ["Which Safari version?"],
+    }
+    world.responses["planner"] = [question, lambda w, t, k: default_plan(["acme/api"])]
+    list_comments = world.tracker.list_comments
+    armed = [False]
+
+    def remove_and_arm(w: World) -> None:
+        w.tracker.human_remove(labels.NEEDS_INPUT)
+        armed[0] = True
+
+    def list_and_close(issue):
+        if armed[0]:
+            armed[0] = False
+            world.tracker.issue = dataclasses.replace(
+                world.tracker.issue, status_kind="canceled", status_name="Canceled"
+            )
+        return list_comments(issue)
+
+    world.humans["input"] = [remove_and_arm]
+    world.tracker.list_comments = list_and_close
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
+    assert labels.NEEDS_INPUT not in world.tracker.label_names
+    assert M.answer_request("x").split("\n")[0] not in bodies(world)
+
+
 def test_unreachable_repository_is_asked_about():
     world = happy_world()
     world.responses["planner"] = [
@@ -593,7 +754,10 @@ def test_unreachable_repository_is_asked_about():
     ]
     world.humans["input"] = [answer("Use acme/api.")]
     run(world)
-    assert "I cannot reach repository acme/missing from the plan." in bodies(world)
+    assert (
+        "I cannot reach repository acme/missing from the plan "
+        "(GitHub API 404: Not Found). Which repository should I use?"
+    ) in bodies(world)
 
 
 def test_re_planner_question_is_answered_and_asked_again():
@@ -1129,6 +1293,21 @@ def test_a_reset_within_seconds_still_waits_30_seconds():
     assert seconds == [30]
 
 
+def test_a_near_reset_is_waited_for_with_less_than_30_seconds_of_the_budget_left():
+    world = happy_world()
+    world.now = 1_780_000_000.0
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) + 875}"),
+        lambda w, t, k: TurnError(f"Claude AI usage limit reached|{int(w.now) + 10}"),
+        DEFAULTS["planner"],
+    ]
+    ctx, seconds = provider_seconds(world)
+    assert run(world, CFG, ctx)["status"] == "merged"
+    # 25 seconds are left of the 15 minutes: the reset in 10 s is within them.
+    assert seconds == [875, 25]
+    assert "The model provider stopped" not in bodies(world)
+
+
 def test_a_reset_already_past_backs_off_instead_of_looping():
     world = happy_world()
     world.now = 1_780_000_000.0
@@ -1289,11 +1468,13 @@ def test_pixi_working_is_on_for_the_whole_run_except_at_the_human_gates():
     world = happy_world()
     seen = watch_working(world)
     at_ci: list[bool] = []
-    world.on_sleep = lambda w, name: (
-        at_ci.append(labels.WORKING in w.tracker.label_names)
-        if ":ci." in name
-        else None
-    )
+    original_ci = world.github.check_runs
+
+    def watch_ci(repo, sha):
+        at_ci.append(labels.WORKING in world.tracker.label_names)
+        return original_ci(repo, sha)
+
+    world.github.check_runs = watch_ci
     at_gates: list[tuple[bool, bool]] = []
 
     def gate_check(label: str):
@@ -1437,25 +1618,60 @@ def test_pixi_working_comes_off_during_a_comment_request():
 
 
 def test_a_pixi_skip_stop_takes_pixi_working_off():
+    # A person adds pixi-skip: the run stops after the running step, only
+    # pixi-working comes off, the other labels stay; when the label comes
+    # off the run goes on with pixi-working back on and ends as the happy
+    # path does.
     world = happy_world()
-    world.responses["implement"] = [
-        lambda w, t, k: (
-            w.tracker.human_add(labels.SKIP),
-            DEFAULTS["implement"](w, t, k),
-        )[1]
+    implement = DEFAULTS["implement"]
+
+    def skip_meanwhile(w: World, t: str, k: dict):
+        w.tracker.human_add(labels.SKIP)
+        return implement(w, t, k)
+
+    world.responses["implement"] = [skip_meanwhile]
+    seen = watch_working(world)
+    stopped: list[tuple[bool, list[str], list[str], list[str]]] = []
+
+    def go_on(w: World) -> None:
+        record = w.kv.get(f"slots:{w.tracker.name}") or {}
+        stopped.append(
+            (
+                labels.WORKING in w.tracker.label_names,
+                sorted(n for n in w.tracker.label_names if n != labels.WORKING),
+                sorted(record.get("holders") or {}),
+                list(w.tracker.statuses),
+            )
+        )
+        w.tracker.human_remove(labels.SKIP)
+
+    world.humans["stop"] = [go_on]
+    assert run(world)["status"] == "merged"
+    # While stopped: no pixi-working, every other label stays, no slot is
+    # held, and the status is the one the run set.
+    assert stopped == [
+        (False, [labels.PLAN_APPROVED, labels.SKIP], [], ["in_progress"])
     ]
-    assert run(world)["status"] == "stopped"
-    assert labels.WORKING not in world.tracker.label_names
+    # pixi-working was on at the implement turn, before the stop.
+    assert seen[2] == ("impl", True)
+    # The turns after the stop work with pixi-working again.
+    assert [step for step, _ in seen] == ["plan", "plancheck", "impl", "review", "risk"]
+    assert seen[-2:] == [("review", True), ("risk", True)]
+    # The status did not change while the run was stopped.
+    assert world.tracker.statuses == ["in_progress", "done"]
 
 
 def test_a_stop_that_cannot_take_pixi_working_off_logs_it_and_asks_nobody():
+    # The removal of pixi-working fails at the stop: it is logged, nobody is
+    # asked, and the run goes on when the label comes off.
     world = happy_world()
-    world.responses["implement"] = [
-        lambda w, t, k: (
-            w.tracker.human_add(labels.SKIP),
-            DEFAULTS["implement"](w, t, k),
-        )[1]
-    ]
+    implement = DEFAULTS["implement"]
+
+    def skip_meanwhile(w: World, t: str, k: dict):
+        w.tracker.human_add(labels.SKIP)
+        return implement(w, t, k)
+
+    world.responses["implement"] = [skip_meanwhile]
     remove = world.tracker.remove_label
 
     def broken(issue, name):
@@ -1465,13 +1681,15 @@ def test_a_stop_that_cannot_take_pixi_working_off_logs_it_and_asks_nobody():
         remove(issue, name)
 
     world.tracker.remove_label = broken  # type: ignore[method-assign]
+    world.humans["stop"] = [lambda w: w.tracker.human_remove(labels.SKIP)]
     ctx = FakeContext(world)
-    assert run(world, CFG, ctx)["status"] == "stopped"
+    assert run(world, CFG, ctx)["status"] == "merged"
     failed = [e for e in ctx.logs if e["event"] == "mi_issue_forge_label_failed"]
     assert [(e["fields"]["label"], e["fields"]["action"]) for e in failed] == [
         (labels.WORKING, "remove")
     ]
     assert "Technical failure" not in bodies(world)
+    assert labels.NEEDS_HUMAN not in world.tracker.label_names
 
 
 def test_a_new_run_removes_the_pixi_working_label_a_dead_run_left():
@@ -1600,6 +1818,124 @@ def test_no_help_request_no_comment_block():
         assert HELP_TITLE not in world.calls(role)[0]["text"]
 
 
+GUIDANCE = "Change src/login.ts, not the router."
+
+
+def with_guidance(world: World) -> None:
+    world.tracker.human_comment(GUIDANCE)
+
+
+def blocked_change(w: World, t: str, k: dict) -> dict:
+    return change_answer(
+        [repo_entry(r, b, "") for r, b in scope_of(t)],
+        status="blocked",
+        questions=["Which file holds the button?"],
+    )
+
+
+def test_the_guidance_for_a_failed_turn_reaches_the_next_try():
+    world = happy_world()
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError("sandbox died"),
+        lambda w, t, k: RuntimeError("sandbox died again"),
+        DEFAULTS["planner"],
+    ]
+    world.humans["human"] = [resolve_human(with_guidance)]
+    assert run(world)["status"] == "merged"
+    first, retry, again = (c["text"] for c in world.calls("planner")[:3])
+    assert GUIDANCE not in first and GUIDANCE not in retry
+    assert GUIDANCE in again
+
+
+def test_the_guidance_after_no_changes_reaches_the_implementer_with_the_new_issue_text():
+    world = happy_world()
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer([repo_entry(r, b, "") for r, b in scope_of(t)]),
+        DEFAULTS["implement"],
+    ]
+
+    def edit_and_guide(w: World) -> None:
+        w.tracker.issue = dataclasses.replace(
+            w.tracker.issue, description="The login button fails on Safari 17 only."
+        )
+        with_guidance(w)
+
+    world.humans["human"] = [resolve_human(edit_and_guide)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("implement"))
+    assert GUIDANCE not in first
+    assert GUIDANCE in second
+    assert "Safari 17 only" in second
+
+
+def test_the_guidance_for_a_blocked_implementer_reaches_its_next_round():
+    world = happy_world()
+    world.responses["implement"] = [blocked_change, DEFAULTS["implement"]]
+    world.humans["human"] = [resolve_human(with_guidance)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("implement"))
+    assert GUIDANCE not in first and GUIDANCE in second
+
+
+def test_the_guidance_for_a_blocked_security_fixer_reaches_its_next_round():
+    world = happy_world()
+    world.responses["review"] = [
+        lambda w, t, k: review_answer(
+            [review_entry(r, b, security=[security_finding()]) for r, b in scope_of(t)]
+        ),
+        lambda w, t, k: review_answer([review_entry(r, b) for r, b in scope_of(t)]),
+    ]
+    world.responses["security_fix"] = [blocked_change, DEFAULTS["security_fix"]]
+    world.humans["human"] = [resolve_human(with_guidance)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("security_fix"))
+    assert GUIDANCE not in first and GUIDANCE in second
+
+
+def test_the_guidance_for_a_blocked_change_request_fixer_reaches_its_next_round():
+    world = happy_world()
+    world.humans["review"] = [
+        request_changes(labels.REVIEW_CHANGES, "Use a shorter label."),
+        approve_review,
+    ]
+    world.responses["fix"] = [blocked_change, DEFAULTS["fix"]]
+    world.humans["human"] = [resolve_human(with_guidance)]
+    assert run(world)["status"] == "merged"
+    first, second = (c["text"] for c in world.calls("fix"))
+    assert GUIDANCE not in first and GUIDANCE in second
+    assert ids_of(second, "R") == ["R1"]
+
+
+def test_reading_the_discussion_again_shifts_no_step_name():
+    """A run in flight from before the discussion was read again for a
+    step's next try replays with the step names it checkpointed."""
+
+    def names(read_again: bool) -> list[str]:
+        world = happy_world()
+        world.responses["implement"] = [blocked_change, DEFAULTS["implement"]]
+        world.humans["human"] = [resolve_human(with_guidance)]
+        ctx = FakeContext(world)
+        engine = make_engine(world, CFG, ctx)
+        if not read_again:
+            read = engine._read_comments
+
+            async def no_reread(label: str) -> list:
+                return [] if label == "help.discussion" else await read(label)
+
+            engine._read_comments = no_reread  # type: ignore[method-assign]
+        assert asyncio.run(engine.run())["status"] == "merged"
+        assert any(n.startswith("help.discussion.") for n in ctx.step_names) == (
+            read_again
+        )
+        return [
+            n
+            for n in ctx.step_names
+            if not n.startswith(("state.", "working.", "help."))
+        ]
+
+    assert names(True) == names(False)
+
+
 # ------------------------------------------------------- notes for the reviewer
 
 
@@ -1634,6 +1970,43 @@ def test_plan_check_notes_and_deviations_reach_the_pr_and_gate_2():
     assert f"## Notes for the reviewer\n\n{notes}" in body
     assert body.index("Notes for the reviewer") < body.index("Refs ENG-1")
     assert f"**Notes for the reviewer**\n{notes}" in gate_2_comment(world)
+
+
+def test_gate_2_notes_show_what_later_rounds_changed_after_the_deviation():
+    # The implementer reported the profile file as left alone; the review
+    # then fixed it. Gate 2 must not show only the stale deviation.
+    world = noted_world()
+    pushed = [False]
+
+    def review_fixes(w: World, text: str, kwargs: dict) -> dict:
+        entries = []
+        for repo, branch in scope_of(text):
+            if pushed[0]:
+                entries.append(review_entry(repo, branch))
+                continue
+            pushed[0] = True
+            entries.append(
+                review_entry(
+                    repo,
+                    branch,
+                    w.github.push(repo, branch),
+                    code=[code_finding(file="src/app-profile.ts", line=12)],
+                )
+            )
+        return review_answer(entries)
+
+    world.responses["review"] = [review_fixes]
+    assert run(world)["status"] == "merged"
+    comment = gate_2_comment(world)
+    assert (
+        "- Deviation from the plan: kept the old helper for the signup form" in comment
+    )
+    assert (
+        "- Changed later by Review in acme/api: reviewed (fixed: "
+        "src/app-profile.ts:12 missing await)" in comment
+    )
+    # The description, written when the pull request opened, keeps its notes.
+    assert "Changed later" not in world.github.pr_bodies[("acme/api", 1)]
 
 
 def test_no_notes_section_when_there_is_nothing_to_note():
@@ -1925,7 +2298,7 @@ def test_ci_without_events_falls_back_to_polling():
     world.github.check_runs = check_runs
     assert run(world)["status"] == "merged"
     assert world.ci_waits
-    assert any(":ci.settle." in s for s in world.sleeps)
+    assert any(":ci.wait." in s for s in world.sleeps)
 
 
 def test_ci_event_then_polling_until_green():
@@ -1941,7 +2314,7 @@ def test_ci_event_then_polling_until_green():
 
     world.github.check_runs = check_runs
     assert run(world)["status"] == "merged"
-    assert any(":ci.wait." in s for s in world.sleeps)
+    assert len(world.ci_waits) == 2
 
 
 # ------------------------------------------------------------------ review
@@ -2196,6 +2569,23 @@ def test_an_unusable_classifier_answer_after_the_repair_means_high_and_gate_2():
     assert [w for w in world.waits if w.startswith("review-")] == ["review-1"]
 
 
+def test_a_technical_failure_of_the_classifier_repair_asks_a_person():
+    """Only an answer that failed the check twice makes the level high; a
+    repair turn that failed technically is a technical failure."""
+    world = happy_world()
+    world.responses["risk"] = [lambda w, t, k: "no json", _risk_low_answer]
+    world.responses["risk.repair"] = [lambda w, t, k: RuntimeError("sandbox died")]
+    world.humans["human"] = [resolve_human()]
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert result["risk"] == "low"
+    assert [c["step"] for c in world.calls("risk")] == ["risk", "risk.repair", "risk"]
+    text = bodies(world)
+    assert "Technical failure in step “risk”" in text
+    assert "RuntimeError: sandbox died" in text
+    assert "failed the check twice" not in text
+
+
 def test_a_technical_failure_of_the_classifier_still_asks_a_person():
     world = happy_world()
     world.responses["risk"] = [
@@ -2314,6 +2704,131 @@ def test_behind_branch_is_updated_without_a_sandbox():
     assert "conflict" not in world.roles()
 
 
+def test_done_during_the_merge_does_not_stop_the_other_pull_requests():
+    # A person sets Done while the first pull request goes in: the run
+    # merges every pull request and ends as usual, instead of stopping.
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.plan_repos = ["acme/api", "acme/web"]
+    merge = world.github.merge_pull
+
+    def merge_and_set_done(full_name, number, **kwargs):
+        result = merge(full_name, number, **kwargs)
+        if full_name == "acme/api":
+            world.tracker.human_status("Done")
+        return result
+
+    world.github.merge_pull = merge_and_set_done
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+    assert (
+        world.tracker.bodies().count(
+            M.still_merging(
+                [
+                    {
+                        "repo": "acme/web",
+                        "number": 2,
+                        "url": "https://github.com/acme/web/pull/2",
+                    }
+                ],
+                "Done",
+                "In Progress",
+                "Canceled",
+            )
+        )
+        == 1
+    )
+
+
+def test_done_during_the_merge_survives_another_round_of_the_merge():
+    # The second pull request is behind, so the merge starts another round
+    # (CI, review, risk, merge again). A Done set while the first went in
+    # does not end the run in that round either.
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.github.mergeable_states["acme/web"] = ["behind"]
+    update = world.github.update_branch
+
+    def update_and_advance(full_name, number, sha):
+        world.github.advance_mergeable(full_name)
+        return update(full_name, number, sha)
+
+    world.github.update_branch = update_and_advance
+    merge = world.github.merge_pull
+
+    def merge_and_set_done(full_name, number, **kwargs):
+        result = merge(full_name, number, **kwargs)
+        if full_name == "acme/api":
+            world.tracker.human_status("Done")
+        return result
+
+    world.github.merge_pull = merge_and_set_done
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert world.github.updated == [("acme/web", 2)]
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+    assert sum("Still merging" in body for body in world.tracker.bodies()) == 1
+
+
+def test_done_stops_the_run_again_after_the_merge_hands_over_to_the_review_gate():
+    # The second pull request is behind, so the merge starts another round,
+    # and a person asked for a review in it: the run hands over to the review
+    # gate and the merge is over. A Done set while the fixer works is
+    # restored with the ordinary status comment before the run goes on.
+    world = World()
+    world.humans = {
+        "plan": [approve_plan],
+        "review": [request_changes(labels.REVIEW_CHANGES, "Use a shorter label.")],
+    }
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.github.mergeable_states["acme/web"] = ["behind"]
+    update = world.github.update_branch
+
+    def update_and_ask_for_a_review(full_name, number, sha):
+        world.github.advance_mergeable(full_name)
+        world.tracker.human_add(labels.HUMAN_REVIEW)
+        return update(full_name, number, sha)
+
+    world.github.update_branch = update_and_ask_for_a_review
+
+    def fix_and_set_done(w: World, text: str, kwargs: dict) -> dict:
+        w.tracker.issue = dataclasses.replace(
+            w.tracker.issue, status_kind="completed", status_name="Done"
+        )
+        return DEFAULTS["fix"](w, text, kwargs)
+
+    world.responses["fix"] = [fix_and_set_done]
+    world.humans["review"].append(approve_review)
+    result = run(world, AUTO)
+    assert result["status"] == "merged"
+    assert world.github.updated == [("acme/web", 2)]
+    assert [m["repo"] for m in world.github.merges] == ["acme/api", "acme/web"]
+    assert (
+        M.status_restored("Done", "In Progress", "Canceled") in world.tracker.bodies()
+    )
+
+
+def test_canceled_during_the_merge_still_stops_the_run():
+    world = World()
+    world.humans = {"plan": [approve_plan]}
+    world.plan_repos = ["acme/api", "acme/web"]
+    merge = world.github.merge_pull
+
+    def merge_and_cancel(full_name, number, **kwargs):
+        result = merge(full_name, number, **kwargs)
+        world.tracker.issue = dataclasses.replace(
+            world.tracker.issue, status_kind="canceled", status_name="Canceled"
+        )
+        return result
+
+    world.github.merge_pull = merge_and_cancel
+    result = run(world, AUTO)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
+    assert [m["repo"] for m in world.github.merges] == ["acme/api"]
+
+
 def test_conflicts_go_to_one_conflict_turn_and_need_a_person():
     world = happy_world()
     world.plan_repos = ["acme/api", "acme/web"]
@@ -2357,16 +2872,10 @@ def test_conflicts_that_stay_go_to_a_person():
     result = run(world, dataclasses.replace(CFG, conflict_max_attempts=2))
     assert result["status"] == "merged"
     assert world.roles().count("conflict") == 2
-    assert "Could not resolve the merge conflicts after 2 attempts." in bodies(world)
-
-
-def test_unknown_mergeability_polls_then_asks():
-    world = happy_world()
-    world.github.mergeable_states["acme/api"] = ["unknown"]
-    world.humans["human"] = [resolve_human(lambda w: w.github.mergeable_states.clear())]
-    result = run(world, dataclasses.replace(CFG, mergeable_max_polls=2))
-    assert result["status"] == "merged"
-    assert "Cannot merge acme/api#1 (state: unknown)" in bodies(world)
+    assert (
+        "Could not resolve the merge conflicts of acme/api#1 after 2 attempts."
+        in bodies(world)
+    )
 
 
 def test_blocked_pull_request_asks_a_person():
@@ -2471,13 +2980,18 @@ def test_needs_human_removed_by_a_bot_is_put_back():
     assert "was not removed by a person" in bodies(world)
 
 
-def test_doorbell_without_a_decision_opens_a_fresh_token():
+def test_wake_without_a_decision_waits_on_a_fresh_bell():
     world = happy_world()
+    bell_ids = []
+    world.before_wait = lambda w, name, correlation: (
+        bell_ids.append(correlation) if correlation.endswith(":plan-1") else None
+    )
     world.humans["plan"] = [lambda w: None, approve_plan]
     world.gate_timeouts = 1
     assert run(world)["status"] == "merged"
-    assert "Still waiting for your decision" in bodies(world)
-    assert world.waits[:2] == ["plan-1", "plan-2"]
+    assert "Still waiting for your decision" not in bodies(world)
+    assert world.waits[:2] == ["plan-1", "plan-1"]
+    assert len(bell_ids) >= 2 and bell_ids[-2] != bell_ids[-1]
 
 
 def test_tracker_failure_is_retried_and_reported():
@@ -2525,17 +3039,22 @@ def test_require_issue_before_loading():
     assert engine.key == "issue-uuid-1"
 
 
-def test_wait_reraises_unknown_runtime_errors():
+def test_a_failed_wait_is_retried_in_process_under_a_new_name():
     world = World()
     ctx = FakeContext(world)
+    calls: list[str] = []
 
-    async def broken(*args, **kwargs):
-        raise RuntimeError("socket closed")
+    async def flaky(name, event_type, correlation_id, *, timeout=None):
+        calls.append(name)
+        if len(calls) == 1:
+            raise RuntimeError("socket closed")
+        return {"ok": True}
 
-    ctx.wait_for_event = broken  # type: ignore[method-assign]
+    ctx.wait_for_event = flaky  # type: ignore[method-assign]
     engine = make_engine(world, ctx=ctx)
-    with pytest.raises(RuntimeError, match="socket closed"):
-        asyncio.run(engine._wait("x", "e", "c", 5))
+    engine.retry_delays = (0.001,)
+    assert asyncio.run(engine._wait("x", "e", "c", 5)) is True
+    assert calls == ["0001:x:wait", "0001:x:wait.1"]
 
 
 # ----------------------------------------------------------- remaining paths
@@ -2562,9 +3081,15 @@ def test_human_gate_doorbell_without_removal_keeps_waiting():
         lambda w, t, k: RuntimeError("y"),
         lambda w, t, k: default_plan(["acme/api"]),
     ]
+    bell_ids = []
+    world.before_wait = lambda w, name, correlation: (
+        bell_ids.append(correlation) if correlation.endswith(":human-1") else None
+    )
     world.humans["human"] = [lambda w: None, resolve_human()]
     assert run(world)["status"] == "merged"
-    assert world.waits[:2] == ["human-1", "human-2"]
+    assert world.waits[:2] == ["human-1", "human-1"]
+    assert len(bell_ids) >= 2 and bell_ids[-2] != bell_ids[-1]
+    assert "Still waiting for your decision" not in bodies(world)
 
 
 def test_blocked_conflict_turn_shows_its_resolutions_to_a_person():
@@ -2787,7 +3312,11 @@ def test_skip_before_a_change_turn_stops_before_any_github_read():
 
     def list_comments(issue):
         # The person adds pixi-skip right after the plan gate.
-        if approved and labels.SKIP not in world.tracker.label_names:
+        if (
+            approved
+            and world.tracker.issue.status_name != "Canceled"
+            and labels.SKIP not in world.tracker.label_names
+        ):
             world.tracker.human_add(labels.SKIP)
         return original(issue)
 
@@ -2796,8 +3325,7 @@ def test_skip_before_a_change_turn_stops_before_any_github_read():
 
     world.tracker.list_comments = list_comments
     world.github.branch_head = github_down
-    result = run(world)
-    assert result["reason"] == "pixi_skip"
+    _stopped_by_skip(world)
     assert "Technical failure" not in bodies(world)
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
 
@@ -2815,15 +3343,28 @@ def _skip_during(role: str):
     return respond
 
 
-def _stopped_by_skip(result: dict, world: World) -> None:
-    assert result["reason"] == "pixi_skip"
+def _close_when_stopped(world: World) -> None:
+    """The person cancels the issue and removes the stop label."""
+
+    def close(w: World) -> None:
+        w.tracker.human_status("Canceled")
+        w.tracker.human_remove(labels.SKIP)
+        w.tracker.human_remove(labels.STOP)
+
+    world.humans["stop"] = [close]
+
+
+def _stopped_by_skip(world: World) -> None:
+    _close_when_stopped(world)
+    result = run(world)
+    assert (result["status"], result["reason"]) == ("stopped", "finished")
     assert "Stopped because of the `pixi-skip` label." in bodies(world)
 
 
 def test_skip_during_the_implementer_turn_opens_no_pull_request():
     world = happy_world()
     world.responses["implement"] = [_skip_during("implement")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert world.github.pulls == {}
     assert "Pull requests opened" not in bodies(world)
 
@@ -2831,14 +3372,14 @@ def test_skip_during_the_implementer_turn_opens_no_pull_request():
 def test_skip_during_the_review_turn_runs_no_risk_turn():
     world = happy_world()
     world.responses["review"] = [_skip_during("review")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert "risk" not in world.roles()
 
 
 def test_skip_during_the_planner_turn_runs_no_plan_check():
     world = happy_world()
     world.responses["planner"] = [_skip_during("planner")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert "plan_check" not in world.roles()
 
 
@@ -2858,14 +3399,14 @@ def test_skip_during_a_flaky_ci_fix_turn_re_runs_nothing():
         )
 
     world.responses["ci_fix"] = [flaky]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert world.github.reruns == []
 
 
 def test_skip_during_the_plan_check_turn_posts_no_plan_gate():
     world = happy_world()
     world.responses["plan_check"] = [_skip_during("plan_check")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert labels.PLAN_READY not in world.tracker.label_names
     assert "mi-issue-forge-gate:task0001abcd:plan-1" not in bodies(world)
 
@@ -2873,7 +3414,7 @@ def test_skip_during_the_plan_check_turn_posts_no_plan_gate():
 def test_skip_during_the_risk_turn_posts_no_review_gate():
     world = happy_world()
     world.responses["risk"] = [_skip_during("risk")]
-    _stopped_by_skip(run(world), world)
+    _stopped_by_skip(world)
     assert labels.REVIEW_READY not in world.tracker.label_names
     assert "Human code review needed" not in bodies(world)
 
@@ -2912,9 +3453,12 @@ def test_tracker_failure_inside_a_help_request_waits_quietly():
 
 def _label_while_waiting_for_mergeability(world: World) -> None:
     world.github.mergeable_states["acme/api"] = ["unknown"]
+    world.github.merge_results = [
+        {"merged": False, "status": 405, "message": "pending"}
+    ]
 
     def on_sleep(w: World, name: str) -> None:
-        if ":merge.wait." in name:
+        if ":merge.retry." in name:
             w.tracker.human_add(labels.HUMAN_REVIEW)
             w.github.advance_mergeable("acme/api")
 
@@ -3064,9 +3608,12 @@ def test_done_names_a_hand_merge_next_to_an_auto_merge_and_samples_the_run():
     world.plan_repos = ["acme/api", "acme/web"]
     world.humans = {"plan": [approve_plan]}
     world.github.mergeable_states["acme/api"] = ["unknown"]
+    world.github.merge_results = [
+        {"merged": False, "status": 405, "message": "pending"}
+    ]
 
     def on_sleep(w: World, name: str) -> None:
-        if ":merge.wait.acme/api" in name:
+        if ":merge.retry.acme/api" in name:
             _merge_by_hand("acme/api", 1, "grace")(w)
             w.github.advance_mergeable("acme/api")
 
@@ -3145,9 +3692,12 @@ def test_a_hand_merge_on_the_auto_route_is_not_an_auto_merge():
     world = World()
     world.humans = {"plan": [approve_plan]}
     world.github.mergeable_states["acme/api"] = ["unknown"]
+    world.github.merge_results = [
+        {"merged": False, "status": 405, "message": "pending"}
+    ]
 
     def on_sleep(w: World, name: str) -> None:
-        if ":merge.wait.acme/api" in name:
+        if ":merge.retry.acme/api" in name:
             _merge_by_hand("acme/api", 1, "grace")(w)
 
     world.on_sleep = on_sleep
@@ -3190,20 +3740,30 @@ def _two_repos(world: World) -> World:
     return world
 
 
-def _on_sleep_merge(world: World, sleep: str, *pulls: tuple[str, int]) -> None:
-    def on_sleep(w: World, name: str) -> None:
-        if name.endswith(sleep) and not all(w.github.pulls[p].merged for p in pulls):
-            for repo, number in pulls:
-                _merge_by_hand(repo, number, "grace")(w)
+def _on_ci_merge(world: World, *pulls: tuple[str, int]) -> None:
+    original = world.github.check_runs
+    first = True
 
-    world.on_sleep = on_sleep
+    def check_runs(repo, sha):
+        nonlocal first
+        if repo == "acme/web" and first:
+            first = False
+            return [{"name": "test", "status": "queued"}]
+        return original(repo, sha)
+
+    def on_ci_wait(w: World, correlation: str) -> None:
+        for repo, number in pulls:
+            _merge_by_hand(repo, number, "grace")(w)
+
+    world.github.check_runs = check_runs
+    world.on_ci_wait = on_ci_wait
 
 
 def test_every_pull_request_merged_by_hand_during_ci_ends_the_run():
     world = _two_repos(World())
     world.humans = {"plan": [approve_plan]}
     world.github.ci_by_repo["acme/api"] = [RED]
-    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1), ("acme/web", 2))
+    _on_ci_merge(world, ("acme/api", 1), ("acme/web", 2))
     result = run(world, AUTO)
     assert result["status"] == "merged"
     assert result["risk"] is None
@@ -3227,7 +3787,7 @@ def test_every_pull_request_merged_by_hand_during_ci_ends_the_run():
 def test_red_ci_on_a_pull_request_merged_by_hand_is_not_fixed():
     world = _two_repos(happy_world())
     world.github.ci_by_repo["acme/api"] = [RED]
-    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1))
+    _on_ci_merge(world, ("acme/api", 1))
     assert run(world)["status"] == "merged"
     assert "ci_fix" not in world.roles()
     ci = next(b for b in world.tracker.bodies() if "CI results" in b)
@@ -3237,7 +3797,7 @@ def test_red_ci_on_a_pull_request_merged_by_hand_is_not_fixed():
 
 def test_a_pull_request_merged_by_hand_during_ci_leaves_the_review_scope():
     world = _two_repos(happy_world())
-    _on_sleep_merge(world, "ci.settle.acme/web", ("acme/api", 1))
+    _on_ci_merge(world, ("acme/api", 1))
     assert run(world)["status"] == "merged"
     assert scope_of(world.calls("review")[0]["text"]) == [("acme/web", BRANCH)]
     assert "acme/api #1" not in world.calls("risk")[0]["text"]
@@ -3772,32 +4332,43 @@ def test_an_invalid_earlier_skipped_entry_without_earlier_findings_needs_no_repa
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
 
 
-def test_a_failed_wait_that_is_not_a_timeout_is_logged_at_error_level():
+def test_a_failed_wait_that_is_not_a_timeout_asks_a_person_and_is_logged():
     world = happy_world()
+    world.humans["human"] = [resolve_human()]
+
+    broken = {"left": 3}
 
     class BrokenWaitContext(FakeContext):
         async def wait_for_event(
             self, name, event_type, correlation_id, *, timeout=None
         ):
-            if ":gate.plan" in name or "plan-1" in correlation_id:
+            if correlation_id.endswith(":plan-1") and broken["left"]:
+                broken["left"] -= 1
                 raise RuntimeError("context RPC failed: database unavailable")
             return await super().wait_for_event(
                 name, event_type, correlation_id, timeout=timeout
             )
 
     ctx = BrokenWaitContext(world)
-    with pytest.raises(RuntimeError, match="database unavailable"):
-        run(world, CFG, ctx)
+    # Checkpointed and asked to a person like any other external call; the
+    # gate then looks again and waits for its decision.
+    assert run(world, CFG, ctx)["status"] == "merged"
+    text = bodies(world)
+    assert "Technical failure in step “wait.gate.task0001abcd:plan-1”" in text
+    assert "database unavailable" in text
+    assert world.waits == ["human-1", "plan-1", "review-1"]
     failed = [
         entry for entry in ctx.logs if entry["event"] == "mi_issue_forge_wait_failed"
     ]
-    assert len(failed) == 1
-    assert failed[0]["level"] == "error"
+    # The first try and the two in-process retries.
+    assert len(failed) == 3
+    assert {entry["level"] for entry in failed} == {"error"}
     fields = failed[0]["fields"]
     assert fields["error"] == "context RPC failed: database unavailable"
-    assert fields["event_type"] == "mi-issue-forge-signal"
+    assert fields["event_type"] == "mi-issue-forge-bell"
     assert "plan-1" in fields["correlation_id"]
     assert fields["wait"].endswith(":wait")
+    assert failed[-1]["fields"]["wait"].endswith(":wait.2")
 
 
 def test_a_timed_out_wait_is_not_logged():
@@ -3808,3 +4379,71 @@ def test_a_timed_out_wait_is_not_logged():
     assert not [
         entry for entry in ctx.logs if entry["event"] == "mi_issue_forge_wait_failed"
     ]
+
+
+# --------------------------------------------------- error texts stay whole
+
+
+def test_a_failed_step_records_its_error_in_full():
+    runner = make_engine(happy_world())
+    text = f"checkpointed call died: {'q' * 1000}"
+
+    def died():
+        raise RuntimeError(text)
+
+    data = asyncio.run(runner._attempt("errors.whole", died, retries=0))
+    assert data == {"ok": False, "error": f"RuntimeError: {text}"}
+
+
+def test_a_failed_event_wait_records_its_error_for_help_in_full():
+    runner = make_engine(happy_world())
+    text = f"event store unreachable: {'r' * 1000}"
+
+    async def failing_wait(name, event_type, correlation_id, *, timeout=None):
+        raise LookupError(text)
+
+    runner.ctx.wait_for_event = failing_wait  # type: ignore[method-assign]
+    seen: dict[str, object] = {}
+
+    async def note(title, details):
+        seen["title"] = title
+        seen["details"] = tuple(details)
+
+    runner.needs_human = note  # type: ignore[method-assign]
+    outcome = asyncio.run(
+        runner._wait_named(
+            "errors.waitFull", "mi-issue-forge-signal", "gate.task0001abcd:human-1", 5
+        )
+    )
+    assert outcome is False
+    assert str(seen["title"]).startswith("Technical failure in step ")
+    details = tuple(seen.get("details") or ())
+    assert len(details) == 1 and details[0].endswith(text)
+
+
+def test_a_technical_failure_comment_gives_the_error_in_full():
+    world = happy_world()
+    text = f"sandbox could not start up: the image fetch failed: {'k' * 1100}"
+    world.responses["planner"] = [
+        lambda w, t, k: RuntimeError(text),
+        lambda w, t, k: RuntimeError(text),
+        DEFAULTS["planner"],
+    ]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    body = bodies(world)
+    assert "Technical failure in step “plan”" in body
+    assert text in body
+
+
+def test_a_provider_failure_comment_gives_the_error_in_full():
+    world = happy_world()
+    text = f"provider crash report: {'m' * 1100}"
+    world.responses["planner"] = [
+        lambda w, t, k: TurnError(text, error_code="internalServerError")
+    ] * 6 + [DEFAULTS["planner"]]
+    world.humans["human"] = [resolve_human()]
+    assert run(world)["status"] == "merged"
+    body = bodies(world)
+    assert "The model provider stopped step" in body
+    assert text in body

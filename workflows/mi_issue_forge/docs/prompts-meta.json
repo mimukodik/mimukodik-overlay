@@ -150,6 +150,15 @@
    "sources": [
     "saját"
    ]
+  },
+  {
+   "id": "continue_after_stop",
+   "file": "prompts/continue_after_stop.txt",
+   "title": "Folytatás emberi leállítás után",
+   "lead": "Ha a megszakított turn sandboxa még megvan, ugyanaz a thread kapja ezt a promptot a turn saját teljes feladatával. Először a munkapéldányokat és a távoli történetet ellenőrzi, majd a megmaradt munkát folytatja. Ha nincs meg a sandbox, új thread kapja a saját feladatot változatlanul.",
+   "sources": [
+    "saját"
+   ]
   }
  ],
  "comments_title": "Linear kommentek, amelyeket a user story nem mutat",
@@ -160,6 +169,10 @@
    "title": "pixi-needs-human"
   },
   {
+   "file": "comments/priority_time_unreadable.md",
+   "title": "Az elsőbbségi címke ideje nem olvasható"
+  },
+  {
    "file": "comments/push_mismatch.md",
    "title": "Az agent pusht jelentett, de a branch nem mozdult"
   },
@@ -168,12 +181,28 @@
    "title": "A modell szolgáltatójának korlátja: a visszaállás 15 percnél messzebb van"
   },
   {
+   "file": "comments/label_missing.md",
+   "title": "Hiányzó címke a csapatban"
+  },
+  {
+   "file": "comments/needs_human_label_missing.md",
+   "title": "Hiányzó címke, és a pixi-needs-human sincs meg"
+  },
+  {
+   "file": "comments/label_missing_notice.md",
+   "title": "Hiányzó címke leállás közben"
+  },
+  {
    "file": "comments/question.md",
    "title": "Kérdés (pixi-needs-input)"
   },
   {
    "file": "comments/comment_request.md",
    "title": "Címke komment nélkül"
+  },
+  {
+   "file": "comments/answer_request.md",
+   "title": "Válasz komment nélkül (pixi-needs-input levéve)"
   },
   {
    "file": "comments/still_waiting.md",
@@ -192,6 +221,10 @@
    "title": "Nem ember vette le a címkét"
   },
   {
+   "file": "comments/unreachable_repos.md",
+   "title": "Elérhetetlen repó a tervben, a GitHub hibájával"
+  },
+  {
    "file": "comments/rerun_note.md",
    "title": "CI újrafuttatás (flaky vagy infra)"
   },
@@ -202,6 +235,30 @@
   {
    "file": "comments/stopped_by_skip.md",
    "title": "Leállás pixi-skip miatt"
+  },
+  {
+   "file": "comments/stopped_by_stop.md",
+   "title": "Azonnali leállás pixi-stop miatt"
+  },
+  {
+   "file": "comments/status_restored.md",
+   "title": "A státusz visszaáll In Progressre"
+  },
+  {
+   "file": "comments/still_merging.md",
+   "title": "Még mergelek: a státusz visszaáll In Progressre"
+  },
+  {
+   "file": "comments/triage_restored.md",
+   "title": "Elindult issue nem kerülhet vissza Triage-be"
+  },
+  {
+   "file": "comments/stop_added_by_app.md",
+   "title": "Az alkalmazás tette fel a leállító címkét: a futás továbbmegy"
+  },
+  {
+   "file": "comments/stop_author_unreadable.md",
+   "title": "A leállító címke szerzője nem olvasható: a futás továbbmegy"
   },
   {
    "file": "comments/resumed.md",
@@ -232,12 +289,28 @@
    "title": "PR merge-ölve a workflow-n kívül"
   },
   {
+   "file": "comments/merge_refused.md",
+   "title": "A GitHub elutasította a merge-et, és nincs hozzá javító kör"
+  },
+  {
+   "file": "comments/conflict_stuck.md",
+   "title": "A merge-konfliktus a próbálkozások után is megmaradt"
+  },
+  {
    "file": "comments/changes_not_made.md",
    "title": "Kért változtatás, de minden PR merge-ölve"
   },
   {
    "file": "comments/foreign_push.md",
    "title": "Idegen push a review alatt"
+  },
+  {
+   "file": "comments/sandbox_missing.md",
+   "title": "A sandbox megszűnt, a munka új sandboxban folytatódik"
+  },
+  {
+   "file": "comments/implementation_sandbox_missing.md",
+   "title": "A sandbox megszűnt, az implementálás új sandboxban, új ágon indul újra"
   }
  ]
 }
