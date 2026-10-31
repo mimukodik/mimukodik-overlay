@@ -183,12 +183,12 @@ and the merge have their own diagrams below the table.
 | Phase | Who | What happens |
 |---|---|---|
 | Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name, including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue that never started enters Triage without `pixi-skip` → one run starts. A started issue cannot return to Triage; its previous status is restored with a comment. |
-| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `pixi/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
+| Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `mi-issue-forge/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
 | Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and the blocker/major objections to the re-planner, which answers each one; the new plan is checked again. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
 | Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
-| Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `pixi/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `pixi/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
+| Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `mi-issue-forge/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `mi-issue-forge/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
 | Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, a "Notes for the reviewer" section (when there is anything to note: every note of the plan check round that accepted the plan, and every deviation the implementer reported in any of its rounds, also in a round that changed nothing and was run again after a help request), the issue link, `Refs <KEY>` and the line "Opened by Pixi (mi-issue-forge). Discussion and approvals happen on the tracker issue, not on this pull request." The description is written once, when the PR opens: notes found later are only in the Gate 2 comment, which also lists what later rounds changed ("Changed later by …"). Deviations reported by the CI fixer, the security fixer or the change-request fixer are not notes. An open PR that already exists for the branch is reused. |
-| CI | workflow | A bell on the issue and head wakes on githubbot's CI rings; the first finished read counts. While CI runs, Pixi reads again at least hourly; an empty result is watched for 10 minutes with repeated reads. Pull requests are waited for one after another. Red → one CI-fix turn covering every red PR (max 3 in a row) → `pixi-needs-human`. Flaky or infrastructure failures can be re-run once per head without counting a fix attempt. A fixer that pushes nothing when no re-run applies asks a person. No checks after 10 minutes means no CI; the CI comment says so and the risk level does not change. |
+| CI | workflow | A bell on the issue and head wakes on the forge receiver's CI rings; the first finished read counts. While CI runs, Pixi reads again at least hourly; an empty result is watched for 10 minutes with repeated reads. Pull requests are waited for one after another. Red → one CI-fix turn covering every red PR (max 3 in a row) → `pixi-needs-human`. Flaky or infrastructure failures can be re-run once per head without counting a fix attempt. A fixer that pushes nothing when no re-run applies asks a person. No checks after 10 minutes means no CI; the CI comment says so and the risk level does not change. |
 | Review | agent | One turn: Claude Code's `/code-review` at high level with `--fix` (subagents find, the reviewer fixes, commits and pushes), then `/security-review`; the texts are Anthropic's, with our frame. The prompt asks for about max(2, min(8, ⌈changed lines / 150⌉)) finder subagents per pull request, and never more than 3 subagents at the same time (start at most 3, wait for them, then the next batch). The answer lists every finder subagent of the code review with its result (`findings`, `no_findings` or `not_reported`); an empty list or a finder named twice makes the answer invalid too; a finder that did not report (for example one still running in the background) makes the answer invalid, so the repair turn in the same sandbox collects the missing result, and that round does not count as a finished review. The reviewer's own push → CI again. Commits during the review turn that are not the reviewer's own → a 🔁 comment, CI, and the review runs again on the new state (a PR also merged by hand in the meantime gets only the ℹ️ comment); a push counts as the reviewer's own only when it reported the push, GitHub's head is the head it reported, and the committer of every new commit is `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL`. A CI fix after the review's push → the review runs again as well. Every round of a review turn counts, also one that ended blocked: its push and its skipped findings. A review round that runs anyway (after a security fix, a CI fix or a foreign push) gets the earlier skipped findings of its repositories (K1, K2, …) and answers each as `fixed` or `still_present`; `fixed` closes it. Each PR's reviewed head is the one the review accepted. Security findings with confidence ≥ 8 → security fixer → CI → review again (max `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS`, default 2, then `pixi-needs-human`). |
 | Risk | workflow + agent | Hard rules first (sensitive paths, size) force high. The classifier's low counts only with confidence ≥ 8 and a safe category for every changed file; otherwise medium. The level never goes down within a run. A non-cleanup finding skipped in any review round of the run (also in a round that ended blocked) rules out auto-merge until a later review round, which is asked about it, reports it fixed; an agent-resolved merge conflict rules it out as well, and so does a UI change whose browser test or recording is missing ("UI verification is missing: …"). When the classifier's answer still fails the check after its repair turn, the level is high (reason: the risk classifier gave no usable answer) and Gate 2 follows, without `pixi-needs-human` and without a new sandbox. A failure of the first turn (after its retry in a new sandbox), a failure of the repair turn and a model provider stop in either turn ask a person; after the label is removed the classifier runs again with the comments written since then. Labels `pixi-risk-low/medium/high`. |
 | Gate 2 | human | Medium/high, shadow mode, `pixi-human-review`, a skipped correctness finding, an agent-resolved conflict, or a UI change whose browser test or recording is missing → `pixi-review-ready`; `pixi-review-approved`, or `pixi-review-changes` + comment (asked for when missing). |
@@ -338,7 +338,7 @@ accepted them; those heads are the only ones the merge takes.
 ### ENG-123's CI runs for 25 minutes
 
 1. Pixi opens acme/shop-api#1 and waits; you do nothing.
-2. CI finishes green at 10:25. githubbot rings, Pixi reads the checks at once
+2. CI finishes green at 10:25. The forge receiver rings, Pixi reads the checks at once
    and posts "🚦 **CI results**".
 3. If that webhook is lost, Pixi reads CI again at the latest an hour after
    its last read.
@@ -458,7 +458,7 @@ you](#when-pixi-waits-for-you).
    If instead you remove `pixi-plan-ready` without deciding, Pixi posts
    "⏳ Still waiting for your decision (I saw a label change, but the condition is not met)."
    along with the decision labels it awaits, once and waits again.
-3. You add `pixi-plan-approved`: linearbot rings, Pixi reads the issue at
+3. You add `pixi-plan-approved`: the forge receiver rings, Pixi reads the issue at
    once and goes on.
 4. Nothing else wakes the gate on a timer: if no one acts, it waits.
 
@@ -567,7 +567,7 @@ a run that already waits.
   comments at 9:55. The comment wakes the gate at once, and it keeps the slot
   until 10:05;
   without an approval or another reaction by then, the slot goes on.
-- **What wakes a gate at once.** linearbot rings the issue bell for every
+- **What wakes a gate at once.** The forge receiver rings the issue bell for every
   label, status and comment change. The gate reads and decides again; a human
   reaction that does not decide keeps the slot hold going from that reaction.
 - **Returning issue.** After the issue gave its slot up, a person's decision
@@ -603,7 +603,7 @@ a run that already waits.
   even when the earlier run has ended. A run of another issue that looks
   first does ask about it and drops it when it has ended, so a later run
   takes an earlier run's slot or queue place over only while the entry is
-  still in the record. A `mode-resume` run is the exception: linearbot gives
+  still in the record. A `mode-resume` run is the exception: the forge receiver gives
   it `resume_stopped`, the task ids of every run the switch stopped that gets
   a continuation. As its first action in `run()`, before `resume()` reads
   saved state, each `mode-resume` run writes `continuing[issue id] = ctx.task_id`
@@ -740,7 +740,7 @@ stays on the issue; no run removes it. Only a label a person added counts
 
 - **The grace period.** The label never changes the grace period: an issue
   that enters Triage with it waits the whole period like any other, and
-  adding the label during the period does not end it. linearbot rings the
+  adding the label during the period does not end it. The forge receiver rings the
   issue topic when the label changes, waking a run waiting for a slot.
 - **First in the queue.** Issues with the label go before every other waiting
   issue, in the order the label was added according to Linear history. A failed
@@ -836,11 +836,14 @@ flowchart TD
    comment, whose push blocks start with the repository and the branch) is
    checked too, because a run can stop after pushing and before opening its
    pull request.
-2. For each such branch that belongs to this issue (`pixi/<issue-key>-`) and is
+2. For each such branch that belongs to this issue (`mi-issue-forge/<issue-key>-`) and is
    not the run's own: an open pull request on it becomes a candidate. Without
    one, the workflow asks GitHub whether the branch ever had a pull request
    (open, closed or merged). Only a branch that never had one is deleted; a
-   branch whose pull request a person closed or merged stays.
+   branch whose pull request a person closed or merged stays. The forge does
+   not look under the old `pixi/` prefix. After rollout, delete old `pixi/`
+   forge branches by hand, each only once no run uses it; a resumed run keeps
+   the branch saved in its state.
 3. Each candidate pull request is read again. Only one that is still open, on a
    branch of this issue and not on the run's own branch is closed (no comment
    on GitHub), and its branch is deleted.
@@ -1105,7 +1108,7 @@ step](#slot-lost-at-a-human-step).
 
 ### Missing label
 
-ENG-123's team has no `pixi-working`: someone deleted it after linearbot started.
+ENG-123's team has no `pixi-working`: someone deleted it after the forge receiver started.
 
 1. You see this comment and `pixi-needs-human` on the issue:
 
@@ -1197,7 +1200,7 @@ agent turn finishes first; `pixi-stop` interrupts it.
    why. No action is needed. To pause, add `pixi-stop`; to stop for good, set Canceled.
 2. If you set Done during the merge after the first of two pull requests,
    Pixi restores In Progress and names the second pull request in its comment.
-3. If a started issue enters Triage, linearbot or Pixi restores its previous
+3. If a started issue enters Triage, the forge receiver or Pixi restores its previous
    status and comments: "This issue has already started, so it cannot go back
    to Triage. I moved it back to In Progress. Rollback is not supported: to
    start over, set this issue to Canceled and create a new issue." No action is
@@ -1270,7 +1273,7 @@ and I will continue." The title says why:
 | The label `pixi-working` does not exist in team ENG. | A label needed by a step is missing; see [Missing label](#missing-label). |
 | Technical failure in step “…”, also after retrying. | An agent turn failed twice (in two sandboxes), a repair turn failed, a Linear or GitHub call failed three times, subscribing to or waiting for a bell failed three times (see below), or a slot step failed three times (see [Slot store failure](#slot-store-failure)). |
 | The agent's answer in step “…” failed the check twice. | The answer failed the schema or context check, and its repair turn (in the same sandbox) failed the check too. A repair turn that fails itself gives the technical failure title (or the model provider one) with its error. |
-| I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (pixi/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing and either did not diagnose every failure as flaky, or did so again for a head whose failed jobs were already re-run once. |
+| I am stuck in step “…”. | The agent reported `blocked`; or it reported a push GitHub does not show ("The agent reported a push to acme/shop-api (mi-issue-forge/eng-123-0190a1b2), but the branch did not move on GitHub."); or the implementation changed nothing anywhere; or the CI fixer pushed nothing and either did not diagnose every failure as flaky, or did so again for a head whose failed jobs were already re-run once. |
 | CI is still red after 3 fix attempts. | See [CI-fix limit](#ci-fix-limit). |
 | The security review still finds vulnerabilities after 2 fix rounds. | See [Security-fix limit](#security-fix-limit). |
 | Cannot merge acme/shop-api#1 (state: …) | See [Stuck merge](#stuck-merge). |
@@ -1322,7 +1325,7 @@ Please help (a fix or guidance in a comment), then remove the `pixi-needs-human`
 
 1. Open the failing check of acme/shop-api#1 on GitHub.
 2. Push a fix to the pull request's branch (for example
-   `pixi/eng-123-0190a1b2`), or repair what makes CI fail (a runner, a secret,
+   `mi-issue-forge/eng-123-0190a1b2`), or repair what makes CI fail (a runner, a secret,
    a service the tests need), or write guidance in a comment: the CI fixer's
    next turn gets the comments written since this help request.
 3. Remove `pixi-needs-human`. Pixi reads the pull requests again (your push is
@@ -1493,14 +1496,14 @@ With `pixi-skip` the comments carry that label's name.
   for the issue's stop-signal prefix). The issue is deliberately read again
   immediately before each turn starts, including retry, repair and provider
   continuation: a signal sent before the turn starts cannot interrupt it.
-  A waiting gate notices either label at once (linearbot rings the
+  A waiting gate notices either label at once (the forge receiver rings the
   issue bell); a run that is not at a
   gate notices it at its next check. Pixi posts "⏹️ Stopped at once because
   of the `pixi-stop` label. Remove the label to continue from here." (or
   "⏹️ Stopped because of the `pixi-skip` label. Remove the label to continue
   from here."), takes `pixi-working` off and frees its slot. Every other
   label, the status, the pull requests and the branches stay as they are.
-- Remove the label to continue: linearbot rings the issue bell, the
+- Remove the label to continue: the forge receiver rings the issue bell, the
   run takes a slot again (at a gate it waits for the person without one, as
   before) and goes on from where it stopped, with the same pull requests and
   branches. For an interrupted turn, `ctx.thread_status(thread)` decides:
@@ -1577,7 +1580,7 @@ every pull request was merged meanwhile, see the ⚠️ comment under
 ENG-123 waited at Gate 2 when `MI_ISSUE_FORGE_MODE` went from `on` to `off`;
 its run stopped without a comment. While the mode was `off`, Ada reviewed the
 pull requests and added `pixi-review-approved`. When the mode goes back to
-`on`, linearbot starts a `mode-resume` run, and you see "▶️ **Pixi is
+`on`, the forge receiver starts a `mode-resume` run, and you see "▶️ **Pixi is
 continuing this issue.** The earlier run was stopped when mi-issue-forge's
 mode changed; this run picks up where the issue is." Pixi waits at the old
 Gate 2 without posting it again, takes Ada's approval and merges. Nothing to
@@ -1605,7 +1608,7 @@ review (`pixi-sampled`). If it is wrong: revert PR and a new issue."
 
 ### Triage on a started issue
 
-A started issue cannot return to Triage. linearbot restores its previous status
+A started issue cannot return to Triage. The forge receiver restores its previous status
 while the mode is on or test; otherwise the forge does so at its next check or
 resume. It comments why and the run goes on. For In Progress the comment is:
 
@@ -1671,37 +1674,39 @@ removal is undone (the label is put back) with a comment.
 ## How the parts talk
 
 ```
-Linear ──webhook──▶ linearbot ──POST /api/workflows/runs[/{id}/cancel]─▶ api-rs ──▶ mi_issue_forge
+Linear ──signed webhook──▶ forge receiver ──POST /api/workflows/runs[/{id}/cancel]─▶ api-rs ──▶ mi_issue_forge
                        │      ──POST /api/workflows/events (mi-issue-forge-signal)─▶   (wait_for_event)
                        │      ──POST /api/workflows/topics/ring (issue topic)─▶ (bell)
                        │      ──GET /api/workflows/runs?…&state=active (mode switch)─▶
                        ▼
-             src/mi-issue-forge.ts: replace/start runs, gate signals, issue topic rings
-             src/mi-issue-forge-sweep.ts: mode switch (stop, stopped list, resume)
-GitHub ──webhook──▶ githubbot ──POST /api/workflows/topics/ring (CI head topic)─▶ api-rs
+             src/forge.ts: replace/start runs, gate signals, issue topic rings
+             src/mode-sweep.ts: mode switch (stop, stopped list, resume)
+GitHub ──signed webhook──▶ forge receiver ──POST /api/workflows/topics/ring (CI head topic)─▶ api-rs
 ```
 
 - **Run marker.** Once a run starts it posts `` `mi-issue-forge-run:<run-id>` ``.
   Triage starts a run only for an issue that never started. A run that sees a
   newer run marker stops silently.
-- **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``. linearbot still finds gates by their markers and emits `mi-issue-forge-signal`; the workflow instead subscribes a fresh bell to the issue topic before each read. linearbot rings that topic for each label, status and comment change. The bell is a hint to read again. Markers count only on a comment's last line and never in a quote.
-- **Known limit: 2,000 comments.** linearbot reads at most 20 pages of 100
+- **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``. The forge receiver finds gates by their markers and emits `mi-issue-forge-signal`; the workflow instead subscribes a fresh bell to the issue topic before each read. The forge receiver rings that topic for every admitted state, label and comment change of a handled issue. The bell is a hint to read again. Markers count only on a comment's last line and never in a quote.
+- **Known limit: 2,000 comments.** The forge receiver reads at most 20 pages of 100
   comments per webhook, in Linear's order, and logs
-  `linearbot_forge_comments_truncated` (warn) if there are more. The bell needs
+  `mi_issue_forge_comments_truncated` (warn) if there are more. The bell needs
   no marker, so this limit affects Triage handling: it may find an older run
   marker or none and stop an older run instead of the current one, which stops
   when it sees the new run's marker. The workflow itself reads up to 5,000
   comments; beyond that a comment read fails and asks a person.
-- **Priority label.** linearbot rings the issue topic when `pixi-priority`
+- **Priority label.** The forge receiver rings the issue topic when `pixi-priority`
   changes, waking the slot wait to read the issue and its label history.
 - **Lost webhooks.** Gates have no timed re-check; a lost issue ring leaves the
-  gate waiting until another ring or its slot hold expires. githubbot replays
-  failed webhook deliveries; CI also falls back to an hourly read while running.
-- **CI ring.** githubbot rings the head topic on every CI delivery. Pixi
+  gate waiting until another ring or its slot hold expires. The receiver can
+  recover missed Linear changes from its checkpoint, subject to the recovery
+  limits in its README. It requests replay of failed GitHub deliveries when
+  configured; CI also falls back to an hourly read while running.
+- **CI ring.** The forge receiver rings the head topic on every CI delivery. Pixi
   subscribes before reading the issue, head and checks; a ring prompts a new look.
 
-The contract lives in `events.py`, `services/linearbot/src/mi-issue-forge.ts`
-and, for the mode switch, `services/linearbot/src/mi-issue-forge-sweep.ts`.
+The contract lives in `events.py` and in porta under
+`services/mi-issue-forge-ingress/src/forge.ts` and `src/mode-sweep.ts`.
 
 ## Mode switch
 
@@ -1709,14 +1714,13 @@ Only a change of `MI_ISSUE_FORGE_MODE` is a switch; a changed
 `MI_ISSUE_FORGE_TEST_ISSUES` or `MI_ISSUE_FORGE_TEAM_KEYS` is not, but the
 current filters always decide what is resumed.
 
-**linearbot (porta).** linearbot keeps the last mode it applied, a switch
-number and a list of stopped issues in its own Postgres database (the mode
-switch needs that database). A switch is a linearbot pod that starts with
-another `MI_ISSUE_FORGE_MODE` than the stored one. Step by step
-(`services/linearbot/src/mi-issue-forge-sweep.ts`):
+**Forge receiver (porta).** The receiver keeps the last mode it applied, a
+switch number and a list of stopped issues in its own Postgres tables
+`mi_issue_forge_mode` and `mi_issue_forge_suspended`. A switch is a receiver start with another
+`MI_ISSUE_FORGE_MODE` than the stored one. Step by step
+(`services/mi-issue-forge-ingress/src/mode-sweep.ts`):
 
-1. It takes a database lock first, so only one replica sweeps; a replica that
-   finds the lock taken tries again later.
+1. It takes a database advisory lock first, so only one sweep runs at a time.
 2. On the very first start (no stored mode) it only stores the mode: nothing
    is stopped or resumed. The same mode with no unfinished sweep: nothing to
    do, running runs go on.
@@ -1724,12 +1728,12 @@ another `MI_ISSUE_FORGE_MODE` than the stored one. Step by step
    stored as the cutoff.
 4. It lists the running `mi_issue_forge` runs
    (`GET /api/workflows/runs?workflow_name=mi_issue_forge&state=active&limit=1000`;
-   api-rs lets the linearbot key list only this workflow). Every run created
-   before the cutoff is stopped, whatever its team or test list: its issue
-   goes on the stopped list first (with the run's task id and its own
-   `resume_owners`), then the run is cancelled. With two runs on one issue the
-   newest is recorded and both are cancelled. A run this switch resumed is
-   never stopped by it.
+   api-rs lets the `mi-issue-forge-ingress` identity list only this workflow).
+   Every run created before the cutoff is stopped, whatever its team or test
+   list: its issue goes on the stopped list first (with the run's task id and
+   its own `resume_owners`), then the run is cancelled. With two runs on one
+   issue the newest is recorded and both are cancelled. A run this switch
+   resumed is never stopped by it.
 5. In mode `off` every stopped issue stays on the list; nothing is read from
    Linear. Otherwise each stopped issue is read from Linear: a finished,
    deleted or unknown issue leaves the list; one the current filters (test
@@ -1739,17 +1743,19 @@ another `MI_ISSUE_FORGE_MODE` than the stored one. Step by step
    of all the stopped runs that get a continuation as `resume_stopped`) and
    leaves the list.
 6. Every api-rs call and Linear read has a 3-second limit. A failed or slow
-   call ends the attempt (`linearbot_forge_sweep_failed`, error level); one
+   call ends the attempt (`mi_issue_forge_sweep_failed`, error level); one
    unreadable issue does not stop the others but keeps the switch unfinished.
-   linearbot tries again after 30 seconds, doubling up to 5 minutes, and the
-   retry finishes the switch.
+   There is no retry timer: after the setup check succeeds, startup attempts a
+   sweep; after a failure, the next signature-valid Linear or GitHub delivery
+   triggers another attempt, and the attempt that succeeds finishes the
+   switch. A completed switch logs `mi_issue_forge_sweep_done`.
 
-A pod that restarts without a switch (new image, crash) changes nothing,
-except that it finishes a sweep a crash interrupted. A run whose issue the new
+A receiver restart attempts an interrupted sweep and can trigger Linear
+recovery from its checkpoint; see the receiver README for recovery limits. A run whose issue the new
 filters no longer handle, but that was created after the cutoff, keeps
 running without issue rings. Its slot wait still wakes on slot writes and run
 ends. Its gates notice a decision only when their slot
-is due back; its CI wait still wakes on githubbot rings and the hourly read.
+is due back; its CI wait still wakes on the forge receiver's rings and the hourly read.
 A gate without a slot or a stop wait waits until the next mode
 switch stops the run, which is not resumed while the issue is outside the
 filters. The gate gives its slot back after 10 minutes. For example, if
@@ -1776,7 +1782,7 @@ names. The saved state names its owner: the task id of the run that saved it.
 
 ```mermaid
 flowchart TD
-  A[linearbot pod starts] --> LK[Database lock: one replica sweeps]
+  A[Receiver starts after setup check] --> LK[Database lock: one replica sweeps]
   LK --> B{Stored mode?}
   B -- "none: the first start" --> B0[Only stores the mode]
   B -- "the same, no sweep interrupted" --> Z[Nothing to do: running runs go on]
@@ -1786,7 +1792,7 @@ flowchart TD
   OF -- no --> G{Stopped issue read from Linear:<br/>in the current filters, not finished?}
   G -- "finished, deleted or not found" --> J[Leaves the list]
   G -- not in the filters --> K[Stays for a later switch]
-  G -- "read failed or over 3 s" --> RT[Stays; the switch stays unfinished;<br/>retry after 30 s, doubling to 5 min]
+  G -- "read failed or over 3 s" --> RT[Stays; the switch stays unfinished;<br/>retry on the next start or signed delivery]
   G -- yes --> H[New run: trigger mode-resume,<br/>resume_task, resume_owners, resume_stopped]
   H --> I{What does the issue show?}
   I -- Done or canceled --> I1[Saved state deleted, nothing to do]
@@ -1814,9 +1820,9 @@ flowchart TD
   ST -- "first pass ends without a matching turn" --> SX
 ```
 
-A `mode-resume` run gets three inputs from linearbot:
+A `mode-resume` run gets three inputs from the forge receiver:
 
-- `resume_task`: the task id of the run linearbot stopped;
+- `resume_task`: the task id of the run the receiver stopped;
 - `resume_owners`: a JSON array of the task ids whose saved state it may take
   over: the stopped run's task id first, then, when the stopped run was a
   `mode-resume` run itself, that run's own `resume_owners`;
@@ -1933,7 +1939,7 @@ pass if no matching turn came. Implementation takes a slot before asking; it kee
   change only when it has commits ahead of its base. GitHub cleanup failures are
   retried and then sent to a person with `pixi-needs-human`;
 - while merging it merges, provided the issue is still open. If the mode
-  switch stopped it after the issue became Done, linearbot starts no
+  switch stopped it after the issue became Done, the forge receiver starts no
   continuation and `resume()` ends on a completed issue. Remaining pull
   requests stay open without a comment. Follow the numbered manual steps in
   [Merge](#merge) to merge or close them by hand. For an open issue, a merge
@@ -1984,7 +1990,7 @@ ENG-123 continues at Gate 2 by itself, though nothing ran at the switch. `on`
 → `test` with `["ENG-123"]`: ENG-123 continues; ENG-130's run stops and stays
 stopped, because it is not on the list. Slots: ENG-123 and ENG-130 each hold
 a slot when `on` → `off` → `on` stops both runs, and both issues are handled
-again. linearbot starts both `mode-resume` runs at almost the same moment and
+again. The forge receiver starts both `mode-resume` runs at almost the same moment and
 gives each the task ids of both stopped runs as `resume_stopped`. ENG-130's
 run looks at the slot record first and finds ENG-123's slot with a cancelled
 owner: it neither asks about it nor drops it, because ENG-123's own run takes
@@ -2061,10 +2067,10 @@ stop runs in flight with the mode switch before deploying and resume them after 
 This forge needs a porta release with all of these capabilities:
 
 - `ctx.subscribe_bell` and platform bell delivery are required; without them
-  each gate or stop wait fails and asks a person. linearbot must ring the issue
+  each gate or stop wait fails and asks a person. The forge receiver must ring the issue
   topic through `POST /api/workflows/topics/ring`.
-- githubbot must ring the CI head topic for every CI delivery and replay failed
-  webhook deliveries.
+- The forge receiver must ring the CI head topic for CI deliveries and request
+  replay of failed GitHub deliveries when replay is configured.
 - `ctx.run_status` is a hard requirement: without it, every slot lookup that
   finds another issue's entry fails and asks a person.
 - Conditional `ctx.kv_put(..., expected=..., notify_slot=...)` in the Python workflow host
@@ -2075,38 +2081,40 @@ This forge needs a porta release with all of these capabilities:
   every interrupt opens a help request.
 - The `interrupt_on` turn argument is required; without it, every turn fails
   because the platform rejects the unknown argument.
-- The platform must ring `task_end` when a run ends. linearbot must send the
+- The platform must ring `task_end` when a run ends. The forge receiver must send the
   `resume_stopped` input and stop events (including the `pixi-stop` turn interrupt).
 
 Follow this sequence once for the deployment; [Durability](#durability)
 explains why runs must be stopped:
 
-1. Record the current `MI_ISSUE_FORGE_MODE`, switch it to `off` by restarting
-   linearbot, and confirm in the workflow run list that no run is in flight.
+1. Record the current `MI_ISSUE_FORGE_MODE` and follow the receiver README's
+   one-time handoff: turn off the old sweep, confirm no run is active, and
+   migrate the sweep state while both writers are stopped. Start the receiver
+   in `off` and verify its health and migrated state.
 2. Inspect open GitHub pull requests whose head branches use the configured
-   `MI_ISSUE_FORGE_BRANCH_PREFIX` (default `pixi/`) and check their linked
+   `MI_ISSUE_FORGE_BRANCH_PREFIX` (default `mi-issue-forge/`) and check their linked
    issues. For each Done issue, merge or close the remaining pull request by
    hand. A run stopped after Done in the merge window gets no continuation
    or comment (see [Merge](#merge)).
 3. Deploy the porta release with all the capabilities above.
 4. Deploy this workflow branch.
-5. Restore the previous mode by restarting linearbot with the recorded
+5. Restore the previous mode by restarting the forge receiver with the recorded
    value. The stopped issues handled by that mode receive continuations;
    completed issues do not.
 
 ## Setup
 
 The code lives in two repositories: this workflow in `mimukodik-overlay`, and
-the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
+the forge receiver plus the api-rs permission change in `mimukodik/porta`.
 
 1. **api-rs and the workflow host (porta).** Deploy with this change: the
-   `LINEARBOT_API_KEY` ingress may emit only `mi-issue-forge-signal` workflow
-   events, and start, cancel and list runs of the `mi_issue_forge` workflow
-   only (its ingress spec in `auth.rs` names it). Keep
+   `MI_ISSUE_FORGE_INGRESS_API_KEY` identity `mi-issue-forge-ingress` may emit
+   only `mi-issue-forge-signal`, ring only `linear_issue` and `github_ci`, and
+   start, cancel and list runs of the `mi_issue_forge` workflow only (its ingress spec in `auth.rs` names it). Keep
    `apiRs.workflowHostSandbox=true` (default). The required porta release
    provides `ctx.run_status`, conditional `ctx.kv_put(..., expected=..., notify_slot=...)`,
    `ctx.subscribe_bell`, task-end rings, `ctx.thread_status` and the
-   `interrupt_on` turn argument, plus linearbot's `resume_stopped` input and stop events.
+   `interrupt_on` turn argument, plus the receiver's `resume_stopped` input and stop events.
    See [Rollout](#rollout) for each missing-capability consequence and the
    numbered deployment sequence; follow that sequence before continuing here.
 2. **Workflow principal.** The host runs as `workflow-mi-issue-forge`. The
@@ -2156,12 +2164,11 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    Without it, porta registers a new principal for every agent session, named
    after its thread key (`thread-<thread key>`), which has no grants, so the
    agents cannot clone private repositories or push.
-   **Agent committer.** Set `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` to the
-   sandbox's `GIT_COMMITTER_EMAIL`; on Berek it is `pixi@mimukodik.hu` (with
-   `GIT_COMMITTER_NAME=Pixi`), which is also the default. With commit
-   attribution the author of a commit can be the person who asked, but the
-   committer is always this address; the workflow uses it to tell the
-   reviewer's own pushes from anybody else's.
+   **Agent committer.** The sandbox sets the forge principal's author and
+   committer to `mi-issue-forge[bot] <347982630+mi-issue-forge[bot]@users.noreply.github.com>`.
+   The workflow's `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` default matches that
+   address to identify the reviewer's own pushes. Pixi's sandboxes keep their
+   own identity.
    **Sandbox tools for UI changes.** The agents' sandbox needs a browser, the
    `chrome-video-recorder` MCP, the `ux-verification` and
    `chrome-devtools-screencast` skills, and the `linear` CLI with Linear access
@@ -2182,18 +2189,21 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
    overlay from the platform's run limit (`SESSION_REQUESTER_MAX_DURATION_SECS`,
    24 hours on Berek), so a command may last as long as the agent turn, and
    the turn as long as that limit; the forge sets no time limit of its own.
-4. **githubbot (CI webhook).** Set `GITHUBBOT_WORKFLOW_EVENTS=true`, install
-   the githubbot GitHub App on the repositories Pixi works in, and subscribe it
-   to **Check run**, **Check suite**, **Workflow run** and **Status** events.
-   It must ring the head topic and replay failed webhook deliveries. Webhooks
-   work on every GitHub plan, private repositories included.
+4. **Forge receiver (CI webhook).** Install the forge GitHub App on the
+   repositories and subscribe it to **Check run**, **Check suite**, **Workflow
+   run** and **Status** events at `/api/webhooks/mi-issue-forge-github`.
+   Set `MI_ISSUE_FORGE_CONSOLE_URL` and `MI_ISSUE_FORGE_REPLAY_API_KEY` to
+   enable replay. The receiver requests a Console scan at startup and after
+   each signature-valid GitHub delivery with a GUID. Console requests redelivery
+   of failures from the last three days with no successful attempt and no
+   previous redelivery request.
 5. **Linear.** Enable Triage for the teams. Create the 19 `pixi-` labels
    before the first run, with the name, color and description below (the
    `LABEL_SPECS` of `labels.py`): in every team Pixi works in, or once as
    workspace labels, which every team sees (the workflow looks in the issue's
    team first, then in the workspace). The forge never creates labels. With
-   the forge on or test, linearbot checks at its start that every configured
-   team has all 19 and stops with an error naming the team and missing labels.
+   the forge on or test, the forge receiver checks at its start that every configured
+   team has all 19; setup errors are reported in health and stop Linear handoff.
    A label deleted later causes a help request (see [Missing label](#missing-label)). Use issue identifiers as
    usual; the PR title is `<KEY>: <title>` and the body references the issue
    with `Refs <KEY>`.
@@ -2238,33 +2248,33 @@ the linearbot ingress plus the api-rs permission change in `mimukodik/porta`.
 9. **Enable the workflow.** `WORKFLOW_ENABLE_MODE` and `WORKFLOW_ALLOWED_NAMES`
    decide which workflows api-rs runs. On Berek the mode is `all`; with an
    allowlist, add `mi_issue_forge` to `WORKFLOW_ALLOWED_NAMES`.
-10. **linearbot (porta), last.** Only after steps 8 and 9 (the workflow code is in the
-    pod's repository cache and the workflow is enabled): before that, an issue
-    entering Triage would make linearbot ask for a run that api-rs cannot find.
-    Set `MI_ISSUE_FORGE_MODE` (chart: `linearbot.extraEnv`): `test`
-    with `MI_ISSUE_FORGE_TEST_ISSUES=["ENG-123"]` to try it on chosen issues, then `on`.
-    The default is `off`; see Configuration.
-    Optional: `MI_ISSUE_FORGE_TEAM_KEYS=ENG,OPS` limits which teams' issues it handles, in every mode;
-    `MI_ISSUE_FORGE_WORKFLOW_NAME` overrides the workflow name; api-rs only lets
-    linearbot start `mi_issue_forge`, so another name also needs a code change in
-    porta (`workflow_runs` of the linearbot ingress spec in `auth.rs`), or api-rs
-    answers 403. The Linear webhook must
-    include **Issues** and **Comments** (both already required by linearbot).
-    The mode switch needs linearbot's Postgres database (`LINEARBOT_DATABASE_URL`).
+10. **Forge receiver (porta), last.** Only after steps 8 and 9 (the workflow
+    code is in the pod's repository cache and the workflow is enabled): before
+    that, an issue entering Triage would make the receiver ask for a run that
+    api-rs cannot find. Configure the receiver using `forgeIngress.extraEnv`.
+    Set `MI_ISSUE_FORGE_MODE` to
+    `test` with `MI_ISSUE_FORGE_TEST_ISSUES=["ENG-123"]`, then `on`.
+    Set `MI_ISSUE_FORGE_TEAM_KEYS` and all four status names in both modes.
+    The Linear app sends **Issues** and **Comments** to
+    `/api/webhooks/mi-issue-forge`; the receiver needs
+    `MI_ISSUE_FORGE_DATABASE_URL`. Follow the receiver README's database
+    migration, handoff and Linear recovery activation instructions. The
+    `mi-issue-forge-ingress` api-rs identity permits only `mi_issue_forge`;
+    changing the workflow name also requires changing its ingress spec.
 
 ## Configuration (`MI_ISSUE_FORGE_*`)
 
-linearbot (porta) decides which issues get a run at all:
+The forge receiver (porta) decides which issues get a run at all:
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `MI_ISSUE_FORGE_MODE` | `off` | `on`: every issue. `test`: only the issues in `MI_ISSUE_FORGE_TEST_ISSUES`; every other issue is skipped without a comment or label. `off`: no run starts and no signal is sent. A change of the mode stops every running run and resumes the stopped issues the new mode handles (see [Mode switch](#mode-switch)). |
 | `MI_ISSUE_FORGE_TEST_ISSUES` | empty | JSON array of issue identifiers for `test`, for example `["ENG-123","ENG-456"]`. Empty or missing: `test` starts nothing. |
-| `MI_ISSUE_FORGE_TEAM_KEYS` | empty | Comma-separated team keys whose issues linearbot handles, in every mode; empty means every team. |
-| `MI_ISSUE_FORGE_WORKFLOW_NAME` | `mi_issue_forge` | Workflow linearbot starts. |
+| `MI_ISSUE_FORGE_TEAM_KEYS` | empty | Comma-separated team keys whose issues the receiver handles; required in `on` and `test`. |
+| `MI_ISSUE_FORGE_WORKFLOW_NAME` | `mi_issue_forge` | Workflow the forge receiver starts. |
 
-linearbot reads these at startup. An invalid mode logs
-`linearbot_forge_config_invalid` at error level (`setting`, `value`, and
+The forge receiver reads these at startup. An invalid mode logs
+`mi_issue_forge_config_invalid` at error level (`setting`, `value`, and
 `error` with the reason and its consequence) and
 keeps the ingress off; an invalid test issue list logs the same line and lists
 no issue, so `test` starts nothing.
@@ -2305,8 +2315,8 @@ fails.
 | `MI_ISSUE_FORGE_HIGH_RISK_PATTERNS` | see `config.py` | Replace the sensitive path globs (comma separated). |
 | `MI_ISSUE_FORGE_EXTRA_HIGH_RISK_PATTERNS` | empty | Add globs to the defaults. |
 | `MI_ISSUE_FORGE_MERGE_METHOD` | `merge` | `merge`, `squash` or `rebase`. |
-| `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` | `pixi@mimukodik.hu` | Committer e-mail of the agents' commits (the sandbox's `GIT_COMMITTER_EMAIL`); tells the reviewer's own pushes from anybody else's. |
-| `MI_ISSUE_FORGE_BRANCH_PREFIX` | `pixi/` | Branch name prefix. |
+| `MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL` | `347982630+mi-issue-forge[bot]@users.noreply.github.com` | Committer e-mail used to identify the reviewer's own pushes. |
+| `MI_ISSUE_FORGE_BRANCH_PREFIX` | `mi-issue-forge/` | Branch name prefix. |
 | `MI_ISSUE_FORGE_SKILLS_OFF` | empty | Skills switched off for every agent turn (comma separated folder names), with every harness. At most 256 skills, a name of at most 128 bytes; over that the configuration step fails. See [Skills and system prompt](#mi-issue-forge). |
 | `MI_ISSUE_FORGE_SKILLS_MODE` | `merge` | Sent only together with `MI_ISSUE_FORGE_SKILLS_OFF`. `merge`: the forge's entries are added to the deployment's skill overrides; `replace`: the deployment's skill overrides are dropped and only the forge's entries apply. An unlisted skill keeps the deployment's setting with `merge` and is available with `replace`. Anything else fails the run's configuration step. |
 | `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). At most 32 paths, a path of at most 1024 bytes. A relative path, one with `..` or `:` (which api-rs rejects), or a list over one of the limits fails the configuration step. |
@@ -2350,7 +2360,7 @@ Example: the deployment lists 300 skill folders in
    `{"tracker": "<name>", "issue_id": "...", "issue_key": "...", "trigger": "triage-create", "triage_key": "..."}`
    and an idempotency key per Triage entry; it restores a started issue on
    re-entry, and emits `mi-issue-forge-signal` events as described in `events.py`.
-   A mode switch like linearbot's starts runs with `"trigger": "mode-resume"`,
+   A mode switch like the receiver's starts runs with `"trigger": "mode-resume"`,
    `"resume_task"`, `"resume_owners"` and `"resume_stopped"` (see [Mode
 switch](#mode-switch)).
    Every trigger other than `mode-resume` starts a run from the beginning.
@@ -2374,7 +2384,7 @@ uv run --with pytest --with pytest-cov --with openai --with httpx --with "pydant
 UPDATE_GOLDEN=1 python -m pytest workflows/tests/test_mi_issue_forge_golden.py
 python workflows/mi_issue_forge/docs/build_docs.py
 # porta, from the repository root
-(cd services/linearbot && bun run test && bun run check:types)   # bun run test includes the 100% line and function coverage gate for src/mi-issue-forge.ts and src/mi-issue-forge-sweep.ts
+(cd services/mi-issue-forge-ingress && bun run test && bun run check:types)   # bun run test includes the receiver coverage check
 (cd services/api-rs && cargo test -p centaur-workflows --lib && cargo test -p centaur-session-runtime --lib && cargo test -p centaur-api-server --lib)
 uv run --project services/workflow-python python -m unittest discover -s services/workflow-python/tests -p 'test_*.py'
 ```

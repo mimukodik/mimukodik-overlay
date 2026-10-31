@@ -14,7 +14,7 @@ Done.
     {
       "repo": "acme/shop-api",
       "status": "pushed",
-      "branch": "pixi/ber-1042-task0001",
+      "branch": "mi-issue-forge/ber-1042-task0001",
       "head_sha": "sha0001",
       "commits": [
         "feat(orders): return the delivery estimate"
@@ -30,7 +30,7 @@ Done.
     {
       "repo": "acme/shop-web",
       "status": "pushed",
-      "branch": "pixi/ber-1042-task0001",
+      "branch": "mi-issue-forge/ber-1042-task0001",
       "head_sha": "sha0002",
       "commits": [
         "feat(order): show the delivery estimate"

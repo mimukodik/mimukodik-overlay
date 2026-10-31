@@ -8,12 +8,12 @@ Hard rules:
 - End your answer with exactly one fenced ```json block that matches the schema below, and nothing after it.
 
 Pull requests:
-- acme/shop-api #1: branch pixi/ber-1042-task0001 into main, head sha0004 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: branch pixi/ber-1042-task0001 into main, head sha0005 (https://github.com/acme/shop-web/pull/2)
+- acme/shop-api #1: branch mi-issue-forge/ber-1042-task0001 into main, head sha0004 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: branch mi-issue-forge/ber-1042-task0001 into main, head sha0005 (https://github.com/acme/shop-web/pull/2)
 
 Working copies (one per repository):
-- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0004`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
-- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0005`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
+- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0004`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).
+- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0005`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).
 
 Review target (acme/shop-api, PR #1): `origin/main...HEAD`
 Review target (acme/shop-web, PR #2): `origin/main...HEAD`

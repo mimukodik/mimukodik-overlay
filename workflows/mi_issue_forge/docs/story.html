@@ -1429,11 +1429,11 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
 - Minden felvételt a `linear upload &lt;path&gt; --json` paranccsal tölts fel. Ez JSON-t ír ki; az `asset_url` értékét (https://uploads.linear.app/...) tedd a `ui_verification.recordings` listába, helyi útvonalat soha. A felvételek így feltölthetők: a fenti szabály a kommenteket, review-kat, reakciókat, pull request-műveleteket, címkéket és státuszváltásokat tiltja, a feltöltést nem.
 - Ha a böngészős teszt vagy egy felvétel nem készíthető el, folytasd a munkát, és a `ui_verification.missing` listában írd meg, mi hiányzik és miért.</pre></div>
 <div class="row"><pre class="en">Working copies (one per repository):
-- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
-- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
+- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/mi-issue-forge/ber-1042-task0001` exists, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; otherwise `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).
+- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. If `origin/mi-issue-forge/ber-1042-task0001` exists, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; otherwise `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).
 Report every listed repository once: `pushed`, or `no_changes` when it needs no change after all.</pre><pre class="hu">Munkapéldányok (repónként egy):
-- acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. Ha létezik `origin/pixi/ber-1042-task0001`, akkor `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; különben `git checkout -B pixi/ber-1042-task0001 origin/main`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (soha `--force`).
-- acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. Ha létezik `origin/pixi/ber-1042-task0001`, akkor `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; különben `git checkout -B pixi/ber-1042-task0001 origin/main`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (soha `--force`).
+- acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. Ha létezik `origin/mi-issue-forge/ber-1042-task0001`, akkor `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; különben `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).
+- acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. Ha létezik `origin/mi-issue-forge/ber-1042-task0001`, akkor `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; különben `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).
 Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül nem kell benne változtatás.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
 <div class="row code"><pre>```json
@@ -1476,7 +1476,7 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     {
       &quot;repo&quot;: &quot;acme/shop-api&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0001&quot;,
       &quot;commits&quot;: [
         &quot;feat(orders): return the delivery estimate&quot;
@@ -1492,7 +1492,7 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     {
       &quot;repo&quot;: &quot;acme/shop-web&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0002&quot;,
       &quot;commits&quot;: [
         &quot;feat(order): show the delivery estimate&quot;
@@ -1534,7 +1534,7 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     {
       &quot;repo&quot;: &quot;acme/shop-api&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0001&quot;,
       &quot;commits&quot;: [
         &quot;feat(orders): return the delivery estimate&quot;
@@ -1550,7 +1550,7 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     {
       &quot;repo&quot;: &quot;acme/shop-web&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0002&quot;,
       &quot;commits&quot;: [
         &quot;feat(order): show the delivery estimate&quot;
@@ -1589,7 +1589,7 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     {
       &quot;repo&quot;: &quot;acme/shop-api&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0001&quot;,
       &quot;commits&quot;: [
         &quot;feat(orders): return the delivery estimate&quot;
@@ -1605,7 +1605,7 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
     {
       &quot;repo&quot;: &quot;acme/shop-web&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0002&quot;,
       &quot;commits&quot;: [
         &quot;feat(order): show the delivery estimate&quot;
@@ -1641,18 +1641,18 @@ Minden felsorolt repót egyszer jelents: `pushed`, vagy `no_changes`, ha végül
 ```</pre></div></div></section>
 <section class="step comment" id="step-18"><h2><span class="num">18</span> Linear komment: implementálás</h2><p class="lead">A branch, a head és a commitok a GitHubról jönnek (nem az agent válaszából); Pixitől csak az összefoglaló és az eltérés a tervtől.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🛠️ **Implementation**</pre><pre class="hu">🛠️ **Implementálás**</pre></div>
-<div class="row"><pre class="en">**acme/shop-api** — `pixi/ber-1042-task0001`
+<div class="row"><pre class="en">**acme/shop-api** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) (GitHub)
 - [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) feat(orders): return the delivery estimate
-Pixi: The order response has `delivery_estimate` from `carrier_payload.eta`.</pre><pre class="hu">**acme/shop-api** — `pixi/ber-1042-task0001`
+Pixi: The order response has `delivery_estimate` from `carrier_payload.eta`.</pre><pre class="hu">**acme/shop-api** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) (GitHub)
 - [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) feat(orders): return the delivery estimate
 Pixi: A rendelés válaszában van `delivery_estimate`, a `carrier_payload.eta`-ból.</pre></div>
 <div class="row"><pre class="en">Check (pass): npm test</pre><pre class="hu">Ellenőrzés (sikeres): npm test</pre></div>
-<div class="row"><pre class="en">**acme/shop-web** — `pixi/ber-1042-task0001`
+<div class="row"><pre class="en">**acme/shop-web** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)
 - [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate
-Pixi: OrderSummary shows “Arrives &lt;date&gt;” with formatDate.</pre><pre class="hu">**acme/shop-web** — `pixi/ber-1042-task0001`
+Pixi: OrderSummary shows “Arrives &lt;date&gt;” with formatDate.</pre><pre class="hu">**acme/shop-web** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)
 - [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate
 Pixi: Az OrderSummary „Arrives &lt;date&gt;” szöveget mutat a formatDate-tel.</pre></div>
@@ -1667,9 +1667,9 @@ Pixi: Az OrderSummary „Arrives &lt;date&gt;” szöveget mutat a formatDate-te
 <div class="row"><pre class="en">Browser test: done — Opened order 1042 in the browser: the summary shows “Arrives 24 October”; an order without an estimate shows no delivery line.</pre><pre class="hu">Böngészős teszt: kész — Megnyitottam az 1042-es rendelést a böngészőben: az összegző „Arrives 24 October”-t mutat; becslés nélküli rendelésnél nincs szállítási sor.</pre></div></div></section>
 <section class="step comment" id="step-20"><h2><span class="num">20</span> Linear komment: PR-ok megnyitva</h2><p class="lead">A PR-okat a workflow nyitja meg, nem az agent.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🔀 **Pull requests opened**</pre><pre class="hu">🔀 **Pull requestek megnyitva**</pre></div>
-<div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `pixi/ber-1042-task0001`
-- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — `pixi/ber-1042-task0001`</pre><pre class="hu">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `pixi/ber-1042-task0001`
-- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — `pixi/ber-1042-task0001`</pre></div>
+<div class="row"><pre class="en">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `mi-issue-forge/ber-1042-task0001`
+- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — `mi-issue-forge/ber-1042-task0001`</pre><pre class="hu">- [acme/shop-api#1](https://github.com/acme/shop-api/pull/1) — `mi-issue-forge/ber-1042-task0001`
+- [acme/shop-web#2](https://github.com/acme/shop-web/pull/2) — `mi-issue-forge/ber-1042-task0001`</pre></div>
 <div class="row"><pre class="en">Waiting for CI now.</pre><pre class="hu">Most a CI-ra várok.</pre></div></div></section>
 <section class="step prompt" id="step-21"><h2><span class="num">21</span> CI-javító — ÚJ SANDBOX #7 — prompt</h2><p class="lead">Az acme/shop-api CI-ja piros. A bukó check és a run linkje a GitHubról jön.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">Your role: CI FIXER. CI failed on the pull requests below. Fix every failing repository in this one turn.
@@ -1687,8 +1687,8 @@ Ez a 3-ból az 1. próbálkozás.</pre></div>
 - Angolul írj.
 - A válaszod végén pontosan egy ```json blokk álljon, ami megfelel az alábbi sémának, és utána semmi.</pre></div>
 <div class="row"><pre class="en">Failing pull requests (from GitHub):
-- acme/shop-api #1: branch pixi/ber-1042-task0001, head sha0001; failing checks: test; runs: https://github.com/acme/shop-api/actions/runs/41</pre><pre class="hu">Bukó pull requestek (a GitHubról):
-- acme/shop-api #1: branch pixi/ber-1042-task0001, head sha0001; bukó checkek: test; futások: https://github.com/acme/shop-api/actions/runs/41</pre></div>
+- acme/shop-api #1: branch mi-issue-forge/ber-1042-task0001, head sha0001; failing checks: test; runs: https://github.com/acme/shop-api/actions/runs/41</pre><pre class="hu">Bukó pull requestek (a GitHubról):
+- acme/shop-api #1: branch mi-issue-forge/ber-1042-task0001, head sha0001; bukó checkek: test; futások: https://github.com/acme/shop-api/actions/runs/41</pre></div>
 <div class="row"><pre class="en">The approved plan, so you know which behavior changes are intended:</pre><pre class="hu">A jóváhagyott terv, hogy tudd, mely viselkedésváltozások szándékosak:</pre></div>
 <div class="row code"><pre>```json
 {
@@ -1775,8 +1775,8 @@ Minden felsorolt repónak adj `diagnosis`-t.</pre></div>
 Do not open or merge pull requests; the workflow opens and merges them.</pre><pre class="hu">Commitok: kicsi, atomi commitok Conventional Commit üzenetekkel (feat:, fix:, refactor:, test:, docs:, chore:). Minden commitba tedd bele a `Refs BER-1042` footert. A javításokat új commitként pushold; a már pusholt commitokat soha ne amendeld és ne squash-old.
 Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-öli.</pre></div>
 <div class="row"><pre class="en">Working copies (one per repository):
-- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).</pre><pre class="hu">Munkapéldányok (repónként egy):
-- acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. Ha létezik `origin/pixi/ber-1042-task0001`, akkor `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; különben `git checkout -B pixi/ber-1042-task0001 origin/main`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (soha `--force`).</pre></div>
+- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/mi-issue-forge/ber-1042-task0001` exists, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; otherwise `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).</pre><pre class="hu">Munkapéldányok (repónként egy):
+- acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. Ha létezik `origin/mi-issue-forge/ber-1042-task0001`, akkor `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; különben `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).</pre></div>
 <div class="row"><pre class="en">Reporting: Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — command output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.</pre><pre class="hu">Jelentés: Azt jelentsd, ami ténylegesen történt, ne azt, amit szándékoztál. Ha azt mondod, hogy valami kész, elküldve, mentve, javítva vagy ellenőrizve, ennek az állításnak egy ebben a sessionben megfigyelt eredményen kell alapulnia — parancskimeneten, a fájl jelenlegi tartalmán, az oldal jelenlegi betöltésén —, nem azon, aminek a lépésnek elvileg ki kellett volna jönnie. Ha nem ellenőrizted, mondd, hogy nem ellenőrizted. Ha bármelyik lépés elbukott, kimaradt, vagy mást adott, mint vártad, ezt a jelentésed első mondatában mondd, mindenek előtt, akkor is, ha a munka többi része sikerült. Soha ne kerülj meg csendben egy hibát úgy, hogy megoldottnak tűnjön; egy probléma, amit a felhasználó lát, helyrehozható, amit az összefoglalód elrejt, az nem. Ha a feladat befejezése előtt megállsz, az első sorod ezt egyértelműen kimondja, és megnevezi, mi maradt hátra. Ne írd le a részleges munkát késznek, és ne hagyd, hogy egy összefoglaló biztosabbnak hangozzon, mint amennyire a mögötte lévő bizonyíték alátámasztja.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
 <div class="row code"><pre>```json
@@ -1815,7 +1815,7 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
     {
       &quot;repo&quot;: &quot;acme/shop-api&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0003&quot;,
       &quot;commits&quot;: [
         &quot;test(orders): expect the ISO date string&quot;
@@ -1844,10 +1844,10 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
 ```</pre></div></div></section>
 <section class="step comment" id="step-23"><h2><span class="num">23</span> Linear komment: CI-javítás</h2><p class="lead">GitHub szerinti új head és commit, mellette a diagnózis.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🛠️ **CI fix, attempt 1/3**</pre><pre class="hu">🛠️ **CI-javítás, 1/3. próbálkozás**</pre></div>
-<div class="row"><pre class="en">**acme/shop-api** — `pixi/ber-1042-task0001`
+<div class="row"><pre class="en">**acme/shop-api** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) (GitHub)
 - [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) test(orders): expect the ISO date string
-Pixi: Fixed the fixture; the API returns a plain ISO date as planned.</pre><pre class="hu">**acme/shop-api** — `pixi/ber-1042-task0001`
+Pixi: Fixed the fixture; the API returns a plain ISO date as planned.</pre><pre class="hu">**acme/shop-api** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) (GitHub)
 - [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) test(orders): expect the ISO date string
 Pixi: Kijavítottam a fixture-t; az API a tervnek megfelelően sima ISO dátumot ad vissza.</pre></div>
@@ -1878,15 +1878,15 @@ Pixi: Kijavítottam a fixture-t; az API a tervnek megfelelően sima ISO dátumot
 - Angolul írj.
 - A válaszod végén pontosan egy ```json blokk álljon, ami megfelel az alábbi sémának, és utána semmi.</pre></div>
 <div class="row"><pre class="en">Pull requests:
-- acme/shop-api #1: branch pixi/ber-1042-task0001 into main, head sha0003 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: branch pixi/ber-1042-task0001 into main, head sha0002 (https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">Pull requestek:
-- acme/shop-api #1: a pixi/ber-1042-task0001 branch a main-be, head sha0003 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: a pixi/ber-1042-task0001 branch a main-be, head sha0002 (https://github.com/acme/shop-web/pull/2)</pre></div>
+- acme/shop-api #1: branch mi-issue-forge/ber-1042-task0001 into main, head sha0003 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: branch mi-issue-forge/ber-1042-task0001 into main, head sha0002 (https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">Pull requestek:
+- acme/shop-api #1: a mi-issue-forge/ber-1042-task0001 branch a main-be, head sha0003 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: a mi-issue-forge/ber-1042-task0001 branch a main-be, head sha0002 (https://github.com/acme/shop-web/pull/2)</pre></div>
 <div class="row"><pre class="en">Working copies (one per repository):
-- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0003`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
-- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0002`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).</pre><pre class="hu">Munkapéldányok (repónként egy):
-- acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0003`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (soha `--force`).
-- acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0002`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (soha `--force`).</pre></div>
+- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0003`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).
+- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0002`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).</pre><pre class="hu">Munkapéldányok (repónként egy):
+- acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0003`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).
+- acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0002`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).</pre></div>
 <div class="row"><pre class="en">Review target (acme/shop-api, PR #1): `origin/main...HEAD`
 Review target (acme/shop-web, PR #2): `origin/main...HEAD`</pre><pre class="hu">A review tárgya (acme/shop-api, PR #1): `origin/main...HEAD`
 A review tárgya (acme/shop-web, PR #2): `origin/main...HEAD`</pre></div>
@@ -2432,7 +2432,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
     {
       &quot;repo&quot;: &quot;acme/shop-api&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0004&quot;,
       &quot;commits&quot;: [
         &quot;fix(orders): null estimate without a carrier payload&quot;
@@ -2477,7 +2477,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
     {
       &quot;repo&quot;: &quot;acme/shop-web&quot;,
       &quot;status&quot;: &quot;no_changes&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;&quot;,
       &quot;commits&quot;: [],
       &quot;checks&quot;: [
@@ -2553,9 +2553,9 @@ Hibaforgatókönyv: a fallback nyelv változásakor két helyen kell módosítan
 Kihasználási forgatókönyv: egy futárcég-adat, amelynek az eta mezőjében `&lt;img onerror=…&gt;` van, scriptet futtat a vásárló böngészőjében
 Javaslat: a címkét szövegként jelenítsd meg</pre></div>
 <div class="row"><pre class="en">**Review fixes pushed**</pre><pre class="hu">**Pusholt review-javítások**</pre></div>
-<div class="row"><pre class="en">**acme/shop-api** — `pixi/ber-1042-task0001`
+<div class="row"><pre class="en">**acme/shop-api** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) (GitHub)
-- [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) fix(orders): null estimate without a carrier payload</pre><pre class="hu">**acme/shop-api** — `pixi/ber-1042-task0001`
+- [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) fix(orders): null estimate without a carrier payload</pre><pre class="hu">**acme/shop-api** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) (GitHub)
 - [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) fix(orders): null estimate without a carrier payload</pre></div></div></section>
 <section class="step comment" id="step-28"><h2><span class="num">28</span> Linear komment: CI eredmények</h2><p class="lead">A review pusholt, ezért a CI újra lefut.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
@@ -2587,8 +2587,8 @@ head [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) (GitHub)
   kihasználási forgatókönyv: egy futárcég-adat, amelynek az eta mezőjében `&lt;img onerror=…&gt;` van, scriptet futtat a vásárló böngészőjében
   javaslat: a címkét szövegként jelenítsd meg</pre></div>
 <div class="row"><pre class="en">Pull requests:
-- acme/shop-web #2: branch pixi/ber-1042-task0001 into main, head sha0002 (https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">Pull requestek:
-- acme/shop-web #2: a pixi/ber-1042-task0001 branch a main-be, head sha0002 (https://github.com/acme/shop-web/pull/2)</pre></div>
+- acme/shop-web #2: branch mi-issue-forge/ber-1042-task0001 into main, head sha0002 (https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">Pull requestek:
+- acme/shop-web #2: a mi-issue-forge/ber-1042-task0001 branch a main-be, head sha0002 (https://github.com/acme/shop-web/pull/2)</pre></div>
 <div class="row"><pre class="en">Issue BER-1042: Show the delivery estimate on the order page
 URL: https://linear.app/berek/issue/BER-1042</pre><pre class="hu">Issue BER-1042: A várható kézbesítés megjelenítése a rendelés oldalán
 URL: https://linear.app/berek/issue/BER-1042</pre></div>
@@ -2697,8 +2697,8 @@ Do not open or merge pull requests; the workflow opens and merges them.</pre><pr
 Commitok: kicsi, atomi commitok Conventional Commit üzenetekkel (feat:, fix:, refactor:, test:, docs:, chore:). Minden commitba tedd bele a `Refs BER-1042` footert. A javításokat új commitként pushold; a már pusholt commitokat soha ne amendeld és ne squash-old.
 Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-öli.</pre></div>
 <div class="row"><pre class="en">Working copies (one per repository):
-- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).</pre><pre class="hu">Munkapéldányok (repónként egy):
-- acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. Ha létezik `origin/pixi/ber-1042-task0001`, akkor `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; különben `git checkout -B pixi/ber-1042-task0001 origin/main`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (soha `--force`).</pre></div>
+- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. If `origin/mi-issue-forge/ber-1042-task0001` exists, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; otherwise `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).</pre><pre class="hu">Munkapéldányok (repónként egy):
+- acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042`, `cd ~/branches/acme/shop-web`, `git fetch origin`. Ha létezik `origin/mi-issue-forge/ber-1042-task0001`, akkor `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; különben `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).</pre></div>
 <div class="row"><pre class="en">Reporting: Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — command output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.</pre><pre class="hu">Jelentés: Azt jelentsd, ami ténylegesen történt, ne azt, amit szándékoztál. Ha azt mondod, hogy valami kész, elküldve, mentve, javítva vagy ellenőrizve, ennek az állításnak egy ebben a sessionben megfigyelt eredményen kell alapulnia — parancskimeneten, a fájl jelenlegi tartalmán, az oldal jelenlegi betöltésén —, nem azon, aminek a lépésnek elvileg ki kellett volna jönnie. Ha nem ellenőrizted, mondd, hogy nem ellenőrizted. Ha bármelyik lépés elbukott, kimaradt, vagy mást adott, mint vártad, ezt a jelentésed első mondatában mondd, mindenek előtt, akkor is, ha a munka többi része sikerült. Soha ne kerülj meg csendben egy hibát úgy, hogy megoldottnak tűnjön; egy probléma, amit a felhasználó lát, helyrehozható, amit az összefoglalód elrejt, az nem. Ha a feladat befejezése előtt megállsz, az első sorod ezt egyértelműen kimondja, és megnevezi, mi maradt hátra. Ne írd le a részleges munkát késznek, és ne hagyd, hogy egy összefoglaló biztosabbnak hangozzon, mint amennyire a mögötte lévő bizonyíték alátámasztja.</pre></div>
 <div class="row"><pre class="en">Output schema:</pre><pre class="hu">Kimeneti séma:</pre></div>
 <div class="row code"><pre>```json
@@ -2731,7 +2731,7 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
     {
       &quot;repo&quot;: &quot;acme/shop-web&quot;,
       &quot;status&quot;: &quot;pushed&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;sha0005&quot;,
       &quot;commits&quot;: [
         &quot;fix(order): render the estimate as text&quot;
@@ -2759,10 +2759,10 @@ Ne nyiss és ne merge-ölj pull requestet; azokat a workflow nyitja és merge-ö
 ```</pre></div></div></section>
 <section class="step comment" id="step-31"><h2><span class="num">31</span> Linear komment: biztonsági javítás</h2><p class="lead">GitHub szerinti commit és a válasz a findingre.</p><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en">🛠️ **Fixing security findings, round 1/2**</pre><pre class="hu">🛠️ **Biztonsági találatok javítása, 1/2. kör**</pre></div>
-<div class="row"><pre class="en">**acme/shop-web** — `pixi/ber-1042-task0001`
+<div class="row"><pre class="en">**acme/shop-web** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0005`](https://github.com/acme/shop-web/commit/sha0005) (GitHub)
 - [`sha0005`](https://github.com/acme/shop-web/commit/sha0005) fix(order): render the estimate as text
-Pixi: The label is plain text now; a test feeds markup and checks it is shown as text.</pre><pre class="hu">**acme/shop-web** — `pixi/ber-1042-task0001`
+Pixi: The label is plain text now; a test feeds markup and checks it is shown as text.</pre><pre class="hu">**acme/shop-web** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0005`](https://github.com/acme/shop-web/commit/sha0005) (GitHub)
 - [`sha0005`](https://github.com/acme/shop-web/commit/sha0005) fix(order): render the estimate as text
 Pixi: A címke most sima szöveg; egy teszt markupot ad be, és ellenőrzi, hogy szövegként jelenik meg.</pre></div>
@@ -2789,15 +2789,15 @@ Pixi: A címke most sima szöveg; egy teszt markupot ad be, és ellenőrzi, hogy
 - Angolul írj.
 - A válaszod végén pontosan egy ```json blokk álljon, ami megfelel az alábbi sémának, és utána semmi.</pre></div>
 <div class="row"><pre class="en">Pull requests:
-- acme/shop-api #1: branch pixi/ber-1042-task0001 into main, head sha0004 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: branch pixi/ber-1042-task0001 into main, head sha0005 (https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">Pull requestek:
-- acme/shop-api #1: a pixi/ber-1042-task0001 branch a main-be, head sha0004 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: a pixi/ber-1042-task0001 branch a main-be, head sha0005 (https://github.com/acme/shop-web/pull/2)</pre></div>
+- acme/shop-api #1: branch mi-issue-forge/ber-1042-task0001 into main, head sha0004 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: branch mi-issue-forge/ber-1042-task0001 into main, head sha0005 (https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">Pull requestek:
+- acme/shop-api #1: a mi-issue-forge/ber-1042-task0001 branch a main-be, head sha0004 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: a mi-issue-forge/ber-1042-task0001 branch a main-be, head sha0005 (https://github.com/acme/shop-web/pull/2)</pre></div>
 <div class="row"><pre class="en">Working copies (one per repository):
-- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0004`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
-- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0005`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).</pre><pre class="hu">Munkapéldányok (repónként egy):
-- acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0004`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (soha `--force`).
-- acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0005`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (soha `--force`).</pre></div>
+- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0004`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).
+- acme/shop-web: run `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, and check that `git rev-parse HEAD` is `sha0005`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).</pre><pre class="hu">Munkapéldányok (repónként egy):
+- acme/shop-api: futtasd: `git-branch acme/shop-api pixi-ber-1042-review`, `cd ~/branches/acme/shop-api`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0004`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).
+- acme/shop-web: futtasd: `git-branch acme/shop-web pixi-ber-1042-review`, `cd ~/branches/acme/shop-web`, `git fetch origin`, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`, és ellenőrizd, hogy a `git rev-parse HEAD` értéke `sha0005`. Pusholni csak így szabad: `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (soha `--force`).</pre></div>
 <div class="row"><pre class="en">Review target (acme/shop-api, PR #1): `origin/main...HEAD`
 Review target (acme/shop-web, PR #2): `origin/main...HEAD`</pre><pre class="hu">A review tárgya (acme/shop-api, PR #1): `origin/main...HEAD`
 A review tárgya (acme/shop-web, PR #2): `origin/main...HEAD`</pre></div>
@@ -3343,7 +3343,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
     {
       &quot;repo&quot;: &quot;acme/shop-api&quot;,
       &quot;status&quot;: &quot;no_changes&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;&quot;,
       &quot;commits&quot;: [],
       &quot;checks&quot;: [
@@ -3376,7 +3376,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
     {
       &quot;repo&quot;: &quot;acme/shop-web&quot;,
       &quot;status&quot;: &quot;no_changes&quot;,
-      &quot;branch&quot;: &quot;pixi/ber-1042-task0001&quot;,
+      &quot;branch&quot;: &quot;mi-issue-forge/ber-1042-task0001&quot;,
       &quot;head_sha&quot;: &quot;&quot;,
       &quot;commits&quot;: [],
       &quot;checks&quot;: [
@@ -3526,10 +3526,10 @@ Kivétel a csak olvasható szabályok alól: elolvashatod egy repó gyorsítót�
 }
 ```</pre></div>
 <div class="row"><pre class="en">Pull requests:
-- acme/shop-api #1: branch pixi/ber-1042-task0001 into main, head sha0004 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: branch pixi/ber-1042-task0001 into main, head sha0005 (https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">Pull requestek:
-- acme/shop-api #1: a pixi/ber-1042-task0001 branch a main-be, head sha0004 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: a pixi/ber-1042-task0001 branch a main-be, head sha0005 (https://github.com/acme/shop-web/pull/2)</pre></div>
+- acme/shop-api #1: branch mi-issue-forge/ber-1042-task0001 into main, head sha0004 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: branch mi-issue-forge/ber-1042-task0001 into main, head sha0005 (https://github.com/acme/shop-web/pull/2)</pre><pre class="hu">Pull requestek:
+- acme/shop-api #1: a mi-issue-forge/ber-1042-task0001 branch a main-be, head sha0004 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: a mi-issue-forge/ber-1042-task0001 branch a main-be, head sha0005 (https://github.com/acme/shop-web/pull/2)</pre></div>
 <div class="row"><pre class="en">Changed files (from GitHub):
 - acme/shop-api:src/orders/serialize.ts (+14 -2, modified)
 - acme/shop-api:src/orders/serialize.test.ts (+38 -0, modified)

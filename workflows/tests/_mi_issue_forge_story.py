@@ -501,7 +501,7 @@ def template_prompts() -> dict[str, str]:
     pr_api = {
         "repo": API,
         "number": 1,
-        "branch": "pixi/ber-1042-task0001",
+        "branch": "mi-issue-forge/ber-1042-task0001",
         "base": "main",
         "head_sha": "sha0001",
         "url": f"https://github.com/{API}/pull/1",
@@ -539,8 +539,16 @@ def template_prompts() -> dict[str, str]:
             comments,
             plan,
             [
-                {"repo": API, "base": "main", "branch": "pixi/ber-1042-task0001"},
-                {"repo": WEB, "base": "main", "branch": "pixi/ber-1042-task0001"},
+                {
+                    "repo": API,
+                    "base": "main",
+                    "branch": "mi-issue-forge/ber-1042-task0001",
+                },
+                {
+                    "repo": WEB,
+                    "base": "main",
+                    "branch": "mi-issue-forge/ber-1042-task0001",
+                },
             ],
         ),
         "ci_fixer": P.ci_fix_prompt(

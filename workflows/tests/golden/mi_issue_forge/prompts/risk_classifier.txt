@@ -93,8 +93,8 @@ Approved plan:
 ```
 
 Pull requests:
-- acme/shop-api #1: branch pixi/ber-1042-task0001 into main, head sha0001 (https://github.com/acme/shop-api/pull/1)
-- acme/shop-web #2: branch pixi/ber-1042-task0001 into main, head sha0002 (https://github.com/acme/shop-web/pull/2)
+- acme/shop-api #1: branch mi-issue-forge/ber-1042-task0001 into main, head sha0001 (https://github.com/acme/shop-api/pull/1)
+- acme/shop-web #2: branch mi-issue-forge/ber-1042-task0001 into main, head sha0002 (https://github.com/acme/shop-web/pull/2)
 
 Changed files (from GitHub):
 - acme/shop-api:src/orders/serialize.ts (+14 -2, modified)
