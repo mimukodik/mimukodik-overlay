@@ -139,8 +139,10 @@ class ForgeConfig:
     merge_method: str = "merge"
     #: Committer e-mail of the agents' commits (the sandbox's GIT_COMMITTER_EMAIL):
     #: tells the reviewer's own pushes from anybody else's.
-    agent_committer_email: str = "pixi@mimukodik.hu"
-    branch_prefix: str = "pixi/"
+    agent_committer_email: str = (
+        "347982630+mi-issue-forge[bot]@users.noreply.github.com"
+    )
+    branch_prefix: str = "mi-issue-forge/"
     #: Issues worked on at the same time (slots.py): regular slots, extra
     #: slots only for returning issues.
     regular_slots: int = 2
@@ -387,9 +389,11 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         high_risk_patterns=_patterns(env),
         merge_method=merge_method,
         agent_committer_email=_str(
-            env, "MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL", "pixi@mimukodik.hu"
+            env,
+            "MI_ISSUE_FORGE_AGENT_COMMITTER_EMAIL",
+            "347982630+mi-issue-forge[bot]@users.noreply.github.com",
         ).lower(),
-        branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "pixi/"),
+        branch_prefix=_str(env, "MI_ISSUE_FORGE_BRANCH_PREFIX", "mi-issue-forge/"),
         regular_slots=_int(env, "MI_ISSUE_FORGE_REGULAR_SLOTS", 2, minimum=1),
         extra_slots=_int(env, "MI_ISSUE_FORGE_EXTRA_SLOTS", 1),
         skills_off=_skills_off(env),

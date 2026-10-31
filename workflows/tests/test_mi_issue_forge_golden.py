@@ -205,7 +205,7 @@ def comment_templates() -> dict[str, str]:
         ),
         "push_mismatch": M.needs_human(
             M.agent_blocked_title("impl"),
-            [M.push_mismatch("acme/shop-api", "pixi/ber-1042-task0001")],
+            [M.push_mismatch("acme/shop-api", "mi-issue-forge/ber-1042-task0001")],
             token,
         ),
         "label_missing": M.needs_human(

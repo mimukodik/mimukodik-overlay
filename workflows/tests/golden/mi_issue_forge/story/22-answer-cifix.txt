@@ -7,7 +7,7 @@ Done.
     {
       "repo": "acme/shop-api",
       "status": "pushed",
-      "branch": "pixi/ber-1042-task0001",
+      "branch": "mi-issue-forge/ber-1042-task0001",
       "head_sha": "sha0003",
       "commits": [
         "test(orders): expect the ISO date string"

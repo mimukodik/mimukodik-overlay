@@ -425,7 +425,7 @@ class ForgeEngine:
         self.issue_id = issue_id
         self.trigger = trigger
         self.triage_key = triage_key
-        #: For a mode-resume run: the task id of the run linearbot stopped.
+        #: For a mode-resume run: the task id of the run the switch stopped.
         self.resume_task = resume_task
         #: The task ids whose saved state this run may take over: the stopped
         #: run first, then (when that was a mode-resume run itself, stopped

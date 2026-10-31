@@ -14,6 +14,6 @@ Recommendation: render the label as text
 
 **Review fixes pushed**
 
-**acme/shop-api** — `pixi/ber-1042-task0001`
+**acme/shop-api** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) (GitHub)
 - [`sha0004`](https://github.com/acme/shop-api/commit/sha0004) fix(orders): null estimate without a carrier payload

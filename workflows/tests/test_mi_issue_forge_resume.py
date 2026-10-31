@@ -54,7 +54,7 @@ from workflows.mi_issue_forge import messages as M
 from workflows.mi_issue_forge.events import RESUME_TRIGGER
 
 KEY = "linear:issue-uuid-1"
-NEW_BRANCH = "pixi/eng-1-task0002"
+NEW_BRANCH = "mi-issue-forge/eng-1-task0002"
 
 
 class Stopped(BaseException):
@@ -88,7 +88,7 @@ def resume(
     owners: Sequence[str] = (),
     stopped_runs: Sequence[str] = (),
 ) -> dict:
-    """A mode-resume run for the task linearbot stopped (`owners`: the task ids
+    """A mode-resume run for the task the switch stopped (`owners`: the task ids
     whose saved state it may take over; `stopped_runs`: the stopped runs of the
     whole switch that get a continuation)."""
     engine = make_engine(world, cfg, ctx or ResumeContext(world))
@@ -1377,7 +1377,7 @@ def test_state_saved_by_another_run_is_not_resumed():
     world.humans["review"] = [approve_review]
     turns = len(world.agent_calls)
 
-    # linearbot stopped a different run (one that had saved nothing yet).
+    # The switch stopped a different run (one that had saved nothing yet).
     assert resume(world, stopped="task-0009-zzzz")["status"] == "merged"
 
     assert world.agent_calls[turns]["role"] == "planner"

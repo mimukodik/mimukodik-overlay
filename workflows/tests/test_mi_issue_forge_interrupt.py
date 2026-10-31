@@ -249,7 +249,7 @@ def test_mode_resume_uses_a_saved_thread_once_only_where_the_branch_survives(
             assert calls[-1]["step"].endswith(".restart1")
         else:
             assert calls[-1]["text"] == calls[-2]["text"].replace(
-                BRANCH, "pixi/eng-1-task0002"
+                BRANCH, "mi-issue-forge/eng-1-task0002"
             )
             assert (
                 "The sandbox is gone, so the implementation starts again in a new sandbox on a new branch."

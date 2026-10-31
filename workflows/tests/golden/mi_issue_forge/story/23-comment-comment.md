@@ -1,6 +1,6 @@
 🛠️ **CI fix, attempt 1/3**
 
-**acme/shop-api** — `pixi/ber-1042-task0001`
+**acme/shop-api** — `mi-issue-forge/ber-1042-task0001`
 head [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) (GitHub)
 - [`sha0003`](https://github.com/acme/shop-api/commit/sha0003) test(orders): expect the ISO date string
 Pixi: Fixed the fixture; the API returns a plain ISO date as planned.

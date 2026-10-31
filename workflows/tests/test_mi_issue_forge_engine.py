@@ -46,7 +46,7 @@ CFG = ForgeConfig(
     **STATUS_FIELDS, grace_seconds=600, ci_poll_seconds=60, no_ci_grace_seconds=120
 )
 AUTO = dataclasses.replace(CFG, auto_merge_enabled=True)
-BRANCH = "pixi/eng-1-task0001"
+BRANCH = "mi-issue-forge/eng-1-task0001"
 
 
 def make_engine(
@@ -345,7 +345,7 @@ def test_a_newer_run_marker_stops_this_run():
 def test_earlier_run_prs_are_closed_at_start():
     world = happy_world()
     world.github.pulls[("acme/api", 1)] = __import__("_mi_issue_forge_fakes").FakePull(
-        "acme/api", 1, "pixi/eng-1-old", "main"
+        "acme/api", 1, "mi-issue-forge/eng-1-old", "main"
     )
     world.github.pulls[("acme/web", 2)] = __import__("_mi_issue_forge_fakes").FakePull(
         "acme/web", 2, "feature/other", "main"
@@ -360,7 +360,7 @@ def test_earlier_run_prs_are_closed_at_start():
     world.tracker.human_comment("see https://github.com/acme/api/pull/77")
     run(world)
     assert world.github.closed == [("acme/api", 1)]
-    assert ("acme/api", "pixi/eng-1-old") in world.github.deleted
+    assert ("acme/api", "mi-issue-forge/eng-1-old") in world.github.deleted
     assert "Closed the open pull requests of an earlier Pixi run" in bodies(world)
 
 
@@ -374,7 +374,7 @@ def test_closing_an_earlier_pr_survives_a_failure_after_github_closed_it(method)
     from workflows.mi_issue_forge.github import GitHubError
 
     world = happy_world()
-    old = "pixi/eng-1-old"
+    old = "mi-issue-forge/eng-1-old"
     world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, old, "main")
     world.tracker.comments.append(
         dataclasses.replace(
@@ -421,7 +421,7 @@ def test_earlier_run_prs_without_a_link_are_found_by_their_branch():
     from _mi_issue_forge_fakes import FakePull
 
     world = happy_world()
-    old = "pixi/eng-1-old"
+    old = "mi-issue-forge/eng-1-old"
     world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, old, "main")
     world.github.pulls[("acme/web", 2)] = FakePull("acme/web", 2, old, "main")
     _earlier_implementation_comment(world, old, ["acme/api", "acme/web", "acme/gone"])
@@ -457,7 +457,7 @@ def test_cleanup_leaves_the_branches_of_an_issue_whose_key_extends_this_one():
     from _mi_issue_forge_fakes import FakePull
 
     world = happy_world()
-    other = "pixi/eng-12-ab12cd34"
+    other = "mi-issue-forge/eng-12-ab12cd34"
     world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, other, "main")
     world.github.pulls[("acme/web", 2)] = FakePull("acme/web", 2, other, "main")
     _earlier_implementation_comment(world, other, ["acme/api"])
@@ -477,7 +477,7 @@ def test_branch_search_reads_only_change_summaries():
     from _mi_issue_forge_fakes import FakePull
 
     world = happy_world()
-    named = "pixi/eng-1-ab12cd34"
+    named = "mi-issue-forge/eng-1-ab12cd34"
     world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, named, "main")
     # An agent's question refers to that branch in the push-block form.
     body = M.question(
@@ -494,16 +494,18 @@ def test_branch_search_reads_only_change_summaries():
 
 def test_an_earlier_runs_branch_without_a_pull_request_is_deleted():
     world = happy_world()
-    orphan = "pixi/eng-1-ab12cd34"
+    orphan = "mi-issue-forge/eng-1-ab12cd34"
     _earlier_implementation_comment(world, orphan, ["acme/api", "acme/gone"])
     # Never touched: another issue's branch and this run's own branch.
-    _earlier_implementation_comment(world, "pixi/eng-12-ab12cd34", ["acme/api"])
+    _earlier_implementation_comment(
+        world, "mi-issue-forge/eng-12-ab12cd34", ["acme/api"]
+    )
     _earlier_implementation_comment(world, BRANCH, ["acme/web"])
     assert run(world)["status"] == "merged"
     assert ("acme/api", orphan) in world.github.deleted
     # The branch search failed there, so nothing is known about the branch.
     assert ("acme/gone", orphan) not in world.github.deleted
-    assert ("acme/api", "pixi/eng-12-ab12cd34") not in world.github.deleted
+    assert ("acme/api", "mi-issue-forge/eng-12-ab12cd34") not in world.github.deleted
     assert ("acme/web", BRANCH) not in world.github.deleted
     assert world.github.closed == []
 
@@ -512,7 +514,7 @@ def test_an_earlier_branch_with_a_closed_pull_request_is_kept():
     from _mi_issue_forge_fakes import FakePull
 
     world = happy_world()
-    kept = "pixi/eng-1-ab12cd34"
+    kept = "mi-issue-forge/eng-1-ab12cd34"
     world.github.pulls[("acme/api", 1)] = FakePull(
         "acme/api", 1, kept, "main", closed=True
     )
@@ -525,7 +527,7 @@ def test_an_earlier_branch_with_a_merged_pull_request_is_kept():
     from _mi_issue_forge_fakes import FakePull
 
     world = happy_world()
-    kept = "pixi/eng-1-ab12cd34"
+    kept = "mi-issue-forge/eng-1-ab12cd34"
     world.github.pulls[("acme/api", 1)] = FakePull(
         "acme/api", 1, kept, "main", merged=True
     )
@@ -538,7 +540,7 @@ def test_a_failed_pull_request_lookup_deletes_no_branch():
     from workflows.mi_issue_forge.github import GitHubError
 
     world = happy_world()
-    orphan = "pixi/eng-1-ab12cd34"
+    orphan = "mi-issue-forge/eng-1-ab12cd34"
     _earlier_implementation_comment(world, orphan, ["acme/api"])
 
     def failing(repo, branch):
@@ -553,7 +555,7 @@ def test_a_failed_branch_deletion_does_not_stop_the_run():
     from workflows.mi_issue_forge.github import GitHubError
 
     world = happy_world()
-    orphan = "pixi/eng-1-ab12cd34"
+    orphan = "mi-issue-forge/eng-1-ab12cd34"
     _earlier_implementation_comment(world, orphan, ["acme/api"])
     delete = world.github.delete_branch
 
@@ -565,6 +567,18 @@ def test_a_failed_branch_deletion_does_not_stop_the_run():
     world.github.delete_branch = failing_delete
     assert run(world)["status"] == "merged"
     assert ("acme/api", orphan) not in world.github.deleted
+
+
+def test_a_leftover_branch_of_the_old_prefix_is_neither_closed_nor_deleted():
+    from _mi_issue_forge_fakes import FakePull
+
+    world = happy_world()
+    old = "pixi/eng-1-ab12cd34"
+    world.github.pulls[("acme/api", 1)] = FakePull("acme/api", 1, old, "main")
+    _earlier_implementation_comment(world, old, ["acme/api"])
+    assert run(world)["status"] == "merged"
+    assert world.github.closed == []
+    assert ("acme/api", old) not in world.github.deleted
 
 
 # ------------------------------------------------------------------ plan

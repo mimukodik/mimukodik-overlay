@@ -103,7 +103,7 @@ def test_two_repositories_with_a_security_finding_go_to_human_review(monkeypatch
         "risk",
     ]
     assert scope_of(world.calls("security_fix")[0]["text"]) == [
-        ("acme/web", "pixi/eng-1-task0001")
+        ("acme/web", "mi-issue-forge/eng-1-task0001")
     ]
     assert world.waits == ["plan-1", "review-1"]
     assert sorted(m["repo"] for m in world.github.merges) == ["acme/api", "acme/web"]

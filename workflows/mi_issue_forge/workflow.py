@@ -1,13 +1,13 @@
 """Workflow: deliver a tracker issue end to end (plan → PR → review → merge).
 
-Started by a tracker ingress (linearbot for Linear) when an issue enters
+Started by the forge receiver's Linear webhook when an issue enters
 Triage without the `pixi-skip` label. Input:
 
     {"tracker": "linear", "issue_id": "<tracker issue id>", "issue_key": "<issue key>",
      "trigger": "triage-create", "triage_key": "<when the issue entered Triage>"}
 
 A mode switch starts runs with `"trigger": "mode-resume"`, `"resume_task"` (the
-task id of the run linearbot stopped) and `"resume_owners"` (a JSON array of the
+task id of the run the switch stopped) and `"resume_owners"` (a JSON array of the
 task ids whose saved state the run may take over: the stopped run's task id
 first, then, when the stopped run was a `mode-resume` run itself, that run's own
 `resume_owners`). A mode-switch run also gets `"resume_stopped"`, a JSON array
@@ -19,7 +19,7 @@ missing or malformed value means none); see the Mode switch section of
 the grace period; the run started for the newer Triage entry takes over.
 
 The engine lives next to this file; see `README.md` in this folder for the
-setup (principal grants, environment, linearbot and api-rs configuration).
+setup (principal grants, environment, receiver and api-rs configuration).
 """
 
 from __future__ import annotations
@@ -39,9 +39,9 @@ WORKFLOW_NAME = "mi_issue_forge"
 # see README.md.
 WORKFLOW_PRINCIPAL = True
 
-# Who may start runs through the API. In porta, api-rs limits the linearbot
-# ingress key to this workflow by name (its ingress spec); hosts that support
-# WORKFLOW_STARTERS also read this set.
+# Who may start runs through the API. In porta, api-rs limits the forge
+# receiver's ingress key (`mi-issue-forge-ingress`) to this workflow by name
+# (its ingress spec); hosts that support WORKFLOW_STARTERS also read this set.
 WORKFLOW_STARTERS = {"ingress", "console", "admin"}
 
 

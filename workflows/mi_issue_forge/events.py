@@ -7,10 +7,10 @@ when the issue enters Triage. A run that finds a newer run marker than its own
 stops silently.
 
 Gate marker. A human gate comment ends with
-`mi-issue-forge-gate:<run>:<kind>-<n>`. Linearbot finds gates by this marker
-and still emits `mi-issue-forge-signal` for them. The workflow waits on a bell
-subscribed to the issue topic instead; linearbot rings it for every label,
-status and comment change of the issue.
+`mi-issue-forge-gate:<run>:<kind>-<n>`. The forge receiver finds gates by
+this marker and emits `mi-issue-forge-signal` for them. The workflow waits on a
+bell subscribed to the issue topic instead; the receiver rings it for every
+admitted state, label and comment change of the issue.
 
 Bells. The event type is `mi-issue-forge-bell` and its correlation is
 `mi-issue-forge:<tracker>:<issue_id>:bell:<run>:<seq>:<purpose>`. The purpose
@@ -32,9 +32,9 @@ ingress emits `mi-issue-forge-signal` with correlation id
 `mi-issue-forge:<tracker>:<issue_id>:stop:<suffix>`. The fresh suffix interrupts
 a running turn; pixi-skip emits no interrupt. The stop wait waits on its own bell, like a gate.
 
-Resume. When linearbot's MI_ISSUE_FORGE_MODE changes, linearbot cancels every
-running run and starts a new run with the trigger `mode-resume` for each
-stopped issue that the new mode handles and that is not finished. That run
+Resume. When the receiver's MI_ISSUE_FORGE_MODE changes, its mode sweep
+cancels every running run and starts a new run with the trigger `mode-resume`
+for each stopped issue that the new mode handles and that is not finished. That run
 continues from the state its predecessor saved last (the workflow key-value
 store, key `<tracker>:<issue_id>`), and posts its own run marker. The input
 names the stopped run's task (`resume_task`) and a JSON array of the task ids
@@ -48,14 +48,18 @@ active, or while it has no marker and its issue is open; the README's Run state
 section (under Concurrency limit) has the rest. Without such state the run
 starts from the beginning at once, without the grace period.
 
-CI. githubbot rings the head's `github_ci` topic for every CI delivery and
-replays failed webhooks. The workflow subscribes a bell to the issue and head,
+CI. The forge receiver takes the forge GitHub App's `check_run`,
+`check_suite`, `workflow_run` and `status` deliveries and rings the head's
+`github_ci` topic for each; with its two replay settings set it asks the
+Console to redeliver the failed deliveries of the last three days. The
+workflow subscribes a bell to the issue and head,
 then reads the head and checks. While CI runs it reads again at least every
 `MI_ISSUE_FORGE_CI_FALLBACK_POLL_SECONDS` (one hour by default). Before a
 re-run it subscribes to the issue and re-run heads. A read with no GitHub
 Actions identity new since dispatch counts as not settled.
 
-Keep this file in sync with `services/linearbot/src/mi-issue-forge.ts`.
+Keep this file in sync with `services/mi-issue-forge-ingress/src/forge.ts`
+in porta.
 """
 
 from __future__ import annotations

@@ -415,7 +415,9 @@ class FakeGitHub:
 
     def compare(self, full_name, base, head):
         subject = self.commit_subjects.get(head, f"fix: change in {full_name}")
-        committer = self.commit_committers.get(head, "pixi@mimukodik.hu")
+        committer = self.commit_committers.get(
+            head, "347982630+mi-issue-forge[bot]@users.noreply.github.com"
+        )
         return [{"sha": head, "subject": subject, "committer_email": committer}]
 
     def find_open_pull(self, full_name, branch):
@@ -578,7 +580,7 @@ class World:
     on_sleep: Callable[[World, str], None] | None = None
     #: Fake wall clock (seconds) read by the engine inside steps.
     now: float = 1_000_000.0
-    #: Whether githubbot rings the CI bell (else the wait times out).
+    #: Whether the CI bell rings (else the wait times out).
     ci_events: bool = True
     ci_waits: list[tuple[str, int | None]] = field(default_factory=list)
     on_ci_wait: Callable[[World, str], None] | None = None
@@ -607,7 +609,7 @@ class World:
     on_slot_conflict: Callable[[World], None] | None = None
     #: Called when a gate wait times out, before the workflow looks again.
     on_gate_timeout: Callable[[World], None] | None = None
-    #: linearbot's pixi-priority doorbell: called at each wait for it (the
+    #: The forge receiver's pixi-priority doorbell: called at each wait for it (the
     #: grace period, a new issue's slot wait); True when it rings. Latched
     #: like the runtime: once rung, every later wait returns at once.
     #: Called at each slot bell wait before it times out, with the bell: the

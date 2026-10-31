@@ -9,7 +9,7 @@ Hard rules:
 - End your answer with exactly one fenced ```json block that matches the schema below, and nothing after it.
 
 Failing pull requests (from GitHub):
-- acme/shop-api #1: branch pixi/ber-1042-task0001, head sha0001; failing checks: test; runs: https://github.com/acme/shop-api/actions/runs/41
+- acme/shop-api #1: branch mi-issue-forge/ber-1042-task0001, head sha0001; failing checks: test; runs: https://github.com/acme/shop-api/actions/runs/41
 
 The approved plan, so you know which behavior changes are intended:
 ```json
@@ -93,7 +93,7 @@ Commits: small, atomic commits with Conventional Commit messages (feat:, fix:, r
 Do not open or merge pull requests; the workflow opens and merges them.
 
 Working copies (one per repository):
-- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/pixi/ber-1042-task0001` exists, `git checkout -B pixi/ber-1042-task0001 origin/pixi/ber-1042-task0001`; otherwise `git checkout -B pixi/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/pixi/ber-1042-task0001` (never `--force`).
+- acme/shop-api: run `git-branch acme/shop-api pixi-ber-1042`, `cd ~/branches/acme/shop-api`, `git fetch origin`. If `origin/mi-issue-forge/ber-1042-task0001` exists, `git checkout -B mi-issue-forge/ber-1042-task0001 origin/mi-issue-forge/ber-1042-task0001`; otherwise `git checkout -B mi-issue-forge/ber-1042-task0001 origin/main`. Push only with `git push origin HEAD:refs/heads/mi-issue-forge/ber-1042-task0001` (never `--force`).
 
 Reporting: Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — command output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.
 

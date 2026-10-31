@@ -7,7 +7,7 @@ Done.
     {
       "repo": "acme/shop-api",
       "status": "no_changes",
-      "branch": "pixi/ber-1042-task0001",
+      "branch": "mi-issue-forge/ber-1042-task0001",
       "head_sha": "",
       "commits": [],
       "checks": [
@@ -40,7 +40,7 @@ Done.
     {
       "repo": "acme/shop-web",
       "status": "no_changes",
-      "branch": "pixi/ber-1042-task0001",
+      "branch": "mi-issue-forge/ber-1042-task0001",
       "head_sha": "",
       "commits": [],
       "checks": [
