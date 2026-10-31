@@ -13,6 +13,7 @@ from typing import Any
 
 from workflows.mi_issue_forge import labels
 from workflows.mi_issue_forge.events import marker_line, run_marker_line
+from workflows.mi_issue_forge.tracker import LabelActor
 
 
 def _bullets(items: Sequence[str]) -> str:
@@ -98,11 +99,23 @@ def stop_added_by_app(label: str) -> str:
     )
 
 
-def stop_author_unreadable(label: str) -> str:
+def stop_author_unreadable(label: str, error: str) -> str:
     """The author of a stop label cannot be read: the run keeps going."""
+    return _join(
+        [
+            (
+                f"⚠️ I could not read who added the {_code(label)} label, so I keep going "
+                "and check again at my next step."
+            ),
+            _value_line("Error:", error) if error else "",
+        ]
+    )
+
+
+def stop_author_missing(label: str) -> str:
     return (
-        f"⚠️ I could not read who added the {_code(label)} label, so I keep going "
-        "and check again at my next step."
+        f"⚠️ The label history holds no addition of the {_code(label)} label, "
+        "so I keep going and check again at my next step."
     )
 
 
@@ -262,28 +275,43 @@ def unreachable_repos(repos: Sequence[tuple[str, str]]) -> list[str]:
     ]
 
 
-def unverified_label(label: str, token: str) -> str:
+def _unverified_change(
+    label: str, token: str, actor: LabelActor, *, removed: bool
+) -> str:
+    verb = "removed" if removed else "added"
+    noun = "removal" if removed else "addition"
+    consequence = (
+        "so I put it back. Remove it yourself when you are done."
+        if removed
+        else "so I do not accept it. Please add it again yourself."
+    )
+    details = []
+    if actor.actor_name:
+        details.append(("actor:", actor.actor_name))
+    if actor.added_at:
+        details.append(("time:", actor.added_at))
+    extra = ""
+    if actor.added:
+        if details and all(
+            len(value.strip().splitlines()) <= 1 for _, value in details
+        ):
+            extra = " (" + "; ".join(f"{key} {value}" for key, value in details) + ")"
+            details = []
+        text = f"⚠️ The {_code(label)} label was not {verb} by a person{extra}, {consequence}"
+    else:
+        details = []
+        text = f"⚠️ The label history holds no {noun} of the {_code(label)} label, {consequence}"
     return _join(
-        [
-            (
-                f"⚠️ The {_code(label)} label was not added by a person (or I cannot verify "
-                "it), so I do not accept it. Please add it again yourself."
-            ),
-            marker_line(token),
-        ]
+        [text, *(_value_line(key, value) for key, value in details), marker_line(token)]
     )
 
 
-def unverified_removal(label: str, token: str) -> str:
-    return _join(
-        [
-            (
-                f"⚠️ The {_code(label)} label was not removed by a person (or I cannot verify "
-                "it), so I put it back. Remove it yourself when you are done."
-            ),
-            marker_line(token),
-        ]
-    )
+def unverified_label(label: str, token: str, actor: LabelActor) -> str:
+    return _unverified_change(label, token, actor, removed=False)
+
+
+def unverified_removal(label: str, token: str, actor: LabelActor) -> str:
+    return _unverified_change(label, token, actor, removed=True)
 
 
 def comment_request(label: str, token: str) -> str:
@@ -338,24 +366,36 @@ def waiting_for_slot(regular: int, extra: int) -> str:
     )
 
 
-def still_waiting(token: str) -> str:
+def still_waiting(token: str, kind: str) -> str:
+    approved, changes = {
+        "plan": (labels.PLAN_APPROVED, labels.PLAN_CHANGES),
+        "review": (labels.REVIEW_APPROVED, labels.REVIEW_CHANGES),
+    }[kind]
     return _join(
         [
             (
                 "⏳ Still waiting for your decision (I saw a label change, but the condition is "
                 "not met)."
             ),
+            f"Waiting for {_code(approved)} or {_code(changes)}.",
             marker_line(token),
         ]
     )
 
 
-def no_changes_anywhere() -> list[str]:
+def no_changes_anywhere(repositories: Sequence[Mapping[str, Any]]) -> list[str]:
     return [
         (
             "Implementation found nothing to change in any repository. Please clarify the task "
             "or the plan in a comment."
-        )
+        ),
+        *[
+            "\n".join(
+                [f"**{repo['repo']}**", _value_line("Pixi:", repo["summary"])]
+                + _check_lines(repo["checks"])
+            )
+            for repo in repositories
+        ],
     ]
 
 
@@ -514,7 +554,15 @@ def is_change_summary(body: str) -> bool:
     return body.startswith(CHANGE_SUMMARY_HEAD)
 
 
-def _push_block(push: Mapping[str, Any], summary: str = "") -> str:
+def _check_lines(checks: Sequence[Mapping[str, Any]]) -> list[str]:
+    return [
+        _value_line(f"Check ({check['result']}):", check["command"]) for check in checks
+    ]
+
+
+def _push_block(
+    push: Mapping[str, Any], summary: str = "", checks: Sequence[Mapping[str, Any]] = ()
+) -> str:
     repo = str(push["repo"])
     lines = [f"**{repo}** — `{push['branch']}`"]
     if push.get("moved"):
@@ -524,8 +572,8 @@ def _push_block(push: Mapping[str, Any], summary: str = "") -> str:
     else:
         lines.append("no new commits on GitHub")
     if summary:
-        lines.append(f"Pixi: {summary}")
-    return "\n".join(lines)
+        lines.append(_value_line("Pixi:", summary))
+    return _join(["\n".join(lines), "\n".join(_check_lines(checks))])
 
 
 def change_summary(
@@ -533,13 +581,19 @@ def change_summary(
     pushes: Sequence[Mapping[str, Any]],
     summaries: Mapping[str, str],
     *,
+    checks: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     deviations: Sequence[str] = (),
     responses: Sequence[str] = (),
     details: Sequence[str] = (),
 ) -> str:
     """`pushes`: per repository what GitHub shows (branch, head, new commits)."""
     parts = [f"{CHANGE_SUMMARY_HEAD}{title}**"]
-    parts += [_push_block(p, summaries.get(str(p["repo"]), "")) for p in pushes]
+    parts += [
+        _push_block(
+            p, summaries.get(str(p["repo"]), ""), (checks or {}).get(str(p["repo"]), ())
+        )
+        for p in pushes
+    ]
     if details:
         parts += ["**Details**", _bullets(details)]
     if responses:
@@ -598,6 +652,18 @@ def _value_line(prefix: str, value: Any) -> str:
     return f"{prefix} {lines[0] if lines else text}"
 
 
+def value_line(value: Any) -> str:
+    text = _value_line("", value).removeprefix(" ")
+    if text.startswith("\n"):
+        fence = "```"
+        while fence in str(value):
+            fence += "`"
+        lines = text.removeprefix("\n").split("\n")
+        lines[0] = lines[-1] = fence
+        return "\n  ".join(lines)
+    return text
+
+
 def diagnosis_lines(repo: str, diagnosis: Mapping[str, Any]) -> list[str]:
     lines = [
         _value_line(f"{repo}: {diagnosis['failure_type']} —", diagnosis["root_cause"]),
@@ -638,6 +704,7 @@ def review_summary(
             lines.append(
                 f"- [{f['outcome']}] {where} ({f['category']}) {f['summary']}{reason}"
             )
+            lines.append(_value_line("Failure scenario:", f["failure_scenario"]))
         security = repo["security_review"]["findings"]
         if not security:
             lines.append("Security review: no vulnerabilities.")
@@ -646,6 +713,8 @@ def review_summary(
             lines.append(
                 f"- [security {f['severity']}] {where} ({f['category']}) {f['description']}"
             )
+            lines.append(_value_line("Exploit scenario:", f["exploit_scenario"]))
+            lines.append(_value_line("Recommendation:", f["recommendation"]))
         parts.append("\n".join(lines))
     moved = [p for p in pushes if p.get("moved")]
     if moved:

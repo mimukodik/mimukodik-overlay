@@ -90,6 +90,45 @@ def bodies(world: World) -> str:
 # ---------------------------------------------------------------- happy paths
 
 
+def test_review_comment_includes_failure_scenario():
+    entry = review_entry("acme/shop", "head", code=[code_finding()])
+    assert M.review_summary([entry], []) == (
+        "🔍 **Automatic review** (code review, then security review)\n\n"
+        "**acme/shop**\n- [fixed] src/button.ts:3 (correctness) missing await\n"
+        "Failure scenario: the click resolves before login\n"
+        "Security review: no vulnerabilities."
+    )
+
+
+def test_security_review_comment_includes_scenario_and_recommendation():
+    entry = review_entry("acme/shop", "head", security=[security_finding()])
+    assert M.review_summary([entry], []) == (
+        "🔍 **Automatic review** (code review, then security review)\n\n"
+        "**acme/shop**\nCode review: no findings.\n"
+        "- [security high] src/button.ts:9 (xss) label is rendered as HTML\n"
+        "Exploit scenario: a crafted name runs script\nRecommendation: escape the label"
+    )
+
+
+def test_review_scenarios_with_multiple_lines_use_code_blocks():
+    entry = review_entry(
+        "acme/shop",
+        "head",
+        code=[code_finding(failure_scenario="first\nsecond")],
+        security=[
+            security_finding(exploit_scenario="one\ntwo", recommendation="three\nfour")
+        ],
+    )
+    assert M.review_summary([entry], []) == (
+        "🔍 **Automatic review** (code review, then security review)\n\n"
+        "**acme/shop**\n- [fixed] src/button.ts:3 (correctness) missing await\n"
+        "Failure scenario:\n```\nfirst\nsecond\n```\n"
+        "- [security high] src/button.ts:9 (xss) label is rendered as HTML\n"
+        "Exploit scenario:\n```\none\ntwo\n```\n"
+        "Recommendation:\n```\nthree\nfour\n```"
+    )
+
+
 def test_happy_path_in_shadow_mode_goes_through_both_gates_and_merges():
     world = happy_world()
     result = run(world)
@@ -2415,10 +2454,14 @@ def test_security_fixer_must_answer_every_finding():
     assert "more than one response for S1" in text and "unknown ids S2" in text
 
 
-def test_security_findings_that_persist_go_to_a_person():
+@pytest.mark.parametrize("line, location", [(9, ":9"), (0, ":0"), (None, "")])
+def test_security_findings_that_persist_go_to_a_person(line, location):
     world = happy_world()
     found = lambda w, t, k: review_answer(
-        [review_entry(r, b, security=[security_finding()]) for r, b in scope_of(t)]
+        [
+            review_entry(r, b, security=[security_finding(line=line)])
+            for r, b in scope_of(t)
+        ]
     )
     world.responses["review"] = [
         found,
@@ -2429,6 +2472,19 @@ def test_security_findings_that_persist_go_to_a_person():
     result = run(world, dataclasses.replace(CFG, security_fix_max_rounds=1))
     assert result["status"] == "merged"
     assert "still finds vulnerabilities after 1 fix rounds" in bodies(world)
+    help_body = next(
+        b for b in world.tracker.bodies() if "still finds vulnerabilities" in b
+    )
+    assert help_body == M.needs_human(
+        M.security_stuck_title(1),
+        [
+            (
+                f"acme/api:src/button.ts{location} [high] label is rendered as HTML\n"
+                "Exploit scenario: a crafted name runs script\nRecommendation: escape the label"
+            )
+        ],
+        "task0001abcd:human-1",
+    )
 
 
 def test_blocked_review_asks_a_person():
@@ -2556,7 +2612,7 @@ def test_an_unusable_classifier_answer_after_the_repair_means_high_and_gate_2():
     world.responses["risk"] = [
         lambda w, t, k: 'Risk: low because the change is tiny ```json\n{"level": "lo'
     ]
-    world.responses["risk.repair"] = [lambda w, t, k: risk_answer(t, confidence=12)]
+    world.responses["risk.repair"] = [lambda w, t, k: "no json"]
     result = run(world, AUTO)
     assert result["status"] == "merged"
     assert result["risk"] == "high"
@@ -2564,9 +2620,26 @@ def test_an_unusable_classifier_answer_after_the_repair_means_high_and_gate_2():
     assert labels.NEEDS_HUMAN not in world.tracker.label_names
     assert "failed the check twice" not in bodies(world)
     risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
-    assert "risk classifier gave no usable answer" in risk
-    assert "Human review required." in risk
+    assert risk == (
+        "⚖️ **Risk: high**\n\n- risk classifier gave no usable answer\n"
+        "- Validation error: the answer has no JSON object (a fenced ```json block)"
+        "\n\nHuman review required."
+    )
     assert [w for w in world.waits if w.startswith("review-")] == ["review-1"]
+
+
+def test_schema_invalid_classifier_repair_means_high_and_reports_validation_error():
+    world = happy_world()
+    world.responses["risk"] = [lambda w, t, k: "no json"]
+    world.responses["risk.repair"] = [lambda w, t, k: risk_answer(t, confidence=12)]
+    result = run(world, AUTO)
+    assert result["risk"] == "high"
+    risk = next(b for b in world.tracker.bodies() if b.startswith("⚖️"))
+    assert risk == (
+        "⚖️ **Risk: high**\n\n- risk classifier gave no usable answer\n"
+        "- Validation error: confidence: Input should be less than or equal to 10"
+        "\n\nHuman review required."
+    )
 
 
 def test_a_technical_failure_of_the_classifier_repair_asks_a_person():
@@ -4447,3 +4520,63 @@ def test_a_provider_failure_comment_gives_the_error_in_full():
     body = bodies(world)
     assert "The model provider stopped step" in body
     assert text in body
+
+
+def test_technical_failure_comment_formats_multiline_error():
+    runner = make_engine(happy_world())
+    seen = []
+
+    async def note(title, details):
+        seen.append(M.needs_human(title, details, "task0001abcd:human-1"))
+
+    runner.needs_human = note
+    asyncio.run(runner._on_failure("plan", 'request failed\n{"detail":"complete"}'))
+    assert seen == [
+        (
+            "🛑 **Technical failure in step “plan”, also after retrying.**\n\n"
+            '- ```\n  request failed\n  {"detail":"complete"}\n  ```\n\n'
+            "Please help (a fix or guidance in a comment), then remove the "
+            "`pixi-needs-human` label and I will continue.\n\n"
+            "`mi-issue-forge-gate:task0001abcd:human-1`"
+        )
+    ]
+
+
+def test_technical_failure_comment_contains_embedded_fence():
+    runner = make_engine(happy_world())
+    seen = []
+
+    async def note(title, details):
+        seen.append(M.needs_human(title, details, "task0001abcd:human-1"))
+
+    runner.needs_human = note
+    asyncio.run(runner._on_failure("plan", "request failed\n```\n## detail\ncomplete"))
+    assert seen == [
+        (
+            "🛑 **Technical failure in step “plan”, also after retrying.**\n\n"
+            "- ````\n  request failed\n  ```\n  ## detail\n  complete\n  ````\n\n"
+            "Please help (a fix or guidance in a comment), then remove the "
+            "`pixi-needs-human` label and I will continue.\n\n"
+            "`mi-issue-forge-gate:task0001abcd:human-1`"
+        )
+    ]
+
+
+def test_technical_failure_comment_formats_single_line_error():
+    runner = make_engine(happy_world())
+    seen = []
+
+    async def note(title, details):
+        seen.append(M.needs_human(title, details, "task0001abcd:human-1"))
+
+    runner.needs_human = note
+    asyncio.run(runner._on_failure("plan", "request failed"))
+    assert seen == [
+        (
+            "🛑 **Technical failure in step “plan”, also after retrying.**\n\n"
+            "- request failed\n\n"
+            "Please help (a fix or guidance in a comment), then remove the "
+            "`pixi-needs-human` label and I will continue.\n\n"
+            "`mi-issue-forge-gate:task0001abcd:human-1`"
+        )
+    ]

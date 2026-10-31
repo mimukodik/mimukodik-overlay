@@ -169,6 +169,18 @@
    "title": "pixi-needs-human"
   },
   {
+   "file": "comments/security_stuck.md",
+   "title": "Biztonsági javítási határ"
+  },
+  {
+   "file": "comments/risk_invalid.md",
+   "title": "Érvénytelen kockázatbesorolás"
+  },
+  {
+   "file": "comments/technical_failure_multiline.md",
+   "title": "Többsoros technikai hiba"
+  },
+  {
    "file": "comments/priority_time_unreadable.md",
    "title": "Az elsőbbségi címke ideje nem olvasható"
   },
@@ -209,6 +221,14 @@
    "title": "Még vár a döntésre"
   },
   {
+   "file": "comments/still_waiting_review.md",
+   "title": "Még vár a felülvizsgálati döntésre"
+  },
+  {
+   "file": "comments/no_changes_anywhere.md",
+   "title": "Nem történt változás: összefoglalók és ellenőrzések"
+  },
+  {
    "file": "comments/waiting_for_slot.md",
    "title": "Helyre vár: a visszatérő issue minden helyet foglaltnak talál"
   },
@@ -217,8 +237,16 @@
    "title": "Nem ember tette fel a címkét"
   },
   {
+   "file": "comments/unverified_label_missing.md",
+   "title": "Nincs címkefelhelyezés az előzményekben"
+  },
+  {
    "file": "comments/unverified_removal.md",
    "title": "Nem ember vette le a címkét"
+  },
+  {
+   "file": "comments/unverified_removal_missing.md",
+   "title": "Nincs címkelevétel az előzményekben"
   },
   {
    "file": "comments/unreachable_repos.md",
@@ -259,6 +287,10 @@
   {
    "file": "comments/stop_author_unreadable.md",
    "title": "A leállító címke szerzője nem olvasható: a futás továbbmegy"
+  },
+  {
+   "file": "comments/stop_author_missing.md",
+   "title": "Nincs leállító címke felhelyezése az előzményekben"
   },
   {
    "file": "comments/resumed.md",

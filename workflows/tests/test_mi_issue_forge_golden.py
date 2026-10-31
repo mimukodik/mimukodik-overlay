@@ -19,6 +19,7 @@ from pathlib import Path
 from _mi_issue_forge_story import story_entries, template_prompts
 
 from workflows.mi_issue_forge import messages as M
+from workflows.mi_issue_forge.tracker import LabelActor
 
 GOLDEN = Path(__file__).parent / "golden" / "mi_issue_forge"
 UPDATE = os.environ.get("UPDATE_GOLDEN") == "1"
@@ -42,6 +43,30 @@ def comment_templates() -> dict[str, str]:
         "needs_human": M.needs_human(
             M.ci_stuck_title(3), ["acme/shop-api#1: test"], token
         ),
+        "security_stuck": M.needs_human(
+            M.security_stuck_title(1),
+            [
+                (
+                    "acme/api:src/button.ts:9 [high] label is rendered as HTML\n"
+                    "Exploit scenario: a crafted name runs script\nRecommendation: escape the label"
+                )
+            ],
+            token,
+        ),
+        "risk_invalid": M.risk(
+            "high",
+            "human",
+            False,
+            [
+                "risk classifier gave no usable answer",
+                "Validation error: the answer has no JSON object (a fenced ```json block)",
+            ],
+        ),
+        "technical_failure_multiline": M.needs_human(
+            M.technical_failure_title("plan"),
+            [M.value_line('request failed\n{"detail":"complete"}')],
+            token,
+        ),
         "question": M.question(
             ["Which locale should the date use?"], "task0001abcd:input-1"
         ),
@@ -55,13 +80,37 @@ def comment_templates() -> dict[str, str]:
             ],
             token,
         ),
-        "still_waiting": M.still_waiting("task0001abcd:plan-2"),
+        "still_waiting": M.still_waiting("task0001abcd:plan-2", "plan"),
+        "still_waiting_review": M.still_waiting("task0001abcd:review-2", "review"),
+        "no_changes_anywhere": M.needs_human(
+            M.agent_blocked_title("impl"),
+            M.no_changes_anywhere(
+                [
+                    {
+                        "repo": "acme/shop-api",
+                        "summary": "Nothing to change.",
+                        "checks": [{"command": "pytest", "result": "fail"}],
+                    }
+                ]
+            ),
+            token,
+        ),
         "waiting_for_slot": M.waiting_for_slot(2, 1),
         "unverified_label": M.unverified_label(
-            "pixi-plan-approved", "task0001abcd:plan-2"
+            "pixi-plan-approved",
+            "task0001abcd:plan-2",
+            LabelActor(True, False, "Build bot", "2026-01-03"),
+        ),
+        "unverified_label_missing": M.unverified_label(
+            "pixi-plan-approved", "task0001abcd:plan-2", LabelActor(False, False)
         ),
         "unverified_removal": M.unverified_removal(
-            "pixi-needs-human", "task0001abcd:human-2"
+            "pixi-needs-human",
+            "task0001abcd:human-2",
+            LabelActor(True, False, "Build bot", "2026-01-03"),
+        ),
+        "unverified_removal_missing": M.unverified_removal(
+            "pixi-needs-human", "task0001abcd:human-2", LabelActor(False, False)
         ),
         "unreachable_repos": M.question(
             M.unreachable_repos(
@@ -86,7 +135,10 @@ def comment_templates() -> dict[str, str]:
         "still_merging": M.still_merging([PRS[1]], "Done", "In Progress", "Canceled"),
         "triage_restored": M.triage_restored("In Progress"),
         "stop_added_by_app": M.stop_added_by_app("pixi-stop"),
-        "stop_author_unreadable": M.stop_author_unreadable("pixi-skip"),
+        "stop_author_unreadable": M.stop_author_unreadable(
+            "pixi-skip", "RuntimeError: Linear is down"
+        ),
+        "stop_author_missing": M.stop_author_missing("pixi-skip"),
         "resumed": M.resumed("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"),
         "superseded_prs": M.superseded_prs(["https://github.com/acme/shop-api/pull/1"]),
         "human_review_switch": M.human_review_switch(),

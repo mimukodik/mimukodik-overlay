@@ -634,7 +634,9 @@ class ForgeEngine:
         try:
             if self._terminal_note_recovery and self._status_note is not None:
                 self._status_note["help"] = True
-            await self.needs_human(M.technical_failure_title(label), [error])
+            await self.needs_human(
+                M.technical_failure_title(label), [M.value_line(error)]
+            )
         finally:
             self._escalating, self._slot_help = outer_flags
             if outer_gate is not None:
@@ -1102,7 +1104,9 @@ class ForgeEngine:
             )
             if not data.get("ok"):
                 await self._stop_notice(
-                    name, _UNREADABLE, M.stop_author_unreadable(name)
+                    name,
+                    _UNREADABLE,
+                    M.stop_author_unreadable(name, data.get("error", "")),
                 )
                 continue
             actor = LabelActor.from_dict(data.get("value") or {})
@@ -1114,9 +1118,7 @@ class ForgeEngine:
                 )
             else:
                 # No change in the history to read an author from.
-                await self._stop_notice(
-                    name, _UNREADABLE, M.stop_author_unreadable(name)
-                )
+                await self._stop_notice(name, _UNREADABLE, M.stop_author_missing(name))
         return ""
 
     async def _stop_notice(self, name: str, addition: str, body: str) -> None:
@@ -2051,10 +2053,10 @@ class ForgeEngine:
                     pass
                 elif removed:
                     await self.add_label(label)
-                    await self.comment(M.unverified_removal(label, token))
+                    await self.comment(M.unverified_removal(label, token, actor))
                 else:
                     await self.remove_label(label)
-                    await self.comment(M.unverified_label(label, token))
+                    await self.comment(M.unverified_label(label, token, actor))
                 if not missing_gate:
                     await self._gate_opened(
                         kind, token, anchor, extra or {}, seen=hold.seen
@@ -2065,7 +2067,7 @@ class ForgeEngine:
             if previous is not None and own != previous:
                 token = self._next_token(kind)
                 if not (extra or {}).get("label_missing"):
-                    await self.comment(M.still_waiting(token))
+                    await self.comment(M.still_waiting(token, kind))
                 await self._gate_opened(
                     kind, token, anchor, extra or {}, seen=hold.seen
                 )
@@ -2740,6 +2742,9 @@ class ForgeEngine:
                         {
                             str(r["repo"]): str(r["summary"])
                             for r in data["repositories"]
+                        },
+                        checks={
+                            str(r["repo"]): r["checks"] for r in data["repositories"]
                         },
                         deviations=data.get("deviations") or [],
                         responses=[
@@ -3523,7 +3528,8 @@ class ForgeEngine:
                     )
                 return self.prs
             await self.needs_human(
-                M.agent_blocked_title("impl"), M.no_changes_anywhere()
+                M.agent_blocked_title("impl"),
+                M.no_changes_anywhere(data["repositories"]),
             )
             # The person's answer (and an edited issue) for the next try.
             comments = await self._read_comments("help.discussion")
@@ -3890,7 +3896,20 @@ class ForgeEngine:
             if rounds >= self.cfg.security_fix_max_rounds:
                 await self.needs_human(
                     M.security_stuck_title(rounds),
-                    [f"{f['repo']}:{f['file']} {f['description']}" for f in findings],
+                    [
+                        "\n".join(
+                            [
+                                f"{f['repo']}:{f['file']}"
+                                + (f":{f['line']}" if f["line"] is not None else "")
+                                + f" [{f['severity']}] {f['description']}",
+                                M._value_line(
+                                    "Exploit scenario:", f["exploit_scenario"]
+                                ),
+                                M._value_line("Recommendation:", f["recommendation"]),
+                            ]
+                        )
+                        for f in findings
+                    ],
                 )
                 rounds = 0
                 continue
@@ -4029,6 +4048,7 @@ class ForgeEngine:
         )
         await self.guard()
         assessment: dict[str, Any] | None
+        validation_errors: tuple[str, ...] = ()
         while True:
             # Read again after each help request: its answer is for this turn.
             prompt = risk_prompt(
@@ -4048,12 +4068,14 @@ class ForgeEngine:
                 # No usable answer even after the repair turn: decide() makes
                 # that high, and a person reviews at Gate 2.
                 assessment = None
+                validation_errors = outcome.details
                 break
             await self.needs_human(outcome.title, outcome.details)
         issue = await self.guard()
         decision = decide(
             hard_reasons=hard,
             classifier=assessment,
+            validation_errors=validation_errors,
             changed_files=[(str(f["repo"]), str(f["filename"])) for f in files],
             previous_level=self.max_level,
             skipped_correctness=self._skipped_lines(),

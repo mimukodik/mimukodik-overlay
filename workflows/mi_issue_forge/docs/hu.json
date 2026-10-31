@@ -788,6 +788,10 @@
     "hu": "**acme/shop-api** — `pixi/ber-1042-task0001`\nhead [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) (GitHub)\n- [`sha0001`](https://github.com/acme/shop-api/commit/sha0001) feat(orders): return the delivery estimate\nPixi: A rendelés válaszában van `delivery_estimate`, a `carrier_payload.eta`-ból."
   },
   {
+    "en": "Check (pass): npm test",
+    "hu": "Ellenőrzés (sikeres): npm test"
+  },
+  {
     "en": "**acme/shop-web** — `pixi/ber-1042-task0001`\nhead [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)\n- [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate\nPixi: OrderSummary shows “Arrives <date>” with formatDate.",
     "hu": "**acme/shop-web** — `pixi/ber-1042-task0001`\nhead [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) (GitHub)\n- [`sha0002`](https://github.com/acme/shop-web/commit/sha0002) feat(order): show the delivery estimate\nPixi: Az OrderSummary „Arrives <date>” szöveget mutat a formatDate-tel."
   },
@@ -852,12 +856,12 @@
     "hu": "🔍 **Automatikus review** (code review, utána security review)"
   },
   {
-    "en": "**acme/shop-api**\n- [fixed] src/orders/serialize.ts:41 (correctness) An order without `carrier_payload` throws instead of returning null\nSecurity review: no vulnerabilities.",
-    "hu": "**acme/shop-api**\n- [fixed] src/orders/serialize.ts:41 (correctness) Egy `carrier_payload` nélküli rendelés kivételt dob, ahelyett hogy null-t adna vissza\nSecurity review: nincs sebezhetőség."
+    "en": "**acme/shop-api**\n- [fixed] src/orders/serialize.ts:41 (correctness) An order without `carrier_payload` throws instead of returning null\nFailure scenario: GET /orders/:id for an order created before 2024 returns 500\nSecurity review: no vulnerabilities.",
+    "hu": "**acme/shop-api**\n- [fixed] src/orders/serialize.ts:41 (correctness) Egy `carrier_payload` nélküli rendelés kivételt dob, ahelyett hogy null-t adna vissza\nHibaforgatókönyv: egy 2024 előtt létrehozott rendelés GET /orders/:id kérése 500-at ad vissza\nSecurity review: nincs sebezhetőség."
   },
   {
-    "en": "**acme/shop-web**\n- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate's locale fallback — skipped: the duplicate is outside the reviewed diff\n- [security medium] src/pages/order/OrderSummary.tsx:24 (xss) The estimate label is set with dangerouslySetInnerHTML",
-    "hu": "**acme/shop-web**\n- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) A dátumformázás megismétli a formatDate nyelvi fallbackjét — kihagyva: a duplikáció a reviewzott diffen kívül van\n- [security medium] src/pages/order/OrderSummary.tsx:24 (xss) A becslés címkéje dangerouslySetInnerHTML-lel van beállítva"
+    "en": "**acme/shop-web**\n- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate's locale fallback \u2014 skipped: the duplicate is outside the reviewed diff\nFailure scenario: two places to change when the fallback locale changes\n- [security medium] src/pages/order/OrderSummary.tsx:24 (xss) The estimate label is set with dangerouslySetInnerHTML\nExploit scenario: a carrier payload with `<img onerror=…>` in eta runs script in the customer's browser\nRecommendation: render the label as text",
+    "hu": "**acme/shop-web**\n- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) A dátumformázás megismétli a formatDate nyelvi fallbackjét, kihagyva: a duplikáció a reviewzott diffen kívül van\nHibaforgatókönyv: a fallback nyelv változásakor két helyen kell módosítani\n- [security medium] src/pages/order/OrderSummary.tsx:24 (xss) A becslés címkéje dangerouslySetInnerHTML-lel van beállítva\nKihasználási forgatókönyv: egy futárcég-adat, amelynek az eta mezőjében `<img onerror=…>` van, scriptet futtat a vásárló böngészőjében\nJavaslat: a címkét szövegként jelenítsd meg"
   },
   {
     "en": "**Review fixes pushed**",
@@ -924,6 +928,14 @@
     "hu": "⚖️ **Kockázat: medium**"
   },
   {
+    "en": "⚖️ **Risk: high**",
+    "hu": "⚖️ **Kockázat: high**"
+  },
+  {
+    "en": "- risk classifier gave no usable answer\n- Validation error: the answer has no JSON object (a fenced ```json block)",
+    "hu": "- a kockázatbesoroló nem adott használható választ\n- Validációs hiba: a válaszban nincs JSON objektum (```json kódblokk)"
+  },
+  {
     "en": "- user-visible behaviour and a public API contract change\n- risk signal: adds a field to a public API response",
     "hu": "- felhasználó által látható viselkedés és egy publikus API szerződés változik\n- kockázati jel: egy mezőt ad egy publikus API válaszhoz"
   },
@@ -964,8 +976,20 @@
     "hu": "🛑 **A CI 3 javítási próbálkozás után is piros.**"
   },
   {
+    "en": "🛑 **The security review still finds vulnerabilities after 1 fix rounds.**",
+    "hu": "🛑 **A security review 1 javítási kör után is sebezhetőségeket talál.**"
+  },
+  {
+    "en": "🛑 **Technical failure in step “plan”, also after retrying.**",
+    "hu": "🛑 **Technikai hiba a „plan” lépésben, az újrapróbálkozás után is.**"
+  },
+  {
     "en": "- acme/shop-api#1: test",
     "hu": "- acme/shop-api#1: test"
+  },
+  {
+    "en": "- acme/api:src/button.ts:9 [high] label is rendered as HTML\nExploit scenario: a crafted name runs script\nRecommendation: escape the label",
+    "hu": "- acme/api:src/button.ts:9 [high] a címke HTML-ként jelenik meg\nKihasználási forgatókönyv: egy előkészített név scriptet futtat\nJavaslat: escape-eld a címkét"
   },
   {
     "en": "Please help (a fix or guidance in a comment), then remove the `pixi-needs-human` label and I will continue.",
@@ -1008,6 +1032,18 @@
     "hu": "⏳ Még a döntésedre várok (láttam egy címkeváltozást, de a feltétel nem teljesült)."
   },
   {
+    "en": "Waiting for `pixi-plan-approved` or `pixi-plan-changes`.",
+    "hu": "A `pixi-plan-approved` vagy a `pixi-plan-changes` címkére várok."
+  },
+  {
+    "en": "Waiting for `pixi-review-approved` or `pixi-review-changes`.",
+    "hu": "A `pixi-review-approved` vagy a `pixi-review-changes` címkére várok."
+  },
+  {
+    "en": "- Implementation found nothing to change in any repository. Please clarify the task or the plan in a comment.\n- **acme/shop-api**\nPixi: Nothing to change.\nCheck (fail): pytest",
+    "hu": "- A megvalósítás egyetlen repóban sem talált módosítanivalót. Kérlek, pontosítsd a feladatot vagy a tervet egy kommentben.\n- **acme/shop-api**\nPixi: Nincs módosítanivaló.\nEllenőrzés (sikertelen): pytest"
+  },
+  {
     "en": "⏹️ Stopped because of the `pixi-skip` label. Remove the label to continue from here.",
     "hu": "⏹️ A `pixi-skip` címke miatt leálltam. Vedd le a címkét, és innen folytatom."
   },
@@ -1036,16 +1072,32 @@
     "hu": "⚠️ Nem tudtam kiolvasni, ki tette fel a `pixi-skip` címkét, ezért továbbmegyek, és a következő lépésnél újra megnézem."
   },
   {
+    "en": "Error: RuntimeError: Linear is down",
+    "hu": "Hiba: RuntimeError: Linear is down"
+  },
+  {
+    "en": "⚠️ The label history holds no addition of the `pixi-skip` label, so I keep going and check again at my next step.",
+    "hu": "⚠️ A címke előzményeiben nincs a `pixi-skip` címke felhelyezése, ezért továbbmegyek, és a következő lépésnél újra megnézem."
+  },
+  {
     "en": "♻️ Closed the open pull requests of an earlier Pixi run (this run works on a new branch):",
     "hu": "♻️ Lezártam egy korábbi Pixi-futás nyitott pull requestjeit (ez a futás új branchen dolgozik):"
   },
   {
-    "en": "⚠️ The `pixi-plan-approved` label was not added by a person (or I cannot verify it), so I do not accept it. Please add it again yourself.",
-    "hu": "⚠️ A `pixi-plan-approved` címkét nem ember tette fel (vagy nem tudom ellenőrizni), ezért nem fogadom el. Kérlek, tedd fel újra te magad."
+    "en": "⚠️ The `pixi-plan-approved` label was not added by a person (actor: Build bot; time: 2026-01-03), so I do not accept it. Please add it again yourself.",
+    "hu": "⚠️ A `pixi-plan-approved` címkét nem ember tette fel (szereplő: Build bot; idő: 2026-01-03), ezért nem fogadom el. Kérlek, tedd fel újra te magad."
   },
   {
-    "en": "⚠️ The `pixi-needs-human` label was not removed by a person (or I cannot verify it), so I put it back. Remove it yourself when you are done.",
-    "hu": "⚠️ A `pixi-needs-human` címkét nem ember vette le (vagy nem tudom ellenőrizni), ezért visszatettem. Ha végeztél, vedd le te magad."
+    "en": "⚠️ The label history holds no addition of the `pixi-plan-approved` label, so I do not accept it. Please add it again yourself.",
+    "hu": "⚠️ A címke előzményeiben nincs a `pixi-plan-approved` címke felhelyezése, ezért nem fogadom el. Kérlek, tedd fel újra te magad."
+  },
+  {
+    "en": "⚠️ The `pixi-needs-human` label was not removed by a person (actor: Build bot; time: 2026-01-03), so I put it back. Remove it yourself when you are done.",
+    "hu": "⚠️ A `pixi-needs-human` címkét nem ember vette le (szereplő: Build bot; idő: 2026-01-03), ezért visszatettem. Ha végeztél, vedd le te magad."
+  },
+  {
+    "en": "⚠️ The label history holds no removal of the `pixi-needs-human` label, so I put it back. Remove it yourself when you are done.",
+    "hu": "⚠️ A címke előzményeiben nincs a `pixi-needs-human` címke levétele, ezért visszatettem. Ha végeztél, vedd le te magad."
   },
   {
     "en": "Done.",

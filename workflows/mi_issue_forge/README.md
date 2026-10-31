@@ -457,7 +457,7 @@ you](#when-pixi-waits-for-you).
    If it still holds a slot, the 10 minutes start again from your comment.
    If instead you remove `pixi-plan-ready` without deciding, Pixi posts
    "⏳ Still waiting for your decision (I saw a label change, but the condition is not met)."
-   once and waits again.
+   along with the decision labels it awaits, once and waits again.
 3. You add `pixi-plan-approved`: linearbot rings, Pixi reads the issue at
    once and goes on.
 4. Nothing else wakes the gate on a timer: if no one acts, it waits.
@@ -1446,12 +1446,11 @@ You see "🛑 **Could not resolve the merge conflicts of acme/shop-api#1 after 3
 
 ### Unverified label or removal
 
-A bot, an automation or an app changed a gate label. Pixi checks the issue
-history and accepts only a person's change. You see "⚠️ The
-`pixi-plan-approved` label was not added by a person (or I cannot verify it),
-so I do not accept it. Please add it again yourself." and the label is removed
-again; or "⚠️ The `pixi-needs-human` label was not removed by a person (or I
-cannot verify it), so I put it back. Remove it yourself when you are done."
+Pixi checks the issue history and accepts only a person's gate-label change.
+For a recorded nonhuman change, its comment names the actor and time when
+available. If no matching change appears in the history, the comment says so.
+The label is removed again after an unverified addition, or put back after an
+unverified removal.
 
 1. Make the change yourself in Linear.
 2. The gate goes on as usual.
@@ -1463,9 +1462,9 @@ already where Pixi wanted it, so the run goes on without a help request.
 ### Still waiting
 
 You see "⏳ Still waiting for your decision (I saw a label change, but the
-condition is not met)." A person changed one of the gate's own labels, for
+condition is not met)." One of the gate's own labels changed, for
 example removed `pixi-plan-ready` at Gate 1, but the gate's condition still
-does not hold. Nothing to do; decide when you are ready.
+does not hold. The comment names the decision labels it awaits. Nothing to do; decide when you are ready.
 
 ### Stop: `pixi-stop` and `pixi-skip`
 
@@ -1480,7 +1479,8 @@ described below.
 - an app added it: "⚠️ The `pixi-stop` label was added by an app, not a
   person, so I keep going. To stop the run, a person has to add it."
 - who added it cannot be read: "⚠️ I could not read who added the `pixi-stop`
-  label, so I keep going and check again at my next step."
+  label, so I keep going and check again at my next step." The comment includes
+  the error. If history was read but has no addition, it says so instead.
 
 With `pixi-skip` the comments carry that label's name.
 

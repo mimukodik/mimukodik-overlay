@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from workflows.mi_issue_forge.messages import _value_line
 from workflows.mi_issue_forge.schemas import SAFE_CATEGORIES
 
 Level = Literal["low", "medium", "high"]
@@ -91,6 +92,7 @@ def decide(
     human_review_requested: bool,
     auto_merge_enabled: bool,
     missing_ui: Iterable[str] = (),
+    validation_errors: Iterable[str] = (),
 ) -> RiskDecision:
     """Combine the hard rules, the classifier and the run's history.
 
@@ -111,6 +113,9 @@ def decide(
     if classifier is None:
         levels.append("high")
         reasons.append("risk classifier gave no usable answer")
+        reasons.extend(
+            _value_line("Validation error:", error) for error in validation_errors
+        )
     else:
         level = normalize_level(classifier.get("level"))
         reasons.extend(str(r) for r in classifier.get("reasons") or ())
