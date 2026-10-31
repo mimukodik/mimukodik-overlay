@@ -1687,7 +1687,7 @@ GitHub ──signed webhook──▶ forge receiver ──POST /api/workflows/to
 - **Run marker.** Once a run starts it posts `` `mi-issue-forge-run:<run-id>` ``.
   Triage starts a run only for an issue that never started. A run that sees a
   newer run marker stops silently.
-- **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``. The forge receiver finds gates by their markers and emits `mi-issue-forge-signal`; the workflow instead subscribes a fresh bell to the issue topic before each read. The forge receiver rings that topic for each label, status and comment change. The bell is a hint to read again. Markers count only on a comment's last line and never in a quote.
+- **Gate marker.** A gate comment ends with `` `mi-issue-forge-gate:<run>:<kind>-<n>` ``. The forge receiver finds gates by their markers and emits `mi-issue-forge-signal`; the workflow instead subscribes a fresh bell to the issue topic before each read. The forge receiver rings that topic for every admitted state, label and comment change of a handled issue. The bell is a hint to read again. Markers count only on a comment's last line and never in a quote.
 - **Known limit: 2,000 comments.** The forge receiver reads at most 20 pages of 100
   comments per webhook, in Linear's order, and logs
   `mi_issue_forge_comments_truncated` (warn) if there are more. The bell needs
@@ -1714,23 +1714,41 @@ Only a change of `MI_ISSUE_FORGE_MODE` is a switch; a changed
 `MI_ISSUE_FORGE_TEST_ISSUES` or `MI_ISSUE_FORGE_TEAM_KEYS` is not, but the
 current filters always decide what is resumed.
 
-**Forge receiver (porta).** The receiver stores the last mode, generation and
-suspended issues in its own Postgres tables `mi_issue_forge_mode` and
-`mi_issue_forge_suspended`. The sweep store uses an advisory lock. A change
-of `MI_ISSUE_FORGE_MODE` starts a switch:
+**Forge receiver (porta).** The receiver keeps the last mode it applied, a
+switch number and a list of stopped issues in its own Postgres tables
+`mi_issue_forge_mode` and `mi_issue_forge_suspended`. A switch is a receiver start with another
+`MI_ISSUE_FORGE_MODE` than the stored one. Step by step
+(`services/mi-issue-forge-ingress/src/mode-sweep.ts`):
 
-1. On the first start it stores the mode without stopping or resuming runs.
-2. On a change it records a cutoff, lists active `mi_issue_forge` runs and
-   records their issues and saved inputs before cancelling runs created before
-   the cutoff. The receiver identity may list only this workflow.
-3. In `off`, suspended issues stay on the list. Otherwise eligible suspended
-   issues get `mode-resume` runs with `resume_stopped` and `resume_owners`;
-   finished or missing issues leave the list, and issues outside the current
-   filters stay for a later switch.
-4. A failed attempt logs `mi_issue_forge_sweep_failed`. After the setup check
-   succeeds, startup attempts a sweep; after a failure, the next signature-valid
-   Linear or GitHub delivery can trigger another attempt. There is no retry
-   timer. A completed switch logs `mi_issue_forge_sweep_done`.
+1. It takes a database advisory lock first, so only one sweep runs at a time.
+2. On the very first start (no stored mode) it only stores the mode: nothing
+   is stopped or resumed. The same mode with no unfinished sweep: nothing to
+   do, running runs go on.
+3. Another mode: the switch number goes up and the start of the sweep is
+   stored as the cutoff.
+4. It lists the running `mi_issue_forge` runs
+   (`GET /api/workflows/runs?workflow_name=mi_issue_forge&state=active&limit=1000`;
+   api-rs lets the `mi-issue-forge-ingress` identity list only this workflow).
+   Every run created before the cutoff is stopped, whatever its team or test
+   list: its issue goes on the stopped list first (with the run's task id and
+   its own `resume_owners`), then the run is cancelled. With two runs on one
+   issue the newest is recorded and both are cancelled. A run this switch
+   resumed is never stopped by it.
+5. In mode `off` every stopped issue stays on the list; nothing is read from
+   Linear. Otherwise each stopped issue is read from Linear: a finished,
+   deleted or unknown issue leaves the list; one the current filters (test
+   list and team keys) do not handle stays for a later switch; any other gets
+   a `mode-resume` run (idempotency key
+   `mi-issue-forge:linear:<issue id>:resume:<switch number>`, with the task ids
+   of all the stopped runs that get a continuation as `resume_stopped`) and
+   leaves the list.
+6. Every api-rs call and Linear read has a 3-second limit. A failed or slow
+   call ends the attempt (`mi_issue_forge_sweep_failed`, error level); one
+   unreadable issue does not stop the others but keeps the switch unfinished.
+   There is no retry timer: after the setup check succeeds, startup attempts a
+   sweep; after a failure, the next signature-valid Linear or GitHub delivery
+   triggers another attempt, and the attempt that succeeds finishes the
+   switch. A completed switch logs `mi_issue_forge_sweep_done`.
 
 A receiver restart attempts an interrupted sweep and can trigger Linear
 recovery from its checkpoint; see the receiver README for recovery limits. A run whose issue the new
@@ -2230,8 +2248,11 @@ the forge receiver plus the api-rs permission change in `mimukodik/porta`.
 9. **Enable the workflow.** `WORKFLOW_ENABLE_MODE` and `WORKFLOW_ALLOWED_NAMES`
    decide which workflows api-rs runs. On Berek the mode is `all`; with an
    allowlist, add `mi_issue_forge` to `WORKFLOW_ALLOWED_NAMES`.
-10. **Forge receiver (porta), last.** After steps 8 and 9, configure the
-    receiver using `forgeIngress.extraEnv`. Set `MI_ISSUE_FORGE_MODE` to
+10. **Forge receiver (porta), last.** Only after steps 8 and 9 (the workflow
+    code is in the pod's repository cache and the workflow is enabled): before
+    that, an issue entering Triage would make the receiver ask for a run that
+    api-rs cannot find. Configure the receiver using `forgeIngress.extraEnv`.
+    Set `MI_ISSUE_FORGE_MODE` to
     `test` with `MI_ISSUE_FORGE_TEST_ISSUES=["ENG-123"]`, then `on`.
     Set `MI_ISSUE_FORGE_TEAM_KEYS` and all four status names in both modes.
     The Linear app sends **Issues** and **Comments** to
