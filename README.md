@@ -331,7 +331,7 @@ are on-demand; none declares a webhook or schedule.
 forge: a Linear issue in Triage goes through plan, plan check, human plan
 approval, Pixi's implementation, pull requests, CI, AI review, risk tiering,
 optional human review and a merge commit. Its engine and setup live in
-`workflows/mi_issue_forge/` (see its `README.md`); linearbot in porta starts
+`workflows/mi_issue_forge/` (see its `README.md`); the forge receiver in porta starts
 its runs.
 
 The available workflow names are:
