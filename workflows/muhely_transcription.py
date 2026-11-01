@@ -22,7 +22,7 @@ class TranscriptionNotImplementedError(NotImplementedError):
 
 
 async def handler(params: Input, ctx: Any) -> dict[str, Any]:
-    if params.version != 1:
+    if isinstance(params.version, bool) or params.version != 1:
         raise ValueError("version must be 1")
     _validate_origin(params.origin)
     if not isinstance(params.recordingId, str) or not params.recordingId.strip():

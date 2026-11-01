@@ -35,6 +35,8 @@ def test_stub_raises_named_failure_without_context_or_model_access() -> None:
     "changes, message",
     [
         ({"version": 2}, "version must be 1"),
+        ({"version": True}, "version must be 1"),
+        ({"version": False}, "version must be 1"),
         ({"origin": {}}, "origin.app"),
         ({"recordingId": ""}, "recordingId is required"),
         ({"recordingId": "x" * 501}, "recordingId exceeds"),
