@@ -1,8 +1,11 @@
 # Reviewing a change against the principles
 
 The reviewer checks a change against the principles and returns a verdict.
-The reviewer does not edit, commit or push: fixing the findings is someone
-else's work, and the fix gets a fresh review.
+The reviewer writes no fixes: it does not change the code under review,
+commit or push. Fixing the findings is someone else's work, and the fix gets
+a fresh review. A probe the review needs, such as temporary logging or a
+negative control, runs in a scratch copy or is removed afterwards, and is
+never committed.
 
 1. **Read what the change must do:** the issue or plan it implements, the
    whole diff, the functions and tests it touches, and the evidence offered
@@ -11,8 +14,11 @@ else's work, and the fix gets a fresh review.
    [../SKILL.md](../SKILL.md) and open the reference of each principle the
    change could violate.
 3. **Check each one:** compare the change with the principle's "Violated
-   when" items. Verify the claims that matter yourself, by running the
-   command or reading the code, instead of trusting the description.
+   when" items. Verify the claims that matter yourself instead of trusting
+   the description: read the code, or run a probe. Where the delivery
+   procedure reserves heavy commands such as tests and builds for the
+   coordinator, name the command and read its output instead of starting
+   it.
 4. **Report each finding:** the principle's id, the item violated, the file
    and line, and the evidence (command output or the code itself). A real
    defect that no principle names is reported too.

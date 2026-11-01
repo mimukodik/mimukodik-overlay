@@ -195,7 +195,7 @@
       "violated_when": [
         "A fix round with no upper limit",
         "A task whose done condition is “make it better”",
-        "A dispatcher that does not count work started elsewhere or unfinished work",
+        "A dispatcher that does not count work started elsewhere and still unfinished",
         "Exploration that still runs when it neither finds a bug nor rules anything out"
       ],
       "source_hash": "d53359742b887889781f174f6f8b2bc4d75765df44629a9afe818e690f50ef37"

@@ -7,6 +7,8 @@ import shutil
 import sys
 from pathlib import Path
 
+import pytest
+
 SKILL = Path(__file__).resolve().parents[1] / ".agents" / "skills" / "engineering-principles"
 SCRIPT = SKILL / "scripts" / "sync-principles"
 
@@ -67,6 +69,7 @@ def test_a_hand_edited_reference_fails_the_check_and_is_rewritten(tmp_path):
     original = path.read_text(encoding="utf-8")
     path.write_text(original + "\nAn extra line.\n", encoding="utf-8")
     assert sync.main(["--check", "--root", str(root)]) == 1
+    assert path.read_text(encoding="utf-8") == original + "\nAn extra line.\n"
     assert sync.main(["--root", str(root)]) == 0
     assert path.read_text(encoding="utf-8") == original
 
@@ -112,12 +115,8 @@ def test_a_new_confirmed_row_needs_an_id(tmp_path):
     row = ["**Új elv**", "🟢 FELHASZNÁLÓ", "Szöveg.", "Mert.", "Ha nem.", ""]
     path = tmp_path / "readback.json"
     path.write_text(json.dumps(readback(data, row), ensure_ascii=False), encoding="utf-8")
-    try:
+    with pytest.raises(SystemExit, match="Új elv"):
         sync.main(["--import", str(path), "--root", str(root)])
-    except SystemExit as exc:
-        assert "Új elv" in str(exc)
-    else:
-        raise AssertionError("an unknown confirmed row must stop the import")
     assert sync.main(["--import", str(path), "--id", "Új elv=new-principle", "--root", str(root)]) == 0
     assert snapshot(root)["principles"][len([r for r in data["principles"] if r["group"] == data["groups"][0]["key"]])]["id"] == "new-principle"
     assert sync.main(["--check", "--root", str(root)]) == 1
@@ -133,3 +132,50 @@ def test_stamp_marks_a_rewritten_translation_current(tmp_path):
     assert sync.main(["--stamp", pid, "--root", str(root)]) == 0
     assert sync.main(["--check", "--root", str(root)]) == 0
     assert sync.main(["--stamp", "no-such-id", "--root", str(root)]) == 1
+
+
+def test_a_scope_note_that_names_no_principle_stops_the_import(tmp_path):
+    root = copy_skill(tmp_path)
+    data = snapshot(root)
+    before = (root / "source" / "principles.hu.json").read_bytes()
+    changed = json.loads(json.dumps(data))
+    changed["scope_notes"][0]["text"] = changed["scope_notes"][0]["text"].replace("„", "„Nincs ilyen tétel ")
+    path = tmp_path / "readback.json"
+    path.write_text(json.dumps(readback(changed), ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(SystemExit, match=changed["scope_notes"][0]["key"]):
+        sync.main(["--import", str(path), "--root", str(root)])
+    assert (root / "source" / "principles.hu.json").read_bytes() == before
+
+
+def test_an_id_reserved_for_a_hand_written_reference_is_rejected(tmp_path):
+    root = copy_skill(tmp_path)
+    data = snapshot(root)
+    review = (root / "references" / "review.md").read_bytes()
+    row = ["**Új elv**", "🟢 FELHASZNÁLÓ", "Szöveg.", "Mert.", "Ha nem.", ""]
+    path = tmp_path / "readback.json"
+    path.write_text(json.dumps(readback(data, row), ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(SystemExit, match="reserved"):
+        sync.main(["--import", str(path), "--id", "Új elv=review", "--root", str(root)])
+    data["principles"][0]["id"] = "review"
+    (root / "source" / "principles.hu.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    assert sync.main(["--root", str(root)]) == 1
+    assert (root / "references" / "review.md").read_bytes() == review
+
+
+@pytest.mark.parametrize("extra", [["--import", "x.json"], ["--stamp", "one-foundation-same-actions"]])
+def test_check_cannot_be_combined_with_a_writing_mode(tmp_path, extra):
+    root = copy_skill(tmp_path)
+    before = {p: p.read_bytes() for p in (root / "source").iterdir()}
+    with pytest.raises(SystemExit):
+        sync.main(["--check", *extra, "--root", str(root)])
+    assert {p: p.read_bytes() for p in (root / "source").iterdir()} == before
+
+
+def test_a_read_back_of_another_document_does_not_empty_the_snapshot(tmp_path):
+    root = copy_skill(tmp_path)
+    before = (root / "source" / "principles.hu.json").read_bytes()
+    path = tmp_path / "readback.json"
+    path.write_text(json.dumps({"plan": {"content": {"blocks": []}}}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="no confirmed principle rows"):
+        sync.main(["--import", str(path), "--root", str(root)])
+    assert (root / "source" / "principles.hu.json").read_bytes() == before

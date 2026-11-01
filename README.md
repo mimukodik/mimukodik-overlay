@@ -97,7 +97,9 @@ Save its `get-visual-plan` read-back as JSON and run
 Rewrite the English entries it reports as stale in
 `source/principles.en.json`, mark each rewritten entry current with
 `sync-principles --stamp <id>`, then run `sync-principles` to regenerate the
-references and the SKILL.md index. `tests/test_engineering_principles.py`
+references and the SKILL.md index. A new row or group needs a new English
+entry with its id or key before it is stamped; for a removed row, delete its
+English entry and its reference file. `tests/test_engineering_principles.py`
 fails on any drift. Do not hand-edit the generated files.
 
 The whole overlay is distributed to every sandbox receiving its public cache

@@ -14,5 +14,5 @@ A formal trial gets a time budget and a stop condition fixed in advance. A vague
 
 - A fix round with no upper limit
 - A task whose done condition is “make it better”
-- A dispatcher that does not count work started elsewhere or unfinished work
+- A dispatcher that does not count work started elsewhere and still unfinished
 - Exploration that still runs when it neither finds a bug nor rules anything out

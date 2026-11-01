@@ -85,6 +85,6 @@ document is canonical. `source/principles.hu.json` is a snapshot of its
 confirmed rows, and `source/principles.en.json` holds the English text of
 each row with the hash of the Hungarian text it translates. Change the
 document first, refresh the snapshot with `scripts/sync-principles --import`,
-rewrite the English entries it reports as stale, then run
-`scripts/sync-principles`. `scripts/sync-principles --check` fails on any
+rewrite the English entries it reports as stale, mark each one current with
+`scripts/sync-principles --stamp <id>`, then run `scripts/sync-principles`. `scripts/sync-principles --check` fails on any
 drift.
