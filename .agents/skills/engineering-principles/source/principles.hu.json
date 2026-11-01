@@ -1,0 +1,230 @@
+{
+  "source": {
+    "plan": "plan-c2ebc7584e2e4a8e",
+    "updated_at": "2026-11-01T18:23:06.850Z"
+  },
+  "groups": [
+    {
+      "key": "elvek-alap",
+      "heading": "🏗️ 1. Egy közös alap hordozza az összes alkalmazást"
+    },
+    {
+      "key": "elvek-korlat",
+      "heading": "🧱 2. A korlát kikényszerített, és megnevezett hibát állít meg"
+    },
+    {
+      "key": "elvek-bizonyitek",
+      "heading": "🧾 3. A változást a bizonyíték kíséri, nem a pecsét"
+    },
+    {
+      "key": "elvek-flotta",
+      "heading": "⚙️ 4. A flotta futásonként dolgozik, mérhetően és elkülönítve"
+    },
+    {
+      "key": "elvek-lepes",
+      "heading": "🧵 5. A kis, működő lépés megelőzi a nagy építést és a hosszú kutatást"
+    }
+  ],
+  "scope_notes": [
+    {
+      "key": "korlat-comment-scope",
+      "group": "elvek-korlat",
+      "applies_to": "one-paved-road-enforced-in-code",
+      "text": "🧭 **A kommentszabály hatóköre:** a magyarázó kódkomment tilalma, így a „Mikor sérül?” oszlop „Új magyarázó komment a kódban” tétele is, egyelőre csak az agent-native-ra vonatkozik, a többi repóra nem, hogy a Portában a kommentek törlése ne okozzon ütközést az upstream változásainak átvételekor."
+    }
+  ],
+  "principles": [
+    {
+      "id": "one-foundation-same-actions",
+      "group": "elvek-alap",
+      "name": "Egy közös alap, egy műveletkészlet, saját kézben",
+      "statement": "Amit szállítunk, egy közös alapra épül, ugyanazokat a műveleteket hívja felületről és ügynökön át, és saját kézben fut: saját üzemeltetés, saját márka; a kísérleti helyen induló alkalmazás ezt előléptetéskor vállalja.",
+      "why": "A más alapváltozatra épült felület kimaradt a saját ellenőrzésünkből, a felületenként külön út ugyanazt többször és eltérően valósítja meg; amit szállítunk, döntés szerint szolgáltatófüggetlen, saját üzemeltetésű és saját márkájú.",
+      "violated_when": "Egy felület más alapváltozatra van rögzítve; az ügynök külön végpontot kap arra, amit a felhasználói felület más úton tesz meg; egy termékfunkció csak egy gyártó felhős szolgáltatásával működik."
+    },
+    {
+      "id": "shared-layer-carries-only-proven",
+      "group": "elvek-alap",
+      "name": "A közösbe csak a bevált kerül, a többi törlődik",
+      "statement": "Ami mindenkit terhel, a közös alap, a fő keret, a közös szabály és a közös memória, abba csak a már bevált kerül be, és ami ott nem bizonyít értéket, azt töröljük; a szabály és a korlát pedig akkor törlődik, amikor a hiba, amelyet megállít, már nem fordulhat elő.",
+      "why": "Az új alkalmazás olcsó helyen indul, és csak a bevált lép elő; a nem bizonyított értékű kód minden futást terhel és új hívókat vonz, törölni viszont olcsó, mert a törölt kód a történetből visszakereshető marad; a már lehetetlen hiba ellen őrködő szabály is csak terhel, a lehetséges, de még elő nem fordult hiba őre viszont attól még nem fölösleges, hogy eddig nem jelzett.",
+      "violated_when": "Új alkalmazás egyből a fő keretbe kerül; tanulság igazolt merge nélkül a közös memóriába; új automatikus ellenőrző rögtön jóváhagyási joggal; fogyasztó nélküli kód marad „hátha kell” alapon; szabály vagy korlát, amely olyan hibát őriz, amelyet a szerkezet már kizár."
+    },
+    {
+      "id": "bacterial-code-like-successful-oss",
+      "group": "elvek-alap",
+      "name": "Minden rész úgy épül, mint egy sikeres nyílt forráskódú projekt",
+      "statement": "Minden függvény, modul és csomag önálló, minden sora és függősége indokolt, a többi rész ismerete nélkül is érthető, használható, javítható és bővíthető, és a kódbázis más részeinek magával vitele nélkül átemelhető; a gerinc a közös alap, és csak az összehangolt működés igénye bővíti.",
+      "why": "Az ügynök minden futásban idegenként érkezik, mint egy nyílt projekt új hozzájárulója, és amit a többi rész ismerete nélkül megért, azt a flotta bárhol átveszi és javítja, az összefonódott kódban viszont minden változás az egészet terheli; kódot másolni szabad, amíg nincs bizonyított közös igény, a tudásnak, a szabálynak és a szerződésnek viszont egy forrása van.",
+      "violated_when": "Egy modul csak a kódbázis belső ismeretével, rejtett közös állapottal vagy egy másik csomag belsejébe nyúlva használható; egy kis segédfüggvény csak a kódbázis más részeivel együtt vihető át; egy csomagnak nincs saját leírása vagy önmagában futtatható tesztje; ugyanaz a tudás, szabály vagy szerződés több másolatban él."
+    },
+    {
+      "id": "established-tool-first-replaceable-rule",
+      "group": "elvek-alap",
+      "name": "Illeszkedő eszköz, cserélhető szabály",
+      "statement": "Az eszközt az illeszkedés választja, nem az eredete: ami a problémánkhoz és a futás helyének korlátaihoz jól illik, robusztus, bevált és ingyenes, azt változatlanul, friss kiadásban használjuk, a közel illőt a fork fenntartását is beszámítva forkoljuk és átalakítjuk, egyébként szilárd alapokra a sajátunkat építjük; a szabály beállításban és tesztesetben él, hogy az eszköz cserélhető maradjon.",
+      "why": "A rosszul illeszkedő külső eszköz kerülőutakat és rejtett korlátokat hoz, ezért gyakran rosszabb a sajátnál, a gyenge alapra épített saját eszköz kihagyott esete viszont tisztának látszik, a fork pedig minden frissítésnél karbantartást kér; a jól illeszkedő, bevált eszközt más is karbantartja, ami pedig csak egy eszköz belsejében él, az a cserével elvész.",
+      "violated_when": "Rosszul illeszkedő, fizetős vagy a végleges futási helyen nem elérhető külső megoldás burkolókkal és kerülőutakkal a problémánkra hajlítva; fork, amelynek a fenntartásával senki nem számolt; saját mintaillesztő szkript ott, ahol jól illeszkedő, bevált feloldó eszköz van; szabály, amely csak egy eszköz belsejében vagy egy modellhez szabott promptban él; évekkel lemaradt eszközverzió a lánc közepén."
+    },
+    {
+      "id": "contract-lives-at-the-boundary",
+      "group": "elvek-alap",
+      "name": "A szerződés a határon él, a bonyolultság mögötte",
+      "statement": "A közös alap felülete egyszerű és előre megtervezett, a bonyolultság mögötte marad; a határon egyszer ellenőrzünk, és a szerződés csak a valódi hívók ismeretében változik, nem egy teszt vagy egyetlen hívó kedvéért; az üzleti logika mellékhatás nélküli függvényekben él a be- és kimenet vékony rétege mögött, és a teszt csak azt ellenőrzi, amit a kód használói látnak.",
+      "why": "A széles felület a hívókra tolja a bonyolultságot, és minden felület ezt a szerződést hívja; a határon beengedett hibás adat mindenhol felbukkan, a vakon szigorított szerződés valódi hívót tör el, a szétcsúszott megvalósítás összehangolása drága; a be- és kimenettől független logika magában is tesztelhető, a belső felépítést ellenőrző teszt pedig minden átalakításnál eltörik, hibát mégsem fog.",
+      "violated_when": "Új absztrakció egyetlen hívóval; ugyanaz az ellenőrzés minden hívóban megismételve, vagy sehol; hazug típusőr vagy lazított típus egy teszt kedvéért; szerződés szigorítva a valódi hívók forgalmának vizsgálata nélkül; üzleti szabály a kéréskezelőbe vagy az adatbázis-hívás mellé keverve; teszt, amely egy belső segédfüggvény hívását ellenőrzi."
+    },
+    {
+      "id": "failure-path-is-part-of-the-contract",
+      "group": "elvek-alap",
+      "name": "A hibaút is a szerződés része",
+      "statement": "Minden művelet a felületén mondja ki, hogyan hiúsulhat meg; amit lehet, tervezéssel szüntetünk meg, amit egy szint valóban meg tud oldani, azt ott oldja meg, a többi a tartomány nyelvén megnevezett, típusos értékként jut el ahhoz, aki dönthet róla; a függőség hibáját a határon saját megnevezett hibánkra fordítjuk, a váratlan hibánál hangosan megállunk, és csendben egyetlen hiba sem nyelődik el.",
+      "why": "A dobott kivétel nem látszik a felületen, ezért a hívó gyakran csak az első éles hibából tudja meg, hogy egy függősége hibát dobhat; az ügynök a felület alapján dolgozik, az ott nem látható hibautat kihagyja vagy elnyeli, az elnyelt hiba pedig a gyökérokot rejti el; minden kifelé adott hibafajta bonyolítja a felületet, ezért a hosszú hibalista a sekély modul jele.",
+      "violated_when": "Elkapott és döntés nélkül elhallgatott hiba; újrapróbálás vagy alapérték, amely a hibát nem megoldja, csak elrejti; várható hiba kivételként dobva vagy jelöletlen üres értékként visszaadva; a hívó a hibaüzenet szövegén ágazik el; a függőség kivétele a tartományi kódig szivárog; külön hibafajta ott, ahol az üres eredmény is helyes válasz."
+    },
+    {
+      "id": "model-the-domain-in-one-structure",
+      "group": "elvek-alap",
+      "name": "A tartományt hozzá illő adatszerkezet írja le, nem szétszórt elágazások",
+      "statement": "A kódot a tartományhoz illő adatszerkezet szervezi, legyen az állapotgép, típusos modell, keresőtábla vagy címkézett unió, és egy-egy tartományi tudás egyetlen szerkezetben él, nem szétszórt feltételekben és logikai kapcsolókban, így az érvénytelen állapot ki sem fejezhető, és az új funkció új esetet vagy bejegyzést ad hozzá, nem újabb elágazást; absztrakciót csak akkor vezetünk be, ha ágat, ismételt szabályt vagy érvénytelen állapotot szüntet meg.",
+      "why": "A generált kód visszatérő hibája, hogy minden új funkció egy újabb ággal toldja meg a meglévő feltételsort, így ugyanaz a tartományi szabály több helyen ismétlődik, az összhangban tartandó kapcsolók pedig érvénytelen állapotot is megengednek; a tartományhoz illő szerkezet ágakat töröl, és a mintát másoló ügynök új bejegyzést ír, nem új ágat; a szerkezetet íráskor olcsó megválasztani, utólag viszont átalakításnak látszik, és elmarad.",
+      "violated_when": "Feltételsor, amely minden új funkcióval egy ággal bővül; második logikai kapcsoló, amelyet az elsővel összhangban kell tartani; laza paraméterek és ismételt alakfeltevések közös típusos modell helyett; a végrehajtás lépései szerint elnevezett modulok, amelyek ugyanazt a tartományi szabályt ismétlik; absztrakció, amely közvetítő réteget ad, de egyetlen ágat, ismételt szabályt vagy érvénytelen állapotot sem szüntet meg."
+    },
+    {
+      "id": "new-requirement-built-in-not-bolted-on",
+      "group": "elvek-alap",
+      "name": "Az új igényt beépítjük, nem hozzátoldjuk",
+      "statement": "Az új igényt úgy építjük be, mintha a terv kezdettől számolt volna vele, és minden érintett helyen végigvezetjük, a típusokban, a leírásokban és a példákban is; a szállított változtatás a legkisebb, amely ezt a célállapotot eléri, így a mostani kódhoz mért kis diff nem ok a hozzátoldásra, a célon túli sor pedig nem kerül be.",
+      "why": "A hozzátoldott igény különleges esetként marad a kódban, a következő igény újabbat told mellé, és a terv egyre nehezebben érthető, míg a célállapotra hozott kód újra egyszerű; a célon túli változtatás viszont kéretlen kockázatot és átnéznivalót hoz, a félig végigvezetett igény pedig elavult típust, leírást vagy példát hagy maga után, amelyet a következő ügynök mintának vesz.",
+      "violated_when": "Új eset kedvéért rétegeken átfűzött jelzőparaméter ott, ahol a terv átalakítása feleslegessé tenné; változás, amely után a régi feltevés még él egy típusban, leírásban vagy példában; „ha már itt vagyok” átalakítás vagy előre gyártott általánosítás a célállapoton túl; hozzátoldás azzal indokolva, hogy így kisebb a diff."
+    },
+    {
+      "id": "safe-to-repeat-compatible-across-versions",
+      "group": "elvek-alap",
+      "name": "Ismételhető hatás, együtt futó változatok",
+      "statement": "Minden mellékhatás biztonságosan ismételhető, az ismeretlen kimenetel egyeztetésre vár, nem vak újrapróbálásra, és minden közös adatnak egy írója van, vagy az írást a szerkezet állítja sorba, nem megállapodás; ahol két változat valóban egymás mellett fut, tárolt adatnál, átviteli formátumnál vagy külön telepített szolgáltatásnál, minden adat- vagy szerződésváltás egyszerre működik a régi és az új kóddal, az együtt települő kódban viszont a régi belső felület a hívók átállításával együtt törlődik.",
+      "why": "Az ügynökök és a hálózat ismételnek, több szereplő is írhat ugyanoda, a kiadás alatt két változat fut egyszerre; a vak újrapróbálás dupla írást vagy küldést okoz, az egyidejű írók elveszítik egymás módosítását, a lépésekben vezetett adatváltás nélkül pedig az egyik változat eltöri a másik adatát; az együtt települő kódban viszont nincs régi változat, amely a régi belső felületet hívná.",
+      "violated_when": "Mellékhatás tartós szándékkulcs nélkül; hálózati hiba után újraküldés egyeztetés nélkül; két szereplő ugyanabba a rekordba ír, és csak megállapodás választja el őket; zárolás ott, ahol külön írási cél is megoldaná; oszlop átnevezése egyetlen lépésben; nyugta a feldolgozás előtt; régi belső felület átmeneti rétegként megtartva az új mellett egy együtt települő kódbázisban."
+    },
+    {
+      "id": "every-guardrail-names-its-failure",
+      "group": "elvek-korlat",
+      "name": "Minden korlát egy megnevezett hibát állít meg",
+      "statement": "Minden korlát egy megnevezett hibafajtát állít meg, amelyet a ráépülő, részben ügynökök által generált alkalmazások elkövetnének, a lehető legkorábbi rétegben, és az alapba épül, hogy mindenki örökölje; minden korlátról, a tesztről is, kimutatjuk, hogy a hibafajta egy valódi vagy előállított példáját valóban megfogja.",
+      "why": "A keretrendszer sok generált alkalmazás alapja lesz; a korlátot ezért nem a mai hibaszámhoz, hanem egy várható hibafajtához és az alapba építés költségéhez mérjük, különben öncélú mérőszámvadászat lesz belőle; a soha meg nem szólaló korlát és a hibás viselkedés mellett is zöld teszt hamis biztonságérzetet ad, a még meg nem történt hibafajta példáját pedig elő kell állítani.",
+      "violated_when": "„Biztonság kedvéért” beállított ellenőrzés, amely nem nevez meg hibát, amit megfogna; alkalmazásonként ismételt őr ott, ahol az alap kényszeríthetne; futásidejű ellenőrzés ott, ahol a típus is kizárná a hibát; új korlát, amelyről senki nem mutatta ki, hogy a hibafajta egy példáját megfogja; teszt, amely elrontott viselkedés mellett is zöld marad."
+    },
+    {
+      "id": "one-paved-road-enforced-in-code",
+      "group": "elvek-korlat",
+      "name": "Egy kitaposott út, és a kód a minta, nem a komment",
+      "statement": "Minden visszatérő változásnak egyetlen bevett, gépileg betartatott útja van, és a kód maga mutatja a mintát, mert az ügynök azt másolja, amit lát; az indoklás a változást kíséri, nem a kódot.",
+      "why": "A kódkomment elkerülhetetlenül rohad, és sosem tudni, mikor árt; a látott kerülőutat az ügynök indoknak veszi és továbbmásolja, a csak leírt szabály pedig nem kényszerítő, és átengedi az ismételt hibát.",
+      "violated_when": "Új magyarázó komment a kódban; második út, saját kivétel vagy kerülőút egy már bevett lépéshez; szabály, amely csak útmutatóban él kikényszerítő nélkül; kapu, amelyet maga az ellenőrzött változás írhat át."
+    },
+    {
+      "id": "the-end-is-declared-before-the-start",
+      "group": "elvek-korlat",
+      "name": "A vég előre ki van mondva",
+      "statement": "Minden munka indulása előtt ki van mondva, mi zárja le: eldönthető készfeltétel, a javítási körök és az egyszerre futó munka korlátja az egész flottára számolva, a próba időkerete; a határ embert hív, nem jóváhagy.",
+      "why": "A formális próba előre rögzített időkeretet és leállítási feltételt kap; a homályos készfeltétel látszólagos teljesítést ad, a korlát nélküli kör és a csak saját feladatait számoló kiosztó pedig gépidőt éget és közös gépet dönt ki.",
+      "violated_when": "Javítási kör felső határ nélkül; feladat „legyen jobb” készfeltétellel; kiosztó, amely a máshonnan indított és befejezetlen munkát nem számolja; feltárás, amely akkor is fut, ha sem hibát nem talál, sem ki nem zár."
+    },
+    {
+      "id": "proof-gives-authority-not-role",
+      "group": "elvek-bizonyitek",
+      "name": "A bizonyíték hatalmaz fel, nem a szerep",
+      "statement": "A bekerülésre a bizonyíték hatalmaz fel, nem a szerző kiléte: ügynök is merge-elheti a saját munkáját, ha megvan a bizonyíték és a változást nem író átnéző elfogadó ítélete; pecsét nem pótolja a hiányzót, és aki ítél a változásról, nem ír bele.",
+      "why": "Bizonyíték után az emberi pecsét keveset tesz hozzá a változás helyességéhez; a szerző azt ellenőrzi, amit építeni akart, ezért a bizonyítékhoz tőle független ítélet is kell; a bizonyíték nélküli vagy azt megkerülő út pecséttel sem lesz igazolt, a saját javítását elfogadó ítélő ítélet nélküli kódot enged át.",
+      "violated_when": "Bizonyítékkal és független ítélettel ellátott visszafordítható változás mégis emberi pecsétre vár; merge a szerző saját ellenőrzésére, független átnézés nélkül; merge egy ember szavára bizonyíték nélkül; külön út az ellenőrzés megkerülésével a mainre; az átnéző javítást pushol, és azt új ítélet nélkül fogadják el."
+    },
+    {
+      "id": "rigor-scales-with-reversibility",
+      "group": "elvek-bizonyitek",
+      "name": "A szigort a hatás és a visszafordíthatóság szabja",
+      "statement": "A bizonyíték mértékét a változás teljes érintett köre és visszafordíthatósága szabja: egyirányú ajtó előtt a teljes bizonyíték előre jár, visszafordítható lépés kis kockázatnál élesben is bizonyíthat, ha a visszaút kész.",
+      "why": "Kis kockázatnál vagy indokolt érintett körnél, amíg nincs valódi használat, az éles bizonyíték is elfogadott; a beállítás reverttel visszaáll, a jogosultság egyirányú, felhatalmazási változás, az elküldött üzenetet pedig revert sem hozza vissza.",
+      "violated_when": "Jogosultság, titok, pénz, migráció vagy kiadás „majd élesben kiderül” alapon; változás megnevezett visszaállítás nélkül; a könyvtárnév alapján enyhébb bizonyíték, mint amit a diff teljes hatása kíván."
+    },
+    {
+      "id": "evidence-bound-to-the-exact-version",
+      "group": "elvek-bizonyitek",
+      "name": "A bizonyíték a bekerülő változatra szól",
+      "statement": "A bizonyíték pontosan arra a változatra szól, amely bekerül, a valódi útvonalon készült, és megmondja, hol; elkíséri a változást odáig, ahol az fut; más változat ítélete nem számít, a kihagyott próba nem siker.",
+      "why": "A helyi bizonyíték elég, ha a merge-elt commithoz kötött, és a jelentés jelzi a futás helyét; utána a mainen fut a CI, pirosnál automatikus revert; a merge nem a vég, mert zöld ellenőrzés után is élesben derült ki hiba.",
+      "violated_when": "Merge régi check-futásra egy új push után; kihagyott kötelező ellenőrzés zöldnek számolva; feladat készre állítva a merge pillanatában, a main futása és az éles jel előtt; image nem a mainen ellenőrzött commitból."
+    },
+    {
+      "id": "every-claim-names-its-source",
+      "group": "elvek-bizonyitek",
+      "name": "Forrás nélkül az állítás csak feltevés",
+      "statement": "Minden döntést befolyásoló állítás megnevezi a forrását és határát: a futást, a mérést, a reprodukciót vagy a döntő személy szavait; a szerző beszámolója önmagában nem bizonyíték, a forrás nélküli állítás feltevés, és az ítélet azt mondja ki, amit a bizonyíték mutat, akkor is, ha a kérőnek ellentmond.",
+      "why": "Egy másik munkamenet által leírt „döntés” félrevezetett, amíg az eredeti szavakat nem ellenőriztük; egy forrás gyakorlata nem a mi mérésünk, a magabiztos beszámoló nem ellenőrzött állapot, a kérőhöz igazodó egyetértés pedig ítélet nélküli pecsét, amely a téves feltevést továbbviszi.",
+      "violated_when": "„A tesztek zöldek” futás nélkül; valakinek tulajdonított döntés idézet nélkül; egy gyártó mérése a saját megtakarításunkként; hibajegy reprodukció nélkül; becslés tényként közölve; a kért megoldás ellenvetés nélkül megvalósítva, pedig a bizonyíték ellene szól."
+    },
+    {
+      "id": "fix-the-cause-not-the-symptom",
+      "group": "elvek-bizonyitek",
+      "name": "A hibát ott javítjuk, ahol keletkezett",
+      "statement": "A hibát a legkorábbi rossz döntésnél javítjuk, nem ott, ahol láthatóvá vált: a tünet helyén beépített ellenőrzés csak akkor javítás, ha a rendszer jogosan kerülhet a kezelt állapotba, és ha az ugyanarra a feltevésre épülő javítások újra elbuknak, előbb magát a feltevést ellenőrizzük, csak utána írunk újabb javítást.",
+      "why": "A tünet helyén tett javítás elrejti a bizonyítékot, a hiba máshol újra felbukkan, és a kód egy meg nem nevezett hiba kerülőútját hordozza, amelyet a következő ügynök mintának vesz; minden elbukott javítás bizonyíték az általa feltételezett ok ellen, ezért az ugyanarra a feltevésre írt újabb javítás ott keres, ahol a bizonyíték szerint nincs az ok.",
+      "violated_when": "Javítás a hiba reprodukálása nélkül; ellenőrzés a tünet helyén egy meg nem engedett állapotra, az állapotot előállító kód javítása helyett; egy előfordulás javítva, az azonos hiba többi előfordulása fel sem kutatva; újabb javítás egy már többször elbukott feltevésre annak ellenőrzése nélkül; kerülőút, amely csak hosszú magyarázattal védhető."
+    },
+    {
+      "id": "cost-is-the-fleets-repeated-work",
+      "group": "elvek-flotta",
+      "name": "A költséget a flotta ismételt munkája adja",
+      "statement": "A fejlesztőrendszer költségét az ügynökflotta futásonként ismételt munkája és várakozása adja, nem az emberek száma; a növekvő flottára méretezünk, és ahol nincs döntés, a saját mérésünk dönt, nem más csapat száma.",
+      "why": "Nem az számít, hányan dolgozunk, hanem a rengeteg ügynökkonténer gépideje; most vagyunk a leglassabbak, a használat csak nőni fog, egy forrás mérése más terhelésről szól, a terhelt gépen pedig a falióra zajos.",
+      "violated_when": "Eszköz elvetve „úgyis kevesen vagyunk” alapon; minden futás hideg telepítéssel és teljes builddel; teljes munkaterület egy csak olvasó futásnak; csere egy előadás száma alapján, saját mérés nélkül."
+    },
+    {
+      "id": "cheapest-work-is-work-not-done",
+      "group": "elvek-flotta",
+      "name": "A legolcsóbb munka az elmaradó munka",
+      "statement": "Ami a rendszer épségének sérelme és érzékelhető eredmény- vagy minőségkülönbség nélkül elhagyható, azt elhagyjuk; előbb a változatlan bemenetű lépést hagyjuk ki, aztán a kész eredményt vesszük át, és csak a maradékot gyorsítjuk, így amit gyakrabban kérnek, mint ahányszor változik, az a forrása változásakor készül el egyszer, nem kérésenként vagy futásonként; kihagyni csak azt lehet, aminek minden bemenete ki van mondva, és bármelyikük változása újraépítést indít.",
+      "why": "A változatlan forrásból újra előállított eredmény ugyanaz, csak minden kérésnél és futásnál újra fizetünk érte, míg a forrás változásakor egyszer elvégzett munka annyiszor térül meg, ahányszor az eredményt közben kérik; a gyorsítás a fölösleges munkát csak olcsóbbá teszi, nem szünteti meg; a kihagyás pedig egy ki nem mondott bemenet változását nem veszi észre, és elavult eredményt ad, ezért az épség előbbre való a megtakarításnál.",
+      "violated_when": "Ritkán változó tartalom minden kéréskor újra előállítva; lépés, amely a bemenetei változása nélkül is újra lefut; ugyanabból a bemenetből máshol már elkészült eredmény újra előállítva; ugyanaz a tudás futásról futásra újra kikövetkeztetve; előre elkészített eredmény, amely gyakrabban változik, mint ahányszor kérik; gyorsítás ott, ahol a munka elhagyható volna; gyorsítótár vagy kihagyás, amelynek kulcsából hiányzik egy bemenet."
+    },
+    {
+      "id": "state-lives-outside-the-run",
+      "group": "elvek-flotta",
+      "name": "Az állapot a futáson kívül, egy helyen él",
+      "statement": "A munka állapota a futáson kívül él, minden tényre egy hiteles helyen, modelltől és futtatókörnyezettől független formában; minden futás saját, elkülönített, eldobható környezetet kap, és másolt állapottábla nincs.",
+      "why": "A nyilvántartás maga az élő követő, a másolt tábla a következő lépésnél elavul; a megszűnő konténerrel az átirat elvész, ami csak egy modellnél él, a váltáskor odavész, a közös könyvtár pedig nem választja szét a futó szolgáltatásokat.",
+      "violated_when": "Kézzel vezetett állapottábla egy feladat leírásában; haladás egyetlen példánya egy futó munkamenetben; skill, memória vagy átirat csak egy modellszolgáltató formátumában; futások, amelyek egymás portját ütik ki."
+    },
+    {
+      "id": "programs-do-the-predictable",
+      "group": "elvek-flotta",
+      "name": "A kiszámíthatót program végzi, a mérlegelést ügynök",
+      "statement": "A kiszámítható lépést program végzi, olyan kimenettel, amelyből a következő lépés ítélhet; a mérhető kérdést mérés dönti el, az ügynöké a mérlegelés, az emberé az ízlés, a szándék és az egyirányú ajtó.",
+      "why": "Az ügynök futásonként mást csinál, és minden lépésért modellhívást fizet; a félig kiírt vagy sikernek látszó eredmény rossz továbblépést okoz, a méréssel eldönthető kérdés az embernek csak teher, a kész változatok közti választás viszont gyors.",
+      "violated_when": "Ügynök ír vázat leírásból, ahol generátor van; eszköz, amelynek kimenetéből nem derül ki, siker, bukás vagy el nem végezhető futás volt; méréssel eldönthető kérdés az embernek; ízlés lépésenként, kész változatok helyett."
+    },
+    {
+      "id": "trust-by-access-rights-by-task",
+      "group": "elvek-flotta",
+      "name": "Bizalom a hozzáférésé, jog a feladaté",
+      "statement": "A bizalom köre a hozzáférés: aki a privát repóhoz hozzáfér, megbízható; ami kívülről jön, adat, nem utasítás; a futás csak annyi jogot kap, amennyit a feladata kíván, és ezt a futtatókörnyezet kényszeríti ki, nem ígéret.",
+      "why": "A repók privátak, forkból nem fut CI, és aki hozzáfér, megbízható; a leírt merge-szabály nem szolgáltatói korlát, a jog szűkítése pedig nem bizalmatlanság, hanem az automatikus tévedés és a beolvasott szöveg érintett körének korlátja.",
+      "violated_when": "Repón belüli PR támadási felületként kezelve; forkból jóváhagyás nélkül induló CI; külső szövegből olvasott utasítás követése merge-joggal; teljes repót író token csak olvasó futásnak; jog, amely más ügynökön át bővül."
+    },
+    {
+      "id": "steel-thread-first",
+      "group": "elvek-lepes",
+      "name": "Előbb a legkisebb dolog működjön végig",
+      "statement": "Mielőtt bármi nagyot építünk, egy fontos használati eset legvékonyabb szelete fut végig a rendszer minden érintett részén, végponttól végpontig, és minden további rész erre épül, olyan kis lépésekben, amelyek mindegyike ellenőrzötten működik, mielőtt a következő elindul.",
+      "why": "Az illesztési hibák az elején, kis darabokban derülnek ki, nem a végén egyszerre, és ott, ahol az okozó lépés még olcsón behatárolható; a működő szál a megtervezett felület első valódi hívója, korán ad visszajelzést és vázat a későbbi igényeknek, az elszigetelten épített rész, a nagy egyszeri átállás és az ellenőrizetlen lépésre épített munka viszont a végére halmozza a kockázatot.",
+      "violated_when": "Réteg réteg után épített rendszer, amelyben még egyetlen eset sem fut végig; egy teljes alrendszer kidolgozása az első végigfutó eset előtt; elszigetelten fejlesztett új szolgáltatás egyetlen nagy átállással; a részek összeillesztése a végére hagyva; továbbépítés egy lépésre, amelynek ellenőrzése piros vagy le sem futott."
+    },
+    {
+      "id": "experiment-beats-research",
+      "group": "elvek-lepes",
+      "name": "Kétség esetén kísérlet, nem hosszú kutatás",
+      "statement": "Ha kétséges, melyik út működik, egy gyors, előre jól körülírt kísérlet dönt kimondott kérdéssel, nem a további kutatás; a kutatás csak annyi, amennyi a kísérlet megtervezéséhez kell.",
+      "why": "A saját környezetünkben futó próba eredményt ad, nem véleményt, és gyorsan lezárja a kétséget; a hosszú kutatás drága, és ritkán dönt.",
+      "violated_when": "Hosszas forrásgyűjtés ott, ahol egy rövid próba eldöntené a kérdést; kísérlet kimondott kérdés nélkül, amely semmit nem zár ki; kutatás, amely a kísérlet megtervezése után is folytatódik."
+    }
+  ]
+}
