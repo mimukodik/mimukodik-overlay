@@ -49,11 +49,11 @@
     {
       "id": "shared-layer-carries-only-proven",
       "name": "Only what has proven itself goes into the shared layer, and the rest is deleted",
-      "statement": "Everything starts together, in its first home, and moves into the shared layer or splits off only once it has proven itself: something outside its first home really needs it, not just an expected need, and use already shows where its boundary is. Code stays in its app until another app needs it. A package splits out of the shared foundation once its interface has settled and it has users of its own. An app moves from the experimental space into the main shell once people beyond its author rely on it. What weighs on everyone (the shared foundation, the main shell, the shared rules and the shared memory) takes in only what has proven itself, and we delete whatever does not prove its value there. A rule or guardrail is deleted when the failure it stops can no longer happen.",
-      "why": "Before the first real use, a boundary can only be guessed, and a boundary in the wrong place costs more than a late one. Parts split off too early move together on every change. Code from a single app put into the shared layer forces that app's assumptions on everyone and becomes a bottleneck. Code of unproven value weighs on every run and attracts new callers. Deleting, however, is cheap, because deleted code stays retrievable from history. A rule that guards against a failure that can no longer happen is likewise only a burden. But a guard against a failure that is possible but has not happened yet is not redundant just because it has not fired so far.",
+      "statement": "Everything starts together, in its first home, and moves into the shared layer or splits off only once it has proven itself: something outside its first home really needs it, not just an expected need, and use already shows where its boundary is. It may also split off into a package of its own even with a single user, when the split saves the build real work. Code stays in its app until another app needs it. A package splits out of the shared foundation once its interface has settled and it has users of its own, or once the split saves the build real work. An app moves from the experimental space into the main shell once people beyond its author rely on it. Whether a split was right shows in the changes: a package that has to be changed together with what it split from on every change is merged back. What weighs on everyone (the shared foundation, the main shell, the shared rules and the shared memory) takes in only what has proven itself, and we delete whatever does not prove its value there. A rule or guardrail is deleted when the failure it stops can no longer happen.",
+      "why": "Before the first real use, a boundary can only be guessed, and a boundary in the wrong place costs more than a late one. Parts split off too early move together on every change. Code from a single app put into the shared layer forces that app's assumptions on everyone and becomes a bottleneck. A large body of code kept together, though, is rebuilt and rechecked as a whole on every change. The build skips a package split off as a logical unit for as long as it does not change, so the split saves work even with a single user, and if the boundary ends up in the wrong place, packages that change together show it. Code of unproven value weighs on every run and attracts new callers. Deleting, however, is cheap, because deleted code stays retrievable from history. A rule that guards against a failure that can no longer happen is likewise only a burden. But a guard against a failure that is possible but has not happened yet is not redundant just because it has not fired so far.",
       "violated_when": [
-        "A single app's code goes into the shared foundation or its own package before another app needs it",
-        "A package is split off along an expected boundary that no real use has confirmed yet",
+        "A single app's code goes into the shared foundation before another app needs it, or into its own package when neither another app's need nor work saved in the build justifies it",
+        "A package is split off along an expected boundary that no real use has confirmed yet, and the split saves the build no real work either",
         "Separate packages have to be changed together on every change",
         "A new app goes straight into the main shell",
         "A lesson goes into the shared memory without a verified merge",
@@ -61,20 +61,21 @@
         "Code with no consumer is kept \"in case we need it\"",
         "A rule or guardrail that guards against a failure the structure already rules out"
       ],
-      "source_hash": "f392446a389570cae6ffa5f0295a3e45c61eefc5ca1c9d421eb4818412f96d7f"
+      "source_hash": "86a902f5e97edf34a35305eadf76f00674b3c152fcc022369420f6ecf763ccb6"
     },
     {
       "id": "bacterial-code-like-successful-oss",
       "name": "Every part is built like a successful open-source project",
-      "statement": "Every function, module and package is self-contained, and every line and dependency in it is justified. Each one can be understood, used, fixed and extended even without knowing the other parts, and lifted out without taking other parts of the codebase with it. The backbone is the shared foundation, and only the need for coordinated behavior extends it.",
-      "why": "In every run the agent arrives as a stranger, like a new contributor to an open-source project. Whatever it understands without knowing the other parts, the fleet picks up and fixes anywhere. In entangled code, though, every change weighs on the whole. Copying code is allowed while there is no proven shared need, but knowledge, rules and contracts each have one source.",
+      "statement": "Every function, module and package is self-contained, and every line and dependency in it is justified. Each one can be understood, used, fixed and extended even without knowing the other parts, and lifted out without taking other parts of the codebase with it. A package is a logical unit, as a well-made open-source package is: its interface is the unit's own boundary, not a layer wrapped around it for the split, it holds up on its own as a module boundary, and the package is a deep module, a simple interface over substantial functionality. So a few lines do not become a package of their own, and the split keeps a balance between one large body of code and packages chopped too fine. The backbone is the shared foundation, and only the need for coordinated behavior extends it.",
+      "why": "In every run the agent arrives as a stranger, like a new contributor to an open-source project. Whatever it understands without knowing the other parts, the fleet picks up and fixes anywhere. In entangled code, though, every change weighs on the whole. A package of a few lines, or a shallow one, hides nothing and only adds a dependency, and the dependency graph of packages chopped too fine costs more work than the split saves. Copying code is allowed while there is no proven shared need, but knowledge, rules and contracts each have one source.",
       "violated_when": [
         "A module is usable only with inside knowledge of the codebase, through hidden shared state, or by reaching into another package's internals",
         "A small helper can be lifted out only together with other parts of the codebase",
         "A package lacks its own docs or a test that runs on its own",
-        "The same knowledge, rule or contract lives in several copies"
+        "The same knowledge, rule or contract lives in several copies",
+        "A package of a few lines, or a shallow one whose interface is nearly as large as what it hides"
       ],
-      "source_hash": "8716f7362b53762c2bbb355cdab0c650b7b194bcb9724abd170939455afcbfeb"
+      "source_hash": "6fcb836d724bbe600f9e6118e821876efea5a3f857250a642da31625b647e506"
     },
     {
       "id": "established-tool-first-replaceable-rule",

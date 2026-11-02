@@ -4,11 +4,11 @@
 
 `bacterial-code-like-successful-oss` · 🏗️ 1. One shared foundation carries all the apps
 
-Every function, module and package is self-contained, and every line and dependency in it is justified. Each one can be understood, used, fixed and extended even without knowing the other parts, and lifted out without taking other parts of the codebase with it. The backbone is the shared foundation, and only the need for coordinated behavior extends it.
+Every function, module and package is self-contained, and every line and dependency in it is justified. Each one can be understood, used, fixed and extended even without knowing the other parts, and lifted out without taking other parts of the codebase with it. A package is a logical unit, as a well-made open-source package is: its interface is the unit's own boundary, not a layer wrapped around it for the split, it holds up on its own as a module boundary, and the package is a deep module, a simple interface over substantial functionality. So a few lines do not become a package of their own, and the split keeps a balance between one large body of code and packages chopped too fine. The backbone is the shared foundation, and only the need for coordinated behavior extends it.
 
 ## Why
 
-In every run the agent arrives as a stranger, like a new contributor to an open-source project. Whatever it understands without knowing the other parts, the fleet picks up and fixes anywhere. In entangled code, though, every change weighs on the whole. Copying code is allowed while there is no proven shared need, but knowledge, rules and contracts each have one source.
+In every run the agent arrives as a stranger, like a new contributor to an open-source project. Whatever it understands without knowing the other parts, the fleet picks up and fixes anywhere. In entangled code, though, every change weighs on the whole. A package of a few lines, or a shallow one, hides nothing and only adds a dependency, and the dependency graph of packages chopped too fine costs more work than the split saves. Copying code is allowed while there is no proven shared need, but knowledge, rules and contracts each have one source.
 
 ## Violated when
 
@@ -16,3 +16,4 @@ In every run the agent arrives as a stranger, like a new contributor to an open-
 - A small helper can be lifted out only together with other parts of the codebase
 - A package lacks its own docs or a test that runs on its own
 - The same knowledge, rule or contract lives in several copies
+- A package of a few lines, or a shallow one whose interface is nearly as large as what it hides
