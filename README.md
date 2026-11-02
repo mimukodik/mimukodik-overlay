@@ -317,14 +317,14 @@ token's repository list.
 
 The Centaur workflow host recursively discovers Python files below the
 configured workflow directory. A runnable module exports a string
-`WORKFLOW_NAME` and an async `handler(params, ctx)`. The four Műhely modules
+`WORKFLOW_NAME` and an async `handler(params, ctx)`. The five Műhely modules
 also set `WORKFLOW_PRINCIPAL = True`, which gives each one its derived
 `workflow-<slug>` principal. `workflows/muhely_small_tasks.py` has no workflow
 name, so discovery ignores it while the runnable modules import it as their
 shared helper. Before importing a file, the host skips filenames starting
 with `_` and files without a top-level string `WORKFLOW_NAME`. That makes
 `workflows/tests` safe under the recursive scan: support files start with `_`,
-and test modules do not declare workflow names. The four Műhely workflows
+and test modules do not declare workflow names. The five Műhely workflows
 are on-demand; none declares a webhook or schedule.
 
 `mi_issue_forge` (`workflows/mi_issue_forge/workflow.py`) is the issue
@@ -337,6 +337,7 @@ its runs.
 The available workflow names are:
 
 - `mi_issue_forge`
+- `muhely_transcription`
 - `muhely_transcript_cleanup`
 - `muhely_recording_title`
 - `muhely_recording_summary`
@@ -381,3 +382,15 @@ The default model is `gpt-5.6-luna`. Override it for all four workflows with
 `MUHELY_SMALL_TASKS_MODEL`. The client reads its normal OpenAI environment;
 the workflow code does not read or log credentials and does not set a custom
 base URL.
+
+### Recording transcription stub
+
+`muhely_transcription` accepts the provisional version 1 envelope with `origin`,
+`recordingId` (a non-empty string up to 500 characters), and nullable `language`.
+It raises `TranscriptionNotImplementedError` with the stable message
+`TRANSCRIPTION_NOT_IMPLEMENTED`. No audio or model work runs. Clips renders this
+failure as "No transcript yet". BER-1414 owns the real audio contract and worker.
+
+The repo-cache refresh supplies this module to the configured workflow directory;
+the Porta Python workflow host discovers it with the other overlay workflows.
+No workflow-name change is needed in Porta's API authorization.
