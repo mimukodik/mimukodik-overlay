@@ -4,14 +4,17 @@
 
 `shared-layer-carries-only-proven` · 🏗️ 1. One shared foundation carries all the apps
 
-What weighs on everyone (the shared foundation, the main shell, the shared rules and the shared memory) takes in only what has already proven itself, and we delete whatever does not prove its value there. A rule or guardrail is deleted when the failure it stops can no longer happen.
+Everything starts together, in its first home, and moves into the shared layer or splits off only once it has proven itself: something outside its first home really needs it, not just an expected need, and use already shows where its boundary is. Code stays in its app until another app needs it. A package splits out of the shared foundation once its interface has settled and it has users of its own. An app moves from the experimental space into the main shell once people beyond its author rely on it. What weighs on everyone (the shared foundation, the main shell, the shared rules and the shared memory) takes in only what has proven itself, and we delete whatever does not prove its value there. A rule or guardrail is deleted when the failure it stops can no longer happen.
 
 ## Why
 
-A new app starts in a cheap place, and only what proves itself is promoted. Code of unproven value weighs on every run and attracts new callers. Deleting, however, is cheap, because deleted code stays retrievable from history. A rule that guards against a failure that can no longer happen is likewise only a burden. But a guard against a failure that is possible but has not happened yet is not redundant just because it has not fired so far.
+Before the first real use, a boundary can only be guessed, and a boundary in the wrong place costs more than a late one. Parts split off too early move together on every change. Code from a single app put into the shared layer forces that app's assumptions on everyone and becomes a bottleneck. Code of unproven value weighs on every run and attracts new callers. Deleting, however, is cheap, because deleted code stays retrievable from history. A rule that guards against a failure that can no longer happen is likewise only a burden. But a guard against a failure that is possible but has not happened yet is not redundant just because it has not fired so far.
 
 ## Violated when
 
+- A single app's code goes into the shared foundation or its own package before another app needs it
+- A package is split off along an expected boundary that no real use has confirmed yet
+- Separate packages have to be changed together on every change
 - A new app goes straight into the main shell
 - A lesson goes into the shared memory without a verified merge
 - A new automated checker gets approval rights straight away

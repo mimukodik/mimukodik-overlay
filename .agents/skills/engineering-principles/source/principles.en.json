@@ -49,16 +49,19 @@
     {
       "id": "shared-layer-carries-only-proven",
       "name": "Only what has proven itself goes into the shared layer, and the rest is deleted",
-      "statement": "What weighs on everyone (the shared foundation, the main shell, the shared rules and the shared memory) takes in only what has already proven itself, and we delete whatever does not prove its value there. A rule or guardrail is deleted when the failure it stops can no longer happen.",
-      "why": "A new app starts in a cheap place, and only what proves itself is promoted. Code of unproven value weighs on every run and attracts new callers. Deleting, however, is cheap, because deleted code stays retrievable from history. A rule that guards against a failure that can no longer happen is likewise only a burden. But a guard against a failure that is possible but has not happened yet is not redundant just because it has not fired so far.",
+      "statement": "Everything starts together, in its first home, and moves into the shared layer or splits off only once it has proven itself: something outside its first home really needs it, not just an expected need, and use already shows where its boundary is. Code stays in its app until another app needs it. A package splits out of the shared foundation once its interface has settled and it has users of its own. An app moves from the experimental space into the main shell once people beyond its author rely on it. What weighs on everyone (the shared foundation, the main shell, the shared rules and the shared memory) takes in only what has proven itself, and we delete whatever does not prove its value there. A rule or guardrail is deleted when the failure it stops can no longer happen.",
+      "why": "Before the first real use, a boundary can only be guessed, and a boundary in the wrong place costs more than a late one. Parts split off too early move together on every change. Code from a single app put into the shared layer forces that app's assumptions on everyone and becomes a bottleneck. Code of unproven value weighs on every run and attracts new callers. Deleting, however, is cheap, because deleted code stays retrievable from history. A rule that guards against a failure that can no longer happen is likewise only a burden. But a guard against a failure that is possible but has not happened yet is not redundant just because it has not fired so far.",
       "violated_when": [
+        "A single app's code goes into the shared foundation or its own package before another app needs it",
+        "A package is split off along an expected boundary that no real use has confirmed yet",
+        "Separate packages have to be changed together on every change",
         "A new app goes straight into the main shell",
         "A lesson goes into the shared memory without a verified merge",
         "A new automated checker gets approval rights straight away",
         "Code with no consumer is kept \"in case we need it\"",
         "A rule or guardrail that guards against a failure the structure already rules out"
       ],
-      "source_hash": "b7e437e9714a43ef41cd3dadb4b497218f13451f5a1f25198965f3bcf32816cd"
+      "source_hash": "f392446a389570cae6ffa5f0295a3e45c61eefc5ca1c9d421eb4818412f96d7f"
     },
     {
       "id": "bacterial-code-like-successful-oss",

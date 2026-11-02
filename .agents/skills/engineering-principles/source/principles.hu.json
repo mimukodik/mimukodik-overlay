@@ -1,7 +1,7 @@
 {
   "source": {
     "plan": "plan-c2ebc7584e2e4a8e",
-    "updated_at": "2026-11-01T18:23:06.850Z"
+    "updated_at": "2026-11-02T08:46:46.300Z"
   },
   "groups": [
     {
@@ -46,9 +46,9 @@
       "id": "shared-layer-carries-only-proven",
       "group": "elvek-alap",
       "name": "A közösbe csak a bevált kerül, a többi törlődik",
-      "statement": "Ami mindenkit terhel, a közös alap, a fő keret, a közös szabály és a közös memória, abba csak a már bevált kerül be, és ami ott nem bizonyít értéket, azt töröljük; a szabály és a korlát pedig akkor törlődik, amikor a hiba, amelyet megállít, már nem fordulhat elő.",
-      "why": "Az új alkalmazás olcsó helyen indul, és csak a bevált lép elő; a nem bizonyított értékű kód minden futást terhel és új hívókat vonz, törölni viszont olcsó, mert a törölt kód a történetből visszakereshető marad; a már lehetetlen hiba ellen őrködő szabály is csak terhel, a lehetséges, de még elő nem fordult hiba őre viszont attól még nem fölösleges, hogy eddig nem jelzett.",
-      "violated_when": "Új alkalmazás egyből a fő keretbe kerül; tanulság igazolt merge nélkül a közös memóriába; új automatikus ellenőrző rögtön jóváhagyási joggal; fogyasztó nélküli kód marad „hátha kell” alapon; szabály vagy korlát, amely olyan hibát őriz, amelyet a szerkezet már kizár."
+      "statement": "Minden egyben, az első helyén indul, és csak akkor kerül közösbe vagy válik külön, amikor bevált, vagyis az első helyén kívül valódi, nem csak várt igény van rá, és a használatból már látszik a határa: a kód az alkalmazásában marad, amíg egy másik alkalmazásnak nincs rá szüksége, a közös alapból akkor válik ki önálló csomag, amikor a felülete megállapodott, és saját használói vannak, az alkalmazás pedig akkor lép a kísérleti helyről a fő keretbe, amikor a szerzőjén túl mások is támaszkodnak rá; ami mindenkit terhel, a közös alap, a fő keret, a közös szabály és a közös memória, abba csak a bevált kerül be, és ami ott nem bizonyít értéket, azt töröljük; a szabály és a korlát pedig akkor törlődik, amikor a hiba, amelyet megállít, már nem fordulhat elő.",
+      "why": "A határt az első valódi használat előtt csak találgatni lehet, és a rossz helyen húzott határ drágább a későinél: a túl korán leválasztott részek minden változásnál együtt mozognak, a közösbe tett, egyetlen alkalmazásból származó kód pedig annak feltevéseit kényszeríti mindenkire, és szűk keresztmetszet lesz belőle; a nem bizonyított értékű kód minden futást terhel és új hívókat vonz, törölni viszont olcsó, mert a törölt kód a történetből visszakereshető marad; a már lehetetlen hiba ellen őrködő szabály is csak terhel, a lehetséges, de még elő nem fordult hiba őre viszont attól még nem fölösleges, hogy eddig nem jelzett.",
+      "violated_when": "Egyetlen alkalmazás kódja a közös alapba vagy saját csomagba kerül, mielőtt egy másik alkalmazásnak szüksége lenne rá; csomag leválasztva egy várt határ mentén, amelyet még egyetlen valódi használat sem igazolt; külön csomagok, amelyeket minden változásnál együtt kell módosítani; új alkalmazás egyből a fő keretbe kerül; tanulság igazolt merge nélkül a közös memóriába; új automatikus ellenőrző rögtön jóváhagyási joggal; fogyasztó nélküli kód marad „hátha kell” alapon; szabály vagy korlát, amely olyan hibát őriz, amelyet a szerkezet már kizár."
     },
     {
       "id": "bacterial-code-like-successful-oss",
