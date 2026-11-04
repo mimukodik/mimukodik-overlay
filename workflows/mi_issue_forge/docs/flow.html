@@ -244,6 +244,7 @@ flowchart TD
   G1 -- pixi-plan-changes --> GC{Elérte a kapuk határát?}
   GC -- "nem: kommentben kért módosítás" --> RQ[Az újratervező minden kérést követ]
   GC -- igen --> GS[A futás lezárul pixi-needs-human címkével;<br/>új követő issue kell]
+  RES[/A leállt futás a határon folytatódik,<br/>a határkomment már kint van/] -- "újra lezárul, a komment nem ismétlődik" --> GS
   RQ --> PC
   G1 -- pixi-plan-approved --> I[Az implementáló egy turnben<br/>minden repó ágára pushol]
   I --> PR[A workflow megnyitja a PR-okat]
@@ -543,7 +544,7 @@ flowchart TD
       <li>Elolvasod a tervet, a repókkal és a fájlokkal együtt: az implementáló a jóváhagyott tervet szerződésként követi.</li>
       <li>Jóváhagyás: magad teszed fel a <code>pixi-plan-approved</code> címkét. Pixi leveszi a <code>pixi-plan-ready</code> (és a <code>pixi-plan-check-failed</code>) címkét, új sandboxban indul az implementáló (ha a terv a kapu vagy a te utolsó reakciód óta több mint 10 perce vár, Pixi előbb visszavesz egy helyet, lásd: Emberi lépésnél elvesztett hely), és megjelenik a „🛠️ Implementation” komment a GitHub szerinti commitokkal, UI-t érintő változásnál a „🎬 UI recordings”, majd a „🔀 Pull requests opened”, a végén „Waiting for CI now.” A <code>pixi-plan-approved</code> a jóváhagyás nyomaként fent marad.</li>
       <li>Módosítás: előbb kommentet írsz, például „Show the time of day too, not only the date.”, utána felteszed a <code>pixi-plan-changes</code> címkét. A terv-komment óta írt minden emberi komment egy kérés (H1, H2…). Az újratervezőnek mindegyiket követnie kell, a tervellenőrzés újra lefut, és egy új „📝 Plan” komment „What changed since the previous plan” résszel új 1. kaput nyit (a <code>pixi-plan-changes</code> közvetlenül előtte lekerül), a kapuk határáig.</li>
-      <li>Ha az utolsó kapunál (alapból a harmadiknál) módosítást kérsz, Pixi leveszi a <code>pixi-plan-changes</code> címkét, felteszi a <code>pixi-needs-human</code> címkét, és kommentben új követő issue-t kér. A futás lezárul, nem folytatható; a munkát az új issue új futása viszi tovább. A <code>pixi-needs-human</code> levétele nem folytatja a lezárt futást. Ha a futás e komment után leállt és újraindul, újra lezárul, de a kommentet nem írja ki másodszor.</li>
+      <li>Ha az utolsó kapunál (alapból a harmadiknál) módosítást kérsz, Pixi leveszi a <code>pixi-plan-changes</code> címkét, felteszi a <code>pixi-needs-human</code> címkét, és kommentben új követő issue-t kér. A futás lezárul, nem folytatható; a munkát az új issue új futása viszi tovább. A <code>pixi-needs-human</code> levétele nem folytatja a lezárt futást. Ha a futás e komment után leállt és folytatódik, újra lezárul, de a kommentet nem írja ki másodszor.</li>
       <li>A határ alatt, ha a <code>pixi-plan-changes</code> komment nélkül kerül fel, lásd: Kommentkérés. Ha mindkét címke fent van, a <code>pixi-plan-changes</code> számít.</li>
     </ol>
     <p class="note">Csak az a címke számít, amelyet ember tett fel a terv-komment után: Pixi a kapu kiírása előtt leveszi a régi döntési címkéket, és nem fogadja el, amit bot vagy app tett fel (lásd: Nem ember változtatott a címkén).</p>

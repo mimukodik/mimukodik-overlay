@@ -176,6 +176,7 @@ flowchart TD
   G1 -- pixi-plan-changes --> GC{Gate limit reached?}
   GC -- "no: comment requests changes" --> RQ[Re-planner applies every request]
   GC -- yes --> GS[Run closes with pixi-needs-human;<br/>open a follow-up issue]
+  RES[/A stopped run resumes at the limit,<br/>the limit comment is already posted/] -- "closes again, the comment is not repeated" --> GS
   RQ --> PC
   G1 -- pixi-plan-approved --> I[Implementer pushes the branch<br/>of every repository, in one turn]
   I --> PR[Workflow opens the pull requests]
