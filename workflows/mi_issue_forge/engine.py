@@ -351,11 +351,16 @@ def repo_check(expected: Sequence[str]) -> Check:
     return check
 
 
+def _valid_ids_line(key: str, ids: Sequence[str]) -> str:
+    return f"{key}: the valid ids are {', '.join(ids) or '(none)'}"
+
+
 def responses_check(
     field: str, ids: Sequence[str], *, when_done: bool = True, key: str = "responses"
 ) -> Check:
     """Every id gets exactly one entry in `key` (with `when_done`, only for a
-    final answer: status `done`, or `plan` for a re-plan)."""
+    final answer: status `done`, or `plan` for a re-plan).
+    Any id error ends with the valid ids line."""
 
     def check(data: dict[str, Any]) -> list[str]:
         if when_done and data.get("status") not in ("done", "plan"):
@@ -372,7 +377,7 @@ def responses_check(
         if twice:
             errors.append(f"{key}: more than one response for {', '.join(twice)}")
         if errors:
-            errors.append(f"{key}: the valid ids are {', '.join(ids) or '(none)'}")
+            errors.append(_valid_ids_line(key, ids))
         return errors
 
     return check
@@ -2504,6 +2509,7 @@ class ForgeEngine:
         text: str,
         model: type[BaseModel],
         check: Check | None,
+        *,
         replan_ids: Sequence[str] | None = None,
     ) -> tuple[dict[str, Any] | None, list[str]]:
         if final_json_kind(text) == "array":
@@ -2523,9 +2529,7 @@ class ForgeEngine:
         except ValidationError as exc:
             errors = format_errors(exc)
             if replan_ids is not None:
-                errors.append(
-                    f"responses: the valid ids are {', '.join(replan_ids) or '(none)'}"
-                )
+                errors.append(_valid_ids_line("responses", replan_ids))
             return None, errors
         errors = check(data) if check else []
         return (None, errors) if errors else (data, [])
@@ -2537,6 +2541,7 @@ class ForgeEngine:
         prompt: str,
         model: type[BaseModel],
         check: Check | None,
+        *,
         replan_ids: Sequence[str] | None = None,
     ) -> dict[str, Any] | TurnFailure:
         """One turn with its retry and repair. The slot comes first: renewing
@@ -2548,7 +2553,7 @@ class ForgeEngine:
         await self._working_on()
         self._agent_active = True
         outcome = await self._turn_with_repair(
-            role, label, prompt, model, check, replan_ids
+            role, label, prompt, model, check, replan_ids=replan_ids
         )
         self._agent_active = False
         # No agent works on the issue now: a priority issue it stands behind
@@ -2563,6 +2568,7 @@ class ForgeEngine:
         prompt: str,
         model: type[BaseModel],
         check: Check | None,
+        *,
         replan_ids: Sequence[str] | None = None,
     ) -> dict[str, Any] | TurnFailure:
         budget = WaitBudget()
@@ -2578,7 +2584,7 @@ class ForgeEngine:
             thread = turn.thread or thread
         if not turn.ok:
             return self._turn_failure(label, turn)
-        data, errors = self._validate(turn.text, model, check, replan_ids)
+        data, errors = self._validate(turn.text, model, check, replan_ids=replan_ids)
         if data is not None:
             return data
         # The repair quotes the answer it fixes. A stop restart also carries
@@ -2596,7 +2602,7 @@ class ForgeEngine:
             # The repair turn gave no answer at all (a provider stop or a
             # technical failure): not an answer that failed the check twice.
             return self._turn_failure(label, repair)
-        data, errors = self._validate(repair.text, model, check, replan_ids)
+        data, errors = self._validate(repair.text, model, check, replan_ids=replan_ids)
         if data is not None:
             return data
         return TurnFailure(M.invalid_answer_title(label), tuple(errors), invalid=True)
@@ -2618,10 +2624,11 @@ class ForgeEngine:
         person is asked to help, then the step starts again in a new sandbox.
         `prompt` builds the prompt for each try (`_prompt`), so the try after
         a help request shows the answer to it.
+        `replan_ids` gives the re-plan's round ids, listed in a schema error's repair message.
         """
         while True:
             outcome = await self._agent_once(
-                role, label, await prompt(), model, check, replan_ids
+                role, label, await prompt(), model, check, replan_ids=replan_ids
             )
             if not isinstance(outcome, TurnFailure):
                 return outcome

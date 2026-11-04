@@ -255,7 +255,8 @@ PLAN_FIELDS = """
 
 PLAN_SCHEMA = "{" + PLAN_FIELDS + "\n}"
 
-def re_plan_schema(ids: Sequence[str]) -> str:
+
+def _re_plan_schema(ids: Sequence[str]) -> str:
     responses = (
         '\n    {"request": "one of: '
         + ", ".join(ids)
@@ -271,6 +272,7 @@ def re_plan_schema(ids: Sequence[str]) -> str:
         + responses
         + "]\n}"
     )
+
 
 PLAN_CHECK_SCHEMA = """
 {
@@ -510,7 +512,7 @@ def re_planner_prompt(
         (
             f"Answer exactly these ids in `responses`, each once: {', '.join(ids)}."
             if ids
-            else "Leave `responses` empty: there is nothing to answer in this round."
+            else "\nLeave `responses` empty: there is nothing to answer in this round."
         ),
         *_answers(answers),
         "",
@@ -528,7 +530,7 @@ def re_planner_prompt(
         MULTI_REPO_PLAN,
         "",
         UI_PLAN,
-        _schema(re_plan_schema(ids)),
+        _schema(_re_plan_schema(ids)),
     ]
     return "\n".join(parts)
 

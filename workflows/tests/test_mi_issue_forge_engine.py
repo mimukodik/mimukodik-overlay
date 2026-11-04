@@ -681,16 +681,39 @@ def test_plan_changes_go_to_a_re_planner_that_must_follow_people():
 
 def test_replanner_schema_error_repair_lists_round_ids():
     world = happy_world()
-    world.humans["plan"] = [request_changes(labels.PLAN_CHANGES, "Use the API."), approve_plan]
-    world.responses["re_planner"] = [lambda w, t, k: {
-        **default_plan(["acme/api"]),
-        "responses": [{"request": "Reviewer item 1", "outcome": "changed", "response": "done"}],
-    }]
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Use the API."), approve_plan
+    ]
+    world.responses["re_planner"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [
+                {"request": "Reviewer item 1", "outcome": "changed", "response": "done"}
+            ],
+        }
+    ]
     run(world)
     calls = world.calls("re_planner")
     assert "Answer exactly these ids in `responses`, each once: H1." in calls[0]["text"]
     assert '"request": "one of: H1"' in calls[0]["text"]
     assert calls[1]["text"].count("responses: the valid ids are H1") == 1
+
+
+def test_replanner_unknown_id_repair_lists_round_ids():
+    world = happy_world()
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Use the API."), approve_plan
+    ]
+    world.responses["re_planner"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [{"request": "H2", "outcome": "changed", "response": "done"}],
+        }
+    ]
+    run(world)
+    repair = world.calls("re_planner")[1]["text"]
+    assert "responses: unknown ids H2" in repair
+    assert repair.count("responses: the valid ids are H1") == 1
 
 
 def test_plan_changes_without_a_comment_wait_for_one():
@@ -949,6 +972,7 @@ def test_invalid_answer_is_repaired_once_in_the_same_sandbox():
     assert repair["step"] == "plan.repair"
     assert repair["kwargs"]["thread_key"] == first["kwargs"]["thread_key"]
     assert "Your previous answer did not pass the workflow's check:" in repair["text"]
+    assert "the valid ids are" not in repair["text"]
     assert "- questions: Field required" in repair["text"]
     # The previous answer travels along: a cleaned-up sandbox has lost it.
     assert '"status": "plan"' in repair["text"]
