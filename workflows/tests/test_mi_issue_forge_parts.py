@@ -63,17 +63,17 @@ def test_replanner_response_ids_in_prompt():
 @pytest.mark.parametrize(
     ("got", "expected"),
     [
-        ([], "no response for O1"),
-        (["O1", "H1"], "unknown ids H1"),
-        (["O1", "O1"], "more than one response for O1"),
-        (["H1", "H1"], "unknown ids H1"),
+        ([], "no response for K1"),
+        (["K1", "K2"], "unknown ids K2"),
+        (["K1", "K1"], "more than one response for K1"),
+        (["K2", "K2"], "unknown ids K2"),
     ],
 )
 def test_response_id_errors_list_valid_ids(got, expected):
-    check = responses_check("finding", ["O1"], key="earlier_skipped")
+    check = responses_check("finding", ["K1"], key="earlier_skipped")
     errors = check({"status": "done", "earlier_skipped": [{"finding": i} for i in got]})
     assert f"earlier_skipped: {expected}" in errors
-    assert errors.count("earlier_skipped: the valid ids are O1") == 1
+    assert errors.count("earlier_skipped: the valid ids are K1") == 1
 
 
 def test_response_id_errors_list_no_valid_ids():

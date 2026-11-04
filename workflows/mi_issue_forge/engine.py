@@ -351,12 +351,15 @@ def repo_check(expected: Sequence[str]) -> Check:
     return check
 
 
+_RESPONSES_KEY = "responses"
+
+
 def _valid_ids_line(key: str, ids: Sequence[str]) -> str:
     return f"{key}: the valid ids are {', '.join(ids) or '(none)'}"
 
 
 def responses_check(
-    field: str, ids: Sequence[str], *, when_done: bool = True, key: str = "responses"
+    field: str, ids: Sequence[str], *, when_done: bool = True, key: str = _RESPONSES_KEY
 ) -> Check:
     """Every id gets exactly one entry in `key` (with `when_done`, only for a
     final answer: status `done`, or `plan` for a re-plan).
@@ -2529,7 +2532,7 @@ class ForgeEngine:
         except ValidationError as exc:
             errors = format_errors(exc)
             if replan_ids is not None:
-                errors.append(_valid_ids_line("responses", replan_ids))
+                errors.append(_valid_ids_line(_RESPONSES_KEY, replan_ids))
             return None, errors
         errors = check(data) if check else []
         return (None, errors) if errors else (data, [])
@@ -2624,7 +2627,9 @@ class ForgeEngine:
         person is asked to help, then the step starts again in a new sandbox.
         `prompt` builds the prompt for each try (`_prompt`), so the try after
         a help request shows the answer to it.
-        `replan_ids` gives the re-plan's round ids, listed in a schema error's repair message.
+        `replan_ids` gives the re-plan's round ids. With a schema error, they
+        are listed in the repair message and, if repair also fails, the help
+        request.
         """
         while True:
             outcome = await self._agent_once(

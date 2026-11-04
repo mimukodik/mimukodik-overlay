@@ -42,8 +42,8 @@ workflow validates it strictly (`schemas.py`, pydantic, no unknown fields) and
 against the turn's context: only the repositories it was given, and exactly one
 response per objection, request or finding id (`O1`, `H1`, `R1`, `S1`, `K1`). An
 invalid answer gets one repair turn in the same sandbox; its prompt lists the
-errors and quotes the previous answer, and an id error or any schema error of a
-re-plan answer also lists the round's valid ids, so
+errors and quotes the previous answer, and an id error or a schema error in the
+re-plan answer's JSON object also lists the round's valid ids, so
 the repair also works when the runtime had to replace a cleaned-up sandbox. A
 turn the model provider stopped (429, 5xx, overload, a dropped model stream, a
 model-API timeout) waits and then goes on in the same sandbox and thread with
