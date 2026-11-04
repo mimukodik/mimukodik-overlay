@@ -476,8 +476,8 @@ A becslésnek a futárcég már eltárolt adataiból kell jönnie (`carrier_payl
 - H1: Ada: Also show the estimate in the order list.</pre><pre class="hu">Emberek változtatást kértek:
 - H1: Ada: A becslést a rendeléslistában is mutasd meg.</pre></div>
 <div class="row"><pre class="en">Follow every request of people (outcome `changed`). If a request is unclear or would break something, set `status` to `question` and ask.
-Answer every objection and request in `responses`, by its id.</pre><pre class="hu">Kövesd az emberek minden kérését (outcome `changed`). Ha egy kérés nem világos, vagy elrontana valamit, állítsd a `status`-t `question`-re, és kérdezz.
-Válaszolj minden kifogásra és kérésre a `responses` mezőben, az azonosítója szerint.</pre></div>
+Answer exactly these ids in `responses`, each once: O1, H1.</pre><pre class="hu">Kövesd az emberek minden kérését (outcome `changed`). Ha egy kérés nem világos, vagy elrontana valamit, állítsd a `status`-t `question`-re, és kérdezz.
+Pontosan ezekre az azonosítókra válaszolj a `responses` mezőben, mindegyikre egyszer: O1, H1.</pre></div>
 <div class="row"><pre class="en">Understand the work before touching anything: read the issue, its comments and the attachment list given above. Follow any links and read the referenced code in context.
 Decide what &quot;done&quot; means before you plan. If it&#x27;s a bug, work out how to reproduce it, so the implementer can prove the fix.
 If the ask is ambiguous, underspecified, or larger than one coherent change, do NOT guess: set `status` to `question` and ask what you would need to proceed (or how you would split it up). If it is not a software change at all, set `status` to `not_actionable` and explain why in `questions`.
@@ -555,7 +555,7 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;],
   &quot;ui&quot;: {&quot;touches_ui&quot;: true, &quot;kind&quot;: &quot;interaction | static | none&quot;, &quot;before_recording&quot;: true, &quot;reason&quot;: &quot;what changes in the UI, and why a before recording is or is not needed&quot;},
   &quot;responses&quot;: [
-    {&quot;request&quot;: &quot;the id of the objection or request, e.g. O1 or H1&quot;, &quot;outcome&quot;: &quot;changed | no_change_needed&quot;, &quot;response&quot;: &quot;what changed in the plan, or why no change is needed&quot;}
+    {&quot;request&quot;: &quot;one of: O1, H1&quot;, &quot;outcome&quot;: &quot;changed | no_change_needed&quot;, &quot;response&quot;: &quot;what changed in the plan, or why no change is needed&quot;}
   ]
 }
 ```</pre></div></div></section>

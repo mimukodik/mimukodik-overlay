@@ -530,6 +530,7 @@ def template_prompts() -> dict[str, str]:
             ISSUE,
             comments,
             FIRST_PLAN,
+            ids=["O1", "H1"],
             objections=[OBJECTION],
             requests=["Ada: Also show the estimate in the order list."],
         ),

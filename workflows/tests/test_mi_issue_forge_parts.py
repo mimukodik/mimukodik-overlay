@@ -29,6 +29,7 @@ from workflows.mi_issue_forge import prompts as P
 from workflows.mi_issue_forge import schemas as S
 from workflows.mi_issue_forge.ci import evaluate_ci
 from workflows.mi_issue_forge.config import ForgeConfig
+from workflows.mi_issue_forge.engine import ForgeEngine, responses_check
 from workflows.mi_issue_forge.github import GitHubClient, GitHubError
 from workflows.mi_issue_forge.linear_tracker import (
     LinearHttpClient,
@@ -48,6 +49,37 @@ ISSUE = TrackerIssue(
     status_kind="triage",
     status_name="Triage",
 )
+
+
+def test_replanner_response_ids_in_prompt():
+    prompt = P.re_planner_prompt(ISSUE, [], {}, ids=["O1", "O2", "H1"])
+    assert "Answer exactly these ids in `responses`, each once: O1, O2, H1." in prompt
+    assert '"request": "one of: O1, O2, H1"' in prompt
+    empty = P.re_planner_prompt(ISSUE, [], {}, ids=[])
+    assert "Leave `responses` empty: there is nothing to answer in this round." in empty
+    assert '"responses": []' in empty
+
+
+@pytest.mark.parametrize("got, expected", [
+    ([], "no response for O1"),
+    (["O1", "H1"], "unknown ids H1"),
+    (["O1", "O1"], "more than one response for O1"),
+    (["H1", "H1"], "unknown ids H1"),
+])
+def test_response_id_errors_list_valid_ids(got, expected):
+    check = responses_check("request", ["O1"], key="earlier_skipped")
+    errors = check({"status": "done", "earlier_skipped": [{"request": i} for i in got]})
+    assert f"earlier_skipped: {expected}" in errors
+    assert errors.count("earlier_skipped: the valid ids are O1") == 1
+    assert responses_check("request", [], when_done=False)(
+        {"responses": [{"request": "H1"}]}
+    ) == ["responses: unknown ids H1", "responses: the valid ids are (none)"]
+
+
+def test_replanner_schema_error_with_no_ids():
+    data, errors = ForgeEngine._validate('{"responses": []}', S.RePlan, None, [])
+    assert data is None
+    assert errors.count("responses: the valid ids are (none)") == 1
 
 
 def errors(model, data) -> str:

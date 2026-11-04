@@ -371,6 +371,8 @@ def responses_check(
         twice = sorted({i for i in got if got.count(i) > 1})
         if twice:
             errors.append(f"{key}: more than one response for {', '.join(twice)}")
+        if errors:
+            errors.append(f"{key}: the valid ids are {', '.join(ids) or '(none)'}")
         return errors
 
     return check
@@ -2499,7 +2501,10 @@ class ForgeEngine:
 
     @staticmethod
     def _validate(
-        text: str, model: type[BaseModel], check: Check | None
+        text: str,
+        model: type[BaseModel],
+        check: Check | None,
+        replan_ids: Sequence[str] | None = None,
     ) -> tuple[dict[str, Any] | None, list[str]]:
         if final_json_kind(text) == "array":
             # The embedded /code-review asks for an array of findings; say so
@@ -2516,7 +2521,12 @@ class ForgeEngine:
         try:
             data = model.model_validate(parsed).model_dump(mode="json")
         except ValidationError as exc:
-            return None, format_errors(exc)
+            errors = format_errors(exc)
+            if replan_ids is not None:
+                errors.append(
+                    f"responses: the valid ids are {', '.join(replan_ids) or '(none)'}"
+                )
+            return None, errors
         errors = check(data) if check else []
         return (None, errors) if errors else (data, [])
 
@@ -2527,6 +2537,7 @@ class ForgeEngine:
         prompt: str,
         model: type[BaseModel],
         check: Check | None,
+        replan_ids: Sequence[str] | None = None,
     ) -> dict[str, Any] | TurnFailure:
         """One turn with its retry and repair. The slot comes first: renewing
         it may wait for a free slot, ask a person about the slot store or stop
@@ -2536,7 +2547,9 @@ class ForgeEngine:
         await self._renew_slot(full=True)
         await self._working_on()
         self._agent_active = True
-        outcome = await self._turn_with_repair(role, label, prompt, model, check)
+        outcome = await self._turn_with_repair(
+            role, label, prompt, model, check, replan_ids
+        )
         self._agent_active = False
         # No agent works on the issue now: a priority issue it stands behind
         # may take its slot.
@@ -2550,6 +2563,7 @@ class ForgeEngine:
         prompt: str,
         model: type[BaseModel],
         check: Check | None,
+        replan_ids: Sequence[str] | None = None,
     ) -> dict[str, Any] | TurnFailure:
         budget = WaitBudget()
         thread = self._new_thread(role)
@@ -2564,7 +2578,7 @@ class ForgeEngine:
             thread = turn.thread or thread
         if not turn.ok:
             return self._turn_failure(label, turn)
-        data, errors = self._validate(turn.text, model, check)
+        data, errors = self._validate(turn.text, model, check, replan_ids)
         if data is not None:
             return data
         # The repair quotes the answer it fixes. A stop restart also carries
@@ -2582,7 +2596,7 @@ class ForgeEngine:
             # The repair turn gave no answer at all (a provider stop or a
             # technical failure): not an answer that failed the check twice.
             return self._turn_failure(label, repair)
-        data, errors = self._validate(repair.text, model, check)
+        data, errors = self._validate(repair.text, model, check, replan_ids)
         if data is not None:
             return data
         return TurnFailure(M.invalid_answer_title(label), tuple(errors), invalid=True)
@@ -2595,6 +2609,7 @@ class ForgeEngine:
         model: type[BaseModel],
         *,
         check: Check | None = None,
+        replan_ids: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         """Run one agent turn in a new sandbox and return its checked answer.
 
@@ -2605,7 +2620,9 @@ class ForgeEngine:
         a help request shows the answer to it.
         """
         while True:
-            outcome = await self._agent_once(role, label, await prompt(), model, check)
+            outcome = await self._agent_once(
+                role, label, await prompt(), model, check, replan_ids
+            )
             if not isinstance(outcome, TurnFailure):
                 return outcome
             await self.needs_human(outcome.title, outcome.details)
@@ -3326,6 +3343,7 @@ class ForgeEngine:
                             self._require_issue(),
                             discussion,
                             previous,
+                            ids=ids,
                             objections=objections,
                             requests=requests,
                             answers=answers,
@@ -3333,6 +3351,7 @@ class ForgeEngine:
                         comments,
                     ),
                     RePlan,
+                    replan_ids=ids,
                     check=all_checks(
                         responses_check("request", ids), human_requests_followed
                     ),

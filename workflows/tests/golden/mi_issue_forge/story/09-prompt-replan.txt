@@ -111,7 +111,7 @@ The automatic plan check rejected it:
 - O1: [major] The test plan does not cover an order without an estimate, although the issue asks for nothing to be shown then. (evidence: issue: “and nothing when it did not”)
 
 You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.
-Answer every objection and request in `responses`, by its id.
+Answer exactly these ids in `responses`, each once: O1.
 
 Understand the work before touching anything: read the issue, its comments and the attachment list given above. Follow any links and read the referenced code in context.
 Decide what "done" means before you plan. If it's a bug, work out how to reproduce it, so the implementer can prove the fix.
@@ -175,7 +175,7 @@ Output schema:
   "out_of_scope": ["what this change deliberately does not do"],
   "ui": {"touches_ui": true, "kind": "interaction | static | none", "before_recording": true, "reason": "what changes in the UI, and why a before recording is or is not needed"},
   "responses": [
-    {"request": "the id of the objection or request, e.g. O1 or H1", "outcome": "changed | no_change_needed", "response": "what changed in the plan, or why no change is needed"}
+    {"request": "one of: O1", "outcome": "changed | no_change_needed", "response": "what changed in the plan, or why no change is needed"}
   ]
 }
 ```
