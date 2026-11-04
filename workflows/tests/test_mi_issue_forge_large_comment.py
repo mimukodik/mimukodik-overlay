@@ -10,6 +10,7 @@ from workflows.mi_issue_forge.linear_tracker import (
     LinearHttpClient,
     LinearTracker,
     LinearTrackerError,
+    file_comment,
 )
 from workflows.mi_issue_forge.tracker import TrackerIssue
 
@@ -25,7 +26,18 @@ def make_tracker(handler):
     return LinearTracker(LinearHttpClient("Bearer test", http_client=client))
 
 
-@pytest.mark.parametrize("body,uploads", [("hello", False), ("a" * LIMIT, False), ("a" * (LIMIT + 1), True), ("😀" * (LIMIT // 2), False), ("😀" * (LIMIT // 2) + "a", True)])
+@pytest.mark.parametrize(
+    "body,uploads",
+    [
+        ("hello", False),
+        ("a" * LIMIT, False),
+        ("a" * (LIMIT + 1), True),
+        ("a" * 99_999, True),
+        ("a" * 100_000, True),
+        ("😀" * (LIMIT // 2), False),
+        ("😀" * (LIMIT // 2) + "a", True),
+    ],
+)
 def test_comment_size_and_readback(body, uploads):
     calls = []
     posted = []
@@ -129,3 +141,84 @@ def test_large_error_help_request_uses_file():
     asyncio.run(runner._on_failure("plan", error))
     assert error in uploaded[0]
     assert posted == [f"**Forge comment**\n\nThe text is too large and is attached as a file: [Open file]({ASSET})\n\n`mi-issue-forge-file:attached`"]
+
+
+def test_only_own_notice_is_downloaded_once():
+    requests = []
+    notice = file_comment(ASSET)
+
+    def handler(request):
+        requests.append(request)
+        if request.method == "GET":
+            return httpx.Response(200, text="full text")
+        nodes = [
+            {"id": "person", "body": notice, "user": {"id": "person"}},
+            {"id": "app", "body": notice, "user": {"id": "app", "app": True}},
+            {"id": "bot", "body": notice, "botActor": {"name": "bot"}},
+            {"id": "own", "body": notice + "\n", "user": {"id": "me"}},
+            {
+                "id": "no-url",
+                "body": "`mi-issue-forge-file:attached`",
+                "user": {"id": "me"},
+            },
+        ]
+        return httpx.Response(
+            200,
+            json={"data": {"viewer": {"id": "me"},
+                           "issue": {"comments": {"nodes": nodes, "pageInfo": {}}}}},
+        )
+
+    tracker = make_tracker(handler)
+    for _ in range(2):
+        comments = tracker.list_comments(ISSUE)
+        assert [comment.body for comment in comments] == [
+            notice, notice, notice, "full text", "`mi-issue-forge-file:attached`"
+        ]
+    assert sum(request.method == "GET" for request in requests) == 1
+
+
+def test_non_utf8_download_raises():
+    tracker = make_tracker(lambda request: httpx.Response(200, content=b"\xff"))
+    with pytest.raises(LinearTrackerError):
+        tracker._client.download(ASSET)
+
+
+def test_lone_surrogate_in_oversize_body_raises():
+    with pytest.raises(LinearTrackerError):
+        make_tracker(lambda request: httpx.Response(500)).comment(
+            ISSUE, "x" * LIMIT + "\ud800"
+        )
+
+
+@pytest.mark.parametrize("entry", [{"key": "x"}, {"value": "y"}, None])
+def test_invalid_upload_header_raises(entry):
+    def handler(request):
+        upload = {"uploadUrl": UPLOAD, "assetUrl": ASSET, "headers": [entry]}
+        return httpx.Response(200, json={"data": {"fileUpload": {
+            "success": True, "uploadFile": upload
+        }}})
+
+    with pytest.raises(LinearTrackerError):
+        make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+
+
+def test_returned_headers_override_defaults_case_insensitively():
+    def handler(request):
+        if request.method == "PUT":
+            assert request.headers["content-type"] == "application/custom"
+            assert request.headers["cache-control"] == "private"
+            return httpx.Response(200)
+        data = json.loads(request.content)
+        if "ForgeFileUpload" in data["query"]:
+            upload = {"uploadUrl": UPLOAD, "assetUrl": ASSET, "headers": [
+                {"key": "content-type", "value": "application/custom"},
+                {"key": "CACHE-CONTROL", "value": "private"},
+            ]}
+            return httpx.Response(200, json={"data": {"fileUpload": {
+                "success": True, "uploadFile": upload
+            }}})
+        return httpx.Response(200, json={"data": {"commentCreate": {
+            "success": True, "comment": {}
+        }}})
+
+    make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))

@@ -145,9 +145,10 @@ unit margin and sends bodies of at most 99,000 units unchanged. Longer bodies
 are uploaded in full as UTF-8 text to private Linear storage. The issue shows
 **Forge comment**, says the text is too large, and links to the file. For
 example, when a plan is too long, open **Open file** on that comment to read
-the complete plan. The forge downloads its own marked files when reading
-comments. If the upload fails, the adapter raises an error and does not post a
-partial comment; the normal retry and help handling applies.
+the complete plan. When reading comments, the forge downloads marked files
+only from its own key and caches each download by comment ID for the process.
+If the upload fails, the adapter raises an error and does not post a partial
+comment; the normal retry and help handling applies.
 
 ```mermaid
 flowchart LR
