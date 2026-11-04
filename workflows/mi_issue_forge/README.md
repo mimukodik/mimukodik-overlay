@@ -940,8 +940,9 @@ same way.
    (`pixi-plan-changes` is removed right before it), up to the configured limit.
 4. If you send back the plan at the last gate (the third by default), Pixi
    adds `pixi-needs-human` and posts "🛑 **The plan was sent back at all 3
-   gates.**" The `pixi-plan-changes` label stays on the issue. It says the run is closed and will not continue, and asks you to
-   open a new follow-up issue. Narrow the work or split it into smaller issues;
+   gates.**" The `pixi-plan-changes` label stays on the issue. The comment says
+   the run is closed and will not continue, and asks you to open a new
+   follow-up issue. Narrow the work or split it into smaller issues;
    work continues in a new run on the follow-up issue. Removing `pixi-needs-human`
    does not continue the closed run. If the run was stopped and resumes after this
    comment, it closes again without posting the comment a second time. Pixi does
