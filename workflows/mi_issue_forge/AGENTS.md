@@ -23,3 +23,23 @@ changed.
 2. The pull request description lists the reviewers (model and vendor) and
    every finding with how it was handled: changed (and how), or not changed
    (and why).
+
+## Releasing a change
+
+Releasing a change of this workflow to the berek cluster uses the
+`forge-rollout` skill of the `mi-issue-forge` plugin. This is mandatory: the
+porta, berek values and overlay pull requests of a release are merged
+through its steps. The plugin is installed from the marketplace in
+`mimukodik/mi-skill-mi-issue-forge`.
+
+The steps run in this order:
+
+1. `off`: set the forge mode off on berek main.
+2. `porta <pr>`: merge a porta pull request into `deploy`, then wait for its
+   images.
+3. `berek-values <pr>`: merge a berek values pull request.
+4. `overlay <pr>`: merge one mimukodik-overlay pull request, then wait until
+   the api-rs repo cache holds it.
+5. `restore <mode>`: set the forge mode back.
+
+`status` only reads. Without `--execute` every step is a dry run.
