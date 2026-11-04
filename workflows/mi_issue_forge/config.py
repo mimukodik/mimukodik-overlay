@@ -122,6 +122,7 @@ class ForgeConfig:
     agent_principal: str = ""
     grace_seconds: int = 600
     plan_max_rounds: int = 2
+    plan_max_gates: int = 3
     ci_fix_max_attempts: int = 3
     security_fix_max_rounds: int = 2
     ci_poll_seconds: int = 60
@@ -363,6 +364,7 @@ def load_config(env: Mapping[str, str] | None = None) -> ForgeConfig:
         agent_principal=_str(env, "MI_ISSUE_FORGE_AGENT_PRINCIPAL", ""),
         grace_seconds=_int(env, "MI_ISSUE_FORGE_GRACE_SECONDS", 600),
         plan_max_rounds=_int(env, "MI_ISSUE_FORGE_PLAN_MAX_ROUNDS", 2, minimum=1),
+        plan_max_gates=_int(env, "MI_ISSUE_FORGE_PLAN_MAX_GATES", 3, minimum=1),
         ci_fix_max_attempts=_int(env, "MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS", 3),
         security_fix_max_rounds=_int(env, "MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS", 2),
         ci_poll_seconds=_int(env, "MI_ISSUE_FORGE_CI_POLL_SECONDS", 60, minimum=5),

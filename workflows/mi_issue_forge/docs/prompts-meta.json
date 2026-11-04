@@ -169,6 +169,10 @@
    "title": "Túl hosszú komment fájlban"
   },
   {
+   "file": "comments/plan_gate_limit.md",
+   "title": "Tervkapuk határa"
+  },
+  {
    "file": "comments/needs_human.md",
    "title": "pixi-needs-human"
   },

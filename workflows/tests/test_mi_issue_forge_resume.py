@@ -145,6 +145,93 @@ def review_gates(world: World) -> int:
 # ----------------------------------------------------------------- saving
 
 
+@pytest.mark.parametrize("old_state", [False, True])
+def test_plan_gate_count_survives_resume_and_old_state_counts_as_one(old_state):
+    world = happy_world()
+    world.humans["plan"] = [stop]
+    cfg = dataclasses.replace(CFG, plan_max_gates=1)
+    stopped_run(world, cfg)
+    assert world.kv[KEY]["phase_data"]["gate_count"] == 1
+    if old_state:
+        del world.kv[KEY]["phase_data"]["gate_count"]
+    world.tracker.human_add(labels.PLAN_CHANGES)
+    result = resume(world, cfg)
+    assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
+    assert world.roles().count("re_planner") == 0
+    assert labels.NEEDS_HUMAN in world.tracker.label_names
+    assert KEY not in world.kv
+
+
+def test_old_plan_gate_count_is_one_below_the_limit():
+    world = happy_world()
+    world.humans["plan"] = [stop, approve_plan]
+    cfg = dataclasses.replace(CFG, plan_max_gates=2)
+    stopped_run(world, cfg)
+    del world.kv[KEY]["phase_data"]["gate_count"]
+    world.tracker.human_comment("Adjust the plan.")
+    world.tracker.human_add(labels.PLAN_CHANGES)
+    result = resume(world, cfg)
+    assert result["status"] == "merged"
+    assert world.roles().count("re_planner") == 1
+
+
+@pytest.mark.parametrize("label_removed", [False, True])
+def test_resume_after_plan_gate_limit_comment_does_not_repeat_it(label_removed):
+    world = happy_world()
+    world.humans["plan"] = [stop]
+    cfg = dataclasses.replace(CFG, plan_max_gates=1)
+    stopped_run(world, cfg)
+    world.tracker.human_add(labels.PLAN_CHANGES)
+    world.tracker.comment(world.tracker.issue, M.plan_gate_limit(1))
+    if label_removed:
+        world.tracker.remove_label(world.tracker.issue, labels.PLAN_CHANGES)
+    result = resume(world, cfg)
+    assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
+    assert world.tracker.bodies().count(M.plan_gate_limit(1)) == 1
+    assert labels.PLAN_CHANGES not in world.tracker.label_names
+    assert labels.NEEDS_HUMAN in world.tracker.label_names
+    assert KEY not in world.kv
+
+
+def test_resume_recognizes_plan_gate_limit_with_changed_tail():
+    world = happy_world()
+    world.humans["plan"] = [stop]
+    cfg = dataclasses.replace(CFG, plan_max_gates=1)
+    stopped_run(world, cfg)
+    world.tracker.human_add(labels.PLAN_CHANGES)
+    recorded = "🛑 **The plan was sent back at all 1 gates.** A different ending."
+    world.tracker.comment(world.tracker.issue, recorded)
+    result = resume(world, cfg)
+    assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
+    assert world.tracker.bodies().count(recorded) == 1
+    assert M.plan_gate_limit(1) not in world.tracker.bodies()
+
+
+def test_resume_ignores_plan_gate_limit_comment_before_run_start():
+    world = happy_world()
+    world.tracker.comment(world.tracker.issue, M.plan_gate_limit(1))
+    world.humans["plan"] = [stop]
+    cfg = dataclasses.replace(CFG, plan_max_gates=1)
+    stopped_run(world, cfg)
+    world.tracker.human_add(labels.PLAN_CHANGES)
+    result = resume(world, cfg)
+    assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
+    assert world.tracker.bodies().count(M.plan_gate_limit(1)) == 2
+
+
+def test_resume_preserves_a_later_plan_gate_count():
+    world = happy_world()
+    world.humans["plan"] = [request_changes(labels.PLAN_CHANGES, "Adjust it."), stop]
+    cfg = dataclasses.replace(CFG, plan_max_gates=2)
+    stopped_run(world, cfg)
+    assert world.kv[KEY]["phase_data"]["gate_count"] == 2
+    world.tracker.human_add(labels.PLAN_CHANGES)
+    result = resume(world, cfg)
+    assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
+    assert world.roles().count("re_planner") == 1
+    assert KEY not in world.kv
+
+
 def test_a_run_saves_its_state_at_each_phase_and_clears_it_when_done():
     world = happy_world()
     assert run(world)["status"] == "merged"
