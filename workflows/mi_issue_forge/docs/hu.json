@@ -1294,5 +1294,13 @@
   {
     "en": "- ENG-1: pixi-priority was added by a person, but its time in the Linear history is \"\"",
     "hu": "- ENG-1: a pixi-priority címkét ember tette fel, de az ideje a Linear előzményeiben: \"\""
+  },
+  {
+    "en": "Leave `responses` empty: there is nothing to answer in this round.",
+    "hu": "Hagyd üresen a `responses` mezőt: ebben a körben nincs mire válaszolni."
+  },
+  {
+    "en": "Your previous answer did not pass the workflow's check:\n- responses: unknown ids H1\n- responses: the valid ids are none; leave `responses` empty",
+    "hu": "Az előző válaszod nem ment át a workflow ellenőrzésén:\n- responses: ismeretlen azonosító: H1\n- responses: nincs érvényes azonosító; hagyd üresen a `responses` mezőt"
   }
 ]

@@ -401,7 +401,7 @@ def human_requests_followed(ids: Sequence[str]) -> Check:
         if data.get("status") != "plan":
             return []
         return [
-            f"responses: {r['request']} is a request of people; follow it (outcome "
+            f"{_RESPONSES_KEY}: {r['request']} is a request of people; follow it (outcome "
             "changed) or ask with status question"
             for r in data.get("responses") or []
             if r["request"] in human_ids and r["outcome"] != "changed"

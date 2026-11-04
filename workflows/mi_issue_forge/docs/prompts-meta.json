@@ -30,6 +30,15 @@
    ]
   },
   {
+   "id": "re_planner_empty",
+   "file": "prompts/re_planner_empty.txt",
+   "title": "Újratervező: üres kör",
+   "lead": "Ha a körben nincs kifogás vagy kérés, a responses lista üres.",
+   "sources": [
+    "Az újratervező szabályai (lásd fent)"
+   ]
+  },
+  {
    "id": "plan_check",
    "file": "prompts/plan_check.txt",
    "title": "Tervellenőrző (plan checker)",
@@ -138,6 +147,15 @@
    "file": "prompts/repair.txt",
    "title": "Séma-javító újrakérdezés",
    "lead": "Ugyanabban a sandboxban, egyszer, a pontos hibákkal (a pydantic séma és a workflow saját ellenőrzései) és az előző válasz teljes szövegével (az eleje levágva, ha 20 000 karakternél hosszabb), így akkor is működik, ha a runtime közben új sandboxot adott. Ha ez sem sikerül, pixi-needs-human, utána új sandboxban indul újra a lépés; a kockázatbesorolónál helyette high szint jár.",
+   "sources": [
+    "saját"
+   ]
+  },
+  {
+   "id": "repair_empty_round",
+   "file": "prompts/repair_empty_round.txt",
+   "title": "Javító újrakérdezés: üres kör",
+   "lead": "Példa az üres körben megadott érvénytelen válaszazonosító javítására.",
    "sources": [
     "saját"
    ]
