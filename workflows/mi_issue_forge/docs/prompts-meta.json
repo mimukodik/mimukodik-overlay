@@ -11,6 +11,7 @@
     "Centaur githubbot <code>DEFAULT_ISSUE_PROMPT</code> (services/githubbot/src/issue-prompt.ts), Linear issue-ra igazítva: megértés, „do NOT guess” → <code>question</code>",
     "Centaur linearbot <code>OWNERSHIP_CONTEXT</code>: ismétlődő feladat („with the `linear` tool” → „in Linear” (a tool-nevek Claude-specifikusak))",
     "saját: az issue-blokk csatolmány-sora (minden olyan promptban, amely az issue csatolmányait felsorolja): az uploads.linear.app fájlokhoz Linear-hozzáférés kell („need your Linear access”)",
+    "saját: a „The plan:” lista utolsó sora: amit a terv eltávolít, átnevez vagy megváltoztat, annak minden megmaradó használatát megkeresi, és megmondja, mi lesz vele (a kihagyott használat újabb ellenőrzési kört visz el)",
     "saját (a mi-issue-forge szabályai: a workflow beszél a Linearrel és a GitHubbal, egy turn minden repóra, JSON a végén)",
     "saját: a <code>ui</code> mező (érinti-e a UI-t; interakció: videó, statikus: képernyőkép; „előtte” felvétel meglévő elem változásánál kell, új elemnél nem)"
    ]
