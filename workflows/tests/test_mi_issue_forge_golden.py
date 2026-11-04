@@ -19,6 +19,7 @@ from pathlib import Path
 from _mi_issue_forge_story import story_entries, template_prompts
 
 from workflows.mi_issue_forge import messages as M
+from workflows.mi_issue_forge.linear_tracker import file_comment
 from workflows.mi_issue_forge.tracker import LabelActor
 
 GOLDEN = Path(__file__).parent / "golden" / "mi_issue_forge"
@@ -38,6 +39,7 @@ PRS = [
 def comment_templates() -> dict[str, str]:
     token = "task0001abcd:human-1"
     return {
+        "file_comment": file_comment("https://uploads.linear.app/workspace/file"),
         "sandbox_missing": M.sandbox_missing(),
         "implementation_sandbox_missing": M.implementation_sandbox_missing(),
         "needs_human": M.needs_human(

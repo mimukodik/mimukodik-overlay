@@ -165,6 +165,10 @@
  "comments_lead": "Minden Linear komment angol. A user story oldal a fő kommenteket mutatja; a többi változat (például a low kockázat automatikus merge-dzsel vagy árnyék módban, a mintavételes Done, több segítségkérés-cím, a PR leírása) csak a messages.py-ban és az engine.py-ban van.",
  "comments": [
   {
+   "file": "comments/file_comment.md",
+   "title": "Túl hosszú komment fájlban"
+  },
+  {
    "file": "comments/needs_human.md",
    "title": "pixi-needs-human"
   },
