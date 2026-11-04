@@ -498,8 +498,7 @@ def re_planner_prompt(
                 "outcome to `no_change_needed` and explain your tradeoffs in `response`.\n"
                 "A `minor` objection is optional: change the plan only if that makes it better, "
                 "otherwise answer `no_change_needed` with the reason; changing the plan for "
-                "every minor point "
-                "adds work the issue does not need."
+                "every minor point adds work the issue does not need."
             ),
         ]
     if requests:

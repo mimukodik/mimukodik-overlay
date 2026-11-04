@@ -26,6 +26,7 @@
     "<a href=\"https://www.anthropic.com/engineering/building-effective-agents\">Anthropic: Building effective agents</a> (evaluator-optimizer)",
     "<a href=\"https://google.github.io/eng-practices/review/developer/handling-comments.html\">Google eng-practices</a> és az Anthropic <code>no_change_needed</code>: egy AI kifogással indoklással szabad nem egyetérteni",
     "saját: a kötelező <code>responses</code> mező, és hogy az ember kérését követni kell",
+    "<a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a> („If you fix every finding, you end up with extra abstraction layers and tests for cases that can’t happen.”): a <code>minor</code> kifogás opcionális, indokkal <code>no_change_needed</code> is lehet a válasz",
     "saját: a <code>ui</code> mező, mint a tervezőnél"
    ]
   },
