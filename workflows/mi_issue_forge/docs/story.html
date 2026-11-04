@@ -892,8 +892,8 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
 - O1: [major] The test plan does not cover an order without an estimate, although the issue asks for nothing to be shown then. (evidence: issue: “and nothing when it did not”)</pre><pre class="hu">Az automatikus tervellenőrzés elutasította:
 - O1: [major] A tesztterv nem fedi le a becslés nélküli rendelést, pedig az issue szerint ilyenkor semmit sem szabad mutatni. (bizonyíték: issue: „és semmit, ha nem”)</pre></div>
 <div class="row"><pre class="en">You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.
-Answer every objection and request in `responses`, by its id.</pre><pre class="hu">Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet.
-Válaszolj minden kifogásra és kérésre a `responses` mezőben, az azonosítója szerint.</pre></div>
+Answer exactly these ids in `responses`, each once: O1.</pre><pre class="hu">Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet.
+Pontosan erre az azonosítóra válaszolj a `responses` mezőben, egyszer: O1.</pre></div>
 <div class="row"><pre class="en">Understand the work before touching anything: read the issue, its comments and the attachment list given above. Follow any links and read the referenced code in context.
 Decide what &quot;done&quot; means before you plan. If it&#x27;s a bug, work out how to reproduce it, so the implementer can prove the fix.
 If the ask is ambiguous, underspecified, or larger than one coherent change, do NOT guess: set `status` to `question` and ask what you would need to proceed (or how you would split it up). If it is not a software change at all, set `status` to `not_actionable` and explain why in `questions`.
@@ -971,7 +971,7 @@ Ha ez ismétlődő feladatnak tűnik, a korábbi példányai valószínűleg má
   &quot;out_of_scope&quot;: [&quot;what this change deliberately does not do&quot;],
   &quot;ui&quot;: {&quot;touches_ui&quot;: true, &quot;kind&quot;: &quot;interaction | static | none&quot;, &quot;before_recording&quot;: true, &quot;reason&quot;: &quot;what changes in the UI, and why a before recording is or is not needed&quot;},
   &quot;responses&quot;: [
-    {&quot;request&quot;: &quot;the id of the objection or request, e.g. O1 or H1&quot;, &quot;outcome&quot;: &quot;changed | no_change_needed&quot;, &quot;response&quot;: &quot;what changed in the plan, or why no change is needed&quot;}
+    {&quot;request&quot;: &quot;one of: O1&quot;, &quot;outcome&quot;: &quot;changed | no_change_needed&quot;, &quot;response&quot;: &quot;what changed in the plan, or why no change is needed&quot;}
   ]
 }
 ```</pre></div></div></section>

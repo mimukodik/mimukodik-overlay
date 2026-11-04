@@ -255,15 +255,24 @@ PLAN_FIELDS = """
 
 PLAN_SCHEMA = "{" + PLAN_FIELDS + "\n}"
 
-RE_PLAN_SCHEMA = (
-    "{"
-    + PLAN_FIELDS
-    + """,
-  "responses": [
-    {"request": "the id of the objection or request, e.g. O1 or H1", "outcome": "changed | no_change_needed", "response": "what changed in the plan, or why no change is needed"}
-  ]
-}"""
-)
+
+def _re_plan_schema(ids: Sequence[str]) -> str:
+    responses = (
+        '\n    {"request": "one of: '
+        + ", ".join(ids)
+        + '", "outcome": "changed | no_change_needed", "response": "what changed in the plan, or why no change is needed"}\n  '
+        if ids
+        else ""
+    )
+    return (
+        "{"
+        + PLAN_FIELDS
+        + """,
+  "responses": ["""
+        + responses
+        + "]\n}"
+    )
+
 
 PLAN_CHECK_SCHEMA = """
 {
@@ -455,6 +464,7 @@ def re_planner_prompt(
     comments: Sequence[TrackerComment],
     previous_plan: Mapping[str, Any],
     *,
+    ids: Sequence[str],
     objections: Sequence[Mapping[str, Any]] = (),
     requests: Sequence[str] = (),
     answers: Sequence[str] = (),
@@ -499,7 +509,11 @@ def re_planner_prompt(
             ),
         ]
     parts += [
-        "Answer every objection and request in `responses`, by its id.",
+        (
+            f"Answer exactly these ids in `responses`, each once: {', '.join(ids)}."
+            if ids
+            else "\nLeave `responses` empty: there is nothing to answer in this round."
+        ),
         *_answers(answers),
         "",
         UNDERSTAND_PLAN,
@@ -516,7 +530,7 @@ def re_planner_prompt(
         MULTI_REPO_PLAN,
         "",
         UI_PLAN,
-        _schema(RE_PLAN_SCHEMA),
+        _schema(_re_plan_schema(ids)),
     ]
     return "\n".join(parts)
 

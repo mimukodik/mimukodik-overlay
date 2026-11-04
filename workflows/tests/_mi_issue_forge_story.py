@@ -530,9 +530,11 @@ def template_prompts() -> dict[str, str]:
             ISSUE,
             comments,
             FIRST_PLAN,
+            ids=["O1", "H1"],
             objections=[OBJECTION],
             requests=["Ada: Also show the estimate in the order list."],
         ),
+        "re_planner_empty": P.re_planner_prompt(ISSUE, comments, FIRST_PLAN, ids=[]),
         "plan_check": P.plan_check_prompt(ISSUE, comments, plan),
         "implementer": P.implement_prompt(
             ISSUE,
@@ -633,6 +635,14 @@ def template_prompts() -> dict[str, str]:
         "repair": P.repair_prompt(
             ["repositories.1.checks: Field required"],
             'Done.\n\n```json\n{"repositories": [{"repo": "acme/shop-api"}]}\n```',
+        ),
+        "repair_empty_round": P.repair_prompt(
+            [
+                "responses: unknown ids H1",
+                "responses: the valid ids are none; leave `responses` empty",
+            ],
+            '```json\n{"status": "plan", "responses": [{"request": "H1", '
+            '"outcome": "changed", "response": "done"}]}\n```',
         ),
         "continue": P.continue_prompt("the model is at capacity"),
     }

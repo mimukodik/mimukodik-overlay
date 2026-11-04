@@ -351,11 +351,21 @@ def repo_check(expected: Sequence[str]) -> Check:
     return check
 
 
+_RESPONSES_KEY = "responses"
+
+
+def _valid_ids_line(key: str, ids: Sequence[str]) -> str:
+    if not ids:
+        return f"{key}: the valid ids are none; leave `{key}` empty"
+    return f"{key}: the valid ids are {', '.join(ids)}"
+
+
 def responses_check(
-    field: str, ids: Sequence[str], *, when_done: bool = True, key: str = "responses"
+    field: str, ids: Sequence[str], *, when_done: bool = True, key: str = _RESPONSES_KEY
 ) -> Check:
     """Every id gets exactly one entry in `key` (with `when_done`, only for a
-    final answer: status `done`, or `plan` for a re-plan)."""
+    final answer: status `done`, or `plan` for a re-plan).
+    Any id error ends with the valid ids line."""
 
     def check(data: dict[str, Any]) -> list[str]:
         if when_done and data.get("status") not in ("done", "plan"):
@@ -371,25 +381,33 @@ def responses_check(
         twice = sorted({i for i in got if got.count(i) > 1})
         if twice:
             errors.append(f"{key}: more than one response for {', '.join(twice)}")
+        if errors:
+            errors.append(_valid_ids_line(key, ids))
         return errors
 
     return check
 
 
-def human_requests_followed(data: dict[str, Any]) -> list[str]:
+def human_requests_followed(ids: Sequence[str]) -> Check:
     """A finished re-plan must follow people's requests.
 
+    Only the round's H ids count as requests of people.
     Only checked when `status` is `plan`: a re-planner that asks a question
     has not changed the plan yet, so its responses may say so.
     """
-    if data.get("status") != "plan":
-        return []
-    return [
-        f"responses: {r['request']} is a request of people; follow it (outcome "
-        "changed) or ask with status question"
-        for r in data.get("responses") or []
-        if str(r["request"]).startswith("H") and r["outcome"] != "changed"
-    ]
+    human_ids = {i for i in ids if i.startswith("H")}
+
+    def check(data: dict[str, Any]) -> list[str]:
+        if data.get("status") != "plan":
+            return []
+        return [
+            f"{_RESPONSES_KEY}: {r['request']} is a request of people; follow it (outcome "
+            "changed) or ask with status question"
+            for r in data.get("responses") or []
+            if r["request"] in human_ids and r["outcome"] != "changed"
+        ]
+
+    return check
 
 
 def all_checks(*checks: Check | None) -> Check:
@@ -2499,7 +2517,11 @@ class ForgeEngine:
 
     @staticmethod
     def _validate(
-        text: str, model: type[BaseModel], check: Check | None
+        text: str,
+        model: type[BaseModel],
+        check: Check | None,
+        *,
+        replan_ids: Sequence[str] | None = None,
     ) -> tuple[dict[str, Any] | None, list[str]]:
         if final_json_kind(text) == "array":
             # The embedded /code-review asks for an array of findings; say so
@@ -2516,7 +2538,10 @@ class ForgeEngine:
         try:
             data = model.model_validate(parsed).model_dump(mode="json")
         except ValidationError as exc:
-            return None, format_errors(exc)
+            errors = format_errors(exc)
+            if replan_ids is not None:
+                errors.append(_valid_ids_line(_RESPONSES_KEY, replan_ids))
+            return None, errors
         errors = check(data) if check else []
         return (None, errors) if errors else (data, [])
 
@@ -2527,6 +2552,8 @@ class ForgeEngine:
         prompt: str,
         model: type[BaseModel],
         check: Check | None,
+        *,
+        replan_ids: Sequence[str] | None = None,
     ) -> dict[str, Any] | TurnFailure:
         """One turn with its retry and repair. The slot comes first: renewing
         it may wait for a free slot, ask a person about the slot store or stop
@@ -2536,7 +2563,9 @@ class ForgeEngine:
         await self._renew_slot(full=True)
         await self._working_on()
         self._agent_active = True
-        outcome = await self._turn_with_repair(role, label, prompt, model, check)
+        outcome = await self._turn_with_repair(
+            role, label, prompt, model, check, replan_ids=replan_ids
+        )
         self._agent_active = False
         # No agent works on the issue now: a priority issue it stands behind
         # may take its slot.
@@ -2550,6 +2579,8 @@ class ForgeEngine:
         prompt: str,
         model: type[BaseModel],
         check: Check | None,
+        *,
+        replan_ids: Sequence[str] | None = None,
     ) -> dict[str, Any] | TurnFailure:
         budget = WaitBudget()
         thread = self._new_thread(role)
@@ -2564,7 +2595,7 @@ class ForgeEngine:
             thread = turn.thread or thread
         if not turn.ok:
             return self._turn_failure(label, turn)
-        data, errors = self._validate(turn.text, model, check)
+        data, errors = self._validate(turn.text, model, check, replan_ids=replan_ids)
         if data is not None:
             return data
         # The repair quotes the answer it fixes. A stop restart also carries
@@ -2582,7 +2613,7 @@ class ForgeEngine:
             # The repair turn gave no answer at all (a provider stop or a
             # technical failure): not an answer that failed the check twice.
             return self._turn_failure(label, repair)
-        data, errors = self._validate(repair.text, model, check)
+        data, errors = self._validate(repair.text, model, check, replan_ids=replan_ids)
         if data is not None:
             return data
         return TurnFailure(M.invalid_answer_title(label), tuple(errors), invalid=True)
@@ -2595,6 +2626,7 @@ class ForgeEngine:
         model: type[BaseModel],
         *,
         check: Check | None = None,
+        replan_ids: Sequence[str] | None = None,
     ) -> dict[str, Any]:
         """Run one agent turn in a new sandbox and return its checked answer.
 
@@ -2603,9 +2635,14 @@ class ForgeEngine:
         person is asked to help, then the step starts again in a new sandbox.
         `prompt` builds the prompt for each try (`_prompt`), so the try after
         a help request shows the answer to it.
+        `replan_ids` gives the re-plan's round ids. With a schema error, they
+        are listed in the repair message and, if repair also fails, the help
+        request.
         """
         while True:
-            outcome = await self._agent_once(role, label, await prompt(), model, check)
+            outcome = await self._agent_once(
+                role, label, await prompt(), model, check, replan_ids=replan_ids
+            )
             if not isinstance(outcome, TurnFailure):
                 return outcome
             await self.needs_human(outcome.title, outcome.details)
@@ -3326,6 +3363,7 @@ class ForgeEngine:
                             self._require_issue(),
                             discussion,
                             previous,
+                            ids=ids,
                             objections=objections,
                             requests=requests,
                             answers=answers,
@@ -3333,8 +3371,9 @@ class ForgeEngine:
                         comments,
                     ),
                     RePlan,
+                    replan_ids=ids,
                     check=all_checks(
-                        responses_check("request", ids), human_requests_followed
+                        responses_check("request", ids), human_requests_followed(ids)
                     ),
                 )
             if plan["status"] != "plan":

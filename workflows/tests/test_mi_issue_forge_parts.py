@@ -29,6 +29,11 @@ from workflows.mi_issue_forge import prompts as P
 from workflows.mi_issue_forge import schemas as S
 from workflows.mi_issue_forge.ci import evaluate_ci
 from workflows.mi_issue_forge.config import ForgeConfig
+from workflows.mi_issue_forge.engine import (
+    ForgeEngine,
+    human_requests_followed,
+    responses_check,
+)
 from workflows.mi_issue_forge.github import GitHubClient, GitHubError
 from workflows.mi_issue_forge.linear_tracker import (
     LinearHttpClient,
@@ -48,6 +53,61 @@ ISSUE = TrackerIssue(
     status_kind="triage",
     status_name="Triage",
 )
+
+
+def test_replanner_response_ids_in_prompt():
+    prompt = P.re_planner_prompt(ISSUE, [], {}, ids=["O1", "O2", "H1"])
+    assert "Answer exactly these ids in `responses`, each once: O1, O2, H1." in prompt
+    assert '"request": "one of: O1, O2, H1"' in prompt
+    empty = P.re_planner_prompt(ISSUE, [], {}, ids=[])
+    assert "\n\nLeave `responses` empty: there is nothing to answer in this round." in empty
+    assert '"responses": []' in empty
+
+
+@pytest.mark.parametrize(
+    ("got", "expected"),
+    [
+        ([], "no response for K1"),
+        (["K1", "K2"], "unknown ids K2"),
+        (["K1", "K1"], "more than one response for K1"),
+        (["K2", "K2"], "unknown ids K2"),
+    ],
+)
+def test_response_id_errors_list_valid_ids(got, expected):
+    check = responses_check("finding", ["K1"], key="earlier_skipped")
+    errors = check({"status": "done", "earlier_skipped": [{"finding": i} for i in got]})
+    assert f"earlier_skipped: {expected}" in errors
+    assert errors.count("earlier_skipped: the valid ids are K1") == 1
+
+
+def test_response_id_errors_list_no_valid_ids():
+    assert responses_check("request", [], when_done=False)(
+        {"responses": [{"request": "H1"}]}
+    ) == [
+        "responses: unknown ids H1",
+        "responses: the valid ids are none; leave `responses` empty",
+    ]
+
+
+def test_unknown_human_id_is_not_a_request_of_people():
+    check = human_requests_followed(["O1"])
+    assert check(
+        {
+            "status": "plan",
+            "responses": [
+                {"request": "O1", "outcome": "changed"},
+                {"request": "H2", "outcome": "no_change_needed"},
+            ],
+        }
+    ) == []
+
+
+def test_replanner_schema_error_with_no_ids():
+    data, errors = ForgeEngine._validate(
+        '{"responses": []}', S.RePlan, None, replan_ids=[]
+    )
+    assert data is None
+    assert errors.count("responses: the valid ids are none; leave `responses` empty") == 1
 
 
 def errors(model, data) -> str:

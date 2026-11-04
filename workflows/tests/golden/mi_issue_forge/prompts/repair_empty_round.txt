@@ -1,0 +1,15 @@
+Your previous answer did not pass the workflow's check:
+- responses: unknown ids H1
+- responses: the valid ids are none; leave `responses` empty
+
+Your previous answer is quoted between the two marker lines below; if it was very long, its start is left out, as its first line says. Correct it; if you do not see it earlier in this conversation, work from this copy alone.
+
+-----BEGIN PREVIOUS ANSWER-----
+
+```json
+{"status": "plan", "responses": [{"request": "H1", "outcome": "changed", "response": "done"}]}
+```
+
+-----END PREVIOUS ANSWER-----
+
+Reply again with only the corrected ```json block that matches the schema.
