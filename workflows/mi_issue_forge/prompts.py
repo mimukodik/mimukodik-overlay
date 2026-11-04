@@ -477,8 +477,8 @@ def re_planner_prompt(
         (
             "The new plan must be a complete replacement: someone who never saw the "
             "previous plan must understand it from this one alone, so write every part "
-            "out in full instead of pointing to the previous plan. Say what changed "
-            "only in `responses`."
+            "out in full instead of pointing to the previous plan."
+            + (" Say what changed only in `responses`." if ids else "")
         ),
         "",
         A.READ_ONLY_MODE,
