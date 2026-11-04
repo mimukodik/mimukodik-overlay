@@ -148,6 +148,8 @@ def test_large_error_help_request_uses_file():
 def test_only_own_notice_is_downloaded_once():
     requests = []
     notice = file_comment(ASSET)
+    wrong_host = file_comment("https://evil.example/file")
+    lookalike_host = file_comment("https://uploads.linear.app.evil.example/file")
 
     def handler(request):
         requests.append(request)
@@ -160,6 +162,8 @@ def test_only_own_notice_is_downloaded_once():
             {"id": "own", "body": notice + "\n", "user": {"id": "me"}},
             {"id": "before", "body": "quoted:\n" + notice, "user": {"id": "me"}},
             {"id": "after", "body": notice + "\nquoted", "user": {"id": "me"}},
+            {"id": "wrong-host", "body": wrong_host, "user": {"id": "me"}},
+            {"id": "lookalike", "body": lookalike_host, "user": {"id": "me"}},
             {
                 "id": "no-url",
                 "body": "`mi-issue-forge-file:attached`",
@@ -177,7 +181,8 @@ def test_only_own_notice_is_downloaded_once():
         comments = tracker.list_comments(ISSUE)
         assert [comment.body for comment in comments] == [
             notice, notice, notice, "full text", "quoted:\n" + notice,
-            notice + "\nquoted", "`mi-issue-forge-file:attached`"
+            notice + "\nquoted", wrong_host, lookalike_host,
+            "`mi-issue-forge-file:attached`"
         ]
     assert sum(request.method == "GET" for request in requests) == 1
 
@@ -207,6 +212,31 @@ def test_invalid_upload_header_raises(entry):
         }}})
 
     with pytest.raises(LinearTrackerError):
+        make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+
+
+@pytest.mark.parametrize("headers", [5, True, {}])
+def test_invalid_upload_headers_container_raises(headers):
+    def handler(request):
+        upload = {"uploadUrl": UPLOAD, "assetUrl": ASSET, "headers": headers}
+        return httpx.Response(200, json={"data": {"fileUpload": {
+            "success": True, "uploadFile": upload
+        }}})
+
+    with pytest.raises(
+        LinearTrackerError, match="^Linear fileUpload returned invalid headers$"
+    ):
+        make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+
+
+def test_upload_url_with_lone_surrogate_raises():
+    def handler(request):
+        upload = {"uploadUrl": "https://x/\ud800", "assetUrl": ASSET}
+        return httpx.Response(200, content=json.dumps({"data": {"fileUpload": {
+            "success": True, "uploadFile": upload
+        }}}).encode())
+
+    with pytest.raises(LinearTrackerError, match="^Linear file upload failed$"):
         make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
 
 

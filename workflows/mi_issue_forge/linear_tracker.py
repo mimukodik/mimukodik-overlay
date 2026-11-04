@@ -95,7 +95,9 @@ FILE_NOTICE_PREFIX = (
 )
 FILE_NOTICE_SUFFIX = f")\n\n`{FILE_MARKER}attached`"
 FILE_NOTICE = re.compile(
-    re.escape(FILE_NOTICE_PREFIX) + f"({FILE_URL.pattern})" + re.escape(FILE_NOTICE_SUFFIX)
+    re.escape(FILE_NOTICE_PREFIX)
+    + f"(?P<url>{FILE_URL.pattern})"
+    + re.escape(FILE_NOTICE_SUFFIX)
 )
 
 
@@ -240,11 +242,13 @@ class LinearHttpClient:
 
     def upload(self, url: str, content: bytes, headers: dict[str, str]) -> None:
         try:
-            request = self._http.build_request("PUT", url, content=content, headers=headers)
+            request = self._http.build_request(
+                "PUT", url, content=content, headers=headers
+            )
             if "authorization" not in {key.lower() for key in headers}:
                 request.headers.pop("Authorization", None)
             self._http.send(request).raise_for_status()
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        except (httpx.HTTPError, httpx.InvalidURL, UnicodeEncodeError) as exc:
             raise LinearTrackerError("Linear file upload failed") from exc
 
     def download(self, url: str) -> str:
@@ -362,7 +366,7 @@ class LinearTracker:
                 if match:
                     if comment_id not in self._comment_files:
                         self._comment_files[comment_id] = self._client.download(
-                            match.group(1)
+                            match.group("url")
                         )
                     body = self._comment_files[comment_id]
             comments.append(
@@ -523,7 +527,10 @@ class LinearTracker:
                     "Cache-Control": "public, max-age=31536000",
                 }
             )
-            for item in upload.get("headers") or []:
+            returned_headers = upload.get("headers", [])
+            if not isinstance(returned_headers, list):
+                raise LinearTrackerError("Linear fileUpload returned invalid headers")
+            for item in returned_headers:
                 if (
                     not isinstance(item, dict)
                     or not isinstance(item.get("key"), str)
