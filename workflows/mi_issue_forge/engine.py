@@ -3397,7 +3397,6 @@ class ForgeEngine:
         return any(M.is_plan_gate_limit(b) for b in bodies[last_start + 1 :])
 
     async def _close_plan_gate_limit(self, gates: int, *, posted: bool = False) -> None:
-        await self.remove_label(labels.PLAN_CHANGES)
         await self.add_label(labels.NEEDS_HUMAN)
         if not posted:
             await self.comment(M.plan_gate_limit(gates))
