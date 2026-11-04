@@ -892,7 +892,9 @@ Csak a dátumot, a vásárló nyelvi beállítása szerint.</pre></div>
 - O1: [major] The test plan does not cover an order without an estimate, although the issue asks for nothing to be shown then. (evidence: issue: “and nothing when it did not”)</pre><pre class="hu">Az automatikus tervellenőrzés elutasította:
 - O1: [major] A tesztterv nem fedi le a becslés nélküli rendelést, pedig az issue szerint ilyenkor semmit sem szabad mutatni. (bizonyíték: issue: „és semmit, ha nem”)</pre></div>
 <div class="row"><pre class="en">You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.
+A `minor` objection is optional: change the plan only if that makes it better, otherwise answer `no_change_needed` with the reason; changing the plan for every minor point adds work the issue does not need.
 Answer exactly these ids in `responses`, each once: O1.</pre><pre class="hu">Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet.
+A `minor` kifogás opcionális: csak akkor változtass a terven, ha attól jobb lesz, egyébként válaszolj `no_change_needed`-del és az indokkal; ha minden apró pont miatt módosul a terv, az az issue-hoz nem szükséges munkát hoz.
 Pontosan erre az azonosítóra válaszolj a `responses` mezőben, egyszer: O1.</pre></div>
 <div class="row"><pre class="en">Understand the work before touching anything: read the issue, its comments and the attachment list given above. Follow any links and read the referenced code in context.
 Decide what &quot;done&quot; means before you plan. If it&#x27;s a bug, work out how to reproduce it, so the implementer can prove the fix.

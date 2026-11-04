@@ -109,6 +109,7 @@ The automatic plan check rejected it:
 - O1: [major] The test plan does not cover an order without an estimate, although the issue asks for nothing to be shown then. (evidence: issue: “and nothing when it did not”)
 
 You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.
+A `minor` objection is optional: change the plan only if that makes it better, otherwise answer `no_change_needed` with the reason; changing the plan for every minor point adds work the issue does not need.
 
 People asked for changes:
 - H1: Ada: Also show the estimate in the order list.

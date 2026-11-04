@@ -272,8 +272,8 @@
     "hu": "Az automatikus tervellenőrzés elutasította:\n- O1: [major] A tesztterv nem fedi le a becslés nélküli rendelést, pedig az issue szerint ilyenkor semmit sem szabad mutatni. (bizonyíték: issue: „és semmit, ha nem”)"
   },
   {
-    "en": "You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.",
-    "hu": "Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet."
+    "en": "You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.\nA `minor` objection is optional: change the plan only if that makes it better, otherwise answer `no_change_needed` with the reason; changing the plan for every minor point adds work the issue does not need.",
+    "hu": "Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet.\nA `minor` kifogás opcionális: csak akkor változtass a terven, ha attól jobb lesz, egyébként válaszolj `no_change_needed`-del és az indokkal; ha minden apró pont miatt módosul a terv, az az issue-hoz nem szükséges munkát hoz."
   },
   {
     "en": "People asked for changes:\n- H1: Ada: Also show the estimate in the order list.",
@@ -696,8 +696,8 @@
     "hu": "Emberek válaszai a korábbi kérdéseidre:\n- Ada: Csak a dátumot, a vásárló nyelvi beállítása szerint."
   },
   {
-    "en": "You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.\nAnswer exactly these ids in `responses`, each once: O1.",
-    "hu": "Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet.\nPontosan erre az azonosítóra válaszolj a `responses` mezőben, egyszer: O1."
+    "en": "You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.\nA `minor` objection is optional: change the plan only if that makes it better, otherwise answer `no_change_needed` with the reason; changing the plan for every minor point adds work the issue does not need.\nAnswer exactly these ids in `responses`, each once: O1.",
+    "hu": "Egyet nem érthetsz egy kifogással: ilyenkor tartsd meg a terv azon részét, állítsd az outcome-ot `no_change_needed`-re, és a `response` mezőben magyarázd el a mérlegelésedet.\nA `minor` kifogás opcionális: csak akkor változtass a terven, ha attól jobb lesz, egyébként válaszolj `no_change_needed`-del és az indokkal; ha minden apró pont miatt módosul a terv, az az issue-hoz nem szükséges munkát hoz.\nPontosan erre az azonosítóra válaszolj a `responses` mezőben, egyszer: O1."
   },
   {
     "en": "📝 **Plan**",

@@ -3447,11 +3447,7 @@ class ForgeEngine:
                 ):
                     plan = await self._make_plan(
                         _without_responses(plan),
-                        objections=[
-                            o
-                            for o in check["objections"]
-                            if o["severity"] in ("blocker", "major")
-                        ],
+                        objections=check["objections"],
                     )
                     continue
                 gate_count += 1
