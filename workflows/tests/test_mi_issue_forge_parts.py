@@ -79,7 +79,10 @@ def test_response_id_errors_list_valid_ids(got, expected):
 def test_response_id_errors_list_no_valid_ids():
     assert responses_check("request", [], when_done=False)(
         {"responses": [{"request": "H1"}]}
-    ) == ["responses: unknown ids H1", "responses: the valid ids are (none)"]
+    ) == [
+        "responses: unknown ids H1",
+        "responses: the valid ids are none; leave `responses` empty",
+    ]
 
 
 def test_unknown_human_id_is_not_a_request_of_people():
@@ -96,7 +99,7 @@ def test_unknown_human_id_is_not_a_request_of_people():
 def test_replanner_schema_error_with_no_ids():
     data, errors = ForgeEngine._validate('{"responses": []}', S.RePlan, None, replan_ids=[])
     assert data is None
-    assert errors.count("responses: the valid ids are (none)") == 1
+    assert errors.count("responses: the valid ids are none; leave `responses` empty") == 1
 
 
 def errors(model, data) -> str:

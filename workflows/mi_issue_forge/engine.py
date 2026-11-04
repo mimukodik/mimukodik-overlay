@@ -355,7 +355,9 @@ _RESPONSES_KEY = "responses"
 
 
 def _valid_ids_line(key: str, ids: Sequence[str]) -> str:
-    return f"{key}: the valid ids are {', '.join(ids) or '(none)'}"
+    if not ids:
+        return f"{key}: the valid ids are none; leave `{key}` empty"
+    return f"{key}: the valid ids are {', '.join(ids)}"
 
 
 def responses_check(
