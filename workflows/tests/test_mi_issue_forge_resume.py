@@ -185,10 +185,12 @@ def test_resume_after_plan_gate_limit_comment_does_not_repeat_it(label_removed):
     world.tracker.comment(world.tracker.issue, M.plan_gate_limit(1))
     if label_removed:
         world.tracker.remove_label(world.tracker.issue, labels.PLAN_CHANGES)
+    events_before_resume = len(world.tracker.label_events)
     result = resume(world, cfg)
     assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
     assert world.tracker.bodies().count(M.plan_gate_limit(1)) == 1
-    assert labels.PLAN_CHANGES not in world.tracker.label_names
+    assert (labels.PLAN_CHANGES in world.tracker.label_names) is not label_removed
+    assert ("remove", labels.PLAN_CHANGES) not in world.tracker.label_events[events_before_resume:]
     assert labels.NEEDS_HUMAN in world.tracker.label_names
     assert KEY not in world.kv
 

@@ -822,10 +822,16 @@ def test_plan_changes_at_gate_limit_stop_the_run(limit):
         return comment(issue, body)
 
     world.tracker.comment = record_comment
+    events_before_close = []
+
+    def request_final_changes(w):
+        w.tracker.human_add(labels.PLAN_CHANGES)
+        events_before_close.extend(w.tracker.label_events)
+
     world.humans["plan"] = [
         request_changes(labels.PLAN_CHANGES, "Adjust the plan.")
         for _ in range(limit - 1)
-    ] + [lambda w: w.tracker.human_add(labels.PLAN_CHANGES)]
+    ] + [request_final_changes]
     result = run(world, dataclasses.replace(CFG, plan_max_gates=limit))
     assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
     assert world.roles().count("planner") == 1
@@ -834,13 +840,12 @@ def test_plan_changes_at_gate_limit_stop_the_run(limit):
     assert len([wait for wait in world.waits if wait.startswith("plan-")]) == limit
     assert not any(wait.startswith(("human-", "comment-")) for wait in world.waits)
     assert labels.NEEDS_HUMAN in world.tracker.label_names
-    assert labels.PLAN_CHANGES not in world.tracker.label_names
+    assert labels.PLAN_CHANGES in world.tracker.label_names
     assert labels.WORKING not in world.tracker.label_names
     assert bodies(world).count(M.plan_gate_limit(limit)) == 1
-    assert events_at_comment[-2:] == [
-        ("remove", labels.PLAN_CHANGES),
-        ("add", labels.NEEDS_HUMAN),
-    ]
+    close_events = events_at_comment[len(events_before_close) :]
+    assert ("remove", labels.PLAN_CHANGES) not in close_events
+    assert ("add", labels.NEEDS_HUMAN) in close_events
     assert events_at_comment.count(("add", labels.NEEDS_HUMAN)) == 1
     assert "linear:issue-uuid-1" not in world.kv
 

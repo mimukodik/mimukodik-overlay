@@ -939,9 +939,10 @@ same way.
    with "**What changed since the previous plan**" opens a new Gate 1
    (`pixi-plan-changes` is removed right before it), up to the configured limit.
 4. If you send back the plan at the last gate (the third by default), Pixi
-   removes `pixi-plan-changes`, adds `pixi-needs-human` and posts "🛑 **The plan was sent back at all 3
-   gates.**" It says the run is closed and will not continue, and asks you to
-   open a new follow-up issue. Narrow the work or split it into smaller issues;
+   adds `pixi-needs-human` and posts "🛑 **The plan was sent back at all 3
+   gates.**" The `pixi-plan-changes` label stays on the issue. The comment says
+   the run is closed and will not continue, and asks you to open a new
+   follow-up issue. Narrow the work or split it into smaller issues;
    work continues in a new run on the follow-up issue. Removing `pixi-needs-human`
    does not continue the closed run. If the run was stopped and resumes after this
    comment, it closes again without posting the comment a second time. Pixi does
@@ -1661,7 +1662,7 @@ workspace. It never creates labels; see [Missing label](#missing-label).
 | `pixi-skip` | person | Do not start, or stop before the next step; remove it to go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)). Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
 | `pixi-stop` | person | Stop at once, also a running agent turn; remove it to go on from there. Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
 | `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
-| `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted or the run closes at the gate limit. |
+| `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. It stays on a run closed at the gate limit. |
 | `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
 | `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. Also removed when every PR had been merged by hand (see the paragraph on PRs merged by hand under [Flow](#flow)). |
 | `pixi-human-review` | person | Always require human code review. |
