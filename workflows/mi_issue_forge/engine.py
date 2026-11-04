@@ -386,20 +386,26 @@ def responses_check(
     return check
 
 
-def human_requests_followed(data: dict[str, Any]) -> list[str]:
+def human_requests_followed(ids: Sequence[str]) -> Check:
     """A finished re-plan must follow people's requests.
 
+    Only the round's H ids count as requests of people.
     Only checked when `status` is `plan`: a re-planner that asks a question
     has not changed the plan yet, so its responses may say so.
     """
-    if data.get("status") != "plan":
-        return []
-    return [
-        f"responses: {r['request']} is a request of people; follow it (outcome "
-        "changed) or ask with status question"
-        for r in data.get("responses") or []
-        if str(r["request"]).startswith("H") and r["outcome"] != "changed"
-    ]
+    human_ids = {i for i in ids if i.startswith("H")}
+
+    def check(data: dict[str, Any]) -> list[str]:
+        if data.get("status") != "plan":
+            return []
+        return [
+            f"responses: {r['request']} is a request of people; follow it (outcome "
+            "changed) or ask with status question"
+            for r in data.get("responses") or []
+            if r["request"] in human_ids and r["outcome"] != "changed"
+        ]
+
+    return check
 
 
 def all_checks(*checks: Check | None) -> Check:
@@ -3365,7 +3371,7 @@ class ForgeEngine:
                     RePlan,
                     replan_ids=ids,
                     check=all_checks(
-                        responses_check("request", ids), human_requests_followed
+                        responses_check("request", ids), human_requests_followed(ids)
                     ),
                 )
             if plan["status"] != "plan":

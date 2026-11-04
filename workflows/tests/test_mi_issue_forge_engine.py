@@ -716,6 +716,34 @@ def test_replanner_unknown_id_repair_lists_round_ids():
     assert repair.count("responses: the valid ids are H1") == 1
 
 
+def test_replanner_unknown_human_id_after_plan_check():
+    world = happy_world()
+    world.responses["plan_check"] = [
+        lambda w, t, k: {
+            "verdict": "fail",
+            "summary": "missing tests",
+            "objections": [
+                {"severity": "major", "text": "missing test", "evidence": "plan.test_plan"}
+            ],
+        },
+        lambda w, t, k: _pass(),
+    ]
+    world.responses["re_planner"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [
+                {"request": "O1", "outcome": "changed", "response": "done"},
+                {"request": "H2", "outcome": "no_change_needed", "response": "no"},
+            ],
+        }
+    ]
+    run(world)
+    repair = world.calls("re_planner")[1]["text"]
+    assert "responses: unknown ids H2" in repair
+    assert repair.count("responses: the valid ids are O1") == 1
+    assert "H2 is a request of people" not in repair
+
+
 def test_plan_changes_without_a_comment_wait_for_one():
     world = happy_world()
     world.humans["plan"] = [

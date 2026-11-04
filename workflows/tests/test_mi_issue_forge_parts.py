@@ -29,7 +29,7 @@ from workflows.mi_issue_forge import prompts as P
 from workflows.mi_issue_forge import schemas as S
 from workflows.mi_issue_forge.ci import evaluate_ci
 from workflows.mi_issue_forge.config import ForgeConfig
-from workflows.mi_issue_forge.engine import ForgeEngine, responses_check
+from workflows.mi_issue_forge.engine import ForgeEngine, human_requests_followed, responses_check
 from workflows.mi_issue_forge.github import GitHubClient, GitHubError
 from workflows.mi_issue_forge.linear_tracker import (
     LinearHttpClient,
@@ -80,6 +80,17 @@ def test_response_id_errors_list_no_valid_ids():
     assert responses_check("request", [], when_done=False)(
         {"responses": [{"request": "H1"}]}
     ) == ["responses: unknown ids H1", "responses: the valid ids are (none)"]
+
+
+def test_unknown_human_id_is_not_a_request_of_people():
+    check = human_requests_followed(["O1"])
+    assert check({
+        "status": "plan",
+        "responses": [
+            {"request": "O1", "outcome": "changed"},
+            {"request": "H2", "outcome": "no_change_needed"},
+        ],
+    }) == []
 
 
 def test_replanner_schema_error_with_no_ids():
