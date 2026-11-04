@@ -480,6 +480,12 @@ def re_planner_prompt(
             "Your role: RE-PLANNER. A previous plan for this issue was not accepted. Produce a "
             "complete new plan."
         ),
+        (
+            "The new plan must be a complete replacement: someone who never saw the "
+            "previous plan must understand it from this one alone, so write every part "
+            "out in full instead of pointing to the previous plan."
+            + (" Say what changed only in `responses`." if ids else "")
+        ),
         "",
         A.READ_ONLY_MODE,
         "Your role is EXCLUSIVELY to explore the codebase and design implementation plans. "

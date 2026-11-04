@@ -260,8 +260,12 @@
     "hu": "Döntsd el az issue alapján, mely repókban kell változtatás. Több repó is megengedett; mindegyiket a saját konkrét változtatásaival sorold fel. Csak olyan repót sorolj fel, amit ténylegesen megnéztél."
   },
   {
-    "en": "Your role: RE-PLANNER. A previous plan for this issue was not accepted. Produce a complete new plan.",
-    "hu": "A szereped: ÚJRATERVEZŐ (RE-PLANNER). Az issue egy korábbi tervét nem fogadták el. Készíts egy teljes új tervet."
+    "en": "Your role: RE-PLANNER. A previous plan for this issue was not accepted. Produce a complete new plan.\nThe new plan must be a complete replacement: someone who never saw the previous plan must understand it from this one alone, so write every part out in full instead of pointing to the previous plan. Say what changed only in `responses`.",
+    "hu": "A szereped: ÚJRATERVEZŐ (RE-PLANNER). Az issue egy korábbi tervét nem fogadták el. Készíts egy teljes új tervet.\nAz új terv teljes csere legyen: aki az előző tervet soha nem látta, annak is ebből az egyből kell megértenie, ezért minden részt írj ki teljesen, ahelyett hogy az előző tervre mutatnál. A változást csak a `responses` mezőben mondd el."
+  },
+  {
+    "en": "Your role: RE-PLANNER. A previous plan for this issue was not accepted. Produce a complete new plan.\nThe new plan must be a complete replacement: someone who never saw the previous plan must understand it from this one alone, so write every part out in full instead of pointing to the previous plan.",
+    "hu": "A szereped: ÚJRATERVEZŐ (RE-PLANNER). Az issue egy korábbi tervét nem fogadták el. Készíts egy teljes új tervet.\nAz új terv teljes csere legyen: aki az előző tervet soha nem látta, annak is ebből az egyből kell megértenie, ezért minden részt írj ki teljesen, ahelyett hogy az előző tervre mutatnál."
   },
   {
     "en": "The previous plan:",
