@@ -691,6 +691,45 @@ def test_plan_changes_without_a_comment_wait_for_one():
     assert "Ada: Use the new API." in world.calls("re_planner")[0]["text"]
 
 
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_plan_changes_at_gate_limit_stop_the_run(limit):
+    world = happy_world()
+    events_at_comment = []
+    comment = world.tracker.comment
+
+    def record_comment(issue, body):
+        if body == M.plan_gate_limit(limit):
+            events_at_comment.extend(world.tracker.label_events)
+        return comment(issue, body)
+
+    world.tracker.comment = record_comment
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Adjust the plan.")
+        for _ in range(limit - 1)
+    ] + [lambda w: w.tracker.human_add(labels.PLAN_CHANGES)]
+    result = run(world, dataclasses.replace(CFG, plan_max_gates=limit))
+    assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
+    assert world.roles().count("planner") == 1
+    assert world.roles().count("re_planner") == limit - 1
+    assert world.roles().count("plan_check") == limit
+    assert len([wait for wait in world.waits if wait.startswith("plan-")]) == limit
+    assert not any(wait.startswith(("human-", "comment-")) for wait in world.waits)
+    assert labels.NEEDS_HUMAN in world.tracker.label_names
+    assert labels.PLAN_CHANGES not in world.tracker.label_names
+    assert labels.WORKING not in world.tracker.label_names
+    assert bodies(world).count(M.plan_gate_limit(limit)) == 1
+    assert events_at_comment[-2:] == [
+        ("remove", labels.PLAN_CHANGES),
+        ("add", labels.NEEDS_HUMAN),
+    ]
+    assert events_at_comment.count(("add", labels.NEEDS_HUMAN)) == 1
+    assert "linear:issue-uuid-1" not in world.kv
+
+
+def test_plan_gate_limit_singular():
+    assert M.plan_gate_limit(1).startswith("🛑 **The plan was sent back at all 1 gate.**")
+
+
 def test_planner_question_asks_for_input_and_feeds_the_answer_back():
     world = happy_world()
     question = lambda w, t, k: {

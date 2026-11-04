@@ -40,6 +40,7 @@ def comment_templates() -> dict[str, str]:
     token = "task0001abcd:human-1"
     return {
         "file_comment": file_comment("https://uploads.linear.app/workspace/file"),
+        "plan_gate_limit": M.plan_gate_limit(3),
         "sandbox_missing": M.sandbox_missing(),
         "implementation_sandbox_missing": M.implementation_sandbox_missing(),
         "needs_human": M.needs_human(

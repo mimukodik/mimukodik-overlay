@@ -3350,6 +3350,22 @@ class ForgeEngine:
                 continue
             return plan
 
+    async def _plan_gate_limit_posted(self) -> bool:
+        bodies = [c.body for c in await self.list_comments() if c.from_workflow]
+        last_start = max(
+            (i for i, b in enumerate(bodies) if M.is_started(b)), default=-1
+        )
+        return any(M.is_plan_gate_limit(b) for b in bodies[last_start + 1 :])
+
+    async def _close_plan_gate_limit(self, gates: int, *, posted: bool = False) -> None:
+        await self.remove_label(labels.PLAN_CHANGES)
+        await self.add_label(labels.NEEDS_HUMAN)
+        if not posted:
+            await self.comment(M.plan_gate_limit(gates))
+        await self.clear_state()
+        await self._working_off(best_effort=True)
+        raise StopRun("plan_gate_limit")
+
     async def plan_phase(
         self, resume: Mapping[str, Any] | None = None
     ) -> dict[str, Any]:
@@ -3359,6 +3375,10 @@ class ForgeEngine:
             await self._ensure_slot()
         plan = dict(pending["plan"]) if pending else await self._make_plan()
         check_round = 0
+        gate_count = int(pending.get("gate_count", 1)) if pending else 0
+        if pending and gate_count >= self.cfg.plan_max_gates:
+            if await self._plan_gate_limit_posted():
+                await self._close_plan_gate_limit(gate_count, posted=True)
         while True:
             resume_gate: Mapping[str, Any] | None = None
             if pending:
@@ -3395,7 +3415,10 @@ class ForgeEngine:
                         ],
                     )
                     continue
-                await self.save_state("plan_gate", {"plan": plan, "check": check})
+                gate_count += 1
+                await self.save_state(
+                    "plan_gate", {"plan": plan, "check": check, "gate_count": gate_count}
+                )
 
             check_failed = check["verdict"] == "fail"
             gate_labels = [labels.PLAN_CHECK_FAILED] if check_failed else []
@@ -3425,6 +3448,8 @@ class ForgeEngine:
                     list(check["objections"]) if not check_failed else []
                 )
                 return self.plan
+            if gate_count >= self.cfg.plan_max_gates:
+                await self._close_plan_gate_limit(gate_count)
             requests = await self.change_requests(
                 anchor, labels.PLAN_CHANGES, answered=answered
             )

@@ -385,6 +385,7 @@ def test_config_defaults_match_the_agreed_setup():
     )
     assert cfg.branch_prefix == "mi-issue-forge/"
     assert cfg.grace_seconds == 600 and cfg.plan_max_rounds == 2
+    assert cfg.plan_max_gates == 3
     assert cfg.sample_rate == pytest.approx(0.10)
     assert (cfg.max_changed_lines, cfg.max_changed_files) == (400, 15)
     assert cfg.security_fix_max_rounds == 2
@@ -405,6 +406,14 @@ def test_config_slot_settings():
     for name, value in (("MI_ISSUE_FORGE_REGULAR_SLOTS", "0"),):
         with pytest.raises(ConfigError):
             load_config({**STATUS_ENV, name: value})
+
+
+@pytest.mark.parametrize("value", [1, 2])
+def test_config_plan_gate_limit(value):
+    cfg = load_config({**STATUS_ENV, "MI_ISSUE_FORGE_PLAN_MAX_GATES": str(value)})
+    assert cfg.plan_max_gates == value
+    with pytest.raises(ConfigError):
+        load_config({**STATUS_ENV, "MI_ISSUE_FORGE_PLAN_MAX_GATES": "0"})
 
 
 def test_config_overrides_and_validation():
