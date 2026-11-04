@@ -146,7 +146,7 @@ Every Linear comment is measured as a whole in UTF-16 code units. Linear's
 unit margin and sends bodies of at most 99,000 units unchanged. Longer bodies
 are uploaded in full as UTF-8 text to private Linear storage. The issue shows
 the original title with a running file number, says the text is too large, and
-links to the file. For example, **📝 Plan (file 3)** links to the complete plan.
+links to the file. For example, `📝 **Plan** (file 3)` links to the complete plan.
 The downloaded name includes the issue key, number, a short ASCII title and UTC
 upload time, for example `MIM-555-file-3-plan-20261101T1405Z.txt`. The number
 counts earlier file notices posted by the forge on that issue. When reading
