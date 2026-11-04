@@ -145,16 +145,19 @@ Every Linear comment is measured as a whole in UTF-16 code units. Linear's
 100,000-character limit has an undocumented unit, so the forge uses a 1,000
 unit margin and sends bodies of at most 99,000 units unchanged. Longer bodies
 are uploaded in full as UTF-8 text to private Linear storage. The issue shows
-**Forge comment**, says the text is too large, and links to the file. For
-example, when a plan is too long, open **Open file** on that comment to read
-the complete plan. When reading comments, the forge downloads marked files
-only from its own key and caches each download by comment ID for the process.
+the original title with a running file number, says the text is too large, and
+links to the file. For example, `📝 **Plan** (file 3)` links to the complete plan.
+The downloaded name includes the issue key, number, a short ASCII title and UTC
+upload time, for example `MIM-555-file-3-plan-20261101T1405Z.txt`. The number
+counts earlier file notices posted by the forge on that issue. When reading
+comments, the forge downloads marked files only from its own key and caches
+each download by comment ID for the process.
 If the upload fails, the adapter raises an error and does not post a partial
 comment; the normal retry and help handling applies.
 
 ```mermaid
 flowchart LR
-  A[Forge comment] --> B{At most 99000 UTF-16 units?}
+  A[Comment the forge posts] --> B{At most 99000 UTF-16 units?}
   B -- yes --> C[Post the complete comment]
   B -- no --> D[Upload the complete text file]
   D -- success --> E[Post the file link and marker]

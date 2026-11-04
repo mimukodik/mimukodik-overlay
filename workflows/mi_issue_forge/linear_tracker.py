@@ -17,7 +17,10 @@ from __future__ import annotations
 
 import json
 import re
+import time
+import unicodedata
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
@@ -89,20 +92,28 @@ COMMENT_LIMIT = 100_000
 COMMENT_SAFETY_MARGIN = 1_000
 FILE_MARKER = "mi-issue-forge-file:"
 FILE_URL = re.compile(r"https://uploads\.linear\.app/[^\s)]+")
-FILE_NOTICE_PREFIX = (
-    "**Forge comment**\n\nThe text is too large and is attached as a file: "
-    "[Open file]("
+FILE_NOTICE_TEMPLATE = (
+    "{title} (file {number})\n\n"
+    "The text is too large and is attached as a file: [Open file]({url})\n\n"
+    f"`{FILE_MARKER}attached`"
 )
-FILE_NOTICE_SUFFIX = f")\n\n`{FILE_MARKER}attached`"
 FILE_NOTICE = re.compile(
-    re.escape(FILE_NOTICE_PREFIX)
-    + f"(?P<url>{FILE_URL.pattern})"
-    + re.escape(FILE_NOTICE_SUFFIX)
+    re.escape(FILE_NOTICE_TEMPLATE)
+    .replace(r"\{title\}", r"(?P<title>[^\n]*)")
+    .replace(r"\{number\}", r"(?P<number>[0-9]+)")
+    .replace(r"\{url\}", f"(?P<url>{FILE_URL.pattern})")
 )
 
 
-def file_comment(url: str) -> str:
-    return f"{FILE_NOTICE_PREFIX}{url}{FILE_NOTICE_SUFFIX}"
+def file_comment(title: str, number: int, url: str) -> str:
+    return FILE_NOTICE_TEMPLATE.format(title=title, number=number, url=url)
+
+
+def _short_name(title: str) -> str:
+    title = re.sub(r"[*_`~]", "", title)
+    text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    text = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return text[:40].rstrip("-") or "comment"
 
 COMMENTS_QUERY = """
 query ForgeComments($id: String!, $after: String) {
@@ -283,6 +294,7 @@ class LinearTracker:
         self._client = client if client is not None else LinearHttpClient()
         self._labels: dict[str, list[dict[str, Any]]] | None = None
         self._comment_files: dict[str, str] = {}
+        self.now_fn = time.time
 
     # -- reads ---------------------------------------------------------------
 
@@ -490,12 +502,24 @@ class LinearTracker:
         if len(body.encode("utf-16-le", "surrogatepass")) // 2 > (
             COMMENT_LIMIT - COMMENT_SAFETY_MARGIN
         ):
+            viewer_id, nodes = self._issue_connection(
+                COMMENTS_QUERY, issue.id, "comments"
+            )
+            number = 1 + sum(
+                1 for node in nodes
+                if str((node.get("user") or {}).get("id") or "") == viewer_id
+                and viewer_id
+                and FILE_NOTICE.fullmatch(str(node.get("body") or "").rstrip())
+            )
+            title = body.split("\n", 1)[0]
+            stamp = datetime.fromtimestamp(self.now_fn(), UTC).strftime("%Y%m%dT%H%MZ")
+            filename = f"{issue.key}-file-{number}-{_short_name(title)}-{stamp}.txt"
             try:
                 data = self._client.execute(
                     FILE_UPLOAD_MUTATION,
                     {
                         "contentType": "text/plain",
-                        "filename": "forge-comment.txt",
+                        "filename": filename,
                         "size": len(content),
                     },
                 )
@@ -514,7 +538,7 @@ class LinearTracker:
                 or not upload["assetUrl"]
             ):
                 raise LinearTrackerError("Linear fileUpload failed")
-            notice = file_comment(upload["assetUrl"])
+            notice = file_comment(title, number, upload["assetUrl"])
             if (
                 not FILE_URL.fullmatch(upload["assetUrl"])
                 or len(notice.encode("utf-16-le")) // 2

@@ -11,6 +11,7 @@ from workflows.mi_issue_forge.linear_tracker import (
     LinearTracker,
     LinearTrackerError,
     file_comment,
+    _short_name,
 )
 from workflows.mi_issue_forge.tracker import TrackerIssue
 
@@ -21,8 +22,24 @@ UPLOAD = "https://storage.example/upload"
 LIMIT = COMMENT_LIMIT - COMMENT_SAFETY_MARGIN
 
 
-def make_tracker(handler):
-    client = httpx.Client(transport=httpx.MockTransport(handler), base_url="https://api.linear.app/graphql", headers={"Authorization": "Bearer test"})
+def make_tracker(handler, nodes=None):
+    posted = False
+
+    def dispatch(request):
+        nonlocal posted
+        if request.method == "POST":
+            query = json.loads(request.content)["query"]
+            if "ForgeComments" in query and (not posted or nodes is not None):
+                return httpx.Response(200, json={"data": {
+                    "viewer": {"id": "me"}, "issue": {"comments": {
+                        "nodes": nodes or [], "pageInfo": {}
+                    }}
+                }})
+            if "mutation ForgeComment(" in query:
+                posted = True
+        return handler(request)
+
+    client = httpx.Client(transport=httpx.MockTransport(dispatch), base_url="https://api.linear.app/graphql", headers={"Authorization": "Bearer test"})
     return LinearTracker(LinearHttpClient("Bearer test", http_client=client))
 
 
@@ -39,6 +56,7 @@ def make_tracker(handler):
     ],
 )
 def test_comment_size_and_readback(body, uploads):
+    body = "T\n" + (body[1:] if body.startswith("😀") else body[2:])
     calls = []
     posted = []
 
@@ -64,7 +82,7 @@ def test_comment_size_and_readback(body, uploads):
     tracker = make_tracker(handler)
     assert tracker.comment(ISSUE, body).body == body
     if uploads:
-        assert posted == [f"**Forge comment**\n\nThe text is too large and is attached as a file: [Open file]({ASSET})\n\n`mi-issue-forge-file:attached`"]
+        assert posted == [file_comment("T", 1, ASSET)]
     else:
         assert posted == [body]
     assert tracker.list_comments(ISSUE)[0].body == body
@@ -95,7 +113,7 @@ def test_upload_failure_never_posts(failure):
         return httpx.Response(200, json={"data": {"fileUpload": payload}})
 
     with pytest.raises(LinearTrackerError):
-        make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+        make_tracker(handler).comment(ISSUE, "Title\n" + "x" * (LIMIT + 1))
 
 
 def test_download_failure_raises():
@@ -142,20 +160,21 @@ def test_large_error_help_request_uses_file():
     runner.needs_human = note
     asyncio.run(runner._on_failure("plan", error))
     assert error in uploaded[0]
-    assert posted == [f"**Forge comment**\n\nThe text is too large and is attached as a file: [Open file]({ASSET})\n\n`mi-issue-forge-file:attached`"]
+    assert posted == [file_comment(uploaded[0].split("\n", 1)[0], 1, ASSET)]
 
 
 def test_only_own_notice_is_downloaded_once():
     requests = []
-    notice = file_comment(ASSET)
-    wrong_host = file_comment("https://evil.example/file")
-    lookalike_host = file_comment("https://uploads.linear.app.evil.example/file")
+    notice = file_comment("📝 **Plan**", 1, ASSET)
+    wrong_host = file_comment("📝 **Plan**", 1, "https://evil.example/file")
+    lookalike_host = file_comment("📝 **Plan**", 1, "https://uploads.linear.app.evil.example/file")
 
     def handler(request):
         requests.append(request)
         if request.method == "GET":
             return httpx.Response(200, text="full text")
         nodes = [
+            {"id": "old", "body": "**Forge comment**\n\nThe text is too large and is attached as a file: [Open file](" + ASSET + ")\n\n`mi-issue-forge-file:attached`", "user": {"id": "me"}},
             {"id": "person", "body": notice, "user": {"id": "person"}},
             {"id": "app", "body": notice, "user": {"id": "app", "app": True}},
             {"id": "bot", "body": notice, "botActor": {"name": "bot"}},
@@ -176,10 +195,13 @@ def test_only_own_notice_is_downloaded_once():
                            "issue": {"comments": {"nodes": nodes, "pageInfo": {}}}}},
         )
 
-    tracker = make_tracker(handler)
+    tracker = LinearTracker(LinearHttpClient("Bearer test", http_client=httpx.Client(
+        transport=httpx.MockTransport(handler), base_url="https://api.linear.app/graphql"
+    )))
     for _ in range(2):
         comments = tracker.list_comments(ISSUE)
         assert [comment.body for comment in comments] == [
+            "**Forge comment**\n\nThe text is too large and is attached as a file: [Open file](" + ASSET + ")\n\n`mi-issue-forge-file:attached`",
             notice, notice, notice, "full text", "quoted:\n" + notice,
             notice + "\nquoted", wrong_host, lookalike_host,
             "`mi-issue-forge-file:attached`"
@@ -212,7 +234,7 @@ def test_invalid_upload_header_raises(entry):
         }}})
 
     with pytest.raises(LinearTrackerError):
-        make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+        make_tracker(handler).comment(ISSUE, "Title\n" + "x" * (LIMIT + 1))
 
 
 @pytest.mark.parametrize("headers", [5, True, {}])
@@ -226,7 +248,7 @@ def test_invalid_upload_headers_container_raises(headers):
     with pytest.raises(
         LinearTrackerError, match="^Linear fileUpload returned invalid headers$"
     ):
-        make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+        make_tracker(handler).comment(ISSUE, "Title\n" + "x" * (LIMIT + 1))
 
 
 def test_upload_url_with_lone_surrogate_raises():
@@ -237,7 +259,7 @@ def test_upload_url_with_lone_surrogate_raises():
         }}}).encode())
 
     with pytest.raises(LinearTrackerError, match="^Linear file upload failed$"):
-        make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+        make_tracker(handler).comment(ISSUE, "Title\n" + "x" * (LIMIT + 1))
 
 
 def test_returned_headers_override_defaults_case_insensitively():
@@ -259,7 +281,7 @@ def test_returned_headers_override_defaults_case_insensitively():
             "success": True, "comment": {}
         }}})
 
-    make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+    make_tracker(handler).comment(ISSUE, "Title\n" + "x" * (LIMIT + 1))
 
 
 @pytest.mark.parametrize("payload", [
@@ -274,7 +296,7 @@ def test_invalid_upload_shapes_raise(payload):
         lambda request: httpx.Response(200, json={"data": {"fileUpload": payload}})
     )
     with pytest.raises(LinearTrackerError):
-        tracker.comment(ISSUE, "x" * (LIMIT + 1))
+        tracker.comment(ISSUE, "Title\n" + "x" * (LIMIT + 1))
 
 
 def test_invalid_upload_request_raises(monkeypatch):
@@ -286,3 +308,50 @@ def test_invalid_upload_request_raises(monkeypatch):
     monkeypatch.setattr(tracker._client._http, "build_request", invalid_request)
     with pytest.raises(LinearTrackerError):
         tracker._client.upload(UPLOAD, b"text", {})
+
+
+@pytest.mark.parametrize("title, expected", [
+    ("📝 **Térv: Ár / X!**", "terv-ar-x"),
+    ("A" * 39 + " - longer", "a" * 39),
+    ("📝 **!!!**", "comment"),
+])
+def test_short_name(title, expected):
+    assert _short_name(title) == expected
+
+
+def test_number_filename_and_retry():
+    notice = file_comment("📝 **Plan**", 1, ASSET)
+    nodes = [
+        {"user": {"id": "me"}, "body": notice + "  \n"},
+        {"user": {"id": "me"}, "body": file_comment("Other", 2, ASSET)},
+        {"user": {"id": "person"}, "body": notice},
+        {"user": {"id": "app", "app": True}, "body": notice},
+        {"user": {"id": "me"}, "body": "quoted\n" + notice},
+        {"user": {"id": "me"}, "body": "ordinary"},
+    ]
+    filenames = []
+    notices = []
+
+    def handler(request):
+        if request.method == "PUT":
+            return httpx.Response(200)
+        data = json.loads(request.content)
+        if "ForgeFileUpload" in data["query"]:
+            filenames.append(data["variables"]["filename"])
+            return httpx.Response(200, json={"data": {"fileUpload": {
+                "success": True, "uploadFile": {"uploadUrl": UPLOAD, "assetUrl": ASSET}
+            }}})
+        notices.append(data["variables"]["input"]["body"])
+        return httpx.Response(200, json={"data": {"commentCreate": {
+            "success": len(notices) > 1, "comment": {}
+        }}})
+
+    tracker = make_tracker(handler, nodes)
+    tracker.now_fn = lambda: 1793541900
+    issue = TrackerIssue("id", "ABC-1", "title", "", "", "team", "ABC", "started", "In Progress")
+    body = "📝 **Plan**\n" + "x" * LIMIT
+    with pytest.raises(LinearTrackerError, match="commentCreate"):
+        tracker.comment(issue, body)
+    assert tracker.comment(issue, body).body == body
+    assert filenames == ["ABC-1-file-3-plan-20261101T1405Z.txt"] * 2
+    assert notices == [file_comment("📝 **Plan**", 3, ASSET)] * 2
