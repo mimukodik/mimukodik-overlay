@@ -450,6 +450,12 @@ def planner_prompt(
             "- State what is out of scope (`out_of_scope`) and the observable criteria that "
             'prove the issue is solved, the "done when" (`acceptance_criteria`).'
         ),
+        (
+            "- For everything the plan removes, renames or changes, find what still uses it "
+            "(code, configuration, scripts, generated files, documentation, CI) and say in "
+            "the plan what happens to each use: a use the plan misses breaks after the "
+            "change and costs another check round."
+        ),
         "",
         MULTI_REPO_PLAN,
         "",
@@ -525,6 +531,12 @@ def re_planner_prompt(
         (
             "- State what is out of scope (`out_of_scope`) and the observable criteria that "
             'prove the issue is solved, the "done when" (`acceptance_criteria`).'
+        ),
+        (
+            "- For everything the plan removes, renames or changes, find what still uses it "
+            "(code, configuration, scripts, generated files, documentation, CI) and say in "
+            "the plan what happens to each use: a use the plan misses breaks after the "
+            "change and costs another check round."
         ),
         "",
         MULTI_REPO_PLAN,
