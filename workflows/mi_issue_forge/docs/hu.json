@@ -1,5 +1,13 @@
 [
   {
+    "en": "**Forge comment**",
+    "hu": "**Forge komment**"
+  },
+  {
+    "en": "The text is too large and is attached as a file: [Open file](https://uploads.linear.app/workspace/file)",
+    "hu": "A szöveg túl hosszú, ezért fájlként van csatolva: [Fájl megnyitása](https://uploads.linear.app/workspace/file)"
+  },
+  {
     "en": "Your role: FIXER. A person reviewed the pull requests below and asked for changes. Address every request in all listed repositories in this one turn.",
     "hu": "A szereped: JAVÍTÓ (FIXER). Egy ember átnézte az alábbi pull requesteket, és változtatásokat kért. Teljesíts minden kérést az összes felsorolt repóban, ebben az egy turnben."
   },
