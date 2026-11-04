@@ -142,6 +142,7 @@ The plan:
 - Reference existing functions and utilities you found that should be reused, with their file paths (`reuse`)
 - Include a verification section describing how to test the changes end-to-end (run the code, use the connected services, run tests) (`test_plan`)
 - State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the "done when" (`acceptance_criteria`).
+- For everything the plan removes, renames or changes, find what still uses it (code, configuration, scripts, generated files, documentation, CI) and say in the plan what happens to each use: a use the plan misses breaks after the change and costs another check round.
 
 Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.
 

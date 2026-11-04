@@ -603,10 +603,64 @@ def test_plan_check_rejection_runs_a_re_planner_in_a_new_sandbox():
     assert result["status"] == "merged"
     assert world.roles()[:4] == ["planner", "plan_check", "re_planner", "plan_check"]
     replan = world.calls("re_planner")[0]["text"]
-    assert "- O1: [major] no test for Safari (evidence: plan.test_plan)" in replan
-    assert "name it better" not in replan
+    major = "- O1: [major] no test for Safari (evidence: plan.test_plan)"
+    minor = "- O2: [minor] name it better (evidence: plan.summary)"
+    assert major in replan
+    assert minor in replan
+    assert replan.index(major) < replan.index(minor)
+    assert "Answer exactly these ids in `responses`, each once: O1, O2." in replan
     assert "What changed since the previous plan" in bodies(world)
     assert "O1 (changed): done" in bodies(world)
+    assert "O2 (changed): done" in bodies(world)
+
+
+def test_replanner_requires_a_minor_response_but_accepts_no_change_needed():
+    world = happy_world()
+    world.responses["plan_check"] = [
+        lambda w, t, k: {
+            "verdict": "fail",
+            "summary": "missing tests",
+            "objections": [
+                {"severity": "major", "text": "missing test", "evidence": "plan.test_plan"},
+                {"severity": "minor", "text": "name it better", "evidence": "plan.summary"},
+            ],
+        },
+        lambda w, t, k: _pass(),
+    ]
+    major_response = {"request": "O1", "outcome": "changed", "response": "test added"}
+    minor_response = {
+        "request": "O2",
+        "outcome": "no_change_needed",
+        "response": "The current name already describes the behavior.",
+    }
+    world.responses["re_planner"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [major_response],
+        },
+    ]
+    world.responses["re_planner.repair"] = [
+        lambda w, t, k: {
+            **default_plan(["acme/api"]),
+            "responses": [major_response, minor_response],
+        },
+    ]
+
+    assert run(world)["status"] == "merged"
+    calls = world.calls("re_planner")
+    assert len(calls) == 2
+    replan = calls[0]["text"]
+    assert replan.index("O1: [major] missing test") < replan.index(
+        "O2: [minor] name it better"
+    )
+    assert "Answer exactly these ids in `responses`, each once: O1, O2." in replan
+    assert calls[1]["step"] == "replan.repair"
+    assert "responses: no response for O2" in calls[1]["text"]
+    assert "responses: the valid ids are O1, O2" in calls[1]["text"]
+    assert (
+        "O2 (no_change_needed): The current name already describes the behavior."
+        in bodies(world)
+    )
 
 
 def _pass() -> dict:

@@ -112,6 +112,7 @@ The automatic plan check rejected it:
 - O1: [major] The test plan does not cover an order without an estimate, although the issue asks for nothing to be shown then. (evidence: issue: “and nothing when it did not”)
 
 You may disagree with an objection: then keep that part of the plan, set the outcome to `no_change_needed` and explain your tradeoffs in `response`.
+A `minor` objection is optional: change the plan only if that makes it better, otherwise answer `no_change_needed` with the reason; changing the plan for every minor point adds work the issue does not need.
 Answer exactly these ids in `responses`, each once: O1.
 
 Understand the work before touching anything: read the issue, its comments and the attachment list given above. Follow any links and read the referenced code in context.
@@ -148,6 +149,7 @@ The plan:
 - Reference existing functions and utilities you found that should be reused, with their file paths (`reuse`)
 - Include a verification section describing how to test the changes end-to-end (run the code, use the connected services, run tests) (`test_plan`)
 - State what is out of scope (`out_of_scope`) and the observable criteria that prove the issue is solved, the "done when" (`acceptance_criteria`).
+- For everything the plan removes, renames or changes, find what still uses it (code, configuration, scripts, generated files, documentation, CI) and say in the plan what happens to each use: a use the plan misses breaks after the change and costs another check round.
 
 Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.
 

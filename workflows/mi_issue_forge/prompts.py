@@ -450,6 +450,12 @@ def planner_prompt(
             "- State what is out of scope (`out_of_scope`) and the observable criteria that "
             'prove the issue is solved, the "done when" (`acceptance_criteria`).'
         ),
+        (
+            "- For everything the plan removes, renames or changes, find what still uses it "
+            "(code, configuration, scripts, generated files, documentation, CI) and say in "
+            "the plan what happens to each use: a use the plan misses breaks after the "
+            "change and costs another check round."
+        ),
         "",
         MULTI_REPO_PLAN,
         "",
@@ -501,7 +507,10 @@ def re_planner_prompt(
             "",
             (
                 "You may disagree with an objection: then keep that part of the plan, set the "
-                "outcome to `no_change_needed` and explain your tradeoffs in `response`."
+                "outcome to `no_change_needed` and explain your tradeoffs in `response`.\n"
+                "A `minor` objection is optional: change the plan only if that makes it better, "
+                "otherwise answer `no_change_needed` with the reason; changing the plan for "
+                "every minor point adds work the issue does not need."
             ),
         ]
     if requests:
@@ -531,6 +540,12 @@ def re_planner_prompt(
         (
             "- State what is out of scope (`out_of_scope`) and the observable criteria that "
             'prove the issue is solved, the "done when" (`acceptance_criteria`).'
+        ),
+        (
+            "- For everything the plan removes, renames or changes, find what still uses it "
+            "(code, configuration, scripts, generated files, documentation, CI) and say in "
+            "the plan what happens to each use: a use the plan misses breaks after the "
+            "change and costs another check round."
         ),
         "",
         MULTI_REPO_PLAN,
