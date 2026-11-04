@@ -244,7 +244,7 @@ flowchart TD
   G1 -- pixi-plan-changes --> GC{Elérte a kapuk határát?}
   GC -- "nem: kommentben kért módosítás" --> RQ[Az újratervező minden kérést követ]
   GC -- igen --> GS[A futás lezárul pixi-needs-human címkével;<br/>új követő issue kell]
-  RES[/A leállt futás a határon folytatódik,<br/>a határkomment már kint van/] -- "újra lezárul, a komment nem ismétlődik" --> GS
+  RES[A leállt futás a határon folytatódik,<br/>a határkomment már kint van] -- "újra lezárul, a komment nem ismétlődik" --> GS
   RQ --> PC
   G1 -- pixi-plan-approved --> I[Az implementáló egy turnben<br/>minden repó ágára pushol]
   I --> PR[A workflow megnyitja a PR-okat]
@@ -262,7 +262,7 @@ flowchart TD
   M -- "új fej: branch-frissítés, konfliktus-feloldás, push" --> L
   M -- minden PR bent --> D[Címkék, összefoglaló komment, Done]
     </pre>
-    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép (teendők: <a href="#stops-h">Amikor Pixi rád vár</a>). Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>), kommentkérésnél vagy leállításnál (<code>pixi-stop</code>, <code>pixi-skip</code>), és egy emberi lépés után helyre várhat, mielőtt továbbmegy (lásd: Egyszerre futó issue-k); ezeket az ábra nem mutatja. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. Az 1. kapuk határa futásonként <code>MI_ISSUE_FORGE_PLAN_MAX_GATES</code> (alapból 3); a határon kért módosítás lezárja a futást. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön. Csak ember által feltett <code>pixi-skip</code> vagy <code>pixi-stop</code> állít meg egy futást; amit app tett fel, vagy aminek a szerzője nem olvasható, ⚠️-kommentet kap, és a futás továbbmegy. Ha az issue a merge közben lesz <b>Done</b>, a futás beviszi a hátralévő PR-okat is; a <b>Canceled</b> viszont megállítja (lásd: Merge).</p>
+    <p class="note">A teljes folyamat egy ábrán. A két paralelogramma a két döntési kapu, ahol ember lép (teendők: <a href="#stops-h">Amikor Pixi rád vár</a>). Bármelyik fázis megállhat kérdésnél (<code>pixi-needs-input</code>), segítségkérésnél (<code>pixi-needs-human</code>), kommentkérésnél vagy leállításnál (<code>pixi-stop</code>, <code>pixi-skip</code>), és egy emberi lépés után helyre várhat, mielőtt továbbmegy (lásd: Egyszerre futó issue-k); ezeket az ábra nem mutatja, kivéve a tervkapuk határán folytatódó leállt futást, amely rajta van. A tervellenőrzés köreinek száma <code>MI_ISSUE_FORGE_PLAN_MAX_ROUNDS</code> (alapból 2); ha minden kör bukott, a terv <code>pixi-plan-check-failed</code> címkével kerül az 1. kapura. Az 1. kapuk határa futásonként <code>MI_ISSUE_FORGE_PLAN_MAX_GATES</code> (alapból 3); a határon kért módosítás lezárja a futást. A 2. kapun a „csak válaszolt” ág azt jelenti, hogy a javító nem pusholt: ilyenkor CI, review és kockázat nélkül rögtön új 2. kapu jön. Csak ember által feltett <code>pixi-skip</code> vagy <code>pixi-stop</code> állít meg egy futást; amit app tett fel, vagy aminek a szerzője nem olvasható, ⚠️-kommentet kap, és a futás továbbmegy. Ha az issue a merge közben lesz <b>Done</b>, a futás beviszi a hátralévő PR-okat is; a <b>Canceled</b> viszont megállítja (lásd: Merge).</p>
 
     <h3>CI és review kör</h3>
     <pre class="mermaid" aria-label="A CI és a review köre">

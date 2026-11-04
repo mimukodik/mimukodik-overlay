@@ -176,7 +176,7 @@ flowchart TD
   G1 -- pixi-plan-changes --> GC{Gate limit reached?}
   GC -- "no: comment requests changes" --> RQ[Re-planner applies every request]
   GC -- yes --> GS[Run closes with pixi-needs-human;<br/>open a follow-up issue]
-  RES[/A stopped run resumes at the limit,<br/>the limit comment is already posted/] -- "closes again, the comment is not repeated" --> GS
+  RES[A stopped run resumes at the limit,<br/>the limit comment is already posted] -- "closes again, the comment is not repeated" --> GS
   RQ --> PC
   G1 -- pixi-plan-approved --> I[Implementer pushes the branch<br/>of every repository, in one turn]
   I --> PR[Workflow opens the pull requests]
@@ -201,7 +201,8 @@ does. The two parallelograms are the decision gates where a person acts (see
 at a question (`pixi-needs-input`), a help request (`pixi-needs-human`), a
 comment request or a stop (`pixi-stop`, `pixi-skip`), and wait for a slot before it goes on after a
 person's step (see [Concurrency limit](#concurrency-limit)); those stops are
-left out of the diagram. The CI and review loop
+left out of the diagram, except a stopped run that resumes at the plan gate
+limit, which is drawn. The CI and review loop
 and the merge have their own diagrams below the table.
 
 | Phase | Who | What happens |
