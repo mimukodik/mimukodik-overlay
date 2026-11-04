@@ -124,6 +124,8 @@ def test_large_error_help_request_uses_file():
     def handler(request):
         if request.method == "PUT":
             uploaded.append(request.content.decode("utf-8"))
+            assert request.headers["content-type"] == "text/plain"
+            assert request.headers["cache-control"] == "public, max-age=31536000"
             return httpx.Response(200)
         data = json.loads(request.content)
         if "ForgeFileUpload" in data["query"]:
@@ -156,6 +158,8 @@ def test_only_own_notice_is_downloaded_once():
             {"id": "app", "body": notice, "user": {"id": "app", "app": True}},
             {"id": "bot", "body": notice, "botActor": {"name": "bot"}},
             {"id": "own", "body": notice + "\n", "user": {"id": "me"}},
+            {"id": "before", "body": "quoted:\n" + notice, "user": {"id": "me"}},
+            {"id": "after", "body": notice + "\nquoted", "user": {"id": "me"}},
             {
                 "id": "no-url",
                 "body": "`mi-issue-forge-file:attached`",
@@ -172,7 +176,8 @@ def test_only_own_notice_is_downloaded_once():
     for _ in range(2):
         comments = tracker.list_comments(ISSUE)
         assert [comment.body for comment in comments] == [
-            notice, notice, notice, "full text", "`mi-issue-forge-file:attached`"
+            notice, notice, notice, "full text", "quoted:\n" + notice,
+            notice + "\nquoted", "`mi-issue-forge-file:attached`"
         ]
     assert sum(request.method == "GET" for request in requests) == 1
 
@@ -183,14 +188,17 @@ def test_non_utf8_download_raises():
         tracker._client.download(ASSET)
 
 
-def test_lone_surrogate_in_oversize_body_raises():
+@pytest.mark.parametrize("body", ["\ud800", "x" * (LIMIT - 1) + "\ud800",
+                                  "x" * LIMIT + "\ud800"])
+def test_lone_surrogate_body_raises(body):
     with pytest.raises(LinearTrackerError):
-        make_tracker(lambda request: httpx.Response(500)).comment(
-            ISSUE, "x" * LIMIT + "\ud800"
-        )
+        make_tracker(lambda request: httpx.Response(500)).comment(ISSUE, body)
 
 
-@pytest.mark.parametrize("entry", [{"key": "x"}, {"value": "y"}, None])
+@pytest.mark.parametrize("entry", [
+    {"key": "x"}, {"value": "y"}, None, "invalid",
+    {"key": None, "value": "y"}, {"key": "x", "value": None},
+])
 def test_invalid_upload_header_raises(entry):
     def handler(request):
         upload = {"uploadUrl": UPLOAD, "assetUrl": ASSET, "headers": [entry]}
@@ -222,3 +230,29 @@ def test_returned_headers_override_defaults_case_insensitively():
         }}})
 
     make_tracker(handler).comment(ISSUE, "x" * (LIMIT + 1))
+
+
+@pytest.mark.parametrize("payload", [
+    None, "invalid", {"success": True, "uploadFile": "invalid"},
+    {"success": True, "uploadFile": {"uploadUrl": 1, "assetUrl": ASSET}},
+    {"success": True, "uploadFile": {"uploadUrl": UPLOAD, "assetUrl": 1}},
+    {"success": True, "uploadFile": {"uploadUrl": "", "assetUrl": ASSET}},
+    {"success": True, "uploadFile": {"uploadUrl": UPLOAD, "assetUrl": ""}},
+])
+def test_invalid_upload_shapes_raise(payload):
+    tracker = make_tracker(
+        lambda request: httpx.Response(200, json={"data": {"fileUpload": payload}})
+    )
+    with pytest.raises(LinearTrackerError):
+        tracker.comment(ISSUE, "x" * (LIMIT + 1))
+
+
+def test_invalid_upload_request_raises(monkeypatch):
+    tracker = make_tracker(lambda request: httpx.Response(200))
+
+    def invalid_request(*args, **kwargs):
+        raise httpx.InvalidURL("invalid URL")
+
+    monkeypatch.setattr(tracker._client._http, "build_request", invalid_request)
+    with pytest.raises(LinearTrackerError):
+        tracker._client.upload(UPLOAD, b"text", {})

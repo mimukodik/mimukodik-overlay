@@ -89,14 +89,18 @@ COMMENT_LIMIT = 100_000
 COMMENT_SAFETY_MARGIN = 1_000
 FILE_MARKER = "mi-issue-forge-file:"
 FILE_URL = re.compile(r"https://uploads\.linear\.app/[^\s)]+")
-FILE_NOTICE_MARKER = re.compile(r"(?m)^`mi-issue-forge-file:attached`$")
+FILE_NOTICE_PREFIX = (
+    "**Forge comment**\n\nThe text is too large and is attached as a file: "
+    "[Open file]("
+)
+FILE_NOTICE_SUFFIX = f")\n\n`{FILE_MARKER}attached`"
+FILE_NOTICE = re.compile(
+    re.escape(FILE_NOTICE_PREFIX) + f"({FILE_URL.pattern})" + re.escape(FILE_NOTICE_SUFFIX)
+)
 
 
 def file_comment(url: str) -> str:
-    return (
-        "**Forge comment**\n\nThe text is too large and is attached as a file: "
-        f"[Open file]({url})\n\n`{FILE_MARKER}attached`"
-    )
+    return f"{FILE_NOTICE_PREFIX}{url}{FILE_NOTICE_SUFFIX}"
 
 COMMENTS_QUERY = """
 query ForgeComments($id: String!, $after: String) {
@@ -235,12 +239,12 @@ class LinearHttpClient:
         return data.get("data") or {}
 
     def upload(self, url: str, content: bytes, headers: dict[str, str]) -> None:
-        request = self._http.build_request("PUT", url, content=content, headers=headers)
-        if "authorization" not in {key.lower() for key in headers}:
-            request.headers.pop("Authorization", None)
         try:
+            request = self._http.build_request("PUT", url, content=content, headers=headers)
+            if "authorization" not in {key.lower() for key in headers}:
+                request.headers.pop("Authorization", None)
             self._http.send(request).raise_for_status()
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise LinearTrackerError("Linear file upload failed") from exc
 
     def download(self, url: str) -> str:
@@ -353,12 +357,12 @@ class LinearTracker:
             )
             body = str(node.get("body") or "")
             comment_id = str(node.get("id") or "")
-            if user_id and user_id == viewer_id and FILE_NOTICE_MARKER.search(body):
-                match = FILE_URL.search(body)
+            if user_id and user_id == viewer_id:
+                match = FILE_NOTICE.fullmatch(body.rstrip())
                 if match:
                     if comment_id not in self._comment_files:
                         self._comment_files[comment_id] = self._client.download(
-                            match.group()
+                            match.group(1)
                         )
                     body = self._comment_files[comment_id]
             comments.append(
@@ -475,13 +479,13 @@ class LinearTracker:
 
     def comment(self, issue: TrackerIssue, body: str) -> TrackerComment:
         original = body
+        try:
+            content = body.encode("utf-8")
+        except UnicodeEncodeError as exc:
+            raise LinearTrackerError("Linear file content is not UTF-8") from exc
         if len(body.encode("utf-16-le", "surrogatepass")) // 2 > (
             COMMENT_LIMIT - COMMENT_SAFETY_MARGIN
         ):
-            try:
-                content = body.encode("utf-8")
-            except UnicodeEncodeError as exc:
-                raise LinearTrackerError("Linear file content is not UTF-8") from exc
             try:
                 data = self._client.execute(
                     FILE_UPLOAD_MUTATION,
@@ -493,12 +497,17 @@ class LinearTracker:
                 )
             except httpx.HTTPError as exc:
                 raise LinearTrackerError("Linear fileUpload failed") from exc
-            payload = data.get("fileUpload") or {}
-            upload = payload.get("uploadFile") or {}
+            payload = data.get("fileUpload")
+            if not isinstance(payload, dict):
+                raise LinearTrackerError("Linear fileUpload failed")
+            upload = payload.get("uploadFile")
             if (
                 not payload.get("success")
-                or not upload.get("uploadUrl")
-                or not upload.get("assetUrl")
+                or not isinstance(upload, dict)
+                or not isinstance(upload.get("uploadUrl"), str)
+                or not upload["uploadUrl"]
+                or not isinstance(upload.get("assetUrl"), str)
+                or not upload["assetUrl"]
             ):
                 raise LinearTrackerError("Linear fileUpload failed")
             notice = file_comment(upload["assetUrl"])
@@ -514,13 +523,14 @@ class LinearTracker:
                     "Cache-Control": "public, max-age=31536000",
                 }
             )
-            try:
-                for item in upload.get("headers") or []:
-                    headers[item["key"]] = item["value"]
-            except (KeyError, TypeError) as exc:
-                raise LinearTrackerError(
-                    "Linear fileUpload returned invalid headers"
-                ) from exc
+            for item in upload.get("headers") or []:
+                if (
+                    not isinstance(item, dict)
+                    or not isinstance(item.get("key"), str)
+                    or not isinstance(item.get("value"), str)
+                ):
+                    raise LinearTrackerError("Linear fileUpload returned invalid headers")
+                headers[item["key"]] = item["value"]
             self._client.upload(upload["uploadUrl"], content, dict(headers))
             body = notice
         data = self._client.execute(
