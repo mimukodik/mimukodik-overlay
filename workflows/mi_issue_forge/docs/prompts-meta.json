@@ -26,7 +26,7 @@
     "<a href=\"https://www.anthropic.com/engineering/building-effective-agents\">Anthropic: Building effective agents</a> (evaluator-optimizer)",
     "<a href=\"https://google.github.io/eng-practices/review/developer/handling-comments.html\">Google eng-practices</a> és az Anthropic <code>no_change_needed</code>: egy AI kifogással indoklással szabad nem egyetérteni",
     "saját: a kötelező <code>responses</code> mező, és hogy az ember kérését követni kell",
-    "saját: az új terv teljes csere, az előző terv nélkül is érthető; a változás csak a <code>responses</code> mezőbe kerül",
+    "saját: az új terv teljes csere, az előző terv nélkül is érthető; a változások leírása csak a <code>responses</code> mezőbe kerül",
     "saját: a <code>ui</code> mező, mint a tervezőnél"
    ]
   },
