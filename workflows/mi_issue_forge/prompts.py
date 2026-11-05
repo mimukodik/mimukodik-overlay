@@ -247,7 +247,7 @@ PLAN_FIELDS = """
   ],
   "approach": ["ordered implementation steps"],
   "acceptance_criteria": ["observable criteria that prove the issue is solved"],
-  "test_plan": ["end-to-end verification: tests to add or run"],
+  "test_plan": ["end-to-end verification: for each acceptance criterion, the automated test that proves it, or a manual check with the reason it cannot be automated"],
   "risks": ["risks, migrations, compatibility concerns"],
   "reuse": [{"what": "existing function/utility", "path": "path/to/file"}],
   "out_of_scope": ["what this change deliberately does not do"],
@@ -456,6 +456,17 @@ def planner_prompt(
             "the plan what happens to each use: a use the plan misses breaks after the "
             "change and costs another check round."
         ),
+        (
+            "- Run every check in `test_plan` that can already run on today's code (a search, "
+            "an existing test) and put its command and output in the plan; a check that "
+            "already passes before the change does not prove the change."
+        ),
+        (
+            "- Give every acceptance criterion a check in `test_plan`: an automated test where "
+            "possible, otherwise a manual check with one line on why it cannot be automated. "
+            "The plan check reports a criterion without a check, or a manual check without a "
+            "reason, as a gap."
+        ),
         "",
         MULTI_REPO_PLAN,
         "",
@@ -547,6 +558,17 @@ def re_planner_prompt(
             "the plan what happens to each use: a use the plan misses breaks after the "
             "change and costs another check round."
         ),
+        (
+            "- Run every check in `test_plan` that can already run on today's code (a search, "
+            "an existing test) and put its command and output in the plan; a check that "
+            "already passes before the change does not prove the change."
+        ),
+        (
+            "- Give every acceptance criterion a check in `test_plan`: an automated test where "
+            "possible, otherwise a manual check with one line on why it cannot be automated. "
+            "The plan check reports a criterion without a check, or a manual check without a "
+            "reason, as a gap."
+        ),
         "",
         MULTI_REPO_PLAN,
         "",
@@ -581,7 +603,9 @@ def plan_check_prompt(
             # Claude Code best practices, adversarial review, applied to a plan.
             "Check that every requirement of the issue is covered by the plan, that the test "
             "plan proves the acceptance criteria, and that nothing outside the task's scope "
-            "is planned. Report gaps, not style preferences. " + A.FLAG_ONLY_REAL_GAPS,
+            "is planned. Report gaps, not style preferences. A manual check proves a criterion "
+            "only when the test plan says why it cannot be automated; a criterion with no check, "
+            "or with a manual check and no reason, is a gap. " + A.FLAG_ONLY_REAL_GAPS,
             # Ours.
             (
                 "Check against the code that the named repositories and files exist and are the "
