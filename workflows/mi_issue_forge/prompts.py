@@ -628,7 +628,8 @@ def _ui_verification(ui: Mapping[str, Any], before_video: str) -> list[str]:
     if ui.get("kind") == "interaction":
         record = (
             "a video of every step (use the chrome-video-recorder MCP or the "
-            "`chrome-devtools-screencast` skill)"
+            "`chrome-devtools-screencast` skill); screenshots may be added next to "
+            "the video"
         )
     else:
         record = "a screenshot"

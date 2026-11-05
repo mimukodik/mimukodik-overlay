@@ -1227,6 +1227,24 @@ def test_a_ui_interaction_needs_a_browser_test_and_videos_before_and_after():
     assert "Missing UI verification" not in bodies(world)
 
 
+def test_a_ui_interaction_accepts_screenshots_next_to_the_video():
+    world = ui_world(
+        verification=ui_verification(
+            [
+                recording("before", "video"),
+                recording("after", "video"),
+                recording("after", "screenshot"),
+            ]
+        )
+    )
+    assert run(world)["status"] == "merged"
+    assert len(world.calls("implement")) == 1
+    assert (
+        "; screenshots may be added next to the video"
+        in world.calls("implement")[0]["text"]
+    )
+
+
 def test_a_new_ui_element_needs_no_before_recording_and_screenshots_show_inline():
     world = ui_world(kind="static", before=False)
     assert run(world)["status"] == "merged"
