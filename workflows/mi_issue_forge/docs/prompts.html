@@ -1791,7 +1791,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
             &quot;failure_scenario&quot;: &quot;…&quot;,
             &quot;category&quot;: &quot;correctness | simplification | efficiency | reuse | altitude | conventions | a more specific slug&quot;,
             &quot;outcome&quot;: &quot;fixed | no_change_needed | skipped&quot;,
-            &quot;skip_reason&quot;: &quot;one line why, when skipped; otherwise empty&quot;
+            &quot;skip_reason&quot;: &quot;when skipped: what the verifier concluded (CONFIRMED or PLAUSIBLE) and why you still do not fix it here, and whether the problem existed before this change or the change brought it in, since the review comment and later review rounds show this reason; otherwise empty&quot;
           }
         ]
       },
@@ -1820,8 +1820,8 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
 <section id="reviewer_earlier_skipped"><h2>Reviewer, későbbi kör: korábban kihagyott találatok</h2><p class="lead">Ez a blokk csak akkor kerül a reviewer promptjába a security review után, ha a futás egy korábbi review-köre helyességi találatot hagyott ki. A reviewer mindegyikről megmondja, javítva van-e (<code>fixed</code>) vagy megvan-e még (<code>still_present</code>); a <code>fixed</code> lezárja a találatot, így az már nem zárja ki az automatikus merge-et. Kimenet: schemas.Review, <code>earlier_skipped</code> mező.</p><ul class="src"><li>Saját keret-bekezdés: a kihagyott találatok listája így emberi beavatkozás és külön sandbox nélkül zárul le, abban a review-körben, amely úgyis lefut</li></ul><div class="pair"><div class="row head"><span>Eredeti (angol)</span><span>Magyar fordítás</span></div>
 <div class="row"><pre class="en"># Earlier skipped findings</pre><pre class="hu"># Korábban kihagyott találatok</pre></div>
 <div class="row"><pre class="en">An earlier review round of this run skipped these correctness findings:
-- K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow&#x27;s date; skipped: needs a product decision on the cut-off)</pre><pre class="hu">A futás egy korábbi review-köre kihagyta ezeket a helyességi találatokat:
-- K1: acme/shop-api src/orders/estimate.ts:41 — A becslés nem veszi figyelembe a raktári zárási időt (hiba: a 23:50-kor leadott rendelésnél a holnapi dátum látszik; kihagyva: termékdöntés kell a zárási időről)</pre></div>
+- K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow&#x27;s date; skipped: the verifier concluded PLAUSIBLE, but it is not fixed here because it needs a product decision on the cut-off, and the problem existed before this change)</pre><pre class="hu">A futás egy korábbi review-köre kihagyta ezeket a helyességi találatokat:
+- K1: acme/shop-api src/orders/estimate.ts:41 — A becslés nem veszi figyelembe a raktári zárási időt (hiba: a 23:50-kor leadott rendelésnél a holnapi dátum látszik; kihagyva: az ellenőrző PLAUSIBLE eredményre jutott, de itt nem javítjuk, mert termékdöntés kell a zárási időről, és a probléma már a változás előtt is megvolt)</pre></div>
 <div class="row"><pre class="en">Check each one against the current code of its repository. In your final
 JSON, put exactly one entry per id into &quot;earlier_skipped&quot; (see the output
 schema): status `fixed` only when the current code no longer has the problem,

@@ -319,7 +319,7 @@ def _answers() -> dict[str, list]:
                                 failure_scenario="two places to change when the fallback locale changes",
                                 category="simplification",
                                 outcome="skipped",
-                                skip_reason="the duplicate is outside the reviewed diff",
+                                skip_reason="the verifier concluded CONFIRMED, but it is not fixed here because the duplicate is outside the reviewed diff, and the duplication existed before this change",
                             )
                         ],
                         security=[
@@ -589,7 +589,7 @@ def template_prompts() -> dict[str, str]:
                     "line": 41,
                     "summary": "The estimate ignores the warehouse cut-off time",
                     "failure_scenario": "an order placed at 23:50 shows tomorrow's date",
-                    "skip_reason": "needs a product decision on the cut-off",
+                    "skip_reason": "the verifier concluded PLAUSIBLE, but it is not fixed here because it needs a product decision on the cut-off, and the problem existed before this change",
                 }
             ]
         ),

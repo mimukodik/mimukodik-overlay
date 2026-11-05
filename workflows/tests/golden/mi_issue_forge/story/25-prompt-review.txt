@@ -429,7 +429,7 @@ Output schema:
             "failure_scenario": "…",
             "category": "correctness | simplification | efficiency | reuse | altitude | conventions | a more specific slug",
             "outcome": "fixed | no_change_needed | skipped",
-            "skip_reason": "one line why, when skipped; otherwise empty"
+            "skip_reason": "when skipped: what the verifier concluded (CONFIRMED or PLAUSIBLE) and why you still do not fix it here, and whether the problem existed before this change or the change brought it in, since the review comment and later review rounds show this reason; otherwise empty"
           }
         ]
       },

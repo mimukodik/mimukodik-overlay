@@ -2423,7 +2423,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
             &quot;failure_scenario&quot;: &quot;…&quot;,
             &quot;category&quot;: &quot;correctness | simplification | efficiency | reuse | altitude | conventions | a more specific slug&quot;,
             &quot;outcome&quot;: &quot;fixed | no_change_needed | skipped&quot;,
-            &quot;skip_reason&quot;: &quot;one line why, when skipped; otherwise empty&quot;
+            &quot;skip_reason&quot;: &quot;when skipped: what the verifier concluded (CONFIRMED or PLAUSIBLE) and why you still do not fix it here, and whether the problem existed before this change or the change brought it in, since the review comment and later review rounds show this reason; otherwise empty&quot;
           }
         ]
       },
@@ -2535,7 +2535,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
             &quot;failure_scenario&quot;: &quot;two places to change when the fallback locale changes&quot;,
             &quot;category&quot;: &quot;simplification&quot;,
             &quot;outcome&quot;: &quot;skipped&quot;,
-            &quot;skip_reason&quot;: &quot;the duplicate is outside the reviewed diff&quot;
+            &quot;skip_reason&quot;: &quot;the verifier concluded CONFIRMED, but it is not fixed here because the duplicate is outside the reviewed diff, and the duplication existed before this change&quot;
           }
         ]
       },
@@ -2568,12 +2568,12 @@ Security review: no vulnerabilities.</pre><pre class="hu">**acme/shop-api**
 Hibaforgatókönyv: egy 2024 előtt létrehozott rendelés GET /orders/:id kérése 500-at ad vissza
 Security review: nincs sebezhetőség.</pre></div>
 <div class="row"><pre class="en">**acme/shop-web**
-- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate&#x27;s locale fallback — skipped: the duplicate is outside the reviewed diff
+- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) The date formatting duplicates formatDate&#x27;s locale fallback — skipped: the verifier concluded CONFIRMED, but it is not fixed here because the duplicate is outside the reviewed diff, and the duplication existed before this change
 Failure scenario: two places to change when the fallback locale changes
 - [security medium] src/pages/order/OrderSummary.tsx:24 (xss) The estimate label is set with dangerouslySetInnerHTML
 Exploit scenario: a carrier payload with `&lt;img onerror=…&gt;` in eta runs script in the customer&#x27;s browser
 Recommendation: render the label as text</pre><pre class="hu">**acme/shop-web**
-- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) A dátumformázás megismétli a formatDate nyelvi fallbackjét, kihagyva: a duplikáció a reviewzott diffen kívül van
+- [skipped] src/pages/order/OrderSummary.tsx:18 (simplification) A dátumformázás megismétli a formatDate nyelvi fallbackjét, kihagyva: az ellenőrző CONFIRMED eredményre jutott, de itt nem javítjuk, mert a duplikáció a reviewzott diffen kívül van, és a duplikáció már a változás előtt is megvolt
 Hibaforgatókönyv: a fallback nyelv változásakor két helyen kell módosítani
 - [security medium] src/pages/order/OrderSummary.tsx:24 (xss) A becslés címkéje dangerouslySetInnerHTML-lel van beállítva
 Kihasználási forgatókönyv: egy futárcég-adat, amelynek az eta mezőjében `&lt;img onerror=…&gt;` van, scriptet futtat a vásárló böngészőjében
@@ -3350,7 +3350,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
             &quot;failure_scenario&quot;: &quot;…&quot;,
             &quot;category&quot;: &quot;correctness | simplification | efficiency | reuse | altitude | conventions | a more specific slug&quot;,
             &quot;outcome&quot;: &quot;fixed | no_change_needed | skipped&quot;,
-            &quot;skip_reason&quot;: &quot;one line why, when skipped; otherwise empty&quot;
+            &quot;skip_reason&quot;: &quot;when skipped: what the verifier concluded (CONFIRMED or PLAUSIBLE) and why you still do not fix it here, and whether the problem existed before this change or the change brought it in, since the review comment and later review rounds show this reason; otherwise empty&quot;
           }
         ]
       },
