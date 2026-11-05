@@ -507,8 +507,9 @@ UI:
   browser and checks the acceptance criteria there (the sandbox has the
   `ux-verification` skill).
 - An interaction (people click, type or navigate) needs a video
-  (`chrome-video-recorder` MCP or the `chrome-devtools-screencast` skill); a
-  static change (it only looks different) needs screenshots.
+  (`chrome-video-recorder` MCP or the `chrome-devtools-screencast` skill);
+  screenshots may be added next to the video. A static change (it only looks
+  different) needs screenshots.
 - The implementer makes both recordings: the "before" one before it changes
   anything (only for a changed existing element), the "after" one when the
   fix works. A video already in the issue (an attachment with a video file

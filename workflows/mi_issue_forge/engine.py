@@ -322,8 +322,8 @@ def ui_check(ui: Mapping[str, Any], before_video: str) -> Check:
                     f"ui_verification: no {moment} recording; record it or say in "
                     "missing why not"
                 )
-            if ui.get("kind") == "interaction" and any(
-                r["kind"] != "video" for r in made
+            if ui.get("kind") == "interaction" and made and not any(
+                r["kind"] == "video" for r in made
             ):
                 errors.append(
                     "ui_verification: an interaction needs a video, not a screenshot "
