@@ -12,6 +12,8 @@
     "Centaur linearbot <code>OWNERSHIP_CONTEXT</code>: ismétlődő feladat („with the `linear` tool” → „in Linear” (a tool-nevek Claude-specifikusak))",
     "saját: az issue-blokk csatolmány-sora (minden olyan promptban, amely az issue csatolmányait felsorolja): az uploads.linear.app fájlokhoz Linear-hozzáférés kell („need your Linear access”)",
     "saját: a „The plan:” lista használat-sora (az acceptance_criteria sor után): amit a terv eltávolít, átnevez vagy megváltoztat, annak minden megmaradó használatát megkeresi, és megmondja, mi lesz vele (a kihagyott használat újabb ellenőrzési kört visz el)",
+    "saját: a „The plan:” lista ellenőrzés-futtató sora (a használat-sor után): futtassa le a <code>test_plan</code> minden olyan ellenőrzését, amely a mai kódon már lefut, és tegye a tervbe a parancsát és kimenetét; a változtatás előtt is átmenő ellenőrzés nem bizonyítja a változtatást",
+    "saját: a „The plan:” lista feltételenkénti ellenőrzés-sora (az ellenőrzés-futtató sor után): minden elfogadási feltételhez legyen ellenőrzés a <code>test_plan</code>-ben: ahol lehet, automatikus teszt, egyébként kézi ellenőrzés egy sorral arról, miért nem automatizálható. A tervellenőrző az ellenőrzés nélküli feltételt, illetve az indoklás nélküli kézi ellenőrzést résként jelzi. Ehhez illeszkedik a <code>test_plan</code> mezőleírása: végponttól végpontig tartó ellenőrzés: minden elfogadási feltételhez az azt bizonyító automatikus teszt, vagy kézi ellenőrzés az automatizálás akadályának indoklásával",
     "saját (a mi-issue-forge szabályai: a workflow beszél a Linearrel és a GitHubbal, egy turn minden repóra, JSON a végén)",
     "saját: a <code>ui</code> mező (érinti-e a UI-t; interakció: videó, statikus: képernyőkép; „előtte” felvétel meglévő elem változásánál kell, új elemnél nem)"
    ]
@@ -49,7 +51,8 @@
    "sources": [
     "<a href=\"https://code.claude.com/docs/en/best-practices\">Claude Code best practices</a>: független reviewer, „Report gaps, not style preferences”, „flag only gaps that affect correctness or the stated requirements”, „show evidence” (a felhasználónak szóló mondatokból közvetlen utasítássá átírva)",
     "Read-only blokk: Anthropic Plan subagent (<a href=\"https://www.npmjs.com/package/@anthropic-ai/claude-code\">Claude Code 2.1.310</a>), „Do not edit files.” (a tool-nevek Claude-specifikusak)",
-    "saját: a súlyossági skála (blocker / major / minor)"
+    "saját: a súlyossági skála (blocker / major / minor)",
+    "saját: a kézi ellenőrzés mondata (a „Report gaps, not style preferences” után): kézi ellenőrzés csak akkor bizonyít egy feltételt, ha a tesztterv megmondja, miért nem automatizálható; az ellenőrzés nélküli, illetve indoklás nélkül csak kézzel ellenőrzött feltétel rés"
    ]
   },
   {
