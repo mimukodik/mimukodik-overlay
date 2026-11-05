@@ -2380,40 +2380,57 @@ def test_implementer_checks_use_the_last_round_and_replace_only_reported_reposit
 
 @pytest.mark.parametrize("role", ["ci_fix", "security_fix", "fix"])
 def test_non_implement_checks_do_not_replace_implementer_checks(role):
-    from workflows.mi_issue_forge.schemas import Implementation
-
     world = happy_world()
+    if role == "ci_fix":
+        world.github.ci_by_repo = {"acme/api": [RED]}
+    elif role == "security_fix":
+        world.responses["review"] = [
+            lambda w, t, k: review_answer(
+                [
+                    review_entry(r, b, security=[security_finding()])
+                    for r, b in scope_of(t)
+                ]
+            ),
+            DEFAULTS["review"],
+        ]
+    else:
+        world.humans["review"] = [
+            request_changes(labels.REVIEW_CHANGES, "Rename the handler."),
+            approve_review,
+        ]
+
+    def fix(w, text, kwargs):
+        data = DEFAULTS[role](w, text, kwargs)
+        for repo in data["repositories"]:
+            repo["checks"] = [{"command": "fixer test", "result": "fail"}]
+        return data
+
+    world.responses[role] = [fix]
     engine = make_engine(world)
-    world.tracker.set_status(world.tracker.issue, "In Progress")
-    engine.issue = world.tracker.get_issue(engine.issue_id)
-    engine.plan = default_plan(["acme/api"])
-    asyncio.run(engine.implement_phase())
+    assert asyncio.run(engine.run())["status"] == "merged"
+    assert len(world.calls(role)) == 1
     expected = {"acme/api": [{"command": "npm test", "result": "pass"}]}
-    world.responses[role] = [
-        lambda w, t, k: change_answer(
-            push_all(w, t, checks=[{"command": "fixer test", "result": "fail"}])
-        )
-    ]
-    asyncio.run(
-        engine.change_turn(
-            role,
-            role,
-            lambda answers, discussion: world.calls("implement")[0]["text"],
-            Implementation,
-            engine.prs,
-            "Fix",
-        )
-    )
     assert engine.implementer_checks == expected
     assert engine._snapshot()["implementer_checks"] == expected
+    reviews = world.calls("review")
+    assert len(reviews) == (1 if role == "ci_fix" else 2)
+    for call in reviews:
+        assert (
+            "Checks the implementer reported:\n- acme/api: npm test: pass\n"
+        ) in call["text"]
+        assert "fixer test" not in call["text"]
 
 
 def test_every_review_reads_fresh_ci_for_each_current_pr_head():
     world = happy_world()
     world.plan_repos = ["acme/api", "acme/web"]
     reads = []
+    reads_per_head = {}
+    review_reads = []
 
     def check_runs(repo, sha):
+        head = (repo, sha)
+        reads_per_head[head] = reads_per_head.get(head, 0) + 1
         name = f"test-{len(reads)}"
         reads.append((repo, sha, name))
         return [{"name": name, "status": "completed", "conclusion": "success"}]
@@ -2431,6 +2448,7 @@ def test_every_review_reads_fresh_ci_for_each_current_pr_head():
         assert [(r, sha) for r, sha, name in current_reads] == [
             (r, w.github.branches[(r, b)]) for r, b in targets
         ]
+        review_reads.append(dict(reads_per_head))
         for repo, sha, name in current_reads:
             assert (
                 f"Latest CI results on the pull request head {sha}:\n"
@@ -2444,6 +2462,12 @@ def test_every_review_reads_fresh_ci_for_each_current_pr_head():
     world.responses["review"] = [review]
     assert run(world)["status"] == "merged"
     assert len(reviewed) == 2
+    expected_reads = {}
+    for current_reads, counts in zip(reviewed, review_reads):
+        for repo, sha, name in current_reads:
+            head = (repo, sha)
+            expected_reads[head] = expected_reads.get(head, 0) + 2
+            assert counts[head] == expected_reads[head]
     assert reviewed[0][0][1] != reviewed[1][0][1]
     assert reviewed[0][1][1] == reviewed[1][1][1]
     assert reviewed[0][1][2] != reviewed[1][1][2]
