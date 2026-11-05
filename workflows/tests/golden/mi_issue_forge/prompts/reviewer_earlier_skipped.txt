@@ -1,7 +1,7 @@
 # Earlier skipped findings
 
 An earlier review round of this run skipped these correctness findings:
-- K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow's date; skipped: needs a product decision on the cut-off)
+- K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow's date; skipped: the verifier concluded PLAUSIBLE, but it is not fixed here because it needs a product decision on the cut-off, and the problem existed before this change)
 
 Check each one against the current code of its repository. In your final
 JSON, put exactly one entry per id into "earlier_skipped" (see the output
