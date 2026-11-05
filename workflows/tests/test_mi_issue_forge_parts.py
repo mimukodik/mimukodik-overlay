@@ -722,12 +722,58 @@ def test_review_prompt_names_the_confidence_scale_of_the_final_json():
         "url": "https://github.com/a/b/pull/1",
         "changed_lines": 10,
     }
-    text = P.review_prompt(ISSUE, [pr])
+    text = P.review_prompt(ISSUE, [pr], {}, {"a/b": []})
     sentence = "Use the confidence from the false-positive filtering step: an integer from 1 to 10."
     assert text.count(sentence) == 1
     # After the embedded security review, in the final-JSON paragraph.
     assert text.index("# Security review") < text.index(sentence)
     assert text.index(sentence) < text.index('"security_review"')
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_review_prompt_renders_reported_checks_and_ci_in_pr_order(empty):
+    prs = [
+        {
+            "repo": repo,
+            "number": number,
+            "branch": "x",
+            "base": "main",
+            "head_sha": f"sha{number}",
+            "url": f"https://github.com/{repo}/pull/{number}",
+            "changed_lines": 10,
+        }
+        for number, repo in enumerate(["acme/api", "acme/web"], 1)
+    ]
+    reported = {
+        "acme/web": [{"command": "npm test", "result": "skipped"}],
+        "acme/api": [
+            {"command": "pytest", "result": "pass"},
+            {"command": "e2e", "result": "fail"},
+        ],
+    }
+    ci = {"acme/web": [], "acme/api": [("build", "success"), ("lint", "queued")]}
+    if empty:
+        reported = {"acme/api": [], "acme/web": []}
+        ci["acme/api"] = []
+    text = P.review_prompt(ISSUE, prs, reported, ci)
+    checks = (
+        "- none\n"
+        if empty
+        else "- acme/api: pytest: pass\n- acme/api: e2e: fail\n- acme/web: npm test: skipped\n"
+    )
+    api_ci = "- none\n" if empty else "- build: success\n- lint: queued\n"
+    expected = (
+        "Review target (acme/web, PR #2): `origin/main...HEAD`\n"
+        "Checks the implementer reported:\n"
+        + checks
+        + "Latest CI results on the pull request head sha1:\n"
+        + api_ci
+        + "Latest CI results on the pull request head sha2:\n"
+        "- none\n"
+        "These ran before your review; treat them as evidence to check, not as proof.\n\n"
+        "Repository acme/api (PR #1):"
+    )
+    assert expected in text
 
 
 def test_anthropic_texts_carry_only_the_agreed_changes():

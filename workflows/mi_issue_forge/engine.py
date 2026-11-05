@@ -479,6 +479,7 @@ class ForgeEngine:
         self.answered: dict[str, list[str]] = {}
         self.max_level: Level | None = None
         self.approved_by = ""
+        self.implementer_checks: dict[str, list[dict[str, str]]] = {}
         #: For the pull request descriptions and Gate 2: the notes of the plan
         #: check that accepted the plan (`plan_check`) and the implementer's
         #: deviations from the plan (`deviations`).
@@ -2857,6 +2858,7 @@ class ForgeEngine:
             "max_level": self.max_level,
             "approved_by": self.approved_by,
             "reviewer_notes": self.reviewer_notes,
+            "implementer_checks": self.implementer_checks,
             "ui_state": self.ui_state,
             "help_anchor": self.help_anchor.to_dict() if self.help_anchor else None,
             "stop_notices": self._stop_notices,
@@ -2888,6 +2890,7 @@ class ForgeEngine:
         }
         self.max_level = snapshot.get("max_level") or None
         self.approved_by = str(snapshot.get("approved_by") or "")
+        self.implementer_checks = dict(snapshot.get("implementer_checks") or {})
         self.ui_state = dict(snapshot.get("ui_state") or {})
         anchor = snapshot.get("help_anchor")
         self.help_anchor = TrackerComment.from_dict(anchor) if anchor else None
@@ -3550,6 +3553,11 @@ class ForgeEngine:
                 comments=comments,
                 measured_from=measured_from,
             )
+            self.implementer_checks.update(
+                (str(repo["repo"]), repo["checks"])
+                for result in rounds
+                for repo in result["repositories"]
+            )
             # Every round's deviations, each once (a round that asked a
             # question, or pushed nothing, may already have deviated).
             self.reviewer_notes["deviations"] = list(
@@ -3885,11 +3893,22 @@ class ForgeEngine:
             earlier = [f for f in self.skipped_findings if f["repo"] in in_scope]
             earlier_ids = [f"K{n}" for n in range(1, len(earlier) + 1)]
             answers: list[dict[str, Any]] = []
+            ci_results = {
+                str(pr["repo"]): (
+                    await self._read_ci(str(pr["repo"]), str(pr["head_sha"]))
+                )[0].checks
+                for pr in scope
+            }
             data, pushes = await self.change_turn(
                 "review",
                 "review",
-                lambda _answers, _, scope=scope, earlier=earlier: review_prompt(
-                    self._require_issue(), scope, earlier, self.help_comments
+                lambda _answers, _, scope=scope, earlier=earlier, ci_results=ci_results: review_prompt(
+                    self._require_issue(),
+                    scope,
+                    self.implementer_checks,
+                    ci_results,
+                    earlier,
+                    self.help_comments,
                 ),
                 # Without earlier findings the field is not asked for: it is
                 # dropped before checking instead of costing a repair round.
