@@ -1807,7 +1807,7 @@ Használd a téves riasztások kiszűrése lépés megbízhatósági pontszámá
 <div class="row"><pre class="en"># Earlier skipped findings</pre><pre class="hu"># Korábban kihagyott találatok</pre></div>
 <div class="row"><pre class="en">An earlier review round of this run skipped these correctness findings:
 - K1: acme/shop-api src/orders/estimate.ts:41 — The estimate ignores the warehouse cut-off time (failure: an order placed at 23:50 shows tomorrow&#x27;s date; skipped: the verifier concluded PLAUSIBLE, but it is not fixed here because it needs a product decision on the cut-off, and the problem existed before this change)</pre><pre class="hu">A futás egy korábbi review-köre kihagyta ezeket a helyességi találatokat:
-- K1: acme/shop-api src/orders/estimate.ts:41 — A becslés nem veszi figyelembe a raktári zárási időt (hiba: a 23:50-kor leadott rendelésnél a holnapi dátum látszik; kihagyva: a verifier PLAUSIBLE eredményre jutott, de itt nem javítjuk, mert termékdöntés kell a zárási időről, és a probléma már a változás előtt is megvolt)</pre></div>
+- K1: acme/shop-api src/orders/estimate.ts:41 — A becslés nem veszi figyelembe a raktári zárási időt (hiba: a 23:50-kor leadott rendelésnél a holnapi dátum látszik; kihagyva: az ellenőrző PLAUSIBLE eredményre jutott, de itt nem javítjuk, mert termékdöntés kell a zárási időről, és a probléma már a változás előtt is megvolt)</pre></div>
 <div class="row"><pre class="en">Check each one against the current code of its repository. In your final
 JSON, put exactly one entry per id into &quot;earlier_skipped&quot; (see the output
 schema): status `fixed` only when the current code no longer has the problem,
