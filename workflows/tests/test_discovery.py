@@ -56,6 +56,7 @@ def test_host_style_discovery_finds_the_workflows() -> None:
         "muhely_recording_summary": "muhely_recording_summary.py",
         "muhely_recording_title": "muhely_recording_title.py",
         "muhely_thread_title": "muhely_thread_title.py",
+        "muhely_transcription": "muhely_transcription.py",
         "muhely_transcript_cleanup": "muhely_transcript_cleanup.py",
     }
 
