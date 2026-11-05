@@ -824,12 +824,30 @@ def earlier_skipped_block(items: Sequence[Mapping[str, Any]]) -> str:
 def review_prompt(
     issue: TrackerIssue,
     prs: Sequence[Mapping[str, Any]],
+    implementer_checks: Mapping[str, Sequence[Mapping[str, str]]],
+    ci_results: Mapping[str, Sequence[tuple[str, str]]],
     earlier_skipped: Sequence[Mapping[str, Any]] = (),
     help_comments: Sequence[TrackerComment] = (),
 ) -> str:
     targets = [
         f"Review target ({pr['repo']}, PR #{pr['number']}): `origin/{pr['base']}...HEAD`"
         for pr in prs
+    ]
+    reported_checks = [
+        f"- {pr['repo']}: {check['command']}: {check['result']}"
+        for pr in prs
+        for check in implementer_checks.get(str(pr["repo"]), [])
+    ]
+    ci_checks = [
+        line
+        for pr in prs
+        for line in [
+            f"Latest CI results on the pull request head {pr['head_sha']}:",
+            *(
+                [f"- {name}: {outcome}" for name, outcome in ci_results[str(pr["repo"])]]
+                or ["- none"]
+            ),
+        ]
     ]
     budgets = [
         f"Repository {pr['repo']} (PR #{pr['number']}): This diff is about "
@@ -856,6 +874,10 @@ def review_prompt(
             _review_copies(prs, issue.key),
             "",
             *targets,
+            "Checks the implementer reported:",
+            *(reported_checks or ["- none"]),
+            *ci_checks,
+            "These ran before your review; treat them as evidence to check, not as proof.",
             "",
             *budgets,
             "",

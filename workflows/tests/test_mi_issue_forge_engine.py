@@ -2320,6 +2320,135 @@ def test_the_review_prompt_asks_for_every_finder_result():
 # --------------------------------------------------------------- implement
 
 
+def test_implementer_checks_survive_snapshot_restore():
+    world = happy_world()
+    engine = make_engine(world)
+    assert asyncio.run(engine.run())["status"] == "merged"
+    saved = engine._snapshot()
+    expected = {"acme/api": [{"command": "npm test", "result": "pass"}]}
+    assert saved["implementer_checks"] == expected
+    restored = make_engine(world)
+    restored._restore(saved)
+    assert restored.implementer_checks == expected
+    assert restored._snapshot()["implementer_checks"] == expected
+
+
+def test_implementer_checks_use_the_last_round_and_replace_only_reported_repositories():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(
+            [
+                repo_entry(r, b, "", checks=[{"command": "old test", "result": "fail"}])
+                for r, b in scope_of(t)
+            ],
+            status="question",
+            questions=["Which form?"],
+        ),
+        lambda w, t, k: change_answer(
+            [
+                repo_entry(
+                    r,
+                    b,
+                    w.github.push(r, b),
+                    checks=[{"command": f"test {r}", "result": "pass"}],
+                )
+                for r, b in scope_of(t)
+            ]
+        ),
+    ]
+    world.humans["input"] = [answer("The login form.")]
+    engine = make_engine(world)
+    world.tracker.set_status(world.tracker.issue, "In Progress")
+    engine.issue = world.tracker.get_issue(engine.issue_id)
+    engine.plan = default_plan(world.plan_repos)
+    asyncio.run(engine.implement_phase())
+    assert engine.implementer_checks == {
+        repo: [{"command": f"test {repo}", "result": "pass"}]
+        for repo in world.plan_repos
+    }
+    engine.plan = default_plan(["acme/api"])
+    world.responses["implement"] = [
+        lambda w, t, k: change_answer(push_all(w, t, checks=[]))
+    ]
+    asyncio.run(engine.implement_phase())
+    assert engine.implementer_checks == {
+        "acme/api": [],
+        "acme/web": [{"command": "test acme/web", "result": "pass"}],
+    }
+
+
+@pytest.mark.parametrize("role", ["ci_fix", "security_fix", "fix"])
+def test_non_implement_checks_do_not_replace_implementer_checks(role):
+    from workflows.mi_issue_forge.schemas import Implementation
+
+    world = happy_world()
+    engine = make_engine(world)
+    world.tracker.set_status(world.tracker.issue, "In Progress")
+    engine.issue = world.tracker.get_issue(engine.issue_id)
+    engine.plan = default_plan(["acme/api"])
+    asyncio.run(engine.implement_phase())
+    expected = {"acme/api": [{"command": "npm test", "result": "pass"}]}
+    world.responses[role] = [
+        lambda w, t, k: change_answer(
+            push_all(w, t, checks=[{"command": "fixer test", "result": "fail"}])
+        )
+    ]
+    asyncio.run(
+        engine.change_turn(
+            role,
+            role,
+            lambda answers, discussion: world.calls("implement")[0]["text"],
+            Implementation,
+            engine.prs,
+            "Fix",
+        )
+    )
+    assert engine.implementer_checks == expected
+    assert engine._snapshot()["implementer_checks"] == expected
+
+
+def test_every_review_reads_fresh_ci_for_each_current_pr_head():
+    world = happy_world()
+    world.plan_repos = ["acme/api", "acme/web"]
+    reads = []
+
+    def check_runs(repo, sha):
+        name = f"test-{len(reads)}"
+        reads.append((repo, sha, name))
+        return [{"name": name, "status": "completed", "conclusion": "success"}]
+
+    def statuses(repo, sha):
+        return [{"context": f"status-{sha}", "state": "success"}]
+
+    world.github.check_runs = check_runs
+    world.github.statuses = statuses
+    reviewed = []
+
+    def review(w, text, kwargs):
+        targets = scope_of(text)
+        current_reads = reads[-len(targets):]
+        assert [(r, sha) for r, sha, name in current_reads] == [
+            (r, w.github.branches[(r, b)]) for r, b in targets
+        ]
+        for repo, sha, name in current_reads:
+            assert (
+                f"Latest CI results on the pull request head {sha}:\n"
+                f"- {name}: success\n- status-{sha}: success"
+            ) in text
+        reviewed.append(current_reads)
+        if len(reviewed) == 1:
+            w.github.push(*targets[0])
+        return review_answer([review_entry(r, b) for r, b in targets])
+
+    world.responses["review"] = [review]
+    assert run(world)["status"] == "merged"
+    assert len(reviewed) == 2
+    assert reviewed[0][0][1] != reviewed[1][0][1]
+    assert reviewed[0][1][1] == reviewed[1][1][1]
+    assert reviewed[0][1][2] != reviewed[1][1][2]
+
+
 def test_push_claimed_but_not_on_github_goes_to_a_person():
     world = happy_world()
     lie = lambda w, t, k: change_answer(

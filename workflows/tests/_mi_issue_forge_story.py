@@ -575,7 +575,12 @@ def template_prompts() -> dict[str, str]:
                 )
             ],
         ),
-        "reviewer": P.review_prompt(ISSUE, [pr_api, pr_web]),
+        "reviewer": P.review_prompt(
+            ISSUE,
+            [pr_api, pr_web],
+            {},
+            {API: [("test", "success")], WEB: []},
+        ),
         "reviewer_earlier_skipped": P.earlier_skipped_block(
             [
                 {

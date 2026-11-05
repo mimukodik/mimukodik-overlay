@@ -17,6 +17,13 @@ Working copies (one per repository):
 
 Review target (acme/shop-api, PR #1): `origin/main...HEAD`
 Review target (acme/shop-web, PR #2): `origin/main...HEAD`
+Checks the implementer reported:
+- none
+Latest CI results on the pull request head sha0001:
+- test: success
+Latest CI results on the pull request head sha0002:
+- none
+These ran before your review; treat them as evidence to check, not as proof.
 
 Repository acme/shop-api (PR #1): This diff is about 52 lines. Spawn about 2 finder subagents (min 2, max 8) — scale your investigation depth to the diff size rather than using a fixed large fleet.
 Repository acme/shop-web (PR #2): This diff is about 37 lines. Spawn about 2 finder subagents (min 2, max 8) — scale your investigation depth to the diff size rather than using a fixed large fleet.

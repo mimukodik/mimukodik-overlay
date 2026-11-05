@@ -1818,6 +1818,13 @@ done, and when the run finds the issue closed
 (Done or canceled) at a gate, at the check before a step, while it waits for a slot, or when it resumes. State steps are counted apart from the other
 steps, so a run started before state saving existed replays with the same step
 names. The saved state names its owner: the task id of the run that saved it.
+It also holds `implementer_checks`, the implementer's reported checks by
+repository. The last round that reports a repository replaces its checks;
+later implement turns replace only the repositories they report. Fixer and
+reviewer checks do not enter this field. At the start of every review turn,
+the prompt receives these checks and a fresh CI read for each open PR's
+current head, including check runs and commit statuses. Empty lists render
+as `- none`; these results are evidence for the reviewer to check.
 
 ```mermaid
 flowchart TD
