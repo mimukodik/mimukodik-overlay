@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from workflows.merge_queue import engine
-from workflows.merge_queue.engine import Queue, Outcome, Stop, KEY
+from workflows.merge_queue.engine import Queue
 from workflows.merge_queue.github import GitHub, ROOT
 from workflows.tests import test_merge_queue as base
 
@@ -93,7 +93,7 @@ def test_restart_refreshes_all_merge_guards(monkeypatch, change):
         assert not writes_seen
 
 
-def test_restart_reconciles_landing_before_lost_guards(monkeypatch):
+def test_restart_after_write_lost_lane_does_not_touch_successor(monkeypatch):
     ctx, t = base.setup(monkeypatch)
     original = t.gh.request
     armed = True
@@ -111,7 +111,7 @@ def test_restart_reconciles_landing_before_lost_guards(monkeypatch):
         base.land(ctx, t)
     ctx.store["value"]["holder"]["task_id"] = "successor"
     t.pulls[1]["draft"] = True
-    assert base.land(ctx, t)["success"]
+    assert "lane lost" in base.land(ctx, t)["reason"]
     assert len(t.writes("/pulls/1/merge")) == 1
 
 
@@ -406,40 +406,6 @@ def seed_dead(monkeypatch, state):
     return ctx, t
 
 
-@pytest.mark.parametrize("state", ["merged", "closed", "held"])
-def test_dead_holder_empty_fifo_recovery(monkeypatch, state):
-    ctx, t = seed_dead(monkeypatch, state)
-    tick = base.Context(ctx.store, "recovery-tick")
-    assert asyncio.run(Queue(tick, t.gh).tick()) == {
-        "started": False,
-        "recovered": True,
-    }
-    assert ctx.store["value"]["holder"] is None
-    assert ctx.store["value"]["fifo"] == []
-    assert not tick.starts
-    assert all(p["state"] == "closed" for n, p in t.pulls.items() if n >= 100)
-    assert list(t.refs) == ["main"]
-    assert not t.writes("/merges") and not t.writes("/pulls/1/merge")
-    status = t.writes("/statuses/" + HEAD)[-1][2]
-    assert status["state"] == ("success" if state == "merged" else "failure")
-    assert not any(c[0] == "POST" and c[1] in {"/git/refs", "/pulls"} for c in t.calls)
-
-
-def test_recovery_fence_prevents_cleanup_after_takeover(monkeypatch):
-    ctx, t = seed_dead(monkeypatch, "closed")
-    tick = base.Context(ctx.store, "recovery-tick")
-
-    def steal(m, p, d, q):
-        if p.endswith("/statuses"):
-            ctx.store["value"]["holder"]["task_id"] = "successor"
-
-    t.hook = steal
-    with pytest.raises(Stop, match="recovery fence lost"):
-        asyncio.run(Queue(tick, t.gh).tick())
-    assert not t.writes()
-    assert ctx.store["value"]["holder"]["task_id"] == "successor"
-
-
 def test_rerun_crash_before_effect_stays_uncertain(monkeypatch):
     ctx, t = base.setup(monkeypatch)
     t.train_runs[0]["conclusion"] = "cancelled"
@@ -458,103 +424,6 @@ def test_rerun_crash_before_effect_stays_uncertain(monkeypatch):
         base.land(ctx, t)
     assert "rerun uncertain" in base.land(ctx, t)["reason"]
     assert not t.writes("/actions/runs/1/rerun")
-
-
-@pytest.mark.parametrize("effect", ["status", "close", "delete", "release"])
-def test_recovery_interrupted_effect_replay(monkeypatch, effect):
-    ctx, t = seed_dead(monkeypatch, "merged")
-    tick = base.Context(ctx.store, "recovery-tick")
-    original = t.gh.request
-    put = tick.kv_put
-    armed = True
-
-    def interrupt(method, path, **kwargs):
-        nonlocal armed
-        value = original(method, path, **kwargs)
-        if armed and (
-            (effect == "status" and method == "POST" and "/statuses/" in path)
-            or (effect == "close" and method == "PATCH")
-            or (effect == "delete" and method == "DELETE")
-        ):
-            armed = False
-            raise base.Crash(effect)
-        return value
-
-    async def release(key, value, **kwargs):
-        nonlocal armed
-        stored = await put(key, value, **kwargs)
-        if armed and effect == "release" and stored and value["holder"] is None:
-            armed = False
-            raise base.Crash(effect)
-        return stored
-
-    monkeypatch.setattr(t.gh, "request", interrupt)
-    tick.kv_put = release
-    with pytest.raises(base.Crash):
-        asyncio.run(Queue(tick, t.gh).tick())
-    assert asyncio.run(Queue(tick, t.gh).tick())["recovered"]
-    assert ctx.store["value"]["holder"] is None
-    assert len(t.writes("/statuses/" + HEAD)) == 1
-    assert len([c for c in t.writes() if c[0] == "PATCH"]) == 6
-    assert len([c for c in t.writes() if c[0] == "DELETE"]) == 3
-
-
-def test_recovery_preserves_concurrent_fifo(monkeypatch):
-    ctx, t = seed_dead(monkeypatch, "closed")
-    tick = base.Context(ctx.store, "recovery-tick")
-
-    def append(m, p, d, q):
-        if p.endswith("/statuses"):
-            ctx.store["value"]["fifo"].append(base.entry(2, "f" * 40))
-
-    t.hook = append
-    assert asyncio.run(Queue(tick, t.gh).tick())["recovered"]
-    assert ctx.store["value"]["fifo"] == [base.entry(2, "f" * 40)]
-
-
-def test_overlapping_recovery_ticks_one_owner(monkeypatch):
-    ctx, t = seed_dead(monkeypatch, "closed")
-    ticks = [base.Context(ctx.store, f"recovery-{n}") for n in range(2)]
-
-    async def status(task):
-        return {"active": task != "dead"}
-
-    for tick in ticks:
-        tick.run_status = status
-
-    async def overlap():
-        return await asyncio.gather(*(Queue(tick, t.gh).tick() for tick in ticks))
-
-    results = asyncio.run(overlap())
-    assert sum(r.get("recovered", False) for r in results) == 1
-    assert len(t.writes("/statuses/" + HEAD)) == 1
-    assert not any(tick.starts for tick in ticks)
-
-
-def test_recovery_wrong_landed_tree_stops(monkeypatch):
-    ctx, t = seed_dead(monkeypatch, "merged")
-    t.commits[LAND]["tree"]["sha"] = "f" * 40
-    tick = base.Context(ctx.store, "recovery-tick")
-    assert asyncio.run(Queue(tick, t.gh).tick())["recovered"]
-    assert t.writes("/statuses/" + HEAD)[-1][2]["state"] == "failure"
-    assert any(e == "merge_queue_stop" for e, _ in tick.logs)
-    assert ctx.store["value"]["holder"] is None
-    assert not t.writes("/pulls/1/merge")
-
-
-def test_recovery_red_outcome_preserves_suppression(monkeypatch):
-    ctx, t = seed_dead(monkeypatch, "held")
-    ctx.store["value"]["holder"]["result"] = {
-        "outcome": Outcome.RED.value,
-        "reason": "train red: 1",
-    }
-    tick = base.Context(ctx.store, "recovery-tick")
-    assert asyncio.run(Queue(tick, t.gh).tick())["recovered"]
-    assert ctx.store["value"]["finished"] == {"1": HEAD}
-    t.pulls[1]["labels"] = []
-    assert not asyncio.run(Queue(base.Context(ctx.store, "new-tick"), t.gh).tick())[
-        "started"
-    ]
 
 
 def test_image_wait_preserves_six_merge_writes(monkeypatch):
@@ -607,17 +476,6 @@ def test_status_targets_named_failing_actions_run_without_train(monkeypatch):
     status = t.writes("/statuses/" + HEAD)[-1][2]
     assert status["target_url"] == t.member_runs[0]["html_url"]
     assert not t.writes("/pulls")
-
-
-def test_recovery_status_targets_train(monkeypatch):
-    ctx, t = seed_dead(monkeypatch, "merged")
-    tick = base.Context(ctx.store, "recovery")
-    assert asyncio.run(Queue(tick, t.gh).tick())["recovered"]
-    status = t.writes("/statuses/" + HEAD)[-1][2]
-    assert status["target_url"] in [
-        p["html_url"] for n, p in t.pulls.items() if n >= 100
-    ]
-    assert "\n" not in status["description"]
 
 
 def test_unknown_train_open_reconciles_link(monkeypatch):

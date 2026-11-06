@@ -11,7 +11,6 @@ from workflows.merge_queue.logic import (
     green_completed,
     image_wake,
     latest_runs,
-    landed_matches,
     normalized,
     refresh,
     skip_markers,
@@ -20,11 +19,12 @@ from workflows.merge_queue.logic import (
 )
 
 from workflows.merge_queue.domain import (
-    Outcome,
+    Disposition,
+    Tag,
+    PublicationError,
     Stop,
     PendingVerification,
     CompletionError,
-    Effect,
 )
 from workflows.merge_queue.effects import Journal, plan_for
 
@@ -51,29 +51,30 @@ class Queue:
                 value = fn()
                 value = await value if inspect.isawaitable(value) else value
                 return {"value": value}
-            except PendingVerification as exc:
-                return {"error": str(exc), "kind": "pending"}
+            except PublicationError:
+                raise
             except GitHubError as exc:
                 return {"error": str(exc), "kind": "github", "status": exc.status}
             except Stop as exc:
                 return {
                     "error": str(exc),
                     "kind": "stop",
-                    "outcome": exc.outcome.value,
-                    "target_url": exc.target_url,
+                    "terminal": exc.terminal.record(),
                 }
             except Exception as exc:
                 return {"error": f"{type(exc).__name__}: {exc}", "kind": "unexpected"}
 
         answer = await self.ctx.step(f"mq:{self.seq}:{label}", run)
         if "error" in answer:
-            if answer["kind"] == "pending":
-                raise PendingVerification(answer["error"])
             if answer["kind"] == "github":
                 raise GitHubError(answer["status"], answer["error"])
             if answer["kind"] == "stop":
+                if answer["terminal"]["tag"] == Tag.UNCERTAIN.value:
+                    raise PendingVerification(answer["error"])
                 raise Stop(
-                    answer["error"], Outcome(answer["outcome"]), answer["target_url"]
+                    answer["error"],
+                    Tag(answer["terminal"]["tag"]),
+                    answer["terminal"].get("target_url"),
                 )
             raise RuntimeError(answer["error"])
         return answer["value"]
@@ -144,32 +145,39 @@ class Queue:
             holder = new["holder"]
             start = holder if holder and (old["holder"] != holder) else None
             if holder and holder.get("task_id"):
-                if (
-                    holder["state"] == "recovering"
-                    and holder["task_id"] == self.ctx.task_id
-                ):
-                    return new, {"kind": "recover", "holder": holder}
                 status = await self.ctx.run_status(holder["task_id"])
-                if not status["active"]:
-                    dead = (
-                        holder["previous"]
-                        if holder["state"] == "recovering"
-                        else holder
-                    )
-                    recovery = {
-                        "state": "recovering",
-                        "task_id": self.ctx.task_id,
-                        "since": now,
-                        "previous": dead,
-                    }
-                    new["holder"] = recovery
-                    return new, {"kind": "recover", "holder": recovery}
+                if holder["state"] == "stopped" or not status["active"]:
+                    holder["state"] = "stopped"
+                    if not new.get("terminal"):
+                        new["terminal"] = {
+                            "task_id": holder["task_id"],
+                            **self.dead_stop(holder).record(),
+                        }
+                    return new, {"stopped": holder}
             return new, start
 
         holder = await self.cas("tick", change)
-        if holder and holder.get("kind") == "recover":
-            await self.recover(holder["holder"])
-            return {"started": False, "recovered": True}
+        if holder and holder.get("stopped"):
+            dead = holder["stopped"]
+            terminal = self.dead_stop(dead)
+            self.ctx.log(
+                "merge_queue_stop",
+                level="error",
+                task_id=dead["task_id"],
+                reason=terminal.text,
+            )
+            journal = Journal(self.ctx, self.gh, stopped_task=dead["task_id"])
+            await self.step(
+                "dead-status",
+                lambda: journal.execute(
+                    plan_for(
+                        "POST",
+                        f"/statuses/{dead['head_sha']}",
+                        terminal.status((dead.get("train") or {}).get("html_url")),
+                    )
+                ),
+            )
+            return {"started": False, "stopped": dead["task_id"]}
         if holder:
             await self.step(
                 "start",
@@ -186,114 +194,22 @@ class Queue:
             )
         return {"started": bool(holder)}
 
-    async def recover(self, reservation):
-        self.journal = Journal(self.ctx, self.gh, reservation)
-        token = f"{reservation['task_id']}:{reservation['since']}"
-        record = await self.ctx.kv_get(KEY)
-        receipt = (record or {}).get("last_recovery", {})
-        if receipt.get("token") == token:
-            if receipt.get("errors"):
-                raise CompletionError(receipt["errors"])
-            return receipt["result"]
-        dead = await self.journal.read()
-        pr, sha = dead["pr"], dead["head_sha"]
-        train = dead.get("train")
-        try:
-            landed = await self.journal.squashes()
-            for intent in list((await self.journal.read()).get("intents", {}).values()):
-                if (
-                    intent["state"] == "unresolved"
-                    and intent["kind"] != Effect.SQUASH.value
-                ):
-                    try:
-                        await self.journal.reconcile(intent)
-                    except GitHubError as exc:
-                        self.ctx.log(
-                            "merge_queue_reconcile_retry",
-                            level="warn",
-                            intent=intent["key"],
-                            error=str(exc),
-                        )
-            saved = await self.journal.read()
-            if train is None:
-                for intent in saved.get("intents", {}).values():
-                    if (
-                        intent["kind"] == Effect.TRAIN_MERGE.value
-                        and intent["state"] == "done"
-                        and intent.get("response")
-                    ):
-                        commit = intent["response"]
-                        train = {
-                            "base": intent["pins"]["base"],
-                            "tip": commit["sha"],
-                            "tree": commit["tree"]["sha"],
-                        }
-                if train is None and not saved.get("intents"):
-                    for attempt in range(3):
-                        ref = self.lookup("/git/ref/heads/" + branch(pr, sha, attempt))
-                        if ref:
-                            commit = self.lookup("/git/commits/" + ref["object"]["sha"])
-                            if (
-                                commit
-                                and len(commit["parents"]) == 2
-                                and commit["parents"][1]["sha"] == sha
-                            ):
-                                train = {
-                                    "base": commit["parents"][0]["sha"],
-                                    "tip": commit["sha"],
-                                    "tree": commit["tree"]["sha"],
-                                }
-            member = (
-                {"merged": True, "merge_commit_sha": landed["sha"]}
-                if landed
-                else await self.journal.bounded_read(
-                    "recovery-member", lambda: self.gh.pull(pr), squash=True
-                )
-            )
-            if member.get("merged") and member.get("merge_commit_sha") and not landed:
-                if not train:
-                    raise PendingVerification(
-                        "STOP: recovered landing has no tested train; verification pending"
-                    )
-                await self.journal.adopt_landing(
-                    pr, sha, train, member["merge_commit_sha"]
-                )
-            terminal = (await self.journal.read()).get("disposition") or dead.get(
-                "result"
-            )
-            if not terminal and train and train.get("tip"):
-                runs = await self.journal.bounded_read(
-                    "recovery-ci", lambda: self.gh.runs(train["tip"], True)
-                )
-                if verdict(runs) == "red":
-                    terminal = await self.journal.observe(
-                        Outcome.RED, "train red: recovered"
-                    )
-            terminal = terminal or {
-                "outcome": Outcome.RETRYABLE.value,
-                "success": False,
-                "reason": "recovered dead holder: no landing",
-            }
-        except PendingVerification as exc:
-            return await self.complete(
-                pr,
-                sha,
-                {
-                    "outcome": Outcome.RETRYABLE.value,
-                    "success": False,
-                    "reason": str(exc),
-                },
-                train,
-                token,
-                pending=True,
-            )
-        except Stop as exc:
-            terminal = (await self.journal.read()).get("disposition") or {
-                "outcome": exc.outcome.value,
-                "success": False,
-                "reason": str(exc),
-            }
-        return await self.complete(pr, sha, terminal, train, token)
+    def dead_stop(self, holder):
+        return Disposition(
+            Tag.STOP, f"STOP: queue run {holder['task_id']} died, needs a human"
+        )
+
+    async def release_stop(self, task_id):
+        async def release(old):
+            holder = old["holder"] or {}
+            if holder.get("task_id") != task_id or holder.get("state") != "stopped":
+                raise Stop("release refused: task is not the current STOPped holder")
+            if (await self.ctx.run_status(task_id))["active"]:
+                raise Stop("release refused: holder is still active")
+            old["holder"] = None
+            return old, {"released": task_id}
+
+        return await self.cas("release-stop", release)
 
     async def wait(self, topic, label):
         correlation = f"{self.ctx.task_id}:{self.seq}:{label}"
@@ -336,7 +252,7 @@ class Queue:
                 if not fifo or (fifo[0]["pr"], fifo[0]["head_sha"]) != (pr, sha):
                     return old, {"kind": "gone"}
                 if holder and holder.get("task_id") == self.ctx.task_id:
-                    return old, {"kind": "owned", "previous": holder.get("previous")}
+                    return old, {"kind": "owned"}
                 if holder and holder.get("task_id"):
                     status = await self.ctx.run_status(holder["task_id"])
                     if status["active"]:
@@ -348,11 +264,6 @@ class Queue:
                     reservation,
                 ):
                     return old, {"kind": "gone"}
-                previous = (
-                    holder
-                    if holder and holder.get("task_id")
-                    else (holder or {}).get("previous")
-                )
                 old["holder"] = {
                     **(holder or {}),
                     "pr": pr,
@@ -360,9 +271,10 @@ class Queue:
                     "since": reservation,
                     "state": "running",
                     "task_id": self.ctx.task_id,
-                    "previous": previous,
                 }
-                return old, {"kind": "owned", "previous": previous}
+                old["terminal"] = None
+                old["errors"] = []
+                return old, {"kind": "owned"}
 
             result = await self.cas("claim", change)
             if result["kind"] == "wait":
@@ -402,6 +314,11 @@ class Queue:
 
     async def check(self, pr, sha):
         pull = await self.pull(pr)
+        if pull.get("merged"):
+            raise Stop(
+                f"merged outside queue; queue did not verify {pull.get('merge_commit_sha')}",
+                Tag.MERGED_OUTSIDE,
+            )
         runs = await self.runs(sha)
         if pull["head"]["sha"] != sha:
             raise Stop("head moved, re-queue")
@@ -418,11 +335,11 @@ class Queue:
                     "member red: " + ", ".join(str(r["id"]) for r in failed),
                     target_url=failed[0].get("html_url"),
                 )
-            raise Stop("member not eligible")
+            raise Stop("member not eligible", Tag.WITHDRAWN)
         settings = await self.api("GET", "")
         commits = await self.pages(f"/pulls/{pr}/commits")
         if skip_markers(settings, pull, commits):
-            raise Stop("skip marker in squash text")
+            raise Stop("skip marker in squash text", Tag.WITHDRAWN)
         return runs
 
     async def build(self, pr, sha, attempt):
@@ -491,14 +408,17 @@ class Queue:
                     return {"now": clock(), "runs": []}
                 runs = self.gh.runs(train["tip"], True)
                 if clock() < deadline and verdict(runs) == "red":
-                    await self.journal.observe(
-                        Outcome.RED,
-                        "train red: "
-                        + ", ".join(
-                            str(r["id"])
-                            for r in latest_runs(runs)
-                            if r["conclusion"] not in {"success", "neutral", "skipped"}
-                        ),
+                    await self.journal.finish(
+                        Disposition(
+                            Tag.RED,
+                            "train red: "
+                            + ", ".join(
+                                str(r["id"])
+                                for r in latest_runs(runs)
+                                if r["conclusion"]
+                                not in {"success", "neutral", "skipped"}
+                            ),
+                        )
                     )
                 return {"now": clock(), "runs": runs}
 
@@ -529,7 +449,7 @@ class Queue:
                         for r in current
                         if r["conclusion"] not in {"success", "neutral", "skipped"}
                     ),
-                    Outcome.RED,
+                    Tag.RED,
                     next(
                         (
                             r.get("html_url")
@@ -557,31 +477,27 @@ class Queue:
 
     async def merge_attempt(self, pr, sha, train):
         async def attempt():
-            initial = await self.ctx.kv_get(KEY)
-            own = ((initial or {}).get("holder") or {}).get(
-                "task_id"
-            ) == self.ctx.task_id
-            if own:
-                prior = await self.journal.squashes()
-                if prior:
-                    return {"kind": "landed", "sha": prior["sha"]}
+            await self.journal.read()
+            prior = await self.journal.squashes()
+            if prior:
+                return {"kind": "landed", "sha": prior["sha"]}
             current = self.gh.pull(pr)
-            if current.get("merged") and current.get("merge_commit_sha"):
-                if own:
-                    await self.journal.adopt_landing(
-                        pr, sha, train, current["merge_commit_sha"]
+            if current.get("merged"):
+                own_intents = [
+                    i
+                    for i in (await self.journal.read()).get("intents", {}).values()
+                    if i["kind"] == "squash"
+                ]
+                if own_intents:
+                    intent = own_intents[-1]
+                    await self.journal.verify(
+                        intent["key"], current["merge_commit_sha"], intent["pins"]
                     )
-                else:
-                    commit = await self.journal.bounded_read(
-                        "obsolete-owner-landing",
-                        lambda: self.gh.request(
-                            "GET", ROOT + "/git/commits/" + current["merge_commit_sha"]
-                        ),
-                        squash=True,
-                    )
-                    if not landed_matches(commit, train["base"], train["tree"]):
-                        raise Stop(f"STOP: main {current['merge_commit_sha']} untested")
-                return {"kind": "landed", "sha": current["merge_commit_sha"]}
+                    return {"kind": "landed", "sha": current["merge_commit_sha"]}
+                raise Stop(
+                    f"merged outside queue; queue did not verify {current.get('merge_commit_sha')}",
+                    Tag.MERGED_OUTSIDE,
+                )
             record = await self.ctx.kv_get(KEY)
             holder = (record or {}).get("holder") or {}
             if (
@@ -596,7 +512,7 @@ class Queue:
                 raise Stop("head moved, re-queue")
             member_runs = self.gh.runs(sha)
             if not eligible(current, member_runs):
-                raise Stop("member not eligible")
+                raise Stop("member not eligible", Tag.WITHDRAWN)
             train_pull = self.gh.pull(train["pr"])
             if train_pull["head"]["sha"] != train["tip"]:
                 raise Stop("train head moved")
@@ -605,14 +521,14 @@ class Queue:
             if state != "green":
                 raise Stop(
                     "train no longer green",
-                    Outcome.RED if state == "red" else Outcome.RETRYABLE,
+                    Tag.RED if state == "red" else Tag.REFUSED,
                 )
             if uncovered_gates(member_runs, train_runs):
                 raise Stop("uncovered gate before land")
             settings = self.gh.request("GET", ROOT)
             commits = self.gh.pages(f"/pulls/{pr}/commits")
             if skip_markers(settings, current, commits):
-                raise Stop("skip marker in squash text")
+                raise Stop("skip marker in squash text", Tag.WITHDRAWN)
             wake = image_wake(datetime.fromtimestamp(clock(), timezone.utc))
             if wake:
                 return {"kind": "wait", "until": wake.isoformat()}
@@ -652,150 +568,102 @@ class Queue:
                 )
         raise Stop("merge refused: retries exhausted")
 
-    async def complete(
-        self,
-        pr,
-        sha,
-        terminal,
-        train,
-        recovery_token=None,
-        pending=False,
-        initial_errors=(),
-    ):
+    async def complete(self, pr, sha, terminal, train, errors=()):
         record = await self.ctx.kv_get(KEY)
-        receipt = (record or {}).get("last_completion", {})
-        token = recovery_token or self.ctx.task_id
-        if receipt.get("token") == token:
-            if receipt["errors"]:
-                raise CompletionError(receipt["errors"])
-            return receipt["result"]
-        try:
-            await self.journal.read()
-        except Stop:
-            if recovery_token:
-                raise
-            return {"success": terminal["success"], "reason": terminal["reason"]}
-        if not pending:
+        stored = self.journal.terminal(record)
+        holder = (record or {}).get("holder")
+        if not holder:
+            if not stored:
+                raise Stop("lane lost")
+            return self.completed(record, stored)
+        if holder.get("task_id") != self.ctx.task_id:
+            return terminal.response()
+        if not stored or stored.tag is Tag.UNCERTAIN:
             try:
-                landed = await self.journal.squashes()
-                if landed:
-                    terminal = (await self.journal.read())["disposition"]
-            except PendingVerification as exc:
-                terminal = {
-                    "outcome": Outcome.RETRYABLE.value,
-                    "success": False,
-                    "reason": str(exc),
-                }
-                pending = True
-            except Stop as exc:
-                terminal = (await self.journal.read()).get("disposition") or {
-                    "outcome": exc.outcome.value,
-                    "success": False,
-                    "reason": str(exc),
-                }
-        terminal = {
-            **terminal,
-            "success": terminal.get(
-                "success", terminal["outcome"] == Outcome.LANDED.value
-            ),
-        }
-        target_url = (train or {}).get("html_url") or terminal.get("target_url")
-        await self.journal.observe(
-            Outcome(terminal["outcome"]), terminal["reason"], target_url
-        )
-        if terminal["reason"].startswith("STOP:"):
-            self.ctx.log("merge_queue_stop", level="error", reason=terminal["reason"])
-        errors = list(initial_errors)
-        try:
-            if not target_url:
-                for attempt in range(3):
-                    name = branch(pr, sha, attempt)
-                    pulls = await self.pages(
-                        "/pulls", state="all", head="mimukodik:" + name
+                if await self.journal.squashes():
+                    stored = self.journal.terminal(await self.ctx.kv_get(KEY))
+                elif stored and stored.tag is Tag.UNCERTAIN:
+                    terminal = Disposition(
+                        Tag.REFUSED, "uncertain squash resolved: not merged"
                     )
-                    matches = [
-                        p
-                        for p in pulls
-                        if p["head"]["ref"] == name and p.get("html_url")
-                    ]
-                    if matches:
-                        target_url = matches[0]["html_url"]
-            status = {
-                "context": "merge-queue",
-                "state": "success" if terminal["success"] else "failure",
-                "description": " ".join(terminal["reason"].split())[:140],
-            }
-            if target_url:
-                status["target_url"] = target_url
-            await self.api("POST", f"/statuses/{sha}", json=status)
+                    stored = None
+            except Stop as exc:
+                terminal = exc.terminal
+        terminal = await self.journal.finish(
+            stored or terminal, resolved=True, errors=errors
+        )
+        if terminal.tag in {Tag.STOP, Tag.UNCERTAIN}:
+            self.ctx.log("merge_queue_stop", level="error", reason=terminal.text)
+        errors = list((await self.ctx.kv_get(KEY)).get("errors", []))
+        try:
+            await self.api(
+                "POST",
+                f"/statuses/{sha}",
+                json=terminal.status((train or {}).get("html_url")),
+            )
         except Exception as exc:
             errors.append("status: " + str(exc))
-        if pending:
-            self.ctx.log(
-                "merge_queue_errors",
-                level="error",
-                errors=[terminal["reason"], *errors],
-            )
-            raise PendingVerification(terminal["reason"])
+        if terminal.tag is Tag.UNCERTAIN:
+            if errors:
+                self.ctx.log("merge_queue_errors", level="error", errors=errors)
+            raise PendingVerification(terminal.text)
         for attempt in range(3):
             try:
                 await self.clean_branch(branch(pr, sha, attempt))
             except Exception as exc:
                 errors.append("cleanup: " + str(exc))
-        result = {"success": terminal["success"], "reason": terminal["reason"]}
         for _ in range(100):
             old = await self.ctx.kv_get(KEY)
             self.journal.target(old)
             new = normalized(old)
-            holder = new["holder"]
-            subject = holder["previous"] if recovery_token else holder
-            if subject.get("disposition", {}).get("outcome") == Outcome.RED.value:
-                new["finished"][str(pr)] = sha
             new["holder"] = None
-            if not recovery_token:
-                new["fifo"] = [
-                    e for e in new["fifo"] if (e["pr"], e["head_sha"]) != (pr, sha)
-                ]
-            receipt = {
-                "token": token,
-                "result": result,
-                "errors": errors,
-                "holder": holder,
-            }
-            new["last_completion"] = receipt
-            if recovery_token:
-                new["last_recovery"] = receipt
+            new["fifo"] = [
+                e for e in new["fifo"] if (e["pr"], e["head_sha"]) != (pr, sha)
+            ]
+            if terminal.tag is Tag.RED:
+                new["finished"][str(pr)] = sha
+            new["errors"] = list(dict.fromkeys(errors))
             if await self.ctx.kv_put(
                 KEY, new, expected=old, notify_slot="agent-native"
             ):
-                break
-        else:
-            raise Stop("completion release contention")
-        if errors:
-            self.ctx.log("merge_queue_errors", level="error", errors=errors)
-            raise CompletionError(errors)
-        return result
+                return self.completed(new, terminal)
+        raise Stop("completion release contention")
+
+    def completed(self, record, terminal):
+        if record.get("errors"):
+            self.ctx.log("merge_queue_errors", level="error", errors=record["errors"])
+            raise CompletionError(record["errors"])
+        return terminal.response()
 
     async def run(self, params):
         if params.get("repo", REPO) != REPO:
             raise ValueError("agent-native only")
+        if "release_stop" in params:
+            return await self.release_stop(params["release_stop"])
         if not params.get("pr"):
             return await self.tick()
         pr, sha = params["pr"], params["head_sha"]
+        record = await self.ctx.kv_get(KEY)
+        terminal = self.journal.terminal(record)
+        holder = (record or {}).get("holder")
+        if terminal and (not holder or holder.get("task_id") == self.ctx.task_id):
+            if holder and holder["state"] == "stopped":
+                return self.dead_stop(holder).response()
+            return await self.complete(pr, sha, terminal, (holder or {}).get("train"))
         claim = await self.claim(pr, sha, params.get("reservation"))
         if claim["kind"] != "owned":
             return {"reason": "not FIFO head"}
-        reason, success = "unexpected failure", False
-        outcome = Outcome.RETRYABLE
-        train, target_url = None, None
+        train = None
         errors = []
         try:
-            previous = claim.get("previous")
-            if previous:
-                for attempt in range(3):
-                    await self.clean_branch(
-                        branch(previous["pr"], previous["head_sha"], attempt)
-                    )
+            train = (await self.journal.read()).get("train")
+            held = await self.journal.read()
+            if not any(
+                i["kind"] == "squash" for i in held.get("intents", {}).values()
+            ) and self.gh.pull(pr).get("merged"):
+                raise Stop(
+                    "merged outside queue; queue did not verify it", Tag.MERGED_OUTSIDE
+                )
             for attempt in range(3):
                 member_runs = await self.check(pr, sha)
                 await self.owned()
@@ -814,53 +682,21 @@ class Queue:
                     raise Stop("uncovered gate: " + ", ".join(missing))
                 landed = await self.land(pr, sha, train)
                 if landed:
-                    reason, success = f"landed {landed}", True
-                    outcome = Outcome.LANDED
+                    terminal = Disposition(Tag.LANDED, f"landed {landed}")
                     break
                 await self.clean_branch(train["branch"])
             else:
                 raise Stop("main kept moving")
-        except PendingVerification as exc:
-            return await self.complete(
-                pr,
-                sha,
-                {
-                    "outcome": Outcome.RETRYABLE.value,
-                    "success": False,
-                    "reason": str(exc),
-                },
-                train,
-                pending=True,
-            )
+        except PublicationError:
+            raise
         except Stop as exc:
-            reason, outcome, target_url = str(exc), exc.outcome, exc.target_url
-        except (GitHubError, ValueError) as exc:
-            reason = str(exc)
+            terminal = exc.terminal
+        except GitHubError as exc:
+            terminal = Disposition(Tag.REFUSED, str(exc))
         except Exception as exc:
-            reason = f"unexpected failure: {type(exc).__name__}: {exc}"
-            errors.append(reason)
-
-        terminal = {
-            "outcome": outcome.value,
-            "success": success,
-            "reason": reason,
-            "target_url": (train or {}).get("html_url") or target_url,
-        }
-
-        async def publish_disposition():
-            record = await self.ctx.kv_get(KEY)
-            if ((record or {}).get("holder") or {}).get("task_id") == self.ctx.task_id:
-                await self.journal.observe(outcome, reason, terminal["target_url"])
-
-        await self.step("publish-disposition", publish_disposition)
-
-        async def save_outcome(old):
-            if (old["holder"] or {}).get("task_id") == self.ctx.task_id:
-                old["holder"]["result"] = terminal
-            return old, None
-
-        await self.cas("save-outcome", save_outcome)
-        return await self.complete(pr, sha, terminal, train, initial_errors=errors)
+            errors.append("execution: " + str(exc))
+            terminal = Disposition(Tag.REFUSED, str(exc))
+        return await self.complete(pr, sha, terminal, train, errors)
 
 
 async def handler(params, ctx):

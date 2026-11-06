@@ -53,20 +53,27 @@ replaced by the proxy; no real token is loaded here.
 
 ## Durable execution
 
-One record, `slots:agent-native`, contains `fifo`, `holder` and `finished`.
-All mutations use compare-and-swap and `notify_slot="agent-native"`.
-`holder=null` releases the lane while preserving queued entries and finished
-heads. A holder records the PR, pinned head, reservation time and task ID.
-An unclaimed `starting` reservation expires after ten minutes. A tick reserves
-a fenced recovery for a dead holder, even with an empty FIFO: it reconciles
-any landed commit and status, closes every train PR on all three possible
-attempt refs, deletes those refs, then releases the holder while preserving
-the FIFO. Recovery never builds or lands; a later tick may start the next
-member. The holder saves tested train metadata and typed terminal results for
-recovery, including red-head suppression. One bounded
-`last_recovery` receipt permits replay after the release CAS. A live holder
-waits on the slot bell with a 60 second timeout fallback. Only the FIFO head
-may land. Only typed RED outcomes consume a head in `finished`.
+One record, `slots:agent-native`, contains `fifo`, `holder`, `finished`,
+`terminal` and separate `errors`. All mutations use compare-and-swap with
+`notify_slot="agent-native"`. A terminal value has one tag and its text/URL,
+associated with the task ID: landed, red, refused, withdrawn, merged-outside,
+uncertain or stop. Success and status text are derived from that value;
+there is no second result/disposition or completion receipt. Known terminal
+facts cannot be downgraded by storage/reporting errors. A terminal CAS error
+is reconciled by a read before retry; diagnostics remain separate.
+
+`holder=null` releases the lane without deleting FIFO/finished/terminal data.
+A new claim resets the prior task's terminal/errors. Only RED consumes a head
+in `finished`. An unclaimed starting reservation expires after ten minutes.
+A live holder is waited on through the slot bell and its 60 second timeout.
+
+**V1 has no automatic dead-holder recovery.** A tick marks a dead holder's
+lane stopped, logs its full task ID at error level and posts a failure status:
+`STOP: queue run <task_id> died, needs a human`. It preserves the holder,
+known terminal (including RED), train PR, refs and intents, and starts no new
+run. Later ticks keep STOP and reconcile only the STOP status. No build
+reconstruction, takeover or cleanup occurs. The stopped-lane journal permits
+only a status mutation. Human intervention is required as described below.
 
 Train refs are `merge-train/q-<pr>-<12-char head>-<attempt>` for attempts
 0–2. Each has a draft PR to main for pull-request CI. The queue subscribes
@@ -90,8 +97,7 @@ uses `sleep_until` and then rechecks the member and tested tree.
 All GitHub mutations use one typed intent journal in the holder. Ref create,
 train merge, draft PR create, rerun, squash, status, PR close and ref delete
 record the method, path, payload, pins, unresolved state and dispatch count
-by notified CAS before transport. There is no second write path. Replay and
-recovery read the intent and reconcile GitHub state first. Positive absence
+by notified CAS before transport. There is no second write path. Replay of the same task reads the intent and reconciles GitHub state first. Positive absence
 permits a bounded resend for ordinary resources (three dispatch reservations
 per intent). A rerun with an unchanged attempt remains unknown and is never
 resent. A closed matching train PR still proves that its create occurred.
@@ -104,26 +110,74 @@ Reconciliation reads try at most three times per invocation, with durable
 one/two second backoff. A known landing is verified against exact parents
 and tree before its intent resolves. If reads stay unavailable, STOP reports
 pending verification and retains the holder, train evidence and unresolved
-intent for recovery; no further squash, cleanup or release discards it.
+intent for same-task replay or human inspection; no further squash, cleanup
+or release discards it.
 
-Observed red and landed dispositions are CAS-published before cleanup.
-Recovery uses the disposition or reconstructs it from train CI and saved
-intent/train metadata before removing evidence. Ordinary runs and recovery
-share one error-collecting completion path. Each status, PR close and ref
-delete is isolated: remaining cleanup is attempted after an error, release
-is last and preserves FIFO/finished data, and aggregated errors fail loudly.
-A bounded completion receipt preserves the journal for a release/checkpoint
-replay. Terminal cleanup errors require operator follow-up; they do not
-silently claim success. Pending verification is retained instead of being
-misreported as a completed refusal. Parent/tree mismatch logs
-`STOP: main <sha> untested`; no automatic revert is attempted.
+Red and landed facts are published before cleanup through the single terminal
+writer. Same-task replay of an already terminal run goes directly to completion;
+it never reconstructs abandoned build intents. Ordinary completion isolates
+status and individual close/delete errors, attempts remaining cleanup, then
+releases by CAS. Release atomically preserves RED suppression and the terminal;
+errors fail loudly without replacing the terminal. Replay after release reads
+that same terminal, not an extra completion receipt.
+
+A member already merged with no squash intent of this run ends as
+`merged-outside`: status says the queue did not verify it. Own train resources
+are cleaned and the lane releases. This never fabricates a tested tree or a
+pending verification. An own unresolved squash instead remains `uncertain`,
+retaining pins, holder and evidence until same-task replay can verify it or a
+dead-task STOP requires a human. No automatic revert is attempted.
+
+## Human release of a STOPped lane
+
+The Console at `/console/workflows/merge_queue` lists runs and can force-start
+the configured schedule input. Its button cannot supply custom release input:
+`Console::WorkflowsController#force_start` passes the stored schedule input,
+not request parameters. Use the existing api-rs workflows API instead; it accepts
+an object input and an authenticated caller authorized to start `merge_queue`.
+With this workflow version installed, the operator needs no further code,
+grant change or new secret for this path.
+
+1. Inspect the dead task and logs in the internal Console, and the member,
+   train draft PR and refs in GitHub. The train body contains the full task ID.
+   Do not assume that a stopped run either landed or did not land. Verify any
+   possible squash's parent/tree against the saved train evidence.
+2. Hold the member or keep it in draft while deciding what may re-enter. In
+   particular, hold a red or unverified head before releasing: manual release
+   preserves `finished` exactly and does not infer a dead run's result. Manually
+   close the train PR(s) and remove the deterministic train refs after inspection.
+   The release action never removes these resources for you.
+3. With the existing installation API URL and authorized operator token, start
+   a new run with the exact dead task ID (not a run attempt ID):
+
+   ```sh
+   curl --fail-with-body "$CENTAUR_API_URL/api/workflows/runs" \
+     -H "Authorization: Bearer $CENTAUR_API_TOKEN" \
+     -H "Content-Type: application/json" \
+     --data '{"workflow_name":"merge_queue","input":{"release_stop":"<dead task_id>"}}'
+   ```
+
+The handler refuses a different current holder, a non-STOPped holder or a still
+active task. Correct input releases only that holder by CAS, preserves FIFO,
+`finished`, terminal and errors, and performs no GitHub write or child start.
+A later scheduled tick may start the next eligible FIFO member. If the holder
+changed while the request ran, the CAS rereads before deciding; it cannot clear
+a successor. Wrong/retried input is a refused workflow run, not blanket unlock.
+
+Source evidence at Porta `origin/deploy`: Console routes :49–53 and controller
+:83–93; `centaur-workflows/src/lib.rs` CreateWorkflowRunRequest :354–365 and
+create_run/create_button_run :851–887 preserve input; api-rs
+`centaur-api-server/src/routes.rs:3935–3950` authenticates/authorizes the named
+workflow before creating the run. The existing workflows-v2 documentation
+:365–374 demonstrates this API with JSON input. No live API request was made.
 
 ## Proof boundary
 
 The tests use a fake context and httpx MockTransport only. They exercise
 checkpoint replay, interrupted writes, CAS conflicts and overlapping ticks.
 They do not prove database transactions, live bell delivery, proxy grants,
-App-triggered CI, deployment or a real landing. The first authorized steel
+App-triggered CI, the operator API path in a live installation, deployment or
+a real landing. The first authorized steel
 thread must establish those, including a bell wake and the App's ability
 to open draft train PRs and write commit statuses. No grant or App setup,
 deployment, real GitHub mutation or steel thread belongs to this build.

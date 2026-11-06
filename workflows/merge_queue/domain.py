@@ -6,28 +6,66 @@ from enum import Enum
 from workflows.merge_queue.github import GitHubError
 
 
-class Outcome(Enum):
-    RETRYABLE = "retryable"
-    RED = "red"
+class Tag(Enum):
     LANDED = "landed"
+    RED = "red"
+    REFUSED = "refused"
+    WITHDRAWN = "withdrawn"
+    MERGED_OUTSIDE = "merged-outside"
+    UNCERTAIN = "uncertain"
+    STOP = "stop"
+
+
+@dataclass(frozen=True)
+class Disposition:
+    tag: Tag
+    text: str
+    target_url: str | None = None
+
+    def record(self):
+        return {"tag": self.tag.value, "text": self.text, "target_url": self.target_url}
+
+    @classmethod
+    def load(cls, value):
+        return cls(Tag(value["tag"]), value["text"], value.get("target_url"))
+
+    def response(self):
+        return {
+            "tag": self.tag.value,
+            "success": self.tag is Tag.LANDED,
+            "reason": self.text,
+        }
+
+    def status(self, train_url=None):
+        value = {
+            "context": "merge-queue",
+            "state": "success" if self.tag is Tag.LANDED else "failure",
+            "description": " ".join(self.text.split())[:140],
+        }
+        if train_url or self.target_url:
+            value["target_url"] = train_url or self.target_url
+        return value
 
 
 class Stop(RuntimeError):
-    def __init__(self, message, outcome=Outcome.RETRYABLE, target_url=None):
+    def __init__(self, message, tag=Tag.REFUSED, target_url=None):
         RuntimeError.__init__(self, message)
-        self.outcome = outcome
-        self.target_url = target_url
+        self.terminal = Disposition(tag, message, target_url)
 
 
 class PendingVerification(Stop):
-    pass
+    def __init__(self, message):
+        super().__init__(message, Tag.UNCERTAIN)
 
 
-class CompletionError(Stop, GitHubError):
+class CompletionError(GitHubError):
     def __init__(self, errors):
-        Stop.__init__(self, "; ".join(errors))
-        self.status = 0
+        super().__init__(0, "; ".join(errors))
         self.errors = errors
+
+
+class PublicationError(CompletionError):
+    pass
 
 
 class Effect(Enum):

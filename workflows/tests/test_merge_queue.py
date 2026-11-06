@@ -332,6 +332,8 @@ def setup(monkeypatch):
         "fifo": [entry()],
         "holder": {**entry(), "state": "starting", "since": ctx.now},
         "finished": {},
+        "terminal": None,
+        "errors": [],
     }
     monkeypatch.setattr(engine, "clock", lambda: ctx.now)
     return ctx, transport
@@ -544,27 +546,6 @@ def test_stale_starting_and_late_child(monkeypatch):
         == "not FIFO head"
     )
     assert not t.writes()
-
-
-def test_dead_holder_takeover(monkeypatch):
-    ctx, t = setup(monkeypatch)
-    old = {
-        **entry(2, "f" * 40),
-        "task_id": "dead",
-        "state": "running",
-        "since": ctx.now - 100,
-    }
-    ctx.store["value"]["holder"] = old
-    name = branch(2, "f" * 40, 1)
-    t.refs[name] = TIP
-    t.pulls[200] = {**pull(200), "head": {"ref": name, "sha": TIP}, "draft": True}
-    t.pulls[2] = {**pull(2, "f" * 40), "state": "closed"}
-    tick = Context(ctx.store, "recovery")
-    assert asyncio.run(Queue(tick, t.gh).tick())["recovered"]
-    fresh = Context(ctx.store, "new-tick")
-    asyncio.run(Queue(fresh, t.gh).tick())
-    assert land(ctx, t)["success"]
-    assert name not in t.refs and t.pulls[200]["state"] == "closed"
 
 
 def test_live_holder_wait(monkeypatch):
@@ -782,7 +763,7 @@ def test_skip_marker_blocks_workflow(monkeypatch):
 def test_failure_on_status_still_cleans_and_releases(monkeypatch):
     ctx, t = setup(monkeypatch)
     t.fail_status = True
-    with pytest.raises(engine.Stop, match="status"):
+    with pytest.raises(engine.CompletionError, match="status"):
         land(ctx, t)
     assert ctx.store["value"]["holder"] is None
     assert t.pulls[100]["state"] == "closed" and list(t.refs) == ["main"]

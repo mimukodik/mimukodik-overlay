@@ -6,7 +6,9 @@ import json
 
 from workflows.merge_queue.domain import (
     Effect,
-    Outcome,
+    Disposition,
+    Tag,
+    PublicationError,
     PendingVerification,
     Plan,
     Stop,
@@ -20,22 +22,24 @@ DISPATCH_LIMIT = 3
 
 
 class Journal:
-    def __init__(self, ctx, github, reservation=None):
-        self.ctx, self.gh, self.reservation = ctx, github, reservation
+    def __init__(self, ctx, github, stopped_task=None):
+        self.ctx, self.gh, self.stopped_task = ctx, github, stopped_task
 
     def target(self, record):
         holder = (record or {}).get("holder") or {}
-        if self.reservation:
-            if (holder.get("task_id"), holder.get("since"), holder.get("state")) != (
-                self.ctx.task_id,
-                self.reservation["since"],
-                "recovering",
-            ):
-                raise Stop("recovery fence lost")
-            return holder["previous"]
-        if holder.get("task_id") != self.ctx.task_id:
+        owner = self.stopped_task or self.ctx.task_id
+        state = "stopped" if self.stopped_task else "running"
+        if holder.get("task_id") != owner or holder.get("state") != state:
             raise Stop("lane lost")
         return holder
+
+    def terminal(self, record):
+        value = (record or {}).get("terminal")
+        return (
+            Disposition.load(value)
+            if value and value["task_id"] == self.ctx.task_id
+            else None
+        )
 
     async def read(self):
         record = await self.ctx.kv_get(KEY)
@@ -55,19 +59,38 @@ class Journal:
                 return value
         raise Stop("intent contention")
 
-    async def observe(self, outcome, reason, target_url=None):
-        value = {
-            "outcome": outcome.value,
-            "success": outcome is Outcome.LANDED,
-            "reason": reason,
-            "target_url": target_url,
-        }
-
-        def save(holder):
-            holder["disposition"] = value
-            return value
-
-        return await self.change(save)
+    async def finish(self, terminal, resolved=False, errors=()):
+        errors = list(errors)
+        for _ in range(3):
+            try:
+                old = await self.ctx.kv_get(KEY)
+            except Exception as exc:
+                errors.append("terminal storage: " + str(exc))
+                continue
+            existing = self.terminal(old)
+            self.target(old)
+            chosen = terminal
+            if existing and (existing.tag is not Tag.UNCERTAIN or not resolved):
+                chosen = existing
+            record = deepcopy(old)
+            record["terminal"] = {"task_id": self.ctx.task_id, **chosen.record()}
+            record["errors"] = list(dict.fromkeys([*record.get("errors", []), *errors]))
+            if record == old:
+                return chosen
+            try:
+                if await self.ctx.kv_put(
+                    KEY, record, expected=old, notify_slot="agent-native"
+                ):
+                    return chosen
+            except Exception as exc:
+                errors.append("terminal storage: " + str(exc))
+        self.ctx.log(
+            "merge_queue_stop",
+            level="error",
+            reason="STOP: terminal publication unavailable",
+            errors=errors,
+        )
+        raise PublicationError(errors or ["terminal contention"])
 
     async def bounded_read(self, key, fn, squash=False):
         error = None
@@ -176,12 +199,14 @@ class Journal:
         commit = await self.bounded_read(key, commit_read, squash=True)
         good = landed_matches(commit, pins["base"], pins["tree"])
         reason = f"landed {sha}" if good else f"STOP: main {sha} untested"
-        await self.observe(Outcome.LANDED if good else Outcome.RETRYABLE, reason)
+        await self.finish(
+            Disposition(Tag.LANDED if good else Tag.STOP, reason), resolved=True
+        )
         await self.save(
             key, state="done", response={"merged": True, "sha": sha}, verified=good
         )
         if not good:
-            raise Stop(reason)
+            raise Stop(reason, Tag.STOP)
         return {"merged": True, "sha": sha}
 
     async def reconcile(self, intent):
@@ -200,6 +225,9 @@ class Journal:
         return state, value
 
     async def execute(self, plan):
+        if self.stopped_task and plan.effect is not Effect.STATUS:
+            raise ValueError("stopped lane permits only failure status")
+
         def reserve(holder):
             intents = holder.setdefault("intents", {})
             if plan.key in intents:
@@ -262,23 +290,6 @@ class Journal:
         await self.save(plan.key, state="done", response=response)
         return response
 
-    async def adopt_landing(self, pr, sha, train, landed):
-        plan = Plan(
-            Effect.SQUASH,
-            "squash:observed",
-            f"/pulls/{pr}/merge",
-            {},
-            {"pr": pr, "base": train["base"], "head": sha, "tree": train["tree"]},
-        )
-
-        def save(holder):
-            holder.setdefault("intents", {}).setdefault(
-                plan.key, {**plan.record(), "state": "unresolved", "dispatches": 0}
-            )
-
-        await self.change(save)
-        return await self.verify(plan.key, landed, plan.pins)
-
     async def squashes(self):
         holder = await self.read()
         intents = [
@@ -293,7 +304,9 @@ class Journal:
                     return value
             elif intent["state"] == "done":
                 if not intent.get("verified"):
-                    raise Stop(f"STOP: main {intent['response']['sha']} untested")
+                    raise Stop(
+                        f"STOP: main {intent['response']['sha']} untested", Tag.STOP
+                    )
                 return intent["response"]
         return None
 

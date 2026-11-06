@@ -137,7 +137,17 @@ def image_wake(now):
 
 
 def normalized(record):
-    return deepcopy(record) if record else {"fifo": [], "holder": None, "finished": {}}
+    return (
+        deepcopy(record)
+        if record
+        else {
+            "fifo": [],
+            "holder": None,
+            "finished": {},
+            "terminal": None,
+            "errors": [],
+        }
+    )
 
 
 def refresh(record, candidates, now):
