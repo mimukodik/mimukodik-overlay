@@ -4,6 +4,7 @@ import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -23,6 +24,23 @@ from workflows.merge_queue.logic import (
     verdict,
 )
 
+RESPONSES = json.loads(
+    Path(__file__)
+    .with_name("fixtures")
+    .joinpath("merge_queue_github_responses.json")
+    .read_text()
+)
+
+
+def recorded(method, path, status=200):
+    response = RESPONSES["endpoints"][f"{method} {path}"]["responses"][str(status)]
+    return deepcopy(RESPONSES["examples"][response["example"]])
+
+
+def api_error(message):
+    return {"message": message, "documentation_url": "https://docs.github.com/rest"}
+
+
 HEAD = "a" * 40
 BASE = "b" * 40
 TIP = "c" * 40
@@ -32,6 +50,7 @@ TREE = "e" * 40
 
 def run(sha=HEAD, **changes):
     return {
+        **recorded("GET", "/actions/runs/{run_id}"),
         "id": 1,
         "html_url": "https://github.com/mimukodik/agent-native/actions/runs/1",
         "workflow_id": 1,
@@ -49,14 +68,17 @@ def run(sha=HEAD, **changes):
 
 
 def pull(number=1, sha=HEAD):
+    value = recorded("GET", "/pulls/{pull_number}")
     return {
+        **value,
         "number": number,
         "html_url": f"https://github.com/mimukodik/agent-native/pull/{number}",
         "state": "open",
         "draft": False,
         "merged": False,
-        "head": {"sha": sha, "ref": f"feature-{number}"},
-        "base": {"ref": "main"},
+        "merge_commit_sha": None,
+        "head": {**value["head"], "sha": sha, "ref": f"feature-{number}"},
+        "base": {**value["base"], "ref": "main"},
         "labels": [],
         "title": "Implement feature",
         "body": "Details",
@@ -161,17 +183,27 @@ class Transport:
         self.refs = {"main": BASE}
         self.commits = {
             TIP: {
+                **recorded("GET", "/git/commits/{commit_sha}"),
                 "sha": TIP,
-                "parents": [{"sha": BASE}, {"sha": HEAD}],
-                "tree": {"sha": TREE},
+                "parents": [self.parent(BASE), self.parent(HEAD)],
+                "tree": self.tree(),
             },
-            LAND: {"sha": LAND, "parents": [{"sha": BASE}], "tree": {"sha": TREE}},
+            LAND: {
+                **recorded("GET", "/git/commits/{commit_sha}"),
+                "sha": LAND,
+                "parents": [self.parent(BASE)],
+                "tree": self.tree(),
+            },
         }
         self.settings = {
+            **recorded("GET", "/"),
             "squash_merge_commit_title": "PR_TITLE",
             "squash_merge_commit_message": "PR_BODY",
         }
-        self.messages = [{"sha": HEAD, "commit": {"message": "clean"}}]
+        message = recorded("GET", "/pulls/{pull_number}/commits")[0]
+        message["sha"] = HEAD
+        message["commit"]["message"] = "clean"
+        self.messages = [message]
         self.member_runs = [run()]
         self.train_runs = [run(TIP)]
         self.calls = []
@@ -221,7 +253,23 @@ class Transport:
                     for p in items
                     if p["head"]["ref"] == params["head"].split(":", 1)[1]
                 ]
-            return response(items)
+            template = recorded("GET", "/pulls")[0]
+            fields = ("number", "html_url", "state", "draft", "labels", "title", "body")
+            return response(
+                [
+                    {
+                        **template,
+                        **{k: p[k] for k in fields},
+                        "head": {
+                            **template["head"],
+                            "sha": p["head"]["sha"],
+                            "ref": p["head"]["ref"],
+                        },
+                        "base": {**template["base"], "ref": p["base"]["ref"]},
+                    }
+                    for p in items
+                ]
+            )
         if path == "/pulls" and method == "POST":
             n = self.next_pr
             self.next_pr += 1
@@ -229,7 +277,8 @@ class Transport:
                 **pull(n, TIP),
                 "draft": data["draft"],
                 "body": data["body"],
-                "head": {"sha": TIP, "ref": data["head"]},
+                "head": {**pull(n, TIP)["head"], "ref": data["head"]},
+                "title": data["title"],
             }
             return response(self.pulls[n], 201)
         if path.startswith("/pulls/"):
@@ -255,9 +304,13 @@ class Transport:
                     )
                     self.refs["main"] = LAND
                 return response(
-                    {"merged": True, "sha": LAND}
+                    {**recorded("PUT", "/pulls/{pull_number}/merge"), "sha": LAND}
                     if self.merge_mode == 200
-                    else {"message": "refused"},
+                    else (
+                        recorded("PUT", "/pulls/{pull_number}/merge", self.merge_mode)
+                        if self.merge_mode in {405, 409}
+                        else api_error("refused")
+                    ),
                     self.merge_mode,
                 )
             if method == "PATCH":
@@ -271,7 +324,15 @@ class Transport:
         if path == "/actions/runs":
             sha = params["head_sha"]
             return response(
-                {"workflow_runs": self.member_runs if sha == HEAD else self.train_runs}
+                {
+                    **recorded("GET", "/actions/runs"),
+                    "total_count": len(
+                        self.member_runs if sha == HEAD else self.train_runs
+                    ),
+                    "workflow_runs": self.member_runs
+                    if sha == HEAD
+                    else self.train_runs,
+                }
             )
         if path.startswith("/actions/runs/") and not path.endswith("/rerun"):
             return response(
@@ -281,42 +342,80 @@ class Transport:
             for r in self.train_runs:
                 if r["id"] == int(path.split("/")[3]):
                     r["run_attempt"] += 1
-            return response(None, 201)
+            return response(recorded("POST", "/actions/runs/{run_id}/rerun", 201), 201)
         if path.startswith("/git/ref/heads/"):
             name = path.removeprefix("/git/ref/heads/")
             if name == "main" and self.next_pr > 100 and self.move_main:
                 self.refs["main"] = f"{self.next_pr:040x}"
             return response(
-                {"object": {"sha": self.refs[name]}} if name in self.refs else {},
+                self.ref(name, self.refs[name])
+                if name in self.refs
+                else api_error("Not Found"),
                 200 if name in self.refs else 404,
             )
         if path == "/git/refs":
             self.refs[data["ref"].removeprefix("refs/heads/")] = data["sha"]
-            return response({}, 201)
+            return response(
+                self.ref(data["ref"].removeprefix("refs/heads/"), data["sha"]), 201
+            )
         if path.startswith("/git/refs/heads/"):
             name = path.removeprefix("/git/refs/heads/")
             found = name in self.refs
             self.refs.pop(name, None)
-            return response(None, 204 if found else 404)
+            return response(
+                None if found else api_error("Not Found"), 204 if found else 404
+            )
         if path == "/merges":
             self.refs[data["base"]] = TIP
             return response(
-                {
-                    "sha": TIP,
-                    "tree": {"sha": TREE},
-                    "parents": [{"sha": BASE}, {"sha": HEAD}],
-                },
+                self.rest_commit(TIP),
                 201,
             )
         if path.startswith("/git/commits/"):
             return response(self.commits[path.split("/")[-1]])
         if path.startswith("/commits/") and path.endswith("/statuses"):
             return response(self.statuses)
+        if path.startswith("/commits/"):
+            return response(self.rest_commit(path.split("/")[-1]))
         if path.startswith("/statuses/"):
-            if not self.fail_status:
-                self.statuses.append(data)
-            return response({}, 500 if self.fail_status else 201)
+            if self.fail_status:
+                return response(api_error("Internal Server Error"), 500)
+            status = {
+                **recorded("POST", "/statuses/{sha}", 201),
+                "context": "default",
+                "description": None,
+                "target_url": None,
+                **data,
+            }
+            self.statuses.append(status)
+            return response(status, 201)
         raise AssertionError((method, path, data, params))
+
+    def parent(self, sha):
+        value = recorded("GET", "/git/commits/{commit_sha}")["parents"][0]
+        value["sha"] = sha
+        return value
+
+    def tree(self):
+        value = recorded("GET", "/git/commits/{commit_sha}")["tree"]
+        value["sha"] = TREE
+        return value
+
+    def ref(self, name, sha):
+        value = recorded("GET", "/git/ref/{ref}")
+        value.update(
+            ref="refs/heads/" + name,
+            url=f"https://api.github.com{ROOT}/git/refs/heads/{name}",
+        )
+        value["object"]["sha"] = sha
+        return value
+
+    def rest_commit(self, sha):
+        value = recorded("GET", "/commits/{ref}")
+        commit = self.commits[sha]
+        value.update(sha=sha, parents=deepcopy(commit["parents"]))
+        value["commit"].update(tree=deepcopy(commit["tree"]), message=commit["message"])
+        return value
 
     def writes(self, path=None):
         return [
@@ -481,6 +580,8 @@ def test_entry_conditions(monkeypatch, field, value):
     ctx, t = setup(monkeypatch)
     t.pulls[1][field] = value
     assert not eligible(t.pulls[1], [run()])
+    if field == "merged":
+        t.pulls[1]["state"] = "closed"
     ctx.store["value"]["holder"] = None
     result = asyncio.run(Queue(ctx, t.gh).tick())
     assert result == {"started": False}

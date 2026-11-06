@@ -1,0 +1,14 @@
+{
+  "fifo": [],
+  "errors": [
+    "execution: 'tree'"
+  ],
+  "holder": null,
+  "finished": {},
+  "terminal": {
+    "tag": "refused",
+    "text": "'tree'",
+    "task_id": "01a1b2a5-d171-7995-891f-980269da8c81",
+    "target_url": null
+  }
+}

@@ -360,7 +360,7 @@ class Queue:
         )
         if not merged:
             raise Stop("train merge produced no commit")
-        tip, tree = merged["sha"], merged["tree"]["sha"]
+        tip, tree = merged["sha"], merged["commit"]["tree"]["sha"]
         train = await self.api(
             "POST",
             "/pulls",
@@ -575,7 +575,7 @@ class Queue:
         if not holder:
             if not stored:
                 raise Stop("lane lost")
-            return self.completed(record, stored)
+            return self.completed(record, stored, replay=True)
         if holder.get("task_id") != self.ctx.task_id:
             return terminal.response()
         if not stored or stored.tag is Tag.UNCERTAIN:
@@ -629,10 +629,11 @@ class Queue:
                 return self.completed(new, terminal)
         raise Stop("completion release contention")
 
-    def completed(self, record, terminal):
+    def completed(self, record, terminal, *, replay=False):
         if record.get("errors"):
             self.ctx.log("merge_queue_errors", level="error", errors=record["errors"])
-            raise CompletionError(record["errors"])
+            if not replay:
+                raise CompletionError(record["errors"])
         return terminal.response()
 
     async def run(self, params):
