@@ -85,8 +85,9 @@ After reading the task and repository guide, before substantial edits:
   question (in mi-issue-forge prompts: Needs human).
 - Identify the narrowest useful checks and inspect their setup/skip gates.
   Run a cheap baseline when it materially distinguishes an existing failure;
-  do not require a full suite before every edit. Confirm the needed tools and
-  fixtures exist, and separate missing local prerequisites from rollout access.
+  follow the red-baseline rule in step 5. Do not require a full suite before
+  every edit. Confirm the needed tools and fixtures exist, and separate
+  missing local prerequisites from rollout access.
 - Surface a material contradiction or unavailable check early, with the
   evidence and a recommended next step. Resolve routine setup and proceed
   within scope; pause only work that depends on an unresolved owner decision.
@@ -102,11 +103,10 @@ After reading the task and repository guide, before substantial edits:
 
 ## Per repository
 
-1. In a sandbox, `git-branch mimukodik/<repo> px-NNN-<slug>` prints a writable path
-   under `~/branches/mimukodik/<repo>` with branch `pixi/px-NNN-<slug>-<ts>`
-   checked out at the remote default head (porta: `deploy`; all others:
-   `main`). The slug must start with the issue identifier; Linear links the
-   PR by it. Locally, use the intended checkout or an isolated worktree;
+1. In a sandbox, run `git-branch mimukodik/<repo> px-NNN-<slug>`;
+   use the path it prints, with branch `pixi/px-NNN-<slug>-<ts>` checked out
+   at the remote default head (porta: `deploy`; all others: `main`). The slug
+   must start with the issue identifier; Linear links the PR by it. Locally, use the intended checkout or an isolated worktree;
    verify its branch/base and preserve unrelated changes. Use an issue-named
    branch when delivering a PR. Do not clone just to imitate the sandbox.
 2. If it says "already exists — reusing", run `git status` first: an
@@ -128,9 +128,33 @@ After reading the task and repository guide, before substantial edits:
    and leave heavy commands to the main session, not subagents.
    Before the first push, run the gate the repository's guide names: its
    lint, format and guard checks as CI selects them. A narrow config over
-   the new files is not the gate. Before opening the
-   PR, obtain the independent review the execution policy requires: a
-   fresh-context reviewer given the contract, diff and evidence. Start it
+   the new files is not the gate. For a red baseline:
+   - The base is the head's merge-base with the default branch, not the default
+     branch's current tip. Run the gate's own command at that base in its own
+     baseline worktree, after its own install.
+   - Put it outside the checkout, beside the clone. In a sandbox:
+     `git -C <checkout> worktree add --detach ~/branches/<org>/<repo>-<slug>-base <merge-base-sha>`.
+     This is relative to `~/branches`, even if the checkout is under `~/work/<repo>`.
+     Locally too, never inside the checkout or under its `.tmp/`.
+     Remove it with `git worktree remove` at the end.
+   - Run baseline commands with `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`
+     and `GIT_PREFIX` unset, never from inside a rebase or exec hook; fixture
+     tests otherwise write into the shared repository config.
+   - A targeted rerun counts: run exactly the head's failing test names with the
+     same runner, flags and environment. If any head failure does not fail on
+     the base, run the full gate command on the base. This can only get stricter.
+   - When every head failure also fails on the base, and nothing new fails, they
+     are pre-existing: push and open the PR. List each baseline-red failure with
+     both run receipts: command, sha and output lines in the PR body. Do not call
+     the result green or fix or rerun for those failures. The PR is ready only
+     after review accepts it, under the usual policy below.
+   - A failure on one side only that passes on a rerun is flaky only after one
+     rerun on each side. Name it in the PR.
+   - A failure caused by the environment on both sides (a missing browser or the
+     image's tools leaking into a test) is an environment limit, never passed
+     silently.
+   Before opening the PR, obtain the independent review the execution policy
+   requires: a fresh-context reviewer given the contract, diff and evidence. Start it
    after your own checks have exited. Your own reading of the diff is not
    it.
    If a check cannot run here, read its skip gate and setup code before
@@ -140,13 +164,26 @@ After reading the task and repository guide, before substantial edits:
    (`<type>: <subject> (PX-NNN)`, why-first body). Commit only intentional
    files; never commit a scratch PR body.
 7. Push the branch. A `BLOCKED by the pre-push hook` refusal is final.
-8. Open the PR with `scripts/pr-open` (below). Never `gh stack submit`: it
+8. Open the PR with `"$BD/pr-open"` (below). Never `gh stack submit`: it
    writes a placeholder body and Linear keeps the body it saw at creation.
 
 ## Opening the PR
 
+`scripts/` means the directory beside this SKILL.md, not the repository's own.
+No PATH change is needed. Set `BD` once for this shell, choosing your mode:
+
+```sh
+# In a berek sandbox:
+BD=/home/agent/github/mimukodik/mimukodik-overlay/.agents/skills/berek-delivery/scripts
 ```
-scripts/pr-open --repo mimukodik/<repo> --issue PX-NNN \
+
+```sh
+# Locally, where the overlay is linked:
+BD=~/.agents/skills/berek-delivery/scripts
+```
+
+```
+"$BD/pr-open" --repo mimukodik/<repo> --issue PX-NNN \
   --title "<type>: <subject>" \
   --why-file /tmp/why.md --verification-file /tmp/verify.md \
   --requester "<actual delegator>, delegating PX-NNN from Linear" \
@@ -173,13 +210,13 @@ Part of PX-NNN
 Prompted by: <requester>
 ```
 
-Open PRs as drafts with `pr-open --draft`; the issue stays In Progress.
-Then wait for CI on each PR's head in the same turn, one bounded watch per
-PR (side by side when the task has several), never a fixed sleep or
-repeated polling:
+Open PRs as drafts with `"$BD/pr-open" --draft`; the issue stays In Progress.
+Then wait for CI on each PR's head in the same turn, one bounded watch per PR,
+except the continuation for unfinished workflows below (side by side when
+the task has several), never a fixed sleep or repeated polling:
 
 ```
-scripts/ci-wait --repo mimukodik/<repo> <N> >/tmp/ci-<N>.log 2>&1; echo "exit=$?"; tail -n 40 /tmp/ci-<N>.log
+"$BD/ci-wait" --repo mimukodik/<repo> <N> >/tmp/ci-<N>.log 2>&1; echo "exit=$?"; tail -n 40 /tmp/ci-<N>.log
 ```
 
 Use `ci-wait`, not `gh pr checks`, `gh run view` or the GraphQL check
@@ -209,17 +246,23 @@ Exit codes:
 its runs that were skipped (a gate such as a missing label skips a run that
 deployed nothing): with only skipped runs the exit is 3, meaning no deploy ran.
 
-When CI is green on the current head and the internal independent review has
-passed, run `gh pr ready <N> --repo mimukodik/<repo>`, then move the issue to
-In Review. On red, read the failed job's log with the job id `ci-wait`
-printed:
+If `ci-wait` exits 1 with only proven baseline failures but reports workflows
+still running, keep the PR draft. Continue with one bounded
+`"$BD/ci-wait" --repo mimukodik/<repo> --workflow "<remaining-workflow>" --timeout <remaining-seconds> <N>`
+watch per remaining workflow, sharing the original deadline, and reassess every
+result. A timeout or unread result leaves the PR draft.
+
+Only after all current-head CI workflows have completed and the internal independent
+review has passed, mark the PR ready if CI is green or every failure meets step 5's
+red-baseline rule: `gh pr ready <N> --repo mimukodik/<repo>`. Then move the issue to In Review.
+On red, read the failed job's log with the job id `ci-wait` printed:
 `gh api --allow-escape-sequences repos/mimukodik/<repo>/actions/jobs/<job-id>/logs | tail -n 100`.
-Fix it, push and watch again, or report it and keep the draft. End the
-turn with CI still running only when the watch times out, and say in the
-report that the PR stays a draft until someone marks it ready after CI
-passes. If CI cannot be read (exit 4), report it, name the missing
-"Actions: Read-only" permission, and leave the PR as a draft; unread CI is
-not green.
+Fix new failures, push and watch again, or report them and keep the draft.
+End the turn with CI still running only when the watch times out, and say in the
+report that the PR stays a draft until all current-head CI workflows have completed
+and CI passes or meets step 5's red-baseline rule. If CI cannot be read (exit 4),
+report it, name the missing "Actions: Read-only" permission, and leave the PR
+as a draft; unread CI is not green.
 For work with no PR, move to In Review when the result is posted. Never set
 Done; human acceptance owns it.
 
