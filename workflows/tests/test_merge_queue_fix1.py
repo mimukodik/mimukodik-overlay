@@ -71,7 +71,7 @@ def test_restart_refreshes_all_merge_guards(monkeypatch, change):
     elif change == "text":
         t.pulls[1]["body"] = "[skip ci]"
     else:
-        ctx.now = datetime(2026, 11, 6, 12, 59, tzinfo=timezone.utc).timestamp()
+        ctx.now = datetime(2026, 11, 6, 22, 59, tzinfo=timezone.utc).timestamp()
     writes_seen = []
 
     def inspect(method, path, data, params):
@@ -428,7 +428,7 @@ def test_rerun_crash_before_effect_stays_uncertain(monkeypatch):
 
 def test_image_wait_preserves_six_merge_writes(monkeypatch):
     ctx, t = base.setup(monkeypatch)
-    ctx.now += 30 * 60
+    ctx.now = datetime(2026, 11, 6, 22, 45, tzinfo=timezone.utc).timestamp()
     ctx.store["value"]["holder"]["since"] = ctx.now
     t.merge_mode = 503
     assert "retries exhausted" in base.land(ctx, t)["reason"]

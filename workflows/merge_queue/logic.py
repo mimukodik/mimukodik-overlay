@@ -128,11 +128,15 @@ def skip_markers(settings, pull, commits):
     ]
 
 
+MAINTENANCE_HOURS = (5, 11, 17, 23)
+IMAGE_WINDOW_BEFORE = timedelta(minutes=20)
+IMAGE_WINDOW_AFTER = timedelta(minutes=5)
+
+
 def image_wake(now):
-    if now.minute < 5:
-        return now.replace(minute=5, second=1, microsecond=0)
-    if now.minute >= 40:
-        return (now + timedelta(hours=1)).replace(minute=5, second=1, microsecond=0)
+    timer = (now + IMAGE_WINDOW_BEFORE).replace(minute=0, second=0, microsecond=0)
+    if timer.hour in MAINTENANCE_HOURS and now < timer + IMAGE_WINDOW_AFTER:
+        return timer + IMAGE_WINDOW_AFTER + timedelta(seconds=1)
     return None
 
 
