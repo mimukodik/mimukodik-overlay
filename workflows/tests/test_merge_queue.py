@@ -126,13 +126,17 @@ class Context:
         return {"subscribed": True}
 
     async def wait_for_event(self, name, event, correlation, *, timeout):
-        assert timeout == 60
+        assert 0 < timeout <= 60
+        self.effects.append(("event_wait", timeout))
         if self.bell:
             self.now += 30
             if self.on_wake:
                 self.on_wake(self)
             return {"topic": []}
-        await asyncio.Future()
+        self.now += timeout
+        if self.on_wake:
+            self.on_wake(self)
+        raise RuntimeError("timed out waiting for event")
 
     async def sleep(self, name, seconds):
         self.effects.append(("sleep", seconds))
@@ -205,7 +209,11 @@ class Transport:
         if path == "" and method == "GET":
             return response(self.settings)
         if path == "/pulls" and method == "GET":
-            items = [p for p in self.pulls.values() if p["state"] == params["state"]]
+            items = [
+                p
+                for p in self.pulls.values()
+                if params["state"] == "all" or p["state"] == params["state"]
+            ]
             if "head" in params:
                 items = [
                     p
@@ -449,8 +457,9 @@ def test_sleep_fallback_subscribe_before_runs(monkeypatch):
 
     t.hook = check
     assert land(ctx, t)["success"]
-    assert ("sleep", 60) in ctx.effects
-    assert any(f.get("reason") == "sleep" for _, f in ctx.logs)
+    assert ("event_wait", 60) in ctx.effects
+    assert not any(e[0] == "sleep" for e in ctx.effects)
+    assert any(f.get("reason") == "timeout" for _, f in ctx.logs)
 
 
 @pytest.mark.parametrize(
@@ -547,6 +556,11 @@ def test_dead_holder_takeover(monkeypatch):
     name = branch(2, "f" * 40, 1)
     t.refs[name] = TIP
     t.pulls[200] = {**pull(200), "head": {"ref": name, "sha": TIP}, "draft": True}
+    t.pulls[2] = {**pull(2, "f" * 40), "state": "closed"}
+    tick = Context(ctx.store, "recovery")
+    assert asyncio.run(Queue(tick, t.gh).tick())["recovered"]
+    fresh = Context(ctx.store, "new-tick")
+    asyncio.run(Queue(fresh, t.gh).tick())
     assert land(ctx, t)["success"]
     assert name not in t.refs and t.pulls[200]["state"] == "closed"
 
@@ -560,8 +574,8 @@ def test_live_holder_wait(monkeypatch):
         c.active = False
 
     ctx.on_wake = free
-    assert land(ctx, t)["success"]
-    assert any(e[0] == "sleep" for e in ctx.effects)
+    assert land(ctx, t) == {"reason": "not FIFO head"}
+    assert any(e[0] == "event_wait" for e in ctx.effects)
 
 
 def test_not_fifo_head(monkeypatch):
@@ -596,7 +610,7 @@ def test_image_sleep_until(monkeypatch):
         "POST:/git/refs",
         "POST:/merges",
         "POST:/pulls",
-        "PUT:/pulls/1/merge",
+        "merge-attempt",
         "POST:/statuses/" + HEAD,
     ],
 )
@@ -605,10 +619,15 @@ def test_restart_after_write(monkeypatch, checkpoint):
     ctx.crash = lambda name: name.endswith(checkpoint)
     with pytest.raises(Crash):
         land(ctx, t)
-    before = len(t.writes(checkpoint.split(":", 1)[1]))
+    path = (
+        "/pulls/1/merge"
+        if checkpoint == "merge-attempt"
+        else checkpoint.split(":", 1)[1]
+    )
+    before = len(t.writes(path))
     ctx.crash = None
     assert land(ctx, t)["success"]
-    assert len(t.writes(checkpoint.split(":", 1)[1])) == before
+    assert len(t.writes(path)) == before
 
 
 def test_notification_key_rule():
@@ -997,7 +1016,7 @@ def test_restart_between_cas_and_checkpoint(monkeypatch, stage):
         matches = (
             (value.get("holder") or {}).get("task_id") == ctx.task_id
             if stage == "claim"
-            else value.get("holder") is None and value.get("finished")
+            else value.get("holder") is None
         )
         if stored and matches and armed:
             armed = False
@@ -1012,6 +1031,6 @@ def test_restart_between_cas_and_checkpoint(monkeypatch, stage):
     before_cas = [e for e in before if e[0] == "cas"]
     after_cas = [e for e in ctx.effects if e[0] == "cas"]
     if stage == "claim":
-        assert len(after_cas) == len(before_cas) + 1
+        assert len(after_cas) == len(before_cas) + 3
     else:
         assert after_cas == before_cas

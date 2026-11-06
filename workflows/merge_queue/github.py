@@ -5,6 +5,8 @@ import httpx
 
 REPO = "mimukodik/agent-native"
 ROOT = f"/repos/{REPO}"
+METHODS = {"GET", "POST", "PATCH", "PUT", "DELETE"}
+FAMILIES = ("/pulls", "/git", "/actions/runs", "/commits", "/statuses", "/compare")
 
 
 class GitHubError(RuntimeError):
@@ -29,8 +31,19 @@ class GitHub:
     def request(self, method, path, **kwargs):
         method = method.upper()
         decoded = unquote(path)
+        suffix = path[len(ROOT) :] if path.startswith(ROOT) else None
+        allowed = (path == ROOT and method == "GET") or (
+            method in METHODS
+            and suffix is not None
+            and (
+                suffix == "/merges"
+                or any(
+                    suffix == base or suffix.startswith(base + "/") for base in FAMILIES
+                )
+            )
+        )
         if (
-            not (path.startswith(ROOT + "/") or (path == ROOT and method == "GET"))
+            not allowed
             or decoded != path
             or any(p in {".", ".."} for p in path.split("/"))
             or "?" in path
