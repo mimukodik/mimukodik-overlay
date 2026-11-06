@@ -178,10 +178,7 @@ flowchart TD
   PC -- "fails, rounds left" --> RP[Re-planner answers the objections]
   RP --> PC
   PC -- "passes, or failed in every round" --> G1[/Gate 1: a person decides on the plan/]
-  G1 -- pixi-plan-changes --> GC{Gate limit reached?}
-  GC -- "no: comment requests changes" --> RQ[Re-planner applies every request]
-  GC -- yes --> GS[Run closes with pixi-needs-human;<br/>open a follow-up issue]
-  RES[A stopped run resumes at the limit,<br/>the limit comment is already posted] -- "closes again, the comment is not repeated" --> GS
+  G1 -- pixi-plan-changes --> RQ[Re-planner applies every request]
   RQ --> PC
   G1 -- pixi-plan-approved --> I[Implementer pushes the branch<br/>of every repository, in one turn]
   I --> PR[Workflow opens the pull requests]
@@ -206,16 +203,15 @@ does. The two parallelograms are the decision gates where a person acts (see
 at a question (`pixi-needs-input`), a help request (`pixi-needs-human`), a
 comment request or a stop (`pixi-stop`, `pixi-skip`), and wait for a slot before it goes on after a
 person's step (see [Concurrency limit](#concurrency-limit)); those stops are
-left out of the diagram, except a stopped run that resumes at the plan gate
-limit, which is drawn. The CI and review loop
+left out of the diagram. The CI and review loop
 and the merge have their own diagrams below the table.
 
 | Phase | Who | What happens |
 |---|---|---|
 | Start | ingress | Triage here means the exact `MI_ISSUE_FORGE_STATUS_TRIAGE` name, including during start, slot waiting and resume checks. Another state of kind `triage` does not qualify. An issue that never started enters Triage without `pixi-skip` → one run starts. A started issue cannot return to Triage; its previous status is restored with a comment. |
 | Grace | workflow | Waits 10 minutes, re-reads the issue. Still in Triage (the same Triage entry) and no `pixi-skip` → takes a regular slot (see [Concurrency limit](#concurrency-limit); without a free one the issue stays untouched in Triage, without a label or comment, and the oldest waiting issue starts first), then removes the `pixi-*` labels an earlier run left (all except `pixi-skip`, `pixi-human-review` and `pixi-priority`, which stay), status **In Progress**, posts the start comment with its run marker, then cleans up after earlier runs: closes the PRs they left open (and deletes those PRs' branches) and deletes the branches they pushed without ever opening a PR (only this issue's `mi-issue-forge/<issue-key>-` branches, never the run's own; see [Cleanup of an earlier run](#cleanup-of-an-earlier-run)); otherwise the run ends silently. |
-| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and every objection of the round with its severity to the re-planner, which answers each one; a minor is optional and may be answered `no_change_needed` with a reason. The new plan is checked again. The new plan is a complete replacement that reads on its own without the previous plan; what changed is described only in `responses` when the round has objections or requests. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`; the check count resets after each Gate 1 answer below the gate limit. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
-| Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: below the gate limit the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. At `MI_ISSUE_FORGE_PLAN_MAX_GATES` (default 3), changes close the run with `pixi-needs-human` and ask for a new follow-up issue. When both labels are on the issue, `pixi-plan-changes` wins. |
+| Plan | agent | Planner (read-only; gets the issue, the people's comments and the attachment list) picks the repositories and writes a plan; a separate plan checker judges it (the workflow recomputes the verdict from the objections' severities). A planner that asks a question, finds the issue not actionable, or names a repository the workflow cannot reach → a question with `pixi-needs-input`, then the planner runs again with the answers. A failed check sends the previous plan and every objection of the round with its severity to the re-planner, which answers each one; a minor is optional and may be answered `no_change_needed` with a reason. The new plan is checked again. The new plan is a complete replacement that reads on its own without the previous plan; what changed is described only in `responses` when the round has objections or requests. After `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` (default 2) failed rounds the plan goes to people with `pixi-plan-check-failed`; the check count resets after each Gate 1 answer. The plan says in `ui` whether the change touches the UI (`interaction`: people use it, needs a video; `static`: only looks different, screenshots are enough) and whether a "before" recording is needed: yes when an existing element changes (for example a form), no for a new element (for example a new menu item); the plan comment shows it under **UI**. See [UI changes](#ui-changes). |
+| Gate 1 | human | `pixi-plan-approved`, or `pixi-plan-changes` + comment: the re-planner must apply every request, and the new plan is checked again. Without a comment the workflow asks for one and waits for it. When both labels are on the issue, `pixi-plan-changes` wins. |
 | Implement | agent | One turn that covers every repository of the plan. Input: the approved plan (the contract), plus the issue description, the people's comments and the attachment list as context. Pushes branch `mi-issue-forge/<issue-key>-<run>`: the key in lower case and the first 8 letters and digits of the run's task id, in lower case, for example `mi-issue-forge/eng-123-0190a1b2` (one branch per run); never opens PRs. When no branch moved in any repository → `pixi-needs-human` ("Implementation found nothing to change in any repository."). For a UI change the browser test is mandatory and the implementer makes the recordings (the "before" one before the fix); see [UI changes](#ui-changes). |
 | Pull requests | workflow | Opens one PR, through the GitHub API, for every repository whose branch moved; title `<KEY>: <title>`, body with the plan summary, a "Notes for the reviewer" section (when there is anything to note: every note of the plan check round that accepted the plan, and every deviation the implementer reported in any of its rounds, also in a round that changed nothing and was run again after a help request), the issue link, `Refs <KEY>` and the line "Opened by Pixi (mi-issue-forge). Discussion and approvals happen on the tracker issue, not on this pull request." The description is written once, when the PR opens: notes found later are only in the Gate 2 comment, which also lists what later rounds changed ("Changed later by …"). Deviations reported by the CI fixer, the security fixer or the change-request fixer are not notes. An open PR that already exists for the branch is reused. |
 | CI | workflow | A bell on the issue and head wakes on the forge receiver's CI rings; the first finished read counts. While CI runs, Pixi reads again at least hourly; an empty result is watched for 10 minutes with repeated reads. Pull requests are waited for one after another. Red → one CI-fix turn covering every red PR (max 3 in a row) → `pixi-needs-human`. Flaky or infrastructure failures can be re-run once per head without counting a fix attempt. A fixer that pushes nothing when no re-run applies asks a person. No checks after 10 minutes means no CI; the CI comment says so and the risk level does not change. |
@@ -663,10 +659,12 @@ a run that already waits.
   still alive. With empty `resume_stopped`,
   owner checks work as before; a `mode-resume` run still writes and clears its
   marker. A resumed run that ends without taking its predecessor's entries over
-  (the issue was closed, a gate on the issue ended the run, or it was back in
-  Triage and the new run ended before its slot step) removes the entries that
-  the runs it continues (`resume_task`, `resume_owners`) left; an entry of any
-  other run of the issue, a later run included, stays. A new issue started in
+  (the issue was closed, the issue became Canceled while the run waited at a
+  gate and that gate ended the run, a newer run of the issue superseded it
+  before it took them over, or it was back in Triage and the new run ended
+  before its slot step) removes the entries that the runs it continues
+  (`resume_task`, `resume_owners`) left; an entry of any other run of the
+  issue, a later run included, stays. A new issue started in
   the same seconds gets no list, so it may
   drop a stopped run's entry before that run's continuation arrives (a known
   limit). Active runs (pending, running or sleeping) keep their entries.
@@ -941,17 +939,8 @@ same way.
    wrote since the plan comment is a request (H1, H2, …). The re-planner must
    follow each one, the plan check runs again, and a new "📝 **Plan**" comment
    with "**What changed since the previous plan**" opens a new Gate 1
-   (`pixi-plan-changes` is removed right before it), up to the configured limit.
-4. If you send back the plan at the last gate (the third by default), Pixi
-   adds `pixi-needs-human` and posts "🛑 **The plan was sent back at all 3
-   gates.**" The `pixi-plan-changes` label stays on the issue. The comment says
-   the run is closed and will not continue, and asks you to open a new
-   follow-up issue. Narrow the work or split it into smaller issues;
-   work continues in a new run on the follow-up issue. Removing `pixi-needs-human`
-   does not continue the closed run. If the run was stopped and resumes after this
-   comment, it closes again without posting the comment a second time. Pixi does
-   not ask for a change comment at the limit.
-5. Below the limit, if you add `pixi-plan-changes` without a comment, see
+   (`pixi-plan-changes` is removed right before it).
+4. If you add `pixi-plan-changes` without a comment, see
    [Comment request](#comment-request). If both labels are on the issue,
    `pixi-plan-changes` wins.
 
@@ -1666,7 +1655,7 @@ workspace. It never creates labels; see [Missing label](#missing-label).
 | `pixi-skip` | person | Do not start, or stop before the next step; remove it to go on from there (see [Stop](#stop-pixi-stop-and-pixi-skip)). Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
 | `pixi-stop` | person | Stop at once, also a running agent turn; remove it to go on from there. Only a person's label stops the run; an app's, or one whose author cannot be read, gets a ⚠️ comment and the run goes on. |
 | `pixi-plan-approved` | person | Gate 1: plan approved. Stays as a record until a new run starts. |
-| `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. It stays on a run closed at the gate limit. |
+| `pixi-plan-changes` | person | Gate 1: re-plan from the comment next to it. Removed when the new plan is posted. |
 | `pixi-review-approved` | person | Gate 2: merge. Valid only for the current push. |
 | `pixi-review-changes` | person | Gate 2: change the code as the comment says. Removed when the fixer has finished; if it pushed nothing (it only answered), a new Gate 2 follows without re-running CI, review and risk. Also removed when every PR had been merged by hand (see the paragraph on PRs merged by hand under [Flow](#flow)). |
 | `pixi-human-review` | person | Always require human code review. |
@@ -1674,7 +1663,7 @@ workspace. It never creates labels; see [Missing label](#missing-label).
 | `pixi-needs-input` | workflow | A question is waiting; remove after answering. |
 | `pixi-plan-ready` | workflow | The plan waits for approval. |
 | `pixi-plan-check-failed` | workflow | The automatic plan check failed in every round (`MI_ISSUE_FORGE_PLAN_MAX_ROUNDS`, default 2); a person decides. |
-| `pixi-needs-human` | workflow | At the plan gate limit this marks a closed run; removing it does not continue the run. Stuck; help, then remove the label. |
+| `pixi-needs-human` | workflow | Stuck; help, then remove the label. |
 | `pixi-review-ready` | workflow | Pull requests wait for human review. |
 | `pixi-risk-low` / `-medium` / `-high` | workflow | Risk level, exactly one at a time. |
 | `pixi-auto-merged` | workflow | At least one PR merged by the workflow without human review. Stays until a new run starts on the issue, which removes it. |
@@ -2347,7 +2336,6 @@ fails.
 | `MI_ISSUE_FORGE_REGULAR_SLOTS` | `2` | Issues worked on at the same time, shared by every handled team (see [Concurrency limit](#concurrency-limit)). At least 1. |
 | `MI_ISSUE_FORGE_EXTRA_SLOTS` | `1` | Extra slots, only for an issue coming back from a person (or resumed after a mode switch) when every regular slot is taken. At least 0; `0` switches them off. |
 | `MI_ISSUE_FORGE_PLAN_MAX_ROUNDS` | `2` | Plan check rounds before people decide. |
-| `MI_ISSUE_FORGE_PLAN_MAX_GATES` | `3` | Maximum Gate 1 rounds per run; at least 1. |
 | `MI_ISSUE_FORGE_CI_FIX_MAX_ATTEMPTS` | `3` | CI fixes in a row before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_SECURITY_FIX_MAX_ROUNDS` | `2` | Security-fix rounds before `pixi-needs-human`. |
 | `MI_ISSUE_FORGE_CI_POLL_SECONDS` | `60` | Interval between reads while no check exists yet, during the no-CI watch. |
@@ -2370,7 +2358,7 @@ fails.
 | `MI_ISSUE_FORGE_SYSTEM_PROMPT_PATHS` | empty | System prompt files that replace the sandbox's system prompt in every agent turn (comma separated absolute paths inside the agent sandbox). At most 32 paths, a path of at most 1024 bytes. A relative path, one with `..` or `:` (which api-rs rejects), or a list over one of the limits fails the configuration step. |
 
 Every whole-number setting must be at least 0, and these at least the value
-given: `PLAN_MAX_ROUNDS`, `PLAN_MAX_GATES`, `CONFLICT_MAX_ATTEMPTS`, `MERGEABLE_POLL_SECONDS`,
+given: `PLAN_MAX_ROUNDS`, `CONFLICT_MAX_ATTEMPTS`, `MERGEABLE_POLL_SECONDS`,
 `MERGEABLE_MAX_POLLS`, `MAX_CHANGED_LINES`, `MAX_CHANGED_FILES` and
 `REGULAR_SLOTS` 1; `CI_POLL_SECONDS` 5; `CI_FALLBACK_POLL_SECONDS`,
 `FAILURE_RETRY_SECONDS` 30 (each with the

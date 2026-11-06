@@ -709,6 +709,32 @@ def test_plan_check_failing_every_round_marks_the_plan_for_the_human():
     assert "rejected the plan in all 3 rounds" in bodies(world)
 
 
+def test_plan_check_round_budget_restarts_at_each_gate():
+    world = happy_world()
+    world.responses["plan_check"] = [lambda w, t, k: {
+        "verdict": "fail",
+        "summary": "no",
+        "objections": [{"severity": "blocker", "text": "wrong repo", "evidence": "x"}],
+    }]
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Extend the users table instead."),
+        approve_plan,
+    ]
+    result = run(world, dataclasses.replace(CFG, plan_max_rounds=3))
+    assert result["status"] == "merged"
+    roles = world.roles()
+    assert roles[:12] == [
+        "planner", "plan_check", "re_planner", "plan_check", "re_planner",
+        "plan_check", "re_planner", "plan_check", "re_planner", "plan_check",
+        "re_planner", "plan_check",
+    ]
+    assert roles.count("plan_check") == 6
+    assert roles[6:roles.index("implement")].count("plan_check") == 3
+    plans = [body for body in world.tracker.bodies() if body.startswith("📝 **Plan**")]
+    assert len(plans) == 2
+    assert len([body for body in plans if "rejected the plan in all 3 rounds" in body]) == 2
+
+
 def test_plan_changes_go_to_a_re_planner_that_must_follow_people():
     world = happy_world()
     world.humans["plan"] = [
@@ -810,48 +836,28 @@ def test_plan_changes_without_a_comment_wait_for_one():
     assert "Ada: Use the new API." in world.calls("re_planner")[0]["text"]
 
 
-@pytest.mark.parametrize("limit", [1, 2, 3])
-def test_plan_changes_at_gate_limit_stop_the_run(limit):
+def test_repeated_plan_change_requests_produce_new_plans():
     world = happy_world()
-    events_at_comment = []
-    comment = world.tracker.comment
-
-    def record_comment(issue, body):
-        if body == M.plan_gate_limit(limit):
-            events_at_comment.extend(world.tracker.label_events)
-        return comment(issue, body)
-
-    world.tracker.comment = record_comment
-    events_before_close = []
-
-    def request_final_changes(w):
-        w.tracker.human_add(labels.PLAN_CHANGES)
-        events_before_close.extend(w.tracker.label_events)
-
+    requests = [f"Adjust the plan {i}." for i in range(1, 5)]
     world.humans["plan"] = [
-        request_changes(labels.PLAN_CHANGES, "Adjust the plan.")
-        for _ in range(limit - 1)
-    ] + [request_final_changes]
-    result = run(world, dataclasses.replace(CFG, plan_max_gates=limit))
-    assert (result["status"], result["reason"]) == ("stopped", "plan_gate_limit")
-    assert world.roles().count("planner") == 1
-    assert world.roles().count("re_planner") == limit - 1
-    assert world.roles().count("plan_check") == limit
-    assert len([wait for wait in world.waits if wait.startswith("plan-")]) == limit
-    assert not any(wait.startswith(("human-", "comment-")) for wait in world.waits)
-    assert labels.NEEDS_HUMAN in world.tracker.label_names
-    assert labels.PLAN_CHANGES in world.tracker.label_names
-    assert labels.WORKING not in world.tracker.label_names
-    assert bodies(world).count(M.plan_gate_limit(limit)) == 1
-    close_events = events_at_comment[len(events_before_close) :]
-    assert ("remove", labels.PLAN_CHANGES) not in close_events
-    assert ("add", labels.NEEDS_HUMAN) in close_events
-    assert events_at_comment.count(("add", labels.NEEDS_HUMAN)) == 1
-    assert "linear:issue-uuid-1" not in world.kv
-
-
-def test_plan_gate_limit_singular():
-    assert M.plan_gate_limit(1).startswith("🛑 **The plan was sent back at all 1 gate.**")
+        request_changes(labels.PLAN_CHANGES, request) for request in requests
+    ] + [approve_plan]
+    result = run(world)
+    assert result["status"] == "merged"
+    replans = world.calls("re_planner")
+    assert len(replans) == len(requests)
+    assert world.roles()[: 2 * len(requests) + 2] == (
+        ["planner"] + ["plan_check", "re_planner"] * len(requests) + ["plan_check"]
+    )
+    assert sum(w.startswith("plan-") for w in world.waits) == len(requests) + 1
+    plans = [body for body in world.tracker.bodies() if body.startswith("📝 **Plan**")]
+    assert len(plans) == len(requests) + 1
+    assert "What changed since the previous plan" not in plans[0]
+    assert all("What changed since the previous plan" in plan for plan in plans[1:])
+    for request, replan in zip(requests, replans):
+        assert request in replan["text"]
+    assert ("add", labels.NEEDS_HUMAN) not in world.tracker.label_events
+    assert "implement" in world.roles()
 
 
 def test_planner_question_asks_for_input_and_feeds_the_answer_back():
