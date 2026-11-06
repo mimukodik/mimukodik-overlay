@@ -3433,9 +3433,7 @@ class ForgeEngine:
                         objections=check["objections"],
                     )
                     continue
-                await self.save_state(
-                    "plan_gate", {"plan": plan, "check": check}
-                )
+                await self.save_state("plan_gate", {"plan": plan, "check": check})
 
             check_failed = check["verdict"] == "fail"
             gate_labels = [labels.PLAN_CHECK_FAILED] if check_failed else []
