@@ -2,7 +2,6 @@
 
 from datetime import datetime, timezone
 import inspect
-from enum import Enum
 
 from workflows.merge_queue.github import GitHub, GitHubError, REPO, ROOT
 from workflows.merge_queue.logic import (
@@ -12,12 +11,22 @@ from workflows.merge_queue.logic import (
     green_completed,
     image_wake,
     latest_runs,
+    landed_matches,
     normalized,
     refresh,
     skip_markers,
     uncovered_gates,
     verdict,
 )
+
+from workflows.merge_queue.domain import (
+    Outcome,
+    Stop,
+    PendingVerification,
+    CompletionError,
+    Effect,
+)
+from workflows.merge_queue.effects import Journal, plan_for
 
 KEY = "slots:agent-native"
 BELL = "merge-queue-bell"
@@ -27,26 +36,12 @@ def clock():
     return datetime.now(timezone.utc).timestamp()
 
 
-class Outcome(Enum):
-    RETRYABLE = "retryable"
-    RED = "red"
-    LANDED = "landed"
-
-
-class Stop(RuntimeError):
-    def __init__(
-        self, message: str, outcome: Outcome = Outcome.RETRYABLE, target_url=None
-    ):
-        super().__init__(message)
-        self.outcome = outcome
-        self.target_url = target_url
-
-
 class Queue:
     def __init__(self, ctx, github):
         self.ctx = ctx
         self.gh = github
         self.seq = 0
+        self.journal = Journal(ctx, github)
 
     async def step(self, label, fn):
         self.seq += 1
@@ -56,6 +51,8 @@ class Queue:
                 value = fn()
                 value = await value if inspect.isawaitable(value) else value
                 return {"value": value}
+            except PendingVerification as exc:
+                return {"error": str(exc), "kind": "pending"}
             except GitHubError as exc:
                 return {"error": str(exc), "kind": "github", "status": exc.status}
             except Stop as exc:
@@ -70,6 +67,8 @@ class Queue:
 
         answer = await self.ctx.step(f"mq:{self.seq}:{label}", run)
         if "error" in answer:
+            if answer["kind"] == "pending":
+                raise PendingVerification(answer["error"])
             if answer["kind"] == "github":
                 raise GitHubError(answer["status"], answer["error"])
             if answer["kind"] == "stop":
@@ -82,24 +81,14 @@ class Queue:
     async def now(self):
         return await self.step("clock", clock)
 
-    async def api(self, method, path, reconcile=None, **kwargs):
+    async def api(self, method, path, pins=None, **kwargs):
         async def call():
-            try:
-                if reconcile:
-                    result = reconcile()
-                    found, value = (
-                        await result if inspect.isawaitable(result) else result
-                    )
-                    if found:
-                        return {"value": value}
-                return {"value": self.gh.request(method, ROOT + path, **kwargs)}
-            except GitHubError as exc:
-                return {"error": str(exc), "status": exc.status}
+            if method != "GET":
+                plan = plan_for(method, path, kwargs.get("json", {}), pins)
+                return await self.journal.execute(plan)
+            return self.gh.request(method, ROOT + path, **kwargs)
 
-        answer = await self.step(f"{method}:{path}", call)
-        if "error" in answer:
-            raise GitHubError(answer["status"], answer["error"])
-        return answer["value"]
+        return await self.step(f"{method}:{path}", call)
 
     def lookup(self, path):
         try:
@@ -198,107 +187,113 @@ class Queue:
         return {"started": bool(holder)}
 
     async def recover(self, reservation):
-        async def recovery():
-            token = f"{reservation['task_id']}:{reservation['since']}"
-            record = await self.ctx.kv_get(KEY)
-            receipt = (record or {}).get("last_recovery", {})
-            if receipt.get("token") == token:
-                return receipt["result"]
-
-            async def fenced():
-                record = await self.ctx.kv_get(KEY)
-                if (record or {}).get("holder") != reservation:
-                    raise Stop("recovery fence lost")
-                return record
-
-            await fenced()
-            dead = reservation["previous"]
-            pr, sha = dead["pr"], dead["head_sha"]
-            member = self.gh.pull(pr)
-            train = dead.get("train")
+        self.journal = Journal(self.ctx, self.gh, reservation)
+        token = f"{reservation['task_id']}:{reservation['since']}"
+        record = await self.ctx.kv_get(KEY)
+        receipt = (record or {}).get("last_recovery", {})
+        if receipt.get("token") == token:
+            if receipt.get("errors"):
+                raise CompletionError(receipt["errors"])
+            return receipt["result"]
+        dead = await self.journal.read()
+        pr, sha = dead["pr"], dead["head_sha"]
+        train = dead.get("train")
+        try:
+            landed = await self.journal.squashes()
+            for intent in list((await self.journal.read()).get("intents", {}).values()):
+                if (
+                    intent["state"] == "unresolved"
+                    and intent["kind"] != Effect.SQUASH.value
+                ):
+                    try:
+                        await self.journal.reconcile(intent)
+                    except GitHubError as exc:
+                        self.ctx.log(
+                            "merge_queue_reconcile_retry",
+                            level="warn",
+                            intent=intent["key"],
+                            error=str(exc),
+                        )
+            saved = await self.journal.read()
             if train is None:
-                for attempt in range(3):
-                    ref = self.lookup("/git/ref/heads/" + branch(pr, sha, attempt))
-                    if ref:
-                        commit = self.lookup("/git/commits/" + ref["object"]["sha"])
+                for intent in saved.get("intents", {}).values():
+                    if (
+                        intent["kind"] == Effect.TRAIN_MERGE.value
+                        and intent["state"] == "done"
+                        and intent.get("response")
+                    ):
+                        commit = intent["response"]
                         train = {
-                            "base": commit["parents"][0]["sha"],
+                            "base": intent["pins"]["base"],
+                            "tip": commit["sha"],
                             "tree": commit["tree"]["sha"],
                         }
-            terminal = dead.get("result", {})
-            success, reason = (
-                False,
-                terminal.get("reason", "recovered dead holder: no landing"),
+                if train is None and not saved.get("intents"):
+                    for attempt in range(3):
+                        ref = self.lookup("/git/ref/heads/" + branch(pr, sha, attempt))
+                        if ref:
+                            commit = self.lookup("/git/commits/" + ref["object"]["sha"])
+                            if (
+                                commit
+                                and len(commit["parents"]) == 2
+                                and commit["parents"][1]["sha"] == sha
+                            ):
+                                train = {
+                                    "base": commit["parents"][0]["sha"],
+                                    "tip": commit["sha"],
+                                    "tree": commit["tree"]["sha"],
+                                }
+            member = (
+                {"merged": True, "merge_commit_sha": landed["sha"]}
+                if landed
+                else await self.journal.bounded_read(
+                    "recovery-member", lambda: self.gh.pull(pr), squash=True
+                )
             )
-            if member.get("merged") and member.get("merge_commit_sha"):
-                landed = member["merge_commit_sha"]
-                commit = self.lookup("/git/commits/" + landed)
-                if (
-                    train
-                    and [p["sha"] for p in commit["parents"]] == [train["base"]]
-                    and commit["tree"]["sha"] == train["tree"]
-                ):
-                    success, reason = True, f"landed {landed} (recovered)"
-                else:
-                    reason = f"STOP: main {landed} untested (recovered)"
-                    self.ctx.log("merge_queue_stop", level="error", reason=reason)
-            status = {
-                "context": "merge-queue",
-                "state": "success" if success else "failure",
-                "description": " ".join(reason.split())[:140],
-            }
-            target_url = (train or {}).get("html_url")
-            if not target_url:
-                for attempt in range(3):
-                    name = branch(pr, sha, attempt)
-                    pulls = self.gh.pages(
-                        "/pulls", state="all", head="mimukodik:" + name
+            if member.get("merged") and member.get("merge_commit_sha") and not landed:
+                if not train:
+                    raise PendingVerification(
+                        "STOP: recovered landing has no tested train; verification pending"
                     )
-                    matches = [
-                        p
-                        for p in pulls
-                        if p["head"]["ref"] == name and p.get("html_url")
-                    ]
-                    if matches:
-                        target_url = matches[0]["html_url"]
-            if target_url or terminal.get("target_url"):
-                status["target_url"] = target_url or terminal["target_url"]
-            await fenced()
-            statuses = self.gh.pages(f"/commits/{sha}/statuses")
-            if not any(all(s.get(k) == v for k, v in status.items()) for s in statuses):
-                await fenced()
-                self.gh.request("POST", ROOT + f"/statuses/{sha}", json=status)
-            for attempt in range(3):
-                name = branch(pr, sha, attempt)
-                pulls = self.gh.pages("/pulls", state="all", head="mimukodik:" + name)
-                for pull in pulls:
-                    if pull["head"]["ref"] == name and pull["state"] != "closed":
-                        await fenced()
-                        self.gh.request(
-                            "PATCH",
-                            ROOT + f"/pulls/{pull['number']}",
-                            json={"state": "closed"},
-                        )
-                if self.lookup("/git/ref/heads/" + name):
-                    await fenced()
-                    self.gh.request("DELETE", ROOT + "/git/refs/heads/" + name)
-            for _ in range(100):
-                old = await fenced()
-                record = normalized(old)
-                record["holder"] = None
-                if terminal.get("outcome") == Outcome.RED.value:
-                    record["finished"][str(pr)] = sha
-                record["last_recovery"] = {
-                    "token": token,
-                    "result": {"success": success, "reason": reason},
-                }
-                if await self.ctx.kv_put(
-                    KEY, record, expected=old, notify_slot="agent-native"
-                ):
-                    return {"success": success, "reason": reason}
-            raise Stop("recovery release contention")
-
-        return await self.step("recover", recovery)
+                await self.journal.adopt_landing(
+                    pr, sha, train, member["merge_commit_sha"]
+                )
+            terminal = (await self.journal.read()).get("disposition") or dead.get(
+                "result"
+            )
+            if not terminal and train and train.get("tip"):
+                runs = await self.journal.bounded_read(
+                    "recovery-ci", lambda: self.gh.runs(train["tip"], True)
+                )
+                if verdict(runs) == "red":
+                    terminal = await self.journal.observe(
+                        Outcome.RED, "train red: recovered"
+                    )
+            terminal = terminal or {
+                "outcome": Outcome.RETRYABLE.value,
+                "success": False,
+                "reason": "recovered dead holder: no landing",
+            }
+        except PendingVerification as exc:
+            return await self.complete(
+                pr,
+                sha,
+                {
+                    "outcome": Outcome.RETRYABLE.value,
+                    "success": False,
+                    "reason": str(exc),
+                },
+                train,
+                token,
+                pending=True,
+            )
+        except Stop as exc:
+            terminal = (await self.journal.read()).get("disposition") or {
+                "outcome": exc.outcome.value,
+                "success": False,
+                "reason": str(exc),
+            }
+        return await self.complete(pr, sha, terminal, train, token)
 
     async def wait(self, topic, label):
         correlation = f"{self.ctx.task_id}:{self.seq}:{label}"
@@ -385,36 +380,25 @@ class Queue:
 
     async def clean_branch(self, name):
         errors = []
-        pulls = await self.pages(
-            "/pulls", state="open", head="mimukodik:" + name, base="main"
-        )
+        try:
+            pulls = await self.pages("/pulls", state="all", head="mimukodik:" + name)
+        except Exception as exc:
+            pulls = []
+            errors.append("list: " + str(exc))
         for pull in pulls:
-            if pull["head"]["ref"] == name:
-
-                def already_closed(pr=pull["number"]):
-                    current = self.lookup(f"/pulls/{pr}")
-                    return current is None or current["state"] == "closed", current
-
+            if pull["head"]["ref"] == name and pull["state"] != "closed":
                 try:
                     await self.api(
-                        "PATCH",
-                        f"/pulls/{pull['number']}",
-                        reconcile=already_closed,
-                        json={"state": "closed"},
+                        "PATCH", f"/pulls/{pull['number']}", json={"state": "closed"}
                     )
                 except Exception as exc:
-                    errors.append(str(exc))
+                    errors.append("close: " + str(exc))
         try:
-            await self.api(
-                "DELETE",
-                "/git/refs/heads/" + name,
-                reconcile=lambda: (self.lookup("/git/ref/heads/" + name) is None, None),
-            )
-        except GitHubError as exc:
-            if exc.status != 404:
-                errors.append(str(exc))
+            await self.api("DELETE", "/git/refs/heads/" + name)
+        except Exception as exc:
+            errors.append("delete: " + str(exc))
         if errors:
-            raise Stop("; ".join(errors))
+            raise CompletionError(errors)
 
     async def check(self, pr, sha):
         pull = await self.pull(pr)
@@ -444,99 +428,33 @@ class Queue:
     async def build(self, pr, sha, attempt):
         name = branch(pr, sha, attempt)
         base = (await self.api("GET", "/git/ref/heads/main"))["object"]["sha"]
-        try:
-            ref = await self.api("GET", "/git/ref/heads/" + name)
-        except GitHubError as exc:
-            if exc.status != 404:
-                raise
-
-            def existing_ref():
-                found = self.lookup("/git/ref/heads/" + name)
-                if found and found["object"]["sha"] != base:
-                    raise Stop("unexpected existing train ref")
-                return bool(found), found
-
-            await self.api(
-                "POST",
-                "/git/refs",
-                reconcile=existing_ref,
-                json={"ref": "refs/heads/" + name, "sha": base},
-            )
-            ref = {"object": {"sha": base}}
-        if ref["object"]["sha"] == base:
-            try:
-
-                def existing_merge():
-                    current = self.lookup("/git/ref/heads/" + name)["object"]["sha"]
-                    if current == base:
-                        return False, None
-                    commit = self.lookup("/git/commits/" + current)
-                    if [p["sha"] for p in commit["parents"]] != [base, sha]:
-                        raise Stop("unexpected existing train merge")
-                    return True, commit
-
-                merged = await self.api(
-                    "POST",
-                    "/merges",
-                    reconcile=existing_merge,
-                    json={
-                        "base": name,
-                        "head": sha,
-                        "commit_message": f"Merge train: #{pr} at {sha}, to land by squash",
-                    },
-                )
-            except GitHubError as exc:
-                if exc.status and exc.status < 500:
-                    raise
-                tip = (await self.api("GET", "/git/ref/heads/" + name))["object"]["sha"]
-                merged = await self.api("GET", "/git/commits/" + tip)
-                if [p["sha"] for p in merged["parents"]] != [base, sha]:
-                    raise Stop("uncertain train merge")
-            if merged is None:
-                raise Stop("train merge produced no commit")
-        else:
-            merged = await self.api("GET", "/git/commits/" + ref["object"]["sha"])
-            if [p["sha"] for p in merged["parents"]] != [base, sha]:
-                raise Stop("unexpected existing train")
-        tip, tree = merged["sha"], merged["tree"]["sha"]
-        pulls = await self.pages(
-            "/pulls", state="open", head="mimukodik:" + name, base="main"
+        await self.api(
+            "POST", "/git/refs", json={"ref": "refs/heads/" + name, "sha": base}
         )
-        matches = [p for p in pulls if p["head"]["ref"] == name]
-        if matches:
-            train = matches[0]
-        else:
-
-            def existing_pull():
-                matches = [
-                    p
-                    for p in self.gh.pages(
-                        "/pulls", state="open", head="mimukodik:" + name, base="main"
-                    )
-                    if p["head"]["ref"] == name
-                ]
-                return bool(matches), matches[0] if matches else None
-
-            try:
-                train = await self.api(
-                    "POST",
-                    "/pulls",
-                    reconcile=existing_pull,
-                    json={
-                        "head": name,
-                        "base": "main",
-                        "draft": True,
-                        "title": f"Merge train: #{pr}",
-                        "body": f"Merge train of #{pr} on main {base}. Do not merge this PR.\n\n- #{pr} at {sha}: prefix tree {tree}\n\nWorkflow task: {self.ctx.task_id}",
-                    },
-                )
-            except GitHubError as exc:
-                if exc.status and exc.status < 500:
-                    raise
-                found, train = await self.step("reconcile-train-open", existing_pull)
-                if not found:
-                    raise
-
+        merged = await self.api(
+            "POST",
+            "/merges",
+            pins={"base": base},
+            json={
+                "base": name,
+                "head": sha,
+                "commit_message": f"Merge train: #{pr} at {sha}, to land by squash",
+            },
+        )
+        if not merged:
+            raise Stop("train merge produced no commit")
+        tip, tree = merged["sha"], merged["tree"]["sha"]
+        train = await self.api(
+            "POST",
+            "/pulls",
+            json={
+                "head": name,
+                "base": "main",
+                "draft": True,
+                "title": f"Merge train: #{pr}",
+                "body": f"Merge train of #{pr} on main {base}. Do not merge this PR.\n\n- #{pr} at {sha}: prefix tree {tree}\n\nWorkflow task: {self.ctx.task_id}",
+            },
+        )
         return {
             "base": base,
             "tip": tip,
@@ -547,38 +465,16 @@ class Queue:
         }
 
     async def rerun_once(self, run):
-        async def dispatch():
-            key = f"{run['id']}:{run.get('run_attempt', 1)}"
-            for _ in range(100):
-                old = await self.ctx.kv_get(KEY)
-                record = normalized(old)
-                holder = record["holder"] or {}
-                if holder.get("task_id") != self.ctx.task_id:
-                    raise Stop("lane lost")
-                intents = holder.setdefault("reruns", {})
-                if key in intents:
-                    current = self.lookup(f"/actions/runs/{run['id']}")
-                    return (
-                        "advanced"
-                        if current["run_attempt"] > run.get("run_attempt", 1)
-                        else "uncertain"
-                    )
-                intents[key] = {"attempt": run.get("run_attempt", 1), "state": "intent"}
-                if await self.ctx.kv_put(
-                    KEY, record, expected=old, notify_slot="agent-native"
-                ):
-                    break
-            else:
-                raise Stop("rerun intent contention")
-            try:
-                self.gh.request("POST", ROOT + f"/actions/runs/{run['id']}/rerun")
-            except GitHubError as exc:
-                if exc.status and exc.status < 500:
-                    raise Stop("rerun refused: " + str(exc))
-                return "uncertain"
-            return "sent"
-
-        return await self.step("rerun-once", dispatch)
+        answer = await self.api(
+            "POST",
+            f"/actions/runs/{run['id']}/rerun",
+            pins={"attempt": run.get("run_attempt", 1)},
+        )
+        return (
+            "uncertain"
+            if isinstance(answer, dict) and answer.get("uncertain")
+            else "sent"
+        )
 
     async def test(self, train):
         deadline = await self.now() + 3600
@@ -590,10 +486,20 @@ class Queue:
                 "ci",
             )
 
-            def observe():
+            async def observe():
                 if clock() >= deadline:
                     return {"now": clock(), "runs": []}
                 runs = self.gh.runs(train["tip"], True)
+                if clock() < deadline and verdict(runs) == "red":
+                    await self.journal.observe(
+                        Outcome.RED,
+                        "train red: "
+                        + ", ".join(
+                            str(r["id"])
+                            for r in latest_runs(runs)
+                            if r["conclusion"] not in {"success", "neutral", "skipped"}
+                        ),
+                    )
                 return {"now": clock(), "runs": runs}
 
             observed = await self.step("observe-ci", observe)
@@ -651,8 +557,30 @@ class Queue:
 
     async def merge_attempt(self, pr, sha, train):
         async def attempt():
+            initial = await self.ctx.kv_get(KEY)
+            own = ((initial or {}).get("holder") or {}).get(
+                "task_id"
+            ) == self.ctx.task_id
+            if own:
+                prior = await self.journal.squashes()
+                if prior:
+                    return {"kind": "landed", "sha": prior["sha"]}
             current = self.gh.pull(pr)
             if current.get("merged") and current.get("merge_commit_sha"):
+                if own:
+                    await self.journal.adopt_landing(
+                        pr, sha, train, current["merge_commit_sha"]
+                    )
+                else:
+                    commit = await self.journal.bounded_read(
+                        "obsolete-owner-landing",
+                        lambda: self.gh.request(
+                            "GET", ROOT + "/git/commits/" + current["merge_commit_sha"]
+                        ),
+                        squash=True,
+                    )
+                    if not landed_matches(commit, train["base"], train["tree"]):
+                        raise Stop(f"STOP: main {current['merge_commit_sha']} untested")
                 return {"kind": "landed", "sha": current["merge_commit_sha"]}
             record = await self.ctx.kv_get(KEY)
             holder = (record or {}).get("holder") or {}
@@ -688,23 +616,14 @@ class Queue:
             wake = image_wake(datetime.fromtimestamp(clock(), timezone.utc))
             if wake:
                 return {"kind": "wait", "until": wake.isoformat()}
-            try:
-                answer = self.gh.request(
-                    "PUT",
-                    ROOT + f"/pulls/{pr}/merge",
-                    json={"sha": sha, "merge_method": "squash"},
-                )
-                if answer.get("merged"):
-                    return {"kind": "landed", "sha": answer["sha"]}
-                error, status = answer.get("message", "not merged"), 405
-            except GitHubError as exc:
-                error, status = str(exc), exc.status
-            after = self.gh.pull(pr)
-            if after.get("merged") and after.get("merge_commit_sha"):
-                return {"kind": "landed", "sha": after["merge_commit_sha"]}
+            plan = await self.journal.squash_plan(pr, sha, train)
+            answer = await self.journal.execute(plan)
+            if answer.get("merged"):
+                return {"kind": "landed", "sha": answer["sha"]}
+            status = answer.get("status", 0)
             if status and status < 500:
-                raise Stop("merge refused: " + error)
-            return {"kind": "retry", "error": error}
+                raise Stop("merge refused: " + answer.get("message", "not merged"))
+            return {"kind": "retry", "error": answer.get("message", "uncertain")}
 
         return await self.step("merge-attempt", attempt)
 
@@ -733,19 +652,129 @@ class Queue:
                 )
         raise Stop("merge refused: retries exhausted")
 
-    async def release(self, pr, sha, outcome: Outcome):
-        async def change(old):
-            if (old["holder"] or {}).get("task_id") != self.ctx.task_id:
-                return old, False
-            old["holder"] = None
-            old["fifo"] = [
-                e for e in old["fifo"] if (e["pr"], e["head_sha"]) != (pr, sha)
-            ]
-            if outcome is Outcome.RED:
-                old["finished"][str(pr)] = sha
-            return old, True
-
-        await self.cas("release", change)
+    async def complete(
+        self,
+        pr,
+        sha,
+        terminal,
+        train,
+        recovery_token=None,
+        pending=False,
+        initial_errors=(),
+    ):
+        record = await self.ctx.kv_get(KEY)
+        receipt = (record or {}).get("last_completion", {})
+        token = recovery_token or self.ctx.task_id
+        if receipt.get("token") == token:
+            if receipt["errors"]:
+                raise CompletionError(receipt["errors"])
+            return receipt["result"]
+        try:
+            await self.journal.read()
+        except Stop:
+            if recovery_token:
+                raise
+            return {"success": terminal["success"], "reason": terminal["reason"]}
+        if not pending:
+            try:
+                landed = await self.journal.squashes()
+                if landed:
+                    terminal = (await self.journal.read())["disposition"]
+            except PendingVerification as exc:
+                terminal = {
+                    "outcome": Outcome.RETRYABLE.value,
+                    "success": False,
+                    "reason": str(exc),
+                }
+                pending = True
+            except Stop as exc:
+                terminal = (await self.journal.read()).get("disposition") or {
+                    "outcome": exc.outcome.value,
+                    "success": False,
+                    "reason": str(exc),
+                }
+        terminal = {
+            **terminal,
+            "success": terminal.get(
+                "success", terminal["outcome"] == Outcome.LANDED.value
+            ),
+        }
+        target_url = (train or {}).get("html_url") or terminal.get("target_url")
+        await self.journal.observe(
+            Outcome(terminal["outcome"]), terminal["reason"], target_url
+        )
+        if terminal["reason"].startswith("STOP:"):
+            self.ctx.log("merge_queue_stop", level="error", reason=terminal["reason"])
+        errors = list(initial_errors)
+        try:
+            if not target_url:
+                for attempt in range(3):
+                    name = branch(pr, sha, attempt)
+                    pulls = await self.pages(
+                        "/pulls", state="all", head="mimukodik:" + name
+                    )
+                    matches = [
+                        p
+                        for p in pulls
+                        if p["head"]["ref"] == name and p.get("html_url")
+                    ]
+                    if matches:
+                        target_url = matches[0]["html_url"]
+            status = {
+                "context": "merge-queue",
+                "state": "success" if terminal["success"] else "failure",
+                "description": " ".join(terminal["reason"].split())[:140],
+            }
+            if target_url:
+                status["target_url"] = target_url
+            await self.api("POST", f"/statuses/{sha}", json=status)
+        except Exception as exc:
+            errors.append("status: " + str(exc))
+        if pending:
+            self.ctx.log(
+                "merge_queue_errors",
+                level="error",
+                errors=[terminal["reason"], *errors],
+            )
+            raise PendingVerification(terminal["reason"])
+        for attempt in range(3):
+            try:
+                await self.clean_branch(branch(pr, sha, attempt))
+            except Exception as exc:
+                errors.append("cleanup: " + str(exc))
+        result = {"success": terminal["success"], "reason": terminal["reason"]}
+        for _ in range(100):
+            old = await self.ctx.kv_get(KEY)
+            self.journal.target(old)
+            new = normalized(old)
+            holder = new["holder"]
+            subject = holder["previous"] if recovery_token else holder
+            if subject.get("disposition", {}).get("outcome") == Outcome.RED.value:
+                new["finished"][str(pr)] = sha
+            new["holder"] = None
+            if not recovery_token:
+                new["fifo"] = [
+                    e for e in new["fifo"] if (e["pr"], e["head_sha"]) != (pr, sha)
+                ]
+            receipt = {
+                "token": token,
+                "result": result,
+                "errors": errors,
+                "holder": holder,
+            }
+            new["last_completion"] = receipt
+            if recovery_token:
+                new["last_recovery"] = receipt
+            if await self.ctx.kv_put(
+                KEY, new, expected=old, notify_slot="agent-native"
+            ):
+                break
+        else:
+            raise Stop("completion release contention")
+        if errors:
+            self.ctx.log("merge_queue_errors", level="error", errors=errors)
+            raise CompletionError(errors)
+        return result
 
     async def run(self, params):
         if params.get("repo", REPO) != REPO:
@@ -785,17 +814,24 @@ class Queue:
                     raise Stop("uncovered gate: " + ", ".join(missing))
                 landed = await self.land(pr, sha, train)
                 if landed:
-                    commit = await self.api("GET", "/git/commits/" + landed)
-                    if [p["sha"] for p in commit["parents"]] != [
-                        train["base"]
-                    ] or commit["tree"]["sha"] != train["tree"]:
-                        raise Stop(f"STOP: main {landed} untested")
                     reason, success = f"landed {landed}", True
                     outcome = Outcome.LANDED
                     break
                 await self.clean_branch(train["branch"])
             else:
                 raise Stop("main kept moving")
+        except PendingVerification as exc:
+            return await self.complete(
+                pr,
+                sha,
+                {
+                    "outcome": Outcome.RETRYABLE.value,
+                    "success": False,
+                    "reason": str(exc),
+                },
+                train,
+                pending=True,
+            )
         except Stop as exc:
             reason, outcome, target_url = str(exc), exc.outcome, exc.target_url
         except (GitHubError, ValueError) as exc:
@@ -804,52 +840,27 @@ class Queue:
             reason = f"unexpected failure: {type(exc).__name__}: {exc}"
             errors.append(reason)
 
-        target_url = (train or {}).get("html_url") or target_url
+        terminal = {
+            "outcome": outcome.value,
+            "success": success,
+            "reason": reason,
+            "target_url": (train or {}).get("html_url") or target_url,
+        }
+
+        async def publish_disposition():
+            record = await self.ctx.kv_get(KEY)
+            if ((record or {}).get("holder") or {}).get("task_id") == self.ctx.task_id:
+                await self.journal.observe(outcome, reason, terminal["target_url"])
+
+        await self.step("publish-disposition", publish_disposition)
 
         async def save_outcome(old):
             if (old["holder"] or {}).get("task_id") == self.ctx.task_id:
-                old["holder"]["result"] = {
-                    "outcome": outcome.value,
-                    "success": success,
-                    "reason": reason,
-                    "target_url": target_url,
-                }
+                old["holder"]["result"] = terminal
             return old, None
 
         await self.cas("save-outcome", save_outcome)
-        if reason.startswith("STOP:"):
-            self.ctx.log("merge_queue_stop", level="error", reason=reason)
-        try:
-            status = {
-                "context": "merge-queue",
-                "state": "success" if success else "failure",
-                "description": " ".join(reason.split())[:140],
-            }
-
-            if target_url:
-                status["target_url"] = target_url
-
-            def existing_status():
-                statuses = self.gh.pages(f"/commits/{sha}/statuses")
-                return any(
-                    all(s.get(k) == v for k, v in status.items()) for s in statuses
-                ), None
-
-            await self.api(
-                "POST", f"/statuses/{sha}", reconcile=existing_status, json=status
-            )
-        except Exception as exc:
-            errors.append("status: " + str(exc))
-        for attempt in range(3):
-            try:
-                await self.clean_branch(branch(pr, sha, attempt))
-            except Exception as exc:
-                errors.append("cleanup: " + str(exc))
-        await self.release(pr, sha, outcome)
-        if errors:
-            self.ctx.log("merge_queue_errors", level="error", errors=errors)
-            raise Stop("; ".join(errors))
-        return {"success": success, "reason": reason}
+        return await self.complete(pr, sha, terminal, train, initial_errors=errors)
 
 
 async def handler(params, ctx):

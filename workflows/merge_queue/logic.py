@@ -164,3 +164,9 @@ def refresh(record, candidates, now):
 
 def branch(pr, sha, attempt):
     return f"merge-train/q-{pr}-{sha[:12]}-{attempt}"
+
+
+def landed_matches(commit, base, tree):
+    return [p["sha"] for p in commit["parents"]] == [base] and commit["tree"][
+        "sha"
+    ] == tree

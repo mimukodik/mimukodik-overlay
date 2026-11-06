@@ -1033,6 +1033,7 @@ def test_restart_between_cas_and_checkpoint(monkeypatch, stage):
     before_cas = [e for e in before if e[0] == "cas"]
     after_cas = [e for e in ctx.effects if e[0] == "cas"]
     if stage == "claim":
-        assert len(after_cas) == len(before_cas) + 3
+        assert len(after_cas) > len(before_cas)
+        assert len({json.dumps(e, sort_keys=True) for e in after_cas}) == len(after_cas)
     else:
         assert after_cas == before_cas

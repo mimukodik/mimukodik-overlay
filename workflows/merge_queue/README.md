@@ -87,17 +87,36 @@ Main movement allows two rebuilds. Merge uncertainty is reread
 before up to six attempts with backoff. The hour's :40–:05 image window
 uses `sleep_until` and then rechecks the member and tested tree.
 
-Steps checkpoint reads and writes. Before repeating an uncheckpointed
-create, status or squash write, the queue reconciles GitHub state. At the
-uncheckpointed squash boundary it first reconciles an existing landing;
-otherwise it reads ownership, main/member/train pins, eligibility, CI,
-coverage, squash text and the image window fresh. Rebuild and wait results
-return to checkpointed control flow without consuming a merge attempt.
-The post-landing parent/tree checks remain required.
-Cleanup closes train PRs, removes train refs and releases the holder even
-when status reporting fails; cleanup errors are logged and fail the run.
-A landed parent/tree mismatch produces `STOP: main <sha> untested`, an
-error log and failure status. No automatic revert is attempted.
+All GitHub mutations use one typed intent journal in the holder. Ref create,
+train merge, draft PR create, rerun, squash, status, PR close and ref delete
+record the method, path, payload, pins, unresolved state and dispatch count
+by notified CAS before transport. There is no second write path. Replay and
+recovery read the intent and reconcile GitHub state first. Positive absence
+permits a bounded resend for ordinary resources (three dispatch reservations
+per intent). A rerun with an unchanged attempt remains unknown and is never
+resent. A closed matching train PR still proves that its create occurred.
+
+Squashes use separate numbered intents, at most six per land run across
+replay and rebuilds. Each intent retains base, head and tested tree. Image
+waits and main-change decisions allocate none. An intent can consume budget
+even if the process dies before transport, so the bound is conservative.
+Reconciliation reads try at most three times per invocation, with durable
+one/two second backoff. A known landing is verified against exact parents
+and tree before its intent resolves. If reads stay unavailable, STOP reports
+pending verification and retains the holder, train evidence and unresolved
+intent for recovery; no further squash, cleanup or release discards it.
+
+Observed red and landed dispositions are CAS-published before cleanup.
+Recovery uses the disposition or reconstructs it from train CI and saved
+intent/train metadata before removing evidence. Ordinary runs and recovery
+share one error-collecting completion path. Each status, PR close and ref
+delete is isolated: remaining cleanup is attempted after an error, release
+is last and preserves FIFO/finished data, and aggregated errors fail loudly.
+A bounded completion receipt preserves the journal for a release/checkpoint
+replay. Terminal cleanup errors require operator follow-up; they do not
+silently claim success. Pending verification is retained instead of being
+misreported as a completed refusal. Parent/tree mismatch logs
+`STOP: main <sha> untested`; no automatic revert is attempted.
 
 ## Proof boundary
 
