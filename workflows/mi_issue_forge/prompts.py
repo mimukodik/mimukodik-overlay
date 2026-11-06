@@ -448,7 +448,12 @@ def planner_prompt(
         A.PLAN_WRITING.rstrip("\n"),
         (
             "- State what is out of scope (`out_of_scope`) and the observable criteria that "
-            'prove the issue is solved, the "done when" (`acceptance_criteria`).'
+            'prove the issue is solved, the "done when" (`acceptance_criteria`). Keep every '
+            "task and acceptance point requested by the issue out of `out_of_scope`: the "
+            "requester expects each of them either done or raised as a question, never dropped "
+            "silently. If one cannot be done because access, data, or a decision is missing, "
+            "a reference cannot be resolved, or it needs a separate change, set `status` to "
+            "`question` and name the task and what is missing, or propose how to split it up."
         ),
         (
             "- For everything the plan removes, renames or changes, find what still uses it "
@@ -550,7 +555,12 @@ def re_planner_prompt(
         A.PLAN_WRITING.rstrip("\n"),
         (
             "- State what is out of scope (`out_of_scope`) and the observable criteria that "
-            'prove the issue is solved, the "done when" (`acceptance_criteria`).'
+            'prove the issue is solved, the "done when" (`acceptance_criteria`). Keep every '
+            "task and acceptance point requested by the issue out of `out_of_scope`: the "
+            "requester expects each of them either done or raised as a question, never dropped "
+            "silently. If one cannot be done because access, data, or a decision is missing, "
+            "a reference cannot be resolved, or it needs a separate change, set `status` to "
+            "`question` and name the task and what is missing, or propose how to split it up."
         ),
         (
             "- For everything the plan removes, renames or changes, find what still uses it "
@@ -605,7 +615,11 @@ def plan_check_prompt(
             "plan proves the acceptance criteria, and that nothing outside the task's scope "
             "is planned. Report gaps, not style preferences. A manual check proves a criterion "
             "only when the test plan says why it cannot be automated; a criterion with no check, "
-            "or with a manual check and no reason, is a gap. " + A.FLAG_ONLY_REAL_GAPS,
+            "or with a manual check and no reason, is a gap. Go through the issue's "
+            "requirements one at a time (each numbered task and acceptance point) and name "
+            "the part of the plan that covers it; a requirement the plan leaves out, or moves "
+            "to `out_of_scope` without the requester's agreement in the issue or its comments, "
+            "is not covered. " + A.FLAG_ONLY_REAL_GAPS,
             # Ours.
             (
                 "Check against the code that the named repositories and files exist and are the "
@@ -619,7 +633,8 @@ def plan_check_prompt(
                 "Severity: `blocker` = the plan would not solve the issue or would break "
                 "something; `major` = an important part is missing or wrong; `minor` = could be "
                 "better. The verdict is `fail` exactly when there is a blocker or major "
-                "objection, otherwise `pass`."
+                "objection, otherwise `pass`. An issue requirement that the plan does not cover, "
+                "or covers only partly, is at least `major`."
             ),
             _schema(PLAN_CHECK_SCHEMA),
         ]
