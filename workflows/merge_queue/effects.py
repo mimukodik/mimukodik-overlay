@@ -131,7 +131,12 @@ class Journal:
             commit = self.get("/git/commits/" + tip)
             if [p["sha"] for p in commit["parents"]] != [pins["base"], data["head"]]:
                 raise Stop("unexpected existing train merge")
-            return "done", commit
+            # Reconciliation reads a git commit; build consumes a REST commit.
+            return "done", {
+                "sha": commit["sha"],
+                "commit": {"tree": commit["tree"]},
+                "parents": commit["parents"],
+            }
         if kind is Effect.TRAIN_PR:
             pulls = self.gh.pages(
                 "/pulls", state="all", head="mimukodik:" + data["head"]
