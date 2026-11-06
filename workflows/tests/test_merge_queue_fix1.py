@@ -161,7 +161,6 @@ class SerialRPC:
 
 class SerialContext:
     task_id = "serial-task"
-    run_url = "https://test.invalid/runs/serial-task"
 
     def __init__(self, rpc):
         self.rpc = rpc
@@ -441,16 +440,6 @@ def test_recovery_fence_prevents_cleanup_after_takeover(monkeypatch):
     assert ctx.store["value"]["holder"]["task_id"] == "successor"
 
 
-def test_run_url_template_requires_task_placeholder(monkeypatch):
-    ctx = base.Context()
-    monkeypatch.setenv("MERGE_QUEUE_RUN_URL_TEMPLATE", "https://test.invalid/static")
-    with pytest.raises(ValueError, match=r"contain \{task_id\}"):
-        Queue(ctx, None)
-    monkeypatch.setenv("MERGE_QUEUE_RUN_URL_TEMPLATE", "https://test.invalid/{task_id}")
-    del ctx.run_url
-    assert Queue(ctx, None).run_url == "https://test.invalid/land-1"
-
-
 def test_rerun_crash_before_effect_stays_uncertain(monkeypatch):
     ctx, t = base.setup(monkeypatch)
     t.train_runs[0]["conclusion"] = "cancelled"
@@ -576,3 +565,77 @@ def test_image_wait_preserves_six_merge_writes(monkeypatch):
     assert "retries exhausted" in base.land(ctx, t)["reason"]
     assert len(t.writes("/pulls/1/merge")) == 6
     assert any(e[0] == "sleep_until" for e in ctx.effects)
+
+
+@pytest.mark.parametrize("red", [False, True])
+def test_status_targets_train_and_body_has_full_task_id(monkeypatch, red):
+    ctx, t = base.setup(monkeypatch)
+    ctx.task_id = "3707c61b-daa0-4795-a926-987f289b1407"
+    if red:
+        t.train_runs[0]["conclusion"] = "failure"
+    assert base.land(ctx, t)["success"] is not red
+    status = t.writes("/statuses/" + HEAD)[-1][2]
+    assert status["target_url"] == t.pulls[100]["html_url"]
+    assert status["target_url"] != t.train_runs[0]["html_url"]
+    assert ctx.task_id in t.writes("/pulls")[0][2]["body"]
+    assert "\n" not in status["description"]
+
+
+@pytest.mark.parametrize("withdrawal", ["hold", "draft", "text"])
+def test_status_omits_target_without_train_or_named_run(monkeypatch, withdrawal):
+    ctx, t = base.setup(monkeypatch)
+    if withdrawal == "hold":
+        t.pulls[1]["labels"] = [{"name": "hold"}]
+    elif withdrawal == "draft":
+        t.pulls[1]["draft"] = True
+    else:
+        t.pulls[1]["body"] = "[skip ci]"
+    assert not base.land(ctx, t)["success"]
+    status = t.writes("/statuses/" + HEAD)[-1][2]
+    assert "target_url" not in status
+    assert not t.writes("/pulls")
+    assert "\n" not in status["description"]
+
+
+def test_status_targets_named_failing_actions_run_without_train(monkeypatch):
+    ctx, t = base.setup(monkeypatch)
+    t.member_runs[0]["conclusion"] = "failure"
+    t.member_runs[0]["html_url"] = (
+        "https://github.com/mimukodik/agent-native/actions/runs/97531"
+    )
+    assert base.land(ctx, t)["reason"] == "member red: 1"
+    status = t.writes("/statuses/" + HEAD)[-1][2]
+    assert status["target_url"] == t.member_runs[0]["html_url"]
+    assert not t.writes("/pulls")
+
+
+def test_recovery_status_targets_train(monkeypatch):
+    ctx, t = seed_dead(monkeypatch, "merged")
+    tick = base.Context(ctx.store, "recovery")
+    assert asyncio.run(Queue(tick, t.gh).tick())["recovered"]
+    status = t.writes("/statuses/" + HEAD)[-1][2]
+    assert status["target_url"] in [
+        p["html_url"] for n, p in t.pulls.items() if n >= 100
+    ]
+    assert "\n" not in status["description"]
+
+
+def test_unknown_train_open_reconciles_link(monkeypatch):
+    ctx, t = base.setup(monkeypatch)
+    original = t.gh.request
+    armed = True
+
+    def lost_response(method, path, **kwargs):
+        nonlocal armed
+        answer = original(method, path, **kwargs)
+        if armed and method == "POST" and path == ROOT + "/pulls":
+            armed = False
+            raise engine.GitHubError(503, "answer lost")
+        return answer
+
+    monkeypatch.setattr(t.gh, "request", lost_response)
+    assert base.land(ctx, t)["success"]
+    assert len(t.writes("/pulls")) == 1
+    assert (
+        t.writes("/statuses/" + HEAD)[-1][2]["target_url"] == t.pulls[100]["html_url"]
+    )

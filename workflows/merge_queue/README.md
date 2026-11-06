@@ -44,12 +44,12 @@ only that secret through role `workflow-merge-queue` to the principal. An admin 
 a Porta key, Linear credential or webhook secret. Enable principal workflow
 hosting (`apiRs.workflowHostSandbox=true`).
 
-Configure `MERGE_QUEUE_RUN_URL_TEMPLATE` on the workflow host with the
-installation's HTTPS run-detail URL, containing `{task_id}`. Land inputs
-fail before taking the lane if no HTTPS URL is configured. A configured
-template without the literal `{task_id}` placeholder is rejected. Commit statuses
-link to this URL. Tick inputs do not need the URL. The client uses literal
-`Bearer GITHUB_TOKEN`, replaced by the proxy; no real token is loaded here.
+Commit statuses link to the train draft PR when one was opened, otherwise
+to the failing Actions run named by the outcome when available. With neither,
+the status omits `target_url`. Train PR bodies contain the full workflow task
+ID for finding the run in the Console's workflow list. No per-run Console URL
+or deployment setting is needed. The client uses literal `Bearer GITHUB_TOKEN`,
+replaced by the proxy; no real token is loaded here.
 
 ## Durable execution
 

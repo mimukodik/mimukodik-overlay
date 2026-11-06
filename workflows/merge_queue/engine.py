@@ -2,7 +2,6 @@
 
 from datetime import datetime, timezone
 import inspect
-import os
 from enum import Enum
 
 from workflows.merge_queue.github import GitHub, GitHubError, REPO, ROOT
@@ -35,9 +34,12 @@ class Outcome(Enum):
 
 
 class Stop(RuntimeError):
-    def __init__(self, message: str, outcome: Outcome = Outcome.RETRYABLE):
+    def __init__(
+        self, message: str, outcome: Outcome = Outcome.RETRYABLE, target_url=None
+    ):
         super().__init__(message)
         self.outcome = outcome
+        self.target_url = target_url
 
 
 class Queue:
@@ -45,12 +47,6 @@ class Queue:
         self.ctx = ctx
         self.gh = github
         self.seq = 0
-        template = os.environ.get("MERGE_QUEUE_RUN_URL_TEMPLATE", "")
-        if template and "{task_id}" not in template:
-            raise ValueError("MERGE_QUEUE_RUN_URL_TEMPLATE must contain {task_id}")
-        self.run_url = getattr(ctx, "run_url", "") or template.format(
-            task_id=ctx.task_id
-        )
 
     async def step(self, label, fn):
         self.seq += 1
@@ -63,7 +59,12 @@ class Queue:
             except GitHubError as exc:
                 return {"error": str(exc), "kind": "github", "status": exc.status}
             except Stop as exc:
-                return {"error": str(exc), "kind": "stop", "outcome": exc.outcome.value}
+                return {
+                    "error": str(exc),
+                    "kind": "stop",
+                    "outcome": exc.outcome.value,
+                    "target_url": exc.target_url,
+                }
             except Exception as exc:
                 return {"error": f"{type(exc).__name__}: {exc}", "kind": "unexpected"}
 
@@ -72,7 +73,9 @@ class Queue:
             if answer["kind"] == "github":
                 raise GitHubError(answer["status"], answer["error"])
             if answer["kind"] == "stop":
-                raise Stop(answer["error"], Outcome(answer["outcome"]))
+                raise Stop(
+                    answer["error"], Outcome(answer["outcome"]), answer["target_url"]
+                )
             raise RuntimeError(answer["error"])
         return answer["value"]
 
@@ -242,9 +245,24 @@ class Queue:
             status = {
                 "context": "merge-queue",
                 "state": "success" if success else "failure",
-                "description": reason[:140],
-                "target_url": terminal.get("run_url", self.run_url),
+                "description": " ".join(reason.split())[:140],
             }
+            target_url = (train or {}).get("html_url")
+            if not target_url:
+                for attempt in range(3):
+                    name = branch(pr, sha, attempt)
+                    pulls = self.gh.pages(
+                        "/pulls", state="all", head="mimukodik:" + name
+                    )
+                    matches = [
+                        p
+                        for p in pulls
+                        if p["head"]["ref"] == name and p.get("html_url")
+                    ]
+                    if matches:
+                        target_url = matches[0]["html_url"]
+            if target_url or terminal.get("target_url"):
+                status["target_url"] = target_url or terminal["target_url"]
             await fenced()
             statuses = self.gh.pages(f"/commits/{sha}/statuses")
             if not any(all(s.get(k) == v for k, v in status.items()) for s in statuses):
@@ -404,6 +422,18 @@ class Queue:
         if pull["head"]["sha"] != sha:
             raise Stop("head moved, re-queue")
         if not eligible(pull, runs):
+            if candidate(pull) and verdict(runs) == "red":
+                failed = [
+                    r
+                    for r in latest_runs(runs)
+                    if r["status"] == "completed"
+                    and r["conclusion"]
+                    not in {"success", "neutral", "skipped", "cancelled"}
+                ]
+                raise Stop(
+                    "member red: " + ", ".join(str(r["id"]) for r in failed),
+                    target_url=failed[0].get("html_url"),
+                )
             raise Stop("member not eligible")
         settings = await self.api("GET", "")
         commits = await self.pages(f"/pulls/{pr}/commits")
@@ -487,24 +517,33 @@ class Queue:
                 ]
                 return bool(matches), matches[0] if matches else None
 
-            train = await self.api(
-                "POST",
-                "/pulls",
-                reconcile=existing_pull,
-                json={
-                    "head": name,
-                    "base": "main",
-                    "draft": True,
-                    "title": f"Merge train: #{pr}",
-                    "body": f"Merge train of #{pr} on main {base}. Do not merge this PR.\n\n- #{pr} at {sha}: prefix tree {tree}",
-                },
-            )
+            try:
+                train = await self.api(
+                    "POST",
+                    "/pulls",
+                    reconcile=existing_pull,
+                    json={
+                        "head": name,
+                        "base": "main",
+                        "draft": True,
+                        "title": f"Merge train: #{pr}",
+                        "body": f"Merge train of #{pr} on main {base}. Do not merge this PR.\n\n- #{pr} at {sha}: prefix tree {tree}\n\nWorkflow task: {self.ctx.task_id}",
+                    },
+                )
+            except GitHubError as exc:
+                if exc.status and exc.status < 500:
+                    raise
+                found, train = await self.step("reconcile-train-open", existing_pull)
+                if not found:
+                    raise
+
         return {
             "base": base,
             "tip": tip,
             "tree": tree,
             "pr": train["number"],
             "branch": name,
+            "html_url": train["html_url"],
         }
 
     async def rerun_once(self, run):
@@ -585,6 +624,16 @@ class Queue:
                         if r["conclusion"] not in {"success", "neutral", "skipped"}
                     ),
                     Outcome.RED,
+                    next(
+                        (
+                            r.get("html_url")
+                            for r in current
+                            if r["status"] == "completed"
+                            and r["conclusion"]
+                            not in {"success", "neutral", "skipped", "cancelled"}
+                        ),
+                        None,
+                    ),
                 )
             if state == "cancelled":
                 if rerun:
@@ -704,15 +753,12 @@ class Queue:
         if not params.get("pr"):
             return await self.tick()
         pr, sha = params["pr"], params["head_sha"]
-        if not self.run_url.startswith("https://"):
-            raise ValueError(
-                "MERGE_QUEUE_RUN_URL_TEMPLATE must provide an HTTPS run URL"
-            )
         claim = await self.claim(pr, sha, params.get("reservation"))
         if claim["kind"] != "owned":
             return {"reason": "not FIFO head"}
         reason, success = "unexpected failure", False
         outcome = Outcome.RETRYABLE
+        train, target_url = None, None
         errors = []
         try:
             previous = claim.get("previous")
@@ -751,12 +797,14 @@ class Queue:
             else:
                 raise Stop("main kept moving")
         except Stop as exc:
-            reason, outcome = str(exc), exc.outcome
+            reason, outcome, target_url = str(exc), exc.outcome, exc.target_url
         except (GitHubError, ValueError) as exc:
             reason = str(exc)
         except Exception as exc:
             reason = f"unexpected failure: {type(exc).__name__}: {exc}"
             errors.append(reason)
+
+        target_url = (train or {}).get("html_url") or target_url
 
         async def save_outcome(old):
             if (old["holder"] or {}).get("task_id") == self.ctx.task_id:
@@ -764,7 +812,7 @@ class Queue:
                     "outcome": outcome.value,
                     "success": success,
                     "reason": reason,
-                    "run_url": self.run_url,
+                    "target_url": target_url,
                 }
             return old, None
 
@@ -776,8 +824,10 @@ class Queue:
                 "context": "merge-queue",
                 "state": "success" if success else "failure",
                 "description": " ".join(reason.split())[:140],
-                "target_url": self.run_url,
             }
+
+            if target_url:
+                status["target_url"] = target_url
 
             def existing_status():
                 statuses = self.gh.pages(f"/commits/{sha}/statuses")

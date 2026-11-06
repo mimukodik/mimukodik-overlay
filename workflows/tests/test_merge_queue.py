@@ -33,6 +33,7 @@ TREE = "e" * 40
 def run(sha=HEAD, **changes):
     return {
         "id": 1,
+        "html_url": "https://github.com/mimukodik/agent-native/actions/runs/1",
         "workflow_id": 1,
         "name": "CI",
         "display_title": "CI full",
@@ -50,6 +51,7 @@ def run(sha=HEAD, **changes):
 def pull(number=1, sha=HEAD):
     return {
         "number": number,
+        "html_url": f"https://github.com/mimukodik/agent-native/pull/{number}",
         "state": "open",
         "draft": False,
         "merged": False,
@@ -72,7 +74,6 @@ class Crash(BaseException):
 class Context:
     def __init__(self, store=None, task="land-1"):
         self.task_id = task
-        self.run_url = f"https://test.invalid/runs/{task}"
         self.store = store if store is not None else {"value": None}
         self.memo = {}
         self.logs = []
@@ -227,6 +228,7 @@ class Transport:
             self.pulls[n] = {
                 **pull(n, TIP),
                 "draft": data["draft"],
+                "body": data["body"],
                 "head": {"sha": TIP, "ref": data["head"]},
             }
             return response(self.pulls[n], 201)
@@ -1001,7 +1003,7 @@ def test_status_reason_is_one_line(monkeypatch):
     assert not land(ctx, t)["success"]
     status = t.writes("/statuses/" + HEAD)[0][2]
     assert "\n" not in status["description"]
-    assert status["target_url"] == ctx.run_url
+    assert status["target_url"] == t.pulls[100]["html_url"]
 
 
 @pytest.mark.parametrize("stage", ["claim", "release"])
