@@ -16,6 +16,7 @@ from _mi_issue_forge_fakes import (
     approve_review,
     review_answer,
     review_entry,
+    request_changes,
     scope_of,
     security_finding,
 )
@@ -55,6 +56,24 @@ def test_one_repository_low_risk_auto_merges(monkeypatch):
     assert world.roles() == ["planner", "plan_check", "implement", "review", "risk"]
     assert world.tracker.statuses == ["in_progress", "done"]
     assert len(world.github.merges) == 1
+
+
+def test_plan_change_requests_continue_to_approval(monkeypatch):
+    world = World()
+    world.humans = {
+        "plan": [
+            request_changes("pixi-plan-changes", f"Adjust the plan {i}.")
+            for i in range(1, 4)
+        ] + [approve_plan]
+    }
+    result = start(monkeypatch, world, {"MI_ISSUE_FORGE_AUTO_MERGE_ENABLED": "true"})
+    assert result["status"] == "merged"
+    assert world.roles()[:9] == [
+        "planner", "plan_check", "re_planner", "plan_check", "re_planner",
+        "plan_check", "re_planner", "plan_check", "implement",
+    ]
+    assert ("add", "pixi-needs-human") not in world.tracker.label_events
+    assert world.tracker.statuses == ["in_progress", "done"]
 
 
 def test_a_resumed_run_leaves_the_slot_of_a_listed_stopped_run_alone(monkeypatch):

@@ -709,6 +709,31 @@ def test_plan_check_failing_every_round_marks_the_plan_for_the_human():
     assert "rejected the plan in all 3 rounds" in bodies(world)
 
 
+def test_plan_check_round_budget_restarts_at_each_gate():
+    world = happy_world()
+    world.responses["plan_check"] = [lambda w, t, k: {
+        "verdict": "fail",
+        "summary": "no",
+        "objections": [{"severity": "blocker", "text": "wrong repo", "evidence": "x"}],
+    }]
+    world.humans["plan"] = [
+        request_changes(labels.PLAN_CHANGES, "Extend the users table instead."),
+        approve_plan,
+    ]
+    result = run(world, dataclasses.replace(CFG, plan_max_rounds=3))
+    assert result["status"] == "merged"
+    roles = world.roles()
+    assert roles[:12] == [
+        "planner", "plan_check", "re_planner", "plan_check", "re_planner",
+        "plan_check", "re_planner", "plan_check", "re_planner", "plan_check",
+        "re_planner", "plan_check",
+    ]
+    assert roles.count("plan_check") == 6
+    assert roles[6:roles.index("implement")].count("plan_check") == 3
+    plans = [body for body in world.tracker.bodies() if body.startswith("📝 **Plan**")]
+    assert len([body for body in plans if "rejected the plan in all 3 rounds" in body]) == 2
+
+
 def test_plan_changes_go_to_a_re_planner_that_must_follow_people():
     world = happy_world()
     world.humans["plan"] = [
@@ -824,6 +849,10 @@ def test_repeated_plan_change_requests_produce_new_plans():
         ["planner"] + ["plan_check", "re_planner"] * len(requests) + ["plan_check"]
     )
     assert sum(w.startswith("plan-") for w in world.waits) == len(requests) + 1
+    plans = [body for body in world.tracker.bodies() if body.startswith("📝 **Plan**")]
+    assert len(plans) == len(requests) + 1
+    assert "What changed since the previous plan" not in plans[0]
+    assert all("What changed since the previous plan" in plan for plan in plans[1:])
     for request, replan in zip(requests, replans):
         assert request in replan["text"]
     assert ("add", labels.NEEDS_HUMAN) not in world.tracker.label_events
