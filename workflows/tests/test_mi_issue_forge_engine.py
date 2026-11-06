@@ -821,6 +821,7 @@ def test_repeated_plan_change_requests_produce_new_plans():
     replans = world.calls("re_planner")
     assert len(replans) == len(requests)
     assert world.roles().count("plan_check") == len(requests) + 1
+    assert sum(w.startswith("plan-") for w in world.waits) == len(requests) + 1
     for request, replan in zip(requests, replans):
         assert request in replan["text"]
     assert ("add", labels.NEEDS_HUMAN) not in world.tracker.label_events
