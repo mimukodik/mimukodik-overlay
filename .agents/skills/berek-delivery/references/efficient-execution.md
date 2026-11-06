@@ -85,8 +85,8 @@ Select the model explicitly wherever the harness exposes it.
   Sandboxes share one node's memory, and queued duplicates from
   parallel agents hold up every command behind them (the persona's
   `[Sandbox resources]`).
-- Verify a worker's "pre-existing failure" claim on a clean install of the
-  base branch before accepting it; a dirty worktree (missing `node_modules`,
+- Verify a worker's "pre-existing failure" claim under SKILL.md step 5's
+  red-baseline rule before accepting it; a dirty worktree (missing `node_modules`,
   stale cache) produces the same symptom as a real regression (BER-150). Ask
   the independent reviewer for a probe — the changed path on the pushed head,
   run against the inputs the change claims to handle or reject — and to
@@ -101,8 +101,8 @@ Select the model explicitly wherever the harness exposes it.
   pilot does not finish the parent goal. After a slice merges, reconcile the
   parent acceptance inventory and continue with the next eligible work.
 - Prefer finishing a reviewable change through its authorized delivery gates
-  before opening more slices. When CI blocks acceptance, bound additional
-  work in progress and address the shared blocker instead of accumulating
+  before opening more slices. When a new CI failure blocks acceptance, bound
+  additional work in progress and address the shared blocker instead of accumulating
   branches that cannot land. Continue useful authorized work without routine
   permission requests.
 - Keep required independent review. Review changed behavior and affected
