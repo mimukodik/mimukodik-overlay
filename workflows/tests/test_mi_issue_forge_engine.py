@@ -820,7 +820,9 @@ def test_repeated_plan_change_requests_produce_new_plans():
     assert result["status"] == "merged"
     replans = world.calls("re_planner")
     assert len(replans) == len(requests)
-    assert world.roles().count("plan_check") == len(requests) + 1
+    assert world.roles()[: 2 * len(requests) + 2] == (
+        ["planner"] + ["plan_check", "re_planner"] * len(requests) + ["plan_check"]
+    )
     assert sum(w.startswith("plan-") for w in world.waits) == len(requests) + 1
     for request, replan in zip(requests, replans):
         assert request in replan["text"]
