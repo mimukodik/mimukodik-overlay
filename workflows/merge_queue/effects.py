@@ -1,0 +1,359 @@
+"""Fenced CAS intents and read-before-resend for every GitHub mutation."""
+
+from copy import deepcopy
+import hashlib
+import json
+
+from workflows.merge_queue.domain import (
+    Effect,
+    Disposition,
+    Tag,
+    PublicationError,
+    PendingVerification,
+    Plan,
+    Stop,
+)
+from workflows.merge_queue.github import GitHubError, ROOT
+from workflows.merge_queue.logic import landed_matches
+
+KEY = "slots:agent-native"
+READ_ATTEMPTS = 3
+DISPATCH_LIMIT = 3
+
+
+class Journal:
+    def __init__(self, ctx, github, stopped_task=None):
+        self.ctx, self.gh, self.stopped_task = ctx, github, stopped_task
+
+    def target(self, record):
+        holder = (record or {}).get("holder") or {}
+        owner = self.stopped_task or self.ctx.task_id
+        state = "stopped" if self.stopped_task else "running"
+        if holder.get("task_id") != owner or holder.get("state") != state:
+            raise Stop("lane lost")
+        return holder
+
+    def terminal(self, record):
+        value = (record or {}).get("terminal")
+        return (
+            Disposition.load(value)
+            if value and value["task_id"] == self.ctx.task_id
+            else None
+        )
+
+    async def read(self):
+        record = await self.ctx.kv_get(KEY)
+        return self.target(record)
+
+    async def change(self, fn):
+        for _ in range(100):
+            old = await self.ctx.kv_get(KEY)
+            record = deepcopy(old)
+            target = self.target(record)
+            value = fn(target)
+            if record == old:
+                return value
+            if await self.ctx.kv_put(
+                KEY, record, expected=old, notify_slot="agent-native"
+            ):
+                return value
+        raise Stop("intent contention")
+
+    async def finish(self, terminal, resolved=False, errors=()):
+        errors = list(errors)
+        for _ in range(3):
+            try:
+                old = await self.ctx.kv_get(KEY)
+            except Exception as exc:
+                errors.append("terminal storage: " + str(exc))
+                continue
+            existing = self.terminal(old)
+            self.target(old)
+            chosen = terminal
+            if existing and (existing.tag is not Tag.UNCERTAIN or not resolved):
+                chosen = existing
+            record = deepcopy(old)
+            record["terminal"] = {"task_id": self.ctx.task_id, **chosen.record()}
+            record["errors"] = list(dict.fromkeys([*record.get("errors", []), *errors]))
+            if record == old:
+                return chosen
+            try:
+                if await self.ctx.kv_put(
+                    KEY, record, expected=old, notify_slot="agent-native"
+                ):
+                    return chosen
+            except Exception as exc:
+                errors.append("terminal storage: " + str(exc))
+        self.ctx.log(
+            "merge_queue_stop",
+            level="error",
+            reason="STOP: terminal publication unavailable",
+            errors=errors,
+        )
+        raise PublicationError(errors or ["terminal contention"])
+
+    async def bounded_read(self, key, fn, squash=False):
+        error = None
+        for attempt in range(READ_ATTEMPTS):
+            try:
+                return fn()
+            except GitHubError as exc:
+                error = exc
+                if not squash and exc.status and exc.status < 500:
+                    raise
+                if attempt + 1 < READ_ATTEMPTS:
+                    await self.ctx.sleep(f"mq:reconcile:{key}:{attempt}", attempt + 1)
+        if squash:
+            raise PendingVerification(
+                f"STOP: uncertain squash {key}; verification pending: {error}"
+            )
+        raise error
+
+    def get(self, path):
+        try:
+            return self.gh.request("GET", ROOT + path)
+        except GitHubError as exc:
+            if exc.status != 404:
+                raise
+            return None
+
+    def resolution(self, intent):
+        kind, data, pins = Effect(intent["kind"]), intent["payload"], intent["pins"]
+        if kind is Effect.REF:
+            ref = self.get("/git/ref/heads/" + data["ref"].removeprefix("refs/heads/"))
+            if ref and ref["object"]["sha"] != data["sha"]:
+                raise Stop("unexpected existing train ref")
+            return ("done", ref) if ref else ("absent", None)
+        if kind is Effect.TRAIN_MERGE:
+            tip = self.get("/git/ref/heads/" + data["base"])["object"]["sha"]
+            if tip == pins["base"]:
+                return "absent", None
+            commit = self.get("/git/commits/" + tip)
+            if [p["sha"] for p in commit["parents"]] != [pins["base"], data["head"]]:
+                raise Stop("unexpected existing train merge")
+            return "done", commit
+        if kind is Effect.TRAIN_PR:
+            pulls = self.gh.pages(
+                "/pulls", state="all", head="mimukodik:" + data["head"]
+            )
+            matches = [
+                p
+                for p in pulls
+                if p["head"]["ref"] == data["head"]
+                and (
+                    p.get("body") == data["body"]
+                    or data["body"].rsplit("\n", 1)[-1] in (p.get("body") or "")
+                )
+            ]
+            return ("done", matches[0]) if matches else ("absent", None)
+        if kind is Effect.RERUN:
+            run = self.get(intent["path"].removesuffix("/rerun"))
+            return (
+                ("done", None)
+                if run["run_attempt"] > pins["attempt"]
+                else ("unknown", None)
+            )
+        if kind is Effect.SQUASH:
+            pull = self.gh.pull(pins["pr"])
+            if not pull.get("merged") or not pull.get("merge_commit_sha"):
+                return "absent", None
+            return "landed", pull["merge_commit_sha"]
+        if kind is Effect.STATUS:
+            statuses = self.gh.pages(
+                intent["path"].replace("/statuses/", "/commits/") + "/statuses"
+            )
+            fields = {"context", "state", "description", "target_url"}
+            return (
+                ("done", None)
+                if any(all(s.get(k) == data.get(k) for k in fields) for s in statuses)
+                else ("absent", None)
+            )
+        if kind is Effect.CLOSE:
+            pull = self.get(intent["path"])
+            return (
+                ("done", pull)
+                if pull is None or pull["state"] == "closed"
+                else ("absent", None)
+            )
+        if kind is Effect.DELETE:
+            ref = self.get(intent["path"].replace("/git/refs/", "/git/ref/"))
+            return ("done", None) if ref is None else ("absent", None)
+        raise ValueError(kind)
+
+    async def save(self, key, **fields):
+        def update(holder):
+            holder["intents"][key].update(fields)
+            return deepcopy(holder["intents"][key])
+
+        return await self.change(update)
+
+    async def verify(self, key, sha, pins):
+        await self.save(key, landed_sha=sha)
+
+        def commit_read():
+            commit = self.get("/git/commits/" + sha)
+            if commit is None:
+                raise GitHubError(404, "landed commit not visible")
+            return commit
+
+        commit = await self.bounded_read(key, commit_read, squash=True)
+        good = landed_matches(commit, pins["base"], pins["tree"])
+        reason = f"landed {sha}" if good else f"STOP: main {sha} untested"
+        await self.finish(
+            Disposition(Tag.LANDED if good else Tag.STOP, reason), resolved=True
+        )
+        await self.save(
+            key, state="done", response={"merged": True, "sha": sha}, verified=good
+        )
+        if not good:
+            raise Stop(reason, Tag.STOP)
+        return {"merged": True, "sha": sha}
+
+    async def reconcile(self, intent):
+        key, squash = intent["key"], intent["kind"] == Effect.SQUASH.value
+        if intent.get("landed_sha"):
+            return "done", await self.verify(key, intent["landed_sha"], intent["pins"])
+        state, value = await self.bounded_read(
+            key, lambda: self.resolution(intent), squash=squash
+        )
+        if state == "landed":
+            return "done", await self.verify(key, value, intent["pins"])
+        if state == "done":
+            await self.save(key, state="done", response=value)
+        elif state == "absent" and squash:
+            await self.save(key, state="absent")
+        return state, value
+
+    async def execute(self, plan):
+        if self.stopped_task and plan.effect is not Effect.STATUS:
+            raise ValueError("stopped lane permits only failure status")
+
+        def reserve(holder):
+            intents = holder.setdefault("intents", {})
+            if plan.key in intents:
+                return False, deepcopy(intents[plan.key])
+            intent = {**plan.record(), "state": "unresolved", "dispatches": 0}
+            intents[plan.key] = intent
+            return True, deepcopy(intent)
+
+        created, intent = await self.change(reserve)
+        if intent["state"] == "done":
+            return intent.get("response")
+        if not created or plan.effect not in {Effect.RERUN, Effect.SQUASH}:
+            state, value = await self.reconcile(intent)
+            if state == "done":
+                return value
+            if not created and plan.effect is Effect.RERUN:
+                return {"uncertain": True}
+            if not created and plan.effect is Effect.SQUASH:
+                return {
+                    "merged": False,
+                    "status": 0,
+                    "message": "prior intent resolved absent",
+                }
+
+        def dispatch(holder):
+            saved = holder["intents"][plan.key]
+            if saved["dispatches"] >= DISPATCH_LIMIT:
+                raise Stop(f"uncertain {plan.effect.value}: dispatch limit")
+            saved["dispatches"] += 1
+            return deepcopy(saved)
+
+        intent = await self.change(dispatch)
+        try:
+            response = self.gh.request(
+                intent["method"],
+                ROOT + plan.path,
+                **({"json": plan.payload} if plan.payload else {}),
+            )
+        except GitHubError as exc:
+            await self.save(plan.key, error=str(exc), status=exc.status)
+            state, value = await self.reconcile(intent)
+            if state == "done":
+                return value
+            if plan.effect is Effect.RERUN and (not exc.status or exc.status >= 500):
+                return {"uncertain": True}
+            if plan.effect is Effect.SQUASH:
+                return {"merged": False, "message": str(exc), "status": exc.status}
+            raise
+        if plan.effect is Effect.SQUASH:
+            if response and response.get("merged"):
+                return await self.verify(plan.key, response["sha"], plan.pins)
+            state, value = await self.reconcile(intent)
+            if state == "done":
+                return value
+            return {
+                "merged": False,
+                "message": (response or {}).get("message", "not merged"),
+                "status": 405,
+            }
+        await self.save(plan.key, state="done", response=response)
+        return response
+
+    async def squashes(self):
+        holder = await self.read()
+        intents = [
+            i
+            for i in holder.get("intents", {}).values()
+            if i["kind"] == Effect.SQUASH.value
+        ]
+        for intent in intents:
+            if intent["state"] == "unresolved":
+                state, value = await self.reconcile(intent)
+                if state == "done":
+                    return value
+            elif intent["state"] == "done":
+                if not intent.get("verified"):
+                    raise Stop(
+                        f"STOP: main {intent['response']['sha']} untested", Tag.STOP
+                    )
+                return intent["response"]
+        return None
+
+    async def squash_plan(self, pr, sha, train):
+        def reserve(holder):
+            intents = holder.setdefault("intents", {})
+            count = sum(i["kind"] == Effect.SQUASH.value for i in intents.values())
+            if count >= 6:
+                raise Stop("merge refused: retries exhausted")
+            return count
+
+        count = await self.change(reserve)
+        return Plan(
+            Effect.SQUASH,
+            f"squash:{count + 1}",
+            f"/pulls/{pr}/merge",
+            {"sha": sha, "merge_method": "squash"},
+            {"pr": pr, "base": train["base"], "head": sha, "tree": train["tree"]},
+        )
+
+
+def plan_for(method, path, payload, pins=None):
+    if method == "POST" and path == "/git/refs":
+        kind, identity = Effect.REF, payload["ref"]
+    elif method == "POST" and path == "/merges":
+        kind, identity = Effect.TRAIN_MERGE, payload["base"]
+    elif method == "POST" and path == "/pulls":
+        kind, identity = Effect.TRAIN_PR, payload["head"]
+    elif method == "POST" and path.endswith("/rerun"):
+        kind, identity = Effect.RERUN, path + ":" + str(pins["attempt"])
+    elif method == "POST" and path.startswith("/statuses/"):
+        kind = Effect.STATUS
+        identity = (
+            path
+            + ":"
+            + hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[
+                :16
+            ]
+        )
+    elif (
+        method == "PATCH"
+        and path.startswith("/pulls/")
+        and payload == {"state": "closed"}
+    ):
+        kind, identity = Effect.CLOSE, path
+    elif method == "DELETE" and path.startswith("/git/refs/"):
+        kind, identity = Effect.DELETE, path
+    else:
+        raise ValueError(f"no typed intent for {method} {path}")
+    return Plan(kind, kind.value + ":" + identity, path, payload, pins or {})
