@@ -1,0 +1,74 @@
+"""Repository-scoped GitHub transport; no automatic write retries."""
+
+from urllib.parse import unquote
+import httpx
+
+REPO = "mimukodik/agent-native"
+ROOT = f"/repos/{REPO}"
+
+
+class GitHubError(RuntimeError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+class GitHub:
+    def __init__(self, http=None):
+        self.http = http or httpx.Client(
+            base_url="https://api.github.com",
+            timeout=30,
+            follow_redirects=False,
+            headers={
+                "Authorization": "Bearer GITHUB_TOKEN",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
+
+    def request(self, method, path, **kwargs):
+        method = method.upper()
+        decoded = unquote(path)
+        if (
+            not (path.startswith(ROOT + "/") or (path == ROOT and method == "GET"))
+            or decoded != path
+            or any(p in {".", ".."} for p in path.split("/"))
+            or "?" in path
+            or "#" in path
+            or "\\" in path
+        ):
+            raise ValueError(f"GitHub path refused: {method} {path}")
+        try:
+            response = self.http.request(method, path, **kwargs)
+        except httpx.TransportError as exc:
+            raise GitHubError(0, str(exc)) from exc
+        if not 200 <= response.status_code < 300:
+            raise GitHubError(response.status_code, response.text)
+        return response.json() if response.content else None
+
+    def pages(self, path, key=None, **params):
+        items = []
+        for page in range(1, 101):
+            data = self.request(
+                "GET", ROOT + path, params={**params, "per_page": 100, "page": page}
+            )
+            batch = data[key] if key else data
+            if not isinstance(batch, list):
+                raise ValueError("GitHub list response required")
+            items.extend(batch)
+            if len(batch) < 100:
+                return items
+        raise ValueError("GitHub pagination limit reached")
+
+    def pull(self, pr):
+        return self.request("GET", f"{ROOT}/pulls/{pr}")
+
+    def runs(self, sha, train=False):
+        params = {"head_sha": sha}
+        if train:
+            params["event"] = "pull_request"
+        return [
+            r
+            for r in self.pages("/actions/runs", "workflow_runs", **params)
+            if r["head_sha"] == sha and (not train or r["event"] == "pull_request")
+        ]
