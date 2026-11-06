@@ -670,19 +670,44 @@ def test_not_fifo_head(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "minute,wait", [(4, True), (5, False), (39, False), (40, True), (59, True)]
+    "hour,minute,wake",
+    [
+        (21, 43, None),
+        (22, 39, None),
+        (22, 40, (23, 5)),
+        (22, 45, (23, 5)),
+        (23, 4, (23, 5)),
+        (23, 5, None),
+        (23, 45, None),
+        (23, 59, None),
+        (4, 50, (5, 5)),
+        (10, 40, (11, 5)),
+        (16, 59, (17, 5)),
+        (12, 45, None),
+        (0, 1, None),
+    ],
 )
-def test_image_window(minute, wait):
-    now = datetime(2026, 11, 6, 12, minute, tzinfo=timezone.utc)
-    wake = image_wake(now)
-    assert bool(wake) == wait
-    if wait:
-        assert wake > now and wake.minute == 5 and wake.second == 1
+def test_image_window_follows_the_maintenance_timer(hour, minute, wake):
+    now = datetime(2026, 11, 6, hour, minute, tzinfo=timezone.utc)
+    expected = (
+        datetime(2026, 11, 6, wake[0], wake[1], 1, tzinfo=timezone.utc)
+        if wake
+        else None
+    )
+    assert image_wake(now) == expected
+
+
+def test_land_outside_the_maintenance_window_does_not_wait(monkeypatch):
+    ctx, t = setup(monkeypatch)
+    ctx.now = datetime(2026, 11, 6, 21, 43, tzinfo=timezone.utc).timestamp()
+    ctx.store["value"]["holder"]["since"] = ctx.now
+    assert land(ctx, t)["success"]
+    assert not any(e[0] == "sleep_until" for e in ctx.effects)
 
 
 def test_image_sleep_until(monkeypatch):
     ctx, t = setup(monkeypatch)
-    ctx.now += 30 * 60
+    ctx.now = datetime(2026, 11, 6, 22, 45, tzinfo=timezone.utc).timestamp()
     ctx.store["value"]["holder"]["since"] = ctx.now
     assert land(ctx, t)["success"]
     assert any(e[0] == "sleep_until" for e in ctx.effects)
@@ -939,7 +964,7 @@ def test_cas_conflict_preserves_concurrent_fifo(monkeypatch):
 
 def test_head_moved_during_image_wait(monkeypatch):
     ctx, t = setup(monkeypatch)
-    ctx.now += 30 * 60
+    ctx.now = datetime(2026, 11, 6, 22, 45, tzinfo=timezone.utc).timestamp()
     ctx.store["value"]["holder"]["since"] = ctx.now
     original = ctx.sleep_until
 
@@ -987,7 +1012,7 @@ def test_rebuilds_after_one_main_move(monkeypatch):
 
 def test_new_gate_during_image_wait(monkeypatch):
     ctx, t = setup(monkeypatch)
-    ctx.now += 30 * 60
+    ctx.now = datetime(2026, 11, 6, 22, 45, tzinfo=timezone.utc).timestamp()
     ctx.store["value"]["holder"]["since"] = ctx.now
     original = ctx.sleep_until
 

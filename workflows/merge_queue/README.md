@@ -91,7 +91,7 @@ unknown response reconciles and waits for positive attempt advancement;
 unchanged `run_attempt` never authorizes another POST. If advancement
 cannot be resolved by the deadline, the outcome is explicitly uncertain.
 Main movement allows two rebuilds. Merge uncertainty is reread
-before up to six attempts with backoff. The hour's :40–:05 image window
+before up to six attempts with backoff. The image window, from 20 minutes before to 5 minutes after the berek CI maintenance timer (05, 11, 17 and 23 UTC),
 uses `sleep_until` and then rechecks the member and tested tree.
 
 All GitHub mutations use one typed intent journal in the holder. Ref create,
