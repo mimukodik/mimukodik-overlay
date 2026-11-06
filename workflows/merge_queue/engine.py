@@ -360,7 +360,7 @@ class Queue:
         )
         if not merged:
             raise Stop("train merge produced no commit")
-        tip, tree = merged["sha"], merged["tree"]["sha"]
+        tip, tree = merged["sha"], merged["commit"]["tree"]["sha"]
         train = await self.api(
             "POST",
             "/pulls",
