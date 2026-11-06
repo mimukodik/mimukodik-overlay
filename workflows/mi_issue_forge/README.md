@@ -660,8 +660,8 @@ a run that already waits.
   owner checks work as before; a `mode-resume` run still writes and clears its
   marker. A resumed run that ends without taking its predecessor's entries over
   (the issue was closed, the issue became Canceled while the run waited at a
-  gate and that gate ended the run, or it was back in Triage and the new run
-  ended before its slot step) removes the entries that
+  gate and that gate ended the run, a newer run of the issue superseded it, or
+  it was back in Triage and the new run ended before its slot step) removes the entries that
   the runs it continues (`resume_task`, `resume_owners`) left; an entry of any
   other run of the issue, a later run included, stays. A new issue started in
   the same seconds gets no list, so it may

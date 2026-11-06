@@ -731,6 +731,7 @@ def test_plan_check_round_budget_restarts_at_each_gate():
     assert roles.count("plan_check") == 6
     assert roles[6:roles.index("implement")].count("plan_check") == 3
     plans = [body for body in world.tracker.bodies() if body.startswith("📝 **Plan**")]
+    assert len(plans) == 2
     assert len([body for body in plans if "rejected the plan in all 3 rounds" in body]) == 2
 
 

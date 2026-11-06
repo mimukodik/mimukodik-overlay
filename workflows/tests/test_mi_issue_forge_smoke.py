@@ -14,12 +14,14 @@ from _mi_issue_forge_fakes import (
     World,
     approve_plan,
     approve_review,
+    request_changes,
     review_answer,
     review_entry,
-    request_changes,
     scope_of,
     security_finding,
 )
+
+from workflows.mi_issue_forge import labels
 
 FAST = {
     **STATUS_ENV,
@@ -62,7 +64,7 @@ def test_plan_change_requests_continue_to_approval(monkeypatch):
     world = World()
     world.humans = {
         "plan": [
-            request_changes("pixi-plan-changes", f"Adjust the plan {i}.")
+            request_changes(labels.PLAN_CHANGES, f"Adjust the plan {i}.")
             for i in range(1, 4)
         ] + [approve_plan]
     }
@@ -72,7 +74,7 @@ def test_plan_change_requests_continue_to_approval(monkeypatch):
         "planner", "plan_check", "re_planner", "plan_check", "re_planner",
         "plan_check", "re_planner", "plan_check", "implement",
     ]
-    assert ("add", "pixi-needs-human") not in world.tracker.label_events
+    assert ("add", labels.NEEDS_HUMAN) not in world.tracker.label_events
     assert world.tracker.statuses == ["in_progress", "done"]
 
 
