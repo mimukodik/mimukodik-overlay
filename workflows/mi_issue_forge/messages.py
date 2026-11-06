@@ -402,22 +402,6 @@ def no_changes_anywhere(repositories: Sequence[Mapping[str, Any]]) -> list[str]:
 # -- plan ---------------------------------------------------------------------
 
 
-PLAN_GATE_LIMIT_HEAD = "🛑 **The plan was sent back at all "
-
-
-def is_plan_gate_limit(body: str) -> bool:
-    """Whether a workflow comment is the notice that the plan gate limit closed the run."""
-    return body.startswith(PLAN_GATE_LIMIT_HEAD)
-
-
-def plan_gate_limit(gates: int) -> str:
-    return (
-        f"{PLAN_GATE_LIMIT_HEAD}{gates} gate{'s' if gates != 1 else ''}.**\n\n"
-        "This run is closed and will not continue. Please open a new follow-up "
-        "issue; consider narrowing the issue or splitting it into smaller issues."
-    )
-
-
 def plan(
     plan_data: Mapping[str, Any],
     check: Mapping[str, Any],

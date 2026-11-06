@@ -992,14 +992,6 @@
     "hu": "✍️ Lekerült a `pixi-needs-input` címke, de kommentben nem találtam választ. Írd meg a válaszodat kommentben, utána vedd le újra a címkét; akkor folytatom, ha új kommenttel kerül le."
   },
   {
-    "en": "🛑 **The plan was sent back at all 3 gates.**",
-    "hu": "🛑 **A tervet mind a 3 kapunál visszaküldték.**"
-  },
-  {
-    "en": "This run is closed and will not continue. Please open a new follow-up issue; consider narrowing the issue or splitting it into smaller issues.",
-    "hu": "Ez a futás lezárult, és nem folytatódik. Kérlek, nyiss egy új követő issue-t; érdemes leszűkíteni az issue-t vagy kisebb issue-kra bontani."
-  },
-  {
     "en": "🛑 **CI is still red after 3 fix attempts.**",
     "hu": "🛑 **A CI 3 javítási próbálkozás után is piros.**"
   },
