@@ -211,9 +211,9 @@ Prompted by: <requester>
 ```
 
 Open PRs as drafts with `"$BD/pr-open" --draft`; the issue stays In Progress.
-Then wait for CI on each PR's head in the same turn, one bounded watch per
-PR (side by side when the task has several), never a fixed sleep or
-repeated polling:
+Then wait for CI on each PR's head in the same turn, one bounded watch per PR,
+except the continuation for unfinished workflows below (side by side when
+the task has several), never a fixed sleep or repeated polling:
 
 ```
 "$BD/ci-wait" --repo mimukodik/<repo> <N> >/tmp/ci-<N>.log 2>&1; echo "exit=$?"; tail -n 40 /tmp/ci-<N>.log
@@ -246,15 +246,21 @@ Exit codes:
 its runs that were skipped (a gate such as a missing label skips a run that
 deployed nothing): with only skipped runs the exit is 3, meaning no deploy ran.
 
-When CI is green on the current head, or its only failures meet step 5's
-red-baseline rule, and the internal independent review has passed, run
-`gh pr ready <N> --repo mimukodik/<repo>`, then move the issue to In Review.
+If `ci-wait` exits 1 with only proven baseline failures but reports workflows
+still running, keep the PR draft. Continue with one bounded
+`"$BD/ci-wait" --repo mimukodik/<repo> --workflow "<remaining-workflow>" --timeout <remaining-seconds> <N>`
+watch per remaining workflow, sharing the original deadline, and reassess every
+result. A timeout or unread result leaves the PR draft.
+
+Only after all current-head CI workflows have completed and the internal independent
+review has passed, mark the PR ready if CI is green or every failure meets step 5's
+red-baseline rule: `gh pr ready <N> --repo mimukodik/<repo>`. Then move the issue to In Review.
 On red, read the failed job's log with the job id `ci-wait` printed:
 `gh api --allow-escape-sequences repos/mimukodik/<repo>/actions/jobs/<job-id>/logs | tail -n 100`.
 Fix new failures, push and watch again, or report them and keep the draft.
 End the turn with CI still running only when the watch times out, and say in the
-report that the PR stays a draft until someone marks it ready after CI
-passes or meets step 5's red-baseline rule. If CI cannot be read (exit 4),
+report that the PR stays a draft until all current-head CI workflows have completed
+and CI passes or meets step 5's red-baseline rule. If CI cannot be read (exit 4),
 report it, name the missing "Actions: Read-only" permission, and leave the PR
 as a draft; unread CI is not green.
 For work with no PR, move to In Review when the result is posted. Never set

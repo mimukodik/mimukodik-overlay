@@ -70,7 +70,7 @@ these peaks (BER-907).
 
 ## mimukodik-overlay
 
-- `uv run --with pytest --with openai python -m pytest workflows/tests tests`
+- `uv run --with pytest --with openai --with httpx python -m pytest workflows/tests tests`
 
 ## legroom
 

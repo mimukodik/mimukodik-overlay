@@ -84,8 +84,15 @@ def test_baseline_is_outside_checkout_and_removed() -> None:
 
 def test_readiness_and_reference_follow_red_baseline_rule() -> None:
     text = skill_text()
-    readiness = text.split("When CI is green")[1].split("For work with no PR")[0]
-    assert "only failures meet step 5's red-baseline rule" in readiness
+    readiness = text.split("`--workflow NAME`")[1].split("For work with no PR")[0]
+    assert "Only after all current-head CI workflows have completed and the internal independent review has passed" in readiness
+    assert "mark the PR ready if CI is green or every failure meets step 5's red-baseline rule" in readiness
+    assert "If `ci-wait` exits 1 with only proven baseline failures but reports workflows still running, keep the PR draft" in readiness
+    assert 'Continue with one bounded `"$BD/ci-wait" --repo mimukodik/<repo> --workflow "<remaining-workflow>" --timeout <remaining-seconds> <N>` watch per remaining workflow' in readiness
+    assert "sharing the original deadline, and reassess every result" in readiness
+    assert "A timeout or unread result leaves the PR draft" in readiness
+    assert "one bounded watch per PR, except the continuation for unfinished workflows below" in text
+    assert "PR stays a draft until all current-head CI workflows have completed" in readiness
     assert "Fix new failures" in readiness
     assert "CI passes or meets step 5's red-baseline rule" in readiness
     reference = " ".join((SKILL / "references/efficient-execution.md").read_text().split())
