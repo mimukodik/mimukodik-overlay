@@ -216,7 +216,7 @@
       "name": "Előbb a legkisebb dolog működjön végig",
       "statement": "Mielőtt bármi nagyot építünk, egy fontos használati eset legvékonyabb szelete fut végig a rendszer minden érintett részén, végponttól végpontig, és minden további rész erre épül, olyan kis lépésekben, amelyek mindegyike ellenőrzötten működik, mielőtt a következő elindul.",
       "why": "Az illesztési hibák az elején, kis darabokban derülnek ki, nem a végén egyszerre, és ott, ahol az okozó lépés még olcsón behatárolható; a működő szál a megtervezett felület első valódi hívója, korán ad visszajelzést és vázat a későbbi igényeknek, az elszigetelten épített rész, a nagy egyszeri átállás és az ellenőrizetlen lépésre épített munka viszont a végére halmozza a kockázatot.",
-      "violated_when": "Réteg réteg után épített rendszer, amelyben még egyetlen eset sem fut végig; egy teljes alrendszer kidolgozása az első végigfutó eset előtt; elszigetelten fejlesztett új szolgáltatás egyetlen nagy átállással; a részek összeillesztése a végére hagyva; továbbépítés egy lépésre, amelynek ellenőrzése piros vagy le sem futott."
+      "violated_when": "Réteg réteg után épített rendszer, amelyben még egyetlen eset sem fut végig; egy teljes alrendszer kidolgozása az első végigfutó eset előtt; elszigetelten fejlesztett új szolgáltatás egyetlen nagy átállással; a részek összeillesztése a végére hagyva; továbbépítés egy lépésre, amelynek ellenőrzése piros vagy le sem futott; első szelet, amely a döntő által jóváhagyott terjedelem egy részét későbbre hagyja, de ezt a részt sem nevezi meg neki ugyanabban az átadásban, sem felelőssel ellátott feladatként nem rögzíti."
     },
     {
       "id": "experiment-beats-research",

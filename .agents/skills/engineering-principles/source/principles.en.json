@@ -351,9 +351,10 @@
         "A whole subsystem built out before the first use case runs end to end",
         "A new service developed in isolation, with one big cutover",
         "Leaving the integration of the parts until the end",
-        "Building further on a step whose check is red or never ran"
+        "Building further on a step whose check is red or never ran",
+        "A first slice that leaves out part of what the decider approved, without naming the left-out part to them in the same hand-off and without filing it as an issue with an owner"
       ],
-      "source_hash": "d7a70b509bef9682f1260f2a6eb00cb295b2d727f93cea91400d8a1e417e27cd"
+      "source_hash": "d77ca911febd23b4d63f42335f3c522bb8248b9f4ea0910ddca414e419606cdd"
     },
     {
       "id": "experiment-beats-research",
