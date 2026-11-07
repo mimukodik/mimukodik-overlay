@@ -1,0 +1,62 @@
+# Run stop rules
+
+These rules apply to every run that runs a heavy step.
+The persona's [Sandbox resources] rules still apply.
+
+## Stop conditions
+
+`run-guard` defines and enforces the numeric limits. Read it for the values.
+The guard stops on these conditions:
+
+- sustained memory PSI full pressure in the run's own cgroup;
+- a new cgroup `memory.events` max, oom or oom_kill event;
+- low node MemAvailable;
+- any swap in use;
+- a new node OOM kill;
+- low free space on the work disk;
+- an external stop file at `$HOME/state/guard.stop`.
+
+The sandbox lane writes that external file to stop a run from the host.
+Node memory and I/O PSI are capacity data. They do not stop the run by
+themselves. The host watcher can use node pressure to write the stop file.
+Follow the persona's guard-stop rule when `chk` prints a stop.
+
+## Writes and scratch cap
+
+Use one scratch directory per run: `SCRATCH=/tmp/<issue-id>-scratch`.
+Put all temp directories, `RUNNER_TEMP`, moved-aside output and bulky logs
+under `$SCRATCH`. Delete each job's temp directories after you capture its
+report lines. Keep only reports and summaries in `$HOME/state`.
+Before a heavy step, `chk` stops the run if scratch is over `SCRATCH_CAP_GIB`.
+The default cap lives in `run-guard`.
+
+## Start, check and end
+
+Source the guard before the first heavy step. Use bash:
+
+```bash
+BD=/home/agent/github/mimukodik/mimukodik-overlay/.agents/skills/berek-delivery/scripts
+SCRATCH=/tmp/<issue-id>-scratch
+mkdir -p "$SCRATCH"
+G=$HOME/state/<issue-id>-guard
+. "$BD/run-guard"
+```
+
+Run the steps in the same shell that sourced the guard.
+`chk` and `GUARD` exist only in that shell. Call `chk <step-name>` before each
+heavy step (install, each gate job and each browser run).
+End with `kill "$GUARD"; psi_summary`. Put the summary line in your reply.
+
+## Leases and tool preflight
+
+Call `pnpm`, `npm` and `cargo` directly. Their shims take a lease per command.
+For other heavy commands, use the persona's `heavy --mem` form.
+`heavy` wraps one command, never a shell or a multi-step script.
+Do not wrap a `pnpm`, `npm` or `cargo` call in `heavy`.
+`bash scripts/with-node.sh node <one script>` counts as one command.
+
+Set an expected result for each tool check. Before a step needs a tool,
+follow berek-delivery's tool preflight and Left-to-CI rules in `SKILL.md`, under "Implementation preflight".
+That procedure covers the check command, the repo's setup and re-check,
+the image-gap comment, and checks left to CI.
+Only a missing tool that blocks the implementation itself ends the run.

@@ -197,3 +197,37 @@ def test_opening_summary_does_not_promise_every_ci_task_locally():
     flat = " ".join(text.split())
     assert "all selected CI tasks locally" not in flat
     assert "the repository gate with its cached fill and explicit Left-to-CI work" in flat
+
+
+SANDBOX = Path(__file__).resolve().parents[1] / "services/sandbox"
+STOP_RULES_PATH = "/home/agent/github/mimukodik/mimukodik-overlay/services/sandbox/run-stop-rules.md"
+
+
+def test_persona_routes_every_heavy_run_to_one_stop_rules_file() -> None:
+    persona = (SANDBOX / "SYSTEM_PROMPT.md").read_text()
+    resources = persona.split("[Sandbox resources]", 1)[1].split("[Porta rollout]", 1)[0]
+    assert f"Every run that runs a heavy step must read `{STOP_RULES_PATH}` before that step." in resources
+    rules = SANDBOX.parents[1] / STOP_RULES_PATH.removeprefix(
+        "/home/agent/github/mimukodik/mimukodik-overlay/"
+    )
+    assert rules.is_file(), STOP_RULES_PATH
+    text = " ".join(rules.read_text().split())
+    for sentence in (
+        "These rules apply to every run that runs a heavy step.",
+        "Source the guard before the first heavy step.",
+        "Call `chk <step-name>` before each heavy step",
+        "Run the steps in the same shell that sourced the guard.",
+        "`heavy` wraps one command, never a shell or a multi-step script.",
+        'End with `kill "$GUARD"; psi_summary`.',
+        "Put the summary line in your reply.",
+    ):
+        assert sentence in text, sentence
+    assert '. "$BD/run-guard"' in text
+    assert "A guard stop (a `STOPPED-BEFORE` line) ends the run: reply with its reason and stop work." in resources
+
+
+def test_stop_rules_leave_all_numeric_limits_in_run_guard() -> None:
+    text = (SANDBOX / "run-stop-rules.md").read_text()
+    assert "`run-guard` defines and enforces the numeric limits" in text
+    assert "SCRATCH_CAP_GIB" in text
+    assert not re.search(r"\d", text)
