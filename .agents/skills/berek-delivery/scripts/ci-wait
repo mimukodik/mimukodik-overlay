@@ -272,7 +272,7 @@ def unreadable(err: GitHubReadError, repo: str) -> int:
     else:
         cause = "GitHub did not answer cleanly more than a few times in a row; try again, or check the network and gh"
     print(f"ci-wait: likely cause: {cause}", file=sys.stderr)
-    print("ci-wait: report it, and leave the PR as a draft; CI is unread, not green", file=sys.stderr)
+    print("ci-wait: report it; CI is unread, not green", file=sys.stderr)
     return EXIT_UNREADABLE
 
 
@@ -392,7 +392,7 @@ def main(argv: list[str]) -> int:
             for run in runs:
                 print(line(run))
             names = ", ".join(run.name or run.path for run in runs if not run.done) or "none"
-            print(f"ci-wait: TIMEOUT after {args.timeout}s; still going: {names}. The PR stays a draft until CI passes.")
+            print(f"ci-wait: TIMEOUT after {args.timeout}s; still going: {names}. CI is unfinished, not green.")
             return EXIT_TIMEOUT
         sleep(min(args.interval, remaining))
 

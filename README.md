@@ -106,7 +106,7 @@ cache sources.
 
 Rules that hold on every turn live in the persona; procedures live in the
 skills; anything that can be a script is one (`pr-open` composes the PR body
-and refuses a branch without the issue identifier).
+and binds an accepting review to the published head).
 
 Linear is the entrypoint for execution, reviews and proof. Code-related
 plans, HLDs and recaps live in the Plan app, linked both ways with the issue;

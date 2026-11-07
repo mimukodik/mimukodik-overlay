@@ -156,6 +156,8 @@ def test_timeout_exits_124_with_the_runs_still_going(monkeypatch, clock, capsys)
     assert invoke(monkeypatch, fake, "--timeout", "100", "--interval", "30") == 124
     out = capsys.readouterr().out
     assert "TIMEOUT after 100s" in out and "CI | in_progress | - |" in out
+    assert "CI is unfinished, not green" in out
+    assert "draft" not in out
     assert clock["t"] == 100
 
 
@@ -304,7 +306,8 @@ def test_403_on_the_runs_exits_4_and_names_the_missing_permission(monkeypatch, t
     err = capsys.readouterr().err
     assert "HTTP 403" in err and "Resource not accessible by personal access token" in err
     assert "lacks Actions: Read-only" in err
-    assert "leave the PR as a draft" in err
+    assert "CI is unread, not green" in err
+    assert "draft" not in err
 
 
 def test_404_exits_4_with_the_status(monkeypatch, tmp_path, capsys):

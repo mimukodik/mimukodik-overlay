@@ -1,38 +1,22 @@
 #!/usr/bin/env python3
-"""Open one pull request for one repository, the berek way.
+"""Compose a reviewed PR body, push its head once, and open or update it.
 
-The body is composed here, deterministically, so a session cannot forget the
-issue line or write a scratch file into the tree:
-
-    Part of PX-NNN            (or "Fixes PX-NNN" with --fixes)
-    Related to PX-NNN         (with --partial, plus a partial-outcome notice)
-
-    <--preview-file>          (optional)
-
-    ## Why
-    <--why-file>
-
-    ### Visual recap         (when --visual-recap-file is given)
-    <--visual-recap-file>
-
-    ## Verification
-    <--verification-file, or a plain statement that nothing ran>
-
-    Prompted by: <--requester>   (only when given)
-
-Refuses when the head branch does not carry the issue identifier, because
-Linear links the PR by it. Writes the body to a temporary file outside any
-repository and runs `gh pr create --repo --base --head --title --body-file`.
+Mimukodik uses the BER-1772 brief and evidence format. Portal retains its
+existing body, stage checks and caller-owned push. See review-and-verdict.md.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+from enum import Enum
+from typing import NamedTuple
+from urllib.parse import quote, urlsplit
 
 # Any Linear team key (PX, BER, MIM, BOLT, PORTAL, ...): the key is what links
 # the branch and the PR to the issue, whichever team owns it.
@@ -40,8 +24,8 @@ ISSUE_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-\d+$")
 EXPLORATORY_BASES = {
     "dhammaorg/portal-v2": "vis",
     "dhammaorg/identity-server": "berek-hosting",
-    "dhammaorg/DO-Portal-Legacy": "berek-hosting",
-    "dhammaorg/DO-Resources": "vis-integration-explore",
+    "dhammaorg/do-portal-legacy": "berek-hosting",
+    "dhammaorg/do-resources": "vis-integration-explore",
 }
 CLOSING_REF = re.compile(
     r"\b(?:clos(?:e[sd]?|ing)|fix(?:es|ed|ing)?|resolv(?:e[sd]?|ing)|"
@@ -54,16 +38,60 @@ CLOSING_REF = re.compile(
 DEFAULT_BASE = {"mimukodik/porta": "deploy"}
 
 
+class Repository(NamedTuple):
+    host: str
+    owner: str
+    name: str
+
+    @property
+    def full_name(self) -> str:
+        return f"{self.owner}/{self.name}"
+
+    @property
+    def cli(self) -> str:
+        return f"{self.host}/{self.full_name}"
+
+
+def repository_identity(value: str) -> Repository:
+    value = value.strip().rstrip("/")
+    if "://" in value:
+        url = urlsplit(value)
+        if url.scheme not in ("https", "ssh") or not url.hostname or url.query or url.fragment:
+            raise ValueError("unsupported repository URL")
+        host, path = url.hostname, url.path.lstrip("/")
+        if (url.scheme, host, url.port) == ("ssh", "ssh.github.com", 443):
+            host = "github.com"
+        elif url.port not in (None, {"https": 443, "ssh": 22}[url.scheme]):
+            raise ValueError("unsupported repository transport port")
+    elif match := re.fullmatch(r"(?:[^/@:]+@)?([^/:]+):(.+)", value):
+        host, path = match.groups()
+    else:
+        parts = value.split("/")
+        host, path = ("github.com", value) if len(parts) == 2 else (parts[0], "/".join(parts[1:]))
+    path = re.sub(r"\.git$", "", path, flags=re.IGNORECASE)
+    if not re.fullmatch(r"[a-zA-Z0-9.-]+", host) or not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", path):
+        raise ValueError("repository must be [HOST/]OWNER/NAME or an https/ssh/scp repository URL")
+    owner, name = path.split("/")
+    return Repository(host.lower(), owner.lower(), name.lower())
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="pr-open", description=__doc__.split("\n")[0])
-    parser.add_argument("--repo", required=True, help="owner/name, e.g. mimukodik/porta")
+    parser.add_argument("--repo", required=True, help="[HOST/]OWNER/NAME, e.g. mimukodik/porta")
     parser.add_argument("--issue", required=True, help="Linear identifier, e.g. PX-653")
     parser.add_argument("--title", required=True, help="PR title in the git-commit shape")
-    parser.add_argument("--why-file", required=True, help="file with the Why section text")
+    parser.add_argument("--why-file", help="file with the Why section text")
+    parser.add_argument("--brief-file", help="visible English brief, including Proof")
+    parser.add_argument("--hungarian-file", help="full Hungarian mirror of the brief")
+    parser.add_argument("--evidence-file", help="Markdown entries headed '## Done when N'")
+    parser.add_argument("--verdict-file", help="review JSON in the Verdict format defined in this script")
+    parser.add_argument("--left-to-ci-file", help="one job this environment cannot run per line")
+    parser.add_argument("--context-file", help="optional technical context, folded after evidence")
+    parser.add_argument("--update", metavar="PR", help="push reviewed head and edit this PR body after a fix round")
     parser.add_argument("--preview-file", help="Markdown preview links placed after the issue line")
     parser.add_argument("--visual-recap-file", help="Markdown images and links under Visual recap; omit the heading")
     parser.add_argument("--verification-file", help="file with the commands run and their last lines")
-    parser.add_argument("--agent", help="execution agent credited in the PR; mimukodik repositories always credit Pixi")
+    parser.add_argument("--agent", help="execution path: Pixi (default) or the local lane name")
     parser.add_argument("--fallback-reason", help="why PR creation uses Pixi instead of a human delegator")
     parser.add_argument("--requester", help="requester line, e.g. 'Greg, delegating PX-653 from Linear'")
     parser.add_argument("--base", help="base branch; default: deploy for porta, main otherwise")
@@ -133,6 +161,185 @@ def compose_body(
     return "\n".join(parts) + "\n"
 
 
+class Verdict(NamedTuple):
+    reviewer: str
+    model: str
+    effort: str
+    accepted_commit: str
+    verdict: str
+    scope: str
+    findings: list[str] | None
+
+
+class ReviewFailure(Enum):
+    NO_ACCEPTING_VERDICT = "NoAcceptingVerdict"
+    ACCEPTED_COMMIT_NOT_HEAD = "AcceptedCommitNotHead"
+
+
+class VerdictFailure(NamedTuple):
+    kind: ReviewFailure
+    detail: str
+
+
+def read_verdict(path: str | None, head: str) -> Verdict | VerdictFailure:
+    try:
+        data = json.loads(read_text(path))
+    except (OSError, ValueError) as error:
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, f"{path}: {error}")
+    if not isinstance(data, dict) or data.get("verdict") != "ACCEPT":
+        return VerdictFailure(ReviewFailure.NO_ACCEPTING_VERDICT, "a JSON verdict with verdict=ACCEPT is required")
+    accepted = data.get("accepted_commit")
+    accepted = accepted.strip().lower() if isinstance(accepted, str) else ""
+    if not re.fullmatch(r"[0-9a-f]{40}", accepted) or accepted != head:
+        return VerdictFailure(ReviewFailure.ACCEPTED_COMMIT_NOT_HEAD, "accepted_commit must be the full selected branch head")
+    fields = {field: value if isinstance(value := data.get(field), str) else ""
+              for field in Verdict._fields[:-1]}
+    fields["accepted_commit"] = accepted
+    findings = data.get("findings")
+    return Verdict(**fields, findings=findings if isinstance(findings, list) and
+                   all(isinstance(item, str) for item in findings) else None)
+
+
+GAPS = {
+    "brief": ("English brief", "angol összefoglaló"),
+    "hungarian": ("Hungarian mirror", "magyar fordítás"),
+    "proof": ("Proof line", "Bizonyíték sor"),
+    "evidence": ("empty or thin evidence entry", "üres vagy hiányos bizonyíték"),
+    "branch": ("issue identifier in branch name", "feladatazonosító az ág nevében"),
+    "review_metadata": ("reviewer, model, effort, scope or findings", "ellenőr, modell, erőfeszítés, hatókör vagy megállapítások"),
+    "left_to_ci": ("unreadable Left-to-CI file", "nem olvasható CI-feladatlista"),
+    "context": ("unreadable context file", "nem olvasható háttérfájl"),
+    "preview": ("unreadable preview file", "nem olvasható előnézeti fájl"),
+    "visual_recap": ("unreadable visual recap file", "nem olvasható képes összefoglaló"),
+}
+EVIDENCE_FIELDS = ("Claim", "Command", "Without", "With", "Where", "Limits")
+
+
+class Evidence(NamedTuple):
+    anchors: list[dict[str, object]]
+    thin: bool
+
+
+def inspect_evidence(evidence: str) -> Evidence:
+    headings = list(re.finditer(r"^## Done when (\d+)\s*$", evidence, re.MULTILINE))
+    anchors = []
+    thin = not headings
+    for index, heading in enumerate(headings):
+        item = heading[1]
+        anchors.append({"item": int(item), "anchor": f"#done-when-{item}"})
+        end = headings[index + 1].start() if index + 1 < len(headings) else len(evidence)
+        entry = evidence[heading.end():end]
+        thin |= not all(re.search(rf"^{field}:[ \t]*\S", entry, re.MULTILINE) for field in EVIDENCE_FIELDS)
+    return Evidence(anchors, thin)
+
+
+def left_to_ci_lines(jobs: list[str]) -> tuple[str, str]:
+    value = "; ".join(jobs)
+    return (f"**Left to CI:** {value}", f"**CI-ra marad:** {value}") if jobs else ("", "")
+
+
+def missing_lines(gaps: list[str]) -> tuple[str, str]:
+    return tuple(f"**{label}:** " + "; ".join(GAPS[gap][language] for gap in gaps)
+                 for language, label in enumerate(("Missing", "Hiányzik"))) if gaps else ("", "")
+
+
+def fold_content(text: str) -> str:
+    return re.sub(r"</?(?:details|summary)\b[^>]*>",
+                  lambda match: match[0].replace("<", "&lt;").replace(">", "&gt;"), text, flags=re.IGNORECASE)
+
+
+def details(summary: str, parts: list[str]) -> str:
+    return f"<details><summary>{summary}</summary>\n\n" + \
+        "\n\n".join(fold_content(part) for part in parts if part) + "\n\n</details>"
+
+
+def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hungarian: str,
+                          evidence: str, context: str, review: Verdict, jobs: list[str],
+                          gaps: list[str], requester: str, agent: str, fixes: bool = False,
+                          partial: bool = False, preview: str = "", visual_recap: str = "",
+                          fallback_reason: str | None = None, evidence_info: Evidence | None = None) -> str:
+    evidence_info = evidence_info if evidence_info is not None else inspect_evidence(evidence)
+    left_en, left_hu = left_to_ci_lines(jobs)
+    missing_en, missing_hu = missing_lines(gaps)
+    review_en = f"**Review:** {review.reviewer or '(unnamed reviewer)'} accepted `{head[:12]}`; scope: {review.scope or '(unstated)'}."
+    review_hu = f"**Ellenőrzés:** {review.reviewer or '(névtelen ellenőr)'} elfogadta a `{head[:12]}` commitot; hatókör: {review.scope or '(nincs megadva)'}."
+    partial_en = "Partial outcome: this PR does not complete the issue; reconcile remaining acceptance before closure."
+    partial_hu = "Részeredmény: ez a PR nem zárja le a feladatot; lezárás előtt ellenőrizni kell a hátralévő feltételeket."
+    english = [partial_en if partial else "", brief, left_en, missing_en, review_en]
+    mirror = [partial_hu if partial else "", hungarian, left_hu, missing_hu, review_hu]
+    machine = dict(issue=issue, head=head, base=base, reviewer=review.reviewer,
+                   model=review.model, effort=review.effort, accepted_commit=review.accepted_commit,
+                   verdict=review.verdict, scope=review.scope, findings=review.findings,
+                   done_when=evidence_info.anchors, left_to_ci=jobs, missing=gaps, execution_path=agent)
+    block = json.dumps(machine, ensure_ascii=False, indent=2).replace("<", "\\u003c")
+    technical = [f"```json\n{block}\n```", evidence, context]
+    if fallback_reason:
+        technical.append(f"PR actor fallback: {fallback_reason}")
+    parts = [f"{'Fixes' if fixes else 'Part of'} [{issue}](https://linear.app/3px/issue/{issue})",
+             details("🇭🇺 Magyarul", mirror),
+             fold_content(preview), "\n\n".join(fold_content(part) for part in english if part)]
+    if visual_recap:
+        parts.append("### Visual recap\n\n" + fold_content(visual_recap))
+    parts += [details("Evidence and context for agents", technical),
+              f"Prompted by: {requester} · Execution: {agent}"]
+    return "\n\n".join(part for part in parts if part) + "\n"
+
+
+def selected_head(branch: str) -> str:
+    return subprocess.run(["git", "rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}"],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | VerdictFailure:
+    review = read_verdict(args.verdict_file, head)
+    if isinstance(review, VerdictFailure):
+        return review
+    gaps = []
+
+    def content(path: str | None, gap: str) -> str:
+        try:
+            return read_text(path)
+        except (OSError, UnicodeError) as error:
+            print(f"pr-open: warning: {path}: {error}", file=sys.stderr)
+            gaps.append(gap)
+            return ""
+
+    brief = content(args.brief_file, "brief")
+    hungarian = content(args.hungarian_file, "hungarian")
+    evidence = content(args.evidence_file, "evidence")
+    if not brief:
+        gaps.append("brief")
+    if not hungarian:
+        gaps.append("hungarian")
+    if not re.search(r"^[ \t]*(?:\*\*Proof:\*\*|Proof:)[ \t]*\S", brief, re.MULTILINE):
+        gaps.append("proof")
+    evidence_info = inspect_evidence(evidence)
+    if evidence_info.thin:
+        gaps.append("evidence")
+    if not branch_carries_issue(args.head, args.issue):
+        gaps.append("branch")
+    if not all([review.reviewer, review.model, review.effort, review.scope]) or review.findings is None:
+        gaps.append("review_metadata")
+    context = content(args.context_file, "context")
+    jobs = list(dict.fromkeys(line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines() if line.strip()))
+    preview = content(args.preview_file, "preview")
+    visual = content(args.visual_recap_file, "visual_recap")
+    gaps = list(dict.fromkeys(gaps))
+    for gap in gaps:
+        print(f"pr-open: warning: Missing {GAPS[gap][0]} ({gap})", file=sys.stderr)
+    body = compose_reviewed_body(issue=args.issue, head=head, base=base, brief=brief,
+                                 hungarian=hungarian, evidence=evidence, context=context,
+                                 review=review, jobs=jobs, gaps=gaps, requester=args.requester,
+                                 agent=args.agent, fixes=args.fixes, partial=args.partial,
+                                 preview=preview, visual_recap=visual, fallback_reason=args.fallback_reason,
+                                 evidence_info=evidence_info)
+    words = len(body.split("</details>", 1)[1].split("<details>", 1)[0].split())
+    if words > 400:
+        print(f"pr-open: warning: visible part has {words} words; targets are about 120/250/400, never a limit", file=sys.stderr)
+    return body
+
+
+
 def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, draft: bool) -> list[str]:
     cmd = [
         "gh", "pr", "create",
@@ -147,19 +354,85 @@ def gh_command(*, repo: str, base: str, head: str, title: str, body_file: str, d
     return cmd
 
 
+def target_refusal(detail: str) -> VerdictFailure:
+    return VerdictFailure(ReviewFailure.ACCEPTED_COMMIT_NOT_HEAD, detail)
+
+
+def read_target(repo: Repository, path: str) -> object | VerdictFailure:
+    try:
+        result = subprocess.run(["gh", "api", "--hostname", repo.host,
+                                 f"repos/{repo.full_name}/{path}"], capture_output=True, text=True)
+        if result.returncode:
+            return target_refusal(f"cannot verify publication target {path}; nothing further published")
+        return json.loads(result.stdout)
+    except (OSError, ValueError):
+        return target_refusal(f"cannot read publication target {path}; nothing further published")
+
+
+def check_pr_target(repo: Repository, branch: str, number: str, sha: str | None = None) -> VerdictFailure | None:
+    data = read_target(repo, f"pulls/{quote(number, safe='')}")
+    if isinstance(data, VerdictFailure):
+        return data
+    head = data.get("head") if isinstance(data, dict) else None
+    head_repo = head.get("repo") if isinstance(head, dict) else None
+    full_name = head_repo.get("full_name") if isinstance(head_repo, dict) else None
+    if not isinstance(full_name, str) or full_name.lower() != repo.full_name or head.get("ref") != branch:
+        return target_refusal("PR head repository/ref does not match the selected target; forks are not supported")
+    if sha is not None and head.get("sha") != sha:
+        return target_refusal("PR head is not the accepted full commit after push; no body edited")
+    return None
+
+
+def check_push_target(repo: Repository) -> VerdictFailure | None:
+    try:
+        result = subprocess.run(["git", "remote", "get-url", "--push", "--all", "origin"],
+                                check=True, capture_output=True, text=True)
+        urls = result.stdout.splitlines()
+        if len(urls) != 1 or repository_identity(urls[0]) != repo:
+            return target_refusal("origin push destination does not match --repo, or has multiple push URLs; forks are not supported")
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return target_refusal("cannot verify origin push destination; forks are not supported")
+    return None
+
+
+def check_published_target(repo: Repository, branch: str, sha: str, update: str | None) -> VerdictFailure | None:
+    data = read_target(repo, f"branches/{quote(branch, safe='')}")
+    if isinstance(data, VerdictFailure):
+        return data
+    commit = data.get("commit") if isinstance(data, dict) else None
+    if not isinstance(commit, dict) or commit.get("sha") != sha:
+        return target_refusal("published branch in --repo is not the accepted full commit; no PR created or edited")
+    return check_pr_target(repo, branch, update, sha) if update else None
+
+
+def report_refusal(failure: VerdictFailure) -> int:
+    print(f"pr-open: {failure.kind.value}: {failure.detail}", file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     if not ISSUE_RE.match(args.issue):
         print(f"pr-open: --issue must be a Linear identifier like MIM-123 or BER-123, got {args.issue!r}", file=sys.stderr)
         return 2
-    portal_repo = args.repo.startswith("dhammaorg/")
+    try:
+        repo = repository_identity(args.repo)
+    except ValueError as error:
+        print(f"pr-open: RepositoryInvalid: {error}", file=sys.stderr)
+        return 2
+    args.repo = repo.cli
+    portal_repo = repo.owner == "dhammaorg"
+    reviewed_repo = repo.owner == "mimukodik"
+    if args.update and not reviewed_repo:
+        print("pr-open: --update is for mimukodik reviewed delivery", file=sys.stderr)
+        return 2
     if portal_repo and not all([args.stage, args.base, args.github_issue, args.requester]):
         print("pr-open: Dhamma PRs require --stage, --base, --github-issue and --requester; read the execution brief.", file=sys.stderr)
         return 2
     if args.stage and not args.base:
         print("pr-open: --stage requires an explicit --base.", file=sys.stderr)
         return 2
-    exploratory_base = EXPLORATORY_BASES.get(args.repo)
+    exploratory_base = EXPLORATORY_BASES.get(repo.full_name)
     if args.stage == "exploratory" and exploratory_base and args.base != exploratory_base:
         print(f"pr-open: exploratory target for {args.repo} is {exploratory_base!r}; resolve the brief before proceeding.", file=sys.stderr)
         return 2
@@ -170,23 +443,19 @@ def main(argv: list[str]) -> int:
         print("pr-open: exploratory PRs cannot use --fixes; their merge does not deliver the outcome.", file=sys.stderr)
         return 2
     head = args.head or current_branch()
-    if not branch_carries_issue(head, args.issue):
+    if not reviewed_repo and not branch_carries_issue(head, args.issue):
         print(
             f"pr-open: branch {head!r} does not carry {args.issue}; Linear would not link the PR. "
             "Create the branch with git-branch mimukodik/<repo> px-NNN-<slug>.",
             file=sys.stderr,
         )
         return 2
-    delegated_repo = portal_repo or args.repo.startswith("mimukodik/")
+    delegated_repo = portal_repo or reviewed_repo
     if delegated_repo and not all([args.expected_actor, args.requester]):
         print("pr-open: delegated PRs require --expected-actor and --requester; resolve the actual delegator or select the explicit Pixi fallback.", file=sys.stderr)
         return 2
-    if args.repo.startswith("mimukodik/"):
-        if args.agent is None:
-            args.agent = "Pixi"
-        elif args.agent.strip() != "Pixi":
-            print("pr-open: mimukodik PRs credit the execution agent as Pixi; record the runtime model or location in the Verification section when it matters.", file=sys.stderr)
-            return 2
+    if reviewed_repo and args.agent is None:
+        args.agent = "Pixi"
     if args.fallback_reason is not None and not args.fallback_reason.strip():
         print("pr-open: provide a nonempty fallback reason.", file=sys.stderr)
         return 2
@@ -196,19 +465,33 @@ def main(argv: list[str]) -> int:
     if args.fallback_reason and args.expected_actor != "pixi-mimukodik":
         print("pr-open: --fallback-reason requires the explicit Pixi actor.", file=sys.stderr)
         return 2
-    base = args.base or default_base(args.repo)
-    body = compose_body(
-        issue=args.issue,
-        why=read_text(args.why_file),
-        verification=read_text(args.verification_file),
-        preview=read_text(args.preview_file),
-        visual_recap=read_text(args.visual_recap_file),
-        requester=args.requester,
-        fixes=args.fixes,
-        partial=args.partial,
-        stage=args.stage, base=base, github_issue=args.github_issue,
-        agent=args.agent, fallback_reason=args.fallback_reason,
-    )
+    base = args.base or default_base(repo.full_name)
+    args.head = head
+    if reviewed_repo:
+        try:
+            sha = selected_head(head)
+        except subprocess.CalledProcessError:
+            print("pr-open: HeadUnavailable: select an existing local head branch", file=sys.stderr)
+            return 2
+        body = reviewed_body(args, sha, base)
+        if isinstance(body, VerdictFailure):
+            return report_refusal(body)
+    else:
+        if not args.why_file:
+            print("pr-open: --why-file is required for the existing Portal/non-mimukodik format", file=sys.stderr)
+            return 2
+        body = compose_body(
+            issue=args.issue,
+            why=read_text(args.why_file),
+            verification=read_text(args.verification_file),
+            preview=read_text(args.preview_file),
+            visual_recap=read_text(args.visual_recap_file),
+            requester=args.requester,
+            fixes=args.fixes,
+            partial=args.partial,
+            stage=args.stage, base=base, github_issue=args.github_issue,
+            agent=args.agent, fallback_reason=args.fallback_reason,
+        )
     if (args.stage == "exploratory" or args.partial) and CLOSING_REF.search(args.title + "\n" + body):
         mode = "exploratory" if args.stage == "exploratory" else "partial"
         print(f"pr-open: remove closing issue references from {mode} PR text.", file=sys.stderr)
@@ -217,18 +500,44 @@ def main(argv: list[str]) -> int:
     body_file = os.path.join(tmp_dir, "body.md")
     with open(body_file, "w", encoding="utf-8") as handle:
         handle.write(body)
-    cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
+    if args.update:
+        cmd = ["gh", "pr", "edit", args.update, "--repo", args.repo, "--body-file", body_file]
+    else:
+        cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
+    push = ["git", "push", "-u", "origin", head]
     if args.dry_run:
+        if reviewed_repo:
+            print(" ".join(push))
         print(" ".join(cmd))
         print("---")
         print(body, end="")
         return 0
     expected_actor = args.expected_actor
     if expected_actor:
-        actor = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True)
+        actor = subprocess.run(["gh", "api", "user", "--jq", ".login", "--hostname", repo.host], capture_output=True, text=True)
         if actor.returncode or actor.stdout.strip() != expected_actor:
             print(f"pr-open: authenticated GitHub actor is not {expected_actor!r}; no PR created. Fix the credential, not commit metadata.", file=sys.stderr)
             return 2
+    if reviewed_repo:
+        failure = check_push_target(repo)
+        if failure is None and args.update:
+            failure = check_pr_target(repo, head, args.update)
+        if failure is not None:
+            return report_refusal(failure)
+        try:
+            current = selected_head(head)
+        except subprocess.CalledProcessError:
+            current = ""
+        if current != sha:
+            print("pr-open: AcceptedCommitNotHead: branch moved before push; obtain a new review", file=sys.stderr)
+            return 2
+        pushed = subprocess.run(push, check=False)
+        if pushed.returncode:
+            print("pr-open: PushFailed: nothing published; resolve the push failure before retrying", file=sys.stderr)
+            return pushed.returncode
+        failure = check_published_target(repo, head, sha, args.update)
+        if failure is not None:
+            return report_refusal(failure)
     return subprocess.run(cmd, check=False).returncode
 
 

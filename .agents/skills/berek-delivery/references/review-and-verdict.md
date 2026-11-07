@@ -1,0 +1,196 @@
+# From the issue to acceptance
+
+Use this flow for mimukodik delivery, in a local lane and in Pixi. Portal
+keeps `portal-delivery`'s stage, body and publication procedure. The
+[principles review](../../engineering-principles/references/review.md)
+remains the procedure for checking code against the engineering principles.
+
+## 1. Declare what closes the issue
+
+The issue has a numbered done-when list. Each item states the proof that
+fits it: a test that fails without the change, a probe, a live check or a
+recording. State the risk and the limit on fix rounds. Do not treat a local
+implementation as proof of a post-merge outcome.
+
+## 2. Keep evidence while working
+
+Keep one evidence file with an entry per done-when item. Use this heading
+and these field names; `pr-open` puts each heading's GitHub anchor in its
+machine block. Include post-merge items as not performed, with their owner
+or next step. Full commit ids, commands and their last lines belong here.
+
+```markdown
+## Done when 1
+
+Claim: the behaviour this item needs, and its exact candidate commit.
+Command: the repeatable command and its last output lines.
+Without: the result on base, or with the fix/check removed; name that revision or mutation.
+With: the result with the change, including exit status, failures and skips.
+Where: cwd, environment, runtime and the actual path exercised.
+Limits: mocked boundaries, omitted checks and what the result does not prove.
+```
+
+The instruction to the implementer is:
+
+> Give irrefutable proof, proportional to the risk. Tie it to the exact commit. Show what fails without the change, or say why nothing can. Run it on the real path, or name the gap. Make it repeatable by someone else. Cover each done-when item.
+
+For a guard, remove its check in a scratch copy and show that its test then
+fails (`every-guardrail-names-its-failure`). Keep both results. For an
+inherited failure, keep the head and merge-base receipts under SKILL.md
+step 5's red-baseline rule. Apply [receipt preflight](receipt-preflight.md)
+before review. A skipped check is never a pass.
+
+## 3. Finish the work, then write for the reader
+
+Run every task CI would select in your own environment before the PR, so
+the shared Turbo cache fills. Use the repository's current CI selection
+and runner, including tests, builds, lint, typechecks and guards; a changed-file
+lint gate alone is not all that work.
+
+[BER-1546](https://linear.app/3px/issue/BER-1546) owns the shared cache path.
+**Current gap:** on agent-native main `df6e45fb0ae603875194a54a7f02bea0df4508a2`
+(checked 2026-11-07), `scripts/ci-plan.ts` has no slice 5 fill mode and
+`scripts/turbo-run.ts` accepts task arguments, not a fill mode. Do not invent
+`--fill` or call `check:changed` a full cache fill. Run the tasks selected by
+the current workflows through their existing shared runner, for example
+`bash scripts/with-node.sh node scripts/turbo-run.ts test:stories --filter=@agent-native/toolkit`
+when that job's prerequisites are available. This is one task, not a full
+plan. Follow the repository's current runtime entry point and cache setup;
+record missing cache access. Once fill mode lands, cite its real command.
+
+A task the environment cannot run goes in the evidence and in the
+Left-to-CI file, one job per line. Today's sandbox exceptions are the
+**Toolkit stories job (R2 read keys)** and the **PostgreSQL service smokes**.
+They are never recorded as local passes. An empty file means no job is left.
+Do not list ordinary unfinished work here: finish it first. CI verifies the
+cache and runs these named environment exceptions; this skill change does
+not change any CI planner.
+
+Only now write the English brief and its full Hungarian mirror. Write about
+80% ASD-STE100: short sentences, one idea each, active voice, common words
+and the same word for the same thing. Explain behaviour in the visible part;
+put exact names, ids, numbers, commands and principle ids in the fold.
+
+Start with one to three short paragraphs: what changes, why it matters and
+the risk class. Include `**Proof:**` with the decisive observations in words.
+Include `**Known failure:**`, `**Your call:**` and `**After merge:**` only when
+there is a failure, an actual decision or accepted risk, or a later deploy
+step/live check. Keep material limits visible. Aim for about 120, 250 or
+400 words by impact. These are editing targets, never a hard limit.
+
+The Hungarian mirrors the whole brief, including risks, proof, failures and
+actions, with no extra claims. Let the script generate Review, Left to CI,
+Missing, the issue link, both folds and attribution; do not copy those lines
+into the input briefs. Optional preview and visual recap files must have
+matching links/captions in the Hungarian input. Use
+[visual-recap.md](visual-recap.md) for capture and attachment verification;
+its legacy body headings apply only to Portal/non-mimukodik bodies.
+
+## 4. Review the finished candidate
+
+Give a fresh-context reviewer the current issue, whole diff, evidence file,
+English brief and Hungarian mirror. Name the full candidate commit and the
+rendered body when available. The reviewer writes no fixes. It follows the
+principles review and also judges:
+
+- Is the proof enough for the risk and the whole affected path?
+- Does either brief claim more than the receipts show?
+- Does a Missing gap matter for this risk?
+
+The reviewer writes a small JSON verdict file. The **single format definition
+is `Verdict` in `scripts/pr-open`**; both a Codex pane and Pixi's reviewer
+write that format. This example documents it:
+
+```json
+{
+  "reviewer": "review pane or reviewer name",
+  "model": "actual model",
+  "effort": "actual effort",
+  "accepted_commit": "0123456789abcdef0123456789abcdef01234567",
+  "verdict": "ACCEPT",
+  "scope": "whole diff, or the actual limited question",
+  "findings": []
+}
+```
+
+Use `REJECT` for changes requested and list findings as strings with
+principle id, file:line and evidence. Only exact `ACCEPT` authorizes this
+publication step. String accepted commits are trimmed and lowercased, then
+checked as full 40-character hexadecimal commits and stored in that canonical
+form. Short ids, other commits and non-string values are refused.
+A verdict is a named review record, not an attestation
+that a model ran or proof that a receipt is true. A reviewer may accept a
+formal gap proportional to risk and must state its limits.
+
+## 5. Fix before the push
+
+Fix rounds commit on top. Update affected evidence and both briefs, then
+get a new review on the new head (`evidence-bound-to-the-exact-version`).
+Do not amend the verdict to a new commit without review. Respect the issue's
+fix-round limit; a limit calls in a person and never approves the change.
+
+## 6. Compose, push once, open
+
+Call `pr-open` with the files from steps 2–4. First inspect `--dry-run`;
+it performs the same verdict check and prints the push, command and complete
+body without a push, API lookup or PR write. With no dry-run flag, the
+helper uses one canonical repository identity for `[HOST/]OWNER/NAME`,
+including case variants. It retains that explicit host in every create/edit
+argument, so GH_HOST cannot redirect publication away from the host checked
+by the actor and target APIs. It checks the expected actor for that host and
+the effective origin push URL (https, ssh or scp form). Only
+`ssh://git@ssh.github.com:443/OWNER/REPO.git` maps the alternate SSH endpoint
+to github.com. Other aliases are not collapsed; unknown transport ports
+are refused, while standard HTTPS/443 and SSH/22 keep their normal identity. The push destination must
+be that same repository; forks and multiple push URLs are not supported.
+For an update it also reads the named PR and requires that head repository
+and ref before pushing. It rechecks the selected local branch head and runs
+a plain `git push -u origin <head>` once. A refused push stops publication.
+After the push it reads the branch in the named repository through `gh api`
+and requires the accepted full commit before create/edit. An update also
+rechecks the PR's repository, ref and head SHA before editing. Failed or
+unreadable target checks refuse the next publication step as
+`AcceptedCommitNotHead`, never as a Missing gap. A post-push refusal means
+the branch was pushed but no PR was created or body edited. Dry-run does
+not perform these remote publication checks. The open step takes `--draft` as its single readiness
+choice; the current mimukodik flow omits it. BER-1778 can change that one
+choice later; do not add a dependency on `hold`.
+
+The body starts with a Linear link, then the closed Hungarian mirror, the
+English brief, and a closed evidence/context fold. That fold starts with
+JSON: issue, full head, target base branch, reviewer, model, effort, accepted
+commit, verdict, scope, findings, done-when anchors, Left-to-CI jobs, Missing
+gap codes and execution path. All evidence text follows, then optional
+context. The last line credits the requester and Pixi or the lane name.
+
+Typed review refusals are `NoAcceptingVerdict` (absent, unreadable, malformed
+or non-accepting JSON) and `AcceptedCommitNotHead` (the full accepted commit
+is not the selected local head). Nothing is pushed or created in either
+case. Repository/PR target identity checks, Portal stage rules and partial-outcome
+closure safety still apply. A missing body part warns, appears in **Missing** and
+**Hiányzik** and in the JSON, and allows publication
+(`rigor-scales-with-reversibility`). This includes the Hungarian mirror,
+Proof line, empty/thin evidence and a branch without the identifier. The
+issue line still links Linear. Over 400 visible words warns only.
+`HeadUnavailable` means Git could not resolve the branch, and `PushFailed`
+means publication did not start. Neither is a body completeness rule.
+
+## 7. Wait for CI; red starts a normal round
+
+Run `ci-wait` on the PR's head. Preserve the result, including unread or
+unfinished CI; never claim it passed. On red, read its printed job logs,
+commit the fix on top, update the evidence and briefs, and get a new verdict
+on the new head. Then call `pr-open --update <PR>` with the same file inputs.
+It checks acceptance and target identity, pushes once, verifies the published
+branch and PR head, then edits the body. No refresh step or CI
+status line is added. There is no separate ready transition in this flow.
+Do not rerun a flaky check until green. Proven baseline failures keep both
+receipts and their limits. Respect the issue's fix-round budget.
+
+## 8. Map acceptance after merge
+
+The issue's acceptance comment maps each done-when item to its proof: the
+PR and, where needed, the live check. Name post-merge items not yet proved;
+merge alone does not prove them. Follow SKILL.md's attribution and authority
+rules for comments, closure, merge and deployment. This flow grants none
+of those permissions by itself.

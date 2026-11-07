@@ -29,3 +29,5 @@ authorize a merge by itself.
 
 When a workflow coordinates the run, its own procedure decides who reviews
 and who fixes; the principles still set what the change must meet.
+
+For delivery, write the [berek verdict file](../../berek-delivery/references/review-and-verdict.md).
