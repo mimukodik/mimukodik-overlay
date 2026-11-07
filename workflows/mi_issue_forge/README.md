@@ -500,8 +500,10 @@ The planner says in the plan's `ui` whether the change touches the UI, which
 UI:
 
 - The implementer's browser test is mandatory: it opens the changed UI in a
-  browser and checks the acceptance criteria there (the sandbox has the
-  `ux-verification` skill).
+  browser and checks each acceptance criterion there as it is written, with
+  its numbers (a duration, a count, a limit), waiting in real time or using a
+  simulated clock (the sandbox has the `ux-verification` skill). What it
+  cannot check this way goes into `ui_verification.missing`.
 - An interaction (people click, type or navigate) needs a video
   (`chrome-video-recorder` MCP or the `chrome-devtools-screencast` skill);
   screenshots may be added next to the video. A static change (it only looks
