@@ -135,7 +135,7 @@ def test_webhook_delivery_runs_a_tick(monkeypatch):
     ctx.store["value"] = None
     delivery = {"webhook": {"slug": "merge-queue", "body": finished()}}
     assert asyncio.run(Queue(ctx, t.gh).run(delivery)) == {"started": True}
-    assert ctx.starts[0][0]["pr"] == 1
+    assert ctx.starts[0][0]["members"][0]["pr"] == 1
 
 
 def test_releasing_the_lane_starts_the_next_tick(monkeypatch):
@@ -258,7 +258,7 @@ def test_released_replay_chains_only_a_retired_head(monkeypatch, tag, ticks):
     record = ctx.store["value"]
     record["holder"] = None
     record["terminal"] = {"task_id": "land-1", "tag": tag, "text": tag, "target_url": None}
-    asyncio.run(Queue(ctx, t.gh).complete(1, b.HEAD, None, None))
+    asyncio.run(Queue(ctx, t.gh).complete([{"pr": 1, "head_sha": b.HEAD}], None, None))
     assert ctx.ticks == ticks
 
 

@@ -1,4 +1,4 @@
-"""Scheduled and webhook entry, and the single-member land workflow."""
+"""Scheduled and webhook entry, and the naturally batched land workflow."""
 
 from workflows.merge_queue.engine import handler
 
