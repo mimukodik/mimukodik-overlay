@@ -472,6 +472,11 @@ def planner_prompt(
             "The plan check reports a criterion without a check, or a manual check without a "
             "reason, as a gap."
         ),
+        (
+            "- Keep each acceptance criterion's numbers (a duration, a count, a limit) in its "
+            "check in `test_plan`: a check that waits less, counts fewer or uses a weaker "
+            "limit than the criterion does not prove it."
+        ),
         "",
         MULTI_REPO_PLAN,
         "",
@@ -579,6 +584,11 @@ def re_planner_prompt(
             "The plan check reports a criterion without a check, or a manual check without a "
             "reason, as a gap."
         ),
+        (
+            "- Keep each acceptance criterion's numbers (a duration, a count, a limit) in its "
+            "check in `test_plan`: a check that waits less, counts fewer or uses a weaker "
+            "limit than the criterion does not prove it."
+        ),
         "",
         MULTI_REPO_PLAN,
         "",
@@ -619,7 +629,9 @@ def plan_check_prompt(
             "requirements one at a time (each numbered task and acceptance point) and name "
             "the part of the plan that covers it; a requirement the plan leaves out, or moves "
             "to `out_of_scope` without the requester's agreement in the issue or its comments, "
-            "is not covered. " + A.FLAG_ONLY_REAL_GAPS,
+            "is not covered. A check proves a criterion only if it tests it as written, with "
+            "its numbers; a check that waits less, counts fewer or uses a weaker limit than "
+            "the criterion does not prove it. " + A.FLAG_ONLY_REAL_GAPS,
             # Ours.
             (
                 "Check against the code that the named repositories and files exist and are the "
@@ -698,8 +710,11 @@ def _ui_verification(ui: Mapping[str, Any], before_video: str) -> list[str]:
         "",
         f"UI verification: the approved plan says this change touches the UI ({ui.get('kind')}).",
         (
-            "- A browser test is mandatory: open the changed UI in a browser and check the "
-            "acceptance criteria there (the `ux-verification` skill helps)."
+            "- A browser test is mandatory: open the changed UI in a browser and check each "
+            "acceptance criterion there as it is written, with its numbers (a duration, a "
+            "count, a limit), waiting in real time or using a simulated clock (the "
+            "`ux-verification` skill helps). What you cannot check this way goes into "
+            "`ui_verification.missing`."
         ),
         f"- Record {record}.",
         f"- {before}",

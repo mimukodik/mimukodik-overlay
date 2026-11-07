@@ -152,6 +152,7 @@ The plan:
 - For everything the plan removes, renames or changes, find what still uses it (code, configuration, scripts, generated files, documentation, CI) and say in the plan what happens to each use: a use the plan misses breaks after the change and costs another check round.
 - Run every check in `test_plan` that can already run on today's code (a search, an existing test) and put its command and output in the plan; a check that already passes before the change does not prove the change.
 - Give every acceptance criterion a check in `test_plan`: an automated test where possible, otherwise a manual check with one line on why it cannot be automated. The plan check reports a criterion without a check, or a manual check without a reason, as a gap.
+- Keep each acceptance criterion's numbers (a duration, a count, a limit) in its check in `test_plan`: a check that waits less, counts fewer or uses a weaker limit than the criterion does not prove it.
 
 Decide from the issue which repositories need changes. Several repositories are allowed; list each one with its own concrete changes. Only list repositories you actually inspected.
 

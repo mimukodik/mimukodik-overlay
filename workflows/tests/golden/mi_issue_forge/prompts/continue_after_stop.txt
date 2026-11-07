@@ -152,7 +152,7 @@ Do not open or merge pull requests; the workflow opens and merges them.
 Reporting: Report what actually happened, not what you intended. When you say something is done, sent, saved, fixed, or verified, that claim must rest on a result you observed in this session — command output, the file as it now reads, the page as it now loads — not on what the step should have produced. If you did not check, say you did not check. If any step failed, was skipped, or came back different from what you expected, say so in the first sentence of your report, before anything else, even when the rest of the work succeeded. Never quietly work around a failure in a way that makes it look resolved; a problem the user can see is recoverable, one your summary hides is not. When you stop before the task is complete, your first line says so plainly and names what is left. Do not describe partial work as done, and do not let a summary read as more certain than the evidence behind it.
 
 UI verification: the approved plan says this change touches the UI (static).
-- A browser test is mandatory: open the changed UI in a browser and check the acceptance criteria there (the `ux-verification` skill helps).
+- A browser test is mandatory: open the changed UI in a browser and check each acceptance criterion there as it is written, with its numbers (a duration, a count, a limit), waiting in real time or using a simulated clock (the `ux-verification` skill helps). What you cannot check this way goes into `ui_verification.missing`.
 - Record a screenshot.
 - No before recording is needed: The order page gets a new “Arrives <date>” line; nothing that exists changes, so there is nothing to record before.
 - When the change works, record the new or changed UI (moment `after`).
