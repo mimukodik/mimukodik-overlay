@@ -125,6 +125,23 @@ def entrant(pull):
     }
 
 
+def admission_run(run):
+    return {
+        key: run[key]
+        for key in (
+            "id",
+            "workflow_id",
+            "name",
+            "display_title",
+            "status",
+            "conclusion",
+            "created_at",
+            "updated_at",
+        )
+        if key in run
+    }
+
+
 def eligible(pull, runs):
     return candidate(pull) and verdict(runs) == "green"
 

@@ -9,6 +9,7 @@ from workflows.merge_queue.logic import (
     candidate,
     eligible,
     entrant,
+    admission_run,
     green_completed,
     image_wake,
     input_digest,
@@ -164,7 +165,12 @@ class Queue:
         for pull in pulls:
             if not candidate(pull):
                 continue
-            runs = await self.runs(pull["head"]["sha"])
+            runs = await self.step(
+                "runs",
+                lambda: [
+                    admission_run(run) for run in self.gh.runs(pull["head"]["sha"])
+                ],
+            )
             if eligible(pull, runs):
                 digest = None
                 if str(pull["number"]) in record.get("deferred", {}):
@@ -693,11 +699,13 @@ class Queue:
 
     async def precheck(self, chosen, train):
         await self.journal.read()
+        snapshots = [
+            (member, self.member_inputs(*identity(member))) for member in chosen
+        ]
         train_pull = self.gh.pull(train["pr"])
         train_runs = self.gh.runs(train["tip"], True)
-        for member in chosen:
+        for member, inputs in snapshots:
             pr, sha = identity(member)
-            inputs = self.member_inputs(pr, sha)
             if inputs.pull.get("merged") and await self.journal.squashes(pr):
                 continue
             await self.checked_member(inputs, sha, MemberStage.PRECHECK, train_runs)
