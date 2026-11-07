@@ -38,8 +38,7 @@ CLOSING_REF = re.compile(
 DEFAULT_BASE = {"mimukodik/porta": "deploy"}
 
 # Files that let a same-repository PR change its own checks (BER-1797), per
-# repository, as anchored regular expressions. The post-merge-review workflow
-# carries the same table; tests/test_ci_gate_files.py keeps the two equal.
+# repository, as anchored regular expressions.
 CI_GATE_FILES: dict[str, tuple[str, ...]] = {
     "*": (r"^\.github/workflows/", r"^\.github/actions/"),
     "mimukodik/agent-native": (
@@ -48,6 +47,8 @@ CI_GATE_FILES: dict[str, tuple[str, ...]] = {
         r"^scripts/ci-fingerprint[^/]*\.ts$", r"^scripts/turbo-run\.ts$",
     ),
 }
+# Greg's list of PRs to read after landing; he removes the label when done.
+POST_MERGE_LABEL = "post-merge-review"
 # githubbot starts a Pixi review when this login is requested by a bound person:
 # the run's own credential, which is the delegator's identity for Pixi runs.
 REVIEW_BOT = "pixi-mimukodik"
@@ -287,17 +288,22 @@ def ci_gate_lines(files: list[str]) -> tuple[str, str]:
             "Megváltoztathatja a saját ellenőrzéseit; először ezeket a fájlokat nézd át.")
 
 
-def request_pixi_review(target: str, repo: str, actor: str | None) -> None:
-    if not subprocess.run(["gh", "pr", "edit", target, "--repo", repo, "--add-reviewer", REVIEW_BOT],
-                          check=False).returncode:
+def ci_gate_follow_up(target: str, repo: str) -> list[list[str]]:
+    edit = ["gh", "pr", "edit", target, "--repo", repo]
+    return [edit + ["--add-label", POST_MERGE_LABEL], edit + ["--add-reviewer", REVIEW_BOT]]
+
+
+def run_ci_gate_follow_up(target: str, repo: str, actor: str | None) -> None:
+    label, review = ci_gate_follow_up(target, repo)
+    if subprocess.run(label, check=False).returncode:
+        print(f"pr-open: warning: the PR is published, but adding label {POST_MERGE_LABEL!r} failed; "
+              "add it by hand and say so in the report", file=sys.stderr)
+    if not subprocess.run(review, check=False).returncode:
         return
-    if (actor or "").lower() == REVIEW_BOT:
-        print(f"pr-open: warning: the PR was published as {REVIEW_BOT}; GitHub refuses a review request to the "
-              "PR's author and githubbot skips its own comments, so no Pixi review starts; "
-              "ask a human to request it and say so in the report", file=sys.stderr)
-    else:
-        print(f"pr-open: warning: the review request to {REVIEW_BOT} failed; the PR is published; "
-              "request the review by hand and say so in the report", file=sys.stderr)
+    reason = (f"the PR was published as {REVIEW_BOT}, and GitHub refuses a review request to the PR's author"
+              if (actor or "").lower() == REVIEW_BOT else f"the review request to {REVIEW_BOT} failed")
+    print(f"pr-open: warning: {reason}; ask a human to request the review, and say so in the report",
+          file=sys.stderr)
 
 
 def fold_content(text: str) -> str:
@@ -577,8 +583,8 @@ def main(argv: list[str]) -> int:
         if reviewed_repo:
             print(" ".join(push))
         print(" ".join(cmd))
-        if gate_files:
-            print(" ".join(["gh", "pr", "edit", args.update or head, "--repo", args.repo, "--add-reviewer", REVIEW_BOT]))
+        for step in ci_gate_follow_up(args.update or head, args.repo) if gate_files else []:
+            print(" ".join(step))
         print("---")
         print(body, end="")
         return 0
@@ -610,7 +616,7 @@ def main(argv: list[str]) -> int:
             return report_refusal(failure)
     published = subprocess.run(cmd, check=False).returncode
     if not published and gate_files:
-        request_pixi_review(args.update or head, args.repo, expected_actor)
+        run_ci_gate_follow_up(args.update or head, args.repo, expected_actor)
     return published
 
 
