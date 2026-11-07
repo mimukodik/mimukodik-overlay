@@ -82,19 +82,35 @@ def test_baseline_is_outside_checkout_and_removed() -> None:
     assert "prints a writable path under" not in text
 
 
-def test_readiness_and_reference_follow_red_baseline_rule() -> None:
+def test_publication_uses_verdict_and_one_open_readiness_choice() -> None:
     text = skill_text()
-    readiness = text.split("`--workflow NAME`")[1].split("For work with no PR")[0]
-    assert "Only after all current-head CI workflows have completed and the internal independent review has passed" in readiness
-    assert "mark the PR ready if CI is green or every failure meets step 5's red-baseline rule" in readiness
-    assert "If `ci-wait` exits 1 with only proven baseline failures but reports workflows still running, keep the PR draft" in readiness
-    assert 'Continue with one bounded `"$BD/ci-wait" --repo mimukodik/<repo> --workflow "<remaining-workflow>" --timeout <remaining-seconds> <N>` watch per remaining workflow' in readiness
-    assert "sharing the original deadline, and reassess every result" in readiness
-    assert "A timeout or unread result leaves the PR draft" in readiness
-    assert "one bounded watch per PR, except the continuation for unfinished workflows below" in text
-    assert "PR stays a draft until all current-head CI workflows have completed" in readiness
-    assert "Fix new failures" in readiness
-    assert "CI passes or meets step 5's red-baseline rule" in readiness
+    assert "review-and-verdict.md" in text
+    assert "accepted commit other than the selected head" in text
+    assert "Do not push in a separate step" in text
+    assert "this flow currently omits it" in text
+    assert "--update <N>" in text
+    assert "There is no refresh step, CI line or separate `gh pr ready` step" in text
     reference = " ".join((SKILL / "references/efficient-execution.md").read_text().split())
     assert "SKILL.md step 5's red-baseline rule" in reference
-    assert "clean install of the base branch" not in reference
+    assert "new verdict on its new head" in reference
+    assert "review-and-verdict.md" in reference
+
+
+def test_review_reference_covers_eight_steps_and_exact_proof_instruction() -> None:
+    text = (SKILL / "references/review-and-verdict.md").read_text()
+    assert re.findall(r"^## (\d+)\.", text, re.MULTILINE) == [str(n) for n in range(1, 9)]
+    proof = ("Give irrefutable proof, proportional to the risk. Tie it to the exact commit. "
+             "Show what fails without the change, or say why nothing can. Run it on the real path, "
+             "or name the gap. Make it repeatable by someone else. Cover each done-when item.")
+    assert proof in text
+    for field in ("Claim", "Command", "Without", "With", "Where", "Limits"):
+        assert field + ":" in text
+    assert "Toolkit stories job (R2 read keys)" in text
+    assert "PostgreSQL service smokes" in text
+    assert "never recorded as local passes" in text
+    assert "Current gap:" in text and "has no slice 5 fill mode" in text
+    assert "about 80% ASD-STE100" in " ".join(text.split())
+    assert "Is the proof enough for the risk" in text
+    assert "Does either brief claim more than the receipts show" in text
+    assert "Does a Missing gap matter for this risk" in text
+    assert "acceptance comment maps each done-when item to its proof" in " ".join(text.split())

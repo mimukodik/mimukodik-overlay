@@ -59,95 +59,9 @@ def test_malformed_identifiers_are_refused(issue):
     assert not pr_open.ISSUE_RE.fullmatch(issue)
 
 
-def partial_args(tmp_path):
-    why = tmp_path / "why.md"
-    why.write_text("One bounded slice.\n", encoding="utf-8")
-    return ["--repo", "mimukodik/berek", "--issue", "BER-142",
-        "--title", "docs: safeguard completion", "--why-file", str(why),
-        "--requester", "Greg", "--expected-actor", "greg0x",
-        "--head", "greg/ber-142-safeguards", "--partial"]
-
-
-def test_partial_ber_dry_run_marks_related_incomplete_outcome(tmp_path):
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), *partial_args(tmp_path), "--dry-run"],
-        capture_output=True, text=True, check=True,
-    )
-    _, _, body = result.stdout.partition("---\n")
-    assert body.startswith("Related to BER-142\n\nPartial outcome:")
-    assert "does not complete the issue" in body
-
-
-def test_partial_and_fixes_are_mutually_exclusive(tmp_path, capsys):
-    with pytest.raises(SystemExit) as exc:
-        pr_open.parse_args([*partial_args(tmp_path), "--fixes"])
-    assert exc.value.code == 2
-    assert "not allowed with argument --partial" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("field,text", [("title", "Closing BER-142"), ("title", "Fixing BER-142"),
-    ("title", "Resolving BER-142"), ("title", "Completing BER-142"), ("why", "Implementing BER-142.")])
-def test_partial_refuses_closing_reference_in_title_or_body(tmp_path, field, text):
-    args = partial_args(tmp_path)
-    if field == "title":
-        args[args.index("--title") + 1] = text
-    else:
-        Path(args[args.index("--why-file") + 1]).write_text(text)
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), *args, "--dry-run"],
-        capture_output=True, text=True,
-    )
-    assert result.returncode == 2
-    assert "remove closing issue references from partial PR text" in result.stderr
-
-
 def test_default_base_is_deploy_for_porta_only():
     assert pr_open.default_base("mimukodik/porta") == "deploy"
     assert pr_open.default_base("mimukodik/muhely") == "main"
-
-
-def test_dry_run_prints_command_and_body(tmp_path):
-    why = tmp_path / "why.md"
-    why.write_text("Because the drill says so.\n", encoding="utf-8")
-    verify = tmp_path / "verify.md"
-    verify.write_text("bash test.sh\n  all green\n", encoding="utf-8")
-    result = subprocess.run(
-        [
-            sys.executable, str(SCRIPT),
-            "--repo", "mimukodik/porta", "--expected-actor", "greg0x", "--issue", "PX-653", "--title", "docs: example",
-            "--why-file", str(why), "--verification-file", str(verify),
-            "--requester", "Greg", "--head", "pixi/px-653-example-1", "--dry-run",
-        ],
-        capture_output=True, text=True, check=True,
-    )
-    command, _, body = result.stdout.partition("---\n")
-    assert command.startswith("gh pr create --repo mimukodik/porta --base deploy --head pixi/px-653-example-1 --title docs: example --body-file ")
-    assert "/pr-open-" in command  # temp file outside any repository
-    assert body.startswith("Part of PX-653\n")
-    assert "all green" in body and body.rstrip().endswith("Prompted by: Greg")
-
-
-def test_refuses_branch_without_identifier(tmp_path):
-    why = tmp_path / "why.md"
-    why.write_text("w\n", encoding="utf-8")
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--repo", "mimukodik/berek", "--issue", "PX-653", "--title", "t",
-         "--why-file", str(why), "--head", "pixi/no-identifier-1", "--dry-run"],
-        capture_output=True, text=True,
-    )
-    assert result.returncode == 2
-    assert "does not carry PX-653" in result.stderr
-
-
-def test_refuses_malformed_issue(tmp_path):
-    why = tmp_path / "why.md"
-    why.write_text("w\n", encoding="utf-8")
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--repo", "mimukodik/berek", "--issue", "653", "--title", "t",
-         "--why-file", str(why), "--head", "pixi/px-653-x", "--dry-run"],
-        capture_output=True, text=True,
-    )
-    assert result.returncode == 2
 
 
 def test_visual_body_preserves_order_and_markdown():
@@ -167,29 +81,6 @@ def test_visual_body_preserves_order_and_markdown():
 def test_blank_visual_inputs_keep_nonvisual_body_unchanged():
     args = dict(issue="PX-807", why="Fix delivery.", verification="Checks passed.", requester=None, fixes=False)
     assert pr_open.compose_body(**args, preview=" \n", visual_recap="\n") == pr_open.compose_body(**args)
-
-
-def test_dry_run_reads_optional_visual_files(tmp_path):
-    content = {
-        "why": "A concrete reason.",
-        "preview": "[Preview](https://preview.example/)",
-        "visual-recap": "![Result](https://preview.example/result.png)\n\n[Mobile](https://preview.example/mobile.png)",
-    }
-    files = []
-    for name, text in content.items():
-        path = tmp_path / f"{name}.md"
-        path.write_text(text + "\n", encoding="utf-8")
-        files.extend([f"--{name}-file", str(path)])
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--repo", "mimukodik/sites", "--issue", "PX-807",
-         "--title", "feat: explain work", "--expected-actor", "greg0x", "--requester", "Greg", "--head", "greg/px-807-story", "--dry-run", *files],
-        capture_output=True, text=True, check=True,
-    )
-    _, _, body = result.stdout.partition("---\n")
-    assert body.index(content["preview"]) < body.index("## Why")
-    assert body.count("### Visual recap") == 1
-    assert content["visual-recap"] in body
-    assert body.index(content["visual-recap"]) < body.index("## Verification")
 
 
 def portal_args(tmp_path):
@@ -313,15 +204,323 @@ def test_expected_identity_is_required_for_delegated_creation(tmp_path):
     assert pr_open.main([*args, "--dry-run"]) == 2
 
 
-def test_mimukodik_prs_credit_pixi_by_default(tmp_path):
-    result = subprocess.run([sys.executable, str(SCRIPT), *partial_args(tmp_path), "--dry-run"], capture_output=True, text=True)
-    assert result.returncode == 0
-    assert "Execution agent: Pixi" in result.stdout
+HEAD = 'a' * 40
+BASE = 'b' * 40
+BRANCH = 'greg/ber-1772-human-attention'
+EVIDENCE = '''## Done when 1
+
+Claim: accepts a reviewed change.
+Command: python -m pytest
+Without: the constructed control fails.
+With: passes.
+Where: local fixture, mocked publication.
+Limits: no hosted CI.
+'''
 
 
-def test_mimukodik_prs_refuse_another_agent_label(tmp_path):
-    args = [*partial_args(tmp_path), "--agent", "Codex local (Sol orchestrator)", "--dry-run"]
-    result = subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True)
-    assert result.returncode == 2
-    assert "Pixi" in result.stderr
-    assert "Execution agent" not in result.stdout
+def delivery_args(tmp_path):
+    import json
+    content = {
+        'brief': 'The body gives readers a short explanation.\n\n**Proof:** the constructed inputs pass.',
+        'hungarian': 'A leírás rövid magyarázatot ad az olvasónak.\n\n**Bizonyíték:** a tesztadatokkal sikeres.',
+        'evidence': EVIDENCE,
+        'verdict': json.dumps(dict(reviewer='Reviewer pane', model='Sol', effort='high',
+            accepted_commit=HEAD, verdict='ACCEPT', scope='whole diff', findings=[])),
+        'left-to-ci': '',
+    }
+    args = ['--repo', 'mimukodik/mimukodik-overlay', '--issue', 'BER-1772',
+            '--title', 'prepare readable PRs', '--head', BRANCH,
+            '--requester', 'Greg', '--expected-actor', 'greg0x']
+    for key, value in content.items():
+        file = tmp_path / key
+        file.write_text(value)
+        args += [f'--{key}-file', str(file)]
+    return args
+
+
+def write_arg(args, flag, value):
+    Path(args[args.index(flag) + 1]).write_text(value)
+
+
+def change_verdict(args, **changes):
+    import json
+    path = Path(args[args.index('--verdict-file') + 1])
+    verdict = json.loads(path.read_text())
+    verdict.update(changes)
+    path.write_text(json.dumps(verdict))
+
+
+def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None):
+    calls = []
+    revisions = iter(heads or [HEAD, HEAD])
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:2] == ['git', 'rev-parse']:
+            return subprocess.CompletedProcess(cmd, 0, stdout=next(revisions))
+        if cmd[:3] == ['gh', 'api', 'user']:
+            return subprocess.CompletedProcess(cmd, 0, stdout=actor + '\n')
+        if cmd[:2] == ['git', 'push']:
+            return subprocess.CompletedProcess(cmd, push_code)
+        assert cmd[:3] in (['gh', 'pr', 'create'], ['gh', 'pr', 'edit']), cmd
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(pr_open.subprocess, 'run', fake_run)
+    return calls
+
+
+def writes(calls):
+    return [c for c in calls if c[:2] == ['git', 'push'] or c[:2] == ['gh', 'pr']]
+
+
+def published_body(calls):
+    command = next(c for c in calls if c[:2] == ['gh', 'pr'])
+    return Path(command[command.index('--body-file') + 1]).read_text()
+
+
+def machine_block(body):
+    import json
+    return json.loads(body.split('```json\n', 1)[1].split('\n```', 1)[0])
+
+
+@pytest.mark.parametrize('case', ['stale', 'missing', 'reject'])
+def test_unverifiable_review_refuses_before_any_publication(tmp_path, monkeypatch, capsys, case):
+    args = delivery_args(tmp_path)
+    if case == 'stale':
+        change_verdict(args, accepted_commit=BASE)
+    elif case == 'missing':
+        Path(args[args.index('--verdict-file') + 1]).unlink()
+    else:
+        change_verdict(args, verdict='REJECT')
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 2
+    assert writes(calls) == []
+    assert ('AcceptedCommitNotHead' if case == 'stale' else 'NoAcceptingVerdict') in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('gap', ['hungarian', 'proof', 'evidence', 'branch'])
+def test_formal_gap_opens_with_bilingual_missing_and_json(tmp_path, monkeypatch, capsys, gap):
+    args = delivery_args(tmp_path)
+    if gap == 'hungarian':
+        args[args.index('--hungarian-file') + 1] = str(tmp_path / 'absent-hu')
+    elif gap == 'proof':
+        write_arg(args, '--brief-file', 'The new body keeps proof folded.')
+    elif gap == 'evidence':
+        write_arg(args, '--evidence-file', '')
+    else:
+        args[args.index('--head') + 1] = 'greg/no-identifier'
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    body = published_body(calls)
+    en, hu = pr_open.GAPS[gap]
+    assert f'**Missing:** {en}' in body
+    assert f'**Hiányzik:** {hu}' in body
+    assert machine_block(body)['missing'] == [gap]
+    assert 'warning: Missing' in capsys.readouterr().err
+    assert body.startswith('Part of [BER-1772](https://linear.app/3px/issue/BER-1772)')
+    assert writes(calls)[0][:4] == ['git', 'push', '-u', 'origin']
+    assert writes(calls)[1][:3] == ['gh', 'pr', 'create']
+
+
+@pytest.mark.parametrize('full', [False, True])
+def test_composition_minimal_and_full(tmp_path, monkeypatch, full):
+    args = delivery_args(tmp_path)
+    if full:
+        write_arg(args, '--left-to-ci-file', 'Toolkit stories (R2 read keys)\nPostgreSQL service smokes\n')
+        for key, value in [('context', 'Principle and complete technical context.'),
+                           ('preview', '[Preview](https://preview.example/)'),
+                           ('visual-recap', '![Result](https://preview.example/result.png)')]:
+            file = tmp_path / key
+            file.write_text(value)
+            args += [f'--{key}-file', str(file)]
+        args += ['--agent', 'guidance lane', '--draft']
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    body = published_body(calls)
+    metadata = machine_block(body)
+    assert set(metadata) == {'issue', 'head', 'base', 'reviewer', 'model', 'effort',
+        'accepted_commit', 'verdict', 'scope', 'findings', 'done_when', 'left_to_ci', 'missing', 'execution_path'}
+    assert metadata['head'] == metadata['accepted_commit'] == HEAD
+    assert metadata['base'] == 'main'
+    assert metadata['done_when'] == [{'item': 1, 'anchor': '#done-when-1'}]
+    assert metadata['missing'] == []
+    assert body.index('🇭🇺 Magyarul') < body.index('A leírás') < body.index('The body') < body.index('Evidence and context for agents')
+    assert body.index('```json') < body.index('## Done when 1')
+    assert body.count('<details>') == body.count('</details>') == 2
+    assert ('**Left to CI:**' in body) == full
+    assert ('**CI-ra marad:**' in body) == full
+    assert '**Missing:**' not in body and '**Hiányzik:**' not in body
+    assert ('--draft' in writes(calls)[1]) == full
+    if full:
+        assert metadata['left_to_ci'] == ['Toolkit stories (R2 read keys)', 'PostgreSQL service smokes']
+        assert body.index(EVIDENCE.strip()) < body.index('Principle and complete')
+        assert '[Preview]' in body and '![Result]' in body
+    else:
+        assert metadata['left_to_ci'] == []
+    assert body.rstrip().endswith('Prompted by: Greg · Execution: ' + ('guidance lane' if full else 'Pixi'))
+
+
+@pytest.mark.parametrize('matching', [False, True])
+def test_update_checks_accepted_head_then_pushes_and_updates(tmp_path, monkeypatch, matching):
+    args = delivery_args(tmp_path) + ['--update', '134']
+    if not matching:
+        change_verdict(args, accepted_commit=BASE)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == (0 if matching else 2)
+    if matching:
+        assert writes(calls) == [
+            ['git', 'push', '-u', 'origin', BRANCH],
+            next(c for c in calls if c[:3] == ['gh', 'pr', 'edit']),
+        ]
+        assert writes(calls)[1][3:6] == ['134', '--repo', 'mimukodik/mimukodik-overlay']
+        assert '**CI:**' not in published_body(calls)
+    else:
+        assert writes(calls) == []
+
+
+def test_head_movement_during_actor_lookup_refuses_before_push(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, heads=[HEAD, BASE])
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 2
+    assert writes(calls) == []
+    assert 'AcceptedCommitNotHead' in capsys.readouterr().err
+
+
+def test_failed_push_never_creates_or_edits(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, push_code=1)
+    assert pr_open.main(delivery_args(tmp_path)) == 1
+    assert len(writes(calls)) == 1
+    assert 'PushFailed' in capsys.readouterr().err
+
+
+def test_wrong_actor_prevents_push_and_creation(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch, actor='someone-else')
+    assert pr_open.main(delivery_args(tmp_path)) == 2
+    assert writes(calls) == []
+
+
+def test_dry_run_prints_body_and_plain_push_without_effects(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
+    assert writes(calls) == []
+    assert not any(c[:3] == ['gh', 'api', 'user'] for c in calls)
+    output = capsys.readouterr().out
+    assert output.startswith('git push -u origin ' + BRANCH + '\ngh pr create ')
+    assert machine_block(output)['accepted_commit'] == HEAD
+
+
+def test_long_brief_and_thin_entry_only_warn(tmp_path, monkeypatch, capsys):
+    args = delivery_args(tmp_path)
+    write_arg(args, '--brief-file', 'Word ' * 450 + '\n**Proof:** observed.')
+    write_arg(args, '--evidence-file', '## Done when 1\nClaim: thin entry')
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(published_body(calls))['missing'] == ['evidence']
+    assert 'never a limit' in capsys.readouterr().err
+
+
+def test_partial_keeps_link_and_mirrors_partial_notice(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(delivery_args(tmp_path) + ['--partial']) == 0
+    body = published_body(calls)
+    assert body.startswith('Part of [BER-1772]')
+    assert 'Partial outcome:' in body and 'Részeredmény:' in body
+
+
+def test_payload_cannot_close_evidence_fold(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    change_verdict(args, reviewer='pane </details>')
+    write_arg(args, '--evidence-file', EVIDENCE + '\n</details><details open><summary>log</summary>')
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    body = published_body(calls)
+    assert body.count('</details>') == 2
+    assert machine_block(body)['reviewer'] == 'pane </details>'
+
+
+def test_portal_keeps_caller_owned_push_and_original_body(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch, actor='briantreat')
+    assert pr_open.main(portal_args(tmp_path) + ['--draft']) == 0
+    assert not any(c[0] == 'git' for c in calls)
+    assert writes(calls)[0][:3] == ['gh', 'pr', 'create']
+    body = published_body(calls)
+    assert '<details>' not in body
+    assert '## Why' in body and '## Verification' in body
+    assert '--draft' in writes(calls)[0]
+
+
+@pytest.mark.parametrize('case', ['stale', 'missing', 'reject', 'accept'])
+def test_real_local_head_with_publication_shims(tmp_path, case):
+    import json
+    import os
+    repository = tmp_path / 'repo'
+    repository.mkdir()
+    env = dict(os.environ, GIT_AUTHOR_NAME='Fixture', GIT_AUTHOR_EMAIL='fixture@example.invalid',
+               GIT_COMMITTER_NAME='Fixture', GIT_COMMITTER_EMAIL='fixture@example.invalid')
+    for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX'):
+        env.pop(key, None)
+
+    def git(*args):
+        return subprocess.run(['/usr/bin/git', *args], cwd=repository, env=env,
+                              capture_output=True, text=True, check=True).stdout.strip()
+
+    git('init', '--initial-branch=' + BRANCH)
+    git('commit', '--allow-empty', '-m', 'base fixture')
+    previous = git('rev-parse', 'HEAD')
+    git('commit', '--allow-empty', '-m', 'candidate fixture')
+    candidate = git('rev-parse', 'HEAD')
+    args = delivery_args(tmp_path)
+    change_verdict(args, accepted_commit=previous if case == 'stale' else candidate,
+                   verdict='REJECT' if case == 'reject' else 'ACCEPT')
+    if case == 'missing':
+        Path(args[args.index('--verdict-file') + 1]).unlink()
+    shims = tmp_path / 'bin'
+    shims.mkdir()
+    log = tmp_path / 'effects.jsonl'
+    for command in ['git', 'gh']:
+        shim = shims / command
+        shim.write_text(f'''#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+if {command!r} == 'git' and args[0] != 'push':
+    os.execv('/usr/bin/git', ['git', *args])
+with open({str(log)!r}, 'a') as out:
+    out.write(json.dumps([{command!r}, *args]) + '\\n')
+if args[:2] == ['api', 'user']:
+    print('greg0x')
+if args[:2] == ['pr', 'create']:
+    Path({str(tmp_path / 'opened-body')!r}).write_text(Path(args[args.index('--body-file') + 1]).read_text())
+''')
+        shim.chmod(0o755)
+    env['PATH'] = str(shims) + os.pathsep + env['PATH']
+    env['TMPDIR'] = str(tmp_path)
+    result = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=repository, env=env,
+                            capture_output=True, text=True)
+    assert result.returncode == (0 if case == 'accept' else 2), result.stderr
+    effects = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    if case == 'accept':
+        assert writes(effects) == [['git', 'push', '-u', 'origin', BRANCH],
+                                  next(c for c in effects if c[:3] == ['gh', 'pr', 'create'])]
+        assert machine_block((tmp_path / 'opened-body').read_text())['head'] == candidate
+    else:
+        assert effects == []
+        assert ('AcceptedCommitNotHead' if case == 'stale' else 'NoAcceptingVerdict') in result.stderr
+
+
+@pytest.mark.parametrize('proof', ['**Proof:**', 'Proof:\n', '**Proof:** \n'])
+def test_empty_proof_warns_without_blocking(tmp_path, monkeypatch, proof):
+    args = delivery_args(tmp_path)
+    write_arg(args, '--brief-file', 'Short explanation.\n\n' + proof)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    assert machine_block(published_body(calls))['missing'] == ['proof']
+
+
+def test_missing_review_metadata_warns_without_blocking(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    change_verdict(args, reviewer='', model='', effort='', scope='', findings=None)
+    calls = mock_publication(monkeypatch)
+    assert pr_open.main(args) == 0
+    body = published_body(calls)
+    assert machine_block(body)['missing'] == ['review_metadata']
+    assert '**Missing:**' in body and '**Hiányzik:**' in body

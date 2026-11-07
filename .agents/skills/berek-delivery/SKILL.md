@@ -156,22 +156,30 @@ After reading the task and repository guide, before substantial edits:
    - A failure caused by the environment on both sides (a missing browser or the
      image's tools leaking into a test) is an environment limit, never passed
      silently.
-   Before opening the PR, obtain the independent review the execution policy
-   requires: a fresh-context reviewer given the contract, diff and evidence. Start it
-   after your own checks have exited. Your own reading of the diff is not
-   it. The review also checks the diff against the `engineering-principles`
-   skill, as its `references/review.md` says.
+   After checks, commit and prepare the review handoff in steps 6–7. The
+   [review reference](references/review-and-verdict.md) gives the independent
+   review procedure and exact-head verdict file. Start that review only after
+   your own checks have exited and the candidate commit and briefs are ready.
    If a check cannot run here, read its skip gate and setup code before
    wiring it into CI. Record the missing prerequisites; scope environment
    variables to the check that needs them. A skipped check is not a pass.
-6. Commit: one conventional commit per unit, the `git-commit` skill's shape
-   (`<type>: <subject> (PX-NNN)`, why-first body). Commit only intentional
-   files; never commit a scratch PR body.
-7. Push the branch. A `BLOCKED by the pre-push hook` refusal is final.
-8. Open the PR with `"$BD/pr-open"` (below). Never `gh stack submit`: it
-   writes a placeholder body and Linear keeps the body it saw at creation.
+6. Commit intentional files using `git-commit` and the task's commit rules;
+   never commit scratch briefs, evidence or verdicts. Fix rounds commit on top.
+7. Finish the evidence and both briefs, then get an accepting verdict on the
+   exact commit to publish, as the review reference below describes.
+8. Open with `"$BD/pr-open"` (below), which pushes once. A
+   `BLOCKED by the pre-push hook` refusal is final. Never `gh stack submit`:
+   it writes a placeholder body and Linear keeps the body it saw at creation.
 
 ## Opening the PR
+
+Follow all eight steps in
+[references/review-and-verdict.md](references/review-and-verdict.md): numbered
+outcomes, evidence while working, all selected CI tasks locally, both finished
+briefs, independent review and verdict, fix rounds before push, publication
+and CI, then acceptance after merge. That reference defines the evidence
+fields, writing rules and review handoff. The principles review stays in
+`engineering-principles/references/review.md`.
 
 `scripts/` means the directory beside this SKILL.md, not the repository's own.
 No PATH change is needed. Set `BD` once for this shell, choosing your mode:
@@ -186,115 +194,96 @@ BD=/home/agent/github/mimukodik/mimukodik-overlay/.agents/skills/berek-delivery/
 BD=~/.agents/skills/berek-delivery/scripts
 ```
 
-```
-"$BD/pr-open" --repo mimukodik/<repo> --issue PX-NNN \
-  --title "<type>: <subject>" \
-  --why-file /tmp/why.md --verification-file /tmp/verify.md \
-  --requester "<actual delegator>, delegating PX-NNN from Linear" \
-  --expected-actor "<verified GitHub login>" \
-  --agent Pixi --draft
-```
+The verdict format is defined by `Verdict` in `pr-open`: JSON with reviewer,
+model, effort, full accepted_commit, verdict (`ACCEPT` or `REJECT`), scope
+and findings (a list of strings). The review reference gives a writable
+example for Pixi and local review panes. An absent or non-accepting verdict
+and an accepted commit other than the selected head are the two review
+refusals. Missing body parts warn and appear in both languages and the
+machine block. A long visible part only warns; about 120/250/400 words are
+targets. The reviewer judges whether a gap matters for the risk.
 
-It refuses a branch whose name lacks the identifier, writes the body to a
-temporary file outside the repository, and runs `gh pr create` against the
-repository's default branch unless `--base` is supplied. Dhamma PRs require
-`--stage`, `--base`, `--github-issue` and `--requester`; see `portal-delivery`.
-The helper accepts any Linear issue identifier (`PX-*`, `BER-*`, `MIM-*`,
-`BOLT-*`, `PORTAL-*`, ...). The body it produces:
-
-```
-Part of PX-NNN
-
-## Why
-<your why>
-
-## Verification
-<each command with its last lines>
-
-Prompted by: <requester>
+```sh
+"$BD/pr-open" --repo mimukodik/<repo> --issue BER-NNN \
+  --title "<subject>" \
+  --brief-file <artifacts>/brief.md --hungarian-file <artifacts>/hu.md \
+  --evidence-file <artifacts>/evidence.md --verdict-file <artifacts>/verdict.json \
+  --left-to-ci-file <artifacts>/left-to-ci \
+  --requester "<actual delegator>, delegating BER-NNN from Linear" \
+  --expected-actor "<verified GitHub login>" --agent Pixi
 ```
 
-Open PRs as drafts with `"$BD/pr-open" --draft`; the issue stays In Progress.
-Then wait for CI on each PR's head in the same turn, one bounded watch per PR,
-except the continuation for unfinished workflows below (side by side when
-the task has several), never a fixed sleep or repeated polling:
+Add optional `--context-file` for technical context. Inspect the same command
+with `--dry-run` before publishing. Use the open step's `--draft` argument
+only when a task calls for a draft; this flow currently omits it. Keep that
+one readiness choice for BER-1778; no `hold` label is required.
 
+The helper checks the verdict and actor, pushes the head once with plain
+`git push -u origin <head>`, then opens the composed PR. Do not push in a
+separate step. `--base` overrides the default (`deploy` for porta, `main`
+otherwise); `--head` selects a local branch. `--fixes` means merge is the
+proof. `--partial` marks remaining acceptance in both briefs and keeps the
+Linear link; it cannot combine with `--fixes`. After merge, verify the actual
+Linear relationship and status. If authorized, restore an incomplete issue's
+prior active status and record why; never change team settings or rename a
+published branch as an automatic repair.
+
+For UI work, run `ux-verification` before publication and human handoff.
+`--preview-file` and `--visual-recap-file` retain previews and recap images;
+mirror their links and captions in Hungarian. Follow
+[references/visual-recap.md](references/visual-recap.md) for capture quality
+and published rendering checks; the mimukodik body uses the new folds.
+
+Then wait for CI, one bounded watch per PR. Wait for the command to exit even
+if the harness backgrounds it. Use an artifact path outside tracked inputs:
+
+```sh
+"$BD/ci-wait" --repo mimukodik/<repo> <N> > <artifacts>/ci.log 2>&1
 ```
-"$BD/ci-wait" --repo mimukodik/<repo> <N> >/tmp/ci-<N>.log 2>&1; echo "exit=$?"; tail -n 40 /tmp/ci-<N>.log
-```
 
-Use `ci-wait`, not `gh pr checks`, `gh run view` or the GraphQL check
-status: a fine-grained personal access token cannot read checks (GitHub
-offers the Checks permission to GitHub Apps only) and those three answer
-"Resource not accessible by personal access token". `ci-wait` reads the head
-commit's GitHub Actions runs, which need only the token's repository
-permission Actions: Read-only. It polls every 30 s inside the one command,
-keeps the newest run of each workflow, prints one line per workflow (name,
-status, conclusion, run URL), and waits at most 30 minutes (`--timeout
-SECONDS`), which covers porta's slowest CI run. Wait for the command to exit
-before ending the turn, even when the harness moves it to the background.
-Exit codes:
+`ci-wait` uses Actions REST runs, not `gh pr checks`, `gh run view` or the
+GraphQL check status: a fine-grained PAT needs **Actions: Read-only** and
+cannot read Checks. It polls every 30 seconds, keeps the newest run of each
+workflow and waits at most 30 minutes (`--timeout SECONDS`). Exit codes:
 
-- 0: every workflow completed and passed (`success`, `neutral`, `skipped`).
-- 1: a workflow failed or was cancelled; the failed job ids are printed.
+- 0: all selected workflows completed successfully (`success`, `neutral`,
+  `skipped`); a skipped task is not local proof.
+- 1: failed or cancelled workflow; failed job ids are printed.
 - 2: wrong arguments.
-- 3: no Actions run for the head after two minutes. CI may not have started:
-  run it once more. If it is still 3, the change triggers no workflow;
-  say so in the report instead of calling it green.
-- 4: GitHub cannot be read; the likely cause is printed, with the HTTP status when GitHub gave one
-  (usually the token lacks Actions: Read-only on this repository).
-- 5: the head changed during the wait (a new push): run it again.
-- 124: the timeout passed with runs still going.
+- 3: no run after two minutes; watch once more, then report if no workflow
+  is triggered. Do not call that green.
+- 4: GitHub unreadable; report the cause and missing permission.
+- 5: PR head changed; watch the new head.
+- 124: timeout with unfinished workflows; report them.
 
-`--workflow NAME` (repeatable) waits for the named workflow only, and ignores
-its runs that were skipped (a gate such as a missing label skips a run that
-deployed nothing): with only skipped runs the exit is 3, meaning no deploy ran.
-
-If `ci-wait` exits 1 with only proven baseline failures but reports workflows
-still running, keep the PR draft. Continue with one bounded
-`"$BD/ci-wait" --repo mimukodik/<repo> --workflow "<remaining-workflow>" --timeout <remaining-seconds> <N>`
-watch per remaining workflow, sharing the original deadline, and reassess every
-result. A timeout or unread result leaves the PR draft.
-
-Only after all current-head CI workflows have completed and the internal independent
-review has passed, mark the PR ready if CI is green or every failure meets step 5's
-red-baseline rule: `gh pr ready <N> --repo mimukodik/<repo>`. Then move the issue to In Review.
-On red, read the failed job's log with the job id `ci-wait` printed:
+`--workflow NAME` (repeatable) selects named workflows and excludes skipped
+runs, so skipped-only selection exits 3. If a red result reports unfinished
+workflows, continue one bounded watch per remaining workflow within the
+original deadline and reassess each result. Report a timeout or unread CI
+without calling it green. On red, inspect the log with its printed job id:
 `gh api --allow-escape-sequences repos/mimukodik/<repo>/actions/jobs/<job-id>/logs | tail -n 100`.
-Fix new failures, push and watch again, or report them and keep the draft.
-End the turn with CI still running only when the watch times out, and say in the
-report that the PR stays a draft until all current-head CI workflows have completed
-and CI passes or meets step 5's red-baseline rule. If CI cannot be read (exit 4),
-report it, name the missing "Actions: Read-only" permission, and leave the PR
-as a draft; unread CI is not green.
-For work with no PR, move to In Review when the result is posted. Never set
-Done; human acceptance owns it.
+Fix new failures in a normal round: commit on top, update evidence and both
+briefs, get a new accepting verdict on the new head, then:
 
-For a UI change, run `ux-verification` against the running app (the preview,
-or a local server) before `gh pr ready` and before asking a person to test it:
-fresh-context reviewers use the app in a browser, and you reproduce, fix and
-re-check what they report.
+```sh
+"$BD/pr-open" --repo mimukodik/<repo> --issue BER-NNN --update <N> \
+  --title "<subject>" \
+  --brief-file <artifacts>/brief.md --hungarian-file <artifacts>/hu.md \
+  --evidence-file <artifacts>/evidence.md --verdict-file <artifacts>/verdict.json \
+  --left-to-ci-file <artifacts>/left-to-ci \
+  --requester "<actual delegator>" --expected-actor "<verified GitHub login>"
+```
 
-Use `--fixes` only when the merge itself is the proof (docs, tooling,
-verify-only changes). `--dry-run` prints the command and the body without
-creating anything.
+The update checks the verdict, pushes and updates the body. There is no
+refresh step, CI line or separate `gh pr ready` step in this flow. Move the
+issue to In Review after publication, or when a no-PR result is posted;
+never set Done without human acceptance. These instructions do not grant
+permission to publish when the task is local-only.
 
-Use `--partial` for a PR that delivers one bounded slice while acceptance
-remains. It writes `Related to PX-NNN` plus an explicit partial-outcome line;
-it cannot be combined with `--fixes`. Wording alone does not guarantee Linear
-behavior. After creating and merging the PR, verify its actual Linear
-relationship and issue status. If automation closed an incomplete issue and
-issue status updates are within the task's authority, restore its prior active
-status and record why. Do not change team settings or rename a published branch
-as an automatic repair, and do not describe the whole outcome as complete.
-
-For UI changes, preserve the visual PR format in
-[references/visual-recap.md](references/visual-recap.md): issue line,
-preview links, concise Why, Visual recap, Verification, requester.
-Read it when preparing or repairing screenshots, previews, or visual recaps.
-`--preview-file` adds Markdown links after the issue line;
-`--visual-recap-file` adds the Visual recap subsection inside Why.
-Both are optional; the existing nonvisual PR format stays unchanged.
+Portal keeps its existing `--why-file`, `--verification-file`, stage rules,
+caller-owned push and draft/readiness sequence in `portal-delivery`. Its PRs
+require `--stage`, `--base`, `--github-issue` and `--requester`. The helper's
+new verdict/body/push path applies only to mimukodik repositories.
 
 ## Delegator and execution attribution
 
@@ -302,10 +291,9 @@ For human-delegated work, prefer the actual delegator as both PR author and
 commit author. This is per person, never a shared founder account. Use their
 verified GitHub identity and authorized requester credential; pass their
 login with `--expected-actor`. The helper checks the authenticated account.
-For mimukodik work, use `--agent Pixi` regardless of execution location.
-The agent attribution is simply Pixi; no local/remote suffix is needed.
-`pr-open` defaults to Pixi for mimukodik repositories and refuses any
-other label there.
+For mimukodik work, `pr-open` defaults to `--agent Pixi`. A local lane may
+name its actual execution path with `--agent "<lane name>"`; the final line
+is `Prompted by: … · Execution: <Pixi or the lane name>`.
 Record runtime model or location in technical receipts only when relevant
 to reproducing the result. The persona and shared instructions do not grant
 a GitHub credential identity:
@@ -340,7 +328,7 @@ inspect/comment but cannot approve their own PR.
 
 A GitHub App user access token can attribute a PR to the human with an app
 badge. A human PAT can attribute the PR to that human but does not supply an
-app badge. The `Execution agent: Pixi` line and commit trailers are explicit
+app badge. The execution attribution and permitted commit trailers are explicit
 agent credit, not proof of GitHub App integration. PX-774 owns hosted
 requester credential routing and its deployed acceptance.
 

@@ -68,8 +68,9 @@ Select the model explicitly wherever the harness exposes it.
   fresh-context packet with its outcome, owned paths, acceptance checks,
   relevant evidence paths and stopping conditions. Give the independent
   reviewer the accepted contract, the final diff, the whole functions and
-  tests the change touches (not three-line hunks), and the evidence as
-  command output rather than summary sentences, without priming it with the
+  tests the change touches (not three-line hunks), the evidence as command
+  output rather than summary sentences, and both finished briefs. Have it write the exact-head verdict file described in
+  [review-and-verdict.md](review-and-verdict.md), without priming it with the
   implementer's reasoning or conclusions. Ask it to check the riskiest claims
   of the change independently of the contract's own evidence; for a change to
   comments or docs only, to prove with temporary logging, removed afterwards,
@@ -77,7 +78,8 @@ Select the model explicitly wherever the harness exposes it.
   proof needs a heavy command, the reviewer names it and the coordinator runs
   it, as the next point says). Avoid
   full-history forks; the coordinator's own reading of its diff is not the
-  independent review. The reviewer writes no fixes: it does not change the
+  independent review. Each fix round needs a new verdict on its new head.
+  The reviewer writes no fixes: it does not change the
   code under review, commit or push. Fixing the findings is someone else's
   work, and the fix gets a fresh review.
 - A worker, reviewer or lookup agent does not start a heavy command (test,
@@ -107,7 +109,8 @@ Select the model explicitly wherever the harness exposes it.
   additional work in progress and address the shared blocker instead of accumulating
   branches that cannot land. Continue useful authorized work without routine
   permission requests.
-- Keep required independent review. Review changed behavior and affected
+- Keep required independent review and its verdict file (reviewer, model,
+  effort, full accepted commit, verdict, scope and findings). Review changed behavior and affected
   dependency closure: trace production callers, routes, exports, registration,
   configuration and schema where applicable, and remove or adapt obsolete
   dependencies within scope. The coordinator checks findings and integration
