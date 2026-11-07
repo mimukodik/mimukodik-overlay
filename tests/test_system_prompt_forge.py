@@ -2,7 +2,9 @@
 
 The forge's agent turns run with the delivery skill switched off, so their
 system prompt is services/sandbox/SYSTEM_PROMPT.md with the text that points
-at that skill taken out or reworded. The replacements below are the whole
+at that skill taken out or reworded. The forge brings its own procedure, so
+the line pointing at the engineering-principles skill is taken out too. The
+replacements below are the whole
 difference between the two files: when the main prompt changes, the forge
 prompt has to change the same way, and this test says which file to update.
 """
@@ -49,6 +51,13 @@ REPLACEMENTS: tuple[tuple[str, str], ...] = (
             "`berek-delivery/references/efficient-execution.md`."
         ),
         "Subagents do not start heavy commands.",
+    ),
+    (
+        (
+            "|Before writing, planning or reviewing code in a mimukodik repository, "
+            "load the `engineering-principles` skill and follow it.\n"
+        ),
+        "",
     ),
 )
 

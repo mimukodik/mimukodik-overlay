@@ -72,6 +72,9 @@ in force. Other delivery skills use the same policy.
 
 After reading the task and repository guide, before substantial edits:
 
+- Load the `engineering-principles` skill, read the principles your change
+  touches, and design the change by them. Name the ids a choice rests on in
+  the PR's Why section.
 - Check that the brief's premise, named paths and intended surface match the
   current checkout. For an integration/fork gap, inspect relevant upstream
   behavior and configuration if the brief has not already established them.
@@ -156,7 +159,8 @@ After reading the task and repository guide, before substantial edits:
    Before opening the PR, obtain the independent review the execution policy
    requires: a fresh-context reviewer given the contract, diff and evidence. Start it
    after your own checks have exited. Your own reading of the diff is not
-   it.
+   it. The review also checks the diff against the `engineering-principles`
+   skill, as its `references/review.md` says.
    If a check cannot run here, read its skip gate and setup code before
    wiring it into CI. Record the missing prerequisites; scope environment
    variables to the check that needs them. A skipped check is not a pass.

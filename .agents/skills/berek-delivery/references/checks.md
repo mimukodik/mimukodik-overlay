@@ -8,6 +8,8 @@ not a replacement.
 
 ## porta
 
+- Porta regularly merges its Centaur upstream (the `upstream` remote): the
+  engineering principles guide the code we add, not the upstream code we keep.
 - `pnpm install --frozen-lockfile`
 - per changed service: `bun run check:types` and `bun test test`
 - in `crates/harness-server`: `cargo fmt --check`, `cargo clippy`, `cargo test`

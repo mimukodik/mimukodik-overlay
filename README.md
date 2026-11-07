@@ -67,6 +67,10 @@ Pixi-specific adaptations belong in `design-delegation/references/impeccable.md`
     `mibolt-shop-frontend`, `mibolt-verification`, `mibolt-workspace-ops` —
     MiBolt project skills, pinned copy from `mimukodik/mi-bolt`
     `.agents/skills` at the commit recorded in each `UPSTREAM.json`.
+  - `engineering-principles` — the engineering principles every mimukodik
+    codebase is designed, written and reviewed by, with the reviewer's
+    procedure. Generated from `source/principles.json`; the persona and
+    `berek-delivery` point to it.
 - `local-skills/` — developer-only skills. `scripts/link-skills` links them on
   desktops next to the shared ones; sandboxes never receive them, because the
   tool-shim installer copies only `.agents/skills/`.
@@ -86,6 +90,14 @@ distribution test (`tests/test_app_plan_distribution.py`,
 `tests/test_chrome_devtools_screencast_distribution.py`,
 `tests/test_mibolt_skills_distribution.py`); the commit pinned in the test
 changes with the update. Do not hand-edit vendored files.
+
+To update `engineering-principles`, edit
+`.agents/skills/engineering-principles/source/principles.json` in a PR and
+run its `scripts/sync-principles` to regenerate the references and the
+SKILL.md index. For a removed principle, delete its entry; the script then
+reports its reference file, which you delete too.
+`tests/test_engineering_principles.py` fails on any drift. Do not hand-edit
+the generated files.
 
 The whole overlay is distributed to every sandbox receiving its public cache
 source. Keep only installation-wide material here. Private repositories still

@@ -77,7 +77,9 @@ Select the model explicitly wherever the harness exposes it.
   proof needs a heavy command, the reviewer names it and the coordinator runs
   it, as the next point says). Avoid
   full-history forks; the coordinator's own reading of its diff is not the
-  independent review.
+  independent review. The reviewer writes no fixes: it does not change the
+  code under review, commit or push. Fixing the findings is someone else's
+  work, and the fix gets a fresh review.
 - A worker, reviewer or lookup agent does not start a heavy command (test,
   typecheck, lint, build, a dev server or a browser fixture). The coordinator
   starts each one, one at a time, and the agents read its output from the
