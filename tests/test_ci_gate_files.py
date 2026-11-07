@@ -61,8 +61,8 @@ def test_workflow_never_runs_pr_code_and_flags_once():
     assert "pull_request.head" not in TEXT
     run = TEXT.split("        run: |\n", 1)[1]
     assert "${{" not in run
-    assert re.search(r"^permissions:\n  contents: read\n  issues: write\n  pull-requests: write\n", TEXT, re.MULTILINE)
+    assert re.search(r"^permissions:\n  issues: write\n  pull-requests: read\n\n", TEXT, re.MULTILINE)
     assert 'event == "labeled" and .label.name == $label' in run
-    assert run.index("team_reviewers[]=$TEAM") < run.index("assignees[]=$ASSIGNEE") < run.index("labels[]=$LABEL")
-    assert "REVIEW_REQUEST_TOKEN: ${{ secrets.POST_MERGE_REVIEW_TOKEN }}" in TEXT
-    assert "TEAM: agents" in TEXT and "ASSIGNEE: greg0x" in TEXT and "LABEL: post-merge-review" in TEXT
+    assert run.index("assignees[]=$ASSIGNEE") < run.index("labels[]=$LABEL")
+    assert "requested_reviewers" not in TEXT and "secrets." not in TEXT
+    assert "ASSIGNEE: greg0x" in TEXT and "LABEL: post-merge-review" in TEXT

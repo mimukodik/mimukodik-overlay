@@ -250,7 +250,7 @@ def change_verdict(args, **changes):
     path.write_text(json.dumps(verdict))
 
 
-def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',)):
+def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',), review_code=0):
     calls = []
     revisions = iter(heads or [HEAD, HEAD])
 
@@ -274,6 +274,8 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, ch
             return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
         if cmd[:2] == ['git', 'push']:
             return subprocess.CompletedProcess(cmd, push_code)
+        if cmd[:3] == ['gh', 'pr', 'edit'] and '--add-reviewer' in cmd:
+            return subprocess.CompletedProcess(cmd, review_code)
         assert cmd[:3] in (['gh', 'pr', 'create'], ['gh', 'pr', 'edit']), cmd
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -583,11 +585,53 @@ def test_diff_without_ci_gate_files_gets_no_line(tmp_path, monkeypatch, capsys, 
     assert machine_block(body)['ci_gate_files'] == []
 
 
-def test_publication_adds_no_label_assignee_or_review_request(tmp_path, monkeypatch):
+REQUEST = ['--repo', 'github.com/mimukodik/mimukodik-overlay', '--add-reviewer', 'pixi-mimukodik']
+
+
+@pytest.mark.parametrize('update', [None, '134'])
+def test_ci_gate_change_requests_a_pixi_review_after_publication(tmp_path, monkeypatch, update):
+    args = delivery_args(tmp_path) + (['--update', update] if update else [])
     calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(args) == 0
+    effects = writes(calls)
+    assert [c[:3] for c in effects] == [['git', 'push', '-u'], ['gh', 'pr', 'edit' if update else 'create'],
+                                       ['gh', 'pr', 'edit']]
+    assert effects[2] == ['gh', 'pr', 'edit', update or BRANCH, *REQUEST]
+    assert not any(flag in c for c in calls for flag in ('--add-label', '--add-assignee'))
+    assert not any(c[:3] == ['gh', 'pr', 'comment'] for c in calls)
+
+
+def test_no_ci_gate_change_requests_no_review(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch, changed=['README.md'])
     assert pr_open.main(delivery_args(tmp_path)) == 0
     assert [c[:3] for c in writes(calls)] == [['git', 'push', '-u'], ['gh', 'pr', 'create']]
-    assert '**Your call:** This PR changes CI workflows' in published_body(calls)
+
+
+@pytest.mark.parametrize('actor', ['greg0x', 'pixi-mimukodik'])
+def test_refused_review_request_warns_and_keeps_the_pr(tmp_path, monkeypatch, capsys, actor):
+    args = delivery_args(tmp_path)
+    if actor == 'pixi-mimukodik':
+        args[args.index('--expected-actor') + 1] = actor
+        args += ['--fallback-reason', 'no delegator credential']
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], review_code=1, actor=actor)
+    assert pr_open.main(args) == 0
+    assert any(c[:3] == ['gh', 'pr', 'create'] for c in calls)
+    err = capsys.readouterr().err
+    assert ('githubbot skips its own comments' in err) == (actor == 'pixi-mimukodik')
+    assert ('the review request to pixi-mimukodik failed' in err) == (actor == 'greg0x')
+
+
+def test_refused_publication_requests_no_review(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], push_code=1)
+    assert pr_open.main(delivery_args(tmp_path)) == 1
+    assert not any('--add-reviewer' in c for c in calls)
+
+
+def test_dry_run_prints_the_review_request_without_effects(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
+    assert writes(calls) == []
+    assert ' '.join(['gh', 'pr', 'edit', BRANCH, *REQUEST]) in capsys.readouterr().out
 
 
 def test_author_text_cannot_drop_or_hide_the_line(tmp_path, monkeypatch):

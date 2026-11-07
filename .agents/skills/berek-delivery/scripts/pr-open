@@ -48,6 +48,9 @@ CI_GATE_FILES: dict[str, tuple[str, ...]] = {
         r"^scripts/ci-fingerprint[^/]*\.ts$", r"^scripts/turbo-run\.ts$",
     ),
 }
+# githubbot starts a Pixi review when this login is requested by a bound person:
+# the run's own credential, which is the delegator's identity for Pixi runs.
+REVIEW_BOT = "pixi-mimukodik"
 
 
 class Repository(NamedTuple):
@@ -284,6 +287,19 @@ def ci_gate_lines(files: list[str]) -> tuple[str, str]:
             "Megváltoztathatja a saját ellenőrzéseit; először ezeket a fájlokat nézd át.")
 
 
+def request_pixi_review(target: str, repo: str, actor: str | None) -> None:
+    if not subprocess.run(["gh", "pr", "edit", target, "--repo", repo, "--add-reviewer", REVIEW_BOT],
+                          check=False).returncode:
+        return
+    if (actor or "").lower() == REVIEW_BOT:
+        print(f"pr-open: warning: the PR was published as {REVIEW_BOT}; GitHub refuses a review request to the "
+              "PR's author and githubbot skips its own comments, so no Pixi review starts; "
+              "ask a human to request it and say so in the report", file=sys.stderr)
+    else:
+        print(f"pr-open: warning: the review request to {REVIEW_BOT} failed; the PR is published; "
+              "request the review by hand and say so in the report", file=sys.stderr)
+
+
 def fold_content(text: str) -> str:
     return re.sub(r"</?(?:details|summary)\b[^>]*>",
                   lambda match: match[0].replace("<", "&lt;").replace(">", "&gt;"), text, flags=re.IGNORECASE)
@@ -335,7 +351,7 @@ def selected_head(branch: str) -> str:
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
-def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | VerdictFailure:
+def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure:
     review = read_verdict(args.verdict_file, head)
     if isinstance(review, VerdictFailure):
         return review
@@ -385,7 +401,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | Verdi
     words = len(body.split("</details>", 1)[1].split("<details>", 1)[0].split())
     if words > 400:
         print(f"pr-open: warning: visible part has {words} words; targets are about 120/250/400, never a limit", file=sys.stderr)
-    return body
+    return body, gate_files
 
 
 
@@ -523,10 +539,12 @@ def main(argv: list[str]) -> int:
         except subprocess.CalledProcessError:
             print("pr-open: HeadUnavailable: select an existing local head branch", file=sys.stderr)
             return 2
-        body = reviewed_body(args, sha, base)
-        if isinstance(body, VerdictFailure):
-            return report_refusal(body)
+        reviewed = reviewed_body(args, sha, base)
+        if isinstance(reviewed, VerdictFailure):
+            return report_refusal(reviewed)
+        body, gate_files = reviewed
     else:
+        gate_files = []
         if not args.why_file:
             print("pr-open: --why-file is required for the existing Portal/non-mimukodik format", file=sys.stderr)
             return 2
@@ -559,6 +577,8 @@ def main(argv: list[str]) -> int:
         if reviewed_repo:
             print(" ".join(push))
         print(" ".join(cmd))
+        if gate_files:
+            print(" ".join(["gh", "pr", "edit", args.update or head, "--repo", args.repo, "--add-reviewer", REVIEW_BOT]))
         print("---")
         print(body, end="")
         return 0
@@ -588,7 +608,10 @@ def main(argv: list[str]) -> int:
         failure = check_published_target(repo, head, sha, args.update)
         if failure is not None:
             return report_refusal(failure)
-    return subprocess.run(cmd, check=False).returncode
+    published = subprocess.run(cmd, check=False).returncode
+    if not published and gate_files:
+        request_pixi_review(args.update or head, args.repo, expected_actor)
+    return published
 
 
 if __name__ == "__main__":
