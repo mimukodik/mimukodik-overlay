@@ -615,12 +615,13 @@ class Queue:
                         rerun_attempts[run["id"]] = run.get("run_attempt", 1)
                         await self.rerun_once(run)
             name = f"mq:ci:{train['tip']}:{self.seq}"
-            await self.step(
-                "ci-poll",
-                lambda: self.ctx.sleep(
-                    name, min(CI_POLL_SECONDS, deadline - observed["now"])
-                ),
-            )
+
+            async def poll():
+                remaining = min(CI_POLL_SECONDS, deadline - clock())
+                if remaining > 0:
+                    await self.ctx.sleep(name, remaining)
+
+            await self.step("ci-poll", poll)
 
     async def merge_attempt(self, pr, sha, train):
         async def attempt():

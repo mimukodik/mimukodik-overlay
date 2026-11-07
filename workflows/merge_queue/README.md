@@ -248,7 +248,8 @@ Train refs use the reservation's first member:
 `merge-train/q-<pr>-<12-char head>-<attempt>` for attempts
 0–2. Each has a draft PR to main for pull-request CI. While the train's CI
 runs, the queue reads the train runs and then sleeps for 3 minutes, capped by
-the time left before its absolute 60 minute deadline. It does not subscribe to
+the time left before its absolute 60 minute deadline when the sleep starts; it
+does not sleep once the deadline has passed. It does not subscribe to
 `github_ci`. Every wake resumes the workflow in a new workflow-run sandbox, which
 counts against the sandbox cap, and the forge receiver rings `github_ci` on
 every check and job event. The verdict changes only when a workflow run
