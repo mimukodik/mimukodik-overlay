@@ -16,7 +16,3 @@ A code comment inevitably rots, and it is never clear when it does harm. An agen
 - A second path, an exemption of its own or a workaround for a step that is already established
 - A rule that lives only in a guide, with no enforcer
 - A gate that the very change it checks can rewrite
-
-## Scope
-
-🧭 **Scope of the comment rule:** the ban on explanatory code comments, including the “A new explanatory comment in the code” item in the “Violated when” list, applies only to the agent-native repo for now, not to the other repos, so that deleting comments in Porta does not cause conflicts when upstream changes are pulled in.

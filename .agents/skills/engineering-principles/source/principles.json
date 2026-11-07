@@ -21,14 +21,7 @@
       "heading": "🧵 5. A small working step comes before a big build and long research"
     }
   ],
-  "scope_notes": [
-    {
-      "key": "korlat-comment-scope",
-      "group": "elvek-korlat",
-      "applies_to": "one-paved-road-enforced-in-code",
-      "text": "🧭 **Scope of the comment rule:** the ban on explanatory code comments, including the “A new explanatory comment in the code” item in the “Violated when” list, applies only to the agent-native repo for now, not to the other repos, so that deleting comments in Porta does not cause conflicts when upstream changes are pulled in."
-    }
-  ],
+  "scope_notes": [],
   "principles": [
     {
       "id": "one-foundation-same-actions",
