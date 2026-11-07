@@ -250,7 +250,8 @@ def change_verdict(args, **changes):
     path.write_text(json.dumps(verdict))
 
 
-def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',), flag_code=0):
+def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',), flag_code=0, review_code=0,
+                     comment_code=0):
     calls = []
     revisions = iter(heads or [HEAD, HEAD])
 
@@ -276,6 +277,10 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, ch
             return subprocess.CompletedProcess(cmd, push_code)
         if cmd[:3] == ['gh', 'pr', 'edit'] and '--add-label' in cmd:
             return subprocess.CompletedProcess(cmd, flag_code)
+        if cmd[:3] == ['gh', 'pr', 'edit'] and '--add-reviewer' in cmd:
+            return subprocess.CompletedProcess(cmd, review_code)
+        if cmd[:3] == ['gh', 'pr', 'comment']:
+            return subprocess.CompletedProcess(cmd, comment_code)
         assert cmd[:3] in (['gh', 'pr', 'create'], ['gh', 'pr', 'edit']), cmd
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -649,43 +654,65 @@ def test_real_diff_against_origin_base_names_renamed_workflow(tmp_path):
     assert '**Your call:** This PR changes CI workflows or gate scripts: `.github/workflows/ci.yml`.' in body
 
 
-FLAG = ['--repo', 'github.com/mimukodik/mimukodik-overlay', '--add-label', 'post-merge-review',
-        '--add-assignee', 'greg0x']
+REPO = ['--repo', 'github.com/mimukodik/mimukodik-overlay']
+FLAG = REPO + ['--add-label', 'post-merge-review', '--add-assignee', 'greg0x']
+REQUEST = REPO + ['--add-reviewer', 'pixi-mimukodik']
+ASK = ("@pixi-mimukodik please review this PR's changes to `.github/workflows/ci.yml`: "
+       'can they loosen or skip a check?')
 
 
 @pytest.mark.parametrize('update', [None, '134'])
-def test_ci_gate_change_is_labelled_and_assigned_after_publication(tmp_path, monkeypatch, update):
+def test_ci_gate_change_is_labelled_assigned_and_review_requested(tmp_path, monkeypatch, update):
     args = delivery_args(tmp_path) + (['--update', update] if update else [])
     calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
     assert pr_open.main(args) == 0
+    target = update or BRANCH
     effects = writes(calls)
-    assert [c[:3] for c in effects] == [['git', 'push', '-u'], ['gh', 'pr', 'edit' if update else 'create'],
-                                       ['gh', 'pr', 'edit']]
-    assert effects[2] == ['gh', 'pr', 'edit', update or BRANCH, *FLAG]
-    assert '--reviewer' not in effects[1] + effects[2]
+    assert effects[0][:3] == ['git', 'push', '-u']
+    assert effects[1][:3] == ['gh', 'pr', 'edit' if update else 'create']
+    assert effects[2:] == [['gh', 'pr', 'edit', target, *FLAG], ['gh', 'pr', 'edit', target, *REQUEST]]
 
 
-def test_no_ci_gate_change_gets_no_label_or_assignee(tmp_path, monkeypatch):
+@pytest.mark.parametrize('actor', ['greg0x', 'pixi-mimukodik'])
+def test_refused_review_request_posts_one_fallback_comment(tmp_path, monkeypatch, capsys, actor):
+    args = delivery_args(tmp_path)
+    if actor == 'pixi-mimukodik':
+        args[args.index('--expected-actor') + 1] = actor
+        args += ['--fallback-reason', 'no delegator credential']
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], review_code=1, actor=actor)
+    assert pr_open.main(args) == 0
+    comments = [c for c in calls if c[:3] == ['gh', 'pr', 'comment']]
+    assert comments == [['gh', 'pr', 'comment', BRANCH, *REPO, '--body', ASK]]
+    assert ('githubbot skips its own comments' in capsys.readouterr().err) == (actor == 'pixi-mimukodik')
+
+
+def test_no_ci_gate_change_gets_no_label_assignee_request_or_comment(tmp_path, monkeypatch):
     calls = mock_publication(monkeypatch, changed=['README.md'])
     assert pr_open.main(delivery_args(tmp_path)) == 0
-    assert not any('--add-label' in c or '--add-assignee' in c for c in calls)
+    assert not any(flag in c for c in calls for flag in ('--add-label', '--add-assignee', '--add-reviewer'))
+    assert not any(c[:3] == ['gh', 'pr', 'comment'] for c in calls)
 
 
-def test_label_failure_warns_and_keeps_the_published_pr(tmp_path, monkeypatch, capsys):
-    calls = mock_publication(monkeypatch, changed=['scripts/ci-plan.ts'], flag_code=1)
+def test_follow_up_failures_warn_and_keep_the_published_pr(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, changed=['scripts/ci-plan.ts'], flag_code=1, review_code=1, comment_code=1)
     assert pr_open.main(delivery_args(tmp_path)) == 0
     assert any(c[:3] == ['gh', 'pr', 'create'] for c in calls)
-    assert "adding label 'post-merge-review' and assignee 'greg0x' failed" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "adding label 'post-merge-review' and assignee 'greg0x' failed" in err
+    assert 'the review request to pixi-mimukodik and the fallback comment both failed' in err
 
 
-def test_refused_publication_never_labels(tmp_path, monkeypatch):
+def test_refused_publication_never_follows_up(tmp_path, monkeypatch):
     calls = mock_publication(monkeypatch, changed=['scripts/ci-plan.ts'], push_code=1)
     assert pr_open.main(delivery_args(tmp_path)) == 1
-    assert not any('--add-label' in c for c in calls)
+    assert not any('--add-label' in c or '--add-reviewer' in c or c[:3] == ['gh', 'pr', 'comment'] for c in calls)
 
 
-def test_dry_run_prints_the_label_command_without_effects(tmp_path, monkeypatch, capsys):
+def test_dry_run_prints_the_follow_up_without_effects(tmp_path, monkeypatch, capsys):
     calls = mock_publication(monkeypatch, changed=['scripts/turbo-run.ts'])
     assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
     assert writes(calls) == []
-    assert ' '.join(['gh', 'pr', 'edit', BRANCH, *FLAG]) in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert ' '.join(['gh', 'pr', 'edit', BRANCH, *FLAG]) in out
+    assert ' '.join(['gh', 'pr', 'edit', BRANCH, *REQUEST]) in out
+    assert 'gh pr comment ' + BRANCH in out
