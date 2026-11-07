@@ -221,11 +221,11 @@ targets. The reviewer judges whether a gap matters for the risk.
 ```
 
 When the diff touches a CI workflow or gate script (`CI_GATE_FILES` in
-`pr-open`), the PR can change its own checks: `pr-open` puts a fixed
-**Your call** line at the top of both languages, adds the `post-merge-review`
-label, assigns greg0x and requests a review from `pixi-mimukodik` (one
-fallback comment if GitHub refuses), so reviewers start from those files; none
-of this blocks the merge.
+`pr-open`), the PR can change its own checks, so `pr-open` puts a fixed
+**Your call** line at the top of both languages and reviewers start from
+those files; the repository's `post-merge-review` workflow labels the PR,
+assigns greg0x and asks the `agents` team for a Pixi review, without
+blocking the merge.
 
 Add optional `--context-file` for technical context. Inspect the same command
 with `--dry-run` before publishing. Use the open step's `--draft` argument

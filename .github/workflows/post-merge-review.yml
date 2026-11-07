@@ -1,0 +1,59 @@
+name: Post-merge review flag
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: post-merge-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  flag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REVIEW_REQUEST_TOKEN: ${{ secrets.POST_MERGE_REVIEW_TOKEN }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      LABEL: post-merge-review
+      ASSIGNEE: greg0x
+      TEAM: agents
+      CI_GATE_FILES: '{"*": ["^\\.github/workflows/", "^\\.github/actions/"], "mimukodik/agent-native": ["^\\.github/workflows/", "^\\.github/actions/", "^scripts/ci-plan\\.ts$", "^scripts/ci-test-inputs\\.ts$", "^scripts/ci-fingerprint[^/]*\\.ts$", "^scripts/turbo-run\\.ts$"]}'
+      MATCH: |
+        ($table[$repo | ascii_downcase] // $table["*"]) as $patterns
+        | unique
+        | map(select(. as $path | any($patterns[]; . as $re | $path | test($re))))
+    steps:
+      - name: Flag CI workflow and gate script changes
+        run: |
+          set -euo pipefail
+          matched=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty) | @json' \
+            | jq -s -c --arg repo "$REPO" --argjson table "$CI_GATE_FILES" "$MATCH")
+          if [ "$(jq length <<<"$matched")" = 0 ]; then
+            echo "No CI workflow or gate script changes." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          { echo "CI workflow or gate script changes:"; jq -r '.[] | "- " + @json' <<<"$matched"; } >> "$GITHUB_STEP_SUMMARY"
+          flagged=$(gh api --paginate "repos/$REPO/issues/$PR/events?per_page=100" --jq '.[] | @json' \
+            | jq -s --arg label "$LABEL" 'any(.[]; .event == "labeled" and .label.name == $label)')
+          if [ "$flagged" = true ]; then
+            echo "Already flagged once; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ -z "$REVIEW_REQUEST_TOKEN" ]; then
+            echo "::warning::POST_MERGE_REVIEW_TOKEN is not set, so the $TEAM team review was not requested."
+          elif ! GH_TOKEN="$REVIEW_REQUEST_TOKEN" gh api -X POST "repos/$REPO/pulls/$PR/requested_reviewers" \
+              -f "team_reviewers[]=$TEAM" > /dev/null; then
+            echo "::warning::The $TEAM team review request failed; request it by hand."
+          fi
+          gh api -X POST "repos/$REPO/issues/$PR/assignees" -f "assignees[]=$ASSIGNEE" > /dev/null
+          gh api -X POST "repos/$REPO/issues/$PR/labels" -f "labels[]=$LABEL" > /dev/null
+          echo "Labelled $LABEL and assigned $ASSIGNEE." >> "$GITHUB_STEP_SUMMARY"

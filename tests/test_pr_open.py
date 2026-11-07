@@ -250,8 +250,7 @@ def change_verdict(args, **changes):
     path.write_text(json.dumps(verdict))
 
 
-def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',), flag_code=0, review_code=0,
-                     comment_code=0):
+def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',)):
     calls = []
     revisions = iter(heads or [HEAD, HEAD])
 
@@ -275,12 +274,6 @@ def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, ch
             return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
         if cmd[:2] == ['git', 'push']:
             return subprocess.CompletedProcess(cmd, push_code)
-        if cmd[:3] == ['gh', 'pr', 'edit'] and '--add-label' in cmd:
-            return subprocess.CompletedProcess(cmd, flag_code)
-        if cmd[:3] == ['gh', 'pr', 'edit'] and '--add-reviewer' in cmd:
-            return subprocess.CompletedProcess(cmd, review_code)
-        if cmd[:3] == ['gh', 'pr', 'comment']:
-            return subprocess.CompletedProcess(cmd, comment_code)
         assert cmd[:3] in (['gh', 'pr', 'create'], ['gh', 'pr', 'edit']), cmd
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -551,17 +544,25 @@ def test_missing_review_metadata_warns_without_blocking(tmp_path, monkeypatch):
 
 GATE_EN = 'It can change its own checks; review those files first.'
 GATE_HU = 'Megváltoztathatja a saját ellenőrzéseit; először ezeket a fájlokat nézd át.'
+COMMON_GATE = ['.github/workflows/ci.yml', '.github/workflows/post-merge-review.yml', '.github/actions/setup/action.yml']
+AGENT_NATIVE_GATE = ['scripts/ci-plan.ts', 'scripts/ci-test-inputs.ts', 'scripts/ci-fingerprint.ts',
+                     'scripts/ci-fingerprint-tasks.ts', 'scripts/turbo-run.ts']
+NEAR_MISSES = ['README.md', 'scripts/ci-plan.test.ts', 'scripts/turbo-run.test.ts', 'docs/.github/workflows/ci.yml',
+               '.github/CODEOWNERS', 'scripts/ci-plan.tsx', 'scripts/ci-fingerprint/tasks.ts', 'xscripts/ci-plan.ts']
 
 
-@pytest.mark.parametrize('path', ['.github/workflows/ci.yml', '.github/actions/setup/action.yml',
-                                  'scripts/ci-plan.ts', 'scripts/ci-test-inputs.ts',
-                                  'scripts/ci-fingerprint.ts', 'scripts/ci-fingerprint-tasks.ts',
-                                  'scripts/turbo-run.ts'])
-def test_ci_gate_change_gets_the_line_in_both_languages(tmp_path, monkeypatch, path):
+def dry_run_body(tmp_path, monkeypatch, capsys, repo, changed):
     args = delivery_args(tmp_path)
-    calls = mock_publication(monkeypatch, changed=['README.md', path])
-    assert pr_open.main(args) == 0
-    body = published_body(calls)
+    args[args.index('--repo') + 1] = repo
+    mock_publication(monkeypatch, changed=changed)
+    assert pr_open.main(args + ['--dry-run']) == 0
+    return capsys.readouterr().out.split('---\n', 1)[1]
+
+
+@pytest.mark.parametrize('repo, path', [('mimukodik/mimukodik-overlay', p) for p in COMMON_GATE]
+                         + [('mimukodik/agent-native', p) for p in COMMON_GATE + AGENT_NATIVE_GATE])
+def test_ci_gate_change_gets_the_line_in_both_languages(tmp_path, monkeypatch, capsys, repo, path):
+    body = dry_run_body(tmp_path, monkeypatch, capsys, repo, ['README.md', path])
     english = ('**Your call:** This PR changes CI workflows or gate scripts: '
                f'`{path}`. {GATE_EN}')
     hungarian = ('**A te döntésed:** Ez a PR CI-munkafolyamatokat vagy kapuszkripteket módosít: '
@@ -573,17 +574,20 @@ def test_ci_gate_change_gets_the_line_in_both_languages(tmp_path, monkeypatch, p
     assert machine_block(body)['missing'] == []
 
 
-@pytest.mark.parametrize('paths', [[], ['README.md'], ['scripts/ci-plan.test.ts', 'scripts/turbo-run.test.ts',
-                                   'docs/.github/workflows/ci.yml', '.github/CODEOWNERS',
-                                   'scripts/ci-plan.tsx']])
-def test_diff_without_ci_gate_files_gets_no_line(tmp_path, monkeypatch, paths):
-    args = delivery_args(tmp_path)
-    calls = mock_publication(monkeypatch, changed=paths)
-    assert pr_open.main(args) == 0
-    body = published_body(calls)
+@pytest.mark.parametrize('repo, paths', [('mimukodik/agent-native', []), ('mimukodik/agent-native', NEAR_MISSES),
+                                         ('mimukodik/berek', NEAR_MISSES + AGENT_NATIVE_GATE)])
+def test_diff_without_ci_gate_files_gets_no_line(tmp_path, monkeypatch, capsys, repo, paths):
+    body = dry_run_body(tmp_path, monkeypatch, capsys, repo, paths)
     assert 'CI workflows or gate scripts' not in body
     assert 'kapuszkripteket' not in body
     assert machine_block(body)['ci_gate_files'] == []
+
+
+def test_publication_adds_no_label_assignee_or_review_request(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(delivery_args(tmp_path)) == 0
+    assert [c[:3] for c in writes(calls)] == [['git', 'push', '-u'], ['gh', 'pr', 'create']]
+    assert '**Your call:** This PR changes CI workflows' in published_body(calls)
 
 
 def test_author_text_cannot_drop_or_hide_the_line(tmp_path, monkeypatch):
@@ -652,67 +656,3 @@ def test_real_diff_against_origin_base_names_renamed_workflow(tmp_path):
     body = result.stdout.split('---\n', 1)[1]
     assert machine_block(body)['ci_gate_files'] == ['.github/workflows/ci.yml']
     assert '**Your call:** This PR changes CI workflows or gate scripts: `.github/workflows/ci.yml`.' in body
-
-
-REPO = ['--repo', 'github.com/mimukodik/mimukodik-overlay']
-FLAG = REPO + ['--add-label', 'post-merge-review', '--add-assignee', 'greg0x']
-REQUEST = REPO + ['--add-reviewer', 'pixi-mimukodik']
-ASK = ("@pixi-mimukodik please review this PR's changes to `.github/workflows/ci.yml`: "
-       'can they loosen or skip a check?')
-
-
-@pytest.mark.parametrize('update', [None, '134'])
-def test_ci_gate_change_is_labelled_assigned_and_review_requested(tmp_path, monkeypatch, update):
-    args = delivery_args(tmp_path) + (['--update', update] if update else [])
-    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
-    assert pr_open.main(args) == 0
-    target = update or BRANCH
-    effects = writes(calls)
-    assert effects[0][:3] == ['git', 'push', '-u']
-    assert effects[1][:3] == ['gh', 'pr', 'edit' if update else 'create']
-    assert effects[2:] == [['gh', 'pr', 'edit', target, *FLAG], ['gh', 'pr', 'edit', target, *REQUEST]]
-
-
-@pytest.mark.parametrize('actor', ['greg0x', 'pixi-mimukodik'])
-def test_refused_review_request_posts_one_fallback_comment(tmp_path, monkeypatch, capsys, actor):
-    args = delivery_args(tmp_path)
-    if actor == 'pixi-mimukodik':
-        args[args.index('--expected-actor') + 1] = actor
-        args += ['--fallback-reason', 'no delegator credential']
-    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], review_code=1, actor=actor)
-    assert pr_open.main(args) == 0
-    comments = [c for c in calls if c[:3] == ['gh', 'pr', 'comment']]
-    assert comments == [['gh', 'pr', 'comment', BRANCH, *REPO, '--body', ASK]]
-    assert ('githubbot skips its own comments' in capsys.readouterr().err) == (actor == 'pixi-mimukodik')
-
-
-def test_no_ci_gate_change_gets_no_label_assignee_request_or_comment(tmp_path, monkeypatch):
-    calls = mock_publication(monkeypatch, changed=['README.md'])
-    assert pr_open.main(delivery_args(tmp_path)) == 0
-    assert not any(flag in c for c in calls for flag in ('--add-label', '--add-assignee', '--add-reviewer'))
-    assert not any(c[:3] == ['gh', 'pr', 'comment'] for c in calls)
-
-
-def test_follow_up_failures_warn_and_keep_the_published_pr(tmp_path, monkeypatch, capsys):
-    calls = mock_publication(monkeypatch, changed=['scripts/ci-plan.ts'], flag_code=1, review_code=1, comment_code=1)
-    assert pr_open.main(delivery_args(tmp_path)) == 0
-    assert any(c[:3] == ['gh', 'pr', 'create'] for c in calls)
-    err = capsys.readouterr().err
-    assert "adding label 'post-merge-review' and assignee 'greg0x' failed" in err
-    assert 'the review request to pixi-mimukodik and the fallback comment both failed' in err
-
-
-def test_refused_publication_never_follows_up(tmp_path, monkeypatch):
-    calls = mock_publication(monkeypatch, changed=['scripts/ci-plan.ts'], push_code=1)
-    assert pr_open.main(delivery_args(tmp_path)) == 1
-    assert not any('--add-label' in c or '--add-reviewer' in c or c[:3] == ['gh', 'pr', 'comment'] for c in calls)
-
-
-def test_dry_run_prints_the_follow_up_without_effects(tmp_path, monkeypatch, capsys):
-    calls = mock_publication(monkeypatch, changed=['scripts/turbo-run.ts'])
-    assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
-    assert writes(calls) == []
-    out = capsys.readouterr().out
-    assert ' '.join(['gh', 'pr', 'edit', BRANCH, *FLAG]) in out
-    assert ' '.join(['gh', 'pr', 'edit', BRANCH, *REQUEST]) in out
-    assert 'gh pr comment ' + BRANCH in out

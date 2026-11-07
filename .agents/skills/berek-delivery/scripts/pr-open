@@ -8,7 +8,6 @@ existing body, stage checks and caller-owned push. See review-and-verdict.md.
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import json
 import os
 import re
@@ -38,22 +37,17 @@ CLOSING_REF = re.compile(
 # Repositories whose default branch is not main. Anything else defaults to main.
 DEFAULT_BASE = {"mimukodik/porta": "deploy"}
 
-# Files that let a same-repository PR change its own checks (BER-1797). A
-# trailing /** matches the whole directory; anything else is an fnmatch pattern.
-CI_GATE_FILES = (
-    ".github/workflows/**",
-    ".github/actions/**",
-    "scripts/ci-plan.ts",
-    "scripts/ci-test-inputs.ts",
-    "scripts/ci-fingerprint*.ts",
-    "scripts/turbo-run.ts",
-)
-# Such PRs get a Pixi review (githubbot answers a review request for its login,
-# or an @-mention as the fallback) and Greg reads it after merge. None of it
-# gates the merge.
-POST_MERGE_LABEL = "post-merge-review"
-POST_MERGE_ASSIGNEE = "greg0x"
-REVIEW_BOT = "pixi-mimukodik"
+# Files that let a same-repository PR change its own checks (BER-1797), per
+# repository, as anchored regular expressions. The post-merge-review workflow
+# carries the same table; tests/test_ci_gate_files.py keeps the two equal.
+CI_GATE_FILES: dict[str, tuple[str, ...]] = {
+    "*": (r"^\.github/workflows/", r"^\.github/actions/"),
+    "mimukodik/agent-native": (
+        r"^\.github/workflows/", r"^\.github/actions/",
+        r"^scripts/ci-plan\.ts$", r"^scripts/ci-test-inputs\.ts$",
+        r"^scripts/ci-fingerprint[^/]*\.ts$", r"^scripts/turbo-run\.ts$",
+    ),
+}
 
 
 class Repository(NamedTuple):
@@ -262,9 +256,8 @@ def missing_lines(gaps: list[str]) -> tuple[str, str]:
                  for language, label in enumerate(("Missing", "Hiányzik"))) if gaps else ("", "")
 
 
-def is_ci_gate_file(path: str) -> bool:
-    return any(path.startswith(pattern[:-2]) if pattern.endswith("/**") else fnmatch.fnmatchcase(path, pattern)
-               for pattern in CI_GATE_FILES)
+def is_ci_gate_file(repo: str, path: str) -> bool:
+    return any(re.search(pattern, path) for pattern in CI_GATE_FILES.get(repo.lower(), CI_GATE_FILES["*"]))
 
 
 def changed_files(base: str, head: str) -> list[str] | None:
@@ -289,34 +282,6 @@ def ci_gate_lines(files: list[str]) -> tuple[str, str]:
             "It can change its own checks; review those files first.",
             f"**A te döntésed:** Ez a PR CI-munkafolyamatokat vagy kapuszkripteket módosít: {listed}. "
             "Megváltoztathatja a saját ellenőrzéseit; először ezeket a fájlokat nézd át.")
-
-
-def review_request_comment(files: list[str]) -> str:
-    listed = ", ".join(code_span(path) for path in files)
-    return f"@{REVIEW_BOT} please review this PR's changes to {listed}: can they loosen or skip a check?"
-
-
-def ci_gate_follow_up(target: str, repo: str, files: list[str]) -> list[list[str]]:
-    edit = ["gh", "pr", "edit", target, "--repo", repo]
-    return [edit + ["--add-label", POST_MERGE_LABEL, "--add-assignee", POST_MERGE_ASSIGNEE],
-            edit + ["--add-reviewer", REVIEW_BOT],
-            ["gh", "pr", "comment", target, "--repo", repo, "--body", review_request_comment(files)]]
-
-
-def run_ci_gate_follow_up(commands: list[list[str]], actor: str | None) -> None:
-    flag, request, fallback = commands
-    if subprocess.run(flag, check=False).returncode:
-        print(f"pr-open: warning: the PR is published, but adding label {POST_MERGE_LABEL!r} and assignee "
-              f"{POST_MERGE_ASSIGNEE!r} failed; add both by hand and say so in the report", file=sys.stderr)
-    if not subprocess.run(request, check=False).returncode:
-        return
-    if (actor or "").lower() == REVIEW_BOT:
-        print(f"pr-open: warning: the PR was published as {REVIEW_BOT}; githubbot skips its own comments, "
-              "so the fallback comment starts no review; ask a human to request it and say so in the report",
-              file=sys.stderr)
-    if subprocess.run(fallback, check=False).returncode:
-        print(f"pr-open: warning: the review request to {REVIEW_BOT} and the fallback comment both failed; "
-              "say so in the report", file=sys.stderr)
 
 
 def fold_content(text: str) -> str:
@@ -370,7 +335,7 @@ def selected_head(branch: str) -> str:
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
-def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure:
+def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | VerdictFailure:
     review = read_verdict(args.verdict_file, head)
     if isinstance(review, VerdictFailure):
         return review
@@ -407,7 +372,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
     files = changed_files(base, head)
     if files is None:
         gaps.append("changed_files")
-    gate_files = [path for path in files or [] if is_ci_gate_file(path)]
+    gate_files = [path for path in files or [] if is_ci_gate_file(args.repo_name, path)]
     gaps = list(dict.fromkeys(gaps))
     for gap in gaps:
         print(f"pr-open: warning: Missing {GAPS[gap][0]} ({gap})", file=sys.stderr)
@@ -420,7 +385,7 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, 
     words = len(body.split("</details>", 1)[1].split("<details>", 1)[0].split())
     if words > 400:
         print(f"pr-open: warning: visible part has {words} words; targets are about 120/250/400, never a limit", file=sys.stderr)
-    return body, gate_files
+    return body
 
 
 
@@ -505,6 +470,7 @@ def main(argv: list[str]) -> int:
         print(f"pr-open: RepositoryInvalid: {error}", file=sys.stderr)
         return 2
     args.repo = repo.cli
+    args.repo_name = repo.full_name
     portal_repo = repo.owner == "dhammaorg"
     reviewed_repo = repo.owner == "mimukodik"
     if args.update and not reviewed_repo:
@@ -557,12 +523,10 @@ def main(argv: list[str]) -> int:
         except subprocess.CalledProcessError:
             print("pr-open: HeadUnavailable: select an existing local head branch", file=sys.stderr)
             return 2
-        reviewed = reviewed_body(args, sha, base)
-        if isinstance(reviewed, VerdictFailure):
-            return report_refusal(reviewed)
-        body, gate_files = reviewed
+        body = reviewed_body(args, sha, base)
+        if isinstance(body, VerdictFailure):
+            return report_refusal(body)
     else:
-        gate_files = []
         if not args.why_file:
             print("pr-open: --why-file is required for the existing Portal/non-mimukodik format", file=sys.stderr)
             return 2
@@ -591,13 +555,10 @@ def main(argv: list[str]) -> int:
     else:
         cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
     push = ["git", "push", "-u", "origin", head]
-    follow_up = ci_gate_follow_up(args.update or head, args.repo, gate_files) if gate_files else []
     if args.dry_run:
         if reviewed_repo:
             print(" ".join(push))
         print(" ".join(cmd))
-        for step in follow_up:
-            print(" ".join(step))
         print("---")
         print(body, end="")
         return 0
@@ -627,11 +588,7 @@ def main(argv: list[str]) -> int:
         failure = check_published_target(repo, head, sha, args.update)
         if failure is not None:
             return report_refusal(failure)
-    published = subprocess.run(cmd, check=False).returncode
-    if published or not follow_up:
-        return published
-    run_ci_gate_follow_up(follow_up, expected_actor)
-    return 0
+    return subprocess.run(cmd, check=False).returncode
 
 
 if __name__ == "__main__":
