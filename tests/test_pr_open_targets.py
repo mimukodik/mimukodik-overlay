@@ -331,3 +331,67 @@ def test_pending_update_of_a_draft_that_stays_a_draft_publishes(tmp_path, monkey
     monkeypatch.setattr(pr_open.subprocess, 'run', run)
     assert pr_open.main(args + ['--update', '134']) == 0
     assert machine_block(state.bodies[0])['verdict'] == 'PENDING'
+
+
+def watch_pr_reads(monkeypatch, clock, durations=(), drafts=None, raise_timeout=False):
+    delegated = pr_open.subprocess.run
+    durations, drafts = list(durations), (iter(drafts) if drafts else None)
+    reads = []
+
+    def run(cmd, **kwargs):
+        if cmd[:2] == ['gh', 'api'] and '/pulls/' in cmd[-1]:
+            reads.append((clock.now, kwargs.get('timeout')))
+            if raise_timeout and kwargs.get('timeout') is not None:
+                raise subprocess.TimeoutExpired(cmd, kwargs['timeout'])
+            result = delegated(cmd, **kwargs)
+            if kwargs.get('timeout') is not None and durations:
+                clock.now += durations.pop(0)
+            if drafts is not None:
+                data = json.loads(result.stdout)
+                data['draft'] = next(drafts)
+                return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
+            return result
+        return delegated(cmd, **kwargs)
+
+    monkeypatch.setattr(pr_open.subprocess, 'run', run)
+    return reads
+
+
+def test_pending_refuses_when_ready_is_observed_during_lag(tmp_path, monkeypatch, capsys, clock):
+    args = delivery_args(tmp_path)
+    Path(args[args.index('--verdict-file') + 1]).unlink()
+    state = RemoteState(monkeypatch, pr_lag=1)
+    watch_pr_reads(monkeypatch, clock, drafts=[True, True, False, True])
+    assert pr_open.main(args + ['--update', '134']) == 2
+    assert state.pushed
+    assert clock.sleeps == []
+    assert state.bodies == []
+    assert 'no longer a draft on GitHub, so a pending review can\'t update it; the branch was pushed' in capsys.readouterr().err
+
+
+def test_wait_never_reads_after_the_deadline(tmp_path, monkeypatch, capsys, clock):
+    state = RemoteState(monkeypatch, pr_after=BASE)
+    reads = watch_pr_reads(monkeypatch, clock, durations=[29.5])
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 2
+    post_push = [start for start, timeout in reads if timeout is not None]
+    assert post_push == [0.0]
+    assert clock.sleeps == [0.5]
+    assert clock.now <= pr_open.PR_HEAD_WAIT_SECONDS
+    assert state.bodies == []
+    assert 'PR head is not the accepted full commit' in capsys.readouterr().err
+
+
+def test_each_read_after_the_push_is_bounded_by_the_time_left(tmp_path, monkeypatch, clock):
+    state = RemoteState(monkeypatch, pr_lag=2)
+    reads = watch_pr_reads(monkeypatch, clock)
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 0
+    assert [timeout for _, timeout in reads if timeout is not None] == [30, 28, 26]
+    assert len(state.bodies) == 1
+
+
+def test_a_pr_read_that_times_out_refuses(tmp_path, monkeypatch, capsys, clock):
+    state = RemoteState(monkeypatch)
+    watch_pr_reads(monkeypatch, clock, raise_timeout=True)
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134']) == 2
+    assert state.bodies == []
+    assert 'did not answer in time' in capsys.readouterr().err
