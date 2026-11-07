@@ -8,6 +8,7 @@ existing body, stage checks and caller-owned push. See review-and-verdict.md.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -36,6 +37,19 @@ CLOSING_REF = re.compile(
 
 # Repositories whose default branch is not main. Anything else defaults to main.
 DEFAULT_BASE = {"mimukodik/porta": "deploy"}
+
+# Files that let a same-repository PR change its own checks (BER-1797). A
+# trailing /** matches the whole directory; anything else is an fnmatch pattern.
+CI_GATE_FILES = (
+    ".github/workflows/**",
+    ".github/actions/**",
+    "scripts/ci-plan.ts",
+    "scripts/ci-test-inputs.ts",
+    "scripts/ci-fingerprint*.ts",
+    "scripts/turbo-run.ts",
+)
+# Greg reviews such PRs after merge; the label and assignee never gate the merge.
+POST_MERGE_REVIEW = ("post-merge-review", "greg0x")
 
 
 class Repository(NamedTuple):
@@ -211,6 +225,7 @@ GAPS = {
     "context": ("unreadable context file", "nem olvasható háttérfájl"),
     "preview": ("unreadable preview file", "nem olvasható előnézeti fájl"),
     "visual_recap": ("unreadable visual recap file", "nem olvasható képes összefoglaló"),
+    "changed_files": ("changed-file list for the CI change check", "a CI-változás ellenőrzéséhez szükséges fájllista"),
 }
 EVIDENCE_FIELDS = ("Claim", "Command", "Without", "With", "Where", "Limits")
 
@@ -243,6 +258,35 @@ def missing_lines(gaps: list[str]) -> tuple[str, str]:
                  for language, label in enumerate(("Missing", "Hiányzik"))) if gaps else ("", "")
 
 
+def is_ci_gate_file(path: str) -> bool:
+    return any(path.startswith(pattern[:-2]) if pattern.endswith("/**") else fnmatch.fnmatchcase(path, pattern)
+               for pattern in CI_GATE_FILES)
+
+
+def changed_files(base: str, head: str) -> list[str] | None:
+    result = subprocess.run(["git", "diff", "--name-only", "--no-renames", "-z",
+                             f"refs/remotes/origin/{base}...{head}", "--"],
+                            capture_output=True, text=True)
+    return None if result.returncode else [path for path in result.stdout.split("\0") if path]
+
+
+def code_span(text: str) -> str:
+    text = text.encode("unicode_escape").decode("ascii")
+    fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def ci_gate_lines(files: list[str]) -> tuple[str, str]:
+    if not files:
+        return "", ""
+    listed = ", ".join(code_span(path) for path in files)
+    return (f"**Your call:** This PR changes CI workflows or gate scripts: {listed}. "
+            "It can change its own checks; review those files first.",
+            f"**A te döntésed:** Ez a PR CI-munkafolyamatokat vagy kapuszkripteket módosít: {listed}. "
+            "Megváltoztathatja a saját ellenőrzéseit; először ezeket a fájlokat nézd át.")
+
+
 def fold_content(text: str) -> str:
     return re.sub(r"</?(?:details|summary)\b[^>]*>",
                   lambda match: match[0].replace("<", "&lt;").replace(">", "&gt;"), text, flags=re.IGNORECASE)
@@ -257,8 +301,11 @@ def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hunga
                           evidence: str, context: str, review: Verdict, jobs: list[str],
                           gaps: list[str], requester: str, agent: str, fixes: bool = False,
                           partial: bool = False, preview: str = "", visual_recap: str = "",
-                          fallback_reason: str | None = None, evidence_info: Evidence | None = None) -> str:
+                          fallback_reason: str | None = None, evidence_info: Evidence | None = None,
+                          gate_files: list[str] | None = None) -> str:
     evidence_info = evidence_info if evidence_info is not None else inspect_evidence(evidence)
+    gate_files = gate_files or []
+    gate_en, gate_hu = ci_gate_lines(gate_files)
     left_en, left_hu = left_to_ci_lines(jobs)
     missing_en, missing_hu = missing_lines(gaps)
     review_en = f"**Review:** {review.reviewer or '(unnamed reviewer)'} accepted `{head[:12]}`; scope: {review.scope or '(unstated)'}."
@@ -266,17 +313,18 @@ def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hunga
     partial_en = "Partial outcome: this PR does not complete the issue; reconcile remaining acceptance before closure."
     partial_hu = "Részeredmény: ez a PR nem zárja le a feladatot; lezárás előtt ellenőrizni kell a hátralévő feltételeket."
     english = [partial_en if partial else "", brief, left_en, missing_en, review_en]
-    mirror = [partial_hu if partial else "", hungarian, left_hu, missing_hu, review_hu]
+    mirror = [gate_hu, partial_hu if partial else "", hungarian, left_hu, missing_hu, review_hu]
     machine = dict(issue=issue, head=head, base=base, reviewer=review.reviewer,
                    model=review.model, effort=review.effort, accepted_commit=review.accepted_commit,
                    verdict=review.verdict, scope=review.scope, findings=review.findings,
-                   done_when=evidence_info.anchors, left_to_ci=jobs, missing=gaps, execution_path=agent)
+                   done_when=evidence_info.anchors, left_to_ci=jobs, missing=gaps,
+                   ci_gate_files=gate_files, execution_path=agent)
     block = json.dumps(machine, ensure_ascii=False, indent=2).replace("<", "\\u003c")
     technical = [f"```json\n{block}\n```", evidence, context]
     if fallback_reason:
         technical.append(f"PR actor fallback: {fallback_reason}")
     parts = [f"{'Fixes' if fixes else 'Part of'} [{issue}](https://linear.app/3px/issue/{issue})",
-             details("🇭🇺 Magyarul", mirror),
+             gate_en, details("🇭🇺 Magyarul", mirror),
              fold_content(preview), "\n\n".join(fold_content(part) for part in english if part)]
     if visual_recap:
         parts.append("### Visual recap\n\n" + fold_content(visual_recap))
@@ -290,7 +338,7 @@ def selected_head(branch: str) -> str:
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
-def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | VerdictFailure:
+def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure:
     review = read_verdict(args.verdict_file, head)
     if isinstance(review, VerdictFailure):
         return review
@@ -324,6 +372,10 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | Verdi
     jobs = list(dict.fromkeys(line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines() if line.strip()))
     preview = content(args.preview_file, "preview")
     visual = content(args.visual_recap_file, "visual_recap")
+    files = changed_files(base, head)
+    if files is None:
+        gaps.append("changed_files")
+    gate_files = [path for path in files or [] if is_ci_gate_file(path)]
     gaps = list(dict.fromkeys(gaps))
     for gap in gaps:
         print(f"pr-open: warning: Missing {GAPS[gap][0]} ({gap})", file=sys.stderr)
@@ -332,11 +384,11 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | Verdi
                                  review=review, jobs=jobs, gaps=gaps, requester=args.requester,
                                  agent=args.agent, fixes=args.fixes, partial=args.partial,
                                  preview=preview, visual_recap=visual, fallback_reason=args.fallback_reason,
-                                 evidence_info=evidence_info)
+                                 evidence_info=evidence_info, gate_files=gate_files)
     words = len(body.split("</details>", 1)[1].split("<details>", 1)[0].split())
     if words > 400:
         print(f"pr-open: warning: visible part has {words} words; targets are about 120/250/400, never a limit", file=sys.stderr)
-    return body
+    return body, gate_files
 
 
 
@@ -473,10 +525,12 @@ def main(argv: list[str]) -> int:
         except subprocess.CalledProcessError:
             print("pr-open: HeadUnavailable: select an existing local head branch", file=sys.stderr)
             return 2
-        body = reviewed_body(args, sha, base)
-        if isinstance(body, VerdictFailure):
-            return report_refusal(body)
+        reviewed = reviewed_body(args, sha, base)
+        if isinstance(reviewed, VerdictFailure):
+            return report_refusal(reviewed)
+        body, gate_files = reviewed
     else:
+        gate_files = []
         if not args.why_file:
             print("pr-open: --why-file is required for the existing Portal/non-mimukodik format", file=sys.stderr)
             return 2
@@ -505,10 +559,15 @@ def main(argv: list[str]) -> int:
     else:
         cmd = gh_command(repo=args.repo, base=base, head=head, title=args.title, body_file=body_file, draft=args.draft)
     push = ["git", "push", "-u", "origin", head]
+    label, reviewer = POST_MERGE_REVIEW
+    flag = ["gh", "pr", "edit", args.update or head, "--repo", args.repo,
+            "--add-label", label, "--add-assignee", reviewer] if gate_files else []
     if args.dry_run:
         if reviewed_repo:
             print(" ".join(push))
         print(" ".join(cmd))
+        if flag:
+            print(" ".join(flag))
         print("---")
         print(body, end="")
         return 0
@@ -538,7 +597,13 @@ def main(argv: list[str]) -> int:
         failure = check_published_target(repo, head, sha, args.update)
         if failure is not None:
             return report_refusal(failure)
-    return subprocess.run(cmd, check=False).returncode
+    published = subprocess.run(cmd, check=False).returncode
+    if published or not flag:
+        return published
+    if subprocess.run(flag, check=False).returncode:
+        print(f"pr-open: warning: the PR is published, but adding label {label!r} and assignee {reviewer!r} failed; "
+              "add both by hand and say so in the report", file=sys.stderr)
+    return 0
 
 
 if __name__ == "__main__":

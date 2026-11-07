@@ -220,6 +220,12 @@ targets. The reviewer judges whether a gap matters for the risk.
   --expected-actor "<verified GitHub login>" --agent Pixi
 ```
 
+When the diff touches a CI workflow or gate script (`CI_GATE_FILES` in
+`pr-open`), the PR can change its own checks: `pr-open` puts a fixed
+**Your call** line at the top of both languages, adds the `post-merge-review`
+label and assigns greg0x, so reviewers start from those files; none of this
+blocks the merge.
+
 Add optional `--context-file` for technical context. Inspect the same command
 with `--dry-run` before publishing. Use the open step's `--draft` argument
 only when a task calls for a draft; this flow currently omits it. Keep that

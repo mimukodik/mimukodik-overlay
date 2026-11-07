@@ -84,7 +84,7 @@ step/live check. Keep material limits visible. Aim for about 120, 250 or
 
 The Hungarian mirrors the whole brief, including risks, proof, failures and
 actions, with no extra claims. Let the script generate Review, Left to CI,
-Missing, the issue link, both folds and attribution; do not copy those lines
+Missing, the CI change line, the issue link, both folds and attribution; do not copy those lines
 into the input briefs. Optional preview and visual recap files must have
 matching links/captions in the Hungarian input. Use
 [visual-recap.md](visual-recap.md) for capture and attachment verification;

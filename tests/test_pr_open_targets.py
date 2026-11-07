@@ -27,6 +27,8 @@ class RemoteState:
         self.calls.append(cmd)
         if cmd[:2] == ['git', 'rev-parse']:
             value = HEAD
+        elif cmd[:2] == ['git', 'diff']:
+            return subprocess.CompletedProcess(cmd, 0, stdout='README.md\0')
         elif cmd[:3] == ['git', 'remote', 'get-url']:
             assert cmd == ['git', 'remote', 'get-url', '--push', '--all', 'origin']
             value = self.origin
