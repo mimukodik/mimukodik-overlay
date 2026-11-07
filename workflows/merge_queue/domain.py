@@ -18,7 +18,22 @@ class Tag(Enum):
     STOP = "stop"
 
 
-HEAD_RETIRED = frozenset({Tag.LANDED, Tag.RED, Tag.MERGED_OUTSIDE})
+def head_retired(tag):
+    return tag is not None and Tag(tag) in {Tag.LANDED, Tag.RED, Tag.MERGED_OUTSIDE}
+
+
+class MemberStage(Enum):
+    INITIAL = "initial"
+    PRECHECK = "precheck"
+    LAND = "land"
+
+
+@dataclass(frozen=True)
+class MemberInputs:
+    pull: dict
+    settings: dict
+    runs: list
+    commits: list
 
 
 @dataclass(frozen=True)

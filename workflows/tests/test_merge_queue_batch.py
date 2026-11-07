@@ -460,7 +460,7 @@ def test_pure_bisect_bound_two_halvings_then_singletons():
         sizes.append(len(chosen))
         record["holder"] = {"members": members({"members": chosen})}
         results = [{**m, "tag": "bisect"} for m in chosen]
-        record = release(record, results, chosen)
+        record = release(record, results, chosen, 0)
     assert sizes == [4, 2]
     assert record["bisect"]["size"] == 1
     assert len(select(record, 0)) == 1

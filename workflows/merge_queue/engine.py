@@ -23,14 +23,16 @@ from workflows.merge_queue.logic import (
     combined_tree,
     TRAIN_CAP,
     release_tick,
-    skip_markers,
+    member_check,
+    squash_settings,
     train_event,
-    uncovered_gates,
     verdict,
 )
 
 from workflows.merge_queue.domain import (
     Disposition,
+    MemberInputs,
+    MemberStage,
     Tag,
     PublicationError,
     Stop,
@@ -158,6 +160,7 @@ class Queue:
         )
         record = normalized(await self.ctx.kv_get(KEY))
         candidates = []
+        settings = None
         for pull in pulls:
             if not candidate(pull):
                 continue
@@ -165,9 +168,17 @@ class Queue:
             if eligible(pull, runs):
                 digest = None
                 if str(pull["number"]) in record.get("deferred", {}):
-                    current = await self.pull(pull["number"])
-                    settings = await self.api("GET", "")
-                    digest = input_digest(current, settings, runs)
+                    if settings is None:
+                        settings = await self.step(
+                            "deferred-settings",
+                            lambda: squash_settings(self.gh.request("GET", ROOT)),
+                        )
+                    digest = await self.step(
+                        "deferred-digest",
+                        lambda: input_digest(
+                            self.gh.pull(pull["number"]), settings, runs
+                        ),
+                    )
                 candidates.append(
                     {
                         "pr": pull["number"],
@@ -370,51 +381,61 @@ class Queue:
         if errors:
             raise CompletionError(errors)
 
-    async def remember_inputs(self, pull, settings=None, runs=None):
-        settings = settings or self.gh.request("GET", ROOT)
-        runs = self.gh.runs(pull["head"]["sha"]) if runs is None else runs
+    async def remember_inputs(self, inputs):
         value = {
-            "head_sha": pull["head"]["sha"],
-            "digest": input_digest(pull, settings, runs),
+            "head_sha": inputs.pull["head"]["sha"],
+            "digest": input_digest(inputs.pull, inputs.settings, inputs.runs),
             "at": clock(),
-            "eligible": eligible(pull, runs),
         }
         await self.journal.change(
             lambda holder: holder.setdefault("inputs", {}).update(
-                {str(pull["number"]): value}
+                {str(inputs.pull["number"]): value}
             )
         )
 
+    def member_inputs(self, pr, sha):
+        return MemberInputs(
+            self.gh.pull(pr),
+            self.gh.request("GET", ROOT),
+            self.gh.runs(sha),
+            self.gh.pages(f"/pulls/{pr}/commits"),
+        )
+
+    async def checked_member(self, inputs, sha, stage, train_runs=None):
+        terminal = member_check(inputs, sha, stage, train_runs)
+        await self.remember_inputs(inputs)
+        if terminal:
+            if stage is MemberStage.INITIAL:
+                raise Stop(terminal.text, terminal.tag, terminal.target_url)
+            raise MemberChanged(
+                {"pr": inputs.pull["number"], "head_sha": sha}, terminal
+            )
+
     async def check(self, pr, sha):
         pull = await self.pull(pr)
-        if pull.get("merged"):
-            raise Stop(
-                f"merged outside queue; queue did not verify {pull.get('merge_commit_sha')}",
-                Tag.MERGED_OUTSIDE,
-            )
         runs = await self.runs(sha)
-        await self.remember_inputs(pull, runs=runs)
-        if pull["head"]["sha"] != sha:
-            raise Stop("head moved, re-queue")
-        if not eligible(pull, runs):
-            if candidate(pull) and verdict(runs) == "red":
-                failed = [
-                    r
-                    for r in latest_runs(runs)
-                    if r["status"] == "completed"
-                    and r["conclusion"]
-                    not in {"success", "neutral", "skipped", "cancelled"}
-                ]
-                raise Stop(
-                    "member red: " + ", ".join(str(r["id"]) for r in failed),
-                    target_url=failed[0].get("html_url"),
-                )
-            raise Stop("member not eligible", Tag.WITHDRAWN)
-        settings = await self.api("GET", "")
-        commits = await self.pages(f"/pulls/{pr}/commits")
-        if skip_markers(settings, pull, commits):
-            raise Stop("skip marker in squash text", Tag.WITHDRAWN)
-        return runs
+        inputs = MemberInputs(
+            pull,
+            await self.api("GET", ""),
+            runs,
+            await self.pages(f"/pulls/{pr}/commits"),
+        )
+        await self.checked_member(inputs, sha, MemberStage.INITIAL)
+        return inputs.runs
+
+    def check_train(self, train, pull, runs, count):
+        if pull["head"]["sha"] != train["tip"]:
+            raise Stop("train head moved")
+        state = verdict(runs)
+        if state != "green":
+            raise Stop(
+                "train no longer green",
+                Tag.BISECT
+                if state == "red" and count > 1
+                else Tag.RED
+                if state == "red"
+                else Tag.REFUSED,
+            )
 
     async def build(self, chosen, seed, attempt):
         name = branch(seed["pr"], seed["head_sha"], attempt)
@@ -592,59 +613,33 @@ class Queue:
             prior = await self.journal.squashes(pr)
             if prior:
                 return {"kind": "landed", "sha": prior["sha"]}
-            current = self.gh.pull(pr)
-            await self.remember_inputs(current)
-            if current.get("merged"):
-                own_intents = [
-                    i
-                    for i in (await self.journal.read()).get("intents", {}).values()
-                    if i["kind"] == "squash" and i["pins"]["pr"] == pr
-                ]
-                if own_intents:
-                    intent = own_intents[-1]
-                    await self.journal.verify(
-                        intent["key"], current["merge_commit_sha"], intent["pins"]
-                    )
-                    return {"kind": "landed", "sha": current["merge_commit_sha"]}
-                raise Stop(
-                    f"merged outside queue; queue did not verify {current.get('merge_commit_sha')}",
-                    Tag.MERGED_OUTSIDE,
-                )
-            record = await self.ctx.kv_get(KEY)
-            holder = (record or {}).get("holder") or {}
-            if (
-                holder.get("task_id") != self.ctx.task_id
-                or holder.get("state") != "running"
-            ):
-                raise Stop("lane lost")
-            main = self.lookup("/git/ref/heads/main")["object"]["sha"]
-            if main != train["base"]:
-                return {"kind": "rebuild"}
             if train.get("precheck_members"):
                 wake = await self.precheck(train["precheck_members"], train)
                 if wake:
                     return {"kind": "wait", "until": wake}
-            if current["head"]["sha"] != sha:
-                raise Stop("head moved, re-queue")
-            member_runs = self.gh.runs(sha)
-            if not eligible(current, member_runs):
-                raise Stop("member not eligible", Tag.WITHDRAWN)
-            train_pull = self.gh.pull(train["pr"])
-            if train_pull["head"]["sha"] != train["tip"]:
-                raise Stop("train head moved")
-            train_runs = self.gh.runs(train["tip"], True)
-            state = verdict(train_runs)
-            if state != "green":
-                raise Stop(
-                    "train no longer green",
-                    Tag.RED if state == "red" else Tag.REFUSED,
-                )
-            if uncovered_gates(member_runs, train_runs):
-                raise Stop("uncovered gate before land")
-            settings = self.gh.request("GET", ROOT)
-            commits = self.gh.pages(f"/pulls/{pr}/commits")
-            if skip_markers(settings, current, commits):
-                raise Stop("skip marker in squash text", Tag.WITHDRAWN)
+            else:
+                inputs = self.member_inputs(pr, sha)
+                if inputs.pull.get("merged"):
+                    own = [
+                        i
+                        for i in (await self.journal.read()).get("intents", {}).values()
+                        if i["kind"] == "squash" and i["pins"]["pr"] == pr
+                    ]
+                    if own:
+                        landed = await self.journal.verify(
+                            own[-1]["key"],
+                            inputs.pull["merge_commit_sha"],
+                            own[-1]["pins"],
+                        )
+                        return {"kind": "landed", "sha": landed["sha"]}
+                train_pull = self.gh.pull(train["pr"])
+                train_runs = self.gh.runs(train["tip"], True)
+                await self.checked_member(inputs, sha, MemberStage.LAND, train_runs)
+                self.check_train(train, train_pull, train_runs, 1)
+            await self.journal.read()
+            main = self.lookup("/git/ref/heads/main")["object"]["sha"]
+            if main != train["base"]:
+                return {"kind": "rebuild"}
             wake = image_wake(datetime.fromtimestamp(clock(), timezone.utc))
             if wake:
                 return {"kind": "wait", "until": wake.isoformat()}
@@ -698,51 +693,15 @@ class Queue:
 
     async def precheck(self, chosen, train):
         await self.journal.read()
+        train_pull = self.gh.pull(train["pr"])
+        train_runs = self.gh.runs(train["tip"], True)
         for member in chosen:
             pr, sha = identity(member)
-            current = self.gh.pull(pr)
-            await self.remember_inputs(current)
-            if current.get("merged"):
-                if await self.journal.squashes(pr):
-                    continue
-                raise MemberChanged(
-                    member,
-                    Disposition(
-                        Tag.MERGED_OUTSIDE,
-                        "merged outside queue; queue did not verify it",
-                    ),
-                )
-            if current["head"]["sha"] != sha:
-                raise MemberChanged(
-                    member, Disposition(Tag.REFUSED, "head moved, re-queue")
-                )
-            runs = self.gh.runs(sha)
-            if not eligible(current, runs):
-                await self.remember_inputs(current, runs=runs)
-                raise MemberChanged(
-                    member, Disposition(Tag.WITHDRAWN, "member not eligible")
-                )
-            if uncovered_gates(runs, self.gh.runs(train["tip"], True)):
-                raise MemberChanged(
-                    member, Disposition(Tag.REFUSED, "uncovered gate before land")
-                )
-            settings = self.gh.request("GET", ROOT)
-            if skip_markers(settings, current, self.gh.pages(f"/pulls/{pr}/commits")):
-                raise MemberChanged(
-                    member, Disposition(Tag.WITHDRAWN, "skip marker in squash text")
-                )
-        if self.gh.pull(train["pr"])["head"]["sha"] != train["tip"]:
-            raise Stop("train head moved")
-        state = verdict(self.gh.runs(train["tip"], True))
-        if state != "green":
-            raise Stop(
-                "train no longer green",
-                Tag.BISECT
-                if state == "red" and len(chosen) > 1
-                else Tag.RED
-                if state == "red"
-                else Tag.REFUSED,
-            )
+            inputs = self.member_inputs(pr, sha)
+            if inputs.pull.get("merged") and await self.journal.squashes(pr):
+                continue
+            await self.checked_member(inputs, sha, MemberStage.PRECHECK, train_runs)
+        self.check_train(train, train_pull, train_runs, len(chosen))
         wake = image_wake(datetime.fromtimestamp(clock(), timezone.utc))
         return wake.isoformat() if wake else None
 
@@ -850,7 +809,7 @@ class Queue:
         for _ in range(100):
             old = await self.ctx.kv_get(KEY)
             self.journal.target(old)
-            new = release(old, outcomes, (train or {}).get("members", chosen))
+            new = release(old, outcomes, (train or {}).get("members", chosen), clock())
             new["errors"] = list(dict.fromkeys(errors))
             if await self.ctx.kv_put(
                 KEY, new, expected=old, notify_slot="agent-native"
@@ -899,8 +858,6 @@ class Queue:
             and (not holder or holder.get("task_id") == self.ctx.task_id)
             and (not holder or complete)
         ):
-            if holder and holder["state"] == "stopped":
-                return self.dead_stop(holder).response()
             return await self.complete(chosen, terminal, (holder or {}).get("train"))
         claim = await self.claim(chosen, params.get("reservation"))
         if claim["kind"] != "owned":
@@ -926,18 +883,7 @@ class Queue:
                 try:
                     train = await self.build(active, chosen[0], attempt)
                     await self.journal.change(lambda held: held.update(train=train))
-                    train_runs = await self.test(train)
-                    for member in active:
-                        missing = uncovered_gates(
-                            await self.runs(member["head_sha"]), train_runs
-                        )
-                        if missing:
-                            raise MemberChanged(
-                                member,
-                                Disposition(
-                                    Tag.REFUSED, "uncovered gate: " + ", ".join(missing)
-                                ),
-                            )
+                    await self.test(train)
                     landed = await self.land_train(active, train)
                     if landed:
                         break

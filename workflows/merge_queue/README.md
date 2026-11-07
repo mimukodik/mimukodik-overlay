@@ -9,8 +9,8 @@ next train. Each train pays for one combined CI run. Three things start a tick:
 
 - the `merge-queue` webhook, on a GitHub event that can admit a PR (below);
 - a land run, after release when any member retired its head (landed, red
-  alone, merged outside), or the bisect state changed; a `release_stop` run,
-  after a person releases a dead-holder STOP;
+  alone, merged outside), the bisect state changed, or landing was partial;
+  a `release_stop` run, after a person releases a dead-holder STOP;
 - the UTC `*/30 * * * *` schedule, the backstop for missed deliveries, a dead
   holder and an expired reservation. A PR that a missed delivery should
   have admitted waits at most 30 minutes, and a dead holder's STOP status
@@ -45,8 +45,8 @@ other deliveries with `200 filtered` without creating a run, so they start
 no sandbox.
 
 A release requests an idempotent tick only when any member retired its
-head, or a red multi-member train changed the bisect state. Withdrawn and
-refused trains with neither change request nothing, so unchanged inputs do
+head, any bisect change (including withdrawal/refusal pruning), or a partial
+landing. Withdrawn and refused trains with none of these changes request nothing, so unchanged inputs do
 not form a release loop. Replays request the same tick key. A stale tick
 checkpoint can still reserve an already merged PR; the land run marks it
 merged outside, releases, and requests a fresh tick.
@@ -110,7 +110,10 @@ Green halves land and leave the rest; red halves halve again. With cap four,
 there are at most two halving rounds, 4 to 2 to 1, after which the remaining
 batch runs one PR per train. A red singleton gets failure and enters
 `finished[pr] = head_sha`. A changed head or a member no longer eligible
-leaves bisect; it clears when empty. New arrivals wait until then.
+leaves bisect. A terminal withdrawal or refusal also leaves bisect in the
+same release CAS; its FIFO entry and deferral stay. If only deferred members
+remain, bisect is resolved so it cannot fence out new arrivals. Other new
+arrivals wait while a selectable bisect member remains.
 
 Before the first squash, fresh reads check **every** member: not merged,
 pinned head unchanged, still eligible, no squash skip markers and all gates
@@ -143,9 +146,15 @@ whole until the next train.
 
 Withdrawn and refused members stay queued but selection skips an unchanged
 attempt recorded in `deferred[pr] = {head_sha, digest, at}`. The digest covers
-title, body when squash settings use PR_BODY, labels, base, draft/state, squash settings and member CI evidence. Commit messages are pinned by the head. Tick reads the full
-PR and current settings only for deferred candidates; entry checkpoints
-remain the small projection above. Changes to the head or digest allow
+title, body when squash settings use PR_BODY, labels, base ref/SHA, head
+branch, draft/state/merged, the two squash-text settings and effective member
+CI verdict/gate coverage. Repository metadata, run identities, attempts,
+timestamps and superseded runs do not change that semantic digest. Commit
+messages are pinned by the head. Each member check evaluates one snapshot
+of pull, settings, runs and commits; the writer stores exactly its digest
+without refetching. Tick reads full PRs only for deferred candidates and
+settings lazily once per tick, checkpointing only digest/settings fields;
+entry checkpoints remain the small projection above. Changes to the head or digest allow
 admission again. Every deferral also expires after six hours: external
 causes, such as repository configuration returning 405, must get a bounded
 retry even without a PR edit. This interval limits repeated CI cost while

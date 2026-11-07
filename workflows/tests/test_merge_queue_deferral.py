@@ -37,7 +37,7 @@ def test_deferred_inputs_and_expiry_allow_retry(monkeypatch, change):
     elif change == "base":
         t.pulls[1]["base"]["sha"] = "f" * 40
     elif change == "ci":
-        t.member_runs[0]["run_attempt"] += 1
+        t.member_runs.append(b.run(id=2, workflow_id=2, name="new gate"))
     elif change == "settings":
         t.settings["squash_merge_commit_message"] = "BLANK"
     else:
