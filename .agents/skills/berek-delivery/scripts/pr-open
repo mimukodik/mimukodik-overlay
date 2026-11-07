@@ -37,15 +37,21 @@ CLOSING_REF = re.compile(
 # Repositories whose default branch is not main. Anything else defaults to main.
 DEFAULT_BASE = {"mimukodik/porta": "deploy"}
 
-# Files that let a same-repository PR change its own checks (BER-1797), per
-# repository, as anchored regular expressions.
+# Files that let a same-repository PR change its own checks or loosen a guard or
+# lint rule (BER-1797), per repository, as anchored regular expressions.
+CI_GATE_COMMON = (r"^\.github/workflows/", r"^\.github/actions/")
 CI_GATE_FILES: dict[str, tuple[str, ...]] = {
-    "*": (r"^\.github/workflows/", r"^\.github/actions/"),
-    "mimukodik/agent-native": (
-        r"^\.github/workflows/", r"^\.github/actions/",
-        r"^scripts/ci-plan\.ts$", r"^scripts/ci-test-inputs\.ts$",
-        r"^scripts/ci-fingerprint[^/]*\.ts$", r"^scripts/turbo-run\.ts$",
+    "*": CI_GATE_COMMON,
+    "mimukodik/agent-native": CI_GATE_COMMON + (
+        r"^scripts/ci-plan\.ts$", r"^scripts/ci-test-inputs\.ts$", r"^scripts/ci-fingerprint[^/]*\.ts$",
+        r"^scripts/turbo-run\.ts$", r"^turbo\.json$",
+        r"^scripts/guard-[^/]*$", r"(^|/)\.oxlintrc\.json$", r"^scripts/[^/]*\.oxlintrc\.json$",
+        r"^scripts/lint-workflows\.sh$", r"^\.github/(actionlint\.yaml|zizmor\.yml)$",
     ),
+    "mimukodik/berek": CI_GATE_COMMON + (r"^scripts/onepassword-guard/",),
+    "mimukodik/porta": CI_GATE_COMMON + (r"^\.github/scripts/", r"^\.github/actionlint\.yaml$", r"(^|/)ruff\.toml$"),
+    "mimukodik/mimukodik-overlay": CI_GATE_COMMON + (
+        r"^\.agents/skills/berek-delivery/scripts/(pr-open|ci-wait|run-guard)$",),
 }
 # Greg's list of PRs to read after landing; he removes the label when done.
 POST_MERGE_LABEL = "post-merge-review"

@@ -549,10 +549,26 @@ def test_missing_review_metadata_warns_without_blocking(tmp_path, monkeypatch):
 GATE_EN = 'It can change its own checks; review those files first.'
 GATE_HU = 'Megváltoztathatja a saját ellenőrzéseit; először ezeket a fájlokat nézd át.'
 COMMON_GATE = ['.github/workflows/ci.yml', '.github/workflows/deploy.yml', '.github/actions/setup/action.yml']
-AGENT_NATIVE_GATE = ['scripts/ci-plan.ts', 'scripts/ci-test-inputs.ts', 'scripts/ci-fingerprint.ts',
-                     'scripts/ci-fingerprint-tasks.ts', 'scripts/turbo-run.ts']
+REPO_GATE = {
+    'mimukodik/agent-native': ['scripts/ci-plan.ts', 'scripts/ci-test-inputs.ts', 'scripts/ci-fingerprint.ts',
+                               'scripts/ci-fingerprint-tasks.ts', 'scripts/turbo-run.ts', 'turbo.json',
+                               'scripts/guard-i18n-catalogs.ts', 'scripts/guard-raw-colors.mjs',
+                               'scripts/guard-unscoped-queries.json', '.oxlintrc.json',
+                               'packages/core/.oxlintrc.json', 'scripts/guards.oxlintrc.json',
+                               'scripts/lint-workflows.sh', '.github/actionlint.yaml', '.github/zizmor.yml'],
+    'mimukodik/berek': ['scripts/onepassword-guard/check.py', 'scripts/onepassword-guard/requirements.txt'],
+    'mimukodik/porta': ['.github/scripts/check-migration-order.sh', '.github/actionlint.yaml', 'tools/ruff.toml',
+                        'centaur_sdk/ruff.toml'],
+    'mimukodik/mimukodik-overlay': ['.agents/skills/berek-delivery/scripts/pr-open',
+                                    '.agents/skills/berek-delivery/scripts/ci-wait',
+                                    '.agents/skills/berek-delivery/scripts/run-guard'],
+}
+AGENT_NATIVE_GATE = REPO_GATE['mimukodik/agent-native']
 NEAR_MISSES = ['README.md', 'scripts/ci-plan.test.ts', 'scripts/turbo-run.test.ts', 'docs/.github/workflows/ci.yml',
-               '.github/CODEOWNERS', 'scripts/ci-plan.tsx', 'scripts/ci-fingerprint/tasks.ts', 'xscripts/ci-plan.ts']
+               '.github/CODEOWNERS', 'scripts/ci-plan.tsx', 'scripts/ci-fingerprint/tasks.ts', 'xscripts/ci-plan.ts',
+               'packages/turbo.json', 'scripts/sub/guard-x.ts', 'scripts/guards/readme.md', '.oxlintrc.json.bak',
+               'scripts/lint-workflows.sh.orig', '.github/dependabot.yml', 'ruff.toml.md',
+               '.agents/skills/berek-delivery/scripts/pr-open.md']
 
 
 def dry_run_body(tmp_path, monkeypatch, capsys, repo, changed):
@@ -563,8 +579,8 @@ def dry_run_body(tmp_path, monkeypatch, capsys, repo, changed):
     return capsys.readouterr().out.split('---\n', 1)[1]
 
 
-@pytest.mark.parametrize('repo, path', [('mimukodik/mimukodik-overlay', p) for p in COMMON_GATE]
-                         + [('mimukodik/agent-native', p) for p in COMMON_GATE + AGENT_NATIVE_GATE])
+@pytest.mark.parametrize('repo, path', [('mimukodik/sites', p) for p in COMMON_GATE]
+                         + [(repo, p) for repo, paths in REPO_GATE.items() for p in COMMON_GATE + paths])
 def test_ci_gate_change_gets_the_line_in_both_languages(tmp_path, monkeypatch, capsys, repo, path):
     body = dry_run_body(tmp_path, monkeypatch, capsys, repo, ['README.md', path])
     english = ('**Your call:** This PR changes CI workflows or gate scripts: '
@@ -578,8 +594,12 @@ def test_ci_gate_change_gets_the_line_in_both_languages(tmp_path, monkeypatch, c
     assert machine_block(body)['missing'] == []
 
 
-@pytest.mark.parametrize('repo, paths', [('mimukodik/agent-native', []), ('mimukodik/agent-native', NEAR_MISSES),
-                                         ('mimukodik/berek', NEAR_MISSES + AGENT_NATIVE_GATE)])
+@pytest.mark.parametrize('repo, paths', [('mimukodik/agent-native', [])]
+                         + [(repo, NEAR_MISSES) for repo in REPO_GATE]
+                         + [(repo, [p for other, paths in REPO_GATE.items() if other != repo for p in paths
+                                    if p not in REPO_GATE[repo]])
+                            for repo in REPO_GATE]
+                         + [('mimukodik/sites', [p for paths in REPO_GATE.values() for p in paths])])
 def test_diff_without_ci_gate_files_gets_no_line(tmp_path, monkeypatch, capsys, repo, paths):
     body = dry_run_body(tmp_path, monkeypatch, capsys, repo, paths)
     assert 'CI workflows or gate scripts' not in body
@@ -711,3 +731,17 @@ def test_real_diff_against_origin_base_names_renamed_workflow(tmp_path):
     body = result.stdout.split('---\n', 1)[1]
     assert machine_block(body)['ci_gate_files'] == ['.github/workflows/ci.yml']
     assert '**Your call:** This PR changes CI workflows or gate scripts: `.github/workflows/ci.yml`.' in body
+
+
+def test_guard_script_only_diff_gets_the_line_label_and_request(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    calls = mock_publication(monkeypatch, changed=['scripts/guard-i18n-catalogs.ts'])
+    args[args.index('--repo') + 1] = 'mimukodik/agent-native'
+    monkeypatch.setattr(pr_open, 'check_push_target', lambda repo: None)
+    monkeypatch.setattr(pr_open, 'check_published_target', lambda *a: None)
+    assert pr_open.main(args) == 0
+    body = published_body(calls)
+    assert '**Your call:** This PR changes CI workflows or gate scripts: `scripts/guard-i18n-catalogs.ts`.' in body
+    edits = [c for c in calls if c[:3] == ['gh', 'pr', 'edit']]
+    assert [c[6:] for c in edits] == [['--add-label', 'post-merge-review'], ['--add-reviewer', 'pixi-mimukodik']]
+    assert all(c[4:6] == ['--repo', 'github.com/mimukodik/agent-native'] for c in edits)
