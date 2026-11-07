@@ -59,4 +59,5 @@ Set an expected result for each tool check. Before a step needs a tool,
 follow berek-delivery's tool preflight and Left-to-CI rules in `SKILL.md`, under "Implementation preflight".
 That procedure covers the check command, the repo's setup and re-check,
 the image-gap comment, and checks left to CI.
+Route the image-gap comment to the platform lane.
 Only a missing tool that blocks the implementation itself ends the run.

@@ -220,6 +220,7 @@ def test_persona_routes_every_heavy_run_to_one_stop_rules_file() -> None:
         "`heavy` wraps one command, never a shell or a multi-step script.",
         'End with `kill "$GUARD"; psi_summary`.',
         "Put the summary line in your reply.",
+        "Route the image-gap comment to the platform lane.",
     ):
         assert sentence in text, sentence
     assert '. "$BD/run-guard"' in text
@@ -230,4 +231,35 @@ def test_stop_rules_leave_all_numeric_limits_in_run_guard() -> None:
     text = (SANDBOX / "run-stop-rules.md").read_text()
     assert "`run-guard` defines and enforces the numeric limits" in text
     assert "SCRATCH_CAP_GIB" in text
-    assert not re.search(r"\d", text)
+    assert_no_guard_limit_declarations(text)
+
+
+def assert_no_guard_limit_declarations(text: str) -> None:
+    number = r"(?<![\w.-])\d+(?:\.\d+)?"
+    units = r"(?:[KMGT]i?B|bytes?|s|seconds?|minutes?|hours?)\b|%"
+    declaration = r"\b(?:defaults?|caps?|limits?|thresholds?|above|below|over|under|exceeds)\b|[<>]=?"
+    assert not re.search(
+        rf"(?:{number}\s*(?:{units})|(?:{declaration})[^\n.;]*{number}(?![\w-]|\.\d))",
+        text,
+        re.IGNORECASE,
+    ), text
+
+
+@pytest.mark.parametrize("text", (
+    "The default scratch cap is 15 GiB.",
+    "Stop when PSI full avg10 is above 20 for 60 s.",
+    "Stop when node MemAvailable is below 3 GiB.",
+    "The sample interval is 2 s.",
+    "SCRATCH_CAP_GIB defaults to 15.",
+))
+def test_stop_rules_reject_copied_guard_limit_declarations(text: str) -> None:
+    with pytest.raises(AssertionError):
+        assert_no_guard_limit_declarations(text)
+
+
+@pytest.mark.parametrize("text", (
+    "See BER-1865 for the change request.",
+    "The memory pressure metric is full avg10.",
+))
+def test_stop_rules_allow_issue_ids_and_metric_names(text: str) -> None:
+    assert_no_guard_limit_declarations(text)
