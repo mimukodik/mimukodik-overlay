@@ -250,26 +250,46 @@ def change_verdict(args, **changes):
     path.write_text(json.dumps(verdict))
 
 
-def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None):
+def mock_publication(monkeypatch, *, push_code=0, actor='greg0x', heads=None, changed=('README.md',), review_code=0, label_code=0,
+                     fetch_code=0, pr_base='main', base_sha=BASE, have_base=True):
     calls = []
     revisions = iter(heads or [HEAD, HEAD])
+    fetched = []
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
+        if cmd[:2] == ['git', 'fetch']:
+            fetched.append(fetch_code == 0)
+            return subprocess.CompletedProcess(cmd, fetch_code, stdout='', stderr='')
+        if cmd[:3] == ['git', '--no-replace-objects', 'cat-file']:
+            return subprocess.CompletedProcess(cmd, 0 if have_base or any(fetched) else 1)
+        if cmd[:3] == ['git', '--no-replace-objects', 'diff']:
+            if changed is None:
+                return subprocess.CompletedProcess(cmd, 128, stdout='', stderr='fatal: bad revision')
+            return subprocess.CompletedProcess(cmd, 0, stdout=''.join(path + '\0' for path in changed))
         if cmd[:2] == ['git', 'rev-parse']:
             return subprocess.CompletedProcess(cmd, 0, stdout=next(revisions))
         if cmd[:3] == ['gh', 'api', 'user']:
             return subprocess.CompletedProcess(cmd, 0, stdout=actor + '\n')
         if cmd[:3] == ['git', 'remote', 'get-url']:
             return subprocess.CompletedProcess(cmd, 0, stdout='git@github.com:mimukodik/mimukodik-overlay.git\n')
+        if cmd[:2] == ['gh', 'api'] and cmd[-1].endswith(('/branches/main', '/branches/deploy', '/branches/release')):
+            import json
+            if base_sha is None:
+                return subprocess.CompletedProcess(cmd, 1, stdout='', stderr='HTTP 404')
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({'commit': {'sha': base_sha}}))
         if cmd[:2] == ['gh', 'api']:
             import json
             data = ({'head': {'repo': {'full_name': 'mimukodik/mimukodik-overlay'},
-                              'ref': BRANCH, 'sha': HEAD}}
+                              'ref': BRANCH, 'sha': HEAD}, 'base': {'ref': pr_base} if pr_base else None}
                     if '/pulls/' in cmd[-1] else {'commit': {'sha': HEAD}})
             return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(data))
         if cmd[:2] == ['git', 'push']:
             return subprocess.CompletedProcess(cmd, push_code)
+        if cmd[:3] == ['gh', 'pr', 'edit'] and '--add-reviewer' in cmd:
+            return subprocess.CompletedProcess(cmd, review_code)
+        if cmd[:3] == ['gh', 'pr', 'edit'] and '--add-label' in cmd:
+            return subprocess.CompletedProcess(cmd, label_code)
         assert cmd[:3] in (['gh', 'pr', 'create'], ['gh', 'pr', 'edit']), cmd
         return subprocess.CompletedProcess(cmd, 0)
 
@@ -347,7 +367,8 @@ def test_composition_minimal_and_full(tmp_path, monkeypatch, full):
     body = published_body(calls)
     metadata = machine_block(body)
     assert set(metadata) == {'issue', 'head', 'base', 'reviewer', 'model', 'effort',
-        'accepted_commit', 'verdict', 'scope', 'findings', 'done_when', 'left_to_ci', 'missing', 'execution_path'}
+        'accepted_commit', 'verdict', 'scope', 'findings', 'done_when', 'left_to_ci', 'missing',
+        'ci_gate_files', 'execution_path'}
     assert metadata['head'] == metadata['accepted_commit'] == HEAD
     assert metadata['base'] == 'main'
     assert metadata['done_when'] == [{'item': 1, 'anchor': '#done-when-1'}]
@@ -535,3 +556,361 @@ def test_missing_review_metadata_warns_without_blocking(tmp_path, monkeypatch):
     body = published_body(calls)
     assert machine_block(body)['missing'] == ['review_metadata']
     assert '**Missing:**' in body and '**Hiányzik:**' in body
+
+
+GATE_EN = 'It can change its own checks; review those files first.'
+GATE_HU = 'Megváltoztathatja a saját ellenőrzéseit; először ezeket a fájlokat nézd át.'
+COMMON_GATE = ['.github/workflows/ci.yml', '.github/workflows/deploy.yml', '.github/actions/setup/action.yml']
+REPO_GATE = {
+    'mimukodik/agent-native': ['scripts/ci-plan.ts', 'scripts/ci-test-inputs.ts', 'scripts/ci-fingerprint.ts',
+                               'scripts/ci-fingerprint-tasks.ts', 'scripts/turbo-run.ts', 'turbo.json',
+                               'scripts/guard-i18n-catalogs.ts', 'scripts/guard-raw-colors.mjs',
+                               'scripts/guard-unscoped-queries.json', '.oxlintrc.json',
+                               'packages/core/.oxlintrc.json', 'scripts/guards.oxlintrc.json',
+                               'scripts/lint-workflows.sh', '.github/actionlint.yaml', '.github/zizmor.yml'],
+    'mimukodik/berek': ['scripts/onepassword-guard/check.py', 'scripts/onepassword-guard/requirements.txt'],
+    'mimukodik/porta': ['.github/scripts/check-migration-order.sh', '.github/actionlint.yaml', 'tools/ruff.toml',
+                        'centaur_sdk/ruff.toml', 'clippy.toml', 'services/api-rs/.rustfmt.toml',
+                        'scripts/validate_cli_packaging.py', 'scripts/validate_agent_plugin.py',
+                        'scripts/test_validate_agent_plugin.py', 'services/console/.rubocop.yml',
+                        'services/console/app/.rubocop_todo.yml', 'services/console/bin/rubocop',
+                        'services/console/bin/brakeman', 'services/console/bin/bundler-audit',
+                        'services/console/bin/importmap', 'services/console/config/brakeman.ignore',
+                        'services/console/config/bundler-audit.yml'],
+    'mimukodik/mimukodik-overlay': ['.agents/skills/berek-delivery/scripts/pr-open',
+                                    '.agents/skills/berek-delivery/scripts/ci-wait',
+                                    '.agents/skills/berek-delivery/scripts/run-guard'],
+}
+NEAR_MISSES = ['README.md', 'scripts/ci-plan.test.ts', 'scripts/turbo-run.test.ts', 'docs/.github/workflows/ci.yml',
+               '.github/CODEOWNERS', 'scripts/ci-plan.tsx', 'scripts/ci-fingerprint/tasks.ts', 'xscripts/ci-plan.ts',
+               'packages/turbo.json', 'scripts/sub/guard-x.ts', 'scripts/guards/readme.md', '.oxlintrc.json.bak',
+               'scripts/lint-workflows.sh.orig', '.github/dependabot.yml', 'ruff.toml.md',
+               '.agents/skills/berek-delivery/scripts/pr-open.md', 'scripts/ci-plan.ts\n', 'turbo.json\n',
+               'services/console/app/models/user.rb', 'services/console/bin/rails', 'scripts/release.py',
+               'services/console/.rubocop.yml.bak', 'scripts/validate_unrelated_application.py',
+               'services/console/config/importmap.rb']
+
+
+def dry_run_body(tmp_path, monkeypatch, capsys, repo, changed):
+    args = delivery_args(tmp_path)
+    args[args.index('--repo') + 1] = repo
+    mock_publication(monkeypatch, changed=changed)
+    assert pr_open.main(args + ['--dry-run']) == 0
+    return capsys.readouterr().out.split('---\n', 1)[1]
+
+
+@pytest.mark.parametrize('repo, path', [('mimukodik/sites', p) for p in COMMON_GATE]
+                         + [(repo, p) for repo, paths in REPO_GATE.items() for p in COMMON_GATE + paths])
+def test_ci_gate_change_gets_the_line_in_both_languages(tmp_path, monkeypatch, capsys, repo, path):
+    body = dry_run_body(tmp_path, monkeypatch, capsys, repo, ['README.md', path])
+    english = ('**Your call:** This PR changes CI workflows or gate scripts: '
+               f'`{path}`. {GATE_EN}')
+    hungarian = ('**A te döntésed:** Ez a PR CI-munkafolyamatokat vagy kapuszkripteket módosít: '
+                 f'`{path}`. {GATE_HU}')
+    assert body.index(english) < body.index('<details>')
+    mirror = body.split('<summary>🇭🇺 Magyarul</summary>\n\n', 1)[1]
+    assert mirror.startswith(hungarian)
+    assert machine_block(body)['ci_gate_files'] == [path]
+    assert machine_block(body)['missing'] == []
+
+
+@pytest.mark.parametrize('repo, paths', [('mimukodik/agent-native', [])]
+                         + [(repo, NEAR_MISSES) for repo in REPO_GATE]
+                         + [(repo, [p for other, paths in REPO_GATE.items() if other != repo for p in paths
+                                    if p not in REPO_GATE[repo]])
+                            for repo in REPO_GATE]
+                         + [('mimukodik/sites', [p for paths in REPO_GATE.values() for p in paths])])
+def test_diff_without_ci_gate_files_gets_no_line(tmp_path, monkeypatch, capsys, repo, paths):
+    body = dry_run_body(tmp_path, monkeypatch, capsys, repo, paths)
+    assert 'CI workflows or gate scripts' not in body
+    assert 'kapuszkripteket' not in body
+    assert machine_block(body)['ci_gate_files'] == []
+
+
+REPO = ['--repo', 'github.com/mimukodik/mimukodik-overlay']
+LABEL = REPO + ['--add-label', 'post-merge-review']
+REQUEST = REPO + ['--add-reviewer', 'pixi-mimukodik']
+
+
+@pytest.mark.parametrize('update', [None, '134'])
+def test_ci_gate_change_is_labelled_and_review_requested_after_publication(tmp_path, monkeypatch, update):
+    args = delivery_args(tmp_path) + (['--update', update] if update else [])
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(args) == 0
+    effects = writes(calls)
+    assert [c[:3] for c in effects[:2]] == [['git', 'push', '-u'], ['gh', 'pr', 'edit' if update else 'create']]
+    assert effects[2:] == [['gh', 'pr', 'edit', update or BRANCH, *LABEL], ['gh', 'pr', 'edit', update or BRANCH, *REQUEST]]
+    assert not any('--add-assignee' in c or c[:3] == ['gh', 'pr', 'comment'] for c in calls)
+
+
+def test_no_ci_gate_change_gets_no_label_or_review_request(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch, changed=['README.md'])
+    assert pr_open.main(delivery_args(tmp_path)) == 0
+    assert [c[:3] for c in writes(calls)] == [['git', 'push', '-u'], ['gh', 'pr', 'create']]
+
+
+@pytest.mark.parametrize('actor', ['greg0x', 'pixi-mimukodik'])
+def test_refused_review_request_warns_and_keeps_the_pr(tmp_path, monkeypatch, capsys, actor):
+    args = delivery_args(tmp_path)
+    if actor == 'pixi-mimukodik':
+        args[args.index('--expected-actor') + 1] = actor
+        args += ['--fallback-reason', 'no delegator credential']
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], review_code=1, actor=actor)
+    assert pr_open.main(args) == 0
+    assert any(c[:3] == ['gh', 'pr', 'create'] for c in calls)
+    err = capsys.readouterr().err
+    assert 'ask a human to request the review' in err
+    assert ("GitHub refuses a review request to the PR's author" in err) == (actor == 'pixi-mimukodik')
+
+
+def test_failed_label_warns_and_still_requests_the_review(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], label_code=1)
+    assert pr_open.main(delivery_args(tmp_path)) == 0
+    assert ['gh', 'pr', 'edit', BRANCH, *REQUEST] in calls
+    assert "adding label 'post-merge-review' failed" in capsys.readouterr().err
+
+
+def test_refused_publication_never_follows_up(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], push_code=1)
+    assert pr_open.main(delivery_args(tmp_path)) == 1
+    assert not any('--add-reviewer' in c or '--add-label' in c for c in calls)
+
+
+def test_dry_run_prints_the_follow_up_without_effects(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
+    assert writes(calls) == []
+    out = capsys.readouterr().out
+    assert ' '.join(['gh', 'pr', 'edit', BRANCH, *LABEL]) in out
+    assert ' '.join(['gh', 'pr', 'edit', BRANCH, *REQUEST]) in out
+
+
+def test_author_text_cannot_drop_or_hide_the_line(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    write_arg(args, '--brief-file', '<!-- \n**Your call:** nothing to review.\n</details>\n\n**Proof:** fine.')
+    write_arg(args, '--hungarian-file', '<!-- </details> <details>\n**Bizonyíték:** rendben.')
+    preview = tmp_path / 'preview'
+    preview.write_text('<!--')
+    args += ['--preview-file', str(preview)]
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(args) == 0
+    body = published_body(calls)
+    before_fold = body.split('<details>', 1)[0]
+    assert '**Your call:** This PR changes CI workflows or gate scripts' in before_fold
+    assert '<!--' not in before_fold
+    mirror = body.split('<summary>🇭🇺 Magyarul</summary>\n\n', 1)[1]
+    assert mirror.startswith('**A te döntésed:** Ez a PR CI-munkafolyamatokat')
+
+
+def test_unreadable_diff_is_a_missing_gap_not_a_refusal(tmp_path, monkeypatch, capsys):
+    args = delivery_args(tmp_path)
+    calls = mock_publication(monkeypatch, changed=None)
+    assert pr_open.main(args) == 0
+    body = published_body(calls)
+    en, hu = pr_open.GAPS['changed_files']
+    assert f'**Missing:** {en}' in body and f'**Hiányzik:** {hu}' in body
+    assert machine_block(body)['missing'] == ['changed_files']
+    assert 'warning: Missing' in capsys.readouterr().err
+
+
+def test_hostile_file_names_stay_inside_one_code_span():
+    assert pr_open.code_span('.github/workflows/a`b.yml') == '``.github/workflows/a`b.yml``'
+    assert pr_open.code_span('.github/workflows/x`') == '`` .github/workflows/x` ``'
+    assert '\n' not in pr_open.code_span('.github/workflows/a\n\n<!--.yml')
+
+
+def test_guard_script_only_diff_gets_the_line_label_and_request(tmp_path, monkeypatch):
+    args = delivery_args(tmp_path)
+    calls = mock_publication(monkeypatch, changed=['scripts/guard-i18n-catalogs.ts'])
+    args[args.index('--repo') + 1] = 'mimukodik/agent-native'
+    monkeypatch.setattr(pr_open, 'check_push_target', lambda repo: None)
+    monkeypatch.setattr(pr_open, 'check_published_target', lambda *a: None)
+    assert pr_open.main(args) == 0
+    body = published_body(calls)
+    assert '**Your call:** This PR changes CI workflows or gate scripts: `scripts/guard-i18n-catalogs.ts`.' in body
+    edits = [c for c in calls if c[:3] == ['gh', 'pr', 'edit']]
+    assert [c[6:] for c in edits] == [['--add-label', 'post-merge-review'], ['--add-reviewer', 'pixi-mimukodik']]
+    assert all(c[4:6] == ['--repo', 'github.com/mimukodik/agent-native'] for c in edits)
+
+
+def real_git(tmp_path, monkeypatch):
+    import os
+    for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_PREFIX', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_SYSTEM'):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in (('GIT_AUTHOR_NAME', 'Fixture'), ('GIT_AUTHOR_EMAIL', 'fixture@example.invalid'),
+                       ('GIT_COMMITTER_NAME', 'Fixture'), ('GIT_COMMITTER_EMAIL', 'fixture@example.invalid'),
+                       ('GIT_CONFIG_GLOBAL', os.devnull), ('GIT_CONFIG_NOSYSTEM', '1')):
+        monkeypatch.setenv(key, value)
+    real_run = subprocess.run
+
+    def git(cwd, *args):
+        return real_run(['/usr/bin/git', *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
+
+    remote, local = tmp_path / 'remote.git', tmp_path / 'local'
+    git(tmp_path, 'init', '-q', '--bare', '--initial-branch=main', str(remote))
+    git(tmp_path, 'clone', '-q', str(remote), str(local))
+    return git, remote, local, real_run
+
+
+def run_real_dry_run(tmp_path, monkeypatch, capsys, local, real_run, base_sha, extra=()):
+    import json
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[:2] == ['gh', 'api'] and '/branches/' in cmd[-1]:
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps({'commit': {'sha': base_sha}}))
+        assert cmd[0] == 'git', cmd
+        return real_run(cmd, **kwargs)
+
+    monkeypatch.chdir(local)
+    monkeypatch.setattr(pr_open.subprocess, 'run', fake_run)
+    head = real_run(['git', 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    args = delivery_args(tmp_path)
+    change_verdict(args, accepted_commit=head)
+    assert pr_open.main(args + list(extra) + ['--dry-run']) == 0
+    return machine_block(capsys.readouterr().out.split('---\n', 1)[1]), calls
+
+
+def workflow_history(git, local):
+    workflow = local / '.github' / 'workflows' / 'ci.yml'
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text('version: 1\n')
+    git(local, 'add', '.')
+    git(local, 'commit', '-q', '-m', 'A')
+    git(local, 'push', '-q', 'origin', 'HEAD:main')
+    return workflow, git(local, 'rev-parse', 'HEAD')
+
+
+def test_diff_uses_the_api_base_and_skips_the_fetch_when_present(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'])
+    assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
+    api = [c for c in calls if c[:2] == ['gh', 'api']]
+    assert api == [['gh', 'api', '--hostname', 'github.com', 'repos/mimukodik/mimukodik-overlay/branches/main']]
+    assert not any(c[:2] == ['git', 'fetch'] for c in calls)
+    assert next(c for c in calls if c[:3] == ['git', '--no-replace-objects', 'diff'])[-2] == f'{BASE}...{HEAD}'
+
+
+def test_missing_base_commit_is_fetched_by_sha_without_writing_refs(tmp_path, monkeypatch):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], have_base=False)
+    assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
+    fetch = next(c for c in calls if c[:2] == ['git', 'fetch'])
+    assert fetch[-3:] == ['--refmap=', 'origin', BASE]
+    assert '--no-write-fetch-head' in fetch and ':' not in fetch[-1]
+
+
+@pytest.mark.parametrize('case', ['unreachable', 'no_api_base', 'not_a_sha'])
+def test_unestablished_base_is_a_missing_gap(tmp_path, monkeypatch, capsys, case):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'],
+                             have_base=case != 'unreachable', fetch_code=1,
+                             base_sha={'unreachable': BASE, 'no_api_base': None, 'not_a_sha': 'main'}[case])
+    assert pr_open.main(delivery_args(tmp_path) + ['--dry-run']) == 0
+    body = capsys.readouterr().out.split('---\n', 1)[1]
+    assert machine_block(body)['missing'] == ['changed_files']
+    assert not any(c[:3] == ['git', '--no-replace-objects', 'diff'] for c in calls)
+
+
+def test_update_compares_against_the_prs_actual_base(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], pr_base='release')
+    args = delivery_args(tmp_path) + ['--update', '134', '--base', 'main', '--dry-run']
+    assert pr_open.main(args) == 0
+    assert ['gh', 'api', '--hostname', 'github.com', 'repos/mimukodik/mimukodik-overlay/branches/release'] in calls
+    body = capsys.readouterr().out.split('---\n', 1)[1]
+    assert machine_block(body)['base'] == 'release'
+    assert machine_block(body)['ci_gate_files'] == ['.github/workflows/ci.yml']
+
+
+def test_update_with_unreadable_pr_base_is_a_missing_gap(tmp_path, monkeypatch, capsys):
+    calls = mock_publication(monkeypatch, changed=['.github/workflows/ci.yml'], pr_base=None)
+    assert pr_open.main(delivery_args(tmp_path) + ['--update', '134', '--dry-run']) == 0
+    body = capsys.readouterr().out.split('---\n', 1)[1]
+    assert machine_block(body)['missing'] == ['changed_files']
+    assert not any((c[:2] == ['git', 'fetch'] or c[:3] == ['git', '--no-replace-objects', 'diff']) for c in calls)
+
+
+def test_real_diff_names_a_workflow_renamed_away(tmp_path, monkeypatch, capsys):
+    git, remote, local, real_run = real_git(tmp_path, monkeypatch)
+    _, base = workflow_history(git, local)
+    git(local, 'checkout', '-q', '-b', BRANCH)
+    git(local, 'mv', '.github/workflows/ci.yml', 'ci-disabled.yml')
+    git(local, 'commit', '-q', '-m', 'candidate')
+    block, _ = run_real_dry_run(tmp_path, monkeypatch, capsys, local, real_run, base)
+    assert block['ci_gate_files'] == ['.github/workflows/ci.yml']
+
+
+def test_stale_local_base_cannot_hide_a_reverted_workflow(tmp_path, monkeypatch, capsys):
+    git, remote, local, real_run = real_git(tmp_path, monkeypatch)
+    workflow, stale = workflow_history(git, local)
+    workflow.write_text('version: 2\n')
+    git(local, 'commit', '-q', '-am', 'B')
+    git(local, 'push', '-q', 'origin', 'HEAD:main')
+    base = git(local, 'rev-parse', 'HEAD')
+    git(local, 'update-ref', 'refs/remotes/origin/main', stale)
+    git(local, 'checkout', '-q', '-b', BRANCH)
+    workflow.write_text('version: 1\n')
+    (local / 'README.md').write_text('notes\n')
+    git(local, 'add', '.')
+    git(local, 'commit', '-q', '-m', 'C')
+    block, _ = run_real_dry_run(tmp_path, monkeypatch, capsys, local, real_run, base)
+    assert block['ci_gate_files'] == ['.github/workflows/ci.yml']
+
+
+def test_fetch_source_other_than_the_canonical_base_cannot_supply_it(tmp_path, monkeypatch, capsys):
+    git, remote, local, real_run = real_git(tmp_path, monkeypatch)
+    workflow, _ = workflow_history(git, local)
+    other = tmp_path / 'other'
+    git(tmp_path, 'clone', '-q', str(remote), str(other))
+    (other / '.github' / 'workflows' / 'ci.yml').write_text('version: 2\n')
+    git(other, 'commit', '-q', '-am', 'B')
+    base = git(other, 'rev-parse', 'HEAD')
+    git(local, 'checkout', '-q', '-b', BRANCH)
+    (local / 'README.md').write_text('notes\n')
+    git(local, 'add', '.')
+    git(local, 'commit', '-q', '-m', 'C')
+    git(local, 'remote', 'set-url', '--push', 'origin', 'git@github.com:mimukodik/mimukodik-overlay.git')
+    block, _ = run_real_dry_run(tmp_path, monkeypatch, capsys, local, real_run, base)
+    assert block['missing'] == ['changed_files']
+    assert block['ci_gate_files'] == []
+
+
+def test_dry_run_fetch_writes_no_ref_even_with_a_configured_refmap(tmp_path, monkeypatch, capsys):
+    git, remote, local, real_run = real_git(tmp_path, monkeypatch)
+    workflow, first = workflow_history(git, local)
+    git(local, 'branch', 'side', first)
+    git(local, 'config', '--add', 'remote.origin.fetch', '+refs/heads/main:refs/heads/side')
+    other = tmp_path / 'other'
+    git(tmp_path, 'clone', '-q', str(remote), str(other))
+    (other / '.github' / 'workflows' / 'ci.yml').write_text('version: 2\n')
+    git(other, 'commit', '-q', '-am', 'B')
+    git(other, 'push', '-q', 'origin', 'HEAD:main')
+    base = git(other, 'rev-parse', 'HEAD')
+    git(local, 'checkout', '-q', '-b', BRANCH, first)
+    workflow.write_text('version: 3\n')
+    git(local, 'commit', '-q', '-am', 'C')
+    refs_before = git(local, 'for-each-ref', '--format=%(refname) %(objectname)')
+    block, calls = run_real_dry_run(tmp_path, monkeypatch, capsys, local, real_run, base)
+    assert any(c[:2] == ['git', 'fetch'] for c in calls)
+    assert block['missing'] == []
+    assert block['ci_gate_files'] == ['.github/workflows/ci.yml']
+    assert git(local, 'for-each-ref', '--format=%(refname) %(objectname)') == refs_before
+    assert not (local / '.git' / 'FETCH_HEAD').exists()
+
+
+@pytest.mark.parametrize('replaced', [False, True])
+def test_replace_refs_cannot_substitute_the_api_base(tmp_path, monkeypatch, capsys, replaced):
+    git, remote, local, real_run = real_git(tmp_path, monkeypatch)
+    workflow, first = workflow_history(git, local)
+    workflow.write_text('version: 2\n')
+    git(local, 'commit', '-q', '-am', 'B')
+    git(local, 'push', '-q', 'origin', 'HEAD:main')
+    base = git(local, 'rev-parse', 'HEAD')
+    git(local, 'checkout', '-q', '-b', BRANCH)
+    workflow.write_text('version: 1\n')
+    (local / 'README.md').write_text('notes\n')
+    git(local, 'add', '.')
+    git(local, 'commit', '-q', '-m', 'C')
+    if replaced:
+        git(local, 'replace', base, first)
+    block, _ = run_real_dry_run(tmp_path, monkeypatch, capsys, local, real_run, base)
+    assert block['missing'] == []
+    assert block['ci_gate_files'] == ['.github/workflows/ci.yml']

@@ -84,7 +84,7 @@ step/live check. Keep material limits visible. Aim for about 120, 250 or
 
 The Hungarian mirrors the whole brief, including risks, proof, failures and
 actions, with no extra claims. Let the script generate Review, Left to CI,
-Missing, the issue link, both folds and attribution; do not copy those lines
+Missing, the CI change line, the issue link, both folds and attribution; do not copy those lines
 into the input briefs. Optional preview and visual recap files must have
 matching links/captions in the Hungarian input. Use
 [visual-recap.md](visual-recap.md) for capture and attachment verification;
@@ -137,7 +137,9 @@ fix-round limit; a limit calls in a person and never approves the change.
 
 Call `pr-open` with the files from steps 2–4. First inspect `--dry-run`;
 it performs the same verdict check and prints the push, command and complete
-body without a push, API lookup or PR write. With no dry-run flag, the
+body without a push or PR write. It reads the base branch through the API
+(and, for `--update`, the PR's base) and may fetch that one base commit by
+SHA, writing no ref. With no dry-run flag, the
 helper uses one canonical repository identity for `[HOST/]OWNER/NAME`,
 including case variants. It retains that explicit host in every create/edit
 argument, so GH_HOST cannot redirect publication away from the host checked
@@ -160,11 +162,17 @@ not perform these remote publication checks. The open step takes `--draft` as it
 choice; the current mimukodik flow omits it. BER-1778 can change that one
 choice later; do not add a dependency on `hold`.
 
-The body starts with a Linear link, then the closed Hungarian mirror, the
-English brief, and a closed evidence/context fold. That fold starts with
-JSON: issue, full head, target base branch, reviewer, model, effort, accepted
-commit, verdict, scope, findings, done-when anchors, Left-to-CI jobs, Missing
-gap codes and execution path. All evidence text follows, then optional
+The body starts with a Linear link, then the CI change line when the diff
+touches a CI workflow or gate script, the closed Hungarian mirror (which
+starts with that line's translation), the English brief, and a closed
+evidence/context fold. That fold starts with JSON: issue, full head, target
+base branch, reviewer, model, effort, accepted commit, verdict, scope,
+findings, done-when anchors, Left-to-CI jobs, Missing gap codes, CI gate
+files and execution path. pr-open compares the head with the base commit
+the target repository's API names (for `--update`, the PR's own base); an
+unestablished base is the Missing gap `changed_files`. Replace refs are
+ignored; other state planted in the author's own checkout is trusted, not
+checked. All evidence text follows, then optional
 context. The last line credits the requester and Pixi or the lane name.
 
 Typed review refusals are `NoAcceptingVerdict` (absent, unreadable, malformed

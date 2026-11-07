@@ -37,6 +37,35 @@ CLOSING_REF = re.compile(
 # Repositories whose default branch is not main. Anything else defaults to main.
 DEFAULT_BASE = {"mimukodik/porta": "deploy"}
 
+# Files that let a same-repository PR change its own checks or loosen a guard or
+# lint rule (BER-1797), per repository, as anchored regular expressions.
+CI_GATE_COMMON = (r"^\.github/workflows/", r"^\.github/actions/")
+CI_GATE_FILES: dict[str, tuple[str, ...]] = {
+    "*": CI_GATE_COMMON,
+    "mimukodik/agent-native": CI_GATE_COMMON + (
+        r"^scripts/ci-plan\.ts\Z", r"^scripts/ci-test-inputs\.ts\Z", r"^scripts/ci-fingerprint[^/]*\.ts\Z",
+        r"^scripts/turbo-run\.ts\Z", r"^turbo\.json\Z",
+        r"^scripts/guard-[^/]*\Z", r"(^|/)\.oxlintrc\.json\Z", r"^scripts/[^/]*\.oxlintrc\.json\Z",
+        r"^scripts/lint-workflows\.sh\Z", r"^\.github/(actionlint\.yaml|zizmor\.yml)\Z",
+    ),
+    "mimukodik/berek": CI_GATE_COMMON + (r"^scripts/onepassword-guard/",),
+    "mimukodik/porta": CI_GATE_COMMON + (
+        r"^\.github/scripts/", r"^\.github/actionlint\.yaml\Z", r"(^|/)ruff\.toml\Z",
+        r"(^|/)\.?(clippy|rustfmt)\.toml\Z",
+        r"^scripts/(validate_cli_packaging|validate_agent_plugin|test_validate_agent_plugin)\.py\Z",
+        r"^services/console/(.*/)?\.rubocop(_todo)?\.yml\Z",
+        r"^services/console/bin/(rubocop|brakeman|bundler-audit|importmap)\Z",
+        r"^services/console/config/(brakeman\.ignore|bundler-audit\.yml)\Z",
+    ),
+    "mimukodik/mimukodik-overlay": CI_GATE_COMMON + (
+        r"^\.agents/skills/berek-delivery/scripts/(pr-open|ci-wait|run-guard)\Z",),
+}
+# Greg's list of PRs to read after landing; he removes the label when done.
+POST_MERGE_LABEL = "post-merge-review"
+# githubbot starts a Pixi review when this login is requested by a bound person:
+# the run's own credential, which is the delegator's identity for Pixi runs.
+REVIEW_BOT = "pixi-mimukodik"
+
 
 class Repository(NamedTuple):
     host: str
@@ -211,6 +240,7 @@ GAPS = {
     "context": ("unreadable context file", "nem olvasható háttérfájl"),
     "preview": ("unreadable preview file", "nem olvasható előnézeti fájl"),
     "visual_recap": ("unreadable visual recap file", "nem olvasható képes összefoglaló"),
+    "changed_files": ("changed-file list for the CI change check", "a CI-változás ellenőrzéséhez szükséges fájllista"),
 }
 EVIDENCE_FIELDS = ("Claim", "Command", "Without", "With", "Where", "Limits")
 
@@ -243,6 +273,78 @@ def missing_lines(gaps: list[str]) -> tuple[str, str]:
                  for language, label in enumerate(("Missing", "Hiányzik"))) if gaps else ("", "")
 
 
+def is_ci_gate_file(repo: str, path: str) -> bool:
+    return any(re.search(pattern, path) for pattern in CI_GATE_FILES.get(repo.lower(), CI_GATE_FILES["*"]))
+
+
+def base_commit(repo: Repository, base: str) -> str | None:
+    data = read_target(repo, f"branches/{quote(base, safe='')}")
+    commit = data.get("commit") if isinstance(data, dict) else None
+    sha = commit.get("sha") if isinstance(commit, dict) else None
+    return sha if isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
+def has_commit(sha: str) -> bool:
+    return not subprocess.run(["git", "--no-replace-objects", "cat-file", "-e", f"{sha}^{{commit}}"], capture_output=True).returncode
+
+
+def changed_files(repo: Repository, base: str | None, head: str) -> list[str] | None:
+    sha = base_commit(repo, base) if base else None
+    if sha is None:
+        return None
+    if not has_commit(sha):
+        subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-prune",
+                        "--no-recurse-submodules", "--no-auto-maintenance", "--refmap=", "origin", sha],
+                       capture_output=True, text=True)
+        if not has_commit(sha):
+            return None
+    result = subprocess.run(["git", "--no-replace-objects", "diff", "--name-only", "--no-renames", "-z", f"{sha}...{head}", "--"],
+                            capture_output=True, text=True)
+    return None if result.returncode else [path for path in result.stdout.split("\0") if path]
+
+
+def pr_base(repo: Repository, number: str) -> str | None:
+    data = read_target(repo, f"pulls/{quote(number, safe='')}")
+    base = data.get("base") if isinstance(data, dict) else None
+    ref = base.get("ref") if isinstance(base, dict) else None
+    return ref if isinstance(ref, str) and ref else None
+
+
+def code_span(text: str) -> str:
+    text = text.encode("unicode_escape").decode("ascii")
+    fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def ci_gate_lines(files: list[str]) -> tuple[str, str]:
+    if not files:
+        return "", ""
+    listed = ", ".join(code_span(path) for path in files)
+    return (f"**Your call:** This PR changes CI workflows or gate scripts: {listed}. "
+            "It can change its own checks; review those files first.",
+            f"**A te döntésed:** Ez a PR CI-munkafolyamatokat vagy kapuszkripteket módosít: {listed}. "
+            "Megváltoztathatja a saját ellenőrzéseit; először ezeket a fájlokat nézd át.")
+
+
+def ci_gate_follow_up(target: str, repo: str) -> list[list[str]]:
+    edit = ["gh", "pr", "edit", target, "--repo", repo]
+    return [edit + ["--add-label", POST_MERGE_LABEL], edit + ["--add-reviewer", REVIEW_BOT]]
+
+
+def run_ci_gate_follow_up(target: str, repo: str, actor: str | None) -> None:
+    label, review = ci_gate_follow_up(target, repo)
+    if subprocess.run(label, check=False).returncode:
+        print(f"pr-open: warning: the PR is published, but adding label {POST_MERGE_LABEL!r} failed; "
+              "add it by hand and say so in the report", file=sys.stderr)
+    if not subprocess.run(review, check=False).returncode:
+        return
+    reason = (f"the PR was published as {REVIEW_BOT}, and GitHub refuses a review request to the PR's author"
+              if (actor or "").lower() == REVIEW_BOT else f"the review request to {REVIEW_BOT} failed")
+    print(f"pr-open: warning: {reason}; ask a human to request the review, and say so in the report",
+          file=sys.stderr)
+
+
 def fold_content(text: str) -> str:
     return re.sub(r"</?(?:details|summary)\b[^>]*>",
                   lambda match: match[0].replace("<", "&lt;").replace(">", "&gt;"), text, flags=re.IGNORECASE)
@@ -257,8 +359,11 @@ def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hunga
                           evidence: str, context: str, review: Verdict, jobs: list[str],
                           gaps: list[str], requester: str, agent: str, fixes: bool = False,
                           partial: bool = False, preview: str = "", visual_recap: str = "",
-                          fallback_reason: str | None = None, evidence_info: Evidence | None = None) -> str:
+                          fallback_reason: str | None = None, evidence_info: Evidence | None = None,
+                          gate_files: list[str] | None = None) -> str:
     evidence_info = evidence_info if evidence_info is not None else inspect_evidence(evidence)
+    gate_files = gate_files or []
+    gate_en, gate_hu = ci_gate_lines(gate_files)
     left_en, left_hu = left_to_ci_lines(jobs)
     missing_en, missing_hu = missing_lines(gaps)
     review_en = f"**Review:** {review.reviewer or '(unnamed reviewer)'} accepted `{head[:12]}`; scope: {review.scope or '(unstated)'}."
@@ -266,17 +371,18 @@ def compose_reviewed_body(*, issue: str, head: str, base: str, brief: str, hunga
     partial_en = "Partial outcome: this PR does not complete the issue; reconcile remaining acceptance before closure."
     partial_hu = "Részeredmény: ez a PR nem zárja le a feladatot; lezárás előtt ellenőrizni kell a hátralévő feltételeket."
     english = [partial_en if partial else "", brief, left_en, missing_en, review_en]
-    mirror = [partial_hu if partial else "", hungarian, left_hu, missing_hu, review_hu]
+    mirror = [gate_hu, partial_hu if partial else "", hungarian, left_hu, missing_hu, review_hu]
     machine = dict(issue=issue, head=head, base=base, reviewer=review.reviewer,
                    model=review.model, effort=review.effort, accepted_commit=review.accepted_commit,
                    verdict=review.verdict, scope=review.scope, findings=review.findings,
-                   done_when=evidence_info.anchors, left_to_ci=jobs, missing=gaps, execution_path=agent)
+                   done_when=evidence_info.anchors, left_to_ci=jobs, missing=gaps,
+                   ci_gate_files=gate_files, execution_path=agent)
     block = json.dumps(machine, ensure_ascii=False, indent=2).replace("<", "\\u003c")
     technical = [f"```json\n{block}\n```", evidence, context]
     if fallback_reason:
         technical.append(f"PR actor fallback: {fallback_reason}")
     parts = [f"{'Fixes' if fixes else 'Part of'} [{issue}](https://linear.app/3px/issue/{issue})",
-             details("🇭🇺 Magyarul", mirror),
+             gate_en, details("🇭🇺 Magyarul", mirror),
              fold_content(preview), "\n\n".join(fold_content(part) for part in english if part)]
     if visual_recap:
         parts.append("### Visual recap\n\n" + fold_content(visual_recap))
@@ -290,7 +396,7 @@ def selected_head(branch: str) -> str:
                           check=True, capture_output=True, text=True).stdout.strip()
 
 
-def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | VerdictFailure:
+def reviewed_body(args: argparse.Namespace, head: str, base: str) -> tuple[str, list[str]] | VerdictFailure:
     review = read_verdict(args.verdict_file, head)
     if isinstance(review, VerdictFailure):
         return review
@@ -324,6 +430,10 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | Verdi
     jobs = list(dict.fromkeys(line.strip() for line in content(args.left_to_ci_file, "left_to_ci").splitlines() if line.strip()))
     preview = content(args.preview_file, "preview")
     visual = content(args.visual_recap_file, "visual_recap")
+    files = changed_files(args.repository, args.diff_base, head)
+    if files is None:
+        gaps.append("changed_files")
+    gate_files = [path for path in files or [] if is_ci_gate_file(args.repo_name, path)]
     gaps = list(dict.fromkeys(gaps))
     for gap in gaps:
         print(f"pr-open: warning: Missing {GAPS[gap][0]} ({gap})", file=sys.stderr)
@@ -332,11 +442,11 @@ def reviewed_body(args: argparse.Namespace, head: str, base: str) -> str | Verdi
                                  review=review, jobs=jobs, gaps=gaps, requester=args.requester,
                                  agent=args.agent, fixes=args.fixes, partial=args.partial,
                                  preview=preview, visual_recap=visual, fallback_reason=args.fallback_reason,
-                                 evidence_info=evidence_info)
+                                 evidence_info=evidence_info, gate_files=gate_files)
     words = len(body.split("</details>", 1)[1].split("<details>", 1)[0].split())
     if words > 400:
         print(f"pr-open: warning: visible part has {words} words; targets are about 120/250/400, never a limit", file=sys.stderr)
-    return body
+    return body, gate_files
 
 
 
@@ -421,6 +531,7 @@ def main(argv: list[str]) -> int:
         print(f"pr-open: RepositoryInvalid: {error}", file=sys.stderr)
         return 2
     args.repo = repo.cli
+    args.repo_name = repo.full_name
     portal_repo = repo.owner == "dhammaorg"
     reviewed_repo = repo.owner == "mimukodik"
     if args.update and not reviewed_repo:
@@ -466,6 +577,11 @@ def main(argv: list[str]) -> int:
         print("pr-open: --fallback-reason requires the explicit Pixi actor.", file=sys.stderr)
         return 2
     base = args.base or default_base(repo.full_name)
+    args.diff_base = base
+    args.repository = repo
+    if reviewed_repo and args.update:
+        args.diff_base = pr_base(repo, args.update)
+        base = args.diff_base or base
     args.head = head
     if reviewed_repo:
         try:
@@ -473,10 +589,12 @@ def main(argv: list[str]) -> int:
         except subprocess.CalledProcessError:
             print("pr-open: HeadUnavailable: select an existing local head branch", file=sys.stderr)
             return 2
-        body = reviewed_body(args, sha, base)
-        if isinstance(body, VerdictFailure):
-            return report_refusal(body)
+        reviewed = reviewed_body(args, sha, base)
+        if isinstance(reviewed, VerdictFailure):
+            return report_refusal(reviewed)
+        body, gate_files = reviewed
     else:
+        gate_files = []
         if not args.why_file:
             print("pr-open: --why-file is required for the existing Portal/non-mimukodik format", file=sys.stderr)
             return 2
@@ -509,6 +627,8 @@ def main(argv: list[str]) -> int:
         if reviewed_repo:
             print(" ".join(push))
         print(" ".join(cmd))
+        for step in ci_gate_follow_up(args.update or head, args.repo) if gate_files else []:
+            print(" ".join(step))
         print("---")
         print(body, end="")
         return 0
@@ -538,7 +658,10 @@ def main(argv: list[str]) -> int:
         failure = check_published_target(repo, head, sha, args.update)
         if failure is not None:
             return report_refusal(failure)
-    return subprocess.run(cmd, check=False).returncode
+    published = subprocess.run(cmd, check=False).returncode
+    if not published and gate_files:
+        run_ci_gate_follow_up(args.update or head, args.repo, expected_actor)
+    return published
 
 
 if __name__ == "__main__":
