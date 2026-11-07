@@ -1,0 +1,22 @@
+name: BER-1797 team request probe
+on:
+  push:
+    branches: [greg/ber-1797-team-request-probe]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Team read and team review request with GITHUB_TOKEN
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          echo "--- GET team"
+          gh api "orgs/mimukodik/teams/agents" -q .slug 2>&1 || true
+          echo "--- POST team review request"
+          gh api -X POST "repos/$REPO/pulls/167/requested_reviewers" -f 'team_reviewers[]=agents' -q '{teams: [.requested_teams[].slug], users: [.requested_reviewers[].login]}' 2>&1 || echo "exit=$?"
+          echo "--- POST user review request"
+          gh api -X POST "repos/$REPO/pulls/167/requested_reviewers" -f 'reviewers[]=pixi-mimukodik' -q '{teams: [.requested_teams[].slug], users: [.requested_reviewers[].login]}' 2>&1 || echo "exit=$?"
